@@ -146,7 +146,6 @@ class _ScrewIn(_Bought):
     """A screw-in part (a plug, a breather): its thread, unmodelled, `spec.i` along +z from its seat."""
 
     modelled = False  # drawn at its major diameter, its thread the drawing's
-    traits = frozenset({"threaded"})  # `aicad.traits`: in a tapped hole of its thread, a thread relation
 
     def thread_spec(self):
         """Its thread (`ThreadSpec`): its spec's metric fine thread (`M16x1.5`)."""
@@ -167,6 +166,8 @@ class ScrewPlug(_ScrewIn):
     """A screw plug with collar DIN 908 (`ScrewPlug("DIN 908 M16x1.5")`): its collar's bearing face at z = 0 (port
     `seat`, n -z), the thread `i` along +z, the collar `dk` x `k` below, its hexagon socket `s` in the collar's end.
     Its sealing ring (`spec.ring`, a `SealingRing`) goes under the collar: `sealing_ring(spec.ring)`."""
+
+    traits = frozenset({"threaded"})  # `aicad.traits`: in a tapped hole of its thread, a thread relation
 
     spec: ScrewPlugSpec = screw_plug("DIN 908 M16x1.5")
 
@@ -194,6 +195,8 @@ class ScrewPlug(_ScrewIn):
 class Breather(_ScrewIn):
     """A breather cap (`Breather("GN 552.1-31-M16x1.5-100")`, Ganter's): its seat at z = 0 (port `seat`, n -z), the
     thread `i` along +z into its tapped hole, the cap `cap_d` x `cap_h` below. Plastic; its seal comes with it."""
+
+    traits = frozenset({"threaded"})  # `aicad.traits`: in a tapped hole of its thread, a thread relation
 
     material = "pa"
     spec: BreatherSpec = breather("GN 552.1-31-M16x1.5-100")

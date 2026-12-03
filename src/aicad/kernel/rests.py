@@ -306,7 +306,7 @@ class _Solve:
         on = "; ".join(", ".join(str(e) for e in g) for g in self.rest.groups)
         return ModelError(f"rests(): {self.part.path} touches nothing of {on} within {self.travel:g}mm along "
                           f"{_dir_text(self.d)} of its start: start it nearer, over its supports, or give a longer "
-                          f"travel=", path=self.part.path, code=NO_CONTACT, source=self.rest._source)
+                          f"travel=", path=self.part.path, code="rests-no-contact", source=self.rest._source)
 
     def solve(self) -> tuple:
         """`(theta, t)`: the settled turn (rad) and travel (mm)."""
@@ -331,7 +331,7 @@ class _Solve:
             raise ModelError(f"rests(): {self.part.path} turned about its tilt axis touches "
                              f"{', '.join(str(e) for e in first)} but never {', '.join(str(e) for e in second)} "
                              f"too ({abs(t1 - t2):.4f}mm apart at best): a rocker's tilt axis lies across the line "
-                             f"between its two supports", path=self.part.path, code=NO_CONTACT,
+                             f"between its two supports", path=self.part.path, code="rests-no-contact",
                              source=self.rest._source)
         return theta, self._started_clear(min(t1, t2))
 

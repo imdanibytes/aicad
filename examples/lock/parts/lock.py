@@ -63,9 +63,10 @@ out, it passes 0.16mm clear over the hub.
 What aicad checks: every part clear of every other at the pose (`no_interference`; turn the plug with -o turn=..., try
 another key with -o cut_1=...); the true key's gates each within its hole's clearance and every other key within MACS
 blocked, with the margin the nearest wrong key leaves (`only the true key opens`); a tolerance budget for both
-(`tolerance budget`); the beams clear of each other at every key (`beams clear at every key`); the followers and
-beams placed by contact (`rests()`: each follower dropped on its land, each beam a rocker on its two pads), their end
-pins on their pads read from the contacts (`beams on their pads`) and the gates as rested where the code reads them;
+(`tolerance budget`); the beams clear of each other and on their pads at every key (`beams clear at every key`); the
+followers and beams placed by contact (`rests()`: each follower dropped on its land, each beam a rocker on its two
+pads), their end pins on their pads at the key built read from the contacts (`beams on their pads`) and the gates as
+rested where the code reads them;
 the clamp closing before the fence moves, read from the reliefs; the tension path; the fence's force and its drag; the
 keyspace (103,462 keys) and a brute-force estimate. Where aicad fell short, worked round by hand: a check over every
 key (the code's `gates()`, enumerated in a `check()`, issue #82), the reliefs' timing (`events()`, issue #83), the
@@ -190,8 +191,17 @@ def gates(cuts):
     its pad, and its centre pin stands half way along the line through its end pins: their average. The fence's holes
     are cut here and every key is read here; the assembly places the followers and beams by contact (`rests()`), and
     `the rested gates stand where the code reads them` checks the two agree at the key built."""
-    pads = [LEDGE_X] + [land(d) + FOL_LEN for d in cuts]
-    return [(a + b) / 2 + PIN_R for a, b in pairwise(pads)]
+    return [(a + b) / 2 + PIN_R for a, b in pairwise(pads(cuts))]
+
+
+def pads(cuts) -> list:
+    """The pads' heights (x) a key's beams rest on, the ledge's face first: each FOL_LEN over its land (the code)."""
+    return [LEDGE_X] + [land(d) + FOL_LEN for d in cuts]
+
+
+def tilts(cuts) -> float:
+    """The steepest beam's tilt (deg) for a key's cuts, from the code: its end pins' heights over its span 2·HALF."""
+    return max(math.degrees(math.asin(abs(a - b) / (2 * HALF))) for a, b in pairwise(pads(cuts)))
 
 
 TRUE_GATES = gates(KEY)
@@ -494,10 +504,9 @@ class PlugAssembly(Assembly):
                     off, where = o, f"beam {i + 1} on {support.path}"
                 centres.append(sum(plug_x(p) for p in points) / len(points) + PIN_R)
             drift = max(drift, abs(sum(centres) / 2 - code))
-        steep = max(abs(a - b) for a, b in pairwise((LEDGE_D, *cuts)))
         yield check("beams on their pads", off <= FOL_W / 2, measured=off * mm,
-                    expected=f"<= {FOL_W / 2}mm off a pad's middle, each end pin's contact as rested (the worst "
-                             f"{where}; this key's steepest beam spans {steep:g} steps, any key's at most {MACS})")
+                    expected=f"<= {FOL_W / 2}mm off a pad's middle, each end pin's contact as rested at this key (the "
+                             f"worst {where})")
         yield check("the rested gates stand where the code reads them", drift <= 1e-3, measured=drift * mm,
                     expected="<= 0.001mm between each centre pin as rested and its height in gates(), the code")
 
@@ -599,6 +608,10 @@ class Lock(Assembly):
         shoulder = TIP_H - (FOL_W / 2 + KEY_PLAY - LAND)  # the 45deg flank's height under a follower's shoulder
         yield check("follower shoulders clear the flanks under the key's play", shoulder >= 0.1,
                     measured=shoulder * mm, expected=">= 0.1mm")
+        tilt = max(tilts(k) for k in keys())  # the code's, over every key (#82): the rested check reads this key's
+        contact = GAP + HALF * (1 - math.cos(math.radians(tilt)))  # a pin's contact moves in as its beam tilts
+        yield check("beams clear at every key: on their pads", contact <= FOL_W / 2, measured=contact * mm,
+                    expected=f"<= {FOL_W / 2}mm off a pad's middle (the worst tilt {tilt:.1f}deg)")
         yield check("beams clear at every key: neighbours' pins", 2 * GAP - 2 * PIN_R > 0,
                     measured=(2 * GAP - 2 * PIN_R) * mm, expected="> 0, the least (level beams: tilting parts them)")
         lo, hi = min(min(gates(k)) for k in keys()), max(max(gates(k)) for k in keys())

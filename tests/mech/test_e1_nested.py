@@ -437,9 +437,14 @@ def test_a_linkages_check_key_holds_no_ids():
 
     from aicad.check_cache import _canon, _Context
 
-    rig = Arm().record()
-    lk = mech.Linkage(rig.ground, rig.lower.pins, drive="g1", range=RANGE, at=0 * deg,
-                      carried={rig.la: [rig.ground]}, guess={rig.lb: (0 * mm, 0 * mm, 0 * deg)})
+    class Keyed(Arm):
+        def build(self):
+            super().build()
+            self.keyed = mech.Linkage(self.ground, self.lower.pins, drive="g1", range=RANGE, at=0 * deg,
+                                      carried={self.la: [self.ground]}, guess={self.lb: (0 * mm, 0 * mm, 0 * deg)})
+
+    rig = Keyed().record()
+    lk = rig.keyed
     assert lk.carried[id(rig.la)] == (rig.ground,) and lk.guess[id(rig.lb)] == (0.0, 0.0, 0.0)
     text = json.dumps(_canon(lk, _Context(rig)))
     for link in (rig.ground, rig.la, rig.lb, rig.elbow_block):

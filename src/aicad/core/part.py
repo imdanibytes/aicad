@@ -163,11 +163,15 @@ def _exports(container: "Part", target: object) -> bool:
 
 
 def _holder(target: object) -> "Part | None":
-    """The part holding `target`: a part's or a pattern's owner, a `mech` motion's (its part's owner)."""
+    """The part holding `target`: a part's or a pattern's owner, a `mech` motion's (its `frame`, the assembly whose
+    axes it moves in, else its part's owner)."""
     if isinstance(target, PartPattern):
         return target.owner
     if isinstance(target, Part):
         return target._owner
+    frame = target.frame if hasattr(target, "frame") else None
+    if isinstance(frame, Part):
+        return frame
     part = getattr(target, "part", None)
     return part._owner if isinstance(part, Part) else None
 

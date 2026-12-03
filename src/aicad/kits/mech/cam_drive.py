@@ -13,19 +13,22 @@
     yield mech.turns_ok(self, self.cycle)                     # pistons and valves together over the crank's 720deg
     yield from self.cams.checks(speed=6500*rpm)                # the crank's speed: the cam turns at ratio x it
 
-**The drive.** The shaft (a `Camshaft` or a `Cam`, a direct child) turns about the line through `origin` (x, y, z in
-the assembly's axes, mm) along `axis` ("+x" ... or a direction, right-handed), its own +z along it; the plane square
-to the axis has the axis' `axis_frame` x and y as its u and v. The drive's coordinate is an angle c (deg): the
-cam's own turn, or with `by=` a `mech.Linkage` its drive's (a crank's), its range and build angle the linkage's. The
+**The drive.** The shaft (a `Camshaft` or a `Cam`) turns about the line through `origin` (x, y, z in the axes of the
+assembly whose build() makes the drive, its `frame`, mm) along `axis` ("+x" ... or a direction, right-handed), its
+own +z along it; the plane square to the axis has the axis' `axis_frame` x and y as its u and v. The drive's
+coordinate is an angle c (deg): the cam's own turn, or with `by=` a `mech.Linkage` its drive's (a crank's), its range and build angle the linkage's. The
 cam turns θ = ratio·c + timing; a lobe's lift on a follower on the first follower's line is lift(θ - phase), and one
 standing α further round the shaft meets it α later. Without `by`, `range` (default 0 to 360deg) and `at` (default
 its low end) are the drive's own.
 
-**Followers.** `CamFollower(part, lobe, *, along, ...)`: `part` (a direct child: a sub-assembly of a bucket, a valve,
-its retainer and collets, or one part) rides lobe number `lobe` of the shaft, lifting along `along` (a direction in
+**Followers.** `CamFollower(part, lobe, *, along, ...)`: `part` (a sub-assembly of a bucket, a valve, its retainer and
+collets, or one part) rides lobe number `lobe` of the shaft, lifting along `along` (a direction in
 the assembly's axes, square to the cam's axis, pointing away from it). Its own origin is where it touches the base
 circle (a flat face's centre; a roller's lowest point), its own +z toward the cam: `place()` sets it there, at the
-lobe's middle along the shaft, out by the lift. `lash` the gap at the base circle (the valve opens once the lift
+lobe's middle along the shaft, out by the lift. The shaft and followers are parts at any depth below the drive's frame
+(valves in the head): one inside a sub-assembly is placed by that one's build() where the drive stands it, `place()`
+then refused, and checked when the drive is first used (`linkage-pose`, as a linkage's nested link); a drive timed to
+a linkage (`by=`) is made in the same build() as it. `lash` the gap at the base circle (the valve opens once the lift
 passes it: its travel is lift - lash, never under 0); `carried` parts move with it; `rides` (its bore, its guide, its
 spring and seat: what it runs in by design) are never swept against it; nor is the shaft. `face` a flat follower's
 face diameter; a roller follower's is the lobe's `roller=`. `spring` (a `mech.CompressionSpring`) and `installed`
@@ -52,6 +55,7 @@ angle. Identical followers are checked once, named together.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+from functools import cached_property
 
 from aicad.checks import Moved, Planar, short_name
 from aicad.core.declaration import mass
@@ -70,6 +74,7 @@ from aicad.kits.mech.camshaft import RAD, Cam, Camshaft, pitch_radius, pressure_
 from aicad.kits.mech.checks import LINKAGE_STEPS, _children, _leaves
 from aicad.kits.mech.kinds import ALL, LinkageKind, _Kind, _refuse
 from aicad.kits.mech.linkage import Linkage
+from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, still_making
 from aicad.kits.mech.slide import Exported, carrying, expand
 from aicad.kits.mech.spec import check_of
 from aicad.kits.mech.spring import CompressionSpring
@@ -158,6 +163,7 @@ class CamDrive(Exported, Settles):
     `rides` (its bearing caps, the head's bores) are never swept against it."""
 
     port_name = "cams"
+    nests = True
 
     def __init__(self, shaft, followers, *, axis, origin=(0, 0, 0), ratio=1.0, timing=0 * deg, by=None, range=None,
                  at=None, carried=(), rides=(), name: str = "cams"):
@@ -225,10 +231,11 @@ class CamDrive(Exported, Settles):
                                source=source)
         self.carried = expand(carried, "CamDrive carried", source)
         self.rides = expand(rides, "CamDrive rides", source)
-        owners = {id(p.owner) for p in (shaft, *(f.part for f in self.followers))}
-        if len(owners) != 1 or (by is not None and id(by.ground.owner) not in owners):
-            raise CamError("CamDrive: the shaft and every follower (and a linkage it is timed to) are direct children of "
-                           "one assembly, the one whose build() makes it", source=source)
+        self._frame = making("CamDrive", "shaft and followers", (shaft, *(f.part for f in self.followers)),
+                             lambda m: CamError(m, source=source))
+        if by is not None and by.frame is not self._frame:
+            raise CamError(f"CamDrive {name}: it and the linkage {by.name} it is timed to (by=) are made in one "
+                           f"assembly's build(), whose axes both move in", source=source)
         if by is not None:
             twice = next((d for d in by.timed if d.shaft is shaft), None)
             if twice is not None:
@@ -287,19 +294,54 @@ class CamDrive(Exported, Settles):
         z = lobe.z.value + lobe.width.value / 2
         return tuple(o + z * n for o, n in zip(self.origin, self.n))
 
+    @property
+    def frame(self):
+        """The assembly whose build() makes it (relations spec §5.5): its shaft and followers are parts at any depth
+        below it, and its axis and lines are in its axes."""
+        return self._frame
+
+    def _stood(self, f) -> tuple:
+        """`(point, axis)`: where follower `f`'s own origin stands at `at` (assembly axes, mm) and the axis its own +z
+        lies on (toward the cam: a name where one fits)."""
+        r, c = self._reach(f, self.at), self._centre(f)
+        point = tuple(a + r * d for a, d in zip(c, f.vector))
+        back = tuple(-d for d in f.vector)
+        named = next((k for k, v in AXIS_NAMES.items() if math.dist(v, back) < 1e-12), None)
+        return point, named if named is not None else back
+
     def place(self) -> None:
         """Place the shaft turned to its build angle (`.at(origin, turn=, axis=)`, its own x on the first follower's
         line at turn 0 of the lift curve) and each follower where it stands on its lobe (`.at(point, axis=)`, its own
-        +z toward the cam), in the assembly's build()."""
+        +z toward the cam), in the assembly's build(). A shaft or follower inside a sub-assembly is placed by that
+        sub-assembly's build(), where the drive stands it (checked when the drive is first used: `linkage-pose`):
+        `place()` refuses a drive with one."""
+        inside = nested(self.frame, (self.shaft, *(f.part for f in self.followers)))
+        if inside:
+            raise CamError(f"CamDrive {self.name}: place() places a shaft and followers that are {self.frame.path}'s "
+                           f"own children, and {inside[0].path} is inside {holder_child(self.frame, inside[0]).path}: "
+                           f"place it in {type(inside[0].owner).__name__}.build() where the drive stands it, and this "
+                           f"assembly's own with .at() in its build()", source=caller_source())
         o = self.origin
         turn = self.cam_turn() + self.reference
         self.shaft.at(o[0] * mm, o[1] * mm, o[2] * mm, turn=turn * deg, axis=self.axis_value)
         for f in self.followers:
-            r, c = self._reach(f, self.at), self._centre(f)
-            x, y, z = (a + r * d for a, d in zip(c, f.vector))
-            back = tuple(-d for d in f.vector)
-            named = next((k for k, v in AXIS_NAMES.items() if math.dist(v, back) < 1e-12), None)
-            f.part.at(x * mm, y * mm, z * mm, axis=named if named is not None else back)
+            (x, y, z), axis = self._stood(f)
+            f.part.at(x * mm, y * mm, z * mm, axis=axis)
+
+    @cached_property
+    def _placed(self) -> bool:
+        """True once its shaft and each follower inside a sub-assembly of its frame are checked to stand where
+        `place()` would stand them (`placed.check`, `linkage-pose`), when the motion is first used (`moves`), as
+        `Linkage._placed`."""
+        frame = self.frame
+        if nested(frame, (self.shaft,)):
+            turn = math.radians(self.cam_turn() + self.reference)
+            check_placed(self, self.shaft, frame_at(self.origin, self.u, self.v, self.n, turn), "shaft", self.source)
+        for f in self.followers:
+            if nested(frame, (f.part,)):
+                point, axis = self._stood(f)
+                check_placed(self, f.part, frame_at(point, *axis_frame(axis), 0.0), "follower", f.source)
+        return True
 
     @property
     def turning(self) -> tuple:
@@ -311,16 +353,18 @@ class CamDrive(Exported, Settles):
         return (*self.turning, *(p for f in self.followers for p in f.moving))
 
     def ported_parts(self) -> tuple:
-        """`Exported.ported_parts`: what it moves, and what it runs in (its `rides`, its followers'), a ride inside a
-        child (the head's guides and cam caps) as that child: a ride is never moved, only left out of the sweep, so it
-        may sit at any depth of the assembly holding the drive (#53)."""
+        """`Exported.ported_parts`: what it moves, and what it runs in (its `rides`, its followers'), each as the child
+        of its frame holding it (a follower in the head, the head's guides and cam caps: the head), at any depth (#53,
+        relations spec §5.5)."""
         rides = (*self.rides, *(p for f in self.followers for p in f.rides))
-        return tuple(dict.fromkeys((*self.moving, *(holder_child(self.frame, p) or p for p in rides))))
+        return tuple(dict.fromkeys(holder_child(self.frame, p) or p for p in (*self.moving, *rides)))
 
     def moves(self, angle: float) -> tuple:
         """`((part, Planar), ...)`: the shaft turned and every follower shifted from where they are built to drive
         angle `angle` (deg)."""
         frame = self.frame
+        if not still_making(frame):
+            self._placed  # read once: the nested shaft and followers checked
         turn = Planar(round(self.ratio * (angle - self.at), 12) + 0.0, (0.0, 0.0, 0.0), self.origin, self.n,
                       frame=frame)
         out = [(p, turn) for p in self.turning]

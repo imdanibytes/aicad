@@ -31,14 +31,22 @@ for the drive, so 3(links - 1) = 2 (pins + slides) + 1 (else `bad-linkage`, sayi
 loops will not close, or lock (two pins lined up: a toggle), is refused at the angle it happens. The range may run
 past a turn, (0, 720deg) or (-360deg, 360deg): an engine's crank through its four strokes; it must take in 0.
 
+**At any depth.** A linkage is made in an assembly's build(), its frame (`frame`): its plane, `origin` and motions are
+in that assembly's axes, and its links are parts at any depth below it (a rod and its piston in one sub-assembly, the
+crank beside it; else `bad-linkage`). A link inside a sub-assembly is placed by that sub-assembly's build(), where the
+solve stands it at `at` (`pose()`, `world()`): `place()` refuses a linkage with one, and when the linkage is first used
+(a sweep, a pose, an animation) each nested link is checked to stand there within 1e-6mm and 1e-6deg (`linkage-pose`,
+naming the link, how far off it stands and the `.at()` that places it in its own sub-assembly's axes). It exports as
+a motion port of its frame (`self.port("cycle", lk)`), each link as the child holding it.
+
 **Nested.** A linkage grounded on a link another linkage moves (a desk lamp's upper arm on the elbow block its lower
 arm carries): place the outer one first; the inner one's `place()` leaves its ground where it stands and places its
 other links on it, its plane moved with it, and `mech.turns_ok(self, [lower, upper])` sweeps the two together, the
 outer carrying the inner. Nothing else is needed: the inner's parts ride the outer's link through its ground.
 
 **Pins.** `LinkPin(name, a, pa, b, pb, *, d=None, bolt=None, ports=None)`: link `a`'s point `pa` turns on link `b`'s
-point `pb`. `bolt` the pin's own part, or a list (a direct child each: a shoulder bolt a side), moving with `a`; `turns` never sweeps it
-against `b` (their motion is a turn about the bolt's own axis), only against the other links. A part of `a`'s own, at
+point `pb`. `bolt` the pin's own part, or a list (a part each: a shoulder bolt a side), moving with `a`; `turns`
+never sweeps it against `b` (their motion is a turn about the bolt's own axis), only against the other links. A part of `a`'s own, at
 any depth, may be a bolt too: the bearing it turns in (a rod's big-end shells on the crank pin, a gudgeon pin in the
 rod's small end), which already moves with `a` and is only kept out of the sweep against `b`. `d` the pin's
 diameter, for `stands`' shear and bearing. `ports` (the two links' ports on the pin's axis) is checked by `pinned`.
@@ -72,6 +80,7 @@ from aicad.core.relations import below, holder_child
 from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, still_making
 from aicad.kits.mech.slide import Exported, expand
 
 CLOSE = 0.05  # mm: the pins meet at drive 0 within this (the frames as typed)
@@ -259,6 +268,7 @@ class Linkage(Exported):
     its bore). `name` labels its poses ("fold at 40deg")."""
 
     port_name = "linkage"
+    nests = True
 
     def __init__(self, ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None,
                  carried=None, rides=(), catches=(), slides=(), name: str = "linkage"):
@@ -285,9 +295,7 @@ class Linkage(Exported):
                 if not any(link is k for k in links):
                     links.append(link)
         self.links = tuple(links)
-        owners = {id(k.owner) for k in links}
-        if len(owners) != 1:
-            raise _bad("Linkage: every link is a direct child of one assembly, the one whose build() makes it", source)
+        self._frame = making("Linkage", "links", links, lambda m: _bad(m, source))
         n, p = len(links), len(pins) + len(slides)
         if 3 * (n - 1) != 2 * p + 1:
             had = f"{len(pins)} pin{'s' * (len(pins) != 1)}" + (
@@ -580,7 +588,17 @@ class Linkage(Exported):
         **Nested.** A ground already placed (a link another linkage has placed, as a lamp's upper arm is grounded on
         the elbow block its lower arm moves; or a part placed by `.at()`) stays where it is, and the other links are
         placed relative to it as built: the plane (`origin` and its axes: `world()`, `planar()`) is moved with the
-        ground from where the plane puts it to where it stands. Place the outer linkage first."""
+        ground from where the plane puts it to where it stands. Place the outer linkage first.
+
+        **At any depth.** A link inside a sub-assembly is placed by that sub-assembly's own build(), where the
+        linkage stands it (checked when the linkage is first used: `linkage-pose`): `place()` refuses a linkage with
+        one; place its links that are the assembly's own children with `.at()` (`pose()`, `world()`)."""
+        inside = nested(self.frame, [p for link in self.links for p in _link_parts(link)])
+        if inside:
+            raise _bad(f"Linkage {self.name}: place() places links that are {self.frame.path}'s own children, and "
+                       f"{inside[0].path} is inside {holder_child(self.frame, inside[0]).path}: place it in "
+                       f"{type(inside[0].owner).__name__}.build() where the linkage stands it (lk.pose(), lk.world()), "
+                       f"and this assembly's own links with .at() in its build()", caller_source())
         poses = self.solve(self.at)
         ground = self.ground.__dict__.get("_placement")
         owner = self.ground._owner
@@ -673,27 +691,39 @@ class Linkage(Exported):
         return _link_parts(link) + self._carried(link)
 
     def ported_parts(self) -> tuple:
-        """`Exported.ported_parts`: every link's members; those carried with the ground (a pin's bolts there: the
-        engine's oil pump housing the crank turns in), which never move, as the child holding them, at any depth of
-        the assembly (#53)."""
+        """`Exported.ported_parts`: every link's members, each as the child of its frame holding it, at any depth
+        (#53, relations spec §5.5): the moving and the still alike, so a linkage of nested links exports as a motion
+        port of the assembly that makes it."""
         frame = self.frame
-        out = []
-        for link in self.links:
-            out.extend(self.members(link) if link is not self.ground else
-                       (holder_child(frame, p) or p for p in self.members(link)))
-        return tuple(dict.fromkeys(out))
+        return tuple(dict.fromkeys(holder_child(frame, p) or p for link in self.links for p in self.members(link)))
 
     @property
     def frame(self):
-        return self.ground.owner
+        """The assembly whose build() makes it (relations spec §5.5): its links are parts at any depth below it, and
+        its plane and motions are in its axes. None for a linkage of unassigned parts (a solve alone)."""
+        return self._frame
 
     @property
     def span(self) -> Quantity:
         return Quantity(self.hi - self.lo, "angle")
 
+    @cached_property
+    def _placed(self) -> bool:
+        """True once each link inside a sub-assembly of its frame is checked to stand where the solve puts it at `at`
+        (`placed.check`, `linkage-pose`): when the motion is first used (`planar`), its frame's build() done, every
+        assembly down to the link placed. Derived state (a `cached_property`), as `_cache`."""
+        frame, poses = self.frame, self.solve(self.at)
+        for link in self.links:
+            u, v, f = poses[id(link)]
+            for part in nested(frame, _link_parts(link)):
+                check_placed(self, part, frame_at(self.world(u, v), self.u, self.v, self.n, f), "link", self.source)
+        return True
+
     def planar(self, link, angle) -> Planar:
         """`link`'s motion from where it is built (`at`) to drive `angle` (deg): a turn about the plane's origin's
         axis, then a shift, in the assembly's axes."""
+        if not still_making(self.frame):
+            self._placed  # read once: the nested links checked
         b = self.solve(self.at)[id(link)]
         p = self.solve(angle)[id(link)]
         turn = p[2] - b[2]

@@ -204,8 +204,9 @@ frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 
     yield from mech.ShaftLoads.of(self, self.input, train=self.train(), ratings=[R1],
                              bearings=[self.bearing_a, self.bearing_b]).checks()
 
-Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (child
-parts or sub-assemblies, built at drive 0 in their own frames) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
+Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (parts
+or sub-assemblies at any depth below the assembly whose build() makes it, built at drive 0 in their own frames; a
+nested one placed by its own sub-assembly where the solve stands it, checked: `linkage-pose`) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
 `slides=[mech.LinkSlide(name, a, pa, b, pb, along=)]`: a piston in its bore, a slider-crank) into closed loops
 with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed from 0 so it keeps
 to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them

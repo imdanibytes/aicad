@@ -11,7 +11,8 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GProp import GProp_GProps
 from OCP.BRepGProp import BRepGProp
 
-from aicad import Assembly, Box, Cylinder, Length, Part, build, check, deg, mm, relate, rest_points, rests
+from aicad import (M3, Assembly, Box, Cylinder, Holes, Length, Part, build, check, deg, drill, hole, mm, relate, rest_points,
+                   rests, xyz)
 from aicad.core.graph import ModelError
 from aicad.kernel.common import compound
 from aicad.kernel.evaluate import evaluate
@@ -123,6 +124,40 @@ def test_a_box_dropped_on_a_plate():
     assert sorted((round(x, 6), round(y, 6), round(z, 6)) for x, y, z in r.contacts) == [
         (-2, -1, 5), (-2, 9, 5), (8, -1, 5), (8, 9, 5)]
     assert subject.relations[0].kind == "rests" and subject.relations[0]._how == "rests()"
+
+
+def test_a_mesh_cast_finding_nothing_falls_to_the_exact_tier(monkeypatch):
+    """Where the mesh's cast finds nothing ahead (an edge crossing an edge between its vertices: here every cast
+    misses), the exact tier alone finds the contact before rests-no-contact is said."""
+    from aicad.kernel import rests as rests_module
+
+    monkeypatch.setattr(rests_module, "_cast", lambda *args: math.inf)
+
+    def make(self):
+        self.plate = Plate()
+        self.cube = Cube().at(0 * mm, 0 * mm, 20 * mm)
+        rests(self.cube, on=[self.plate.body.top])
+
+    built = evaluate(_subject(make))
+    gap, common = _touching(built, "cube", "plate")
+    assert 0 <= gap < TOUCH and common < 1e-3
+    assert abs(built.placed_by["cube"]["travel"]["value"] - 15.0) < 1e-3
+
+
+def test_contacts_keep_only_the_nearest_solutions():
+    """`_contacts` keeps the solutions at the least distance, each point on the support once."""
+    from aicad.kernel.faces import faces_of
+    from aicad.kernel.rests import _contacts
+
+    def make(self):
+        self.plate = Plate()
+        self.cube = Cube().at(0 * mm, 0 * mm, 20 * mm)
+        rests(self.cube, on=[self.plate.body.top])
+
+    built = evaluate(_subject(make))
+    cube, plate = _shape(built.children["cube"]), _shape(built.children["plate"])
+    got = _contacts(cube, faces_of(plate))
+    assert got.points and all(abs(p[2] - 5.0) < 1e-3 for p in got.points)
 
 
 def test_a_box_on_a_sloped_face_lands_on_its_lowest_corner():
@@ -333,3 +368,35 @@ def test_a_start_inside_its_supports_is_bad_relation():
     with pytest.raises(ModelError) as info:
         evaluate(_subject(make))
     assert info.value.code == "bad-relation" and "overlaps its supports at its start" in info.value.message
+
+
+class Pan(Part):
+    """A 40 x 40 x 4 pan, a Ø6 clearance hole through it at its centre."""
+
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 4 * mm)
+        self.hole = Holes(6 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+
+class Pin(Part):
+    def build(self):
+        self.body = Cylinder(1 * mm, 6 * mm)
+
+
+def test_a_rest_waits_for_a_matched_hole_drilled_into_its_support():
+    """A pin dropped through a pan's hole onto the plate under it lands in the hole a `drill()` makes in the plate
+    under the pan's, however the steps are written: the rest runs after the drill."""
+    from aicad.kernel.evaluate import _placement_order
+
+    def make(self):
+        self.plate = Plate()
+        self.pan = Pan().at(0 * mm, 0 * mm, 5 * mm)
+        self.pin = Pin().at(0 * mm, 0 * mm, 12 * mm)
+        rests(self.pin, on=[self.plate])  # written before the drill
+        drill(self.plate, "pocket", hole.clearance(M3), 3 * mm, under=self.pan.hole)
+
+    subject = _subject(make)
+    built = evaluate(subject)
+    kinds = [s[0] for s in _placement_order(subject)]
+    assert kinds.index("drill") < kinds.index("rest")
+    assert abs(built.placed_by["pin"]["travel"]["value"] - 10.0) < 1e-3  # onto the pocket's floor at z 2, not z 5

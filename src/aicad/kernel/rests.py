@@ -31,13 +31,11 @@ from dataclasses import dataclass
 
 import numpy as np
 from OCP.BRep import BRep_Tool
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp_Face
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeAnalysis import ShapeAnalysis_Surface
-from OCP.TopAbs import TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
@@ -47,6 +45,7 @@ from aicad.core.relations import end_part
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.kernel.common import compound, edge_faces
 from aicad.kernel.faces import faces_of
+from aicad.kernel.triangulate import face_triangles
 from aicad.tree import _q
 
 GAP = 1e-5  # mm: the gap the exact steps aim at (under TOUCH, never overlap)
@@ -56,8 +55,6 @@ BACK = 0.25  # mm: the exact tier starts this far short of the mesh's travel (it
 EDGE = 0.05  # mm: a contact this near a face's edge is at the edge
 SMOOTH = 0.9998  # two faces' normals' cosine at their shared edge, at least, for the edge not to count (~1deg)
 CHUNK = 2_000_000  # vertex-triangle pairs a cast reads at once
-DEFLECTION = 0.02  # mm: a mesh triangle's chord error asked of OCCT (as the mesh tier's, `measure.triangles`)
-ANGLE = 0.35  # rad: the most a curve turns between two of its mesh points
 LONGEST = 4.0  # mm: a mesh triangle's longest edge, at most, after quartering
 MOST = 400_000  # triangles: a side with more is solved on the exact tier alone
 NO_CONTACT = "rests-no-contact"
@@ -167,24 +164,11 @@ def _group_faces(built, rest, group) -> _Group:
 
 def _mesh(faces) -> tuple:
     """`(triangles (m, 3, 3), vertices (k, 3))` of `faces`, meshed on a copy (the model's shapes carry no
-    triangulation of ours) to `DEFLECTION`, each triangle longer than `LONGEST` quartered until none is (a flat face's
+    triangulation of ours) to `kernel.triangulate.DEFLECTION`, each triangle longer than `LONGEST` quartered until none is (a flat face's
     two triangles give a vertex every few mm to cast); `(None, None)` where OCCT cannot mesh one, or past `MOST`."""
-    try:
-        copy = BRepBuilderAPI_Copy(compound(list(faces)), False, False).Shape()
-        BRepMesh_IncrementalMesh(copy, DEFLECTION, False, ANGLE, True)
-    except Exception:  # builtin-ok: OCCT could not mesh it; the exact tier alone solves it
+    out = face_triangles(faces, MOST)  # `kernel.triangulate`: each face's triangles, outward
+    if out is None:
         return None, None
-    out = []
-    for face in faces_of(copy):
-        location = TopLoc_Location()
-        poly = BRep_Tool.Triangulation_s(face, location)
-        if poly is None or poly.NbTriangles() < 1:
-            return None, None
-        trsf = location.Transformation()
-        nodes = np.array([(p.X(), p.Y(), p.Z()) for p in (poly.Node(k).Transformed(trsf)
-                                                           for k in range(1, poly.NbNodes() + 1))])
-        corners = np.array([poly.Triangle(k).Get() for k in range(1, poly.NbTriangles() + 1)], dtype=np.int64) - 1
-        out.append(nodes[corners[:, ::-1] if face.Orientation() == TopAbs_REVERSED else corners])
     tris = np.concatenate(out)
     for _ in range(12):
         long = np.linalg.norm(np.roll(tris, -1, axis=1) - tris, axis=2).max(axis=1) > LONGEST
@@ -214,6 +198,7 @@ class _Solve:
         self.origin, self.axis, self.travel, self.rest, self.part = origin, axis, travel, rest, part
         self.tris, self.verts = _mesh(faces_of(shape))
         self.exact_calls = 0
+        self.touch, self.gap = TOUCH, GAP  # the exact tier's contact and aim (a rocker's finer, `solve`)
 
     # poses ---------------------------------------------------------------------------------------------------------
 
@@ -267,8 +252,9 @@ class _Solve:
         return d, cos
 
     def refine(self, theta: float, g: _Group, start: float | None) -> float | None:
-        """The travel at `theta` where the part touches `g` (gap under `TOUCH`, never overlapping), from `start` (the
-        mesh's travel; None: no mesh, from the start pose), else None (nothing touched within `travel`)."""
+        """The travel at `theta` where the part touches `g` (gap under `self.touch`, never overlapping), from `start`
+        (the mesh's travel; None: no mesh, or none it found, from the start pose), else None (nothing touched within
+        `travel`)."""
         t = (start - BACK) if start is not None else 0.0
         cap = (start + BACK) if start is not None else math.inf
         d, cos = self.exact(theta, t, g)
@@ -283,11 +269,11 @@ class _Solve:
             d, cos = self.exact(theta, t, g)
         hi = cap
         for _ in range(200):
-            if d <= TOUCH:
+            if d <= self.touch:
                 return t
             if t > self.travel + TOUCH:
                 return None
-            step = (d - GAP) / max(cos, 0.02)
+            step = (d - self.gap) / max(cos, 0.02)
             if start is None:  # no mesh to bound it: never past a thin support in one step
                 step = min(step, max(4 * d, 1.0))
             nt = t + step
@@ -302,13 +288,14 @@ class _Solve:
                 t, d, cos = nt, nd, ncos
                 if hi - t < 1e-6 and hi == cap:  # the mesh's bound reached clear (a thin support passed): go on
                     hi = cap = math.inf
-        return t if d <= TOUCH else None
+        return t if d <= self.touch else None
 
     def travel_at(self, theta: float, g: _Group, exact: bool) -> float | None:
-        """`g`'s travel at `theta`: the mesh's, or refined exactly."""
+        """`g`'s travel at `theta`: the mesh's, or refined exactly; where the mesh's cast finds nothing ahead (an edge
+        crossing an edge between its vertices), the exact tier's alone, from the start pose, before none is said."""
         m = self.mesh_travel(theta, g)
         if m is not None and math.isinf(m):
-            return None
+            return self.refine(theta, g, None)
         if not exact:
             return m
         return self.refine(theta, g, m)
@@ -331,11 +318,15 @@ class _Solve:
         theta = 0.0
         if self.tris is not None and all(g.tris is not None for g in self.groups):
             theta = self._secant(theta, False, 1e-6)
-        theta = self._secant(theta, True, 5e-6)
+        # the exact travels to a twentieth of TOUCH, so both groups' can be brought within TOUCH of each other: the
+        # part moved by the lesser touches one group and lies within TOUCH of the other, each with its contacts
+        self.touch, self.gap = TOUCH / 20, GAP / 20
+        theta = self._secant(theta, True, TOUCH / 4)
         t1, t2 = (self.travel_at(theta, g, True) for g in self.groups)
+        self.touch, self.gap = TOUCH, GAP
         if t1 is None or t2 is None or min(t1, t2) > self.travel + TOUCH:
             raise self._none()
-        if abs(t1 - t2) > 10 * TOUCH:  # turning about tilt never brings both groups to touch
+        if abs(t1 - t2) > TOUCH / 2:  # turning about tilt never brings both groups to touch
             first, second = (self.rest.groups[k] for k in ((0, 1) if t1 < t2 else (1, 0)))
             raise ModelError(f"rests(): {self.part.path} turned about its tilt axis touches "
                              f"{', '.join(str(e) for e in first)} but never {', '.join(str(e) for e in second)} "
@@ -353,7 +344,8 @@ class _Solve:
         return t
 
     def _secant(self, theta: float, exact: bool, tol: float) -> float:
-        """The turn at which the two groups' travels are equal, by the secant method from `theta`."""
+        """The turn at which the two groups' travels are equal, by the secant method from `theta`, kept inside a
+        bracket once two turns straddle the root (a step leaving it, or a flat one, bisects it)."""
         def f(th):
             a, b = (self.travel_at(th, g, exact) for g in self.groups)
             if a is None or b is None:
@@ -365,15 +357,39 @@ class _Solve:
             return x0
         x1 = theta + (1e-3 if exact else 1e-2)
         f1 = f(x1)
-        for _ in range(40):
-            if abs(f1) <= tol or f1 == f0:
+        below = above = None  # the nearest turns read with f < 0 and f > 0: a bracket once both are
+        for x, fx in ((x0, f0), (x1, f1)):
+            below, above = _bracket(below, above, x, fx)
+        for _ in range(60):
+            if abs(f1) <= tol:
                 break
-            x2 = x1 - f1 * (x1 - x0) / (f1 - f0)
-            x2 = max(min(x2, x1 + 0.5), x1 - 0.5)  # a step of at most ~30deg
-            x2 = max(min(x2, 1.5), -1.5)
+            x2 = None
+            if f1 != f0:
+                x2 = x1 - f1 * (x1 - x0) / (f1 - f0)
+                x2 = max(min(x2, x1 + 0.5), x1 - 0.5)  # a step of at most ~30deg
+                x2 = max(min(x2, 1.5), -1.5)
+            if below is not None and above is not None:
+                lo, hi = sorted((below[0], above[0]))
+                if hi - lo < 1e-12:
+                    break
+                if x2 is None or not lo < x2 < hi:
+                    x2 = (lo + hi) / 2
+            elif x2 is None:
+                break
             x0, f0 = x1, f1
             x1, f1 = x2, f(x2)
-        return x1 if abs(f1) <= abs(f0) else x0
+            below, above = _bracket(below, above, x1, f1)
+        best = min((p for p in ((x0, f0), (x1, f1), below, above) if p is not None), key=lambda p: abs(p[1]))
+        return best[0]
+
+
+def _bracket(below, above, x: float, fx: float) -> tuple:
+    """`(below, above)` with `(x, fx)` taken in: the turns read with f < 0 and f > 0 whose f is nearest 0."""
+    if fx < 0 and (below is None or fx > below[1]):
+        below = (x, fx)
+    elif fx > 0 and (above is None or fx < above[1]):
+        above = (x, fx)
+    return below, above
 
 
 def _dir_text(d) -> str:
@@ -444,9 +460,9 @@ def _contacts(placed, faces) -> Contacts:
     least = ext.Value()
     points = []
     for i in range(1, ext.NbSolution() + 1):
-        if ext.Value() > least + 2e-5:
-            continue
         q = ext.PointOnShape2(i)
+        if ext.PointOnShape1(i).Distance(q) > least + 2e-5:  # a solution farther than the least: not in contact
+            continue
         p = (q.X(), q.Y(), q.Z())
         if all(max(abs(a - b) for a, b in zip(p, o)) > 1e-3 for o in points):
             points.append(p)

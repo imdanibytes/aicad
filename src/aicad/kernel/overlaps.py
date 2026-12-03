@@ -13,10 +13,13 @@ its relation's kind explains (`RelationKind.explains_overlap`), its **zone** (wo
 - `thread`: a solid cylinder on the thread's axis of the major diameter's half plus `BAND`, over the engaged span
   plus a pitch each way and, in a tapped hole, over its whole bore from its mouth to its drilled depth (a plain shank
   in its tap drill);
-- `press`: an annulus about each shared round (`Related.rounds`), the smaller radius ± (the fit's most interference,
-  an ISO 286 pair's or a length's, else `PRESS`, plus `BAND`), over the round's span plus `BAND` each way;
+- `press`: an annulus about each shared round (`Related.rounds`), the smaller radius ± (half the fit's most
+  interference on the diameter, an ISO 286 pair's or a length's, else `PRESS`'s, plus `BAND`), over the round's span
+  plus `BAND` each way;
 - a kind that explains an overlap with no zone here (`seal`; a kit's: the wood kit's `drawbored` peg and `wedged`
-  wedges, the cnc kit's `collet`) explains the whole of it.
+  wedges, the cnc kit's `collet`) explains the whole of it, between its own two parts only: a relation of such a kind
+  whose end is an assembly explains no overlap of the parts below it (a zoned kind's zone is geometric, so a thread or
+  press related through an assembly still explains what lies in it).
 What is left over `MIN_VOLUME` is still a warning, naming the relation ("past what M6 in its tapped hole ...
 explains") and the features of each part that bound the leftover; its flags are still the two parts. A kind that
 explains nothing (`rests`, `turns`, ...) is read as any pair.
@@ -140,8 +143,10 @@ def _finding(built, a, b, shapes, related, more=()) -> "Diagnostic | float | Non
     zones, told = [], []
     for r in explaining:
         make = ZONES.get(r.kind)
-        if make is None:
-            return None  # a kind with no zone explains the whole overlap (a seal; a kit's: a peg, a wedge, a collet)
+        if make is None:  # a kind with no zone explains the whole overlap (a seal; a kit's: a peg, a wedge, a
+            if {id(r.a), id(r.b)} == {id(a.part), id(b.part)}:  # collet), of its own two parts only
+                return None
+            continue
         made = make(r)
         if made is not None:
             zones += made
@@ -216,13 +221,13 @@ def _thread_zone(r) -> list | None:
 
 
 def _press_zone(r) -> list | None:
-    """A press relation's zone (relations spec §5.1): an annulus about each shared round, the smaller radius ± (the
-    fit's most interference, else `PRESS`, plus `BAND`), over the round's span plus `BAND` each way; None for no
-    shared round."""
+    """A press relation's zone (relations spec §5.1): an annulus about each shared round, the smaller radius ± (half
+    the fit's most interference on the diameter, else half of `PRESS`, plus `BAND`), over the round's span plus `BAND`
+    each way; None for no shared round."""
     out = []
     for c in r.rounds:
         radius = min(c.ra, c.rb)
-        band = _interference(r.relation.fit, 2 * radius) + BAND
+        band = _interference(r.relation.fit, 2 * radius) / 2 + BAND  # a diameter's interference, half a side
         lo = c.lo - BAND
         start = tuple(p + lo * d for p, d in zip(c.point, c.axis))
         out.append(_tube(start, c.axis, max(radius - band, 0.0), radius + band, c.hi + BAND - lo))
@@ -270,17 +275,18 @@ def measured_by_checks(built, diagnostics: list, declared: list) -> list:
             out.append(d)
             continue
         related = related or _Related(built)
-        got = _again(built, x, y, mine, related)
+        got = _again(built, x, y, mine, related, d)
         if got is not None:
             out.append(got)
     return out
 
 
-def _again(built, x, y, mates, related) -> "Diagnostic | None":
-    """The finding of parts `x` and `y` read again with the thread relations `mates` (`threads_mate`s) declare."""
+def _again(built, x, y, mates, related, d) -> "Diagnostic | None":
+    """The finding of parts `x` and `y` read again with the thread relations `mates` (`threads_mate`s) declare; the
+    lint's own finding `d` where the two are not two bodies of the tree to read again."""
     nodes = [node for node, _ in built.bodies() if node.part is x or node.part is y]
     if len(nodes) != 2:
-        return None
+        return d
     more = []
     for m in mates:
         rel = Relation("thread", m.screw, m.nut)

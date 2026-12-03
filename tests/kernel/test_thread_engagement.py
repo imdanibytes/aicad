@@ -161,3 +161,27 @@ def test_fuzz_a_plug_warns_iff_engaged_under_its_least(raise_by, extra):
     assert bool(got) == (engaged < least - 1e-6), (above, depth, [d.message for d in got])
     if got:
         assert abs(got[0].measured.value - engaged) < 1e-6
+
+
+def test_a_nut_turned_over_reads_from_the_side_the_screw_enters():
+    """The same nut, 24.8..30 on a screw whose tip is at 30, up or turned over: its end flush with the far face warns,
+    asking for a pitch more either way up."""
+    def make(self, z=24.8, axis=None):
+        self.screw = Screw("ISO 4762 M6", 30 * mm).at(0 * mm, 0 * mm, 0 * mm)
+        self.nut = Nut("ISO 4032 M6").at(0 * mm, 0 * mm, z * mm, **({} if axis is None else {"axis": axis}))
+
+    for z, axis in ((24.8, None), (30.0, "-z")):
+        [d] = _found(lambda self: make(self, z, axis))
+        assert "its end stands 0.00mm past the nut's far face" in d.message or "stops 0.00mm short" in d.message, \
+            d.message
+        assert "a screw 1.0mm longer" in d.message, d.message
+    assert _found(lambda self: make(self, 15.0, "-z")) == []  # turned over, 9.8..15: its end 15mm past
+
+
+def test_a_screw_under_a_pitch_into_a_nut_warns():
+    def make(self):
+        self.screw = Screw("ISO 4762 M6", 30 * mm).at(0 * mm, 0 * mm, 0 * mm)
+        self.nut = Nut("ISO 4032 M6").at(0 * mm, 0 * mm, 29.5 * mm)
+
+    [d] = _found(make)
+    assert "engages 0.50mm of the nut's 5.20mm M6x1 thread" in d.message, d.message

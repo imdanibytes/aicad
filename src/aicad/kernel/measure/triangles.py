@@ -1,9 +1,9 @@
 """The mesh tier of a pair's distance (sweep speed, issue #29): between the boxes, which cost nothing and prove little,
 and OCCT's exact extrema, which prove everything and cost from 0.1s to 10s a reading.
 
-A unit's faces are triangulated once (`mesh_of`: `DEFLECTION` of chord, on a copy, so the model's own shapes carry no
-triangulation of ours) and its triangles put in a tree of spheres (`_Tree`: a sphere holds a rigid motion's image of
-itself, so the tree is built once and read at any pose). `closest` walks two trees at once, a pair of nodes dropped
+A unit's faces are triangulated once (`mesh_of`: `kernel.triangulate`'s `DEFLECTION` of chord, on a copy, so the model's
+own shapes carry no triangulation of ours) and its triangles put in a tree of spheres (`_Tree`: a sphere holds a
+rigid motion's image of itself, so the tree is built once and read at any pose). `closest` walks two trees at once, a pair of nodes dropped
 when its spheres lie farther apart than the nearest pair of points found so far, and reads the triangles left
 exactly (`tri_distance`). What it gives is a **lower bound** on the two units' distance: the triangles' distance less `SLACK` for each mesh (a triangle lies
 within its chord error of its face, and the face within as much of its triangles). Past `clear`, the pair is apart
@@ -13,17 +13,9 @@ not its closest).
 A unit with a face OCCT cannot triangulate, or with more triangles than `MOST`, has no mesh (None): its pairs are
 read as before."""
 import numpy as np
-from OCP.BRep import BRep_Tool
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.TopAbs import TopAbs_REVERSED
-from OCP.TopLoc import TopLoc_Location
 
-from aicad.kernel.common import compound
-from aicad.kernel.faces import faces_of
+from aicad.kernel.triangulate import face_triangles
 
-DEFLECTION = 0.02  # mm: a triangle's chord error asked of OCCT
-ANGLE = 0.35  # rad: the most a curve turns between two of its mesh points
 SLACK = 0.1  # mm: taken off a mesh's distances for its own error, five times the chord error asked (OCCT samples a
 # surface's deviation, never bounds it)
 MOST = 600_000  # triangles: a unit with more has no mesh
@@ -119,34 +111,10 @@ def mesh_of(unit) -> _Tree | None:
 
 
 def _meshed(faces: list) -> _Tree | None:
-    if not faces:
+    tris = face_triangles(faces, MOST)  # `kernel.triangulate`: each face's triangles, outward
+    if tris is None:
         return None
-    try:
-        copy = BRepBuilderAPI_Copy(compound(faces), False, False).Shape()  # new faces on the same surfaces
-        BRepMesh_IncrementalMesh(copy, DEFLECTION, False, ANGLE, True)
-        copies = faces_of(copy)
-    except Exception:  # builtin-ok: OCCT could not mesh it; the pair is read exactly, as before
-        return None
-    if len(copies) != len(faces):
-        return None
-    tris, index = [], []
-    total = 0
-    for i, face in enumerate(copies):
-        location = TopLoc_Location()
-        poly = BRep_Tool.Triangulation_s(face, location)
-        if poly is None or poly.NbTriangles() < 1:
-            return None
-        trsf = location.Transformation()
-        nodes = np.array([(p.X(), p.Y(), p.Z()) for p in (poly.Node(k).Transformed(trsf)
-                                                           for k in range(1, poly.NbNodes() + 1))])
-        corners = np.array([poly.Triangle(k).Get() for k in range(1, poly.NbTriangles() + 1)], dtype=np.int64) - 1
-        total += len(corners)
-        if total > MOST:
-            return None
-        if face.Orientation() == TopAbs_REVERSED:
-            corners = corners[:, ::-1]
-        tris.append(nodes[corners])
-        index.append(np.full(len(corners), i, dtype=np.int64))
+    index = [np.full(len(t), i, dtype=np.int64) for i, t in enumerate(tris)]
     return _Tree(*_squarer(np.concatenate(tris), np.concatenate(index)))
 
 

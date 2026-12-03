@@ -14,6 +14,7 @@ from OCP.GProp import GProp_GProps
 from aicad import Assembly, Box, Cylinder, Part, deg, mm, rests
 from aicad.kernel.common import compound
 from aicad.kernel.evaluate import evaluate
+from aicad.kernel.related import of_kind
 from aicad.kernel.rests import TOUCH
 
 
@@ -74,5 +75,7 @@ def test_a_rocker_on_two_round_posts_touches_both_at_its_tilt(x1, x2, h1, h2):
     for post in ("left", "right"):
         gap, common = _settled(built, "bar", (post,))
         assert 0 <= gap < TOUCH and common < 1e-3, (post, gap, common)
+    rested = of_kind(built, "rests")
+    assert len(rested) == 2 and all(r.contacts for r in rested)  # each support group has its contact points
     turn = built.placed_by["bar"]["turn"]["value"]
     assert abs(-turn - math.degrees(math.atan((h2 - h1) / (x2 - x1)))) < 1e-3

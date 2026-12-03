@@ -135,23 +135,31 @@ def _pressed(d: float, fit=None):
 def test_a_press_fit_pin_modelled_at_its_interference_is_explained():
     assert _interference("H7/p6", 10.0) == 0.024
     assert found(build(_pressed(10.024, "H7/p6"), profile=NONE)) == []
-    assert found(build(_pressed(10.2), profile=NONE)) == []  # no fit: 0.1mm, plus 0.05mm
+    assert found(build(_pressed(10.2), profile=NONE)) == []  # no fit: 0.1mm on the diameter, 0.05mm a side, plus 0.05mm
 
 
 def test_a_pin_0_5mm_oversize_warns_past_the_press_fit():
     [d] = found(build(_pressed(10.5, "H7/p6"), profile=NONE))
     assert "past what the press fit H7/p6 of pressed.pin and pressed.plate explains" in d.message, d.message
     assert "past it: pressed.plate.body, pressed.pin.body" in d.message, d.message
-    # the ring r 5.074..5.25 over the plate's 10mm
-    assert abs(d.measured.value - 3.14159 * (5.25 ** 2 - 5.074 ** 2) * 10) < 1.0, d.measured
+    # the ring r 5.062..5.25 over the plate's 10mm: H7/p6's 0.024mm on the diameter, 0.012mm a side, plus 0.05mm
+    assert abs(d.measured.value - 3.14159 * (5.25 ** 2 - 5.062 ** 2) * 10) < 1.0, d.measured
+
+
+def test_a_press_fits_band_is_half_its_diameters_interference_a_side():
+    """A 0.3mm interference on the diameter is 0.15mm a side: a pin 0.5mm oversize (0.25mm a side) still warns, one
+    0.3mm over is explained."""
+    assert len(found(build(_pressed(10.5, 0.3 * mm), profile=NONE))) == 1
+    assert found(build(_pressed(10.3, 0.3 * mm), profile=NONE)) == []
 
 
 def test_a_press_fit_given_as_a_length_widens_the_band():
-    assert found(build(_pressed(10.5, 0.3 * mm), profile=NONE)) == []
+    assert found(build(_pressed(10.5, 0.5 * mm), profile=NONE)) == []
 
 
 def _stub(engaged: float, mate: bool = False):
-    """A Stub's thread `engaged` mm into the block's tapped hole, with its `threads_mate` where `mate`."""
+    """A Stub's thread `engaged` mm into the block's tapped hole, the pair related `bonded` (a declared relation of a
+    kind that explains nothing, so no thread of the pair is found), with its `threads_mate` where `mate`."""
 
     def checks(self):
         yield threads_mate(self.stub.thread, self.block.taps)
@@ -160,6 +168,7 @@ def _stub(engaged: float, mate: bool = False):
         def build(self):
             self.block = Block()
             self.stub = Stub().at(0 * mm, 0 * mm, (12 + 8 - engaged) * mm, axis="-z")
+            relate(self.stub, self.block, "bonded")
 
     if mate:
         Stubbed.checks = checks
@@ -167,7 +176,7 @@ def _stub(engaged: float, mate: bool = False):
 
 
 def test_a_threads_mate_pair_is_read_again_less_its_threads_zone():
-    # engaged 0.5mm, under a pitch: not found, so the lint alone warns; the threads_mate's relation explains it
+    # engaged 0.5mm, its pair bonded: no thread found, so the lint alone warns; the threads_mate's relation explains it
     assert of_kind(evaluate(_stub(0.5)), "thread") == []
     [d] = found(build(_stub(0.5), profile=NONE))
     assert "past what" not in d.message
@@ -198,3 +207,63 @@ def test_a_cutter_in_its_spindles_collet_is_a_found_collet_relation():
     [r] = of_kind(evaluate(Head()), "collet")
     assert r.found and r.a.name == "cutter" and r.b.name == "spindle"
     assert found(build(Head(), profile=NONE)) == []
+
+
+class Gasket(Part):
+    """A 2mm ring, 20mm across, its bore 8mm."""
+
+    process = "none"
+
+    def build(self):
+        self.body = Cylinder(10 * mm, 2 * mm)
+        self.bore = Holes(8 * mm, at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+
+
+def test_a_seal_between_two_assemblies_explains_only_its_own_parts():
+    """A kind with no zone (a seal) explains the whole overlap of its own two parts; related through their
+    assemblies, it explains none of the parts below them."""
+    class Side(Assembly):
+        def build(self):
+            self.plate = Box_part()
+            self.gasket = Gasket().at(0 * mm, 0 * mm, 10 * mm)  # z 10..12, on its plate
+
+    class Other(Assembly):
+        def build(self):
+            self.plate = Box_part().at(0 * mm, 0 * mm, 11.5 * mm)
+
+    class Leaves(Assembly):
+        def build(self):
+            self.a = Side()
+            self.b = Other()
+            relate(self.a.gasket, self.b.plate, "seal")
+
+    class Wholes(Assembly):
+        def build(self):
+            self.a = Side()
+            self.b = Other()
+            relate(self.a, self.b, "seal")
+
+    assert found(build(Leaves(), profile=NONE)) == []  # the gasket 0.5mm into the plate above: its seal
+    [d] = found(build(Wholes(), profile=NONE))
+    assert "wholes.a.gasket and wholes.b.plate overlap" in d.message, d.message
+
+
+class Box_part(Part):
+    """A 20 x 20 x 10mm block."""
+
+    process = "none"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+
+def test_a_threads_mate_finding_with_no_two_bodies_to_read_again_is_kept():
+    """`measured_by_checks` keeps the lint's finding where its two parts are not two bodies of the tree (it cannot
+    read them again), never drops it."""
+    from aicad.diagnostics import WARNING, Diagnostic
+    from aicad.kernel.overlaps import CODE, measured_by_checks
+
+    built = evaluate(_stub(0.5, mate=True))
+    mate = threads_mate(built.part.stub.thread, built.part.block.taps)
+    d = Diagnostic(WARNING, CODE, "stubbed", "an overlap", flags=frozenset({built.part, built.part.stub}))
+    assert measured_by_checks(built, [d], [mate]) == [d]

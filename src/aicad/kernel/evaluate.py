@@ -426,11 +426,12 @@ def _placement_order(part: Part) -> list[Step]:
         kind, what = step
         if kind == "place":
             return after_frame(what._placement.ref)
-        if kind == "rest":  # after its own start, and after every part holding a support is placed (or rested)
-            start = [s for s in steps if s[0] == "place" and s[1] is what.part]
+        if kind == "rest":  # after its own start, and after every part holding a support is placed (or rested), cut
+            start = [s for s in steps if s[0] == "place" and s[1] is what.part]  # and drilled (a matched hole into it)
             held = {id(c): c for g in what.groups for c in [holder(end_part(e)) for e in g] if c is not None}
             return start + [placing[i] for i in held if i in placing] + [
-                s for c in held.values() for s in cuts_of.get(id(c), [])]
+                s for c in held.values() for s in cuts_of.get(id(c), [])] + [
+                s for s in drills if id(holder(s[1].target)) in held]
         if kind == "datum":
             return [s for base in what._bases() for s in after_frame(base)]
         if kind == "meeting":  # after both parts are placed; it reads their own bodies, never a cut's

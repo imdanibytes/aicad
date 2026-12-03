@@ -10,8 +10,8 @@ In order:
    which is user code that may measure; none outside a run, so a reader before the checks are declared, a lint, sees
    none).
 3. **Found** (§4.1): a threaded end coaxial in a tapped hole (or a nut) of its own thread, on another part, their
-   spans overlapping along the axis by more than a pitch; left out where a relation above already relates the
-   pair.
+   spans overlapping along the axis at all (by more than `ENGAGE_LEAST`: a thread barely in is the lint's to warn,
+   `kernel.thread_engagement`); left out where a relation above already relates the pair.
 4. **Each kit's finders** (`Kit(relation_finders=...)`, §4.3), in the kits' load order, a pair related before
    left out.
 
@@ -24,12 +24,17 @@ Threaded ends (§4.1): a part with the trait `threaded` (an `aicad.fastener` `Sc
 or not, along its own z over its `thread_span()`), any other part's `Thread` feature (a plug, a stud's end, a spark
 plug). Tapped ends: a
 tapped `Holes` instance (its thread `thread_spec`, else its bolt's), over `thread_length`, else its depth, else the
-material it runs through; a part with the trait `nut` (a `Nut`: its own z over its `thread_span()`, the end its
-`thread_end()`, a modelled nut's tapped bore). Found when one thread (`thread.mate_fault` finds no fault), coaxial (both ends of the threaded span within
-`COAXIAL` of the tapped axis, the axes parallel within `PARALLEL`), and the spans overlap by more than one pitch; the
-engaged span is the overlap, clipped to the tapped length."""
+material it runs through (from a counterbore's floor, across a cross hole: `_Finder._length`); a part with the trait
+`nut` (a `Nut`: its own z over its `thread_span()`, the end its `thread_end()`, a modelled nut's tapped bore), entered
+from the side the threaded end comes from (an open nut either way up, a cap nut only at its bearing face). Found when
+one thread (`thread.mate_fault` finds no fault), coaxial (both ends of the threaded span within `COAXIAL` of the
+tapped axis, the axes parallel within `PARALLEL`), and the spans overlap by more than `ENGAGE_LEAST`; the engaged span
+is the overlap, clipped to the tapped length. Each threaded end is read against its thread's tapped ends at once
+(`_Near`, numpy), so a tree of hundreds of screws costs milliseconds."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+import numpy as np
 
 from aicad.checks import ThreadsMate
 from aicad.core.features import Holes
@@ -55,6 +60,8 @@ from aicad.traits import has
 COAXIAL = 0.2  # mm: a threaded end's span off a tapped hole's axis, at most (screw_fits' own, `connections.COAXIAL`)
 PARALLEL = 0.999  # their axes' cosine, at least (`connections.PARALLEL`)
 ROUND_TOL = 0.5  # mm: two rounds whose radii differ by at most this are one shared round (`connections.SLIDE`)
+ANGLES = 6  # rays about a through tapped hole that measure the material it runs through (`_Finder._length`)
+ENGAGE_LEAST = 1e-3  # mm: a threaded end overlapping a tapped one along their axis by more than this is engaged
 ROUND_KINDS = ("press", "turns", "slides")  # the kinds whose resolved relation carries its shared rounds
 
 
@@ -132,7 +139,14 @@ def relations(built) -> list:
     is found and what the kits find are made once per build (kept on the `Built`; `kernel.units.fresh()` reads
     afresh); the relations the checks declare are this run's (`kernel.measure.declared_of`: a run reads every part's
     checks() before it measures them; none outside a run), each made once, and a found relation of a pair they
-    declare is left out."""
+    declare is left out. A node of a tree already read (a sub-assembly's, `screwed` per pair in
+    the build order) reads its root's, those between two parts below it."""
+    root = vars(built).get("_relation_root")
+    if root is not None and not fresh():
+        inside = vars(built).get("_relation_parts")
+        if inside is None:
+            inside = vars(built)["_relation_parts"] = {id(n.part) for n in walk(built)}
+        return [r for r in relations(root) if id(r.a) in inside and id(r.b) in inside]
     finder = _finder(built)
     declared, found = finder.made()
     checked = finder.checked()
@@ -147,6 +161,9 @@ def _finder(built) -> "_Finder":
     finder = vars(built).get("_relation_finder")
     if finder is None or fresh():
         finder = vars(built)["_relation_finder"] = _Finder(built)
+        for node in walk(built):  # its nodes read this tree's relations, filtered (`relations`)
+            if node is not built:
+                vars(node)["_relation_root"] = built
     return finder
 
 
@@ -218,14 +235,28 @@ class _End:
     modelled: bool = False
     local: object = None
     owner: object = None  # a tapped hole's Holes
+    nut: str | None = None  # a nut's end: "cap" (open at its bearing face only), else "open" (enters either way up)
 
     @property
     def part(self):
         return self.node.part
 
 
+def _given(h) -> float | None:
+    """A tapped `Holes`' thread length from its mouth as it states it (mm): its `thread_length`, else its depth (its
+    own, else its spec's segments'); None for a hole through the material it starts in."""
+    if h.spec.thread_length is not None:
+        return float(h.spec.thread_length.value)
+    return None if h.depth is None else float(h.depth)
+
+
 def _key(spec) -> tuple:
     return round(spec.major_d.value, 3), round(spec.pitch.value, 4)
+
+
+def _turned(f: _End) -> _End:
+    """A nut's end entered from its other face: its mouth at its far end, its axis turned over."""
+    return replace(f, point=tuple(p + f.hi * d for p, d in zip(f.point, f.axis)), axis=tuple(-d for d in f.axis))
 
 
 def _direction(node, d) -> tuple:
@@ -242,7 +273,8 @@ class _Finder:
             if node.part.kind != "tool":
                 self.nodes.setdefault(id(node.part), node)
         self._threaded: list | None = None
-        self._tapped: dict | None = None
+        self._tapped: dict = {}  # key -> its tapped ends (`tapped`)
+        self._tapped_keys: set = set()  # the keys `_tapped` holds whole
         self._rays: dict = {}
         self._made: tuple | None = None
         self._checked: dict = {}  # id(a threads_mate) -> (it, its Related)
@@ -281,52 +313,64 @@ class _Finder:
         return self._threaded
 
     def tapped(self, keys: set) -> dict:
-        """Every tapped end of the tree of a thread in `keys` (`_key`), by key: tapped `Holes` instances and nuts."""
-        if self._tapped is None:
-            out: dict = {}
-            for node in self.nodes.values():
-                part = node.part
-                if node.body is None:
+        """Every tapped end of the tree of a thread in `keys` (`_key`), by key: tapped `Holes` instances and nuts.
+        Each key's ends are found once, on the first call that asks for it (a declared relation's keys first, the
+        found search's after: each key whole)."""
+        missing = set(keys) - self._tapped_keys
+        if missing:
+            for key, ends in self._tapped_of(missing).items():
+                self._tapped.setdefault(key, []).extend(ends)
+            self._tapped_keys |= missing
+        return {k: self._tapped[k] for k in keys if k in self._tapped}
+
+    def _tapped_of(self, keys: set) -> dict:
+        out: dict = {}
+        for node in self.nodes.values():
+            part = node.part
+            if node.body is None:
+                continue
+            if has(part, "nut"):
+                try:
+                    spec = part.thread_spec()
+                except AicadError:  # no thread aicad names
                     continue
-                if has(part, "nut"):
-                    try:
-                        spec = part.thread_spec()
-                    except AicadError:  # no thread aicad names
-                        continue
-                    if spec is None or _key(spec) not in keys:
-                        continue
-                    end = part.thread_end()
-                    lo, hi = part.thread_span()
+                if spec is None or _key(spec) not in keys:
+                    continue
+                end = part.thread_end()
+                lo, hi = part.thread_span()
+                out.setdefault(_key(spec), []).append(_End(
+                    node, end, spec, node.to_world((0.0, 0.0, lo)), _direction(node, (0.0, 0.0, 1.0)), 0.0,
+                    hi - lo, hole=(end, None, 0) if isinstance(end, Holes) else None,
+                    nut="cap" if part.spec.style == "cap" else "open"))  # a `nut` is a fastener Nut
+                continue
+            for h in part.features:
+                if not isinstance(h, Holes) or h.spec is None or h.spec.purpose != "tapped":
+                    continue
+                try:
+                    spec = h.spec.thread_spec if h.spec.thread_spec is not None else thread_of(h.spec.item)
+                except AicadError:  # a tapped hole with no thread aicad can name: no relation
+                    continue
+                if _key(spec) not in keys:
+                    continue
+                try:
+                    axes = hole_axes(node, h)
+                except ModelError:  # not drilled in this build (a hand-built tree)
+                    continue
+                given = _given(h)
+                for ax in axes:
+                    point, direction, _ = _world(node, ax)
+                    end = h if ax.index is None else FeatureInstance(h, ax.index)
                     out.setdefault(_key(spec), []).append(_End(
-                        node, end, spec, node.to_world((0.0, 0.0, lo)), _direction(node, (0.0, 0.0, 1.0)), 0.0,
-                        hi - lo, hole=(end, None, 0) if isinstance(end, Holes) else None))
-                    continue
-                for h in part.features:
-                    if not isinstance(h, Holes) or h.spec is None or h.spec.purpose != "tapped":
-                        continue
-                    try:
-                        spec = h.spec.thread_spec if h.spec.thread_spec is not None else thread_of(h.spec.item)
-                    except AicadError:  # a tapped hole with no thread aicad can name: no relation
-                        continue
-                    if _key(spec) not in keys:
-                        continue
-                    try:
-                        axes = hole_axes(node, h)
-                    except ModelError:  # not drilled in this build (a hand-built tree)
-                        continue
-                    given = h.spec.thread_length.value if h.spec.thread_length is not None else h.depth
-                    for ax in axes:
-                        point, direction, _ = _world(node, ax)
-                        end = h if ax.index is None else FeatureInstance(h, ax.index)
-                        out.setdefault(_key(spec), []).append(_End(
-                            node, end, spec, point, _unit(direction), 0.0, None if given is None else float(given),
-                            hole=(h, ax.index, ax.number), local=ax, owner=h))
-            self._tapped = out
-        return self._tapped
+                        node, end, spec, point, _unit(direction), 0.0, given,
+                        hole=(h, ax.index, ax.number), local=ax, owner=h))
+        return out
 
     def _length(self, f: _End) -> float:
-        """A tapped end's length from its mouth (mm): as given, else the material its hole runs through (a ray beside
-        the hole, just past its thread's major diameter, through its part's body as modelled), else inf."""
+        """A tapped end's length from its mouth (mm): as the hole states it (`_given`: its thread length, else its
+        depth), else, for a hole through the material it starts in, that material's run along it: rays beside the
+        hole, just past its thread's major diameter at `ANGLES` turns about it, through its part's body as modelled,
+        the material they cross together from the mouth (a cross hole one ray meets is bridged by the others); a mouth
+        sunk more than a pitch below the drilled face (a counterbore) moves the end's `point` down to it; else inf."""
         if f.hi is not None:
             return f.hi
         f.hi = math.inf
@@ -336,21 +380,40 @@ class _Finder:
         rays = self._rays.get(id(f.node))
         if rays is None:
             rays = self._rays[id(f.node)] = Rays(f.node.local_body.shape)
-        lead = 1.0  # from just outside the mouth: its first crossing the mouth's face, its second the far side
-        hits = rays.params(ax.at(-lead, f.spec.major_d.value / 2 + 0.2), ax.direction)
-        if len(hits) >= 2:
-            f.hi = hits[1] - lead
+        lead = 1.0  # from just outside the mouth
+        runs = []
+        for k in range(ANGLES):
+            hits = rays.params(ax.at(-lead, f.spec.major_d.value / 2 + 0.2, 2 * math.pi * k / ANGLES), ax.direction)
+            runs += [(hits[i] - lead, hits[i + 1] - lead) for i in range(0, len(hits) - 1, 2)]
+        if not runs:
+            return f.hi
+        runs.sort()
+        lo, hi = runs[0]
+        for a, b in runs[1:]:
+            if a > hi + 1e-6:
+                break  # past the material the hole starts in: a through hole stops there
+            hi = max(hi, b)
+        if lo > f.spec.pitch.value:  # its thread starts below a counterbore: the mouth there
+            f.point = tuple(p + lo * d for p, d in zip(f.point, f.axis))
+            hi -= lo
+        f.hi = hi
         return f.hi
 
     # matching ------------------------------------------------------------------------------------------------------
 
     def engaged(self, m: _End, f: _End, least: float | None) -> Engaged | None:
         """`m` (threaded) in `f` (tapped), resolved: one thread, coaxial, their spans overlapping by more than
-        `least` (mm; None: any overlap, or none, for a declared pair); else None."""
+        `least` (mm; None: any overlap, or none, for a declared pair); else None. A nut is entered from the side `m`
+        comes from (its far end along `m`'s axis, the way its thread runs to its tip, is its far face): an open nut
+        either way up, a cap nut only at its open end (else None)."""
         if m.part is f.part or mate_fault(m.spec, f.spec) is not None:
             return None
         if abs(_dot(m.axis, f.axis)) < PARALLEL:
             return None
+        if f.nut is not None and _dot(m.axis, f.axis) < 0.0:
+            if f.nut == "cap":
+                return None  # into a cap nut's dome: its thread is open at its bearing face only
+            f = _turned(f)
         p0 = m.point if m.lo == 0.0 else tuple(p + m.lo * d for p, d in zip(m.point, m.axis))
         p1 = tuple(p + m.hi * d for p, d in zip(m.point, m.axis))
         if max(_off(f.point, f.axis, p0), _off(f.point, f.axis, p1)) > COAXIAL + 1e-9:
@@ -358,22 +421,31 @@ class _Finder:
         s0, s1 = sorted((_dot(_sub(p0, f.point), f.axis), _dot(_sub(p1, f.point), f.axis)))
         if least is not None and (s1 <= 0.0 or s0 >= (f.hi if f.hi is not None else math.inf)):
             return None  # not reaching the mouth, or past a given length: no ray needed
+        mouth = f.point
         length = self._length(f)
+        if f.point is not mouth:  # the mouth moved down a counterbore: the spans read from there
+            s0, s1 = sorted((_dot(_sub(p0, f.point), f.axis), _dot(_sub(p1, f.point), f.axis)))
         lo, hi = max(s0, 0.0), min(s1, length)
         if least is not None and hi - lo <= least:
             return None
         return Engaged(f.point, f.axis, f.spec, lo, max(hi, lo), length, f.hole, m.end, m.modelled, s1)
 
     def found_threads(self) -> list:
-        """The found thread relations (§4.1), each `(Relation, Engaged, threaded _End, tapped _End)`."""
+        """The found thread relations (§4.1), each `(Relation, Engaged, threaded _End, tapped _End)`. Each threaded
+        end is read against its key's tapped ends at once (`_near`: numpy, the parallel, coaxial ones whose span
+        meets its own), only those few matched exactly (`engaged`)."""
         males = self.threaded()
         if not males:
             return []
         females = self.tapped({_key(m.spec) for m in males})
+        near = {key: _Near(ends) for key, ends in females.items()}
         out = []
         for m in males:
-            for f in females.get(_key(m.spec), ()):
-                got = self.engaged(m, f, m.spec.pitch.value)
+            got_near = near.get(_key(m.spec))
+            if got_near is None:
+                continue
+            for f in got_near.of(m):
+                got = self.engaged(m, f, ENGAGE_LEAST)
                 if got is None:
                     continue
                 r = Relation("thread", m.end, f.end, found=True)
@@ -463,6 +535,33 @@ class _Finder:
                 if kept[1] is not None and _pair(kept[1]) not in declared:
                     out.append(kept[1])
         return out
+
+
+class _Near:
+    """One thread key's tapped ends as arrays, to find the few a threaded end may be engaged in at once: parallel,
+    both ends of its span within `COAXIAL` (and a margin) of the tapped axis, its span reaching the mouth and not
+    past a stated length. A superset of what `engaged` keeps: it decides."""
+
+    def __init__(self, ends: list):
+        self.ends = ends
+        self.point = np.array([f.point for f in ends], dtype=float)
+        self.axis = np.array([f.axis for f in ends], dtype=float)
+        self.hi = np.array([math.inf if f.hi is None else f.hi for f in ends], dtype=float)
+
+    def of(self, m: _End) -> list:
+        p0 = np.array(m.point) + m.lo * np.array(m.axis)
+        p1 = np.array(m.point) + m.hi * np.array(m.axis)
+        keep = np.abs(self.axis @ np.array(m.axis)) >= PARALLEL - 1e-9
+        s = []
+        for p in (p0, p1):
+            v = p - self.point
+            t = np.einsum("ij,ij->i", v, self.axis)
+            off = np.linalg.norm(v - t[:, None] * self.axis, axis=1)
+            keep &= off <= COAXIAL + 1e-3
+            s.append(t)
+        s0, s1 = np.minimum(*s), np.maximum(*s)
+        keep &= (s1 > -1e-6) & (s0 < self.hi + 1e-6)  # a nut either way up: [0, hi] along its own axis
+        return [self.ends[i] for i in np.flatnonzero(keep)]
 
 
 def _names(end, e: _End) -> bool:

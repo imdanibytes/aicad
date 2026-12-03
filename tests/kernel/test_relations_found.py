@@ -297,3 +297,106 @@ def test_a_through_tapped_hole_is_as_long_as_its_material():
 
     [r] = _threads(_assembly(build))
     assert abs(r.thread.tapped - 20.0) < 1e-6 and abs(r.thread.end - 20.0) < 1e-6
+
+
+class TwoSizes(Part):
+    """A 12mm block, an M6 hole at x = -10 and an M5 at x = 10, each tapped 10mm deep in its top."""
+
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 12 * mm)
+        self.m6 = Holes(hole.tapped(M6), 10 * mm, at=[xyz(x=-10 * mm, y=0 * mm)]).through(self.body.top)
+        self.m5 = Holes(hole.tapped(thread.metric("M5")), 10 * mm, at=[xyz(x=10 * mm, y=0 * mm)]).through(
+            self.body.top)
+
+
+def test_a_declared_thread_read_first_keeps_the_found_ones_of_other_sizes():
+    """Resolving a declared M6 relation reads the M6 tapped ends only: the M5 screw's found relation still is."""
+    def build(self):
+        self.block = TwoSizes()
+        self.a = Screw("ISO 4762 M6", 10 * mm).at(-10 * mm, 0 * mm, 14 * mm, axis="-z")
+        self.b = Screw("ISO 4762 M5", 10 * mm).at(10 * mm, 0 * mm, 14 * mm, axis="-z")
+        relate(self.a, self.block, "thread")
+
+    built = _assembly(build)
+    got = {(r.a.name, r.found, r.thread is not None) for r in _threads(built)}
+    assert got == {("a", False, True), ("b", True, True)}
+
+
+def _flipped(z: float, axis: str | None, style: str = "ISO 4032 M6"):
+    def build(self):
+        self.screw = Screw("ISO 4762 M6", 30 * mm).at(0 * mm, 0 * mm, 0 * mm)  # its tip at z = 30, along +z
+        self.nut = Nut(style).at(0 * mm, 0 * mm, z * mm, **({} if axis is None else {"axis": axis}))
+
+    return _threads(_assembly(build))
+
+
+def test_a_nut_turned_over_is_entered_from_the_screws_side():
+    """A hex nut either way up: its mouth the face the screw comes in by, its far face the other (the same nut 25..30.2
+    up or turned over reads the same); a cap nut only by its open end."""
+    for z, axis in ((25.0, None), (30.2, "-z")):
+        [r] = _flipped(z, axis)
+        e = r.thread
+        assert abs(e.point[2] - 25.0) < 1e-6 and e.axis[2] > 0.999, (z, axis, e.point, e.axis)
+        assert abs(e.tapped - 5.2) < 1e-6 and abs(e.reach - 5.0) < 1e-6 and abs(e.length - 5.0) < 1e-6
+    assert len(_flipped(20.0, None, "DIN 1587 M6")) == 1  # a cap nut open to the screw (its bearing face at 20)
+    assert _flipped(36.0, "-z", "DIN 1587 M6") == []  # its dome toward the screw: no thread entered
+
+
+def test_a_screw_a_fraction_of_a_pitch_into_a_nut_is_found_one_touching_it_is_not():
+    def make(z):
+        def build(self):
+            self.screw = Screw("ISO 4762 M6", 30 * mm).at(0 * mm, 0 * mm, 0 * mm)
+            self.nut = Nut("ISO 4032 M6").at(0 * mm, 0 * mm, z * mm)
+        return _threads(_assembly(build))
+
+    [r] = make(29.5)  # its tip 0.5mm into the nut: under a pitch
+    assert abs(r.thread.length - 0.5) < 1e-6
+    assert make(30.0) == []  # its tip on the nut's face: nothing engaged
+
+
+class Counterbored(Part):
+    """A 20mm block tapped M6 through from its top (z = 20), a 12mm counterbore 6mm deep over its mouth, and an 8mm
+    cross hole along x at z = 10 through the thread."""
+
+    process = "cnc"
+    material = "steel"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 20 * mm)
+        self.tapped = Holes(hole.tapped(M6)).through(self.body.top)
+        self.cb = Holes(12 * mm, 6 * mm).through(self.body.top)
+        self.cross = Holes(3 * mm, at=[xyz(y=0 * mm, z=10 * mm)]).through(self.body.face("+x"))
+
+
+def test_a_through_tapped_length_from_a_counterbore_across_a_cross_hole():
+    """The tapped length runs from the counterbore's floor to the far face, a cross hole through the thread bridged."""
+    def build(self):
+        self.block = Counterbored()
+        self.screw = Screw("ISO 4762 M6", 30 * mm).at(0 * mm, 0 * mm, 22 * mm, axis="-z")
+
+    [r] = _threads(_assembly(build))
+    e = r.thread
+    assert abs(e.point[2] - 14.0) < 1e-6 and abs(e.tapped - 14.0) < 1e-6, (e.point, e.tapped)
+
+
+def test_a_sub_assemblys_relations_are_its_roots_below_it():
+    """A sub-assembly's node reads the root's relations, those between two parts below it, found once."""
+    class Inner(Assembly):
+        def build(self):
+            self.block = Block()
+            self.screw = _screw(-5)
+
+    def build(self):
+        self.inner = Inner()
+        self.other = Block().at(0 * mm, 50 * mm, 0 * mm)
+        self.loose = Screw("ISO 4762 M6", 16 * mm).at(5 * mm, 50 * mm, 12 * mm, axis="-z")
+
+    built = _assembly(build)
+    root = relations(built)
+    inner = built.children["inner"]
+    mine = relations(inner)
+    assert len(root) == 2 and len(mine) == 1 and mine[0] in root
+    assert "_relation_finder" not in vars(inner)  # never found again

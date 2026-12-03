@@ -120,8 +120,11 @@ A **threaded end** is any of:
 
 A **thread relation is found** between a threaded end and a tapped `Holes` instance (or a nut's bore) of another part
 when they are the same thread (designation, pitch, hand) and coaxial within 0.2mm (`screw_fits`' tolerance), and
-their spans overlap along the axis by more than one pitch. The engaged span is that overlap, clipped to the tapped
-length (`thread_length`, else the hole's depth). A same-axis pair of *different* threads is not a relation: its
+their spans overlap along the axis at all (more than 1e-3mm: a thread a fraction of a pitch in is a relation, which
+`thread-engagement` then warns of; a screw only touching a nut's face is none). A nut is entered from the side the
+threaded end comes from (a hex nut either way up; a cap nut only at its open end). The engaged span is that overlap,
+clipped to the tapped length (`thread_length`, else the hole's depth, else the material a through hole runs through,
+from a counterbore's floor and across a cross hole). A same-axis pair of *different* threads is not a relation: its
 overlap stays a `parts-overlap` warning, whose message then names the mismatch.
 
 This replaces `kernel/envelope.py:_thread_pair` (modelled `Thread` against tapped `Holes` only) as the one place a
@@ -149,8 +152,10 @@ are made, and both markers go.
 For a pair with a relation whose kind explains an overlap, the lint reads the common volume less the kind's **zone**:
 - `thread`: a solid cylinder on the thread's axis, of radius the major diameter's half plus 0.05mm, over the engaged
   span plus one pitch each way (the shank in its tap drill; a plain shank past the thread is still in the bore);
-- `press`: an annulus about each shared round, the round's radius ± (the fit's interference, else 0.1mm, plus
-  0.05mm), over the round's span.
+- `press`: an annulus about each shared round, the round's radius ± (half the fit's interference on the diameter,
+  else half of 0.1mm, plus 0.05mm), over the round's span;
+- a kind with no zone (`seal`; a kit's: a drawbored peg, a wedge, a collet) explains the whole overlap of its own
+  two parts only: related through an assembly, it explains none of the parts below.
 
 What is left over `MIN_VOLUME` is still a `parts-overlap`, its message naming the relation ("past what M10 in its
 tapped hole explains"). A pair with a relation of a kind that explains nothing (`rests`, `turns`, ...) is read as

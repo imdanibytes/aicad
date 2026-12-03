@@ -28,8 +28,9 @@ class ValveSet(Assembly):
         top = -(BUCKET_CROWN + RETAINER_TOP)
         self.retainer = Retainer().at(0 * mm, 0 * mm, top * mm)
         self.collets = [Collet().at(0 * mm, 0 * mm, top * mm, turn=t * deg) for t in (0, 180)]
-        # each half settled onto the stem's groove from its own side: it comes off outwards, radially (#76.1)
-        for collet, along in zip(self.collets, ("-x", "+x")):
+        # each half settled onto the stem's groove from its own side: it comes off outwards, radially (#76.1); the
+        # unturned half lies on +y (its centroid's y > 0), so it settled along -y, the turned one along +y
+        for collet, along in zip(self.collets, ("-y", "+y")):
             relate(collet, self.valve, "rests", along=along)
         self.port("face", self.bucket.face)
 

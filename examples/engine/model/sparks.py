@@ -2,8 +2,8 @@
 
 - each spark plug's reach against the head: its end flush with the chamber's roof at the ridge (neither proud, a hot
   spot, nor sunk, a pocket the flame must leave); the head's thread's strip strength under the plug's preload and
-  the peak firing pressure on its end. Its thread in the head's is a found thread relation (the plug is `threaded`),
-  its engagement the `thread-engagement` lint's;
+  the peak firing pressure on its end; its shell's whole thread engaged in the head's (stronger than the
+  `thread-engagement` lint's 1·d, which reads the plug's found thread relation too);
 - each plug's electrodes in its chamber: the spark gap under the roof, the ground strap's foot clear of the piston's
   crown at TDC, and the electrodes clear of every valve's face over the four-stroke cycle (each valve's lift from its
   cam drive at every crank angle sampled, as `model/top_end.py` reads the valves against the pistons);
@@ -58,7 +58,12 @@ def spark_checks(engine):
 
 
 def plug_threads(engine):
-    engaged = min(PLUG_BOSS, ROW.reach - ROW.gasket)  # the shell's thread in the head's (thread-engagement's)
+    engaged = min(PLUG_BOSS, ROW.reach - ROW.gasket)
+    yield check("spark plugs' threads all engaged", engaged >= ROW.reach - ROW.gasket - 1e-6,
+                measured=f"{engaged:.2f}mm of the shell's {ROW.reach - ROW.gasket:.2f} in the head's "
+                         f"{PLUG_BOSS:.2f}mm thread ({ROW.thread})",
+                expected=f"the shell's whole thread (its {ROW.reach:g}mm reach less the {ROW.gasket:g}mm crushed "
+                         f"gasket) in the head's thread: {PLUG_SOURCE.title}")
     end = PLUG_SEAT_Z + ROW.gasket - ROW.reach
     ridge = HEAD_Z + ROOF_H
     yield check("spark plugs' ends flush with the roof", abs(end - ridge) <= FLUSH,

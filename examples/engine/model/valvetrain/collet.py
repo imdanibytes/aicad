@@ -1,6 +1,6 @@
 """A valve collet (a split cone, one of a pair): a half ring whose bore sits in the stem's groove and whose cone the
-retainer wedges onto it. Bought. Its own axes: the stem's along z, its top at z 0, the half on +x (the pair's other
-turned 180deg)."""
+retainer wedges onto it. Bought. Its own axes: the stem's along z, its top at z 0, the half on +y (revolved 180deg from
+the xz plane; the pair's other turned 180deg)."""
 from aicad import Datum, Part, Revolve, Sketch, deg, mm
 from model.valvetrain.dims import (
     COLLET_BOTTOM_D,

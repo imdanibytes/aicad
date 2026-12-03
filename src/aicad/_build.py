@@ -1311,7 +1311,7 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     if info is not None and info.either:
         # its flags meet (a corner between two features: a wear bar's root in its groove): the one allowed is left
         return any(allow_covers(on, f) for f in flags)
-    if code in ("parts-overlap", "thread-engagement") and isinstance(on, Part):
+    if code in ("parts-overlap", "thread-engagement", "rests-on-edge") and isinstance(on, Part):
         # its flags are the two parts: a child holding either covers it, as load-unstated's ends
         return any(allow_covers(on, f) for f in flags)
     if code == "port-obstructed" and isinstance(on, Ref):

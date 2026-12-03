@@ -273,7 +273,7 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              # W3 fix batch 15: electrics_ok's driver-current flags the driver's port
                              "driver-current",
                              # hole-edge flags its Holes feature; parts-overlap its two parts
-                             "hole-edge", "parts-overlap", "thread-engagement"}
+                             "hole-edge", "parts-overlap", "thread-engagement", "rests-on-edge"}
 
 
 def test_an_allow_on_a_ports_own_face_covers_port_obstructed():

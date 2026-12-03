@@ -18,6 +18,7 @@ from aicad.core.part import (
 )
 from aicad.core.part_class import _KIND_NOUN, PATTERN_OFFSET, Facing, FlagSets, _origin_port, relative_name
 from aicad.core.hole_base import HoleSpecBase
+from aicad.core.placement import axis_frame
 from aicad.core.relations import Relation, below, check_relation, end_part
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PartPoint
@@ -462,6 +463,131 @@ def relate(a: object, b: object, kind: str, *, fit: object = None, play: object 
     object.__setattr__(got, "_source", source)
     _check_pair(assembly, got, "relate()", source)
     assembly._relations.append(got)
+
+
+@dataclass(eq=False)
+class Rest:
+    """One `rests()` step (W1, relations spec §5.6): `part`, a direct child placed by `.at()` at its start, moved
+    along the unit `along` (the assembly's axes) up to `travel` mm until it touches its supports, `groups` (one group
+    of ends for a plain rest, two for a rocker: each a tuple of face refs, features or parts); with `tilt` (a unit
+    axis through its origin, in its own axes) it also turns about that axis until it touches both groups.
+    `relations` the `rests` relation of each support part, in order. Solved by `kernel.rests.rest_step` when the assembly is evaluated; `_source` its line."""
+
+    part: Part
+    groups: tuple
+    along: tuple
+    tilt: tuple | None
+    travel: float
+    relations: tuple
+    _source: str | None = None
+
+    @property
+    def path(self) -> str:
+        return f"{self.part.path} (rests())"
+
+    def __str__(self) -> str:
+        return self.path
+
+
+def _rest_axis(value: object, what: str, assembly: "Part", source: str | None) -> tuple:
+    """A unit direction from an axis name (`"+x"` ... `"-z"`) or a direction `(x, y, z)`, else `bad-relation`."""
+    try:
+        return axis_frame(value, source)[2]
+    except ModelError:
+        raise ModelError(f"rests() {what}= is an axis, '+x' ... '-z', or a direction (x, y, z), got "
+                         f"{value_text(value)}", path=assembly.path, code="bad-relation", source=source) from None
+
+
+def rests(part: object, on: object, along: object = "-z", *, tilt: object = None,
+          travel: Quantity = 50 * mm) -> None:
+    """One step of an assembly's `build()` (W1, relations spec §5.6, #81): a pose from contact. `part`, a direct
+    child placed with `.at()` at a start clear of its supports, moves along `along` (an axis name, `"+x"` ...
+    `"-z"`, or a direction (x, y, z), in this assembly's axes) until it touches the faces `on`, and is placed there:
+
+        self.cover = Cover().at(0*mm, 0*mm, 30*mm)
+        rests(self.cover, on=[self.base.top])                                   # dropped onto the base's top
+        self.beam = Beam().at(0*mm, 0*mm, 40*mm)
+        rests(self.beam, on=[[self.left.top], [self.right.top]], tilt="+y")     # a rocker on two posts
+
+    `on` is a list of supports: face refs (`self.base.top`, `self.block.face("+z")`), features (all their faces) or
+    parts (all their faces), each of a part at any depth below this assembly, not of `part`. With `tilt=` (an axis
+    through `part`'s origin, in its own axes: a name or a direction) it is a rocker on two groups of supports,
+    `on=[[group 1], [group 2]]`: it moves and turns about `tilt` until it touches both. `travel` is how far it may
+    move before it must touch (`rests-no-contact` past it).
+
+    It records a `rests` relation (`aicad help relate`) between `part` and each support's part, its `along` the
+    direction it settled along (the build order lifts it off against it). Solved when the assembly is evaluated,
+    after its supports are placed (a part resting on a part that rests is solved after it; a cycle is
+    `bad-relation`): the least travel on the parts' meshes, then refined on the exact geometry to 1e-4mm, a rocker's
+    turn by the secant method on the two groups' travels. Contact only at a support face's edge (within 0.05mm) is
+    the warning `rests-on-edge`. Checks read the contact points: `rest_points(part)`, or `built.relations` (each
+    `rests` relation's `contacts`).
+
+    Refused (`bad-relation`): outside an assembly's build(); a part that is not a direct child placed by `.at()` (a
+    joint, `.on()`, a pattern instance), or rested twice; a support not below this assembly, or on `part`; a rocker
+    without two groups; `travel` not a positive length."""
+    source = caller_source()
+    assembly = _recording.get()
+    if not isinstance(assembly, Assembly):
+        raise ModelError("rests() is a step of an Assembly's build(), resting one of its parts on others: "
+                         "rests(self.cover, on=[self.base.top])", path=None if assembly is None else assembly.path,
+                         code="bad-relation", source=source)
+
+    def bad(message: str) -> ModelError:
+        return ModelError(f"rests() {message}", path=assembly.path, code="bad-relation", source=source)
+
+    if isinstance(part, PartPattern) or not isinstance(part, Part):
+        raise bad(f"rests one part, a direct child placed with .at(): got {_what(part)}")
+    if part.__dict__.get("_pattern") is not None:
+        raise bad(f"{part.path} is an instance of a part pattern, placed by the pattern; rest a part placed with its "
+                  f"own .at()")
+    if part._owner is not assembly:
+        raise bad(f"rests a direct child of {assembly.path}; {part.path} is not one")
+    placed = part.__dict__.get("_placed_by")
+    if placed is None or placed[0] != ".at()":
+        how = "nothing" if placed is None else f"{placed[0]} at {placed[1]}"
+        raise bad(f"{part.path} starts where .at() puts it, clear of its supports; it is placed by {how}")
+    if any(moved_child(assembly, j.moving) is part for j in assembly._joints):
+        raise bad(f"{part.path} is placed by a joint; a part rests or is jointed, not both")
+    earlier = next((r for r in assembly._rests if r.part is part), None)
+    if earlier is not None:
+        raise bad(f"rests {part.path} again (rests() at {earlier._source}): a part rests once")
+    if not isinstance(on, (list, tuple)) or not on:
+        raise bad(f"on= is a list of supports (face refs, features or parts), got {value_text(on)}")
+    nested = [isinstance(g, (list, tuple)) for g in on]
+    if tilt is not None:
+        if len(on) != 2 or not all(nested) or not all(on):
+            raise bad("tilt= makes a rocker on two groups of supports: on=[[group 1], [group 2]]")
+        groups = [list(g) for g in on]
+    else:
+        if any(nested):
+            raise bad("on= groups ([[...], [...]]) are a rocker's: give tilt=, the axis it turns about, or one flat "
+                      "list of supports")
+        groups = [list(on)]
+    along = _rest_axis(along, "along", assembly, source)
+    tilt = None if tilt is None else _rest_axis(tilt, "tilt", assembly, source)
+    travel = to_mm(travel, "rests travel", source)
+    if not travel > 0:
+        raise bad(f"travel= is how far it may move, a positive length, got {value_text(travel * mm)}")
+    out_groups, relations = [], {}
+    for group in groups:
+        ends = []
+        for end in group:
+            end = end.ref if isinstance(end, Port) and isinstance(end.ref, Ref) and end.kind == "face" else end
+            end, support = _relation_end(assembly, end, "rests()", source)
+            if support is part or below(part, support):
+                raise bad(f"rests {part.path} on {end}, which is on {part.path} itself")
+            ends.append(end)
+            if id(support) not in relations:
+                got = Relation("rests", part, support, along=along)
+                object.__setattr__(got, "_source", source)
+                object.__setattr__(got, "_how", "rests()")
+                _check_pair(assembly, got, "rests()", source)
+                relations[id(support)] = got
+        out_groups.append(tuple(ends))
+    rest = Rest(part, tuple(out_groups), along, tilt, travel, tuple(relations.values()), source)
+    assembly._relations.extend(relations.values())
+    assembly._rests.append(rest)
 
 
 @dataclass(eq=False)

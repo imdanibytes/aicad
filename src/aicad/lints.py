@@ -253,6 +253,15 @@ _core(LintInfo(
 
 
 _core(LintInfo(
+    "rests-on-edge", "warning", None,
+    "each part rests() placed, against each support's part: every contact point, and their middle, within 0.05mm "
+    "of a real edge of the support's faces (not a seam, not where two of its faces meet smooth): it bears on a "
+    "knife edge, not on the face",
+    "start it over the face so it settles onto it, or widen the support; or allow('rests-on-edge', on=self.x, "
+    "reason=...) in the assembly holding them where an edge contact is meant"))
+
+
+_core(LintInfo(
     "load-path", "info", None,
     "a FlangeNut (the mech kit's) jointed by its flange port whose flange face looks down (its n within 45deg of the "
     "assembly's -z): the part it carries hangs from the nut's screws in tension",

@@ -26,7 +26,7 @@ from aicad.core.graph import FeatureInstance, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Joint, Part, Port, moved_child, port_origin
 from aicad.core.part_class import Facing, relative_name
-from aicad.core.relations import below
+from aicad.core.relations import below, end_part
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import is_planar, pierced_at
 from aicad.kernel.frames import (
@@ -34,6 +34,7 @@ from aicad.kernel.frames import (
     spacing_text, turn_fits, turn_text, turns_text,
 )
 from aicad.kernel.points import hole_offsets, resolved_points, uv_of
+from aicad.kernel.rests import rest_step
 from aicad.kernel.ops import compound, moved
 from aicad.kernel.op_guards import tool_boxes
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
@@ -108,6 +109,9 @@ class Built:
     unit: str | None = None
     # A1: a flat view's node as evaluated, whose children are the direct children (`kernel.units.view`)
     whole: "Built | None" = None
+    # W1: each `rests()` relation this assembly solved, its contacts in this part's own frame
+    # (`kernel.rests.Contacts`, by the relation; `Related.contacts` reads them placed)
+    rested: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -264,6 +268,7 @@ class Built:
             self.points,
             self.unit,
             None if self.whole is None else self.whole.moved(trsf),  # A1: a view's tree moves with it
+            self.rested,  # W1: kept in this part's own frame, read through `placement`
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -343,6 +348,7 @@ def _placement_order(part: Part) -> list[Step]:
         steps += [("datum", f) for f in part.features if isinstance(f, Datum)]
     steps += [("joint", j) for j in part.joints]
     if isinstance(part, Assembly):
+        steps += [("rest", r) for r in part.__dict__.get("_rests", ())]  # W1: after the .at() it starts from
         steps += [("meeting", m) for m in part.meetings]
         steps += [("cut", c) for c in part.cuts]
         steps += [("drill", d) for d in part.__dict__.get("_drills", ())]  # matched holes spec §3
@@ -420,6 +426,11 @@ def _placement_order(part: Part) -> list[Step]:
         kind, what = step
         if kind == "place":
             return after_frame(what._placement.ref)
+        if kind == "rest":  # after its own start, and after every part holding a support is placed (or rested)
+            start = [s for s in steps if s[0] == "place" and s[1] is what.part]
+            held = {id(c): c for g in what.groups for c in [holder(end_part(e)) for e in g] if c is not None}
+            return start + [placing[i] for i in held if i in placing] + [
+                s for c in held.values() for s in cuts_of.get(id(c), [])]
         if kind == "datum":
             return [s for base in what._bases() for s in after_frame(base)]
         if kind == "meeting":  # after both parts are placed; it reads their own bodies, never a cut's
@@ -459,6 +470,9 @@ def _placement_order(part: Part) -> list[Step]:
             loop = loop + [step]
             what = "joint" if all(s[0] == "joint" for s in loop) else "placement"
             text = " -> ".join(_step_name(part, s) for s in loop) + _order_hint(loop)
+            if any(s[0] == "rest" for s in loop):  # W1: parts resting on each other in a ring
+                raise ModelError(f"rests() cycle: {text}: a part rests on parts placed before it, never on itself "
+                                 f"through others", path=part.path, code="bad-relation", source=_step_source(step))
             raise ModelError(f"{what} cycle: {text}", path=part.path, code="joint-cycle", source=_step_source(step))
         for dep in before(step):
             visit(dep, chain + [step])
@@ -500,6 +514,8 @@ def _placed_child(part: Part, step: Step) -> Part | None:
     kind, what = step
     if kind == "place":
         return what
+    if kind == "rest":
+        return what.part
     if kind == "joint":
         return moved_child(part, what.moving)
     return None
@@ -1089,6 +1105,9 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
 
             with span("feature.Holes(drill)"):
                 drill_step(built, what, cache, stats)
+        elif kind == "rest":  # W1: a pose from contact (`kernel.rests`)
+            with span("feature.rests"):
+                rest_step(built, what)
         elif kind == "place":
             placement = what._placement
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)

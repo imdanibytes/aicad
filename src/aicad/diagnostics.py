@@ -94,6 +94,8 @@ _CORE_TAIL = (  # two parts sharing volume as built, made or bought (`kernel.ove
              # W1: a thread relation engaged short, bottoming out, or short of a pitch past its nut
              # (`kernel.thread_engagement`)
              "thread-engagement",
+             # W1: a rests() part touching a support only at an edge of its faces (`kernel.rests`)
+             "rests-on-edge",
              # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),
              # an info where the derived length is short of its target or a declared one differs
              "fab-screw-length",
@@ -158,7 +160,7 @@ def core_codes() -> frozenset:
 _SCOPABLE_HEAD = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
                   "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void")
 _SCOPABLE_TAIL = (  # parts-overlap, by either part (on= a child holding it)
-                  "parts-overlap", "thread-engagement",
+                  "parts-overlap", "thread-engagement", "rests-on-edge",
                   # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
                   "short-engagement",
                   # cables_ok's current warning, by the cable it flags (allow on= that cable)
@@ -253,6 +255,8 @@ STOPPING = frozenset({
     # a relate() (or a joint()'s kind=) that cannot be recorded (relations spec §3.2): an unknown kind, an end not
     # below the assembly, both ends on one part, a fit on a kind that takes none, a pair related twice
     "bad-relation",
+    # W1: a rests() part that touches none of its supports within its travel (`kernel.rests`)
+    "rests-no-contact",
     # cuts between an assembly's parts that cut each other in a loop
     "cut-cycle",
     # a drill() that cannot be recorded or evaluated (matched holes spec §2): a target that is no part of the

@@ -465,6 +465,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_relations", [])  # W1: `relate()`'s relations, in order
+        object.__setattr__(self, "_rests", [])  # W1: `rests()` steps, in order (`aicad.core.part_joints.Rest`)
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
@@ -749,6 +750,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_relations", [])  # W1: `relate()`'s relations, in order
+        object.__setattr__(self, "_rests", [])  # W1: `rests()` steps, in order (`aicad.core.part_joints.Rest`)
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])

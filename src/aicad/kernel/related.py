@@ -17,7 +17,8 @@ In order:
 
 Each is a `Related`: the relation, its two ends' parts and placed nodes, and, by kind, `thread` (an `Engaged`: the
 axis, the thread, the engaged span, the tapped hole and the threaded end), `rounds` (press, turns and slides: the
-shared rounds of the two parts, `connections._overlaps`), `contacts` (rests: empty until `rests()` lands).
+shared rounds of the two parts, `connections._overlaps`), `contacts` (rests: the world points where a `rests()`
+part touches the support, `kernel.rests`; empty for one only declared by `relate()`).
 
 Threaded ends (§4.1): a part with the trait `threaded` (an `aicad.fastener` `Screw`: its `thread_spec()`, modelled
 or not, along its own z over its `thread_span()`), any other part's `Thread` feature (a plug, a stud's end, a spark
@@ -43,6 +44,7 @@ from aicad.hole.kernel.hole_checks import Rays, _world, hole_axes
 from aicad.hole.kernel.hole_checks import _off_axis as _off
 from aicad.kernel.connections import _overlaps
 from aicad.kernel.measure import declared_of
+from aicad.kernel.rests import contacts_of
 from aicad.kernel.units import fresh
 from aicad.kit import function, kits
 from aicad.thread import mate_fault, thread_of
@@ -104,8 +106,8 @@ class Round:
 class Related:
     """One relation of a built tree, resolved: the `relation`; `a` and `b` its ends' parts and `node_a`, `node_b`
     their placed nodes; `thread` its `Engaged` (a thread relation's; None where the two are not on one axis);
-    `rounds` its shared `Round`s (press, turns, slides); `contacts` its contact points (rests; empty until W1's
-    `rests()`)."""
+    `rounds` its shared `Round`s (press, turns, slides); `contacts` its contact points, world, on the support (a
+    `rests()` relation's, `kernel.rests`; empty for a `relate()` one)."""
 
     relation: Relation
     a: object
@@ -407,11 +409,15 @@ class _Finder:
         if na is None or nb is None:
             return None  # an end outside this tree (a sub-assembly's own build read alone)
         rounds: tuple = ()
+        contacts: tuple = ()
         if rel.kind == "thread" and thread is None:
             thread = self.declared_thread(rel)
         elif rel.kind in ROUND_KINDS:
             rounds = _rounds(na, nb)
-        return Related(rel, pa, pb, na, nb, thread, rounds)
+        elif rel.kind == "rests":  # a `rests()` solve's contacts, kept by the assembly that solved it
+            holder = self.nodes.get(id(vars(pa).get("_owner")))
+            contacts = () if holder is None else contacts_of(holder, rel)
+        return Related(rel, pa, pb, na, nb, thread, rounds, contacts)
 
     def made(self) -> tuple[list, list]:
         """`(declared, found)`: the relations the parts declare (`Part.relations`), and those found (§4.1) and the

@@ -485,6 +485,10 @@ def _placement_text(placement: dict) -> str:
         if placement["lift"]["value"]:
             text += f" lift {fmt(placement['lift'])}"
         return text + (f" {turn}" if placement["turn"]["value"] else "")
+    if by == "rests":  # W1: settled from its .at() start until it touched its supports
+        on = " and ".join(", ".join(g) for g in placement["on"])
+        text = f"rests on {on}, moved {fmt(placement['travel'])} along {tuple(placement['along'])}"
+        return text + (f" {turn}" if placement["tilt"] is not None else "")
     text = f"joint {placement['anchor']} <- {placement['moving']} {turn}"
     if any(c["value"] for c in placement["offset"]):
         text += f" offset {_q_text(placement['offset'])}"

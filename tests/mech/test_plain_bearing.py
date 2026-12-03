@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Cylinder, Holes, Part, build, mm
+from aicad import Assembly, Box, Cylinder, Holes, Part, Tolerance, build, mm
 from aicad.core.units import MPa, N, deg, rpm, um
 from aicad.kits import mech
 from aicad.kits.mech import plain_bearing as P
@@ -13,9 +13,9 @@ from aicad.kits.mech.mech_materials import LININGS
 from aicad.materials import value
 
 # a 50mm journal 25mm wide; walls 2mm made 0.013 to 0.015 under (the oil clearance), crush 0.05mm
-MAIN = mech.BearingShellSpec(50 * mm, 25 * mm, 2 * mm, wall_tol=(-0.013 * mm, -0.015 * mm), crush=0.05 * mm,
+MAIN = mech.BearingShellSpec(50 * mm, 25 * mm, 2 * mm, wall_tol=Tolerance(-0.013 * mm, -0.015 * mm), crush=0.05 * mm,
                       lining="alsn20", groove=4 * mm, oil_hole=5 * mm)
-GROUND = (0 * mm, -0.006 * mm)  # a ground journal's deviations
+GROUND = Tolerance.shaft(0 * mm, -0.006 * mm)  # a ground journal's deviations
 
 
 # --- the textbook film ---------------------------------------------------------------------------------------------
@@ -120,7 +120,8 @@ def test_a_viscosity_instead_of_an_oil():
     ({"journal": "H5"}, "a shaft's class"),
     ({"housing": "g5"}, "a hole's class"),
     ({"journal": "z9"}, "PlainBearing journal"),
-    ({"journal": (-0.02 * mm, 0 * mm)}, "the upper deviation first"),
+    ({"journal": (-0.02 * mm, 0 * mm)}, "a Tolerance (Tolerance.shaft"),
+    ({"journal": Tolerance.hole(0 * mm, -0.02 * mm)}, "a shaft's tolerance, got Tolerance.hole"),
     ({"journal": 5}, "an ISO 286 class"),
     ({"load": 0 * N}, "load and speed are over 0"),
     ({"speed": 5 * mm}, "angular speed"),
@@ -138,7 +139,11 @@ def test_refusals(kw, words):
     ({"lining": "pla"}, "a material with a bearing_pressure"),
     ({"groove": 20 * mm}, "under half its width"),
     ({"tang": "yes"}, "True or False"),
-    ({"wall_tol": (0 * mm, -2 * mm)}, "over half of the"),
+    ({"wall_tol": Tolerance(0 * mm, -2 * mm)}, "over half of the"),
+    ({"wall_tol": (0 * mm, -0.02 * mm)}, "wall_tol is a Tolerance"),
+    ({"wall_grades": 1}, "a whole number 2 to 9"),
+    ({"oil_hole_at": 30 * deg}, "give oil_hole= too"),
+    ({"oil_hole": 5 * mm, "oil_hole_at": 84 * deg}, "runs past its half"),
     ({"crush": -0.1 * mm}, "0 or more"),
 ])
 def test_shell_refusals(kw, words):
@@ -158,12 +163,12 @@ def test_a_pair_that_differs_past_groove_hole_and_tang_is_refused():
 
 # --- end float -----------------------------------------------------------------------------------------------------
 
-WASHER = mech.ThrustSpec(60 * mm, 80 * mm, 2.5 * mm, thickness_tol=(-0.01 * mm, -0.05 * mm))
+WASHER = mech.ThrustSpec(60 * mm, 80 * mm, 2.5 * mm, thickness_tol=Tolerance(-0.01 * mm, -0.05 * mm))
 
 
 def test_end_float_is_the_worst_case_stack():
     # the crank's thrust journal 30 +0.05/0 between its faces, the block's web 24.95 0/-0.05, a washer each side
-    ef = mech.EndFloat((30 * mm, (0.05 * mm, 0 * mm)), [(24.95 * mm, (0 * mm, -0.05 * mm)), WASHER, WASHER])
+    ef = mech.EndFloat((30 * mm, Tolerance(0.05 * mm, 0 * mm)), [(24.95 * mm, Tolerance(0 * mm, -0.05 * mm)), WASHER, WASHER])
     assert ef.range == pytest.approx((30 - (24.95 + 2 * 2.49), 30.05 - (24.9 + 2 * 2.45)))
     (c,) = ef.checks()
     assert c.ok and c.name == "end float" and "worst case" in c.note
@@ -305,7 +310,7 @@ def test_a_groove_in_both_shells_splits_the_bearing_into_two_lands():
 
 
 def test_a_spread_wider_than_the_band_asks_for_tighter_classes():
-    b = mech.PlainBearing(MAIN.plain(), journal=(0.01 * mm, -0.03 * mm), housing=(0.03 * mm, 0 * mm), load=5000 * N,
+    b = mech.PlainBearing(MAIN.plain(), journal=Tolerance.shaft(0.01 * mm, -0.03 * mm), housing=Tolerance.hole(0.03 * mm, 0 * mm), load=5000 * N,
                           speed=3000 * rpm, viscosity=0.02)
     c = next(b.checks())
     lo, hi = b.clearance_range

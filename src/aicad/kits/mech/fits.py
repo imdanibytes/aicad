@@ -31,7 +31,7 @@ from aicad.core import iso286_tables as tab
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.graph import ModelError
 from aicad.core.units import mm, require, value_text
-from aicad.core.iso286 import ToleranceError, limits, num, signed
+from aicad.core.iso286 import Tolerance, ToleranceError, limits, num, signed
 from aicad.errors import caller_source
 
 KINDS = ("clearance", "transition", "interference")
@@ -108,9 +108,11 @@ def seat_class(d, load: str = "normal") -> str | None:
     return next((cls for hi, cls in tab.SEATS[load] if d <= hi + 1e-9), None)
 
 
-def limits_text(cls: str, d: float) -> str:
-    """`k6 (+0.012/+0.001)`."""
+def limits_text(cls, d: float) -> str:
+    """`k6 (+0.012/+0.001)`; a `Tolerance` its deviations, `0/-0.007`."""
     upper, lower = limits(cls, d)
+    if isinstance(cls, Tolerance):
+        return str(cls)
     return f"{cls} ({signed(upper)}/{signed(lower)})"
 
 
@@ -231,16 +233,22 @@ def keyseat(part, name: str, *, d, z0, z1, fit: str = "tight"):
     return seat
 
 
-def declared_fit(part, feature, *, shaft: bool) -> str | None:
-    """The class `part` declares (`Part.fit`) on `feature` (a feature, or a feature's or an instance's path), a
-    shaft's (lower case) or a hole's, else None."""
+def declared(part, feature, *, shaft: bool):
+    """The `DeclaredFit` `part` declares (`Part.fit`) on `feature` (a feature, or a feature's or an instance's path),
+    a shaft's or a hole's, else None."""
     path = feature if isinstance(feature, str) else getattr(feature, "path", None)
-    for target, cls, _, _ in part.declared_fits:
-        if cls[0].islower() != shaft:
+    for made in part.declared_fits:
+        if made.shaft != shaft:
             continue
-        if target is feature or (path is not None and getattr(target, "path", None) == path):
-            return cls
+        if made.target is feature or (path is not None and getattr(made.target, "path", None) == path):
+            return made
     return None
+
+
+def declared_fit(part, feature, *, shaft: bool):
+    """The class or `Tolerance` `part` declares on `feature` (`declared`), a shaft's or a hole's, else None."""
+    made = declared(part, feature, shaft=shaft)
+    return None if made is None else made.cls
 
 
 def keyseats_of(part) -> list[KeySeat]:

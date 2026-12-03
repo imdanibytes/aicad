@@ -419,7 +419,7 @@ def resolve_dims(result, node, frame, dims, drawn=ORTHO, guests=()) -> list[dict
             if err.source is None:
                 err.source = d.source
             raise
-        rec.update(tol=d.tol, fit=d.fit, along=d.along, basis=basis, source=d.source,
+        rec.update(tol=d.tol, fit=None if d.fit is None else tolerance.fit_name(d.fit), along=d.along, basis=basis, source=d.source,
                    refs=(a,) if b is None else (a, b))
         got = tolerance.bounds(rec["value"], d.tol, d.fit, d.nominal) if d.kind != "angle" else None
         rec["nominal"], rec["limits"] = (got[0], got[1:]) if got is not None else (None, None)

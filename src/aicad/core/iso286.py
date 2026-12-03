@@ -20,6 +20,7 @@ Lengths are plain mm or length Quantities. Pure Python: never imports OCP or `ai
 import math
 import re
 from bisect import bisect_left
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
 from aicad.core import iso286_tables as tab
@@ -154,11 +155,93 @@ def deviations_um(fit: str, d_mm) -> tuple[float, float]:
     return es, es - it
 
 
-def limits(fit: str, d_mm) -> tuple[float, float]:
+@dataclass(frozen=True, init=False)
+class Tolerance:
+    """A size's two limit deviations as a value, mm, upper first: `Tolerance(0.1*mm, 0*mm)` (a thickness's, a
+    length's), `Tolerance.shaft(0*mm, -0.007*mm)` or `Tolerance.hole(0.008*mm, 0*mm)` on a fit's side (`side`:
+    "shaft", "hole" or None). Wherever an ISO 286 class is read (`Part.fit`, `limits`, `fit_text`, the drawing,
+    `fits_ok`, `mech.PlainBearing`), a Tolerance is read the same way. `str` reads `+0.008/0`."""
+
+    upper: float
+    lower: float
+    side: str | None
+
+    def __init__(self, upper, lower, side: str | None = None):
+        if side not in (None, "shaft", "hole"):
+            raise ToleranceError(f"a Tolerance's side is \"shaft\", \"hole\" or None, got {value_text(side)}",
+                                 code="bad-tolerance")
+        for v, what in ((upper, "upper"), (lower, "lower")):
+            if not isinstance(v, (Quantity, int, float)) or isinstance(v, bool):
+                raise ToleranceError(f"a Tolerance's {what} deviation is a length (0.01*mm), got {value_text(v)}",
+                                     code="bad-tolerance")
+        up, lo = _mm(upper), _mm(lower)
+        if not (math.isfinite(up) and math.isfinite(lo)):
+            raise ToleranceError(f"a Tolerance's deviations are finite lengths, got ({upper}, {lower})",
+                                 code="bad-tolerance")
+        if up < lo:
+            raise ToleranceError(f"Tolerance ({signed(up)}, {signed(lo)})mm: the upper deviation comes first and is "
+                                 f"not below the lower", code="bad-tolerance")
+        object.__setattr__(self, "upper", round(up, 9))
+        object.__setattr__(self, "lower", round(lo, 9))
+        object.__setattr__(self, "side", side)
+
+    @classmethod
+    def shaft(cls, upper, lower) -> "Tolerance":
+        """A shaft's (an outside diameter's) limit deviations."""
+        return cls(upper, lower, "shaft")
+
+    @classmethod
+    def hole(cls, upper, lower) -> "Tolerance":
+        """A hole's (a bore's) limit deviations."""
+        return cls(upper, lower, "hole")
+
+    @property
+    def width(self) -> float:
+        """The band's width, mm."""
+        return round(self.upper - self.lower, 9)
+
+    def __str__(self) -> str:
+        return limits_text(self.upper, self.lower)
+
+
+def is_fit(fit) -> bool:
+    """Whether `fit` is a fit's tolerance: an ISO 286 class text or a `Tolerance`."""
+    return isinstance(fit, (str, Tolerance))
+
+
+def is_shaft(fit) -> bool:
+    """Whether `fit` is a shaft's: a lower-case class (`"g6"`) or a `Tolerance.shaft`."""
+    if isinstance(fit, Tolerance):
+        return fit.side == "shaft"
+    return fit.strip()[:1].islower()
+
+
+def fit_name(fit) -> str:
+    """`fit` as a drawing and a message name it: the class (`"H7"`), or a Tolerance's deviations (`"+0.008/0"`)."""
+    return str(fit) if isinstance(fit, Tolerance) else fit.strip()
+
+
+def limits(fit, d_mm) -> tuple[float, float]:
     """`(upper, lower)` deviations in mm of ISO 286 class `fit` at nominal size `d_mm`: `limits("H7", 8)` is
-    `(0.015, 0.0)`. Raises `ToleranceError` (`fit-not-in-table`) outside the tables."""
+    `(0.015, 0.0)`; a `Tolerance`'s own at any size. Raises `ToleranceError` (`fit-not-in-table`) outside the
+    tables."""
+    if isinstance(fit, Tolerance):
+        return fit.upper, fit.lower
     upper, lower = deviations_um(fit, d_mm)
     return round(upper / 1000, 6), round(lower / 1000, 6)
+
+
+def grade_limits(fit, d_mm, grades: int) -> list[tuple[float, float]]:
+    """The `(upper, lower)` mm of each of `grades` equal grades of `fit`'s band at `d_mm`, grade 1 (the smallest
+    sizes) first: what a size made by selection (a graded fit) is sorted into."""
+    upper, lower = limits(fit, d_mm)
+    w = (upper - lower) / grades
+    return [(round(lower + (k + 1) * w, 6), round(lower + k * w, 6)) for k in range(grades)]
+
+
+def grades_text(fit, d_mm, grades: int) -> str:
+    """`1 -0.0047/-0.007, 2 -0.0023/-0.0047, 3 0/-0.0023`: each grade's limits."""
+    return ", ".join(f"{k + 1} {limits_text(u, lo)}" for k, (u, lo) in enumerate(grade_limits(fit, d_mm, grades)))
 
 
 def limits_text(upper: float, lower: float) -> str:
@@ -166,22 +249,28 @@ def limits_text(upper: float, lower: float) -> str:
     return f"{signed(upper)}/{signed(lower)}"
 
 
-def fit_text(d_mm, fit: str, strict: bool = True) -> str:
-    """`⌀8 H7 (+0.015/0)`. A class or size outside the tables raises (`strict`), or reads `⌀8 H7` (not strict)."""
+def fit_text(d_mm, fit, strict: bool = True, grades: int | None = None) -> str:
+    """`⌀8 H7 (+0.015/0)`; a `Tolerance` `⌀50 0/-0.007`; `grades` adds ` 3 GRADES` (a graded fit). A class or size
+    outside the tables raises (`strict`), or reads `⌀8 H7` (not strict)."""
     d = _mm(d_mm)
+    tail = f" {grades} GRADES" if grades else ""
+    if isinstance(fit, Tolerance):
+        return f"⌀{num(d, 3)} {fit}{tail}"
     try:
         upper, lower = limits(fit, d)
     except ToleranceError as err:
         if strict or err.code != "fit-not-in-table":
             raise
-        return f"⌀{num(d, 3)} {fit}"
-    return f"⌀{num(d, 3)} {fit} ({limits_text(upper, lower)})"
+        return f"⌀{num(d, 3)} {fit}{tail}"
+    return f"⌀{num(d, 3)} {fit} ({limits_text(upper, lower)}){tail}"
 
 
 def tol_text(value_mm, tol) -> str:
     """A toleranced size: `tol` a ± (`40 ±0.05`) or `(upper, lower)` deviations (`40 +0.1/0`; equal and opposite
     ones read ±)."""
     value = num(_mm(value_mm), 3)
+    if isinstance(tol, Tolerance):
+        tol = (tol.upper, tol.lower)
     if isinstance(tol, (tuple, list)):
         upper, lower = (_mm(t) for t in tol)
         if upper < lower:
@@ -211,6 +300,8 @@ def bounds(value_mm, tol=None, fit: str | None = None, nominal=None) -> tuple[fl
             upper, lower = limits(fit, nominal)
         except ToleranceError:
             return None
+    elif isinstance(tol, Tolerance):
+        upper, lower = tol.upper, tol.lower
     else:
         upper, lower = (tuple(_mm(t) for t in tol) if isinstance(tol, (tuple, list))
                         else (abs(_mm(tol)), -abs(_mm(tol))))

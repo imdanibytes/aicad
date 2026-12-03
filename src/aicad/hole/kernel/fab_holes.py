@@ -279,7 +279,7 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
 
         from aicad.kits.mech.fits import declared_fit
 
-        cls = declared_fit(node.part, holes, shaft=False)
+        cls = declared_fit(node.part, holes, shaft=False)  # a class or a Tolerance
         if cls is not None:
             base = replace(base, purpose="bore", fit=cls, nominal=base.nominal if base.nominal is not None else base.d)
     out = []

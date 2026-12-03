@@ -11,6 +11,7 @@ import math
 from hypothesis import given
 from hypothesis import strategies as st
 
+from aicad.core.iso286 import Tolerance
 from aicad.core.units import N, mm, rpm
 from aicad.kits import mech
 from aicad.kits.mech import plain_bearing as P
@@ -27,9 +28,9 @@ grow = st.floats(min_value=0.0, max_value=0.02, allow_nan=False)
 
 
 def _bearing(journal, housing, wall=(-0.01, -0.015)):
-    shell = mech.BearingShellSpec(50 * mm, 25 * mm, 2 * mm, wall_tol=(wall[0] * mm, wall[1] * mm))
-    return mech.PlainBearing(shell, journal=(journal[0] * mm, journal[1] * mm),
-                             housing=(housing[0] * mm, housing[1] * mm), load=1000 * N, speed=1000 * rpm,
+    shell = mech.BearingShellSpec(50 * mm, 25 * mm, 2 * mm, wall_tol=Tolerance(wall[0] * mm, wall[1] * mm))
+    return mech.PlainBearing(shell, journal=Tolerance.shaft(journal[0] * mm, journal[1] * mm),
+                             housing=Tolerance.hole(housing[0] * mm, housing[1] * mm), load=1000 * N, speed=1000 * rpm,
                              viscosity=0.02)
 
 
@@ -66,7 +67,7 @@ stack_items = st.lists(st.tuples(st.floats(min_value=0.5, max_value=30.0), dev, 
 
 @given(st.floats(min_value=40.0, max_value=80.0), dev, width, stack_items)
 def test_end_float_spread_is_the_stack_of_tolerances(space, s_dev, s_w, items):
-    ef = mech.EndFloat((space * mm, ((s_dev + s_w) * mm, s_dev * mm)),
-                       [(n * mm, ((lo + w) * mm, lo * mm)) for n, lo, w in items])
+    ef = mech.EndFloat((space * mm, Tolerance((s_dev + s_w) * mm, s_dev * mm)),
+                       [(n * mm, Tolerance((lo + w) * mm, lo * mm)) for n, lo, w in items])
     lo, hi = ef.range
     assert abs((hi - lo) - (s_w + sum(w for _, _, w in items))) < 1e-5

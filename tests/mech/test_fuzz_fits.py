@@ -116,7 +116,7 @@ def test_a_round_keeps_its_last_shaft_class_and_its_last_hole_class(classes):
                 self.fit(self.body, c)
 
     r = build(Tube(), checks=False)
-    got = [c for _, c, _, _ in r.built.part.declared_fits]
+    got = [f.cls for f in r.built.part.declared_fits]
     want = [c for c in (next((c for c in reversed(classes) if c[0].islower()), None),
                         next((c for c in reversed(classes) if c[0].isupper()), None)) if c]
     assert sorted(got) == sorted(want)

@@ -7,7 +7,7 @@ densities and the kit's own property `bearing_pressure`, the peak specific load 
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.sources import Source
-from aicad.materials import DENSITY_UNIT, Material, Property, Value
+from aicad.materials import DENSITY_UNIT, Material, Property, Value, Values
 from aicad.materials.core import METAL
 from aicad.materials.pseudo import fitted, pseudo
 
@@ -21,6 +21,13 @@ LININGS = Source("Plain bearing linings' fatigue strength (ISO 4381 tin and lead
                  "(babbitt) about 15MPa, AlSn20Cu about 35MPa, CuPb24Sn4 with a lead-tin overlay (a trimetal) about "
                  "60MPa", "typical", note="from memory of the makers' tables (MAHLE, King, Glacier); the standards "
                  "give the compositions, not the loads; the shell maker's figure governs")
+
+
+BARE_BORE = Source("A cast aluminium-silicon head as a plain bearing (an overhead camshaft's journals run in line-bored "
+                   "A356/AlSi7Mg saddles and caps, no shells)", "the peak specific load such a bore stands under a "
+                   "lightly loaded camshaft journal: about 10MPa", "typical",
+                   note="from memory of the engine design texts (a camshaft's journals see 2 to 5MPa); no standard "
+                        "gives it; a bare bore under a heavier load wants a shell")
 
 
 def _lining(name: str, density: float, pressure: float) -> Material:
@@ -51,4 +58,6 @@ MATERIALS = (
     _lining("cupb24sn4", 9.2, 60.0),
     _lining("snsb8cu4", 7.4, 15.0),
 )
-LINING_NAMES = frozenset(m.name for m in MATERIALS if "bearing_pressure" in m.values)
+# values the kit gives another owner's material: an aluminium head's line-bored camshaft saddles run as a bare bore
+VALUES = (Values("aluminium_a356", {"bearing_pressure": Value(10.0, "MPa", BARE_BORE)}),)
+LINING_NAMES = frozenset({m.name for m in MATERIALS if "bearing_pressure" in m.values} | {v.material for v in VALUES})

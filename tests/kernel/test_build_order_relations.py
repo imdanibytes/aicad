@@ -120,7 +120,7 @@ def test_a_press_relation_explains_the_overlap_and_names_the_step():
 
 
 def test_a_press_zone_does_not_explain_an_overlap_past_it():
-    """A sleeve 1mm into the bore all round is past what a press fit's band (0.15mm) explains: it still blocks."""
+    """A sleeve 1mm into the bore all round is past what a press fit's band (0.1mm) explains: it still blocks."""
     class Rig(Pressed):
         def build(self):
             self.ring = Ring()

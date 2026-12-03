@@ -277,11 +277,12 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     if base.purpose in ("bore", "plain"):  # hardware-fits §1: a bore's class declared on it (`Part.fit`) is drawn
         from dataclasses import replace
 
-        from aicad.kits.mech.fits import declared_fit
+        from aicad.kits.mech.fits import declared
 
-        cls = declared_fit(node.part, holes, shaft=False)  # a class or a Tolerance
-        if cls is not None:
-            base = replace(base, purpose="bore", fit=cls, nominal=base.nominal if base.nominal is not None else base.d)
+        made = declared(node.part, holes, shaft=False)  # its class or Tolerance, and its grades
+        if made is not None:
+            base = replace(base, purpose="bore", fit=made.cls, grades=made.grades,
+                           nominal=base.nominal if base.nominal is not None else base.d)
     out = []
     for a in hole_axes(node, holes):
         n = tuple(-c + 0.0 for c in a.direction)

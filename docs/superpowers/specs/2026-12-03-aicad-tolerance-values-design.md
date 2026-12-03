@@ -79,7 +79,7 @@ A diameter can be made by selection: measured after making and sorted into grade
   then read per cell, and the check reports the worst cell, the table of choices and the band each cell gives. A
   graded side against an ungraded one reads the ungraded side's whole band.
 - **Where it shows.** The fit's text reads `h4, 3 grades`; the drawing's diameter adds `3 GRADES`; the BOM's note
-  lists the grades of a made part's graded fits (`main_1 h4 in 3 grades: 1 -0.0047/-0.007, 2 ..., 3 ...`) and a
+  lists the grades of a made part's graded fits (`main_1 h4 in 3 grades`; a Tolerance's grades with their limits, `0/-0.007 in 3 grades: 1 -0.0047/-0.007, ...`, a class's grade limits being on the drawing at its size) and a
   bought shell's wall grades. The build order is not changed (selection happens before assembly).
 
 ### 2.4 Plain bearings, round two

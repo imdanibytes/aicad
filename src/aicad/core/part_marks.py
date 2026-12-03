@@ -182,7 +182,8 @@ class PartMarks:
         for f in self.declared_fits:
             if not f.grades:
                 continue
-            name = str(f.target.path).rsplit(".", 1)[-1]
+            target = f.target.node if isinstance(f.target, Ref) else f.target  # a face ref: its feature
+            name = str(target.path).rsplit(".", 1)[-1] + (f".{f.target.role}" if target is not f.target else "")
             limits = f": {grades_text(f.cls, 0, f.grades)}" if isinstance(f.cls, Tolerance) else ""
             out.append(f"{name} {fit_name(f.cls)} in {f.grades} grades{limits}")
         return ("graded: " + "; ".join(out)) if out else ""

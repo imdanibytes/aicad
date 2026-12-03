@@ -346,3 +346,23 @@ def test_the_bom_lists_the_grades():
     assert shell == "graded: walls in 3 grades: 1 -0.014/-0.016, 2 -0.012/-0.014, 3 -0.01/-0.012"
     crank = next(row.note for row in rows if "crank" in row.used_on)
     assert crank == "graded: main 0/-0.009 in 3 grades: 1 -0.006/-0.009, 2 -0.003/-0.006, 3 0/-0.003"
+
+
+def test_a_graded_fit_on_a_face_ref_names_its_feature_in_the_bom_note():
+    """Review fix: `Part.fit` on a face ref (`self.c.side`) graded: the BOM's note names the feature and its face."""
+    from aicad import Cylinder, Part, build, mm
+
+    class Pin(Part):
+        def build(self):
+            self.c = Cylinder(10 * mm, 20 * mm)
+            self.fit(self.c.side, "h6", grades=3)
+
+    assert build(Pin(), checks=False).built.part.graded_note() == "graded: c.side h6 in 3 grades"
+
+
+def test_a_graded_bore_callout_says_its_grades():
+    from aicad.drawing import callouts
+    from aicad.fab.tables import HoleCall
+
+    text, gaps = callouts.hole_text(HoleCall("bore", "bore", 45.0, None, fit="H4", grades=3))
+    assert text == "⌀45 H4 (+0.007/0) 3 GRADES THRU" and gaps == []

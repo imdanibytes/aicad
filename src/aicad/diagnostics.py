@@ -476,12 +476,23 @@ class Diagnostic:
         return out
 
 
+@dataclass(frozen=True)
+class Place:
+    """One flag of a finding read where it happens, not what it is about (W3 §2): `flags`, the flags of the place
+    (where a hole breaks out: the tags of the face its side cuts through). `allow(code, on=)` alone covers a finding by
+    its other flags, the place left aside (`on=self.holes` covers its holes wherever they break out); with `with_=`,
+    the place's flags count as the finding's, so `allow(code, on=self.transfer, with_=self.gallery)` covers the
+    transfer holes' break-outs into the gallery only."""
+
+    flags: frozenset
+
+
 def subject_of(flags, path: str) -> tuple[str, ...]:
     """`Diagnostic.subject`: the names of what `flags` holds, as `allow(on=)` names them, sorted, each once. A face
     tag names its feature, and its instance when it has one (`bosses[3]`); a feature or an instance its path below
     `path` (the diagnostic's part: `bosses`, what follows `self.`), or its whole path when it is not below it (a cut
-    of the parent assembly, L1); a part or a port its path. A `FlagSets` (L1) names both of its sets. (A diagnostic
-    loaded from the verdict cache carries its stored subject: its flags there are allow indices, not things.)"""
+    of the parent assembly, L1); a part or a port its path. A `FlagSets` (L1) names both of its sets, a `Place` (where
+    a hole breaks out) its own flags. (A diagnostic loaded from the verdict cache carries its stored subject: its flags there are allow indices, not things.)"""
     names: set[str] = set()
     for flag in flags:
         _subject_names(flag, path, names)
@@ -491,6 +502,9 @@ def subject_of(flags, path: str) -> tuple[str, ...]:
 def _subject_names(flag, path: str, out: set) -> None:
     if hasattr(flag, "own") and hasattr(flag, "cuts"):  # `FlagSets`: both sets
         for f in (*flag.own, *flag.cuts):
+            _subject_names(f, path, out)
+    elif isinstance(flag, Place):  # `Place`: where it happens, named too
+        for f in flag.flags:
             _subject_names(f, path, out)
     elif isinstance(flag, Tag):  # its feature (a node, whose str is its path; a plain name in kernel tests)
         name = _below(str(flag.feature), path)

@@ -127,7 +127,6 @@ class ExhaustManifold(Part):
         self.cored(*cores, core="the gas's core (chambers, primaries, collector)")
         self.machined(self.flange.start, self.flange.end, self.outlet_face,
                       *(getattr(self, f"boss_{i + 1}").end for i in range(len(CYL_X))))
-        self.allow("hole-edge", on=self.outlet_bore, reason="the outlet's bore opens into the collector's chamber")
         self.allow("cast-undercut", reason="the primaries and the blocks' sides under them are moulded on a parting "
                    "that follows the primaries' centrelines: aicad's two-part reading has no parting surface "
                    "(issue I3)")

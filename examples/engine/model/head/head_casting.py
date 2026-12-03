@@ -361,9 +361,10 @@ class HeadCasting(Part):
             spot = OUTLINE[2][0] + 0.1
             setattr(self, f"oil_spot_{key}", Holes(18 * mm, depth=(spot - oil_side_y()) * mm).through(
                 named_frame(self, f"oil_spot_at_{key}", rx, side * spot, OIL_Z, "+y" if side > 0 else "-y")))
-            for what in ("oil_gallery_tap", "oil_cross_tap", "oil_spot"):
-                self.allow("hole-edge", on=getattr(self, f"{what}_{key}"), reason="a plug's tapped mouth (and its "
-                           "spot face) is the drilling's own end by design")
+            self.allow("hole-edge", on=[getattr(self, f"oil_gallery_tap_{key}"), getattr(self, f"oil_cross_tap_{key}")],
+                       with_=[getattr(self, f"oil_gallery_{key}"), getattr(self, f"oil_cross_{key}")],
+                       reason="a plug's tapped mouth is the drilling's own end, where the other drilling meets it by "
+                       "design")
 
             fy, fz = gy - cam_y(side), OIL_Z - CAM_Z
             reach = math.hypot(fy, fz)
@@ -386,12 +387,10 @@ class HeadCasting(Part):
         self.cored(*ports, core="port cores")
         self.port("face", face)
         self.port("top", top)
-        self.allow("hole-edge", on=self.transfer, reason="the transfer holes open into the water galleries by design")
+        self.allow("hole-edge", on=self.transfer, with_=[self.water_in, self.water_ex],
+                   reason="the transfer holes open into the water galleries by design")
         for key in ("in", "ex"):
-            for what in ("oil_gallery", "oil_riser", "oil_cross", "water"):
-                self.allow("hole-edge", on=getattr(self, f"{what}_{key}"), reason="the oil's and the coolant's "
-                           "drillings meet each other (and the transfer holes and feeds) by design")
-            for j in range(len(valves())):
-                self.allow("hole-edge", on=getattr(self, f"bucket_{key}_{j + 1}"), reason="the bucket's bore opens "
-                           "on the valley's floor, its mouth started over the floor (the bore is square to the "
-                           "valve's axis, not to the floor)")
+            oil = [getattr(self, f"{what}_{key}") for what in ("oil_gallery", "oil_riser", "oil_cross")]
+            self.allow("hole-edge", on=oil, with_=[*oil, *(getattr(self, f"oil_feed_{key}_{i + 1}")
+                                                         for i in range(len(SADDLES)))],
+                       reason="the oil drillings meet each other and the journals' feeds by design")

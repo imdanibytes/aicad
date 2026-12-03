@@ -253,8 +253,6 @@ class BlockCasting(Part):
         plug = thread.metric(GALLERY_PLUG.split()[-1])  # the front's mouth opens on the oil pump's plate (its gland)
         self.gallery_rear_at = Datum.frame(at=(BLOCK_REAR * mm, GALLERY_Y * mm, GALLERY_Z * mm), normal="+x")
         self.gallery_rear_tap = Holes(hole.tapped(plug), depth=14 * mm).through(self.gallery_rear_at)
-        self.allow("hole-edge", on=self.gallery_rear_tap, reason="the plug's tap is the gallery's own mouth: its bore "
-                   "is the drilling's, met by the rear riser's cross drilling")
         # the feeds: from each main bore's crown (the upper shell's oil hole) straight to the gallery's axis
         dy, dz = -GALLERY_Y, MAIN_BORE / 2 - GALLERY_Z
         r = math.hypot(dy, dz)
@@ -275,14 +273,14 @@ class BlockCasting(Part):
                                                       depth=12 * mm).through(at))
             setattr(self, f"riser_{i + 1}", Holes(RISER_D * mm, depth=(DECK_Z - RISER_Z) * mm).through(
                 frame(self, f"riser_at_{i + 1}", x, y, DECK_Z, "+z")))
-            for name in ("riser_cross", "riser", "riser_tap"):
-                self.allow("hole-edge", on=getattr(self, f"{name}_{i + 1}"), reason="the head's oil drillings meet "
-                           "the gallery and each other by design")
+            riser = [getattr(self, f"{name}_{i + 1}") for name in ("riser_cross", "riser", "riser_tap")]
+            self.allow("hole-edge", on=riser, with_=[*riser, self.gallery, self.gallery_rear_tap],
+                       reason="the head's oil drillings meet the gallery, each other and, at the rear, the gallery's "
+                       "plugged mouth (its tap's bore is the drilling's) by design")
         # the water pump's outlet into the jacket, from the front face
         jy, jz, jd, jdepth = JACKET_INLET
         self.jacket_inlet = Holes(jd * mm, depth=jdepth * mm).through(
             frame(self, "jacket_inlet_at", BLOCK_FRONT, jy, jz, "-x"))
-        self.allow("hole-edge", on=self.jacket_inlet, reason="the pump's outlet opens into the jacket by design")
         # the front face's taps: the oil pump's and the water pump's bolts, the timing rollers' bolts, the tensioner
         # spring's post, a timing cover's post
         front = [(y, z) for y, z in HOUSING_BOLTS]
@@ -320,11 +318,9 @@ class BlockCasting(Part):
                                                 for i in range(len(HEAD_BOLTS))),
                    core="water jacket core")
         self.port("deck", deck)
-        self.allow("hole-edge", on=self.transfer, reason="the transfer holes open into the water jacket by design")
-        for i in range(len(CORE_PLUG_X)):
-            self.allow("hole-edge", on=getattr(self, f"plug_{i + 1}"), reason="a core print's bore opens into the "
-                       "water jacket by design")
-        self.allow("hole-edge", on=self.gallery, reason="the gallery is met by its feeds, the switch's port and the risers' "
-                   "cross drillings by design")
+        self.allow("hole-edge", on=self.gallery, with_=[self.switch_port, *(getattr(self, f"feed_{i + 1}")
+                                                                          for i in range(len(MAIN_X))),
+                                                       *(getattr(self, f"riser_cross_{i + 1}") for i in range(len(RISERS)))],
+                   reason="the gallery is met by its feeds, the switch's port and the risers' cross drillings by design")
         self.cored(*(getattr(self, f"{name}_{i + 1}") for name in ("bay",) for i in range(len(BAYS))),
                    core="crankcase core")

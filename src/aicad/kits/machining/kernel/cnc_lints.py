@@ -26,7 +26,7 @@ share one part key), its effective shop and material (an ancestor's: no profile 
 dump of `LINT_FIELDS`, the profile fields the lints read that no part key holds (`aicad.cache`: lint-only fields are
 not in it). A cold run records its reads (`recording_reads`), and one that read a field outside `LINT_FIELDS` is not
 stored, so a lint that starts reading another field degrades to unstored, never stale. An entry holds each
-diagnostic's fields but its path, source and flags, and the 1-based indices of its faces in the body's face map (the
+diagnostic's fields but its path, source and flags, and the 1-based indices of its faces and its place's in the body's face map (the
 order `kernel.serialize` stores tags in, which a cached body reads back the same); a replay rebuilds the path, source
 and flags from those faces with `kernel.lint._face_sources`, as the cold run made them, so `allow(on=)` and an edit
 that moves a feature's line see a replay exactly as they see a cold one. A value with no exact JSON form
@@ -54,7 +54,8 @@ CODES = (*FEATURE_CODES, *BREP_CODES)  # the process registry's interface (`aica
 SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wall, in the material
 
 
-FORMAT = 3  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes
+FORMAT = 4  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
+# finding's place (where a hole breaks out: `face_diag(place=)`)
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials"})
 # What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
@@ -111,7 +112,7 @@ def _made(node, profile, store, key) -> list[Diagnostic]:
         outer = _reads.get()
         if outer is not None:  # a recording around the lints still sees what they read
             outer |= reads
-    faces = {id(d): f for d, f in made}
+    faces = {id(d): (f, place) for d, f, place in made}
     if key is not None and reads <= LINT_FIELDS and all(id(d) in faces for d in found):  # each made by `_diag`
         data = _dump(node, found, [faces[id(d)] for d in found])
         if data is not None:
@@ -143,7 +144,7 @@ def findings_key(node, profile) -> str | None:
 
 
 def _dump(node, found: list[Diagnostic], faces: list) -> bytes | None:
-    """The stored entry of `found` (`faces[i]` the faces `found[i]` was made on), or None when a value has no exact
+    """The stored entry of `found` (`faces[i]` the faces `found[i]` was made on and its place's, `face_diag`), or None when a value has no exact
     JSON form or a face is not in the body's face map."""
     from aicad.kernel.serialize import _face_map
     from aicad.verdicts import _Unstorable, _value
@@ -151,11 +152,12 @@ def _dump(node, found: list[Diagnostic], faces: list) -> bytes | None:
     face_map = _face_map(node.local_body.shape)
     rows = []
     try:
-        for d, fs in zip(found, faces, strict=True):
+        for d, (fs, place) in zip(found, faces, strict=True):
             indices = [face_map.FindIndex(f) for f in fs]
-            if any(i == 0 for i in indices):
+            where = [face_map.FindIndex(f) for f in place]
+            if any(i == 0 for i in (*indices, *where)):
                 return None
-            rows.append({**{f: _value(getattr(d, f)) for f in _STORED}, "faces": indices})
+            rows.append({**{f: _value(getattr(d, f)) for f in _STORED}, "faces": indices, "place": where})
     except _Unstorable:
         return None
     return json.dumps({"cnc_findings": FORMAT, "diagnostics": rows}, separators=(",", ":")).encode("utf-8")
@@ -177,12 +179,13 @@ def _replay(node, data: bytes) -> list[Diagnostic] | None:
         face_map, source = _face_map(node.local_body.shape), _face_sources(node)
         out = []
         for row in entry["diagnostics"]:
-            indices = row["faces"]
-            if any(type(i) is not int or not 1 <= i <= face_map.Extent() for i in indices):
+            indices, where = row["faces"], row["place"]
+            if any(type(i) is not int or not 1 <= i <= face_map.Extent() for i in (*indices, *where)):
                 return None
             faces = [TopoDS.Face(face_map.FindKey(i)) for i in indices]
+            place = [TopoDS.Face(face_map.FindKey(i)) for i in where]
             out.append(_diag(_back(row["level"]), _back(row["code"]), node.part, _back(row["message"]), source,
-                             faces, **{f: _back(row[f]) for f in _STORED[3:]}))
+                             faces, place, **{f: _back(row[f]) for f in _STORED[3:]}))
         return out
     except Exception:  # builtin-ok: an entry that does not read is a miss
         return None

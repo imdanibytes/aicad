@@ -20,6 +20,7 @@ from aicad.core.part_class import FlagSets
 from aicad.core.part import Part
 from aicad.core.part import Port
 from aicad.diagnostics import Diagnostic
+from aicad.diagnostics import Place
 from aicad.diagnostics import INFO
 from aicad.diagnostics import INFO_NOTES
 from aicad.diagnostics import WARNING
@@ -292,19 +293,23 @@ SKIPPED = ("belt_clamp", "nut_trap", "panel")  # not round bores a drill makes: 
 LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
 
 
-def face_diag(level: str, code: str, part, message: str, source, faces, **kw) -> Diagnostic:
-    """A finding at `part`'s path, its source and flags read from `faces` (none: the part's own line); its location
+def face_diag(level: str, code: str, part, message: str, source, faces, place=(), **kw) -> Diagnostic:
+    """A finding at `part`'s path, its source and flags read from `faces` (none: the part's own line), and, where it
+    happens elsewhere (`place`: the faces a hole breaks out through), a `Place` flag of those faces' flags; its location
     as plain floats (a B-rep reading's are numpy's), as `Built.to_world` makes them and a replay stores them. Inside a
     process's stored findings (`aicad.run_context.cnc_findings_faces` set: the CNC lints'), it is recorded with its
-    faces, so it can be stored and replayed."""
+    faces and its place's, so it can be stored and replayed."""
     if kw.get("location") is not None:
         kw["location"] = tuple(float(c) for c in kw["location"])
+    reads = hasattr(source, "flags")
+    flags = source.flags(*faces) if faces and reads else frozenset()
+    where = source.flags(*place) if place and reads else frozenset()
     d = Diagnostic(LEVELS[level], code, part.path, message,
                    source=source(*faces) if faces else part._source,
-                   flags=source.flags(*faces) if faces and hasattr(source, "flags") else frozenset(), **kw)
+                   flags=flags | {Place(where)} if where else flags, **kw)
     made = cnc_findings_faces.get()
     if made is not None:
-        made.append((d, tuple(faces)))
+        made.append((d, tuple(faces), tuple(place)))
     return d
 
 

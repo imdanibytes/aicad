@@ -8,7 +8,7 @@ from aicad.core.graph import Ref
 from aicad.core.part import Part, Port
 from aicad.core.part_class import FlagSets, same_target, targets_text
 from aicad.core.part_joints import allow_covers
-from aicad.diagnostics import ERROR, INFO, PACK_CODES, Diagnostic, allowable, allowable_errors, analysis_codes
+from aicad.diagnostics import ERROR, INFO, PACK_CODES, Diagnostic, Place, allowable, allowable_errors, analysis_codes
 
 
 def allowing(part: Part, out: dict[str, Part]) -> dict[str, Part]:
@@ -30,16 +30,28 @@ def scoped_allows(root: Part, parts: dict[str, Part] | None = None) -> list[tupl
 def covered(allow, flags: frozenset, code: str) -> bool:
     """Whether the scoped allow `allow` (`ScopedAllow`) covers a diagnostic of `code` flagging `flags`.
 
+    A `Place` flag (where the finding happens: where a hole breaks out) is left aside without `with_` and read as its
+    own flags with it.
+
     Without `with_`: every flag lies in some target of `allow.on` (`allow_covers`; a `FlagSets` flag when either of
     its sets lies wholly in them), or one target covers it by its special case (`_covered_by`).
 
     With `with_`, the pair rule only (`_pair_covered`): every flag lies in `on` or `with_`, at least one in `on`
     and at least one in `with_`."""
     if allow.with_:
-        return _pair_covered(allow.on, allow.with_, flags)
-    if all(_within(allow.on, flag) for flag in flags):
+        return _pair_covered(allow.on, allow.with_, _placed(flags))
+    what = frozenset(f for f in flags if not isinstance(f, Place))  # a place is where, not what (`Place`)
+    if what and all(_within(allow.on, flag) for flag in what):
         return True
-    return any(_covered_by(on, flags, code) for on in allow.on)
+    return bool(what) and any(_covered_by(on, what, code) for on in allow.on)
+
+
+def _placed(flags: frozenset) -> frozenset:
+    """`flags` with each `Place` read as its own flags (the pair rule counts where a finding happens)."""
+    out = set()
+    for flag in flags:
+        out |= flag.flags if isinstance(flag, Place) else {flag}
+    return frozenset(out)
 
 
 def _within(targets: tuple, flag: object) -> bool:

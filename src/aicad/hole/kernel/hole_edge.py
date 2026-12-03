@@ -5,7 +5,8 @@ it shows through the side) or leaves a sliver that tears out under load. No othe
 `cnc-thin-wall` reads a cnc part's chords and `thin-wall` an FDM part's flat walls, while a bought-in part (process
 "none") or an SLS one got nothing, so a board whose holes were placed off its outline drew no finding.
 
-Per `Holes` feature (its worst hole named, and how many of its holes fail), each stage of each hole as cut: its bore
+Per hole (a pattern's instance; of several `at` in one feature, those alike are counted together), each stage of each
+hole as cut: its bore
 (the outline `kernel.holes` cut: a teardrop, a D, a slot) and, a seated hole, its seat (a counterbore's or a
 countersink's widest circle), read on `ANGLES` radial rays at `DEPTHS` of the stage's depth from the hole's axis
 outward (`_wall`: the material from the hole's side to where the ray leaves the body; a ray that meets no wall at
@@ -28,9 +29,17 @@ the hole's side, in a slice that meets material, is where the hole breaks out):
   findings, 6) drew nothing before: its 8.4mm hole was cut by its pin's room, a Tool. On the router the plates' read
   costs about 0.03s of the lint's 1s (182 parts; every round hole there is a Holes feature's, so none is read twice).
 
+A finding flags only the holes that fail (`Tag.index`: `allow("hole-edge", on=self.holes[3], reason=...)` covers one,
+`on=self.holes` them all). A break-out also flags where it breaks out (`_Places`, a `Place` flag): the face sharing an
+edge with the hole's own faces whose edge passes nearest the break-out's point on the hole's side (a gallery's wall, a
+pocket's floor, the outline face the side cuts through), one finding per hole and place, so
+`allow("hole-edge", on=self.transfer, with_=self.gallery, reason=...)` covers the transfer holes' break-outs into the
+gallery and leaves the far ends through the outline (#57.5, #60.1); `on=` alone covers the hole wherever it breaks out.
+A drilling started in air or on a boss's curved face is read from where it lies wholly in material (`_entry`, #55.3):
+before that it is entering the part, not breaking out of it.
+
 Nut traps, belt clamps and panel cut-outs are pockets, not drilled holes, and are not read (`kernel.lint_common.SKIPPED`).
-`allow("hole-edge", on=self.holes, reason=...)` accepts one. A cnc part's findings are made with its CNC ones and kept
-beside its body in a build cache (its lints module's `HOLE_EDGE`: `cnc_lints`' "Stored"); any other part's are made on each build (each hole's
+A cnc part's findings are made with its CNC ones and kept beside its body in a build cache (its lints module's `HOLE_EDGE`: `cnc_lints`' "Stored"); any other part's are made on each build (each hole's
 rays test only the faces near it: 441 holes in a plate read in about 0.3s)."""
 import math
 from dataclasses import dataclass
@@ -40,8 +49,11 @@ import numpy as np
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 from OCP.IntCurveSurface import IntCurveSurface_In, IntCurveSurface_Out
 
-from aicad.diagnostics import Diagnostic
-from aicad.kernel.lint_common import SKIPPED, _face_sources, face_diag as diag, feature_faces as _feature_faces
+from aicad.diagnostics import Diagnostic, subject_of
+from aicad.kernel.common import edge_faces
+from aicad.kernel.faces import FaceKey
+from aicad.kernel.lint_common import SKIPPED, _face_names, _face_sources, face_diag as diag, feature_faces as _feature_faces
+from aicad.kernel.lint_common import subject_key, unique_faces as _unique
 from aicad.process import HoleRules, ThreadRules, process_of, processes
 
 CODE = "hole-edge"
@@ -289,7 +301,7 @@ def _stages(holes, resolved, outline, depth: float) -> list[tuple[str, object, f
     return out
 
 
-def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = ANGLES) -> \
+def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = ANGLES, opens: list | None = None) -> \
         tuple[float | None, tuple | None, float | None]:
     """The thinnest wall round hole `a` between `start` and `end` along its axis: `(wall, point, reach)`, `reach` the
     least distance from the axis to where a ray leaves the body (the centre's edge distance); wall 0 where
@@ -297,7 +309,8 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
     the hole runs on past the material all round, `_beyond`, and the slice lies past it that way, `_past`); None
     where no slice meets material. A slice where most rays meet their first face past the side (a wider section: a
     chamfer, a counterbore above) is not read. `rays` holds only the faces within `pad` of the hole (`_Near`): a ray
-    that meets its side and no face after it runs on past `pad`, a wall of `pad` at the least. `count` rays round."""
+    that meets its side and no face after it runs on past `pad`, a wall of `pad` at the least. `count` rays round.
+    `opens`, when given, gets the point on the hole's side of each reading under `BREAKOUT` (where it breaks out)."""
     angles = [2 * math.pi * k / count for k in range(count)]
     sides = [outline.extent(t) for t in angles]
     best, reach = (None, None), None
@@ -321,6 +334,8 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
             else:
                 out = pad if f[0][1] is None else f[0][1]
                 wall = out - f[0][0]
+            if opens is not None and wall < BREAKOUT:
+                opens.append(a.at(depth, sides[k], angles[k]))
             if best[0] is None or wall < best[0]:
                 best = (wall, a.at(depth, sides[k], angles[k]))
             reach = out if reach is None else min(reach, out)
@@ -554,9 +569,10 @@ def _made(node, profile) -> list[Diagnostic]:
         nominal = d
         if fastener and h.spec.purpose == "tapped":
             nominal = h.spec.item.d.value if hasattr(h.spec.item, "d") else h.spec.item.major_d.value
-        breaks, thin, n = [], [], 0
-        for a in hole_axes(node, h):
-            n += 1
+        breaks, thin = [], []
+        axes = hole_axes(node, h)
+        n = len(axes)
+        for a in axes:
             plate = fastener and not (turn is not None and _coaxial(a, turn))  # EN 1993-1-8's edge rule applies
             outline = HoleOutline(h.r) if resolved is None else _outline(a, h, resolved, direction)
             if resolved is not None and resolved.thread is not None:  # a modelled thread: read from past its roots
@@ -570,48 +586,202 @@ def _made(node, profile) -> list[Diagnostic]:
             if not stages:
                 continue
             # as far as a finding reads: a break-out's 0.1mm past the side, a fastener's 1.2·d from its centre
-            pad = max(EDGE_D * nominal if plate else 0.0, max(_beside(st[1]) for st in stages) + BREAKOUT) + 0.5
-            rays = near.around([a.at(0.0), a.at(depth or 0.0)], pad)
+            widest = max(_beside(st[1]) for st in stages)
+            pad = max(EDGE_D * nominal if plate else 0.0, widest + BREAKOUT) + 0.5
+            rays = near.around([a.at(-1.0), a.at(depth or 0.0)], pad)
+            entry = None  # #55.3: a drilling started in air or on a curved face; read only near the line (its rays
+            # along the axis cross the faces round every other hole: 441 holes in a plate took 3s)
             for what, shape, start, end in stages:
+                opens: list = []
                 wall, point, reach = _wall(rays, a, shape, start, end, pad, ROUGH)
                 near_line = wall is None or wall < BREAKOUT + SLACK * (_beside(shape) + wall) or (
                     plate and what == "bore" and reach < EDGE_D * nominal * (1 + SLACK))
-                if near_line:
-                    wall, point, reach = _wall(rays, a, shape, start, end, pad)
+                if not near_line:
+                    continue
+                if entry is None:
+                    entry = _entry(rays, a, widest, depth or 0.0)
+                start = max(start, entry)
+                if end <= start + SEAM:
+                    continue
+                wall, point, reach = _wall(rays, a, shape, start, end, pad, opens=opens)
                 if wall is None:
                     continue
                 if wall < BREAKOUT:
-                    breaks.append((wall, what, a, point, shape.r))
+                    breaks.append((wall, what, a, point, shape.r, opens or [point]))
                 elif plate and what == "bore" and reach < EDGE_D * nominal - 1e-6:
                     thin.append((reach, wall, a, point))
         if not breaks and not thin:
             continue
-        faces = _feature_faces(table, h)
-        name = f"self.{h.name}"
         size = f"Ø{d:g}mm" if h.spec is None else f"{h.spec} (Ø{d:g}mm)"
-        allow = f"allow('{CODE}', on={name}, reason=...)"
-        if breaks:
-            wall, what, a, point, r = min(breaks, key=lambda b: b[0])
-            count = _count(len({id(b[2]) for b in breaks}), n)
+        mine = _Instances(table, h, source, axes)
+        places = _Places(node, source)
+        groups: dict = {}  # (the hole's subject, where it breaks out) -> [(reading, place faces)]
+        for wall, what, a, _, r, opens in breaks:
+            own = mine.faces(a)
+            found: dict = {}  # place subject -> (its faces, the readings there)
+            for p in opens:
+                face = places.at(p, own)
+                key = places.key(face)
+                found.setdefault(key, ([], []))
+                if face is not None and not any(face.IsSame(f) for f in found[key][0]):
+                    found[key][0].append(face)
+                found[key][1].append(p)
+            for key, (where, points) in found.items():  # located at its first point there
+                groups.setdefault((mine.key(own), key), []).append(((wall, what, a, points[0], r), own, where))
+        for (_, key), group in groups.items():
+            (wall, what, a, point, r), _, _ = min(group, key=lambda g: g[0][0])
+            own = _unique(f for g in group for f in g[1])
+            where = _unique(f for g in group for f in g[2])
+            count = _count(len({id(g[0][2]) for g in group}), n)
+            name = mine.target(a)
+            into = f"through {places.name(where)}" if where else "of the body's edge"
+            allow = f"allow('{CODE}', on={name}{places.with_text(where)}, reason=...)"
             out.append(diag("warning", CODE, part,
-                             f"{a.name(h)}: {count} ({size}) {_verb(count, 'breaks', 'break')} out of the body's edge (its {what}, Ø{2 * r:g}mm, "
-                             f"leaves {wall:.2f}mm of material at its side, under {BREAKOUT:g}mm): the hole shows "
-                             f"through the side; fix: move it in from that edge, by at least its radius plus a wall, "
-                             f"or check the hole's position against the part's outline (a pattern placed for "
-                             f"another outline); or {allow}", source, faces,
+                             f"{a.name(h)}: {count} ({size}) {_verb(count, 'breaks', 'break')} out {into} (its "
+                             f"{what}, Ø{2 * r:g}mm, leaves {wall:.2f}mm of material at its side, under {BREAKOUT:g}mm): "
+                             f"the hole shows through the side; fix: move it in from that edge, by at least its radius "
+                             f"plus a wall, or check the hole's position against the part's outline (a pattern placed "
+                             f"for another outline); or {allow}", source, own, where,
                              measured=f"{wall:.2f}mm", expected=f">= {BREAKOUT:g}mm", location=point))
-        if thin:
-            reach, wall, a, point = min(thin, key=lambda b: b[0])
-            count = _count(len({id(b[2]) for b in thin}), n)
+        thins: dict = {}
+        for reach, wall, a, point in thin:
+            own = mine.faces(a)
+            thins.setdefault(mine.key(own), []).append(((reach, wall, a, point), own))
+        for group in thins.values():
+            (reach, wall, a, point), _ = min(group, key=lambda g: g[0][0])
+            own = _unique(f for g in group for f in g[1])
+            count = _count(len({id(g[0][2]) for g in group}), n)
             need = EDGE_D * nominal
             out.append(diag("info", CODE, part,
                              f"{a.name(h)}: {count} ({size}) {_verb(count, 'has its', 'have their')} centre "
                              f"{reach:.2f}mm from the body's edge ({wall:.2f}mm of wall), under {EDGE_D:g}·d = "
                              f"{need:g}mm ({EDGE_SOURCE}, for steel plate: a pointer here, not a rule); fix: move it "
                              f"{need - reach:.2f}mm further in, or widen the part there, where it carries load; or "
-                             f"{allow}", source, faces,
+                             f"allow('{CODE}', on={mine.target(a)}, reason=...)", source, own,
                              measured=f"{reach:.2f}mm", expected=f">= {need:g}mm", location=point))
     return out + _plates(node, process, holes, near)
+
+
+def _entry(rays, a, r: float, end: float) -> float:
+    """How deep along hole `a`'s axis it first lies wholly in material (#55.3): on 8 lines `r` out from its axis,
+    parallel to it, from 1mm before its mouth, the deepest first entry into material among the lines that meet any
+    up to `end`; 0 when none does or all enter at the mouth. A drilling started in air, or on a boss's curved face,
+    reads its slices from there on: before it the hole is entering the part, not breaking out of it."""
+    deepest = 0.0
+    for k in range(8):
+        runs = rays.runs(a.at(-1.0, r, k * math.pi / 4), a.direction, end + 2.0)
+        if runs:
+            deepest = max(deepest, runs[0][0] - 1.0)
+    return deepest if deepest > SEAM else 0.0
+
+
+class _Instances:
+    """The faces each hole of a `Holes` feature `h` cut (its instance's, `Tag.index`, on a pattern; of several `at`,
+    those whose nearest axis is the hole's), and how a finding names it."""
+
+    def __init__(self, table, h, source, axes):
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+        self.h, self.source, self.axes = h, source, axes
+        self.by_index: dict = {}
+        for key, tags in table.items():
+            mine = [t for t in tags if t.feature is h]
+            if not mine:
+                continue
+            surface = BRepAdaptor_Surface(key.face)
+            u, v = (surface.FirstUParameter() + surface.LastUParameter()) / 2, \
+                (surface.FirstVParameter() + surface.LastVParameter()) / 2
+            q = surface.Value(u, v)
+            for index in {t.index for t in mine}:
+                self.by_index.setdefault(index, []).append((key.face, np.array((q.X(), q.Y(), q.Z()))))
+
+    def faces(self, a) -> list:
+        """The faces hole `a` cut (every face of the feature when none reads as its own)."""
+        faces = self.by_index.get(a.index, [])
+        mates = [b for b in self.axes if b.index == a.index]
+        if len(mates) >= 2:
+            faces = [(f, q) for f, q in faces if min(mates, key=lambda b: _aside(b, q)) is a]
+        return [f for f, _ in faces] or [f for group in self.by_index.values() for f, _ in group]
+
+    def key(self, faces) -> frozenset:
+        return subject_key(self.source.flags(*faces)) if faces else frozenset({self.h})
+
+    def target(self, a) -> str:
+        """How `allow(on=)` names hole `a`: its instance on a pattern, else the feature."""
+        return f"self.{self.h.name}" if a.index is None else f"self.{self.h.name}[{a.index}]"
+
+
+def _aside(a, q) -> float:
+    """How far point `q` lies from hole `a`'s axis."""
+    n = np.asarray(a.direction, dtype=float)
+    off = np.asarray(q, dtype=float) - np.asarray(a.point, dtype=float)
+    return float(np.linalg.norm(off - (off @ n) * n))
+
+
+EDGE_SAMPLES = 24  # points along each edge a hole's faces share with another face, read for the nearest
+
+
+class _Places:
+    """Where a hole breaks out (W3 §2): of the faces sharing an edge with the hole's own faces (not its own), the one
+    whose shared edge passes nearest the break-out's point on the hole's side (the gallery's wall the hole's side
+    cuts into, the outline face it cuts through), and how a finding names it."""
+
+    def __init__(self, node, source):
+        self.source, self.path = source, node.part.path
+        self.edges = edge_faces(node.local_body.shape)
+        self.names = _face_names(node)
+        self.memo: dict = {}
+
+    def _candidates(self, own) -> list:
+        """`[(face, points along the edge it shares with `own`)]`."""
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.TopAbs import TopAbs_EDGE
+        from OCP.TopExp import TopExp_Explorer
+        from OCP.TopoDS import TopoDS
+
+        key = frozenset(FaceKey(f) for f in own)
+        if key in self.memo:
+            return self.memo[key]
+        out = []
+        for face in own:
+            edges = TopExp_Explorer(face, TopAbs_EDGE)
+            while edges.More():
+                edge = TopoDS.Edge(edges.Current())
+                edges.Next()
+                if not self.edges.Contains(edge):
+                    continue
+                others = [TopoDS.Face(f) for f in self.edges.FindFromKey(edge)]
+                others = [f for f in others if not any(f.IsSame(g) for g in own)]
+                if not others:
+                    continue
+                curve = BRepAdaptor_Curve(edge)
+                t0, t1 = curve.FirstParameter(), curve.LastParameter()
+                points = np.array([(lambda q: (q.X(), q.Y(), q.Z()))(curve.Value(t0 + (t1 - t0) * k / EDGE_SAMPLES))
+                                   for k in range(EDGE_SAMPLES + 1)])
+                out += [(f, points) for f in others]
+        self.memo[key] = out
+        return out
+
+    def at(self, point, own):
+        """The face hole faces `own` break out through at `point` (on the hole's side), or None."""
+        found = self._candidates(own)
+        if not found:
+            return None
+        p = np.asarray(point, dtype=float)
+        return min(found, key=lambda c: float(np.min(np.linalg.norm(c[1] - p, axis=1))))[0]
+
+    def key(self, face) -> frozenset:
+        return subject_key(self.source.flags(face)) if face is not None else frozenset()
+
+    def name(self, faces) -> str:
+        return " and ".join(dict.fromkeys(self.names(f) for f in faces))
+
+    def with_text(self, faces) -> str:
+        """`, with_=self.<feature>` naming the place's features as `allow(with_=)` takes them; empty for none."""
+        named = [f"self.{n}" for n in subject_of(self.source.flags(*faces), self.path)] if faces else []
+        if not named:
+            return ""
+        return f", with_={named[0]}" if len(named) == 1 else f", with_=[{', '.join(named)}]"
 
 
 def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:

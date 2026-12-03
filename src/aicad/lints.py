@@ -210,7 +210,7 @@ for _info in (
 
 _core(LintInfo(
     "hole-edge", "warning", None,  # a body lint of every process (`processes_of`)
-    "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
+    "per hole (a pattern's instance), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
     "on 16 radial rays at a quarter and three quarters of the stage's depth: the material from the hole's side to "
     "where the ray leaves the body; under 0.1mm (a ray meeting no wall at the side: the hole opens through the edge) "
     "it breaks out, a warning on every process (a bought-in part's model too); and an info where a made part's "
@@ -219,10 +219,14 @@ _core(LintInfo(
     "are not read. On a cnc, cast, fdm or sls part, a round hole through a plate that no Holes feature lists (cut "
     "by a Tool or Extrude(cut=True): a pivot tab's, a dropout's; flat and square to its axis at both mouths, at "
     "most 2·d thick) is an info where its centre lies under 1.2·d0 (its own diameter) from the plate's outline, the "
-    "least distance round it at mid-depth (mech.stands_ok reads a pin's tab along its force)",
+    "least distance round it at mid-depth (mech.stands_ok reads a pin's tab along its force). A finding flags the "
+    "holes that fail and, a break-out, where it breaks out (the feature whose face the hole's side cuts through: a "
+    "gallery, a pocket, the outline), one finding per hole and place; a drilling started in air or on a curved face "
+    "is read from where it lies wholly in material",
     "move the hole in from the edge (a pattern placed for another outline?), or widen the part there; or "
-    "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side; a cut "
-    "hole's: on= the Cut)"))
+    "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side; one hole: "
+    "on=self.holes[3]; only where it opens into a gallery: on=self.holes, with_=self.gallery; a cut hole's: on= "
+    "the Cut)"))
 
 _core(LintInfo(
     "parts-overlap", "warning", None,

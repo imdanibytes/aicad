@@ -13,6 +13,12 @@ Intake:
   clamp, pushers and tailpiece hardened stainless, wire-EDM cut, the beams' pins pressed ground dowels (assumed;
   aicad has no wire-EDM process, so the CNC lints those parts read are allowed with that reason: issue #80).
 - Springs are bought and drawn as no body: each is a `buy` row, its rate and travel named.
+- Reviewed by another model (Gemini, via Daniel, 2026-12-03); what it found and what changed: the follower's tip was
+  1.8mm wide on a 2mm land, 0.1mm from riding a flank under any axial key play (now 1.2mm, checked against 0.15mm of
+  play); the clamp was one rigid bar, so the longest centre pin took the whole stack's force (now six shoes on their
+  own springs, checked for even force); the tailpiece's rest 25deg ahead of the plug's is a lost-motion coupling
+  held by the bolt's spring against a stop, now said, the stop still not drawn. aicad caught none of the three:
+  issues #86 (contacts under play), #87 (load sharing across a rigid member), #84 (what holds a part at rest).
 
 How picking works, and what this lock does about each channel (the principle; the checks below are its evidence):
 1. Binding order. A pin lock's tumblers are loaded by the picker's tension one at a time, the worst-made first, so
@@ -44,14 +50,15 @@ Options considered:
    theirs, and it adds a mechanism aicad cannot yet time (issue #83). Left for a later pass.
 
 The mechanism (mm, the plug's axes: z the lock's axis, the key in along -z from the front face at z 0; x toward the
-beams; y toward the fence): the key's top edge has six lands 2mm wide at z -11.5 to -44 (6.5 apart), with 45deg
-flanks; each land carries a follower (a 1.9 x 3 x 5mm slider) up through the web; each follower's pad carries the end
-pins of two beams 0.9mm either side of its middle, so a beam spans 4.7mm pin to pin. The beams' centre pins (Ø1.5)
-run in slots through both walls of the cavity: toward +y they meet the fence (a 2mm bar with a Ø1.7 hole at each true
-gate), toward -y the clamp bar. The fence and the clamp sit in pockets in the plug, each pushed by a pusher rod
-whose outer end rides the housing's bore and drops into a relief there at rest: the clamp's relief ends 8deg past its
-pusher and the fence's 20deg, each with an 8deg ramp. At 25deg the fence's lug, out the back of the plug, meets the
-tailpiece's notch: dropped, it drives the tailpiece on to 115deg; held out, it passes 0.16mm clear over the hub.
+beams; y toward the fence): the key's top edge has six lands 2mm wide at z -11.5 to -44 (6.5 apart), with 45deg flanks;
+each land carries a follower (a 1.9 x 3 x 5mm slider) up through the web; each follower's pad carries the end pins of
+two beams 0.9mm either side of its middle, so a beam spans 4.7mm pin to pin. The beams' centre pins (Ø1.5) run in slots
+through both walls of the cavity: toward +y they meet the fence (a 2mm bar with a Ø1.7 hole at each true gate), toward
+-y the clamp: a spine driven by its pusher and six shoes, one a beam, each on its own spring. The fence and the clamp
+sit in pockets in the plug, each pushed by a pusher rod whose outer end rides the housing's bore and drops into a relief
+there at rest: the clamp's relief ends 8deg past its pusher and the fence's 20deg, each with an 8deg ramp. At 25deg the
+fence's lug, out the back of the plug, meets the tailpiece's notch: dropped, it drives the tailpiece on to 115deg; held
+out, it passes 0.16mm clear over the hub.
 
 What aicad checks: every part clear of every other at the pose (`no_interference`; turn the plug with -o turn=..., try
 another key with -o cut_1=...); the true key's gates each within its hole's clearance and every other key within MACS
@@ -62,9 +69,9 @@ keyspace (103,462 keys) and a brute-force estimate. Where aicad fell short, work
 (`beam_poses`, issue #81), a check over every key (enumerated in a `check()`, issue #82), the reliefs' timing
 (`events()`, issue #83), the tension path (one clearance, issue #84) and the tolerance stack (summed by hand, #85).
 
-What it does not check: the plug's stop and its retainer (drawn as the housing's counterbore and the tailpiece's disc
-only); the springs as bodies; attack by drilling, by the back of the
-door, or by copying a key; the ramps' wear.
+What it does not check: the tailpiece's rest stop, the plug's stop and its retainer (drawn as the housing's counterbore
+and the tailpiece's disc only); the springs as bodies; attack by drilling, by the back of the door, or by copying a key;
+the ramps' wear.
 
 What still opens it: (a) brute force, one try at a time, no faster than a robot can set six followers and turn
 (`brute force`); (b) a copy of the key, from a photo or an impression of the key itself; (c) destructive entry; (d)
@@ -106,7 +113,9 @@ SLOT = 1.0  # the keyway's, followers' and beams' slot: y within +-SLOT
 WEB = (-2.8, -2.0)  # the web between the keyway and the beams' cavity (x): the followers' guides
 FOL_LEN = 5.0  # a follower's length: its pad stands FOL_LEN above the land it rides
 FOL_W = 3.0  # a follower's width along z
-TIP_W, TIP_H = 1.8, 0.6  # its tip: narrower than a land (2mm), so it sits on the land, not the flanks
+TIP_W, TIP_H = 1.2, 0.8  # its tip: 0.4mm inside a land's edge each side, so it stays on the land, off the flanks,
+# under the key's axial play (Gemini's review, 2026-12-03: 1.8mm wide left 0.1mm)
+KEY_PLAY = 0.15  # the key's axial play in the plug, +- (assumed: its shoulder against the plug's face, worn)
 LAND = 1.0  # half a land's width (z); the flanks rise at 45deg
 PIN_R = 0.8  # a beam's end pins' radius
 GAP = 0.9  # an end pin's offset from its pad's middle (two beams' pins share a pad)
@@ -128,25 +137,29 @@ FENCE_X = (-2.5, 4.5)
 FENCE_Z = (-46.0, -3.0)
 POCKET = 0.02  # the fence's and the clamp's clearance in their pockets (x; the fence's front end in z)
 LUG_X, LUG_Z = (-1.0, 1.0), (-53.5, -46.0)  # the fence's lug, out the back of the plug into the tailpiece's hub
-CLAMP_T = 2.0
-CLAMP_OUT, CLAMP_IN = -3.2, -2.8  # the clamp bar's face toward the pins (y), open and closed
+SPINE = (-5.0, -4.2)  # the clamp's spine (y), closed: the pusher bears on its back
+SHOE = (-3.6, -2.8)  # a clamp shoe (y), closed: one a beam, each on its own spring from the spine
+SHOE_W = 5.0  # a shoe's width along z
+CLAMP_OUT, CLAMP_IN = SHOE[1] - 0.4, SHOE[1]  # a shoe's face toward the pins (y), open and closed
 CLAMP_SHIFT = 0.2  # closed, it pushes the beams 0.2mm toward +y, flat onto the cavity's wall
 PUSH_R = 1.0  # the pushers: rods along y at x 0, z PUSH_Z
 PUSH_Z = -24.0
 FENCE_RELIEF, CLAMP_RELIEF = 2.0, 0.8  # how deep the housing's bore is relieved for each pusher: its travel
 PUSH_IN = 12.45  # a pusher's outer end (|y|) riding the bore
 FENCE_PUSH_GAP = 2.6  # the sensing spring's room between the fence and its pusher at rest: its free length
-CLAMP_PUSH_GAP = 0.6  # the clamp's disc springs' room at rest
 CLAMP_AT, FENCE_AT = 8.0, 20.0  # the angles (deg) past each pusher's rest where its relief's floor ends
 RAMP = 8.0  # each relief's ramp back to the bore (deg)
 PUSH_HALF = math.degrees(math.asin(PUSH_R / R_PLUG))  # a pusher's half-width seen from the axis (deg)
-DROP = 25.0  # the turn where the fence has dropped (when it can) and its lug meets the tailpiece's notch
+DROP = 25.0  # the turn where the fence has dropped (when it can) and its lug meets the tailpiece's notch: the
+# tailpiece rests here, 25deg ahead of the plug's rest (a lost-motion coupling), held by the bolt's return spring
+# against a stop in the housing (not drawn)
 TURN_MAX = 115.0  # the plug's stop
 HUB_R = 3.2  # the tailpiece's hub, under the lug
 
 # ---- springs and forces (assumed: a light sensing spring, a stiff disc-spring stack) ---------------------------------
 FENCE_RATE = 0.15  # N/mm, the fence's sensing spring
-CLAMP_RATE = 100.0  # N/mm, the clamp's disc-spring stack
+SHOE_RATE = 16.7  # N/mm, each clamp shoe's spring
+SHOE_TOL = 0.01  # how much a shoe's travel varies (mm): a centre pin's length and a shoe's thickness, each +-0.005
 MU = 0.15  # steel on steel, lightly oiled (typical: 0.1 to 0.2)
 FORCE_JND = 0.07  # the least change in a held force a hand tells apart, ~7% (Jones 1989, Pang, Tan & Durlach 1991;
 # recalled, unread)
@@ -352,13 +365,25 @@ class Fence(Part):
 
 
 class Clamp(Part):
-    """The clamp bar beside the beams on the other side: closed, it presses every centre pin's end, so every beam
-    flat onto the cavity's far wall. Built in the plug's axes, closed."""
+    """The clamp's spine beside the beams on the other side: its pusher drives it 0.8mm in, and it presses each
+    beam's shoe through that shoe's own spring. Built in the plug's axes, closed. (A single rigid bar, as first drawn,
+    put the stack's whole force on the longest centre pin: Gemini's review, 2026-12-03.)"""
 
     material = "stainless_316"
 
     def build(self):
-        self.bar = box(FENCE_X[0], FENCE_X[1], CLAMP_IN - CLAMP_T, CLAMP_IN, FENCE_Z[0], FENCE_Z[1])
+        self.bar = box(FENCE_X[0], FENCE_X[1], SPINE[0], SPINE[1], FENCE_Z[0], FENCE_Z[1])
+
+
+class ClampShoe(Part):
+    """A clamp shoe: a hardened block on its own spring from the spine, pressing one beam's centre pin flat onto the
+    cavity's far wall, so each beam is clamped by its own spring whatever the others' pins measure. Built closed, its
+    origin at its beam's z."""
+
+    material = "stainless_316"
+
+    def build(self):
+        self.block = box(FENCE_X[0], FENCE_X[1], SHOE[0], SHOE[1], -SHOE_W / 2, SHOE_W / 2)
 
 
 class FencePusher(Part):
@@ -373,8 +398,8 @@ class FencePusher(Part):
 
 
 class ClampPusher(Part):
-    """The clamp's pusher, as the fence's on the other side (its own z along the plug's -y), loading the clamp through
-    its disc springs."""
+    """The clamp's pusher, as the fence's on the other side (its own z along the plug's -y), driving the clamp's
+    spine."""
 
     process = "turn"
     material = "stainless_316"
@@ -417,7 +442,9 @@ class PlugAssembly(Assembly):
         stop = CPIN_Y + shift  # a blocked fence stops on the centre pins' ends
         fence_y = (0.0 if opens(cuts) else stop - FENCE_IN) if pushed else FENCE_OUT - FENCE_IN
         self.fence = Fence().at(0 * mm, fence_y * mm, 0 * mm)
-        self.clamp = Clamp().at(0 * mm, (0.0 if clamped else CLAMP_OUT - CLAMP_IN) * mm, 0 * mm)
+        self.clamp = Clamp().at(0 * mm, (0.0 if clamped else -CLAMP_RELIEF) * mm, 0 * mm)
+        self.shoes = [ClampShoe().at(0 * mm, (0.0 if clamped else CLAMP_OUT - CLAMP_IN) * mm, c * mm)
+                      for c in CENTRES]
         self.fence_pusher = FencePusher().at(0 * mm, (PUSH_IN - 6.45 + (0.0 if pushed else FENCE_RELIEF)) * mm,
                                              PUSH_Z * mm, axis="+y")
         self.clamp_pusher = ClampPusher().at(0 * mm, -(5.0 + (0.0 if clamped else CLAMP_RELIEF)) * mm, PUSH_Z * mm,
@@ -425,7 +452,7 @@ class PlugAssembly(Assembly):
         self.dropped = pushed and opens(cuts)
 
     def checks(self):
-        loose = [self.key, self.fence, self.clamp, self.fence_pusher, self.clamp_pusher]
+        loose = [self.key, self.fence, self.clamp, self.fence_pusher, self.clamp_pusher, *self.shoes]
         for i, f in enumerate(self.followers):
             yield no_interference(self.plug, f, name=f"follower {i + 1} in the plug")
             yield no_interference(self.key, f, name=f"follower {i + 1} on the key")
@@ -532,6 +559,12 @@ class Lock(Assembly):
                              + ", ".join(f"{k} {v}" for k, v in TOL.items()) + ")")
         yield check("tolerance budget: one step off is blocked", nearest - stack > FIT,
                     measured=(nearest - stack) * mm, expected=f"> {FIT:.2f}mm")
+        margin = LAND - TIP_W / 2 - KEY_PLAY
+        yield check("follower tips stay on their lands under the key's play", margin >= 0.1, measured=margin * mm,
+                    expected=f">= 0.1mm from a flank's foot with the key {KEY_PLAY}mm off either way")
+        shoulder = TIP_H - (FOL_W / 2 + KEY_PLAY - LAND)  # the 45deg flank's height under a follower's shoulder
+        yield check("follower shoulders clear the flanks under the key's play", shoulder >= 0.1,
+                    measured=shoulder * mm, expected=">= 0.1mm")
         tilt = max(abs(a) for k in keys() for _, _, a in beam_poses(k))
         contact = GAP + HALF * (1 - math.cos(math.radians(tilt)))  # a pin's contact moves in as its beam tilts
         yield check("beams clear at every key: on their pads", contact <= FOL_W / 2, measured=contact * mm,
@@ -560,10 +593,14 @@ class Lock(Assembly):
 
     def springs(self):
         """The springs' forces, from their rates and travels; the fence's drag against the clamp's hold."""
-        clamp = CLAMP_RATE * (CLAMP_RELIEF - (CLAMP_IN - CLAMP_OUT))  # its stack compressed by the pusher's spare
+        squeeze = CLAMP_RELIEF - (CLAMP_IN - CLAMP_OUT)  # a shoe's spring, by the spine's travel past its shoe's
+        least, most = SHOE_RATE * (squeeze - SHOE_TOL), SHOE_RATE * (squeeze + SHOE_TOL)
+        clamp = 6 * SHOE_RATE * squeeze
         blocked = FENCE_PUSH_GAP - (PUSH_IN - 6.45 - (CPIN_Y + CLAMP_SHIFT + FENCE_T))
         fence = FENCE_RATE * blocked
-        hold = 2 * MU * clamp / 6  # a clamped beam held by friction at both its faces
+        hold = 2 * MU * least  # the least-clamped beam, held by friction at both its faces
+        yield check("each beam clamped by its own spring", least >= 0.9 * most, measured=f"{least:.2f} to {most:.2f}N",
+                    expected=f">= 90% of the most, over +-{SHOE_TOL}mm of pin and shoe")
         drag = 2 * MU * fence  # what the fence adds to one beam it bears on
         yield check("the fence's force (whatever the torque)", fence <= 0.5, measured=f"{fence:.2f}N",
                     expected="<= 0.5N: a 0.15N/mm spring compressed by the pusher's spare travel")
@@ -576,7 +613,7 @@ class Lock(Assembly):
                     expected="<= 0.5N·m (a car key's, typical)")
         yield buy("compression spring 0.15N/mm, 4mm free, Ø1.8 (stainless)", 1, why="the fence's sensing spring")
         yield buy("compression spring 0.05N/mm, Ø1.5 (stainless)", 1, why="the fence's return spring, out at rest")
-        yield buy("disc spring stack 100N/mm, Ø2 bore, 0.6mm room", 1, why="the clamp's spring, behind its pusher")
+        yield buy("compression spring 16.7N/mm, 1mm free, Ø2 (stainless)", 6, why="each clamp shoe's, from the spine")
         yield buy("compression spring 0.2N/mm, Ø1.5 (stainless)", 6, why="each follower held down on the key")
         yield buy("leaf spring comb, 6 fingers, 0.05mm stainless", 1, why="the beams held down on their pads")
 

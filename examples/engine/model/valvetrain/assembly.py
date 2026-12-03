@@ -4,9 +4,10 @@ and lift the trains at that depth (`parts/engine.py`); what stands still round t
 
 - `ValveSet` (`IntakeValveSet`, `ExhaustValveSet`): one valve's follower train, all that the cam lifts: the bucket
   (its shim in its crown), the valve, the retainer and its two collets. In the drive's follower axes: its origin on
-  the bucket's face where the base circle meets it, its own +z up the valve's axis toward the cam.
+  the bucket's face where the base circle meets it, its own +z up the valve's axis toward the cam. Each collet rests
+  on the valve's stem (`relate(..., "rests")`), settled in from its own side: the build order lifts it off radially.
 - `ValveSprings`: the sixteen springs and stem seals, each on its valve's axis in the head (the engine's axes)."""
-from aicad import Assembly, deg, mm
+from aicad import Assembly, deg, mm, relate
 from model.dims import valve_line, valve_point, valves
 from model.valvetrain.bucket import Bucket
 from model.valvetrain.collet import Collet
@@ -27,6 +28,9 @@ class ValveSet(Assembly):
         top = -(BUCKET_CROWN + RETAINER_TOP)
         self.retainer = Retainer().at(0 * mm, 0 * mm, top * mm)
         self.collets = [Collet().at(0 * mm, 0 * mm, top * mm, turn=t * deg) for t in (0, 180)]
+        # each half settled onto the stem's groove from its own side: it comes off outwards, radially (#76.1)
+        for collet, along in zip(self.collets, ("-x", "+x")):
+            relate(collet, self.valve, "rests", along=along)
         self.port("face", self.bucket.face)
 
 

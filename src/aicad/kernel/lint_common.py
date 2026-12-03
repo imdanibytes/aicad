@@ -15,6 +15,7 @@ from OCP.gp import gp_Dir
 from OCP.gp import gp_Pnt
 from OCP.gp import gp_Trsf
 from aicad.core.boolean import cuts_of
+from aicad.kernel.common import edge_faces
 from aicad.core.part_class import FlagSets
 from aicad.core.part import Part
 from aicad.core.part import Port
@@ -89,13 +90,68 @@ def _walk(built: Built):
 
 
 def _face_names(built: Built):
-    """`face -> display name` from the body's tag table ("deck.bottom")."""
+    """`face -> display name` from the body's tag table ("deck.bottom"). A face no tag names (a boolean's history lost
+    it: #47.3) is named by the features of the faces beside it, across its edges (`gallery's face`, `a face between
+    gallery and taps`); "a face" only when none of them is named either."""
     table = built.local_body.table.faces
+    beside: list = []  # the body's edge -> faces map, made when an untagged face is first named
 
     def name(face) -> str:
-        return face_label(table.get(FaceKey(face), ())) or "a face"
+        label = face_label(table.get(FaceKey(face), ()))
+        if label is not None:
+            return label
+        if not beside:
+            beside.append(edge_faces(built.local_body.shape))
+        features = _neighbour_features(face, beside[0], table)
+        if not features:
+            return "a face"
+        if len(features) == 1:
+            return f"{features[0]}'s face"
+        return f"a face between {', '.join(features[:-1])} and {features[-1]}"
 
     return name
+
+
+def _neighbour_features(face, edge_faces, table) -> list[str]:
+    """The features (their paths, sorted) of the tagged faces sharing an edge with `face`."""
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    names: set[str] = set()
+    edges = TopExp_Explorer(face, TopAbs_EDGE)
+    while edges.More():
+        edge = edges.Current()
+        edges.Next()
+        if not edge_faces.Contains(edge):
+            continue
+        for other in edge_faces.FindFromKey(edge):
+            other = TopoDS.Face(other)
+            if other.IsSame(face):
+                continue
+            names.update(str(t.feature) for t in table.get(FaceKey(other), ()))
+    return sorted(names)
+
+
+def unique_faces(faces) -> list:
+    """`faces` each once (`FaceKey`), in order: a grouped finding's faces, which its source and flags are read from."""
+    return list({FaceKey(f): f for f in faces}.values())
+
+
+def subject_key(flags) -> frozenset:
+    """What a finding's `flags` are about, as a key to group readings by (W3 §2): the feature and pattern instance
+    (`Tag.index`) of each face tag, both sets of a `FlagSets` alike; any other flag (a part, a port) itself. Readings
+    with one key flag the same things to `allow(on=)`, so one finding each covers them, and two lugs made at one line
+    (a loop) are two findings, as are a pattern's instances; a face's roles (a lug's side and end) are one."""
+    out: set = set()
+    for flag in flags:
+        if isinstance(flag, FlagSets):
+            out |= subject_key(flag.own | flag.cuts)
+        elif isinstance(flag, Tag):
+            out.add((flag.feature, flag.index))
+        else:
+            out.add(flag)
+    return frozenset(out)
 
 
 def _face_sources(built: Built):

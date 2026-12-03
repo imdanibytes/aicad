@@ -203,10 +203,12 @@ class BlockCasting(Part):
         for i, (x, y) in enumerate(HEAD_BOLTS):
             setattr(self, f"bolt_boss_{i + 1}", Extrude(Sketch.circle(HEAD_BOSS_R * mm).on(
                 self.barrels_at, offset=(x * mm, y * mm)), (JACKET_TOP - JACKET_BOTTOM) * mm))
-        # a scoped allow can't name a corner between two features (every flag must be inside `on`), and rounding
-        # the bosses where they meet the barrels' fillets fails on sliver edges: the casting's own allow
-        self.allow("cast-inside-corner", reason="the head bolts' bosses stand in the water jacket's core against "
-                   "its barrels and floor; the core box rounds them (a fillet there fails on sliver edges)")
+        # rounding the bosses where they meet the barrels' fillets fails on sliver edges: each boss's corners with
+        # the jacket core's walls, barrels, floor and roof, allowed as pairs
+        self.allow("cast-inside-corner", on=[getattr(self, f"bolt_boss_{i + 1}") for i in range(len(HEAD_BOLTS))],
+                   with_=[self.jacket, self.barrels, self.jacket_floor, self.jacket_roof],
+                   reason="the head bolts' bosses stand in the water jacket's core against its walls, barrels, floor "
+                   "and roof; the core box rounds them (a fillet there fails on sliver edges)")
         # the cap registers: each bulkhead open under the crank's axis between its bolt bosses
         for i in range(len(MAIN_X)):
             w = cap_width(i)

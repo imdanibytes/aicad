@@ -42,8 +42,9 @@ for them.
   (`aicad.parts.plastic_screw_data.SINK`). EJOT's boss (2·d in ABS) is often thicker than that on a thin wall: core it
   round the screw, or stand it off the wall on ribs.
 
-Each finding is grouped by the features behind its faces (one diagnostic per group, its worst reading and the count),
-points at the feature's line and flags its faces, so `allow(code, on=self.<feature>, reason=...)` scopes it."""
+Each finding is grouped by its subject, the features (with their pattern instance) behind its faces, not by the line
+that made them (`lint_common.subject_key`), one diagnostic per group, its worst reading and the count; it points at the
+feature's line and flags every face of the group, so `allow(code, on=self.<feature>, reason=...)` scopes it."""
 import math
 
 import numpy as np
@@ -234,7 +235,7 @@ def _dir_text(v) -> str:
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel import cnc_brep as brep
-    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.kernel.lint_common import _face_names, _face_sources, subject_key, unique_faces
     from aicad.kits.mould.mould import mould_of
     from aicad.process import material_of
 
@@ -255,8 +256,8 @@ def _made(node, profile) -> list[Diagnostic]:
     def faces_text(faces) -> str:
         return " and ".join(dict.fromkeys(names(f) for f in faces))
 
-    def flags_of(faces):
-        return frozenset(source(f) for f in faces)
+    def flags_of(faces):  # what groups readings: their subject, the features (and instances) behind the faces
+        return subject_key(source.flags(*faces))
 
     def diag(code, message, faces, **kw):
         if kw.get("location") is not None:
@@ -321,7 +322,8 @@ def _made(node, profile) -> list[Diagnostic]:
                         f"{faces_text(faces)}: a {t:.3g}mm moulded wall, under [mould] min_wall {limit:g}mm "
                         f"({cite['wall']}); fix: thicken it, or allow('mould-thin-wall', on=..., reason=...) with "
                         f"the moulder's own figure",
-                        faces, measured=f"{t:.3g}mm", expected=f">= {limit:g}mm", location=mid))
+                        unique_faces(f for g in group for f in (g[1].face, g[2].face)), measured=f"{t:.3g}mm",
+                        expected=f">= {limit:g}mm", location=mid))
     # mould-inside-corner
     fillet = float(profile.settings("mould").fillet.value)
     found = [(flags_of(list(faces)), (r, faces, point)) for r, faces, point in _corners(body, moulded_ids, brep, fillet)
@@ -335,7 +337,8 @@ def _made(node, profile) -> list[Diagnostic]:
                         f"{cite['tears']}; fix: "
                         f"round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', on=..., "
                         f"reason=...)",
-                        list(faces), measured=f"r {r:.3g}mm", expected=f"r >= {fillet:g}mm", location=point))
+                        unique_faces(f for g in group for f in g[1]), measured=f"r {r:.3g}mm",
+                        expected=f"r >= {fillet:g}mm", location=point))
     # mould-sink and mould-rib
     out += _sinks(node, body, brep, profile, moulded_ids, diag, faces_text, flags_of, grouped)
     # a thread-forming screw's boss (hardware spec §5)

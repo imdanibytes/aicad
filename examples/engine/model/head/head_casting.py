@@ -185,10 +185,10 @@ class HeadCasting(Part):
                 setattr(self, f"cover_lug_{key}_{i + 1}", lug)
                 setattr(self, f"cover_lug_root_{key}_{i + 1}", Fillet(FILLET * mm, edges_between=(lug.side,
                                                                                                self.body.side[wall])))
-        self.allow("cast-inside-corner", reason="the cam cover's lugs' feet under the side walls, blended by the "
-                   "pattern maker: aicad's Fillet fails on them once the lugs' roots are filleted, and the reverse "
-                   "(issue I4); a finding names the body's wall as well as the lug, so an allow on the lugs does not "
-                   "cover it (issue I5)")
+        self.allow("cast-inside-corner", on=[getattr(self, f"cover_lug_{key}_{i + 1}") for key in ("in", "ex")
+                                             for i in range(len(COVER_LUG_X))], with_=self.body,
+                   reason="the cam cover's lugs' feet under the side walls, blended by the pattern maker: aicad's "
+                   "Fillet fails on them once the lugs' roots are filleted, and the reverse (issue I4)")
         # the valley over the floor, drafted; the cam saddles and the spark plugs' towers stand in it
         self.top_at = Datum.frame(at=(0 * mm, 0 * mm, TOP_Z * mm), normal="+z")
         self.valley = Extrude(rounded_rect(2 * VALLEY_X, 2 * VALLEY_Y, VALLEY_CORNER).on(self.top_at),

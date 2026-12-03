@@ -34,12 +34,12 @@ def test_it_builds_clean(result):
 
 def test_its_mouldings_read_only_the_posts_sink_the_straight_pins_and_the_bosses_note(result):
     """The posts' sink and the wheel's straight axle pin (mould tooling); the base's screws (hardware spec §5) add
-    their pilots' core pins, 4 x their 2mm deep and straight, the base's straight clearance and counterbore pins, and
+    their pilots' core pins, 4 x their 2mm deep and straight (one finding per pilot, each its own subject), the base's straight clearance and counterbore pins, and
     the bosses' sink note."""
     found = sorted((d.code, d.message.split(":")[0]) for d in result.diagnostics if d.code.startswith("mould-"))
     assert found == [("mould-boss-sink", "mouse.shell.pilots (2 of its 2 bosses)"),
                      ("mould-core-pin", "mouse.base.screws.seat and mouse.base.screws.wall (4 holes)"),
-                     ("mould-core-pin", "mouse.shell.pilots[0].wall and mouse.shell.pilots[1].wall (2 holes)"),
+                     ("mould-core-pin", "mouse.shell.pilots[0].wall"), ("mould-core-pin", "mouse.shell.pilots[1].wall"),
                      ("mould-core-pin", "mouse.wheel.axle.wall"), ("mould-sink", "mouse.shell.post_l.side"),
                      ("mould-sink", "mouse.shell.post_r.side")], found
     [sink] = [d for d in result.diagnostics if d.code == "mould-boss-sink"]  # a note: the bosses may sink the top

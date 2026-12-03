@@ -1,9 +1,10 @@
 """The spark plug: bought (its row in `model/ignition/dims.py`, the BKR6E class: M14x1.25, 19mm reach, 16mm hex, a
 crush gasket), drawn as its envelope about its own z: the shell's seat at z 0, its thread down to -reach (flush with
 the chamber's ridge when seated), the centre electrode `tip` further, the ground strap's foot `gap` under that; the
-gasket under the seat (captive, drawn crushed), the hex, the insulator and the terminal up. Ports `tip` (the spark
+gasket under the seat (captive, drawn crushed), the hex, the insulator and the terminal up. Threaded (`aicad.traits`):
+in the head's tapped hole its engagement is the `thread-engagement` lint's. Ports `tip` (the spark
 gap's middle, n down the plug: -z) and `terminal` (the top, +z)."""
-from aicad import Box, Cylinder, Datum, Extrude, Part, Revolve, Sketch, mm
+from aicad import Box, Cylinder, Datum, Extrude, Part, Revolve, Sketch, mm, thread
 from model.ignition.dims import PLUG, spark_plug
 
 ROW = spark_plug(PLUG)
@@ -33,6 +34,16 @@ class SparkPlug(Part):
     process = "none"
     material = "steel"
     bought_source = ROW.source
+    traits = frozenset({"threaded"})  # `aicad.traits`: in the head's tapped hole, a found thread relation
+    modelled = False  # its shell's thread drawn at its major diameter
+
+    def thread_spec(self):
+        """Its shell's thread (ISO 28741: M14x1.25)."""
+        return thread.metric(ROW.thread)
+
+    def thread_span(self) -> tuple[float, float]:
+        """Where its shell's thread runs along its own z: from its end (the reach) up to the crushed gasket."""
+        return -ROW.reach, -ROW.gasket
 
     def build(self):
         r = int(ROW.thread[1:3]) / 2  # M14: the thread's major radius

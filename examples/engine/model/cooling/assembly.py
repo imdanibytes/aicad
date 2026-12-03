@@ -61,9 +61,6 @@ class Cooling(Assembly):
         self.stat_bolts = [Screw("ISO 4017 M6", length=STAT_BOLT * mm).at(end * mm, y * mm, z * mm, axis="-x")
                            for y, z in STAT_BOLTS]
         self.gallery_ring, self.gallery_plug = plug(GALLERY_PLUG, (BLOCK_FRONT, WATER_Y, WATER_Z), "+x", (-1, 0, 0))
-        for part in (*self.pump_bolts, *self.stat_bolts, self.gallery_plug):
-            self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "
-                       "tap drill's bore): its engagement is screw_fits'")
         for ring in (self.outlet_ring, self.stat_ring):
             self.allow("parts-overlap", on=ring, reason="an O-ring drawn squeezed: it overlaps both faces it seals by "
                        "its squeeze")

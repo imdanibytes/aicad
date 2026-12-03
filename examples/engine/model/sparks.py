@@ -1,9 +1,9 @@
 """The ignition's and the cam cover's checks, read from the engine's model (`parts/engine.py` yields them last):
 
-- each spark plug's reach against the head: its shell's thread all engaged in the head's (the head's thread as long
-  as the reach less the crushed gasket) and its end flush with the chamber's roof at the ridge (neither proud, a hot
+- each spark plug's reach against the head: its end flush with the chamber's roof at the ridge (neither proud, a hot
   spot, nor sunk, a pocket the flame must leave); the head's thread's strip strength under the plug's preload and
-  the peak firing pressure on its end;
+  the peak firing pressure on its end. Its thread in the head's is a found thread relation (the plug is `threaded`),
+  its engagement the `thread-engagement` lint's;
 - each plug's electrodes in its chamber: the spark gap under the roof, the ground strap's foot clear of the piston's
   crown at TDC, and the electrodes clear of every valve's face over the four-stroke cycle (each valve's lift from its
   cam drive at every crank angle sampled, as `model/top_end.py` reads the valves against the pistons);
@@ -58,12 +58,7 @@ def spark_checks(engine):
 
 
 def plug_threads(engine):
-    engaged = min(PLUG_BOSS, ROW.reach - ROW.gasket)
-    yield check("spark plugs' threads all engaged", engaged >= ROW.reach - ROW.gasket - 1e-6,
-                measured=f"{engaged:.2f}mm of the shell's {ROW.reach - ROW.gasket:.2f} in the head's "
-                         f"{PLUG_BOSS:.2f}mm thread ({ROW.thread})",
-                expected=f"the shell's whole thread (its {ROW.reach:g}mm reach less the {ROW.gasket:g}mm crushed "
-                         f"gasket) in the head's thread: {PLUG_SOURCE.title}")
+    engaged = min(PLUG_BOSS, ROW.reach - ROW.gasket)  # the shell's thread in the head's (thread-engagement's)
     end = PLUG_SEAT_Z + ROW.gasket - ROW.reach
     ridge = HEAD_Z + ROOF_H
     yield check("spark plugs' ends flush with the roof", abs(end - ridge) <= FLUSH,
@@ -138,7 +133,7 @@ def cover(engine):
     yield screw_fits(M6, COVER_BOLT * mm, through=top.bolt_holes, into=[head.cover_taps_in, head.cover_taps_ex],
                      name="cam cover's bolts in the head's lugs")
     for i, coil in enumerate(ign.coils):
-        yield screw_fits(M6, COIL_BOLT * mm, through=coil.bolt_hole, into=getattr(top, f"coil_tap_{i + 1}"),
+        yield screw_fits(M6, COIL_BOLT * mm, through=coil.bolt_hole, into=top.coil_taps,
                          name=f"coil {i + 1}'s bolt in the cam cover (its {EAR_T:g}mm ear)")
     squeeze = 1 - GROOVE_DEPTH / CORD
     lo, hi = CORD_SQUEEZE

@@ -33,9 +33,6 @@ class Top(Assembly):
         self.cap_ring = fluid.ORing(FILLER_GLAND, CAP_RING * mm).at(FILLER[0] * mm, FILLER[1] * mm,
                                                                      spigot_foot() * mm, axis="+z")
         self.ride(self.cap_ring, on=self.cap)  # in the cap's spigot groove: it goes on with the cap
-        for bolt in self.bolts:
-            self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in its tapped hole (the "
-                       "tap drill's bore): its engagement is screw_fits'")
         for ring in (*self.tower_rings, self.cap_ring):
             self.allow("parts-overlap", on=ring, reason="an O-ring drawn squeezed: it overlaps both faces it seals")
         self.allow("parts-overlap", on=self.gasket, reason="the cord drawn squeezed to the groove's depth: it "

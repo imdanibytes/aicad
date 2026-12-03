@@ -117,8 +117,8 @@ class OilPumpHousing(Part):
         self.groove = Holes(2 * GROOVE[1] * mm, depth=3 * mm).through(filter_at)
         self.groove_core = Extrude(Sketch.circle(GROOVE[0] * mm).on(auto(self, HOUSING_FRONT, 0, 0, "+x"),
                                                                       offset=(FILTER_Y * mm, FILTER_Z * mm)), 3 * mm)
-        self.nipple_tap = Holes(hole.tapped(thread.unified(FILTER_THREAD), thread_length=(NIPPLE_IN - 2) * mm),
-                                depth=NIPPLE_IN * mm).through(filter_at)
+        self.nipple_tap = Holes(hole.tapped(thread.unified(FILTER_THREAD), thread_length=NIPPLE_IN * mm),
+                                depth=(NIPPLE_IN + 2) * mm).through(filter_at)  # the nipple's whole 18mm threaded
         self.return_ = Holes(RETURN_D * mm, depth=(RETURN_X - HOUSING_FRONT + RETURN_D / 2) * mm).through(filter_at)
         gy, gz = GALLERY_MOUTH
         frame(self, "return_at", RETURN_X, SIDE_Y, FILTER_Z, "-y")

@@ -42,9 +42,6 @@ class Crank(Assembly):
         face = FLANGE_END + FLYWHEEL_T
         self.flywheel_bolts = [Screw("ISO 4017 M10", length=FLYWHEEL_BOLT * mm).at(x, y, face * mm, axis="-z")
                                for x, y in bolt_circle()]
-        for bolt in self.flywheel_bolts:
-            self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in the flange's tapped hole "
-                       "(the tap drill's bore): its engagement is screw_fits'")
 
     def checks(self):
         yield screw_fits(M10, FLYWHEEL_BOLT * mm, through=self.flywheel.bolts, into=self.crankshaft.flywheel_taps)

@@ -33,7 +33,6 @@ OUTLET_FLANGE = (110.0, 70.0, 12.0)     # the downpipe's flange under the collec
 OUTLET_Z = COLLECTOR[4] - OUTLET_FLANGE[2]   # 83: its face
 OUTLET_STUDS = (-42.0, 42.0)            # (x) the downpipe's two M10 studs' taps
 STUD = 25.0             # DIN 835 M8 x 25 studs (the metal end 2d, 16mm, into the head's aluminium)
-STUD_END = 16.0
 NUT = "ISO 4032 M8"
 STUD_TORQUE = 22.0      # N m: the nuts (8, copper-plated; assumed: a maker's figure governs)
 # the heat shield: a 1.2mm aluminised steel sheet over the manifold, on four bosses on the port blocks' tops

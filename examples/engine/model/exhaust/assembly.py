@@ -31,12 +31,6 @@ class Exhaust(Assembly):
         self.shield = HeatShield()
         self.shield_bolts = [Screw("ISO 4017 M6", length=SHIELD_BOLT * mm).at(
             x * mm, BOSS_Y * mm, (SHIELD_Z + SHIELD_T) * mm, axis="-z") for x in BOSS_X]
-        for part in (*self.studs, *self.shield_bolts):
-            self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "
-                       "tap drill's bore): its engagement is screw_fits'")
-        for nut in self.nuts:
-            self.allow("parts-overlap", on=nut, reason="the nut's thread on its stud, drawn at the stud's major "
-                       "diameter in the nut's bore")
         self.port("outlet", self.manifold.outlet)
         self.port("manifold", self.manifold)
 

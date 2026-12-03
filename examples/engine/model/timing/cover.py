@@ -11,8 +11,9 @@ LOWER = ((-66.0, -46.0), (88.0, -46.0), (88.0, 190.0), (60.0, COVER_SPLIT), (-10
          (-72.0, 40.0), (-72.0, -24.0), (-74.0, -31.0), (-77.0, -38.0), (-77.0, -44.0))  # its lower left cut back
 # round the oil filter (2mm clear of its can) and out under it round the low left post
 UPPER_POSTS = ((0.0, 250.0), (0.0, 280.0))
-LOWER_POSTS = ((0.0, 175.0), (78.0, -33.0), (-70.0, -38.0), (-80.0, 80.0))  # the low two clear of the crank
-# pulley's Ø140 rim behind their bolts' heads (by 4mm or more), and of the oil pump housing's M8s (11mm or more)
+LOWER_POSTS = ((0.0, 175.0), (78.0, -33.0), (-72.0, -35.0), (-80.0, 80.0))  # the low two clear of the crank
+# pulley's Ø140 rim behind their bolts' heads (by 4mm or more), and of the oil pump housing's M8s (11mm or more);
+# the -y one's tube 1mm over the housing's ledge (z -42) under it
 
 
 class TimingCover(Part):

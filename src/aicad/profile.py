@@ -287,7 +287,7 @@ def using(profile: Profile):
 
 _DRAWING_KEYS = ("projection", "sheet", "formats")
 PROJECTIONS = ("first", "third")
-DRAWING_SHEETS = ("A4", "A3", "A2")  # aicad.drawing.sheet.ORDER (a test keeps them one)
+DRAWING_SHEETS = ("A4", "A3", "A2", "A1", "A0")  # aicad.drawing.sheet.ORDER and LARGE (a test keeps them one)
 DRAWING_FORMATS = ("svg", "pdf", "png", "dxf")  # kernel.drawing_export.FORMATS (likewise)
 _PROJECT_KEYS = ("process", "material", "kits")
 _CACHE_KEYS = ("max_size",)

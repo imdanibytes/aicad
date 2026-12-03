@@ -85,21 +85,9 @@ def test_holes_from_a_datum_above_that_cannot_start_together_are_refused(at, wor
     assert exc.value.message.endswith(" (aicad help addressing)")
 
 
-def test_a_datum_pattern_is_refused():
-    class Levels(Block):
-        def build(self):
-            super().build()
-            self.levels = Datum.offsets(self.block.top, [1 * mm, 2 * mm])
-            self.hole = Holes(2 * mm).through(self.levels)
-
-    with pytest.raises(ModelError) as exc:
-        Levels().record()
-    assert exc.value.message == ("Holes.through() takes one datum frame; levels.levels is a pattern of 2 datums: use "
-                                 "levels[i] (aicad help addressing)")
-
-
-@pytest.mark.parametrize("given", ["slice", "list", "inline"])
-def test_a_list_of_datums_or_an_unnamed_pattern_is_refused(given):
+@pytest.mark.parametrize("given", ["pattern", "slice", "list", "inline"])
+def test_holes_through_several_datums_make_one_hole_each(given):
+    """#60: a datum pattern, a slice or list of its datums, or one made inline, drills a hole from each frame."""
     class Levels(Block):
         def build(self):
             super().build()
@@ -107,13 +95,25 @@ def test_a_list_of_datums_or_an_unnamed_pattern_is_refused(given):
                 self.hole = Holes(2 * mm).through(Datum.offsets(self.block.top, [1 * mm, 2 * mm]))
                 return
             self.levels = Datum.offsets(self.block.top, [1 * mm, 2 * mm])
-            target = self.levels[:] if given == "slice" else [self.levels[0], self.block.top]
-            self.hole = Holes(2 * mm).through(target)
+            target = {"pattern": self.levels, "slice": self.levels[:], "list": [self.levels[1], self.levels[0]]}
+            self.hole = Holes(2 * mm).through(target[given])
+
+    part = Levels()
+    part.record()
+    assert part.hole.pattern_count == 2
+
+
+def test_faces_and_datums_in_one_list_are_refused():
+    class Levels(Block):
+        def build(self):
+            super().build()
+            self.levels = Datum.offsets(self.block.top, [1 * mm, 2 * mm])
+            self.hole = Holes(2 * mm).through([self.levels[0], self.block.top])
 
     with pytest.raises(ModelError) as exc:
         Levels().record()
-    assert exc.value.message.startswith("Holes.through() takes one datum frame") and "None" not in exc.value.message
-    assert exc.value.message.endswith(" (aicad help addressing)"), exc.value.message
+    assert exc.value.message == ("Holes.through() takes faces or datum frames, not both in one list: a Holes each "
+                                 "(aicad help addressing)")
 
 
 class Plate(Part):

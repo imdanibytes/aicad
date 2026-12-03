@@ -174,7 +174,8 @@ command exits 0 once the sheet is written, 2 for fewer than two options.
 
 Timeout: the `aicad` script runs a command that builds (and `test`) in a
 forked child and kills it when the kernel has not finished within
-`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 600s; 0, or more than
+`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 600s, or three times what
+the target's checks last took when longer (#66); 0, or more than
 1e7, for no limit; for `test`, per part file; for `compare`, per option's
 build and per option's render, one option that runs out of time ending
 the whole comparison with no sheet): a `kernel-timeout` error,
@@ -212,6 +213,7 @@ from aicad.actions import ACTION_CACHE, ACTIONS, run, run_level, runs_checks, va
 from aicad.levels import NAMES as LEVEL_NAMES
 from aicad.cli_help import (BRIEF_HELP, CHECKS_HELP, DEPTH_HELP, FAIL_FAST_HELP, KINDS_HELP, LEVEL_HELP, NO_SKILLS_HELP,
                              NO_SKILLS_NOOP_HELP, ONLY_HELP, ON_HELP, READ_LEVEL_HELP, SKIP_HELP, TEST_ONLY_HELP)
+from aicad import check_index
 from aicad.client import WorkerError
 from aicad.diagnostics import format_result
 from aicad.process import EXPORT_FORMATS, export_hooks
@@ -1097,8 +1099,8 @@ def parser() -> argparse.ArgumentParser:
     limit = argparse.ArgumentParser(add_help=False)
     limit.add_argument("--timeout", type=_timeout, metavar="SECONDS",
                        help=f"stop a build the kernel has not finished in this long: kernel-timeout, exit 1 "
-                       f"(seconds, or a time like 90s, 20min or 2h; default: ${TIMEOUT_ENV}, else {DEFAULT_TIMEOUT:g}s; 0 for no "
-                       f"limit)")
+                       f"(seconds, or a time like 90s, 20min or 2h; default: ${TIMEOUT_ENV}, else {DEFAULT_TIMEOUT:g}s, or three "
+                       f"times what the target's checks last took when longer; 0 for no limit)")
 
     writes = argparse.ArgumentParser(add_help=False)
     writes.add_argument("--out", metavar="DIR", help="where files are written (default: <root>/out)")
@@ -1240,8 +1242,9 @@ def parser() -> argparse.ArgumentParser:
               [builds, limit, writes])
     cmd.add_argument("--part", help="draw this made part only: its path, full or relative to the root part (a "
                      "bought part, an assembly or a tool is refused, the made parts listed)")
-    cmd.add_argument("--sheet", choices=("A4", "A3", "A2"), help="the sheet (default: the smallest that holds the "
-                     "views at 1:2 or larger, else at 1:5 or larger, else A2)")
+    cmd.add_argument("--sheet", choices=("A4", "A3", "A2", "A1", "A0"), help="the sheet (default: the smallest that "
+                     "holds the views at 1:2 or larger, else at 1:5 or larger, else A2, else A1 or A0 for a part "
+                     "A2 cannot hold)")
     cmd.add_argument("--scale", help="an ISO 5455 scale, e.g. 1:2, 2:1 or 0.5 (default: the largest that fits)")
     cmd.add_argument("--views", type=_views, metavar="V1,V2", help="front, top, right, left, back, bottom, iso "
                      "(default: front, top, right and iso; a plate leaves right out when it shows nothing new)")
@@ -1471,13 +1474,6 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
     args.supervise = argv is None if supervise is None else supervise
     if args.handler not in BUILDING:
         return _traced(args)
-    try:
-        timeout = resolve_timeout(args.timeout)
-    except TimeoutSettingError as err:
-        print(f"aicad {args.command}: {err}", file=sys.stderr)
-        return 2
-    if not (argv is None if supervise is None else supervise):
-        return _traced(args)
     if args.handler is cmd_test:
         target, root = args.dir or ".", args.dir
     elif args.handler is cmd_compare:
@@ -1485,5 +1481,12 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
         target, root = (files[0] if files else "compare"), args.root
     else:
         target, root = args.target, args.root
+    try:
+        timeout = resolve_timeout(args.timeout, check_index.target_seconds(target, root) if args.timeout is None else 0)
+    except TimeoutSettingError as err:
+        print(f"aicad {args.command}: {err}", file=sys.stderr)
+        return 2
+    if not (argv is None if supervise is None else supervise):
+        return _traced(args)
     return supervised(lambda: _traced(args), timeout=timeout, command=args.command, target=target, root=root,
                       json_out=args.json, debug=args.debug, trace=args.trace)

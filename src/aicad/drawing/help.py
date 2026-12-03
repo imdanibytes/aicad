@@ -4,7 +4,7 @@ CLI prints and the MCP resource `aicad://reference/drawing` serves. The sizes, s
 (`aicad.core.iso286_tables`). Pure: never imports OCP or `aicad.kernel`."""
 from aicad.core import iso286_tables as tab
 from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM
-from aicad.drawing.sheet import ENLARGE_UNDER, ORDER, SCALES, SHEETS, scale_text
+from aicad.drawing.sheet import ENLARGE_UNDER, LARGE, ORDER, SCALES, SHEETS, scale_text
 from aicad.core.iso286 import num
 
 
@@ -30,7 +30,7 @@ def general_tolerances() -> list[str]:
 
 def drawing_text() -> str:
     """The page."""
-    sheets = ", ".join(f"{n} ({SHEETS[n][0]:g} x {SHEETS[n][1]:g})" for n in ORDER)
+    sheets = ", ".join(f"{n} ({SHEETS[n][0]:g} x {SHEETS[n][1]:g})" for n in (*ORDER, *LARGE))
     scales = ", ".join(scale_text(s) for s in SCALES)
     return "\n".join([
         ("aicad drawing: ISO drawings of the made parts, to read a part back as a machinist would "
@@ -64,7 +64,8 @@ def drawing_text() -> str:
         "",
         f"Sheet and scale: {sheets} mm, landscape (A4 may turn portrait). The scale is ISO 5455's ({scales}):",
         (f"  a part under {ENLARGE_UNDER:g}mm is drawn at 5:1 or 2:1 on A4 where it fits; else 1:1 on the smaller of A4"
-         " and A3 that holds it, else 1:2 there, else 1:5 on the smallest sheet, else A2 at what fits."),
+         " and A3 that holds it, else 1:2 there, else 1:5 on the smallest sheet, else A2 at what fits, else A1"
+         " then A0 (taken only so, or named by --sheet)."),
         "  Where a mark (a dimension, a callout, a hole id) cannot be placed at that step, a larger sheet and then a",
         "  larger scale (up to 5:1, for a part of any size) are tried before a smaller one: a smaller scale dropping",
         "  marks is never taken over a larger one that drops some too.",

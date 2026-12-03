@@ -47,13 +47,13 @@ import sysconfig
 from contextlib import contextmanager
 from pathlib import Path
 
-from aicad._build import BuildResult, _classify, _exception_text, _kind, build, detail_of, exit_text
+from aicad._build import BuildResult, _classify, _exception_text, build, detail_of, exit_text
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, ParamError, Part, _recording
 from aicad.core.part_class import _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
-from aicad.errors import _PACKAGE, AicadError, _text, caller_source
+from aicad.errors import _PACKAGE, AicadError, _text, caller_source, frame_kind
 from aicad.profile import (PROJECT_FILE, Profile, active_profile, find_profile, find_root, read_value,
                            recording_reads, using)
 from aicad.settings import expected_quantity, parse_quantity
@@ -772,7 +772,7 @@ def build_file(
 
     caller = sys._getframe(1)
     call_source = (
-        f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
+        f"{caller.f_code.co_filename}:{caller.f_lineno}" if frame_kind(caller.f_code.co_filename) == "user" else None
     )
     order = check_pool.ORDER.get()  # a check worker's build: its tasks, taken here alone (spec §2.1)
     if order is not None:

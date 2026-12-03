@@ -147,8 +147,9 @@ designing-for-fdm: each part's docstring names the face on the bed; the tiles pr
 (allowed); the board's tray flat, standoffs up; the base is 10mm, not 8, because fdm.split refuses
 an M3 flat-head lap under 8.5mm; its laps 16mm (2 x the plate), since the default 24mm would reach a tower's foot.
 fitting-parts: every hole is a hole spec (clearance, insert, pilot, bore, nut_trap, belt_clamp); the towers' foot
-screws are M3x10 into the tiles' inserts (the low bridge's M3x50 and mount's M3x45 through their bodies); the
-board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into the tray's.
+screws are M3x10 into the tiles' inserts (the low bridge's and mount's M3x25 down deep counterbores in their bodies,
+ISO 4762's M3 stopping at 30); the board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into
+the tray's.
 """
 from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Pose, ball_key, deg,
                    hole, holds_ok, joint, min_wall, mm, reach, screw_fits, xyz)
@@ -381,7 +382,7 @@ class Plotter(Assembly):
         for name, ax, geo in (("x", x, X_GEO), ("y", y, Y_GEO)):
             for key in geo.towers():  # each tower's foot screws into its tile's inserts, driven from above
                 tower, inserts = getattr(ax, key), f"{name}_{key}"
-                length = 50 * mm if key == "bridge" else 45 * mm if (key == "mount" and not geo.tall) else 10 * mm
+                length = 25 * mm if key == "bridge" or (key == "mount" and not geo.tall) else 10 * mm
                 yield screw_fits(M3, length, through=tower.foot_screws,
                                  into=getattr(self.base.holding(inserts), inserts))
                 if name == "x" and key.endswith("_end"):  # under the bed's edge: the bed run out, a ball-end key

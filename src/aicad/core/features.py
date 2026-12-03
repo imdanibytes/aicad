@@ -250,21 +250,22 @@ class Holes(Feature):
         instances in that order. A datum frame (`Datum.frame`, `Datum.offset`,
         one of `Datum.offsets`' frames) drills along its -n from where its
         axis first meets material at or under its plane (D1): for a face a
-        later feature split (aicad help addressing). A datum pattern, or a
-        list holding a datum, is refused: one datum frame per `Holes`."""
+        later feature split (aicad help addressing). Several datum frames (a
+        list of them, or a datum pattern: #60) make a pattern, an instance a
+        frame, as several faces do; a list mixing faces and datums is
+        refused. A datum made inline is recorded with the holes
+        (`<name>_frame`, `<name>_frames`: #60)."""
         from aicad.core.datums import Datum, DatumPattern, DatumRef  # datums imports this module
 
-        several = None
         if isinstance(face, DatumPattern):
-            several = (f"{face.path} is a pattern of {face.count} datums: use {face.name}[i]" if face.name is not None
-                       else f"a pattern of {face.count} datums: assign it (self.levels = Datum.offsets(...)) and use "
-                            f"self.levels[i]")
-        elif isinstance(face, (list, tuple)) and any(isinstance(item, (Datum, DatumRef)) for item in face):
-            several = (f"a list of {len(face)} frames holding a datum is {len(face)} frames: use one datum, a Holes "
-                       f"each")
-        if several is not None:
-            raise ModelError(f"Holes.through() takes one datum frame; {several}" + ADDRESSING,
-                             code="bad-feature-args", source=caller_source())
+            face = [DatumRef(face, i) for i in range(face.count)]
+        if isinstance(face, (list, tuple)) and any(isinstance(item, (Datum, DatumRef)) for item in face):
+            if not all(isinstance(item, (Datum, DatumRef)) and not isinstance(item, DatumPattern) for item in face):
+                raise ModelError(f"Holes.through() takes faces or datum frames, not both in one list: a Holes each"
+                                 + ADDRESSING, code="bad-feature-args", source=caller_source())
+            self._check_mutable()
+            self.target, self.faces, self.pattern = list(face), tuple(face), len(face) > 1
+            return self
         if isinstance(face, (Datum, DatumRef)):
             self._check_mutable()
             self.target, self.faces, self.pattern = face, (face,), False
@@ -278,6 +279,17 @@ class Holes(Feature):
         self.faces = (face,) if targets is None else targets
         self.pattern = targets is not None
         return self
+
+    def inline_datums(self) -> list:
+        """The datums `through()` was given that no part holds yet (made inline, #60), for its part to record."""
+        from aicad.core.datums import Datum, DatumRef  # datums imports this module
+
+        out = []
+        for face in self.faces:
+            datum = face.datum if isinstance(face, DatumRef) else face
+            if isinstance(datum, Datum) and datum._owner is None and all(d is not datum for d in out):
+                out.append(datum)
+        return out
 
     @property
     def pattern_count(self) -> int | None:

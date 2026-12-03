@@ -142,7 +142,7 @@ from fractions import Fraction
 from pathlib import PurePath
 
 from aicad import check_index, flexible, verdicts
-from aicad._build import _kind
+from aicad.errors import frame_kind as _kind
 from aicad.cache import _canonical, _versions, check_dump
 from aicad.check_run import covering, solved_near, solved_scope
 from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
@@ -366,7 +366,7 @@ def _builtin_content(value, ctx: _Context) -> list:
 
 
 def _users(klass: type) -> bool:
-    """Whether `klass` was defined in the user's code (a project file: `_build._kind`)."""
+    """Whether `klass` was defined in the user's code (a project file: `errors.frame_kind`)."""
     module = sys.modules.get(getattr(klass, "__module__", None) or "")
     file = getattr(module, "__file__", None)
     return file is not None and _kind(file) == "user"
@@ -578,7 +578,7 @@ class _Identities:
 
 class _Watch:
     """Whether any user code ran inside a block: `sys.monitoring` PY_START and PY_RESUME events under the check
-    cache's own tool id; a user frame (`_build._kind`) marks its thread's open blocks, and any other code location
+    cache's own tool id; a user frame (`errors.frame_kind`) marks its thread's open blocks, and any other code location
     disables its own event, once per process, so a watched block costs little. Blocks nest (a build inside a check
     marks the check too) and may run on several threads: the events stay on while any block is open. Without a
     free tool id (3 and 4 both held) nothing can be told, and nothing is stored."""

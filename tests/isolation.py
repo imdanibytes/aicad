@@ -26,8 +26,11 @@ import pytest
 import aicad
 
 REPO = Path(__file__).resolve().parents[1]
-_PROJECT_DIRS = tuple(os.path.join(os.path.realpath(p), "") for p in (
-    REPO / "examples", REPO / "tests" / "fixtures", tempfile.gettempdir()))
+_PROJECT_DIRS = tuple(os.path.join(os.path.realpath(p), "") for p in (REPO / "examples", REPO / "tests" / "fixtures"))
+_REPO = os.path.join(os.path.realpath(REPO), "")
+# a temp dir holds the projects tests copy there; the checkout under test may be in one too (GitHub #71: a base
+# checkout copied to /tmp), and its own files are judged as the checkout's, never as a temp project's
+_TEMP = os.path.join(os.path.realpath(tempfile.gettempdir()), "")
 _TESTS = os.path.join(str(REPO / "tests"), "")
 _AICAD = os.path.join(os.path.dirname(os.path.realpath(aicad.__file__)), "")
 # set by pytest, xdist or a library on its first import (OpenMP, fontconfig for the renderer), never by a test
@@ -54,7 +57,8 @@ def _stray(name: str, module) -> bool:
     f = _file(module)
     if f is None or f.startswith(_AICAD):
         return False
-    if f.startswith(_PROJECT_DIRS):  # tests/fixtures/ too, before the test files' rule below
+    if f.startswith(_PROJECT_DIRS) or (f.startswith(_TEMP) and not f.startswith(_REPO)):
+        # tests/fixtures/ too, before the test files' rule below
         from aicad import project
 
         return name not in project._loaded

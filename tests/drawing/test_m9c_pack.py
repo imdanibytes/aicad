@@ -117,9 +117,9 @@ def test_a_diameters_nominal_must_be_a_positive_length():
 
 def test_the_profile_drawing_section(tmp_path):
     assert DRAWING_FORMATS == FORMATS
-    from aicad.drawing.sheet import ORDER
-    assert DRAWING_SHEETS == tuple(ORDER)
-    for bad in ({"drawing_projection": "second"}, {"drawing_sheet": "A0"}, {"drawing_formats": ("svg", "jpg")},
+    from aicad.drawing.sheet import LARGE, ORDER
+    assert DRAWING_SHEETS == (*ORDER, *LARGE)
+    for bad in ({"drawing_projection": "second"}, {"drawing_sheet": "A5"}, {"drawing_formats": ("svg", "jpg")},
                 {"drawing_formats": ()}, {"drawing_formats": ("svg", "svg")}):
         with pytest.raises(AicadError) as exc:
             Profile(**bad)

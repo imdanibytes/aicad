@@ -212,3 +212,50 @@ def test_under_xdist_each_worker_runs_blas_single_threaded(tmp_path):
                           "--rootdir", str(tmp_path), "-c", os.devnull, str(probe)],
                          cwd=ROOT, env={**env, "PYTHONPATH": str(ROOT)}, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_a_change_to_bindings_alone_names_what_it_changed():
+    """#35: a kit's `__init__.py` exporting one more class changes a binding, not code."""
+    old = 'from .slide import Slide\n__all__ = ["Slide"]\nX = 1\n\ndef f():\n    return X\n'
+    added = 'from .slide import Slide, LinkSlide\n__all__ = ["Slide", "LinkSlide"]\nX = 1\n\ndef f():\n    return X\n'
+    assert affected_tests.changed_names(old, added) == {"Slide", "LinkSlide", "__all__"}
+    assert affected_tests.changed_names(old, old.replace("X = 1", "X = 2")) == {"X"}
+    assert affected_tests.changed_names(old, old.replace("return X", "return X + 1")) is None  # code changed
+    assert affected_tests.changed_names(None, old) is None  # a new file
+    assert affected_tests.changed_names(old, "def (") is None
+
+
+def test_a_binding_change_picks_only_the_tests_that_name_it(tmp_path, monkeypatch):
+    class NoImports:
+        def of(self, rel):
+            return set()
+
+    monkeypatch.setattr(affected_tests, "ROOT", tmp_path)
+    monkeypatch.setattr(affected_tests, "Imports", NoImports)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests/test_uses.py").write_text("from kit import LinkSlide\n")
+    (tmp_path / "tests/test_other.py").write_text("from kit import Slide\n")
+    (tmp_path / "tests/test_help.py").write_text("import kit\nnames = kit.__all__\n")
+    (tmp_path / "src/kit.py").write_text("__all__ = ['Slide', 'LinkSlide']\n")
+    tests = ["tests/test_help.py", "tests/test_other.py", "tests/test_uses.py"]
+    recorded = {t: {"run": ["src/kit.py"]} for t in tests}
+    names = {"src/kit.py": {"LinkSlide", "__all__"}}
+    picked, why, _ = affected_tests.select(["src/kit.py"], recorded, tests, names=names)
+    assert picked == ["tests/test_help.py", "tests/test_uses.py"]  # the one reading __all__, the one naming it
+    assert "names LinkSlide" in why["tests/test_uses.py"]
+    assert affected_tests.select(["src/kit.py"], recorded, tests)[0] == tests  # unnarrowed: every one
+
+
+IDENT = st.from_regex(r"[A-Z][a-z]{2,8}", fullmatch=True)
+
+
+@pytest.mark.fuzz
+@given(st.lists(IDENT, min_size=1, max_size=5, unique=True), IDENT)
+def test_a_new_export_is_always_among_the_changed_names(names, new):
+    """Fuzz (#35): exporting one more name from a module, however its other exports read, always names it, and a
+    module compared with itself changes nothing."""
+    body = "".join(f"from .m import {n}\n" for n in names) + f"__all__ = {names!r}\n"
+    more = body + f"from .m import {new}\n"
+    assert affected_tests.changed_names(body, body) == set()
+    assert new in affected_tests.changed_names(body, more)

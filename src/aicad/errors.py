@@ -4,9 +4,11 @@ carries a kebab-case `code`, the `path` of the thing at fault, and the
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import contextlib
+import functools
 import math
 import os
 import sys
+import sysconfig
 from aicad.run_context import kit_record as _kit_record
 
 _PACKAGE = os.path.dirname(os.path.abspath(__file__)) + os.sep
@@ -25,6 +27,38 @@ def kit_recording(frame, source: str | None):
         yield
     finally:
         _kit_record.reset(token)
+
+
+@functools.lru_cache(maxsize=1)
+def _library_roots() -> tuple[str, ...]:
+    paths = sysconfig.get_paths()
+    roots = {paths[key] for key in ("stdlib", "platstdlib", "purelib", "platlib") if paths.get(key)}
+    return tuple(os.path.join(os.path.realpath(r), "") for r in roots)
+
+
+@functools.lru_cache(maxsize=512)
+def frame_kind(filename: str) -> str | None:
+    """"aicad", "user", or None for frames to skip (no real file, standard
+    library, installed packages)."""
+    if filename.startswith(_PACKAGE):
+        return "aicad"
+    if filename.startswith("<") or os.path.realpath(filename).startswith(_library_roots()):
+        return None
+    return "user"
+
+
+def raised_where(err: BaseException) -> tuple[bool, str | None]:
+    """`(is_user, source)` of a raised error: whether the innermost aicad or user frame of its traceback is the
+    user's, and the innermost user frame's `file:LINE` (None for none)."""
+    kinds = []
+    tb = err.__traceback__
+    while tb is not None:
+        kind = frame_kind(tb.tb_frame.f_code.co_filename)
+        if kind is not None:
+            kinds.append((kind, f"{tb.tb_frame.f_code.co_filename}:{tb.tb_lineno}"))
+        tb = tb.tb_next
+    users = [where for kind, where in kinds if kind == "user"]
+    return bool(kinds) and kinds[-1][0] == "user", users[-1] if users else None
 
 
 def caller_source(skip: frozenset = frozenset()) -> str | None:

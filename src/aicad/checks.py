@@ -33,9 +33,9 @@ from typing import ClassVar
 
 from aicad.core.declaration import (_CHECKING, Check, Declaration, Measured, StackCheck, _not_a_tool,  # noqa: F401
                                     check_part, mass, moved, short_name)
-from aicad.core.graph import ModelError, Ref
+from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
-from aicad.core.units import Quantity, deg, mm, record_text, require, value_text
+from aicad.core.units import Quantity, deg, g, mm, mm2, mm3, record_text, require, value_text
 from aicad.diagnostics import filter_text, partial_text
 from aicad.errors import AicadError, _plain, _text, caller_source
 from aicad.levels import check_runs_at
@@ -795,8 +795,6 @@ def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None =
     if t is not None:
         require(t, "length", "min_wall t", source)
     if on is not None:
-        from aicad.core.graph import Feature, FeatureInstance
-
         if not isinstance(on, (Feature, FeatureInstance, Ref)) or isinstance(on, Port):
             raise ModelError(f"min_wall(on=...) takes a feature, a pattern instance or a face ref of this part, "
                              f"got {value_text(on)}", code="bad-check-args", source=source)
@@ -954,17 +952,75 @@ def smooth(a: "Port | Ref", b: "Port | Ref", level: str = "G1", *, angle: Quanti
 
 
 @declares
-def check(name: str, ok: bool, measured=None, expected=None) -> Check:
-    """A custom test: passes when `ok` is truthy."""
+def check(name: str, ok: bool, measured=None, expected=None, *, fix: str | None = None,
+          note: str | None = None) -> Check:
+    """A custom test: passes when `ok` is truthy. `fix` (#56) is what to do when it fails (its message ends
+    ": <fix>"), `note` what a pass reads (else the measured and expected values), as a kit's own checks say."""
     source = caller_source()
     if not isinstance(name, str) or not name:
         raise ModelError(f"check() needs a non-empty name, got {value_text(name)}", code="bad-check-args", source=source)
+    for what, value in (("fix", fix), ("note", note)):
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise ModelError(f"check() {what}= takes a sentence, got {value_text(value)}", code="bad-check-args",
+                             source=source)
     # probe FINDINGS quick fix 15 (the SCARA put its numbers into check names): a pass reads what it measured, as a
     # failure does, and --checks lists it
     said = [f"{what} {_text(value)}" for what, value in (("measured", measured), ("expected", expected))
             if value is not None]
-    return Check(bool(ok), measured, expected, name=name, source=source,
-                 note=f"passed: {', '.join(said)}" if said else None)
+    if note is None and said:
+        note = f"passed: {', '.join(said)}"
+    return Check(bool(ok), measured, expected, name=name, source=source, fix=fix, note=note)
+
+
+_MEASURES = ("diameter", "radius", "area", "normal", "center", "axis", "bbox_center", "count", "volume", "mass", "bbox",
+             "removed")
+_FUNCTIONS = ("area", "volume", "mass", "bbox")  # measured as `volume(<path>)`: a part's or a face set's, a feature's
+
+
+def measure(of, what: str):
+    """`what` of `of` in the evaluated model, inside `checks()` (#45: a check reads the bores as built, not the
+    constant they were cut from): `measure(self.block.bores, "diameter")`, `measure(self.head.chamber, "removed")`
+    (the volume a cut removed: a combustion chamber's), `measure(self.block, "volume")`. `of` is anything `aicad
+    measure` names (a part, a part pattern, a feature, a face ref, a port, a datum, a cut, a meeting) or its path,
+    and `what` one of its measures: diameter, radius, area, normal, center, axis, bbox_center, count, volume, mass,
+    bbox, removed. A length, area, volume, angle or mass comes back as a Quantity, a point as a tuple of lengths, a
+    box as a dict of them. What has no such measure (the diameter of a flat face) is `bad-check-args`, naming why;
+    outside a build's checks there is no evaluated model: `bad-check-args`, naming `aicad measure`."""
+    from aicad.check_run import current
+
+    run = current()
+    source = caller_source()
+    if what not in _MEASURES:
+        raise ModelError(f"measure() measures one of {', '.join(_MEASURES)}, not {value_text(what)}",
+                         code="bad-check-args", source=source)
+    if run is None or run.mass is None:
+        raise ModelError("measure(...) reads the evaluated model: call it inside checks() while a build runs; outside "
+                         "one, aicad measure FILE \"<path>.<measure>\"", code="bad-check-args", source=source)
+    if isinstance(of, str):
+        path = of
+    elif isinstance(of, (Part, PartPattern, Port, Ref)) or hasattr(of, "path"):
+        path = str(of)
+    else:
+        raise ModelError(f"measure() takes a part, feature, face, port or datum of the build, or its path, got "
+                         f"{value_text(of)}", code="bad-check-args", source=source)
+    expr = f"{what}({path})" if what in _FUNCTIONS else f"{path}.{what}"
+    reply = run.mass.measure(expr)
+    if "error" in reply:
+        raise ModelError(f"measure({path}, {value_text(what)}): {reply['error']['message']}", code="bad-check-args",
+                         source=source)
+    return _measured(reply["value"])
+
+
+def _measured(value):
+    """A `measure` reply's value as Quantities: `{"value", "unit"}` one, a list a tuple, a dict each of its values."""
+    if isinstance(value, dict) and set(value) == {"value", "unit"}:
+        unit = {"mm": mm, "mm2": mm2, "mm3": mm3, "deg": deg, "g": g}.get(value["unit"])
+        return value["value"] if unit is None else value["value"] * unit
+    if isinstance(value, dict):
+        return {k: _measured(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return tuple(_measured(v) for v in value)
+    return value
 
 
 def centre_of_mass(part, *more) -> tuple:

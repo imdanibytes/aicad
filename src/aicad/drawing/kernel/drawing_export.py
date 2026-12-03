@@ -228,7 +228,15 @@ def write_drawings(result, profile, folder, *, part=None, formats=None, views=No
         if keep_going:
             drawn, notes, gap = _drawn_leniently(result, node, profile, opts)
         else:
-            drawn, notes = part_drawing(result, node.part.path, profile, **opts)
+            try:
+                drawn, notes = part_drawing(result, node.part.path, profile, **opts)
+            except AicadError as err:
+                if err.path is None:  # #67: a refusal names the part it refuses
+                    err.path = node.part.path
+                if part is not None or len(paths) == 1:
+                    raise
+                # #67: a whole-model run carries on past a part it cannot draw, which its row says
+                drawn, notes = None, [f"{_refusal(result, err)}; no sheet drawn"]
         if drawn is not None:  # spec §11: a declared dimension measuring outside its own limits
             drawn = replace(drawn, findings=tuple(drawn.findings) + tuple(out_of_tolerance(node.part.path,
                                                                                            drawn.dims)))

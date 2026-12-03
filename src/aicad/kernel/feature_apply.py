@@ -15,7 +15,7 @@ from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.kernel.faces import (
-    bounds, centroid, edges_of_keys, extent_along, is_planar, plane_normal, shared_edges, smooth_edges,
+    bounds, centroid, edges_of_keys, extent_along, faces_of, is_planar, plane_normal, shared_edges, smooth_edges,
 )
 from aicad.kernel.frames import WORLD, Frame, face_frame
 from aicad.kernel.points import hole_offsets, uv_of
@@ -1289,8 +1289,6 @@ def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: lis
     `onto` names and raised off it (fused) or sunk into it (cut). A wrap that stretches lengths by more than
     `WRAP_STRETCH` adds a `wrap-stretch` note saying by how much."""
     from aicad.kernel import lettering, wrap
-    from aicad.kernel.faces import faces_of
-    from aicad.kernel.frames import WORLD
 
     if body is None:
         raise ModelError(f"needs an existing body to wrap onto {feature.onto}", path=feature.path,

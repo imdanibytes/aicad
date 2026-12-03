@@ -37,7 +37,6 @@ from OCP.BRepBuilderAPI import (
 )
 from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
@@ -61,6 +60,8 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_REVERSED
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS
 
+from aicad.core.vec import Vec, add, cross, dot, norm, scale, sub
+from aicad.kernel.common import distance
 from aicad.kernel.faces import (
     FaceKey,
     bounds,
@@ -70,6 +71,8 @@ from aicad.kernel.faces import (
     solids_of,
 )
 from aicad.kernel.history import shapes_of
+from aicad.kernel.nondestructive import nd_fuse
+from aicad.kernel import ops  # the module, read at call time: ops imports blend_ops, which imports this
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable, between
 
@@ -79,36 +82,16 @@ TOL = 1e-6
 LEAK = "heal-leak"  # the role marking a blend's box and mitre faces, which must end up inside the body
 
 
-Vec = tuple[float, float, float]
+
 
 
 def _v(p) -> Vec:
     return (p.X(), p.Y(), p.Z())
 
 
-def _sub(a: Vec, b: Vec) -> Vec:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _add(a: Vec, b: Vec) -> Vec:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def _mul(a: Vec, s: float) -> Vec:
-    return (a[0] * s, a[1] * s, a[2] * s)
-
-
-def _dot(a: Vec, b: Vec) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a: Vec, b: Vec) -> Vec:
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
 def _unit(a: Vec) -> Vec | None:
-    n = math.sqrt(_dot(a, a))
-    return None if n < 1e-12 else _mul(a, 1 / n)
+    n = norm(a)
+    return None if n < 1e-12 else scale(a, 1 / n)
 
 
 # --- geometry ------------------------------------------------------------------------------------------------------
@@ -124,7 +107,7 @@ def _normal(face, point: Vec) -> tuple[Vec, Vec] | None:
     if not props.IsNormalDefined():
         return None
     n = _v(props.Normal())
-    return (_mul(n, -1) if face.Orientation() == TopAbs_REVERSED else n), _v(proj.NearestPoint())
+    return (scale(n, -1) if face.Orientation() == TopAbs_REVERSED else n), _v(proj.NearestPoint())
 
 
 def _frame(edge, t: float = 0.5) -> tuple[Vec, Vec | None]:
@@ -141,18 +124,18 @@ def _into(face, p: Vec, t: Vec) -> Vec | None:
     found = _normal(face, p)
     if found is None:
         return None
-    d = _unit(_cross(found[0], t))
+    d = _unit(cross(found[0], t))
     if d is None:
         return None
     surface = BRep_Tool.Surface_s(face)
     for step in (1e-3, 1e-2):
         for sign in (1, -1):
-            proj = GeomAPI_ProjectPointOnSurf(gp_Pnt(*_add(p, _mul(d, sign * step))), surface)
+            proj = GeomAPI_ProjectPointOnSurf(gp_Pnt(*add(p, scale(d, sign * step))), surface)
             if proj.NbPoints() == 0:
                 continue
             u, v = proj.LowerDistanceParameters()
             if BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State() == TopAbs_IN:
-                return _mul(d, sign)
+                return scale(d, sign)
     return None
 
 
@@ -165,7 +148,7 @@ def concave(face_a, face_b, edge) -> bool | None:
     found, d_b = _normal(face_a, p), _into(face_b, p, t)
     if found is None or d_b is None:
         return None
-    s = _dot(found[0], d_b)
+    s = dot(found[0], d_b)
     return None if abs(s) < 1e-6 else s > 0
 
 
@@ -195,13 +178,13 @@ def extended(face, corners: list[Vec]):
         plane = surface.Plane()
         o = _v(plane.Location())
         xd, yd = _v(plane.XAxis().Direction()), _v(plane.YAxis().Direction())
-        us = [_dot(_sub(q, o), xd) for q in corners]
-        vs = [_dot(_sub(q, o), yd) for q in corners]
+        us = [dot(sub(q, o), xd) for q in corners]
+        vs = [dot(sub(q, o), yd) for q in corners]
         made = BRepBuilderAPI_MakeFace(plane, min(us) - 1, max(us) + 1, min(vs) - 1, max(vs) + 1)
     elif kind in (GeomAbs_Cylinder, GeomAbs_Cone):
         axis = surface.Cylinder().Axis() if kind == GeomAbs_Cylinder else surface.Cone().Axis()
         o, z = _v(axis.Location()), _v(axis.Direction())
-        ts = [_dot(_sub(q, o), z) for q in corners]
+        ts = [dot(sub(q, o), z) for q in corners]
         lo, hi = min(ts) - 1, max(ts) + 1
         if kind == GeomAbs_Cone:  # the cone's v runs along its generator
             c = math.cos(surface.Cone().SemiAngle())
@@ -250,8 +233,8 @@ def inner_point(solid) -> Vec | None:
                     continue
                 n = _v(props.Normal())
                 if face.Orientation() == TopAbs_REVERSED:
-                    n = _mul(n, -1)
-                q = _sub(_v(props.Value()), _mul(n, eps))
+                    n = scale(n, -1)
+                q = sub(_v(props.Value()), scale(n, eps))
                 if _inside(solid, q):
                     return q
     return None
@@ -285,11 +268,6 @@ def _fused(solids: list):
     return out
 
 
-def _distance(a, b) -> float:
-    d = BRepExtrema_DistShapeShape(a, b)
-    return d.Value() if d.IsDone() else math.inf
-
-
 def _end_dir(edge, vertex) -> Vec | None:
     """`edge`'s unit tangent at its end `vertex`, pointing out past that end."""
     curve = BRepAdaptor_Curve(edge)
@@ -299,11 +277,11 @@ def _end_dir(edge, vertex) -> Vec | None:
     p, d = gp_Pnt(), gp_Vec()
     curve.D1(a if start else b, p, d)
     t = _unit(_v(d))
-    return None if t is None else (_mul(t, -1) if start else t)
+    return None if t is None else (scale(t, -1) if start else t)
 
 
 @dataclass
-class Roll:
+class Rolled:
     """One rolled edge's blend: the solid, the faces it was rolled on and its plane faces that must be buried."""
 
     solid: object
@@ -312,7 +290,7 @@ class Roll:
     trims: tuple = ()  # the outside neighbours it was trimmed by
 
 
-def roll(shape, edge, r: float, rolled_with: list) -> tuple[Roll | None, str]:
+def roll(shape, edge, r: float, rolled_with: list) -> tuple[Rolled | None, str]:
     """The blend a ball of radius `r` leaves at concave `edge` of `shape` (see the module docstring), or None and
     why not. `rolled_with`: the other edges rolled in the same fillet, which meet this one at mitre planes."""
     ancestors = AncestorMap()
@@ -335,13 +313,13 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Roll | None, str]:
     ext_a, ext_b = extended(a, corners), extended(b, corners)
     if ext_a is None or ext_b is None:
         return None, "a face beside it is freeform, which aicad does not extend"
-    probe = _add(p, _mul(_unit(_add(d_a, d_b)), 0.2 * r))
+    probe = add(p, scale(_unit(add(d_a, d_b)), 0.2 * r))
     wedges = [w for w in _split(box, [ext_a, ext_b]) if _inside(w, probe)]
     if len(wedges) != 1:
         return None, "its faces' surfaces do not close a wedge round it"
     wedge = wedges[0]
     point = BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex()
-    run = next((e for e in edges_of(wedge) if _distance(point, e) < 1e-4), None)
+    run = next((e for e in edges_of(wedge) if distance(point, e) < 1e-4), None)
     if run is None:
         return None, "its faces' surfaces do not cross along it"
     op = BRepFilletAPI_MakeFillet(wedge)
@@ -372,7 +350,7 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Roll | None, str]:
 
         def material(q: Vec, c=c) -> bool:
             found = _normal(c, q)
-            return found is not None and _dot(_sub(q, found[1]), found[0]) < 0
+            return found is not None and dot(sub(q, found[1]), found[0]) < 0
         kept = _keep(solid, ext, material)
         if not kept:
             return None, "the faces round it end before the blend can start"
@@ -387,7 +365,7 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Roll | None, str]:
             return None, "the blend could not be mitred to its neighbour's"
     if not solids_of(solid):
         return None, "the blend is trimmed away"
-    return Roll(solid, (a, b), blend, tuple(trims)), ""
+    return Rolled(solid, (a, b), blend, tuple(trims)), ""
 
 
 def _outside_neighbours(shape, ancestors, run: list, pair, r: float) -> list:
@@ -400,7 +378,7 @@ def _outside_neighbours(shape, ancestors, run: list, pair, r: float) -> list:
             for c in (TopoDS.Face(f) for f in shapes_of(ancestors.FindFromKey(g))):
                 if any(c.IsSame(x) for x in (*pair, *out)):
                     continue
-                if min(_distance(g, e) for e in run) > REACH * r:
+                if min(distance(g, e) for e in run) > REACH * r:
                     continue
                 if concave(face, c, g) is False:
                     out.append(c)
@@ -415,12 +393,12 @@ def _mitre(solid, edge, other, size: float):
         out, back = _end_dir(edge, vertex), _end_dir(other, vertex)
         if out is None or back is None:
             continue
-        n = _unit(_sub(out, back))
+        n = _unit(sub(out, back))
         if n is None:
             continue
         at = _v(BRep_Tool.Pnt_s(vertex))
         plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*at), gp_Dir(*n)), -size, size, -size, size).Face()
-        kept = _keep(solid, plane, lambda q, at=at, n=n: _dot(_sub(q, at), n) < 0)
+        kept = _keep(solid, plane, lambda q, at=at, n=n: dot(sub(q, at), n) < 0)
         if not kept:
             return None
         solid = _fused(kept)
@@ -451,7 +429,7 @@ def _blend_table(solid, group: list, table: TagTable, feature: Hashable, index: 
             faces[FaceKey(face)] = leak
             continue
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*q)).Vertex()
-        tags = next((tags for blend, tags in rounded if _distance(vertex, blend) < 1e-5), None)
+        tags = next((tags for blend, tags in rounded if distance(vertex, blend) < 1e-5), None)
         if tags is None:
             tags = next((tags for f, tags in owners if _on_surface(f, q)), None)
         faces[FaceKey(face)] = leak if tags is None else tags
@@ -546,11 +524,11 @@ def images(edge, shape) -> list:
         ex0, ey0, ez0, ex1, ey1, ez1 = bounds(e)
         if ex0 > x1 + 1e-4 or ey0 > y1 + 1e-4 or ez0 > z1 + 1e-4 or ex1 < x0 - 1e-4 or ey1 < y0 - 1e-4 or ez1 < z0 - 1e-4:
             continue
-        hits = [s for s in samples if _distance(s, e) < 1e-5]
+        hits = [s for s in samples if distance(s, e) < 1e-5]
         if not hits:
             continue
         mid = BRepBuilderAPI_MakeVertex(gp_Pnt(*_frame(e)[0])).Vertex()
-        if _distance(mid, edge) < 1e-5:
+        if distance(mid, edge) < 1e-5:
             found.append(e)
     return found
 
@@ -558,7 +536,6 @@ def images(edge, shape) -> list:
 def heal(target: TaggedShape, edges: list, r: float, feature: Hashable, round_edges) -> Healed | None:
     """Round what OCCT rounds and roll the rest (see the module docstring); `round_edges(body, edges)` is the
     fillet's own build of OCCT's part (`blend_ops.fillet`, tags and all). None when nothing could be rounded."""
-    from aicad.kernel.ops import fuse  # ops builds on this module's neighbours
 
     chains = contours(target.shape, edges, r)
     good = [c for c in chains if _rounds(target.shape, c, r)]
@@ -586,7 +563,7 @@ def heal(target: TaggedShape, edges: list, r: float, feature: Hashable, round_ed
     for e in failing:
         if not any(x is e for x, _ in pieces):
             sharp.setdefault(_key(e), (e, "the edges rounded beside it took it"))
-    body, dropped = _join(body, rolls, feature, fuse)
+    body, dropped = _join(body, rolls, feature)
     for e in dropped:
         sharp.setdefault(_key(e), (e, "its blend would not join the body (OCCT's fuse failed or it ran out past the "
                                       "faces round it)"))
@@ -605,7 +582,7 @@ def heal(target: TaggedShape, edges: list, r: float, feature: Hashable, round_ed
 
 
 def _groups(rolls: list) -> list[list]:
-    """`rolls` ((edge, Roll), ...) in groups whose rolled edges meet end to end (their blends meet at mitres)."""
+    """`rolls` ((edge, Rolled), ...) in groups whose rolled edges meet end to end (their blends meet at mitres)."""
     groups: list[list] = []
     for item in rolls:
         ends = {FaceKey(v) for v in (TopExp.FirstVertex_s(item[2]), TopExp.LastVertex_s(item[2]))}
@@ -616,13 +593,12 @@ def _groups(rolls: list) -> list[list]:
     return groups
 
 
-def _join(body: TaggedShape, rolls: list, feature: Hashable, fuse) -> tuple[TaggedShape, list]:
-    """`body` with the blends of `rolls` ((edge, Roll, image), ...) joined: each group of blends meeting at mitres
+def _join(body: TaggedShape, rolls: list, feature: Hashable) -> tuple[TaggedShape, list]:
+    """`body` with the blends of `rolls` ((edge, Rolled, image), ...) joined: each group of blends meeting at mitres
     as one tool, in one fuse; if that fails, group by group, keeping those that join. A group lying wholly inside
     the body already (a blend over a sliver another feature covers) joins as nothing. A group fails when OCCT's
     fuse does, or when a box or mitre face of it is left on the skin (it ran out past where it should end). The
     body and the edges whose blends were dropped."""
-    from aicad.kernel.nondestructive import nd_fuse
 
     def tool(group: list, index: int) -> TaggedShape | None:
         solid = group[0][1].solid
@@ -637,11 +613,9 @@ def _join(body: TaggedShape, rolls: list, feature: Hashable, fuse) -> tuple[Tagg
         tools = [tool(g, i) for i, g in enumerate(groups)]
         if any(t is None for t in tools):
             return None
-        from aicad.kernel.ops import compound
-
-        one = tools[0] if len(tools) == 1 else compound(tools)  # one tool: no per-tool guard of its own
+        one = tools[0] if len(tools) == 1 else ops.compound(tools)  # one tool: no per-tool guard of its own
         try:
-            out = fuse(body, one, feature)
+            out = ops.fuse(body, one, feature)
         except KernelOpError as err:
             if err.code == "no-effect" and len(tools) == 1:
                 return body  # inside the body already

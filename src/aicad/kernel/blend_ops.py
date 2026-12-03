@@ -19,7 +19,7 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
-from aicad.kernel import explain, surfaces, tighten
+from aicad.kernel import edge_retry, explain, surfaces, tighten
 from aicad.kernel.faces import (
     FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
     vertices_of, volume,
@@ -203,7 +203,7 @@ def _healed(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Ha
     """The fillet as OCCT builds it, else as `fillet_heal.heal` heals it, its rolled and sharp edges in `notes`
     (`fillet-rolled`, info; `fillet-sharp`, a warning); None when OCCT fails and nothing heals, so the caller fails
     with its edge report."""
-    from aicad.kernel import fillet_heal
+    from aicad.kernel import fillet_heal  # it fuses through ops, which builds on this module
 
     head = f"fillet r={r:g}mm failed"
     try:
@@ -232,8 +232,6 @@ def _healed(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Ha
 def _heal_notes(healed, target: TaggedShape, r: float, feature: Hashable, notes: list) -> None:
     """`fillet-rolled` (info) naming the edges aicad rolled, `fillet-sharp` (a warning) those left sharp, each edge
     as the L1 report names it (`edge_retry`)."""
-    from aicad.kernel import edge_retry
-
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
     named = edge_retry.named_tags(feature)

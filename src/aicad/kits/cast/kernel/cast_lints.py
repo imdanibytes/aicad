@@ -33,6 +33,7 @@ from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
 from aicad.kits.cast.cast_rules import AICAD_UNDERCUT, ENGINEERS_EDGE, fillet_citation, wall_citation
+from aicad.core.features import _EdgeFeature
 from aicad.core.grow import Grow
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
@@ -84,8 +85,6 @@ def _covers(targets: list, tag, allow_covers) -> bool:
     core's and one between two machined faces is machined, a blend of blends likewise (W4, #47.2)."""
     if any(allow_covers(t, tag) for t in targets):
         return True
-    from aicad.core.features import _EdgeFeature
-
     pair = tag.source
     return (isinstance(tag.feature, _EdgeFeature) and isinstance(pair, tuple) and len(pair) == 2
             and all(_covers(targets, side, allow_covers) for side in pair))

@@ -1,0 +1,6 @@
+# The whiffletree lock: a pick-resistant cylinder lock whose tumblers are rocking beams, each reading the average of
+# two key cuts; the beams clamped before a spring-pushed fence checks them, the plug a clutch. Brass housing and plug,
+# hardened stainless key, beams, followers and fence.
+[project]
+process = "cnc"
+material = "brass"

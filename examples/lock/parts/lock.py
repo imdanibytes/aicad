@@ -1,0 +1,584 @@
+"""The whiffletree lock: a pick-resistant cylinder lock whose tumblers average the key's cuts, clamped before they are
+tested by a spring, behind a plug that is a clutch: aicad's lock example.
+
+Intake:
+- Purpose: a lock a picker cannot open by feel (given: "a new type of unpickable lock", "something never made
+  before"). No keyed lock is unpickable in the absolute (given, Daniel 2026-12-03): the aim is that every try tells a
+  picker exactly one bit, opened or not, so the only way in without the key is to try keys blind.
+- Form: a 25mm plug in a 34mm housing, 58mm long, turned by a flat key 1.9mm thick; a tailpiece behind it throws the
+  bolt (assumed: a euro-profile-sized cylinder's room, not its profile).
+- Code: six cuts, eight depths 0.5mm apart, neighbouring cuts at most four steps apart (MACS 4, assumed: keeps a
+  beam's tilt under 25deg); the true key `KEY` is aicad's pick, every neighbour pair within MACS.
+- Process: the housing and the plug brass, turned and then wire-EDM cut inside; the key, followers, beams, fence,
+  clamp, pushers and tailpiece hardened stainless, wire-EDM cut, the beams' pins pressed ground dowels (assumed;
+  aicad has no wire-EDM process, so the CNC lints those parts read are allowed with that reason: issue #80).
+- Springs are bought and drawn as no body: each is a `buy` row, its rate and travel named.
+
+How picking works, and what this lock does about each channel (the principle; the checks below are its evidence):
+1. Binding order. A pin lock's tumblers are loaded by the picker's tension one at a time, the worst-made first, so
+   each can be felt and set in turn. Here the plug is a clutch: it turns free of the tailpiece until the fence's lug
+   drops into the tailpiece's notch, so a tension wrench's torque goes into the plug's own stop and reaches no
+   tumbler (`tension reaches no tumbler`; -o cut_3=2mm -o turn=115deg builds a wrong key turned to the stop, the
+   tailpiece left at rest and every part clear).
+2. Feeling a gate. Even untensioned, a tumbler that a sidebar presses on drags, and one sitting at its gate does not.
+   Here the first 11.4deg of turn clamps every beam onto the cavity's wall (the clamp's pusher leaves its relief),
+   and only past 15.4deg does the fence's pusher leave its own and press the fence in through a light spring: by the
+   time anything tests a gate, nothing can move, and the fence's share of a clamped beam's hold (about 4%) is under
+   what a hand can tell apart (`the clamp closes before the fence moves`, `the fence's drag hides under the clamp's`).
+   Nothing unclamps until the plug is back under 11.4deg, where the fence is already out.
+3. One cut, one tumbler. Even blind, a lock whose tumblers each read one cut can be worked one position at a time.
+   Here no tumbler reads one cut: each beam rests on two neighbouring followers (the first on a fixed ledge and the
+   first follower) and its centre pin, the gate, stands at the average of the two (a whiffletree), so moving one
+   follower moves two gates.
+4. The fence's force. A sidebar driven by the picker's own torque presses harder the harder they turn, which feeds
+   impressioning and over-lifting. Here the fence is pushed by a 0.15N/mm spring through its pusher, whatever the
+   torque (`the fence's force`).
+
+Options considered:
+1. The whiffletree lock (chosen): averaging beams, a clamp, a spring-limited fence and a clutch plug. Each try is a
+   bit; the beams make the code a mix of the cuts, not a list of them.
+2. A clamp-then-check pin lock: plain pin stacks, clamped before a spring fence tests them. It closes channels 1, 2
+   and 4 but not 3, and pin stacks can be decoded by sight; the beams cost nothing more to make.
+3. A failed-try counter: a ratchet stepped by each blocked fence that locks the plug after five tries until the true
+   key resets it. It caps brute force, but a stranger with five wrong keys locks the owner out until they come with
+   theirs, and it adds a mechanism aicad cannot yet time (issue #83). Left for a later pass.
+
+The mechanism (mm, the plug's axes: z the lock's axis, the key in along -z from the front face at z 0; x toward the
+beams; y toward the fence): the key's top edge has six lands 2mm wide at z -11.5 to -44 (6.5 apart), with 45deg
+flanks; each land carries a follower (a 1.9 x 3 x 5mm slider) up through the web; each follower's pad carries the end
+pins of two beams 0.9mm either side of its middle, so a beam spans 4.7mm pin to pin. The beams' centre pins (Ø1.5)
+run in slots through both walls of the cavity: toward +y they meet the fence (a 2mm bar with a Ø1.7 hole at each true
+gate), toward -y the clamp bar. The fence and the clamp sit in pockets in the plug, each pushed by a pusher rod
+whose outer end rides the housing's bore and drops into a relief there at rest: the clamp's relief ends 8deg past its
+pusher and the fence's 20deg, each with an 8deg ramp. At 25deg the fence's lug, out the back of the plug, meets the
+tailpiece's notch: dropped, it drives the tailpiece on to 115deg; held out, it passes 0.16mm clear over the hub.
+
+What aicad checks: every part clear of every other at the pose (`no_interference`; turn the plug with -o turn=..., try
+another key with -o cut_1=...); the true key's gates each within its hole's clearance and every other key within MACS
+blocked, with the margin the nearest wrong key leaves (`only the true key opens`); a tolerance budget for both
+(`tolerance budget`); the beams clear of each other and on their pads at every key (`beams clear at every key`); the
+clamp closing before the fence moves, read from the reliefs; the tension path; the fence's force and its drag; the
+keyspace (103,462 keys) and a brute-force estimate. Where aicad fell short, worked round by hand: poses from contact
+(`beam_poses`, issue #81), a check over every key (enumerated in a `check()`, issue #82), the reliefs' timing
+(`events()`, issue #83), the tension path (one clearance, issue #84) and the tolerance stack (summed by hand, #85).
+
+What it does not check: the plug's stop and its retainer (drawn as the housing's counterbore and the tailpiece's disc
+only); the springs as bodies; attack by drilling, by the back of the
+door, or by copying a key; the ramps' wear.
+
+What still opens it: (a) brute force, one try at a time, no faster than a robot can set six followers and turn
+(`brute force`); (b) a copy of the key, from a photo or an impression of the key itself; (c) destructive entry; (d)
+a picker who can measure the clamp's hold to better than 4% while also moving a clamped beam through it, which this
+model says a hand cannot.
+"""
+import math
+from itertools import pairwise, product
+
+from aicad import (
+    Angle,
+    Assembly,
+    Cylinder,
+    Datum,
+    Extrude,
+    Length,
+    Part,
+    Sketch,
+    buy,
+    check,
+    deg,
+    mm,
+    no_interference,
+)
+
+# ---- the code ---------------------------------------------------------------------------------------------------
+STEP = 0.5  # a key cut's depth step, mm
+DEPTHS = 8  # cut depths 0..7
+MACS = 4  # the most two neighbouring cuts may differ, in steps
+KEY = (2, 6, 3, 7, 4, 1)  # the lock's code: the true key's cuts, 0 shallow .. 7 deep
+LEDGE_D = 3.5  # the fixed ledge stands where a follower over a cut 3.5 steps deep would put its pad
+
+# ---- the plug's section, mm, in the plug's axes ------------------------------------------------------------------
+R_PLUG = 12.5  # the plug's radius
+R_BORE = 12.55  # the housing's bore
+TOP = -3.0  # an uncut key's top edge (x)
+KEY_T = 1.9  # the key blade's thickness (y)
+SLOT = 1.0  # the keyway's, followers' and beams' slot: y within +-SLOT
+WEB = (-2.8, -2.0)  # the web between the keyway and the beams' cavity (x): the followers' guides
+FOL_LEN = 5.0  # a follower's length: its pad stands FOL_LEN above the land it rides
+FOL_W = 3.0  # a follower's width along z
+TIP_W, TIP_H = 1.8, 0.6  # its tip: narrower than a land (2mm), so it sits on the land, not the flanks
+LAND = 1.0  # half a land's width (z); the flanks rise at 45deg
+PIN_R = 0.8  # a beam's end pins' radius
+GAP = 0.9  # an end pin's offset from its pad's middle (two beams' pins share a pad)
+PITCH = 6.5  # the followers' pitch along z
+Z_LEDGE = -5.0
+Z_FOL = [-11.5 - PITCH * i for i in range(6)]
+SUPPORTS = [Z_LEDGE] + Z_FOL
+CENTRES = [(SUPPORTS[i] + SUPPORTS[i + 1]) / 2 for i in range(6)]
+HALF = PITCH / 2 - GAP  # half a beam's span, end pin to end pin: 2.35
+CPIN_R = 0.75  # a beam's centre pin: the tumbler's gate
+CPIN_Y = 3.0  # it reaches y +-3.0 from the beam's middle
+BEAM_T = 1.6  # a beam's thickness (y)
+WALL = (1.0, 1.8)  # the cavity's side walls (|y|), slotted for the centre pins
+HOLE_R = 0.85  # the fence's holes: 0.1mm radial clearance on the centre pins
+FIT = HOLE_R - CPIN_R  # how far off its hole a centre pin may stand and still pass
+FENCE_T = 2.0
+FENCE_OUT, FENCE_IN = 3.4, 2.0  # the fence's inner face (y): held out, and dropped
+FENCE_X = (-2.5, 4.5)
+FENCE_Z = (-46.0, -3.0)
+POCKET = 0.02  # the fence's and the clamp's clearance in their pockets (x; the fence's front end in z)
+LUG_X, LUG_Z = (-1.0, 1.0), (-53.5, -46.0)  # the fence's lug, out the back of the plug into the tailpiece's hub
+CLAMP_T = 2.0
+CLAMP_OUT, CLAMP_IN = -3.2, -2.8  # the clamp bar's face toward the pins (y), open and closed
+CLAMP_SHIFT = 0.2  # closed, it pushes the beams 0.2mm toward +y, flat onto the cavity's wall
+PUSH_R = 1.0  # the pushers: rods along y at x 0, z PUSH_Z
+PUSH_Z = -24.0
+FENCE_RELIEF, CLAMP_RELIEF = 2.0, 0.8  # how deep the housing's bore is relieved for each pusher: its travel
+PUSH_IN = 12.45  # a pusher's outer end (|y|) riding the bore
+FENCE_PUSH_GAP = 2.6  # the sensing spring's room between the fence and its pusher at rest: its free length
+CLAMP_PUSH_GAP = 0.6  # the clamp's disc springs' room at rest
+CLAMP_AT, FENCE_AT = 8.0, 20.0  # the angles (deg) past each pusher's rest where its relief's floor ends
+RAMP = 8.0  # each relief's ramp back to the bore (deg)
+PUSH_HALF = math.degrees(math.asin(PUSH_R / R_PLUG))  # a pusher's half-width seen from the axis (deg)
+DROP = 25.0  # the turn where the fence has dropped (when it can) and its lug meets the tailpiece's notch
+TURN_MAX = 115.0  # the plug's stop
+HUB_R = 3.2  # the tailpiece's hub, under the lug
+
+# ---- springs and forces (assumed: a light sensing spring, a stiff disc-spring stack) ---------------------------------
+FENCE_RATE = 0.15  # N/mm, the fence's sensing spring
+CLAMP_RATE = 100.0  # N/mm, the clamp's disc-spring stack
+MU = 0.15  # steel on steel, lightly oiled (typical: 0.1 to 0.2)
+FORCE_JND = 0.07  # the least change in a held force a hand tells apart, ~7% (Jones 1989, Pang, Tan & Durlach 1991;
+# recalled, unread)
+TRY_S = 5.0  # seconds a picking rig needs to set six followers and turn once (assumed: a robot, not a hand)
+
+# ---- tolerances, mm, each +- (assumed: wire EDM and ground pins) -------------------------------------------------
+TOL = {"key land": 0.010, "follower length": 0.005, "beam pins' line": 0.005, "centre pin's slot (z)": 0.005,
+       "fence hole": 0.010, "fence in its pocket": POCKET}
+
+
+def land(d):
+    """The top (x) of a land cut d steps deep."""
+    return TOP - STEP * d
+
+
+def pad(d):
+    """A follower's pad (x) over a land cut d steps deep."""
+    return land(d) + FOL_LEN
+
+
+def pin_line(d):
+    """An end pin's centre (x) resting on a pad over a cut d steps deep."""
+    return pad(d) + PIN_R
+
+
+def beam_poses(cuts):
+    """Each beam's middle (x, z) and tilt (deg) for a key's cuts (steps, any real): beam i rests on support i (the
+    ledge for beam 0) and follower i, its centre pin on the line through its end pins, half way: their average."""
+    heights = [pin_line(LEDGE_D)] + [pin_line(d) for d in cuts]
+    poses = []
+    for i in range(6):
+        up, down = heights[i], heights[i + 1]
+        poses.append(((up + down) / 2, CENTRES[i], math.degrees(math.asin((up - down) / (2 * HALF)))))
+    return poses
+
+
+def gates(cuts):
+    """The centre pins' heights (x) for a key's cuts."""
+    return [x for x, _, _ in beam_poses(cuts)]
+
+
+TRUE_GATES = gates(KEY)
+
+
+def opens(cuts):
+    """Whether every centre pin stands within its hole's clearance, so the fence can drop."""
+    return all(abs(g - t) <= FIT + 1e-9 for g, t in zip(gates(cuts), TRUE_GATES))
+
+
+def keys():
+    """Every cut key the keyway takes: DEPTHS depths a cut, neighbours within MACS."""
+    for cuts in product(range(DEPTHS), repeat=6):
+        if all(abs(a - b) <= MACS for a, b in pairwise(cuts)):
+            yield cuts
+
+
+def key_profile(cuts):
+    """The key blade's top edge, (z, x) points from the tip to the shoulder: lands 2mm wide, 45deg flanks, uncut
+    TOP between."""
+    def edge(z):
+        return min([TOP] + [land(d) + max(0.0, abs(z - zc) - LAND) for d, zc in zip(cuts, Z_FOL)])
+    zs = {-47.0, 4.0}
+    for d, zc in zip(cuts, Z_FOL):
+        zs |= {zc - LAND, zc + LAND, zc - LAND - (TOP - land(d)), zc + LAND + (TOP - land(d))}
+    for (d1, z1), (d2, z2) in zip(zip(cuts, Z_FOL), zip(cuts[1:], Z_FOL[1:])):
+        zs.add((land(d1) - land(d2) + z1 + z2) / 2)
+    pts = [(z, edge(z)) for z in sorted(zs) if -47.0 <= z <= 4.0]
+    keep = [pts[0]]
+    for a, b in pairwise(pts[1:]):
+        (z0, x0), (z1, x1) = keep[-1], a
+        if abs((x1 - x0) * (b[0] - z1) - (b[1] - x1) * (z1 - z0)) > 1e-9:
+            keep.append(a)
+    keep.append(pts[-1])
+    return keep
+
+
+def ccw(points):
+    """Points (mm floats) listed counterclockwise, as Sketch.polygon takes them, made Quantities."""
+    area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]))
+    return [(x * mm, y * mm) for x, y in (points if area > 0 else points[::-1])]
+
+
+def box(x0, x1, y0, y1, z0, z1, cut=False):
+    """A box from (x0, y0, z0) to (x1, y1, z1), mm; a cut starts at z1 and runs down."""
+    sk = Sketch.rect((x1 - x0) * mm, (y1 - y0) * mm).at((x0 + x1) / 2 * mm, (y0 + y1) / 2 * mm,
+                                                       (z1 if cut else z0) * mm)
+    return Extrude(sk, (z1 - z0) * mm, cut=cut)
+
+
+def rod_y(part, name, x, z, r, y0, y1, cut=False):
+    """Give `part` a round rod (or hole) `name` along y from y0 to y1 at (x, z), mm, on its own frame `name`_at."""
+    frame = Datum.frame(at=(x * mm, (y1 if cut else y0) * mm, z * mm), normal="+y")
+    setattr(part, f"{name}_at", frame)
+    setattr(part, name, Extrude(Sketch.circle(r * mm).on(frame), (y1 - y0) * mm, cut=cut))
+
+
+EDM = "wire-EDM cut, as lock parts are (aicad has no wire-EDM process: issue #80)"
+
+
+class Plug(Part):
+    """The plug: a brass cylinder, turned, then wire-EDM cut inside: the keyway, the followers' guides through the
+    web, the beams' cavity over the ledge, the centre pins' slots through both walls, the fence's and the clamp's
+    pockets (open to the back, where the fence and the clamp go in) and the pushers' bores."""
+
+    def build(self):
+        self.body = Cylinder(R_PLUG * mm, 50 * mm).at(0 * mm, 0 * mm, -50 * mm)
+        self.flange = Cylinder(14 * mm, 1.5 * mm)
+        self.keyway = box(-10.0, WEB[0], -SLOT, SLOT, -48.0, 1.5, cut=True)
+        self.cavity = box(WEB[1], 6.5, -SLOT, SLOT, -46.5, -6.4, cut=True)
+        self.over_ledge = box(pin_line(LEDGE_D) - PIN_R, 6.5, -SLOT, SLOT, -6.4, -4.0, cut=True)
+        self.above_ledge = box(1.2, 6.5, -SLOT, SLOT, -4.0, -2.5, cut=True)
+        for i, z in enumerate(Z_FOL):  # the followers' guides through the web
+            setattr(self, f"guide_{i}", box(WEB[0], WEB[1], -SLOT, SLOT, z - FOL_W / 2 - 0.05, z + FOL_W / 2 + 0.05,
+                                            cut=True))
+        lo, hi = pin_line(DEPTHS - 1) - CPIN_R - 0.1, pin_line(0) + CPIN_R + 0.1
+        for i, c in enumerate(CENTRES):  # the centre pins' slots through each wall: they locate each beam in z
+            setattr(self, f"slot_f{i}", box(lo, hi, WALL[0], WALL[1], c - CPIN_R - 0.005, c + CPIN_R + 0.005,
+                                            cut=True))
+            setattr(self, f"slot_c{i}", box(lo, hi, -WALL[1], -WALL[0], c - CPIN_R - 0.005, c + CPIN_R + 0.005,
+                                            cut=True))
+        self.fence_pocket = box(FENCE_X[0] - POCKET, FENCE_X[1] + POCKET, WALL[1], 6.0, -50.0, FENCE_Z[1] + POCKET,
+                                cut=True)
+        self.clamp_pocket = box(FENCE_X[0] - 0.2, FENCE_X[1] + 0.2, -6.0, -WALL[1], -50.0, -2.5, cut=True)
+        rod_y(self, "fence_bore", 0, PUSH_Z, PUSH_R + 0.05, 5.0, 13.0, cut=True)
+        rod_y(self, "clamp_bore", 0, PUSH_Z, PUSH_R + 0.05, -13.0, -5.0, cut=True)
+        for code in ("cnc-undercut", "cnc-inside-corner", "cnc-pocket-depth"):
+            self.allow(code, reason=f"its inside is {EDM}")
+
+
+def cut_steps(part):
+    """A key's cuts in steps, from its six Length params."""
+    return tuple(getattr(part, f"cut_{i + 1}").value / STEP for i in range(6))
+
+
+class Key(Part):
+    """A key: a 1.9mm hardened stainless blank, wire-EDM cut: its top edge cut at six lands, `cut_1` (nearest the
+    bow) to `cut_6` deep, and a round bow with a ring hole."""
+
+    material = "stainless_316"
+    cut_1: Length = KEY[0] * STEP * mm
+    cut_2: Length = KEY[1] * STEP * mm
+    cut_3: Length = KEY[2] * STEP * mm
+    cut_4: Length = KEY[3] * STEP * mm
+    cut_5: Length = KEY[4] * STEP * mm
+    cut_6: Length = KEY[5] * STEP * mm
+
+    def build(self):
+        self.blank_at = frame = Datum.frame(at=(0 * mm, -KEY_T / 2 * mm, 0 * mm), normal="+y")  # u = -x, v = +z
+        pts = [(-x, z) for z, x in key_profile(cut_steps(self))] + [(9.5, 4.0), (9.5, -46.0), (8.5, -47.0)]
+        self.blade = Extrude(Sketch.polygon(points=ccw(pts)).on(frame), KEY_T * mm)
+        self.bow = Extrude(Sketch.circle(11 * mm).on(frame, offset=(6.25 * mm, 13.0 * mm)), KEY_T * mm)
+        self.ring_at = Datum.frame(at=(-6.25 * mm, KEY_T / 2 * mm, 17.0 * mm), normal="+y")
+        self.ring = Extrude(Sketch.circle(3.5 * mm).on(self.ring_at), KEY_T * mm, cut=True)
+        for code in ("cnc-setups", "cnc-stock"):
+            self.allow(code, reason=f"a key blank, {EDM}")
+
+
+class Follower(Part):
+    """A follower: a hardened stainless slider riding a land on its narrow tip, its pad carrying two beams' end
+    pins. Its origin is its pad's middle."""
+
+    material = "stainless_316"
+
+    def build(self):
+        self.body = box(TIP_H - FOL_LEN, 0, -KEY_T / 2, KEY_T / 2, -FOL_W / 2, FOL_W / 2)
+        self.tip = box(-FOL_LEN, TIP_H - FOL_LEN, -KEY_T / 2, KEY_T / 2, -TIP_W / 2, TIP_W / 2)
+
+
+BEAM_PROFILE = [(-HALF, -0.5), (-1.0, -0.5), (-0.8, -1.0), (0.8, -1.0), (1.0, -0.5), (HALF, -0.5), (HALF, 0.5),
+                (1.2, 2.0), (-1.2, 2.0), (-HALF, 0.5)]  # (u along the beam, v up from its pins' line), mm
+
+
+class Beam(Part):
+    """A whiffletree beam: a hardened stainless rocker plate with a ground pin pressed in at each end (resting on two
+    pads) and a centre pin on the same line between them, so the centre pin stands at the average of its pads.
+    Own axes: x up from the pins' line, y along the beam, z its thickness: the assembly lays it with axis="+y" and
+    turns it by its tilt."""
+
+    material = "stainless_316"
+
+    def build(self):
+        pts = [(v, -u) for u, v in BEAM_PROFILE]  # own x = v, own y = -u (laid along "+y", own y is the plug's -z)
+        self.plate = Extrude(Sketch.polygon(points=ccw(pts)).at(0 * mm, 0 * mm, -BEAM_T / 2 * mm), BEAM_T * mm)
+        self.end_a = Cylinder(PIN_R * mm, BEAM_T * mm).at(0 * mm, -HALF * mm, -BEAM_T / 2 * mm)
+        self.end_b = Cylinder(PIN_R * mm, BEAM_T * mm).at(0 * mm, HALF * mm, -BEAM_T / 2 * mm)
+        self.gate = Cylinder(CPIN_R * mm, 2 * CPIN_Y * mm).at(0 * mm, 0 * mm, -CPIN_Y * mm)
+        for code in ("cnc-inside-corner", "cnc-setups"):
+            self.allow(code, reason=f"a plate {EDM}, its three pins pressed ground dowels")
+
+
+class Fence(Part):
+    """The fence: a hardened bar beside the beams with a hole at each true gate, pushed toward them by a light
+    spring; its lug, out the back of the plug, meets the tailpiece's notch only when every hole has taken its pin.
+    Built in the plug's axes, dropped."""
+
+    material = "stainless_316"
+
+    def build(self):
+        self.bar = box(FENCE_X[0], FENCE_X[1], FENCE_IN, FENCE_IN + FENCE_T, FENCE_Z[0], FENCE_Z[1])
+        self.lug = box(LUG_X[0], LUG_X[1], FENCE_IN, FENCE_IN + FENCE_T, LUG_Z[0], FENCE_Z[0])
+        for i, (x, z, _) in enumerate(beam_poses(KEY)):
+            rod_y(self, f"hole_{i}", x, z, HOLE_R, FENCE_IN, FENCE_IN + FENCE_T, cut=True)
+
+
+class Clamp(Part):
+    """The clamp bar beside the beams on the other side: closed, it presses every centre pin's end, so every beam
+    flat onto the cavity's far wall. Built in the plug's axes, closed."""
+
+    material = "stainless_316"
+
+    def build(self):
+        self.bar = box(FENCE_X[0], FENCE_X[1], CLAMP_IN - CLAMP_T, CLAMP_IN, FENCE_Z[0], FENCE_Z[1])
+
+
+class FencePusher(Part):
+    """The fence's pusher: a rod in a bore in the plug, its outer end riding the housing's bore; it loads the fence
+    through the sensing spring between them; its own z along the plug's +y, from its inner end."""
+
+    process = "turn"
+    material = "stainless_316"
+
+    def build(self):
+        self.rod = Cylinder(PUSH_R * mm, 6.45 * mm)
+
+
+class ClampPusher(Part):
+    """The clamp's pusher, as the fence's on the other side (its own z along the plug's -y), loading the clamp through
+    its disc springs."""
+
+    process = "turn"
+    material = "stainless_316"
+
+    def build(self):
+        self.rod = Cylinder(PUSH_R * mm, (PUSH_IN - 5.0) * mm)
+
+
+def events():
+    """The turns (deg) where the clamp is closed, where the fence's pusher starts to move, and where it is fully in:
+    a pusher's flat end bears on its leading corner, which reaches the foot of its relief's ramp at the relief's end
+    less the pusher's half-width, and the bore at the ramp's top."""
+    return (CLAMP_AT + RAMP - PUSH_HALF, FENCE_AT - PUSH_HALF, FENCE_AT + RAMP - PUSH_HALF)
+
+
+class PlugAssembly(Assembly):
+    """The plug and what turns with it, in the plug's axes, at `turn`: the key in (its cuts `cut_1`..`cut_6`), the
+    followers on its lands, the beams on the followers; the clamp closed past its event, the fence pushed past its,
+    dropped into its gates if they all line up, else stopped on the centre pins."""
+
+    turn: Angle = 0 * deg
+    cut_1: Length = KEY[0] * STEP * mm
+    cut_2: Length = KEY[1] * STEP * mm
+    cut_3: Length = KEY[2] * STEP * mm
+    cut_4: Length = KEY[3] * STEP * mm
+    cut_5: Length = KEY[4] * STEP * mm
+    cut_6: Length = KEY[5] * STEP * mm
+
+    def build(self):
+        t = self.turn.value
+        cuts = cut_steps(self)
+        closed_at, _, pushed_at = events()
+        clamped, pushed = t >= closed_at, t >= pushed_at
+        self.plug = Plug()
+        self.key = Key(**{f"cut_{i + 1}": getattr(self, f"cut_{i + 1}") for i in range(6)})
+        self.followers = [Follower().at(pad(d) * mm, 0 * mm, z * mm) for d, z in zip(cuts, Z_FOL)]
+        shift = CLAMP_SHIFT if clamped else 0.0
+        self.beams = [Beam().at(x * mm, shift * mm, z * mm, turn=tilt * deg, axis="+y")
+                      for x, z, tilt in beam_poses(cuts)]
+        stop = CPIN_Y + shift  # a blocked fence stops on the centre pins' ends
+        fence_y = (0.0 if opens(cuts) else stop - FENCE_IN) if pushed else FENCE_OUT - FENCE_IN
+        self.fence = Fence().at(0 * mm, fence_y * mm, 0 * mm)
+        self.clamp = Clamp().at(0 * mm, (0.0 if clamped else CLAMP_OUT - CLAMP_IN) * mm, 0 * mm)
+        self.fence_pusher = FencePusher().at(0 * mm, (PUSH_IN - 6.45 + (0.0 if pushed else FENCE_RELIEF)) * mm,
+                                             PUSH_Z * mm, axis="+y")
+        self.clamp_pusher = ClampPusher().at(0 * mm, -(5.0 + (0.0 if clamped else CLAMP_RELIEF)) * mm, PUSH_Z * mm,
+                                             axis="-y")
+        self.dropped = pushed and opens(cuts)
+
+    def checks(self):
+        loose = [self.key, self.fence, self.clamp, self.fence_pusher, self.clamp_pusher]
+        for i, f in enumerate(self.followers):
+            yield no_interference(self.plug, f, name=f"follower {i + 1} in the plug")
+            yield no_interference(self.key, f, name=f"follower {i + 1} on the key")
+            for g in self.followers[i + 1:]:
+                yield no_interference(f, g)
+        for i, b in enumerate(self.beams):
+            yield no_interference(self.plug, b, name=f"beam {i + 1} in the plug")
+            for other in loose + self.followers + self.beams[i + 1:]:
+                yield no_interference(b, other)
+        for i, a in enumerate(loose):
+            yield no_interference(self.plug, a)
+            for b in loose[i + 1:]:
+                yield no_interference(a, b)
+
+
+class Housing(Part):
+    """The housing: a brass cylinder, turned, with the plug's bore, a counterbore for its flange, and a relief in the
+    bore round each pusher's rest, ramped at its end (wire-EDM cut, or broached)."""
+
+    process = "turn"
+
+    def build(self):
+        self.body = Cylinder(17 * mm, 59.5 * mm).at(0 * mm, 0 * mm, -58 * mm)
+        self.bore = Extrude(Sketch.circle(R_BORE * mm).at(0 * mm, 0 * mm, 1.5 * mm), 60 * mm, cut=True)
+        self.counterbore = Extrude(Sketch.circle(14.1 * mm).at(0 * mm, 0 * mm, 1.5 * mm), 1.5 * mm, cut=True)
+        self.fence_relief = relief(90.0, FENCE_AT, R_BORE + FENCE_RELIEF)
+        self.clamp_relief = relief(-90.0, CLAMP_AT, R_BORE + CLAMP_RELIEF)
+        self.allow("turn-off-axis", reason=f"the reliefs in its bore are {EDM}")
+
+
+def relief(at, end, r, back=6.0):
+    """A pocket in the housing's bore round a pusher resting at angle `at` (deg): radius r from `back` degrees behind
+    it to `end` past it, then a ramp back to the bore over RAMP degrees; over the pushers' z."""
+    pts = []
+    a0, a1 = at - back - PUSH_HALF, at + end
+    n = 12
+    for k in range(n + 1):
+        a = math.radians(a0 + (a1 - a0) * k / n)
+        pts.append((r * math.cos(a), r * math.sin(a)))
+    a2 = math.radians(a1 + RAMP)
+    pts.append((R_BORE * math.cos(a2), R_BORE * math.sin(a2)))
+    for k in range(n, -1, -1):
+        a = math.radians(a0 + (a1 + RAMP - a0) * k / n)
+        pts.append((12.0 * math.cos(a), 12.0 * math.sin(a)))
+    sk = Sketch.polygon(points=ccw(pts)).at(0 * mm, 0 * mm, (PUSH_Z + 2.0) * mm)
+    return Extrude(sk, 4.0 * mm, cut=True)
+
+
+class Tailpiece(Part):
+    """The tailpiece: a hub behind the plug with the notch the fence's lug drops into, a disc, and the arm that throws
+    the bolt. Its notch faces +y in its own axes."""
+
+    material = "stainless_316"
+
+    def build(self):
+        self.hub = Cylinder(HUB_R * mm, 3.5 * mm).at(0 * mm, 0 * mm, -54.0 * mm)
+        self.notch = box(LUG_X[0] - 0.15, LUG_X[1] + 0.15, FENCE_IN - 0.1, HUB_R + 0.1, -53.6, -50.5, cut=True)
+        self.disc = Cylinder(12.0 * mm, 5.0 * mm).at(0 * mm, 0 * mm, -59.0 * mm)
+        self.arm = box(0.0, 25.0, -2.0, 2.0, -64.0, -59.0)
+        self.allow("cnc-inside-corner", reason=f"the notch is {EDM}")
+
+
+class Lock(Assembly):
+    """The whiffletree lock: the housing, the plug turned `turn` (0 to 115deg) with a key cut `cut_1`..`cut_6` deep
+    in it (the true key by default), and the tailpiece, driven by the plug only once the fence has dropped."""
+
+    turn: Angle = 0 * deg
+    cut_1: Length = KEY[0] * STEP * mm
+    cut_2: Length = KEY[1] * STEP * mm
+    cut_3: Length = KEY[2] * STEP * mm
+    cut_4: Length = KEY[3] * STEP * mm
+    cut_5: Length = KEY[4] * STEP * mm
+    cut_6: Length = KEY[5] * STEP * mm
+
+    def build(self):
+        t = self.turn.value
+        self.housing = Housing()
+        cuts = {f"cut_{i + 1}": getattr(self, f"cut_{i + 1}") for i in range(6)}
+        self.inner = PlugAssembly(turn=self.turn, **cuts).at(0 * mm, 0 * mm, 0 * mm, turn=self.turn)
+        driven = opens(cut_steps(self)) and t >= DROP
+        self.tail = Tailpiece().at(0 * mm, 0 * mm, 0 * mm, turn=(t if driven else DROP) * deg)
+
+    def checks(self):
+        yield no_interference(self.housing, self.inner)
+        yield no_interference(self.inner, self.tail)
+        yield no_interference(self.housing, self.tail)
+        yield from self.code_checks()
+        yield from self.channel_checks()
+        yield from self.springs()
+
+    def code_checks(self):
+        """The code: only the true key opens, by how much the nearest wrong key is blocked; the tolerance budget; the
+        beams' clearances over every key; the keyspace and brute force."""
+        worst = [max(abs(g - t) for g, t in zip(gates(k), TRUE_GATES)) for k in keys()]
+        opening = [k for k, w in zip(keys(), worst) if w <= FIT + 1e-9]
+        nearest = min(w for w in worst if w > FIT + 1e-9)
+        yield check("only the true key opens", opening == [KEY], measured=len(opening),
+                    expected=f"1 key of {len(worst)} ({KEY})")
+        yield check("the nearest wrong key is blocked by", nearest - FIT >= 0.1, measured=(nearest - FIT) * mm,
+                    expected=">= 0.1mm of a centre pin over its hole's edge")
+        stack = sum(TOL.values())
+        yield check("tolerance budget: the true key opens", stack <= FIT, measured=stack * mm,
+                    expected=f"<= {FIT:.2f}mm, the pins' clearance in their holes (worst case: "
+                             + ", ".join(f"{k} {v}" for k, v in TOL.items()) + ")")
+        yield check("tolerance budget: one step off is blocked", nearest - stack > FIT,
+                    measured=(nearest - stack) * mm, expected=f"> {FIT:.2f}mm")
+        tilt = max(abs(a) for k in keys() for _, _, a in beam_poses(k))
+        contact = GAP + HALF * (1 - math.cos(math.radians(tilt)))  # a pin's contact moves in as its beam tilts
+        yield check("beams clear at every key: on their pads", contact <= FOL_W / 2, measured=contact * mm,
+                    expected=f"<= {FOL_W / 2}mm off a pad's middle (the worst tilt {tilt:.1f}deg)")
+        yield check("beams clear at every key: neighbours' pins", 2 * GAP - 2 * PIN_R > 0,
+                    measured=(2 * GAP - 2 * PIN_R) * mm, expected="> 0, the least (level beams: tilting parts them)")
+        lo, hi = min(min(gates(k)) for k in keys()), max(max(gates(k)) for k in keys())
+        yield check("beams clear at every key: centre pins in their slots",
+                    lo - CPIN_R >= pin_line(DEPTHS - 1) - CPIN_R - 0.1 and hi + CPIN_R <= pin_line(0) + CPIN_R + 0.1,
+                    measured=f"{lo:.2f} to {hi:.2f}mm", expected="within the slots' length")
+        n = len(worst)
+        hours = n / 2 * TRY_S / 3600
+        yield check("brute force: keyspace", n >= 100_000, measured=n, expected=">= 100,000 keys")
+        yield check("brute force: a robot's mean time to open", hours >= 24, measured=f"{hours:.0f}h",
+                    expected=f">= 24h at {TRY_S:.0f}s a try, half the keyspace")
+
+    def channel_checks(self):
+        """The picker's channels: the clamp closes before the fence moves; the tension path; the fence's drag."""
+        closed, moves, _ = events()
+        yield check("the clamp closes before the fence moves", closed < moves, measured=f"{closed:.1f}deg",
+                    expected=f"< {moves:.1f}deg, where the fence's pusher starts up its ramp")
+        x = max(abs(v) for v in LUG_X)
+        clear = (CPIN_Y + CLAMP_SHIFT) - math.sqrt(HUB_R ** 2 - x ** 2)
+        yield check("tension reaches no tumbler: a held-out lug clears the hub", clear > 0.05, measured=clear * mm,
+                    expected="> 0.05mm: the plug's torque goes to its stop, not through the fence")
+
+    def springs(self):
+        """The springs' forces, from their rates and travels; the fence's drag against the clamp's hold."""
+        clamp = CLAMP_RATE * (CLAMP_RELIEF - (CLAMP_IN - CLAMP_OUT))  # its stack compressed by the pusher's spare
+        blocked = FENCE_PUSH_GAP - (PUSH_IN - 6.45 - (CPIN_Y + CLAMP_SHIFT + FENCE_T))
+        fence = FENCE_RATE * blocked
+        hold = 2 * MU * clamp / 6  # a clamped beam held by friction at both its faces
+        drag = 2 * MU * fence  # what the fence adds to one beam it bears on
+        yield check("the fence's force (whatever the torque)", fence <= 0.5, measured=f"{fence:.2f}N",
+                    expected="<= 0.5N: a 0.15N/mm spring compressed by the pusher's spare travel")
+        yield check("the fence's drag hides under the clamp's hold", drag / hold < FORCE_JND,
+                    measured=f"{100 * drag / hold:.1f}%", expected=f"< {100 * FORCE_JND:.0f}% (a hand's least "
+                    f"noticeable change), a beam held {hold:.1f}N")
+        ramp = math.atan(CLAMP_RELIEF / (R_BORE * math.radians(RAMP)))
+        torque = clamp * math.tan(ramp) * R_BORE / 1000
+        yield check("the key's turning torque to close the clamp", torque <= 0.5, measured=f"{torque:.2f}N·m",
+                    expected="<= 0.5N·m (a car key's, typical)")
+        yield buy("compression spring 0.15N/mm, 4mm free, Ø1.8 (stainless)", 1, why="the fence's sensing spring")
+        yield buy("compression spring 0.05N/mm, Ø1.5 (stainless)", 1, why="the fence's return spring, out at rest")
+        yield buy("disc spring stack 100N/mm, Ø2 bore, 0.6mm room", 1, why="the clamp's spring, behind its pusher")
+        yield buy("compression spring 0.2N/mm, Ø1.5 (stainless)", 6, why="each follower held down on the key")
+        yield buy("leaf spring comb, 6 fingers, 0.05mm stainless", 1, why="the beams held down on their pads")
+
+
+__main_part__ = Lock

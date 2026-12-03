@@ -16,7 +16,8 @@ from aicad import hole, thread
 from aicad.fastener import FastenerError, check_length, designation as screw_designation, nut as nut_spec
 from aicad.fastener import parse as parse_designation
 from aicad.fastener import washer as washer_spec
-from aicad.parts.nut_data import NutSpec, WasherSpec
+from aicad.fastener.stud import parse_stud
+from aicad.parts.nut_data import NutSpec, StudSpec, WasherSpec
 from aicad.parts import grip_rules as gr
 from aicad.parts.data import PartError, _plain, check_size
 
@@ -331,6 +332,55 @@ def _dedupe(points) -> list:
     if len(out) > 2 and abs(out[0][0] - out[-1][0]) < 1e-6 and abs(out[0][1] - out[-1][1]) < 1e-6:
         out.pop()
     return out
+
+
+class Stud(_Hardware):
+    """A stud (#64.2: `Stud("DIN 835 M8x40")`, `Stud(fastener.stud("DIN 835 M10x1.25"), 60*mm)`): its metal end
+    below z = 0, `spec.metal_end` long (DIN 835's 2d), screwed into a tapped hole until its shoulder meets the face at
+    z = 0; its nut end along +z to `length` (DIN's l, a stock length of its standard), threaded `spec.b(length)` from
+    its tip. Each end chamfered; the threads are the drawing's (cosmetic). Ports `face` (n −z at the shoulder, its
+    hardware the spec: `joint(self.block.stud_hole, self.stud.face)`), `tip` (n +z at the nut end) and `axis`. Its nut
+    is `Nut(spec.nut)` (ISO 4032) on the flange it holds."""
+
+    hardware_kind = "fastener"
+    spec: StudSpec = None
+    length: Length = 40 * mm
+
+    def __init__(self, name=None, length=None, **params):
+        source = caller_source()
+        if isinstance(name, str):
+            try:
+                spec, given = parse_stud(name)
+            except FastenerError as err:
+                raise PartError(f"Stud({name!r}): {err.message}", source=source) from None
+            params["spec"] = spec
+            if length is None and given is not None:
+                length = given
+        elif name is not None:
+            params["spec"] = name
+        if length is not None:
+            params["length"] = length
+        if not isinstance(params.get("spec"), StudSpec):
+            raise PartError(f"Stud takes a stud: a designation (\"DIN 835 M8x40\") or a spec (fastener.stud(...)), "
+                            f"got {value_text(params.get('spec'))}", source=source)
+        super().__init__(**params)
+        check_size(self.length, f"Stud(\"{self.spec.name}\") length", source)
+        if not any(abs(self.length.value - v) < 1e-6 for v in self.spec.lengths):
+            raise PartError(f"Stud: {self.spec.designation()} comes in "
+                            f"{', '.join(f'{v:g}' for v in self.spec.lengths)}mm, not {self.length}", source=source)
+
+    @property
+    def designation(self) -> str:
+        return self.spec.designation(self.length.value)
+
+    def build(self):
+        s = self.spec
+        r, e, L = s.d.value / 2, s.metal_end.value, self.length.value
+        c = min(0.6 * s.pitch.value + 0.05, 0.3 * r)  # each end's chamfer, as a screw's point
+        self.body = _turned(self, [(0.0, -e), (r - c, -e), (r, -e + c), (r, L - c), (r - c, L), (0.0, L)])
+        self.port("face", _frame(self, "face_frame", 0.0, "-z"), hardware=s)
+        self.port("tip", _frame(self, "tip_frame", L, "+z"))
+        self.port("axis", _frame(self, "axis_frame", 0.0, "+z"))
 
 
 class Nut(_Hardware):

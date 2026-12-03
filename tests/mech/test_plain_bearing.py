@@ -6,7 +6,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Cylinder, Holes, Part, Tolerance, build, mm
-from aicad.core.units import MPa, N, deg, rpm, um
+from aicad.core.units import MPa, N, bar, deg, rpm, um
 from aicad.kits import mech
 from aicad.kits.mech import plain_bearing as P
 from aicad.kits.mech.mech_materials import LININGS
@@ -316,3 +316,34 @@ def test_a_spread_wider_than_the_band_asks_for_tighter_classes():
     lo, hi = b.clearance_range
     assert not c.ok and lo < 0.025 and hi > 0.05
     assert "tighter tolerance classes" in c.fix
+
+
+# --- #59.4: side flow ------------------------------------------------------------------------------------------------
+
+def _fed(groove=None, width=25.0):
+    shell = mech.BearingShellSpec(50 * mm, width * mm, 2 * mm, wall_tol=Tolerance(-0.010 * mm, -0.015 * mm),
+                                  groove=None if groove is None else groove * mm)
+    return mech.PlainBearing((shell, shell), journal="g5", housing="H6", load=10000 * N, speed=3000 * rpm,
+                             viscosity=0.01)
+
+
+def test_side_flow_is_shigleys_closed_form():
+    b = _fed()
+    c = b.clearance_range[1]
+    e = b.film(c).e
+    r, cr, land = 25.0, c / 2, 12.5  # a hole or half groove: the full groove of no width, the upper bound
+    q = math.pi * 3e5 * (r / 1000) * (cr / 1000) ** 3 * (1 + 1.5 * e * e) / (3 * 0.01 * land / 1000) * 60000
+    assert b.side_flow(3 * bar) == pytest.approx(q, rel=1e-9)
+    assert mech.side_flow(r, cr, land, 3.0, 0.01, e) == pytest.approx(q, rel=1e-9)
+
+
+def test_a_groove_shortens_the_lands_and_raises_the_flow():
+    plain, grooved = _fed(), _fed(groove=5.0)
+    assert grooved.side_flow(3 * bar, plain.clearance_range[1]) > plain.side_flow(3 * bar)
+
+
+def test_side_flow_refuses_no_pressure():
+    with pytest.raises(mech.PlainBearingError):
+        _fed().side_flow(0 * bar)
+    with pytest.raises(Exception):
+        _fed().side_flow(3.0)

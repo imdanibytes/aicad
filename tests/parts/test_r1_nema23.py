@@ -101,7 +101,7 @@ def test_a_declared_nema_23_with_torque_only_names_the_models():
     with pytest.raises(PartError) as exc:
         Nema(23, torque=1.26 * N * m)
     message = exc.value.message
-    assert 'Nema(23, model="23HS22-2804S")' in message and "NEMA 17 at 34, 40 and 48mm" in message, message
+    assert 'Nema(23, model="23HS22-2804S")' in message and "NEMA 17 at 34, 40, 48 and 60mm" in message, message
 
 
 def test_the_part_line_reproduces_a_brake_of_your_own():

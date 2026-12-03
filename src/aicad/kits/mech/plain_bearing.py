@@ -582,6 +582,20 @@ class GradeCell:
     clearance: tuple[float, float]
 
 
+SHIGLEY_SIDE_FLOW = Source("Shigley's Mechanical Engineering Design, 9th ed., section 12-10", "a pressure-fed journal "
+                           "bearing's side flow, Qs = pi ps r c^3 (1 + 1.5 e^2) / (3 mu l'), l' the land from the feed "
+                           "to the end", "standard", note="eq. 12-22 for a full circumferential groove: the upper bound "
+                           "for a half groove or a single hole, which feed less")
+
+
+def side_flow(r: float, c: float, land: float, feed: float, mu: float, e: float) -> float:
+    """Shigley's side flow (L/min) out of both ends of a journal bearing fed by a groove at its middle
+    (`SHIGLEY_SIDE_FLOW`, eq. 12-22): radius `r`, radial clearance `c`, `land` from the feed to either end (mm), feed
+    `feed` (bar, gauge), viscosity `mu` (Pa s), eccentricity ratio `e`."""
+    q = math.pi * (feed * 1e5) * (r / 1000) * (c / 1000) ** 3 * (1 + 1.5 * e * e) / (3 * mu * land / 1000)
+    return q * 60000.0
+
+
 class PlainBearing:
     """A journal running in a pair of half shells in a housing bore: `shells` (a `BearingShell` or `BearingShellSpec`, or
     the pair; None: a bare bore, the journal running in the housing itself, its `d=`, `width=` and running material
@@ -819,6 +833,22 @@ class PlainBearing:
             pick = f" -> wall {c.wall}" if c.wall else ""
             parts.append(f"{' '.join(who) or 'all'}{pick} {num(c.clearance[0], 4)} to {num(c.clearance[1], 4)}")
         return "; selection: " + ", ".join(parts)
+
+    def side_flow(self, pressure, clearance: float | None = None) -> float:
+        """#59.4: the oil this bearing passes out of its sides when fed at `pressure` (a stress, `3*bar`: the feed's
+        gauge pressure), in L/min: Shigley's pressure-fed side flow (`side_flow`, eq. 12-22) on each land, at a
+        diametral `clearance` (mm; the most of `clearance_range` unless given: the most flow, what a pump must
+        supply) and the film's eccentricity there at the peak load (`film`). Fed at its middle: a groove all the way
+        round splits it into two lands, each `land` from the feed to an end; a half groove or a single hole is taken as
+        the full groove of no width (`width / 2` each side), the upper bound, since they feed less."""
+        feed = require(pressure, "stress", "PlainBearing.side_flow pressure", caller_source()).value  # MPa
+        if not feed > 0:
+            raise PlainBearingError(f"{self.name}: a side flow needs a feed pressure over 0, got {pressure}",
+                                    source=caller_source())
+        c = self.clearance_range[1] if clearance is None else clearance
+        e = self.film(c).e
+        land = self.land if self.groove is not None else self.width / 2
+        return side_flow(self.d / 2, c / 2, land, feed * 10, self.viscosity, e)
 
     def checks(self):
         """The oil clearance, the crush (and hot crush), the specific load and the least film, one check each (a bare

@@ -727,11 +727,14 @@ def _declared_riders(cand: dict, riders: dict) -> dict:
 
 
 def _tool_word(screw) -> str:
-    from aicad.access import DriverTool, _key, tool_for
+    from aicad.access import DriverTool, SocketTool, _key, _socket, tool_for
 
     tool = tool_for(screw)
     if isinstance(tool, DriverTool):
         return "screwdriver"
+    if isinstance(tool, SocketTool):  # #49: a hex head's
+        sock = _socket(tool, screw)
+        return f"{sock.s.value:g}mm socket"
     return f"{_key(tool, screw).s.value:g}mm hex key"
 
 

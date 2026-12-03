@@ -1,7 +1,8 @@
 """Tool reach (D1 spec §3): `reach(holes, tool=None, room=None, *, at=None)`, an assembly check that each screw can
 be driven once the parts are together. Each screw's tool envelope runs along its axis outward from the head's top:
 a hex key's shaft Ø(across corners + 1mm) for `room` (default the key's long arm, DIN 911's l1: the long arm in the
-socket, conservatively), then a Ø20 x 20mm hand zone; a screwdriver's shaft for its blade, then its handle; a thumb
+socket, conservatively), then a Ø20 x 20mm hand zone; a hex head's socket (ISO 2725-1) to the ratchet's head (Wera's),
+then the hand zone (#49: `socket_wrench`); a screwdriver's shaft for its blade, then its handle; a thumb
 screw's Ø(knob + 20mm) finger zone. `room` is where the hand grips the tool: how far out from the head's top the
 key's (or blade's) shaft runs before the hand zone starts (an M3's 2.5mm key: 56mm, its long arm in the socket;
 room=18*mm, its short arm in the socket, the long arm in the hand; longer: a longer key). A blocked key's failure
@@ -27,6 +28,8 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
+from aicad.parts.data import FINGERS, HAND_D, HAND_L, PH1, PH2, RATCHETS, hand_socket, key_for, socket_for
+from aicad.parts.data import hex_key as _parts_key, screwdriver as _parts_driver
 from aicad.mechanism import Posed, together
 from aicad.core.graph import bad_check_args as _bad
 
@@ -67,13 +70,24 @@ class DriverTool:
 
 
 @dataclass(frozen=True)
+class SocketTool:
+    """#49: a hand socket on a ratchet, a hex head's tool: `socket` an ISO 2725-1 `HandSocket` (None: the screw's own,
+    `socket_for`), `drive` its square drive in inches (None: by size), `room` how far out from the head's top the
+    ratchet's head sits (mm; None: the socket's own length; longer: an extension bar between)."""
+
+    socket: object = None
+    drive: float | None = None
+    room: float | None = None
+
+
+@dataclass(frozen=True)
 class FingerTool:
     """A thumb screw turned by hand: `knob_d` its knob (mm); the fingers take Ø(knob + 20mm), 20mm out."""
 
     knob_d: float
 
 
-TOOLS = (KeyTool, DriverTool, FingerTool)
+TOOLS = (KeyTool, DriverTool, SocketTool, FingerTool)
 
 
 def _room(room, source) -> float | None:
@@ -89,32 +103,40 @@ def hex_key(size=None, room=None) -> KeyTool:
     """A DIN 911 key of `size` (mm across flats, a number; None: the screw's own), its shaft `room` long: `room` is
     where the hand grips the key, the free length from the head's top to where the Ø20mm hand zone starts (None:
     the key's long arm, DIN 911's l1, in the socket; its short arm, l2, is `room=18*mm` on a 2.5mm key)."""
-    from aicad.parts.data import hex_key as key
 
     source = caller_source()
-    return KeyTool(None if size is None else key(size), _room(room, source))
+    return KeyTool(None if size is None else _parts_key(size), _room(room, source))
 
 
 def ball_key(angle=BALL_TILT * deg, size=None, room=None) -> KeyTool:
     """A ball-end hex key, tilting up to `angle` off the screw's axis (Wera's 25deg), its shaft `room` long: where
     the hand grips it, the hand zone starting that far out from the head along the tilted key (None: its long
     arm, as `hex_key`)."""
-    from aicad.parts.data import hex_key as key
 
     source = caller_source()
     tilt = require(angle, "angle", "ball_key angle", source).value
     if not 0 < tilt <= MAX_TILT:
         raise _bad(f"ball_key angle: a ball end tilts at most {MAX_TILT:g}deg (Wera's is 25deg), got {angle}", source)
-    return KeyTool(None if size is None else key(size), _room(room, source), tilt)
+    return KeyTool(None if size is None else _parts_key(size), _room(room, source), tilt)
 
 
 def screwdriver(tip=None, room=None) -> DriverTool:
     """A Phillips screwdriver, `tip` "PH1" or "PH2" (None: by the screw's size), its shaft `room` long: the
     handle starts that far out from the head (None: the blade's length)."""
-    from aicad.parts.data import screwdriver as driver
 
     source = caller_source()
-    return DriverTool(None if tip is None else driver(tip), _room(room, source))
+    return DriverTool(None if tip is None else _parts_driver(tip), _room(room, source))
+
+
+def socket_wrench(size=None, drive=None, room=None) -> SocketTool:
+    """#49: a hand socket (ISO 2725-1) on a ratchet, a hex head's tool: `size` mm across flats (a number; None: the
+    head's own), `drive` 0.25, 0.375 or 0.5 (inches; None: 1/4in to 13mm, 3/8in to 19mm, 1/2in beyond), `room` where
+    the ratchet's head sits out from the head's top (None: on the socket; longer: an extension bar)."""
+
+    source = caller_source()
+    if drive is not None and drive not in (0.25, 0.375, 0.5):
+        raise _bad(f"socket_wrench drive is 0.25, 0.375 or 0.5 (inches), got {value_text(drive)}", source)
+    return SocketTool(None if size is None else hand_socket(size, drive), drive, _room(room, source))
 
 
 def thumb_screw(knob_d) -> FingerTool:
@@ -128,9 +150,12 @@ def thumb_screw(knob_d) -> FingerTool:
 
 def _key(tool: KeyTool, screw):
     """The DIN 911 key `tool` is: its own, else the screw's (`key_for`)."""
-    from aicad.parts.data import key_for
 
     return tool.key if tool.key is not None else key_for(screw)
+
+
+def _drive_text(drive: float) -> str:
+    return {0.25: "1/4", 0.375: "3/8", 0.5: "1/2"}[drive]
 
 
 def _a(number: str) -> str:
@@ -139,18 +164,28 @@ def _a(number: str) -> str:
     return f"{'an' if whole.startswith('8') or whole in ('11', '18') else 'a'} {number}"
 
 
-def tool_for(screw) -> KeyTool | DriverTool:
-    """The tool a screw takes: a `Bolt` (a socket head, ISO 10642's hex-socket flat head, or a `SetScrew`, a
-    coupler's grub screw, with ISO 4026's smaller key: `key_for`) a hex key; a Phillips head (a wood screw, the
-    oval-headed `UNC6_32`) a screwdriver."""
+def tool_for(screw) -> KeyTool | DriverTool | SocketTool:
+    """The tool a screw takes, by its head: a hex head (ISO 4014, 4017, ASME B18.2.1) a socket on a ratchet (#49:
+    `socket_for`); a `Bolt` with a hex socket (a socket head, ISO 10642's flat head, or a `SetScrew`, a coupler's
+    grub screw, with ISO 4026's smaller key: `key_for`) a hex key; a Phillips head (a wood screw, the oval-headed
+    `UNC6_32`) a screwdriver."""
+    if isinstance(screw, Bolt) and screw.head == "hex":
+        return SocketTool()
     if isinstance(screw, Bolt) and screw.drive not in ("cross", "slot"):
         return KeyTool()
     return DriverTool()
 
 
+def _socket(tool: SocketTool, screw):
+    """The `HandSocket` `tool` is: its own, else the screw's (`socket_for`) on the tool's drive."""
+
+    if tool.socket is not None:
+        return tool.socket
+    return socket_for(screw) if tool.drive is None else hand_socket(screw.form.af, tool.drive)
+
+
 def envelope(tool, screw, room=None) -> tuple[ReachPiece, ...]:
     """`tool`'s envelope for `screw`, from the head's top outward; `room` (mm or a length) overrides the tool's."""
-    from aicad.parts.data import FINGERS, HAND_D, HAND_L, PH1, PH2
 
     r = room.value if isinstance(room, Quantity) else room
     hand_l = HAND_L.value
@@ -158,6 +193,18 @@ def envelope(tool, screw, room=None) -> tuple[ReachPiece, ...]:
         key = _key(tool, screw)
         shaft = r if r is not None else tool.room if tool.room is not None else key.l1.value
         return (ReachPiece(0.0, shaft, round(key.e.value + 1.0, 6), "key"), ReachPiece(shaft, hand_l, HAND_D.value, "hand"))
+    if isinstance(tool, SocketTool):  # #49: the socket, an extension past it, the ratchet's head, then the hand
+
+        sock = _socket(tool, screw)
+        ratchet = RATCHETS[sock.drive]
+        socket_l = sock.l.value
+        reach_l = r if r is not None else tool.room if tool.room is not None else socket_l
+        pieces = [ReachPiece(0.0, min(socket_l, reach_l), round(max(sock.d1.value, sock.d2.value), 6), "socket")]
+        if reach_l > socket_l + 1e-9:
+            pieces.append(ReachPiece(socket_l, reach_l - socket_l, sock.d2.value, "extension"))
+        head_t = ratchet.head_t.value
+        return (*pieces, ReachPiece(reach_l, head_t, ratchet.head_d.value, "ratchet"),
+                ReachPiece(reach_l + head_t, hand_l, HAND_D.value, "hand"))
     if isinstance(tool, DriverTool):
         driver = tool.driver if tool.driver is not None else PH1 if screw.d.value <= PH1_UP_TO + 1e-9 else PH2
         shaft = r if r is not None else tool.room if tool.room is not None else driver.blade.value
@@ -175,6 +222,11 @@ def tool_text(tool, screw, room=None) -> str:
         tilt = f", tilting up to {tool.tilt:g}deg" if tool.tilt else ""
         socket = f"{pieces[0].length:g}mm into the socket{tilt}, a hand beyond"
         return f"{_a(f'{key.s.value:g}mm')} {kind} (DIN 911), {socket}"
+    if isinstance(tool, SocketTool):
+        sock = _socket(tool, screw)
+        ext = "" if len(pieces) == 3 else f", an extension to {pieces[1].start + pieces[1].length:g}mm"
+        return (f"{_a(f'{sock.s.value:g}mm')} socket ({_drive_text(sock.drive)}in drive, ISO 2725-1) on a ratchet"
+                f"{ext}, a hand beyond")
     if isinstance(tool, DriverTool):
         return f"a screwdriver, {pieces[0].d:g}mm shaft {pieces[0].length:g}mm long, {_a(f'{pieces[1].d:g}mm')} handle"
     return f"fingers round {_a(f'{tool.knob_d:g}mm')} knob"

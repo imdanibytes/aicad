@@ -325,7 +325,7 @@ class BlockCasting(Part):
                       self.gallery_boss.start, self.gallery_boss.end, *(m.end for m in mounts))
         self.cored(self.jacket, self.barrels, *(getattr(self, f"bolt_boss{r}_{i + 1}") for r in ("",)
                                                 for i in range(len(HEAD_BOLTS))),
-                   self.jacket_floor, self.jacket_roof, core="water jacket core")
+                   core="water jacket core")
         self.port("deck", deck)
         self.allow("hole-edge", on=self.transfer, reason="the transfer holes open into the water jacket by design")
         for i in range(len(CORE_PLUG_X)):
@@ -333,5 +333,5 @@ class BlockCasting(Part):
                        "water jacket by design")
         self.allow("hole-edge", on=self.gallery, reason="the gallery is met by its feeds, the switch's port and the risers' "
                    "cross drillings by design")
-        self.cored(*(getattr(self, f"{name}_{i + 1}") for name in ("bay", "bay_round", "bay_round_back") for i in range(len(BAYS))),
+        self.cored(*(getattr(self, f"{name}_{i + 1}") for name in ("bay",) for i in range(len(BAYS))),
                    core="crankcase core")

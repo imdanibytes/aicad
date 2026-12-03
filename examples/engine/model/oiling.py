@@ -11,9 +11,8 @@ after the cam belt's):
 - the pump's flow against the bearings' demand at hot idle and at the redline: the gerotor's displacement per crank
   turn (its kinematic flow, model/lubrication/gerotor.py) at a volumetric efficiency, against the side flow of every
   pressure-fed plain bearing on the circuit (the five mains, the four big ends, the ten cam journals) at its most
-  clearance, with a margin. aicad's `mech.PlainBearing` reads a film, not its flow, so the side flow is Shigley's closed
-  form for a pressure-fed bearing, computed here (filed as an aicad issue)."""
-import math
+  clearance, with a margin: `mech.PlainBearing.side_flow` (Shigley's closed form for a pressure-fed bearing, #59),
+  and `mech.side_flow` for the cam journals, which run in the head's bores with no shells."""
 
 from aicad import N, bar, check, mm, rpm
 from aicad.core.iso286 import deviations_um
@@ -52,10 +51,6 @@ IDLE_FEED = 1.0         # bar: the least feed pressure at hot idle (gauge): the 
 SUCTION = 1.0           # bar: the pickup gland's pressure difference, at most (the suction is under 1 bar)
 EFFICIENCY = {"idle": 0.6, "redline": 0.85}   # the gerotor's volumetric efficiency, hot (typical: 60 to 90%)
 MARGIN = 1.5            # the pump's flow over the bearings' demand
-SHIGLEY = Source("Shigley's Mechanical Engineering Design, 9th ed., section 12-10", "a pressure-fed journal bearing's "
-                 "side flow, Qs = pi ps r c^3 (1 + 1.5 e^2) / (3 mu l'), l' the land from the feed to the end",
-                 "standard", note="eq. 12-22 for a full circumferential groove: the upper bound for a half groove or a "
-                 "single hole, which feed less")
 GEROTOR_EFF = Source("gerotor pump makers' figures", "volumetric efficiency 60 to 90% hot, lower at low speed (the "
                      "leak through the tips and faces over a smaller swept flow)", "typical",
                      note="from memory of the makers' catalogues (Nichols, Concentric)")
@@ -116,13 +111,6 @@ def oil_checks(engine):
     yield from pump_flow()
 
 
-def side_flow(r: float, c: float, land: float, feed: float, mu: float, e: float) -> float:
-    """Shigley's side flow (L/min) of a pressure-fed bearing: radius `r`, radial clearance `c`, land `land` (mm),
-    feed `feed` (bar), viscosity `mu` (Pa s), eccentricity ratio `e`; both lands' flow."""
-    q = math.pi * (feed * 1e5) * (r / 1000) * (c / 1000) ** 3 * (1 + 1.5 * e * e) / (3 * mu * land / 1000)
-    return q * 60000.0
-
-
 def demand(feed: float, speed: float) -> tuple:
     """The bearings' side flow (L/min) at feed pressure `feed` (bar) and crank speed `speed` (rpm): each bearing's
     most clearance (its journal's and bore's whole classes, no grade pairing: more than any selected pair has), its
@@ -132,15 +120,13 @@ def demand(feed: float, speed: float) -> tuple:
     for label, shells, count in (("mains", (UPPER, LOWER), len(MAIN_X)), ("big ends", BIG_END, len(CYL_X))):
         b = mech.PlainBearing(shells, journal=CRANK_FIT, housing=BORE_FIT, load=PEAK_GAS_FORCE * N, speed=speed * rpm,
                               oil=OIL, oil_temp=OIL_TEMP)
-        c = b.clearance_range[1]
-        e = b.film(c).e
-        parts.append((label, count * side_flow(b.d / 2, c / 2, b.land, feed, b.viscosity, e), b.viscosity, c))
+        parts.append((label, count * b.side_flow(feed * bar), b.viscosity, b.clearance_range[1]))
     mu = parts[0][2]
     # the cam journals: JOURNAL_FIT's most clearance at JOURNAL_D (e7 in H7), each saddle's width, fed at its middle
     hole_hi = deviations_um(JOURNAL_FIT[1], JOURNAL_D)[0]
     shaft_lo = deviations_um(JOURNAL_FIT[0], JOURNAL_D)[1]
     c_cam = (hole_hi - shaft_lo) / 1000.0
-    cams = sum(2 * side_flow(JOURNAL_D / 2, c_cam / 2, w / 2, feed, mu, 0.6) for _, w in SADDLES)
+    cams = sum(2 * mech.side_flow(JOURNAL_D / 2, c_cam / 2, w / 2, feed, mu, 0.6) for _, w in SADDLES)
     parts.append(("cam journals", cams, mu, c_cam))
     return sum(q for _, q, _, _ in parts), parts
 
@@ -158,4 +144,4 @@ def pump_flow():
                     measured=f"{q:.1f}L/min: the gerotor's {cc:.2f}cc a turn at {speed:g}rpm, {eta:.0%} volumetric "
                              f"({GEROTOR_EFF.title})",
                     expected=f">= {MARGIN:g} x the bearings' {need:.2f}L/min at {feed:g} bar ({text}; each at its most "
-                             f"clearance, {OIL} at {OIL_TEMP:g}C: {SHIGLEY.title}; the feed {ENGINE_FEED.title})")
+                             f"clearance, {OIL} at {OIL_TEMP:g}C: {mech.plain_bearing.SHIGLEY_SIDE_FLOW.title}; the feed {ENGINE_FEED.title})")

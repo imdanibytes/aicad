@@ -8,6 +8,7 @@
 - the end float's spread is the space's tolerance and every stack item's."""
 import math
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -71,3 +72,22 @@ def test_end_float_spread_is_the_stack_of_tolerances(space, s_dev, s_w, items):
                        [(n * mm, Tolerance((lo + w) * mm, lo * mm)) for n, lo, w in items])
     lo, hi = ef.range
     assert abs((hi - lo) - (s_w + sum(w for _, _, w in items))) < 1e-5
+
+
+@given(st.floats(min_value=0.2, max_value=10.0, allow_nan=False), st.floats(min_value=1.01, max_value=4.0))
+def test_side_flow_is_linear_in_the_feed(feed, k):
+    """#59.4: Shigley's side flow doubles with the feed pressure, and is over 0."""
+    from aicad.core.units import bar
+
+    b = _bearing((-0.01, -0.02), (0.02, 0.0))
+    q = b.side_flow(feed * bar)
+    assert q > 0
+    assert b.side_flow(feed * k * bar) == pytest.approx(k * q, rel=1e-9)
+
+
+@given(clearances, st.floats(min_value=1.01, max_value=3.0))
+def test_side_flow_rises_with_the_clearance_cubed_or_more(c, k):
+    """At a fixed eccentricity the flow goes as c^3; a looser bearing never passes less."""
+    q1 = mech.side_flow(25.0, c * 25, 12.5, 3.0, 0.01, 0.5)
+    q2 = mech.side_flow(25.0, c * 25 * k, 12.5, 3.0, 0.01, 0.5)
+    assert q2 == pytest.approx(q1 * k ** 3, rel=1e-9)

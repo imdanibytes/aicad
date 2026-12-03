@@ -108,7 +108,7 @@ def test_a_695_bore_wants_its_lip_given():
 
 
 @pytest.mark.parametrize("call, words", [
-    (lambda: dd.pulley(24), "16T and 20T"),
+    (lambda: dd.pulley(24), "16, 20, 60, 62, 68, 72, 74, 80, 90, 100, 120 teeth"),
     (lambda: dd.pulley(20, bore=8 * mm), "8mm bores start at 24-28T"),
     (lambda: dd.idler(None, belt=9 * mm), "no smooth idler for a 9mm belt"),
     (lambda: dd.idler(16, bore=5 * mm), "3mm"),

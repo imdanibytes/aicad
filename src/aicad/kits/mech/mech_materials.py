@@ -52,6 +52,10 @@ MATERIALS = (
     # (its metal gears; G2b: the Servo part reads the one named for its spec)
     pseudo("servo", 1.15),
     pseudo("servo_mg90s", 1.60),
+    # and the standard-size servos' (#31): DSServo's 60g over the standard case's body (30.2 and 28.6cm³)
+    pseudo("servo_ds3218", 1.99),
+    pseudo("servo_ds3225", 1.99),
+    pseudo("servo_ds3235", 2.10),
     # plain bearing linings (typical densities: the alloys' handbook values): AlSn20Cu (ISO 4383) a bimetal's, 3.1;
     # CuPb24Sn4 (ISO 4383) under a lead-tin overlay, a trimetal's, 9.2; SnSb8Cu4 babbitt (ISO 4381), 7.4
     _lining("alsn20", 3.1, 35.0),

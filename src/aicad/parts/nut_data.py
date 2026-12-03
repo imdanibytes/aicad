@@ -183,3 +183,58 @@ def thread_bolt(size: str, pitch: float | None = None) -> Bolt:
             return screw_of(FAMILIES[std], size, pitch)
     raise FastenerError(f"no screw of {size} in aicad's tables: a nut or washer of your own is NutSpec(...) or "
                         f"WasherSpec(...)")
+
+
+@dataclass(frozen=True, repr=False)
+class StudSpec(_BoughtIn):
+    """A stud of `size` ("M8") at `pitch`: its `d`, `metal_end` (e, the end screwed into the tapped hole), its
+    `lengths` (the nut end's l, from the metal end's shoulder to the tip), `standard`; `b(l)` the nut end's thread for
+    a stud `l` long (all of it where DIN's b is longer); `nut` the plain hex nut (ISO 4032) it takes. A stud is not a
+    `Bolt`: `screw_fits` reads screws through clearance holes, so a stud's checks are the part's own (#64.2)."""
+
+    standard: str
+    size: str
+    d: Quantity
+    pitch: Quantity
+    metal_end: Quantity
+    lengths: tuple
+    bands: tuple  # ((up to l mm, b mm), ...)
+    source: str = field(default="", compare=False)
+
+    kind: ClassVar[str] = "stud"
+    aliases: ClassVar[tuple[str, ...]] = ("stud", "studs", "stud bolt", "double end stud")
+
+    @property
+    def part(self) -> str:
+        return f'Stud("{self.designation()}", length=...)'
+
+    def extra(self) -> dict:
+        return {"standard": self.standard, "lengths": ", ".join(f"{v:g}" for v in self.lengths) + "mm",
+                "b": ", ".join(f"l <= {t:g}: {b:g}" if t != float("inf") else f"longer: {b:g}"
+                               for t, b in self.bands if b is not None) + "mm"}
+
+    @property
+    def name(self) -> str:
+        coarse = th.coarse_pitch(self.size)
+        return self.size if abs(self.pitch.value - coarse) < 1e-9 else f"{self.size}x{self.pitch.value:g}"
+
+    def b(self, length: float) -> float:
+        """The nut end's thread (mm) of a stud `length` mm long: DIN's b for its band, at most `length`."""
+        for top, b in self.bands:
+            if length <= top + 1e-9 and b is not None:
+                return min(b, length)
+        return length
+
+    @property
+    def nut(self):
+        """The ISO 4032 hex nut of its thread (`fastener.nut`): its height `m` the nut end's least engagement."""
+        return nut_of(FAMILIES["ISO 4032"], self.size, self.pitch.value)
+
+    def designation(self, length: float | None = None) -> str:
+        return f"{self.standard} {self.name}" + ("" if length is None else f"x{length:g}")
+
+    def __str__(self) -> str:
+        return self.designation()
+
+    def __repr__(self) -> str:
+        return f"StudSpec({self.designation()})"

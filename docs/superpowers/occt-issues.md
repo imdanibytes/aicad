@@ -1312,6 +1312,20 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate (a minimal pure-OCP repro exists).
 - **Repro test:** `tests/occt/test_occt_782.py`: the boss to the crease, 40 wide done and invalid, 50 wide not done; 6mm past it, both valid.
 
+
+### OCCT-800: `BRepFilletAPI_MakeFillet` of a root edge ending less than the radius from a step is not done
+
+- **Operation / API:** `BRepFilletAPI_MakeFillet` (`Add(r, edge)`, `Build`) on the root edges of a block standing on a flange, where the flange's side stands a little past the block's side, so the end of each root along it meets a step under the radius; reached through aicad's `Fillet(r, edges_between=(block.side, flange.top))`.
+- **Class:** misleading error (not done, no cause).
+- **Symptom:** a flange 60 x 40 x 10 and a block 20 x (40 - 2 short) x 30 on it, fused and unified, its four root edges filleted R5: not done for `short` from 0.1 to 5mm (the two roots along x alone, too); done and valid at 6mm, and the two roots along y alone always.
+- **Trigger:** the engine's intake manifold, its runner blocks' roots ending 0.4mm short of the flange's sides (GitHub #78), 2026-12-03; the same shape is any boss or rib nearly flush with the side of what it stands on.
+- **Cause:** unknown: the rolling ball at the edge's end has to leave the face it rolls on (the flange's top) over a sharp edge less than the radius away, and the stripe's end is not computed.
+- **aicad's handling:** fillets that heal (W4): `kernel/blend_ops.py` `_healed` rounds what OCCT can and `kernel/fillet_heal.py` rolls the rest (the ball's wedge filleted on its own, trimmed by the faces beside it), with a `fillet-rolled` note; `Fillet(..., heal=False)` keeps the refusal.
+- **Status:** worked around.
+- **Found:** fillets that heal (W4), 2026-12-03.
+- **Upstream:** candidate (a minimal pure-OCP repro exists).
+- **Repro test:** `tests/occt/test_occt_800.py`: 0.1 to 5mm short not done, 6mm done and valid, the roots along y alone done.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1417,3 +1431,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-781 | `BRepGProp` volume of a prism on clamped cubic B-splines swings 1.5% with the accuracy asked, never within 1e-3 (a smooth grown region) | precision | partially handled | `test_occt_781.py` (aicad's way round: `kernel/grow/apply.py` `volumes` reads the region's area) |
 | OCCT-782 | `MakeFillet` of a drafted boss's root ending on a crease of the face it stands on is done but invalid (40 wide) or not done (50 wide) (the engine block's mount bosses) | wrong geometry (detected) | worked around | `test_occt_782.py` (aicad's way round: the bosses run 6mm past the crease, `examples/engine/model/block/block_casting.py`) |
 | OCCT-783 | `MakeFillet` of a drafted pocket tool's floor edges at 3mm is done but invalid though the floor's corners are r3.27 (a flanged grown body's pocket) | wrong geometry (detected) | worked around | `test_occt_783.py` (aicad's way round: `grow/flange.py` `radius`, `kernel/grow/apply.py` `_pocket_region` and `_floor_filleted`) |
+| OCCT-800 | `MakeFillet` of a root edge ending less than the radius from a step (a block nearly flush with its flange's side) is not done | misleading error | worked around | `test_occt_800.py` (aicad's way round: `kernel/fillet_heal.py`, rolled with a `fillet-rolled` note) |

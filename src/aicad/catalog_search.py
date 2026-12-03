@@ -9,6 +9,7 @@ from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
 from aicad.electrics.device_sockets import ITEMS as SOCKETS
 from aicad.kit import function, generation, kits
 from aicad.parts.clinch_data import ITEMS as CLINCH
+from aicad.parts.data import HAND_SOCKETS, RATCHETS
 from aicad.parts.data import ITEMS as TOOLS
 from aicad.parts.fastener_data import ITEMS as FASTENERS
 from aicad.parts.foot_data import ITEMS as FEET
@@ -29,12 +30,14 @@ def all_items() -> list[object]:
     """The catalog's items, then the rows of each kit of `Kit.rank` "parts" (the mech kit's motion parts, the cnc
     kit's frame, head, boards and drag chains), then the core's tools that reach a screw, feet, cables, clips and
     sockets, then the rows of each kit of rank "wiring" (the devices kit's switches, supplies, drivers and mains
-    side), then the rest of the core's (fasteners, pins, clinch nuts, plastics screws and gearbox hardware). The order
+    side), then the rest of the core's (fasteners, pins, clinch nuts, plastics screws and gearbox hardware), and last
+    the socket wrenches (#49: after the sockets a cable ends at, which "socket" means first). The order
     is a query's ranking (`lookup`): a machine's parts (a motor, a spindle, a board) before what wires or fixes them
     (a driver, a governor, a cable), as when they were all aicad.parts'."""
-    return [*ITEMS, *(item for _, item in kit_rows("parts")), *TOOLS, *FEET, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES,
+    wrenches = {id(v) for v in (*HAND_SOCKETS.values(), *RATCHETS.values())}
+    return [*ITEMS, *(item for _, item in kit_rows("parts")), *(t for t in TOOLS if id(t) not in wrenches), *FEET, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES,
             *SOCKETS, *(item for _, item in kit_rows("wiring")), *FASTENERS, *PINS, *CLINCH, *PLASTIC_SCREWS,
-            *GEARBOX]
+            *GEARBOX, *HAND_SOCKETS.values(), *RATCHETS.values()]
 
 
 _MODULES: dict = {}  # "generation" -> the registry's when built; "of" -> id(row) -> (row, its kit's module)

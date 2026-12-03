@@ -23,7 +23,7 @@ from aicad.kits.cnc.board_data import MKS_DLC32, BoardSpec
 from aicad.profile import Profile
 
 FILL = {"length": "200*mm", "stroke": "200*mm", "nose": "20*mm", "pitch": "15*mm"}
-CONTEXT = {"Terminal", "Socket", "ClipSpec", "TieSpec", "HexKey", "Screwdriver", "BeltSpec", "CableSpec", "ColletSpec"}
+CONTEXT = {"Terminal", "Socket", "ClipSpec", "TieSpec", "HexKey", "Screwdriver", "HandSocket", "Ratchet", "BeltSpec", "CableSpec", "ColletSpec"}
 UNREAD = {"EE-SX670", "E2E-X4MD1"}  # no body or length: the maker's drawing was not read (LimitSwitch says so)
 NAMESPACES = {}  # the module a row is imported from (aicad.parts or its kit's, open core O5) -> its call's names
 

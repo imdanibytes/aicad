@@ -463,15 +463,16 @@ class BearingShell(Part):
 
 
 TANG_CLEAR = 0.2  # mm: a tang notch's clearance round the tang (and 0.5mm into the bore, no face on face)
+TANG_RUN_OUT = 1.0  # mm: the notch's cutter runs out this far past the shell's edge (out through a housing's face)
 
 
 def tang_notch(part, name: str, shell, *, at=(0 * mm, 0 * mm, 0 * mm), turn=0 * deg, axis=None):
     """Inside a housing part's `build()`: the notch a shell's locating tang sits in (#33), cut where the shell is
     placed by the same `at`, `turn` and `axis` its `mech.BearingShell(spec).at(x, y, z, turn=, axis=)` takes in the
     assembly (the housing's axes): the tang's box (`BearingShellSpec.tang_size`) at the shell's +x parting line,
-    `TANG_CLEAR` larger round it, from 0.5mm inside the bore out past its back. Sets `<name>` (the cut) and returns
-    it, and its frame as `<name>_at`. A tang with no notch is a clash the overlap check finds; this cuts the notch
-    for it."""
+    `TANG_CLEAR` larger round it and run out `TANG_RUN_OUT` past the shell's edge, from 0.5mm inside the bore out
+    past its back (machined, in a cast or moulded housing). Sets `<name>` (the cut) and returns it, and its frame as
+    `<name>_at`. A tang with no notch is a clash the overlap check finds; this cuts the notch for it."""
     source = caller_source()
     if not isinstance(part, Part) or _recording.get() is not part:
         raise ModelError("mech.tang_notch(self, \"notch\", spec, at=..., turn=..., axis=...) goes in the build() of "
@@ -495,7 +496,7 @@ def tang_notch(part, name: str, shell, *, at=(0 * mm, 0 * mm, 0 * mm), turn=0 * 
     r, wall = spec.d.value / 2, spec.wall.value
     x0, x1 = r + wall - 0.5, r + wall + h + TANG_CLEAR
     y0, y1 = -0.5, length + TANG_CLEAR
-    local = ((x0 + x1) / 2, (y0 + y1) / 2, -TANG_CLEAR)
+    local = ((x0 + x1) / 2, (y0 + y1) / 2, -TANG_CLEAR - TANG_RUN_OUT)
     where = [t[k] + local[0] * u[k] + local[1] * v[k] + local[2] * n[k] for k in range(3)]
     # the cut's frame faces -n (a cut runs along -normal: up the shell's axis), its u turned onto the shell's x
     m = tuple(-c for c in n)
@@ -506,13 +507,15 @@ def tang_notch(part, name: str, shell, *, at=(0 * mm, 0 * mm, 0 * mm), turn=0 * 
     spin = math.degrees(math.atan2(sum(a * b for a, b in zip(u, v0)), sum(a * b for a, b in zip(u, u0))))
     frame = Datum.frame(at=tuple(c * mm for c in where), normal=m, turn=spin * deg)
     setattr(part, f"{name}_at", frame)
-    cut = Extrude(Sketch.rect((x1 - x0) * mm, (y1 - y0) * mm).on(frame), (w + 2 * TANG_CLEAR) * mm, cut=True)
+    cut = Extrude(Sketch.rect((x1 - x0) * mm, (y1 - y0) * mm).on(frame), (w + 2 * TANG_CLEAR + TANG_RUN_OUT) * mm, cut=True)
     setattr(part, name, cut)
     process = part.process  # a machined housing: the notch's square corners are the slot cutter's
     made = None if process is None else processes().get(process)
     if made is None or "cnc-inside-corner" in made.lints:
         part.allow("cnc-inside-corner", on=cut, reason="a tang notch is cut by a side-and-face cutter across the "
                                                        "split face: its square corners are the cutter's")
+    if made is not None and any(lint.startswith(("cast-", "mould-")) for lint in made.lints):
+        part.machined(cut)  # a cast or moulded housing's notch is machined after, with its bore
     return cut
 
 

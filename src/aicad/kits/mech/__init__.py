@@ -364,5 +364,5 @@ KIT = register(Kit(
     # CompressionSpring refused at its line; the gear checks' failures (meshes_ok, turns_ok), as follows-rule is a
     # card rule's; tip_ok(measured=)'s fit needing the joints scaled outside 0.3 to 3x (R3: the model misses a term)
     # a plain bearing, shell, thrust washer or end float refused at its line; a lift curve, lobe, camshaft or cam drive
-    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "bad-plain-bearing", "bad-cam", "gear-mesh-gap", "gear-interference",
+    stops=("bad-gear", "bad-linkage", "linkage-pose", "bad-belt", "bad-spring", "bad-plain-bearing", "bad-cam", "gear-mesh-gap", "gear-interference",
            "calibration-out-of-range")))

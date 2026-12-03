@@ -1,4 +1,4 @@
-"""`mech.shells_fed`'s measurer (#46): each plain bearing shell with an oil hole in the checking assembly, its hole's
+"""`mech.oil_holes_ok`'s measurer (#46): each plain bearing shell with an oil hole in the checking assembly, its hole's
 opening at the shell's back read against the parts round it. A probe, the hole's disc carried `PROBE` mm out from the
 back along the hole's axis (where the housing's feed must be), is cut against every other part whose box it meets:
 the share of the probe no part's metal fills is the hole's open fraction, and the point at its centre `PROBE / 2`
@@ -6,28 +6,22 @@ out is open or shut. It passes at `OPEN` or more open with the centre open; a pr
 (the shell sits in no housing there)."""
 import math
 
-from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
-from OCP.Bnd import Bnd_Box
 from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad.checks import FAIL, PASS
 from aicad.core.iso286 import num
+from aicad.kernel.common import bnd_box
 from aicad.kernel.connections import _leaves
 from aicad.kernel.evaluate import placed_direction
 from aicad.kernel.faces import volume
 from aicad.kernel.nondestructive import nd_common
+from aicad.kits.mech.plain_bearing import BearingShell
 
 PROBE = 0.5  # mm: how far past the shell's back the probe reaches, into the housing's feed
 OPEN = 0.5  # the least open share of the hole's disc
-
-
-def _box(shape) -> Bnd_Box:
-    box = Bnd_Box()
-    BRepBndLib.Add_s(shape, box)
-    return box
 
 
 def _fed(shell, others) -> tuple[bool, str, tuple]:
@@ -42,11 +36,11 @@ def _fed(shell, others) -> tuple[bool, str, tuple]:
     probe = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*back), gp_Dir(*n)), rad, PROBE).Shape()
     full = math.pi * rad * rad * PROBE
     centre = gp_Pnt(*(back[k] + n[k] * PROBE / 2 for k in range(3)))
-    pbox = _box(probe)
+    pbox = bnd_box(probe)
     filled, shut, names = 0.0, False, []
     for other in others:
         body = other.body
-        if body is None or _box(body.shape).IsOut(pbox):
+        if body is None or bnd_box(body.shape).IsOut(pbox):
             continue
         common = nd_common(probe, body.shape)
         if not common.IsDone():
@@ -61,7 +55,7 @@ def _fed(shell, others) -> tuple[bool, str, tuple]:
     point = tuple(float(c) for c in back)
     what = f"{shell.part.path}'s oil hole ⌀{num(spec.oil_hole.value, 3)} at {num(spec.oil_hole_at.value, 2)}deg"
     if not names and not shut:
-        near = [o for o in others if o.body is not None and not _box(o.body.shape).IsOut(pbox)]
+        near = [o for o in others if o.body is not None and not bnd_box(o.body.shape).IsOut(pbox)]
         if not near:
             return False, f"{what} opens onto no part: is the shell in its housing?", point
     share = max(0.0, 1.0 - filled / full)
@@ -71,10 +65,9 @@ def _fed(shell, others) -> tuple[bool, str, tuple]:
     return ok, f"{what}: {num(share * 100, 0)}% open {num(PROBE, 2)}mm past its back, {state}{where}", point
 
 
-def run_shells_fed(node, decl, call):
-    """`mech.shells_fed`'s measurer (`aicad.checks.Measured`)."""
+def run_oil_holes_ok(node, decl, call):
+    """`mech.oil_holes_ok`'s measurer (`aicad.checks.Measured`)."""
     from aicad.kernel.measure import _result
-    from aicad.kits.mech.plain_bearing import BearingShell
 
     leaves = [leaf for kid in node.children.values() if kid.part.kind != "tool" for leaf in _leaves(kid)]
     shells = [x for x in leaves if isinstance(x.part, BearingShell) and x.part.spec.oil_hole is not None]

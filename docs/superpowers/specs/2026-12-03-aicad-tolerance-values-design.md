@@ -26,30 +26,31 @@ at the crown only and nothing checks it meets its feed (#46), a tang cannot be u
 
 ### 2.1 ISO 286 generated whole
 
-`aicad.core.iso286` makes every class from ISO 286-1's rules instead of reading per-class rows:
+`aicad.core.iso286` makes every class by ISO 286-1's rules from the standard's two base tables, instead of reading
+per-class rows:
 
-- **Standard tolerances, IT01 to IT18, up to 3150mm.** IT01, IT0, IT1 by their linear formulas (Table 5); IT2 to
-  IT4 in geometric progression between IT1 and IT5; IT5 to IT11 as multiples of the tolerance unit i (up to 500mm)
-  or I (500 to 3150mm), rounded by Annex A's Table 8; IT12 to IT18 ten times the grade five below (the standard's
-  own rule, never rounded again). Where the standard's printed Table 1 departs from its own rounding (the small
-  sizes of IT5 to IT8, kept on a smooth progression), the printed value governs: those cells are an explicit,
-  sourced list of exceptions beside the formulas, so a cell is the standard's, and the list shows how few there are.
-- **Fundamental deviations, every letter.** Shafts a, b, c, cd, d, e, ef, f, fg, g, h (es), j (tabulated: no
-  formula, ISO 286-2's own rows), js, k, m, n, p, r, s, t, u, v, x, y, z, za, zb, zc (ei), from Table 9's formulas
-  by the size step's geometric mean (the intermediate steps for a to c and r to zc), rounded by Table 10. Holes A to
-  ZC by the general rule (the shaft's, reflected) and the special rule (K, M, N to IT8, P to ZC to IT7: add Δ = ITn -
-  IT(n-1)), with the standard's exceptions (N above IT8, M6 at 250 to 315, J tabulated). The same exception list
-  carries any printed cell the formulas miss.
-- **Where the standard has no value**, the class refuses as now (`fit-not-in-table`), naming why: a, b below 1mm;
-  t, v, y below their first size; IT14 and up at 1mm or under; k at grades other than 4 to 7 is 0 (as now).
-- **Checked against the tables.** A test compares the generator with every cell of independent transcriptions:
-  the current hand tables (moved into the test as the reference, not the code), the `isofits` 1.0 package's
-  ISO 286-2 rows (3 to 400mm), and this milestone's reference transcription of ISO 286-1 Tables 1 to 3 (each table
-  from two sources). A fuzz test checks the system's invariants: grades grow with the size and the grade, `h` and
-  `H` have a zero deviation, a hole's limits mirror the shaft's where the general rule applies, IT(n) - IT(n-1) is
-  Δ.
+- **The base tables, whole.** Table 1, the standard tolerances IT01 to IT18 for every size step up to 3150mm, and
+  Table 2, the shafts' fundamental deviations for every letter (a, b, c, cd, d, e, ef, f, fg, g, h; j, js; k, m,
+  n, p, r, s, t, u, v, x, y, z, za, zb, zc) by the main and intermediate size steps up to 3150mm. j's limits are
+  tabulated outright (no fundamental deviation in the strict sense), as ISO 286-2 prints them.
+- **The rules.** A shaft's class: es = the fundamental deviation for a to h, ei = es - IT; ei for k to zc, es = ei +
+  IT; js ±IT/2. A hole's: the general rule (the shaft's limit of the same letter reflected: EI = -es, ES = -ei) and
+  the special rule (K, M, N to IT8 and P to ZC to IT7: ES = -ei + Δ, Δ = IT(n) - IT(n-1)), with the standard's
+  exceptions (N above IT8 is 0 above 3mm; M6 at 250 to 315 is -9; J tabulated; the classes the standard has no
+  value for refuse, naming why). Δ is read from Table 1 itself, so it never disagrees with it.
+- **Why tables and not formulas.** The plan was to generate Table 1 and Table 2 from Annex A's formulas (the
+  tolerance unit i = 0.45 D^(1/3) + 0.001 D, IT7 = 16i, a's 265 + 1.3D ...). Tried first: the formulas with Annex A's
+  rounding miss 32 of the 91 cells of IT5 to IT11 up to 500mm (IT11 at 400 to 500 computes 380, the standard prints
+  400), because the printed values were smoothed onto a preferred-number progression. The printed tables are the
+  standard, so they are the data; the formulas become a check on the transcription (each cell within 12% of its
+  formula, or listed as one the standard smoothed), which catches a slipped digit.
+- **Checked against independent tables.** A test compares every class the rules make with independent
+  transcriptions of ISO 286-2's per-class tables: the hand tables aicad carried (moved into the test as a reference),
+  the `isofits` 1.0 package's rows (3 to 400mm), and this milestone's reference transcription. A fuzz test checks the
+  system's invariants: tolerances grow with the grade, `h` and `H` have a zero deviation, a hole's limits mirror the
+  shaft's where the general rule applies, IT(n) - IT(n-1) is Δ, every class's lower limit is below its upper.
 
-`iso286_tables` keeps what is not ISO 286's rules (ISO 2768, ISO 492, the bearing seats) and the exception list.
+`iso286_tables` holds the two base tables, j's rows and what is not ISO 286 (ISO 2768, ISO 492, the bearing seats).
 
 ### 2.2 `Tolerance`: deviations as a value
 
@@ -88,7 +89,7 @@ A diameter can be made by selection: measured after making and sorted into grade
   running material, a material with a `bearing_pressure` (the mech kit adds an aluminium casting alloy's, sourced),
   else `allowable=` is given.
 - **The oil hole at an angle (#46).** `BearingShellSpec(oil_hole_at=45*deg)`: the hole turned that far from the crown
-  about the shell's axis, toward +x. `mech.shells_fed(self)`: each shell with an oil hole in the checking assembly,
+  about the shell's axis, toward +x. `mech.oil_holes_ok(self)`: each shell with an oil hole in the checking assembly,
   the hole's opening at the shell's back read against the housing it sits in: open (a feed passage there) or shut
   by solid metal, by the fraction of the hole's disc that is open 0.5mm into the housing. Passes at half open or
   more with the hole's centre open.
@@ -109,13 +110,13 @@ A diameter can be made by selection: measured after making and sorted into grade
 The proof object. Main and big-end journals `h4` graded 3 ways, their bores `H5` graded 3 ways, the shells' walls
 graded 3 ways, all declared on the parts (no deviations kept only in the bearing); cam journals `e7` in bare `H7`
 line-bored bores as `PlainBearing(None, ...)`; valve stems `e7`/`d8`; guides and seat inserts `s6`/`u6` in `H7`
-aluminium; the upper main shells' oil holes at the feeds' angle and `shells_fed` green; the main shells tanged into
+aluminium; the upper main shells' oil holes at the feeds' angle and `oil_holes_ok` green; the main shells tanged into
 notched saddles; the mains' crush read hot. Each change re-checks that the engine's checks stay green, or the
 finding is reported, not hidden.
 
 ## 3. Checks and costs
 
-No new geometry cost apart from `shells_fed` (one short common per shell, about 16 in the engine) and the tang
+No new geometry cost apart from `oil_holes_ok` (one short common per shell, about 16 in the engine) and the tang
 notches (a cut each). The ISO 286 generator is pure arithmetic, cached per (letter, grade, step).
 
 ## 4. Out of scope

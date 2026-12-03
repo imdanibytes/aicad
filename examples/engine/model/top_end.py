@@ -25,6 +25,8 @@ from model.dims import (
     GASKET_BORE,
     GASKET_T,
     INTAKE_HEAD_D,
+    OIL,
+    OIL_TEMP,
     PEAK_PRESSURE,
     REDLINE,
     ROOF_H,
@@ -33,7 +35,15 @@ from model.dims import (
     valve_x,
     valves,
 )
-from model.head.dims import HEAD_BOLT
+from model.head.dims import HEAD_BOLT, SADDLES
+from model.valvetrain.dims import (
+    CAM_CLEARANCE,
+    EXHAUST_CURVE,
+    INTAKE_CURVE,
+    JOURNAL_D,
+    SPRING,
+    SPRING_INSTALLED,
+)
 from model.valvetrain.valve import SEAT_GAP
 
 CR_TOL = 0.2
@@ -103,10 +113,28 @@ def top_end_checks(engine):
     for cams in drives.values():
         yield from cams.checks(speed)
     yield from head_bolts(engine)
+    yield from cam_journals(engine)
     # the four strokes and both cam drives swept as one motion of the crank over 720deg, every pair of their parts
     # kept apart: the rods, pistons and counterweights, each valve train against the pistons, the head and the other
     # drive's valves (each cam at its own timing, none left where it is built)
     yield mech.turns_ok(engine, [lk, engine.intake_cams, engine.exhaust_cams])
+
+
+def cam_journals(engine):
+    """Each camshaft journal (e7) in its bare line-bored bore in the aluminium head (H7, no shells: the A356 casting is
+    the bearing), at the springs' load: the two valves of one cylinder held at full lift on the lobes either side of
+    a saddle (the most a journal carries; the pulley's belt pull at the front one is left out), at the cam's half of
+    the redline."""
+    lift = max(INTAKE_CURVE.lift_max.value, EXHAUST_CURVE.lift_max.value)
+    load = 2 * SPRING.force((SPRING_INSTALLED - lift) * mm).value
+    for side, shaft in ((1, engine.intake_cam), (-1, engine.exhaust_cam)):
+        key = "in" if side > 0 else "ex"
+        for i, (_, w) in enumerate(SADDLES):
+            yield from mech.PlainBearing(
+                None, d=JOURNAL_D * mm, width=w * mm, journal=(shaft, getattr(shaft, f"journal_{i}")),
+                housing=(engine.head.casting, getattr(engine.head.casting, f"cam_bore_{key}_{i + 1}")),
+                load=load * N, speed=REDLINE / 2 * rpm, oil=OIL, oil_temp=OIL_TEMP, clearance=CAM_CLEARANCE,
+                name=f"{'intake' if side > 0 else 'exhaust'} cam journal {i + 1}").checks()
 
 
 def compression_ratio(lk):

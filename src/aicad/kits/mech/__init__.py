@@ -308,7 +308,7 @@ from aicad.kits.mech.balance import BalanceOk, DrivesAny, FanLaw, balance_ok
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
 from aicad.kits.mech.plain_bearing import (OILS, BearingShell, EndFloat, Film, Oil, PlainBearing, PlainBearingError,
-                                           BearingShellSpec, ShellsFed, ThrustSpec, ThrustWasher, shells_fed,
+                                           BearingShellSpec, OilHolesOk, ThrustSpec, ThrustWasher, oil_holes_ok,
                                            tang_notch)
 from aicad.kits.mech.extension import ExtensionSpec, ExtensionSpring, SpringBetween, SpringsOk, springs_ok
 from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
@@ -321,7 +321,7 @@ from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
 __all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSpec", "LiftCurve", "Lobe", "BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil",
-           "PlainBearing", "PlainBearingError", "BearingShellSpec", "ShellsFed", "shells_fed", "tang_notch", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+           "PlainBearing", "PlainBearingError", "BearingShellSpec", "OilHolesOk", "oil_holes_ok", "tang_notch", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",

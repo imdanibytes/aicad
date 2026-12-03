@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
+from aicad.core.iso286 import Tolerance, ToleranceError, fit_name, grades_text, is_shaft, parse_fit
 from aicad.core.units import deg, require, value_text
 from aicad.diagnostics import ADVISORY, allowable, scopable, stopping
 from aicad.errors import caller_source
@@ -32,8 +33,6 @@ class DeclaredFit:
 
     @property
     def shaft(self) -> bool:
-        from aicad.core.iso286 import is_shaft
-
         return is_shaft(self.cls)
 
 
@@ -143,7 +142,6 @@ class PartMarks:
         declares it made by selection: measured and sorted into that many equal grades of the band, each paired with
         its mate's grade (`fits_ok`; `mech.PlainBearing` picks the shells' wall grade); the drawing adds `3 GRADES`
         and the BOM lists them. Anything not of this part is `bad-allow`."""
-        from aicad.core.iso286 import Tolerance, ToleranceError, parse_fit
 
         source = caller_source()
         if _part._recording.get() is not self:
@@ -180,13 +178,11 @@ class PartMarks:
     def graded_note(self) -> str:
         """The BOM's note on what this part is made by selection (tolerance values: graded fits): each graded
         `fit()`, `main_1 h4 in 3 grades` (a Tolerance's grades by their limits); empty where none is."""
-        from aicad.core.iso286 import Tolerance, fit_name, grades_text
-
         out = []
         for f in self.declared_fits:
             if not f.grades:
                 continue
-            name = getattr(f.target, "_name", None) or str(getattr(f.target, "path", f.target)).rsplit(".", 1)[-1]
+            name = str(f.target.path).rsplit(".", 1)[-1]
             limits = f": {grades_text(f.cls, 0, f.grades)}" if isinstance(f.cls, Tolerance) else ""
             out.append(f"{name} {fit_name(f.cls)} in {f.grades} grades{limits}")
         return ("graded: " + "; ".join(out)) if out else ""

@@ -29,12 +29,14 @@ import math
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
-from aicad.checks import Declaration, Measured, declares
+from aicad.checks import _CHECKING, Declaration, Measured, declares
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Extrude, Revolve
+from aicad.core.graph import ModelError
 from aicad.core.iso286 import (Tolerance, ToleranceError, grade_limits, grades_text, is_shaft, limits, num,
                                 signed)
-from aicad.core.part import Part
+from aicad.core.part import Part, _recording
+from aicad.core.placement import axis_frame
 from aicad.core.sketch import Sketch
 from aicad.core.sources import Source
 from aicad.core.units import Quantity, deg, mm, require, value_text
@@ -44,6 +46,7 @@ from aicad.kits.mech.mech_materials import LINING_NAMES
 from aicad.kits.mech.spec import check_of
 from aicad.materials import given
 from aicad.materials import value as material_value
+from aicad.process import processes
 
 OCVIRK = Source("DuBois, G. B. and Ocvirk, F. W., Analytical derivation and experimental evaluation of short-bearing "
                 "approximation for full journal bearings, NACA Report 1157 (1953)", "the short bearing's load W = mu U "
@@ -195,7 +198,7 @@ def _tolerance(value, what: str, source, example: str = "Tolerance(0*mm, -0.05*m
 
 
 @dataclass(frozen=True)
-class Band:
+class FitBand:
     """A diameter's tolerance as a bearing reads it: its `(upper, lower)` deviations (mm), its `text`, and its
     `grades` (None: made to the band; a count: graded, `Part.fit(grades=)`)."""
 
@@ -215,8 +218,8 @@ class Band:
         return grade_limits(Tolerance(self.upper, self.lower), 0, self.grades)
 
 
-def deviations(value, nominal: float, what: str, *, shaft: bool, source=None) -> Band:
-    """The `Band` of a diameter of `nominal` mm given as an ISO 286 class (`"g5"`, `"H6"`), a `Tolerance`
+def deviations(value, nominal: float, what: str, *, shaft: bool, source=None) -> FitBand:
+    """The `FitBand` of a diameter of `nominal` mm given as an ISO 286 class (`"g5"`, `"H6"`), a `Tolerance`
     (`Tolerance.shaft(0*mm, -0.007*mm)`; a bare one taken as this side's), or `(part, feature)` whose class or
     Tolerance the part declares (`self.fit(self.main, "g5", grades=3)`, read by `fits.declared` with its grades)."""
     source = source or caller_source()
@@ -235,7 +238,7 @@ def deviations(value, nominal: float, what: str, *, shaft: bool, source=None) ->
         if value.side is not None and (value.side == "shaft") != shaft:
             raise PlainBearingError(f"{what} is {case} tolerance, got Tolerance.{value.side}(...)", source=source)
         g = f", {grades} grades" if grades else ""
-        return Band(value.upper, value.lower, f"{value}{g}", grades)
+        return FitBand(value.upper, value.lower, f"{value}{g}", grades)
     if isinstance(value, str):
         if is_shaft(value) != shaft:
             raise PlainBearingError(f"{what} is {'a shaft' if shaft else 'a hole'}'s class "
@@ -246,7 +249,7 @@ def deviations(value, nominal: float, what: str, *, shaft: bool, source=None) ->
         except ToleranceError as err:
             raise PlainBearingError(f"{what}: {err.message}", source=source) from None
         g = f", {grades} grades" if grades else ""
-        return Band(up, lo, f"{value} ({signed(up)}/{signed(lo)}){g}", grades)
+        return FitBand(up, lo, f"{value} ({signed(up)}/{signed(lo)}){g}", grades)
     raise PlainBearingError(f"{what} is an ISO 286 class (\"{'g5' if shaft else 'H6'}\"), a Tolerance "
                             f"(Tolerance.{'shaft' if shaft else 'hole'}(...)), or (part, feature) with a declared fit, "
                             f"got {value_text(value)}", source=source)
@@ -469,10 +472,6 @@ def tang_notch(part, name: str, shell, *, at=(0 * mm, 0 * mm, 0 * mm), turn=0 * 
     `TANG_CLEAR` larger round it, from 0.5mm inside the bore out past its back. Sets `<name>` (the cut) and returns
     it, and its frame as `<name>_at`. A tang with no notch is a clash the overlap check finds; this cuts the notch
     for it."""
-    from aicad.core.graph import ModelError
-    from aicad.core.part import _recording
-    from aicad.core.placement import axis_frame
-
     source = caller_source()
     if not isinstance(part, Part) or _recording.get() is not part:
         raise ModelError("mech.tang_notch(self, \"notch\", spec, at=..., turn=..., axis=...) goes in the build() of "
@@ -509,40 +508,36 @@ def tang_notch(part, name: str, shell, *, at=(0 * mm, 0 * mm, 0 * mm), turn=0 * 
     setattr(part, f"{name}_at", frame)
     cut = Extrude(Sketch.rect((x1 - x0) * mm, (y1 - y0) * mm).on(frame), (w + 2 * TANG_CLEAR) * mm, cut=True)
     setattr(part, name, cut)
-    from aicad.process import processes
-
-    process = getattr(part, "process", None)  # a machined housing: the notch's square corners are the slot cutter's
-    if process is None or "cnc-inside-corner" in getattr(processes().get(process), "lints", ()):
+    process = part.process  # a machined housing: the notch's square corners are the slot cutter's
+    made = None if process is None else processes().get(process)
+    if made is None or "cnc-inside-corner" in made.lints:
         part.allow("cnc-inside-corner", on=cut, reason="a tang notch is cut by a side-and-face cutter across the "
                                                        "split face: its square corners are the cutter's")
     return cut
 
 
 @dataclass(frozen=True, eq=False)
-class ShellsFed(Declaration):
-    """`shells_fed(self)`'s declaration: each shell with an oil hole among the checking assembly's parts, its hole
-    read against the housing's feed (`aicad.kits.mech.kernel.shells_fed`)."""
+class OilHolesOk(Declaration):
+    """`oil_holes_ok(self)`'s declaration: each shell with an oil hole among the checking assembly's parts, its hole
+    read against the housing's feed (`aicad.kits.mech.kernel.oil_holes_measured`)."""
 
-    measured_by = Measured("aicad.kits.mech.kernel.shells_fed:run_shells_fed")
+    measured_by = Measured("aicad.kits.mech.kernel.oil_holes_measured:run_oil_holes_ok")
 
     def default_name(self) -> str:
-        return "shells_fed"
+        return "oil_holes_ok"
 
 
 @declares
-def shells_fed(self, *, name: str | None = None) -> ShellsFed:
+def oil_holes_ok(self, *, name: str | None = None) -> OilHolesOk:
     """Each plain bearing shell with an oil hole among this assembly's parts (at any depth): its hole's opening at
     the shell's back meets a feed in the housing round it, at least half its disc open 0.5mm past the back and its
-    centre open (#46). In `checks()`: `yield mech.shells_fed(self)`. A feed that leaves the bore off the crown asks
+    centre open (#46). In `checks()`: `yield mech.oil_holes_ok(self)`. A feed that leaves the bore off the crown asks
     the shell's hole turned to it, `BearingShellSpec(oil_hole_at=45*deg)`."""
-    from aicad.checks import _CHECKING
-    from aicad.core.graph import ModelError
-
     source = caller_source()
     if _CHECKING.get() is not self:
-        raise ModelError("shells_fed(self) reads the checking assembly's own parts: yield mech.shells_fed(self) in "
-                         "its checks()", code="bad-check-args", source=source)
-    return ShellsFed(name=name, source=source)
+        raise ModelError("oil_holes_ok(self) reads the checking assembly's own parts: yield "
+                         "mech.oil_holes_ok(self) in its checks()", code="bad-check-args", source=source)
+    return OilHolesOk(name=name, source=source)
 
 
 def _xz_plane():
@@ -574,7 +569,7 @@ HOT_REF = 20.0  # C: the temperature crush and the limits are stated at
 
 
 @dataclass(frozen=True)
-class Cell:
+class GradeCell:
     """One cell of a bearing's selection: the journal's and the bore's grade (1-based; 0 where that side is not
     graded), the wall grade chosen (0: not graded), and the diametral clearance (least, most) mm it gives."""
 
@@ -702,7 +697,7 @@ class PlainBearing:
                                         source=source)
             return self.spec.lining
         if lining is None and isinstance(housing, tuple) and housing and isinstance(housing[0], Part):
-            own = getattr(housing[0], "material", None)
+            own = housing[0].material
             if isinstance(own, str) and _is_lining(own):
                 lining = own
         if lining is None:
@@ -720,7 +715,7 @@ class PlainBearing:
         """`(name, expansion 1/K)` of the housing: `housing_material=`, else the declaring part's material."""
         name = given_material
         if name is None and isinstance(housing, tuple) and housing and isinstance(housing[0], Part):
-            name = getattr(housing[0], "material", None)
+            name = housing[0].material
         if not isinstance(name, str):
             raise PlainBearingError("PlainBearing hot= reads the housing's expansion: give housing_material= (a "
                                     "material name), or housing=(part, feature) of a part with a material",
@@ -747,7 +742,7 @@ class PlainBearing:
         return round(-p.max_interference, 6), round(p.max_clearance, 6)
 
     @property
-    def cells(self) -> list[Cell]:
+    def cells(self) -> list[GradeCell]:
         """Each journal grade with each bore grade (one cell when neither is graded; grade for grade where a bare
         bore and its journal are graded alike), the wall grade picked for it (the one whose clearance's middle is
         nearest the band's) and the clearance it gives."""
@@ -763,7 +758,7 @@ class PlainBearing:
             got = [(abs(sum(c) / 2 - target), w, c) for w, c in
                    ((w, self._clearance(js[j], bs[b], walls[w])) for w in range(len(walls)))]
             _, w, c = min(got, key=lambda g: (g[0], g[1]))
-            out.append(Cell(j + 1 if self.journal_band.grades else 0, b + 1 if self.housing_band.grades else 0,
+            out.append(GradeCell(j + 1 if self.journal_band.grades else 0, b + 1 if self.housing_band.grades else 0,
                             w + 1 if self.spec is not None and self.spec.wall_grades else 0, c))
         return out
 

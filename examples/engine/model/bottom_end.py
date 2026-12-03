@@ -3,11 +3,11 @@ deck stack, the plain bearings and the end float, the fits, and the strength of 
 pins and the main caps' bolts at peak cylinder pressure."""
 import math
 
-from aicad import N, check, gap, m, mm, rpm, thread
+from aicad import N, Tolerance, check, gap, m, mm, rpm, thread
 from aicad.core.sources import Source
 from aicad.kits import mech
 from aicad.structure.data import strut_load
-from model.block.assembly import LOWER, UPPER
+from model.block.dims import LOWER, UPPER
 from model.dims import (
     BORE,
     BULKHEAD_W,
@@ -18,8 +18,6 @@ from model.dims import (
     DECK_Z,
     GPIN_D,
     GPIN_ID,
-    HOUSING_DEV,
-    JOURNAL_DEV,
     MAIN_X,
     OIL,
     OIL_TEMP,
@@ -79,26 +77,29 @@ def bottom_end_checks(engine):
     # --- motion: the four strokes are swept with the cam drives timed to the crank, one sweep (model/top_end.py) ---
     yield mech.fits_ok(engine)  # the floating pins in the rods' small ends (h5 in F7)
     # --- bearings ----------------------------------------------------------------------------------------------
+    # each journal's and bore's class and grades read from the parts (h4 and H4 in three grades), the shells' wall
+    # grade chosen for each pair of grades; the mains' crush read again hot (the grey iron saddle round a steel back)
     speed = REDLINE * rpm
+    shaft = crank.crankshaft
     for i in range(len(MAIN_X)):
         yield from mech.PlainBearing(
-            (UPPER, LOWER), journal=JOURNAL, housing=HOUSING, load=PEAK_GAS_FORCE * N, speed=speed, oil=OIL,
-            oil_temp=OIL_TEMP, min_film=MIN_FILM, name=f"main {i + 1}").checks()
-    for i in range(len(CYL_X)):
+            (UPPER, LOWER), journal=(shaft, getattr(shaft, f"main_{i + 1}")),
+            housing=(block.casting, block.casting.main_bore), load=PEAK_GAS_FORCE * N, speed=speed, oil=OIL,
+            oil_temp=OIL_TEMP, min_film=MIN_FILM, hot=OIL_TEMP, name=f"main {i + 1}").checks()
+    for i, rods in enumerate(engine.rods):
         yield from mech.PlainBearing(
-            BIG_END, journal=JOURNAL, housing=HOUSING, load=PEAK_GAS_FORCE * N, speed=speed, oil=OIL, oil_temp=OIL_TEMP,
-            min_film=MIN_FILM, name=f"big end {i + 1}").checks()
-    yield from mech.EndFloat((THRUST_JOURNAL_L * mm, (0.03 * mm, 0 * mm)),
-                             [(BULKHEAD_W * mm, (0.02 * mm, -0.02 * mm)), block.thrust_front, block.thrust_rear],
-                             name="crank end float").checks()
+            BIG_END, journal=(shaft, getattr(shaft, f"pin_{i + 1}")), housing=(rods.rod, rods.rod.big_end),
+            load=PEAK_GAS_FORCE * N, speed=speed, oil=OIL, oil_temp=OIL_TEMP, min_film=MIN_FILM,
+            name=f"big end {i + 1}").checks()  # a steel rod round a steel back: no crush lost hot
+    yield from mech.EndFloat((THRUST_JOURNAL_L * mm, Tolerance(0.03 * mm, 0 * mm)),
+                             [(BULKHEAD_W * mm, Tolerance(0.02 * mm, -0.02 * mm)), block.thrust_front,
+                              block.thrust_rear], name="crank end float").checks()
     # --- strength at peak cylinder pressure -------------------------------------------------------------------
     yield from rod_buckling()
     yield from gudgeon_pin()
     yield from cap_bolts()
 
 
-JOURNAL = tuple(d * mm for d in JOURNAL_DEV)
-HOUSING = tuple(d * mm for d in HOUSING_DEV)
 MIN_FILM = 0.0015 * mm  # an engine bearing's least film at its peak load (Trumpler's steady-load rule asks 0.007mm;
 # engine shells run to 1 to 2um at peak firing, from memory of the makers' guides: MAHLE, King)
 

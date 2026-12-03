@@ -21,6 +21,7 @@ and `section_of` and `detail_of` turn those into the declarations. Pure."""
 import math
 from dataclasses import dataclass, field
 
+from aicad.core.iso286 import Tolerance
 from aicad.errors import AicadError, caller_source
 from aicad.core.units import as_mm as mm
 
@@ -100,8 +101,6 @@ class Dim:
         size to 0.001mm: a bore modelled at 8.05 with `nominal=8*mm, fit="H7"` reads `⌀8 H7` and is out of its
         limits (`drawing-tolerance`)."""
         source = caller_source()
-        from aicad.core.iso286 import Tolerance
-
         if fit is not None and not isinstance(fit, (str, Tolerance)):
             raise refused(f"Dim.diameter(fit=) is an ISO 286 class such as \"H7\", or a Tolerance, got {fit!r}",
                           source=source)
@@ -124,8 +123,6 @@ def _view(view, source=None):
 def _tol(tol, source=None):
     """`tol` as ± mm, or `(upper, lower)` mm (a `Tolerance`'s too); None for none. Refused unless finite numbers or
     lengths."""
-    from aicad.core.iso286 import Tolerance
-
     if tol is None:
         return None
     if isinstance(tol, Tolerance):

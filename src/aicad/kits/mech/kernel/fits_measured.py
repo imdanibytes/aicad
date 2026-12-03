@@ -25,9 +25,10 @@ from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad.checks import FAIL, PASS
-from aicad.core.iso286 import ToleranceError, limits, num, signed
+from aicad.core.iso286 import ToleranceError, grade_limits, limits, num, signed
 from aicad.kernel.connections import PARALLEL, TOUCH, _leaves, graph
 from aicad.kits.mech import fits as F
+from aicad.kits.mech.plain_bearing import BearingShell
 from aicad.kernel.common import xyz_array as _vec
 from aicad.core.part_fields import optional
 
@@ -112,8 +113,6 @@ def _machined(part, profile) -> bool:
 
 
 def _is_shell(part) -> bool:
-    from aicad.kits.mech.plain_bearing import BearingShell
-
     return isinstance(part, BearingShell)
 
 
@@ -319,8 +318,6 @@ def _graded(shaft: _Round, bore: _Round, d: float, hole_dev, shaft_dev):
     """The pair's limits (`fits.pair`), and its text's graded clause: a shaft and a bore graded the same number of
     ways pair grade for grade (the worst pair's clearance and interference); otherwise each side's whole band (a
     graded side against an ungraded one, or graded differently)."""
-    from aicad.core.iso286 import grade_limits
-
     n = shaft.grades
     if n is None or bore.grades != n or bore.ring is not None:
         clause = ""

@@ -67,7 +67,7 @@ def test_tolerance_bounds_and_nominal():
     assert tolerance.bounds(7.991, fit="g6", nominal=8 * mm) == (8.0, 7.986, 7.995)
     assert tolerance.bounds(40, tol=0.05) == (40.0, 39.95, 40.05)
     assert tolerance.bounds(40, tol=(0.1, 0)) == (40.0, 40.0, 40.1)
-    assert tolerance.bounds(600, fit="H7") is None  # outside the tables: a gap, no limits to check
+    assert tolerance.bounds(20, fit="t6") is None  # outside the tables: a gap, no limits to check
     assert tolerance.bounds(40) is None
     assert not tolerance.outside(40.0, 40.0, 40.1) and tolerance.outside(39.99, 40.0, 40.1)
 

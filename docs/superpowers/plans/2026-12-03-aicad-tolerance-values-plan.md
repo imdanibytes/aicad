@@ -1,7 +1,7 @@
 # Tolerance values plan (W6, first half)
 
 Spec: `docs/superpowers/specs/2026-12-03-aicad-tolerance-values-design.md`. Branch `claude/project-thread-kuczuq`,
-from master b1fe2ef. Budget: no build-time cost for the router; the engine adds `shells_fed` and the tang notches.
+from master b1fe2ef. Budget: no build-time cost for the router; the engine adds `oil_holes_ok` and the tang notches.
 
 ## T1. ISO 286 generated
 
@@ -22,7 +22,7 @@ from master b1fe2ef. Budget: no build-time cost for the router; the engine adds 
 
 ## T4. Plain bearings round two
 
-- `PlainBearing(None, d=, width=, lining=)`; an aluminium alloy's `bearing_pressure`; `oil_hole_at`; `shells_fed`;
+- `PlainBearing(None, d=, width=, lining=)`; an aluminium alloy's `bearing_pressure`; `oil_hole_at`; `oil_holes_ok`;
   `tang_notch` and `tang_size`; `hot=`; `fits_ok` leaves shells to the bearing.
 
 ## T5. The engine

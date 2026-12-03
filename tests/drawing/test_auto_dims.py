@@ -279,8 +279,9 @@ def test_golden_callouts_per_hole_variant():
 
 
 def test_a_fit_outside_the_tables_is_a_gap_drawn_as_its_name():
-    text, gaps = callouts.hole_text(HoleCall("bore", "bore", 600.0, None, fit="H7"))
-    assert text == "⌀600 H7 THRU" and gaps == ["fit not in the table: H7 at ⌀600"]
+    text, gaps = callouts.hole_text(HoleCall("bore", "bore", 3200.0, None, fit="H7"))
+    assert text == "⌀3200 H7 THRU"
+    assert gaps == ["fit not in the table: H7 at ⌀3200: ISO 286 covers sizes over 0 up to 3150mm"]
     text, gaps = callouts.hole_text(HoleCall("bore", "bore", 8.0, 10.0, fit="press: give the interference"), 2)
     # fix batch 5: a press fit reads its name; the sentence is in the gap alone
     assert text == "2× ⌀8 (press fit) ↧10" and gaps == ["press fit at ⌀8: give the interference"]

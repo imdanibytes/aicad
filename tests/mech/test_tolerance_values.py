@@ -280,12 +280,12 @@ class FedMain(Assembly):
         self.shell = mech.BearingShell(self.spec)
 
     def checks(self):
-        yield mech.shells_fed(self)
+        yield mech.oil_holes_ok(self)
 
 
 def test_the_oil_hole_meets_the_feed_and_the_tang_its_notch():
     r = build(FedMain())
-    (c,) = [c for c in r.checks if c.name.endswith("shells_fed")]
+    (c,) = [c for c in r.checks if c.name.endswith("oil_holes_ok")]
     assert c.passed, c.message
     assert "100% open" in c.message
     assert not [d for d in r.diagnostics if "overlap" in d.code], [d.message for d in r.diagnostics]
@@ -296,7 +296,7 @@ def test_a_hole_at_the_crown_misses_a_feed_off_it():
         spec = mech.BearingShellSpec(50 * mm, 20 * mm, 2 * mm, oil_hole=5 * mm, tang=True)
 
     r = build(Crown())
-    (c,) = [c for c in r.checks if c.name.endswith("shells_fed")]
+    (c,) = [c for c in r.checks if c.name.endswith("oil_holes_ok")]
     assert not c.passed and "0% open" in c.message and "its centre on metal" in c.message
     assert "oil_hole_at" in c.message
 

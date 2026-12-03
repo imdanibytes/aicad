@@ -2,10 +2,11 @@
 
 - `general(cls, size)`: ISO 2768-1's ± for a linear dimension (`"ISO 2768-m"` or `"m"`), None where the standard
   has no value; `general_angle(cls, leg)` the angular ± in degrees by the shorter leg.
-- `limits(fit, d)`: an ISO 286 class's `(upper, lower)` deviations in mm (`"H7"`, `"g6"`, `"JS7"`, `"js6"`); a class
-  or size outside the tables raises `ToleranceError` (`fit-not-in-table`), which a drawing records as a gap and
-  draws as the plain fit name (`fit_text(..., strict=False)`); a text that is no class at all (`"H7x"`) is
-  `bad-fit`, which no drawing prints.
+- `limits(fit, d)`: an ISO 286 class's `(upper, lower)` deviations in mm (`"H7"`, `"g6"`, `"JS7"`, `"js6"`, `"zc01"`:
+  every class of ISO 286-1, made by its rules from Tables 1 and 2 to 3150mm, `deviations_um`), or a `Tolerance`'s;
+  a class the standard gives no value for (`"t6"` at 20mm, `"N9"` at 600) raises `ToleranceError`
+  (`fit-not-in-table`, naming why), which a drawing records as a gap and draws as the plain fit name
+  (`fit_text(..., strict=False)`); a text that is no class at all (`"H7x"`) is `bad-fit`, which no drawing prints.
 - The text: `fit_text(8, "H7")` reads `⌀8 H7 (+0.015/0)`; `tol_text(40, 0.05)` `40 ±0.05`, `tol_text(40, (0.1, 0))`
   `40 +0.1/0` (ISO 129-1 §8's limits; a writer stacks them). Numbers in mm, trailing zeros trimmed, ASCII `-` (the
   PDF's WinAnsi has no minus sign); `⌀` is the diameter symbol, which writers draw as a path (`drawing.symbols`).
@@ -29,7 +30,8 @@ from aicad.errors import AicadError
 
 SLACK = 1e-6  # mm: measure's own noise, inside the limits
 _EPS = 1e-9  # a size exactly on a range's bound (30.0000000001 from geometry) belongs to the lower range
-_FIT = re.compile(r"(JS|js|[A-Z]|[a-z])(\d{1,2})")
+_FIT = re.compile(r"(cd|ef|fg|js|za|zb|zc|CD|EF|FG|JS|ZA|ZB|ZC|[a-hjkmnpr-vx-z]|[A-HJKMNPR-VX-Z])"
+                  r"(01|0|1[0-8]|[1-9])")
 _CLASS = re.compile(r"(?:ISO\s*2768-?1?\s*-?\s*)?([fmcv])[HKL]?", re.IGNORECASE)
 
 
@@ -99,59 +101,117 @@ def general_angle(cls: str, leg_mm) -> float:
     return values[-1]  # over 400
 
 
-def _step(d: float) -> int | None:
-    """The index of ISO 286's size step holding `d` (mm), or None outside (0, 500]."""
-    if not d > 0 or d > tab.SIZE_RANGES[-1][1] + _EPS:
-        return None
-    return min(bisect_left([hi + _EPS for _, hi in tab.SIZE_RANGES], d), len(tab.SIZE_RANGES) - 1)
+GRADES = ("01", "0") + tuple(str(n) for n in range(1, 19))  # ISO 286-1's standard tolerance grades, finest first
+SHAFT_LETTERS = ("a", "b", "c", "cd", "d", "e", "ef", "f", "fg", "g", "h", "j", "js", "k", "m", "n", "p", "r", "s",
+                 "t", "u", "v", "x", "y", "z", "za", "zb", "zc")
+_ABOVE = SHAFT_LETTERS[:SHAFT_LETTERS.index("h") + 1]  # a to h: the fundamental deviation is the upper one (es)
+_SPECIAL = ("p", "r", "s", "t", "u", "v", "x", "y", "z", "za", "zb", "zc")  # Δ added up to IT7 (K, M, N: IT8)
+_HIGHEST = 3150.0
 
 
-def parse_fit(fit: str) -> tuple[str, int]:
-    """`(letter, grade)` of an ISO 286 class: `"H7"` is `("H", 7)`, `"js6"` `("js", 6)`."""
+def grade_rank(grade: str) -> int:
+    """A grade name's place in ISO 286-1's series: IT01 is -1, IT0 0, IT7 7."""
+    return GRADES.index(grade) - 1
+
+
+def parse_fit(fit: str) -> tuple[str, str]:
+    """`(letter, grade)` of an ISO 286 class: `"H7"` is `("H", "7")`, `"js6"` `("js", "6")`, `"zc01"`
+    `("zc", "01")`. The letter is a shaft's (lower case) or a hole's (upper), the grade IT01 to IT18."""
     match = _FIT.fullmatch(fit.strip()) if isinstance(fit, str) else None
     if match is None:
-        raise ToleranceError(f"not an ISO 286 tolerance class: {value_text(fit)} (a letter and a grade, as H7 or g6)",
-                             code="bad-fit")
-    return match.group(1), int(match.group(2))
+        raise ToleranceError(f"not an ISO 286 tolerance class: {value_text(fit)} (a letter and a grade, as H7, g6, "
+                             f"js5 or zc01; letters a to zc, grades 01, 0, 1 to 18)", code="bad-fit")
+    return match.group(1), match.group(2)
 
 
-def _gap(fit, d) -> ToleranceError:
-    return ToleranceError(f"fit not in the table: {fit} at ⌀{num(d, 3)}", measured=d, expected=fit)
+def _gap(fit, d, why: str) -> ToleranceError:
+    return ToleranceError(f"fit not in the table: {fit} at ⌀{num(d, 3)}: {why}", measured=d, expected=fit)
+
+
+def _main(d: float) -> int:
+    """The index of the main size step holding `d` (in (0, 3150], checked by the caller)."""
+    return min(bisect_left([hi + _EPS for _, hi in tab.STEPS], d), len(tab.STEPS) - 1)
+
+
+def _row(rows, d: float):
+    """The value of the `(over, up to, value)` row holding `d`, None where no row does (a size step the standard
+    leaves blank). A size on a step's bound belongs to the lower step; the first step includes its lower end."""
+    for over, up_to, value in rows:
+        if d <= up_to + _EPS:
+            return value if d > over + _EPS or over == 0 else None
+    return None
+
+
+def _extent(rows) -> str:
+    over, up_to = rows[0][0], rows[-1][1]
+    return f"up to {num(up_to)}mm" if over == 0 else f"over {num(over)} up to {num(up_to)}mm"
+
+
+def _fundamental(fit: str, letter: str, d: float) -> float:
+    """Table 2's fundamental deviation of shaft letter `letter` at `d`, µm (k's at IT4 to IT7)."""
+    rows = tab.SHAFT[letter]
+    value = _row(rows, d)
+    if value is None:
+        raise _gap(fit, d, f"ISO 286-1 gives {letter} {_extent(rows)} only")
+    return value
 
 
 def deviations_um(fit: str, d_mm) -> tuple[float, float]:
-    """`(upper, lower)` deviations in µm of class `fit` at nominal size `d_mm` (ISO 286-1's rules on its tables)."""
+    """`(upper, lower)` deviations in µm of class `fit` at nominal size `d_mm`, made by ISO 286-1's rules from its
+    tables: the standard tolerance IT (Table 1), the shaft's fundamental deviation (Table 2: es for a to h, ei for k
+    to zc, the other limit by IT; js ±IT/2; j tabulated), a hole's by the general rule (the shaft's reflected:
+    EI = -es, ES = -ei) and the special rule (K, M, N to IT8 and P to ZC to IT7: ES = -ei + Δ, Δ = IT(n) - IT(n-1)
+    over 3 up to 500mm), with Table 3's exceptions (J tabulated, M6 at 250 to 315mm, N above IT8). A class the
+    standard gives no value for raises `fit-not-in-table`, naming why."""
     d = _mm(d_mm)
     letter, grade = parse_fit(fit)
-    i = _step(d)
-    if i is None or grade not in tab.GRADES.get(letter, ()):
-        raise _gap(fit, d)
-    it = tab.IT[grade][i]
-    if letter in ("js", "JS"):
+    n, lower = grade_rank(grade), letter.lower()
+    if not 0 < d <= _HIGHEST + _EPS:
+        raise _gap(fit, d, "ISO 286 covers sizes over 0 up to 3150mm")
+    i, its = _main(d), tab.IT[grade]
+    if i >= len(its):
+        raise _gap(fit, d, f"IT{grade} goes up to 500mm only")
+    if n >= 14 and d <= 1 + _EPS:
+        raise _gap(fit, d, "IT14 to IT18 are not used up to 1mm")
+    if lower in ("a", "b") and d <= 1 + _EPS:
+        raise _gap(fit, d, f"{letter} is not used up to 1mm")
+    it = its[i]
+    if lower == "js":
         return it / 2, -it / 2
-    if letter == "j":  # tabulated outright (ISO 286-2 Table 7)
-        return tab.SHAFT_J[grade][i]
-    if letter == "r":  # its ei by the intermediate steps (ISO 286-1 Table 2)
-        ei = next(e for hi, e in tab.SHAFT_R if d <= hi + _EPS)
-        return ei + it, ei
-    if letter in tab.SHAFT_ES:
-        es = tab.SHAFT_ES[letter][i]
-        return es, es - it
-    if letter in tab.SHAFT_EI:
-        ei = tab.SHAFT_EI[letter][i] if letter != "k" or grade in tab.K_SHAFT_GRADES else 0
-        return ei + it, ei
-    if letter in ("F", "G", "H"):
-        ei = -tab.SHAFT_ES[letter.lower()][i]
-        return ei + it, ei
-    ei_shaft = tab.SHAFT_EI[letter.lower()][i]
-    if letter == "M" and grade == 6 and tab.SIZE_RANGES[i] == (250.0, 315.0):
-        es = tab.M6_250_315_ES
-    elif letter in ("K", "M", "N") and grade <= 8 or letter == "P" and grade <= 7:
-        es = -ei_shaft + tab.DELTA[grade][i]
-    elif letter == "N":  # above IT8: 0, except -4 up to 3mm
-        es = -4 if i == 0 else 0
-    else:  # P above IT7
-        es = -ei_shaft
+    if letter in ("j", "J"):
+        table, side = (tab.J_EI, "ei") if letter == "j" else (tab.J_ES, "ES")
+        if n not in table:
+            raise _gap(fit, d, f"{letter} is tabulated at IT{min(table)} to IT{max(table)} only (else {letter}s)")
+        value = _row(table[n], d)
+        if value is None:
+            raise _gap(fit, d, f"{letter}{grade} is tabulated {_extent(table[n])} only")
+        return (value + it, value) if side == "ei" else (value, value - it)
+    if letter.islower():
+        if lower == "k" and not 4 <= n <= 7:
+            _fundamental(fit, "k", d)  # the size is in Table 2
+            return it, 0  # k's second column: 0 at IT3 and finer and above IT7
+        dev = _fundamental(fit, lower, d)
+        return (dev, dev - it) if lower in _ABOVE else (dev + it, dev)
+    dev = _fundamental(fit, lower, d)
+    if lower in _ABOVE:  # the general rule: EI = -es
+        return -dev + it, -dev
+    if letter in ("K", "M", "N") and n > 8:
+        if d > 500 + _EPS:
+            raise _gap(fit, d, f"ISO 286-1 gives {letter} above IT8 up to 500mm only")
+        if letter == "K" and d > 3 + _EPS:
+            raise _gap(fit, d, "ISO 286-1 gives K above IT8 up to 3mm only")
+        es = 0 if letter == "K" else -4 if letter == "N" and d <= 3 + _EPS else 0 if letter == "N" else -dev
+    elif letter in ("K", "M", "N") or lower in _SPECIAL and n <= 7:  # the special rule: ES = -ei + Δ
+        if letter == "M" and n == 6 and tab.STEPS[i] == (250, 315):
+            es = tab.M6_250_315_ES
+        elif 3 + _EPS < d <= 500 + _EPS:
+            if n < 3:
+                raise _gap(fit, d, f"ISO 286-1 gives no Δ finer than IT3 for {letter} (its special rule)")
+            es = -dev + it - tab.IT[GRADES[n]][i]  # Δ = IT(n) - IT(n-1)
+        else:  # Δ is 0 up to 3mm and above 500mm
+            es = -dev
+    else:  # the general rule: ES = -ei
+        es = -dev
     return es, es - it
 
 

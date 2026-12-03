@@ -119,7 +119,7 @@ def test_a_viscosity_instead_of_an_oil():
     ({"oil_temp": 400}, "a temperature in C"),
     ({"journal": "H5"}, "a shaft's class"),
     ({"housing": "g5"}, "a hole's class"),
-    ({"journal": "z9"}, "PlainBearing journal"),
+    ({"journal": "cd7"}, "PlainBearing journal"),
     ({"journal": (-0.02 * mm, 0 * mm)}, "a Tolerance (Tolerance.shaft"),
     ({"journal": Tolerance.hole(0 * mm, -0.02 * mm)}, "a shaft's tolerance, got Tolerance.hole"),
     ({"journal": 5}, "an ISO 286 class"),

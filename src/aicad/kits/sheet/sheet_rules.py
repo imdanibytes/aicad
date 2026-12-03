@@ -11,6 +11,7 @@ matched and where a guide differs. They stay `typical`: the guides differ, and a
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
+from aicad import materials as registry
 from aicad.cards._core import Source
 from aicad.core.grow_types import GrowRules
 from aicad.errors import AicadError
@@ -130,9 +131,11 @@ BEND_FORCE = Source("air bending force", "F = 1.33 · Rm · L · t² / V, Rm the
                     "length, V the die's opening", "typical",
                     note="the press-brake makers' air-bending rule of thumb (the constant 1.33 for V = 8t); "
                          "unread here")
-UTS = {"steel": 400.0, "stainless_316": 580.0, "aluminium_5052": 230.0, "aluminium_6061": 310.0, "brass": 350.0}
-UTS_SRC = Source("sheets' tensile strength", "DX51D/S235 steel 400 N/mm², 316 stainless 580, 5052-H32 230, 6061-T6 "
-                 "310, brass 350", "typical", note="mid-range figures of each grade's EN window; unread")
+# a registered material's tensile strength is its `ultimate_strength` (`aicad.materials`, roadmap 4.0: steel 400,
+# stainless_316 515, aluminium_6061 310, brass 330); UTS holds the sheet grades the registry does not name
+UTS = {"aluminium_5052": 230.0}
+UTS_SRC = Source("sheets' tensile strength", "5052-H32 230 N/mm²; a registered material's own ultimate strength",
+                 "typical", note="5052-H32's: a mid-range figure of its EN window; unread")
 DEFAULT_UTS = 400.0
 CORNER_GAP = (0.1, 1.0)  # mm, and thicknesses: a closed corner's gap, `CORNER`
 HEM_LEG = 4.0  # thicknesses, `HEM`
@@ -151,7 +154,11 @@ def pre_pierce(big_d: float, big_h: float, t: float, r: float) -> float:
 
 
 def uts(material: str | None) -> float:
-    """`material`'s tensile strength in N/mm² (`UTS`, else `DEFAULT_UTS`)."""
+    """`material`'s tensile strength in N/mm²: its `ultimate_strength` (`aicad.materials`), else `UTS`'s, else
+    `DEFAULT_UTS`."""
+    found = registry.value(material, "ultimate_strength")
+    if found is not None and found.number is not None:
+        return float(found.number)
     return UTS.get(material or "", DEFAULT_UTS)
 
 

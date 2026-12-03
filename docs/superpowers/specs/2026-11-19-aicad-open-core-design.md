@@ -294,6 +294,9 @@ identical):
   `steel_4130`'s sources differ between the weld kit's and `stands`' tensile strength and the core's E and yield;
   `nbr` is of family `elastomer` but not in the mould kit's `ELASTOMERS`;
   `drive_data.E_STEEL` carries its own source beside the core's steel modulus.
+  *Settled 2026-12-03* (roadmap 4.0): each metal's `ultimate_strength` is the core's, paired with its yield (steel
+  400, ASTM A36; stainless_316 515, ASTM A240; brass 330; 4130 670; S355 490; 6061 310), read by every kit; the mould
+  kit reads an elastomer by family; `E_STEEL` gone. Details in the roadmap's §4.0.
 - *Toy kit.* The pottery kit adds `firing_shrinkage` (sourced, unit 1), a `fired` model and a `stoneware` clay body,
   read by its `slip-wall` lint (a fired wall is cast wider by it); a project's `[materials.porcelain] extends =
   "stoneware"` gives its own.

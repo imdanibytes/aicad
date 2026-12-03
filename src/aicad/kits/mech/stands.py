@@ -83,7 +83,8 @@ build): the tab's e1, its outline's distance from the hole's axis along the pin'
 plate's mid-depth), and e2, the least square to it, against Table 3.3's 1.2 d0 (a ratio 1.2 d0 / min(e1, e2)) and
 its bearing, Table 3.4's F_b,Rd = k1 alpha_b f_u d t / gamma_M2 (alpha_b = min(e1 / (3 d0), f_ub / f_u, 1), k1 =
 min(2.8 e2 / d0 - 1.7, 2.5): an end and edge bolt), the tabs of a link on a side sharing its force by thickness;
-f_u from `F_U` by `material` (S235's 360MPa for "steel"; a metal without one: the tab's bearing not read). The
+f_u the metal's `ultimate_strength` (`aicad.materials`, a project's own first: "steel" A36's 400MPa; a metal
+without one: the tab's bearing not read). The
 pin's ratio is the worst of these; its outline is the tab's own, so a tab welded to its tube reads its fishmouth as
 an edge (on the safe side). Each tab is also a pin plate of given thickness (EN 1993-1-8 3.13.1 Table 3.9, type
 A, `eye_plate`): a = e1 - d0 / 2 ahead of the hole along the force at least F gamma_M0 / (2 t f_y) + 2 d0 / 3, c =
@@ -97,6 +98,7 @@ lengths other than between the forces, the bolts' bending across the layers, a t
 import math
 
 from aicad.cards._core import Source
+from aicad import materials as registry
 from aicad.catalog import Bolt
 from aicad.fastener import designation as screw_designation
 from aicad.checks import short_name
@@ -115,8 +117,6 @@ F_UB = 800.0  # MPa: an 8.8 bolt's ultimate strength (EN ISO 898-1)
 GAMMA_M2 = 1.25  # EN 1993-1-8 Table 2.1: bolts in shear and bearing
 GAMMA_M0 = 1.0  # EN 1993-1-1 6.1: resistance of cross-sections
 EDGE_D = 1.2  # EN 1993-1-8 Table 3.3: a hole's least end and edge distance e1, e2, x its diameter d0
-# MPa: a plate's or tube's ultimate strength, for Table 3.4's bearing, by `stands`' material (F_U_SOURCE)
-F_U = {"steel": 360.0, "steel_4130": 670.0, "steel_s355": 490.0, "stainless_316": 520.0}
 SECTIONS = 120  # points a member's line is read at, at least
 REWEIGH = 3  # passes sharing the grip between the feet by their pushes
 GRAVITY = 9.80665  # m/s^2: standard gravity (CGPM 1901), g of a kilogram's weight
@@ -140,10 +140,6 @@ EN_1993_1_1_SHEAR = Source("EN 1993-1-1:2005 Eurocode 3, general rules", "6.2.6 
                            "sqrt 3) / gamma_M0; (3)(g) a circular hollow section's A_v = 2 A / pi", "standard",
                            note="from memory, unread; the pin's two holes taken out of A_v (d0 t each), where the "
                                 "shear flow of an in-plane shear peaks")
-F_U_SOURCE = Source("EN 10025-2 S235 (EN 1993-1-1 Table 3.1, t <= 40mm); MakeItFrom normalized 4130; EN 1993-1-4 "
-                    "1.4401", "f_u 360MPa (S235, the least of its 360 to 510), 670MPa (4130), 520MPa (1.4401, 316)",
-                    "standard", note="from memory, unread; stands' 'steel' is aicad's 250MPa-yield mild steel, read "
-                                     "as S235's 360MPa ultimate")
 CABLE = Source("the general cable theorem (Irvine, Cable Structures, 1981, ch. 1)", "H = M0 / f: a hanging cable's "
                "pull is the largest moment of the simply supported beam under its loads over its sag at that "
                "point; the uniform case H = w L^2 / (8 f)", "typical", note="from memory, unread")
@@ -1186,6 +1182,15 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
     return out
 
 
+def _ultimate(material: str) -> float | None:
+    """The metal's ultimate tensile strength f_u (MPa): its `ultimate_strength`, the project's own values laid over the
+    registry's (`aicad.materials`), else None."""
+    from aicad.process import active_project
+
+    found = registry.value(material, "ultimate_strength", project=active_project())
+    return None if found is None or found.number is None else float(found.number)
+
+
 def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, yield_: float, label: str,
           side_of):
     """The `pins` check (the module docstring's): each pin in shear, in bearing and tear-out on each tube wall it
@@ -1193,7 +1198,7 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
     3.4, the tab's e1 read along the pin's force on it); the worst pin and side reported."""
     from aicad.check_run import current
 
-    f_u = F_U.get(material)
+    f_u = _ultimate(material)
     run = current()
     reader = None if run is None else run.mass
     plates: dict = {}  # (id(pin), id(link)) -> [PinPlate]

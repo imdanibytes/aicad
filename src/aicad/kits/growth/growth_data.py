@@ -119,7 +119,7 @@ ACROSS = (
     (PLA_A, ("pla",)),
     (PETG_A, ("petg",)),
     (PET_A, ("polyester", "polyester_canvas")),
-    (ABS_A, ("abs", "servo", "servo_mg90s")),
+    (ABS_A, ("abs", "servo", "servo_mg90s", "servo_ds3218", "servo_ds3225", "servo_ds3235")),
     (ASA_A, ("asa",)),
     (NYLON_A, ("pa", "pa_wet", "nylon", "pa12", "pa66")),
     (FR4_A, ("fr4", "pcb_assembly", "glass_epoxy")),

@@ -9,7 +9,7 @@ from aicad.kits.mech.catalogue.drive_data import IDLER_20T, PULLEY_20T, IdlerSpe
 
 
 class Pulley(Part):
-    """A toothed pulley (`spec=` an HTD 8M one, `htd8m_pulley(...)`; unflanged: its hub, then its face) or a GT2 pulley (`Pulley(20)`, `Pulley(16, belt=9*mm)`; 5mm bore): its axis along z, from the hub's end at z = 0
+    """A toothed pulley (`spec=` an HTD 8M one, `htd8m_pulley(...)`; unflanged: its hub, then its face) or a GT2 pulley (`Pulley(20)`, `Pulley(16, belt=9*mm)`; 5mm bore; #31: a large one, `Pulley(80, bore=8*mm)`, hubbed and unflanged, its set screws on its hub; one made to the profile, `Pulley(spec=gt2_pulley(120, bore=8*mm))`): its axis along z, from the hub's end at z = 0
     through the hub, a flange, the toothed face and a flange. Ports: `bore` (on the axis at the hub's end, n −z:
     `joint(self.motor.shaft, self.pulley.bore)` seats the hub on the motor's boss), `belt` (on the axis at the face's
     mid-plane, n +z, hardware the spec: what a `mech.Belt` reads), `grub_a`, `grub_b` (the two set screws' sockets on
@@ -38,6 +38,12 @@ class Pulley(Part):
             self.belt_frame = Datum.frame(at=(0 * mm, 0 * mm, hub_l + face / 2), normal="+z")
             self.port("bore", self.bore_frame)
             self.port("belt", self.belt_frame, hardware=s)
+            if hub_l.value > 0 and _plain(s.grub_z).value > 0:  # #31: a hubbed large pulley's two set screws
+                r, z = _plain(s.hub_d) / 2, _plain(s.grub_z)
+                self.grub_a_frame = Datum.frame(at=(r, 0 * mm, z), normal="+x")
+                self.grub_b_frame = Datum.frame(at=(0 * mm, r, z), normal="+y")
+                self.port("grub_a", self.grub_a_frame, hardware=set_screw(s.grub))
+                self.port("grub_b", self.grub_b_frame, hardware=set_screw(s.grub))
             return
         hub_l, t, face = _plain(s.hub_l), _plain(s.flange_t), _plain(s.face)
         self.hub = Cylinder(_plain(s.hub_d) / 2, hub_l)

@@ -105,8 +105,9 @@ def test_lookup_finds_the_new_items():
                                                  "COUPLER_6_35X8", "COUPLER_SLIT_20_6_35X8", "COUPLER_SLIT_25_6_35X8",
                                                  "COUPLER_SLIT_25_6_35X10", "COUPLER_SLIT_25_8X10",
                                                  "COUPLER_OLDHAM_20_6_35X8", "COUPLER_OLDHAM_25_6_35X10",
-                                                 "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8", "ROD8", "ROD10",
-                                                 "ROD12", "SK8", "SK10", "SK12"]
+                                                 "COUPLER_JAW_20B_6_35X8", "COUPLER_JAW_20R_6_35X8", "ROD3", "ROD4",
+                                                 "ROD5", "ROD6", "ROD8", "ROD10", "ROD12", "ROD13", "ROD15", "ROD16",
+                                                 "ROD20", "ROD25", "ROD30", "ROD35", "ROD40", "ROD50", "SK8", "SK10", "SK12"]
     assert lookup("panel") == [PANEL_M8, PANEL_M12, JACK_712A]
     assert [i.name for i in lookup("jack")] == ["JACK_712A", "DC_JACK_55_21"]  # fab gaps 2026-11-07: a board's too
 

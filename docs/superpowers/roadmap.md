@@ -89,7 +89,8 @@ roadmap resumes:
    #37, #49, #53, #57, #59 and #63 commented with their workstream; 4.0, the materials reconciliation.
 2. **Wave 1**, six threads in parallel (they touch different code): W1 relations as data (the critical path), W3
    findings and allows round two (merges before W1, whose overlap reader builds on its subjects), W4 fillets that heal
-   (OCCT 800-809; done 2026-12-03), W6's first half (tolerances as values), W9 the catalogue batch, W10 pipeline papercuts.
+   (OCCT 800-809; done 2026-12-03), W6's first half (tolerances as values), W9 the catalogue batch (done 2026-12-03),
+   W10 pipeline papercuts.
 3. **Wave 2**: W2 one motion state and W8 seals and passages once W1 lands (W2's coordinate ties may start earlier);
    W5 process chains once W3 and W4 land (#77's cast style finishes it); W7 contacts under load and play once W1, W2
    and W6's values land.

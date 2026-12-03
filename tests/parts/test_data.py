@@ -43,7 +43,7 @@ def test_typical_lengths_and_the_connector_say_so():
     (lambda: data.linear_bearing("LM9UU"), "LM8UU, LM10UU, LM12UU, LM8LUU, LM10LUU, LM12LUU"),
     (lambda: data.ball_bearing("609"), "623, 624, 625, 626, 688, 608"),
     (lambda: data.coupler(5 * mm, 8 * mm, kind="disc"), "helical, slit, oldham, jaw"),  # R1: Misumi's kinds
-    (lambda: data.rod(6 * mm), "8, 10, 12mm"),
+    (lambda: data.rod(7 * mm), "3, 4, 5, 6, 8, 10, 12, 13, 15, 16, 20, 25, 30, 35, 40, 50mm"),
     (lambda: tools.hex_key(7), "1.5, 2, 2.5, 3, 4, 5, 6, 8"),
     (lambda: data.rail("MGN20"), "MGN9, MGN12, MGN15, HGR15, HGR20"),  # R1: MGN15 and HGR are aicad's
 ])

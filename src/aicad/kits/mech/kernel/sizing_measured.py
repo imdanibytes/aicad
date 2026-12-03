@@ -451,7 +451,7 @@ def _no_torque(decl) -> str:
     example = {23: "torque=1.26*N*m, inertia=300*g*cm**2", 17: "torque=0.45*N*m, inertia=57*g*cm**2"}.get(
         decl.motor.spec.size, "torque=<its holding torque>*N*m, inertia=<its rotor inertia>*g*cm**2")
     return (f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no torque data in the mech kit "
-            f"(NEMA 17 at 34, 40 and 48mm; NEMA 23 by model, Nema(23, model=\"23HS22-2804S\")): give its datasheet's, "
+            f"(NEMA 17 at 34, 40, 48 and 60mm; NEMA 23 by model, Nema(23, model=\"23HS22-2804S\")): give its datasheet's, "
             f"Nema(..., {example})")
 
 

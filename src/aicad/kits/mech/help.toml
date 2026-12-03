@@ -23,7 +23,7 @@ resource = "GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp
 [[topic]]
 name = "journals"
 page = "aicad.kits.mech.help:plain_bearings_text"
-summary = "plain (journal) bearings: mech.BearingShellSpec, BearingShell, PlainBearing (oil clearance, crush, specific load, film), ThrustWasher, EndFloat, OILS"
+summary = "plain (journal) bearings: mech.BearingShellSpec, BearingShell, PlainBearing (oil clearance, crush, specific load, film, side flow), ThrustWasher, EndFloat, OILS"
 resource = "plain (hydrodynamic) bearings: half shells and thrust washers as parts, mech.PlainBearing's oil clearance from ISO 286 limits, crush, specific load against the lining and the least film by Sommerfeld's number and the short bearing, mech.EndFloat (the text of aicad help journals)"
 
 [[topic]]

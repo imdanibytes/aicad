@@ -28,7 +28,8 @@ KINDS: dict = {}  # name -> Kind, each registered kit's (`aicad.catalog_kits`), 
 KIND_QUERIES = {
     "bolt": "M3", "insert": "M3 heatset", "bearing": "608", "connector": "usb-c", "contact": "aa spring",
     "wood_screw": "#8 wood screw", "shaft": "d shaft", "panel_part": "panel",
-    "hex_key": "hex key 2.5", "screwdriver": "ph2", "foot": "bumpon",
+    "hex_key": "hex key 2.5", "screwdriver": "ph2", "foot": "bumpon", "hand_socket": "socket wrench",
+    "ratchet": "ratchet",
     "cable": "chainflex", "terminal": "jst xh",
     "clip": "tie mount", "tie": "cable tie",  # W2
     "socket": "terminal block",  # W3

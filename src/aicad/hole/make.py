@@ -10,6 +10,7 @@ from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft
 from aicad.catalog.data import ITEMS
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
+from aicad import fastener
 from aicad.hole.spec import BORE_FITS, CheckSpec, HoleError, HoleSpec, Segment, mm_text
 
 # ISO 273's fine, medium and coarse series and their aliases (BOSL2's), matched case-insensitively.
@@ -49,6 +50,34 @@ def _bolt(screw, what: str, source: str | None) -> Bolt:
     if not isinstance(screw, Bolt):
         raise CatalogError(f"{what}: expected a screw like M3 or M3_FLAT, got {value_text(screw)}", source=source)
     return screw
+
+
+def _is_thread(screw) -> bool:
+    from aicad.thread.spec import ThreadSpec
+
+    return isinstance(screw, ThreadSpec)
+
+
+def _thread_bolt(t, seat, source: str | None) -> Bolt:
+    """#37: the screw `hole.clearance` sizes a `ThreadSpec`'s hole for: ISO 273 (ASME B18.2.8 for a unified thread)
+    by its major diameter, the bore the same for every head, so the screw a nut of that thread is for
+    (`fastener.thread_bolt`: ISO 4762's, else ISO 4017's hex). A seat needs the screw's head, so it takes the screw
+    itself; a pipe, trapezoidal or hose thread has no clearance-hole standard."""
+    if t.family not in ("metric", "unified"):
+        raise CatalogError(f"hole.clearance: {t.label} is a {t.family} thread, which no clearance-hole standard "
+                           f"covers (ISO 273 is for metric bolts, ASME B18.2.8 for unified): state the hole, "
+                           f"Holes(d)", source=source)
+    if seat is not None:
+        raise HoleError(f"hole.clearance: a {seat} seats a screw's head, and {t.label} names only its thread: pass "
+                        f'the screw, hole.clearance(fastener.screw("{t.designation} socket"), seat={seat!r})',
+                        source=source)
+    size = t.size if t.family == "unified" else f"M{round(t.major_d.value, 6):g}"
+    try:
+        return fastener.thread_bolt(size, t.pitch.value)
+    except fastener.FastenerError:
+        table = "ASME B18.2.8" if t.family == "unified" else "ISO 273"
+        raise CatalogError(f"hole.clearance: {table} lists no {size} bore ({t.label}): state the hole, Holes(d)",
+                           source=source) from None
 
 
 def _a(word: str) -> str:
@@ -205,13 +234,16 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
     width; `screw_fits` passes a screw anywhere along it (coaxial across it), `reach` reaches its head at either end
     and the middle, the fab pack's hole tables give it as a slot, and `trips` reads it as the adjustment a switch set
     at assembly needs (`LimitSwitch(adjusted=True)`). A countersink is not slotted (its cone has no seat across a
-    slot): a counterbore or no seat."""
+    slot): a counterbore or no seat.
+
+    #37: `screw` may be a thread, `hole.clearance(thread.metric("M14x1.5"))`: ISO 273's bore by its major diameter
+    (ASME B18.2.8's for a unified thread), as for any screw of that thread; a seat needs the screw itself."""
     source = caller_source()
     if isinstance(screw, WoodScrew):  # hardware spec §3: a wood screw's shank hole (`hole.fixings`)
         from aicad.hole.fixings import wood_clearance
 
         return wood_clearance(screw, fit, seat, source)
-    bolt = _bolt(screw, "hole.clearance", source)
+    bolt = _thread_bolt(screw, seat, source) if _is_thread(screw) else _bolt(screw, "hole.clearance", source)
     if slot is not None or along is not None:
         spec = clearance(bolt, fit, seat, recess, d=d, cbore=cbore, named=named)
         return _slotted(spec, bolt, slot, along, source)

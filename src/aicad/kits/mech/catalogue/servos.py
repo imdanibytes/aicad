@@ -1,10 +1,10 @@
-"""Hobby servos and their horns (G2b spec §1): `Servo` (SG90, MG90S) and `ServoHorn`, its horn as a part of its own
+"""Hobby servos and their horns (G2b spec §1): `Servo` (SG90, MG90S; standard-size DS3218, DS3225, DS3235) and `ServoHorn`, its horn as a part of its own
 (a `mech.Swing` turns it about the servo's `shaft`). The horn's sizes are assumed: no sourced drawing. Pure Python."""
 import dataclasses
 import math
 
 from aicad.cards._core import Source, sourced
-from aicad.catalog import M2
+from aicad import catalog
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Holes
 from aicad.core.part import Part
@@ -21,9 +21,10 @@ LEAD_UP = sourced(4 * mm, Source("a micro servo's lead exit", "the case's far en
 
 
 class Servo(Part):
-    """A micro servo (`Servo("SG90")`, `Servo("MG90S")`): origin on the output shaft's axis at the body's base, +z up
+    """A hobby servo (`Servo("SG90")`, `Servo("MG90S")`; standard-size `Servo("DS3218")`, `"DS3225"`, `"DS3235"`,
+    their tabs four M3 holes, the standard case's, typical): origin on the output shaft's axis at the body's base, +z up
     to the shaft; the body along x (the shaft `shaft_from_end` from its −x end), the tabs across x at `tab_under`, the
-    spline's boss up to `shaft_h`. Ports `tabs` (the two tab holes, M2, at the drawn Ø2.0 as an M2 bolt's own "close"
+    spline's boss up to `shaft_h`. Ports `tabs` (the tab holes, M2 (a standard servo's four, M3), at the drawn Ø2.0 as an M2 bolt's own "close"
     hole, so `screw_fits` and `reach` take them), `shaft` (the spline's top on the axis, n +z:
     `joint(self.servo.shaft, self.horn.hub)`), `base` (n −z), `lead` (W1: where its cable leaves, the case's far end
     from the shaft `LEAD_UP` over its base, n +x, typical: a `Cable`'s end; W3: a spec with a supply window and a running
@@ -59,15 +60,17 @@ class Servo(Part):
             0 * mm, 0 * mm, _plain(s.case_h))
         self.tab_plane = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.tab_under) + _plain(s.tab_t)), normal="+z")
         half = _plain(s.hole_pitch) / 2
-        # the drawing's Ø2.0 as this bolt's own close hole, not ISO 273's 2.2 (an M2 in a Ø2.0 tab hole is a
-        # self-tapping fit, as a servo's own screws are)
-        drawn = dataclasses.replace(M2, clearances={"close": _plain(s.hole_d)})
-        self.tab_holes = Holes(clearance(drawn, "close"), at=[xyz(x=xc - half, y=0 * mm), xyz(x=xc + half, y=0 * mm)]
-                               ).through(self.tab_plane)
+        # the drawing's hole as this bolt's own close hole, not ISO 273's (an M2 in a micro servo's Ø2.0 tab hole is a
+        # self-tapping fit, as its own screws are; a standard servo's Ø3.2 takes an M3)
+        bolt = getattr(catalog, s.screw)
+        drawn = dataclasses.replace(bolt, clearances={"close": _plain(s.hole_d)})
+        across = (0 * mm,) if s.hole_across is None else (_plain(s.hole_across) / 2, -_plain(s.hole_across) / 2)
+        self.tab_holes = Holes(clearance(drawn, "close"), at=[xyz(x=xc + sx * half, y=y) for sx in (-1, 1)
+                                                               for y in across]).through(self.tab_plane)
         self.shaft_frame = Datum.frame(at=(0 * mm, 0 * mm, _plain(s.shaft_h)), normal="+z")
         # W1: where its lead leaves, the case's far end from the shaft, LEAD_UP over its base, n out (typical)
         self.lead_frame = Datum.frame(at=(L - end, 0 * mm, _plain(LEAD_UP)), normal="+x")
-        self.port("tabs", self.tab_holes, hardware=M2)
+        self.port("tabs", self.tab_holes, hardware=bolt)
         self.port("shaft", self.shaft_frame, hardware=s)
         self.port("base", self.body.bottom)
         power = None

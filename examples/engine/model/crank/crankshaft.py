@@ -144,8 +144,11 @@ class Crankshaft(Part):
             setattr(self, f"cross_{i + 1}", Holes(OIL_HOLE * mm, until="all").through(at))
             self.allow("hole-edge", on=getattr(self, f"cross_{i + 1}"), reason="a main's cross drilling meets its "
                        "pin's drilling and opens on the journal both sides by design")
-        # the journals and pins are ground 0/-0.007 (IT4: mech.PlainBearing reads it from model/dims.py's JOURNAL_DEV;
-        # aicad's ISO 286 table starts at IT5, so no class is declared on them)
+        # the journals and pins ground h4, 0/-0.007 at 42 and 50 (model/dims.py's JOURNAL_DEV, which
+        # mech.PlainBearing reads): fits_ok leaves each to its bearing (a round in a BearingShell, found `turns`
+        # with fit="bearing", #40)
+        for name in (*(f"main_{i + 1}" for i in range(len(MAIN_X))), *(f"pin_{i + 1}" for i in range(len(CYL_X)))):
+            self.fit(getattr(self, name), "h4")
         self.allow("cnc-tap-depth", on=self.flywheel_taps, reason="tapped through the 14mm flange into air (the rear "
                    "journal's shoulder behind it): the lint reads on along the axis to the cheek 28mm further")
         for i in range(len(CYL_X)):

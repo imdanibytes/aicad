@@ -63,9 +63,11 @@ def test_fit_texts():
     assert fit_text(20, "k6") == "⌀20 k6 (+0.015/+0.002)"
     assert fit_text(25, "JS7") == "⌀25 JS7 (+0.0105/-0.0105)"
     assert fit_text(12.5, "H7") == "⌀12.5 H7 (+0.018/0)"
+    assert fit_text(50, "h4") == "⌀50 h4 (0/-0.007)"  # IT4: a ground crank journal's (the engine's mains)
+    assert fit_text(54, "H4") == "⌀54 H4 (+0.008/0)"
 
 
-@pytest.mark.parametrize("fit,d", [("H7", 600), ("H7", 0), ("H7", -5), ("H12", 8), ("H4", 8), ("K9", 8), ("M9", 8),
+@pytest.mark.parametrize("fit,d", [("H7", 600), ("H7", 0), ("H7", -5), ("H12", 8), ("H3", 8), ("g4", 8), ("K9", 8), ("M9", 8),
                                    ("R7", 8), ("e8", 8), ("J7", 8)])
 def test_outside_the_tables_is_a_gap(fit, d):
     with pytest.raises(ToleranceError) as err:
@@ -87,11 +89,9 @@ def test_malformed_fit(fit):
 
 
 def test_delta_is_the_grade_step():
-    """ISO 286-1 Table 3's Δ is IT(n) - IT(n-1) at every size step (IT4 for Δ5, outside the IT table here)."""
-    it4 = (3, 4, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20)
+    """ISO 286-1 Table 3's Δ is IT(n) - IT(n-1) at every size step (IT4 for Δ5)."""
     for grade, row in tab.DELTA.items():
-        below = it4 if grade == 5 else tab.IT[grade - 1]
-        assert row[1:] == tuple(a - b for a, b in zip(tab.IT[grade], below))[1:], grade
+        assert row[1:] == tuple(a - b for a, b in zip(tab.IT[grade], tab.IT[grade - 1]))[1:], grade
         assert row[0] == 0  # up to 3mm Δ is 0
 
 

@@ -2,7 +2,8 @@
 
 - ISO 2768-1, Table 1 (linear, classes f/m/c/v by nominal size range, mm) and Table 3 (angular, by the length of the
   angle's shorter leg, degrees). A dash in the standard (f over 2000mm, v from 0.5 to 3mm) is None.
-- ISO 286-1, Table 1: the standard tolerance grades IT5 to IT11 for nominal sizes up to 500mm, in µm.
+- ISO 286-1, Table 1: the standard tolerance grades IT4 to IT11 for nominal sizes up to 500mm, in µm (IT4 for the
+  classes whose deviations need no Δ: h, H, js, JS; a ground journal's h4).
 - ISO 286-1, Tables 2 and 3 (the fundamental deviations, as ISO 286-2 tabulates their classes): shafts f, g, h, k,
   m, n, p, r (js is ±IT/2) and holes F, G, H, K, M, N, P (JS is ±IT/2), in µm, with the Δ values of Table 3; shafts
   j5, j6 and j7, whose deviations ISO 286-2 tabulates outright (no rule from IT); r's ei by the intermediate size
@@ -26,7 +27,7 @@ ISO_2768_LINEAR = Source("ISO 2768-1:1989 General tolerances", "Table 1, permiss
 ISO_2768_ANGULAR = Source("ISO 2768-1:1989 General tolerances", "Table 3, permissible deviations of angular "
                           "dimensions", "standard", note="transcribed, cross-checked against hand-worked values")
 ISO_286_IT = Source("ISO 286-1:2010 Geometrical product specifications, ISO code system for tolerances on linear "
-                    "sizes", "Table 1, values of standard tolerance grades IT5 to IT11 up to 500mm", "standard",
+                    "sizes", "Table 1, values of standard tolerance grades IT4 to IT11 up to 500mm", "standard",
                     note="transcribed, cross-checked against hand-worked values and the isofits 1.0 package's tables")
 ISO_286_DEVIATIONS = Source("ISO 286-1:2010 Geometrical product specifications, ISO code system for tolerances on "
                             "linear sizes", "Table 2 (shafts' fundamental deviations), Table 3 (holes', with Δ); "
@@ -78,6 +79,7 @@ SIZE_RANGES = ((0.0, 3.0), (3.0, 6.0), (6.0, 10.0), (10.0, 18.0), (18.0, 30.0), 
                (80.0, 120.0), (120.0, 180.0), (180.0, 250.0), (250.0, 315.0), (315.0, 400.0), (400.0, 500.0))
 # ISO 286-1 Table 1, µm per size step
 IT = {
+    4: (3, 4, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20),  # IT5 less Table 3 Δ5 at each step above 3mm (a test checks)
     5: (4, 5, 6, 8, 9, 11, 13, 15, 18, 20, 23, 25, 27),
     6: (6, 8, 9, 11, 13, 16, 19, 22, 25, 29, 32, 36, 40),
     7: (10, 12, 15, 18, 21, 25, 30, 35, 40, 46, 52, 57, 63),
@@ -122,8 +124,10 @@ DELTA = {
 }
 # ISO 286-1 Table 3's special case: M6 over 250 up to 315mm has ES −9 µm (not −11)
 M6_250_315_ES = -9
-# The grades this catalog covers per letter (IT5-IT11; K and M only where Table 3 gives them with Δ, to IT8)
-GRADES = {**{c: tuple(range(5, 12)) for c in ("F", "G", "H", "JS", "N", "P", "f", "g", "h", "js", "k", "m", "n", "p")},
+# The grades this catalog covers per letter (IT5-IT11, IT4 for h, H, js, JS; K and M only where Table 3 gives them
+# with Δ, to IT8)
+GRADES = {**{c: tuple(range(5, 12)) for c in ("F", "G", "N", "P", "f", "g", "k", "m", "n", "p")},
+          **{c: tuple(range(4, 12)) for c in ("H", "JS", "h", "js")},
           "K": (5, 6, 7, 8), "M": (5, 6, 7, 8), "j": (5, 6, 7), "r": tuple(range(5, 12))}
 
 # ISO 492, normal class, µm: (over, up to) mm and the lower deviation (the upper is 0) of the inner ring's mean bore

@@ -79,4 +79,7 @@ def test_the_picker_channels_read_their_figures(result):
     assert found["the clamp closes before the fence moves"].measured == "11.4deg"
     assert found["the fence's drag hides under the clamp's hold"].measured == "4.1%"
     assert found["the fence's force (whatever the torque)"].measured == "0.27N"
+    assert found["each beam clamped by its own spring"].measured == "6.51 to 6.85N"
+    assert found["follower tips stay on their lands under the key's play"].passed
+    assert found["follower shoulders clear the flanks under the key's play"].passed
     assert all(found[n].passed for n in found if n.startswith(("tension", "beams clear", "brute force")))

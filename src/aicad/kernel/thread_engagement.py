@@ -20,7 +20,7 @@ own."""
 from aicad.core.relations import end_part
 from aicad.core.units import mm
 from aicad.diagnostics import WARNING, Diagnostic
-from aicad.kernel.overlaps import _common_path, measured_by_checks
+from aicad.kernel.overlaps import _common_path, _pair_under
 from aicad.kernel.related import of_kind
 from aicad.traits import has
 

@@ -504,8 +504,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
             overlap_checks, mates, flat = [], [], []
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
                                 store=store, level=level, above=above, overlap_checks=overlap_checks, mates=mates,
-                                flat=flat,
-                                fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **naming)
+                                flat=flat, fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **naming)
             diagnostics = thread_engagement.measured_by_mates(
                 overlaps.measured_by_checks(built, diagnostics, overlap_checks), mates)  # read by those checks
             for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)

@@ -35,6 +35,9 @@ def _problem(k) -> str | None:
         return f"relation kind {k.name!r}: explains_overlap, joined and takes_fit are True or False"
     if not isinstance(k.help, str) or not k.help:
         return f"relation kind {k.name!r}: help is one line on what it means"
+    if not (isinstance(k.verbs, tuple) and len(k.verbs) == 2 and all(isinstance(v, str) and v for v in k.verbs)):
+        return (f"relation kind {k.name!r}: verbs is how a build order's step says it goes on, for the part that goes "
+                f"in and for the one it goes on over (\"pressed into\", \"pressed onto\")")
     return None
 
 

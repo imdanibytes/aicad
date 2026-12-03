@@ -78,5 +78,5 @@ KIT = register(Kit(
     # W1: a cutter jointed at a Spindle's nut is held in its collet, its shank drawn inside the nose by design
     relation_kinds=(RelationKind("collet", "none", True, True, False,
                                  "a cutter held in a spindle's collet: its shank drawn inside the nose by design; "
-                                 "joined, clamped in"),),
+                                 "joined, clamped in", ("clamped in", "clamped round")),),
     relation_finders=("aicad.kits.cnc.kernel.collet_relations:find",)))

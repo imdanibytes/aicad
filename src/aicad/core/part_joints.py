@@ -7,6 +7,7 @@ import dataclasses
 from dataclasses import dataclass
 
 from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
+from aicad.core.directions import direction
 from aicad.core.features import Holes
 from aicad.core.graph import (
     MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance, ModelError, Ref,
@@ -427,39 +428,49 @@ def _joint_relations(assembly: "Part") -> list:
     return [j.relation for j in assembly._joints if j.kind is not None]
 
 
-def relate(a: object, b: object, kind: str, *, fit: object = None, play: object = None, keep: bool = False) -> None:
+def relate(a: object, b: object, kind: str, *, fit: object = None, along: object = None, play: object = None,
+           keep: bool = False) -> None:
     """One step of an assembly's `build()` (W1, relations spec §3): record what `a` and `b` are to each other, for
     every check that reads it, where they are placed by `.at()` or by their own sub-assemblies:
 
         relate(self.stud.thread, self.block.taps[2], "thread")       # a stud end in one tapped hole of four
         relate(self.pin, self.lever.bore, "press", fit="H7/p6")       # a dowel pressed into its bore
         relate(self.head.cover, self.head.body.top, "rests")          # at any depth below this assembly
+        relate(self.collet, self.stem, "rests", along="-y")           # it settled along -y: it lifts off along +y
 
     `a` and `b` are its ends: a part (a pattern instance, a part exported up to here), a feature of one
     (`self.block.taps`, a `Thread`), one instance of a pattern feature (`self.block.taps[2]`), a face ref, or a port;
     each on a part at any depth below this assembly (`aicad.core.relations.below`), the two on different parts.
     `kind` a registered kind (`aicad.core.relations.KINDS`: "rests", "turns", "slides", "press", "thread", "seal",
     "bonded", and any a kit adds); `fit` an ISO 286 class pair ("H7/p6"), a clearance or interference (a length), or a
-    reader's name ("bearing"), on a kind that takes one (not "rests", "seal", "bonded"). `play=` and `keep=` are
+    reader's name ("bearing"), on a kind that takes one (not "rests", "seal", "bonded"); `along` the way `a` settled
+    onto `b` (`"-z"`, or an `(x, y, z)`, in this assembly's axes), on a kind that lifts off ("rests"): a build order
+    takes `a` off against it first, and `b` along it. `play=` and `keep=` are
     reserved for the working-contact checks and refused until they read them. A joint can carry a relation itself:
     `joint(..., kind="press", fit="H7/p6")`. The relations an assembly recorded are its `Part.relations`.
 
     Refused (`bad-relation`): outside an assembly's build(); an unknown kind (naming the registered ones); an end that
     is no part, feature, face or port, or not below the assembly; both ends on one part; a fit on a kind that takes
-    none; `play=`, `keep=`; a pair already related as another kind, or the same ends related twice."""
+    none; `along=` on a kind that does not lift off, or not a direction; `play=`, `keep=`; a pair already related as
+    another kind, or the same ends related twice."""
     source = caller_source()
     assembly = _recording.get()
     if not isinstance(assembly, Assembly):
         raise ModelError("relate() is a step of an Assembly's build(), relating two of its parts: relate(self.pin, "
                          "self.lever.bore, \"press\")", path=None if assembly is None else assembly.path,
                          code="bad-relation", source=source)
-    check_relation(kind, fit, play, keep, how="relate()", path=assembly.path, source=source)
+    check_relation(kind, fit, play, keep, how="relate()", path=assembly.path, source=source, along=along)
+    if along is not None:
+        try:
+            along = direction(along, "relate() along=", source)
+        except ModelError as err:
+            raise ModelError(err.message, path=assembly.path, code="bad-relation", source=source) from None
     a, part_a = _relation_end(assembly, a, "relate()", source)
     b, part_b = _relation_end(assembly, b, "relate()", source)
     if part_a is part_b:
         raise ModelError(f"relate() relates two parts; both ends are on {part_a.path}", path=assembly.path,
                          code="bad-relation", source=source)
-    got = Relation(kind, a, b, fit=fit)
+    got = Relation(kind, a, b, fit=fit, along=along)
     object.__setattr__(got, "_source", source)
     _check_pair(assembly, got, "relate()", source)
     assembly._relations.append(got)

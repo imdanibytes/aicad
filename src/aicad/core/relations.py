@@ -30,7 +30,8 @@ class RelationKind:
     about the shared axis, sliding along it, lifting off against `along`, screwing along the axis); whether it explains
     an overlap of the pair (`explains_overlap`: a thread's radial band, a press fit's interference, a seal's squeeze);
     whether the pair is joined (`joined`: the build order takes them apart as one join); whether it takes a `fit`
-    (`takes_fit`); and one line of help."""
+    (`takes_fit`); one line of help; and, for a joined kind, how a build order's step says it goes on (`verbs`: the
+    words for the part that goes in, then for the part that goes on over it: "pressed into", "pressed onto")."""
 
     name: str
     free: str
@@ -38,6 +39,7 @@ class RelationKind:
     joined: bool
     takes_fit: bool
     help: str
+    verbs: tuple = ("joined to", "joined to")
 
 
 CORE = {k.name: k for k in (
@@ -49,13 +51,15 @@ CORE = {k.name: k for k in (
     RelationKind("slides", "slide", False, False, True,
                  "one slides along the other's axis (a rod in its bush, a piston in its bore)"),
     RelationKind("press", "none", True, True, True,
-                 "pressed together: the rounds' interference band is by design; joined, pressed on and off"),
+                 "pressed together: the rounds' interference band is by design; joined, pressed on and off",
+                 ("pressed into", "pressed onto")),
     RelationKind("thread", "screw", True, True, True,
-                 "screwed together: the thread's radial band over its engagement is by design; joined, screwed in"),
+                 "screwed together: the thread's radial band over its engagement is by design; joined, screwed in",
+                 ("screwed into", "screwed onto")),
     RelationKind("seal", "none", True, False, False,
                  "a seal between the two: its squeeze is by design, read by its gland"),
     RelationKind("bonded", "none", False, True, False,
-                 "glued or bonded: no overlap, a glue line; joined, glued"),
+                 "glued or bonded: no overlap, a glue line; joined, glued", ("glued to", "glued to")),
 )}
 
 KINDS: dict = dict(CORE)  # name -> RelationKind: the core's, then each registered kit's, in load order
@@ -164,16 +168,21 @@ def _bad(message: str, path, source) -> ModelError:
     return ModelError(message, path=path, code="bad-relation", source=source)
 
 
-def check_relation(kind: str, fit: object, play: object, keep: object, *, how: str, path, source) -> "RelationKind":
+def check_relation(kind: str, fit: object, play: object, keep: object, *, how: str, path, source,
+                   along: object = None) -> "RelationKind":
     """The refusals (`bad-relation`) a relation's kind and fields share, by `how` (`"relate()"`, `"joint()"`, ...):
-    an unknown kind, naming the registered ones; a `fit` on a kind that takes none; `play=` or `keep=`, which no check
-    reads yet. Returns the kind."""
+    an unknown kind, naming the registered ones; a `fit` on a kind that takes none; `along=` on a kind that does not
+    lift off (`free` "lift": `rests`); `play=` or `keep=`, which no check reads yet. Returns the kind."""
     found = KINDS.get(kind) if isinstance(kind, str) else None
     if found is None:
         raise _bad(f"{how} kind={value_text(kind)} is no relation kind; the kinds: {', '.join(KINDS)}", path, source)
     if fit is not None and not found.takes_fit:
         takes = ", ".join(k.name for k in KINDS.values() if k.takes_fit)
         raise _bad(f"{how} kind=\"{kind}\" takes no fit (a fit is between rounds: {takes}); drop fit=", path, source)
+    if along is not None and found.free != "lift":
+        lifts = ", ".join(k.name for k in KINDS.values() if k.free == "lift")
+        raise _bad(f"{how} kind=\"{kind}\" takes no along= (the way a part settled, which it lifts off against: "
+                   f"{lifts}); drop along=", path, source)
     if play is not None or keep is not False:
         field = "play=" if play is not None else "keep="
         raise _bad(f"{how} {field} is not read yet: the working-contact checks will read it; drop it", path, source)

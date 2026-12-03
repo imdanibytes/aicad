@@ -114,7 +114,8 @@ class Related:
     """One relation of a built tree, resolved: the `relation`; `a` and `b` its ends' parts and `node_a`, `node_b`
     their placed nodes; `thread` its `Engaged` (a thread relation's; None where the two are not on one axis);
     `rounds` its shared `Round`s (press, turns, slides); `contacts` its contact points, world, on the support (a
-    `rests()` relation's, `kernel.rests`; empty for a `relate()` one)."""
+    `rests()` relation's, `kernel.rests`; empty for a `relate()` one); `along` a declared relation's `along` in the
+    world (the unit way end a settled onto end b, turned by its recording assembly's placement), else None."""
 
     relation: Relation
     a: object
@@ -124,6 +125,7 @@ class Related:
     thread: Engaged | None = None
     rounds: tuple = ()
     contacts: tuple = ()
+    along: tuple | None = None
 
     @property
     def kind(self) -> str:
@@ -191,6 +193,19 @@ def between(built, a, b) -> list:
 def of_kind(built, kind: str) -> list:
     """`built`'s resolved relations of `kind`."""
     return [r for r in relations(built) if r.kind == kind]
+
+
+def of_units(node, a, b) -> list:
+    """`node`'s resolved relations between units `a` and `b` (placed children of `node`, or of its flat view: each
+    holding one end's part, at any depth), either way round, each as `(Related, flipped)`: `flipped` True where `a`
+    holds the relation's end b."""
+    out = []
+    for r in relations(node):
+        if _holds(a, r.a) and _holds(b, r.b):
+            out.append((r, False))
+        elif _holds(a, r.b) and _holds(b, r.a):
+            out.append((r, True))
+    return out
 
 
 def screwed(node, a, b) -> tuple | None:
@@ -475,7 +490,9 @@ class _Finder:
 
     # resolving -----------------------------------------------------------------------------------------------------
 
-    def resolved(self, rel: Relation, thread: Engaged | None = None) -> Related | None:
+    def resolved(self, rel: Relation, thread: Engaged | None = None, frame=None) -> Related | None:
+        """`rel` resolved on the tree, else None; `frame` the placed node of the assembly that recorded it (its
+        `along` is in that one's axes)."""
         pa, pb = end_part(rel.a), end_part(rel.b)
         na, nb = self.nodes.get(id(pa)), self.nodes.get(id(pb))
         if na is None or nb is None:
@@ -489,7 +506,8 @@ class _Finder:
         elif rel.kind == "rests":  # a `rests()` solve's contacts, kept by the assembly that solved it
             holder = self.nodes.get(id(vars(pa).get("_owner")))
             contacts = () if holder is None else contacts_of(holder, rel)
-        return Related(rel, pa, pb, na, nb, thread, rounds, contacts)
+        along = None if rel.along is None or frame is None else _direction(frame, rel.along)
+        return Related(rel, pa, pb, na, nb, thread, rounds, contacts, along)
 
     def made(self) -> tuple[list, list]:
         """`(declared, found)`: the relations the parts declare (`Part.relations`), and those found (§4.1) and the
@@ -498,7 +516,7 @@ class _Finder:
             declared: list = []
             for node in walk(self.built):
                 for rel in node.part.relations:
-                    got = self.resolved(rel)
+                    got = self.resolved(rel, frame=node)
                     if got is not None:
                         declared.append(got)
             pairs = {_pair(r) for r in declared}
@@ -588,4 +606,4 @@ def _finders() -> list:
     return [function(f) if isinstance(f, str) else f for kit in kits() for f in kit.relation_finders]
 
 
-__all__ = ["Engaged", "Related", "Round", "between", "of_kind", "relations", "resolve", "screwed"]
+__all__ = ["Engaged", "Related", "Round", "between", "of_kind", "of_units", "relations", "resolve", "screwed"]

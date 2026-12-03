@@ -661,6 +661,7 @@ class Graph:
         self._placed = None  # `measure.PlacedPairs` of the contacts read, made on first use
         self._joints = _joined(node)
         self._screws: list | None = None
+        self._related: dict | None = None  # W1: the relations between two children, by their sorted names
 
     @property
     def all_screws(self) -> list[ScrewConnection]:
@@ -738,6 +739,36 @@ class Graph:
         """Whether a `joint()` joins children `a` and `b`, whatever their link reads it as (faces that touch: a
         contact)."""
         return tuple(sorted((a, b))) in self._joints
+
+    def related(self, a: str, b: str) -> list:
+        """W1 (relations spec §5.4): the relations of the tree between children `a` and `b`
+        (`kernel.related.relations`, of the node as evaluated: each end's part one child or below it), each
+        `(Related, flipped)`, `flipped` True where `a` holds the relation's end b; read once per graph."""
+        if self._related is None:
+            from aicad.kernel.related import relations
+
+            self._related = {}
+            for r in relations(self.node.whole or self.node):
+                ka, kb = unit_of(self.node, r.a), unit_of(self.node, r.b)
+                if ka is None or kb is None or ka == kb or ka not in self.kids or kb not in self.kids:
+                    continue
+                key = tuple(sorted((ka, kb)))
+                self._related.setdefault(key, []).append((r, ka != key[0]))
+        key = tuple(sorted((a, b)))
+        got = self._related.get(key, ())
+        return list(got) if a == key[0] else [(r, not flipped) for r, flipped in got]
+
+    def related_to(self, a: str) -> list:
+        """The children related to child `a` (`related`), sorted."""
+        self.related(a, a)
+        return sorted({k[1] if k[0] == a else k[0] for k in self._related if a in k})
+
+    def joins(self, a: str, b: str) -> list:
+        """The relations between children `a` and `b` (`related`) of a joined kind (`RelationKind.joined`: pressed,
+        screwed, glued, a kit's): a build order's join, its step's verb from the kind."""
+        from aicad.core.relations import KINDS
+
+        return [(r, f) for r, f in self.related(a, b) if KINDS.get(r.kind) is not None and KINDS[r.kind].joined]
 
     def neighbours(self, a: str) -> list[str]:
         return [b for b in self.kids if b != a and self.link(a, b)]

@@ -49,6 +49,7 @@ in it), an unscoped allow every overlap at or below that assembly."""
 import math
 
 import numpy as np
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 
@@ -60,7 +61,9 @@ from aicad.core.features import Holes
 from aicad.core.graph import walk as _nodes
 from aicad.core.relations import KINDS, Relation, below, end_part
 from aicad.kernel.envelope import _tube
-from aicad.kernel.measure import PlacedPairs, _loose_box, _overlap, _volume
+from aicad.kernel.faces import volume_props
+from aicad.kernel.nondestructive import nd_common, non_destructive
+from aicad.kernel.measure import PlacedPairs, _loose_box, _overlap, _volume, declared_of
 from aicad.kernel.related import relations, resolve
 from aicad.kernel.member_body import seated_shape
 from aicad.traits import has
@@ -118,7 +121,7 @@ class _Related:
     def of(self, a, b) -> list:
         """The explaining relations between parts `a` and `b` (an end on either, or holding it), either way round."""
         if self._explaining is None:
-            self._explaining = [r for r in relations(self.built) if _explains(r.kind)]
+            self._explaining = explaining(relations(self.built))
         return [r for r in self._explaining if (_on(a, r.a) and _on(b, r.b)) or (_on(a, r.b) and _on(b, r.a))]
 
 
@@ -139,18 +142,10 @@ def _finding(built, a, b, shapes, related, more=()) -> "Diagnostic | float | Non
     got = _overlap(built, a, b, *shapes)
     if got.volume <= MIN_VOLUME:
         return got.volume
-    explaining = [*related.of(a.part, b.part), *more]
-    zones, told = [], []
-    for r in explaining:
-        make = ZONES.get(r.kind)
-        if make is None:  # a kind with no zone explains the whole overlap (a seal; a kit's: a peg, a wedge, a
-            if {id(r.a), id(r.b)} == {id(a.part), id(b.part)}:  # collet), of its own two parts only
-                return None
-            continue
-        made = make(r)
-        if made is not None:
-            zones += made
-            told.append(_told(r))
+    zones, told = zones_of([*related.of(a.part, b.part), *more], a.part, b.part)
+    if zones is None:
+        return None  # a kind with no zone explains the whole overlap of its own two parts (a seal; a kit's: a peg,
+        # a wedge, a collet)
     past = ""
     if zones:
         got = _overlap(built, a, b, *shapes, less=tuple(zones))
@@ -167,6 +162,76 @@ def _finding(built, a, b, shapes, related, more=()) -> "Diagnostic | float | Non
     return Diagnostic(WARNING, CODE, common, message, source=_source(built, a.part, b.part),
                       measured=_volume(got.volume), expected="0mm³", location=got.point,
                       flags=frozenset({a.part, b.part}))
+
+
+def zones_of(explaining, a, b) -> tuple:
+    """`(zones, told)`: what the explaining relations `explaining` (resolved, `kernel.related.Related`, each of a kind
+    that `explains_overlap`) explain of the overlap of parts `a` and `b`, as world solids (each kind's `ZONES`
+    maker's), and the words naming each relation that made one (`_told`); `(None, [])` where one of them explains the
+    whole: a kind with no zone here (a seal; a kit's: a peg, a wedge, a collet) whose two ends' parts are `a` and `b`
+    themselves (one relating what holds them explains nothing of theirs). The one reading the lint and the build
+    order's start overlap (`kernel.relation_ways`, #75) share."""
+    zones, told = [], []
+    for r in explaining:
+        make = ZONES.get(r.kind)
+        if make is None:
+            if {id(r.a), id(r.b)} == {id(a), id(b)}:
+                return None, []
+            continue
+        made = make(r)
+        if made is not None:
+            zones += made
+            told.append(_told(r))
+    return zones, told
+
+
+def explaining(relations) -> list:
+    """Those of `relations` (resolved) whose kind explains an overlap (`RelationKind.explains_overlap`)."""
+    return [r for r in relations if _explains(r.kind)]
+
+
+def allowed(a, b) -> bool:
+    """Whether an `allow("parts-overlap", ...)` accepts an overlap of parts `a` and `b` as it accepts the lint's
+    finding of the pair (`aicad._build._apply_allows`): an unscoped one in an assembly holding both, or a scoped one
+    (`on=`) in an assembly holding either whose `on` is, or holds, either part."""
+    from aicad.core.part_joints import allow_covers
+
+    for start in (a, b):
+        node = vars(start).get("_owner")
+        while node is not None:
+            if start is a and below(b, node) and CODE in getattr(node, "allows", {}):
+                return True
+            for x in getattr(node, "scoped_allows", ()):
+                if x.code == CODE and (allow_covers(x.on, a) or allow_covers(x.on, b)):
+                    return True
+            node = vars(node).get("_owner")
+    return False
+
+
+def accepted(built, a, b) -> bool:
+    """Whether an overlap of parts `a` and `b` is accepted as the lint's finding of the pair would be: the lint leaves
+    the pair to its own checks (`_exempt`: a seal squeezed in its gland, two gears in mesh, a weld bead, a belt or a
+    member on what it sits on), an `allow` covers it (`allowed`), or a `no_interference(..., allow=)` some assembly
+    of `built`'s tree declared in this run holds the pair (`kernel.measure.declared_of`: none outside a run)."""
+    if _exempt(built, a, b) or allowed(a, b):
+        return True
+    return any(d.allow is not None and _pair_under(a, b, d.a, d.b)
+               for node in _nodes(built) if node.children for d in declared_of(node, NoInterference))
+
+
+def left_past(sa, sb, zones) -> float:
+    """The volume (mm³) shapes `sa` and `sb` (world) share outside `zones` (world solids, `zones_of`); inf where a
+    boolean fails (it proves nothing explained)."""
+    op = nd_common(sa, sb)
+    if not op.IsDone():
+        return math.inf
+    shape = op.Shape()
+    if zones:
+        cut = non_destructive(BRepAlgoAPI_Cut(), (shape,), tuple(zones))
+        if not cut.IsDone():
+            return math.inf
+        shape = cut.Shape()
+    return max(volume_props(shape).Mass(), 0.0)
 
 
 def _ran_past(bounds, parts) -> str:

@@ -1113,7 +1113,7 @@ KIT = register(Kit(
     relation_kinds=(
         RelationKind("drawbored", "none", True, True, False,
                      "a drawbore peg driven through its tenon's offset hole: it pulls the tenon home, overlapping "
-                     "it by the offset by design; joined, driven in"),
+                     "it by the offset by design; joined, driven in", ("driven through", "pegged with")),
         RelationKind("wedged", "none", True, True, False,
                      "a wedge driven into its tenon's kerf: it spreads the tenon, overlapping it by design; joined, "
-                     "driven in"))))
+                     "driven in", ("driven into", "wedged with")))))

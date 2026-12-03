@@ -180,8 +180,9 @@ class IntakeManifold(Part):
                       *(getattr(self, f"post_{k + 1}").end for k in range(len(POST_X))))
         n = range(1, len(CYL_X) + 1)
         self.allow("cast-inside-corner", on=[getattr(self, f"tunnel_wall_{i}") for i in n],
-                   with_=[self.flange, *(getattr(self, f"{k}_{i}") for k in ("block", "boss") for i in n)],
-                   reason="the tunnels' walls where they meet their blocks' tops (at a shallow angle), the flange's "
+                   with_=[self.flange, *(getattr(self, f"{k}_{i}") for k in ("block", "block_root", "boss") for i in n)],
+                   reason="the tunnels' walls where they meet their blocks' tops (at a shallow angle) and the blocks' "
+                   "rolled roots on the flange, the flange's "
                    "top and the bosses' feet: blended by the pattern maker; aicad's Fillet fails on these edges (3mm: "
                    "1.29mm and 0.49mm work, issue I4)")
         self.allow("cast-inside-corner", on=[getattr(self, f"{k}_{i}") for k in ("chamber", "tunnel") for i in n],

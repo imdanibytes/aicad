@@ -4,8 +4,10 @@
 
 Every part's axis is its own z. A ring, a seal or a shim lies from z = 0 up by its thickness (ports `bottom`, n -z, and
 `top`, n +z). A screw-in part (a plug, a breather) has its seat at z = 0: its thread runs along +z into its tapped
-hole, its collar or cap along -z (port `seat`, n -z). The thread is drawn at the tap drill's diameter (d - P), the
-size a cosmetic tapped hole is cut at, so it sits in its hole touching and not overlapping.
+hole, its collar or cap along -z (port `seat`, n -z). It has the trait `threaded` (`thread_spec()`, `thread_span()`,
+as a `Screw`; `thread_least()`, its own least engagement), its thread drawn at its major diameter: in a tapped hole
+of its thread it is a found thread relation (`kernel.related`), whose zone explains its overlap with the hole's wall,
+and `thread-engagement` reads how much it engages.
 
 A seal's outside is read against its bore and its bore against the journal it runs on by `mech.fits_ok` (the bore H8,
 the journal h11: `aicad.kits.mech.kernel.fits_measured`). Pure Python."""
@@ -19,6 +21,7 @@ from aicad.errors import caller_source
 from aicad.parts.data import PartError, _plain
 from aicad.parts.gearbox_data import (BreatherSpec, CirclipSpec, LipSealSpec, ScrewPlugSpec, SealingRingSpec, ShimSpec,
                                       breather, circlip, lip_seal, screw_plug, sealing_ring, shim)
+from aicad.thread import metric
 
 
 class _Bought(Part):
@@ -135,11 +138,32 @@ class SealingRing(_Bought):
 
 
 def _thread_body(spec, length):
-    """A screw-in part's thread from its seat (z = 0) along +z, at the tap drill's diameter (the module docstring)."""
-    return Cylinder((_plain(spec.d) - _plain(spec.pitch)) / 2, length)
+    """A screw-in part's thread from its seat (z = 0) along +z, at its major diameter (the module docstring)."""
+    return Cylinder(_plain(spec.d) / 2, length)
 
 
-class ScrewPlug(_Bought):
+class _ScrewIn(_Bought):
+    """A screw-in part (a plug, a breather): its thread, unmodelled, `spec.i` along +z from its seat."""
+
+    modelled = False  # drawn at its major diameter, its thread the drawing's
+    traits = frozenset({"threaded"})  # `aicad.traits`: in a tapped hole of its thread, a thread relation
+
+    def thread_spec(self):
+        """Its thread (`ThreadSpec`): its spec's metric fine thread (`M16x1.5`)."""
+        return metric(self.spec.thread)
+
+    def thread_span(self) -> tuple[float, float]:
+        """Where its thread runs along its own z (mm): from its seat to its end, `i`."""
+        return 0.0, float(self.spec.i.value)
+
+    def thread_least(self) -> float:
+        """The least of its thread a tapped hole engages (mm, `thread-engagement`'s, in place of a bolt's 1·d): it
+        carries no load but its seal's, so its whole thread less a two-pitch run-in under its seat (where a sealing
+        ring under its collar stands it off the face)."""
+        return float(self.spec.i.value - 2 * self.spec.pitch.value)
+
+
+class ScrewPlug(_ScrewIn):
     """A screw plug with collar DIN 908 (`ScrewPlug("DIN 908 M16x1.5")`): its collar's bearing face at z = 0 (port
     `seat`, n -z), the thread `i` along +z, the collar `dk` x `k` below, its hexagon socket `s` in the collar's end.
     Its sealing ring (`spec.ring`, a `SealingRing`) goes under the collar: `sealing_ring(spec.ring)`."""
@@ -167,7 +191,7 @@ class ScrewPlug(_Bought):
         self.port("axis", self.axis_frame)
 
 
-class Breather(_Bought):
+class Breather(_ScrewIn):
     """A breather cap (`Breather("GN 552.1-31-M16x1.5-100")`, Ganter's): its seat at z = 0 (port `seat`, n -z), the
     thread `i` along +z into its tapped hole, the cap `cap_d` x `cap_h` below. Plastic; its seal comes with it."""
 

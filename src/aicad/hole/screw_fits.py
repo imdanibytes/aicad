@@ -53,7 +53,8 @@ def screw_fits(screw, length: Quantity, *, through, into, load=None, shear=None,
     `hole.tapped` `Holes` of another (M6a spec §4), or a `hole.nut_trap` (D1), or several parts' holes of one kind
     (a list of Holes, `into=[n.thread for n in self.nuts]`, or a part pattern, `into=self.nuts`, each part's
     one such Holes; a hole-pattern port, a T-nut's `screws`, is its Holes): each through hole is coaxial with its
-    nearest into hole within 0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length
+    nearest into hole within 0.2mm, in the assembly's pose (into holes no through hole lies over are left: a plate
+    screwed to one of a pattern's taps; a through hole with no coaxial into hole fails, naming it); the screw engages at least the minimum (an insert's length
     less 1mm, a pilot's 2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a
     blind hole. A failure names the stock length that fits every pair. Both holes are for the screw's diameter (a
     maker's stated hole, `hole.clearance(M6, d=6.6*mm)` on a bought part, any screw thinner than it whose head is

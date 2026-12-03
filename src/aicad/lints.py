@@ -240,6 +240,19 @@ _core(LintInfo(
 
 
 _core(LintInfo(
+    "thread-engagement", "warning", None,
+    "every thread relation of the build, declared or found (a screw, a plug, a spark plug, a stud's end, any part "
+    "with a thread, coaxial in a tapped hole or a nut of its thread): in a tapped hole the engaged length at least "
+    "1·d (Nord-Lock's least in steel, as screw_fits'), or the whole tapped thread where it is shorter; in a blind "
+    "tapped hole the threaded end not running past the hole's thread (bottoming out on its floor or in the drill "
+    "below a thread_length); in a nut its whole thread engaged and the screw's end a pitch past its far face (a cap "
+    "nut's only the first); a pair a threads_mate measures is left to it",
+    "run the thread deeper (a longer screw, the part seated further in) or tap the hole deeper; a thread that "
+    "bottoms out shorter, or the hole drilled and tapped deeper; or allow('thread-engagement', on=self.x, "
+    "reason=...) in the assembly holding them"))
+
+
+_core(LintInfo(
     "load-path", "info", None,
     "a FlangeNut (the mech kit's) jointed by its flange port whose flange face looks down (its n within 45deg of the "
     "assembly's -z): the part it carries hangs from the nut's screws in tension",

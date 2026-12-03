@@ -53,7 +53,7 @@ from aicad import skills as _skills
 from aicad.colour import check_colours
 from aicad import verdicts
 from aicad.guides import matching, pointers
-from aicad.kernel import overlaps
+from aicad.kernel import overlaps, thread_engagement
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
@@ -501,11 +501,12 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     try:
         with span("build.checks"):
             naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
-            overlap_checks, flat = [], []
+            overlap_checks, mates, flat = [], [], []
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
-                                store=store, level=level, above=above, overlap_checks=overlap_checks, flat=flat,
+                                store=store, level=level, above=above, overlap_checks=overlap_checks, mates=mates, flat=flat,
                                 fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **naming)
             diagnostics = overlaps.measured_by_checks(built, diagnostics, overlap_checks)  # read by those checks
+            diagnostics = thread_engagement.measured_by_mates(diagnostics, mates)  # a threads_mate's engagement
             for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
                 diagnostics = after(diagnostics, flat)
     except Exception as err:
@@ -1311,7 +1312,7 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     if info is not None and info.either:
         # its flags meet (a corner between two features: a wear bar's root in its groove): the one allowed is left
         return any(allow_covers(on, f) for f in flags)
-    if code == "parts-overlap" and isinstance(on, Part):
+    if code in ("parts-overlap", "thread-engagement") and isinstance(on, Part):
         # its flags are the two parts: a child holding either covers it, as load-unstated's ends
         return any(allow_covers(on, f) for f in flags)
     if code == "port-obstructed" and isinstance(on, Ref):

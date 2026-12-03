@@ -61,8 +61,10 @@ class Engaged:
     """A thread relation's placed thread: `point` (world) on the axis at the tapped end's mouth, the unit `axis` into
     it, the `spec` (`ThreadSpec`), the engaged span `start`..`end` along the axis from `point` (mm), the tapped end's
     length `tapped` (mm, inf where unknown), the tapped `hole` (`(Holes, its pattern index or None, its number in
-    at)`, None for a plain nut), the `threaded` end (a `threaded` part, a `Thread` feature) and whether its thread is
-    `modelled` (a true helix: a lead screw unscrews along its axis, `kernel.states.guides`)."""
+    at)`, None for a plain nut), the `threaded` end (a `threaded` part, a `Thread` feature), whether its thread is
+    `modelled` (a true helix: a lead screw unscrews along its axis, `kernel.states.guides`), and `reach`, how far along
+    the axis from `point` the threaded end's thread runs (its far end, mm: past `tapped` it bottoms out in a blind
+    hole, and stands out of a nut's far face)."""
 
     point: tuple
     axis: tuple
@@ -73,6 +75,7 @@ class Engaged:
     hole: tuple | None
     threaded: object
     modelled: bool
+    reach: float
 
     @property
     def length(self) -> float:
@@ -357,7 +360,7 @@ class _Finder:
         lo, hi = max(s0, 0.0), min(s1, length)
         if least is not None and hi - lo <= least:
             return None
-        return Engaged(f.point, f.axis, f.spec, lo, max(hi, lo), length, f.hole, m.end, m.modelled)
+        return Engaged(f.point, f.axis, f.spec, lo, max(hi, lo), length, f.hole, m.end, m.modelled, s1)
 
     def found_threads(self) -> list:
         """The found thread relations (§4.1), each `(Relation, Engaged, threaded _End, tapped _End)`."""

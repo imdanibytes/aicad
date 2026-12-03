@@ -91,6 +91,9 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips")
 _CORE_TAIL = (  # two parts sharing volume as built, made or bought (`kernel.overlaps`)
              "parts-overlap",
+             # W1: a thread relation engaged short, bottoming out, or short of a pitch past its nut
+             # (`kernel.thread_engagement`)
+             "thread-engagement",
              # F1: the fab pack's screw lengths (`kernel.fab_screws`): a warning where no stock length fits (a GAP),
              # an info where the derived length is short of its target or a declared one differs
              "fab-screw-length",
@@ -155,7 +158,7 @@ def core_codes() -> frozenset:
 _SCOPABLE_HEAD = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
                   "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void")
 _SCOPABLE_TAIL = (  # parts-overlap, by either part (on= a child holding it)
-                  "parts-overlap",
+                  "parts-overlap", "thread-engagement",
                   # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
                   "short-engagement",
                   # cables_ok's current warning, by the cable it flags (allow on= that cable)

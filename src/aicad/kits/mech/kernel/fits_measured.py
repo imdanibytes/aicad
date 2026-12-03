@@ -14,7 +14,14 @@ its own (one that does reads its own). A pair is read where the shaft has a clas
 is in it: a classed shaft in an unclassed bore is a finding, as is a bearing's ring on a diameter with no declared
 fit (an outer ring in a machined bore with no class among them; a printed part's bore, which takes no class, is not).
 A catalogue part's implicit class counts as declared: a dowel pin's m6 or h8 (`DowelPinSpec.fit`). Pure reading: the model's
-nominal sizes are not used, only the classes at the shared nominal diameter."""
+nominal sizes are not used, only the classes at the shared nominal diameter.
+
+Relations (W1, relations spec §5.3, #40): a pair of rounds a relation of the two parts covers (one of its shared
+rounds, `kernel.related`) is read by that relation's `fit`: `fit="bearing"` (the mech kit's finder: a journal in a
+`BearingShell`'s bore) leaves it to the bearing (`mech.PlainBearing` judges its clearance); an ISO 286 class pair
+(`relate(pin, bore, "press", fit="H7/p6")`) judges it in place of the parts' `Part.fit` marks, against the kind its
+relation asks (`RELATION_ASKS`: a press a transition or interference fit, a turn or a slide a clearance one), and
+where a mark disagrees with it the finding names both. Any other fit (a length) leaves the marks to judge."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -28,8 +35,12 @@ from aicad.checks import FAIL, PASS
 from aicad.core.iso286 import ToleranceError, limits, num, signed
 from aicad.kernel.connections import PARALLEL, TOUCH, _leaves, graph
 from aicad.kits.mech import fits as F
+from aicad.kernel.related import ROUND_KINDS, ROUND_TOL, relations
 from aicad.kernel.common import xyz_array as _vec
 from aicad.core.part_fields import optional
+
+
+RELATION_ASKS = {"press": ("transition", "interference"), "turns": ("clearance",), "slides": ("clearance",)}
 
 
 @dataclass
@@ -329,12 +340,62 @@ def _journal(shaft: _Round, bore: _Round, d: float, point) -> _Read:
                      f"finish (Ra 0.2-0.8µm) and hardness (45-60 HRC) are the drawing's, not checked", point)
 
 
-def _pairs(node, profile, seen=None, cache=None, prefix="", own=None) -> list[_Read]:
+def _fitted(node) -> dict:
+    """The relations of `node`'s tree with a `fit` between rounds (`ROUND_KINDS`), by their two parts' ids."""
+    out: dict = {}
+    for r in relations(node):
+        if r.kind in ROUND_KINDS and r.relation.fit is not None:
+            out.setdefault(frozenset((id(r.a), id(r.b))), []).append(r)
+    return out
+
+
+def _covering(fitted: dict, shaft: _Round, bore: _Round):
+    """The relation of `fitted` between the shaft's and the bore's parts that covers their round (one of its shared
+    rounds on their axis, of their radius), else None."""
+    for r in fitted.get(frozenset((id(shaft.leaf.part), id(bore.leaf.part))), ()):
+        if not r.rounds:
+            return r
+        for c in r.rounds:
+            axis, o = np.asarray(c.axis), np.asarray(c.point)
+            v = shaft.o - o
+            on_axis = np.linalg.norm(v - (v @ axis) * axis) <= ROUND_TOL
+            if abs(float(axis @ shaft.axis)) >= PARALLEL and on_axis and \
+                    min(abs(c.ra - shaft.r), abs(c.rb - shaft.r)) <= ROUND_TOL:
+                return r
+    return None
+
+
+def _stated(rel, shaft: _Round, bore: _Round, point) -> _Read | None:
+    """`shaft` in `bore` judged by `rel`'s stated class pair (`"H7/p6"`) against the kind its relation asks; a
+    `Part.fit` mark on either that is not the relation's class fails, naming both. None for a fit that is no class
+    pair (a length), or a bearing's ring or a seal on either side: the marks judge it."""
+    fit = rel.relation.fit
+    if not (isinstance(fit, str) and fit.count("/") == 1) or shaft.ring or bore.ring:
+        return None
+    hole_cls, shaft_cls = (c.strip() for c in fit.split("/"))
+    d = round(2 * (shaft.r + bore.r) / 2, 3)
+    said = f"the {rel.kind} relation's fit {fit}"
+    clashes = [f"{x.what} is marked {x.cls}" for x, cls in ((shaft, shaft_cls), (bore, hole_cls))
+               if x.declared and x.cls is not None and x.cls != cls]
+    if clashes:
+        return _Read(False, f"{shaft.what} in {bore.what}: {said} disagrees with its part's mark: "
+                            f"{' and '.join(clashes)}; state the fit once: drop the mark (self.fit) or the relation's "
+                            f"fit=, or make them one class", point)
+    got = F.pair(limits(hole_cls, d), limits(shaft_cls, d))
+    wanted = RELATION_ASKS.get(rel.kind, F.KINDS)
+    verdict = "" if got.kind in wanted else f", not {F.needs_text(wanted)}"
+    return _Read(got.kind in wanted, f"{shaft.what} ⌀{num(d, 3)} {F.limits_text(shaft_cls, d)} in {bore.what} "
+                                     f"{F.limits_text(hole_cls, d)}: {got.text()}{verdict}; {said}", point, got.kind)
+
+
+def _pairs(node, profile, seen=None, cache=None, prefix="", own=None, fitted=None, left=None) -> list[_Read]:
     """Each pair of rounds of two of `node`'s children (their descendants' rounds among them), then, the same way,
     of the children of each sub-assembly below it that yields no `fits_ok` of its own (one that does reads them, and
-    its path goes in `own`)."""
+    its path goes in `own`). A pair a relation with a fit covers is read by it (`_covering`, `_stated`): a bearing's
+    is left to it, named in `left`."""
     seen = {} if seen is None else seen
     cache = {} if cache is None else cache
+    fitted = _fitted(node) if fitted is None else fitted
     g = graph(node)
 
     def rounds_of(name, kid):
@@ -360,8 +421,15 @@ def _pairs(node, profile, seen=None, cache=None, prefix="", own=None) -> list[_R
                     key = (id(shaft.leaf), _key(shaft.target), id(bore.leaf), _key(bore.target))
                     if key in seen:
                         continue
+                    rel = _covering(fitted, shaft, bore)
+                    if rel is not None and rel.relation.fit == "bearing":  # the bearing's to judge (#40)
+                        seen[key] = None
+                        if left is not None:
+                            left.append(f"{shaft.what} in {bore.what}")
+                        continue
                     try:
-                        got = _read(shaft, bore, point, profile)
+                        got = _stated(rel, shaft, bore, point) if rel is not None else None
+                        got = got if got is not None else _read(shaft, bore, point, profile)
                     except ToleranceError as err:
                         got = _Read(False, f"{shaft.what} in {bore.what}: {err.message}", point)
                     seen[key] = got
@@ -371,7 +439,7 @@ def _pairs(node, profile, seen=None, cache=None, prefix="", own=None) -> list[_R
                 if own is not None:
                     own.append(prefix + name)
             else:
-                _pairs(kid, profile, seen, cache, f"{prefix}{name}.", own)
+                _pairs(kid, profile, seen, cache, f"{prefix}{name}.", own, fitted, left)
     return [r for r in seen.values() if r is not None]
 
 
@@ -380,10 +448,13 @@ def run_fits_ok(node, decl, call):
     from aicad.kernel.measure import _result
 
     own: list = []
-    reads = _pairs(node, call.profile, own=own)
-    if not reads and own:
-        return _result(node, decl, PASS, f"{decl.label}: no fit pairs two of its children; "
-                                         f"{', '.join(own)} read{'s' if len(own) == 1 else ''} its own (fits_ok)",
+    left: list = []  # the pairs a bearing relation covers, its own checks' (#40)
+    reads = _pairs(node, call.profile, own=own, left=left)
+    bearings = (f"; {len(left)} round{'s' if len(left) != 1 else ''} in {'their' if len(left) != 1 else 'its'} "
+                f"bearing left to it (mech.PlainBearing): {', '.join(left)}") if left else ""
+    if not reads and (own or left):
+        owns = (f"; {', '.join(own)} read{'s' if len(own) == 1 else ''} its own (fits_ok)") if own else ""
+        return _result(node, decl, PASS, f"{decl.label}: no fit pairs two of its children{owns}{bearings}",
                        "0 of 0 fits as asked", "0 of 0")
     if not reads:
         return _result(node, decl, FAIL, f"{decl.label}: no declared fit and no bearing's ring touches a round of "
@@ -400,5 +471,5 @@ def run_fits_ok(node, decl, call):
                                          f"pair asks for: " + "; ".join(r.text for r in bad),
                        measured, f"{len(reads)} of {len(reads)}", location=bad[0].point)
     return _result(node, decl, PASS, f"{decl.label}: {len(reads)} fits read ({tally}), each the kind its pair asks "
-                                     f"for: " + "; ".join(r.text for r in reads), measured,
+                                     f"for: " + "; ".join(r.text for r in reads) + bearings, measured,
                    f"{len(reads)} of {len(reads)}")

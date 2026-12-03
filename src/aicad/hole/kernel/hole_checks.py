@@ -580,8 +580,10 @@ def _off(t_hole: tuple, i_point: tuple, slot) -> float:
 
 
 def _paired(through: list, into: list, slots: list | None = None) -> list:
-    """Each through hole with its nearest into hole, one to one (Decision 17); a slotted through hole's `slots` (W3
-    `slot_world`, one per through hole) take any into hole along their free length as on the axis."""
+    """Each through hole with its nearest into hole, one to one (Decision 17), the nearest pairs taken first; a slotted
+    through hole's `slots` (W3 `slot_world`, one per through hole) take any into hole along their free length as on the
+    axis. Into holes left over have no screw (a plate over one of a pattern's taps, #64.5); a through hole left over
+    pairs with None."""
     slots = slots or [None] * len(through)
     found = sorted((_off((tp, td), ip, slots[i]), i, j) for i, (tp, td, _) in enumerate(through)
                    for j, (ip, _, _) in enumerate(into))
@@ -590,7 +592,20 @@ def _paired(through: list, into: list, slots: list | None = None) -> list:
         if i not in taken_t and j not in taken_i:
             taken_t.add(i), taken_i.add(j)
             pairs[i] = j
-    return [(through[i], into[pairs[i]]) for i in range(len(through))]
+    return [(through[i], into[pairs[i]] if i in pairs else None) for i in range(len(through))]
+
+
+def _unpaired(through: list, into: list, slots: list | None) -> tuple | None:
+    """The first through hole `_paired` leaves with no coaxial into hole (none left, or its pair off its axis by more
+    than `COAXIAL`), as `(the through hole, (how far off, the nearest into hole's axis) or None)`; None when each
+    has one."""
+    slots = slots or [None] * len(through)
+    for i, (t_hole, i_hole) in enumerate(_paired(through, into, slots)):
+        if i_hole is not None and _off(t_hole[:2], i_hole[0], slots[i]) <= COAXIAL + 1e-9:
+            continue
+        near = min(((_off(t_hole[:2], ip, slots[i]), ia) for ip, _, ia in into), key=lambda x: x[0], default=None)
+        return t_hole, near
+    return None
 
 
 def _slots(t_built: Built, through, t_holes: list) -> list | None:
@@ -719,11 +734,16 @@ def _screw_fits(node: Built, decl, profile) -> HoleOutcome:
             i_holes.append((point, direction, IntoAxis(a.index, a.number, a.point, a.direction, a.u, a.v, holes,
                                                        i_built)))
     t_holes = [_world(t_built, a) for a in hole_axes(t_built, through)]
-    if len(t_holes) != len(i_holes):
-        return HoleOutcome(FAIL, f"{_count(len(t_holes), 'through hole')} ({through.path}) and "
-                             f"{_count(len(i_holes), 'into hole')} ({group_path(decl.into)}): each screw needs one "
-                             f"of each" + ADDRESSING,
-                       None, None, None)
+    if len(t_holes) != len(i_holes):  # (#64.5) each through hole pairs with its coaxial into hole, the rest are left
+        alone = _unpaired(t_holes, i_holes, _slots(t_built, through, t_holes))
+        if alone is not None:
+            (tp, _, ta), near = alone
+            nearest = "" if near is None else (f"; the nearest, {near[1].name()}, lies {near[0]:.2f}mm off its axis "
+                                               f"(at most {COAXIAL:g}mm)")
+            return HoleOutcome(FAIL, f"{ta.name(through)} has no into hole on its axis among the "
+                                     f"{_count(len(i_holes), 'into hole')} of {group_path(decl.into)}: a screw there "
+                                     f"has nothing to go into{nearest}; move {t_built.part.path} or the hole over one, "
+                                     f"or leave the hole out", None, None, tp)
     if into.spec.purpose == "nut_trap":
         return _nut_fits(node, decl, t_holes, i_holes, t_built, profile)
     bear = bearing_depth(through.spec, decl.screw)

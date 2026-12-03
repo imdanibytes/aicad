@@ -126,6 +126,20 @@ class Placed(Nested):
     place_all = True
 
 
+class Lifted(Nested):
+    """The piston set stood 30mm along the plane's normal (an engine's cylinders along its crank): still where the
+    solve stands it."""
+
+    def build(self):
+        self.bed = Bar(length=(R + L + 60) * mm)
+        self.crank = Bar(length=R * mm, z0=6 * mm)
+        self.set = PistonSet(piston_z=18 * mm)
+        self.set.at(SET[0] * mm, SET[1] * mm, 30 * mm, turn=SET[2] * deg)
+        self.lk = self.linkage(self.set.rod, self.set.piston)
+        self.crank.at(0 * mm, 0 * mm, 0 * mm)
+        self.port("crank_motion", self.lk)
+
+
 def _sweep(result, name="turns(crank)"):
     return next(c for c in result.checks if c.name == name)
 
@@ -168,6 +182,12 @@ def test_a_misplaced_nested_link_is_refused():
     assert not sweep.passed and sweep.code == "linkage-pose"
     assert "misplaced.set.piston is inside misplaced.set, whose build() places it 0.5mm and 0deg from" in sweep.message
     assert "PistonSet.build() with self.piston.at(-5 * mm, -170 * mm, 0 * mm, turn=-90 * deg)" in sweep.message
+
+
+def test_a_nested_link_stands_anywhere_along_the_planes_normal():
+    sweep = _sweep(build(Lifted()))
+    assert sweep.passed, sweep.message
+    Lifted().record().lk.to(90 * deg)  # no linkage-pose
 
 
 def test_a_misplaced_link_is_refused_where_the_motion_is_used():

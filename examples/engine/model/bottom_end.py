@@ -74,7 +74,7 @@ def bottom_end_checks(engine):
                          f"height {COMP_H:g} + the crown's drop)")
     if abs(engine.crank_angle.value % 360) < 1e-9:
         for i in (0, 3):  # 1 and 4 at TDC at crank 0 (and 360)
-            yield gap(engine.pistons[i].crown, block.deck, at_least=(CROWN_DROP - 0.05) * mm,
+            yield gap(engine.cylinders[i].crown, block.deck, at_least=(CROWN_DROP - 0.05) * mm,
                       at_most=(CROWN_DROP + 0.05) * mm, name=f"piston {i + 1}'s crown at TDC under the deck")
     # --- motion: the four strokes are swept with the cam drives timed to the crank, one sweep (model/top_end.py) ---
     yield mech.fits_ok(engine)  # the floating pins in the rods' small ends (h5 in F7)

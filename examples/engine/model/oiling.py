@@ -96,8 +96,8 @@ def shut(engine) -> dict:
     the shut valve's face on its seat is a seal the chambers must see). So the circuits are read with every valve
     shut, whatever the crank's angle."""
     out = {}
-    for side, sets, cams in ((1, engine.intake_valves, engine.intake_cams),
-                             (-1, engine.exhaust_valves, engine.exhaust_cams)):
+    for side, sets, cams in ((1, engine.head.intake_valves, engine.intake_cams),
+                             (-1, engine.head.exhaust_valves, engine.exhaust_cams)):
         _, (uy, uz) = valve_line(side)
         for j, train in enumerate(sets):
             s = cams.travel(j) + SEAT_PUSH

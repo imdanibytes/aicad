@@ -1,6 +1,6 @@
-"""The valvetrain's sub-assemblies. Its camshafts and its follower trains are the engine's own children (a
-`mech.CamDrive` turns a shaft and lifts followers that are direct children of one assembly, the linkage's: the
-engine's, `parts/engine.py`); what stands still round them is `ValveSprings`.
+"""The valvetrain's sub-assemblies. Its camshafts are the engine's own children and its follower trains the head's
+(`model/head/assembly.py`, each stood on its lobe at the crank's angle); the engine's `mech.CamDrive`s turn the shafts
+and lift the trains at that depth (`parts/engine.py`); what stands still round them is `ValveSprings`.
 
 - `ValveSet` (`IntakeValveSet`, `ExhaustValveSet`): one valve's follower train, all that the cam lifts: the bucket
   (its shim in its crown), the valve, the retainer and its two collets. In the drive's follower axes: its origin on

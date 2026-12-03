@@ -35,9 +35,10 @@ past a turn, (0, 720deg) or (-360deg, 360deg): an engine's crank through its fou
 in that assembly's axes, and its links are parts at any depth below it (a rod and its piston in one sub-assembly, the
 crank beside it; else `bad-linkage`). A link inside a sub-assembly is placed by that sub-assembly's build(), where the
 solve stands it at `at` (`pose()`, `world()`): `place()` refuses a linkage with one, and when the linkage is first used
-(a sweep, a pose, an animation) each nested link is checked to stand there within 1e-6mm and 1e-6deg (`linkage-pose`,
-naming the link, how far off it stands and the `.at()` that places it in its own sub-assembly's axes). It exports as
-a motion port of its frame (`self.port("cycle", lk)`), each link as the child holding it.
+(a sweep, a pose, an animation) each nested link is checked to stand there, anywhere along the plane's normal (an
+engine's cylinders along its crank), within 1e-6mm and 1e-6deg (`linkage-pose`, naming the link, how far off it
+stands and the `.at()` that places it in its own sub-assembly's axes). It exports as a motion port of its frame
+(`self.port("cycle", lk)`), each link as the child holding it.
 
 **Nested.** A linkage grounded on a link another linkage moves (a desk lamp's upper arm on the elbow block its lower
 arm carries): place the outer one first; the inner one's `place()` leaves its ground where it stands and places its
@@ -80,7 +81,7 @@ from aicad.core.relations import below, holder_child
 from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
-from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, still_making
+from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, stands, still_making
 from aicad.kits.mech.slide import Exported, expand
 
 CLOSE = 0.05  # mm: the pins meet at drive 0 within this (the frames as typed)
@@ -716,7 +717,12 @@ class Linkage(Exported):
         for link in self.links:
             u, v, f = poses[id(link)]
             for part in nested(frame, _link_parts(link)):
-                check_placed(self, part, frame_at(self.world(u, v), self.u, self.v, self.n, f), "link", self.source)
+                origin = self.world(u, v)
+                got, _ = stands(frame, part)
+                if got is not None:  # a link may stand anywhere along the plane's normal (an engine's cylinders)
+                    lift = sum((g - o) * n for g, o, n in zip(got[0], origin, self.n))
+                    origin = tuple(o + lift * n for o, n in zip(origin, self.n))
+                check_placed(self, part, frame_at(origin, self.u, self.v, self.n, f), "link", self.source)
         return True
 
     def planar(self, link, angle) -> Planar:

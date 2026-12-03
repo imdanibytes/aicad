@@ -507,3 +507,18 @@ def test_a_placed_turned_axis_judges_its_spans_in_its_own_axes():
     result = build(Outer())
     spans = next(c for c in result.checks if c.name.endswith(": spans"))
     assert spans.status == "pass" and spans.warns is None, spans.message
+
+
+def test_a_belt_rule_s_allow_hint_names_the_belt_from_its_declaring_part():
+    """The hint's `on=` is the belt's path below the part that declared the rule (`self.x.belt` for a child's belt),
+    `<the belt>` where that part is not above it (the review's minor: `self.{belt.name}` misnamed a belt that is not
+    a direct attribute)."""
+    from types import SimpleNamespace
+
+    from aicad.kits.mech.kernel.belt_measured import _on
+
+    belt = SimpleNamespace(path="rig.x.belt", name="belt")
+    assert _on(belt, SimpleNamespace(path="rig")) == "self.x.belt"
+    assert _on(belt, SimpleNamespace(path="rig.x")) == "self.belt"
+    assert _on(belt, SimpleNamespace(path="rig.xx")) == "<the belt>"
+    assert _on(belt, None) == "<the belt>"

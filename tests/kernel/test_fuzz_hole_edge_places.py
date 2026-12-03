@@ -38,3 +38,26 @@ def test_exactly_the_holes_that_break_out_are_flagged_one_each(forward, allowed)
     assert flagged == [f"holes[{i}]" for i, out in enumerate(forward) if out], [d.message for d in found]
     assert all(sum(s.startswith("holes") for s in d.subject) == 1 for d in found)
     assert all(bool(d.suppressed_reason) == allowed for d in found)
+
+
+@settings(deadline=None)
+@given(st.sampled_from((4.0, 5.0, 6.0, 7.0, 8.5, 9.0, 10.0, 12.0)), st.sampled_from((6.0, 8.0, 12.0, 16.0)))
+def test_a_hole_breaks_out_into_a_pocket_open_at_its_mouth_exactly_when_its_side_crosses_the_wall(x, depth):
+    """A Ø6 hole 20mm deep from a block's top at `x`, beside a 10 x 10 pocket `depth` deep at the centre (its wall at
+    x=5): the hole breaks out into the pocket exactly when its side (x-3) lies inside the wall, whatever the pocket's
+    depth (the lines beside it that run down the pocket first meet material at its floor; the drill entered on the
+    top: #55.3's entry is the top's), and the finding names the pocket. The pocket runs past the hole's first slice,
+    5mm down (`DEPTHS`): a break-out above it is not read."""
+    from aicad import Extrude, Sketch
+
+    class Notched(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(60 * mm, 40 * mm, 30 * mm)
+            self.pocket = Extrude(Sketch.rect(10 * mm, 10 * mm).on(self.body.top), depth * mm, cut=True)
+            self.hole = Holes(6 * mm, depth=20 * mm, at=[(x * mm, 0 * mm)]).through(self.body.top)
+
+    found = [d for d in build(Notched(), CNC).diagnostics if d.code == "hole-edge" and d.level == "warning"]
+    assert [d.subject for d in found] == ([("hole", "pocket")] if x - 3 < 5 else []), [d.message for d in found]

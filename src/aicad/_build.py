@@ -596,13 +596,13 @@ def _stored_verdicts(cache, key: str | None):
 def _store_verdicts(cache, key: str | None, part: Part, diagnostics: list, checks: list, linted: bool,
                     reads: list) -> None:
     """Store the verdicts under `key`, each diagnostic's flags as the
-    indices of the scoped allows that cover them, with the project files
+    indices of the scoped allows that cover them (None for one flagging nothing), with the project files
     read while they were computed (`aicad.verdicts`)."""
     if key is None:
         return
     scoped = scoped_allows(part)
     by = [[i for i, (_, a) in enumerate(scoped) if a.code == d.code and covered(a, d.flags, d.code)]
-          if d.flags else [] for d in diagnostics]
+          if d.flags else None for d in diagnostics]
     data = verdicts.dump(diagnostics, checks, linted, by, reads)
     if data is not None:
         cache.put(key, data)

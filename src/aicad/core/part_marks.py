@@ -51,7 +51,8 @@ class PartMarks:
         side of a two-sided finding: the other feature at a corner, the
         feature a hole breaks into, the other part of an overlap. With it,
         the allow covers a diagnostic whose every flag lies in `on` or
-        `with_` and that flags something in each:
+        `with_` and that flags something in `on` and something else in
+        `with_` (two distinct flags: one inside both meets one side only):
         `allow("cast-inside-corner", on=self.bosses, with_=self.jacket)`,
         `allow("parts-overlap", on=self.plug, with_=self.host)` (not the
         plug's overlap with a third part); the special cases above (a port,

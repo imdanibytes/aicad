@@ -389,7 +389,6 @@ class HeadCasting(Part):
         self.allow("hole-edge", on=self.transfer, with_=[self.water_in, self.water_ex],
                    reason="the transfer holes open into the water galleries by design")
         for key in ("in", "ex"):
-            oil = [getattr(self, f"{what}_{key}") for what in ("oil_gallery", "oil_riser", "oil_cross")]
-            self.allow("hole-edge", on=oil, with_=[*oil, *(getattr(self, f"oil_feed_{key}_{i + 1}")
-                                                         for i in range(len(SADDLES)))],
-                       reason="the oil drillings meet each other and the journals' feeds by design")
+            self.allow("hole-edge", on=getattr(self, f"oil_gallery_{key}"),
+                       with_=[getattr(self, f"oil_feed_{key}_{i + 1}") for i in range(len(SADDLES))],
+                       reason="the cam journals' feeds drop from the oil gallery by design")

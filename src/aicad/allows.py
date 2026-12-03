@@ -36,8 +36,8 @@ def covered(allow, flags: frozenset, code: str) -> bool:
     Without `with_`: every flag lies in some target of `allow.on` (`allow_covers`; a `FlagSets` flag when either of
     its sets lies wholly in them), or one target covers it by its special case (`_covered_by`).
 
-    With `with_`, the pair rule only (`_pair_covered`): every flag lies in `on` or `with_`, at least one in `on`
-    and at least one in `with_`."""
+    With `with_`, the pair rule only (`_pair_covered`): every flag lies in `on` or `with_`, one in `on` and another,
+    a different flag, in `with_`."""
     if allow.with_:
         return _pair_covered(allow.on, allow.with_, _placed(flags))
     what = frozenset(f for f in flags if not isinstance(f, Place))  # a place is where, not what (`Place`)
@@ -63,27 +63,26 @@ def _within(targets: tuple, flag: object) -> bool:
 
 
 def _pair_covered(on: tuple, with_: tuple, flags: frozenset) -> bool:
-    """The pair rule of `allow(on=, with_=)`: every flag lies in `on` or `with_`, at least one in `on` and at least
-    one in `with_` (a flag inside both counts for each). A `FlagSets` flag is read through either of its sets, each
-    of its flags in `on` or `with_`, the set chosen per flag: the rule holds for some such choice. So each flag
-    offers readings `(in on, in with_)` (a plain flag one, a FlagSets one per set that lies in `on` or `with_`), and
-    the finding is covered when every flag has one and one reading meets `on` and one (the same, or another
-    flag's) meets `with_`."""
+    """The pair rule of `allow(on=, with_=)`: every flag lies in `on` or `with_`, and two distinct flags meet the
+    two sides, one in `on` and another in `with_` (a flag inside both counts for one side only: an allow whose
+    `with_` repeats `on`'s targets is not `on=` alone, it still needs a second flag). A `FlagSets` flag is read
+    through either of its sets, each of its flags in `on` or `with_`, the set chosen per flag: the rule holds for
+    some such choice. So each flag offers readings (a plain flag one, a FlagSets one per set that lies wholly in
+    `on` or `with_`), and the finding is covered when every flag has one, and some flag `x` of one reading lies in
+    `on` and a different flag `y` of one (the same reading, or another flag's) lies in `with_`."""
     both = on + with_
 
-    def readings(flag) -> list[tuple[bool, bool]]:
-        groups = [g for g in (flag.own, flag.cuts) if g] if isinstance(flag, FlagSets) else [(flag,)]
-        return [(any(_within(on, f) for f in g), any(_within(with_, f) for f in g))
-                for g in groups if all(_within(both, f) for f in g)]
+    def readings(flag) -> list[tuple]:
+        groups = [tuple(g) for g in (flag.own, flag.cuts) if g] if isinstance(flag, FlagSets) else [(flag,)]
+        return [g for g in groups if all(_within(both, f) for f in g)]
 
     each = [readings(flag) for flag in flags]
     if not each or not all(each):
         return False
-    if any(a and b for options in each for a, b in options):
-        return True
-    in_on = [i for i, options in enumerate(each) if any(a for a, _ in options)]
-    in_with = [i for i, options in enumerate(each) if any(b for _, b in options)]
-    return any(i != j for i in in_on for j in in_with)
+    sides = [(i, g, x) for i, options in enumerate(each) for g, group in enumerate(options) for x in group]
+    in_on = [(i, g, x) for i, g, x in sides if _within(on, x)]
+    in_with = [(i, g, y) for i, g, y in sides if _within(with_, y)]
+    return any(x is not y and x != y and (i != j or g == h) for i, g, x in in_on for j, h, y in in_with)
 
 
 def _covered_by(on: object, flags: frozenset, code: str) -> bool:
@@ -150,7 +149,7 @@ def apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bo
     def reason_for(d: Diagnostic) -> str | None:
         if d.code not in allowed or (d.level == ERROR and d.code not in errs):  # R2: a CNC lint's error
             return None
-        if d.flags:
+        if isinstance(d.flags, verdicts.Covered) or d.flags:  # a cached one flagged something, if none covered it
             for i, (_, a) in enumerate(scoped):
                 # cached verdicts (`aicad.verdicts`) carry which scoped allows covered their flags
                 if a.code == d.code and (i in d.flags if isinstance(d.flags, verdicts.Covered)

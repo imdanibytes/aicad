@@ -272,10 +272,14 @@ class BlockCasting(Part):
                                                       depth=12 * mm).through(at))
             setattr(self, f"riser_{i + 1}", Holes(RISER_D * mm, depth=(DECK_Z - RISER_Z) * mm).through(
                 frame(self, f"riser_at_{i + 1}", x, y, DECK_Z, "+z")))
-            riser = [getattr(self, f"{name}_{i + 1}") for name in ("riser_cross", "riser", "riser_tap")]
-            self.allow("hole-edge", on=riser, with_=[*riser, self.gallery, self.gallery_rear_tap],
-                       reason="the head's oil drillings meet the gallery, each other and, at the rear, the gallery's "
-                       "plugged mouth (its tap's bore is the drilling's) by design")
+        self.allow("hole-edge", on=[getattr(self, f"riser_cross_{i + 1}") for i in range(len(RISERS))],
+                   with_=[getattr(self, f"riser_{i + 1}") for i in range(len(RISERS))],
+                   reason="each riser's cross drilling ends in its riser, which rises from it to the deck, by design")
+        rear = max(range(len(RISERS)), key=lambda i: RISERS[i][0]) + 1  # the riser by the gallery's rear mouth
+        self.allow("hole-edge", on=self.gallery_rear_tap,
+                   with_=[getattr(self, f"riser_cross_{rear}"), getattr(self, f"riser_tap_{rear}")],
+                   reason="the rear riser's cross drilling and its plug's tap meet the gallery's plugged rear mouth "
+                   "(its tap's bore is the gallery's) by design")
         # the water pump's outlet into the jacket, from the front face
         jy, jz, jd, jdepth = JACKET_INLET
         self.jacket_inlet = Holes(jd * mm, depth=jdepth * mm).through(

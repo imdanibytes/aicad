@@ -134,9 +134,13 @@ class ExhaustManifold(Part):
                    "(issue I3); every other face is drafted or machined")
         n = range(1, len(CYL_X) + 1)
         primaries = [getattr(self, f"primary_{i}") for i in n]
-        self.allow("cast-inside-corner", on=primaries, with_=[self.collector, *primaries],
-                   reason="the primaries' roots on the collector, where the four merge side by side, blended by the "
-                   "pattern maker: aicad's Fillet fails on these edges (issue I4)")
+        self.allow("cast-inside-corner", on=primaries, with_=self.collector,
+                   reason="the primaries' roots on the collector, blended by the pattern maker: aicad's Fillet fails "
+                   "on these edges (issue I4)")
+        for left, right in zip(primaries, primaries[1:]):
+            self.allow("cast-inside-corner", on=left, with_=right,
+                       reason="neighbouring primaries where they merge side by side into the collector, blended by "
+                       "the pattern maker: aicad's Fillet fails on these edges (issue I4)")
         self.allow("cast-inside-corner", on=primaries, with_=[self.block_draft, *(getattr(self, f"block_{i}")
                                                                                for i in n)],
                    reason="the primaries' roots on their port blocks: a Fillet works on the blocks' sides but fails "

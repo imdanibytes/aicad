@@ -3,7 +3,7 @@ break out (their pattern instances), and where each breaks out (the feature whos
 finding per hole and place, so `allow(on=self.holes[2])` covers one hole and `allow(on=self.transfer,
 with_=self.gallery)` one end of it (#57.5, #60.1); a drilling started in air or on a curved boss is not a break-out
 where it enters (#55.3)."""
-from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Sketch, build, mm
+from aicad import Box, Chamfer, Cylinder, Datum, Extrude, Holes, Part, Pose, Sketch, build, mm
 
 from aicad.profile import Profile
 
@@ -123,6 +123,66 @@ def test_a_drilling_that_does_break_out_past_its_entry_still_does():
 
     found = _edges(Through())
     assert found and all("drilling" in d.subject for d in found), [d.message for d in found]
+
+
+class Notched(Part):
+    """A 60 x 40 x 30 block, a 10 x 10 x 8 pocket from the top at its centre, a Ø6 hole 20mm deep from the top at
+    x=6 (its side x=3..9 across the pocket's wall at x=5): the lines beside the hole that run down the pocket first
+    meet material at its floor, 8mm down, but the hole's mouth is on the top face, so its slices there are read and
+    it breaks out into the pocket (the drill is not entering the part there: #55.3 skips only an entry face's)."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(60 * mm, 40 * mm, 30 * mm)
+        self.pocket = Extrude(Sketch.rect(10 * mm, 10 * mm).on(self.body.top), 8 * mm, cut=True)
+        self.hole = Holes(6 * mm, depth=20 * mm, at=[(6 * mm, 0 * mm)]).through(self.body.top)
+
+
+def test_a_hole_cutting_into_a_pocket_open_at_its_mouth_breaks_out_into_it():
+    found = _edges(Notched())
+    assert [d.subject for d in found] == [("hole", "pocket")], [d.message for d in found]
+    assert "breaks out through" in found[0].message and ".pocket." in found[0].message, found[0].message
+
+
+def test_a_hole_started_partly_on_a_leaning_face_enters_it_and_does_not_break_out():
+    """A Ø6 hole 20mm deep from a block's top at x=24, its side (x=21..27) running onto an 8mm 45deg chamfer along the
+    top's +x edge: the lines beside it enter the top square to the axis and the chamfer obliquely, 5mm down at
+    x=27, where its first slice lies: the drill is entering there (#55.3: a leaning face, as the head's oil plugs'
+    taps beside their spot faces), not breaking out. Read only where the top's surface is, its slice at 5mm would
+    show the chamfer's face at its side."""
+
+    class Bevelled(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(60 * mm, 40 * mm, 30 * mm)
+            self.bevel = Chamfer(8 * mm, edges_between=(self.body.top, self.body.side["+u"]))
+            self.hole = Holes(6 * mm, depth=20 * mm, at=[(24 * mm, 0 * mm)]).through(self.body.top)
+
+    assert _edges(Bevelled()) == [], [d.message for d in _edges(Bevelled())]
+
+
+def test_a_wall_left_under_the_break_out_s_thickness_is_placed_where_it_is_thin():
+    """A Ø6 hole 6mm deep from the top whose side lies 0.05mm from a 10 x 10 x 8 pocket's wall: no edge is shared
+    with the pocket (the wall is not cut through), so the place is the face its ray leaves the material by, the
+    pocket's side, not the top the hole's mouth shares an edge with."""
+
+    class Thin(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(60 * mm, 40 * mm, 30 * mm)
+            self.pocket = Extrude(Sketch.rect(10 * mm, 10 * mm).on(self.body.top, offset=(-20 * mm, 0 * mm)),
+                                  8 * mm, cut=True)
+            self.hole = Holes(6 * mm, depth=6 * mm, at=[(-11.95 * mm, 0 * mm)]).through(self.body.top)
+
+    found = _edges(Thin())
+    assert [d.subject for d in found] == [("hole", "pocket")], [d.message for d in found]
+    assert "leaves 0.05mm" in found[0].message and "through thin.pocket.side" in found[0].message, found[0].message
 
 
 def test_a_place_is_left_aside_by_on_alone_and_counted_with_with_():

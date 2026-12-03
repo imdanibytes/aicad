@@ -172,6 +172,20 @@ def test_a_pair_reads_a_flagsets_flag_through_either_set():
     assert not covered(pair, frozenset({FlagSets(frozenset({b}), frozenset()), a, base}), "thin-wall")
 
 
+def test_a_pair_needs_distinct_flags_for_its_two_sides():
+    """A flag inside both sides meets one only: `on=[a, b], with_=[a, base]` covers a finding of a and base, and of a
+    and b, but not one of a alone (which `on=` alone would): `with_` repeating `on` is no wider than its pairs."""
+    part = fins()
+    a, b, base = part.fin_a, part.fin_b, part.base
+    pair = ScopedAllow("thin-wall", "r", (a, b), (a, base))
+    assert covered(pair, frozenset({a, base}), "thin-wall")
+    assert covered(pair, frozenset({a, b}), "thin-wall")  # a in with_, b in on: two flags
+    assert not covered(pair, frozenset({a}), "thin-wall")
+    assert not covered(ScopedAllow("thin-wall", "r", (a,), (a,)), frozenset({a}), "thin-wall")
+    # a FlagSets flag whose one set holds a twice over is still one flag
+    assert not covered(pair, frozenset({FlagSets(frozenset({a}), frozenset())}), "thin-wall")
+
+
 # --- bad-allow ------------------------------------------------------------------------------------------------------
 
 
@@ -280,4 +294,36 @@ def test_subject_given_is_kept_and_survives_replace_and_the_verdict_cache():
     [back], _, _, _ = verdicts.load(data)
     assert back.subject == ("fin_a", "posts[1]") and back.flags == verdicts.Covered({0})
     assert back.to_dict() == d.to_dict()
-    assert verdicts.FORMAT == 7
+    assert verdicts.FORMAT == 8
+
+
+class Plugged(Assembly):
+    """An allow on a child part (`on=self.plug`) by the assembly above it."""
+
+    def build(self):
+        self.plug = Plate()
+        self.host = Plate().at(0 * mm, 0 * mm, 2 * mm)
+        self.allow("thin-wall", reason="the plug's, meant", on=self.plug)
+
+
+def test_a_cached_verdict_is_suppressed_as_a_cold_build_suppresses_it():
+    """A diagnostic at the plug's path flagging the host's face (which `on=self.plug` does not hold) is not covered,
+    cold or loaded from the verdict cache (a loaded one whose flags no allow covered still flagged something: not
+    read as flagging nothing, which an allow on its part covers by path); one flagging nothing is covered by path,
+    both ways."""
+    from aicad._build import _store_verdicts
+
+    class Cache(dict):
+        def put(self, key, data):
+            self[key] = data
+
+    root = Plugged()
+    root.record()
+    elsewhere = Diagnostic(WARNING, "thin-wall", "plugged.plug", "m", flags=frozenset({Tag(root.host.base, "top")}))
+    nothing = Diagnostic(WARNING, "thin-wall", "plugged.plug", "m")
+    cold = [d.suppressed_reason for d in apply_allows(root, [elsewhere, nothing], report_unused=False)]
+    cache = Cache()
+    _store_verdicts(cache, "k", root, [elsewhere, nothing], [], True, [])
+    loaded, _, _, _ = verdicts.load(cache["k"])
+    warm = [d.suppressed_reason for d in apply_allows(root, loaded, report_unused=False)]
+    assert cold == warm == [None, "the plug's, meant"]

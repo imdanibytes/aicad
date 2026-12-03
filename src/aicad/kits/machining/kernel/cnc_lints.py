@@ -55,9 +55,10 @@ SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wal
 EXITED = 0.05  # mm: a hole whose axis meets nothing until this far past its depth has no floor: it came out (#42)
 
 
-FORMAT = 5  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
+FORMAT = 6  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
 # finding's place (where a hole breaks out: `face_diag(place=)`); 5: a tap that comes out into air within its depth
-# read as through (#42)
+# read as through (#42); 6: a drilling's entry read on its entry face only (a hole cutting into a pocket open at its
+# mouth breaks out into it)
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials"})
 # What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)

@@ -51,7 +51,8 @@ The JSON reader (an agent, W1's overlap reader) reads the subject instead of par
   finding whose every flag lies in one of them (#65.2's "let on= take a list").
 - `with_=` (one target or a list) names the other side of a two-sided finding: the other feature at a corner, the
   feature or cavity a hole breaks into, the other part of an overlap. With `with_=`, an allow covers a finding whose
-  every flag lies in `on` or `with_` and that flags something in each: `allow("cast-inside-corner", on=self.bosses,
+  every flag lies in `on` or `with_` and that flags something in `on` and something else in `with_` (two distinct
+  flags: one inside both meets one side only, so `with_` repeating `on` is no wider): `allow("cast-inside-corner", on=self.bosses,
   with_=self.jacket)`, `allow("hole-edge", on=self.transfer, with_=self.gallery)`, `allow("parts-overlap", on=plug,
   with_=host)` (#55.1, #60.1, #60.5). `with_` needs `on`; its targets are checked as `on`'s are (`bad-allow`).
 - Unchanged: an allow with `on=` alone keeps its special cases (a port lint's port, `either` lints, `parts-overlap`
@@ -89,5 +90,6 @@ failures (#47.1, #65.3) are W4's. `parts-overlap` read through relations is W1's
 
 Unit tests per lint change and for the allow rule; Hypothesis fuzz tests (`ci` and `fuzz` profiles) for the
 coverage invariants: an allow covers a finding only if every flag lies in its targets; adding a target never uncovers
-one; `on=a, with_=b` covers exactly the findings flagging something in each and nothing outside both; the order of a
+one; `on=a, with_=b` covers exactly the findings flagging something in `a` and something else in `b` and nothing outside
+both; the order of a
 list never matters.

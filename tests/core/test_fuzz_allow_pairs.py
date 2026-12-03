@@ -5,8 +5,9 @@ a part's features, pattern instances and face tags (some flags `FlagSets`), agai
 Properties:
 - an allow covers a finding only if every flag lies in its targets (on alone: in `on`; a pair: in `on` or `with_`);
 - adding a target (to `on`, or to either side of a pair) never uncovers a finding;
-- `on=a, with_=b` covers exactly the findings flagging something in each and nothing outside both (a `FlagSets` read
-  through either set, chosen per flag: checked against every choice);
+- `on=a, with_=b` covers exactly the findings flagging something in `a` and something else in `b` and nothing outside
+  both (a `FlagSets` read through either set, chosen per flag: checked against every choice): one flag lying in both
+  meets one side only, so `with_` repeating `on` is no wider than a pair of distinct flags;
 - the order of a list never matters."""
 import itertools
 
@@ -73,8 +74,9 @@ def test_on_alone_covers_exactly_when_every_flag_lies_in_its_targets(flags, on):
 
 @given(flags_st, targets_st, targets_st)
 def test_a_pair_covers_exactly_the_findings_flagging_something_in_each_and_nothing_outside(flags, on, with_):
-    expected = any(all(in_any(on + with_, f) for f in fs) and any(in_any(on, f) for f in fs)
-                   and any(in_any(with_, f) for f in fs) for fs in readings(flags))
+    expected = any(all(in_any(on + with_, f) for f in fs) and any(x != y and in_any(on, x) and in_any(with_, y)
+                                                                    for x in fs for y in fs)
+                   for fs in readings(flags))
     assert covered(ScopedAllow(CODE, "r", on, with_), flags, CODE) == expected
 
 
@@ -95,3 +97,14 @@ def test_the_order_of_a_list_never_matters(flags, on, with_, rng):
     rng.shuffle(shuffled_with)
     assert covered(ScopedAllow(CODE, "r", on, with_), flags, CODE) == \
         covered(ScopedAllow(CODE, "r", tuple(shuffled_on), tuple(shuffled_with)), flags, CODE)
+
+
+@given(flags_st, targets_st)
+def test_a_pair_whose_with_repeats_on_is_not_on_alone(flags, on):
+    """`on=a, with_=a` covers a finding only when two distinct flags lie in `a`: never one flagging a single thing."""
+    pair = covered(ScopedAllow(CODE, "r", on, on), flags, CODE)
+    if pair:
+        assert any(len(set(fs)) >= 2 and all(in_any(on, f) for f in fs) for fs in readings(flags))
+    single = [f for f in flags if not isinstance(f, FlagSets)]
+    if len(flags) == 1 and single:
+        assert not pair

@@ -32,11 +32,13 @@ the hole's side, in a slice that meets material, is where the hole breaks out):
 A finding flags only the holes that fail (`Tag.index`: `allow("hole-edge", on=self.holes[3], reason=...)` covers one,
 `on=self.holes` them all). A break-out also flags where it breaks out (`_Places`, a `Place` flag): the face sharing an
 edge with the hole's own faces whose edge passes nearest the break-out's point on the hole's side (a gallery's wall, a
-pocket's floor, the outline face the side cuts through), one finding per hole and place, so
+pocket's floor, the outline face the side cuts through; a wall thinner than `BREAKOUT` left there, which shares no
+edge with the hole, the face its ray leaves the material by), one finding per hole and place, so
 `allow("hole-edge", on=self.transfer, with_=self.gallery, reason=...)` covers the transfer holes' break-outs into the
 gallery and leaves the far ends through the outline (#57.5, #60.1); `on=` alone covers the hole wherever it breaks out.
-A drilling started in air or on a boss's curved face is read from where it lies wholly in material (`_entry`, #55.3):
-before that it is entering the part, not breaking out of it.
+A drilling started in air, on a boss's curved face or on a leaning face is read from where it has wholly entered the
+part (`_entry`, #55.3): before that it is entering it, not breaking out of it. A pocket, step or notch open at the mouth
+that the hole's side cuts into (its floor lower down, square to the axis) is not the entry: the hole breaks out into it.
 
 Nut traps, belt clamps and panel cut-outs are pockets, not drilled holes, and are not read (`kernel.lint_common.SKIPPED`).
 A cnc part's findings are made with its CNC ones and kept beside its body in a build cache (its lints module's `HOLE_EDGE`: `cnc_lints`' "Stored"); any other part's are made on each build (each hole's
@@ -310,7 +312,8 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
     where no slice meets material. A slice where most rays meet their first face past the side (a wider section: a
     chamfer, a counterbore above) is not read. `rays` holds only the faces within `pad` of the hole (`_Near`): a ray
     that meets its side and no face after it runs on past `pad`, a wall of `pad` at the least. `count` rays round.
-    `opens`, when given, gets the point on the hole's side of each reading under `BREAKOUT` (where it breaks out)."""
+    `opens`, when given, gets `(point, face)` of each reading under `BREAKOUT` (where it breaks out): the point on the
+    hole's side, and for a wall left there (not none), the face its ray leaves the material by, else None."""
     angles = [2 * math.pi * k / count for k in range(count)]
     sides = [outline.extent(t) for t in angles]
     best, reach = (None, None), None
@@ -335,7 +338,9 @@ def _wall(rays, a, outline, start: float, end: float, pad: float, count: int = A
                 out = pad if f[0][1] is None else f[0][1]
                 wall = out - f[0][0]
             if opens is not None and wall < BREAKOUT:
-                opens.append(a.at(depth, sides[k], angles[k]))
+                # a thin wall's place is the face its ray leaves the material by (it shares no edge with the hole)
+                through = rays.face(centre, a.radial(angles[k]), pad, out, False) if wall > 0 else None
+                opens.append((a.at(depth, sides[k], angles[k]), through))
             if best[0] is None or wall < best[0]:
                 best = (wall, a.at(depth, sides[k], angles[k]))
             reach = out if reach is None else min(reach, out)
@@ -421,11 +426,9 @@ class _Rays:
     def __init__(self, near: _Near, faces: list[int]):
         self.near, self.faces = near, faces
 
-    def runs(self, start, direction, far: float) -> list[tuple[float, float | None]]:
-        """The material the ray from `start` (outside it) along `direction` passes through up to `far`: `(in, out)`
-        runs in order, `out` None for one still in the material at `far`. Crossings under `SEAM` apart are one: each
-        way into the material (a thread's seam, an edge between two faces) is one entry; into and out of it at once
-        (a hole's side touching the body's edge) is a run of no length."""
+    def _hits(self, start, direction, far: float) -> list[tuple[float, bool, int]]:
+        """`(along, into the material, face index)` of each crossing of the ray from `start` along `direction` up to
+        `far`, unsorted."""
         line = gp_Lin(gp_Pnt(*start), gp_Dir(*direction))
         hits = []
         for k in self.faces:
@@ -435,8 +438,28 @@ class _Rays:
                 for i in range(1, hit.NbPnt() + 1):
                     way = hit.Transition(i)
                     if way in (IntCurveSurface_In, IntCurveSurface_Out):
-                        hits.append((hit.WParameter(i), way == IntCurveSurface_In))
-        hits.sort()
+                        hits.append((hit.WParameter(i), way == IntCurveSurface_In, k))
+        return hits
+
+    def face(self, start, direction, far: float, t: float, into: bool):
+        """The face the ray from `start` along `direction` crosses at `t` (into the material, or out of it), or None."""
+        faces = [(abs(u - t), k) for u, way, k in self._hits(start, direction, far) if way == into and abs(u - t) <= SEAM]
+        return self.near.faces[min(faces)[1]] if faces else None
+
+    def first_in(self, start, direction, far: float):
+        """`(along, face)` where the ray from `start` along `direction` first crosses into the material up to `far`
+        (a touch too: `runs`' first run), or None where it meets none."""
+        runs = self.runs(start, direction, far)
+        if not runs:
+            return None
+        return runs[0][0], self.face(start, direction, far, runs[0][0], True)
+
+    def runs(self, start, direction, far: float) -> list[tuple[float, float | None]]:
+        """The material the ray from `start` (outside it) along `direction` passes through up to `far`: `(in, out)`
+        runs in order, `out` None for one still in the material at `far`. Crossings under `SEAM` apart are one: each
+        way into the material (a thread's seam, an edge between two faces) is one entry; into and out of it at once
+        (a hole's side touching the body's edge) is a run of no length."""
+        hits = sorted((t, way) for t, way, _ in self._hits(start, direction, far))
         groups: list[list] = []
         for t, way in hits:
             if groups and t - groups[-1][0] <= SEAM:
@@ -607,7 +630,7 @@ def _made(node, profile) -> list[Diagnostic]:
                 if wall is None:
                     continue
                 if wall < BREAKOUT:
-                    breaks.append((wall, what, a, point, shape.r, opens or [point]))
+                    breaks.append((wall, what, a, point, shape.r, opens or [(point, None)]))
                 elif plate and what == "bore" and reach < EDGE_D * nominal - 1e-6:
                     thin.append((reach, wall, a, point))
         if not breaks and not thin:
@@ -619,8 +642,8 @@ def _made(node, profile) -> list[Diagnostic]:
         for wall, what, a, _, r, opens in breaks:
             own = mine.faces(a)
             found: dict = {}  # place subject -> (its faces, the readings there)
-            for p in opens:
-                face = places.at(p, own)
+            for p, through in opens:
+                face = through if through is not None else places.at(p, own)
                 key = places.key(face)
                 found.setdefault(key, ([], []))
                 if face is not None and not any(face.IsSame(f) for f in found[key][0]):
@@ -663,16 +686,55 @@ def _made(node, profile) -> list[Diagnostic]:
 
 
 def _entry(rays, a, r: float, end: float) -> float:
-    """How deep along hole `a`'s axis it first lies wholly in material (#55.3): on 8 lines `r` out from its axis,
-    parallel to it, from 1mm before its mouth, the deepest first entry into material among the lines that meet any
-    up to `end`; 0 when none does or all enter at the mouth. A drilling started in air, or on a boss's curved face,
-    reads its slices from there on: before it the hole is entering the part, not breaking out of it."""
-    deepest = 0.0
+    """How deep along hole `a`'s axis the drill has wholly entered the part (#55.3): on 8 lines `r` out from its
+    axis, parallel to it, from 1mm before its mouth, each line's first entry into material up to `end`; the deepest
+    of those that enter where the drill does (`_entering`: on the surface the shallowest of them enters, the face
+    the drill first meets, or on a face oblique to the axis there: a boss's curved side, a leaning side face beside
+    a spot face); 0 when none lies past the mouth. A drilling started in air, or on a boss's curved face, reads its
+    slices from there on: before it the hole is entering the part, not breaking out of it. A line that first meets
+    material lower down on a face square to the axis (a pocket's floor, a step's tread, a notch's: the hole's side
+    cuts their wall, open at the mouth) does not count: the hole's slices there are read, and it breaks out."""
+    found = []
     for k in range(8):
-        runs = rays.runs(a.at(-1.0, r, k * math.pi / 4), a.direction, end + 2.0)
-        if runs:
-            deepest = max(deepest, runs[0][0] - 1.0)
+        t = k * math.pi / 4
+        hit = rays.first_in(a.at(-1.0, r, t), a.direction, end + 2.0)
+        if hit is not None:
+            found.append((hit[0] - 1.0, hit[1], a.at(hit[0] - 1.0, r, t)))
+    if not found:
+        return 0.0
+    first = min(found, key=lambda f: f[0])
+    deepest = max(depth for depth, face, point in found if _entering(first[1], face, point, a.direction))
     return deepest if deepest > SEAM else 0.0
+
+
+SQUARE = math.cos(math.radians(1.0))  # a face whose normal lies within 1deg of a hole's axis is square to it
+
+
+def _entering(face, other, point, direction, tol: float = 1e-3) -> bool:
+    """Whether a line beside a hole entering the material at `point` on face `other` enters where the drill does:
+    on `face`'s surface (the face the drill first meets; untrimmed: a boss's side split at a seam, a plane's faces
+    either side of a hole are one), or on a face oblique to the hole's `direction` there (not square to it: a curved
+    or leaning entry). A face square to the axis lower down is a pocket's floor or a step's tread: not the entry."""
+    if face is None or other is None:
+        return face is other
+    if face.IsSame(other):
+        return True
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepGProp import BRepGProp_Face
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    from OCP.gp import gp_Vec
+    from OCP.ShapeAnalysis import ShapeAnalysis_Surface
+
+    pnt = gp_Pnt(*point)
+    project = GeomAPI_ProjectPointOnSurf(pnt, BRep_Tool.Surface_s(face))
+    if project.NbPoints() > 0 and project.LowerDistance() <= tol:
+        return True
+    uv = ShapeAnalysis_Surface(BRep_Tool.Surface_s(other)).ValueOfUV(pnt, tol)
+    normal, at = gp_Vec(), gp_Pnt()
+    BRepGProp_Face(other).Normal(uv.X(), uv.Y(), at, normal)
+    if normal.Magnitude() <= 1e-12:
+        return False
+    return abs(normal.Normalized().Dot(gp_Vec(*direction))) < SQUARE
 
 
 class _Instances:
@@ -718,13 +780,16 @@ def _aside(a, q) -> float:
     return float(np.linalg.norm(off - (off @ n) * n))
 
 
-EDGE_SAMPLES = 24  # points along each edge a hole's faces share with another face, read for the nearest
+EDGE_SAMPLES = 24  # points along each edge a hole's faces share with another face, read for the nearest, at the least
+EDGE_STEP = 0.5  # mm: and at most this far apart along it (to `EDGE_MOST` points)
+EDGE_MOST = 400
 
 
 class _Places:
     """Where a hole breaks out (W3 §2): of the faces sharing an edge with the hole's own faces (not its own), the one
     whose shared edge passes nearest the break-out's point on the hole's side (the gallery's wall the hole's side
-    cuts into, the outline face it cuts through), and how a finding names it."""
+    cuts into, the outline face it cuts through), and how a finding names it. A wall left under `BREAKOUT` (not cut
+    through) shares no edge with the hole: its place is the face its ray leaves the material by (`_wall`'s opens)."""
 
     def __init__(self, node, source):
         self.source, self.path = source, node.part.path
@@ -735,6 +800,7 @@ class _Places:
     def _candidates(self, own) -> list:
         """`[(face, points along the edge it shares with `own`)]`."""
         from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.GCPnts import GCPnts_AbscissaPoint
         from OCP.TopAbs import TopAbs_EDGE
         from OCP.TopExp import TopExp_Explorer
         from OCP.TopoDS import TopoDS
@@ -756,8 +822,9 @@ class _Places:
                     continue
                 curve = BRepAdaptor_Curve(edge)
                 t0, t1 = curve.FirstParameter(), curve.LastParameter()
-                points = np.array([(lambda q: (q.X(), q.Y(), q.Z()))(curve.Value(t0 + (t1 - t0) * k / EDGE_SAMPLES))
-                                   for k in range(EDGE_SAMPLES + 1)])
+                count = min(EDGE_MOST, max(EDGE_SAMPLES, math.ceil(GCPnts_AbscissaPoint.Length_s(curve) / EDGE_STEP)))
+                points = np.array([(lambda q: (q.X(), q.Y(), q.Z()))(curve.Value(t0 + (t1 - t0) * k / count))
+                                   for k in range(count + 1)])
                 out += [(f, points) for f in others]
         self.memo[key] = out
         return out

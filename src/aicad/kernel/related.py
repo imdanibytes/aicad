@@ -61,6 +61,7 @@ COAXIAL = 0.2  # mm: a threaded end's span off a tapped hole's axis, at most (sc
 PARALLEL = 0.999  # their axes' cosine, at least (`connections.PARALLEL`)
 ROUND_TOL = 0.5  # mm: two rounds whose radii differ by at most this are one shared round (`connections.SLIDE`)
 ANGLES = 6  # rays about a through tapped hole that measure the material it runs through (`_Finder._length`)
+DEPTH_TOL = 1e-3  # mm: a tapped hole drilled to within this of its material's far side runs through it (`_blind`)
 ENGAGE_LEAST = 1e-3  # mm: a threaded end overlapping a tapped one along their axis by more than this is engaged
 ROUND_KINDS = ("press", "turns", "slides")  # the kinds whose resolved relation carries its shared rounds
 
@@ -73,7 +74,9 @@ class Engaged:
     at)`, None for a plain nut), the `threaded` end (a `threaded` part, a `Thread` feature), whether its thread is
     `modelled` (a true helix: a lead screw unscrews along its axis, `kernel.states.guides`), and `reach`, how far along
     the axis from `point` the threaded end's thread runs (its far end, mm: past `tapped` it bottoms out in a blind
-    hole, and stands out of a nut's far face)."""
+    hole, and stands out of a nut's far face); `blind`, whether the tapped hole is drilled to a depth that ends inside
+    its material, read only where `reach` passes `tapped` (else False): a depth reaching the material's far side (a
+    plate's thickness) is a through hole (`_Finder._blind`)."""
 
     point: tuple
     axis: tuple
@@ -85,6 +88,7 @@ class Engaged:
     threaded: object
     modelled: bool
     reach: float
+    blind: bool = False
 
     @property
     def length(self) -> float:
@@ -250,6 +254,7 @@ class _End:
     modelled: bool = False
     local: object = None
     owner: object = None  # a tapped hole's Holes
+    run: object = False  # a tapped hole's material run from its face, `(lo, hi)` or None (`_run`; False: unread)
     nut: str | None = None  # a nut's end: "cap" (open at its bearing face only), else "open" (enters either way up)
 
     @property
@@ -382,16 +387,32 @@ class _Finder:
 
     def _length(self, f: _End) -> float:
         """A tapped end's length from its mouth (mm): as the hole states it (`_given`: its thread length, else its
-        depth), else, for a hole through the material it starts in, that material's run along it: rays beside the
-        hole, just past its thread's major diameter at `ANGLES` turns about it, through its part's body as modelled,
-        the material they cross together from the mouth (a cross hole one ray meets is bridged by the others); a mouth
+        depth), else, for a hole through the material it starts in, that material's run along it (`_run`); a mouth
         sunk more than a pitch below the drilled face (a counterbore) moves the end's `point` down to it; else inf."""
         if f.hi is not None:
             return f.hi
         f.hi = math.inf
+        run = self._run(f)
+        if run is None:
+            return f.hi
+        lo, hi = run
+        if lo > f.spec.pitch.value:  # its thread starts below a counterbore: the mouth there
+            f.point = tuple(p + lo * d for p, d in zip(f.point, f.axis))
+            hi -= lo
+        f.hi = hi
+        return f.hi
+
+    def _run(self, f: _End) -> tuple | None:
+        """The material a tapped hole starts in, along its axis from its drilled face (mm, `(lo, hi)`; None where it
+        has no `HoleAxis` or body): rays beside the hole, just past its thread's major diameter at `ANGLES` turns
+        about it, through its part's body as modelled, the material they cross together from the mouth (a cross hole
+        one ray meets is bridged by the others). Read once per end."""
+        if f.run is not False:
+            return f.run
+        f.run = None
         ax = f.local
         if ax is None or f.node.local_body is None:
-            return f.hi
+            return None
         rays = self._rays.get(id(f.node))
         if rays is None:
             rays = self._rays[id(f.node)] = Rays(f.node.local_body.shape)
@@ -401,18 +422,24 @@ class _Finder:
             hits = rays.params(ax.at(-lead, f.spec.major_d.value / 2 + 0.2, 2 * math.pi * k / ANGLES), ax.direction)
             runs += [(hits[i] - lead, hits[i + 1] - lead) for i in range(0, len(hits) - 1, 2)]
         if not runs:
-            return f.hi
+            return None
         runs.sort()
         lo, hi = runs[0]
         for a, b in runs[1:]:
             if a > hi + 1e-6:
                 break  # past the material the hole starts in: a through hole stops there
             hi = max(hi, b)
-        if lo > f.spec.pitch.value:  # its thread starts below a counterbore: the mouth there
-            f.point = tuple(p + lo * d for p, d in zip(f.point, f.axis))
-            hi -= lo
-        f.hi = hi
-        return f.hi
+        f.run = (lo, hi)
+        return f.run
+
+    def _blind(self, f: _End) -> bool:
+        """Whether a tapped hole is blind: drilled to a stated depth that ends inside the material it starts in (its
+        drill stops short of the far side, `_run`). A depth that reaches the far side (a plate's thickness) is a
+        through hole; a hole with no depth runs through."""
+        if f.owner is None or f.owner.depth is None:
+            return False
+        run = self._run(f)
+        return run is None or float(f.owner.depth) < run[1] - DEPTH_TOL
 
     # matching ------------------------------------------------------------------------------------------------------
 
@@ -443,7 +470,8 @@ class _Finder:
         lo, hi = max(s0, 0.0), min(s1, length)
         if least is not None and hi - lo <= least:
             return None
-        return Engaged(f.point, f.axis, f.spec, lo, max(hi, lo), length, f.hole, m.end, m.modelled, s1)
+        blind = s1 > length + DEPTH_TOL and self._blind(f)  # read only where the thread runs past the tapped one
+        return Engaged(f.point, f.axis, f.spec, lo, max(hi, lo), length, f.hole, m.end, m.modelled, s1, blind)
 
     def found_threads(self) -> list:
         """The found thread relations (§4.1), each `(Relation, Engaged, threaded _End, tapped _End)`. Each threaded

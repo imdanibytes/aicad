@@ -54,7 +54,7 @@ class OilFilter(Part):
         self.can = Cylinder(FILTER_D / 2 * mm, (FILTER_L - gt) * mm).at(0 * mm, 0 * mm, gt * mm)
         self.inside = Holes((FILTER_D - 2) * mm, depth=(FILTER_L - gt - 1 - BASE_T) * mm).through(
             auto(self, 0, 0, gt + BASE_T, '-z'))
-        self.hub = Holes(hole.tapped(UNF34)).through(auto(self, 0, 0, gt, "-z"))  # the base's thread, through it
+        self.hub = Holes(hole.tapped(UNF34), depth=BASE_T * mm).through(auto(self, 0, 0, gt, "-z"))  # through the base
         r = (GROOVE[0] + GROOVE[1]) / 2
         inlets_at_f, inlets_at_o = pattern(self, "inlets_at", (0, 0, gt), '-z',
             [((r * mm * c) / mm, (r * mm * s) / mm, gt) for c, s in ((1, 0), (0, 1), (-1, 0), (0, -1))])

@@ -90,6 +90,25 @@ def test_a_screw_bottoming_out_in_a_blind_hole_warns():
     assert "6.00mm past the hole's 10.00mm thread into its floor" in d.message, d.message
 
 
+def test_a_depth_reaching_the_far_side_is_a_through_hole():
+    """A tapped hole drilled to its plate's thickness runs through it: a screw standing out of the far side does not
+    bottom out (the engine's filter hub)."""
+    def make(self):
+        self.block = _block(TOP)
+        self.screw = _screw(16, 0.0)  # 16mm into the 12mm plate, 4mm out of its bottom
+
+    assert _found(make) == []
+
+
+def test_a_depth_a_hair_short_of_the_far_side_is_blind():
+    def make(self):
+        self.block = _block(TOP - 0.5)
+        self.screw = _screw(16, 0.0)
+
+    [d] = _found(make)
+    assert "bottoms out in the blind subject.block.tap" in d.message, d.message
+
+
 def test_a_screw_past_a_thread_length_into_the_drill_below_warns():
     def make(self):
         self.block = _block(10.0, thread_length=8.0)

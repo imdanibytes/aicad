@@ -3,9 +3,11 @@ build, declared or found (`kernel.related.of_kind`), read for how much thread it
 plug, a sensor's spigot and each end of a stud are read alike, with no declaration:
 
 - in a tapped hole, the engaged length is at least `ENGAGE`·d (aicad's judgement, as `screw_fits`' tapped minimum:
-  Nord-Lock's 1·d in steel), or the whole thread where the tapped thread is shorter than that;
-- in a blind tapped hole, the threaded end's thread does not run past the hole's thread (it bottoms out: on the
-  drill's floor, or in the unthreaded drill below a `thread_length`);
+  Nord-Lock's 1·d in steel), or the whole thread where the tapped thread is shorter than that; a threaded part
+  that carries no load but its seal's (a screw plug, a breather) names its own least, `thread_least()` (mm);
+- in a blind tapped hole (drilled to a depth that ends inside its material: one drilled to the far side of a plate
+  runs through it, `Engaged.blind`), the threaded end's thread does not run past the hole's thread (it bottoms out:
+  on the drill's floor, or in the unthreaded drill below a `thread_length`);
 - in a nut, the screw engages the nut's whole thread and its end stands at least one pitch past the nut's far face (a
   cap nut's thread is blind: only the first).
 
@@ -72,15 +74,16 @@ def _finding(e, male, female) -> tuple | None:
                     f">= {tapped:g}mm, its end a pitch past the far face" if not cap else f">= {tapped:g}mm",
                     min(e.reach, tapped))
         return None
-    least = min(ENGAGE * d, tapped)
-    blind = e.hole is not None and e.hole[0].depth is not None
+    own = male.thread_least() if callable(getattr(male, "thread_least", None)) else None
+    needs = ENGAGE * d if own is None else own
+    least = min(needs, tapped)
     if engaged < least - TOL:
-        held = (f"the hole's {tapped:.2f}mm thread" if least < ENGAGE * d else f"{ENGAGE:g}·d, Nord-Lock's least in "
-                f"steel")
+        held = (f"the hole's {tapped:.2f}mm thread" if least < needs else f"its own least, {own:g}mm"
+                if own is not None else f"{ENGAGE:g}·d, Nord-Lock's least in steel")
         return (f"{male.path} engages {engaged:.2f}mm of {label} in {_hole(e)}, under the "
                 f"{least:.2f}mm it needs ({held}): run it {least - engaged:.2f}mm deeper (a longer thread, the part "
                 f"seated further in), or tap the hole deeper{allow}", engaged, f">= {least:g}mm", e.end)
-    if blind and e.reach > tapped + TOL:
+    if e.blind and e.reach > tapped + TOL:
         depth = float(e.hole[0].depth)
         into = ("the unthreaded drill below it" if depth > tapped + TOL else "its floor")
         return (f"{male.path} bottoms out in the blind {_hole(e)}: its {label} thread runs "

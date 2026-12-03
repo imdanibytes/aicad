@@ -65,8 +65,9 @@ def test_the_fab_pack_has_the_blanks(root):
     rows = {line.split(",")[1]: line for line in bom.splitlines()[1:]}
     assert rows["PEM CLS-M3-1 self-clinching nut"].split(",")[2] == "4"
     assert rows["PEM TSO-M3-8 self-clinching standoff"].split(",")[2] == "4"
-    assert rows["ISO 4762 M3x4"].split(",")[2] == "4" and "cover–nut_left_1" in rows["ISO 4762 M3x4"]
-    assert rows["ISO 4762 M3x5"].split(",")[2] == "4" and "board–standoff_1" in rows["ISO 4762 M3x5"]
+    # ISO 4762's M3 starts at 5mm: the cover's screws, an M3x4 by rule C, are the board's M3x5
+    assert rows["ISO 4762 M3x5"].split(",")[2] == "8" and "cover–nut_left_1" in rows["ISO 4762 M3x5"]
+    assert "board–standoff_1" in rows["ISO 4762 M3x5"]
     order = (pack / "build-order.md").read_text()
     assert "1. P01 chassis (no screw holds it; along -z; with nut_left_1, nut_left_2, nut_right_1" in order
     assert "P02 cover (its 4 M3 (2.5mm hex key) into nut_left_1.thread" in order

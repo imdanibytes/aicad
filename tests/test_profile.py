@@ -574,7 +574,7 @@ def test_the_drawing_values_read_in_any_case(tmp_path):
 @pytest.mark.parametrize("line, key, says", [
     ('projection = "second"', "projection", 'projection is "first"'),
     ("projection = 3", "projection", 'or "third", got 3'),
-    ('sheet = "A0"', "sheet", "sheet is one of A4, A3, A2"),
+    ('sheet = "A5"', "sheet", "sheet is one of A4, A3, A2, A1, A0"),
     ('formats = ["svg", "jpg"]', "formats", "formats is a list of svg, pdf, png, dxf"),
     ("formats = []", "formats", "formats is a list"),
     ('formats = "svg"', "formats", "formats is a list"),

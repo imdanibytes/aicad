@@ -583,7 +583,7 @@ def assembly_drawing(result, profile, *, path=None, bom=None, sheet=None, scale=
     from aicad.kernel.fab_bom import bom_build
 
     if sheet is not None and sheet not in sheets.SHEETS:
-        raise refused(f"a sheet is one of {', '.join(sheets.ORDER)}, got {sheet!r}")
+        raise refused(f"a sheet is one of {', '.join(sheets.SHEETS)}, got {sheet!r}")
     forced = sheets.parse_scale(scale) if scale is not None else None
     bom = bom if bom is not None else bom_build(result, profile)
     node = find_node(result, path)

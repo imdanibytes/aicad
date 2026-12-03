@@ -1362,7 +1362,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         if body is not None and isinstance(feature.faces[0], (Datum, DatumRef)):  # D1: from where it meets material
             from aicad.hole.kernel.holes import datum_start
 
-            frames = [datum_start(body, frames[0], feature, active_profile())]
+            frames = [datum_start(body, frame, feature, active_profile()) for frame in frames]
         if drilled is not None:
             drilled.update(((feature, i if feature.pattern else None), f) for i, f in enumerate(frames))
         if feature.spec is not None:  # M6a: a HoleSpec, resolved for the part's process

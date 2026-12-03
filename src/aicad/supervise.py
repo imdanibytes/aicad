@@ -63,8 +63,13 @@ from aicad.errors import AicadError
 ENV = "AICAD_TIMEOUT"
 # a router-class machine builds in 75s quiet and up to 5 minutes on a shared machine (the after-probes)
 DEFAULT_TIMEOUT = 600.0
+# #66: a target whose checks last took longer than a fifth of that gets three times their time (the engine: 285s of
+# build and a 916s sweep)
+SCALE = 3.0
 MAX_TIMEOUT = 1e7  # seconds (about 116 days): a larger limit is no limit
 INTERRUPT_GRACE = 2.0
+QUIET = 10.0  # #67: seconds a run is silent before it prints its progress on stderr
+HEARTBEAT = 30.0  # and how often it repeats one stage's line
 KILL_WAIT = 10.0  # the longest a kill waits to reap the child, as `aicad.client.kill_tree`
 _TICK = 0.25
 _DUPLICATE = 0.5  # seconds: the child drops a second SIGINT this soon after one
@@ -113,14 +118,16 @@ def parse_timeout(text, what: str = "--timeout") -> float:
     return value
 
 
-def resolve_timeout(flag: float | None) -> float | None:
+def resolve_timeout(flag: float | None, last: float = 0.0) -> float | None:
     """The limit in seconds, or None for none: `--timeout` when given
-    (`flag`, parsed), else `AICAD_TIMEOUT`, else `DEFAULT_TIMEOUT`; 0, or
+    (`flag`, parsed), else `AICAD_TIMEOUT`, else `DEFAULT_TIMEOUT`, or
+    `SCALE` times `last` (#66: the seconds the target's checks last took,
+    `aicad.check_index.checks_seconds`) when that is longer; 0, or
     more than `MAX_TIMEOUT`, is no limit (faulthandler's timer, the
     backstop, overflows near 1e13 seconds)."""
     if flag is None:
         env = os.environ.get(ENV, "").strip()
-        flag = parse_timeout(env, ENV) if env else DEFAULT_TIMEOUT
+        flag = parse_timeout(env, ENV) if env else max(DEFAULT_TIMEOUT, SCALE * last)
     return flag if 0 < flag <= MAX_TIMEOUT else None
 
 
@@ -385,6 +392,8 @@ class _Parent:
         self.command, self.target, self.root = command, target, root
         self.json_out, self.debug, self.trace = json_out, debug, trace
         self.progress: dict | None = None
+        self.started = time.monotonic()
+        self.shown: tuple | None = None  # (stage, when) of the last progress line printed (#67)
         self.buffer = b""
         self.status: int | None = None
         self.terminating = False
@@ -431,6 +440,7 @@ class _Parent:
                 end = deadline if interrupted is None else interrupted + INTERRUPT_GRACE
                 if self._read(min(end - now, _TICK)):
                     deadline = time.monotonic() + self.timeout
+                self._show()
                 self._reap(os.WNOHANG)
             except KeyboardInterrupt:
                 if interrupted is not None:
@@ -472,6 +482,22 @@ class _Parent:
             else:
                 self.progress = message
         return restart
+
+    def _show(self) -> None:
+        """#67: a long run says what it is doing on stderr: once it has run `QUIET` seconds, a line as its stage
+        changes (building, evaluating, checking, drawing, each step of a fab pack) and every `HEARTBEAT` seconds
+        while one stage lasts, with the time so far. A run shorter than `QUIET` prints nothing."""
+        from aicad.client import _activity
+
+        now = time.monotonic()
+        if now - self.started < QUIET:
+            return
+        stage, activity = _activity(self.progress, self.target)
+        if self.shown is not None and self.shown[0] == stage and now - self.shown[1] < HEARTBEAT:
+            return
+        self.shown = (stage, now)
+        elapsed = int(now - self.started)
+        print(f"aicad {self.command}: {elapsed // 60}:{elapsed % 60:02d} {activity}", file=sys.stderr, flush=True)
 
     def _reap(self, flags: int) -> None:
         if self.status is not None:

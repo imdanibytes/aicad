@@ -70,7 +70,7 @@ from aicad.checks import FAIL
 from aicad.core.graph import ModelError
 from aicad.core.part_fields import optional
 from aicad.core.units import Quantity
-from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _direction_text, _feet, _move, _name,
+from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.envelope import _envelope, _threaded
@@ -131,15 +131,18 @@ class _Body:
 
     def facing_tree(self, d, sign: int):
         """GitHub #69: `(flags, (rotation, shift))`: `facing(d, sign)`'s faces as flags on the body's mesh
-        (`measure.pulled._Facing`), its tree in `base`'s frame and kept on the unit; None when it has no mesh."""
+        (`measure.pulled._Facing`), its tree of `base` located nowhere (shared by a pattern's instances, #74) and kept
+        on the unit, placed as `shape` stands; None when it has no mesh."""
         k = (tuple(round(c, 9) for c in d), sign, "tree")
         if k not in self._faces:
             base = self.shape if self.base is None else self.base
             owner = self if self.unit is None or isinstance(self.unit, str) else self.unit
             index = tuple(i for i, _ in _facing_index(self.shape, d, sign))
-            flags = _pulled.mesh(owner, base).facing(index) if index else None
-            self._faces[k] = None if flags is None else (flags, (None, None) if self.base is None or self.trsf is None
-                                                         else _matrix(self.trsf))
+            found, at = _pulled.mesh(owner, base)  # `at` places the shared mesh as `base` (GitHub #74)
+            flags = found.facing(index) if index else None
+            place = at if self.base is None or self.trsf is None else \
+                self.trsf if at is None else self.trsf.Multiplied(at)
+            self._faces[k] = None if flags is None else (flags, (None, None) if place is None else _matrix(place))
         return self._faces[k]
 
 
@@ -997,7 +1000,28 @@ def _local(node, d) -> tuple:
 
 
 def _local_way(node, d) -> str:
-    return _direction_text(_local(node, d))
+    """World way `d` as a step says it in `node`'s axes: an axis (`+z`) only when it is one within `SQUARE_DEG`, else
+    the nearest axis and how far it leans off it, toward which (#72: `+z tilted 20° toward -x`, a valve set off along
+    its own stem), so a slanted way is never read as the axis at the bench."""
+    return way_text(_local(node, d))
+
+
+SQUARE_DEG = 1.0  # a way within this of an axis is that axis
+
+
+def way_text(v) -> str:
+    """`v` (a unit vector) as `_local_way` words it."""
+    i = max(range(3), key=lambda k: abs(v[k]))
+    axis = f"{'+' if v[i] > 0 else '-'}{'xyz'[i]}"
+    lean = math.degrees(math.acos(min(1.0, abs(v[i]))))
+    if lean <= SQUARE_DEG:
+        return axis
+    rest = [0.0 if k == i else v[k] for k in range(3)]
+    j = max(range(3), key=lambda k: abs(rest[k]))
+    norm = math.hypot(*rest)
+    toward = (f"{'+' if rest[j] > 0 else '-'}{'xyz'[j]}" if abs(rest[j]) >= 0.98 * norm else
+              "(" + ", ".join(f"{round(c / norm, 2) + 0.0:g}" for c in rest) + ")")
+    return f"{axis} tilted {lean:.0f}° toward {toward}"
 
 
 def left_of(node, decl) -> frozenset:

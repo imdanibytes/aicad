@@ -21,6 +21,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from aicad.profile import find_root
+
 FILE = "checks-last.json"
 
 
@@ -94,6 +96,38 @@ def write(path: Path | None, root: str, measured: list) -> None:
                 os.unlink(temp)
             except OSError:
                 pass
+
+
+def checks_seconds(path: Path | None, file: str | os.PathLike) -> float:
+    """The seconds the checks of the roots defined in `file` last took, from the index at `path`: each check's slowest
+    form summed, 0 for none (#66: `aicad build`'s default time limit scales with it,
+    `aicad.supervise.resolve_timeout`)."""
+    prefix = f"{os.path.realpath(file)}:"
+    total = 0.0
+    for root, parts in read(path).items():
+        if not (isinstance(root, str) and os.path.realpath(root.rpartition(":")[0]) + ":" == prefix
+                and isinstance(parts, dict)):
+            continue
+        for checks in parts.values():
+            for forms in (checks.values() if isinstance(checks, dict) else ()):
+                seconds = [f.get("seconds") for f in (forms.values() if isinstance(forms, dict) else ())
+                           if isinstance(f, dict)]
+                total += max((s for s in seconds if isinstance(s, (int, float)) and not isinstance(s, bool)),
+                             default=0.0)
+    return total
+
+
+def target_seconds(target: str | None, root=None) -> float:
+    """`checks_seconds` of the file `aicad build TARGET` builds (`file.py` or `file.py:Class`), from the index of its
+    project (`root`, else the project above it); 0 for none known."""
+    if not target:
+        return 0.0
+    file, sep, name = target.rpartition(":")
+    path = Path(file if sep and name.isidentifier() else target)
+    if not path.is_file():
+        return 0.0
+    project = Path(root) if root is not None else find_root(path.resolve())
+    return checks_seconds(project / ".aicad" / "cache" / FILE, path)
 
 
 def ago(at: float, now: float | None = None) -> str:

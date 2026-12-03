@@ -15,7 +15,7 @@ from aicad.core.pattern import PatternMixin
 from aicad.core.placement import Placement
 from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Quantity, require, value_text
 from aicad.diagnostics import WARNING, Diagnostic
-from aicad.errors import _PACKAGE, ADDRESSING, UnknownRoleError, caller_source, kit_recording
+from aicad.errors import _PACKAGE, ADDRESSING, AicadError, UnknownRoleError, caller_source, kit_recording, raised_where
 from aicad.profile import active_profile, recording_reads
 
 from aicad.core.part_marks import PartMarks
@@ -385,7 +385,10 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         # build cache keys on the bytes that module executed, and refuses a
         # class whose module a later load has replaced.
         cls._defining_module = sys.modules.get(cls.__module__)
-        specs = dict(cls._param_specs)
+        # #66: a subclass's plain `angle = 0*deg` over an inherited param is that param's new default, checked as
+        # the param is when a part is made
+        specs = {name: (kind, meta, cls.__dict__[name] if name in cls.__dict__ else default)
+                 for name, (kind, meta, default) in cls._param_specs.items()}
         for name, annotation in _annotations(cls).items():
             if annotation in QUANTITY_PARAMS:
                 specs[name] = ("quantity", annotation.dim, cls.__dict__.get(name))
@@ -604,11 +607,13 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
                 # change (a list param appended to) that setattr cannot see.
                 object.__setattr__(self, "_input_snapshot", self._inputs())
                 object.__setattr__(self, "_deprecations", self._find_deprecations())
-            except BaseException:
+            except BaseException as err:
                 object.__setattr__(
                     self, "_partial", (list(self._features), dict(self._children), dict(self._ports))
                 )
                 self._reset()
+                if isinstance(err, AttributeError) and not isinstance(err, AicadError):
+                    raise _attribute_error(err, self) from err
                 raise
             finally:
                 _made.reset(made)
@@ -808,6 +813,9 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
                     "Part and add that part here",
                     path=f"{self.path}.{name}", code="assembly-feature", source=caller_source(),
                 )
+            inline = value.inline_datums() if isinstance(value, Feature) and hasattr(value, "inline_datums") else ()
+            for i, datum in enumerate(inline):  # #60: a datum made inline in Holes(...).through(Datum.frame(...))
+                setattr(self, f"{name}_frame" if len(inline) == 1 else f"{name}_frame_{i}", datum)
             object.__setattr__(value, "_name", name)
             object.__setattr__(value, "_owner", self)
             if isinstance(value, Feature):
@@ -1298,6 +1306,20 @@ def _is_tool(value: object) -> bool:
     """A `Tool` part, or a pattern of one."""
     part = value.prototype if isinstance(value, PartPattern) else value
     return isinstance(part, Part) and part.kind == "tool"
+
+
+
+def _attribute_error(err: AttributeError, part: "Part") -> Exception:
+    """A plain AttributeError out of `part`'s `build()` (#36), as an error that is not one: left an AttributeError,
+    a property read that recorded the part (`children`) would make Python fall back to `Part.__getattr__`, which
+    records the part again, and the real error is lost under whatever that second run reports. The user's own
+    typo is a `user-code-error` at the user's innermost line; one inside aicad stays a bug, raised as a
+    RuntimeError naming the part."""
+    is_user, source = raised_where(err)
+    text = f"{type(err).__name__}: {err}"
+    if is_user:
+        return ModelError(text, path=part.path, code="user-code-error", source=source)
+    return RuntimeError(f"{part.path}: {text} while recording build()")
 
 
 def __getattr__(name: str):

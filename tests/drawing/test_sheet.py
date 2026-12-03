@@ -53,7 +53,9 @@ def test_choose_cases():
         sheet.choose(linear(300, 100), sheet="A4", scale="1:1")
     assert "A3 holds it" in str(e.value) and "A4 holds 1:2" in str(e.value)
     with pytest.raises(AicadError):
-        sheet.choose(linear(100, 60), sheet="A0")
+        sheet.choose(linear(100, 60), sheet="A5")
+    assert sheet.choose(linear(100, 60), sheet="A0") == ("A0", False, (1, 1))  # #67: named, A1 and A0 are taken
+    assert sheet.choose(linear(30000, 20000)) == ("A1", False, (1, 50))  # and only so else, past what A2 holds
 
 
 @pytest.mark.parametrize("projection", ["first", "third"])

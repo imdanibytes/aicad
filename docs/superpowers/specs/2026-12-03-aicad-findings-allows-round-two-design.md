@@ -93,3 +93,13 @@ coverage invariants: an allow covers a finding only if every flag lies in its ta
 one; `on=a, with_=b` covers exactly the findings flagging something in `a` and something else in `b` and nothing outside
 both; the order of a
 list never matters.
+
+## Outcome
+
+Landed as specified, with the pair rule tightened in review: `with_` needs a flag distinct from the one in `on` (an
+allow whose `with_` repeats `on` acted as `on=` alone). The engine's narrowed allows showed a timing-cover post tap
+breaking into barrel 1 (fixed: its own through tap), the rear main cap bolts' heads clashing with the sump's rear
+flange and gasket (a pair allow says so; the geometry is a carry-over), three exhaust manifold corners and a riser
+cross drilling ending in its riser (scoped by design), and an edge-distance info on `riser_tap_1` now visible.
+Carry-overs: the cap bolts and the sump; the CNC lints still group by source line; a non-pattern `Holes` with several
+`at=` can't be allowed per hole (`holes[i]` is refused there). OCCT 820-829 unused.

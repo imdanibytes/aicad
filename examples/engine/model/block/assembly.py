@@ -18,6 +18,7 @@ from model.block.dims import (
     CAP_BOLT,
     CAP_BOLT_Y,
     CAP_H,
+    CAP_SPOT,
     CORE_PLUG_X,
     CORE_PLUG_Z,
     DOWEL,
@@ -60,9 +61,12 @@ THRUST = mech.ThrustSpec(54 * mm, 84 * mm, 2.45 * mm, thickness_tol=(0 * mm, -0.
 class Block(Assembly):
     def build(self):
         self.casting = BlockCasting()
-        self.caps = [MainCap(width=cap_width(i) * mm).at(cap_x(i) * mm, 0 * mm, 0 * mm) for i in range(len(MAIN_X))]
+        rear = len(MAIN_X) - 1  # its bolt heads over the sump's rear flange: seated in spot faces (`CAP_SPOT`)
+        spots = [CAP_SPOT if i == rear else 0.0 for i in range(len(MAIN_X))]
+        self.caps = [MainCap(width=cap_width(i) * mm, spot=spots[i] * mm).at(cap_x(i) * mm, 0 * mm, 0 * mm)
+                     for i in range(len(MAIN_X))]
         self.cap_bolts = [Screw("ISO 4017 M10", length=CAP_BOLT * mm).at(cap_x(i) * mm, s * CAP_BOLT_Y * mm,
-                                                                           -CAP_H * mm)
+                                                                           -(CAP_H - spots[i]) * mm)
                           for i in range(len(MAIN_X)) for s in (1, -1)]
         x0 = [m - MAIN_SHELL_W / 2 for m in MAIN_X]
         self.upper_shells = [mech.BearingShell(UPPER).at(x * mm, 0 * mm, 0 * mm, axis="+x") for x in x0]

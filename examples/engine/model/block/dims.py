@@ -32,9 +32,12 @@ CAP_SEAT_Y = 48.0       # the cap's register, each side of the middle
 CAP_H = 50.0            # the cap's depth under the joint (z 0): 24mm under the bore, the depth the plane-stress read
 #                         of the grown cap asks for at margin 3 (40 left 13mm: a solid cap reached a margin of 2.1)
 CAP_BOLT_Y = 38.0       # the cap bolts each side of the middle
-CAP_BOLT = 70.0         # ISO 4017 M10 x 70: 50 through the cap, 20 (2d in grey iron) into the bulkhead's tap
+CAP_SPOT = 2.0          # the rear cap's bolts' spot faces, up into its foot: their heads (6.4mm) end at z -54.4, clear
+#                         of the sump's face (z -55), its gasket and its rear flange under that cap
+CAP_BOLT = 70.0         # ISO 4017 M10 x 70: 50 through the cap, 20 (2d in grey iron) into the bulkhead's tap (the
+#                         rear cap's 48 and 22)
 CAP_TAP_DEPTH = 26.0
-CAP_TAP_THREAD = 21.0
+CAP_TAP_THREAD = 23.0   # past the bolt's 22, 3mm (2P) of drill run-out under it
 
 
 def cap_x(i: int) -> float:

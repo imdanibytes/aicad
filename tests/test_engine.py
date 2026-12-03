@@ -212,15 +212,12 @@ def test_every_thread_is_found_and_engaged(result):
     reads it less its thread's zone, and `thread-engagement` finds each engaged and none bottomed out."""
     from aicad.kernel.related import of_kind
 
-    # two model faults no thread explains, left visible (W1 task 9's report): the dipstick's tube through the
-    # block's mount boss and the mount bracket, and the rear main cap's bolt heads below the sump face
-    known = ("lubrication.dipstick", "block.cap_bolts[8]", "block.cap_bolts[9]")
     loud = [d for d in result.diagnostics if d.code in ("parts-overlap", "thread-engagement")
-            and d.suppressed_reason is None and not any(k in f.path for f in d.flags for k in known)]
+            and d.suppressed_reason is None]
     assert not loud, [d.message[:300] for d in loud]
     threads = of_kind(result.built, "thread")
     threaded = {type(r.a).__name__ for r in threads} | {type(r.b).__name__ for r in threads}
-    for kind in ("SparkPlug", "Stud", "Nut", "OilPressureSwitch", "FilterNipple", "CoverPost", "Screw"):
+    for kind in ("SparkPlug", "Stud", "Nut", "OilPressureSwitch", "FilterNipple", "CoverPost", "Screw", "ScrewPlug"):
         assert kind in threaded, kind
     plugs = [r for r in threads if "SparkPlug" in (type(r.a).__name__, type(r.b).__name__)]
     assert len(plugs) == 4 and all(abs(r.thread.length - 17.5) < 1e-6 for r in plugs)

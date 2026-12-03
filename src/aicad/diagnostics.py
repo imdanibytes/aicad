@@ -165,7 +165,10 @@ _SCOPABLE_TAIL = (  # parts-overlap, by either part (on= a child holding it)
                   "cable-current",
                   # electrics_ok's driver-current, by the driver's port it flags (allow on= that port, or
                   # on= the board or driver that owns it)
-                  "driver-current")
+                  "driver-current",
+                  # a blind hole's or cut's depth into a second wall, by the instance (or feature) that runs into it
+                  # (findings and allows round two)
+                  "cut-second-wall")
 
 
 def scopable() -> tuple:

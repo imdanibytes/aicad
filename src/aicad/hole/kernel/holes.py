@@ -35,7 +35,8 @@ from aicad.kernel.sketch import SketchFace, _arc, _line
 from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.kernel.walls import (
-    EXIT_MARGIN, NAMED_BEYOND, RAY_STEP, SECOND_WALL_CODE, AxialRays, faces_named, ring_starts, second_wall, wall_end,
+    EXIT_MARGIN, HOLE_SECOND_WALL_FIX, NAMED_BEYOND, RAY_STEP, AxialRays, faces_named, ring_starts, second_wall,
+    second_wall_notes, wall_end,
 )
 from aicad.cables.clip_rules import BRIDGE_SPAN
 from aicad.process import print_direction_of, process_of
@@ -149,7 +150,9 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     (`kernel.threads.tapped_threads`), an M5 one noting `printed-thread-small`. Its info notes go in `notes`
     as `(feature, code, message)`, one per code: a through hole that stopped short of more material on its axis
     (`STOPS_CODE`), or whose material could not be measured (`THROUGH_CODE`); a D whose flat turned to the print
-    direction (`FLAT_CODE`). The print direction is the owner's own (L1: `print_direction_of`)."""
+    direction (`FLAT_CODE`); and, one per pattern instance with its flags, a blind one whose depth runs out of its
+    wall into more material (`cut-second-wall`, `walls.second_wall_notes`), unless it is `until="all"`: to its depth
+    through every wall on the way, as meant. The print direction is the owner's own (L1: `print_direction_of`)."""
     process = process_of(feature.owner, profile).value
     direction = print_direction_of(feature.owner, profile).value
     try:
@@ -163,7 +166,8 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     else:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
-    tools, said, axes, rays = [], {}, [], None
+    tools, said, axes, rays, met = [], {}, [], None, {}
+    offsets = 0
     for f, i in drilled:
         try:
             outline = hole_outline(f, resolved, feature.teardrop, direction, feature._source)
@@ -172,12 +176,17 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
         turned = _turned_flat(f, outline, feature)
         if turned is not None:
             said.setdefault(FLAT_CODE, turned)
-        for u, v in hole_offsets(feature, f):
+        at = hole_offsets(feature, f)
+        offsets = len(at)
+        for u, v in at:
             centre = f.point(u, v)
             if rays is None:
                 rays = AxialRays(target.shape)
             if blind:
-                _second_wall(rays, target, f, centre, resolved.segments, feature, said)
+                if feature.until != "all":  # with "all", to its depth through every wall on the way, as meant
+                    second = _second_wall(rays, target, f, centre, resolved.segments, feature.depth)
+                    if second is not None:
+                        met.setdefault(i, []).append(((u, v), *second))
             elif feature.until == "all":  # through everything on its axis, as asked
                 length = everything
             else:
@@ -217,6 +226,8 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
             said.setdefault(PRINTED_THREAD_SMALL, resolved.thread.warning)
     if notes is not None:
         notes.extend((feature, code, message) for code, message in said.items())
+        notes.extend(second_wall_notes(feature, met, offsets, f"{feature.spec} (depth={feature.depth:g}mm)"
+                                       if blind else "", HOLE_SECOND_WALL_FIX))
     return result
 
 
@@ -397,20 +408,18 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
     return length, note
 
 
-def _second_wall(rays: AxialRays, target: TaggedShape, f: Frame, centre: Vec, segments, feature, said: dict) -> None:
-    """`cut-second-wall` in `said` when a blind spec hole's depth runs out of the material it starts in and into
-    more material (`walls.second_wall`, its bore's rays)."""
+def _second_wall(rays: AxialRays, target: TaggedShape, f: Frame, centre: Vec, segments, depth: float) -> tuple | None:
+    """Where a blind spec hole at `centre`, `depth` deep, runs out of the material it starts in and into more
+    material (`walls.second_wall`, its bore's rays): `(depth in, the faces it meets named)`; None when it does not
+    (`spec_holes` notes `cut-second-wall`)."""
     from aicad.kernel.explain import face_name
 
     axis = tuple(-c for c in f.n)
     bore = segments[-1].d
-    met = second_wall(rays, ring_starts(f, centre, axis, bore / 2), axis, bore, feature.depth)
-    if met is not None:
-        what = faces_named(target.table, (face for _, face in met), face_name)
-        said.setdefault(SECOND_WALL_CODE, (
-            f"{feature.spec} (depth={feature.depth:g}mm) runs out of the material it starts in and into more "
-            f"material {round(met[0][0], 2):g}mm in{what}: drop depth= to stop at the wall it starts in, give "
-            f'until="all" if it is meant to go through both, or drill each wall from its own face'))
+    met = second_wall(rays, ring_starts(f, centre, axis, bore / 2), axis, bore, depth)
+    if met is None:
+        return None
+    return met[0][0], faces_named(target.table, (face for _, face in met), face_name)
 
 
 def _seam_plate(feature) -> str | None:

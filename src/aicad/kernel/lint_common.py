@@ -25,6 +25,7 @@ from aicad.diagnostics import INFO
 from aicad.diagnostics import INFO_NOTES
 from aicad.diagnostics import WARNING
 from aicad.diagnostics import ERROR
+from aicad.diagnostics import subject_of
 from aicad.run_context import cnc_findings_faces
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
@@ -50,10 +51,14 @@ _OPPOSITE_BINS = 1e4  # normals are grouped after rounding to 1e-4
 def _evaluation_notes(built: Built) -> list[Diagnostic]:
     """The warnings evaluation found (`Built.notes`: a `draft-reduces`, M2b
     Task 6 fix round 1), each at its feature's path and line, in tree order;
-    an `INFO_NOTES` code (a spec hole's, M6a) at info level."""
+    an `INFO_NOTES` code (a spec hole's, M6a) at info level. A note with a
+    fourth element flags what it holds (`cut-second-wall`: the hole's
+    instance, or its feature), so `allow(code, on=)` narrows it; its
+    subject names them below the note's part (`cross[2]`), as after `self.`."""
     return [Diagnostic(INFO if code in INFO_NOTES else WARNING, code, str(feature), message,
-                       source=getattr(feature, "_source", None))
-            for node in _walk(built) for feature, code, message in node.notes]
+                       source=getattr(feature, "_source", None), flags=frozenset(flags[0]) if flags else frozenset(),
+                       subject=subject_of(flags[0], node.part.path) if flags else ())
+            for node in _walk(built) for feature, code, message, *flags in node.notes]
 
 
 _HANGS = math.cos(math.radians(45.0))  # a flange face looking within 45deg of down carries its part hanging

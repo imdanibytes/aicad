@@ -52,10 +52,12 @@ BREP_CODES = ("cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-und
               "cnc-acute-edge")
 CODES = (*FEATURE_CODES, *BREP_CODES)  # the process registry's interface (`aicad.process.Process.lints_module`)
 SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wall, in the material
+EXITED = 0.05  # mm: a hole whose axis meets nothing until this far past its depth has no floor: it came out (#42)
 
 
-FORMAT = 4  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
-# finding's place (where a hole breaks out: `face_diag(place=)`)
+FORMAT = 5  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
+# finding's place (where a hole breaks out: `face_diag(place=)`); 5: a tap that comes out into air within its depth
+# read as through (#42)
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials"})
 # What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
@@ -191,12 +193,20 @@ def _replay(node, data: bytes) -> list[Diagnostic] | None:
         return None
 
 
-def _drilled(rays, a, r: float, seat: float) -> tuple[float, bool, float] | None:
+def _drilled(rays, a, r: float, seat: float, depth: float | None = None) -> tuple[float, bool, float] | None:
     """`(depth below the seat, blind, depth from the mouth)` of one hole (`a`, a `HoleAxis`, local): down its axis the
     first face a ray meets is a blind hole's floor when it lies within the material beside the bore (a ray `SIDE` out
     from the wall, from just under the seat); else the hole goes through that material, as deep as the side ray's
     run. With no side ray in the material (a hole at an edge, or in a thin web), a blind hole is read by its floor down
-    its axis; None for a through one there (no material to measure it by: `feature_findings` says so)."""
+    its axis; None for a through one there (no material to measure it by: `feature_findings` says so).
+
+    A hole drilled `depth` deep (from the mouth) whose axis meets nothing until past that depth has no floor: it came
+    out into air within its depth and met no more material there, so it is through, `depth` deep (#42: a tap
+    through a crank's 14mm flange, the next cheek 28mm on across air), whatever the material beside it does."""
+    axis = rays.params(a.at(1e-3), a.direction)
+    floor = axis[0] + 1e-3 if axis else None
+    if depth is not None and floor is not None and floor > depth + EXITED:
+        return depth - seat, False, depth
     run = None
     for k in range(4):
         angle = k * math.pi / 2
@@ -204,8 +214,6 @@ def _drilled(rays, a, r: float, seat: float) -> tuple[float, bool, float] | None
         run = rays.run(start, a.direction)
         if run is not None:
             break
-    axis = rays.params(a.at(1e-3), a.direction)
-    floor = axis[0] + 1e-3 if axis else None
     if run is None:  # T10 m3: no material beside the bore: a blind hole's floor down its axis still reads it
         return (floor - seat, True, floor) if floor is not None and floor > seat + 1e-3 else None
     if floor is not None and floor <= seat + 1e-3 + run + 0.01:
@@ -238,7 +246,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
         faces = _feature_faces(table, h)
         read, unread = [], 0
         for a in hole_axes(node, h):
-            got = _drilled(rays, a, d / 2, seat)
+            got = _drilled(rays, a, d / 2, seat, h.depth)
             if got is not None:
                 read.append((a, *got))
             else:

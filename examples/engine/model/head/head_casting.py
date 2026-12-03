@@ -336,8 +336,6 @@ class HeadCasting(Part):
         self.cover_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=cover_taps_at_o).through(cover_taps_at_f)
         # the oil: each side's riser from the face to its gallery, the gallery along under the journals (drilled from
         # its end, plugged), a feed from it up into each journal's bore
-        self.allow("cut-second-wall", reason="each oil cross drilling runs from the side's plugged mouth through "
-                   "the gallery on to the riser: it is meant to meet both (the lint flags only its part)")
         for side, key, (rx, ry) in ((1, "in", OIL_RISER[0]), (-1, "ex", OIL_RISER[1])):
             gy = cam_y(side) + side * OIL_DY
             x0, n = (HEAD_REAR, "+x") if rx > 0 else (HEAD_FRONT, "-x")
@@ -350,7 +348,8 @@ class HeadCasting(Part):
             edge = side * (OUTLINE[2][0] + 5.0)  # outside the side's face at the gallery's height
             at = Datum.frame(at=(rx * mm, edge * mm, OIL_Z * mm), normal="+y" if side > 0 else "-y")
             setattr(self, f"oil_cross_at_{key}", at)
-            setattr(self, f"oil_cross_{key}", Holes(OIL_D * mm, depth=abs(edge - ry) * mm).through(at))
+            # until="all": from the side's plugged mouth to its depth through the gallery on to the riser, as meant
+            setattr(self, f"oil_cross_{key}", Holes(OIL_D * mm, depth=abs(edge - ry) * mm, until="all").through(at))
             # the gallery's end mouth and the cross drilling's side mouth, each tapped for its plug
             plug = thread.metric(OIL_PLUG.split()[-1])
             setattr(self, f"oil_gallery_tap_{key}", Holes(hole.tapped(plug), depth=12 * mm).through(

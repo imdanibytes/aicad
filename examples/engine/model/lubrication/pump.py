@@ -122,7 +122,9 @@ class OilPumpHousing(Part):
         self.return_ = Holes(RETURN_D * mm, depth=(RETURN_X - HOUSING_FRONT + RETURN_D / 2) * mm).through(filter_at)
         gy, gz = GALLERY_MOUTH
         frame(self, "return_at", RETURN_X, SIDE_Y, FILTER_Z, "-y")
-        self.return_cross = Holes(RETURN_D * mm, depth=(gy - SIDE_Y + RETURN_D / 2) * mm).through(self.return_at)
+        # until="all": from its plugged mouth to its depth through the return's drilling on to the riser, as meant
+        self.return_cross = Holes(RETURN_D * mm, depth=(gy - SIDE_Y + RETURN_D / 2) * mm,
+                                  until="all").through(self.return_at)
         self.return_tap = Holes(hole.tapped(side), depth=14 * mm).through(self.return_at)
         frame(self, "riser_at", RETURN_X, gy, TOP_Z, "+z")
         self.riser = Holes(RETURN_D * mm, depth=(TOP_Z - FILTER_Z + RETURN_D / 2) * mm).through(self.riser_at)
@@ -144,8 +146,6 @@ class OilPumpHousing(Part):
         self.cover_taps = Holes(hole.tapped(m6, thread_length=12 * mm), depth=15 * mm, at=cover_taps_at_o).through(cover_taps_at_f)
         self.machined(self.body.start, self.body.end, self.ledge.start, self.ledge.side["-v"],
                       self.body.side[len(OUTLINE) - 1], self.groove_core.side, self.groove_core.end)
-        self.allow("cut-second-wall", reason="the return's cross drilling runs from its plugged mouth through the "
-                   "return's drilling on to the riser by design: it is meant to meet both")
         self.allow("hole-edge", on=self.cavity, reason="the crank's bore and the kidney ports open into the rotors' "
                    "cavity by design")
         for name in ("inlet_port", "outlet_port", "inlet", "outlet", "feed", "groove", "return_", "return_cross",

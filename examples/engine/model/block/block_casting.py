@@ -260,15 +260,14 @@ class BlockCasting(Part):
             at = Datum.frame(at=(x * mm, 0 * mm, MAIN_BORE / 2 * mm), normal=(0, dy / r, dz / r))
             setattr(self, f"feed_at_{i + 1}", at)
             setattr(self, f"feed_{i + 1}", Holes(FEED_D * mm).through(at))
-        self.allow("cut-second-wall", reason="each riser's cross drilling runs from its plugged mouth through the "
-                   "gallery on to the riser by design: it is meant to meet both")
         # the head's oil: at each end a cross drilling from the boss's face through the gallery to the riser, plugged
-        # at its mouth; the riser up from it through the deck
+        # at its mouth (until="all": to its depth through the gallery on to the riser, as meant); the riser up from it
+        # through the deck
         for i, (x, y) in enumerate(RISERS):
             at = Datum.frame(at=(x * mm, SWITCH_FACE * mm, RISER_Z * mm), normal="-y")
             setattr(self, f"riser_cross_at_{i + 1}", at)
-            setattr(self, f"riser_cross_{i + 1}", Holes(RISER_D * mm, depth=(y - SWITCH_FACE + RISER_D / 2) * mm
-                                                        ).through(at))
+            setattr(self, f"riser_cross_{i + 1}", Holes(RISER_D * mm, depth=(y - SWITCH_FACE + RISER_D / 2) * mm,
+                                                        until="all").through(at))
             setattr(self, f"riser_tap_{i + 1}", Holes(hole.tapped(thread.metric(RISER_PLUG.split()[-1])),
                                                       depth=12 * mm).through(at))
             setattr(self, f"riser_{i + 1}", Holes(RISER_D * mm, depth=(DECK_Z - RISER_Z) * mm).through(
@@ -288,8 +287,15 @@ class BlockCasting(Part):
             [(BLOCK_FRONT, y, z) for y, z in front])
         self.oil_pump_taps = Holes(hole.tapped(M8, thread_length=16 * mm), depth=20 * mm, at=oil_pump_taps_at_o).through(oil_pump_taps_at_f)
         water_pump_taps_at_f, water_pump_taps_at_o = pattern(self, "water_pump_taps_at", (BLOCK_FRONT, 0, 0), "-x",
-            [(BLOCK_FRONT, y, z) for y, z in PUMP_BOLTS + LOWER_POSTS[:1]])
+            [(BLOCK_FRONT, y, z) for y, z in PUMP_BOLTS])
         self.water_pump_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=water_pump_taps_at_o).through(water_pump_taps_at_f)
+        # the timing cover's centre post, over cylinder 1's jacket: the front wall is 7.75mm thick there, so its tap
+        # goes through it (threaded the whole wall) into the jacket, the post's M6 x 12 stud sealed in it, its tip
+        # 2.25mm clear of the barrel (a 15mm blind tap, as the water pump's, ran 0.75mm into the barrel's side:
+        # cut-second-wall, once the block's part-wide allow of it went)
+        post_y, post_z = LOWER_POSTS[0]
+        self.cover_post_tap = Holes(hole.tapped(M6)).through(
+            frame(self, "cover_post_tap_at", BLOCK_FRONT, post_y, post_z, "-x"))
         roller_taps_at_f, roller_taps_at_o = pattern(self, "roller_taps_at", (BLOCK_FRONT, 0, 0), "-x",
             [(BLOCK_FRONT, y, z) for y, z in (stud_at(TENSIONER), IDLER)])
         self.roller_taps = Holes(hole.tapped(M10, thread_length=20 * mm), depth=STUD_TAP * mm, at=roller_taps_at_o).through(roller_taps_at_f)

@@ -41,7 +41,7 @@ between those two sets is how far it moves before anything can meet (conservativ
 motion between two bodies both thinner than `STEP` there could be missed (the record says so). GitHub #75 (relations
 spec §5.4): a body overlapping an obstacle as placed, by more than `BLOCK`, is blocked by it at once (a spring drawn
 into its retainer does not leave up through it), unless what the two are to each other explains that overlap
-(`_StartOverlap`): a relation's zone holds it (a thread in its tapped hole, a press fit's band: `kernel.overlaps`'
+(`relation_ways.StartOverlap`): a relation's zone holds it (a thread in its tapped hole, a press fit's band: `kernel.overlaps`'
 zones, the lint's own), or its kind explains the whole (a seal, a kit's), or the lint leaves the pair to its own
 checks (an O-ring in its gland, gears in mesh), or an `allow("parts-overlap", ...)` or a `no_interference(...,
 allow=)` accepts it. Only such a pair is judged by the growth of its overlap as placed.
@@ -66,7 +66,6 @@ import numpy as np
 
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.Bnd import Bnd_Box
-from OCP.BRepBndLib import BRepBndLib
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfExtrusion
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Trsf, gp_Vec
@@ -82,13 +81,15 @@ from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _d
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.envelope import _envelope
 from aicad.kernel.related import screwed
+from aicad.kernel.relation_ways import free_ways, kept as _kept, lifts as _lifts, placed_key as _placed_key
+from aicad.kernel.relation_ways import related, slides_of, start_overlap, touch_of
 from aicad.kernel.settle import settled
 from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
 from aicad.kernel.measure import pulled as _pulled
 from aicad.kernel.measure.triangles import SLACK as _SLACK, matrix as _matrix
-from aicad.kernel.units import fresh, rel, resolve, units as _units_of, view
+from aicad.kernel.units import rel, resolve, units as _units_of, view
 from aicad.traits import capable, has
 from aicad.kernel.common import bnd_box as _box
 from aicad.core.vec import dot as _dot
@@ -126,7 +127,8 @@ class _Body:
     box: Bnd_Box
     base: object = None  # GitHub #69: the shape `shape` is a translation or turn of (`trsf`), as the unit keeps it
     trsf: object = None  # a `gp_Trsf`, None: `shape` is `base` (or `base` is None: `shape` itself)
-    start: object = None  # GitHub #75: the scene's `_StartOverlap` (what explains an overlap as it stands), else None
+    start: object = None  # GitHub #75: the scene's `relation_ways.StartOverlap` (what explains an overlap as it
+    # stands), else None
 
     def __post_init__(self):
         self._faces: dict = {}
@@ -385,112 +387,6 @@ class _Travel:
 PULL_NEED = TOUCH + 2 * _SLACK  # mm: two facing sets of triangles this far apart are more than `TOUCH` apart in truth
 
 
-START_TOUCH = 0.01  # mm: tight boxes overlapping no more than this on some axis only touch (`overlaps.TOUCH`)
-
-
-class _StartOverlap:
-    """GitHub #75 (relations spec §5.4): whether a pair of a scene's bodies that overlap as they stand, before a sweep
-    moves either, blocks it. A pair whose tight boxes overlap by more than `START_TOUCH` on every axis is cut once
-    (kept by the two bodies as placed); an overlap over `BLOCK` blocks at once (the sweep meets it at 0mm: a spring
-    drawn into its retainer does not leave up through it), unless what the parts are to each other explains it:
-    - a relation of a kind that explains an overlap (`kernel.related`, `kernel.overlaps.explaining`) whose zone
-      (`overlaps.zones_of`, the lint's own) holds all of it but `BLOCK`, or whose kind explains the whole (a seal, a
-      kit's peg or collet);
-    - a pair the `parts-overlap` lint leaves to its own checks (an O-ring squeezed in its gland, gears in mesh), an
-      `allow("parts-overlap", ...)` covering the pair, or a `no_interference(..., allow=)` holding it
-      (`overlaps.accepted`).
-    Such a pair is walked as before: its overlap as placed is the baseline it may not grow past by `BLOCK`."""
-
-    def __init__(self, node):
-        self.node = node
-        self._why: dict = {}  # (id(part a), id(part b)) -> True (explained whole), False, or the zones (world)
-        self._cut: dict = {}  # the two bodies as placed -> whether they block
-
-    def blocks(self, mover: _Body, other: _Body) -> bool:
-        a, b = getattr(mover.unit, "part", None), getattr(other.unit, "part", None)
-        if a is None or b is None or mover.key is None or other.key is None or not _tight_overlap(mover, other):
-            return False
-        key = (_placed_key(mover), _placed_key(other)) if _kept(mover) and _kept(other) else None
-        if key is not None and key in self._cut:
-            return self._cut[key]
-        found = _overlap(mover.shape, other.shape) > BLOCK and not self._explained(mover, other, a, b)
-        if key is not None:
-            self._cut[key] = found
-        return found
-
-    def _explained(self, mover: _Body, other: _Body, a, b) -> bool:
-        k = (id(a), id(b)) if id(a) < id(b) else (id(b), id(a))
-        if k not in self._why:
-            self._why[k] = self._read(a, b)
-        why = self._why[k]
-        if isinstance(why, bool):
-            return why
-        move = _same_move(mover, other)
-        if move is False:  # the two moved apart from where they were related: nothing explains it
-            return False
-        zones = why if move is None else [z.Moved(TopLoc_Location(move)) for z in why]
-        return _left_past(mover.shape, other.shape, zones) <= BLOCK
-
-    def _read(self, a, b):
-        from aicad.kernel.overlaps import accepted, explaining, zones_of
-        from aicad.kernel.related import relations
-
-        if accepted(self.node, a, b):
-            return True
-        mine = [r for r in explaining(relations(self.node))
-                if (_on_end(a, r.a) and _on_end(b, r.b)) or (_on_end(a, r.b) and _on_end(b, r.a))]
-        if not mine:
-            return False
-        zones, _ = zones_of(mine, a, b)
-        return True if zones is None else zones or False
-
-
-def _on_end(part, end_part) -> bool:
-    """Whether `part` is a relation end's part `end_part` or lies below it."""
-    return part is end_part or below(end_part, part)
-
-
-def _left_past(sa, sb, zones) -> float:
-    from aicad.kernel.overlaps import left_past
-
-    return left_past(sa, sb, zones)
-
-
-def _same_move(mover: _Body, other: _Body):
-    """The scene's move both bodies share (a `gp_Trsf`), None where neither is moved, False where they differ."""
-    if mover.trsf is None and other.trsf is None:
-        return None
-    if mover.trsf is None or other.trsf is None:
-        return False
-    va, vb = (tuple(t.Value(i, j) for i in range(1, 4) for j in range(1, 5)) for t in (mover.trsf, other.trsf))
-    return mover.trsf if all(abs(x - y) < 1e-9 for x, y in zip(va, vb)) else False
-
-
-def _tight_overlap(mover: _Body, other: _Body) -> bool:
-    """Whether the two bodies' tight boxes overlap by more than `START_TOUCH` on every axis (else they only touch)."""
-    (al, ah), (bl, bh) = _tight_box(mover), _tight_box(other)
-    return all(min(ah[i], bh[i]) - max(al[i], bl[i]) > START_TOUCH for i in range(3))
-
-
-def _tight_box(body: _Body) -> tuple:
-    """A body's tight box (its geometry, no tolerance) as `(lo, hi)` corners, made once per body."""
-    got = body._faces.get("tight")
-    if got is None:
-        box = Bnd_Box()
-        BRepBndLib.AddOptimal_s(body.shape, box, False, False)
-        a, b = box.CornerMin(), box.CornerMax()
-        got = body._faces["tight"] = ((a.X(), a.Y(), a.Z()), (b.X(), b.Y(), b.Z()))
-    return got
-
-
-def start_overlap(node) -> _StartOverlap:
-    """`node`'s `_StartOverlap`, made once (kept on the node; `kernel.units.fresh()` makes it afresh)."""
-    found = vars(node).get("_start_overlap")
-    if found is None or fresh():
-        found = vars(node)["_start_overlap"] = _StartOverlap(node)
-    return found
-
-
 def _pulled_apart(mover: _Body, other: _Body, d, t0: float, t1: float) -> bool:
     """Whether `mover`'s faces facing along `d` (`_facing`), moved by every t in [t0, t1] along `d`, stay more than
     `TOUCH` from `other`'s facing back, proved on their meshes (`measure.pulled.clear`, GitHub #69). Then every gap
@@ -705,103 +601,12 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
         if thread is not None:  # a made screw in the tapped hole of its thread (a relation): it unscrews along its axis
             out.append(MoverGuide(m, r, thread[0], "thread"))
             continue
-        if m in lifts and not g.related(m, r):
+        if m in lifts and not related(g, m, r):
             continue
         for slid in slides_of(g, m, r):
             out.append(MoverGuide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part),
                                   (tuple(slid.point), float(slid.length))))
             break
-    return out
-
-
-ROUND_FREE = ("slide", "turn", "screw")  # the kinds' `free` whose pair's rounds the graph's own reading still reads
-
-
-def touch_of(g, a: str, b: str):
-    """W1 (relations spec §5.4): children `a` and `b`'s rod in a bore (`connections.Touch`), what their relations
-    say where they have any: a press relation's longest shared round (`Related.rounds`), else the graph's radius-only
-    reading for a pair related as a round that moves (`ROUND_FREE`: turns, slides, a thread), else none (a part that
-    rests on another, glued, a kit's join: the radii say nothing of it). A pair with no relation: the graph's reading
-    (`Link.touch`)."""
-    from aicad.kernel.connections import Touch
-
-    related = g.related(a, b)
-    if not related:
-        return g.link(a, b).touch
-    for r, _ in related:
-        if r.kind == "press" and r.rounds:
-            c = max(r.rounds, key=lambda c: c.hi - c.lo)
-            mid = (c.lo + c.hi) / 2
-            return Touch(a, b, tuple(p + mid * d for p, d in zip(c.point, c.axis)), tuple(c.axis))
-    return g.link(a, b).touch if _round_kind(related) else None
-
-
-def slides_of(g, a: str, b: str) -> list:
-    """W1: children `a` and `b`'s sliding joints (`connections.Slid`): the graph's reading (`Link.slides`), but none
-    for a related pair none of whose relations is a round that moves (`ROUND_FREE`): a collet that rests on its stem,
-    a pressed pin, a glued dowel slide on nothing."""
-    related = g.related(a, b)
-    if related and not _round_kind(related):
-        return []
-    return g.link(a, b).slides
-
-
-def _round_kind(related) -> bool:
-    from aicad.core.relations import KINDS
-
-    return any(KINDS.get(r.kind) is not None and KINDS[r.kind].free in ROUND_FREE for r, _ in related)
-
-
-def _lifts(g, m: str) -> bool:
-    """Whether child `m` lifts off another by a relation (`free` "lift" with its `along`: a collet resting on its
-    stem along the radius)."""
-    from aicad.core.relations import KINDS
-
-    return any(KINDS.get(r.kind) is not None and KINDS[r.kind].free == "lift" and r.along is not None
-               for o in g.related_to(m) for r, _ in g.related(m, o))
-
-
-def free_ways(g, movers: frozenset, remaining) -> list:
-    """W1 (relations spec §5.4, #76.1): the ways the relations of `movers` (children of `g`'s node) with the children
-    `remaining` leave them free, world unit vectors, each once, in order: a part that `rests` on another lifts off
-    against the relation's `along` (end a; end b leaves along it); one that `slides` or `turns`, or is pressed, along
-    the shared round's axis both ways; a thread along its axis both ways, out of the tapped end first (the threaded
-    end unscrewed). A relation with no `along` or round gives none (its pair is read as any other)."""
-    from aicad.core.relations import KINDS, end_part
-
-    out: list = []
-
-    def add(v):
-        n = math.sqrt(_dot(v, v))
-        if n < 1e-12:
-            return
-        v = tuple(c / n for c in v)
-        if not any(_dot(v, w) > 1 - 1e-9 for w in out):
-            out.append(v)
-
-    rest = set(remaining)
-    for m in sorted(k for k in movers if k in g.kids):
-        for o in sorted(g.related_to(m)):
-            if o not in rest:
-                continue
-            for r, flipped in g.related(m, o):
-                kind = KINDS.get(r.kind)
-                if kind is None:
-                    continue
-                if kind.free == "lift":
-                    if r.along is not None:
-                        add(r.along if flipped else tuple(-c for c in r.along))
-                elif kind.free == "screw" and r.thread is not None:
-                    e = r.thread
-                    threaded = end_part(e.threaded)
-                    mine = threaded is (r.b if flipped else r.a)
-                    first = tuple(-c for c in e.axis) if mine else tuple(e.axis)
-                    add(first)
-                    add(tuple(-c for c in first))
-                elif (kind.free in ("slide", "turn") or r.kind == "press") and r.rounds:
-                    c = max(r.rounds, key=lambda c: c.hi - c.lo)
-                    add(tuple(c.axis))
-                    add(tuple(-x for x in c.axis))
     return out
 
 
@@ -1115,17 +920,6 @@ def _walk(mover: _Body, other: _Body, d, length: float, walks: dict | None) -> "
     if found is None:
         found = walks[key] = _Travel(mover, other, d, length)
     return found
-
-
-def _kept(body: _Body) -> bool:
-    return body.unit is not None and not isinstance(body.unit, str) and body.base is not None
-
-
-def _placed_key(body: _Body) -> tuple:
-    """A body's unit, its shape as the unit keeps it and where it stands (`trsf`'s values): two bodies with the same
-    are the same solid in the same place. The ids stay good while a walk keeping the body is kept."""
-    trsf = None if body.trsf is None else tuple(body.trsf.Value(i, j) for i in range(1, 4) for j in range(1, 5))
-    return id(body.unit), id(body.base), trsf
 
 
 def _first(walks: list, d):

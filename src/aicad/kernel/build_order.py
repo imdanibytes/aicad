@@ -61,6 +61,8 @@ from aicad.kernel.measure import _BandBroken, _result
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.press import pressed
 from aicad.kernel.related import screwed
+from aicad.kernel.relation_ways import free_ways, joins as relation_joins, slides_of, touch_of
+from aicad.core.relations import KINDS, end_part
 from aicad.kernel.units import rel, units as _units_of, view
 from aicad.traits import has
 
@@ -400,7 +402,7 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
             free = {gd.guide for gd in ride if abs(S._dot(gd.axis, d)) >= S.PARALLEL and gd.through}
             plans.append((d, length, [b for b in others if b.key not in free], S._names(along)))
         if ride:  # the ways its relations leave it free first, then the nearer clear end: the shorter slide
-            frees = S.free_ways(g, gone, remaining)
+            frees = free_ways(g, gone, remaining)
             plans.sort(key=lambda p: (not S._among(p[0], frees), p[1]))
         here = []
         for d, length, past, along in plans:
@@ -563,7 +565,7 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
     joined relations onto fitted parts (W1: "pressed into hub", "glued to base": `_join_verb`), else the guides it
     rides (`kinds`: `(its unit, guide unit, kind)`; "screwed onto body", "slid onto rails[0]": the verb by which of the
     pair is the male one, `_male`), else, held by no screw (`screwed` False), a bore of a fitted part it touches
-    ("fitted to hub (a rod in its bore)": `states.touch_of`, a close or press bore: aicad doesn't tell which of the
+    ("fitted to hub (a rod in its bore)": `relation_ways.touch_of`, a close or press bore: aicad doesn't tell which of the
     two is the rod); "": nothing said past its way and screws."""
     if said:
         return said
@@ -583,7 +585,7 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
             for b in sorted(units):
                 if b in gone or b not in g.kids:
                     continue
-                for r, flipped in g.joins(a, b):
+                for r, flipped in relation_joins(g, a, b):
                     return f"{_join_verb(r, flipped)} {p}"
     for mover, unit, kind in kinds:
         if unit in owner:
@@ -592,7 +594,7 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
     if screwed:  # its screws say how it is held
         return ""
     for p, units, *_ in done:
-        if any(S.touch_of(g, a, b) is not None for a in mine for b in units if b in g.kids and b not in gone):
+        if any(touch_of(g, a, b) is not None for a in mine for b in units if b in g.kids and b not in gone):
             return f"fitted to {p} (a rod in its bore)"
     return ""
 
@@ -601,8 +603,6 @@ def _join_verb(r, flipped: bool) -> str:
     """How the step's part goes on by the joined relation `r` (`kernel.related.Related`; `flipped` True where the
     step's part holds its end b): its kind's verbs (`RelationKind.verbs`), the first where the step's part is the one
     that goes in: a thread's threaded end, a press fit's shaft (its round the larger, else end a), else end a."""
-    from aicad.core.relations import KINDS, end_part
-
     kind = KINDS.get(r.kind)
     verbs = kind.verbs if kind is not None else ("joined to", "joined to")
     if r.thread is not None:
@@ -1294,7 +1294,7 @@ def _supports(ctx, gone, done, way) -> tuple:
 def _rests(g, a, b, decl, way, up) -> bool:
     """Whether unit `a` (the mover's) rests on unit `b` leaving along `way`, `up` the node's +z (`_supports`)."""
     link = g.link(a, b)
-    if (S.touch_of(g, a, b) or link.jointed or S.slides_of(g, a, b) or g.joined(a, b) or g.joins(a, b)
+    if (touch_of(g, a, b) or link.jointed or slides_of(g, a, b) or g.joined(a, b) or relation_joins(g, a, b)
             or any(not S._empty(s, decl) for s in link.screws)):
         return True
     for c in link.contacts:  # the normal is out of c.a into c.b: into the mover when b is c.a

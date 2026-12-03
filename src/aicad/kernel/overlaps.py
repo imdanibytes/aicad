@@ -59,6 +59,8 @@ from aicad.core.units import Quantity, value_text
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.core.features import Holes
 from aicad.core.graph import walk as _nodes
+from aicad.core.part import Part
+from aicad.core.part_joints import allow_covers
 from aicad.core.relations import KINDS, Relation, below, end_part
 from aicad.kernel.envelope import _tube
 from aicad.kernel.faces import volume_props
@@ -194,14 +196,15 @@ def allowed(a, b) -> bool:
     """Whether an `allow("parts-overlap", ...)` accepts an overlap of parts `a` and `b` as it accepts the lint's
     finding of the pair (`aicad._build._apply_allows`): an unscoped one in an assembly holding both, or a scoped one
     (`on=`) in an assembly holding either whose `on` is, or holds, either part."""
-    from aicad.core.part_joints import allow_covers
-
     for start in (a, b):
         node = vars(start).get("_owner")
         while node is not None:
-            if start is a and below(b, node) and CODE in getattr(node, "allows", {}):
+            if not isinstance(node, Part):  # a part pattern: no allow of its own
+                node = vars(node).get("_owner")
+                continue
+            if start is a and below(b, node) and CODE in node.allows:
                 return True
-            for x in getattr(node, "scoped_allows", ()):
+            for x in node.scoped_allows:
                 if x.code == CODE and (allow_covers(x.on, a) or allow_covers(x.on, b)):
                     return True
             node = vars(node).get("_owner")

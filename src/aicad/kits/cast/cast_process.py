@@ -30,7 +30,8 @@ CAST_LINTS = (
         "cast-inside-corner", "warning", ("cast",),
         "a concave edge between two cast faces (sharp), or a concave fillet between them under half a turn whose "
         "radius is under [cast] fillet (3mm, aicad's choice: the sources ask for fillets proportional to the wall)",
-        "Fillet(r, edges_between=(a, b)), or allow('cast-inside-corner', on=..., reason=...)",
+        "Fillet(r, edges_between=(a, b)), or allow('cast-inside-corner', on=a, with_=b, reason=...) naming the "
+        "features that meet there (each corner's finding flags the two)",
     ),
     LintInfo(
         "cast-hole-tilt", "warning", ("cast",),

@@ -120,6 +120,8 @@ def test_two_kits_one_warning_code_is_refused():
 @pytest.mark.parametrize("fields, why", [
     ({"packs": ["aicad.x"]}, "packs is a tuple of module names"),
     ({"warnings": ("",)}, "warnings is a tuple of diagnostic codes"),
+    ({"scopable": ["belt-x"]}, "scopable is a tuple of diagnostic codes"),
+    ({"warnings": ("pot-x",), "scopable": ("pot-y",)}, "its scopable code 'pot-y' is none of its warnings"),
     ({"processes": (Process("slipcast", "x", None, lint_infos=("slip-wall",)),)},
      "process 'slipcast': lint_infos is a tuple of aicad.lints.LintInfo"),
     ({"processes": (Process("slipcast", "x", None, drawing="notes"),)},

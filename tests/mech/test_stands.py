@@ -239,12 +239,12 @@ def _pins(**kw):
 def test_a_pins_tab_is_read_along_its_force():
     # the pin holds the tab up, 1000N (half the load, the stop the other half): e1 up to the tab's top 12mm, e2
     # across to its left end 11mm (60mm to its right): alpha_b = 12 / 25.2 = 0.4762, k1 = 2.8 x 11 / 8.4 - 1.7 =
-    # 1.967, F_b,Rd = 1.967 x 0.4762 x 360 x 8 x 5 / 1.25 = 10.79kN; 1000 / 10790 = 0.0927, under shear's
+    # 1.967, F_b,Rd = 1.967 x 0.4762 x 400 x 8 x 5 / 1.25 = 11.99kN (steel's f_u, ASTM A36's 400MPa); 1000 / 11990 = 0.0834, under shear's
     # 1000 / 50.27mm^2 = 19.9MPa against 384MPa (0.0518) and Table 3.3's 10.08 / 11 = 0.916, which governs
     pins = _pins()
     assert pins.passed, pins.message
     assert "the tab tab.plate (5mm, Ø8.4mm hole): e1 12.0mm along the force, e2 11.0mm across" in pins.message, pins.message
-    assert "bearing 1kN against 10.8kN" in pins.message, pins.message
+    assert "bearing 1kN against 12kN" in pins.message, pins.message
     assert float(pins.measured) == pytest.approx(10.08 / 11, abs=2e-3)
 
 

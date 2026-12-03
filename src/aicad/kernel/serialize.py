@@ -16,7 +16,7 @@ The header is
      "history": [[tag_json, [feature_path, ...]], ...],
      "datums": [[datum_path, index, origin, u, v, n], ...],
      "roles": [[tag_json, [x, y, z] | "curved" | "several normals"], ...],
-     "notes": [[feature_path, code, message], ...],
+     "notes": [[feature_path, code, message] (+ [[feature_path, index], ...]), ...],
      "tools": [[feature_path, index, [xmin, ymin, zmin, xmax, ymax, zmax]] (+ [solid]), ...],
      "tool_breps": [length, ...],
      "drilled": [[holes_path, index, origin, u, v, n], ...],
@@ -40,7 +40,11 @@ The header is
   are kept.
 - `notes` holds `LocalBody.notes`: the warnings evaluation found (a
   `draft-reduces`), each by its feature's path, so a cache hit reports
-  them as the miss did (format 5, M2b Task 6 fix round 1).
+  them as the miss did (format 5, M2b Task 6 fix round 1); a note that
+  flags what it holds (`cut-second-wall`: the hole's pattern instance, or
+  its feature) has a fourth element, those as `[feature_path, index]`
+  (index null for a feature), so a hit's allow(on=) covers it as the
+  miss's did (format 11).
 - `tools` holds `LocalBody.tools`: the axis-aligned box of each of a
   feature's tools (its placed solid before the boolean), one row per tool
   (a `Holes` with several holes under one index has several rows for one
@@ -96,6 +100,7 @@ from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 
 from aicad.core.datums import Datum
+from aicad.core.graph import FeatureInstance
 from aicad.core.part import Part
 from aicad.core.xyz import PartPoint
 from aicad.errors import AicadError
@@ -105,12 +110,13 @@ from aicad.kernel.tagged import LocalBody, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
-FORMAT = 10  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes";
+FORMAT = 11  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes";
 # 6: adds "tools" (M2c Task 1 fix round 1; one row per tool box, so one per hole: fix round 2);
 # 7: adds "tool_breps", the solids of tools that are not their own box (harden 3);
 # 8: an entry may be a cut result: a target's cut body, keyed by `aicad.cache.cut_key`;
 # 9: adds "drilled", the frame each Holes was drilled on when it was cut (M6a frames fix);
-# 10: adds "points", each xyz a feature resolved and its (u, v) (L1)
+# 10: adds "points", each xyz a feature resolved and its (u, v) (L1);
+# 11: a note's flags, a fourth element (`cut-second-wall`'s hole instance: findings and allows round two)
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 
@@ -272,7 +278,16 @@ def _load_roles(rows, node_of) -> dict:
 
 
 def _notes_json(notes, path_of) -> list:
-    return [[path_of(feature), code, message] for feature, code, message in (notes or ())]
+    """`LocalBody.notes` as rows `[feature path, code, message]`, and a note that flags what it holds (a fourth
+    element: features and pattern instances) `[..., [[feature path, index | null], ...]]`."""
+    rows = []
+    for feature, code, message, *flags in notes or ():
+        row = [path_of(feature), code, message]
+        if flags:
+            row.append([[path_of(f.feature), f.index] if isinstance(f, FeatureInstance) else [path_of(f), None]
+                        for f in flags[0]])
+        rows.append(row)
+    return rows
 
 
 def _load_notes(rows, node_of) -> tuple:
@@ -280,9 +295,16 @@ def _load_notes(rows, node_of) -> tuple:
         raise SerializeError(f"malformed notes: {rows!r}")
     out = []
     for row in rows:
-        if (not isinstance(row, list) or len(row) != 3 or not all(isinstance(x, str) for x in row)):
+        if (not isinstance(row, list) or len(row) not in (3, 4) or not all(isinstance(x, str) for x in row[:3])):
             raise SerializeError(f"malformed note: {row!r}")
-        out.append((node_of(row[0]), row[1], row[2]))
+        note = (node_of(row[0]), row[1], row[2])
+        if len(row) == 4:
+            if not isinstance(row[3], list) or not all(
+                    isinstance(f, list) and len(f) == 2 and isinstance(f[0], str)
+                    and (f[1] is None or type(f[1]) is int) for f in row[3]):
+                raise SerializeError(f"malformed note flags: {row!r}")
+            note += (tuple(node_of(p) if i is None else FeatureInstance(node_of(p), i) for p, i in row[3]),)
+        out.append(note)
     return tuple(out)
 
 

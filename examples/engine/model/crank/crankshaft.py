@@ -149,8 +149,6 @@ class Crankshaft(Part):
         # with fit="bearing", #40)
         for name in (*(f"main_{i + 1}" for i in range(len(MAIN_X))), *(f"pin_{i + 1}" for i in range(len(CYL_X)))):
             self.fit(getattr(self, name), "h4")
-        self.allow("cnc-tap-depth", on=self.flywheel_taps, reason="tapped through the 14mm flange into air (the rear "
-                   "journal's shoulder behind it): the lint reads on along the axis to the cheek 28mm further")
         for i in range(len(CYL_X)):
             self.allow("hole-edge", on=getattr(self, f"oil_{i + 1}"), reason="an oil drilling opens on its main's and "
                        "its pin's surfaces by design")

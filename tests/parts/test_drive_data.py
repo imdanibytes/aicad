@@ -108,7 +108,7 @@ def test_a_695_bore_wants_its_lip_given():
 
 
 @pytest.mark.parametrize("call, words", [
-    (lambda: dd.pulley(24), "16T and 20T"),
+    (lambda: dd.pulley(24), "16, 20, 60, 62, 68, 72, 74, 80, 90, 100, 120 teeth"),
     (lambda: dd.pulley(20, bore=8 * mm), "8mm bores start at 24-28T"),
     (lambda: dd.idler(None, belt=9 * mm), "no smooth idler for a 9mm belt"),
     (lambda: dd.idler(16, bore=5 * mm), "3mm"),
@@ -131,7 +131,7 @@ def test_every_drive_item_is_sourced():
         for name, value in values.items():
             assert isinstance(value, Sourced), (item, name)
             assert value.source.url or value.source.kind == "typical", (item, name)
-    for name in ("SEAL_DRAG", "LM8UU_DYNAMIC", "SAG_LIMIT", "E_STEEL", "PEN_MAX", "G"):
+    for name in ("SEAL_DRAG", "LM8UU_DYNAMIC", "SAG_LIMIT", "PEN_MAX", "G"):
         assert isinstance(getattr(dd, name), Sourced), name
     for name in ("ETA", "SAFETY", "INERTIA_OPEN", "MU_BALL_BUSHING", "MU_PRINTED", "SERVO_FRACTION"):
         factor = getattr(dd, name)

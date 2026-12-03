@@ -828,6 +828,8 @@ CUSTOM_BY_KIND = {
                 'given; hole.bore(spec, shoulder=True) and BallBearing(spec=spec) take it)'],
     "hex_key": ["your own: reach(..., room=<the key's arm>)"],
     "screwdriver": ["your own: reach(..., room=<the blade's length>)"],
+    "hand_socket": ["your own: reach(..., tool=socket_wrench(<across flats>, drive=0.5), room=<an extension's reach>)"],
+    "ratchet": ["your own: reach(..., tool=socket_wrench(drive=0.375), room=<an extension's reach>)"],
     "foot": ['your own: Foot(spec=FootSpec(name="MY_FOOT", family="cylinder", d=15*mm, h=5*mm, source="..."))',
              '  (a recessed one for a screw: FootSpec(name="MY_FOOT", family="screw", d=12.7*mm, h=6.4*mm, '
              'cb_d=6.4*mm, cb_depth=4.7*mm, hole_d=3.2*mm, screw=M3, source="..."); screw= is what screw_fits and '

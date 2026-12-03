@@ -15,14 +15,17 @@ from OCP.gp import gp_Dir
 from OCP.gp import gp_Pnt
 from OCP.gp import gp_Trsf
 from aicad.core.boolean import cuts_of
+from aicad.kernel.common import edge_faces
 from aicad.core.part_class import FlagSets
 from aicad.core.part import Part
 from aicad.core.part import Port
 from aicad.diagnostics import Diagnostic
+from aicad.diagnostics import Place
 from aicad.diagnostics import INFO
 from aicad.diagnostics import INFO_NOTES
 from aicad.diagnostics import WARNING
 from aicad.diagnostics import ERROR
+from aicad.diagnostics import subject_of
 from aicad.run_context import cnc_findings_faces
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
@@ -48,10 +51,14 @@ _OPPOSITE_BINS = 1e4  # normals are grouped after rounding to 1e-4
 def _evaluation_notes(built: Built) -> list[Diagnostic]:
     """The warnings evaluation found (`Built.notes`: a `draft-reduces`, M2b
     Task 6 fix round 1), each at its feature's path and line, in tree order;
-    an `INFO_NOTES` code (a spec hole's, M6a) at info level."""
+    an `INFO_NOTES` code (a spec hole's, M6a) at info level. A note with a
+    fourth element flags what it holds (`cut-second-wall`: the hole's
+    instance, or its feature), so `allow(code, on=)` narrows it; its
+    subject names them below the note's part (`cross[2]`), as after `self.`."""
     return [Diagnostic(INFO if code in INFO_NOTES else WARNING, code, str(feature), message,
-                       source=getattr(feature, "_source", None))
-            for node in _walk(built) for feature, code, message in node.notes]
+                       source=getattr(feature, "_source", None), flags=frozenset(flags[0]) if flags else frozenset(),
+                       subject=subject_of(flags[0], node.part.path) if flags else ())
+            for node in _walk(built) for feature, code, message, *flags in node.notes]
 
 
 _HANGS = math.cos(math.radians(45.0))  # a flange face looking within 45deg of down carries its part hanging
@@ -89,13 +96,68 @@ def _walk(built: Built):
 
 
 def _face_names(built: Built):
-    """`face -> display name` from the body's tag table ("deck.bottom")."""
+    """`face -> display name` from the body's tag table ("deck.bottom"). A face no tag names (a boolean's history lost
+    it: #47.3) is named by the features of the faces beside it, across its edges (`gallery's face`, `a face between
+    gallery and taps`); "a face" only when none of them is named either."""
     table = built.local_body.table.faces
+    beside: list = []  # the body's edge -> faces map, made when an untagged face is first named
 
     def name(face) -> str:
-        return face_label(table.get(FaceKey(face), ())) or "a face"
+        label = face_label(table.get(FaceKey(face), ()))
+        if label is not None:
+            return label
+        if not beside:
+            beside.append(edge_faces(built.local_body.shape))
+        features = _neighbour_features(face, beside[0], table)
+        if not features:
+            return "a face"
+        if len(features) == 1:
+            return f"{features[0]}'s face"
+        return f"a face between {', '.join(features[:-1])} and {features[-1]}"
 
     return name
+
+
+def _neighbour_features(face, edge_faces, table) -> list[str]:
+    """The features (their paths, sorted) of the tagged faces sharing an edge with `face`."""
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    names: set[str] = set()
+    edges = TopExp_Explorer(face, TopAbs_EDGE)
+    while edges.More():
+        edge = edges.Current()
+        edges.Next()
+        if not edge_faces.Contains(edge):
+            continue
+        for other in edge_faces.FindFromKey(edge):
+            other = TopoDS.Face(other)
+            if other.IsSame(face):
+                continue
+            names.update(str(t.feature) for t in table.get(FaceKey(other), ()))
+    return sorted(names)
+
+
+def unique_faces(faces) -> list:
+    """`faces` each once (`FaceKey`), in order: a grouped finding's faces, which its source and flags are read from."""
+    return list({FaceKey(f): f for f in faces}.values())
+
+
+def subject_key(flags) -> frozenset:
+    """What a finding's `flags` are about, as a key to group readings by (W3 §2): the feature and pattern instance
+    (`Tag.index`) of each face tag, both sets of a `FlagSets` alike; any other flag (a part, a port) itself. Readings
+    with one key flag the same things to `allow(on=)`, so one finding each covers them, and two lugs made at one line
+    (a loop) are two findings, as are a pattern's instances; a face's roles (a lug's side and end) are one."""
+    out: set = set()
+    for flag in flags:
+        if isinstance(flag, FlagSets):
+            out |= subject_key(flag.own | flag.cuts)
+        elif isinstance(flag, Tag):
+            out.add((flag.feature, flag.index))
+        else:
+            out.add(flag)
+    return frozenset(out)
 
 
 def _face_sources(built: Built):
@@ -236,19 +298,23 @@ SKIPPED = ("belt_clamp", "nut_trap", "panel")  # not round bores a drill makes: 
 LEVELS = {"error": ERROR, "warning": WARNING, "info": INFO}
 
 
-def face_diag(level: str, code: str, part, message: str, source, faces, **kw) -> Diagnostic:
-    """A finding at `part`'s path, its source and flags read from `faces` (none: the part's own line); its location
+def face_diag(level: str, code: str, part, message: str, source, faces, place=(), **kw) -> Diagnostic:
+    """A finding at `part`'s path, its source and flags read from `faces` (none: the part's own line), and, where it
+    happens elsewhere (`place`: the faces a hole breaks out through), a `Place` flag of those faces' flags; its location
     as plain floats (a B-rep reading's are numpy's), as `Built.to_world` makes them and a replay stores them. Inside a
     process's stored findings (`aicad.run_context.cnc_findings_faces` set: the CNC lints'), it is recorded with its
-    faces, so it can be stored and replayed."""
+    faces and its place's, so it can be stored and replayed."""
     if kw.get("location") is not None:
         kw["location"] = tuple(float(c) for c in kw["location"])
+    reads = hasattr(source, "flags")
+    flags = source.flags(*faces) if faces and reads else frozenset()
+    where = source.flags(*place) if place and reads else frozenset()
     d = Diagnostic(LEVELS[level], code, part.path, message,
                    source=source(*faces) if faces else part._source,
-                   flags=source.flags(*faces) if faces and hasattr(source, "flags") else frozenset(), **kw)
+                   flags=flags | {Place(where)} if where else flags, **kw)
     made = cnc_findings_faces.get()
     if made is not None:
-        made.append((d, tuple(faces)))
+        made.append((d, tuple(faces), tuple(place)))
     return d
 
 

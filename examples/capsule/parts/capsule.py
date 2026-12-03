@@ -303,8 +303,6 @@ class UpperShell(Part):
             setattr(self, f"window_face_{i}", outside)
             cut = Holes(WINDOW_D * mm, depth=(T_PS + 10) * mm).through(outside)
             setattr(self, f"window_cut_{i}", cut)
-            self.allow("hole-edge", on=cut, reason="a window square through the cone: its bore breaks out of the "
-                                                   "cone's two curved faces, which the lint reads as an edge")
             k = T_PS + 12.0  # the pane's seat: 12mm in from the cone's inside (its sag over the pane is 9mm)
             seat = Datum.frame(at=((r0 + k * n[0]) * c * mm, (r0 + k * n[0]) * s * mm, (WINDOW_Z + k * n[1]) * mm),
                                normal=(n[0] * c, n[0] * s, n[1]))
@@ -360,8 +358,6 @@ class Backshell(Part):
             setattr(self, f"window_face_{i}", outside)
             cut = Holes((WINDOW_D + 60) * mm, depth=(T_BS + 10) * mm).through(outside)
             setattr(self, f"window_cut_{i}", cut)
-            self.allow("hole-edge", on=cut, reason="a window square through the cone: its bore breaks out of the "
-                                                   "cone's two curved faces, which the lint reads as an edge")
 
 
 class ForwardCover(Part):

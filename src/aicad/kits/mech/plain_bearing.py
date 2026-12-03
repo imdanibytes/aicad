@@ -420,6 +420,20 @@ def _shell_specs(shells, source) -> tuple[BearingShellSpec, float | None]:
     return specs[0], full
 
 
+SHIGLEY_SIDE_FLOW = Source("Shigley's Mechanical Engineering Design, 9th ed., section 12-10", "a pressure-fed journal "
+                           "bearing's side flow, Qs = pi ps r c^3 (1 + 1.5 e^2) / (3 mu l'), l' the land from the feed "
+                           "to the end", "standard", note="eq. 12-22 for a full circumferential groove: the upper bound "
+                           "for a half groove or a single hole, which feed less")
+
+
+def side_flow(r: float, c: float, land: float, feed: float, mu: float, e: float) -> float:
+    """Shigley's side flow (L/min) out of both ends of a journal bearing fed by a groove at its middle
+    (`SHIGLEY_SIDE_FLOW`, eq. 12-22): radius `r`, radial clearance `c`, `land` from the feed to either end (mm), feed
+    `feed` (bar, gauge), viscosity `mu` (Pa s), eccentricity ratio `e`."""
+    q = math.pi * (feed * 1e5) * (r / 1000) * (c / 1000) ** 3 * (1 + 1.5 * e * e) / (3 * mu * land / 1000)
+    return q * 60000.0
+
+
 class PlainBearing:
     """A journal running in a pair of half shells in a housing bore: `shells` (a `BearingShell` or `BearingShellSpec`, or
     the pair), `journal` and `housing` (each an ISO 286 class, `(upper, lower)` length deviations, or `(part,
@@ -528,6 +542,22 @@ class PlainBearing:
             raise PlainBearingError(f"{self.name}: no film at a diametral clearance of {num(clearance)}mm: the "
                                     f"journal does not clear its shells", source=self.source)
         return film(self.d, self.land, clearance, self.viscosity, self.rpm, self.load / self.lands)
+
+    def side_flow(self, pressure, clearance: float | None = None) -> float:
+        """#59.4: the oil this bearing passes out of its sides when fed at `pressure` (a stress, `3*bar`: the feed's
+        gauge pressure), in L/min: Shigley's pressure-fed side flow (`side_flow`, eq. 12-22) on each land, at a
+        diametral `clearance` (mm; the most of `clearance_range` unless given: the most flow, what a pump must
+        supply) and the film's eccentricity there at the peak load (`film`). Fed at its middle: a groove all the way
+        round splits it into two lands, each `land` from the feed to an end; a half groove or a single hole is taken as
+        the full groove of no width (`width / 2` each side), the upper bound, since they feed less."""
+        feed = require(pressure, "stress", "PlainBearing.side_flow pressure", caller_source()).value  # MPa
+        if not feed > 0:
+            raise PlainBearingError(f"{self.name}: a side flow needs a feed pressure over 0, got {pressure}",
+                                    source=caller_source())
+        c = self.clearance_range[1] if clearance is None else clearance
+        e = self.film(c).e
+        land = self.land if self.groove is not None else self.width / 2
+        return side_flow(self.d / 2, c / 2, land, feed * 10, self.viscosity, e)
 
     def checks(self):
         """The oil clearance, the crush, the specific load and the least film, one check each."""

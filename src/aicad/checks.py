@@ -654,6 +654,11 @@ class BeltRule(Declaration):
     def default_name(self) -> str:
         return f"belt_ok({short_name(self.belt)}): {self.rule}"
 
+    def warn_flags(self) -> frozenset:
+        """What its warning flags: its belt, so `allow("belt-idler", on=self.belt, ...)` covers that belt's rule
+        only, not a second belt's (#58.3)."""
+        return frozenset({self.belt})
+
     def depends_on(self, declared: list) -> list:
         """The `holds` and `drives` of the same checks(): the frame rule's loads and the belt's peak tension."""
         from aicad.kits.mech.sizing import Drives

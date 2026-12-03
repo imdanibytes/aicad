@@ -99,7 +99,7 @@ def test_a_bad_bound_operator_is_an_aicad_error():
 # --- to_dict() contracts ------------------------------------------------------------------------
 
 DIAGNOSTIC_KEYS = {"level", "code", "path", "source", "message", "measured", "expected", "location",
-                   "suppressed_reason"}
+                   "suppressed_reason", "subject"}
 CHECK_KEYS = {"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}
 RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills",
                "cards",  # cards: M2e Task 4

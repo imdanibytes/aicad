@@ -16,7 +16,9 @@ A kit's module ends with its declaration, registered on import:
   their hooks and lint infos), merged into the process registry; `packs`, the kernel modules that write its own folders
   of the fab pack (each `pack_of(result)`: the cnc kit's `controller/`); `warnings`, the codes its checks warn with,
   which `allow()` takes (a weld's acute dihedral); `stops`, the codes its refusals and failed checks stop a build
-  with, which `allow()` refuses (a gear refused at its line); each by its handler, `aicad.process_kits`.
+  with, which `allow()` refuses (a gear refused at its line); `scopable`, those of its `warnings` whose findings flag
+  what they are about (a check's `warn_flags()`: a belt rule's belt), so `allow(code, on=)` narrows them; each by
+  its handler, `aicad.process_kits`.
 
 - the settings section: `settings`, its `project.toml` sections (`aicad.settings.Settings` classes, one kit per
   section), merged into the settings registry, by its handler, `aicad.settings_kits`.
@@ -118,6 +120,7 @@ class Kit:
     packs: tuple = ()
     warnings: tuple = ()
     stops: tuple = ()
+    scopable: tuple = ()
     # the settings section (`aicad.settings_kits`)
     settings: tuple = ()
     # the materials section (`aicad.material_kits`)

@@ -80,8 +80,8 @@ stroke leave it behind (a failure then says it "does not move").
 
 ## Designing for tool reach
 reach() sweeps the screw's key (DIN 911: its long arm) and a Ø20mm hand (typical) from each head: conservative.
-The tool follows the screw: a socket head (or an ISO 10642 flat head) a hex key, a Phillips head a screwdriver
-(tool=screwdriver()), a thumb screw a finger zone (tool=thumb_screw(knob_d)). A port whose hardware is a screw is
+The tool follows the screw: a socket head (or an ISO 10642 flat head) a hex key, a hex head (ISO 4014/4017) a
+socket on a ratchet (tool=socket_wrench(), room= an extension), a Phillips head a screwdriver (tool=screwdriver()), a thumb screw a finger zone (tool=thumb_screw(knob_d)). A port whose hardware is a screw is
 checked too: a coupler's set screws, grub screws that take ISO 4026's smaller key (an M3's 1.5mm). `room` is where
 the hand grips the key: the free length from the head to the hand zone (default the long arm in the socket). A
 blocked screw names the part in the way and each fix that clears it: a grip (the key's short arm, room=18*mm, or

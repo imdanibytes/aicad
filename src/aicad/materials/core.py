@@ -149,26 +149,52 @@ HYDRO = Source("Hydro EN AW-6063 data sheet", "E 69GPa, G 26GPa; EN 755-2 T5 (t 
                note="the conservative T5 alloy of the T-slot families; Misumi's HFS alloys are stronger")
 
 
-def _metal(name: str, e: float, yield_: float, source: Source, g: float | None = None) -> Values:
-    """A metal's E, yield and (where its source gives one) G, in MPa."""
+# the ultimate strengths (roadmap 4.0, the materials reconciliation): one per metal, read by the fluid kit's fatigue,
+# the sheet kit's bend force, `mech.stands`' bearing and the weld kit's parent S-N line, each the pair of the metal's
+# yield above (a standard's least values, or one maker's sheet for both)
+A36 = Source("ASTM A36/A36M, carbon structural steel", "yield 250MPa (36ksi) least; tensile strength 400 to 550MPa "
+             "(58 to 80ksi)", "standard", url="https://en.wikipedia.org/wiki/ASTM_A36",
+             note="from memory, unread: aicad's \"steel\" yields at 250MPa (METALS), A36's least; its least tensile "
+                  "strength, 400MPa, is taken with it. EN 10025-2's S235 pairs 235MPa with f_u 360MPa: a project "
+                  "whose steel is S235 gives [materials.steel] yield_strength and ultimate_strength")
+A240_316 = Source("ASTM A240/A240M, type 316 (S31600) plate, sheet and strip", "yield (0.2% offset) 205MPa least, "
+                  "tensile strength 515MPa least, elongation 40%", "standard",
+                  url="https://www.upmet.com/sites/default/files/datasheets/316-316l.pdf",
+                  note="from memory, unread: the least values, the pair of the 205MPa yield (METALS); EN 10088-2's "
+                       "1.4401 (Rm 520 to 680MPa) and sheet suppliers' mid-range 580MPa are above it")
+C36000 = Source("Copper Development Association, C36000 free-cutting brass", "Sut 330 to 530MPa (makeitfrom's range "
+                "of tempers)", "typical",
+                url="https://makeitfrom.com/material-properties/UNS-C36000-CW603N-Free-Cutting-Brass",
+                note="read 2026-10-28: the range's low end, the soft temper's, taken with the lowest yield; CW614N "
+                     "(aicad's \"brass\") stands for C36000")
+AA_6061 = Source("Aluminum Association / ASM, 6061-T6", "tensile strength 310MPa, yield 276MPa (typical)", "typical",
+                 note="from memory, unread: the T6 temper's typical pair, as METALS' 276MPa yield")
+
+
+def _metal(name: str, e: float, yield_: float, source: Source, g: float | None = None,
+           ultimate: tuple | None = None) -> Values:
+    """A metal's E, yield and (where its source gives one) G, in MPa; `ultimate` (MPa, its Source), its ultimate
+    tensile strength."""
     values = {"modulus": Value(e, STRESS, source), "yield_strength": Value(yield_, STRESS, source)}
     if g is not None:
         values["shear_modulus"] = Value(g, STRESS, source)
+    if ultimate is not None:
+        values["ultimate_strength"] = Value(ultimate[0], STRESS, ultimate[1])
     return Values(name, values)
 
 
 # in the order the frame checks list them (`aicad.structure.data.metals`)
 VALUES = (
-    _metal("steel_s355", 210000, 355, S355, g=81000),
-    _metal("steel_4130", 190000, 440, CHROMOLY),
+    _metal("steel_s355", 210000, 355, S355, g=81000, ultimate=(490, S355)),
+    _metal("steel_4130", 190000, 440, CHROMOLY, ultimate=(670, CHROMOLY)),
     _metal("grey_iron", 103000, 165, GJL_250),
     Values("aluminium_a356", {"modulus": Value(72400, STRESS, A356_SHEET),
                               "yield_strength": Value(190, STRESS, EN_1706),
                               "ultimate_strength": Value(230, STRESS, EN_1706), "elongation": Value(2, "%", EN_1706)}),
-    _metal("steel", 200000, 250, METALS),
-    _metal("stainless_316", 193000, 205, METALS),
-    _metal("aluminium_6061", 69000, 276, METALS),
-    _metal("brass", 100000, 200, METALS),
+    _metal("steel", 200000, 250, METALS, ultimate=(400, A36)),
+    _metal("stainless_316", 193000, 205, METALS, ultimate=(515, A240_316)),
+    _metal("aluminium_6061", 69000, 276, METALS, ultimate=(310, AA_6061)),
+    _metal("brass", 100000, 200, METALS, ultimate=(330, C36000)),
     _metal("carbide", 600000, 1440, CARBIDE),
     _metal("aluminium_6063", 69000, 130, HYDRO, g=26000),  # E, yield (T5), G
 )

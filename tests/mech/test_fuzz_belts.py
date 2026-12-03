@@ -524,7 +524,7 @@ def test_belt_oks_wrap_rules_judge_any_wraps_in_any_order(wraps, width, spans, d
     from aicad.kernel.belts import Solved
     from aicad.kits.mech import drive_data as dd
 
-    belt = SimpleNamespace(wraps=wraps, spec=dd.gt2_belt(width * mm), closed=False)
+    belt = SimpleNamespace(wraps=wraps, spec=dd.gt2_belt(width * mm), closed=False, name="belt")
     arcs = [SimpleNamespace(degrees=data.draw(st.floats(1.0, 270.0))) for _ in wraps]
     path = SimpleNamespace(arcs=arcs, spans=[SimpleNamespace(length=L) for L in spans])
     driver = next((w for w in wraps if w.spec.loaded), None) or next(w for w in wraps if w.spec.teeth)

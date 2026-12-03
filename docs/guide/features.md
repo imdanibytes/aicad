@@ -19,7 +19,7 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1)` | `flank`, `ends` |  |
 | `Thread(spec, length, *, bevel=False)` | `side`, `flank`, `start`, `end`, `bevel` |  |
 | `Holes(diameter, depth=None, at=None, *, teardrop=None, until=None)` | `wall`, `bottom`, `start`, `seat`, `pocket`, `slot`, `clamp`, `teeth` |  |
-| `Fillet(r, edges_of=None, edges_between=None, continuity="G1")` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
+| `Fillet(r, edges_of=None, edges_between=None, continuity="G1", heal=True)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Chamfer(d, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Shell(openings, thickness)` | `rim`; `inner[<face>]` from `inner(ref)` |  |
 | `Split(faces, at)` | `below`, `above`; `below[<face>]` from `below(ref)`; `above[<face>]` from `above(ref)` |  |

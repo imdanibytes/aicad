@@ -32,7 +32,7 @@ MAX_TRIES = 8  # bisection steps for the size (spec §5)
 MAX_SECONDS = 10.0  # wall-clock time per failure: a heavy body's builds would reach the worker's timeout first
 GRID = 0.01  # mm: the sizes the bisection tries
 _EDGE_SHARE = 0.75  # of `MAX_SECONDS`, what the edges may use before the bisection
-_SHOWN = 6  # failing edges named in full, then "and N more"
+SHOWN = 6  # failing edges named in full, then "and N more"
 _clock = time.monotonic  # replaced in tests
 
 
@@ -75,13 +75,13 @@ class EdgeReport:
             return (f"{head}" + (f": {cause}" if cause else "") + f"; it builds on all {n} {edges} when retried, so "
                     "the edges are not at fault: what failed came after the build, naming the new faces (an aicad bug)")
         k = len(self.failing) + sum(len(group) for group in self.together)
-        named = "; ".join(e.text() for e in self.failing[:_SHOWN])
-        if len(self.failing) > _SHOWN:
-            named += f"; and {len(self.failing) - _SHOWN} more"
+        named = "; ".join(e.text() for e in self.failing[:SHOWN])
+        if len(self.failing) > SHOWN:
+            named += f"; and {len(self.failing) - SHOWN} more"
         on = f"on {k} of {n} {edges}" if k else f"on {n} {edges}"  # nothing found before the cap
         parts = [f"{head} {on}" + (f": {named}" if named else "")]
         for group in self.together:
-            parts.append(f"these {len(group)} fail only together: " + "; ".join(e.text() for e in group[:_SHOWN]))
+            parts.append(f"these {len(group)} fail only together: " + "; ".join(e.text() for e in group[:SHOWN]))
         if cause:
             parts.append(cause)
         if self.works is not None:
@@ -162,7 +162,7 @@ def _face(table, face, named: tuple, feature) -> tuple:
     return False, face_name(table, face) or "(untagged)", _code(best, feature)
 
 
-def _info(edge, table, ancestors, named: tuple, feature) -> EdgeInfo:
+def edge_info(edge, table, ancestors, named: tuple, feature) -> EdgeInfo:
     curve = BRepAdaptor_Curve(edge)
     p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
     props = GProp_GProps()
@@ -182,7 +182,7 @@ def edge_report(target, edges: list, size: float, works: Callable[[list, float],
     named = named_tags(feature)
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
-    infos = [_info(e, target.table, ancestors, named, feature) for e in edges]
+    infos = [edge_info(e, target.table, ancestors, named, feature) for e in edges]
     report = EdgeReport(total=len(edges))
     reserve = min(MAX_TRIES, MAX_OPS // 2)  # builds kept back for the size
     start = _clock()

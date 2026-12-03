@@ -80,17 +80,19 @@ def _face_on(placement: Placement | None) -> Ref | None:
     return placement.ref if isinstance(placement.ref, Ref) else None
 
 
-def _through_mode(what: str, until, depth, src) -> str:
+def _through_mode(what: str, until, depth, src, deep_all: bool = False) -> str:
     """A through cut's `until=` (2026-10-27): "next" (the default: through the material it starts in, stopping
-    where it first comes out) or "all" (through everything on its axis)."""
+    where it first comes out) or "all" (through everything on its axis). With `deep_all` (a `Holes`), "all" takes a
+    depth too: to that depth, through every wall on the way."""
     if until is None:
         return "next"
     if until not in ("next", "all"):
         raise ModelError(f'{what} until= takes "next" (through the wall it starts in, the default) or "all" '
                          f"(through everything on its axis), got {value_text(until)}", code="bad-feature-args",
                          source=src)
-    if depth is not None:
-        raise ModelError(f'{what} takes a depth or until="{until}", not both: a depth stops it there',
+    if depth is not None and not (deep_all and until == "all"):
+        also = ' (until="all" with a depth goes to that depth through every wall on the way)' if deep_all else ""
+        raise ModelError(f'{what} takes a depth or until="{until}", not both: a depth stops it there{also}',
                          code="bad-feature-args", source=src)
     return until
 
@@ -150,7 +152,12 @@ class Holes(Feature):
     leaves the front panel whole. `until="all"` goes on through everything
     on the axis (a pin through a fork's two cheeks, or drill each cheek);
     `until="next"` says the default outright. With a `depth` they are
-    blind: each ends `depth` below the face in a flat `bottom`. A depth that
+    blind: each ends `depth` below the face in a flat `bottom`. A blind
+    hole whose depth runs out of its wall and into more material is the
+    warning `cut-second-wall`, flagging the instance that does (allow it
+    `on=` that instance); `Holes(d, depth, until="all")` says it is meant:
+    to its depth, through every wall on the way (a cross drilling through
+    a gallery to a riser), no warning. A depth that
     reaches the far side of the body (or beyond) drills through there, and
     that hole has no bottom face. `depth` comes second so that
     `Holes(*insert_hole(M3_HEATSET))` is a blind hole for the insert.
@@ -187,7 +194,7 @@ class Holes(Feature):
                  at: list[Offset] | None = None, *, teardrop: bool | None = None, until: str | None = None):
         super().__init__()
         src = self._source
-        self.until = _through_mode("Holes", until, depth, src)
+        self.until = _through_mode("Holes", until, depth, src, deep_all=True)
         from aicad.core.hole_base import HoleError, HoleSpecBase
 
         if isinstance(diameter, HoleSpecBase):
@@ -1224,11 +1231,24 @@ class Fillet(_EdgeFeature):
     (1, r2)]` sets it at fractions along the chain (a smooth law through
     them). Which end of a chain is its start is OCCT's (`aicad inspect`
     shows the rounded faces): name one edge chain per Fillet when it
-    matters. `r` reads as the smallest radius (callouts, retries)."""
+    matters. `r` reads as the smallest radius (callouts, retries).
+
+    `heal=True` (the default; W4): where OCCT cannot round every edge of a
+    G1 fillet of one radius, the edges it can round are rounded, each inside
+    edge it cannot is rolled by aicad (the ball rolled over the faces beside
+    it as extended, trimmed where they end: a sliver or a step under the
+    radius is blended over), and an edge neither rounds is left sharp; the
+    note `fillet-rolled` (info) names the rolled edges, the warning
+    `fillet-sharp` the sharp ones. Only a fillet that rounds no edge fails.
+    `heal=False` fails on any edge OCCT cannot round, naming it."""
 
     def __init__(self, r: "Quantity | tuple | list", edges_of: Ref | None = None,
-                 edges_between: tuple[Ref, Ref] | None = None, continuity: str = "G1"):
+                 edges_between: tuple[Ref, Ref] | None = None, continuity: str = "G1", heal: bool = True):
         super().__init__(edges_of, edges_between)
+        if not isinstance(heal, bool):
+            raise ModelError(f"Fillet heal is True or False, got {value_text(heal)}", code="bad-feature-args",
+                             source=self._source)
+        self.heal = heal
         law = _radius_law(r, self._source)  # ((t, r_mm), ...) from t 0 to 1, else None
         self.r = min(x for _, x in law) if law else positive(r, "Fillet r", self._source)
         self.radii = law if law and len({x for _, x in law}) > 1 else None  # None: one radius all along

@@ -37,6 +37,11 @@ SKF_3760 = Source("SKF radial shaft seals to DIN 3760, forms A and AS (Hoffmann 
                   "x d2 x b; the housing bore H8, the shaft h11, Ra 0.2 to 0.8µm, up to 14 m/s", "maker",
                   url="https://static.mercateo.com/78/9a5f0255457b4f298630c80399569d87/pdf/K43_494.pdf",
                   note=f"{_DAY}; NBR, a steel insert and a garter spring, -40 to +100°C")
+SKF_3760_50 = Source("SKF radial shaft seals to DIN 3760, for shafts 32 to 50mm (Hoffmann Group listing K43 495)",
+                     "d1 x d2 x b, forms A and AS; up to 14 m/s", "maker",
+                     url="https://static.mercateo.com/ab/6715628f59964c43b03f9b0253534f7a/pdf/K43_495.pdf",
+                     note="read 2026-12-03 (#59.3), the sheet after K43 494; its 100 sizes as listed (no 38x55x8 "
+                          "or 38x62x7: 38x55x7 and 38x62x10); shafts over 50mm: no sheet could be found")
 ISO_6194 = Source("ISO 6194-1 rotary shaft lip seals: tolerances (Polymax's oil seal tolerance chart)", "the housing "
                   "bore (H8), the shaft (h11), the seal's press-fit allowance on its outside, a rubber-covered case",
                   "public", url="https://www.polymax.co.uk/media/documents/Oil_Seal_Tolerance_Chart_Polymax.pdf",
@@ -331,9 +336,24 @@ _SEALS = ((10, 22, 7), (12, 22, 7), (12, 24, 7), (15, 24, 7), (15, 26, 7), (15, 
           (17, 40, 7), (18, 30, 7), (20, 30, 7), (20, 32, 7), (20, 35, 7), (20, 40, 7), (20, 47, 7), (22, 32, 7),
           (22, 35, 7), (22, 40, 7), (22, 47, 7), (24, 35, 7), (25, 35, 7), (25, 40, 7), (25, 42, 7), (25, 47, 7),
           (25, 52, 7), (28, 40, 7), (28, 47, 7), (30, 40, 7), (30, 42, 7), (30, 47, 7), (30, 52, 7), (30, 62, 7))
-LIP_SEALS = {f"DIN 3760 A {d}x{D}x{b}": LipSealSpec(f"DIN 3760 A {d}x{D}x{b}", _s(d, SKF_3760), _s(D, SKF_3760),
-                                                    _s(b, SKF_3760), sourced(14 * m / s, SKF_3760))
-             for d, D, b in _SEALS}
+#        #59.3: shafts 32 to 50mm, the next sheet of the same listing (SKF_3760_50)
+_SEALS_50 = ((32, 42, 7), (32, 45, 7), (32, 47, 7), (32, 50, 8), (32, 50, 10), (32, 52, 7), (32, 62, 10), (33, 45, 7),
+             (34, 62, 10), (35, 45, 7), (35, 47, 7), (35, 50, 7), (35, 50, 8), (35, 50, 10), (35, 52, 7), (35, 52, 8),
+             (35, 52, 10), (35, 55, 7), (35, 55, 8), (35, 55, 10), (35, 56, 10), (35, 58, 10), (35, 62, 7),
+             (35, 62, 8), (35, 62, 10), (35, 72, 10), (35, 72, 12), (35, 80, 12), (36, 47, 7), (36, 50, 7),
+             (36, 52, 7), (38, 50, 7), (38, 52, 7), (38, 52, 8), (38, 55, 7), (38, 62, 10), (38, 72, 10), (40, 52, 7),
+             (40, 52, 8), (40, 55, 7), (40, 55, 8), (40, 56, 8), (40, 58, 10), (40, 60, 10), (40, 62, 7), (40, 62, 8),
+             (40, 62, 10), (40, 65, 10), (40, 68, 8), (40, 68, 10), (40, 72, 7), (40, 72, 10), (40, 80, 10),
+             (42, 55, 7), (42, 55, 8), (42, 60, 7), (42, 62, 7), (42, 62, 8), (42, 62, 10), (42, 65, 10), (42, 72, 8),
+             (42, 72, 10), (44, 60, 10), (44, 62, 10), (44, 65, 10), (45, 58, 7), (45, 60, 7), (45, 60, 8),
+             (45, 60, 10), (45, 62, 7), (45, 62, 8), (45, 62, 10), (45, 65, 8), (45, 65, 10), (45, 72, 8),
+             (45, 72, 10), (45, 75, 8), (45, 75, 10), (45, 80, 10), (45, 85, 10), (46, 65, 10), (48, 62, 8),
+             (48, 65, 10), (48, 72, 7), (48, 72, 8), (48, 72, 10), (50, 62, 7), (50, 65, 8), (50, 65, 10), (50, 68, 8),
+             (50, 68, 10), (50, 70, 10), (50, 72, 8), (50, 72, 10), (50, 72, 12), (50, 75, 10), (50, 80, 8),
+             (50, 80, 10), (50, 85, 10), (50, 90, 10))
+LIP_SEALS = {f"DIN 3760 A {d}x{D}x{b}": LipSealSpec(f"DIN 3760 A {d}x{D}x{b}", _s(d, src), _s(D, src), _s(b, src),
+                                                    sourced(14 * m / s, src))
+             for rows, src in ((_SEALS, SKF_3760), (_SEALS_50, SKF_3760_50)) for d, D, b in rows}
 
 #        up to D: (lower, upper) mm, a rubber-covered outside's press-fit allowance (ISO 6194-1)
 SEAL_OD_RUBBER = ((50, 0.15, 0.30), (80, 0.20, 0.35), (120, 0.20, 0.35), (180, 0.25, 0.45), (300, 0.25, 0.45),

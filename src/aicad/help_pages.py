@@ -208,6 +208,8 @@ _SAME_NAMES = (
     "    use it to read a key's sizes, e.g. to size an access hole (aicad.parts.key_for(M3) gives a screw's own key).",
     "  aicad.screwdriver(tip, room) and aicad.parts.screwdriver(tip) are the same pair: the reach() tool and the",
     "    driver's data (PH1, PH2).",
+    "  aicad.socket_wrench(size=None, drive=None, room=None) is a hex head's reach() tool: an ISO 2725-1 socket on a",
+    "    ratchet (room= an extension bar's reach); aicad.parts.hand_socket(16) and socket_for(bolt) are its data.",
 )
 
 

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from aicad.analysis.kits import analysis_codes as kit_analysis_codes, codes as kit_codes
 from aicad.errors import AicadError, _plain, _text
 from aicad.process import PROCESSES, processes
+from aicad.refs.tags import Tag
 from aicad.core.wording import and_list, count_text as _count
 from aicad.check_index import ago
 from aicad.levels import NAMES as CHECK_LEVELS
@@ -36,6 +37,8 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              "draft-reduces",
              # a G2 fillet's corner patch, tangent only, its curvature jump measured (freeform round two, `kernel.blends`)
              "blend-corner",
+             # a Fillet that healed: the edges it left sharp, the rest rounded (W4, `kernel.fillet_heal`)
+             "fillet-sharp",
              # a blind hole or cut whose depth runs out of its wall and into more material (2026-10-27, `kernel.walls`)
              "cut-second-wall",
              # the port and assembly lints (`aicad.lints`)
@@ -167,16 +170,22 @@ _SCOPABLE_TAIL = (  # parts-overlap, by either part (on= a child holding it)
                   "cable-current",
                   # electrics_ok's driver-current, by the driver's port it flags (allow on= that port, or
                   # on= the board or driver that owns it)
-                  "driver-current")
+                  "driver-current",
+                  # a blind hole's or cut's depth into a second wall, by the instance (or feature) that runs into it
+                  # (findings and allows round two)
+                  "cut-second-wall")
 
 
 def scopable() -> tuple:
     """The core's scopable codes and, between them, each process's lints that flag a feature (and its
-    faces): `aicad.process.Process.scopable`, as the registry stands."""
-    return (*_SCOPABLE_HEAD,
-            *dict.fromkeys(c for p in processes().values() for c in p.scopable if c not in ("thin-wall",
-                                                                                            "potential-overhang")),
-            *_SCOPABLE_TAIL)
+    faces): `aicad.process.Process.scopable`, as the registry stands; then each kit's warnings that flag what they
+    are about (`Kit.scopable`: the mech kit's belt rules, by the belt)."""
+    from aicad.kit import kits
+
+    return tuple(dict.fromkeys((*_SCOPABLE_HEAD,
+                                *(c for p in processes().values() for c in p.scopable
+                                  if c not in ("thin-wall", "potential-overhang")),
+                                *_SCOPABLE_TAIL, *(c for k in kits() for c in k.scopable))))
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one: the core's own; a kit's are its `Kit(stops=...)` (`stopping()`: a gear refused at
 # its line, `bad-gear`, is the mech kit's).
@@ -386,8 +395,10 @@ def stopping() -> frozenset:
 # `cut-second-wall` is a blind hole's or cut's depth running out of its wall and into more material.
 # Freeform round two (2026-10-28, `kernel.evaluate._apply_wrap`): `wrap-stretch`, a Wrap on a face that is not
 # developable, its lengths stretched away from the anchor by the amount it says.
+# Fillets that heal (2026-12-03, `kernel.fillet_heal`): `fillet-rolled`, the inside edges OCCT could not round that
+# aicad rolled the ball over (trimmed where the faces beside them end).
 INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
-                        "batch-fallback", "cut-stops-at-wall", "wrap-stretch"})
+                        "batch-fallback", "cut-stops-at-wall", "wrap-stretch", "fillet-rolled"})
 # Matched holes (2026-10-29, `aicad._build`): the info `drilled-in-assembly`, a part an assembly of its file drills
 # (`drill()`), built without that assembly, so without those holes.
 # M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates
@@ -431,7 +442,12 @@ class Diagnostic:
     lint flagged, for `allow(..., on=)`: a port lint's port (and the
     features covering it), a tool, or a body lint's face tags (the tag of
     the feature behind each flagged face, latest in the part's timeline,
-    as `source` reads)."""
+    as `source` reads).
+
+    `subject` (serialized) names what the finding flags, as `allow(on=)`
+    names them (`subject_of`): a feature (`bosses`), a pattern instance
+    (`bosses[3]`), a part or a port (its path); empty when it flags nothing
+    narrower than its part. Read from `flags` when not given."""
 
     level: str
     code: str
@@ -445,6 +461,7 @@ class Diagnostic:
     cause: str | None = None
     detail: str | None = None
     flags: frozenset = field(default=frozenset(), compare=False, repr=False)
+    subject: tuple[str, ...] | None = field(default=None, compare=False)
 
     def __post_init__(self):
         if self.level not in LEVELS:
@@ -452,6 +469,8 @@ class Diagnostic:
                 f"diagnostic level must be one of {', '.join(LEVELS)}, got {self.level!r}",
                 path=self.path, code="bad-diagnostic",
             )
+        subject = subject_of(self.flags, self.path) if self.subject is None else tuple(self.subject)
+        object.__setattr__(self, "subject", subject)
 
     def to_dict(self) -> dict:
         out = {
@@ -464,12 +483,57 @@ class Diagnostic:
             "expected": _plain(self.expected),
             "location": _plain(self.location),
             "suppressed_reason": self.suppressed_reason,
+            "subject": list(self.subject),
         }
         if self.cause is not None:
             out["cause"] = self.cause
         if self.detail is not None:
             out["detail"] = self.detail
         return out
+
+
+@dataclass(frozen=True)
+class Place:
+    """One flag of a finding read where it happens, not what it is about (W3 §2): `flags`, the flags of the place
+    (where a hole breaks out: the tags of the face its side cuts through). `allow(code, on=)` alone covers a finding by
+    its other flags, the place left aside (`on=self.holes` covers its holes wherever they break out); with `with_=`,
+    the place's flags count as the finding's, so `allow(code, on=self.transfer, with_=self.gallery)` covers the
+    transfer holes' break-outs into the gallery only."""
+
+    flags: frozenset
+
+
+def subject_of(flags, path: str) -> tuple[str, ...]:
+    """`Diagnostic.subject`: the names of what `flags` holds, as `allow(on=)` names them, sorted, each once. A face
+    tag names its feature, and its instance when it has one (`bosses[3]`); a feature or an instance its path below
+    `path` (the diagnostic's part: `bosses`, what follows `self.`), or its whole path when it is not below it (a cut
+    of the parent assembly, L1); a part or a port its path. A `FlagSets` (L1) names both of its sets, a `Place` (where
+    a hole breaks out) its own flags. (A diagnostic loaded from the verdict cache carries its stored subject: its flags there are allow indices, not things.)"""
+    names: set[str] = set()
+    for flag in flags:
+        _subject_names(flag, path, names)
+    return tuple(sorted(names))
+
+
+def _subject_names(flag, path: str, out: set) -> None:
+    if hasattr(flag, "own") and hasattr(flag, "cuts"):  # `FlagSets`: both sets
+        for f in (*flag.own, *flag.cuts):
+            _subject_names(f, path, out)
+    elif isinstance(flag, Place):  # `Place`: where it happens, named too
+        for f in flag.flags:
+            _subject_names(f, path, out)
+    elif isinstance(flag, Tag):  # its feature (a node, whose str is its path; a plain name in kernel tests)
+        name = _below(str(flag.feature), path)
+        out.add(name if flag.index is None else f"{name}[{flag.index}]")
+    elif hasattr(type(flag), "_subject_below"):  # a feature or a pattern instance: named as after `self.`
+        out.add(_below(str(flag), path))
+    else:  # a part, a port (each prints as its path), anything else
+        out.add(str(flag))
+
+
+def _below(name: str, path: str) -> str:
+    """`name` (a dotted path) below `path`, or whole when it is not below it."""
+    return name[len(path) + 1:] if path and name.startswith(path + ".") else name
 
 
 # --- text form (spec §4.3) ----------------------------------------------------------------

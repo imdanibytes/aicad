@@ -4,9 +4,11 @@ or injection moulded, a tire cured in its press). Every number is typical: a mou
 the project's `[mould]` section is where they go.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad import materials as registry
 from aicad.cards._core import Source
 from aicad.core.grow_types import GrowRules
 from aicad.kits.mould.mould import mould_of
+from aicad.kits.mould.mould_materials import ELASTOMER
 from aicad.process import strengths_of
 from aicad.structure.data import Factor
 
@@ -67,18 +69,24 @@ RIB_TALL = Factor(3.0, FABCON_RULES)  # a rib no taller than this x the wall it 
 RIB_THIN = Factor(0.4, FABCON_RULES)  # nor thinner than this x it
 SINK = Factor(0.6, FABCON_RULES)  # `[mould] sink`'s default: a rib or boss wall over this x the wall sinks
 
-# the materials read as elastomers (aicad.materials): the lints cite rubber's sources for them, and the plastic
-# injection moulding's (PROTOLABS_IM, FABCON_IM) for every other material (the drill housing, 2026-10-27: its ABS
-# halves' findings had cited liquid silicone and said rubber tears)
-ELASTOMERS = frozenset({"rubber", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
-                        "skim_compound"})
+# a material read as an elastomer: of family "elastomer" in `aicad.materials`, itself or a material it extends (the
+# core's rubber, this kit's NBR and tire compounds; roadmap 4.0: NBR had been left out of a hand-kept list). The lints
+# cite rubber's sources for them, and the plastic injection moulding's (PROTOLABS_IM, FABCON_IM) for every other
+# material (the drill housing, 2026-10-27: its ABS halves' findings had cited liquid silicone and said rubber tears)
+def elastomer(material: str | None) -> bool:
+    """Whether `material` is an elastomer: its family, or a material's along its `extends` chain, is "elastomer"."""
+    for each in registry.chain(material):
+        found = registry.material(each)
+        if found is not None and found.family == ELASTOMER:
+            return True
+    return False
 
 
 def cited(material: str | None) -> dict:
     """The sources the moulding lints cite for `material` (a name, or None for the project's anonymous one: read as
     rubber, the defaults' own), each finding's: `draft`, `wall`, `fillet` (the titles) and `tears` (what a sharp
     inside corner does)."""
-    if material is None or material in ELASTOMERS:
+    if material is None or elastomer(material):
         return {"draft": PROTOLABS_LSR.title, "wall": AICAD_WALL.title,
                 "fillet": f"{AICAD_FILLET.title}; {PROTOLABS_LSR.title}: fillets about the wall's thickness",
                 "tears": "rubber tears from it"}

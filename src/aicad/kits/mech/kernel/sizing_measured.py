@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 
+from aicad import materials as registry
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, g, mm, number_text, record_text, rpm
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
@@ -450,7 +451,7 @@ def _no_torque(decl) -> str:
     example = {23: "torque=1.26*N*m, inertia=300*g*cm**2", 17: "torque=0.45*N*m, inertia=57*g*cm**2"}.get(
         decl.motor.spec.size, "torque=<its holding torque>*N*m, inertia=<its rotor inertia>*g*cm**2")
     return (f"{decl.motor.path} ({decl.motor.spec.name} {decl.motor.spec.length}) has no torque data in the mech kit "
-            f"(NEMA 17 at 34, 40 and 48mm; NEMA 23 by model, Nema(23, model=\"23HS22-2804S\")): give its datasheet's, "
+            f"(NEMA 17 at 34, 40, 48 and 60mm; NEMA 23 by model, Nema(23, model=\"23HS22-2804S\")): give its datasheet's, "
             f"Nema(..., {example})")
 
 
@@ -1334,7 +1335,8 @@ def measure_sag(node: Built, decl, reader):
         else:
             L, how = found[0], Input("span", found[0] * mm, "measured", f"between {rod.path}'s two supports' inner "
                                                                       f"ends")
-    E = dd.E_STEEL.value  # N/mm²
+    steel_e = registry.value("steel", "modulus")  # the core's steel modulus (roadmap 4.0: one per material)
+    E = steel_e.number  # N/mm²
     I = math.pi * d ** 4 / 64
     # gravity (-z) across the rod: a vertical rod does not sag
     bottom, top = port_frame(node, rod.bottom).origin, port_frame(node, rod.top).origin
@@ -1348,7 +1350,7 @@ def measure_sag(node: Built, decl, reader):
     limit = (decl.limit or dd.SAG_LIMIT).value
     inputs = (what, how, shared, Input("d", rod.spec.d, "datasheet", rod.spec.name),
               Input("rod", own * g, "measured", f"{rod.path}: its own weight"),
-              Input("E", dd.E_STEEL, "typical", str(dd.E_STEEL.source)),
+              Input("E", Quantity(E, "stress"), "typical", str(steel_e.source)),
               Input("limit", limit * mm, "declared" if decl.limit else "typical", str(dd.SAG_LIMIT.source)))
     text = (f"{simple:.3g}mm at mid-span simply supported (F·L³/48EI + 5qL⁴/384EI), {fixed:.3g}mm with fixed ends "
             f"(/192, /384: printed clamps sit between; Engineering ToolBox), {_n(F)} on each of {share} over "

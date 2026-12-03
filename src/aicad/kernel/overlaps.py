@@ -44,8 +44,9 @@ A pair an author checks with `no_interference` (an intended overlap is its `allo
 check's: the build drops the lint's finding for it once the checks are declared (`measured_by_checks`). A pair a
 `threads_mate` declares is a thread relation only in the run that declares it (`kernel.related`), after the lint:
 `measured_by_checks` reads its finding again less that thread's zone, and drops it only where nothing is left.
-`allow("parts-overlap", on=self.x, reason=...)` in an assembly accepts the overlaps of its child `x` (or of anything
-in it), an unscoped allow every overlap at or below that assembly."""
+`allow("parts-overlap", on=self.x, with_=self.y, reason=...)` in an assembly accepts the overlap of its children `x`
+and `y` (or of anything in each) and no other (#60.5: a plug in its host, not a clash of the plug with a third part);
+`on=self.x` alone accepts every overlap of `x`, an unscoped allow every overlap at or below that assembly."""
 import math
 
 import numpy as np
@@ -160,7 +161,8 @@ def _finding(built, a, b, shapes, related, more=()) -> "Diagnostic | float | Non
     message = (f"{a.part.path} and {b.part.path} overlap by {_volume(got.volume)}{past}{got.where}{ran}: move one "
                f"clear of the other; where they meet by design, relate them (relate(..., \"press\", fit=...), a "
                f"thread in its tapped hole) or check them with no_interference(..., allow=), or allow('{CODE}', "
-               f"on=<the child holding either>, reason=...) in {common}")
+               f"on=<the child holding one>, with_=<the child holding the other>, reason=...) in {common} (on= "
+               f"alone accepts that child's overlaps with every part)")
     return Diagnostic(WARNING, CODE, common, message, source=_source(built, a.part, b.part),
                       measured=_volume(got.volume), expected="0mm³", location=got.point,
                       flags=frozenset({a.part, b.part}))

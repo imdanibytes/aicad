@@ -126,6 +126,9 @@ class IntakeManifold(Part):
                                ("boss_root", (boss.side, wall.side["+u"])), ("boss_heel", (boss.side, wall.side["-u"]))):
                 setattr(self, f"{name}_{n}", Fillet(FILLET * mm, edges_between=pair))
                 rounds.append(getattr(self, f"{name}_{n}"))
+        for i in range(len(CYL_X)):  # each block's root 0.4mm short of the flange's sides: rolled (W4, #78)
+            setattr(self, f"block_root_{i + 1}", Fillet(FILLET * mm, edges_between=(
+                getattr(self, f"block_{i + 1}").side, self.flange.end)))
         for k in range(len(POST_X)):
             setattr(self, f"post_root_{k + 1}", Fillet(FILLET * mm, edges_between=(
                 getattr(self, f"post_{k + 1}").side, self.plenum.end)))
@@ -175,10 +178,15 @@ class IntakeManifold(Part):
         self.cored(*cores, core="the air's core (plenum, runners, chambers, tunnels)")
         self.machined(self.flange.start, self.flange.end, self.pad, *(getattr(self, f"boss_{i + 1}").end for i in range(4)),
                       *(getattr(self, f"post_{k + 1}").end for k in range(len(POST_X))))
-        self.allow("cast-inside-corner", reason="the tunnels' walls where they meet their blocks' tops (at a "
-                   "shallow angle), the flange's top and the bosses' feet, and the cores' slot ends: blended by the "
-                   "pattern and core box makers; aicad's Fillet fails on these edges (3mm: 1.29mm and 0.49mm work, "
-                   "issue I4) and an allow on each feature does not cover a finding grouped over the four (issue I5)")
+        n = range(1, len(CYL_X) + 1)
+        self.allow("cast-inside-corner", on=[getattr(self, f"tunnel_wall_{i}") for i in n],
+                   with_=[self.flange, *(getattr(self, f"{k}_{i}") for k in ("block", "block_root", "boss") for i in n)],
+                   reason="the tunnels' walls where they meet their blocks' tops (at a shallow angle) and the blocks' "
+                   "rolled roots on the flange, the flange's "
+                   "top and the bosses' feet: blended by the pattern maker; aicad's Fillet fails on these edges (3mm: "
+                   "1.29mm and 0.49mm work, issue I4)")
+        self.allow("cast-inside-corner", on=[getattr(self, f"{k}_{i}") for k in ("chamber", "tunnel") for i in n],
+                   reason="the cores' slot ends (the chambers' and the tunnels'), rounded by the core box maker")
         self.allow("cast-undercut", reason="the runners, their blocks' sides under them, the tunnels and the "
                    "injector bosses are moulded on a parting that follows the runners' centrelines, the tunnels and "
                    "bosses in loose pieces drawn along the injectors' axes: aicad's two-part reading has no parting "

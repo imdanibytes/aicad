@@ -13,7 +13,8 @@ import math
 import time
 from dataclasses import dataclass, field
 
-from aicad._build import _apply_allows, _check_warnings
+from aicad._build import _check_warnings
+from aicad.allows import apply_allows
 from aicad.analysis.facets import FACETS, shape_of
 from aicad.analysis.kernel.compose import solve
 from aicad.analysis.kernel.stored import facet_store_for
@@ -123,7 +124,7 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
     if facets is not None:
         out.replayed, out.solved = list(facets.replayed), list(facets.solved)
         facets.after_run()
-    out.warnings = _apply_allows(built.part, _check_warnings(out.results), report_unused=False)
+    out.warnings = apply_allows(built.part, _check_warnings(out.results), report_unused=False)
     out.seconds = time.perf_counter() - started
     out.cpu = time.process_time() - cpu
     return out

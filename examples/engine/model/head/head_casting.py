@@ -185,10 +185,10 @@ class HeadCasting(Part):
                 setattr(self, f"cover_lug_{key}_{i + 1}", lug)
                 setattr(self, f"cover_lug_root_{key}_{i + 1}", Fillet(FILLET * mm, edges_between=(lug.side,
                                                                                                self.body.side[wall])))
-        self.allow("cast-inside-corner", reason="the cam cover's lugs' feet under the side walls, blended by the "
-                   "pattern maker: aicad's Fillet fails on them once the lugs' roots are filleted, and the reverse "
-                   "(issue I4); a finding names the body's wall as well as the lug, so an allow on the lugs does not "
-                   "cover it (issue I5)")
+        self.allow("cast-inside-corner", on=[getattr(self, f"cover_lug_{key}_{i + 1}") for key in ("in", "ex")
+                                             for i in range(len(COVER_LUG_X))], with_=self.body,
+                   reason="the cam cover's lugs' feet under the side walls, blended by the pattern maker: aicad's "
+                   "Fillet fails on them once the lugs' roots are filleted, and the reverse (issue I4)")
         # the valley over the floor, drafted; the cam saddles and the spark plugs' towers stand in it
         self.top_at = Datum.frame(at=(0 * mm, 0 * mm, TOP_Z * mm), normal="+z")
         self.valley = Extrude(rounded_rect(2 * VALLEY_X, 2 * VALLEY_Y, VALLEY_CORNER).on(self.top_at),
@@ -336,8 +336,6 @@ class HeadCasting(Part):
         self.cover_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=cover_taps_at_o).through(cover_taps_at_f)
         # the oil: each side's riser from the face to its gallery, the gallery along under the journals (drilled from
         # its end, plugged), a feed from it up into each journal's bore
-        self.allow("cut-second-wall", reason="each oil cross drilling runs from the side's plugged mouth through "
-                   "the gallery on to the riser: it is meant to meet both (the lint flags only its part)")
         for side, key, (rx, ry) in ((1, "in", OIL_RISER[0]), (-1, "ex", OIL_RISER[1])):
             gy = cam_y(side) + side * OIL_DY
             x0, n = (HEAD_REAR, "+x") if rx > 0 else (HEAD_FRONT, "-x")
@@ -350,7 +348,8 @@ class HeadCasting(Part):
             edge = side * (OUTLINE[2][0] + 5.0)  # outside the side's face at the gallery's height
             at = Datum.frame(at=(rx * mm, edge * mm, OIL_Z * mm), normal="+y" if side > 0 else "-y")
             setattr(self, f"oil_cross_at_{key}", at)
-            setattr(self, f"oil_cross_{key}", Holes(OIL_D * mm, depth=abs(edge - ry) * mm).through(at))
+            # until="all": from the side's plugged mouth to its depth through the gallery on to the riser, as meant
+            setattr(self, f"oil_cross_{key}", Holes(OIL_D * mm, depth=abs(edge - ry) * mm, until="all").through(at))
             # the gallery's end mouth and the cross drilling's side mouth, each tapped for its plug
             plug = thread.metric(OIL_PLUG.split()[-1])
             setattr(self, f"oil_gallery_tap_{key}", Holes(hole.tapped(plug), depth=12 * mm).through(
@@ -361,9 +360,10 @@ class HeadCasting(Part):
             spot = OUTLINE[2][0] + 0.1
             setattr(self, f"oil_spot_{key}", Holes(18 * mm, depth=(spot - oil_side_y()) * mm).through(
                 named_frame(self, f"oil_spot_at_{key}", rx, side * spot, OIL_Z, "+y" if side > 0 else "-y")))
-            for what in ("oil_gallery_tap", "oil_cross_tap", "oil_spot"):
-                self.allow("hole-edge", on=getattr(self, f"{what}_{key}"), reason="a plug's tapped mouth (and its "
-                           "spot face) is the drilling's own end by design")
+            self.allow("hole-edge", on=[getattr(self, f"oil_gallery_tap_{key}"), getattr(self, f"oil_cross_tap_{key}")],
+                       with_=[getattr(self, f"oil_gallery_{key}"), getattr(self, f"oil_cross_{key}")],
+                       reason="a plug's tapped mouth is the drilling's own end, where the other drilling meets it by "
+                       "design")
 
             fy, fz = gy - cam_y(side), OIL_Z - CAM_Z
             reach = math.hypot(fy, fz)
@@ -386,12 +386,9 @@ class HeadCasting(Part):
         self.cored(*ports, core="port cores")
         self.port("face", face)
         self.port("top", top)
-        self.allow("hole-edge", on=self.transfer, reason="the transfer holes open into the water galleries by design")
+        self.allow("hole-edge", on=self.transfer, with_=[self.water_in, self.water_ex],
+                   reason="the transfer holes open into the water galleries by design")
         for key in ("in", "ex"):
-            for what in ("oil_gallery", "oil_riser", "oil_cross", "water"):
-                self.allow("hole-edge", on=getattr(self, f"{what}_{key}"), reason="the oil's and the coolant's "
-                           "drillings meet each other (and the transfer holes and feeds) by design")
-            for j in range(len(valves())):
-                self.allow("hole-edge", on=getattr(self, f"bucket_{key}_{j + 1}"), reason="the bucket's bore opens "
-                           "on the valley's floor, its mouth started over the floor (the bore is square to the "
-                           "valve's axis, not to the floor)")
+            self.allow("hole-edge", on=getattr(self, f"oil_gallery_{key}"),
+                       with_=[getattr(self, f"oil_feed_{key}_{i + 1}") for i in range(len(SADDLES))],
+                       reason="the cam journals' feeds drop from the oil gallery by design")

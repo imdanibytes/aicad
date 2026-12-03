@@ -89,7 +89,8 @@ def _rule(monkeypatch, rigid, pinned, *, tensioner=True, given=24.0, length=600.
     monkeypatch.setattr(ks, "belt_frame", lambda *a: (["a", "b"], [reading("rigid", rigid),
                                                                    reading("pinned", pinned)], ""))
     monkeypatch.setattr(bc, "_range_lengths", lambda node, belt: (0.0, given))
-    belt = SimpleNamespace(tension=None, spec=dd.GT2_6, tensioner=object() if tensioner else None, closed=True)
+    belt = SimpleNamespace(tension=None, spec=dd.GT2_6, tensioner=object() if tensioner else None, closed=True,
+                           name="belt")
     return bc._frame(SimpleNamespace(length=length, ends=()), belt, None, None, (), None)
 
 

@@ -81,7 +81,7 @@ from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _d
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.envelope import _envelope
 from aicad.kernel.related import screwed
-from aicad.kernel.relation_ways import free_ways, kept as _kept, lifts as _lifts, placed_key as _placed_key
+from aicad.kernel.relation_ways import add_way, among, free_ways, kept as _kept, lifts as _lifts, placed_key as _placed_key
 from aicad.kernel.relation_ways import related, slides_of, start_overlap, touch_of
 from aicad.kernel.settle import settled
 from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
@@ -791,18 +791,15 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
     if declared is not None:
         return [declared]
     found = free_ways(g, movers, remaining)
-    if guided:
-        for gd in guided:
-            for v in (gd.axis, tuple(-c for c in gd.axis)):
-                if not any(_dot(v, w) > 1 - 1e-9 for w in found):
-                    found.append(v)
-        return found
 
     def add(v):
-        n = math.sqrt(_dot(v, v))
-        v = tuple(c / n for c in v)
-        if not any(_dot(v, w) > 1 - 1e-9 for w in found):
-            found.append(v)
+        add_way(found, v)
+
+    if guided:
+        for gd in guided:
+            add(gd.axis)
+            add(tuple(-c for c in gd.axis))
+        return found
 
     for s in screws:
         add(tuple(-c for c in s.axis) if s.a in movers else s.axis)
@@ -829,8 +826,10 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
                 add(tuple(-c for c in axis))
         for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
             # GitHub #73: a part on one side of a shaft it is held round (a split collet in a tilted valve's groove),
-            # out from the shaft's axis through its own middle (`RADIAL`): no other way read finds that one
-            touch = touch_of(g, ms[mi], rs[ri])
+            # out from the shaft's axis through its own middle (`RADIAL`): no other way read finds that one. The
+            # graph's own reading of the rod in its bore, not `touch_of`'s: a pair related only as `rests` has no
+            # round there, but a wrong `along` still falls back to this, after its free ways (first in `found`)
+            touch = g.link(ms[mi], rs[ri]).touch
             if touch is not None and touch.axis is not None:
                 lo, hi = g.boxes[ms[mi]].CornerMin(), g.boxes[ms[mi]].CornerMax()
                 v = tuple((a + b) / 2 - p for a, b, p in zip((lo.X(), lo.Y(), lo.Z()), (hi.X(), hi.Y(), hi.Z()),
@@ -839,11 +838,6 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
                 if _dot(v, v) > RADIAL ** 2:
                     add(v)
     return found
-
-
-def _among(v, ways) -> bool:
-    """Whether direction `v` is one of `ways` (unit vectors)."""
-    return any(_dot(v, w) > 1 - 1e-9 for w in ways)
 
 
 def _own_axis(unit) -> tuple | None:
@@ -1152,7 +1146,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
                 free = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL and gd.through}  # a bore stays
                 plans.append((d, length, [b for b in others if b.key not in free], _names(along)))
             if ride and world is None:  # the ways its relations leave it free first, then the shorter slide
-                plans.sort(key=lambda p: (not _among(p[0], frees), p[1]))
+                plans.sort(key=lambda p: (not among(p[0], frees), p[1]))
             here = []
             for d, length, past, along in plans:
                 hit = _sweep(mine, past, d, length, walks)

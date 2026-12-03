@@ -69,7 +69,7 @@ def touch_of(g, a: str, b: str):
         return g.link(a, b).touch
     for r, _ in rel:
         if r.kind == "press" and r.rounds:
-            c = max(r.rounds, key=lambda c: c.hi - c.lo)
+            c = longest(r.rounds)
             mid = (c.lo + c.hi) / 2
             return Touch(a, b, tuple(p + mid * d for p, d in zip(c.point, c.axis)), tuple(c.axis))
     return g.link(a, b).touch if round_kind(rel) else None
@@ -106,12 +106,7 @@ def free_ways(g, movers: frozenset, remaining) -> list:
     out: list = []
 
     def add(v):
-        n = math.sqrt(_dot(v, v))
-        if n < 1e-12:
-            return
-        v = tuple(c / n for c in v)
-        if not any(_dot(v, w) > 1 - 1e-9 for w in out):
-            out.append(v)
+        add_way(out, v)
 
     rest = set(remaining)
     for m in sorted(k for k in movers if k in g.kids):
@@ -133,10 +128,30 @@ def free_ways(g, movers: frozenset, remaining) -> list:
                     add(first)
                     add(tuple(-c for c in first))
                 elif (kind.free in ("slide", "turn") or r.kind == "press") and r.rounds:
-                    c = max(r.rounds, key=lambda c: c.hi - c.lo)
+                    c = longest(r.rounds)
                     add(tuple(c.axis))
                     add(tuple(-x for x in c.axis))
     return out
+
+
+def longest(rounds):
+    """The longest of a relation's shared rounds (`Related.rounds`) along its axis."""
+    return max(rounds, key=lambda c: c.hi - c.lo)
+
+
+def among(v, ways) -> bool:
+    """Whether unit direction `v` is one of `ways` (unit vectors)."""
+    return any(_dot(v, w) > 1 - 1e-9 for w in ways)
+
+
+def add_way(ways: list, v) -> None:
+    """`v` made a unit vector and added to `ways` unless it is one already (or is nil)."""
+    n = math.sqrt(_dot(v, v))
+    if n < 1e-12:
+        return
+    v = tuple(c / n for c in v)
+    if not among(v, ways):
+        ways.append(v)
 
 
 START_TOUCH = 0.01  # mm: tight boxes overlapping no more than this on some axis only touch (`overlaps.TOUCH`)
@@ -197,7 +212,8 @@ class StartOverlap:
 
 
 def _on_end(part, end_part) -> bool:
-    """Whether `part` is a relation end's part `end_part` or lies below it."""
+    """Whether a scene body's part `part` is a relation end's part `end_part`, or one of the parts under it (an end
+    that is an assembly covers each part below it)."""
     return part is end_part or below(end_part, part)
 
 

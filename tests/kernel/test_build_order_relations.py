@@ -11,7 +11,7 @@ import pytest
 from aicad import Assembly, Box, Datum, Holes, Length, Part, Revolve, Sketch, build, build_order, deg, mm, relate
 from aicad.core.graph import ModelError
 from aicad.kernel.build_order import orders_of
-from tests.kernel.test_build_order_press import RelatedValve, _order
+from tests.kernel.test_build_order_press import RelatedValve, Valve, _order
 
 
 def _tube(part, r0: float, r1: float, z0: float, z1: float):
@@ -237,3 +237,45 @@ def test_a_kit_kind_s_verbs_are_checked():
     assert _problem(good) is None
     bad = RelationKind("snap-fit", "none", False, True, False, "clipped", ("snapped into",))
     assert "verbs is how a build order's step says it goes on" in _problem(bad)
+
+
+class _Tilted(RelatedValve):
+    """The related set leant 20deg (a head's), each collet related along `ways` (the set's +y half's first)."""
+
+    tilt = 20.0
+    ways = None
+
+    def build(self):
+        if self.ways is None:
+            return super().build()
+        Valve.build(self)  # the plain set, its collets related below
+        for collet, way in zip(self.collets, self.ways):
+            relate(collet, self.stem, "rests", along=way)
+
+
+def test_a_leaning_collet_related_along_its_radius_comes_off_along_it_first():
+    """The relation's free way is tried first: each collet of the leant set comes off along its own radius (the
+    lean's +-y turned 20deg about x), not some other way the sweep finds clear."""
+    import math
+
+    r, c = _order(_Tilted)
+    assert c.passed, c.message
+    s20, c20 = math.sin(math.radians(20.0)), math.cos(math.radians(20.0))
+    for s in _plan(r).steps:
+        if s.part.startswith("collets"):
+            side = 1.0 if s.part == "collets[0]" else -1.0
+            want = (0.0, side * c20, side * s20)
+            assert s.direction is not None and sum(a * b for a, b in zip(s.direction, want)) > 0.999, \
+                (s.part, s.direction)
+
+
+def test_a_leaning_collet_related_along_a_wrong_axis_falls_back_to_its_radius():
+    """A wrong `along` (across x, which the stem's groove blocks) gives a free way that fails; the geometric
+    candidates still follow it (the #73 radial way out from the stem through the collet's middle), so an order is
+    found."""
+    rig = type("Rig", (_Tilted,), {"ways": ("-x", "+x")})
+    r, c = _order(rig)
+    assert c.passed, c.message
+    steps = [s.part for s in _plan(r).steps]
+    assert {steps.index("collets[0]"), steps.index("collets[1]")} == {4, 5}, steps
+    assert _plan(r).verified

@@ -61,7 +61,7 @@ from aicad.kernel.measure import _BandBroken, _result
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.press import pressed
 from aicad.kernel.related import screwed
-from aicad.kernel.relation_ways import free_ways, joins as relation_joins, slides_of, touch_of
+from aicad.kernel.relation_ways import among, free_ways, joins as relation_joins, longest, slides_of, touch_of
 from aicad.core.relations import KINDS, end_part
 from aicad.kernel.units import rel, units as _units_of, view
 from aicad.traits import has
@@ -403,7 +403,7 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
             plans.append((d, length, [b for b in others if b.key not in free], S._names(along)))
         if ride:  # the ways its relations leave it free first, then the nearer clear end: the shorter slide
             frees = free_ways(g, gone, remaining)
-            plans.sort(key=lambda p: (not S._among(p[0], frees), p[1]))
+            plans.sort(key=lambda p: (not among(p[0], frees), p[1]))
         here = []
         for d, length, past, along in plans:
             hit = S._sweep(mine, past, d, length, ctx.walks)
@@ -608,7 +608,7 @@ def _join_verb(r, flipped: bool) -> str:
     if r.thread is not None:
         inner_a = end_part(r.thread.threaded) is r.a
     elif r.rounds:
-        c = max(r.rounds, key=lambda c: c.hi - c.lo)
+        c = longest(r.rounds)
         inner_a = c.ra >= c.rb
     else:
         inner_a = True

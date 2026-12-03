@@ -27,11 +27,14 @@ from model.block.dims import (
     GALLERY_PLUG,
     GALLERY_Y,
     GALLERY_Z,
+    LOWER,
     RISER_PLUG,
     RISER_Z,
     RISERS,
     SWITCH_FACE,
     SWITCH_X,
+    THRUST,
+    UPPER,
     cap_width,
     cap_x,
 )
@@ -41,20 +44,10 @@ from model.dims import (
     BLOCK_REAR,
     BULKHEAD_W,
     DECK_Z,
-    MAIN_D,
     MAIN_SHELL_W,
-    MAIN_WALL,
     MAIN_X,
     THRUST_MAIN,
 )
-
-# the main shells: trimetal, the upper (in the block) grooved with an oil hole, the lower (in the cap) plain; walls
-# graded 0.013 to 0.016 under nominal (the oil clearance in the band at the journals' and bores' IT4)
-UPPER = mech.BearingShellSpec(MAIN_D * mm, MAIN_SHELL_W * mm, MAIN_WALL * mm, wall_tol=(-0.013 * mm, -0.016 * mm),
-                              lining="cupb24sn4", groove=4 * mm, oil_hole=5 * mm)
-LOWER = UPPER.plain()
-# the thrust washers either side of main 3's bulkhead: half rings in the block's half, 2.45mm (0/-0.03)
-THRUST = mech.ThrustSpec(54 * mm, 84 * mm, 2.45 * mm, thickness_tol=(0 * mm, -0.03 * mm), lining="cupb24sn4")
 
 
 class Block(Assembly):
@@ -99,5 +92,6 @@ class Block(Assembly):
         self.port("casting", self.casting)  # the engine's checks reach its head bolts' tapped holes
 
     def checks(self):
+        yield mech.oil_holes_ok(self, name="main shells fed")  # the upper shells' holes on the saddles' feeds
         for i, cap in enumerate(self.caps):
             yield screw_fits(M10, CAP_BOLT * mm, through=cap.bolts, into=getattr(self.casting, f"cap_taps_{i + 1}"))

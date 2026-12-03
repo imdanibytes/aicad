@@ -25,9 +25,10 @@ from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad.checks import FAIL, PASS
-from aicad.core.iso286 import ToleranceError, limits, num, signed
+from aicad.core.iso286 import ToleranceError, grade_limits, limits, num, signed
 from aicad.kernel.connections import PARALLEL, TOUCH, _leaves, graph
 from aicad.kits.mech import fits as F
+from aicad.kits.mech.plain_bearing import BearingShell
 from aicad.kernel.common import xyz_array as _vec
 from aicad.core.part_fields import optional
 
@@ -56,6 +57,7 @@ class _Round:
     target: object
     declared: bool = False
     machined: bool = False  # its part is cut on a machine (`process.machined`): a bore there takes a class
+    grades: int | None = None  # a graded fit's grades (`Part.fit(grades=)`): made by selection
 
 
 def _bearing_spec(part):
@@ -110,8 +112,13 @@ def _machined(part, profile) -> bool:
         return False
 
 
+def _is_shell(part) -> bool:
+    return isinstance(part, BearingShell)
+
+
 def _rounds(kid: str, leaf, profile) -> list[_Round]:
-    """Every cylindrical face of `leaf` (world), classified."""
+    """Every cylindrical face of `leaf` (world), classified; a `BearingShell`'s bore and back as `ring="shell"`
+    (its pairs are `mech.PlainBearing`'s, #40)."""
     from aicad.core.part_joints import allow_covers
     from aicad.kernel.faces import FaceKey
 
@@ -119,6 +126,7 @@ def _rounds(kid: str, leaf, profile) -> list[_Round]:
     if body is None:
         return []
     fits = leaf.part.declared_fits
+    shell = _is_shell(leaf.part)
     spec = _bearing_spec(leaf.part)
     pin = _pin_spec(leaf.part)
     seal = _seal_spec(leaf.part) if spec is None else None
@@ -143,6 +151,10 @@ def _rounds(kid: str, leaf, profile) -> list[_Round]:
         convex = float(radial @ _vec(n)) > 0
         lo, hi = sorted((v0, v1))
         ring = None
+        if shell:  # a plain bearing's shell: its bore on the journal, its back in the housing
+            out.append(_Round(kid, leaf, o, d, r, lo, hi, convex, f"{kid}'s {leaf.part.spec.name}", None, None,
+                              "shell", leaf.part.spec, "shell"))
+            continue
         if spec is not None:  # a bearing's ring: the whole face
             for name, size in (("inner", spec.bore.value), ("outer", spec.od.value)):
                 if abs(2 * r - size) <= 2 * TOUCH and convex == (name == "outer"):
@@ -173,11 +185,11 @@ def _rounds(kid: str, leaf, profile) -> list[_Round]:
             if fhi - flo <= TOUCH:
                 continue
             # the fit of this face's case: a tube's outside takes its shaft class, its inside its hole's
-            got = next((f for f in fits if f[1][0].islower() == convex and any(allow_covers(f[0], t) for t in ftags)),
+            got = next((f for f in fits if f.shaft == convex and any(allow_covers(f.target, t) for t in ftags)),
                        None)
             if got is not None:
-                out.append(_Round(kid, leaf, o, d, r, flo, fhi, convex, f"{owner}.{_short(got[0])}", got[1], got[2],
-                                  None, None, got[0], True, cut))
+                out.append(_Round(kid, leaf, o, d, r, flo, fhi, convex, f"{owner}.{_short(got.target)}", got.cls,
+                                  got.needs, None, None, got.target, True, cut, got.grades))
                 continue
             cls = _bore_class(leaf, feature, profile) if not convex else None
             out.append(_Round(kid, leaf, o, d, r, flo, fhi, convex, f"{owner}.{_short(feature)}", cls, None, None,
@@ -219,12 +231,14 @@ def _overlap(a: _Round, b: _Round) -> tuple[float, float] | None:
 
 @dataclass
 class _Read:
-    """One pair's verdict: `ok`, its `text`, the world `point` it is about."""
+    """One pair's verdict: `ok`, its `text`, the world `point` it is about; `left` a pair this check leaves to
+    another (a shell's, to its `mech.PlainBearing`)."""
 
     ok: bool
     text: str
     point: tuple
     kind: str | None = None
+    left: bool = False
 
 
 def _keyed(shaft: _Round, point) -> bool:
@@ -239,6 +253,8 @@ def _keyed(shaft: _Round, point) -> bool:
 def _read(shaft: _Round, bore: _Round, point, profile) -> _Read | None:
     """The verdict of `shaft` in `bore`, None when there is nothing to read (neither side classed nor a bearing)."""
     d = round(2 * (shaft.r + bore.r) / 2, 3)
+    if "shell" in (shaft.ring, bore.ring):  # a journal in its shells, a shell's back in its housing (#40)
+        return _Read(True, f"{shaft.what} in {bore.what}", point, left=True)
     if bore.ring == "seal_lip":
         return _journal(shaft, bore, d, point)
     if shaft.ring == "seal_outer":  # a lip seal pressed into its bore (hardware spec §5)
@@ -292,10 +308,28 @@ def _read(shaft: _Round, bore: _Round, point, profile) -> _Read | None:
     else:
         hole_dev = limits(bore.cls, d)
         hole_text = f"{bore.what} {F.limits_text(bore.cls, d)}"
-    got = F.pair(hole_dev, shaft_dev)
+    got, graded = _graded(shaft, bore, d, hole_dev, shaft_dev)
     ok = got.kind in wanted
     verdict = "" if ok else f", not {F.needs_text(wanted)}"
-    return _Read(ok, f"{shaft_text} in {hole_text}: {got.text()}{verdict}; {why}", point, got.kind)
+    return _Read(ok, f"{shaft_text} in {hole_text}{graded}: {got.text()}{verdict}; {why}", point, got.kind)
+
+
+def _graded(shaft: _Round, bore: _Round, d: float, hole_dev, shaft_dev):
+    """The pair's limits (`fits.pair`), and its text's graded clause: a shaft and a bore graded the same number of
+    ways pair grade for grade (the worst pair's clearance and interference); otherwise each side's whole band (a
+    graded side against an ungraded one, or graded differently)."""
+    n = shaft.grades
+    if n is None or bore.grades != n or bore.ring is not None:
+        clause = ""
+        if shaft.grades or bore.grades:
+            clause = (f", graded {shaft.grades or 'not'} and {bore.grades or 'not'} ways: each side's whole band "
+                      f"(grade for grade needs both graded alike)")
+        return F.pair(hole_dev, shaft_dev), clause
+    holes = grade_limits(bore.cls, d, n)
+    shafts = grade_limits(shaft.cls, d, n)
+    pairs = [F.pair(h, s) for h, s in zip(holes, shafts)]
+    got = F.Pair(max(p.max_clearance for p in pairs), max(p.max_interference for p in pairs))
+    return got, f", {n} grades paired grade for grade"
 
 
 def _own_fits_ok(kid) -> bool:
@@ -381,6 +415,12 @@ def run_fits_ok(node, decl, call):
 
     own: list = []
     reads = _pairs(node, call.profile, own=own)
+    left = [r for r in reads if r.left]
+    reads = [r for r in reads if not r.left]
+    aside = (f"; {len(left)} pair{'s' if len(left) != 1 else ''} in plain bearing shells left to mech.PlainBearing "
+             f"(its oil clearance and crush)" if left else "")
+    if not reads and left:
+        return _result(node, decl, PASS, f"{decl.label}: no fit to judge{aside}", "0 of 0 fits as asked", "0 of 0")
     if not reads and own:
         return _result(node, decl, PASS, f"{decl.label}: no fit pairs two of its children; "
                                          f"{', '.join(own)} read{'s' if len(own) == 1 else ''} its own (fits_ok)",
@@ -397,8 +437,8 @@ def run_fits_ok(node, decl, call):
     measured = f"{len(reads) - len(bad)} of {len(reads)} fits as asked"
     if bad:
         return _result(node, decl, FAIL, f"{decl.label}: {len(bad)} of {len(reads)} fits are not the kind their "
-                                         f"pair asks for: " + "; ".join(r.text for r in bad),
+                                         f"pair asks for: " + "; ".join(r.text for r in bad) + aside,
                        measured, f"{len(reads)} of {len(reads)}", location=bad[0].point)
     return _result(node, decl, PASS, f"{decl.label}: {len(reads)} fits read ({tally}), each the kind its pair asks "
-                                     f"for: " + "; ".join(r.text for r in reads), measured,
+                                     f"for: " + "; ".join(r.text for r in reads) + aside, measured,
                    f"{len(reads)} of {len(reads)}")

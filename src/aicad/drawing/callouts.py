@@ -54,7 +54,7 @@ def _seat(seat, free=None) -> str:
     return f"⌴ ⌀{_n(d)} {_deep(length)}"
 
 
-def _fit(d: float, fit: str) -> tuple[str, list]:
+def _fit(d: float, fit: str, grades: int | None = None) -> tuple[str, list]:
     """`⌀8 H7 (+0.015/0)` and no gap, or the plain `⌀8 H7` and its gap; a fit named with what to do about it
     (`press: give the interference on the drawing`, `hole.spec.MACHINED_FITS`) reads `⌀8 (press fit)`, the sentence
     in the gap alone; a printed part's (`hole.spec.BORE_FITS`) reads `⌀8 (slide fit)` and no gap."""
@@ -69,7 +69,7 @@ def _fit(d: float, fit: str) -> tuple[str, list]:
         if err.code == "fit-not-in-table":
             return f"⌀{_n(d)} {fit}", [err.message]
         return f"⌀{_n(d)} {fit}", [f"fit {fit} is no ISO 286 class (as H7): drawn as its name at ⌀{_n(d)}"]
-    return tolerance.fit_text(d, fit), []
+    return tolerance.fit_text(d, fit, grades=grades), []
 
 
 def hole_text(call, n: int = 1) -> tuple[str, list]:
@@ -90,7 +90,8 @@ def hole_text(call, n: int = 1) -> tuple[str, list]:
         elif call.purpose == "pilot":
             head = f"⌀{d} {deep} pilot for {call.item}"
         elif call.purpose == "bore" and call.fit:
-            size, gaps = _fit(call.d if getattr(call, "nominal", None) is None else call.nominal, call.fit)  # spec's
+            size, gaps = _fit(call.d if getattr(call, "nominal", None) is None else call.nominal, call.fit,
+                              call.grades)  # spec's
             head = f"{size} {deep}"
         else:
             head = f"⌀{d} {deep}"

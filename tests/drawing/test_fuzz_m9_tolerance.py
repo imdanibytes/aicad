@@ -1,4 +1,5 @@
-"""Fuzzing the ISO 286 limits (M9 spec §16) over random sizes up to 500mm and every class in the tables:
+"""Fuzzing the ISO 286 limits (M9 spec §16) over random sizes up to 500mm and every class of IT5 to IT11 with a
+value there (the whole system's own invariants are `test_fuzz_iso286.py`):
 
 - the standard tolerance grades are monotone (IT5 < IT6 < ... < IT11 at any size) and never shrink with size;
 - each class's band is its grade's IT wide, upper above lower;
@@ -7,14 +8,21 @@
 - ISO 2768-1's linear deviations never shrink with size or from a finer class to a coarser one."""
 import itertools
 
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from aicad.core import iso286_tables as tab
-from aicad.core.iso286 import deviations_um, general
+from aicad.core.iso286 import SHAFT_LETTERS, ToleranceError, deviations_um, general
 
 sizes = st.floats(min_value=0.01, max_value=500.0, allow_nan=False)
-classes = st.sampled_from(sorted((letter, g) for letter, grades in tab.GRADES.items() for g in grades))
+classes = st.sampled_from([(c, g) for letter in SHAFT_LETTERS for c in (letter, letter.upper()) for g in range(5, 12)])
+
+
+def _dev(fit, d):
+    try:
+        return deviations_um(fit, d)
+    except ToleranceError:  # no value at d (t below 24mm, a up to 1mm ...)
+        assume(False)
 
 
 @given(sizes)
@@ -32,9 +40,9 @@ def test_it_grades_monotone_in_size(a, b, grade):
 @given(sizes, classes)
 def test_band_is_the_grade(d, cls):
     letter, grade = cls
-    upper, lower = deviations_um(f"{letter}{grade}", d)
-    i = next(k for k, (_, hi) in enumerate(tab.SIZE_RANGES) if d <= hi + 1e-9)
-    assert upper - lower == tab.IT[grade][i]
+    upper, lower = _dev(f"{letter}{grade}", d)
+    i = next(k for k, (_, hi) in enumerate(tab.STEPS) if d <= hi + 1e-9)
+    assert upper - lower == tab.IT[str(grade)][i]
     assert upper > lower
 
 
@@ -75,6 +83,8 @@ def test_a_fit_is_drawn_on_its_nominal_and_its_band_holds_its_limits(d, cls, giv
 
     fit = f"{cls[0]}{cls[1]}"
     nominal = drawn_nominal(d, given_nominal)
+    if nominal > 0:
+        _dev(fit, nominal)
     assert abs(nominal - (d if given_nominal is None else given_nominal)) <= 5e-4 + 1e-9
     got = bounds(d, fit=fit, nominal=given_nominal)
     if nominal <= 0:

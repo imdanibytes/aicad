@@ -62,6 +62,7 @@ class HoleCall:
     feature: str = ""
     nominal: float | None = None
     shared: str | None = None
+    grades: int | None = None  # a graded bore's (`Part.fit(grades=)`): its callout adds `3 GRADES`
 
 
 def _mm(v: float) -> str:

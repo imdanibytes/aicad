@@ -5,9 +5,11 @@ actions.
 Pure Python: never imports OCP or `aicad.kernel`."""
 import difflib
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
+from aicad.core.iso286 import Tolerance, ToleranceError, fit_name, grades_text, is_shaft, parse_fit
 from aicad.core.units import deg, require, value_text
 from aicad.diagnostics import ADVISORY, allowable, scopable, stopping
 from aicad.errors import caller_source
@@ -15,6 +17,23 @@ from aicad.errors import caller_source
 if TYPE_CHECKING:
     from aicad.cards import Role, Spec
     from aicad.core.part_class import Follows, ScopedAllow
+
+
+@dataclass(frozen=True)
+class DeclaredFit:
+    """One `Part.fit()`: its `target` (the feature, instance or face ref that makes the diameter), its `cls` (an ISO
+    286 class text or a `Tolerance` with a side), the kinds its mates ask for (`needs`, None: by rule), the declaring
+    `source`, and its `grades` (None: made to the band; a count: made by selection, sorted into that many grades)."""
+
+    target: object
+    cls: object
+    needs: tuple | None
+    source: object
+    grades: int | None = None
+
+    @property
+    def shaft(self) -> bool:
+        return is_shaft(self.cls)
 
 
 class PartMarks:
@@ -131,17 +150,20 @@ class PartMarks:
             self._check_allow_target("machined", target, source)
             self._machined.append((target, source))
 
-    def fit(self, on: object, cls: str, *, needs=None) -> None:
-        """Inside `build()`: the ISO 286 class of a round diameter of this part (`self.fit(self.seat_a, "k6")` on a
-        turned step, `self.fit(self.bore, "H7")` on a bore), on the feature, instance or face ref that makes it.
-        Metadata only: the model stays at its nominal size. `mech.fits_ok(self)` in an assembly's checks() reads each
-        declared fit against what sits on it there (a bearing's ring by ISO 492, a bore's class) and names the fit's
-        kind; the drawing's diameter reads `⌀15 k6 (+0.012/+0.001)`. A lower-case class is a shaft's, an upper-case
-        one a hole's. `needs` (`"clearance"`, `"transition"`, `"interference"` or a tuple of them) is the kind this
-        diameter's mates ask for when no rule of `fits_ok` knows it (a bearing's inner ring: transition or
-        interference; a hub on a keyed seat: transition; anything else: clearance), a pressed-on hub's
-        `needs="interference"`. Anything not of this part is `bad-allow`."""
-        from aicad.core.iso286 import ToleranceError, parse_fit
+    def fit(self, on: object, cls, *, needs=None, grades: int | None = None) -> None:
+        """Inside `build()`: the tolerance of a round diameter of this part, on the feature, instance or face ref
+        that makes it: an ISO 286 class (`self.fit(self.seat_a, "k6")` on a turned step, `self.fit(self.bore, "H7")`
+        on a bore; any class ISO 286 has, IT01 to IT18) or explicit deviations (`self.fit(self.main_1,
+        Tolerance.shaft(0*mm, -0.007*mm))`). Metadata only: the model stays at its nominal size. `mech.fits_ok(self)`
+        in an assembly's checks() reads each declared fit against what sits on it there (a bearing's ring by ISO 492,
+        a bore's class) and names the fit's kind; the drawing's diameter reads `⌀15 k6 (+0.012/+0.001)`. A lower-case
+        class (a `Tolerance.shaft`) is a shaft's, an upper-case one (a `Tolerance.hole`) a hole's. `needs`
+        (`"clearance"`, `"transition"`, `"interference"` or a tuple of them) is the kind this diameter's mates ask for
+        when no rule of `fits_ok` knows it (a bearing's inner ring: transition or interference; a hub on a keyed
+        seat: transition; anything else: clearance), a pressed-on hub's `needs="interference"`. `grades` (2 to 9)
+        declares it made by selection: measured and sorted into that many equal grades of the band, each paired with
+        its mate's grade (`fits_ok`; `mech.PlainBearing` picks the shells' wall grade); the drawing adds `3 GRADES`
+        and the BOM lists them. Anything not of this part is `bad-allow`."""
 
         source = caller_source()
         if _part._recording.get() is not self:
@@ -150,25 +172,47 @@ class PartMarks:
         if isinstance(on, _part.Part):
             raise ModelError("fit() names this part's own feature, instance or face that makes the diameter, not a "
                              "part: self.fit(self.seat_a, \"k6\")", path=self.path, code="bad-fit", source=source)
-        try:
-            parse_fit(cls)
-        except ToleranceError as err:
-            raise ModelError(f"fit(): {err.message}", path=self.path, code="bad-fit", source=source) from None
+        if isinstance(cls, Tolerance):
+            if cls.side is None:
+                raise ModelError(f"fit() takes a Tolerance with its side: Tolerance.shaft({cls.upper:g}*mm, "
+                                 f"{cls.lower:g}*mm) on an outside diameter, Tolerance.hole(...) on a bore",
+                                 path=self.path, code="bad-fit", source=source)
+        else:
+            try:
+                parse_fit(cls)
+            except ToleranceError as err:
+                raise ModelError(f"fit(): {err.message}", path=self.path, code="bad-fit", source=source) from None
+            cls = cls.strip()
         kinds = ("clearance", "transition", "interference")
         wanted = (needs,) if isinstance(needs, str) else tuple(needs) if isinstance(needs, (tuple, list)) else needs
         if wanted is not None and (not wanted or any(k not in kinds for k in wanted)):
             raise ModelError(f"fit() needs= is {', '.join(map(repr, kinds))} or a tuple of them, got "
                              f"{value_text(needs)}", path=self.path, code="bad-fit", source=source)
+        if grades is not None and (isinstance(grades, bool) or not isinstance(grades, int) or not 2 <= grades <= 9):
+            raise ModelError(f"fit() grades= is how many grades the band is sorted into, a whole number 2 to 9, got "
+                             f"{value_text(grades)}", path=self.path, code="bad-fit", source=source)
         self._check_allow_target("fit", on, source)
         # a later declaration of the same case replaces: one tube carries a shaft class (its outside) and a hole's
-        shaft = cls.strip()[:1].islower()
-        self._fits[:] = [f for f in self._fits
-                         if not (part_class.same_target(f[0], on) and f[1][:1].islower() == shaft)]
-        self._fits.append((on, cls.strip(), wanted, source))
+        made = DeclaredFit(on, cls, wanted, source, grades)
+        self._fits[:] = [f for f in self._fits if not (part_class.same_target(f.target, on) and f.shaft == made.shaft)]
+        self._fits.append(made)
+
+    def graded_note(self) -> str:
+        """The BOM's note on what this part is made by selection (tolerance values: graded fits): each graded
+        `fit()`, `main_1 h4 in 3 grades` (a Tolerance's grades by their limits); empty where none is."""
+        out = []
+        for f in self.declared_fits:
+            if not f.grades:
+                continue
+            target = f.target.node if isinstance(f.target, Ref) else f.target  # a face ref: its feature
+            name = str(target.path).rsplit(".", 1)[-1] + (f".{f.target.role}" if target is not f.target else "")
+            limits = f": {grades_text(f.cls, 0, f.grades)}" if isinstance(f.cls, Tolerance) else ""
+            out.append(f"{name} {fit_name(f.cls)} in {f.grades} grades{limits}")
+        return ("graded: " + "; ".join(out)) if out else ""
 
     @property
     def declared_fits(self) -> list:
-        """`[(target, class, needs, source)]`: every `fit()` of this part's `build()`, in order."""
+        """`[DeclaredFit]`: every `fit()` of this part's `build()`, in order."""
         return list(self.record()._fits)
 
     @property

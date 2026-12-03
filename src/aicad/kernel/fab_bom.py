@@ -164,7 +164,7 @@ def _made(root, leaves, profile):
         material = _material(str(g["material"] or ""))
         rows.append(Row("", "made", first.part.designation or label, len(g["nodes"]), "each", g["process"], material,
                         _blank(first, frame, g["process"], str(g["material"] or ""), profile), "",
-                        _joined(_label(root, n) for n in g["nodes"]), "model", "", None,
+                        _joined(_label(root, n) for n in g["nodes"]), "model", first.part.graded_note(), None,
                         None if frame is None else {"rotation": [list(r) for r in frame.rotation],
                                                     "shift": list(frame.shift)}, g["colour"]))
         exts.append((label, g["ext"]))
@@ -263,7 +263,7 @@ def _bought(root, leaves, result, profile):
         else:
             key = ("bought", base, *hue)
             entry = bought.setdefault(key, {"name": base, "unit": "each", "qty": 0, "labels": [], "part": part,
-                                            "note": "", "stock": ""})
+                                            "note": part.graded_note(), "stock": ""})
         entry["colour"] = colour
         entry["qty"] += 1
         entry["labels"].append(label)

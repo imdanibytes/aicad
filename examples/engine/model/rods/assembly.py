@@ -1,17 +1,17 @@
 """A connecting rod: the rod, its cap, two rod bolts and the two big-end shells. One class placed four times; each is
 the linkage's coupler (`parts/engine.py`), placed turned onto the engine's x (its own z along the crank pin)."""
-from aicad import M8, Assembly, deg, mm, screw_fits
+from aicad import M8, Assembly, Tolerance, deg, mm, screw_fits
 from aicad.kits import mech
 from aicad.parts import Screw
-from model.dims import PIN_D, PIN_SHELL_W, PIN_WALL
+from model.dims import GRADES, PIN_D, PIN_SHELL_W, PIN_WALL
 from model.rods.con_rod import ConRod
 from model.rods.dims import BOLT_LEN, BOLT_X, CAP_BOSS
 from model.rods.rod_cap import RodCap
 
 # the big end's shells: trimetal (CuPb24Sn4 under a lead-tin overlay), plain (fed from the crank pin's drilling), their
-# walls graded to 0.011 to 0.013 under nominal so the oil clearance falls in the band at the rod's and pin's IT4 (their
-# locating tangs and the notches for them are not modelled)
-SHELL = mech.BearingShellSpec(PIN_D * mm, PIN_SHELL_W * mm, PIN_WALL * mm, wall_tol=(-0.011 * mm, -0.013 * mm),
+# walls 0.011 to 0.013 under nominal in three grades, one chosen for each pin and big-end grade (mech.PlainBearing)
+SHELL = mech.BearingShellSpec(PIN_D * mm, PIN_SHELL_W * mm, PIN_WALL * mm,
+                              wall_tol=Tolerance(-0.011 * mm, -0.013 * mm), wall_grades=GRADES,
                               crush=0.035 * mm, lining="cupb24sn4")
 
 

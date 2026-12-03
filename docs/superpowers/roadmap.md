@@ -74,7 +74,8 @@ no argument. `grown_ok` reads the built body by frame and plane stress. The engi
 where the 333g box cap fails at 2.12) and cast mounts (413g) are grown. `aicad help grow`. OCCT 780-783 used.
 
 2026-12-03: the issue plan and wave 0. Daniel set the order "issues first, then the roadmap" (§4). Wave 0 closed the
-issues already fixed on master (#29, #62, #50) and landed 4.0, the materials reconciliation.
+issues already fixed on master (#29, #62, #50) and landed 4.0, the materials reconciliation. W6's first half
+(tolerances as values, spec `2026-12-03-aicad-tolerance-values-design.md`) landed the same day; OCCT 830-839 unused.
 
 ## 4. Next milestones, in order
 

@@ -44,9 +44,10 @@ def phase(cyl: int) -> float:
 CAM_FRONT = -226.0      # the shafts' front ends (x): through the head's front wall, the cam pulleys bolted on
 CAM_LENGTH = 408.0      # to x 182, the rear journal's end, 1mm short of its bore's blind end
 CAM_CORE_D = 23.0
-JOURNAL_D = 26.0        # the journals (f7) in the head's and caps' bores (H7, line bored): plain aluminium bearings
-JOURNAL_FIT = ("f7", "H7")  # 0.020 to 0.062mm of oil clearance at 26 (the makers' 0.035 to 0.07: e7 would be
-# nearer, but aicad's ISO 286 tables carry no d or e shafts)
+JOURNAL_D = 26.0        # the journals (e7) in the head's and caps' bores (H7, line bored): plain aluminium bearings
+JOURNAL_FIT = ("e7", "H7")  # 0.040 to 0.082mm of oil clearance at 26 (the makers' 0.035 to 0.07 new, 0.1 worn)
+CAM_CLEARANCE = (0.0013, 0.0033)  # a cam journal's oil clearance band in a bare aluminium bore, as a share of d: 0.034
+# to 0.086mm at 26 (typical, from memory of the makers' service limits: lightly loaded, it runs looser than a crank's)
 
 # --- the follower train (a bucket tappet with its shim in its crown, the valve, the retainer and two collets) ------
 BUCKET_D = 31.0
@@ -62,8 +63,8 @@ COLLET_L = 7.0          # the collets' length, from RETAINER_TOP down; they sit 
 COLLET_GROOVE_D = 4.5   # the stem's groove under them
 COLLET_TOP_D = 8.6      # their cone, outside: wide at the top, wedged into the retainer by the spring
 COLLET_BOTTOM_D = 7.0
-STEM_FIT = {"intake": "f7", "exhaust": "f8"}  # in the guides' F8: 0.020 to 0.050, 0.020 to 0.056mm (the makers'
-# 0.02 to 0.05 intake, 0.03 to 0.06 exhaust: e and d shafts are not in aicad's ISO 286 tables, so the guide's bore F8)
+STEM_FIT = {"intake": "e7", "exhaust": "d8"}  # in the guides' F8: 0.030 to 0.060, 0.040 to 0.076mm (the makers'
+# 0.02 to 0.05 intake, 0.03 to 0.06 exhaust new; the exhaust stem runs hotter and grows more, so a d shaft)
 GUIDE_BORE_FIT = "F8"
 
 # the valve spring: a music-wire (EN 10270-1 DH) helix, ground ends; valve springs are oil-tempered Si-Cr (EN 10270-2
@@ -72,9 +73,9 @@ SPRING = mech.CompressionSpring(3.4 * mm, 21.5 * mm, 5.5, 44 * mm, material="mus
 SPRING_INSTALLED = 36.0  # its length with the valve shut
 
 # --- the head's guides, seats and seals (the head's parts, sized for the valves) -----------------------------------
-GUIDE_D = 10.0          # the guide's outside (r6 in the head's H7: pressed)
-GUIDE_FIT = ("r6", "H7")  # 0.004 to 0.028mm of interference (the makers' s or u classes are past aicad's tables)
-SEAT_FIT = ("r6", "H7")
+GUIDE_D = 10.0          # the guide's outside (s6 in the head's H7: pressed into the aluminium)
+GUIDE_FIT = ("s6", "H7")  # 0.008 to 0.032mm of interference at 10
+SEAT_FIT = ("u6", "H7")   # the seat inserts shrunk in harder: u6 in H7
 GUIDE_L = 39.0
 GUIDE_PROUD = 9.0       # how far it stands up out of the spring pocket's floor
 SEAL_D = 12.0

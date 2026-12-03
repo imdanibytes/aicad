@@ -21,6 +21,7 @@ and `section_of` and `detail_of` turn those into the declarations. Pure."""
 import math
 from dataclasses import dataclass, field
 
+from aicad.core.iso286 import Tolerance
 from aicad.errors import AicadError, caller_source
 from aicad.core.units import as_mm as mm
 
@@ -100,8 +101,9 @@ class Dim:
         size to 0.001mm: a bore modelled at 8.05 with `nominal=8*mm, fit="H7"` reads `⌀8 H7` and is out of its
         limits (`drawing-tolerance`)."""
         source = caller_source()
-        if fit is not None and not isinstance(fit, str):
-            raise refused(f"Dim.diameter(fit=) is an ISO 286 class such as \"H7\", got {fit!r}", source=source)
+        if fit is not None and not isinstance(fit, (str, Tolerance)):
+            raise refused(f"Dim.diameter(fit=) is an ISO 286 class such as \"H7\", or a Tolerance, got {fit!r}",
+                          source=source)
         return cls("diameter", ref, None, _view(view, source), None, _tol(tol, source), fit, source=source,
                    nominal=_nominal(nominal, source))
 
@@ -119,9 +121,12 @@ def _view(view, source=None):
 
 
 def _tol(tol, source=None):
-    """`tol` as ± mm, or `(upper, lower)` mm; None for none. Refused unless finite numbers or lengths."""
+    """`tol` as ± mm, or `(upper, lower)` mm (a `Tolerance`'s too); None for none. Refused unless finite numbers or
+    lengths."""
     if tol is None:
         return None
+    if isinstance(tol, Tolerance):
+        return tol.upper, tol.lower
     try:
         got = (mm(tol[0]), mm(tol[1])) if isinstance(tol, (tuple, list)) and len(tol) == 2 else mm(tol)
     except (TypeError, ValueError):

@@ -310,7 +310,8 @@ from aicad.kits.mech.balance import BalanceOk, DrivesAny, FanLaw, balance_ok
 from aicad.kits.mech.slide import BallScrewPair, LeadScrewPair, Slide
 from aicad.kits.mech.spring import CoilSpring, CompressionSpring, SpringError
 from aicad.kits.mech.plain_bearing import (OILS, BearingShell, EndFloat, Film, Oil, PlainBearing, PlainBearingError,
-                                           BearingShellSpec, ThrustSpec, ThrustWasher, side_flow)
+                                           BearingShellSpec, OilHolesOk, ThrustSpec, ThrustWasher, oil_holes_ok,
+                                           side_flow, tang_notch)
 from aicad.kits.mech.extension import ExtensionSpec, ExtensionSpring, SpringBetween, SpringsOk, springs_ok
 from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
@@ -321,8 +322,8 @@ from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips_ok
 from aicad.kits.mech.worm import WormPair, WormSpec
 
-__all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSpec", "LiftCurve", "Lobe", "BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil", "side_flow",
-           "PlainBearing", "PlainBearingError", "BearingShellSpec", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
+__all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSpec", "LiftCurve", "Lobe", "BalanceOk", "DrivesAny", "FanLaw", "balance_ok", "Catch", "Folds", "folds_ok", "catches_ok", "transmission_ok", "Along", "Avoid", "FourBar", "Synthesis", "synthesise", "CoilSpring", "CompressionSpring", "SpringError", "OILS", "BearingShell", "EndFloat", "Film", "Oil",
+           "PlainBearing", "PlainBearingError", "BearingShellSpec", "OilHolesOk", "oil_holes_ok", "tang_notch", "side_flow", "ThrustSpec", "ThrustWasher", "ExtensionSpec", "ExtensionSpring", "SpringBetween", "SpringsOk", "springs_ok", "BallScrewPair", "Belt", "BeltError", "Follower", "GEAR_MATERIALS", "GearError", "GearMaterial",
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
@@ -350,6 +351,7 @@ KIT = register(Kit(
     kinds=mech_kinds.KINDS,
     materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities), its bearing linings
     properties=mech_materials.PROPERTIES,  # a lining's bearing_pressure
+    material_values=mech_materials.VALUES,  # an aluminium head's bare camshaft bores
     # its checks' warnings (`aicad.process_kits`): Gates' rules for quiet belt running (G2b), a clamp's span off its
     # slide or its tension change under Gates' minimum (G2b round 2); an inertia ratio near or over Oriental's limit,
     # a servo holding a preload, a rod's sag over its judged limit; a screw drive's axis that falls when unpowered, a

@@ -43,7 +43,7 @@ from aicad.errors import AicadError
 from aicad.drawing.kernel.drawing_dims import ORTHO, _Shop
 from aicad.drawing.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.kernel.measure_expr import measure
-from aicad.kits.mech.fits import declared_fit
+from aicad.kits.mech.fits import declared
 from aicad.traits import has
 from aicad.drawing.kernel.drawing_dims import _vec
 
@@ -641,12 +641,14 @@ def _steps(a: _Auto, items, size_rec) -> None:
                 a.ordinate(view, p, {"feature": item, "corner": _pt(p), "end": "centre"}, axis=j)
         keys = {f"sized {item} {AXES[x]}" for x in plan} | {f"located {item} {ax}" for ax in it.get("on_axis", ())}
         whole = next((size_rec[x] for x in plan if x in size_rec), None) if spans(it) else None
-        fit = declared_fit(a.node.part, it["feature"], shaft=True)
-        text = f"⌀{a.num(d)}" if fit is None else tolerance.fit_text(d, fit, strict=False)  # hardware-fits §1
+        made = declared(a.node.part, it["feature"], shaft=True)
+        fit = None if made is None else made.cls
+        text = (f"⌀{a.num(d)}" if made is None  # hardware-fits §1; a graded fit adds its grades (tolerance values)
+                else tolerance.fit_text(d, fit, strict=False, grades=made.grades))
         if whole is not None:  # the blank's own diameter (a turned part's largest): its overall size reads ⌀
             whole["text"], whole["what"] = text, "diameter"
             if fit is not None:
-                whole["fit"] = fit
+                whole["fit"] = tolerance.fit_name(fit)
             whole["covers"] = tuple(sorted(set(whole["covers"]) | keys))
             i = a.records.index(whole)
             for v, ms in a.marks.items():
@@ -667,7 +669,7 @@ def _steps(a: _Auto, items, size_rec) -> None:
         rec = a.records[before]
         rec["text"], rec["covers"] = text, tuple(sorted(keys))
         if fit is not None:
-            rec["fit"] = fit
+            rec["fit"] = tolerance.fit_name(fit)
         a.marks[view][-1] = replace(a.marks[view][-1], text=rec["text"])
 
 

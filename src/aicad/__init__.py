@@ -28,6 +28,7 @@ _LAZY = {
     "screw_fits": "aicad.hole.screw_fits",
     **dict.fromkeys(("Box", "Chamfer", "Cylinder", "Fillet", "Holes", "Shell"), "aicad.core.features"),
     **dict.fromkeys(("Datum",), "aicad.core.datums"),
+    **dict.fromkeys(("Tolerance",), "aicad.core.iso286"),  # tolerance values: a size's limit deviations
     **dict.fromkeys(("Cut", "Tool", "meeting"), "aicad.core.boolean"),
     **dict.fromkeys(("Draft", "Extrude", "HelicalSweep", "Loft", "Revolve", "Split", "Sweep", "Wrap"),
                    "aicad.core.features"),
@@ -66,7 +67,7 @@ __all__ = [
     "A", "Angle", "Assembly", "Auto", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Connector", "Contact", "Cut", "Cylinder",
     "D_SHAFT_6", "Datum", "Detail", "Diagnostic", "Dim", "Draft", "Extrude", "Fillet", "Force", "Grow", "HelicalSweep", "Holes", "Hz", "Insert", "JACK_712A", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238",
     "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Layup", "Load", "Loft", "MPa", "M2", "M2_5", "M2_5_HEATSET", "M2_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "M8", "M10", "M12", "Moved", "N", "Note", "PANEL_M8", "PANEL_M12", "Part",
-    "PanelPart", "Pin", "Pose", "Power", "Pressure", "Revolve", "SHAFT_1_4", "Section", "Shaft", "Shell", "Shift", "Sketch", "Skin", "Spine", "Split", "Stack", "Support", "Sweep", "Thread", "Tool", "Torque", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN", "Wrap",
+    "PanelPart", "Pin", "Pose", "Power", "Pressure", "Revolve", "SHAFT_1_4", "Section", "Shaft", "Shell", "Shift", "Sketch", "Skin", "Spine", "Split", "Stack", "Support", "Sweep", "Thread", "Tolerance", "Tool", "Torque", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN", "Wrap",
     "WOOD_8", "WOOD_8_PAN", "WoodScrew", "any_of", "apart", "attach", "ball_key", "bar", "build", "build_order", "buy", "cables_ok", "centre_of_mass", "check", "clearance", "controller_ok", "electrics_ok", "estop_ok", "wiring_ok", "cards", "cm", "deg", "drill", "evaluate", "feet_ok", "fit", "fits", "format_result", "g", "gap", "grid", "grip_ok", "grips_ok", "hex_key", "holds_ok", "hole", "hypot", "inch",
     "insert_hole", "joint", "kN", "kPa", "kg", "lookup", "m", "mass", "mate", "max_overhang", "meeting", "min_wall", "mm", "mm2", "mm3", "no_interference", "pitched", "polar", "probe", "psi", "reach", "read_project_file", "rpm", "s", "screw_fits", "smooth", "W", "screwdriver", "socket_wrench", "sim", "sqrt", "step_note", "thread", "threads_mate", "thumb_screw", "um", "V", "xyz",
     "WrenchFlats", "spanner", "spanner_fits",  # wrench flats (hardware §4)

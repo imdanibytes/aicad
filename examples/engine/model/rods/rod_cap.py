@@ -2,7 +2,7 @@
 which go up through them into the rod's shoulders, their heads under the bosses (spot faced through the eye's
 flanks). In the rod's own axes: below the split face (y 0)."""
 from aicad import M8, Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, hole, mm
-from model.dims import PIN_BORE, ROD_W
+from model.dims import BORE_FIT, GRADES, PIN_BORE, ROD_W
 from model.rods.dims import BOLT_X, CAP_BOSS, EYE_R, SHOULDER_X
 
 
@@ -18,6 +18,7 @@ class RodCap(Part):
                              ROD_W * mm, cut=True)
         self.bore_at = Datum.frame(at=(0 * mm, 0 * mm, h * mm), normal="+z")
         self.bore = Holes(PIN_BORE * mm).through(self.bore_at)
+        self.fit(self.bore, BORE_FIT, grades=GRADES)  # honed with its rod
         self.allow("hole-edge", on=self.bore, reason="the big end's bore opens at the split face by design")
         # the bolts' seats: spot faces up to the bosses' underside through the eye's flanks (as the rod's were)
         w, c = SHOULDER_X - 21.5 + 1, (SHOULDER_X + 21.5) / 2 + 0.5

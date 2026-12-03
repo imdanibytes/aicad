@@ -39,6 +39,7 @@ from OCP.BRepBndLib import BRepBndLib
 
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.core.graph import walk as _nodes
+from aicad.core.relations import below
 from aicad.kernel.member_body import seated_shape
 from aicad.traits import has
 
@@ -153,7 +154,7 @@ def _held(built) -> set:
 def _exempt(built, a, b, held) -> bool:
     from aicad.kits.mech.checks import _sits_on
 
-    if (id(a), id(b)) in held or (_toothed(a) and _toothed(b)) or _holds(a, b) or _holds(b, a):
+    if (id(a), id(b)) in held or (_toothed(a) and _toothed(b)) or below(a, b) or below(b, a):
         return True
     if _seal(a) or _seal(b) or _bead(a, b) or _bead(b, a) or _declared(a, b) or _declared(b, a):
         return True
@@ -184,14 +185,6 @@ def _declared(part, other) -> bool:
     """A kit's part that overlaps another by design (`_kit_interferes`): a drawbore's peg in its tenon's offset hole,
     a wedge driven into its kerf (`aicad.kits.wood`); the joint's own check reads it."""
     return any(other is p for p in part.__dict__.get("_kit_interferes", ()))
-
-
-def _holds(parent, part) -> bool:
-    """Whether `part` is below `parent` in the tree."""
-    owner = part.owner
-    while owner is not None and owner is not parent:
-        owner = owner.owner
-    return owner is parent
 
 
 def _toothed(part) -> bool:

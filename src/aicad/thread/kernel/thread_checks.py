@@ -36,9 +36,10 @@ from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError
+from aicad.core.relations import below
 from aicad.core.units import Bound, deg, mm
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.hole.kernel.hole_checks import HoleOutcome, _below, _move, _off_axis, _shown, _world, hole_axes
+from aicad.hole.kernel.hole_checks import HoleOutcome, _move, _off_axis, _shown, _world, hole_axes
 from aicad.kernel.measure import _compound, _local_text, face_at
 from aicad.kernel.measure.distance import solution_pairs
 from aicad.thread.kernel.threads import form_for
@@ -70,7 +71,7 @@ def _child(node, feature, what: str, decl):
     child = None
     if part is not None and part.owner is node.part:
         child = node.children.get(part.name)
-    elif part is not None and part is not node.part and _below(part, node.part):
+    elif part is not None and part is not node.part and below(node.part, part):
         child = resolve(node, part, decl)
     if child is None:
         raise EncapsulationError(f"threads_mate {what}: {feature.path} is not a feature of a direct child of "

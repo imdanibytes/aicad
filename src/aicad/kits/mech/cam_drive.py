@@ -58,6 +58,7 @@ from aicad.core.declaration import mass
 from aicad.core.motions import Settles
 from aicad.core.part import Part
 from aicad.core.placement import AXIS_NAMES, axis_frame
+from aicad.core.relations import holder_child
 from aicad.core.sources import Source
 from aicad.core.units import MPa, Quantity, deg, mm, require, value_text
 from aicad.core.units import g as GRAM
@@ -313,16 +314,8 @@ class CamDrive(Exported, Settles):
         """`Exported.ported_parts`: what it moves, and what it runs in (its `rides`, its followers'), a ride inside a
         child (the head's guides and cam caps) as that child: a ride is never moved, only left out of the sweep, so it
         may sit at any depth of the assembly holding the drive (#53)."""
-        frame = self.frame
-
-        def child(p):
-            node = p
-            while node is not None and node.owner is not frame:
-                node = node.owner
-            return p if node is None else node
-
         rides = (*self.rides, *(p for f in self.followers for p in f.rides))
-        return tuple(dict.fromkeys((*self.moving, *(child(p) for p in rides))))
+        return tuple(dict.fromkeys((*self.moving, *(holder_child(self.frame, p) or p for p in rides))))
 
     def moves(self, angle: float) -> tuple:
         """`((part, Planar), ...)`: the shaft turned and every follower shifted from where they are built to drive

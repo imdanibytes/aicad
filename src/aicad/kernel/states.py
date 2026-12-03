@@ -69,6 +69,7 @@ from aicad.kernel.nondestructive import nd_common
 from aicad.checks import FAIL
 from aicad.core.graph import ModelError
 from aicad.core.part_fields import optional
+from aicad.core.relations import below
 from aicad.core.units import Quantity
 from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _direction_text, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
@@ -474,7 +475,7 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
 def _riding(every: dict, gone: frozenset, left: frozenset) -> set:
     """The units' keys (`every`: `units`) that ride on those in `gone` (`Assembly.ride`: an O-ring in its piston's
     groove), not in `left`: each a rider's own unit or one below a rider that is a sub-assembly."""
-    from aicad.core.part import _below_of, riders_on
+    from aicad.core.part import riders_on
 
     riders = riders_on(tuple(every[k].part for k in gone if k in every))
     if not riders:
@@ -483,7 +484,7 @@ def _riding(every: dict, gone: frozenset, left: frozenset) -> set:
     for key, unit in every.items():
         if key in gone or key in left:
             continue
-        if any(unit.part is r or _below_of(r, unit.part) for r in riders):
+        if any(unit.part is r or below(r, unit.part) for r in riders):
             out.add(key)
     return out
 
@@ -1286,21 +1287,12 @@ def _removable(node, key, decl) -> object | None:
     for cand in reversed(chain):
         if decl and _holds_target(cand, decl):
             continue
-        if any(u is not None and _within(u.part, cand) for u in needed):
+        if any(u is not None and (u.part is cand or below(cand, u.part)) for u in needed):
             continue
         pattern = getattr(cand, "_pattern", None)
         if cand.owner is node.part or (not export_gap(node.part, cand) and pattern is None):
             return cand
     return None
-
-
-def _within(part, owner) -> bool:
-    """`part` is `owner` or below it."""
-    while part is not None:
-        if part is owner:
-            return True
-        part = part.owner
-    return False
 
 
 def blockers(node, decl, profile, left=None) -> list | None:

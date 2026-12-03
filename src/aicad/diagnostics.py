@@ -247,6 +247,9 @@ STOPPING = frozenset({
     # to itself, or of a part already placed); joints and placements that place each other in a loop (§3.6);
     # port() of something that is not a frame (§3.2); a pattern joint that fits at several turns, given no turn=
     "assembly-feature", "bad-joint", "joint-cycle", "bad-port", "ambiguous-joint",
+    # a relate() (or a joint()'s kind=) that cannot be recorded (relations spec §3.2): an unknown kind, an end not
+    # below the assembly, both ends on one part, a fit on a kind that takes none, a pair related twice
+    "bad-relation",
     # cuts between an assembly's parts that cut each other in a loop
     "cut-cycle",
     # a drill() that cannot be recorded or evaluated (matched holes spec §2): a target that is no part of the

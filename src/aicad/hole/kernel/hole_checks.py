@@ -18,6 +18,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Vec
 
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError, ModelError
+from aicad.core.relations import below
 from aicad.core.units import Bound, mm
 from aicad.core.xyz import PartPoint
 from aicad.errors import ADDRESSING
@@ -498,7 +499,7 @@ def _holder(node: Built, holes, what: str, decl, check: str = "screw_fits") -> B
     child = node.children.get(part.name) if part is not None and part.owner is node.part else None
     if child is not None:
         return child
-    if part is not None and part is not node.part and _below(part, node.part):
+    if part is not None and part is not node.part and below(node.part, part):
         return resolve(node, part, decl)  # A1: a part exported up to a direct child, else refused naming the port
     pattern = next((p for p in vars(node.part).values() if isinstance(p, PartPattern) and p.prototype is part), None)
     holding = "both parts" if check == "screw_fits" else "it"
@@ -512,15 +513,6 @@ def _holder(node: Built, holes, what: str, decl, check: str = "screw_fits") -> B
                    f"(self.lids[0].screws), declared in the checks() of the assembly holding {holding}"
                    + ADDRESSING)
     raise EncapsulationError(message, path=node.part.path, source=decl.source)
-
-
-def _below(part, top) -> bool:
-    """Whether `part` lies below `top` (A1): its owners reach it. A part outside it, or `top`'s own holes, keep the
-    check's own refusal (`_holder`, `thread_checks._child`)."""
-    p = part.owner
-    while p is not None and p is not top:
-        p = p.owner
-    return p is not None
 
 
 def _world(b: Built, a: HoleAxis) -> tuple[tuple, tuple, HoleAxis]:

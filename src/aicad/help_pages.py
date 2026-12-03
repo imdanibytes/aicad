@@ -565,6 +565,7 @@ Its sections (each handler module's docstring is the contract; a name has one ow
   properties, models, materials, material_values   aicad.materials: Property, Model, Material, Values
   traits=(Trait(...),)        part traits and the capabilities the core reads them by (aicad help traits)
   rows, rank, kinds           catalogue rows ("module:ITEMS"), their rank, new row kinds
+  relation_kinds=(RelationKind(...),)   relation kinds relate() takes beyond the core's (aicad help relate)
   facets, solvers, ...        analyses (aicad help analyses)
 Keep the declaration light (no OCP, no aicad.kernel); name the heavy modules by string.
 

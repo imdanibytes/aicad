@@ -67,7 +67,8 @@ import math
 from functools import cached_property
 
 from aicad.checks import Moved, Planar, short_name
-from aicad.core.part import Part, PartPattern, _holder, moved_child
+from aicad.core.part import Part, PartPattern, moved_child
+from aicad.core.relations import below, holder_child
 from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
@@ -113,14 +114,9 @@ def _rot(phi: float, p: tuple) -> tuple:
     return (c * p[0] - s * p[1], s * p[0] + c * p[1])
 
 
-def _within(part, link) -> bool:
-    """Whether `part` is `link` or one of its parts at any depth (a part pattern's instance among them)."""
-    node = part
-    while node is not None:
-        if node is link or any(node is p for p in _link_parts(link)):
-            return True
-        node = _holder(node)
-    return False
+def _among(part, parts) -> bool:
+    """Whether `part` (a part or a part pattern) is one of `parts` or below one of them, at any depth."""
+    return isinstance(part, (Part, PartPattern)) and any(part is p or below(p, part) for p in parts)
 
 
 def _link_parts(link) -> tuple:
@@ -338,7 +334,7 @@ class Linkage(Exported):
                            f"link of it", source)
             carrying.append((link, expand(parts, "Linkage carried", source)))
         for pin in pins:  # a bolt inside link a already moves with it (a rod's big-end shells): never carried twice
-            bolts = tuple(bolt for bolt in pin.bolts if not _within(bolt, pin.a))
+            bolts = tuple(bolt for bolt in pin.bolts if not _among(bolt, _link_parts(pin.a)))
             if bolts:
                 carrying.append((pin.a, bolts))
         self._carrying = tuple(carrying)
@@ -654,13 +650,7 @@ class Linkage(Exported):
 
     def _on(self, part, link) -> bool:
         """Whether `part` is `link`, below it, or carried with it."""
-        members = self.members(link)
-        node = part
-        while node is not None:
-            if node is link or any(node is p for p in members):
-                return True
-            node = _holder(node)
-        return False
+        return _among(part, self.members(link))
 
     def _carried(self, link) -> tuple:
         """The parts carried with `link`: `carried=`'s, its pins' bolts, and what rides on them and on the link's own
@@ -687,16 +677,10 @@ class Linkage(Exported):
         engine's oil pump housing the crank turns in), which never move, as the child holding them, at any depth of
         the assembly (#53)."""
         frame = self.frame
-
-        def child(p):
-            node = p
-            while node is not None and node.owner is not frame:
-                node = node.owner
-            return p if node is None else node
-
         out = []
         for link in self.links:
-            out.extend(self.members(link) if link is not self.ground else (child(p) for p in self.members(link)))
+            out.extend(self.members(link) if link is not self.ground else
+                       (holder_child(frame, p) or p for p in self.members(link)))
         return tuple(dict.fromkeys(out))
 
     @property

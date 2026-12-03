@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError, Node
 from aicad.core.part import Assembly, Part, PartPattern, _recording
+from aicad.core.relations import below
 from aicad.core.units import value_text
 
 __all__ = ["KitJoint", "permanent_pairs"]
@@ -81,7 +82,7 @@ def part_of(assembly: Assembly, part: object, call: str, which: str, source: str
     sub-assembly exported up to one (`self.wall.sole`, after the wall's `self.port("sole", self.sole)`): a wall panel
     framed as its own assembly and nailed to the floor. Refused (`bad-feature-args`): anything else, or an export
     missing on the way (naming the `port()` calls to add)."""
-    from aicad.core.part import _below_of, export_gap, export_target
+    from aicad.core.part import export_gap, export_target
     from aicad.core.part_class import export_hint
 
     target = export_target(part)
@@ -91,7 +92,7 @@ def part_of(assembly: Assembly, part: object, call: str, which: str, source: str
                          f"(self.wall.sole), got {got}", path=assembly.path, code="bad-feature-args", source=source)
     if target.owner is assembly:
         return target
-    if not _below_of(assembly, target):
+    if not below(assembly, target):
         raise ModelError(f"{call}() {which}: {target.path} is not a part of {assembly.path}",
                          path=assembly.path, code="bad-feature-args", source=source)
     missing = export_gap(assembly, target)

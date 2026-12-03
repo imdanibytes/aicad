@@ -2,6 +2,7 @@
 annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
 import dataclasses
+import functools
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -13,6 +14,7 @@ from aicad.core.pins import PinError, check_pins
 from aicad.core.power import Power, PowerError
 from aicad.core.pattern import PatternMixin
 from aicad.core.placement import Placement
+from aicad.core.relations import Relation, below
 from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Quantity, require, value_text
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.errors import _PACKAGE, ADDRESSING, UnknownRoleError, caller_source, kit_recording
@@ -267,10 +269,35 @@ class Joint:
     offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
     turn: float = 0.0
     flip: bool = False
+    kind: str | None = None  # W1: a relation kind (`aicad.core.relations.KINDS`): the joint is a relation too
+    fit: object = None  # W1: the relation's fit, as `Relation.fit`
+    play: object = None  # reserved for W7 (#86), as `Relation.play`
+    keep: bool = False  # reserved for W7 (#86), as `Relation.keep`
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
         object.__setattr__(self, "_how", "joint()")
+
+    @functools.cached_property
+    def relation(self) -> "Relation | None":
+        """The relation this joint is (W1): of its `kind`, between the part `anchor` is on and the part `moving` is
+        on, with its `fit`; None for a joint with no kind, a placement only. Made once, on first use (a cached
+        property: a check's key leaves it out, `aicad.check_cache`)."""
+        if self.kind is None:
+            return None
+        got = Relation(self.kind, _end_part(self.anchor), _end_part(self.moving), fit=self.fit, play=self.play,
+                       keep=self.keep)
+        object.__setattr__(got, "_source", self._source)
+        object.__setattr__(got, "_how", self._how)
+        return got
+
+
+def _end_part(end: object) -> "Part | None":
+    """The part a joint's end is on: a port's (followed down to the one declared on its own part), a datum's."""
+    if isinstance(end, Port):
+        return port_origin(end).owner
+    datum = vars(end).get("datum", end)  # a DatumRef's datum
+    return vars(datum).get("_owner")
 
 
 # The 1d name of a joint (a `mate()` is a joint with no offset, turn or flip).
@@ -435,6 +462,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_joints", [])
+        object.__setattr__(self, "_relations", [])  # W1: `relate()`'s relations, in order
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
@@ -718,6 +746,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_joints", [])
+        object.__setattr__(self, "_relations", [])  # W1: `relate()`'s relations, in order
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
@@ -1094,6 +1123,13 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         return list(self.record()._joints)
 
     @property
+    def relations(self) -> list:
+        """The relations this part's `build()` recorded (W1): its joints with a kind (`Joint.relation`), then its
+        `relate()` calls, each in order."""
+        part = self.record()
+        return [j.relation for j in part._joints if j.kind is not None] + list(part._relations)
+
+    @property
     def mates(self) -> list[Joint]:
         """`joints`, by its 1d name."""
         return self.joints
@@ -1250,7 +1286,7 @@ class Assembly(Part):
         got = []
         for what, value in (("rider", rider), ("on", on)):
             part = export_target(value)
-            if isinstance(part, PartPattern) or not isinstance(part, Part) or not _below_of(self, part):
+            if isinstance(part, PartPattern) or not isinstance(part, Part) or not below(self, part):
                 raise ModelError(f"ride() {what} is a part of {self.path} (a direct child, or one exported up to one: "
                                  f"self.wall.sole), got {value_text(value)}", path=self.path,
                                  code="bad-feature-args", source=source)
@@ -1307,16 +1343,6 @@ def __getattr__(name: str):
     raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError
 
 
-def _below_of(assembly: "Part", part: "Part") -> bool:
-    """Whether `part` lies below `assembly` (a child, or a child's descendant)."""
-    p = part.__dict__.get("_owner")
-    while p is not None:
-        if p is assembly:
-            return True
-        p = p.__dict__.get("_owner")
-    return False
-
-
 def riders_on(parts) -> tuple:
     """The riders (`Assembly.ride`) of `parts` and of their riders, once each, in the order found, none of `parts`: a
     ride declared by any assembly above its host, the host one of `parts` or a part below one of them (a sub-assembly
@@ -1331,7 +1357,7 @@ def riders_on(parts) -> tuple:
         owner = host.__dict__.get("_owner")
         while owner is not None:
             for rider, on, _ in owner.__dict__.get("_rides", ()):
-                if (on is host or _below_of(host, on)) and id(rider) not in seen:
+                if (on is host or below(host, on)) and id(rider) not in seen:
                     seen.add(id(rider))
                     out.append(rider)
                     hosts.append(rider)

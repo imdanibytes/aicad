@@ -26,6 +26,7 @@ from aicad.core.graph import FeatureInstance, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Joint, Part, Port, moved_child, port_origin
 from aicad.core.part_class import Facing, relative_name
+from aicad.core.relations import below
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import is_planar, pierced_at
 from aicad.kernel.frames import (
@@ -369,10 +370,10 @@ def _placement_order(part: Part) -> list[Step]:
             return False
         if isinstance(ref, Port):
             owner = port_origin(ref).owner
-            return owner is target or _below(target, owner)
+            return owner is target or below(target, owner)
         node = getattr(ref, "node", None)
         owner = getattr(node, "_owner", None)
-        return owner is not None and (owner is target or _below(target, owner))
+        return owner is not None and (owner is target or below(target, owner))
 
     def after_port(port: Port) -> list[Step]:
         child = moved_child(part, port)
@@ -470,15 +471,6 @@ def _placement_order(part: Part) -> list[Step]:
     for step in steps:
         visit(step, [])
     return order
-
-
-def _below(ancestor: Part, part: Part) -> bool:
-    p = part.owner
-    while p is not None:
-        if p is ancestor:
-            return True
-        p = p.owner
-    return False
 
 
 def _drill_holes(mate) -> object:

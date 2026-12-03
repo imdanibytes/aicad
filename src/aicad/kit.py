@@ -35,6 +35,10 @@ A kit's module ends with its declaration, registered on import:
   wires a machine, after the core's cables, clips and sockets), and `kinds`, the kinds of row it adds
   (`aicad.catalog_kinds.Kind`: a query, how to declare your own), by its handler, `aicad.catalog_kits`.
 
+- the relations section: `relation_kinds`, the relation kinds it adds (`aicad.core.relations.RelationKind`, one kit
+  per name: what each leaves free, the overlap it explains, whether it joins), merged into the kinds registry that
+  `relate()` and a joint's `kind=` read, by its handler, `aicad.relation_kits`.
+
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
 name the core has), `refs(kit, every)` (its names of other kits' things), `added`, `dropped`, `ordered(kits)`,
@@ -68,7 +72,7 @@ SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
 # each section's handler module
 SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", "aicad.material_kits",
-            "aicad.trait_kits", "aicad.catalog_kits")
+            "aicad.trait_kits", "aicad.catalog_kits", "aicad.relation_kits")
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
 _STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {},
@@ -125,6 +129,8 @@ class Kit:
     rows: tuple = ()
     rank: str = "parts"
     kinds: tuple = ()
+    # the relations section (`aicad.relation_kits`)
+    relation_kinds: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

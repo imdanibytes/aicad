@@ -1,6 +1,6 @@
 # Relations as data: what two parts are to each other, recorded once and read by every check (W1)
 
-**Date:** 2026-12-03. **Status:** in progress (W1 of the issue plan, https://claude.ai/artifact/HEdj8ief9a1DHPfa8VScgZ;
+**Date:** 2026-12-03. **Status:** in progress; outcome written (W1 of the issue plan, https://claude.ai/artifact/HEdj8ief9a1DHPfa8VScgZ;
 Daniel, 2026-12-03: "issues first, then roadmap"; "don't need to ask me unless it's destructive").
 **OCCT IDs:** 810-819.
 **Issues:** #38, #40, #44, #53.2, #60.5 (with W3), #64.1, #64.2, #64.5, #67.3-4 (via joined pairs), #75, #76, #81;
@@ -253,3 +253,73 @@ misbehaviours in 810-819 with repros.
 - Seals as relations (W8), the working-contact checks and play (W7), springs at pose length and per-pose rests (W2).
 - Placing the router by relations: possible now, a separate piece of work.
 - Strip strength from the relation (stays in `screw_fits(load=)`).
+
+## Outcome
+
+Branch `claude/project-thread-ri1qeb` (2026-12-03), merged with master's W3, W4, W9 and the materials
+reconciliation on the way. OCCT 810-819 unused.
+
+**What landed, by section.**
+- §3, the record: `aicad.core.relations` holds `Relation`, `RelationKind`, `KINDS` (the core's seven in `CORE`, then
+  each kit's), `relate()`, the resolver `below`/`holder_child` and `end_part`; `Joint` takes `kind=` and `fit=`
+  (`joint()`, `attach()`), `Part.relations` lists them; `check_relation` holds the `bad-relation` refusals, `play=`
+  and `keep=` among them. The old `_within`/`_below` walkers and the `ported_parts` closures read the resolver.
+- §4, found relations: `aicad.kernel.related.relations(built)`, kept on the `Built`: declared, then `threads_mate`'s,
+  then found threads, then each kit's finders. Threaded ends and nuts are asked by two core traits, `threaded` and
+  `nut`, not by class. The mech kit finds a round in a `BearingShell` (`turns`, `fit="bearing"`); the cnc kit's
+  `seats_inside` and the wood kit's `_kit_interferes` are gone, replaced by their kinds (`collet`; `drawbored`,
+  `wedged`) and a cnc finder. `envelope._thread_pair` is deleted; the build order's thread guide reads the relations.
+- §5.1: `parts-overlap` reads a related pair less its kind's zone; `measure._overlap` returns the bounding features,
+  and the leftover's message names the relation and the features past it.
+- §5.2: the `thread-engagement` lint (`kernel/thread_engagement.py`); `screw_fits` pairs before it counts (#64.5).
+- §5.3: `mech.fits_ok` leaves a `fit="bearing"` pair to its bearing (#40) and judges a relation's class pair.
+- §5.4: joins and step verbs from the kinds (`RelationKind.verbs`); a sweep that starts overlapped blocks unless a
+  zone or an allow explains it (#75); free ways first (#76.1); the press fuzz test's 5mm limit gone. The readers sit
+  in `kernel/relation_ways.py`, keeping `states` under 1,500 lines.
+- §5.5: `mech.Linkage` and `mech.CamDrive` at any depth, `linkage-pose`, nested motion ports (#44, #76.2, #53.2).
+- §5.6: `rests()` and `rest_points()`, `kernel/rests.py`, `rests-no-contact` and the `rests-on-edge` lint (#81).
+- `aicad help relations`, a core topic; the kits' kinds listed from the registry.
+
+**Deviations from the spec.**
+- The kernel module is `kernel/related.py`, not `kernel/relations.py`.
+- `threads_mate` relations are read from the check run's declarations (`kernel.measure.declared_of`) only: a reader
+  outside a check run (a lint) sees none, since re-running `checks()` is user code that may measure (on the router
+  5s of `turns_ok` sweeps).
+- A nut's threaded span is its height `m` (`thread_span()`), modelled bore or not.
+- A kind with no zone (seal, a kit's) explains the whole overlap of the leaf pair it relates only, never of parts
+  below an assembly end, as §5.1 says; this holds for the kits' kinds too.
+- The press zone is a radial band about the smaller round's radius, ± the fit's most interference (an ISO 286 pair
+  through `core.iso286`, a length, else 0.1mm) plus 0.05mm, over the round's span; the thread zone also takes a
+  tapped hole's whole bore to its drilled depth.
+- `thread_least()`: a threaded part that carries only its seal's load (`ScrewPlug`, `Breather`) names its own least
+  engagement in place of 1·d.
+- The linkage-pose read adds a lift rule from review: two nested links a `LinkPin` or `LinkSlide` joins stand at one
+  lift along the plane's normal (1e-6mm); a link in the plane still meets a lifted one anywhere along it.
+- The cnc collet is a kit kind with its own finder (a part jointed at a tool holder's nut), not a declared `press`.
+- ISO 286's IT4 row was added (for the crank journals' h4), and a tapped hole drilled to its material's far side is
+  read as through.
+
+**Numbers.**
+- The engine: 122+ thread relations found, none declared; its 14 thread allows gone (the seals' and springs', #52,
+  stay). Under them: 17 bolts bottoming out (sump M6x16 to M6x12, cam pulley M10x30 to M10x25, the rear caps' taps
+  threaded 23 for 22), the oil pressure switch's port tapped short, the filter nipple's tap, a timing cover post's
+  tube in the pump housing's ledge, the rear main cap's bolt heads into the sump flange (spot faces now) and the
+  dipstick tube through the mount boss, each fixed. The hand engagement checks in `sparks.py` and the studs' "past
+  their nuts" are `thread-engagement`'s; "spark plugs' threads all engaged" stays as the stronger whole-thread check.
+  The crank journals take their fit class again (h4); each piston and its rod are one sub-assembly; the valve sets
+  live in the head, their drives a motion port.
+- The found-thread search: 300 screws in 0.45s, then 0.04s with each thread's tapped ends read at once (`_Near`,
+  numpy).
+- The lock: its followers and beams placed by `rests()` (the beams as rockers), in contact within 2e-5mm;
+  `beam_poses` and the hand contact maths gone; "beams clear at every key" kept from the code's pads.
+
+**Carry-overs.**
+- Seals as relations (W8).
+- The `play` and `keep` readers, working contacts under play (W7, #86).
+- Rests per pose (W2, part of #81).
+- A sub-assembly can't be handed a nested link's pose from a motion made later in its parent: the engine's piston
+  and rod sub-assembly duplicates the slider-crank's closed-form maths to stand where the linkage solves it.
+- A `relate()` by an ancestor about two parts inside one sub-assembly is unseen by that sub-assembly's build order.
+- `threads_mate` relations are not build-wide (only within a check run).
+- A kit's kinds are unknown to `relate()` before its kit loads (the core imports no kit).
+- The engine's open-core golden is to be re-recorded on theaiserver.

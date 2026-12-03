@@ -76,6 +76,7 @@ import math
 from functools import cached_property
 
 from aicad.checks import Moved, Planar, short_name
+from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, moved_child
 from aicad.core.relations import below, holder_child
 from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
@@ -89,6 +90,7 @@ TOL = 1e-9  # mm: a solve's closure
 STEP = 2.0  # deg: the most one continuation step turns the drive
 SINGULAR = 1e-6  # the Jacobian's smallest singular value against its largest: a toggle below it
 MAX_ITER = 40
+LIFT_TOL = 1e-6  # mm: two nested links a pin or slide joins stand at one lift along the plane's normal within this
 
 
 class LinkageError(AicadError):
@@ -714,6 +716,7 @@ class Linkage(Exported):
         (`placed.check`, `linkage-pose`): when the motion is first used (`planar`), its frame's build() done, every
         assembly down to the link placed. Derived state (a `cached_property`), as `_cache`."""
         frame, poses = self.frame, self.solve(self.at)
+        lifts: dict = {}  # id(link) -> (its lift, the part read): a nested link's stand along the plane's normal
         for link in self.links:
             u, v, f = poses[id(link)]
             for part in nested(frame, _link_parts(link)):
@@ -722,8 +725,26 @@ class Linkage(Exported):
                 if got is not None:  # a link may stand anywhere along the plane's normal (an engine's cylinders)
                     lift = sum((g - o) * n for g, o, n in zip(got[0], origin, self.n))
                     origin = tuple(o + lift * n for o, n in zip(origin, self.n))
+                    lifts.setdefault(id(link), (lift, part))
                 check_placed(self, part, frame_at(origin, self.u, self.v, self.n, f), "link", self.source)
+        self._joints_share_lift(lifts)
         return True
+
+    def _joints_share_lift(self, lifts: dict) -> None:
+        """Refuse (`linkage-pose`) a pin or slide between two nested links that stand at different lifts along the
+        plane's normal (`LIFT_TOL`): a rod at 0 and its piston 40mm along would read as pinned though their holes
+        are 40mm apart. A link read in the plane (the frame's own child: a crank, the ground) may meet a lifted one
+        anywhere along its length (a crank's throws), so only two nested links are compared."""
+        for joint in (*self.pins, *self.slides):
+            a, b = lifts.get(id(joint.a)), lifts.get(id(joint.b))
+            if a is None or b is None or abs(a[0] - b[0]) <= LIFT_TOL:
+                continue
+            kind = "pin" if isinstance(joint, LinkPin) else "slide"
+            raise ModelError(f"the {type(self).__name__} {self.name}'s {kind} {joint.name} joins {a[1].path}, "
+                             f"standing {a[0]:.6g}mm along the plane's normal, to {b[1].path} at {b[0]:.6g}mm: its two "
+                             f"ends stand {abs(a[0] - b[0]):.6g}mm apart along its axis; place the two links at one "
+                             f"lift", path=a[1].path, code="linkage-pose",
+                             source=self.source)
 
     def planar(self, link, angle) -> Planar:
         """`link`'s motion from where it is built (`at`) to drive `angle` (deg): a turn about the plane's origin's

@@ -55,6 +55,7 @@ class PistonSet(Assembly):
 
     off: Length = 0 * mm
     piston_z: Length = 18 * mm
+    lift: Length = 0 * mm  # the piston stood this far along the plane's normal from its rod (`SplitLift`)
 
     def build(self):
         self.rod = Bar(length=L * mm, z0=12 * mm)
@@ -62,7 +63,7 @@ class PistonSet(Assembly):
         x, y, t = _into_set(R, 0, 0)
         self.rod.at(x * mm, y * mm, 0 * mm, turn=t * deg)
         x, y, t = _into_set(R + L + self.off.value, 0, 0)
-        self.piston.at(x * mm, y * mm, 0 * mm, turn=t * deg)
+        self.piston.at(x * mm, y * mm, self.lift, turn=t * deg)
 
 
 class Engine(Assembly):
@@ -319,3 +320,28 @@ def test_a_parent_sweeps_the_exported_motions_of_nested_parts():
     for name in ("turns(crank)", "turns(cams)"):
         sweep = _sweep(result, name)
         assert sweep.passed, sweep.message
+
+
+class SplitLift(Lifted):
+    """The piston set with its piston stood 40mm along the plane's normal from its rod: the gudgeon pin's two holes
+    40mm apart."""
+
+    def build(self):
+        self.bed = Bar(length=(R + L + 60) * mm)
+        self.crank = Bar(length=R * mm, z0=6 * mm)
+        self.set = PistonSet(piston_z=18 * mm, lift=40 * mm)
+        self.set.at(SET[0] * mm, SET[1] * mm, 0 * mm, turn=SET[2] * deg)
+        self.lk = self.linkage(self.set.rod, self.set.piston)
+        self.crank.at(0 * mm, 0 * mm, 0 * mm)
+        self.port("crank_motion", self.lk)
+
+
+def test_two_pinned_links_at_split_lifts_are_refused():
+    """A rod at lift 0 and its piston 40mm along the normal each stand where the solve does, but the gudgeon pin
+    joining them would be 40mm long: `linkage-pose`, naming the pin and both lifts. The crank (the frame's own child,
+    in the plane) still meets a lifted rod anywhere along its length (`Lifted`)."""
+    lk = SplitLift().record().lk
+    with pytest.raises(ModelError) as err:
+        lk.to(90 * deg)
+    assert err.value.code == "linkage-pose", err.value
+    assert "pin gudgeon joins split_lift.set.rod" in str(err.value) and "40mm apart" in str(err.value), err.value

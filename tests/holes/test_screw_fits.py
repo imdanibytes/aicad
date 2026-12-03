@@ -81,10 +81,10 @@ def test_holes_off_axis_fail():
     assert not c.passed and "0.50mm off-axis" in c.message and "at most 0.2mm" in c.message
 
 
-def test_each_screw_needs_one_hole_of_each():
+def test_an_into_hole_with_no_screw_is_left():
+    # #64.5: one lid hole over the first of the base's two inserts pairs with it; the other insert has no screw
     c = result_of(stack(M3_FLAT, 8 * mm, points=POINTS[:1]))
-    assert not c.passed
-    assert c.message.startswith("1 through hole (stack.lid.screws) and 2 into holes (stack.base.inserts)")
+    assert c.passed, c.message
 
 
 def test_a_through_hole_that_is_no_clearance_hole_is_bad_check_args():

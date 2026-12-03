@@ -433,7 +433,7 @@ def test_each_registered_lint_matches_its_implementation():
             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
             "cnc-acute-edge", "rail-datum",
             # a hole's wall to its body's edge, on every process
-            "hole-edge", "parts-overlap",
+            "hole-edge", "parts-overlap", "thread-engagement",
             # the vise example: the casting lints
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
             # the tire example: the moulding lints

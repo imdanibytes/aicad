@@ -17,8 +17,10 @@ once the checks are declared (`measured_by_mates`). Strip strength stays with `s
 
 It reads the relations the build already resolved (`relations(built)`, made once per build): no geometry of its
 own."""
-from aicad.core.units import Quantity, mm
+from aicad.core.relations import end_part
+from aicad.core.units import mm
 from aicad.diagnostics import WARNING, Diagnostic
+from aicad.kernel.overlaps import _common_path, measured_by_checks
 from aicad.kernel.related import of_kind
 from aicad.traits import has
 
@@ -28,9 +30,6 @@ TOL = 1e-6  # mm: float noise; a fit at its limit passes
 
 
 def lint(built) -> list[Diagnostic]:
-    from aicad.kernel.overlaps import _common_path
-    from aicad.core.relations import end_part
-
     out = []
     for r in of_kind(built, "thread"):
         e = r.thread
@@ -43,7 +42,7 @@ def lint(built) -> list[Diagnostic]:
             continue
         message, measured, expected, at = found
         common = _common_path(male.path, female.path)
-        out.append(Diagnostic(WARNING, CODE, common, message, source=getattr(r.relation, "_source", None),
+        out.append(Diagnostic(WARNING, CODE, common, message, source=r.relation._source,
                               measured=round(measured, 6) * mm, expected=expected, location=e.at(at),
                               flags=frozenset({male, female})))
     return out
@@ -56,7 +55,7 @@ def _finding(e, male, female) -> tuple | None:
     engaged, tapped = e.length, e.tapped
     allow = (f"; or allow('{CODE}', on=<the child holding either>, reason=...) where it is meant")
     if has(female, "nut"):
-        cap = getattr(getattr(female, "spec", None), "style", None) == "cap"
+        cap = female.spec.style == "cap"  # a `nut` is an `aicad.fastener` Nut
         short = tapped - engaged > TOL
         stands = e.reach - tapped
         if short or (not cap and stands < pitch - TOL):
@@ -74,7 +73,7 @@ def _finding(e, male, female) -> tuple | None:
                     min(e.reach, tapped))
         return None
     least = min(ENGAGE * d, tapped)
-    blind = e.hole is not None and getattr(e.hole[0], "depth", None) is not None
+    blind = e.hole is not None and e.hole[0].depth is not None
     if engaged < least - TOL:
         held = (f"the hole's {tapped:.2f}mm thread" if least < ENGAGE * d else f"{ENGAGE:g}·d, Nord-Lock's least in "
                 f"steel")
@@ -95,14 +94,12 @@ def _hole(e) -> str:
     """The tapped hole as a message names it: its feature's path, its instance, its number in `at`."""
     holes, index, number = e.hole
     name = holes.path if index is None else f"{holes.path}[{index}]"
-    return f"{name} hole {number}" if len(getattr(holes, "at", ())) > 1 else name
+    return f"{name} hole {number}" if len(holes.at) > 1 else name
 
 
 def measured_by_mates(diagnostics: list, mates: list) -> list:
     """`diagnostics` less each `thread-engagement` whose two parts lie, one in each, under a pair of `mates` (a
     declared `threads_mate`'s parts: it measures the engagement itself, its `engagement=` the least)."""
-    from aicad.kernel.overlaps import _pair_under
-
     if not mates:
         return diagnostics
     return [d for d in diagnostics if not (d.code == CODE and len(d.flags) == 2

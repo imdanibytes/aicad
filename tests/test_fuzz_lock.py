@@ -30,7 +30,7 @@ def cut_keys(depths=8, macs=4):
 
 @given(cuts=cut_keys())
 def test_each_gate_is_its_pins_average(lock, cuts):
-    heights = [lock.pin_line(lock.LEDGE_D)] + [lock.pin_line(d) for d in cuts]
+    heights = [lock.LEDGE_X + lock.PIN_R] + [lock.land(d) + lock.FOL_LEN + lock.PIN_R for d in cuts]
     for i, g in enumerate(lock.gates(cuts)):
         assert g == pytest.approx((heights[i] + heights[i + 1]) / 2, abs=1e-12)
 

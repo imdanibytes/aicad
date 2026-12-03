@@ -63,11 +63,13 @@ out, it passes 0.16mm clear over the hub.
 What aicad checks: every part clear of every other at the pose (`no_interference`; turn the plug with -o turn=..., try
 another key with -o cut_1=...); the true key's gates each within its hole's clearance and every other key within MACS
 blocked, with the margin the nearest wrong key leaves (`only the true key opens`); a tolerance budget for both
-(`tolerance budget`); the beams clear of each other and on their pads at every key (`beams clear at every key`); the
-clamp closing before the fence moves, read from the reliefs; the tension path; the fence's force and its drag; the
-keyspace (103,462 keys) and a brute-force estimate. Where aicad fell short, worked round by hand: poses from contact
-(`beam_poses`, issue #81), a check over every key (enumerated in a `check()`, issue #82), the reliefs' timing
-(`events()`, issue #83), the tension path (one clearance, issue #84) and the tolerance stack (summed by hand, #85).
+(`tolerance budget`); the beams clear of each other at every key (`beams clear at every key`); the followers and
+beams placed by contact (`rests()`: each follower dropped on its land, each beam a rocker on its two pads), their end
+pins on their pads read from the contacts (`beams on their pads`) and the gates as rested where the code reads them;
+the clamp closing before the fence moves, read from the reliefs; the tension path; the fence's force and its drag; the
+keyspace (103,462 keys) and a brute-force estimate. Where aicad fell short, worked round by hand: a check over every
+key (the code's `gates()`, enumerated in a `check()`, issue #82), the reliefs' timing (`events()`, issue #83), the
+tension path (one clearance, issue #84) and the tolerance stack (summed by hand, #85).
 
 What it does not check: the tailpiece's rest stop, the plug's stop and its retainer (drawn as the housing's counterbore
 and the tailpiece's disc only); the springs as bodies; attack by drilling, by the back of the door, or by copying a key;
@@ -95,6 +97,8 @@ from aicad import (
     deg,
     mm,
     no_interference,
+    rest_points,
+    rests,
 )
 
 # ---- the code ---------------------------------------------------------------------------------------------------
@@ -175,30 +179,19 @@ def land(d):
     return TOP - STEP * d
 
 
-def pad(d):
-    """A follower's pad (x) over a land cut d steps deep."""
-    return land(d) + FOL_LEN
-
-
-def pin_line(d):
-    """An end pin's centre (x) resting on a pad over a cut d steps deep."""
-    return pad(d) + PIN_R
-
-
-def beam_poses(cuts):
-    """Each beam's middle (x, z) and tilt (deg) for a key's cuts (steps, any real): beam i rests on support i (the
-    ledge for beam 0) and follower i, its centre pin on the line through its end pins, half way: their average."""
-    heights = [pin_line(LEDGE_D)] + [pin_line(d) for d in cuts]
-    poses = []
-    for i in range(6):
-        up, down = heights[i], heights[i + 1]
-        poses.append(((up + down) / 2, CENTRES[i], math.degrees(math.asin((up - down) / (2 * HALF)))))
-    return poses
+LEDGE_X = land(LEDGE_D) + FOL_LEN  # the ledge's face (x): where a follower's pad over a cut LEDGE_D deep stands
+PIN_LINES = (land(DEPTHS - 1) + FOL_LEN + PIN_R, land(0) + FOL_LEN + PIN_R)  # an end pin's centre (x) over the
+# deepest and the shallowest cut: how far a centre pin runs in its slots
 
 
 def gates(cuts):
-    """The centre pins' heights (x) for a key's cuts."""
-    return [x for x, _, _ in beam_poses(cuts)]
+    """The centre pins' heights (x) for a key's cuts (steps, any real): the code, as the lock is designed. Each beam
+    rests on two pads (the ledge and follower 1 for beam 1), each pad FOL_LEN over its land, each end pin PIN_R over
+    its pad, and its centre pin stands half way along the line through its end pins: their average. The fence's holes
+    are cut here and every key is read here; the assembly places the followers and beams by contact (`rests()`), and
+    `the rested gates stand where the code reads them` checks the two agree at the key built."""
+    pads = [LEDGE_X] + [land(d) + FOL_LEN for d in cuts]
+    return [(a + b) / 2 + PIN_R for a, b in pairwise(pads)]
 
 
 TRUE_GATES = gates(KEY)
@@ -269,12 +262,12 @@ class Plug(Part):
         self.flange = Cylinder(14 * mm, 1.5 * mm)
         self.keyway = box(-10.0, WEB[0], -SLOT, SLOT, -48.0, 1.5, cut=True)
         self.cavity = box(WEB[1], 6.5, -SLOT, SLOT, -46.5, -6.4, cut=True)
-        self.over_ledge = box(pin_line(LEDGE_D) - PIN_R, 6.5, -SLOT, SLOT, -6.4, -4.0, cut=True)
+        self.over_ledge = box(LEDGE_X, 6.5, -SLOT, SLOT, -6.4, -4.0, cut=True)
         self.above_ledge = box(1.2, 6.5, -SLOT, SLOT, -4.0, -2.5, cut=True)
         for i, z in enumerate(Z_FOL):  # the followers' guides through the web
             setattr(self, f"guide_{i}", box(WEB[0], WEB[1], -SLOT, SLOT, z - FOL_W / 2 - 0.05, z + FOL_W / 2 + 0.05,
                                             cut=True))
-        lo, hi = pin_line(DEPTHS - 1) - CPIN_R - 0.1, pin_line(0) + CPIN_R + 0.1
+        lo, hi = PIN_LINES[0] - CPIN_R - 0.1, PIN_LINES[1] + CPIN_R + 0.1
         for i, c in enumerate(CENTRES):  # the centre pins' slots through each wall: they locate each beam in z
             setattr(self, f"slot_f{i}", box(lo, hi, WALL[0], WALL[1], c - CPIN_R - 0.005, c + CPIN_R + 0.005,
                                             cut=True))
@@ -360,7 +353,7 @@ class Fence(Part):
     def build(self):
         self.bar = box(FENCE_X[0], FENCE_X[1], FENCE_IN, FENCE_IN + FENCE_T, FENCE_Z[0], FENCE_Z[1])
         self.lug = box(LUG_X[0], LUG_X[1], FENCE_IN, FENCE_IN + FENCE_T, LUG_Z[0], FENCE_Z[0])
-        for i, (x, z, _) in enumerate(beam_poses(KEY)):
+        for i, (x, z) in enumerate(zip(TRUE_GATES, CENTRES)):
             rod_y(self, f"hole_{i}", x, z, HOLE_R, FENCE_IN, FENCE_IN + FENCE_T, cut=True)
 
 
@@ -435,10 +428,16 @@ class PlugAssembly(Assembly):
         clamped, pushed = t >= closed_at, t >= pushed_at
         self.plug = Plug()
         self.key = Key(**{f"cut_{i + 1}": getattr(self, f"cut_{i + 1}") for i in range(6)})
-        self.followers = [Follower().at(pad(d) * mm, 0 * mm, z * mm) for d, z in zip(cuts, Z_FOL)]
+        # each follower dropped onto its land; each beam, a rocker about its centre pin, onto its two pads (the
+        # ledge's face for the first): each starts clear over an uncut key, and rests() settles it by contact
+        self.followers = [Follower().at((TOP + FOL_LEN + 1.0) * mm, 0 * mm, z * mm) for z in Z_FOL]
+        for f in self.followers:
+            rests(f, on=[self.key], along="-x")
         shift = CLAMP_SHIFT if clamped else 0.0
-        self.beams = [Beam().at(x * mm, shift * mm, z * mm, turn=tilt * deg, axis="+y")
-                      for x, z, tilt in beam_poses(cuts)]
+        self.beams = [Beam().at((PIN_LINES[1] + 1.0) * mm, shift * mm, z * mm, axis="+y") for z in CENTRES]
+        for i, b in enumerate(self.beams):
+            first = self.plug.over_ledge.face("+x") if i == 0 else self.followers[i - 1].body.face("+x")
+            rests(b, on=[[first], [self.followers[i].body.face("+x")]], along="-x", tilt="+z")
         stop = CPIN_Y + shift  # a blocked fence stops on the centre pins' ends
         fence_y = (0.0 if opens(cuts) else stop - FENCE_IN) if pushed else FENCE_OUT - FENCE_IN
         self.fence = Fence().at(0 * mm, fence_y * mm, 0 * mm)
@@ -452,6 +451,7 @@ class PlugAssembly(Assembly):
         self.dropped = pushed and opens(cuts)
 
     def checks(self):
+        yield from self.rest_checks()
         loose = [self.key, self.fence, self.clamp, self.fence_pusher, self.clamp_pusher, *self.shoes]
         for i, f in enumerate(self.followers):
             yield no_interference(self.plug, f, name=f"follower {i + 1} in the plug")
@@ -466,6 +466,40 @@ class PlugAssembly(Assembly):
             yield no_interference(self.plug, a)
             for b in loose[i + 1:]:
                 yield no_interference(a, b)
+
+
+    def rest_checks(self):
+        """The beams as rested, read from their contacts (`rest_points`): each end pin on its pad (the ledge's face for
+        beam 1's first), and each centre pin, half way between its end pins' centres (each PIN_R over its contact),
+        where the code reads it (`gates`)."""
+        t = math.radians(self.turn.value)  # the contacts are world points: back into the plug's axes
+
+        def plug_x(p):
+            return p[0].value * math.cos(t) + p[1].value * math.sin(t)
+
+        cuts = cut_steps(self)
+        off, where, drift = 0.0, None, 0.0
+        for i, (b, code) in enumerate(zip(self.beams, gates(cuts))):
+            sides = [(self.plug, (-6.4, -4.0)) if i == 0 else (self.followers[i - 1], None), (self.followers[i], None)]
+            centres = []
+            for support, span in sides:
+                points = rest_points(b, on=support)
+                z = sum(p[2].value for p in points) / len(points)
+                if span is None:  # a follower's pad: its middle at the follower's z
+                    middle = Z_FOL[self.followers.index(support)]
+                    o = abs(z - middle)
+                else:  # the ledge's face
+                    o = 0.0 if span[0] <= z <= span[1] else math.inf
+                if o > off:
+                    off, where = o, f"beam {i + 1} on {support.path}"
+                centres.append(sum(plug_x(p) for p in points) / len(points) + PIN_R)
+            drift = max(drift, abs(sum(centres) / 2 - code))
+        steep = max(abs(a - b) for a, b in pairwise((LEDGE_D, *cuts)))
+        yield check("beams on their pads", off <= FOL_W / 2, measured=off * mm,
+                    expected=f"<= {FOL_W / 2}mm off a pad's middle, each end pin's contact as rested (the worst "
+                             f"{where}; this key's steepest beam spans {steep:g} steps, any key's at most {MACS})")
+        yield check("the rested gates stand where the code reads them", drift <= 1e-3, measured=drift * mm,
+                    expected="<= 0.001mm between each centre pin as rested and its height in gates(), the code")
 
 
 class Housing(Part):
@@ -565,15 +599,11 @@ class Lock(Assembly):
         shoulder = TIP_H - (FOL_W / 2 + KEY_PLAY - LAND)  # the 45deg flank's height under a follower's shoulder
         yield check("follower shoulders clear the flanks under the key's play", shoulder >= 0.1,
                     measured=shoulder * mm, expected=">= 0.1mm")
-        tilt = max(abs(a) for k in keys() for _, _, a in beam_poses(k))
-        contact = GAP + HALF * (1 - math.cos(math.radians(tilt)))  # a pin's contact moves in as its beam tilts
-        yield check("beams clear at every key: on their pads", contact <= FOL_W / 2, measured=contact * mm,
-                    expected=f"<= {FOL_W / 2}mm off a pad's middle (the worst tilt {tilt:.1f}deg)")
         yield check("beams clear at every key: neighbours' pins", 2 * GAP - 2 * PIN_R > 0,
                     measured=(2 * GAP - 2 * PIN_R) * mm, expected="> 0, the least (level beams: tilting parts them)")
         lo, hi = min(min(gates(k)) for k in keys()), max(max(gates(k)) for k in keys())
         yield check("beams clear at every key: centre pins in their slots",
-                    lo - CPIN_R >= pin_line(DEPTHS - 1) - CPIN_R - 0.1 and hi + CPIN_R <= pin_line(0) + CPIN_R + 0.1,
+                    lo >= PIN_LINES[0] - 0.1 and hi <= PIN_LINES[1] + 0.1,
                     measured=f"{lo:.2f} to {hi:.2f}mm", expected="within the slots' length")
         n = len(worst)
         hours = n / 2 * TRY_S / 3600

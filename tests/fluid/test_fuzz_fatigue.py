@@ -76,7 +76,7 @@ def _safety(metal, cycles, surface, kt, p, r_i, t, plate):
         sigma, load = p * (r_o ** 2 + r_i ** 2) / (r_o ** 2 - r_i ** 2), "tension"
     half = kt * sigma / 2
     strength = fatigue.fatigue_strength(metal, cycles, surface=surface, t=t, load=load)
-    return fatigue.goodman_safety(half, half, strength, fatigue.ENDURANCE[metal][0])
+    return fatigue.goodman_safety(half, half, strength, fatigue.ultimate(metal))
 
 
 @given(METALS, st.floats(3, 10), SURFACES, st.floats(1, 6), st.floats(0.01, 50), st.floats(1, 100),
@@ -95,4 +95,4 @@ def test_the_fatigue_strength_never_rises_with_the_cycles(metal, surface, t, loa
     a = fatigue.fatigue_strength(metal, few, surface=surface, t=t, load=load)
     b = fatigue.fatigue_strength(metal, many, surface=surface, t=t, load=load)
     assert a >= b * (1 - 1e-12)
-    assert b <= fatigue.F_LOW[load] * fatigue.ENDURANCE[metal][0] + 1e-9
+    assert b <= fatigue.F_LOW[load] * fatigue.ultimate(metal) + 1e-9

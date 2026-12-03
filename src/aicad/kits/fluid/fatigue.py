@@ -13,6 +13,7 @@ Goodman's line to the ultimate. Kt stands for the fatigue notch factor too (notc
 Pure Python: never imports OCP or aicad.kernel."""
 import math
 
+from aicad import materials as registry
 from aicad.cards._core import Source
 
 SHIGLEY = Source("Shigley's Mechanical Engineering Design (Budynas, Nisbett), ch. 6", "Se' = 0.5 Sut for steels; "
@@ -35,26 +36,25 @@ THREAD_ROOTS = Source("thread root radii", "ISO 228-1 (Whitworth): r = 0.137329P
                       "0.25 (2 to 5), 0.5 (6 to 12), 1 (14 and over)", "standard",
                       note="ISO 228-1's from aicad's pipe-thread source (Wikipedia, British Standard Pipe); the metric "
                            "and Tr radii from memory, unread")
-COPPER = Source("Copper Development Association, C36000 free-cutting brass", "Sut 330 to 530MPa (makeitfrom's range "
-                "of tempers); fatigue strength about 97 to 140MPa at 10^8 cycles, reversed bending", "typical",
+COPPER = Source("Copper Development Association, C36000 free-cutting brass", "fatigue strength about 97 to 140MPa at "
+                "10^8 cycles, reversed bending", "typical",
                 url="https://makeitfrom.com/material-properties/UNS-C36000-CW603N-Free-Cutting-Brass",
-                note="read 2026-10-28: the Sut range (makeitfrom). The fatigue strength is from memory, unread "
-                     "(copper.org's fatigue page gives only a cartridge brass's 24ksi, hard): its low end, 97MPa, is "
-                     "taken, with the lowest Sut; CW614N stands for C36000")
-ALUMINIUM = Source("Aluminum Association / ASM, 6061-T6", "Sut 310MPa, fatigue strength 96.5MPa at 5 x 10^8 "
-                   "cycles (R. R. Moore)", "typical", note="from memory, unread")
-STEELS = Source("steels' ultimate strengths", "mild steel (S235, aicad's \"steel\": yield 250MPa) Sut 400MPa; SAE 4130 "
-                "normalized 670MPa (MakeItFrom, read for aicad.structure); 316 stainless 515MPa (ASTM A240's least); "
-                "Se' = 0.5 Sut (Shigley)", "typical", note="from memory, unread, but 4130's")
+                note="from memory, unread (copper.org's fatigue page gives only a cartridge brass's 24ksi, hard): its "
+                     "low end, 97MPa, is taken, with the lowest Sut (the core's 330MPa); CW614N stands for C36000")
+ALUMINIUM = Source("Aluminum Association / ASM, 6061-T6", "fatigue strength 96.5MPa at 5 x 10^8 cycles (R. R. Moore)",
+                   "typical", note="from memory, unread")
+STEELS = Source("Shigley's Mechanical Engineering Design, ch. 6", "a steel's Se' = 0.5 Sut (Sut to 1400MPa)", "typical",
+                note="from memory, unread: half the core's ultimate strength of each steel (`aicad.materials`)")
 
-# material -> (Sut MPa, Se' MPa: the polished specimen's endurance or fatigue strength, the cycles it is at (a
-# steel's knee, 10^6; a non-ferrous metal's figure's own: it has no knee), Source)
+# material -> (Se' MPa: the polished specimen's endurance or fatigue strength, the cycles it is at (a steel's knee,
+# 10^6; a non-ferrous metal's figure's own: it has no knee), Source). Sut is the material's own `ultimate_strength`
+# (`ultimate`: the core's, or a project's [materials.<name>]), so the two cannot disagree
 ENDURANCE = {
-    "steel": (400.0, 200.0, 1e6, STEELS),
-    "steel_4130": (670.0, 335.0, 1e6, STEELS),
-    "stainless_316": (515.0, 257.5, 1e6, STEELS),
-    "aluminium_6061": (310.0, 96.5, 5e8, ALUMINIUM),
-    "brass": (330.0, 97.0, 1e8, COPPER),
+    "steel": (200.0, 1e6, STEELS),
+    "steel_4130": (335.0, 1e6, STEELS),
+    "stainless_316": (257.5, 1e6, STEELS),
+    "aluminium_6061": (96.5, 5e8, ALUMINIUM),
+    "brass": (97.0, 1e8, COPPER),
 }
 SURFACES = {"ground": (1.58, -0.085), "machined": (4.51, -0.265), "hot_rolled": (57.7, -0.718),
             "as_forged": (272.0, -0.995)}  # Marin's ka = a Sut^b (MPa), Shigley
@@ -63,6 +63,15 @@ F_LOW = {"bending": 0.9, "tension": 0.75}  # f at 10^3 cycles: 0.9 is a bending 
 PORT_KT = 3.0  # a drilled port in a pressure wall (Peterson, typical)
 FATIGUE_SAFETY = 1.5  # Goodman's safety a cycled wall needs: aicad's judgement, over the figures' scatter
 KC = {"tension": 0.85, "bending": 1.0}  # Marin's load factor: a hoop or an end load is tension, a plate bends
+
+
+def ultimate(material: str) -> float:
+    """`material`'s ultimate tensile strength Sut (MPa): its `ultimate_strength` in `aicad.materials`, the one every
+    kit reads (roadmap 4.0); a metal of `ENDURANCE` always has one."""
+    found = registry.value(material, "ultimate_strength")
+    if found is None or found.number is None:
+        raise KeyError(f"no ultimate_strength for {material!r}")  # builtin-ok: ENDURANCE's metals all have one
+    return float(found.number)
 
 
 def surface_factor(surface: str, sut: float) -> float:
@@ -90,7 +99,8 @@ def fatigue_strength(material: str, cycles: float, *, surface: str = "machined",
     for a size to act on (Shigley); kc), on Basquin's line (log-log) from f Sut at 10^3 cycles (`F_LOW`: 0.9
     bending, 0.75 tension) to it at the figure's knee, flat past it (brass and aluminium, which have no knee, past
     the cycles their figure is quoted at)."""
-    sut, se0, knee, _ = ENDURANCE[material]
+    sut = ultimate(material)
+    se0, knee, _ = ENDURANCE[material]
     se = se0 * surface_factor(surface, sut) * (size_factor(t) if load == "bending" else 1.0) * KC[load]
     if cycles >= knee:
         return se

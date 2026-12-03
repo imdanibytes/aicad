@@ -147,9 +147,6 @@ THK_388 = Source("THK linear bushing catalogue 388E", "LM 8: 265N dynamic, 402N 
 LMT = Source("Linear Motion Tips: racking in gantry systems", "a driven-follower gantry under about 1m between the "
              "axes", "typical",
              url="https://www.linearmotiontips.com/what-is-racking-in-gantry-systems-and-how-can-it-be-avoided-part-1/")
-ETB = Source("Engineering ToolBox: beams fixed at both ends", "F·L³/192EI fixed, F·L³/48EI simply supported; steel "
-             "E 200GPa", "typical",
-             url="https://www.engineeringtoolbox.com/beams-fixed-both-ends-support-loads-deflection-d_809.html")
 SAG_JUDGEMENT = Source("aicad's rod sag limit", "0.1mm", "typical",
                        note="assumed, a judgement: no published limit exists; a gravity-held pen absorbs 0.1 to 0.2mm")
 SERVO_USE = Source("a hobby servo's usable fraction of stall", "0.5", "typical",
@@ -999,7 +996,6 @@ MU_PRINTED = Factor(0.25, PBC)
 SEAL_DRAG = sourced(0.3 * N, THK_SEAL)  # per sealed linear bushing
 LM8UU_DYNAMIC = sourced(265 * N, THK_388)
 RACK_SPAN = sourced(1000 * mm, LMT)
-E_STEEL = sourced(Quantity(200_000, "stress"), ETB)
 SAG_LIMIT = sourced(0.1 * mm, SAG_JUDGEMENT)
 SERVO_FRACTION = Factor(0.5, SERVO_USE)
 MU_NUT = Factor(0.15, NUT_FRICTION)  # a lead screw's brass or polymer nut
@@ -1020,7 +1016,7 @@ ITEMS = [*PULLEY_ITEMS, *IDLERS, GT2_6, GT2_9, HTD8M_20, HTD8M_25, SG90, MG90S, 
 __all__ = [
     "BACK_IDLER_OD", "BeltSpec", "HTD8M_20", "HTD8M_25", "H8M_LENGTHS", "H8M_WIDTHS", "PITCH", "belt_spec",
     "htd8m_belt", "htd8m_idler", "htd8m_pulley", "CLAMP_DEFAULT", "CLAMP_TEETH",
-    "CLAMP_TEETH_MIN", "E_STEEL", "ETA", "FACE_FLANGED", "FACE_UNFLANGED", "FLANGE_H_MIN",
+    "CLAMP_TEETH_MIN", "ETA", "FACE_FLANGED", "FACE_UNFLANGED", "FLANGE_H_MIN",
     "G", "GATES_2MR", "GT2_6", "GT2_9", "HOBBY_LOOPS", "HORNS", "HornSpec", "IDLERS",
     "IDLER_16T", "IDLER_16T_9", "IDLER_16_SMOOTH", "IDLER_20T", "IDLER_20T_9", "IDLER_20_SMOOTH", "INERTIA_CLOSE",
     "INERTIA_CLOSED", "INERTIA_OPEN", "INSTALL_SLACK", "IdlerSpec", "LM8UU_DYNAMIC", "LONG_SPAN",

@@ -926,7 +926,7 @@ def _fatigue(decl, metal_name: str, walls, shape, threads, r_seal: float, joints
     metal: its walls' readings (`_readings`) and its joints' thread roots (`_joint_roots`)."""
     if metal_name not in fatigue.ENDURANCE:
         return None
-    sut = fatigue.ENDURANCE[metal_name][0]
+    sut = fatigue.ultimate(metal_name)
     p, cycles = decl.pressure.value, decl.cycles
     ported = _Ported(shape)
     readings = [(*r, wall[2]) for wall in walls for r in _readings(wall, p, ported, threads, r_seal)]

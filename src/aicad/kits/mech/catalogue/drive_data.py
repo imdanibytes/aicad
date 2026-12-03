@@ -241,23 +241,121 @@ PULLEY_20T = _pulley(20, 6, 16, 5.5, 16, M3, 3.25)
 PULLEY_16T = _pulley(16, 6, 13, 5, 13, M3, 3.0)
 PULLEY_20T_9 = _pulley(20, 9, 16, 7, 16, M4, 3.25)
 PULLEY_16T_9 = _pulley(16, 9, 14, 6.5, 14, M3, 3.5)
-PULLEYS = {(p.teeth, round(p.belt.value, 6)): p for p in (PULLEY_20T, PULLEY_16T, PULLEY_20T_9, PULLEY_16T_9)}
+# --- #31: large GT2 pulleys, for reductions (B&B Manufacturing's hubbed, unflanged Type 6; York's metric bores) ----
+
+_IN = 25.4
+_BB6 = ("https://zoro.com/static/cms/enhanced_pdf/B&B%20Manufacturing_62xx2P06xx6A3xxfilexx20211130xx1xx8cbc2c.pdf")
+BB_POWERHOUSE = Source("B&B Manufacturing POWERHOUSE timing pulleys, 2mm pitch (GT2), hub and no flanges, Type 6",
+                       "the spec sheets for 6 and 9mm belts: pitch and outside diameters, bore, face width, overall "
+                       "length, hub diameter; 2 x 8-32 set screws at 90deg", "maker", url=_BB6,
+                       note="read 2026-12-03 (#31), the maker's sheets as Zoro hosts them (the 9mm belt's: "
+                            "..._62xx2P09xx6A3xx...81e70a.pdf); the hub's length is the overall length less the face "
+                            "(0.375in), derived; the same diameters as Gates' 2MR-80S-06 and York's")
+BB_GRUB_Z = Source("a hubbed pulley's set screws along its hub", "at the hub's middle", "typical",
+                   note="assumed: B&B's sheets place the screws on the hub without a dimension")
+YORK = Source("York Industries 2mm GT2 timing pulleys, Type 6, metric bores (distributor pages)", "60T 6mm bore 2 x "
+              "M3; 80T 8mm bore 2 x M4; PD, OD, hub Ø, overall length 19.1, face 9.5", "typical",
+              url="https://york-ind.com/buy-online/timing-belt-pulleys/2mm-gt2-pitch-metric/timing-belt-pulley-2mm-"
+                  "gt2-pitch-type-6-80-grooves-for-6mm-wide-belt-8mm-bore-aluminum.html",
+              note="read 2026-12-03 (#31); its 80T PD printed 51.0 (B&B's 50.93 kept, the profile's 50.93)")
+#        teeth: (hub Ø in, bore in) for 6 and 9mm belts alike
+_BB = {60: (1.148, 0.250), 62: (1.148, 0.250), 68: (1.185, 0.250), 72: (1.195, 0.250), 74: (1.215, 0.250),
+       80: (1.500, 0.3125), 90: (1.500, 0.3125), 100: (1.500, 0.3125), 120: (1.500, 0.375)}
+_BB_FACE = {6: 0.375, 9: 0.500}  # in
+_BB_HUB_L = 0.375  # in: the overall length less the face, both belts
+
+
+def _grub_8_32() -> Bolt:
+    from aicad import fastener
+
+    return fastener.screw("#8-32 SSS")
+
+
+def _large(teeth: int, belt: int, bore: float, hub_d: float, hub_l: float, face: float, grub: Bolt, src: Source,
+           name: str) -> PulleySpec:
+    """An unflanged, hubbed large pulley (Type 6): mm, its OD the profile's pitch line 0.254 under its PD (B&B's
+    OD 0.020in under its PD at every size: NopSCADlib's pitch line)."""
+    pd = _pd(teeth)
+    return PulleySpec(name, teeth, sourced(belt * mm, GT2_PROFILE), sourced(bore * mm, src), pd,
+                      sourced((pd.value - 2 * 0.254) * mm, src), sourced(face * mm, src), None, 0 * mm,
+                      sourced(hub_d * mm, src), sourced(hub_l * mm, src), sourced(hub_l / 2 * mm, BB_GRUB_Z), grub)
+
+
+def _bb_name(teeth: int, belt: int, bore: float) -> str:
+    return f"GT2_{teeth}T_{belt}_B{round(bore, 3):g}"
+
+
+LARGE_PULLEYS = tuple(
+    _large(t, belt, bore * _IN, hub * _IN, _BB_HUB_L * _IN, _BB_FACE[belt] * _IN, _grub_8_32(), BB_POWERHOUSE,
+           _bb_name(t, belt, round(bore * _IN, 3)))
+    for belt in (6, 9) for t, (hub, bore) in _BB.items()) + (
+    _large(60, 6, 6.0, 29.2, 19.1 - 9.5, 9.5, M3, YORK, "GT2_60T_6_B6"),
+    _large(80, 6, 8.0, 38.1, 19.1 - 9.5, 9.5, M4, YORK, "GT2_80T_6_B8"))
+PULLEYS = {(p.teeth, round(p.belt.value, 6), round(p.bore.value, 3)): p
+           for p in (PULLEY_20T, PULLEY_16T, PULLEY_20T_9, PULLEY_16T_9, *LARGE_PULLEYS)}
 
 
 def pulley(teeth: int = 20, bore: Quantity = 5 * mm, belt: Quantity = 6 * mm) -> PulleySpec:
-    """A GT2 pulley: 16 or 20 teeth, a 5mm bore, a 6 or 9mm belt."""
+    """A GT2 pulley: 16 or 20 teeth with a 5mm bore (flanged, a motor's), or a large one for a reduction (#31: 60 to
+    120 teeth, hubbed and unflanged, B&B's inch bores and York's 6mm (60T) and 8mm (80T)), for a 6 or 9mm belt. Any
+    other: `gt2_pulley(...)`, made to the profile."""
     source = caller_source()
     b = require(belt, "length", "Pulley belt", source).value
     d = require(bore, "length", "Pulley bore", source).value
-    found = PULLEYS.get((teeth, round(b, 6))) if isinstance(teeth, int) and not isinstance(teeth, bool) else None
+    ok = isinstance(teeth, int) and not isinstance(teeth, bool)
+    same = [p for (t, w, _), p in PULLEYS.items() if ok and t == teeth and abs(w - b) < 1e-6]
+    if not same:
+        have = sorted({t for t, w, _ in PULLEYS if abs(w - b) < 1e-6}) or sorted({t for t, _, _ in PULLEYS})
+        _refuse("Pulley", f"{teeth}T for a {b:g}mm belt", f"GT2 pulleys of {', '.join(map(str, have))} teeth for "
+                "6 and 9mm belts", f"gt2_pulley({teeth}, belt={b:g}*mm, bore=...) made to the profile")
+    found = next((p for p in same if abs(p.bore.value - d) < 1e-3), None)
     if found is None:
-        _refuse("Pulley", f"{teeth}T for a {b:g}mm belt", "GT2 16T and 20T pulleys for 6 and 9mm belts",
-                "Pulley(spec=PulleySpec(...))")
-    if abs(d - 5) > 1e-9:
+        bores = ", ".join(f"{p.bore.value:g}" for p in same)
         why = (" (no maker offers a 16T or 20T with an 8mm bore: the wall under its teeth would be 1.4mm; 8mm bores "
-               "start at 24-28T)") if abs(d - 8) < 1e-9 else ""
-        _refuse("Pulley bore", bore, "5mm bores" + why, "Pulley(spec=PulleySpec(...))")
+               "start at 24-28T)") if teeth in (16, 20) and abs(d - 8) < 1e-9 else ""
+        _refuse("Pulley bore", bore, f"{bores}mm bores for {teeth}T{why}",
+                f"gt2_pulley({teeth}, belt={b:g}*mm, bore={d:g}*mm), bored to suit")
     return found
+
+
+PULLEY_MADE = Source("a GT2 pulley made to the profile (printed or machined)", "PD = teeth x 2 / pi; the tips the "
+                     "pitch line (0.254mm) under it; flanged, its face the belt + 1mm (Misumi's), flanges 1.5mm over "
+                     "the tips (Gates' nominal) and 1.5mm thick; a hub 2 x the bore (at least the bore + 10mm) by 8mm "
+                     "with two set screws", "typical",
+                     note="aicad's proportions for a pulley of your own: give hub_d, hub_l and flange_t from your "
+                          "drawing")
+
+
+def gt2_pulley(teeth: int, *, bore: Quantity, belt: Quantity = 6 * mm, flanged: bool = True,
+               hub_d: Quantity | None = None, hub_l: Quantity | None = None, flange_t: Quantity | None = None,
+               grub: Bolt = M3, name: str | None = None) -> PulleySpec:
+    """#31: a GT2 pulley of any tooth count made to the profile, printed or machined (`PULLEY_MADE`): `teeth` (10 or
+    more), its `bore`, for a 6 or 9mm `belt`; flanged both sides unless `flanged=False`; its hub `hub_d` x `hub_l`
+    (default 2 x the bore, at least the bore + 10mm, by 8mm; 0 for none) with two `grub` set screws. Place it as
+    `Pulley(spec=gt2_pulley(120, bore=8*mm))`; a printed one is a part of your own subclassing `mech.Pulley` with its
+    process and material."""
+    source = caller_source()
+    if not (isinstance(teeth, int) and not isinstance(teeth, bool) and teeth >= 10):
+        _refuse("gt2_pulley", teeth, "10 teeth or more", "Pulley(spec=PulleySpec(...))")
+    b = require(belt, "length", "gt2_pulley belt", source).value
+    if not any(abs(b - w) < 1e-9 for w in (6, 9)):
+        _refuse("gt2_pulley belt", belt, "6 and 9mm GT2 belts", "Pulley(spec=PulleySpec(...))")
+    d = require(bore, "length", "gt2_pulley bore", source).value
+    pd = _pd(teeth)
+    od = pd.value - 2 * 0.254
+    hd = max(2 * d, d + 10) if hub_d is None else require(hub_d, "length", "gt2_pulley hub_d", source).value
+    hl = 8.0 if hub_l is None else require(hub_l, "length", "gt2_pulley hub_l", source).value
+    ft = 1.5 if flange_t is None else require(flange_t, "length", "gt2_pulley flange_t", source).value
+    if not 0 < d < od - 2 * 1.0:
+        _refuse("gt2_pulley bore", bore, f"a bore under the tips' Ø{od:.2f}mm less a 1mm wall", "a larger pulley")
+    if hl < 0 or (hl > 0 and hd <= d):
+        _refuse("gt2_pulley hub", f"Ø{hd:g} x {hl:g}mm", "a hub wider than its bore (hub_l=0*mm for none)",
+                "a hub of your drawing")
+    def made(v):
+        return sourced(v * mm, PULLEY_MADE)
+    return PulleySpec(name or f"GT2_{teeth}T_{b:g}_MADE", teeth, sourced(b * mm, GT2_PROFILE), made(d), pd,
+                      made(od), made(b + 1 if flanged else b + 3), made(od + 3.0) if flanged else None,
+                      made(ft) if flanged else 0 * mm, made(hd), made(hl), made(hl / 2) if hl > 0 else 0 * mm, grub)
 
 
 # --- GT2 idlers -------------------------------------------------------------------------------------------------------
@@ -826,6 +924,22 @@ MOTOR_TORQUE = {
 PULLOUT_SHAPE = tuple((r, min(t.pullout[i][1] for t in MOTOR_TORQUE.values())) for i, r in enumerate(_RPMS))
 
 
+MOONS_BP = Source("MOONS MS17HD series catalogue (2013)", "p. 8: MS17HDBP4200, 62.8mm (the series' 60mm class), 2A, "
+                  "0.83N·m, 1.49 ohm, 3.8mH; the 62.8mm group's rotor 123g·cm²", "maker",
+                  url="https://devel.lulzbot.com/retail_parts/Moons_Motor_KT-MT0003/MS17-series.pdf",
+                  note="read 2026-12-03 (#31); its p. 10 curves are an image no fetch could read: the motor takes "
+                       "PULLOUT_SHAPE, the lowest of the three shorter motors' curves, as a fraction of its holding "
+                       "torque")
+NEMA_60_SPREAD = Source("a 60mm NEMA 17's holding torque across makers", "StepperOnline 17HE24-2104S 0.60N·m, "
+                        "17HS24-2104S 0.76N·m (its title says 65N·cm), MOONS MS17HDBP 0.82 to 0.88N·m", "maker",
+                        url="https://www.omc-stepperonline.com/e-series-nema-17-stepper-motor-1-8deg-60ncm-84-97oz-in"
+                            "-2-1a-42x42x60mm-4-wires-17he24-2104s", note="read 2026-12-03 (#31)")
+# #31: the 60mm (MOONS' 62.8mm) motor, its holding torque the makers' spread, its curve the shape above
+MOTOR_TORQUE[(17, 60)] = MotorTorque(sourced(0.83 * N * m, MOONS_BP, tolerance=(0.60 * N * m, 0.88 * N * m)),
+                                     sourced(123 * g * CM2, MOONS_BP), 2.0, 1.49, 3.8, PULLOUT_SHAPE,
+                                     PULLOUT_SHAPE_SOURCE, current_source=MOONS_BP)
+
+
 def pullout_shape_at(rpm_value: float) -> float | None:
     """The fraction of holding torque a motor with no curve of its own is credited at `rpm_value` (`PULLOUT_SHAPE`,
     linear between its speeds; None past 1800rpm)."""
@@ -833,8 +947,8 @@ def pullout_shape_at(rpm_value: float) -> float | None:
 
 
 def motor_torque(size: int, length: Quantity) -> MotorTorque | None:
-    """NEMA `size`'s torque data at body `length`, or None (only NEMA 17 at 34, 40 and 48mm have it; a NEMA 23's
-    comes with its model, `nema23_model`)."""
+    """NEMA `size`'s torque data at body `length`, or None (only NEMA 17 at 34, 40, 48 and 60mm have it; a NEMA
+    23's comes with its model, `nema23_model`)."""
     return MOTOR_TORQUE.get((size, round(length.value)))
 
 
@@ -1010,7 +1124,7 @@ def screw_efficiency(lead: float, pitch_d: float, flank_deg: float, mu: float) -
 PEN_MAX = sourced(45 * g, EMSL)
 G = sourced(9806.65 * mm / s ** 2, STANDARD_G)
 
-PULLEY_ITEMS = (PULLEY_20T, PULLEY_16T, PULLEY_20T_9, PULLEY_16T_9)
+PULLEY_ITEMS = (PULLEY_20T, PULLEY_16T, PULLEY_20T_9, PULLEY_16T_9, *LARGE_PULLEYS)
 ITEMS = [*PULLEY_ITEMS, *IDLERS, GT2_6, GT2_9, HTD8M_20, HTD8M_25, SG90, MG90S, *HORNS.values()]
 
 __all__ = [
@@ -1025,7 +1139,7 @@ __all__ = [
     "SUPPLY_PER_ROOT_MH", "useful_supply",
     "MOTOR_TORQUE", "MU_BALL_BUSHING", "MU_NUT", "MU_PRINTED", "MU_RAIL", "RAIL_SEAL", "RAIL_SEAL_SOURCE",
     "MotorTorque", "PEN_MAX", "PULLEY_16T",
-    "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS",
+    "PULLEY_16T_9", "PULLEY_20T", "PULLEY_20T_9", "PULLEYS", "LARGE_PULLEYS", "gt2_pulley", "PULLEY_MADE",
     "PULLOUT_SHAPE", "PulleySpec", "RACK_SPAN", "SAFETY", "SAG_LIMIT",
     "SEAL_DRAG", "SERVOS", "SERVO_FRACTION", "SG90", "ServoSpec", "TOOTH_IDLER_OD", "VORON_HZ",
     "VORON_SPAN", "cd_tolerance", "gt2_belt", "horn", "idler", "motor_torque", "pulley",

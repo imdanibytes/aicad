@@ -7,17 +7,19 @@ standards' tables (every value cites the page it was read from).
     fastener.screw("1/4-20 BHCS")            # ASME B18.3
     fastener.nut("ISO 7040 M20"), fastener.nut("M8", style="flange"), fastener.nut("3/8-16 nyloc")
     fastener.washer("ISO 7093 M8"), fastener.washer("M8", style="spring"), fastener.washer("1/4 W")
+    fastener.stud("DIN 835 M8")              # a stud: its metal end 2d; parse_stud("DIN 835 M8x40") with its length
     spec, length = fastener.parse("ISO 4762 M8x30")   # with its length, mm
     fastener.families(), fastener.sizes("ISO 7380-1")
 
-The parts are `aicad.parts.Screw`, `Nut` and `Washer`; `aicad help fasteners` is the reference. Pure Python: never
-imports OCP or `aicad.kernel`. `NutSpec` and `WasherSpec` load on first use (they build on `aicad.parts.data`)."""
+The parts are `aicad.parts.Screw`, `Nut`, `Washer` and `Stud`; `aicad help fasteners` is the reference. Pure Python: never
+imports OCP or `aicad.kernel`. `NutSpec`, `WasherSpec` and `StudSpec` load on first use (they build on `aicad.parts.data`)."""
 from aicad.fastener import thread_sizes
 from aicad.fastener.designation import Read, read
 from aicad.fastener.families import (DRIVES, FAMILIES, HEADS, KINDS, NUT_STYLES, POINTS, WASHER_STYLES, Family,
                                      family, of_kind)
 from aicad.fastener.screw_specs import ScrewForm, designation, inch_text, screw_of
 from aicad.fastener.table import INCH, FastenerError, StandardTable
+from aicad.fastener.stud import STUDS, StudTable, parse_stud, stud
 from aicad.core.units import mm
 
 _DEFAULT_STYLE = {"screw": "socket", "nut": "hex", "washer": "plain"}
@@ -145,7 +147,7 @@ def _nuts():
 
 
 def __getattr__(name):
-    if name in ("NutSpec", "WasherSpec", "nut_of", "washer_of", "thread_bolt"):
+    if name in ("NutSpec", "WasherSpec", "StudSpec", "nut_of", "washer_of", "thread_bolt"):
         return getattr(_nuts(), name)
     raise AttributeError(f"module 'aicad.fastener' has no attribute {name!r}")  # builtin-ok: a module __getattr__
 

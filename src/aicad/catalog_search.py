@@ -70,6 +70,11 @@ def _made(query: str):
         return None  # no size a designation writes (M8, #10, 1/4, 6-32): a row's name ("D_SHAFT_6")
     if set(re.split(r"[^a-z]+", query.lower())) & NOT_MADE:
         return None  # a kind the tables do not make ("#2 wood screw", "m3 heatset")
+    if re.search(r"(?i)stud|" + "|".join(t.replace(" ", r"[\s-]*") for t in fastener.STUDS), query):
+        try:  # #64.2: a stud (DIN 835) by its designation
+            return fastener.parse_stud(query)[0]
+        except fastener.FastenerError:
+            return None
     try:
         spec, _ = fastener.parse(query)
     except fastener.FastenerError:

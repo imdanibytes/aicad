@@ -12,6 +12,8 @@ _HEAD = """aicad fasteners: any standard screw, bolt, nut or washer, made from i
   fastener.nut("M8 nyloc")                 a NutSpec: ISO 7040; "M8 flange nut", "1/4-20 jam nut", "ISO 4032 M30"
   fastener.washer("ISO 7089 8")            a WasherSpec, by the bolt's d as the standard designates it; "M8 spring"
   fastener.parse("ISO 4017 M10x40")        (spec, length mm): a designation with its length
+  fastener.stud("DIN 835 M8")              a StudSpec: its metal end (DIN 835's 2d), the nut end's b by length,
+                                           its nut (ISO 4032); fastener.parse_stud("DIN 835 M8x40") with its length
   fastener.sizes("ISO 7380-1")             the sizes a standard lists
   fastener.families("nut")                 every standard of a kind
 
@@ -23,7 +25,8 @@ _HEAD = """aicad fasteners: any standard screw, bolt, nut or washer, made from i
   table was read from: aicad catalog "ISO 4762 M8" prints them with their sources.
 
   The parts (aicad.parts): Screw("ISO 4762 M8", length=30*mm) or Screw("ISO 4017 M8x40"), Nut("ISO 7040 M8"),
-  Washer("ISO 7089 8"). A screw's head bears at z = 0, its shank along +z (a flat or oval head's top face at z = 0,
+  Washer("ISO 7089 8"), Stud("DIN 835 M8x40") (its metal end below z = 0, the face, its nut end of length l
+  along +z; ports face, tip, axis). A screw's head bears at z = 0, its shank along +z (a flat or oval head's top face at z = 0,
   as its length is overall); its drive is cut (hex or hexalobular socket, cross recess, slot); thread=True models its
   thread as a true helix over its b (Nut(..., thread=True) taps its bore). Pivot(fastener=..., nut=..., washer=...)
   stacks any of them; grip_ok reads the grip.
@@ -57,4 +60,9 @@ def fasteners_text() -> str:
             if fams:
                 lines.append(f"\n  {kind}s, {unit}:")
                 lines.extend(_row(f) for f in fams)
+    from aicad.fastener.stud import STUDS
+
+    lines.append("\n  studs, metric:")
+    lines.extend(f"  {t.standard:<20} {t.title}; {t.sizes[0]} to {t.sizes[-1]}; stud, {', '.join(t.words)}"
+                 for t in STUDS.values())
     return "\n".join(lines)

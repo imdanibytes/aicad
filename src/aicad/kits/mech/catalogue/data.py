@@ -125,7 +125,7 @@ class NemaSpec(_BoughtIn):
     on a `bolts` square, `tapped` deep into the motor, or through `flange_hole`s in a `flange_t` flange on NEMA 23),
     its `shaft` (`shaft_length` from the boss face, a D-flat `flat` across over its last `flat_length`), its body
     `length` (one of `lengths`) and a `connector` keep-out (width, height, proud). Its `torque`: holding torque, rotor
-    inertia and the pull-out fractions, NEMA 17 at 34, 40 and 48mm only (G2b); R1: a NEMA 23 `model` brings its own,
+    inertia and the pull-out fractions, NEMA 17 at 34, 40, 48 and 60mm only (G2b); R1: a NEMA 23 `model` brings its own,
     with pull-out curves by supply, and a `brake` its power-off brake's static torque (None: none)."""
 
     kind: ClassVar[str] = "motor"
@@ -220,7 +220,7 @@ def nema(size: int = 17, length: Quantity | None = None, torque: Quantity | None
          lead: str | None = None) -> NemaSpec:
     """A NEMA 14, 17 or 23 stepper of body `length` (one of the drawings' families; default 36, 40 and 55mm): at its
     default length the module's `NEMA14`, `NEMA17` or `NEMA23` itself. `torque` (holding, N·m) and `inertia` (rotor,
-    g·cm²) from your motor's datasheet replace the table's (G2b: NEMA 17 at 34, 40 and 48mm has one). R1: a NEMA 23
+    g·cm²) from your motor's datasheet replace the table's (G2b: NEMA 17 at 34, 40, 48 and 60mm has one). R1: a NEMA 23
     `model` ("23HS22-2804S", ...: `drive_data.NEMA23_MODELS`) brings its length, shaft, torque and pull-out curves by
     supply (and a braked model its brake); `brake` a power-off brake's static torque from your datasheet. W1: `lead` its
     stock lead's catalogue name (`"LEAD_17HS19"`; a NEMA 23 model names its own)."""
@@ -299,7 +299,7 @@ def _torque(spec, torque, inertia):
         table.rotor if table is not None else None)
     if holding is None or rotor is None:
         raise PartError(f"Nema({spec.size}) of {spec.length} has no torque data in the mech kit (it has NEMA 17 at 34, "
-                        f"40 and 48mm, and NEMA 23 by model: Nema(23, model=\"23HS22-2804S\"), aicad catalog nema23): "
+                        f"40, 48 and 60mm, and NEMA 23 by model: Nema(23, model=\"23HS22-2804S\"), aicad catalog nema23): "
                         f"give both, Nema({spec.size}, torque=1.26*N*m, inertia=300*g*cm**2) from your motor's "
                         f"datasheet", source=source)
     if table is None and spec.size == 23:  # R1: no curve of its own: Novanta's lower, by supply
@@ -603,16 +603,28 @@ class RodSpec(_BoughtIn):
         return f"Rod({self.d.value:g}*mm, length=...)"
 
 
+MISUMI_SFJ = Source("MISUMI Economy straight shafts E-SFJ / E-PSFJ", "D 3, 4, 5, 6, 8, 10, 12, 13, 15, 16, 20, 25, 30, "
+                    "35, 40, 50 (35 to 50 E-PSFJ only); g7; induction hardened S45C/GCr15, 55HRC and over", "maker",
+                    url="https://vn.misumi-ec.com/vona2/detail/110310559529",
+                    note="read 2026-12-03 (#31); THK's SF shafts run 3 to 100mm without a 15 "
+                         "(https://www.thk.com/eu/en/products/other_linear_motion_guides/linear_bushing/lm_shaft_end_"
+                         "support/sf/)")
 ROD8, ROD10, ROD12 = (RodSpec(f"ROD{d}", sourced(d * mm, MYT_LM)) for d in (8, 10, 12))
-RODS = (ROD8, ROD10, ROD12)
+# #31: the other hardened shafts sold cut to length (MISUMI's straight shafts)
+ROD3, ROD4, ROD5, ROD6, ROD13, ROD15, ROD16, ROD20, ROD25, ROD30, ROD35, ROD40, ROD50 = (
+    RodSpec(f"ROD{d}", sourced(d * mm, MISUMI_SFJ)) for d in (3, 4, 5, 6, 13, 15, 16, 20, 25, 30, 35, 40, 50))
+RODS = tuple(sorted((ROD3, ROD4, ROD5, ROD6, ROD8, ROD10, ROD12, ROD13, ROD15, ROD16, ROD20, ROD25, ROD30, ROD35,
+                     ROD40, ROD50), key=lambda r: r.d.value))
 
 
 def rod(d: Quantity = 8 * mm) -> RodSpec:
-    """A smooth rod's spec by diameter (8, 10 or 12mm, the LM bearings' rods), as `Rod(d)` reads it."""
+    """A smooth (hardened, ground) rod's spec by diameter, as `Rod(d)` reads it: 8, 10 and 12mm the LM bearings'
+    rods (MYT's), and MISUMI's straight shafts 3 to 50mm."""
     v = require(d, "length", "Rod d", caller_source()).value
     found = next((r for r in RODS if abs(r.d.value - v) < 1e-6), None)
     if found is None:
-        _refuse("Rod d", d, "8, 10, 12mm (the LM bearings' rods)", 'RodSpec(name="ROD6", d=6*mm, source="...")')
+        _refuse("Rod d", d, ", ".join(f"{r.d.value:g}" for r in RODS) + "mm (hardened shafts)",
+                'RodSpec(name="ROD7", d=7*mm, source="...")')
     return found
 
 
@@ -1126,7 +1138,7 @@ __all__ = [
     "LM10UU", "LM12LUU", "LM12UU", "LM8LUU", "LM8UU", "MGN12", "MGN12C", "MGN12H", "MGN9", "MGN9C", "MGN9H",
     "MGN15", "MGN15C", "MGN15H", "HGR15", "HGR20", "HGH15CA", "HGH20CA", "HGW15CC", "HGW20CC",
     "NEMA14", "NEMA17", "NEMA23", "NEMA23_23HS22", "NEMA23_23HS30", "NEMA23_PKP268", "NEMA23_PKP268_BRAKE",
-    "NEMA23_M_2222", "NEMA23_M_2231", "ROD10", "ROD12", "ROD8", "SC10UU", "SC12UU", "SC8UU", "SK10",
+    "NEMA23_M_2222", "NEMA23_M_2231", "ROD10", "ROD12", "ROD8", "ROD3", "ROD4", "ROD5", "ROD6", "ROD13", "ROD15", "ROD16", "ROD20", "ROD25", "ROD30", "ROD35", "ROD40", "ROD50", "MISUMI_SFJ", "SC10UU", "SC12UU", "SC8UU", "SK10",
     "SK12", "SK8", "T8", "TR8X2", "TR8X8",
     "BallBearingSpec", "BearingBlockSpec", "CarriageSpec", "CouplerSpec", "FlangeNutSpec",
     "LeadScrewSpec", "LinearBearingSpec", "NemaSpec", "PillowBlockSpec", "RailSpec", "RodSpec",

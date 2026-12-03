@@ -34,7 +34,7 @@ from aicad.cables.ok import CableRule, ChainRule, ClipRule, SheathRule, cables_o
 from aicad.electrics.electrics_ok import ElectricsRule, electrics_ok, estop_ok
 from aicad.electrics.wiring_ok import WiringRule, wiring_ok
 from aicad.parts.pins import DowelPin
-from aicad.parts.fastener_parts import Nut, Screw, Washer
+from aicad.parts.fastener_parts import Nut, Screw, Stud, Washer
 from aicad.parts.fasteners import (BlindRivet, ChicagoScrew, Grip, Pivot, ShoulderBolt, Sleeve, SolidRivet, grip_ok,
                                    grips_ok)
 from aicad.parts.pem import ClinchNut, Standoff
@@ -45,7 +45,7 @@ __all__ = [
     "Cable", "CableError", "WiringError", "CableRule", "ChainRule", "ClipRule", "SheathRule", "Sheath", "cables_ok", "cable_data", *cable_data.__all__,
     "socket_data", *socket_data.__all__,
     "ElectricsRule", "electrics_ok", "estop_ok", "WiringRule", "wiring_ok",
-    "fastener_data", *fastener_data.__all__, "BlindRivet", "ChicagoScrew", "Grip", "Nut", "Pivot", "Screw",
+    "fastener_data", *fastener_data.__all__, "BlindRivet", "ChicagoScrew", "Grip", "Nut", "Pivot", "Screw", "Stud",
     "ShoulderBolt", "Sleeve", "SolidRivet", "Washer", "grip_ok", "grips_ok",
     "pin_data", *pin_data.__all__, "DowelPin",
     "clinch_data", *clinch_data.__all__, "ClinchNut", "Standoff", "plastic_screw_data", *plastic_screw_data.__all__,
@@ -53,5 +53,6 @@ __all__ = [
     "circlip_groove",
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
     "FINGERS", "HAND_D", "HAND_L", "HexKey", "ITEMS", "KEYS", "PH1", "PH2", "PartError", "Screwdriver",
-    "SetScrew", "hex_key", "key_for", "screwdriver", "set_screw",
+    "SetScrew", "hex_key", "key_for", "screwdriver", "set_screw", "HandSocket", "Ratchet", "SOCKETS", "RATCHETS",
+    "hand_socket", "socket_for",
 ]

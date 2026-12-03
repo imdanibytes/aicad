@@ -12,4 +12,10 @@ KINDS = (
     Kind("fuse", "fuse"),
     Kind("pushbutton", "e-stop"),
     Kind("contactor", "contactor"),
+    Kind("vibration_pump", "vibration pump"),
+    Kind("relief_valve", "relief valve"),
+    Kind("pressurestat", "pressurestat"),
+    Kind("thermostat", "thermostat"),
+    Kind("heating_element", "heating element"),
+    Kind("pressure_gauge", "pressure gauge"),
 )

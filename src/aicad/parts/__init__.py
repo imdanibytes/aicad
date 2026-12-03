@@ -53,6 +53,6 @@ __all__ = [
     "circlip_groove",
     "Clip", "ClipError", "MountCut", "clip_data", *clip_data.__all__,
     "FINGERS", "HAND_D", "HAND_L", "HexKey", "ITEMS", "KEYS", "PH1", "PH2", "PartError", "Screwdriver",
-    "SetScrew", "hex_key", "key_for", "screwdriver", "set_screw", "HandSocket", "Ratchet", "SOCKETS", "RATCHETS",
+    "SetScrew", "hex_key", "key_for", "screwdriver", "set_screw", "HandSocket", "Ratchet", "HAND_SOCKETS", "RATCHETS",
     "hand_socket", "socket_for",
 ]

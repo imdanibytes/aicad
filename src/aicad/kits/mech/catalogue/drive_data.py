@@ -756,6 +756,8 @@ class ServoSpec(_BoughtIn):
     stall_amps: float | None = None  # its stall current in A (assumed); its lead's peak=
     run_amps: float | None = None  # its running current in A (assumed), what its lead draws
     power_source: Source | None = field(default=None, compare=False)
+    hole_across: Quantity | None = None  # a standard servo's two holes in each tab, this far apart across; None: one
+    screw: str = "M2"  # the tab screw (aicad.catalog's bolt name): a micro servo's M2, a standard one's M3
 
     @property
     def part(self) -> str:
@@ -777,14 +779,59 @@ MG90S = ServoSpec("MG90S", *_s((22.8, 12.4, 28.4, 32.5, 32.1, 18.5), TOWERPRO_MG
                   *_s((2.5, 2.0, 27.1, 5.9), MG90S_ASSUMED), sourced(4.8 * mm, MG90S_SPLINE),
                   sourced(0.177 * N * m, TOWERPRO_MG90S), sourced(0.1 * s, TOWERPRO_MG90S),
                   sourced(13.4 * g, TOWERPRO_MG90S), *_s((0, 150), RANGE_TYPICAL, deg))
-SERVOS = {"SG90": SG90, "MG90S": MG90S}
+# standard-size servos (#31): DSServo's 20 to 35kg·cm class, its ratings from its sheets at 5V; DSServo's drawings
+# are images and its STEP model could not be fetched, so the case's mounting is the standard case's, typical
+_KGCM = 0.0980665  # N·m per kgf·cm
+DS3218_SHEET = Source("DSServo DS3218 (MG)", "40 x 20 x 40.5mm, 60g; 18kg·cm and 0.16s/60deg at 5V, 21.5kg·cm and "
+                      "0.14s/60deg at 6.8V; stall 1.8A at 5V, 2.6A at 6.8V; 4.8 to 6.8V; 180 or 270deg", "typical",
+                      url="https://aifitlab.com/collections/dsservo-motor/products/dsservo-ds3218-mg-servo-motor",
+                      note="read 2026-12-03 from a store that sells DSServo's line (its maker-ness unverified); druav.com "
+                           "gives 19kg·cm at 5V, the rest alike: the 18 kept, the lower")
+DS3225_SHEET = Source("DSServo DS3225 (MG) datasheet", "40 x 20 x 40.5mm, 60g; 24.5kg·cm, 0.16s/60deg and stall 2.1A at "
+                      "5V; 28kg·cm, 0.14s/60deg, 2.9A at 6.8V; 4.8 to 6.8V", "maker",
+                      url="https://cdn.shopify.com/s/files/1/0331/9994/7908/files/DS3225datasheet.pdf",
+                      note="read 2026-12-03; a second copy of the maker's sheet (bzbuas.com/wp-content/uploads/2023/02/"
+                           "DS3225.pdf) gives 21 and 24.5kg·cm, 0.15 and 0.13s, 1.9 and 2.3A: an older revision, its "
+                           "24.5 at 6.8V the name's; this row reads the first, the newer, and says so")
+DS3235_SHEET = Source("DSServo DS3235 datasheet", "40 x 20 x 38.5mm, 60g, 25T spline; 29kg·cm, 0.13s/60deg, stall "
+                      "1.9A at 5V (32 at 6V, 35 at 7.4V); 5 to 7.4V", "maker",
+                      url="https://hajim.rochester.edu/me/sites/kelley/me240/DS3235-270_datasheet.pdf",
+                      note="read 2026-12-03, the maker's sheet hosted by the University of Rochester")
+STANDARD_CASE = Source("a standard-size servo's case", "tabs 53.4 across, 2.5 thick, their underside 27 over the base; "
+                       "4 x Ø3.2 holes 48.4 apart along and 10.2 across; the shaft 10 from its end; its boss 3.6 tall; "
+                       "a 25-tooth 5.9mm spline", "typical",
+                       url="https://hitecrcd.co.jp/material/spec_sheet/servo/35645.pdf",
+                       note="assumed: DSServo's drawings are images only. The span 53.4, the pitch 48.4, the 10.2 "
+                            "across and the 27 are numbers on Hitec's HS-645MG and HS-5645MG drawings with no labels "
+                            "in their text (this reading of them is aicad's); the boss is that drawing's 37.8 less its "
+                            "34.2; Ø3.2 for an M3 (Pololu's bracket for standard servos takes #4 or M3); the tab's "
+                            "2.5 and the shaft's 10 a standard servo's usual, no source; the spline Feetech's FS5103B "
+                            "sheet's 25T/5.9mm (DSServo's own DS3235 sheet: 25T). Measure yours: slot the holes")
+
+
+def _standard(name, height, stall, speed, volts, stall_amps, sheet):
+    """A standard-size servo: its sheet's height (to the spline's top), torque, speed and supply over the standard
+    case."""
+    c = STANDARD_CASE
+    return ServoSpec(name, *_s((40, 20), sheet), sourced((height - 3.6) * mm, c), sourced(height * mm, sheet),
+                     sourced(53.4 * mm, c), sourced(27 * mm, c, tolerance=(25 * mm, 28.5 * mm)),
+                     *_s((2.5, 3.2, 48.4, 10, 5.9), c), sourced(stall * _KGCM * N * m, sheet),
+                     sourced(speed * s, sheet), sourced(60 * g, sheet), *_s((0, 180), sheet, deg),
+                     spline_teeth=25, volts=volts, stall_amps=stall_amps, power_source=sheet,
+                     hole_across=sourced(10.2 * mm, c), screw="M3")
+
+
+DS3218 = _standard("DS3218", 40.5, 18, 0.16, (4.8, 6.8), 1.8, DS3218_SHEET)
+DS3225 = _standard("DS3225", 40.5, 24.5, 0.16, (4.8, 6.8), 2.1, DS3225_SHEET)
+DS3235 = _standard("DS3235", 38.5, 29, 0.13, (5.0, 7.4), 1.9, DS3235_SHEET)
+SERVOS = {"SG90": SG90, "MG90S": MG90S, "DS3218": DS3218, "DS3225": DS3225, "DS3235": DS3235}
 
 
 def servo(name: str = "SG90") -> ServoSpec:
     """A hobby servo's spec by model (case ignored), as `Servo(name)` reads it: `servo("SG90")`."""
     found = SERVOS.get(name.strip().upper()) if isinstance(name, str) else None
     if found is None:
-        _refuse("Servo", name, "SG90, MG90S", "Servo(spec=ServoSpec(...)) from your servo's drawing")
+        _refuse("Servo", name, ", ".join(SERVOS), "Servo(spec=ServoSpec(...)) from your servo's drawing")
     return found
 
 
@@ -1125,9 +1172,10 @@ PEN_MAX = sourced(45 * g, EMSL)
 G = sourced(9806.65 * mm / s ** 2, STANDARD_G)
 
 PULLEY_ITEMS = (PULLEY_20T, PULLEY_16T, PULLEY_20T_9, PULLEY_16T_9, *LARGE_PULLEYS)
-ITEMS = [*PULLEY_ITEMS, *IDLERS, GT2_6, GT2_9, HTD8M_20, HTD8M_25, SG90, MG90S, *HORNS.values()]
+ITEMS = [*PULLEY_ITEMS, *IDLERS, GT2_6, GT2_9, HTD8M_20, HTD8M_25, *SERVOS.values(), *HORNS.values()]
 
 __all__ = [
+    "DS3218", "DS3218_SHEET", "DS3225", "DS3225_SHEET", "DS3235", "DS3235_SHEET", "STANDARD_CASE",
     "BACK_IDLER_OD", "BeltSpec", "HTD8M_20", "HTD8M_25", "H8M_LENGTHS", "H8M_WIDTHS", "PITCH", "belt_spec",
     "htd8m_belt", "htd8m_idler", "htd8m_pulley", "CLAMP_DEFAULT", "CLAMP_TEETH",
     "CLAMP_TEETH_MIN", "ETA", "FACE_FLANGED", "FACE_UNFLANGED", "FLANGE_H_MIN",

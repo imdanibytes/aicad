@@ -460,7 +460,7 @@ _SOCKETS = {
           23: (31.3, 31.3, 46), 24: (33, 33, 46), 25: (33.4, 33.4, 46), 27: (36.7, 36.7, 48), 30: (40.5, 40.5, 50),
           32: (43, 43, 50), 34: (46.5, 46.5, 52)},
 }
-SOCKETS = {(drive, s): HandSocket(sourced(s * mm, ISO_2725), drive, *_s(v, ISO_2725))
+HAND_SOCKETS = {(drive, s): HandSocket(sourced(s * mm, ISO_2725), drive, *_s(v, ISO_2725))
            for drive, rows in _SOCKETS.items() for s, v in rows.items()}
 RATCHETS = {drive: Ratchet(drive, *_s(v, WERA_ZYKLOP)) for drive, v in (
     (0.25, (141, 22, 19)), (0.375, (222, 29, 26)), (0.5, (281, 37, 34)))}
@@ -478,7 +478,7 @@ def hand_socket(s: float, drive: float | None = None) -> HandSocket:
     for d in drives:
         found = [k for k in _SOCKETS[d] if k >= s - 1e-9]
         if found:
-            return SOCKETS[(d, min(found))]
+            return HAND_SOCKETS[(d, min(found))]
     _refuse("a hand socket of", f"{s:g}mm", "ISO 2725-1's 5.5 to 17mm (1/4in), 6 to 25mm (3/8in) and 8 to 34mm "
             "(1/2in)", "reach(..., room=...)")
 
@@ -536,11 +536,11 @@ def pin_source(source: Source, said: str = "") -> str:
     return f"{source.kind}: {source.title}, {source.where}{url}{note}" + (f"; {said}" if said else "")
 
 
-ITEMS = [*KEYS.values(), *SOCKETS.values(), *RATCHETS.values(), PH1, PH2]
+ITEMS = [*KEYS.values(), *HAND_SOCKETS.values(), *RATCHETS.values(), PH1, PH2]
 
 __all__ = [
     "FINGERS", "HAND_D", "HAND_L", "ITEMS", "KEYS", "PH1", "PH2", "HexKey", "PartError", "Screwdriver",
-    "hex_key", "key_for", "SetScrew", "set_screw", "screwdriver", "HandSocket", "Ratchet", "SOCKETS", "RATCHETS",
+    "hex_key", "key_for", "SetScrew", "set_screw", "screwdriver", "HandSocket", "Ratchet", "HAND_SOCKETS", "RATCHETS",
     "hand_socket", "socket_for",
 ]
 

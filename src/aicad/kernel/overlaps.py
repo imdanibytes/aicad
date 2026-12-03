@@ -61,7 +61,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.core.features import Holes
 from aicad.core.graph import walk as _nodes
 from aicad.core.part import Part
-from aicad.core.part_joints import allow_covers
+from aicad.allows import covered
 from aicad.core.relations import KINDS, Relation, below, end_part
 from aicad.kernel.envelope import _tube
 from aicad.kernel.faces import volume_props
@@ -196,8 +196,9 @@ def explaining(relations) -> list:
 
 def allowed(a, b) -> bool:
     """Whether an `allow("parts-overlap", ...)` accepts an overlap of parts `a` and `b` as it accepts the lint's
-    finding of the pair (`aicad._build._apply_allows`): an unscoped one in an assembly holding both, or a scoped one
-    (`on=`) in an assembly holding either whose `on` is, or holds, either part."""
+    finding of the pair (`aicad.allows.apply_allows`): an unscoped one in an assembly holding both, or a scoped one
+    in an assembly holding either that covers the pair (`aicad.allows.covered`: its `on=` is, or holds, either part;
+    with `with_=`, one part in each side)."""
     for start in (a, b):
         node = vars(start).get("_owner")
         while node is not None:
@@ -207,7 +208,7 @@ def allowed(a, b) -> bool:
             if start is a and below(b, node) and CODE in node.allows:
                 return True
             for x in node.scoped_allows:
-                if x.code == CODE and (allow_covers(x.on, a) or allow_covers(x.on, b)):
+                if x.code == CODE and covered(x, frozenset({a, b}), CODE):
                     return True
             node = vars(node).get("_owner")
     return False

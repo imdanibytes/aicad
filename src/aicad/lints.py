@@ -36,7 +36,7 @@ class LintInfo:
     and its `origin` (`"core"`, or the kit's module that brings it, set
     when the kit registers). `either`: its finding flags features that
     meet (a corner between two), so a scoped `allow(code, on=)` on any one
-    of them covers it (`aicad._build._covered`: the one allowed is the one
+    of them covers it (`aicad.allows.covered`: the one allowed is the one
     left as it is); else `on` must hold every flag."""
 
     code: str
@@ -210,7 +210,7 @@ for _info in (
 
 _core(LintInfo(
     "hole-edge", "warning", None,  # a body lint of every process (`processes_of`)
-    "per Holes feature (its worst hole), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
+    "per hole (a pattern's instance), each stage of each hole as cut (its bore's outline, a seat's widest circle), "
     "on 16 radial rays at a quarter and three quarters of the stage's depth: the material from the hole's side to "
     "where the ray leaves the body; under 0.1mm (a ray meeting no wall at the side: the hole opens through the edge) "
     "it breaks out, a warning on every process (a bought-in part's model too); and an info where a made part's "
@@ -219,10 +219,14 @@ _core(LintInfo(
     "are not read. On a cnc, cast, fdm or sls part, a round hole through a plate that no Holes feature lists (cut "
     "by a Tool or Extrude(cut=True): a pivot tab's, a dropout's; flat and square to its axis at both mouths, at "
     "most 2·d thick) is an info where its centre lies under 1.2·d0 (its own diameter) from the plate's outline, the "
-    "least distance round it at mid-depth (mech.stands_ok reads a pin's tab along its force)",
+    "least distance round it at mid-depth (mech.stands_ok reads a pin's tab along its force). A finding flags the "
+    "holes that fail and, a break-out, where it breaks out (the feature whose face the hole's side cuts through: a "
+    "gallery, a pocket, the outline), one finding per hole and place; a drilling started in air or on a curved face "
+    "is read from where it lies wholly in material",
     "move the hole in from the edge (a pattern placed for another outline?), or widen the part there; or "
-    "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side; a cut "
-    "hole's: on= the Cut)"))
+    "allow('hole-edge', on=self.holes, reason=...) (a split bore's half, a channel open to the side; one hole: "
+    "on=self.holes[3]; only where it opens into a gallery: on=self.holes, with_=self.gallery; a cut hole's: on= "
+    "the Cut)"))
 
 _core(LintInfo(
     "parts-overlap", "warning", None,
@@ -233,7 +237,8 @@ _core(LintInfo(
     "threads_mate measures are left out",
     "move one part clear of the other (a placement measured from the wrong face?); where they meet by design, check "
     "them: no_interference(a, b, allow=...) (a modelled press fit) or threads_mate, which take the pair over; or "
-    "allow('parts-overlap', on=self.x, reason=...) in the assembly holding them"))
+    "allow('parts-overlap', on=self.x, with_=self.y, reason=...) in the assembly holding them (that pair only: a plug "
+    "in its host; on=self.x alone accepts every overlap of x)"))
 
 
 _core(LintInfo(
@@ -250,7 +255,11 @@ def lints_text() -> str:
     lines = ["aicad lints: each warns (info for unused-port and load-path, and hole-edge's edge distance) and never blocks, but a CNC lint's error "
              "(R2), which fails the build like a failed check until allowed; accept one with "
              "self.allow(code, reason=..., on=feature, instance, face or port), in the build() of the part that "
-             "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); a "
+             "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); on= takes "
+             "a list too (on=[self.lugs[0], self.lugs[3]]: every flag in one of them), and with_= names the other "
+             "side of a two-sided finding (on=self.bosses, with_=self.jacket: a corner between them, flagging "
+             "something in each and nothing else; on=self.plug, with_=self.host: that overlap only); a "
+             "diagnostic's subject (in --json) names what it flags, as on= names it; a "
              "diagnostic's measured is the figure its decision used, and expected the limit it was held to",
              "Processes: fdm parts get the printing lints; cnc parts the CNC lints (Hubs' recommended line warns, "
              "its feasible line errs; [cnc] shop = \"self\", or a part's shop = \"self\", makes the recommended "

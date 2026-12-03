@@ -195,9 +195,9 @@ def test_every_screw_engages_2d_but_four_joints_each_allowed_on_its_own_taps(rou
     assert len(short) == 9  # the four brackets' pairs down into the base, each its own screw_fits
     root = router.built.part
     assert [(a.code, a.on) for a in root.scoped_allows if a.code == "short-engagement"] == [
-        ("short-engagement", root.base), ("short-engagement", root.psu), ("short-engagement", root.psu24)]
-    assert [a.on for a in root.x.scoped_allows if a.code == "short-engagement"] == [root.x.plate]
-    assert [a.on for a in root.y.scoped_allows if a.code == "short-engagement"] == [root.y.plate]
+        ("short-engagement", (root.base,)), ("short-engagement", (root.psu,)), ("short-engagement", (root.psu24,))]
+    assert [a.on for a in root.x.scoped_allows if a.code == "short-engagement"] == [(root.x.plate,)]
+    assert [a.on for a in root.y.scoped_allows if a.code == "short-engagement"] == [(root.y.plate,)]
     assert not [a for part in (root.base, root.x.plate, root.y.plate) for a in part.scoped_allows
                 if a.code == "short-engagement"]
 

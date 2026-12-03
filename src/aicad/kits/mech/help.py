@@ -469,6 +469,8 @@ _BELT_LINES = (
     "             (aicad help structure)",
     "Warnings are allowable by code, self.allow(\"belt-idler\", reason=...): belt-mesh (teeth, wrap), belt-idler,",
     "belt-face, belt-tensioner, belt-align (spans), inertia-ratio (drives), servo-preload (lifts), rod-sag (sag).",
+    "A belt rule's warning flags its belt: self.allow(\"belt-idler\", on=self.belt, reason=...) covers that belt's",
+    "only, not a second belt's.",
     "",
     "Slides: mech.Slide(part, along=, range=, at=) as on aicad help gears: range, at and slide.to() positions are on",
     "one scale along the slide that you choose, not offsets from the part's placement; position p moves the part",

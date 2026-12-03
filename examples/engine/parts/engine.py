@@ -94,6 +94,12 @@ class Engine(Assembly):
         b = self.block
         self.lubrication = Lubrication()
         lube = self.lubrication
+        # a real clash, shown when the cap bolts' allow was narrowed to their block casting: the rear cap's two bolt
+        # heads (z -50 to -56.4) stand 1.4mm under the block's sump face, into the sump's unbolted 12mm rear flange
+        # and its gasket (x 176 to 188); the fix is the sump's (a relief in its rear flange) or a shallower rear cap
+        self.allow("parts-overlap", on=b.cap_bolts[-2:], with_=(lube.sump, lube.gasket), reason="the rear main "
+                   "cap's bolt heads reach 1.4mm into the sump's rear flange and gasket: a known clash, its fix the "
+                   "sump's rear flange relieved round them")
         # the timing drive and the cooling, made before the linkage (its main pin names the belt); the cam belt round
         # the crank's sprocket, the tensioner's roller, the cam pulleys, the water pump's pulley and the back idler
         # (anticlockwise seen from the rear)
@@ -138,8 +144,8 @@ class Engine(Assembly):
         self.head_bolts = [Screw("ISO 4014 M10", length=HEAD_BOLT * mm).at(x * mm, y * mm, HEAD_BOLT_SEAT * mm,
                                                                              axis="-z") for x, y in HEAD_BOLTS]
         for bolt in self.head_bolts:
-            self.allow("parts-overlap", on=bolt, reason="a head bolt drawn at its major diameter in the deck's tapped "
-                       "hole (the tap drill's bore): its engagement is screw_fits'")
+            self.allow("parts-overlap", on=bolt, with_=self.block, reason="a head bolt drawn at its major diameter in "
+                       "the deck's tapped hole (the tap drill's bore): its engagement is screw_fits'")
         self.springs = ValveSprings()
         self.allow("parts-overlap", on=self.springs, reason="each spring is drawn at its installed length, not "
                    "compressed with its lifted train (a cam drive's spring isn't tied to its follower's travel: known "
@@ -164,11 +170,11 @@ class Engine(Assembly):
                                                                            axis="-y" if side > 0 else "+y")
                             for side in (1, -1) for z in BOLT_Z]
         for bolt in self.mount_bolts:
-            self.allow("parts-overlap", on=bolt, reason="a mount bolt drawn at its major diameter in the boss's "
-                       "tapped hole (the tap drill's bore): its engagement is screw_fits'")
-        self.allow("belt-idler", reason="the back idler is an automotive cam belt's Ø60 roller (as on "
-                   "the 1.6 litre class's belts); the 120mm back figure is Elatech's for industrial drives")
-        self.allow("belt-tensioner", reason="an engine's cam belt never reverses: the spring loaded "
+            self.allow("parts-overlap", on=bolt, with_=self.block, reason="a mount bolt drawn at its major diameter in "
+                       "the boss's tapped hole (the tap drill's bore): its engagement is screw_fits'")
+        self.allow("belt-idler", on=self.belt, reason="the back idler is an automotive cam belt's Ø60 roller (as "
+                   "on the 1.6 litre class's belts); the 120mm back figure is Elatech's for industrial drives")
+        self.allow("belt-tensioner", on=self.belt, reason="an engine's cam belt never reverses: the spring loaded "
                    "eccentric is the automotive tensioner, on the slack side after the crank")
         self.allow("fixity-decides", reason="the frame closing the belt's loop runs through the tensioner's "
                    "eccentric hub on its one M10 bolt (through its spacer into the block): the hub pivots on it, "

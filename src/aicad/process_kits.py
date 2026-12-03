@@ -11,6 +11,9 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
   the weld kit's `weld-acute`).
 - `stops=("code", ...)`: the codes its refusals and failed checks stop a build with, which `allow()` refuses naming
   them (`aicad.diagnostics.stopping()`: the mech kit's `bad-gear`).
+- `scopable=("code", ...)`: those of its `warnings` whose findings flag what they are about (its checks'
+  `warn_flags()`), so `allow(code, on=)` takes them (`aicad.diagnostics.scopable()`: the mech kit's belt rules, by
+  the belt).
 
 A process `kind` has one owner: two kits declaring one kind are refused naming both (`aicad.kit.register`, `bad-kit`),
 and so is a kit declaring the core's own (`aicad.process.CORE`: `none`). So has an export format (`Process.exports`):
@@ -135,6 +138,12 @@ def invalid(kit) -> str | None:
     both = sorted(set(kit.warnings) & set(kit.stops))
     if both:
         return f"its code {both[0]!r} is both a warning and a stop"
+    if not _strings(kit.scopable):
+        return "scopable is a tuple of diagnostic codes"
+    stray = [c for c in kit.scopable if c not in kit.warnings]
+    if stray:
+        return (f"its scopable code {stray[0]!r} is none of its warnings: allow(on=) narrows a warning its checks "
+                f"flag (warn_flags())")
     return None
 
 

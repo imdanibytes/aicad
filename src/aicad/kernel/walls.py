@@ -19,6 +19,7 @@ the lint `cut-second-wall`. `next_faces` finds the faces an add extrude's `until
 import math
 from dataclasses import dataclass, field
 
+from aicad.core.graph import FeatureInstance
 from aicad.kernel.frames import Frame
 from aicad.core.vec import cross as _cross
 
@@ -31,6 +32,13 @@ RAY_STEP = 1e-3  # mm: how far inside the drilled face a ray starts, so it start
 NAMED_BEYOND = 3  # how many faces of the material beyond a note names
 GRID = 5  # a section's rays: a GRID x GRID grid over its box, the points inside it (finer when too few fall inside)
 SECOND_WALL_CODE = "cut-second-wall"  # warning: a blind cut runs out of its wall and into more material
+# what a `cut-second-wall` says to do: a hole's (`Holes(depth, until="all")` goes to its depth through every wall),
+# a cut Extrude's (a depth or until=, not both: through everything)
+HOLE_SECOND_WALL_FIX = ('drop depth= to stop at the wall it starts in, give until="all" with the depth if it is meant '
+                        'to go through both (to that depth, through every wall on the way), or drill each wall from '
+                        'its own face')
+CUT_SECOND_WALL_FIX = ('drop depth= to stop at the wall it starts in, give until="all" (no depth) if it is meant to go '
+                       'through both, or cut each wall from its own face')
 STOPS_CODE = "cut-stops-at-wall"  # info: a through extrude cut stopped short of more material on its axis
 THROUGH_MODES = ("next", "all")  # `until=` of a through cut: its wall (the default), or everything
 
@@ -234,6 +242,32 @@ def piece_reach(shape, prism, origin: Vec, axis: Vec, within: float) -> float | 
         return None
     held = [hi for lo, hi in pieces if lo < within]
     return max(held) if held else None
+
+
+def second_wall_notes(feature, met: dict, count: int, what: str, fix: str) -> list[tuple]:
+    """The `cut-second-wall` notes of a blind cut or hole `feature`, one per pattern instance that runs out of its
+    wall and into more material: `met` maps each such instance's index (None: the feature is no pattern) to its
+    readings `[(at, depth in, faces named), ...]`, one per hole or pocket of it that does, `at` its (u, v) offset or
+    None; `count` is how many holes or pockets an instance has, `what` names one (`the hole (Ø6mm, depth=40mm)`) and
+    `fix` is the advice after the reading. Each note is `(feature, code, message, flags)`, its flags the instance
+    (`FeatureInstance(feature, i)`) or the feature, so `allow("cut-second-wall", on=)` names the hole that does."""
+    out = []
+    for index, readings in met.items():
+        nearest = min(readings, key=lambda r: r[1])
+        named = next((r[2] for r in readings if r[2]), "")
+        offsets = [r[0] for r in readings if r[0] is not None]
+        where = (f" at {' and '.join(f'({u:g}, {v:g})mm' for u, v in offsets[:NAMED_BEYOND])}"
+                 + (f" and {len(offsets) - NAMED_BEYOND} more" if len(offsets) > NAMED_BEYOND else "")
+                 if offsets and count > 1 else "")
+        whose = (f"{what}{where}" if len(readings) == 1
+                 else f"{len(readings)} of its {count}: {what}{where},")
+        runs = "runs" if len(readings) == 1 else "run"
+        head = f"{str(feature).rpartition('.')[2]}[{index}]: " if index is not None else ""  # as after `self.`
+        message = (f"{head}{whose} {runs} out of the material it starts in and into more material "
+                   f"{round(nearest[1], 2):g}mm in{named}: {fix}")
+        flags = (FeatureInstance(feature, index) if index is not None else feature,)
+        out.append((feature, SECOND_WALL_CODE, message, flags))
+    return out
 
 
 def faces_named(table, faces, name_of) -> str:

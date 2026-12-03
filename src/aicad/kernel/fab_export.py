@@ -432,9 +432,9 @@ def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
     are listed as they are. The build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
     ones its own diagnostics did not use (info `unused-allow`, only for those codes) here."""
     from aicad.diagnostics import PACK_CODES
-    from aicad._build import _apply_allows
+    from aicad.allows import apply_allows
 
-    applied = _apply_allows(result.built.part, list(diags), report_unused=True, pack=True)
+    applied = apply_allows(result.built.part, list(diags), report_unused=True, pack=True)
     unused = [d for d in applied if d.code == "unused-allow"]
     applied = [d for d in applied if d.code != "unused-allow"]
     unallowed = [d for d in applied if d.suppressed_reason is None]

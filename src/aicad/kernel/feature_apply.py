@@ -690,7 +690,11 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
                 _cut_missed(err, feature, frame, body, placement)
             raise
     if notes is not None:
-        notes.extend({code: (f, code, message) for f, code, message in reversed(said)}.values())
+        # one per code, the first instance's; a note that flags its instance (`cut-second-wall`) one per instance
+        first: dict = {}
+        for note in said:
+            first.setdefault((note[1], note[3:]), note)
+        notes.extend(first.values())
     _note_fallback(feature, fell, len(placed), notes)
     return body
 

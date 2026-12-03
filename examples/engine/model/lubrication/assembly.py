@@ -88,8 +88,14 @@ class Lubrication(Assembly):
         self.ride(self.pickup_ring, on=self.pickup)
         self.ride(self.dipstick_tube, on=self.sump)
         self.ride(self.dipstick, on=self.dipstick_tube)
-        for part in (*self.housing_bolts, *self.pickup_bolts, *self.sump_bolts, self.outlet_plug, self.return_plug,
-                     self.riser_plug, self.drain_plug, self.nipple):
+        # the nipple and the pickup's bolts thread into the housing; the housing's and the sump's bolts into the block
+        # (outside this assembly: on= alone); the plugs overlap nothing, so take no allow (#60.5)
+        for part in (*self.pickup_bolts, self.nipple):
+            self.allow("parts-overlap", on=part, with_=self.housing, reason="a thread drawn at its major diameter in "
+                       "its tapped hole (the tap drill's bore): its engagement is screw_fits'")
+        self.allow("parts-overlap", on=self.nipple, with_=self.filter, reason="the spin-on filter's threaded hub on "
+                   "its nipple, both drawn at the thread's major diameter")
+        for part in (*self.housing_bolts, *self.sump_bolts):
             self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "
                        "tap drill's bore): its engagement is screw_fits'")
         for ring in (self.gallery_ring, self.pickup_ring):

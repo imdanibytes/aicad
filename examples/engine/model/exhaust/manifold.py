@@ -127,16 +127,35 @@ class ExhaustManifold(Part):
         self.cored(*cores, core="the gas's core (chambers, primaries, collector)")
         self.machined(self.flange.start, self.flange.end, self.outlet_face,
                       *(getattr(self, f"boss_{i + 1}").end for i in range(len(CYL_X))))
-        self.allow("hole-edge", on=self.outlet_bore, reason="the outlet's bore opens into the collector's chamber")
         self.allow("cast-undercut", reason="the primaries and the blocks' sides under them are moulded on a parting "
                    "that follows the primaries' centrelines: aicad's two-part reading has no parting surface "
                    "(issue I3)")
         self.allow("cast-draft", reason="the four primaries' tubes are drawn from a parting along their centrelines "
                    "(issue I3); every other face is drafted or machined")
-        self.allow("cast-inside-corner", reason="the primaries' roots on the collector, where the four merge side by "
-                   "side, and the cores' slot ends where the primaries' bores meet them, blended by the pattern and "
-                   "core box makers: aicad's Fillet fails on these edges (issue I4) and an allow on each "
-                   "feature does not cover a finding grouped over the four (issue I5)")
+        n = range(1, len(CYL_X) + 1)
+        primaries = [getattr(self, f"primary_{i}") for i in n]
+        self.allow("cast-inside-corner", on=primaries, with_=self.collector,
+                   reason="the primaries' roots on the collector, blended by the pattern maker: aicad's Fillet fails "
+                   "on these edges (issue I4)")
+        for left, right in zip(primaries, primaries[1:]):
+            self.allow("cast-inside-corner", on=left, with_=right,
+                       reason="neighbouring primaries where they merge side by side into the collector, blended by "
+                       "the pattern maker: aicad's Fillet fails on these edges (issue I4)")
+        self.allow("cast-inside-corner", on=primaries, with_=[self.block_draft, *(getattr(self, f"block_{i}")
+                                                                               for i in n)],
+                   reason="the primaries' roots on their port blocks: a Fillet works on the blocks' sides but fails "
+                   "where the drafted block ends meet the tubes (issue I4), so the pattern maker blends them all")
+        self.allow("cast-inside-corner", on=[getattr(self, f"boss_{i}") for i in n],
+                   with_=[getattr(self, f"block_{i}") for i in n],
+                   reason="the heat shield's bosses' feet on the port blocks, blended by the pattern maker: a Fillet "
+                   "fails on them (the boss stands across the block's edge; issue I4)")
+        self.allow("cast-inside-corner", on=self.collector, with_=self.outlet_flange,
+                   reason="the outlet flange's top where it meets the collector's sides, blended by the pattern "
+                   "maker: a Fillet rounds only one side of it and opens an undercut (issue I4)")
+        self.allow("cast-inside-corner", on=[self.collector_core, *(getattr(self, f"{k}_{i}") for k in ("chamber", "bore")
+                                                                   for i in n)],
+                   reason="the cores' own corners (the chambers' slot ends, the primaries' bores' ends, the collector "
+                   "core's box), rounded by the core box maker")
         self.port("face", self.flange.start)
         self.port("outlet", self.outlet_at)
 

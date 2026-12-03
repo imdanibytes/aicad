@@ -106,7 +106,7 @@ The workstreams (the plan's sections hold each one's issues):
 |---|---|---|---|
 | W1 | Relations as data: `Joint` gets a kind (rests, turns, slides, press, thread, seal, bonded), `relate(a, b, kind=)`, found thread relations, an any-depth resolver; parts-overlap, `screw_fits`, `fits_ok` and the mechanisms read them | relations between parts are not data | #38, #40, #44, #53.2, #60.5, #64.1-2, #64.5, #75, #76, #81 |
 | W2 | One motion state: `mech.tie` between coordinates, derived bodies per pose (cam followers, springs at pose length, belts riding sprockets), spaces of poses and params, events, a clearance listing before a sweep | motion is separate kinds, not one state | #30, #52, #53.2, #58.4, #63.2-3, #81, #82, #83 |
-| W3 | Findings and allows round two: structured subjects, `allow(on=, with_=, at=)`, `hole-breaks-out` | findings have coarse subjects | #42, #47.3, #55, #57.5, #58.3, #60.1, #60.5, #65.2 |
+| W3 | Findings and allows round two: structured subjects, `allow(on=[...], with_=)`, break-outs by place (done 2026-12-03) | findings have coarse subjects | #42, #47.3, #55, #57.5, #58.3, #60.1, #60.5, #65.2 |
 | W4 | Fillets that heal: unify, merge slivers, round edge by edge; fillet provenance | fillets die on slivers and merged faces | #47.1-2, #56.1-2, #60.2, #65.3, #78 |
 | W5 | Process chains: `then=[machine(), edm(), grind()]`; forge, wire EDM and draw kits; a shared parting surface; the cast style | one process per part | #41, #43, #60.3, #65.1, #77, #80 |
 | W6 | Tolerances as values (ISO 286 generated, `Tolerance`, selective assembly, PlainBearing housings), then stack-ups | tolerances are class strings | #32, #33, #39, #46, #54, #85 |

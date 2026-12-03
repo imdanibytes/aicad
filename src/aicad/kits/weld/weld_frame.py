@@ -50,12 +50,12 @@ from aicad.core.declaration import moved as _moved_to
 from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.materials.core import S355
 from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.core.graph import bad_check_args as _err
 from aicad.core.vec import sub as _sub
 from aicad.core.part_fields import optional
+from aicad import materials as registry
 from aicad.materials import density
 
 MERGE = 0.5  # mm: points along a tube this near are one node (numeric tolerance, not engineering data)
@@ -82,11 +82,10 @@ SHIGLEY_SN = Source("Shigley's Mechanical Engineering Design, chapter 6", "S_e' 
                     "at 1e3 cycles (f 0.9) to S_e at 1e6; the surface factor k_a = 4.51 S_ut^-0.265 (machined or "
                     "cold drawn)", "typical",
                     note="from memory, unread; fully reversed, no size or mean-stress factor (the welds govern)")
-CHROMOLY_RM = Source("MakeItFrom, Normalized SAE-AISI 4130 Cr-Mo Steel", "tensile strength 670MPa", "public",
-                     url="https://makeitfrom.com/material-properties/Normalized-4130-Cr-Mo-Steel")
 POISSON = Source("steel's Poisson's ratio", "0.29", "typical", note="assumed: a handbook value; G = E / (2 (1 + nu))")
-TENSILE = {"steel_4130": sourced(Quantity(670.0, "stress"), CHROMOLY_RM),
-           "steel_s355": sourced(Quantity(490.0, "stress"), S355)}
+# the metals whose parent S-N line is Shigley's steel line (SHIGLEY_SN), each read at its own `ultimate_strength`
+# (`aicad.materials`: 4130's 670MPa, S355's 490MPa)
+TENSILE = ("steel_4130", "steel_s355")
 FAT = sourced(Quantity(71.0, "stress"), EN_1993_1_9)
 NU = 0.29
 GRAVITY = 9.80665  # m/s^2: standard gravity (CGPM 1901)
@@ -492,9 +491,9 @@ def _allowable(metal_name: str, count: int, welded: bool) -> tuple[float | None,
     (fully reversed: twice the amplitude; None without a tensile strength), the weld's FAT class's (None at an end
     with no weld)."""
     parent = None
-    rm = TENSILE.get(metal_name)
+    rm = registry.value(metal_name, "ultimate_strength") if metal_name in TENSILE else None
     if rm is not None:
-        sut = rm.value
+        sut = rm.number
         se = 4.51 * sut ** -0.265 * 0.5 * sut
         fs = 0.9 * sut
         b = -math.log10(fs / se) / 3

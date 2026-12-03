@@ -8,13 +8,16 @@ every check that needs it, so none guesses again from geometry.
   section's handler `aicad.relation_kits`, through `register_kind`), in load order.
 - The any-depth resolver: `below(assembly, part)` and `holder_child(assembly, part)`, the walk up a part's owners that
   every reader of "a part of this assembly, at any depth" shares.
+- `end_part(end)`: the part a relation's end belongs to, whatever the end is.
 - `check_relation`: the refusals a kind, a fit and the reserved fields share between `relate()` and the `kind=` of
-  `joint()` and `attach()` (`aicad.core.part_joints`).
+  `joint()` and `attach()` (`aicad.core.part_joints`). A kit's kind is registered when the kit is imported: the core
+  imports no kit (tests/architecture), so it does not load them first; a kind of a kit not imported yet is unknown.
 
-Pure Python: never imports OCP or `aicad.kernel`; imports nothing of the part module, which imports it."""
+Pure Python: never imports OCP or `aicad.kernel`; imports the part module (which imports this one) only inside
+`end_part`, at call time."""
 from dataclasses import dataclass
 
-from aicad.core.graph import ModelError
+from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 
@@ -131,6 +134,30 @@ def holder_child(assembly: object, part: object) -> object:
             return node
         node = owner
     return None
+
+
+def end_part(end: object) -> object:
+    """The part a relation's end belongs to (None for none): a part itself; a port's owner, followed down to the
+    port declared on its own part (a part port's export: the part it exports); a feature's owner, a feature
+    instance's feature's; a face ref's node (a part's own face), else its feature's owner; a datum frame's datum's."""
+    from aicad.core.part import Part, Port, export_target, port_origin
+
+    if isinstance(end, Port):
+        target = export_target(end)
+        if target is not end:
+            return target if isinstance(target, Part) else None
+        return port_origin(end).owner
+    if isinstance(end, Part):
+        return end
+    if isinstance(end, FeatureInstance):
+        end = end.feature
+    elif isinstance(end, Ref):
+        end = end.node
+    else:
+        end = vars(end).get("datum", end)  # a DatumRef's datum
+    if isinstance(end, Part):
+        return end
+    return vars(end).get("_owner") if isinstance(end, Feature) else None
 
 
 def _bad(message: str, path, source) -> ModelError:

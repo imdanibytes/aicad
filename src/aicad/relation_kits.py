@@ -4,6 +4,9 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
 - `relation_kinds=(RelationKind(...), ...)`: its `aicad.core.relations.RelationKind`s, the kinds `relate()` and a
   joint's `kind=` take beyond the core's seven, merged into `aicad.core.relations.KINDS` after the core's, in the
   kits' load order (each kit's in its declared order).
+- `relation_finders=("module:function", ...)`: its finders of relations on a built tree, each a `"module:function"`
+  name (imported on first use, `aicad.kit.function`) or a callable, `finder(built) -> [Relation]` (`found=True`),
+  run by `aicad.kernel.related.relations` after the core's, in the kits' load order.
 
 A kind has one owner: a name two kits declare is refused naming both (`aicad.kit.register`, `bad-kit`), and so is one
 of the core's (`aicad.core.relations.CORE`). What it leaves free is one of `aicad.core.relations.FREE`.
@@ -17,6 +20,7 @@ from aicad.kit import KitError
 error = KitError
 
 _NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+_FUNCTION = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
 
 
 def _problem(k) -> str | None:
@@ -47,6 +51,12 @@ def invalid(kit) -> str | None:
     twice = sorted({n for n in names if names.count(n) > 1})
     if twice:
         return f"its relation kind {twice[0]!r} is declared twice"
+    if not isinstance(kit.relation_finders, tuple):
+        return "relation_finders is a tuple of finders, each a \"module:function\" name or a callable"
+    for f in kit.relation_finders:
+        if not (callable(f) or (isinstance(f, str) and _FUNCTION.fullmatch(f))):
+            return (f"relation finder {f!r}: a \"module:function\" name (\"aicad.kits.mech.kernel.related:find\") or a "
+                    f"callable, finder(built) -> [Relation]")
     return None
 
 

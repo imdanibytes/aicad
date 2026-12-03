@@ -57,10 +57,10 @@ from aicad.kernel import states as S
 from aicad.kernel.access import _cables, _name as _unit_name, _reach
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import graph
-from aicad.kernel.envelope import _thread_pair
 from aicad.kernel.measure import _BandBroken, _result
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.press import pressed
+from aicad.kernel.related import screwed
 from aicad.kernel.units import rel, units as _units_of, view
 from aicad.traits import has
 
@@ -520,14 +520,14 @@ GUIDE_VERBS = {"thread": ("screwed into", "screwed onto"), "screw": ("screwed in
 # a guide's kind (`states.MoverGuide`) -> how a part goes on along it: (the part the male one, the part the female one)
 
 
-def _male(unit, other, kind) -> bool:
-    """Whether `unit` (a placed child) is the male one of its guide pair with `other`: the screw of a modelled
-    `Thread` in a tapped hole of the other's on the same thread, coaxial (`envelope._thread_pair`: a part may carry
-    threads of both kinds, as the valve's body does), a ball screw in its nut, a rail drawn into its carriage."""
+def _male(node, unit, other, kind) -> bool:
+    """Whether `unit` (a placed child of `node`) is the male one of its guide pair with `other`: the threaded end of
+    a thread relation with a modelled thread (`related.screwed`: a part may carry threads of both kinds, as the
+    valve's body does), a ball screw in its nut, a rail drawn into its carriage."""
     from aicad.traits import capable
 
     if kind == "thread":
-        pair = _thread_pair(unit, other)
+        pair = screwed(node, unit, other)
         return pair is not None and pair[1] is unit
     track = {"screw": "screw-track", "rail": "rail-track"}.get(kind)
     return track is not None and capable(unit.part, track)
@@ -577,7 +577,7 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
     g = ctx.g
     for mover, unit, kind in kinds:
         if unit in owner:
-            male = mover in g.kids and unit in g.kids and _male(g.kids[mover], g.kids[unit], kind)
+            male = mover in g.kids and unit in g.kids and _male(g.node, g.kids[mover], g.kids[unit], kind)
             return f"{GUIDE_VERBS[kind][0 if male else 1]} {owner[unit]}"
     if screwed:  # its screws say how it is held
         return ""

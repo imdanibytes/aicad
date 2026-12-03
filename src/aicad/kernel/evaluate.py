@@ -236,6 +236,13 @@ class Built:
     def shape(self):
         return compound(self.solids()).shape
 
+    def relations(self) -> list:
+        """Every relation of this tree, declared and found, resolved to placed geometry, made once
+        (`aicad.kernel.related.relations`; `between` and `of_kind` filter them)."""
+        from aicad.kernel.related import relations
+
+        return relations(self)
+
     def moved(self, trsf) -> "Built":
         """This subtree moved by `trsf`; every `local_body` stays as modelled."""
         return Built(

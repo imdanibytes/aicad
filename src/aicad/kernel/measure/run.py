@@ -582,28 +582,50 @@ def records_of(node: Built) -> list:
     that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
     from aicad.fab.declare import Record
 
+    items, refused = _yielded(node)
+    if refused is not None:
+        raise refused
+    return [r for r in items if isinstance(r, Record)]
+
+
+def declared_of(node: Built, kind: type) -> list:
+    """The declarations of `kind` (a `Declaration` class: `ThreadsMate`) `node`'s checks() yielded in this run, in
+    order, as declared (not expanded): read from the run's `memo("records")` (`_declare`), [] outside a run or before
+    its checks() is read. Never runs checks() itself: a part's checks() is user code, which may measure (the router's
+    turns_ok sweeps as it declares). W1: the relations its `threads_mate`s declare (`kernel.related`)."""
+    seen = (memo("records") or {}).get(id(node.part))
+    if seen is None or seen[0] is not node.part:
+        return []
+    return [d for d in seen[1] if isinstance(d, kind)]
+
+
+def _yielded(node: Built) -> tuple[list, AicadError | None]:
+    """`(items, refused)`: what `node`'s checks() yields, in order (records and declarations, as yielded: kept by
+    `_declare` in this run's `memo("records")`, else read again), and a record's own refusal (`bad-check-args` of a
+    buy or step_note, for `records_of` to raise), else None."""
     seen = (memo("records") or {}).get(id(node.part))
     if seen is not None and seen[0] is node.part:  # declared in this run: as it read them
-        return list(seen[1])
+        return list(seen[1]), None
     run = current()
     if run is None or run.mass is None:  # read outside a run (the fab pack from a cached build): a checks() that
         # reads the model (centre_of_mass, mass) before its buy rows must not lose them (the blower probe)
         with running(CheckRun(mass=MassReader(node, active_profile()))):
-            return records_of(node)
+            return _yielded(node)
     token = _CHECKING.set(node.part)
+    out: list = []
     try:
-        out = []
         try:
             declared_by = node.part.checks()
-            for d in () if declared_by is None or isinstance(declared_by, Declaration) else declared_by:
-                if isinstance(d, Record):
-                    out.append(d)
+            if isinstance(declared_by, Declaration):
+                declared_by = [declared_by]
+            for d in () if declared_by is None else declared_by:
+                out.append(d)  # noqa: PERF402 - one by one: what it yielded before a failure is kept
         except AicadError as err:
             if getattr(err, "code", None) == "bad-check-args" and str(err).startswith(("buy", "step_note")):
-                raise
+                return out, err
         except (Exception, SystemExit):  # noqa: BLE001 - the build reported it
             pass
-        return out
+        return out, None
     finally:
         _CHECKING.reset(token)
 
@@ -627,14 +649,14 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
             )
         from aicad.fab.declare import Record
 
-        records = []
-        store = memo("records")  # F1: by the part's id, so build_order's step notes are read without running
-        # checks() again (user code, `_Watch`)
+        items: list = []
+        store = memo("records")  # F1: what it yields, by the part's id, so build_order's step notes and the relations
+        # its threads_mates declare are read without running checks() again (user code, `_Watch`; `_yielded`)
         if store is not None:
-            store[id(part)] = (part, records)  # the part kept: its id is not reused while the run lasts
+            store[id(part)] = (part, items)  # the part kept: its id is not reused while the run lasts
         for decl in declared_by:
+            items.append(decl)
             if isinstance(decl, Record):
-                records.append(decl)
                 continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)
             if not isinstance(decl, Declaration):
                 raise ModelError(

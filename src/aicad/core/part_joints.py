@@ -18,7 +18,7 @@ from aicad.core.part import (
 )
 from aicad.core.part_class import _KIND_NOUN, PATTERN_OFFSET, Facing, FlagSets, _origin_port, relative_name
 from aicad.core.hole_base import HoleSpecBase
-from aicad.core.relations import Relation, below, check_relation
+from aicad.core.relations import Relation, below, check_relation, end_part
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PartPoint
 from aicad.errors import caller_source
@@ -387,7 +387,7 @@ def _relation_end(assembly: "Part", end: object, how: str, source: str | None) -
         raise ModelError(f"{how} relates parts, features (self.block.taps), one hole of a pattern "
                          f"(self.block.taps[2]), faces or ports, got {_what(end)}{_param_note(assembly, end)}",
                          path=assembly.path, code="bad-relation", source=source)
-    part = _end_part_of(end)
+    part = end_part(end)
     if part is None or not below(assembly, part):
         what = f"is on {part.path}, which is" if part is not None else "is"
         raise ModelError(f"{how} relates parts below {assembly.path} (at any depth); {end} "
@@ -407,9 +407,9 @@ def _check_pair(assembly: "Part", new: Relation, how: str, source: str | None) -
     by the same kind (a duplicate). One part pair may hold several relations of one kind at different ends (a shaft
     turning in two bores)."""
     ends = (new.a, new.b)
-    mine = (_end_part_of(new.a), _end_part_of(new.b))
+    mine = (end_part(new.a), end_part(new.b))
     for old in [*_joint_relations(assembly), *assembly._relations]:
-        parts = (_end_part_of(old.a), _end_part_of(old.b))
+        parts = (end_part(old.a), end_part(old.b))
         if {id(p) for p in parts} != {id(p) for p in mine}:
             continue
         if old.kind != new.kind:
@@ -424,19 +424,6 @@ def _check_pair(assembly: "Part", new: Relation, how: str, source: str | None) -
 
 def _joint_relations(assembly: "Part") -> list:
     return [j.relation for j in assembly._joints if j.kind is not None]
-
-
-def _end_part_of(end: object) -> "Part":
-    """The part a relation's end (already checked by `_relation_end`, or a joint's part) is on."""
-    if isinstance(end, Part):
-        return end
-    if isinstance(end, Port):
-        return port_origin(end).owner
-    if isinstance(end, FeatureInstance):
-        return end.feature._owner
-    if isinstance(end, Ref):
-        return end.node if isinstance(end.node, Part) else end.node._owner
-    return end._owner
 
 
 def relate(a: object, b: object, kind: str, *, fit: object = None, play: object = None, keep: bool = False) -> None:

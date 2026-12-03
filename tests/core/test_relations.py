@@ -8,7 +8,7 @@ import pytest
 import aicad
 from aicad import Assembly, Box, Cylinder, Datum, Holes, Part, attach, joint, mm, relate
 from aicad.core.graph import ModelError
-from aicad.core.relations import CORE, KINDS, FREE, Relation, RelationKind, below, holder_child
+from aicad.core.relations import CORE, KINDS, FREE, Relation, RelationKind, below, end_part, holder_child
 from aicad.kit import Kit, KitError, registered
 
 CORNERS = [(-8 * mm, -8 * mm), (8 * mm, -8 * mm), (-8 * mm, 8 * mm), (8 * mm, 8 * mm)]
@@ -125,7 +125,9 @@ def test_joint_and_attach_take_a_kind_and_are_relations_before_relate_calls():
     plain = [j for j in a.joints if j.kind is None]
     assert not plain and [r.kind for r in a.relations] == ["press", "rests", "bonded"]
     press = a.joints[0].relation
-    assert press.a is a.block and press.b is a.pin and press.fit == 0.02 * mm and press._how == "joint()"
+    assert press.a is a.block.ports["top"] and press.b is a.pin.ports["bottom"]  # its ports: the faces survive
+    assert end_part(press.a) is a.block and end_part(press.b) is a.pin
+    assert press.fit == 0.02 * mm and press._how == "joint()"
     assert a.joints[0].relation is press  # made once
     assert a.joints[1].relation._how == "attach()"
 
@@ -323,3 +325,14 @@ def test_relations_are_kept_through_a_rerecord():
     a._reset()
     a.record()
     assert len(a.relations) == 1
+
+
+def test_a_kits_relation_finders_are_names_or_callables():
+    def finder(built):
+        return []
+
+    assert Kit(name="finds", module=__name__, relation_finders=("aicad.kits.mech.kernel.shell_relations:find",
+                                                                finder)).relation_finders[1] is finder
+    for bad in (("not a name",), ["a.b:c"], (3,)):
+        with pytest.raises(KitError, match="relation"):
+            Kit(name="finds", module=__name__, relation_finders=bad)

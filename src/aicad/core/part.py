@@ -280,24 +280,22 @@ class Joint:
 
     @functools.cached_property
     def relation(self) -> "Relation | None":
-        """The relation this joint is (W1): of its `kind`, between the part `anchor` is on and the part `moving` is
-        on, with its `fit`; None for a joint with no kind, a placement only. Made once, on first use (a cached
-        property: a check's key leaves it out, `aicad.check_cache`)."""
+        """The relation this joint is (W1): of its `kind`, between its two ends, each port followed down to the one
+        declared on its own part (`port_origin`: the face or feature it names survives), a datum anchor as it is,
+        with its `fit`; None for a joint with no kind, a placement only. Made once, on first use (a cached property:
+        a check's key leaves it out, `aicad.check_cache`)."""
         if self.kind is None:
             return None
-        got = Relation(self.kind, _end_part(self.anchor), _end_part(self.moving), fit=self.fit, play=self.play,
+        got = Relation(self.kind, _joint_end(self.anchor), _joint_end(self.moving), fit=self.fit, play=self.play,
                        keep=self.keep)
         object.__setattr__(got, "_source", self._source)
         object.__setattr__(got, "_how", self._how)
         return got
 
 
-def _end_part(end: object) -> "Part | None":
-    """The part a joint's end is on: a port's (followed down to the one declared on its own part), a datum's."""
-    if isinstance(end, Port):
-        return port_origin(end).owner
-    datum = vars(end).get("datum", end)  # a DatumRef's datum
-    return vars(datum).get("_owner")
+def _joint_end(end: object) -> object:
+    """A joint's end as a relation's: a port followed down to the one declared on its own part; else as it is."""
+    return port_origin(end) if isinstance(end, Port) else end
 
 
 # The 1d name of a joint (a `mate()` is a joint with no offset, turn or flip).

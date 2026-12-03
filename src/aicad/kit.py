@@ -37,7 +37,9 @@ A kit's module ends with its declaration, registered on import:
 
 - the relations section: `relation_kinds`, the relation kinds it adds (`aicad.core.relations.RelationKind`, one kit
   per name: what each leaves free, the overlap it explains, whether it joins), merged into the kinds registry that
-  `relate()` and a joint's `kind=` read, by its handler, `aicad.relation_kits`.
+  `relate()` and a joint's `kind=` read, and `relation_finders`, its finders of relations on a built tree (each a
+  `"module:function"` name or a callable, `finder(built) -> [Relation]`, run by `aicad.kernel.related` after the
+  core's), by its handler, `aicad.relation_kits`.
 
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
@@ -131,6 +133,7 @@ class Kit:
     kinds: tuple = ()
     # the relations section (`aicad.relation_kits`)
     relation_kinds: tuple = ()
+    relation_finders: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

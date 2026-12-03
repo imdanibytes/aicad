@@ -18,7 +18,7 @@ screws, with the spoilboard off") and verifies each, the earlier ones already of
   bore's far end where its part stands across the line past it, GitHub #68: a bolt in a manifold's clearance hole), the
   guide no obstacle along its own line ("car off ... along +x 128mm, clear of rail") where it is the same all
   along it (a rail, a screw, a rod, or the carriage, nut or bearing on one); a made screw's `Thread` in a coaxial
-  tapped hole of its thread is unscrewed along its axis, the nut no obstacle (`_threaded`); a part a slide bore joins it to stays
+  tapped hole of its thread (a thread relation, `related.screwed`) is unscrewed along its axis, the nut no obstacle; a part a slide bore joins it to stays
   an obstacle (the bore may be blind). Belts are left out of every sweep, as cables are;
 - **parts held to it only by `joint()`** (jointed to one of its units and touching nothing else that remains: the
   cutter in the spindle's collet) come off with it, named, as do the clips on it. Cables are left out of the sweep
@@ -74,7 +74,8 @@ from aicad.core.units import Quantity
 from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _direction_text, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
 from aicad.kernel.boxes import bnd_meeting
-from aicad.kernel.envelope import _envelope, _threaded
+from aicad.kernel.envelope import _envelope
+from aicad.kernel.related import screwed
 from aicad.kernel.settle import settled
 from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
@@ -581,9 +582,9 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
         if axis is not None:  # a gear slides out of mesh along its axis, turning (the reducer)
             out.append(MoverGuide(m, r, axis, "mesh"))
             continue
-        axis = _threaded(a, b)
-        if axis is not None:  # a made screw in the tapped hole of its thread: it unscrews along its axis
-            out.append(MoverGuide(m, r, axis, "thread"))
+        thread = screwed(node, a, b)
+        if thread is not None:  # a made screw in the tapped hole of its thread (a relation): it unscrews along its axis
+            out.append(MoverGuide(m, r, thread[0], "thread"))
             continue
         for slid in g.link(m, r).slides:
             out.append(MoverGuide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part),

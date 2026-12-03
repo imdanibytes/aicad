@@ -95,7 +95,7 @@ def _radius_at(radii: tuple, t: float) -> float:
     ts, rs = [p[0] for p in radii], [p[1] for p in radii]
     if len(radii) == 2:
         return rs[0] + (rs[1] - rs[0]) * t
-    from scipy.interpolate import PchipInterpolator  # noqa: PLC0415
+    from scipy.interpolate import PchipInterpolator
 
     return float(PchipInterpolator(ts, rs)(min(1.0, max(0.0, t))))
 
@@ -108,7 +108,7 @@ def _add_radius_law(op, edges: list[TopoDS_Edge], radii: tuple) -> None:
     parameter (arc length on a line or an arc, near it on a spline). A closed contour (a rim all round) has no start
     or end: OCCT pulls its radius back to the start's at the seam, so a law whose ends differ is refused there
     (`_require_open_law`)."""
-    from OCP.GCPnts import GCPnts_AbscissaPoint  # noqa: PLC0415
+    from OCP.GCPnts import GCPnts_AbscissaPoint
 
     for edge in edges:
         if op.Contour(edge) == 0:
@@ -143,7 +143,7 @@ def _require_open_law(target: TaggedShape, edges: list[TopoDS_Edge], radii: tupl
 
 def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable, *,
            trial: bool = False, g2: bool = False, radii: tuple | None = None,
-           notes: list | None = None) -> TaggedShape | None:
+           notes: list | None = None, heal: bool = False) -> TaggedShape | None:
     """Round `edges`. Every new face (including vertex-blend corners) is
     tagged `<feature>.faces`; a face rounding the edge between faces A and B is
     also tagged `<feature>.face[A, B]` (source = `between(A, B)`). A failure
@@ -153,9 +153,15 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
     each rolling-ball face is then replaced by a curvature-continuous blend
     between its spring lines (`blends.g2_blend`), with its tags. `radii`:
     a variable radius, ((t, r), ...) along each chain (`Fillet`), whose
-    smallest is `r`; a retry at a smaller `r` scales the whole law."""
+    smallest is `r`; a retry at a smaller `r` scales the whole law. `heal` (W4, a `Fillet`'s own, G1 at one
+    radius only): where OCCT fails, round what it rounds, roll the inside edges it does not (`kernel.fillet_heal`)
+    and leave the rest sharp, each named in a note; only a fillet that rounds nothing fails, as without `heal`."""
     if not edges:
         raise KernelOpError(feature, "fillet needs at least one edge, got none", code="feature-failed")
+    if heal and not trial and not g2 and radii is None:
+        healed = _healed(target, edges, r, feature, notes)
+        if healed is not None:
+            return healed
     size = f"{r:g}mm" if radii is None else "..".join(f"{x:g}" for _, x in radii) + "mm"
     head = f"fillet r={size} failed"
 
@@ -183,10 +189,77 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
         pairs = _rolled_pairs(op, target) if g2 else None
     if not g2:
         return rolled
-    from aicad.kernel.blends import fillet_faces_of, g2_blend  # blends builds on this module's neighbours
+    from aicad.kernel.blends import (  # blends builds on this module's neighbours
+        fillet_faces_of,
+        g2_blend,
+    )
 
     with _kernel_errors(feature, f"fillet r={size} G2 failed"):
         return g2_blend(rolled, fillet_faces_of(rolled, feature), feature, r, pairs, notes)
+
+
+def _healed(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable,
+            notes: list | None) -> TaggedShape | None:
+    """The fillet as OCCT builds it, else as `fillet_heal.heal` heals it, its rolled and sharp edges in `notes`
+    (`fillet-rolled`, info; `fillet-sharp`, a warning); None when OCCT fails and nothing heals, so the caller fails
+    with its edge report."""
+    from aicad.kernel import fillet_heal
+
+    head = f"fillet r={r:g}mm failed"
+    try:
+        with _kernel_errors(feature, head):
+            op = BRepFilletAPI_MakeFillet(target.shape)
+            for edge in edges:
+                op.Add(r, edge)
+            shape = _shape_or_raise(op, feature, head)
+            extra = _edge_faces(op, target, feature)
+            return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
+    except KernelOpError as err:
+        if err.code != "feature-failed":
+            raise
+    try:
+        healed = fillet_heal.heal(target, edges, r, feature,
+                                  lambda body, some: fillet(body, some, r, feature, notes=notes))
+    except KernelOpError:
+        return None
+    if healed is None:
+        return None
+    if notes is not None:
+        _heal_notes(healed, target, r, feature, notes)
+    return healed.body
+
+
+def _heal_notes(healed, target: TaggedShape, r: float, feature: Hashable, notes: list) -> None:
+    """`fillet-rolled` (info) naming the edges aicad rolled, `fillet-sharp` (a warning) those left sharp, each edge
+    as the L1 report names it (`edge_retry`)."""
+    from aicad.kernel import edge_retry
+
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    named = edge_retry.named_tags(feature)
+
+    def text(edges: list) -> str:
+        infos = [edge_retry.edge_info(e, target.table, ancestors, named, feature) for e in edges]
+        shown = "; ".join(i.text() for i in infos[:edge_retry.SHOWN])
+        more = len(infos) - edge_retry.SHOWN
+        return shown + (f"; and {more} more" if more > 0 else "")
+
+    if healed.rolled:
+        n = len(healed.rolled)
+        notes.append((feature, "fillet-rolled",
+                      f"fillet r={r:g}mm: OCCT could not round {n} inside edge{'' if n == 1 else 's'}, so aicad rolled "
+                      f"the ball over the faces beside {'it' if n == 1 else 'them'}, trimmed where those faces end "
+                      f"(a sliver or a step under the radius is blended over, not failed on): {text(healed.rolled)}; "
+                      "Fillet(..., heal=False) fails instead"))
+    if healed.sharp:
+        n = len(healed.sharp)
+        whys = sorted({why for _, why in healed.sharp})
+        notes.append((feature, "fillet-sharp",
+                      f"fillet r={r:g}mm left {n} edge{'' if n == 1 else 's'} sharp, the rest rounded: "
+                      f"{text([e for e, _ in healed.sharp])} ({'; '.join(whys)}); "
+                      + (f"{healed.works:g}mm rounds {'it' if n == 1 else 'them'}, in a Fillet of "
+                         f"{'its' if n == 1 else 'their'} own" if healed.works is not None else
+                         f"no radius down to 0.01mm rounds {'it' if n == 1 else 'them'}")))
 
 
 def _rolled_pairs(op, target: TaggedShape) -> dict:
@@ -376,8 +449,8 @@ def _smooth_shell(target: TaggedShape, openings: FaceSet, thickness: float, feat
     same and took 7s on the mouse's shell). History: the outer faces are kept as they were, `Generated(face)` is a face's inner
     offset (`inner[<tag>]`), and every other face is a wall it stood on an opening's edge (`rim`; `Generated(edge)` is
     that wall's inner edge, not the wall)."""
-    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
     from OCP.TopoDS import TopoDS_Shell
 
     opened = set(openings)

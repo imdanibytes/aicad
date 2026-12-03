@@ -1224,11 +1224,24 @@ class Fillet(_EdgeFeature):
     (1, r2)]` sets it at fractions along the chain (a smooth law through
     them). Which end of a chain is its start is OCCT's (`aicad inspect`
     shows the rounded faces): name one edge chain per Fillet when it
-    matters. `r` reads as the smallest radius (callouts, retries)."""
+    matters. `r` reads as the smallest radius (callouts, retries).
+
+    `heal=True` (the default; W4): where OCCT cannot round every edge of a
+    G1 fillet of one radius, the edges it can round are rounded, each inside
+    edge it cannot is rolled by aicad (the ball rolled over the faces beside
+    it as extended, trimmed where they end: a sliver or a step under the
+    radius is blended over), and an edge neither rounds is left sharp; the
+    note `fillet-rolled` (info) names the rolled edges, the warning
+    `fillet-sharp` the sharp ones. Only a fillet that rounds no edge fails.
+    `heal=False` fails on any edge OCCT cannot round, naming it."""
 
     def __init__(self, r: "Quantity | tuple | list", edges_of: Ref | None = None,
-                 edges_between: tuple[Ref, Ref] | None = None, continuity: str = "G1"):
+                 edges_between: tuple[Ref, Ref] | None = None, continuity: str = "G1", heal: bool = True):
         super().__init__(edges_of, edges_between)
+        if not isinstance(heal, bool):
+            raise ModelError(f"Fillet heal is True or False, got {value_text(heal)}", code="bad-feature-args",
+                             source=self._source)
+        self.heal = heal
         law = _radius_law(r, self._source)  # ((t, r_mm), ...) from t 0 to 1, else None
         self.r = min(x for _, x in law) if law else positive(r, "Fillet r", self._source)
         self.radii = law if law and len({x for _, x in law}) > 1 else None  # None: one radius all along

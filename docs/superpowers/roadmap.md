@@ -89,7 +89,7 @@ roadmap resumes:
    #37, #49, #53, #57, #59 and #63 commented with their workstream; 4.0, the materials reconciliation.
 2. **Wave 1**, six threads in parallel (they touch different code): W1 relations as data (the critical path), W3
    findings and allows round two (merges before W1, whose overlap reader builds on its subjects), W4 fillets that heal
-   (OCCT 800-809), W6's first half (tolerances as values), W9 the catalogue batch, W10 pipeline papercuts.
+   (OCCT 800-809; done 2026-12-03), W6's first half (tolerances as values), W9 the catalogue batch, W10 pipeline papercuts.
 3. **Wave 2**: W2 one motion state and W8 seals and passages once W1 lands (W2's coordinate ties may start earlier);
    W5 process chains once W3 and W4 land (#77's cast style finishes it); W7 contacts under load and play once W1, W2
    and W6's values land.
@@ -231,6 +231,7 @@ or by the first one that needs it.
 | Grown bodies' A2: the block's bulkheads and `Grow.space_left(assembly, around=)` | grown bodies, plan | its own plan, next on that thread |
 | Grown bodies in 3D: the solid read (step B), topology and 3D members (step C, #79), flow-shaped passages (step D) | grown bodies, spec §9 | 4.2 (step B); C and D after it |
 | The audit's ceilings over after grown bodies (`kernel_line_share_pct`, `getattr_default_calls`, `lazy_internal_imports`, a `ContextVar` and a copied function in `kernel/grow`) | grown bodies, Outcome | before its merge to master |
+| Fillets that heal: corner patches where a rolled blend meets an earlier fillet (the engine head's and cam cover's lugs, #65.3); a root ring crossing another's fillet torus (#47.1); convex, G2, variable-radius and freeform heal | W4, Outcome | the cast style (#77), or a fillets round |
 
 ## 6. How this file is kept
 

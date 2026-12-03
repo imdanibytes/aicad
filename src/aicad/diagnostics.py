@@ -36,6 +36,8 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              "draft-reduces",
              # a G2 fillet's corner patch, tangent only, its curvature jump measured (freeform round two, `kernel.blends`)
              "blend-corner",
+             # a Fillet that healed: the edges it left sharp, the rest rounded (W4, `kernel.fillet_heal`)
+             "fillet-sharp",
              # a blind hole or cut whose depth runs out of its wall and into more material (2026-10-27, `kernel.walls`)
              "cut-second-wall",
              # the port and assembly lints (`aicad.lints`)
@@ -376,8 +378,10 @@ def stopping() -> frozenset:
 # `cut-second-wall` is a blind hole's or cut's depth running out of its wall and into more material.
 # Freeform round two (2026-10-28, `kernel.evaluate._apply_wrap`): `wrap-stretch`, a Wrap on a face that is not
 # developable, its lengths stretched away from the anchor by the amount it says.
+# Fillets that heal (2026-12-03, `kernel.fillet_heal`): `fillet-rolled`, the inside edges OCCT could not round that
+# aicad rolled the ball over (trimmed where the faces beside them end).
 INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
-                        "batch-fallback", "cut-stops-at-wall", "wrap-stretch"})
+                        "batch-fallback", "cut-stops-at-wall", "wrap-stretch", "fillet-rolled"})
 # Matched holes (2026-10-29, `aicad._build`): the info `drilled-in-assembly`, a part an assembly of its file drills
 # (`drill()`), built without that assembly, so without those holes.
 # M9b (`aicad.drawing.lint`): the info `undimensioned-feature`, a manufacturing feature its drawing neither locates

@@ -14,7 +14,9 @@ from aicad.core.features import (
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, plane_normal, shared_edges, smooth_edges
+from aicad.kernel.faces import (
+    bounds, centroid, edges_of_keys, extent_along, faces_of, is_planar, plane_normal, shared_edges, smooth_edges,
+)
 from aicad.kernel.frames import WORLD, Frame, face_frame
 from aicad.kernel.points import hole_offsets, uv_of
 from aicad.kernel.ops import (
@@ -1226,8 +1228,14 @@ def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: 
     if body is None:
         raise ModelError(f"needs an existing body to draft {feature.face_refs[0]}", path=feature.path,
                          code="needs-body", source=feature._source)
-    plane = _local_frame(body, datums, feature.neutral, feature, roles)
+    try:
+        plane = _local_frame(body, datums, feature.neutral, feature, roles)
+    except AicadError as err:  # a face consumed since: its plane as its feature made it (W4, #60.2)
+        plane = _made_plane(body, feature.neutral, feature, roles) if err.code == "reference-cardinality" else None
+        if plane is None:
+            raise
     faces = _labelled_faces(feature, body, feature.face_refs, roles)
+    body, faces = _split_merged(body, faces, plane, feature)
     reduced: list = []
     out = faceops.draft(body, faces, feature.angle, plane, feature, neutral_label=str(feature.neutral),
                         drafted_before=_is_draft_tag, notes=reduced)
@@ -1236,13 +1244,51 @@ def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: 
     return out
 
 
+def _made_plane(body: TaggedShape, ref, feature: Draft, roles: dict) -> Frame | None:
+    """The plane of a Draft's `neutral` face ref no face carries now (a feature's end lying in another's face,
+    merged into it, then consumed): the nominal frame its feature gave it, which is a plane whatever became of the
+    face; None for a ref with none (a curved face's, a selector's)."""
+    if not isinstance(ref, Ref):
+        return None
+    try:
+        tag = _concrete(body, ref, feature, roles).tag
+    except AicadError:
+        return None
+    return body.frames.get(tag)
+
+
+def _split_merged(body: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Frame,
+                  feature: Draft) -> tuple[TaggedShape, list[tuple[str, FaceSet]]]:
+    """`faces` (a Draft's), with each planar face the neutral `plane` crosses that has merged with another
+    feature's face in its plane (a boss's side flush with its base's) split along the plane and only the piece on
+    its own feature's side kept: the side its ref's nominal frame lies on (W4, #60.2). A face of one feature's that
+    the plane crosses stays as it is, for `faceops.draft` to refuse as before (the author splits it)."""
+    out: list[tuple[str, FaceSet]] = []
+    for label, found in faces:
+        key = found.keys[0] if len(found.keys) == 1 else None
+        frame = body.frames.get(found.ref) if key is not None else None
+        if key is None or frame is None or not is_planar(key.face):
+            out.append((label, found))
+            continue
+        tags = body.table.faces.get(key, frozenset())
+        merged = any(t.source is None and t.feature is not found.ref.feature for t in tags)
+        lo, hi = extent_along(key.face, plane.origin, plane.n)
+        side = sum((a - b) * n for a, b, n in zip(frame.origin, plane.origin, plane.n))
+        if not merged or lo >= -faceops.DRAFT_TOL or hi <= faceops.DRAFT_TOL or abs(side) <= faceops.DRAFT_TOL:
+            out.append((label, found))
+            continue
+        body = faceops.split_faces(body, [(label, found)], plane, feature, at_label=str(feature.neutral))
+        want = Tag(feature, "above" if side > 0 else "below")
+        pieces = tuple(k for k, t in body.table.faces.items() if want in t and found.ref in t)
+        out.append((label, FaceSet(found.ref, pieces, found.cause, found.history)))
+    return body, out
+
+
 def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: list | None = None) -> TaggedShape:
     """A `Wrap` (`aicad.kernel.wrap`): its sketch, drawn on the owner's XY, laid by lengths along the one face
     `onto` names and raised off it (fused) or sunk into it (cut). A wrap that stretches lengths by more than
     `WRAP_STRETCH` adds a `wrap-stretch` note saying by how much."""
     from aicad.kernel import lettering, wrap
-    from aicad.kernel.faces import faces_of
-    from aicad.kernel.frames import WORLD
 
     if body is None:
         raise ModelError(f"needs an existing body to wrap onto {feature.onto}", path=feature.path,
@@ -1349,7 +1395,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         if isinstance(feature, Chamfer):
             return chamfer(body, edges, feature.d, feature)
         return fillet(body, edges, feature.r, feature, g2=feature.continuity == "G2", radii=feature.radii,
-                      notes=notes)
+                      notes=notes, heal=feature.heal)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature, notes)
     if isinstance(feature, Split):

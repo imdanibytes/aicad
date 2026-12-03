@@ -487,6 +487,7 @@ def test_each_registered_lint_matches_its_implementation():
     assert set(allowable()) - set(lints()) - {c.code for c in kit_codes()} - warned == {"fragile-reference", "uncacheable-part", "draft-reduces",
                                            "cut-second-wall",  # through cuts: a cut's note, not a lint
                                            "blend-corner",  # freeform round two: a G2 fillet's corner note
+                                           "fillet-sharp",  # W4: a healed fillet's edges left sharp, a note
                                            "printed-thread-small",  # G2a Task 4: an M5 thread's warning
                                            # the mech kit's belt, drive, lift and sag warnings (G2b, R1) are
                                            # its Kit(warnings=) since open core O6: in `warned`

@@ -148,10 +148,8 @@ class MotorBridge(Axis, Part):
         self.seat = Datum.frame(at=(0 * mm, 0 * mm, 42 * mm), normal="-z")
         self.port("motor", self.seat)
         self.follows(MOTOR, pilot=self.pilot, holes=self.screws)
-        # its screws run down its 47mm legs: their heads sit 25mm down a deep counterbore, so an M3x25 (ISO 4762's M3
-        # stops at 30) reaches the tile's insert
-        self.foot_screws = Holes(hole.clearance(M3, seat="counterbore", recess=25 * mm), at=self.foot_points("bridge")
-                                 ).through(self.plate.top)
+        self.foot_screws = Holes(hole.clearance(M3, seat="counterbore", recess=25 * mm),  # M3x25s (4762 stops at 30)
+                                 at=self.foot_points("bridge")).through(self.plate.top)
         self.allow("potential-overhang", on=self.foot_screws,
                    reason="a counterbore's floor on the side print: a 6.2mm round bridge, under 10mm")
 
@@ -242,11 +240,8 @@ class IdlerMount(Axis, Part):
             self.foot_top = Datum.frame(at=(0 * mm, 0 * mm, -dz + FOOT_T), normal="+z")
         else:
             self.foot_top = Datum.frame(at=(0 * mm, 0 * mm, SLIDER_Z), normal="+z")
-        # a low mount's screws run down its pedestal: their heads sit 20mm down a deep counterbore, so an M3x25 (ISO
-        # 4762's M3 stops at 30) reaches the tile's insert
-        seat = hole.clearance(M3, seat="counterbore") if self.geo.tall else \
-            hole.clearance(M3, seat="counterbore", recess=20 * mm)
-        self.foot_screws = Holes(seat, at=self.foot_points("mount")).through(self.foot_top)
+        self.foot_screws = Holes(hole.clearance(M3, seat="counterbore", recess=None if self.geo.tall else 20 * mm),
+                                 at=self.foot_points("mount")).through(self.foot_top)  # low: M3x25s, as the bridge's
 
     def checks(self):
         yield min_wall()

@@ -147,9 +147,8 @@ designing-for-fdm: each part's docstring names the face on the bed; the tiles pr
 (allowed); the board's tray flat, standoffs up; the base is 10mm, not 8, because fdm.split refuses
 an M3 flat-head lap under 8.5mm; its laps 16mm (2 x the plate), since the default 24mm would reach a tower's foot.
 fitting-parts: every hole is a hole spec (clearance, insert, pilot, bore, nut_trap, belt_clamp); the towers' foot
-screws are M3x10 into the tiles' inserts (the low bridge's and mount's M3x25 down deep counterbores in their bodies,
-ISO 4762's M3 stopping at 30); the board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into
-the tray's.
+screws are M3x10 into the tiles' inserts (the low bridge's and mount's M3x25 down deep counterbores); the
+board's tray's M3x8 counterbored into its tile's inserts, the board's M3x8 into the tray's.
 """
 from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Pose, ball_key, deg,
                    hole, holds_ok, joint, min_wall, mm, reach, screw_fits, xyz)

@@ -445,6 +445,7 @@ def mortise_tenon(a: Part, b: Part, *, clearance: Quantity = 0 * mm, through: bo
     if wedged:
         rail.append(m.made(lambda g: _kerf_solids(tenon(g)), "kerfs", key))
     nodes = {"meeting": m, role_of(a): leg_cut}
+    related: list = []  # W1: its peg and wedges in the tenon, by design (`KitJoint.relations`)
     if rail:
         nodes[role_of(b)] = Cut(b, by=rail)
     if bore is not None:  # the peg's holes, cuts of their own: a drawing reads each a round, the mortise its slot
@@ -455,7 +456,7 @@ def mortise_tenon(a: Part, b: Part, *, clearance: Quantity = 0 * mm, through: bo
         peg = Peg(diameter=bore.d * mm, designation=f"hardwood dowel {bore.d:g}mm, cut to the leg").on(
             m.frame_at(lambda g: _peg_frame(tenon(g), g.a_box, bore), "peg", key))
         peg.record()
-        object.__setattr__(peg, "_kit_interferes", (b,))  # it pulls the tenon's offset hole to its own: by design
+        related.append(("peg", b, "drawbored"))  # it pulls the tenon's offset hole to its own: by design
         nodes["peg"] = peg
         nodes["peg_cut"] = lambda: Cut(peg, by=m.made(
             lambda g: _peg_trim(tenon(g), g.a_box, bore, peg.length.value), "peg_trim", key))
@@ -463,14 +464,14 @@ def mortise_tenon(a: Part, b: Part, *, clearance: Quantity = 0 * mm, through: bo
         for i in range(2):
             wedge = Wedge().on(m.frame_at(lambda g, i=i: _wedge_frame(tenon(g), i), f"wedge_{i}", key))
             wedge.record()
-            object.__setattr__(wedge, "_kit_interferes", (b,))  # driven into its kerf, it spreads the tenon
+            related.append((f"wedge_{i}", b, "wedged"))  # driven into its kerf, it spreads the tenon
             nodes[f"wedge_{i}"] = wedge
             nodes[f"wedge_{i}_cut"] = (lambda w=wedge, i=i: Cut(w, by=m.made(
                 lambda g: _wedge_trim(tenon(g), g.a_box, i, w.blank.value), f"wedge_{i}_trim", key)))
     return KitJoint("wood.mortise_tenon", reason, nodes, source,
                     {"a": a.name, "b": b.name, "clearance": gap * mm, "through": through, "glued": glued,
                      "extra": deeper * mm, "routed": routed, "wedged": wedged,
-                     "drawbore": None if bore is None else (bore.d * mm, bore.offset * mm)})
+                     "drawbore": None if bore is None else (bore.d * mm, bore.offset * mm)}, relations=tuple(related))
 
 
 def _apart(lo1, hi1, lo2, hi2) -> float:

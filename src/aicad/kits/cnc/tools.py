@@ -24,8 +24,9 @@ class Spindle(Part):
     bore seats it), `nut` (the nut's face on the axis, n -z: `joint(self.spindle.nut, self.cutter.nut)` puts a cutter
     in its collet), `top`, `lead` (W1: where its cable leaves, its top on the axis, n +z, typical: a `Cable`'s end;
     W3: `power=Power.into(volts, watts=power_in)` where its spec gives `volts`).
-    A cutter's shank sits inside its nose by design: no no_interference between them. R2: `stiffness=` its nose's
-    radial stiffness, collet included (`stiffness=2*N/um`: no maker publishes one, so `tip_ok` names its break-even
+    A cutter's shank sits inside its nose by design: no no_interference between them (jointed at its `nut`, the two are
+    a found `collet` relation, `kernel.collet_relations`, which `parts-overlap` reads as explaining it).
+    R2: `stiffness=` its nose's radial stiffness, collet included (`stiffness=2*N/um`: no maker publishes one, so `tip_ok` names its break-even
     when it is absent), `bore=` how deep a shank may go past its collet into its shaft (a cutter set deeper is refused
     without it). Its
     material is an effective density (its spec's mass over its body; a `ToolSpec` of your own carries its own,
@@ -35,7 +36,6 @@ class Spindle(Part):
     traits = frozenset({"tool-holder", "lead", "dc-motor"})  # `aicad.traits`
 
     process = "none"
-    seats_inside = ("nut",)  # a cutter jointed at its nut: its shank sits in the nose (no parts-overlap)
     spec: ToolSpec = DC52_500W
     nose: Length = 0 * mm  # 0: the spec's (a parameter where the spec has none)
     nose_d: Length = 0 * mm  # 0: the spec's

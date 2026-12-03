@@ -52,7 +52,7 @@ ALLOWED = {
     "aicad.structure.springs": (1, "the springs' rows: the guides' reverse-radial row, read by tip_ok"),
     "aicad.structure.stiffness_help": (2, "the generic page's pointers to the kit's (tip_ok: aicad help tip)"),
     # machining a part (the cnc process), not a CNC machine
-    "aicad.lints": (2, "a seat inside a part (a spindle's collet nut seated in its spindle)"),
+    "aicad.lints": (1, "parts-overlap's help: a cutter in its collet, a kit kind that explains a pair's overlap"),
     "aicad.kits.machining.machining_process": (1, "the cnc hole-depth lint's source (an end mill's 4 x D)"),
     "aicad.kits.machining.cnc_rules": (2, "the cnc process's hole depth (an end mill's 4 x D), a stepped cavity's "
                                        "collet nut"),

@@ -46,7 +46,7 @@ def _held_flat(declared) -> None:
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
                select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
                level=DEFAULT, named: Callable[[str], bool] | None = None,
-               above: list | None = None, pairs: list | None = None, flat: list | None = None,
+               above: list | None = None, overlap_checks: list | None = None, flat: list | None = None,
                fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
@@ -74,8 +74,8 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     one child that is not a cable and no `build_order` of its own declares a
     default one (the plan's Decision 3), heavy alone like any.
 
-    `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
-    added, declared whether run or not; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
+    `overlap_checks` (when given) is where its `no_interference` and `threads_mate` declarations are added, declared
+    whether run or not (`parts-overlap` reads its findings again by them, `kernel.overlaps.measured_by_checks`); `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
     `aicad.kits.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`.
 
     `fail_fast` (`aicad build --fail-fast`, #62): the checks to measure run cheapest first (their last measured
@@ -83,13 +83,13 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     replayed failure stops them before any is measured); the long ones left (`check_pool.SPLIT_MIN` or more) then
     spread as usual. Where it stops, `(label, not_run)` is added to `stopped` (when given): the failed check's label
     and how many checks it left unmeasured, which are not in the results."""
-    # one run's memos (`aicad.check_run`), and what it reports back: the forms above its level, the pairs measured
+    # one run's memos (`aicad.check_run`), and what it reports back: the forms above its level, the overlap checks
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
     facets = None if store is None else facet_store_for(store.cache, store.facet_base,
                                                         functools.partial(type(store.ids), profile=profile))
     level = parse(level)
-    check_run = CheckRun(mass=MassReader(built, profile), level=str(level), named=named, above=above, pairs=pairs,
-                         flat=flat, facets=facets)
+    check_run = CheckRun(mass=MassReader(built, profile), level=str(level), named=named, above=above,
+                         overlap_checks=overlap_checks, flat=flat, facets=facets)
     run = check_run
     from aicad.kernel import check_pool
 
@@ -329,10 +329,9 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     keys: dict[tuple[int, int], str | None] = {}
     for n, (node, (found, error), names) in enumerate(declared):
         part = node.part
-        pairs = memo("pairs")
-        if pairs is not None:
-            pairs += [(d.a, d.b) for d in found if isinstance(d, NoInterference)]
-            pairs += [(d.screw.owner, d.nut.owner) for d in found if isinstance(d, ThreadsMate)]
+        overlap_checks = memo("overlap_checks")
+        if overlap_checks is not None:
+            overlap_checks += [d for d in found if isinstance(d, (NoInterference, ThreadsMate))]
         _held_flat(found)
         row: list = []
         for i, decl in enumerate(found):
@@ -691,10 +690,9 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
             return False
         return _kept(node, decl, decl.label, run, store, declared)  # check levels: run at this level, or above it
 
-    pairs = memo("pairs")  # `parts-overlap` leaves the pairs these measure to them (`overlaps.measured_by_checks`)
-    if pairs is not None:
-        pairs += [(d.a, d.b) for d in declared if isinstance(d, NoInterference)]
-        pairs += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
+    overlap_checks = memo("overlap_checks")  # `parts-overlap` reads its findings again by these
+    if overlap_checks is not None:  # (`overlaps.measured_by_checks`)
+        overlap_checks += [d for d in declared if isinstance(d, (NoInterference, ThreadsMate))]
     _held_flat(declared)
     # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
     results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))

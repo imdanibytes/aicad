@@ -227,13 +227,16 @@ _core(LintInfo(
 _core(LintInfo(
     "parts-overlap", "warning", None,
     "every pair of bodies in the tree, made or bought, as placed: those whose boxes overlap by more than 0.01mm on "
-    "every axis (touching is fine), by boolean common, over 0.001mm³; a Tool, a cable (cables_ok's clear), a belt "
-    "against its wraps and clamps' parts, two toothed parts (their mesh is mech.meshes_ok' and turns'), a part jointed "
-    "at a port its part lists in seats_inside (a spindle's collet nut), and a pair a declared no_interference or "
-    "threads_mate measures are left out",
-    "move one part clear of the other (a placement measured from the wrong face?); where they meet by design, check "
-    "them: no_interference(a, b, allow=...) (a modelled press fit) or threads_mate, which take the pair over; or "
-    "allow('parts-overlap', on=self.x, reason=...) in the assembly holding them"))
+    "every axis (touching is fine), by boolean common, over 0.001mm³; a related pair (relate(), a joint's kind=, a "
+    "screw found in its tapped hole, a threads_mate) less what its kind explains: a thread's cylinder over its "
+    "engagement and its tap drill, a press fit's band about each shared round, all of a seal's or a kit kind's (a "
+    "drawbore peg, a wedge, a cutter in its collet), the leftover named with the relation and the features that run "
+    "past it; a Tool, a cable (cables_ok's clear), a belt against its wraps and clamps' parts, two toothed parts "
+    "(their mesh is mech.meshes_ok' and turns'), and a pair a declared no_interference measures are left out",
+    "move one part clear of the other (a placement measured from the wrong face?); where they meet by design, relate "
+    "them: relate(a, b, \"press\", fit=\"H7/p6\") (a modelled press fit), a screw in its tapped hole of its own "
+    "thread, or no_interference(a, b, allow=...), which takes the pair over; or allow('parts-overlap', on=self.x, "
+    "reason=...) in the assembly holding them"))
 
 
 _core(LintInfo(

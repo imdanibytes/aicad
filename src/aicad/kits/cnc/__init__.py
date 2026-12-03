@@ -27,6 +27,7 @@ The kit sells a machine's frame, head, boards and drag chains (`Kit(rows=...)`, 
 and imported from here (`from aicad.kits.cnc import HFS5_2040`). Pure Python: never imports OCP or `aicad.kernel`."""
 from importlib import import_module
 
+from aicad.core.relations import RelationKind
 from aicad.kit import Kit, register
 from aicad.kits.cnc import board_data, chain_data, cnc_kinds, cnc_materials, cnc_traits, frame_data, tool_data
 from aicad.kits.cnc.board_data import *  # noqa: F403 (the boards' data)
@@ -73,4 +74,9 @@ KIT = register(Kit(
     rows=("aicad.kits.cnc.frame_data:ITEMS", "aicad.kits.cnc.tool_data:ITEMS", "aicad.kits.cnc.board_data:ITEMS",
           "aicad.kits.cnc.chain_data:ITEMS"),
     kinds=cnc_kinds.KINDS,
-    materials=cnc_materials.MATERIALS))  # its spindles' and extrusions' pseudo-materials (effective densities)
+    materials=cnc_materials.MATERIALS,  # its spindles' and extrusions' pseudo-materials (effective densities)
+    # W1: a cutter jointed at a Spindle's nut is held in its collet, its shank drawn inside the nose by design
+    relation_kinds=(RelationKind("collet", "none", True, True, False,
+                                 "a cutter held in a spindle's collet: its shank drawn inside the nose by design; "
+                                 "joined, clamped in"),),
+    relation_finders=("aicad.kits.cnc.kernel.collet_relations:find",)))

@@ -19,8 +19,8 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
   lightest form is above the level runs at it when named); `forms`, the form each kept declaration is measured at
   (`form_of`), which measurers read through `MeasureCall.level`.
 - What the run reports back to its caller: `above` (check levels: each form of a declared check this run's level
-  does not measure that a heavier one would, an `Above` each) and `pairs` (the pairs of parts its `no_interference` and `threads_mate` checks measure,
-  which `parts-overlap` then leaves to them) and `flat` (the boards its `wood.movement_ok` checks name, which
+  does not measure that a heavier one would, an `Above` each) and `overlap_checks` (its `no_interference` and
+  `threads_mate` declarations, by which `parts-overlap` then reads its findings again) and `flat` (the boards its `wood.movement_ok` checks name, which
   `wood-cup` then leaves alone: their holders hold them flat), each None when the caller asked for none.
 
 Outside a run `current()` is None, and every reader computes afresh. Pure Python: never imports OCP or the
@@ -54,7 +54,7 @@ class CheckRun:
     named: object = None  # `CheckFilter.names`, or None
     forms: dict = field(default_factory=dict)  # id(declaration) -> the form it is measured at
     above: list | None = None
-    pairs: list | None = None
+    overlap_checks: list | None = None
     flat: list | None = None
 
     def form_of(self, decl):

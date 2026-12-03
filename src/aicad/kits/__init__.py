@@ -45,6 +45,9 @@ class KitJoint:
     args: dict = field(default_factory=dict)
     kit: object = None
     rides: tuple = ()  # (rider role, host role) pairs of `nodes`: `Assembly.ride`s made on assignment (a tie's legs)
+    # W1: (end, end, kind) each, an end a role of `nodes` or a part: `relate()`d on assignment (a drawbore's peg in its
+    # tenon, `aicad.kits.wood`), the kind's what the parts are to each other by design
+    relations: tuple = ()
 
     def __post_init__(self):
         for node in self.nodes.values():

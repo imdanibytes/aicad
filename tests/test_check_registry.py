@@ -147,7 +147,7 @@ def test_a_run_installs_its_memos_and_removes_them(name):
     assert current() is None
 
 
-def test_run_checks_reports_its_pairs_and_leaves_no_run_behind():
+def test_run_checks_reports_its_overlap_checks_and_leaves_no_run_behind():
     class Two(aicad.Assembly):
         def build(self):
             self.a = Slab()
@@ -157,10 +157,10 @@ def test_run_checks_reports_its_pairs_and_leaves_no_run_behind():
             yield aicad.no_interference(self.a, self.b)
 
     built = evaluate(Two())
-    pairs = []
-    (result,) = run_checks(built, Profile(), pairs=pairs)
+    overlap_checks = []
+    (result,) = run_checks(built, Profile(), overlap_checks=overlap_checks)
     assert result.status == "pass", result
-    assert [(a.name, b.name) for a, b in pairs] == [("a", "b")]
+    assert [(d.a.name, d.b.name) for d in overlap_checks] == [("a", "b")]
     assert current() is None
 
 

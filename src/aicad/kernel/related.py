@@ -128,15 +128,27 @@ def relations(built) -> list:
     afresh); the relations the checks declare are this run's (`kernel.measure.declared_of`: a run reads every part's
     checks() before it measures them; none outside a run), each made once, and a found relation of a pair they
     declare is left out."""
-    finder = vars(built).get("_relation_finder")
-    if finder is None or fresh():
-        finder = vars(built)["_relation_finder"] = _Finder(built)
+    finder = _finder(built)
     declared, found = finder.made()
     checked = finder.checked()
     if not checked:
         return [*declared, *found]
     pairs = {_pair(r) for r in checked}
     return [*declared, *checked, *(r for r in found if _pair(r) not in pairs)]
+
+
+def _finder(built) -> "_Finder":
+    """`built`'s finder, made once (kept on the `Built`; `kernel.units.fresh()` makes it afresh)."""
+    finder = vars(built).get("_relation_finder")
+    if finder is None or fresh():
+        finder = vars(built)["_relation_finder"] = _Finder(built)
+    return finder
+
+
+def resolve(built, relation: Relation) -> "Related | None":
+    """`relation` resolved on `built`'s tree (a check's, read after its run: `kernel.overlaps.measured_by_checks`
+    reads a `threads_mate`'s thread so), else None where an end is not in the tree."""
+    return _finder(built).resolved(relation)
 
 
 def _pair(r: "Related") -> frozenset:
@@ -468,4 +480,4 @@ def _finders() -> list:
     return [function(f) if isinstance(f, str) else f for kit in kits() for f in kit.relation_finders]
 
 
-__all__ = ["Engaged", "Related", "Round", "between", "of_kind", "relations", "screwed"]
+__all__ = ["Engaged", "Related", "Round", "between", "of_kind", "relations", "resolve", "screwed"]

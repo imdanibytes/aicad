@@ -107,6 +107,18 @@ class PartTree:
         object.__setattr__(self, name, joint)
         for rider, host in getattr(joint, "rides", ()):  # a kit's parts that ride on each other (a tie's two legs)
             self._rides.append((self.__dict__[f"{name}_{rider}"], self.__dict__[f"{name}_{host}"], joint.source))
+        for x, y, kind in joint.relations:  # W1: a kit's parts related by design (a peg in its tenon)
+            self._relate_kit(name, joint, x, y, kind)
+
+    def _relate_kit(self, name: str, joint, x: object, y: object, kind: str) -> None:
+        """`relate()` two parts a kit call made or joined (`KitJoint.relations`: an end a role of its nodes, or a
+        part), as written at the call's line."""
+        from aicad.core.part_joints import relate  # part_joints imports this module
+
+        relate(*(self.__dict__[f"{name}_{e}"] if isinstance(e, str) else e for e in (x, y)), kind)
+        got = self._relations[-1]
+        object.__setattr__(got, "_source", joint.source)
+        object.__setattr__(got, "_how", joint.call)
 
     def _add_instances(self, pattern: "PartPattern") -> None:
         """Register one child per instance of `pattern` (just assigned):

@@ -501,11 +501,11 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     try:
         with span("build.checks"):
             naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
-            pairs, flat = [], []
+            overlap_checks, flat = [], []
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
-                                store=store, level=level, above=above, pairs=pairs, flat=flat,
+                                store=store, level=level, above=above, overlap_checks=overlap_checks, flat=flat,
                                 fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **naming)
-            diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
+            diagnostics = overlaps.measured_by_checks(built, diagnostics, overlap_checks)  # read by those checks
             for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
                 diagnostics = after(diagnostics, flat)
     except Exception as err:

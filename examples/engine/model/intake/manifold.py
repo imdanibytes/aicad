@@ -68,6 +68,8 @@ RUNNER_END = PLENUM[5] - PLENUM_WALL - 8.0   # the runners' bores end 8mm into t
 LUG_DROP = 4.0      # the rail's lugs' tops under its axis (model/intake/fuel_rail.py)
 LUG_T = 8.0
 POST_DY = 34.0      # the posts (and the lugs' bolts) out from the rail's axis (y): past the bolts' sockets' reach
+SPOT_D = 15.0       # the flange bolts' spot faces between the blocks: an M8 hex head's 14.4 across corners, inside
+SPOT_UP = 4.0       # the 15.5 between two blocks' sides; milled from over the blocks' rolled roots (3mm) to the face
 
 
 def post_top() -> float:
@@ -173,10 +175,15 @@ class IntakeManifold(Part):
         f, o = pattern(self, "bolt_holes_at", (0, FLANGE_FRONT, 0), "+y",
                        [(x, FLANGE_FRONT, z) for x, z in manifold_bolts(1)])
         self.bolt_holes = Holes(hole.clearance(M8), at=o).through(f)
+        # the three bolts between the blocks seat 7.75mm off two blocks' sides: their heads would sit on the blocks'
+        # rolled roots, so each is spot faced down to the flange's face
+        f, o = pattern(self, "spots_at", (0, FLANGE_FRONT + SPOT_UP, 0), "+y",
+                       [(x, FLANGE_FRONT + SPOT_UP, z) for x, z in manifold_bolts(1)[:3]])
+        self.spots = Holes(SPOT_D * mm, depth=SPOT_UP * mm, at=o).through(f)
         f, o = pattern(self, "post_taps_at", (0, 0, post_top()), "+z", [(x, post_y(), post_top()) for x in POST_X])
         self.post_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=o).through(f)
         self.cored(*cores, core="the air's core (plenum, runners, chambers, tunnels)")
-        self.machined(self.flange.start, self.flange.end, self.pad, *(getattr(self, f"boss_{i + 1}").end for i in range(4)),
+        self.machined(self.flange.start, self.flange.end, self.pad, self.spots, *(getattr(self, f"boss_{i + 1}").end for i in range(4)),
                       *(getattr(self, f"post_{k + 1}").end for k in range(len(POST_X))))
         n = range(1, len(CYL_X) + 1)
         self.allow("cast-inside-corner", on=[getattr(self, f"tunnel_wall_{i}") for i in n],

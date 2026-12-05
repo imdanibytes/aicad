@@ -44,7 +44,7 @@ grown sides drafted by [cast] draft). As cast everywhere but where it meets some
 face, the register sides and the bolt seats, drawn square: undrafted) and the bore, line bored with the block."""
 from aicad import M10, Datum, Extrude, Grow, Holes, Length, N, Part, Sketch, hole, mm
 from model.block.dims import CAP_BOLT_Y, CAP_H, CAP_SEAT_Y
-from model.dims import MAIN_BORE, PEAK_GAS_FORCE
+from model.dims import BORE_FIT, GRADES, MAIN_BORE, PEAK_GAS_FORCE
 
 COLUMN_IN = 28.5     # the bolt column's inside (y): the M10 clearance hole's 5.5 radius and a 4mm wall in from the bolt
 BORE_STOCK = 1.0     # the brief's bore under the finished one: the line bore cuts it to size after (the bore's role)
@@ -83,6 +83,7 @@ class MainCap(Part):
             self.foot_at = Datum.frame(at=(0 * mm, 0 * mm, -depth * mm), normal="-z")
             self.spots = Holes(SPOT_D * mm, depth=spot * mm, at=bolts_at).through(self.foot_at)
             self.machined(self.spots)
+        self.fit(self.bore, BORE_FIT, grades=GRADES)  # line bored with the block's saddles
         self.seat_at = Datum.frame(at=(0 * mm, 0 * mm, -(depth - spot) * mm), normal="-z")
         self.bolts = Holes(hole.clearance(M10), depth=(depth - spot) * mm, at=bolts_at).through(self.seat_at)
         # the columns' faces (the joint, the register sides, the bolt seats) and the bore

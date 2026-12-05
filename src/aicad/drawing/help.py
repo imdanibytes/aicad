@@ -4,7 +4,7 @@ CLI prints and the MCP resource `aicad://reference/drawing` serves. The sizes, s
 (`aicad.core.iso286_tables`). Pure: never imports OCP or `aicad.kernel`."""
 from aicad.core import iso286_tables as tab
 from aicad.drawing.decl import DETAIL_FORM, SECTION_FORM
-from aicad.drawing.sheet import ENLARGE_UNDER, ORDER, SCALES, SHEETS, scale_text
+from aicad.drawing.sheet import ENLARGE_UNDER, LARGE, ORDER, SCALES, SHEETS, scale_text
 from aicad.core.iso286 import num
 
 
@@ -30,7 +30,7 @@ def general_tolerances() -> list[str]:
 
 def drawing_text() -> str:
     """The page."""
-    sheets = ", ".join(f"{n} ({SHEETS[n][0]:g} x {SHEETS[n][1]:g})" for n in ORDER)
+    sheets = ", ".join(f"{n} ({SHEETS[n][0]:g} x {SHEETS[n][1]:g})" for n in (*ORDER, *LARGE))
     scales = ", ".join(scale_text(s) for s in SCALES)
     return "\n".join([
         ("aicad drawing: ISO drawings of the made parts, to read a part back as a machinist would "
@@ -64,7 +64,8 @@ def drawing_text() -> str:
         "",
         f"Sheet and scale: {sheets} mm, landscape (A4 may turn portrait). The scale is ISO 5455's ({scales}):",
         (f"  a part under {ENLARGE_UNDER:g}mm is drawn at 5:1 or 2:1 on A4 where it fits; else 1:1 on the smaller of A4"
-         " and A3 that holds it, else 1:2 there, else 1:5 on the smallest sheet, else A2 at what fits."),
+         " and A3 that holds it, else 1:2 there, else 1:5 on the smallest sheet, else A2 at what fits, else A1"
+         " then A0 (taken only so, or named by --sheet)."),
         "  Where a mark (a dimension, a callout, a hole id) cannot be placed at that step, a larger sheet and then a",
         "  larger scale (up to 5:1, for a part of any size) are tried before a smaller one: a smaller scale dropping",
         "  marks is never taken over a larger one that drops some too.",
@@ -142,12 +143,14 @@ def drawing_text() -> str:
         "  tolerance (default ISO 2768-m), which every untoleranced dimension carries. Its values:",
         *general_tolerances(),
         "  Dim.distance(a, b, tol=0.05*mm) reads 40 ±0.05; tol=(0.1*mm, 0*mm) reads 40 +0.1/0 (ISO 129-1 limits).",
-        "  Dim.diameter(ref, fit=\"H7\") reads Ø8 H7 (+0.015/0), the limits from ISO 286's tables (IT5-IT11 to",
-        "  500mm; holes F G H JS K M N P, shafts f g h js k m n p), on the modelled size to 0.001mm (a bore",
-        "  modelled at 6.35 reads Ø6.35 H7), or on the intended size: Dim.diameter(ref, fit=\"H7\", nominal=8*mm).",
+        "  Dim.diameter(ref, fit=\"H7\") reads Ø8 H7 (+0.015/0), the limits made by ISO 286-1's rules from its",
+        "  tables (every class: IT01 to IT18, letters a to zc and A to ZC, to 3150mm), on the modelled size to",
+        "  0.001mm (a bore modelled at 6.35 reads Ø6.35 H7), or on the intended size: Dim.diameter(ref,",
+        "  fit=\"H7\", nominal=8*mm). fit=Tolerance.hole(0.008*mm, 0*mm) reads Ø54 +0.008/0; a fit graded by",
+        "  Part.fit(on, \"h4\", grades=3) adds 3 GRADES.",
         "  A Holes bore with a fit (hole.bore(fit=\"snug\" or \"slide\"): H7) reads the same in its callout, on",
-        "  the spec's size. A fit or size outside the tables is drawn as the plain name and noted (fit not in the",
-        "  table: H7 at Ø600).",
+        "  the spec's size. A class the standard gives no value for is drawn as the plain name and noted (fit not",
+        "  in the table: t6 at Ø20: ISO 286-1 gives t over 24 up to 3150mm only).",
         "  drawing-tolerance (warning): a toleranced dimension whose measured value lies outside its own limits (a",
         "  bore modelled at 8.05 drawn fit=\"H7\", nominal=8*mm, which reads Ø8 H7): <expr> measures 8.05,",
         "  outside 8 to 8.015.",

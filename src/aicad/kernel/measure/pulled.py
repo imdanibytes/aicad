@@ -12,9 +12,13 @@ the triangles left by (i) and (ii). No pair left: the two sets of faces are more
 two vertices that come within `need` (`_Facing.point`: the pair runs close, and no walk will prove it), or a walk
 past `FRONTIER` or `EXACT`: not proved, and the pair is walked exactly as before. It never says a pair meets.
 
-A unit's mesh is made once (`mesh`), in its own frame as built, and kept on the unit; the faces facing along a pull
+A unit's mesh is made once (`mesh`), of its shape located nowhere (shared by a pattern's instances, GitHub #74), and
+kept on the unit; the faces facing along a pull
 (`states._facing`) are flags on its tree (`_Facing`), kept with the mesh by the faces' indices."""
+import weakref
+
 import numpy as np
+from OCP.TopLoc import TopLoc_Location
 
 from aicad.kernel.measure.swept import _across, _flat_within
 from aicad.kernel.measure.triangles import LEAF, _meshed, _Tree
@@ -70,12 +74,25 @@ class _Mesh:
         return self.subsets[index]
 
 
-def mesh(owner, shape) -> _Mesh:
-    """`shape`'s `_Mesh`, made once and kept on `owner` (a unit, or a sweep's own body) while its shape is `shape`."""
+# GitHub #74: each mesh by the shape it is of, located nowhere, while a unit keeps it: a pattern's instances (one
+# shape, placed apart) share one, and a mesh no unit keeps any more is let go
+_SHARED: "weakref.WeakValueDictionary[int, _Mesh]" = weakref.WeakValueDictionary()
+
+
+def mesh(owner, shape) -> tuple:
+    """`(mesh, trsf)`: the `_Mesh` of `shape` located nowhere, made once, shared by every shape that is it placed
+    elsewhere (GitHub #74: a pattern's 16 valve springs keep one), and kept on `owner` (a unit, or a sweep's own body)
+    while its shape is `shape`; `trsf` the `gp_Trsf` that places it as `shape`, None where `shape` is located nowhere."""
+    bare = shape.Located(TopLoc_Location())
     found = owner.__dict__.get("_pulled_mesh")
-    if found is None or found.shape is not shape:
-        found = owner.__dict__["_pulled_mesh"] = _Mesh(shape)
-    return found
+    if found is None or not found.shape.IsEqual(bare):
+        key = hash(bare)
+        found = _SHARED.get(key)
+        if found is None or not found.shape.IsEqual(bare):
+            found = _SHARED[key] = _Mesh(bare)
+        owner.__dict__["_pulled_mesh"] = found
+    location = shape.Location()
+    return found, None if location.IsIdentity() else location.Transformation()
 
 
 def _segment_gap(c: np.ndarray, d: np.ndarray, t0: float, t1: float, q: np.ndarray) -> np.ndarray:

@@ -47,6 +47,26 @@ HAND_WORKED = [
     ("h6", 3, 0, -6),        # 3 is in "up to 3"
     ("h6", 3.0000000001, 0, -6),
     ("h6", 3.001, 0, -8),
+    # the whole system (tolerance values, spec §2.1): each worked by hand from ISO 286-1 Tables 1 and 2
+    ("h4", 50, 0, -7),       # IT4 7: a ground journal
+    ("H5", 54, 13, 0),
+    ("e7", 26, -40, -61),    # es -40, IT7 21
+    ("d8", 7, -40, -62),     # es -40, IT8 22
+    ("s6", 10, 32, 23),      # ei +23 (6 to 10), IT6 9
+    ("u6", 34, 76, 60),      # ei +60 (30 to 40, an intermediate step), IT6 16
+    ("S7", 10, -17, -32),    # -ei(s) + Δ7 = -23 + 6
+    ("U8", 34, -60, -99),    # above IT7: -ei(u)
+    ("H7", 600, 70, 0),      # above 500mm: IT7 70
+    ("N7", 600, -44, -114),  # above 500mm: no Δ, -ei(n) = -44
+    ("M9", 8, -6, -42),      # M above IT8: -ei(m)
+    ("K9", 2, 0, -25),       # K above IT8: 0 up to 3mm
+    ("J7", 8, 8, -7),        # J tabulated: ES +8
+    ("j6", 8, 7, -2),        # j tabulated: ei -2
+    ("a11", 100, -380, -600),  # es -380 (80 to 100, an intermediate step), IT11 220
+    ("ZC7", 100, -572, -607),  # -ei(zc) + Δ7 = -585 + (35 - 22)
+    ("h01", 10, 0, -0.4),      # IT01 0.4 (6 to 10)
+    ("H18", 3000, 33000, 0),
+    ("k3", 20, 4, 0),        # k's ei is 0 at IT3 and finer
 ]
 
 
@@ -67,17 +87,28 @@ def test_fit_texts():
     assert fit_text(54, "H4") == "⌀54 H4 (+0.008/0)"
 
 
-@pytest.mark.parametrize("fit,d", [("H7", 600), ("H7", 0), ("H7", -5), ("H12", 8), ("H3", 8), ("g4", 8), ("K9", 8), ("M9", 8),
-                                   ("R7", 8), ("e8", 8), ("J7", 8)])
-def test_outside_the_tables_is_a_gap(fit, d):
+@pytest.mark.parametrize("fit,d,why", [
+    ("H7", 3200, "over 0 up to 3150mm"), ("H7", 0, "over 0 up to 3150mm"), ("H7", -5, "over 0 up to 3150mm"),
+    ("K9", 8, "K above IT8 up to 3mm only"), ("N9", 600, "N above IT8 up to 500mm only"),
+    ("M10", 700, "M above IT8 up to 500mm only"), ("t6", 20, "gives t over 24 up to 3150mm only"),
+    ("cd7", 12, "gives cd up to 10mm only"), ("x7", 600, "gives x up to 500mm only"),
+    ("V7", 10, "gives v over 14 up to 500mm only"), ("H01", 600, "IT01 goes up to 500mm only"),
+    ("a11", 1, "a is not used up to 1mm"), ("B11", 0.5, "B is not used up to 1mm"),
+    ("H14", 0.5, "IT14 to IT18 are not used up to 1mm"), ("j6", 600, "j6 is tabulated up to 500mm only"),
+    ("j8", 8, "j8 is tabulated up to 3mm only"), ("J9", 8, "J is tabulated at IT6 to IT8 only"),
+    ("j4", 8, "j is tabulated at IT5 to IT8 only"), ("P2", 20, "no Δ finer than IT3"),
+])
+def test_outside_the_tables_is_a_gap(fit, d, why):
     with pytest.raises(ToleranceError) as err:
         limits(fit, d)
     assert err.value.code == "fit-not-in-table"
     assert str(err.value).startswith(f"fit not in the table: {fit} at ⌀")
+    assert why in str(err.value)
     assert fit_text(d, fit, strict=False).endswith(f" {fit}")
 
 
-@pytest.mark.parametrize("fit", ["H", "7", "HH7", "h 7", "H7x", "", None])
+@pytest.mark.parametrize("fit", ["H", "7", "HH7", "h 7", "H7x", "", None, "H19", "q7", "I7", "Js7", "H00",
+                                 "h07"])
 def test_malformed_fit(fit):
     with pytest.raises(ToleranceError) as err:
         parse_fit(fit)
@@ -88,16 +119,9 @@ def test_malformed_fit(fit):
         assert err.value.code == "bad-fit"
 
 
-def test_delta_is_the_grade_step():
-    """ISO 286-1 Table 3's Δ is IT(n) - IT(n-1) at every size step (IT4 for Δ5)."""
-    for grade, row in tab.DELTA.items():
-        assert row[1:] == tuple(a - b for a, b in zip(tab.IT[grade], tab.IT[grade - 1]))[1:], grade
-        assert row[0] == 0  # up to 3mm Δ is 0
-
-
 def test_tables_have_one_cell_per_step():
-    for table in (tab.IT, tab.SHAFT_ES, tab.SHAFT_EI, tab.DELTA):
-        assert all(len(row) == len(tab.SIZE_RANGES) for row in table.values())
+    assert all(len(row) == len(tab.STEPS) for g, row in tab.IT.items() if g not in ("01", "0"))
+    assert len(tab.IT["01"]) == len(tab.IT["0"]) == 13  # to 500mm only
     assert all(len(row) == len(tab.LINEAR_RANGES) for row in tab.LINEAR.values())
     assert all(len(row) == len(tab.ANGULAR_RANGES) for row in tab.ANGULAR.values())
 

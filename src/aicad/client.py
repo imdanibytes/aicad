@@ -484,6 +484,8 @@ def _activity(progress: dict | None, target: str) -> tuple[str, str]:
         return stage, f"running {progress.get('action')} on {part}"
     if stage == "drawing":  # M9: `kernel.drawing_export` names each part it draws
         return stage, f"drawing {part}"
+    if stage.startswith("export:"):  # #67: the fab pack's steps (`kernel.fab_export`)
+        return "export", f"writing the fab pack's {stage[len('export:'):]}"
     return "evaluate", f"evaluating {_where(progress, target)}"
 
 

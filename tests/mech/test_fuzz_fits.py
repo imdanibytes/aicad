@@ -11,17 +11,14 @@
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.core import iso286_tables as tab
-from aicad.core.iso286 import limits
+from aicad.core.iso286 import GRADES, SHAFT_LETTERS, ToleranceError, limits
 from aicad.kits.mech import fits as F
 from aicad.kits.mech.rating import PARALLEL_KEYS
 
 sizes = st.floats(min_value=0.01, max_value=500.0, allow_nan=False)
 bearing_sizes = st.floats(min_value=3.0, max_value=280.0, allow_nan=False)
-shafts = st.sampled_from(sorted(f"{letter}{g}" for letter, grades in tab.GRADES.items() if letter.islower()
-                                for g in grades))
-holes = st.sampled_from(sorted(f"{letter}{g}" for letter, grades in tab.GRADES.items() if letter.isupper()
-                               for g in grades))
+shafts = st.sampled_from([f"{letter}{g}" for letter in SHAFT_LETTERS for g in GRADES])
+holes = st.sampled_from([f"{letter.upper()}{g}" for letter in SHAFT_LETTERS for g in GRADES])
 devs = st.tuples(st.floats(-1, 1, allow_nan=False), st.floats(0.001, 1, allow_nan=False))
 
 
@@ -62,7 +59,11 @@ def test_h_on_h_is_a_clearance_from_zero(d, grade):
 
 @given(sizes, shafts, holes)
 def test_every_table_pair_reads_a_kind(d, shaft, hole):
-    p = F.pair(limits(hole, d), limits(shaft, d))
+    try:
+        bands = limits(hole, d), limits(shaft, d)
+    except ToleranceError:  # a class the standard gives no value for at d
+        assume(False)
+    p = F.pair(*bands)
     assert p.kind in F.KINDS
     assert p.max_clearance >= -p.max_interference - 1e-9
     assert p.text().startswith(("a clearance", "a transition", "an interference"))
@@ -116,7 +117,7 @@ def test_a_round_keeps_its_last_shaft_class_and_its_last_hole_class(classes):
                 self.fit(self.body, c)
 
     r = build(Tube(), checks=False)
-    got = [c for _, c, _, _ in r.built.part.declared_fits]
+    got = [f.cls for f in r.built.part.declared_fits]
     want = [c for c in (next((c for c in reversed(classes) if c[0].islower()), None),
                         next((c for c in reversed(classes) if c[0].isupper()), None)) if c]
     assert sorted(got) == sorted(want)

@@ -788,9 +788,9 @@ class AicadTools:
             description="the made part to draw: its dotted path, full or relative to the root part, e.g. left; "
                         "default every made part, one drawing each (a bought part, an assembly or a tool is "
                         "refused, the made parts listed)")] = None,
-            sheet: Annotated[Literal["A4", "A3", "A2"] | None, Field(
+            sheet: Annotated[Literal["A4", "A3", "A2", "A1", "A0"] | None, Field(
                 description="the sheet (default: the smallest that holds the views at 1:2 or larger, else 1:5 or "
-                            "larger, else A2)")] = None,
+                            "larger, else A2, else A1 or A0 for a part A2 cannot hold)")] = None,
             scale: Annotated[str | None, Field(description="an ISO 5455 scale, e.g. \"1:2\", \"2:1\" or \"0.5\" "
                                                            "(default: the largest that fits)")] = None,
             views: Annotated[list[Literal["front", "top", "right", "left", "back", "bottom", "iso"]] | None, Field(

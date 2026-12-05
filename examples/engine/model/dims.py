@@ -39,8 +39,10 @@ PIN_D = 42.0            # crank pin journal
 PIN_SHELL_W = 17.0      # a big-end shell's width
 PIN_WALL = 1.5          # a big-end shell's wall: the rod's eye is PIN_D + 2 walls
 PIN_BORE = PIN_D + 2 * PIN_WALL     # 45
-JOURNAL_DEV = (0.0, -0.007)   # mm: the mains and pins ground to 0/-0.007 (IT4 at 50: graded with their shells)
-HOUSING_DEV = (0.008, 0.0)    # mm: the main bores line bored and the big ends honed to +0.008/0 (IT4)
+CRANK_FIT = "h4"        # the mains and pins ground to IT4 (0/-0.007 at 50 and 42), measured and sorted into GRADES
+BORE_FIT = "H4"         # the main bores line bored and the big ends honed to IT4 (+0.008/0 at 54, +0.007/0 at 45)
+GRADES = 3              # selective assembly: journals, bores and the shells' walls each sorted into three grades, the
+# shells' wall grade chosen for each journal and bore grade (mech.PlainBearing's selection)
 PIN_L = 22.0            # a crank pin's length between its cheeks
 ROD_W = 20.0            # the rod's big end, across (a 1mm side float each side of it on the pin)
 BULKHEAD_W = 20.0       # a main bulkhead's (and a main cap's) width along x

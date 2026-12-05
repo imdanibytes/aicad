@@ -22,6 +22,7 @@ among them, with its own message); a build whose checks ran below heavy with a h
 (`no-build-order`, with the fix: declare `build_order(self, order=[...])` or `at=`).
 
 Kernel."""
+import functools
 import os
 import re
 import shutil
@@ -41,6 +42,7 @@ from aicad.electrics.wiring_tables import FILE as WIRING_FILE
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
 from aicad.electrics.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 from aicad.core.graph import walk as _walk
+from aicad.core.part import _stage
 from aicad.traits import has
 
 FAB_DIR = "fab"
@@ -596,6 +598,12 @@ def _count(folder: Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if p.is_file())
 
 
+def _stage_of(part, step: str) -> None:
+    """#67: the progress hook told the fab pack's step (`aicad.client._activity` words it `writing the fab pack's
+    <step>`)."""
+    _stage(f"export:{step}", part)
+
+
 def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = False) -> dict:
     """Write `result`'s fab pack under `<out_dir>/fab/` (the module docstring) and return the reply:
     `{"format": "fab", "dir", "files", "gaps", "warnings", "seconds", "counts", ...}` plus export's tail
@@ -617,6 +625,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     plans = _plans(result)
     root = result.built
     root_path = root.part.path
+    step = functools.partial(_stage_of, root.part)  # #67: each step said, as a long export runs
+    step("BOM")
     bom = bom_build(result, profile)
 
     made = [r for r in bom.rows if r.kind == "made"]
@@ -625,15 +635,18 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     final.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=".fab-", dir=final.parent))
     try:
+        step("part files")
         write_parts(root, reps, tmp / "parts", profile)
         missing = [r.file for r in made if not (tmp / r.file).is_file()]
         if missing:
             raise ExportFailed(f"the pack's part files do not match the BOM's file names ({', '.join(missing)}): an "
                                f"aicad bug, report it")
         names = {path: f"{row.id} {row.designation}" for path, row in bom.row_of.items()}
+        step("assembly STEP")
         write_xcaf(root, names, tmp / f"{root_path}.step", profile)
 
         screw_ids = _joined_screw_ids(bom, made, screw_hole_ids(bom.screws, bom.clips, bom.fastener_ids))
+        step("hole tables")
         tables, hole_diags = pack_hole_rows(root, profile, screw_ids, only=set(reps))
         sections, hole_count = [], 0
         for r in made:
@@ -653,6 +666,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                .encode())
 
         stock_ids = {r.designation: r.id for r in bom.rows if r.kind == "stock"}
+        step("cut lists")
         cuts, cut_diags, cut_gaps = cut_rows(result, stock_ids, profile)
         cable_text = cables_tsv(result, stock_ids)
         _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
@@ -661,6 +675,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         # each process's own folder (`Process.pack`, in the registry's order): the castings' as-cast STEPs and
         # castings.md (`kernel.fab_cast`), the welded tubes' cut list, cope templates and weld schedule
         # (`kernel.fab_welds`), the sheet-metal parts' flat patterns and sheet.md (`kernel.fab_sheet`)
+        step("process folders")
         process_rows, process_gaps = [], []
         for module in process_packs():
             text, listed, got = module.pack(root, bom, tmp, profile)
@@ -670,6 +685,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                 process_rows += module.README
             process_gaps += got
         packs = kit_packs(result)  # the kits' own folders (the controller's settings, from a passing controller_ok)
+        step("build order")
         _write(tmp / "build-order.md",
                build_order_md(plans, bom, root_path, _notes(result, packs), root,
                               exact=clip_notes(bom.clip_reach, root_path)).encode())
@@ -681,11 +697,13 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             _write(tmp / WIRING_FILE, wiring.encode())
         for pack in packs:
             pack.write(tmp, _write)
+        step("exploded view")
         exploded = _exploded_view(result, plans, bom)
         _write(tmp / EXPLODE_FILE, exploded.png)
         # M9: a sheet per made row; a part whose drawing is refused is drawn short and is a gap, never the pack's end
         drawings = write_drawings(result, profile, tmp / DRAWINGS_DIR, bom=bom, keep_going=True,
                                   default=DRAWING_FORMATS)
+        step("assembly drawing")
         assembly, assembly_gap = None, None
         try:  # M9c (spec §12): the assembly sheet; one that cannot be drawn is a gap, never the pack's end
             assembly = write_assembly(result, profile, tmp / DRAWINGS_DIR, bom=bom, default=DRAWING_FORMATS)
@@ -722,6 +740,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         passed = sum(1 for c in result.checks if c.passed)
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
+        step("BOM, gaps and CAM index")
         _write(tmp / "bom.csv", bom_csv(bom.rows).encode())
         _write(tmp / "bom.md", bom_md(bom.rows, head).encode())
         _write(tmp / "bom.json", bom_json(bom.rows, head).encode())

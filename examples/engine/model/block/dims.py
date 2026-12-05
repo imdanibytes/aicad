@@ -1,6 +1,20 @@
 """Dimensions the block's parts share (mm), in the engine's axes (the block is placed at the engine's origin)."""
 
-from model.dims import BLOCK_FRONT, BLOCK_REAR, BORE, BULKHEAD_W, DECK_Z, MAIN_X, SUMP_Z
+from aicad import Tolerance, mm
+from aicad.kits import mech
+from model.dims import (
+    BLOCK_FRONT,
+    BLOCK_REAR,
+    BORE,
+    BULKHEAD_W,
+    DECK_Z,
+    GRADES,
+    MAIN_D,
+    MAIN_SHELL_W,
+    MAIN_WALL,
+    MAIN_X,
+    SUMP_Z,
+)
 
 # the outside, a section across x: (y, z) on the +y side, mirrored; every cast wall drafted 1.2deg or more away from
 # its parting lines (the crank's axis, z 0, for the skirt; the shoulder, z 85, for the barrel)
@@ -94,3 +108,14 @@ MOUNT_FACE_Y = 104.0     # the milled face
 MOUNT_BOLT_Z = (-35.0, -10.0)  # its two M10 taps
 MOUNT_TAP_DEPTH = 18.0
 MOUNT_TAP_THREAD = 15.0
+
+
+# the main shells: trimetal, the upper (in the block) grooved with an oil hole and tanged into a notch in its saddle
+# (`BlockCasting`), the lower (in the cap) plain; walls
+# 0.013 to 0.016 under nominal in three grades, one chosen for each journal and bore grade (mech.PlainBearing)
+UPPER = mech.BearingShellSpec(MAIN_D * mm, MAIN_SHELL_W * mm, MAIN_WALL * mm,
+                              wall_tol=Tolerance(-0.013 * mm, -0.016 * mm), wall_grades=GRADES,
+                              lining="cupb24sn4", groove=4 * mm, oil_hole=5 * mm, tang=True)
+LOWER = UPPER.plain()
+# the thrust washers either side of main 3's bulkhead: half rings in the block's half, 2.45mm (0/-0.03)
+THRUST = mech.ThrustSpec(54 * mm, 84 * mm, 2.45 * mm, thickness_tol=Tolerance(0 * mm, -0.03 * mm), lining="cupb24sn4")

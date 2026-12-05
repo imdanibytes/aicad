@@ -65,7 +65,7 @@ def test_a_journal_in_its_bearing_shells_is_left_to_the_bearing():
 
     c = fits_of(Main())
     assert c.passed, c.message
-    assert "2 rounds in their bearing left to it (mech.PlainBearing)" in c.message, c.message
+    assert "2 pairs in plain bearing shells left to mech.PlainBearing" in c.message, c.message
 
 
 def test_a_press_relation_judges_its_rounds_by_its_fit():

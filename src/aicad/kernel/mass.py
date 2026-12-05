@@ -64,7 +64,7 @@ class MassReader:
     """`reader(part)`: the grams of `part` (a part or a part pattern) in the evaluated tree `root`."""
 
     def __init__(self, root: Built, profile):
-        self.profile = profile
+        self.root, self.profile = root, profile
         self.index = {id(n.part): n for n in nodes(root)}
 
     def nodes(self, part) -> list:
@@ -74,6 +74,16 @@ class MassReader:
         if node is None:
             raise ModelError(f"mass({getattr(part, 'path', part)}): not a part of this build", code="bad-check-args")
         return [node]
+
+    def measure(self, expr: str) -> dict:
+        """`aicad measure`'s reply to `expr` on this build's evaluated tree: what `aicad.checks.measure` reads inside
+        `checks()` (#45)."""
+        from aicad.kernel.measure_expr import measure
+
+        class _Built:  # what `measure` reads of a build: its evaluated tree and profile
+            built, profile = self.root, self.profile
+
+        return measure(_Built, expr)
 
     def __call__(self, part) -> float:
         return mass_and_centre(self.nodes(part), self.profile)[0]

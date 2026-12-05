@@ -67,7 +67,7 @@ def test_tolerance_bounds_and_nominal():
     assert tolerance.bounds(7.991, fit="g6", nominal=8 * mm) == (8.0, 7.986, 7.995)
     assert tolerance.bounds(40, tol=0.05) == (40.0, 39.95, 40.05)
     assert tolerance.bounds(40, tol=(0.1, 0)) == (40.0, 40.0, 40.1)
-    assert tolerance.bounds(600, fit="H7") is None  # outside the tables: a gap, no limits to check
+    assert tolerance.bounds(20, fit="t6") is None  # outside the tables: a gap, no limits to check
     assert tolerance.bounds(40) is None
     assert not tolerance.outside(40.0, 40.0, 40.1) and tolerance.outside(39.99, 40.0, 40.1)
 
@@ -117,9 +117,9 @@ def test_a_diameters_nominal_must_be_a_positive_length():
 
 def test_the_profile_drawing_section(tmp_path):
     assert DRAWING_FORMATS == FORMATS
-    from aicad.drawing.sheet import ORDER
-    assert DRAWING_SHEETS == tuple(ORDER)
-    for bad in ({"drawing_projection": "second"}, {"drawing_sheet": "A0"}, {"drawing_formats": ("svg", "jpg")},
+    from aicad.drawing.sheet import LARGE, ORDER
+    assert DRAWING_SHEETS == (*ORDER, *LARGE)
+    for bad in ({"drawing_projection": "second"}, {"drawing_sheet": "A5"}, {"drawing_formats": ("svg", "jpg")},
                 {"drawing_formats": ()}, {"drawing_formats": ("svg", "svg")}):
         with pytest.raises(AicadError) as exc:
             Profile(**bad)

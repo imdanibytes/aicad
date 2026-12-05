@@ -18,11 +18,12 @@ from aicad import N, bar, check, mm, rpm
 from aicad.core.iso286 import deviations_um
 from aicad.core.sources import Source
 from aicad.kits import fluid, mech
-from model.block.assembly import LOWER, UPPER
-from model.bottom_end import HOUSING, JOURNAL
+from model.block.dims import LOWER, UPPER
 from model.cooling.dims import SPIGOT
 from model.crank.dims import OIL_HOLE
 from model.dims import (
+    BORE_FIT,
+    CRANK_FIT,
     CYL_X,
     IDLE,
     MAIN_X,
@@ -112,15 +113,16 @@ def oil_checks(engine):
 
 def demand(feed: float, speed: float) -> tuple:
     """The bearings' side flow (L/min) at feed pressure `feed` (bar) and crank speed `speed` (rpm): each bearing's
-    most clearance, its oil at the film's temperature, the film's eccentricity at its peak load (the bottom end's
-    PlainBearing), and the cams' journals at e 0.6 (lightly loaded); a breakdown for the message."""
+    most clearance (its journal's and bore's whole classes, no grade pairing: more than any selected pair has), its
+    oil at the film's temperature, the film's eccentricity at its peak load (the bottom end's PlainBearing), and the
+    cams' journals at e 0.6 (lightly loaded); a breakdown for the message."""
     parts = []
     for label, shells, count in (("mains", (UPPER, LOWER), len(MAIN_X)), ("big ends", BIG_END, len(CYL_X))):
-        b = mech.PlainBearing(shells, journal=JOURNAL, housing=HOUSING, load=PEAK_GAS_FORCE * N, speed=speed * rpm,
+        b = mech.PlainBearing(shells, journal=CRANK_FIT, housing=BORE_FIT, load=PEAK_GAS_FORCE * N, speed=speed * rpm,
                               oil=OIL, oil_temp=OIL_TEMP)
         parts.append((label, count * b.side_flow(feed * bar), b.viscosity, b.clearance_range[1]))
     mu = parts[0][2]
-    # the cam journals: JOURNAL_FIT's most clearance at JOURNAL_D (f7 in H7), each saddle's width, fed at its middle
+    # the cam journals: JOURNAL_FIT's most clearance at JOURNAL_D (e7 in H7), each saddle's width, fed at its middle
     hole_hi = deviations_um(JOURNAL_FIT[1], JOURNAL_D)[0]
     shaft_lo = deviations_um(JOURNAL_FIT[0], JOURNAL_D)[1]
     c_cam = (hole_hi - shaft_lo) / 1000.0

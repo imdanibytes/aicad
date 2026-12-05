@@ -32,7 +32,6 @@ import ast
 import contextlib
 import os
 import re
-import sysconfig
 import time
 import tokenize
 import traceback
@@ -46,7 +45,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, _overrides, _stage, source_of
 from aicad.allows import allowing, apply_allows, covered, scoped_allows
 from aicad.diagnostics import ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result, sort_diagnostics
-from aicad.errors import _PACKAGE, AicadError
+from aicad.errors import _PACKAGE, AicadError, frame_kind as _kind
 from aicad import skills as _skills
 from aicad.colour import check_colours
 from aicad import verdicts
@@ -128,6 +127,11 @@ class BuildResult:
     replayed: bool = field(default=False, repr=False)
     target: str | None = field(default=None, repr=False)  # build_file's: the file built, relative to `root`, `:Class` if named
     overrides: dict | None = field(default=None, repr=False)  # build_file's `-o` (both read by `aicad.tasks.level_run`)
+
+    @property
+    def part(self) -> Part | None:
+        """The evaluated root part, `built.part` (#66); None when evaluation failed."""
+        return None if self.built is None else self.built.part
 
     @property
     def slowest(self) -> dict | None:
@@ -1261,24 +1265,6 @@ def _diagnostic_or_raise(err: Exception, root: Part, debug: bool = False) -> Dia
 
 
 # --- exceptions -> diagnostics ----------------------------------------------------------------
-
-
-@lru_cache(maxsize=1)
-def _library_roots() -> tuple[str, ...]:
-    paths = sysconfig.get_paths()
-    roots = {paths[key] for key in ("stdlib", "platstdlib", "purelib", "platlib") if paths.get(key)}
-    return tuple(os.path.join(os.path.realpath(r), "") for r in roots)
-
-
-@lru_cache(maxsize=512)
-def _kind(filename: str) -> str | None:
-    """"aicad", "user", or None for frames to skip (no real file, standard
-    library, installed packages)."""
-    if filename.startswith(_PACKAGE):
-        return "aicad"
-    if filename.startswith("<") or os.path.realpath(filename).startswith(_library_roots()):
-        return None
-    return "user"
 
 
 def _frames(tb):

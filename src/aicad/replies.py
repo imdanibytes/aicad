@@ -1111,7 +1111,8 @@ def drawing_text(out: dict) -> list[str]:
     lines = []
     for d in out["drawings"]:
         files = d["files"]
-        lines.append(f"{d['id']} {d['designation']}  {d['sheet']} {d['scale']}  " + (files[0] if files else ""))
+        lines.append(f"{d['id']} {d['designation']}  " + (f"{d['sheet']} {d['scale']}  " + (files[0] if files else "")
+                                                         if d["sheet"] is not None else "not drawn"))
         lines += [f"  {f}" for f in files[1:]]
         lines += [f"  removed: {f} (a format not written now)" for f in d.get("removed", ())]
         lines += [f"  note: {n}" for n in d["notes"]]

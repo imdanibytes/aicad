@@ -1,14 +1,14 @@
 """The sheet (M9 spec §2, §4): sizes, the scale, the views laid out in projection, the marks sections and details
 put on their parent views, the frame and the title block. Sheet mm, (0, 0) at the sheet's lower left, y up. Pure.
 
-- `SHEETS`: ISO 5457's A4, A3 and A2, landscape (A4 may turn portrait), a 20mm filing margin on the left and 10mm
+- `SHEETS`: ISO 5457's A4, A3 and A2 (`ORDER`), and A1 and A0 (`LARGE`, #67), landscape (A4 may turn portrait), a 20mm filing margin on the left and 10mm
   elsewhere (`frame_box`); the drawing area is the frame less `PAD` inside it and the title block's height
   (`drawing_area`).
 - `SCALES`: ISO 5455's list, largest first, as `(a, b)` for `a:b`; `parse_scale` reads `"1:2"`, `(1, 2)` or 0.5.
 - `choose(size_at, sheet=, scale=, largest=, unplaced=)`: the spec §4 rule. `size_at(scale)` gives the laid-out
   views' size at a scale (it is not linear: gaps, bands and labels are sheet mm). The steps (`ladder`): 5:1, then
   2:1, on A4 for a part whose largest size is under 50mm (`ENLARGE_UNDER`); else 1:1 on the smaller of A4 and A3
-  that fits; else 1:2 there; else 1:5 on the smallest sheet; else A2 at what fits. With `unplaced`, a step that
+  that fits; else 1:2 there; else 1:5 on the smallest sheet; else A2 at what fits; else (no sheet given) A1, then A0, at what fits. With `unplaced`, a step that
   drops a mark looks up the list, enlargements included, before it looks down (`_strict`). `sheet=` keeps the steps' scales on that sheet alone;
   a forced scale goes on the first sheet that holds it, and is refused (`bad-drawing-args`) naming the sheet that
   would.
@@ -57,8 +57,10 @@ from aicad.drawing.model import (
 )
 from aicad.drawing.place import OBSTACLE_KINDS, place_marks
 
-SHEETS = {"A4": (297.0, 210.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0)}  # ISO 5457, landscape
-ORDER = ("A4", "A3", "A2")
+SHEETS = {"A4": (297.0, 210.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0),  # ISO 5457, landscape
+          "A1": (841.0, 594.0), "A0": (1189.0, 841.0)}
+ORDER = ("A4", "A3", "A2")  # the sheets the rule chooses among
+LARGE = ("A1", "A0")  # #67: taken only by a part whose views fit no sheet of ORDER at any scale, or when named
 MARGIN_LEFT = 20.0  # the filing margin (ISO 5457)
 MARGIN = 10.0
 CENTRING = 5.0  # a centring mark runs this far inside the frame
@@ -142,7 +144,7 @@ def choose(size_at, sheet: str | None = None, scale=None, largest: float | None 
     `largest` the part's largest size (mm; None: never enlarged), `unplaced(value)` how many marks cannot be placed
     cleanly at a scale (None: all can; `_strict`)."""
     if sheet is not None and sheet not in SHEETS:
-        raise refused(f"sheet {sheet!r} is none of {', '.join(ORDER)}")
+        raise refused(f"sheet {sheet!r} is none of {', '.join((*ORDER, *LARGE))}")
     names = (sheet,) if sheet else ORDER
     if scale is not None:
         s = parse_scale(scale)
@@ -153,7 +155,7 @@ def choose(size_at, sheet: str | None = None, scale=None, largest: float | None 
         w, h = size_at(scale_value(s))
         holder = next((n for n in ORDER if _fit(size_at, n, s) is not None), None)
         best = next((t for t in SCALES if _fit(size_at, names[-1], t) is not None), None)
-        where = f"{holder} holds it" if holder else "no sheet up to A2 holds it"
+        where = f"{holder} holds it" if holder else "no sheet up to A2 holds it (A1 and A0 are taken when named)"
         if best is not None:
             where += f"; {names[-1]} holds {scale_text(best)}"
         raise refused(f"scale {scale_text(s)} does not fit {' or '.join(names)}: the views take {w:.0f} x {h:.0f}mm "
@@ -167,10 +169,10 @@ def choose(size_at, sheet: str | None = None, scale=None, largest: float | None 
             portrait = _fit(size_at, name, s)
             if portrait is not None:
                 return name, portrait, s
-    last = names[-1]
-    best = next((t for t in SCALES if _fit(size_at, last, t) is not None), None)
-    if best is not None:
-        return last, _fit(size_at, last, best), best
+    for last in (names[-1],) if sheet else (names[-1], *LARGE):
+        best = next((t for t in SCALES if _fit(size_at, last, t) is not None), None)
+        if best is not None:
+            return last, _fit(size_at, last, best), best
     w, h = size_at(scale_value(SCALES[-1]))
     raise refused(f"the views do not fit {last} even at {scale_text(SCALES[-1])}: they take {w:.0f} x {h:.0f}mm")
 
@@ -579,7 +581,7 @@ def laid_out_size(items, projection: str = "first", strict: bool = False, cache=
     def size_at(s):
         big = max((max(b[2] - b[0], b[3] - b[1]) * _scale(it, s) for it in items
                    if (b := it.view.box) is not None), default=0.0)
-        if big > max(SHEETS["A2"]):  # no sheet holds it: not worth placing its marks
+        if big > max(SHEETS[LARGE[-1]]):  # no sheet holds it: not worth placing its marks
             return (big, big)
         if strict and unplaced(items, s, cache, crossed=True):
             return (math.inf, math.inf)

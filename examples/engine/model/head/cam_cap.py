@@ -36,10 +36,30 @@ everywhere but where it meets something: the columns' faces (the joint face and 
 bored with the head; the nose's faces against the wall's slot and under the cover's gasket."""
 import math
 
-from aicad import M6, Box, Datum, Extrude, Grow, Holes, Length, N, Part, Sketch, hole, mm
+from aicad import (
+    M6,
+    Box,
+    Datum,
+    Extrude,
+    Grow,
+    Holes,
+    Length,
+    N,
+    Part,
+    Sketch,
+    hole,
+    mm,
+)
 from model.dims import VALVE_ANGLE
 from model.head.dims import CAP_BOLT_DY, CAP_H, SADDLE_HALF
-from model.valvetrain.dims import INTAKE_CURVE, INTAKE_LASH, JOURNAL_D, JOURNAL_FIT, SPRING, SPRING_INSTALLED
+from model.valvetrain.dims import (
+    INTAKE_CURVE,
+    INTAKE_LASH,
+    JOURNAL_D,
+    JOURNAL_FIT,
+    SPRING,
+    SPRING_INSTALLED,
+)
 
 COLUMN_IN = 14.0     # the bolt column's inside (y): 0.7mm inside the M6 clearance hole's 3.3 radius from the bolt
 BORE_STOCK = 0.5     # the brief's bore under the finished one: the line bore cuts it to size after (its fit)

@@ -152,7 +152,7 @@ def test_fit_is_metadata_the_model_stays_nominal():
 
     pa, pb = a.built.part.path, b.built.part.path
     assert measure(a, f"bbox({pa}.seat)")["value"] == measure(b, f"bbox({pb}.seat)")["value"]
-    assert [(t.path, c, n) for t, c, n, _ in a.built.part.declared_fits] == [
+    assert [(f.target.path, f.cls, f.needs) for f in a.built.part.declared_fits] == [
         ("shaft.seat", "k6", None), ("shaft.hub_seat", "k6", None), ("shaft.run", "g6", None)]
 
 
@@ -184,7 +184,7 @@ def test_a_bad_fit_is_refused_at_its_line(part, words):
 
 def test_needs_is_kept_and_a_later_fit_replaces():
     r = build(Needs(), checks=False)
-    assert [(c, n) for _, c, n, _ in r.built.part.declared_fits] == [("r6", ("interference",))]
+    assert [(f.cls, f.needs) for f in r.built.part.declared_fits] == [("r6", ("interference",))]
 
 
 def test_fit_outside_build_is_refused():
@@ -290,7 +290,7 @@ class Bushed(Assembly):
 
 def test_one_revolve_carries_a_shaft_class_outside_and_a_hole_class_inside():
     r = build(Bush(), checks=False)
-    assert [c for _, c, _, _ in r.built.part.declared_fits] == ["p6", "H7"]
+    assert [f.cls for f in r.built.part.declared_fits] == ["p6", "H7"]
     c = _fits(Bushed())
     assert c.passed, c.message
     assert "bush.body ⌀20 p6 (+0.035/+0.022) in housing.bore H7 (+0.021/0): an interference fit" in c.message

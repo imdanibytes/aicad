@@ -25,6 +25,7 @@ from aicad import (
     thread,
     xyz,
 )
+from aicad.kits import mech
 from model.block.dims import (
     BARREL_R,
     BAY,
@@ -71,6 +72,7 @@ from model.block.dims import (
     SWITCH_X,
     TRANSFER,
     TRANSFER_Y,
+    UPPER,
     cap_width,
     cap_x,
 )
@@ -79,11 +81,14 @@ from model.dims import (
     BLOCK_FRONT,
     BLOCK_REAR,
     BORE,
+    BORE_FIT,
     BORE_PITCH,
     CYL_X,
     DECK_Z,
+    GRADES,
     HEAD_BOLTS,
     MAIN_BORE,
+    MAIN_SHELL_W,
     MAIN_X,
     SUMP_Z,
 )
@@ -219,6 +224,10 @@ class BlockCasting(Part):
         # the main bore line, through every bulkhead
         self.main_at = Datum.frame(at=(BLOCK_REAR * mm, 0 * mm, 0 * mm), normal="+x")
         self.main_bore = Extrude(Sketch.circle(MAIN_BORE / 2 * mm).on(self.main_at), until="all", cut=True)
+        self.fit(self.main_bore, BORE_FIT, grades=GRADES)  # line bored, each saddle's bore measured and graded
+        for i, m in enumerate(MAIN_X):  # each upper shell's tang in a notch at its saddle's split face
+            mech.tang_notch(self, f"tang_notch_{i + 1}", UPPER, at=((m - MAIN_SHELL_W / 2) * mm, 0 * mm, 0 * mm),
+                            axis="+x")
         # the bores, from the deck into the bays
         self.deck_at = Datum.frame(at=(0 * mm, 0 * mm, DECK_Z * mm), normal="+z")
         for i, x in enumerate(CYL_X):

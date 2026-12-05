@@ -2,7 +2,7 @@
 bolted on by two M8 bolts up through the cap into its shoulders' taps. The small end runs on the floating gudgeon pin (F7 over the pin's
 h5); the big end carries two shells on the crank pin. Its own axes: the big end's axis on z, the rod along +y."""
 from aicad import M8, Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, hole, mm
-from model.dims import PIN_BORE, ROD_LEN, ROD_W
+from model.dims import BORE_FIT, GRADES, PIN_BORE, ROD_LEN, ROD_W
 from model.rods.dims import (
     BEAM_ROOT,
     BEAM_TIP,
@@ -51,6 +51,7 @@ class ConRod(Part):
         self.pocket_b = Extrude(pocket(-h + depth), depth * mm, cut=True)  # down from inside to the -z face
         self.big_end_at = Datum.frame(at=(0 * mm, 0 * mm, h * mm), normal="+z")
         self.big_end = Holes(PIN_BORE * mm).through(self.big_end_at)
+        self.fit(self.big_end, BORE_FIT, grades=GRADES)  # honed with its cap, measured and graded
         self.small_at = Datum.frame(at=(0 * mm, ROD_LEN * mm, h * mm), normal="+z")
         self.small_bore = Holes(SMALL_END_BORE * mm).through(self.small_at)
         self.fit(self.small_bore, "F7")

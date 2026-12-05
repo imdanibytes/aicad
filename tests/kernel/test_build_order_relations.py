@@ -279,3 +279,28 @@ def test_a_leaning_collet_related_along_a_wrong_axis_falls_back_to_its_radius():
     steps = [s.part for s in _plan(r).steps]
     assert {steps.index("collets[0]"), steps.index("collets[1]")} == {4, 5}, steps
     assert _plan(r).verified
+
+
+class Bit(Part):
+    """A Ø6 bit standing 1mm into the plate's top (z 9..30): a cutter at its lowest, into the spoilboard."""
+
+    def build(self):
+        _tube(self, 0.0, 3.0, 9.0, 30.0)
+
+
+class Plunged(Assembly):
+    def build(self):
+        self.plate = Plate()
+        self.bit = Bit()
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_a_sweep_that_draws_a_part_out_of_its_overlap_is_not_blocked():
+    """#75 at the router's moved pose: the cutter 1mm into the spoilboard. Lifted along +z by the overlap's own depth
+    it is clear, so it comes off up; along any other way it still overlaps there and blocks."""
+    r, c = _check(Plunged)
+    assert c.passed, c.message
+    bit = next(s for s in _plan(r).steps if s.part == "bit")
+    assert bit.direction is not None and bit.direction[2] > 0.99, bit.direction

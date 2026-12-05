@@ -44,7 +44,9 @@ into its retainer does not leave up through it), unless what the two are to each
 (`relation_ways.StartOverlap`): a relation's zone holds it (a thread in its tapped hole, a press fit's band: `kernel.overlaps`'
 zones, the lint's own), or its kind explains the whole (a seal, a kit's), or the lint leaves the pair to its own
 checks (an O-ring in its gland, gears in mesh), or an `allow("parts-overlap", ...)` or a `no_interference(...,
-allow=)` accepts it. Only such a pair is judged by the growth of its overlap as placed.
+allow=)` accepts it, or the sweep's way draws the two apart (moved along it by the overlap's own depth that way,
+nothing is left: a cutter lifted out of the spoilboard it stands 1mm into). Only such a pair is judged by the growth
+of its overlap as placed.
 GitHub #69: a pair whose facing faces the mesh tier proves more than `TOUCH` apart over the whole pull
 (`_pulled_apart`, `measure.pulled`) is clear without a walk, as the walk would find; and a build order keeps each
 pair's walk (`_sweep`'s `walks`), so its later steps, re-plans and verification go on from it.
@@ -324,7 +326,7 @@ class _Travel:
             self._finish()
             return
         reader = mover.start or other.start
-        if reader is not None and reader.blocks(mover, other):  # GitHub #75: overlapping as it stands, unexplained
+        if reader is not None and reader.blocks(mover, other, d):  # GitHub #75: overlapping as it stands, unexplained
             self.result = 0.0
             self._finish()
             return

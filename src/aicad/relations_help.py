@@ -79,9 +79,9 @@ The readers
   mech.fits_ok    rounds a fit="bearing" relation covers are left to the bearing; a relation's class pair judges the
                   rounds it covers, and a Part.fit mark that disagrees fails naming both.
   build order     joined kinds are joins, each step said by its kind ("pressed into", "screwed into", "glued to");
-                  a pair overlapping as a sweep starts blocks unless a relation's zone or an allow explains it; a
-                  mover tries its relations' free ways first (a rests part off against along, a thread out of its
-                  tapped end).
+                  a pair overlapping as a sweep starts blocks unless a relation's zone or an allow explains it, or
+                  the way draws it out (a cutter lifted out of the spoilboard it stands in); a mover tries its
+                  relations' free ways first (a rests part off against along, a thread out of its tapped end).
   rests-on-edge   (lint, warning) a rests() part whose contact is within 0.05mm of a support face's real edge.
   mechanisms      mech.Linkage and mech.CamDrive take links and followers at any depth below the assembly making
                   them (their frame); a nested link is placed by its own sub-assembly where the solve stands it,

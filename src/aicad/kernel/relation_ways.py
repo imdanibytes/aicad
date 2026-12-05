@@ -15,11 +15,13 @@ import math
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.TopLoc import TopLoc_Location
+from OCP.gp import gp_Trsf, gp_Vec
 
 from aicad.core.relations import KINDS, below, end_part
 from aicad.core.vec import dot as _dot
 from aicad.kernel.access import BLOCK
 from aicad.kernel.connections import Touch
+from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.overlaps import accepted, explaining, left_past, zones_of
 from aicad.kernel.related import relations
 from aicad.kernel.units import fresh, unit_of
@@ -168,21 +170,27 @@ class StartOverlap:
     - a pair the `parts-overlap` lint leaves to its own checks (an O-ring squeezed in its gland, gears in mesh), an
       `allow("parts-overlap", ...)` covering the pair, or a `no_interference(..., allow=)` holding it
       (`overlaps.accepted`).
-    Such a pair is walked as before: its overlap as placed is the baseline it may not grow past by `BLOCK`."""
+    Such a pair is walked as before: its overlap as placed is the baseline it may not grow past by `BLOCK`. So is a pair
+    the sweep's own way draws apart (`_withdraws`): moved along it by the overlap's own depth that way, nothing past
+    `BLOCK` is left (a cutter 1mm into the spoilboard lifts out of it; the spring through its retainer, or the sleeve
+    in its ring, still overlaps there and blocks)."""
 
     def __init__(self, node):
         self.node = node
         self._why: dict = {}  # (id(part a), id(part b)) -> True (explained whole), False, or the zones (world)
         self._cut: dict = {}  # the two bodies as placed -> whether they block
 
-    def blocks(self, mover, other) -> bool:
+    def blocks(self, mover, other, d=None) -> bool:
+        """Whether `mover`, swept along unit vector `d` (None: any way), is blocked by `other` as they stand."""
         if mover.key is None or other.key is None or not _tight_overlap(mover, other):  # the desk: as it stands
             return False
         a, b = mover.unit.part, other.unit.part
-        key = (placed_key(mover), placed_key(other)) if kept(mover) and kept(other) else None
+        way = None if d is None else tuple(round(c, 9) for c in d)
+        key = (placed_key(mover), placed_key(other), way) if kept(mover) and kept(other) else None
         if key is not None and key in self._cut:
             return self._cut[key]
-        found = left_past(mover.shape, other.shape, ()) > BLOCK and not self._explained(mover, other, a, b)
+        found = left_past(mover.shape, other.shape, ()) > BLOCK and not self._explained(mover, other, a, b) and \
+            not (d is not None and _withdraws(mover.shape, other.shape, d))
         if key is not None:
             self._cut[key] = found
         return found
@@ -209,6 +217,24 @@ class StartOverlap:
             return False
         zones, _ = zones_of(mine, a, b)
         return True if zones is None else zones or False
+
+
+def _withdraws(sa, sb, d) -> bool:
+    """Whether shape `sa` (world), moved along unit vector `d` by the depth along `d` of what it shares with `sb` (its
+    tight box's, plus `START_TOUCH`), shares no more than `BLOCK` with `sb`: the move draws it out of the overlap."""
+    common = nd_common(sa, sb)
+    if not common.IsDone():
+        return False
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(common.Shape(), box, False, False)
+    if box.IsVoid():
+        return False
+    lo, hi = box.CornerMin(), box.CornerMax()
+    ends = [_dot(d, (x, y, z)) for x in (lo.X(), hi.X()) for y in (lo.Y(), hi.Y()) for z in (lo.Z(), hi.Z())]
+    depth = max(ends) - min(ends) + START_TOUCH
+    trsf = gp_Trsf()
+    trsf.SetTranslation(gp_Vec(*(c * depth for c in d)))
+    return left_past(sa.Moved(TopLoc_Location(trsf)), sb, ()) <= BLOCK
 
 
 def _on_end(part, end_part) -> bool:

@@ -23,7 +23,8 @@ import re
 REL = 1e-5  # the frame solves move up to 1.8e-6 relative with the BLAS thread count (P1's note)
 ABS = 1e-7  # mm (or the unit): a near-zero residual's noise (P1's 4e-9)
 # a printed figure's: a near-zero value left by cancellation carries the noise of the large ones it came from (1e-7 of
-# a 20N closure: weak_router's 0.000414N y.bed–base closure read 0.000412N on theaiserver)
+# a 20N closure; a closure under 1e-4 of the largest is no longer printed, as weak_router's y.bed–base read 0.000414N,
+# 0.000412N and 0.000573N on three machines)
 ABS_PRINTED = 1e-5
 NUMBER = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 REFERENCE = re.compile(r"[\[:#_]")  # a number right after one of these is part of a reference or a name: exact

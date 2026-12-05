@@ -86,9 +86,10 @@ def bottom_end_checks(engine):
             (UPPER, LOWER), journal=(shaft, getattr(shaft, f"main_{i + 1}")),
             housing=(block.casting, block.casting.main_bore), load=PEAK_GAS_FORCE * N, speed=speed, oil=OIL,
             oil_temp=OIL_TEMP, min_film=MIN_FILM, hot=OIL_TEMP, name=f"main {i + 1}").checks()
-    for i, rods in enumerate(engine.rods):
+    for i, cylinder in enumerate(engine.cylinders):
+        rod = cylinder.rod.rod
         yield from mech.PlainBearing(
-            BIG_END, journal=(shaft, getattr(shaft, f"pin_{i + 1}")), housing=(rods.rod, rods.rod.big_end),
+            BIG_END, journal=(shaft, getattr(shaft, f"pin_{i + 1}")), housing=(rod, rod.big_end),
             load=PEAK_GAS_FORCE * N, speed=speed, oil=OIL, oil_temp=OIL_TEMP, min_film=MIN_FILM,
             name=f"big end {i + 1}").checks()  # a steel rod round a steel back: no crush lost hot
     yield from mech.EndFloat((THRUST_JOURNAL_L * mm, Tolerance(0.03 * mm, 0 * mm)),

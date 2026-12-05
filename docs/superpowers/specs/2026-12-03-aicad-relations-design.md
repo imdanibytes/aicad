@@ -1,6 +1,6 @@
 # Relations as data: what two parts are to each other, recorded once and read by every check (W1)
 
-**Date:** 2026-12-03. **Status:** in progress; outcome written (W1 of the issue plan, https://claude.ai/artifact/HEdj8ief9a1DHPfa8VScgZ;
+**Date:** 2026-12-03. **Status:** landed 2026-12-05 (W1 of the issue plan, https://claude.ai/artifact/HEdj8ief9a1DHPfa8VScgZ;
 Daniel, 2026-12-03: "issues first, then roadmap"; "don't need to ask me unless it's destructive").
 **OCCT IDs:** 810-819.
 **Issues:** #38, #40, #44, #53.2, #60.5 (with W3), #64.1, #64.2, #64.5, #67.3-4 (via joined pairs), #75, #76, #81;

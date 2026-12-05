@@ -1,15 +1,12 @@
 """How a build order's sweep reads a unit's body (`_envelope`: a modelled thread filled to a tube, a coil spring as the
-tube it fills, `_tube`), and a made screw in the tapped hole of its thread (`_thread_pair`, `_threaded`): the guide
-`kernel.states.guides` unscrews it along. Out of `kernel.states` (its size)."""
-import math
+tube it fills, `_tube`). Out of `kernel.states` (its size); a made screw in its tapped hole is a thread relation
+(`kernel.related.screwed`)."""
 
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-from aicad.core.features import Holes
 from aicad.core.part_fields import optional
 from aicad.core.units import as_mm as _mm
-from aicad.core.vec import dot as _dot
 from aicad.kernel.access import _turn
 from aicad.kernel.nondestructive import nd_cut, nd_fuse
 
@@ -70,48 +67,3 @@ def _tube(origin, axis, inner: float, outer: float, length: float):
         if cut.IsDone():
             found = cut.Shape()
     return found
-
-
-def _threaded(a, b) -> tuple | None:
-    """The world axis of `_thread_pair(a, b)` (a made screw in its tapped hole), else None."""
-    pair = _thread_pair(a, b)
-    return None if pair is None else pair[0]
-
-
-def _thread_pair(a, b) -> tuple | None:
-    """`(world axis, the screw unit)` of a modelled `Thread` of one of `a` and `b` in a tapped `Holes` of the other on
-    the same thread (designation and hand), its hole coaxial with it as `threads_mate` holds them and its mouth within
-    the thread's length and the hole's depth of the thread's start along the axis (a part may carry two threads on one
-    axis, as the valve's bonnet does): a made lead screw in its nut, which a turn of the screw takes it out of along
-    that axis (the vise's screw in its jaw); else None."""
-    from aicad.hole.kernel.hole_checks import _off_axis, _world, hole_axes
-    from aicad.thread.kernel.thread_checks import COAXIAL, PARALLEL as COAX, _direction
-    from aicad.thread import mate_fault, thread_of
-    from aicad.thread.feature import Thread
-
-    for screw, nut in ((a, b), (b, a)):
-        threads = [f for f in screw.part.features if isinstance(f, Thread)]
-        taps = [f for f in nut.part.features
-                if isinstance(f, Holes) and f.spec is not None and f.spec.purpose == "tapped"] if threads else []
-        for t in threads:
-            frame = screw.drilled.get((t, None)) if hasattr(screw, "drilled") else None
-            if frame is None:
-                continue
-            sp, sd = screw.to_world(frame.origin), _direction(screw, frame.n)
-            for h in taps:
-                try:
-                    hs = h.spec.thread_spec if h.spec.thread_spec is not None else thread_of(h.spec.item)
-                except Exception:  # noqa: BLE001 (a tapped hole with no thread aicad can name: not this pair)
-                    continue
-                if mate_fault(t.spec, hs) is not None:
-                    continue
-                reach = _mm(t.length) + (_mm(h.depth) if getattr(h, "depth", None) is not None else math.inf)
-                for ax in hole_axes(nut, h):
-                    hp, hd, _ = _world(nut, ax)
-                    if abs(_dot(sd, hd)) >= COAX and _off_axis(sp, sd, hp) <= COAXIAL + 1e-9:
-                        n = math.sqrt(_dot(sd, sd))
-                        u = tuple(c / n for c in sd)
-                        if abs(sum((p - q) * c for p, q, c in zip(hp, sp, u))) <= reach + 1e-6:
-                            return u, screw
-    return None
-

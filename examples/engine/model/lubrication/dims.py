@@ -96,4 +96,4 @@ STRAINER = (-120.0, PICKUP_Y, -138.0)  # the strainer's mouth (its face 10mm ove
 STRAINER_D = 60.0
 
 # --- the dipstick: its tube down the intake side into the sump's wall --------------------------------------------
-DIPSTICK_X = -60.0
+DIPSTICK_X = -44.0     # rearward of main 2's mount boss and bracket (x -116 to -56, drafted): the tube 7mm clear

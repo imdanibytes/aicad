@@ -119,11 +119,20 @@ def test_a_linkage_is_its_drive_and_a_body_per_moving_link(four):
     assert len(kind.rates()) == 3 and all(r.turn > 0 for r in kind.rates())
 
 
-def test_a_linkages_rides_bear_and_are_swept_never_touching(four):
+class Riding(FourBar):
+    """The four-bar with a second linkage of its links whose coupler rides the ground (made in its build(), its
+    frame)."""
+
+    def build(self):
+        super().build()
+        self.riding = mech.Linkage(self.ground, list(self.lk.pins), drive="a", range=(-20 * deg, 40 * deg),
+                                   name="crank", rides=[(self.coupler, self.ground)])
+
+
+def test_a_linkages_rides_bear_and_are_swept_never_touching():
     """Review of amendment (b): a `rides` pair is swept (as `RigidSweep.bears`), so it is no touching pair."""
-    lk = four.lk
-    riding = mech.Linkage(four.ground, list(lk.pins), drive="a", range=(-20 * deg, 40 * deg), name="crank",
-                          rides=[(four.coupler, four.ground)])
+    four = Riding().record()
+    lk, riding = four.lk, four.riding
     kind = riding.kinematics()
     pair = (id(four.coupler), id(four.ground))
     assert pair not in {(id(a), id(b)) for a, b in kind.touching()}

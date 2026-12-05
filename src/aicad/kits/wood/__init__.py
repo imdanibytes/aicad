@@ -79,6 +79,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
+from aicad.core.relations import RelationKind
 from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
@@ -1106,4 +1107,13 @@ KIT = register(Kit(
     # its checks' warnings (`kernel.wood_checks`): a tenon shorter than 5 times its thickness, a glued tenon moving
     # more than `wood_rules.GLUE_MOVE` across its glue line over the year
     warnings=("wood-tenon", "wood-tenon-width"),
-    properties=wood_materials.PROPERTIES, materials=wood_materials.MATERIALS))
+    properties=wood_materials.PROPERTIES, materials=wood_materials.MATERIALS,
+    # W1: what `mortise_tenon` relates its peg and wedges to the tenon as: each overlaps it by design, wholly
+    # (`kernel.overlaps`: a kind with no zone of its own explains the whole of a pair's overlap)
+    relation_kinds=(
+        RelationKind("drawbored", "none", True, True, False,
+                     "a drawbore peg driven through its tenon's offset hole: it pulls the tenon home, overlapping "
+                     "it by the offset by design; joined, driven in", ("driven through", "pegged with")),
+        RelationKind("wedged", "none", True, True, False,
+                     "a wedge driven into its tenon's kerf: it spreads the tenon, overlapping it by design; joined, "
+                     "driven in", ("driven into", "wedged with")))))

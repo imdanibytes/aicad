@@ -547,7 +547,7 @@ def _slides(a: Built, b: Built) -> list[Slid]:
     I2), the overlaps on one line along it merged (a bore's two half faces are one bore)."""
     found = sorted(_overlaps(a, b, SLIDE), key=lambda o: float(o[2] @ o[3]) + o[0])  # by where each starts
     runs: list = []  # [lo, hi, a point on the axis, the axis, r]
-    for lo, hi, on, axis, r in found:
+    for lo, hi, on, axis, r, *_ in found:
         for run in runs:
             v = on - run[2]
             if abs(float(axis @ run[3])) >= PARALLEL and np.linalg.norm(v - (v @ run[3]) * run[3]) <= TOUCH:
@@ -566,7 +566,7 @@ def _coaxial(a: Built, b: Built, tol: float):
     """The longest overlap of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`), their radii
     within `tol`: `(its length, its middle on the axis, the axis, the smaller radius)`, else None."""
     best = None
-    for lo, hi, oa, da, r in _overlaps(a, b, tol):
+    for lo, hi, oa, da, r, *_ in _overlaps(a, b, tol):
         if best is None or hi - lo > best[0]:
             best = (hi - lo, oa + (lo + hi) / 2 * da, da, r)
     return best
@@ -574,7 +574,8 @@ def _coaxial(a: Built, b: Built, tol: float):
 
 def _overlaps(a: Built, b: Built, tol: float) -> list:
     """Every overlap longer than `TOUCH` of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`),
-    their radii within `tol`: `(lo, hi, a's axis origin, its direction, the smaller radius)`, lo and hi along it."""
+    their radii within `tol`: `(lo, hi, a's axis origin, its direction, the smaller radius, a's radius, b's radius)`, lo
+    and hi along it. The shared reading of two parts' rounds (a relation's, `kernel.related`)."""
     out = []
     rb = [r for r in _round_faces(b.shape)]
     for oa, da, ra, (a0, a1) in _round_faces(a.shape):
@@ -589,7 +590,7 @@ def _overlaps(a: Built, b: Built, tol: float) -> list:
             c0, c1 = sorted((t + b0 * cos, t + b1 * cos))
             lo, hi = max(a0, c0), min(a1, c1)
             if hi - lo > TOUCH:
-                out.append((lo, hi, oa, da, min(ra, r2)))
+                out.append((lo, hi, oa, da, min(ra, r2), ra, r2))
     return out
 
 

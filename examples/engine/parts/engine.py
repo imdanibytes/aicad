@@ -10,8 +10,8 @@ The motion: the block is the ground; the crank turns on it about x; each rod's b
 small end on its piston's gudgeon pin; each piston slides in its bore (`mech.LinkSlide`). All four cylinders are one
 `mech.Linkage` of ten links (block, crank, four rods, four pistons; nine pins and four slides: 3 x 9 = 2 x 13 + 1),
 so the one crank angle (`crank`, the linkage's drive, 0 to 720deg: the four strokes) moves every piston, timed by the
-crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. aicad's `Linkage` takes its links as
-direct children of one assembly, so a piston and its rod are two sub-assemblies (`PistonSet`, `RodSet`), not one.
+crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. Each cylinder's rod and piston are one
+sub-assembly (`model/pistons/cylinder.py`), which places them where the linkage stands them (links at any depth).
 
 What it checks (`model/bottom_end.py`): the displacement from the bores and the solved stroke, the deck height stack
 and the crowns at the deck at TDC, the cycle swept over 720deg with both cam drives (`mech.turns_ok`, from
@@ -37,7 +37,6 @@ from model.dims import (
     THROW,
     cam_y,
     valve_line,
-    valves,
 )
 from model.exhaust.assembly import Exhaust
 from model.head.assembly import Head
@@ -49,15 +48,14 @@ from model.mounts.bracket import MountBracket
 from model.mounts.checks import mount_checks
 from model.mounts.dims import BOLT_LEN, BOLT_Z, FOOT, MOUNT_X
 from model.oiling import oil_checks
-from model.pistons.assembly import PistonSet
-from model.rods.assembly import RodSet
+from model.pistons.cylinder import PistonAndRod
 from model.sparks import spark_checks
 from model.timing.assembly import Timing
 from model.timing.dims import BELT_W, ROLLER_BACK, ROLLER_FACE, TENSIONER, TRAVEL
 from model.timing.wheels import Eccentric, Roller
 from model.top.assembly import Top
 from model.top_end import top_end_checks
-from model.valvetrain.assembly import ExhaustValveSet, IntakeValveSet, ValveSprings
+from model.valvetrain.assembly import ValveSprings
 from model.valvetrain.dims import (
     BUCKET_D,
     CAM_FRONT,
@@ -81,8 +79,9 @@ class Engine(Assembly):
     def build(self):
         self.block = Block()
         self.crank = Crank()
-        self.rods = [RodSet() for _ in CYL_X]
-        self.pistons = [PistonSet() for _ in CYL_X]
+        # each cylinder's rod and piston, one sub-assembly, placed by it where the cycle stands them (#44)
+        self.cylinders = [PistonAndRod(throw=t * deg, crank_angle=self.crank_angle).at(x * mm, 0 * mm, 0 * mm)
+                          for x, t in zip(CYL_X, THROW)]
         # each pin's bearing (its `bolt=`, what link b turns in, never swept against b): the main shells and thrust
         # washers on the crank's journals, each rod's shells on its crank pin, each gudgeon pin in its rod's small end;
         # the oil pump's housing and back plate, whose bores the crank's seal journal turns in (the front seal's
@@ -120,7 +119,8 @@ class Engine(Assembly):
                              bolt=[*b.upper_shells, *b.lower_shells, b.thrust_front, b.thrust_rear, lube.housing,
                                    lube.plate, lube.outer_rotor, self.belt])]
         slides, guess = [], {}
-        for i, (rod, piston) in enumerate(zip(self.rods, self.pistons)):
+        for i, cylinder in enumerate(self.cylinders):
+            rod, piston = cylinder.rod, cylinder.piston
             up = 1.0 if THROW[i] == 0 else -1.0
             n = i + 1
             # the crank's own frame: its throw 1 along its own +y (the engine's +z at crank 0)
@@ -133,29 +133,26 @@ class Engine(Assembly):
             guess[piston] = (0, up * CRANK_R + ROD_LEN, 0 * deg)
         self.cycle = mech.Linkage(self.block, pins, slides=slides, drive="main", range=(0 * deg, 720 * deg),
                                   at=self.crank_angle, normal="+x", guess=guess, name="cycle")
-        # each link at its pose for crank_angle, along x at its own cylinder (the linkage's plane is x = 0)
-        for link, x in [(self.crank, 0.0)] + [(r, x) for r, x in zip(self.rods, CYL_X)] + \
-                [(p, x) for p, x in zip(self.pistons, CYL_X)]:
-            u, v, turn = self.cycle.pose(link)
-            link.at(x * mm, u * mm, v * mm, turn=turn * deg, axis="+x")
+        # the crank at its pose for crank_angle (the linkage's plane is x = 0); each cylinder's rod and piston are
+        # placed by their own sub-assembly, along x at the cylinder (`linkage-pose` checks they stand where the solve
+        # puts them)
+        u, v, turn = self.cycle.pose(self.crank)
+        self.crank.at(0 * mm, u * mm, v * mm, turn=turn * deg, axis="+x")
         # the top end: the head on the block's deck, the two camshafts turned by the crank at half its speed, each
         # lifting its eight follower trains (bucket, valve, retainer, collets) against their springs
-        self.head = Head()
+        self.head = Head(crank_angle=self.crank_angle)  # its follower trains stood on their lobes at the crank
         self.head_bolts = [Screw("ISO 4014 M10", length=HEAD_BOLT * mm).at(x * mm, y * mm, HEAD_BOLT_SEAT * mm,
                                                                              axis="-z") for x, y in HEAD_BOLTS]
-        for bolt in self.head_bolts:
-            self.allow("parts-overlap", on=bolt, with_=self.block, reason="a head bolt drawn at its major diameter in "
-                       "the deck's tapped hole (the tap drill's bore): its engagement is screw_fits'")
         self.springs = ValveSprings()
         self.allow("parts-overlap", on=self.springs, reason="each spring is drawn at its installed length, not "
                    "compressed with its lifted train (a cam drive's spring isn't tied to its follower's travel: known "
                    "issue #52); its coil bind and preload are the cam drive's checks")
         self.intake_cam = IntakeCamshaft()
         self.exhaust_cam = ExhaustCamshaft()
-        self.intake_valves = [IntakeValveSet() for _ in valves()]
-        self.exhaust_valves = [ExhaustValveSet() for _ in valves()]
-        self.intake_cams = self._drive(1, self.intake_cam, self.intake_valves, INTAKE_TIMING, "intake cams")
-        self.exhaust_cams = self._drive(-1, self.exhaust_cam, self.exhaust_valves, EXHAUST_TIMING, "exhaust cams")
+        # the cam drives: the shafts the engine's own, the follower trains the head's (#76.2), lifted at any depth
+        self.intake_cams = self._drive(1, self.intake_cam, self.head.intake_valves, INTAKE_TIMING, "intake cams")
+        self.exhaust_cams = self._drive(-1, self.exhaust_cam, self.head.exhaust_valves, EXHAUST_TIMING,
+                                        "exhaust cams")
         self.port("cycle", self.cycle)  # aicad render --animate cycle: the crank, the pistons and both cam drives
         # the intake, the exhaust, the cam cover and the ignition on the head
         self.intake = Intake()
@@ -169,9 +166,6 @@ class Engine(Assembly):
         self.mount_bolts = [Screw("ISO 4017 M10", length=BOLT_LEN * mm).at(MOUNT_X * mm, side * FOOT[1] * mm, z * mm,
                                                                            axis="-y" if side > 0 else "+y")
                             for side in (1, -1) for z in BOLT_Z]
-        for bolt in self.mount_bolts:
-            self.allow("parts-overlap", on=bolt, with_=self.block, reason="a mount bolt drawn at its major diameter in "
-                       "the boss's tapped hole (the tap drill's bore): its engagement is screw_fits'")
         self.allow("belt-idler", on=self.belt, reason="the back idler is an automotive cam belt's Ø60 roller (as "
                    "on the 1.6 litre class's belts); the 120mm back figure is Elatech's for industrial drives")
         self.allow("belt-tensioner", on=self.belt, reason="an engine's cam belt never reverses: the spring loaded "
@@ -201,7 +195,9 @@ class Engine(Assembly):
         drive = mech.CamDrive(shaft, followers, axis="+x", origin=(CAM_FRONT, cam_y(side), CAM_Z), by=self.cycle,
                               ratio=0.5, timing=timing * deg,
                               rides=[head.casting, *head.cam_caps, pulley, bolt], name=name)
-        drive.place()
+        # the shaft turned to the crank's angle (its trains are the head's, stood on their lobes there: linkage-pose)
+        shaft.at(CAM_FRONT * mm, cam_y(side) * mm, CAM_Z * mm, turn=(drive.cam_turn() + drive.reference) * deg,
+                 axis="+x")
         return drive
 
     def checks(self):

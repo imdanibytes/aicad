@@ -180,6 +180,7 @@ class Screw(_Fastener):
     spec: Bolt = None
     length: Length = 30 * mm
     modelled = False  # thread=True: its thread modelled (a plain attribute, not a parameter)
+    traits = frozenset({"threaded"})  # `aicad.traits`: in a tapped hole of its thread, a thread relation
 
     def __init__(self, name=None, length=None, *, thread: bool = False, **params):
         source = caller_source()
@@ -228,20 +229,12 @@ class Screw(_Fastener):
         form = s.form
         d, L = s.d.value, self.length.value
         r = d / 2
-        p = s.pitch.value if s.pitch is not None else 0.1 * d
         k = s.head_h.value
         dk = s.head_d.value
         head = s.head
         angled = head in ("flat", "oval")
-        # the screw's length is under its head; a countersunk head's is overall, its cone inside [0, L]
-        z0 = k if angled else 0.0  # where the shank starts
-        tip = min(0.6 * p + 0.05, 0.3 * r)
-        thread_len = None
-        if self.modelled:
-            b = s.b(L)
-            run_out = 2.5 * p if head != "none" else tip  # a set screw threaded from its chamfer
-            thread_len = min(L - z0 - run_out, b if b is not None else L) if b is not None else L - z0 - run_out
-            thread_len = max(thread_len, min(2 * p, L - z0))
+        tip = self._tip()
+        thread_len = self._modelled_length()
         plain_end = L if thread_len is None else L - thread_len
         pts = []
         if head == "socket":
@@ -302,9 +295,42 @@ class Screw(_Fastener):
         if thread_len is not None:
             self.threads = thread.Thread(_thread_spec(s), thread_len * mm, bevel=True).at(0 * mm, 0 * mm, plain_end * mm)
         self.ports_on_axis()
+        self.thread_start = Datum.frame(at=(0 * mm, 0 * mm, self.thread_span()[0] * mm), normal="+z")
+
+    def _shank_start(self) -> float:
+        """Where its shank starts along its z (mm): its length is under its head, a countersunk head's overall (its
+        cone inside [0, L])."""
+        return self.spec.head_h.value if self.spec.head in ("flat", "oval") else 0.0
+
+    def _tip(self) -> float:
+        r = self.spec.d.value / 2
+        p = self.spec.pitch.value if self.spec.pitch is not None else 0.2 * r
+        return min(0.6 * p + 0.05, 0.3 * r)
+
+    def _modelled_length(self) -> float | None:
+        """Its modelled thread's length (mm): ISO's `b`, or all of it less a run-out under the head; None unmodelled."""
+        if not self.modelled:
+            return None
+        s, L, z0 = self.spec, self.length.value, self._shank_start()
+        p = s.pitch.value if s.pitch is not None else 0.1 * s.d.value
         b = s.b(L)
-        start = L - (b if b is not None and b < L - z0 else L - z0)
-        self.thread_start = Datum.frame(at=(0 * mm, 0 * mm, start * mm), normal="+z")
+        run_out = 2.5 * p if s.head != "none" else self._tip()  # a set screw threaded from its chamfer
+        thread_len = min(L - z0 - run_out, b) if b is not None else L - z0 - run_out
+        return max(thread_len, min(2 * p, L - z0))
+
+    def thread_spec(self):
+        """Its thread (`ThreadSpec`), modelled or not; None for a screw with no pitch (no machine thread)."""
+        return None if self.spec.pitch is None else _thread_spec(self.spec)
+
+    def thread_span(self) -> tuple[float, float]:
+        """Where its thread runs along its own z (mm), to its end: its modelled `Thread`'s span, else the drawing's
+        (ISO's `b` from the end, or the whole shank)."""
+        L = self.length.value
+        modelled = self._modelled_length()
+        if modelled is not None:
+            return L - modelled, L
+        b, z0 = self.spec.b(L), self._shank_start()
+        return L - (b if b is not None and b < L - z0 else L - z0), L
 
     def _point(self, r: float, L: float, tip: float) -> list:
         form = self.spec.form
@@ -392,6 +418,7 @@ class Nut(_Hardware):
     hardware_kind = "nut"
     spec: NutSpec = None
     modelled = False  # thread=True: its bore tapped (a plain attribute, not a parameter)
+    traits = frozenset({"nut"})  # `aicad.traits`: a threaded part coaxial in it, a thread relation
 
     def __init__(self, name=None, *, thread: bool = False, **params):
         source = caller_source()
@@ -412,6 +439,19 @@ class Nut(_Hardware):
     @property
     def designation(self) -> str:
         return self.spec.designation
+
+    def thread_spec(self):
+        """Its thread (`ThreadSpec`), tapped or not."""
+        return _thread_spec(self.spec.thread)
+
+    def thread_span(self) -> tuple[float, float]:
+        """Where its thread runs along its own z (mm): from its bearing face over its thread's least height `m`."""
+        return 0.0, self.spec.m.value
+
+    def thread_end(self) -> object:
+        """What a thread relation names of it: its tapped bore (`thread=True`), else itself."""
+        bore = vars(self).get("bore")
+        return bore if isinstance(bore, Holes) and bore.spec is not None and bore.spec.purpose == "tapped" else self
 
     def build(self):
         s = self.spec

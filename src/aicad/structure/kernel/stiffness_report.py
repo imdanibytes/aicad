@@ -616,7 +616,10 @@ def _joints(sol, springs: list, c: int, label: str, warns: list, lines: list, po
             if need > 1e-6:
                 closures.append((need, s.term))
     if closures:
-        closures = _closing_order(closures)
+        # a joint needing under 1e-4 of the loop's largest closure is the solve's residue, not a load path: it read
+        # 0.000414N, 0.000412N and 0.000573N on three machines (the weak router's y.bed-base)
+        floor = 1e-4 * max(n for n, _ in closures)
+        closures = _closing_order([(n, t) for n, t in closures if n >= floor])
         lines.append(f"  stays closed: {'; '.join(f'{t} with ≥ {n:.3g}N a screw' for n, t in closures[:3])}"
                      f"{'; ...' if len(closures) > 3 else ''}: screw_fits(..., torque=)")
 

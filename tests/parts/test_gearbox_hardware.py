@@ -281,17 +281,35 @@ def test_each_is_a_bought_row_with_its_source():
     assert not [g for g in gaps if "no source" in g.what]
 
 
-def test_the_plug_sits_in_its_hole_touching_not_overlapping():
+def test_the_plug_and_breather_are_found_threads_in_their_holes():
+    """Drawn at their thread's major diameter, each is a found thread relation in its tapped hole: its zone explains
+    the overlap with the hole's wall (no `parts-overlap`), and it engages its own least (`thread_least`, no
+    `thread-engagement`); the plug clear of its ring."""
     from aicad import no_interference
+    from aicad.kernel.evaluate import evaluate
+    from aicad.kernel.related import of_kind
 
     class Checked(Sump):
         def checks(self):
-            yield no_interference(self.wall, self.plug)
-            yield no_interference(self.wall, self.breather)
             yield no_interference(self.ring, self.plug)
 
     r = build(Checked(), Profile(process="cnc"))
     assert all(c.passed for c in r.checks), [c.message for c in r.checks]
+    found = {(rel.a.path, rel.b.path): rel.thread for rel in of_kind(evaluate(Checked()), "thread") if rel.found}
+    assert set(found) == {("checked.plug", "checked.wall"), ("checked.breather", "checked.wall")}, found
+    assert abs(found["checked.plug", "checked.wall"].length - 10.5) < 1e-6  # 12mm less the ring's 1.5
+    assert not [d for d in r.diagnostics if d.code in ("parts-overlap", "thread-engagement")], r.diagnostics
+
+
+def test_a_plug_short_in_its_hole_warns_thread_engagement():
+    class Shallow(Assembly):
+        def build(self):
+            self.wall = Wall()
+            self.plug = ScrewPlug("DIN 908 M16x1.5").at(0 * mm, 0 * mm, 25 * mm, axis="-z")  # 7mm in, under its 9
+
+    [d] = [d for d in build(Shallow(), Profile(process="cnc")).diagnostics if d.code == "thread-engagement"]
+    assert "shallow.plug engages 7.00mm of M16x1.5 in shallow.wall.drain, under the 9.00mm it needs (its own " \
+           "least, 9mm)" in d.message, d.message
 
 
 def test_every_table_row_is_sourced():

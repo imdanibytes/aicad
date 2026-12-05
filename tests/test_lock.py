@@ -83,3 +83,6 @@ def test_the_picker_channels_read_their_figures(result):
     assert found["follower tips stay on their lands under the key's play"].passed
     assert found["follower shoulders clear the flanks under the key's play"].passed
     assert all(found[n].passed for n in found if n.startswith(("tension", "beams clear", "brute force")))
+    # #82: on their pads over every key, the code's worst tilt (the rested "beams on their pads" reads this key's)
+    assert found["beams clear at every key: on their pads"].passed
+    assert "the worst tilt" in found["beams clear at every key: on their pads"].expected

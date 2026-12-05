@@ -111,3 +111,30 @@ def test_the_spring_stays_under_its_seated_retainer():
     v = _verify(lambda rig: [rig.camshaft, rig.train.bucket, rig.spring])
     assert not v.ok and v.index == 2, v.offs
     assert "train.retainer" in v.blockers, (v.blockers, v.result.message)
+
+
+class Bay(Assembly):
+    """The rig one level down: its drive is held by the rig, not by the assembly whose build order is read."""
+
+    def build(self):
+        self.rig = Rig()
+
+
+def test_a_drive_held_below_settles_its_followers_too():
+    """A build order of the bay reads the drive its rig holds (relations spec §5.5): with the rig's camshaft out, the
+    train is back on its seat there too."""
+    r = build(Bay())
+    node = r.built
+    cams = node.part.rig.cams
+    decl = _decl(node, BuildOrder(default=True, function="build_order"))
+
+    def bodies(left):
+        return {b.key: b for b in S._scene_bodies(node, decl, None, frozenset(left))[1]}
+
+    built, out = bodies(()), bodies(("rig.camshaft",))
+    up = (0.0, 0.0, 1.0)
+    travel = cams.travel(cams.followers[0])
+    assert travel > 3.0
+    for key in ("rig.train.stem", "rig.train.bucket", "rig.spring"):
+        shift = S._span([out[key]], up)[0] - S._span([built[key]], up)[0]
+        assert abs(shift - (travel if key.startswith("rig.train.") else 0.0)) < 1e-6, (key, shift)

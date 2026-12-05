@@ -6,7 +6,8 @@ along x.
 The brief, in the cap's cross-section (the plane x = -width/2, u along y, v along z; the body swept `width` along x):
 
 - **space**: the box in the block's register slot, y -48..48 by z -50..0 (`CAP_SEAT_Y`, `CAP_H`): the slot's sides
-  at y +-48, the bolts' heads seated at z -50 (their 70mm length is fixed by it). 50 deep, not the box cap's 40: the
+  at y +-48, the bolts' heads seated at z -50 (their 70mm length is fixed by it); the rear cap's in spot faces
+  `spot` (`CAP_SPOT`, 2mm) up into it, its heads clear of the sump's rear flange under it. 50 deep, not the box cap's 40: the
   plane-stress read (`grown_ok`, spec §5c) found the cap bending under the bore, which the frame read did not see; 40
   left 13mm under the bore, where even a solid cap reached a margin of 2.1.
 - **keep**: each bolt's column, y 28.5..48 over the full depth: the M10 clearance hole (5.5 radius) with a 4mm wall
@@ -48,6 +49,7 @@ from model.dims import BORE_FIT, GRADES, MAIN_BORE, PEAK_GAS_FORCE
 COLUMN_IN = 28.5     # the bolt column's inside (y): the M10 clearance hole's 5.5 radius and a 4mm wall in from the bolt
 BORE_STOCK = 1.0     # the brief's bore under the finished one: the line bore cuts it to size after (the bore's role)
 MARGIN = 3           # the engine's strength margin (`model/bottom_end.py`: the rods' buckling at 3)
+SPOT_D = 19.0        # the bolt heads' spot faces: an M10 hex head's 17.8 across corners, inside the register side
 
 
 class MainCap(Part):
@@ -55,6 +57,7 @@ class MainCap(Part):
     material = "grey_iron"
     pull_direction = (1, 0, 0)  # the pattern draws out along the crank's axis: the profile is the cap's section
     width: Length = 20 * mm
+    spot: Length = 0 * mm  # each bolt's spot face up into the foot (the rear cap's, over the sump's rear flange)
 
     def build(self):
         r = MAIN_BORE / 2
@@ -74,9 +77,14 @@ class MainCap(Part):
             form="soft", margin=MARGIN)
         self.bore_at = Datum.frame(at=(self.width / 2, 0 * mm, 0 * mm), normal="+x")
         self.bore = Extrude(Sketch.circle(r * mm).on(self.bore_at), self.width, cut=True)
+        bolts_at = [(0 * mm, CAP_BOLT_Y * mm), (0 * mm, -CAP_BOLT_Y * mm)]
+        spot = self.spot.value
+        if spot > 0:  # each bolt's spot face up into the column's foot; the bolt's hole from its floor
+            self.foot_at = Datum.frame(at=(0 * mm, 0 * mm, -depth * mm), normal="-z")
+            self.spots = Holes(SPOT_D * mm, depth=spot * mm, at=bolts_at).through(self.foot_at)
+            self.machined(self.spots)
         self.fit(self.bore, BORE_FIT, grades=GRADES)  # line bored with the block's saddles
-        self.seat_at = Datum.frame(at=(0 * mm, 0 * mm, -depth * mm), normal="-z")
-        self.bolts = Holes(hole.clearance(M10), depth=depth * mm,
-                           at=[(0 * mm, CAP_BOLT_Y * mm), (0 * mm, -CAP_BOLT_Y * mm)]).through(self.seat_at)
+        self.seat_at = Datum.frame(at=(0 * mm, 0 * mm, -(depth - spot) * mm), normal="-z")
+        self.bolts = Holes(hole.clearance(M10), depth=(depth - spot) * mm, at=bolts_at).through(self.seat_at)
         # the columns' faces (the joint, the register sides, the bolt seats) and the bore
         self.machined(self.body.keep[0], self.body.keep[1], self.bore)

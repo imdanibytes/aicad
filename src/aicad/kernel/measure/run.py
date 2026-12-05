@@ -46,8 +46,8 @@ def _held_flat(declared) -> None:
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
                select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
                level=DEFAULT, named: Callable[[str], bool] | None = None,
-               above: list | None = None, pairs: list | None = None, flat: list | None = None,
-               fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
+               above: list | None = None, overlap_checks: list | None = None, flat: list | None = None,
+               mates: list | None = None, fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
@@ -74,8 +74,9 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     one child that is not a cable and no `build_order` of its own declares a
     default one (the plan's Decision 3), heavy alone like any.
 
-    `pairs` (when given) is where the pairs of parts its `no_interference` and `threads_mate` checks measure are
-    added, declared whether run or not; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
+    `overlap_checks` (when given) is where its `no_interference` and `threads_mate` declarations are added, declared
+    whether run or not (`parts-overlap` reads its findings again by them, `kernel.overlaps.measured_by_checks`); `mates` (when given) the pairs its `threads_mate` checks measure (their
+    `thread-engagement` is theirs), likewise; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
     `aicad.kits.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`.
 
     `fail_fast` (`aicad build --fail-fast`, #62): the checks to measure run cheapest first (their last measured
@@ -83,13 +84,13 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     replayed failure stops them before any is measured); the long ones left (`check_pool.SPLIT_MIN` or more) then
     spread as usual. Where it stops, `(label, not_run)` is added to `stopped` (when given): the failed check's label
     and how many checks it left unmeasured, which are not in the results."""
-    # one run's memos (`aicad.check_run`), and what it reports back: the forms above its level, the pairs measured
+    # one run's memos (`aicad.check_run`), and what it reports back: the forms above its level, the overlap checks
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
     facets = None if store is None else facet_store_for(store.cache, store.facet_base,
                                                         functools.partial(type(store.ids), profile=profile))
     level = parse(level)
-    check_run = CheckRun(mass=MassReader(built, profile), level=str(level), named=named, above=above, pairs=pairs,
-                         flat=flat, facets=facets)
+    check_run = CheckRun(mass=MassReader(built, profile), level=str(level), named=named, above=above,
+                         overlap_checks=overlap_checks, mates=mates, flat=flat, facets=facets)
     run = check_run
     from aicad.kernel import check_pool
 
@@ -329,10 +330,12 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     keys: dict[tuple[int, int], str | None] = {}
     for n, (node, (found, error), names) in enumerate(declared):
         part = node.part
-        pairs = memo("pairs")
-        if pairs is not None:
-            pairs += [(d.a, d.b) for d in found if isinstance(d, NoInterference)]
-            pairs += [(d.screw.owner, d.nut.owner) for d in found if isinstance(d, ThreadsMate)]
+        overlap_checks = memo("overlap_checks")
+        if overlap_checks is not None:
+            overlap_checks += [d for d in found if isinstance(d, (NoInterference, ThreadsMate))]
+        mated = memo("mates")
+        if mated is not None:
+            mated += [(d.screw.owner, d.nut.owner) for d in found if isinstance(d, ThreadsMate)]
         _held_flat(found)
         row: list = []
         for i, decl in enumerate(found):
@@ -582,28 +585,50 @@ def records_of(node: Built) -> list:
     that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
     from aicad.fab.declare import Record
 
+    items, refused = _yielded(node)
+    if refused is not None:
+        raise refused
+    return [r for r in items if isinstance(r, Record)]
+
+
+def declared_of(node: Built, kind: type) -> list:
+    """The declarations of `kind` (a `Declaration` class: `ThreadsMate`) `node`'s checks() yielded in this run, in
+    order, as declared (not expanded): read from the run's `memo("records")` (`_declare`), [] outside a run or before
+    its checks() is read. Never runs checks() itself: a part's checks() is user code, which may measure (the router's
+    turns_ok sweeps as it declares). W1: the relations its `threads_mate`s declare (`kernel.related`)."""
+    seen = (memo("records") or {}).get(id(node.part))
+    if seen is None or seen[0] is not node.part:
+        return []
+    return [d for d in seen[1] if isinstance(d, kind)]
+
+
+def _yielded(node: Built) -> tuple[list, AicadError | None]:
+    """`(items, refused)`: what `node`'s checks() yields, in order (records and declarations, as yielded: kept by
+    `_declare` in this run's `memo("records")`, else read again), and a record's own refusal (`bad-check-args` of a
+    buy or step_note, for `records_of` to raise), else None."""
     seen = (memo("records") or {}).get(id(node.part))
     if seen is not None and seen[0] is node.part:  # declared in this run: as it read them
-        return list(seen[1])
+        return list(seen[1]), None
     run = current()
     if run is None or run.mass is None:  # read outside a run (the fab pack from a cached build): a checks() that
         # reads the model (centre_of_mass, mass) before its buy rows must not lose them (the blower probe)
         with running(CheckRun(mass=MassReader(node, active_profile()))):
-            return records_of(node)
+            return _yielded(node)
     token = _CHECKING.set(node.part)
+    out: list = []
     try:
-        out = []
         try:
             declared_by = node.part.checks()
-            for d in () if declared_by is None or isinstance(declared_by, Declaration) else declared_by:
-                if isinstance(d, Record):
-                    out.append(d)
+            if isinstance(declared_by, Declaration):
+                declared_by = [declared_by]
+            for d in () if declared_by is None else declared_by:
+                out.append(d)  # noqa: PERF402 - one by one: what it yielded before a failure is kept
         except AicadError as err:
             if getattr(err, "code", None) == "bad-check-args" and str(err).startswith(("buy", "step_note")):
-                raise
+                return out, err
         except (Exception, SystemExit):  # noqa: BLE001 - the build reported it
             pass
-        return out
+        return out, None
     finally:
         _CHECKING.reset(token)
 
@@ -627,14 +652,14 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
             )
         from aicad.fab.declare import Record
 
-        records = []
-        store = memo("records")  # F1: by the part's id, so build_order's step notes are read without running
-        # checks() again (user code, `_Watch`)
+        items: list = []
+        store = memo("records")  # F1: what it yields, by the part's id, so build_order's step notes and the relations
+        # its threads_mates declare are read without running checks() again (user code, `_Watch`; `_yielded`)
         if store is not None:
-            store[id(part)] = (part, records)  # the part kept: its id is not reused while the run lasts
+            store[id(part)] = (part, items)  # the part kept: its id is not reused while the run lasts
         for decl in declared_by:
+            items.append(decl)
             if isinstance(decl, Record):
-                records.append(decl)
                 continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)
             if not isinstance(decl, Declaration):
                 raise ModelError(
@@ -669,10 +694,12 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
             return False
         return _kept(node, decl, decl.label, run, store, declared)  # check levels: run at this level, or above it
 
-    pairs = memo("pairs")  # `parts-overlap` leaves the pairs these measure to them (`overlaps.measured_by_checks`)
-    if pairs is not None:
-        pairs += [(d.a, d.b) for d in declared if isinstance(d, NoInterference)]
-        pairs += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
+    overlap_checks = memo("overlap_checks")  # `parts-overlap` reads its findings again by these
+    if overlap_checks is not None:  # (`overlaps.measured_by_checks`)
+        overlap_checks += [d for d in declared if isinstance(d, (NoInterference, ThreadsMate))]
+    mated = memo("mates")
+    if mated is not None:
+        mated += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
     _held_flat(declared)
     # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
     results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))

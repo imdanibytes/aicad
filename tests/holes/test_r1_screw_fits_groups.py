@@ -69,11 +69,12 @@ def test_a_t_nut_off_its_screw_is_named():
                          "(at most 0.2mm); move frame.nuts[3] by (-1, 0, 0)mm to line them up"), c.message
 
 
-def test_a_screw_with_no_t_nut_is_counted():
+def test_a_screw_with_no_t_nut_is_named():
+    # #64.5: the three nuts pair with the three holes over them; the fourth hole, with none, fails by name
     c = only(frame("three"))
     assert not c.passed
-    assert c.message.startswith("4 through holes (frame.plate.screws) and 3 into holes (frame.nuts[0].thread to "
-                                "frame.nuts[2].thread, 3 Holes): each screw needs one of each"), c.message
+    assert c.message.startswith("frame.plate.screws hole 3 at xyz(x=20mm, y=10mm) has no into hole on its axis among the 3 "
+                                "into holes of frame.nuts[0].thread to frame.nuts[2].thread, 3 Holes"), c.message
 
 
 def test_a_metal_group_under_a_load_is_capacity_unknown():

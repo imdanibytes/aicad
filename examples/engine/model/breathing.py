@@ -9,9 +9,12 @@ coolant's):
   four passages checks share one reading of the chambers;
 - the injectors' aim: each twin spray's line, from the injector's tip to the back of its intake valve's head, kept
   inside the head's port (its wall wetted by none of it) with a margin, and on the valve's head;
-- the manifolds' joints: the intake's five M8s and the exhaust's five DIN 835 studs in the head's taps (`screw_fits`),
-  each gasket's beads seated by its fasteners' clamp with a margin over the gas's push, the fasteners' stress at that
-  preload under their class's proof stress, and each stud standing past its nut.
+- the manifolds' joints: the intake's five M8s in the head's taps (`screw_fits`), each gasket's beads seated by its
+  fasteners' clamp with a margin over the gas's push, and the fasteners' stress at that preload under their class's
+  proof stress. The exhaust's five DIN 835 studs are `threaded`: each one's metal end in the head's tap and its nut
+  on the other end are found thread relations, their engagement (and the stud standing past its nut) the
+  `thread-engagement` lint's; the manifold's clearance holes over them still `screw_fits`' (each stud read as a bolt
+  whose head is its nut: the hole's class for M8, the flange and gasket its grip, its metal end in the tap).
 
 aicad has no gasket seating check for a flat (non-round) gasket (`fluid.seated` is a round seat's), so the clamp is the
 bead line load's closed form here (filed in the issues list)."""
@@ -21,21 +24,10 @@ from aicad import M8, N, check, m, mm, screw_fits, thread
 from aicad.core.sources import Source
 from aicad.kits import fluid
 from model.dims import valve_line, valve_point, valves
-from model.exhaust.dims import (
-    FLANGE_T as EX_FLANGE_T,
-)
-from model.exhaust.dims import (
-    GASKET_T as EX_GASKET_T,
-)
-from model.exhaust.dims import (
-    PEAK_PULSE,
-    STUD,
-    STUD_END,
-    STUD_TORQUE,
-)
-from model.exhaust.dims import (
-    WINDOW as EX_WINDOW,
-)
+from model.exhaust.dims import FLANGE_T as EX_FLANGE_T
+from model.exhaust.dims import GASKET_T as EX_GASKET_T
+from model.exhaust.dims import PEAK_PULSE, STUD_END, STUD_TORQUE
+from model.exhaust.dims import WINDOW as EX_WINDOW
 from model.head.dims import MANIFOLD_Y, PORT_BEND, PORT_D, PORT_S, RUNNER_RISE
 from model.intake.dims import FLANGE_BOLT, FLANGE_TORQUE, aim, tip
 from model.intake.dims import WINDOW as IN_WINDOW
@@ -45,8 +37,6 @@ MIN_SPRAY = 2.0         # mm: the least clearance from a spray's line to the por
 COLLAR = 11.0           # mm: an M8 hex's (AF13) mean bearing diameter on its 9mm clearance hole
 PROOF_88 = 600.0        # MPa: ISO 898-1 class 8.8 proof stress (M8)
 M8_STRESS_AREA = 36.6   # mm2
-NUT_M = 6.8             # mm: ISO 4032 M8's height (its most)
-M8_PITCH = 1.25
 CLAMP_MARGIN = 1.5
 BEAD_LOAD = {"intake": 20.0, "exhaust": 60.0}   # N/mm: the line load that seats a full bead
 BEADS = Source("bead-sealed gaskets' seating line loads", "a full bead seats at about 20 N/mm on an elastomer-coated "
@@ -157,15 +147,11 @@ def manifold_joints(engine):
     head = engine.head.casting
     yield screw_fits(M8, FLANGE_BOLT * mm, through=engine.intake.manifold.bolt_holes, into=head.manifold_taps_in,
                      name="intake manifold's bolts in the head")
-    # a stud read as a bolt whose head is its nut: the flange and the gasket, then its metal end in the tap
-    grip = EX_FLANGE_T + EX_GASKET_T
-    yield screw_fits(M8, (grip + STUD_END) * mm, through=engine.exhaust.manifold.stud_holes,
-                     into=head.manifold_taps_ex, name="exhaust manifold's studs in the head (each read as a bolt "
-                                                      "whose head is its nut)")
-    past = STUD - grip - NUT_M
-    yield check("exhaust studs past their nuts", past >= M8_PITCH,
-                measured=f"{past:.1f}mm (the stud's {STUD:g} past the face, less the flange and gasket's {grip:g} and "
-                         f"the nut's {NUT_M:g})", expected=f">= one pitch ({M8_PITCH:g}mm): the nut's every thread full")
+    # the exhaust's clearance holes over its studs: a stud read as a bolt whose head is its nut (its engagement in the
+    # tap and in the nut is thread-engagement's; this reads the holes' class and the grip)
+    yield screw_fits(M8, (EX_FLANGE_T + EX_GASKET_T + STUD_END) * mm, through=engine.exhaust.manifold.stud_holes,
+                     into=head.manifold_taps_ex, name="exhaust manifold's stud holes (each stud read as a bolt whose "
+                                                      "head is its nut)")
     spec = thread.metric("M8")
     for key, window, torque, pressure in (("intake", IN_WINDOW, FLANGE_TORQUE, 0.0),
                                           ("exhaust", EX_WINDOW, STUD_TORQUE, PEAK_PULSE)):

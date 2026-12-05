@@ -30,7 +30,7 @@ from model.timing.wheels import CamPulley, CoverPost, Hub, Roller, Spacer
 
 FRONT = FACE_BACK - FACE            # -254: the pulleys' fronts
 ROLLER_FRONT = ROLLER_BACK - ROLLER_FACE   # -253
-CAM_BOLT = 30.0         # ISO 4017 M10 x 30: 6mm through the pulley under its seat, 24 into the camshaft's tap
+CAM_BOLT = 25.0         # ISO 4017 M10 x 25: 6mm through the pulley under its seat, 19 into the camshaft's 22mm thread
 STUD_LEN = 80.0         # ISO 4017 M10 x 80: the hub's 26 (+ the arm's 5), the spacer, 15 into the block
 SPRING = mech.CompressionSpring(2.5 * mm, 12 * mm, 7, 42 * mm, material="music_wire")
 POST_BOLT = 55.0        # ISO 4017 M8 x 55: POST_IN into the block, its head where the spring's post wants it
@@ -75,7 +75,3 @@ class Timing(Assembly):
             bolts.append(Screw("ISO 4017 M6", length=COVER_BOLT * mm).at(front * mm, y * mm, z * mm,
                                                                                     axis="+x"))
         self.cover_posts, self.cover_bolts = posts, bolts
-        for part in (*self.cam_bolts, self.idler_bolt, self.tensioner_bolt, self.spring_post, *self.cover_bolts,
-                     *self.cover_posts):
-            self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "
-                       "tap drill's bore): its engagement is screw_fits'")

@@ -146,7 +146,8 @@ class Crankshaft(Part):
             setattr(self, f"cross_{i + 1}", Holes(OIL_HOLE * mm, until="all").through(at))
             self.allow("hole-edge", on=getattr(self, f"cross_{i + 1}"), reason="a main's cross drilling meets its "
                        "pin's drilling and opens on the journal both sides by design")
-        # the journals and pins ground to IT4 and sorted into grades (mech.PlainBearing reads them, selects the shells)
+        # the journals and pins ground to IT4 and sorted into grades (mech.PlainBearing reads them, selects the shells);
+        # fits_ok leaves each to its bearing (a round in a BearingShell, found `turns` with fit="bearing", #40)
         for i in range(len(MAIN_X)):
             self.fit(getattr(self, f"main_{i + 1}"), CRANK_FIT, grades=GRADES)
         for i in range(len(CYL_X)):

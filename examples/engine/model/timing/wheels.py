@@ -4,6 +4,7 @@ idler's) and their hubs, each built along its own z from its front face (z 0) ba
 from aicad import M6, M10, Box, Cylinder, Holes, Length, Part, hole, mm
 from aicad.kits import mech
 from aicad.kits.mech.catalogue.drive_data import IdlerSpec, PulleySpec
+from aicad.thread import thread_of
 from model.frames import auto, pattern
 from model.timing.dims import (
     ARM,
@@ -112,11 +113,22 @@ class Eccentric(Hub):
 
 class CoverPost(Part):
     """A timing cover's post: a Ø12 steel standoff, its front tapped M6 for the cover's bolt, an M6 stud at its back
-    screwed into the face it stands on (drawn at its major diameter in that tapped hole)."""
+    screwed into the face it stands on (drawn at its major diameter in that tapped hole: `threaded`, its engagement the
+`thread-engagement` lint's)."""
 
     process = "turn"
     material = "steel"
     length: Length = 40 * mm
+    traits = frozenset({"threaded"})  # `aicad.traits`: its stud in the face's tapped hole, a found thread relation
+    modelled = False  # the stud drawn at its major diameter
+
+    def thread_spec(self):
+        """Its stud's thread, M6."""
+        return thread_of(M6)
+
+    def thread_span(self) -> tuple[float, float]:
+        """Where its stud's thread runs along its own z: the 12mm past the tube's back."""
+        return self.length.value, self.length.value + 12.0
 
     def build(self):
         self.tube = Cylinder(6 * mm, self.length)

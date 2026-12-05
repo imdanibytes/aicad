@@ -102,10 +102,10 @@ class CamCover(Part):
         for i, x in enumerate(CYL_X):
             setattr(self, f"tower_gland_{i + 1}", Revolve(TOWER_GLAND.section(0 * mm).on(
                 axial(self, "-z", x, 0, TOP_Z)), cut=True))
-        for i, x in enumerate(CYL_X):  # one each: each coil's bolt is its own joint
-            setattr(self, f"coil_tap_{i + 1}", Holes(hole.tapped(M6, thread_length=COIL_TAP_THREAD * mm),
-                                                     depth=COIL_TAP_DEPTH * mm).through(
-                frame(self, f"coil_tap_at_{i + 1}", x, COIL_EAR_Y, COVER_TOP, "+z")))
+        f, o = pattern(self, "coil_taps_at", (0, COIL_EAR_Y, COVER_TOP), "+z",
+                       [(x, COIL_EAR_Y, COVER_TOP) for x in CYL_X])
+        self.coil_taps = Holes(hole.tapped(M6, thread_length=COIL_TAP_THREAD * mm), depth=COIL_TAP_DEPTH * mm,
+                               at=o).through(f)
         frame(self, "filler_at", fx, fy, COVER_TOP + FILLER_BOSS_H, "+z")
         self.filler_bore = Holes(FILLER_BORE * mm, depth=(FILLER_BOSS_H + COVER_WALL + 1) * mm).through(self.filler_at)
         pts = [(x, side * COVER_LUG_Y, TOP_Z + LUG_T) for side in (1, -1) for x in COVER_LUG_X]

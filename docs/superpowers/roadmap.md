@@ -88,10 +88,10 @@ roadmap resumes:
 
 1. **Wave 0** (done 2026-12-03): the fixed issues checked on master and closed (#29, #62, #50), the leftover items of
    #37, #49, #53, #57, #59 and #63 commented with their workstream; 4.0, the materials reconciliation.
-2. **Wave 1**, six threads in parallel (they touch different code): W1 relations as data (the critical path), W3
-   findings and allows round two (merges before W1, whose overlap reader builds on its subjects), W4 fillets that heal
-   (OCCT 800-809; done 2026-12-03), W6's first half (tolerances as values), W9 the catalogue batch (done 2026-12-03),
-   W10 pipeline papercuts.
+2. **Wave 1**, six threads in parallel (they touch different code): W1 relations as data (the critical path; done
+   2026-12-03), W3 findings and allows round two (merges before W1, whose overlap reader builds on its subjects), W4
+   fillets that heal (OCCT 800-809; done 2026-12-03), W6's first half (tolerances as values), W9 the catalogue batch
+   (done 2026-12-03), W10 pipeline papercuts.
 3. **Wave 2**: W2 one motion state and W8 seals and passages once W1 lands (W2's coordinate ties may start earlier);
    W5 process chains once W3 and W4 land (#77's cast style finishes it); W7 contacts under load and play once W1, W2
    and W6's values land.
@@ -104,7 +104,7 @@ The workstreams (the plan's sections hold each one's issues):
 
 | | Workstream | Root cause | Issues |
 |---|---|---|---|
-| W1 | Relations as data: `Joint` gets a kind (rests, turns, slides, press, thread, seal, bonded), `relate(a, b, kind=)`, found thread relations, an any-depth resolver; parts-overlap, `screw_fits`, `fits_ok` and the mechanisms read them | relations between parts are not data | #38, #40, #44, #53.2, #60.5, #64.1-2, #64.5, #75, #76, #81 |
+| W1 | Relations as data: `Joint` gets a kind (rests, turns, slides, press, thread, seal, bonded), `relate(a, b, kind=)`, found thread relations, an any-depth resolver; parts-overlap, `screw_fits`, `fits_ok` and the mechanisms read them (done 2026-12-03) | relations between parts are not data | #38, #40, #44, #53.2, #60.5, #64.1-2, #64.5, #75, #76, #81 |
 | W2 | One motion state: `mech.tie` between coordinates, derived bodies per pose (cam followers, springs at pose length, belts riding sprockets), spaces of poses and params, events, a clearance listing before a sweep | motion is separate kinds, not one state | #30, #52, #53.2, #58.4, #63.2-3, #81, #82, #83 |
 | W3 | Findings and allows round two: structured subjects, `allow(on=[...], with_=)`, break-outs by place (done 2026-12-03) | findings have coarse subjects | #42, #47.3, #55, #57.5, #58.3, #60.1, #60.5, #65.2 |
 | W4 | Fillets that heal: unify, merge slivers, round edge by edge; fillet provenance | fillets die on slivers and merged faces | #47.1-2, #56.1-2, #60.2, #65.3, #78 |

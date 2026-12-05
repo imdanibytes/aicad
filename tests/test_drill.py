@@ -3,6 +3,7 @@ curvature continuous: `continuity` reads no jump); the bosses meet the wall's in
 0.4mm, drafted; the moulding lints report what is true of the model (sharp feet; solid bosses' sink, and their
 walls' sink risk, a note; long, straight core pins) and nothing else; the fab pack finds the five PT K30 screws
 (hardware spec §5); its size is the docstring's (129 x 46 x 177mm, the logo 0.4mm proud)."""
+import re
 import shutil
 from pathlib import Path
 
@@ -36,7 +37,9 @@ def test_the_lints_report_the_sharp_feet_the_bosses_and_the_pins_only(result):
     warned = [d for d in result.diagnostics if d.level == "warning"]
     assert {d.code for d in warned} == {"mould-inside-corner", "mould-sink", "mould-core-pin"}  # the letters drafted
     sinks = [d for d in warned if d.code == "mould-sink"]
-    assert len(sinks) == 1 and ".boss[" in sinks[0].message and "10mm thick" in sinks[0].message  # solid below the pilots
+    # solid below the pilots; W3 (findings round two): one finding per boss, the subject each flags
+    assert sorted(re.search(r"\.boss\[(\d)\]", d.message).group(1) for d in sinks) == list("01234"), sinks
+    assert all("10mm thick" in d.message and d.path == "drill.right" for d in sinks)
     pins = {d.path: d.message for d in warned if d.code == "mould-core-pin"}
     assert set(pins) == {"drill.right", "drill.left"}
     assert ".pilots[" in pins["drill.right"] and "12mm deep, 5 x" in pins["drill.right"]

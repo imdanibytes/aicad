@@ -50,7 +50,7 @@ from aicad import skills as _skills
 from aicad.colour import check_colours
 from aicad import verdicts
 from aicad.guides import matching, pointers
-from aicad.kernel import overlaps
+from aicad.kernel import overlaps, thread_engagement
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
@@ -503,11 +503,11 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     try:
         with span("build.checks"):
             naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
-            pairs, flat = [], []
+            overlap_checks, mates, flat = [], [], []
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
-                                store=store, level=level, above=above, pairs=pairs, flat=flat,
-                                fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **naming)
-            diagnostics = overlaps.measured_by_checks(diagnostics, pairs)  # those pairs are the checks' to report
+                                store=store, level=level, above=above, overlap_checks=overlap_checks, mates=mates,
+                                flat=flat, fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **naming)
+            diagnostics = thread_engagement.measured_by_mates(overlaps.measured_by_checks(built, diagnostics, overlap_checks), mates)
             for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
                 diagnostics = after(diagnostics, flat)
     except Exception as err:

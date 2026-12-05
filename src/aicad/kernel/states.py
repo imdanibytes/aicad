@@ -18,7 +18,7 @@ screws, with the spoilboard off") and verifies each, the earlier ones already of
   bore's far end where its part stands across the line past it, GitHub #68: a bolt in a manifold's clearance hole), the
   guide no obstacle along its own line ("car off ... along +x 128mm, clear of rail") where it is the same all
   along it (a rail, a screw, a rod, or the carriage, nut or bearing on one); a made screw's `Thread` in a coaxial
-  tapped hole of its thread is unscrewed along its axis, the nut no obstacle (`_threaded`); a part a slide bore joins it to stays
+  tapped hole of its thread (a thread relation, `related.screwed`) is unscrewed along its axis, the nut no obstacle; a part a slide bore joins it to stays
   an obstacle (the bore may be blind). Belts are left out of every sweep, as cables are;
 - **parts held to it only by `joint()`** (jointed to one of its units and touching nothing else that remains: the
   cutter in the spindle's collet) come off with it, named, as do the clips on it. Cables are left out of the sweep
@@ -38,8 +38,15 @@ against it (`_facing`: a plane by its normal, a cylinder or an extrusion along t
 between those two sets is how far it moves before anything can meet (conservative advancement,
 `BRepExtrema_DistShapeShape`). Where they touch (a part sliding along a face), it steps `STEP` and cuts
 (`BRepAlgoAPI_Common`): an overlap growing past `access.BLOCK` blocks. A collision shallower than `STEP` along the
-motion between two bodies both thinner than `STEP` there could be missed (the record says so). A body overlapping an
-obstacle as placed is judged by the growth of that overlap (an interference is `no_interference`'s to fail).
+motion between two bodies both thinner than `STEP` there could be missed (the record says so). GitHub #75 (relations
+spec §5.4): a body overlapping an obstacle as placed, by more than `BLOCK`, is blocked by it at once (a spring drawn
+into its retainer does not leave up through it), unless what the two are to each other explains that overlap
+(`relation_ways.StartOverlap`): a relation's zone holds it (a thread in its tapped hole, a press fit's band: `kernel.overlaps`'
+zones, the lint's own), or its kind explains the whole (a seal, a kit's), or the lint leaves the pair to its own
+checks (an O-ring in its gland, gears in mesh), or an `allow("parts-overlap", ...)` or a `no_interference(...,
+allow=)` accepts it, or the sweep's way draws the two apart (moved along it by the overlap's own depth that way,
+nothing is left: a cutter lifted out of the spoilboard it stands 1mm into). Only such a pair is judged by the growth
+of its overlap as placed.
 GitHub #69: a pair whose facing faces the mesh tier proves more than `TOUCH` apart over the whole pull
 (`_pulled_apart`, `measure.pulled`) is clear without a walk, as the walk would find; and a build order keeps each
 pair's walk (`_sweep`'s `walks`), so its later steps, re-plans and verification go on from it.
@@ -69,11 +76,15 @@ from aicad.kernel.nondestructive import nd_common
 from aicad.checks import FAIL
 from aicad.core.graph import ModelError
 from aicad.core.part_fields import optional
+from aicad.core.relations import below
 from aicad.core.units import Quantity
 from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
 from aicad.kernel.boxes import bnd_meeting
-from aicad.kernel.envelope import _envelope, _threaded
+from aicad.kernel.envelope import _envelope
+from aicad.kernel.related import screwed
+from aicad.kernel.relation_ways import add_way, among, free_ways, kept as _kept, lifts as _lifts, placed_key as _placed_key
+from aicad.kernel.relation_ways import related, slides_of, start_overlap, touch_of
 from aicad.kernel.settle import settled
 from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal, volume_props
@@ -118,6 +129,8 @@ class _Body:
     box: Bnd_Box
     base: object = None  # GitHub #69: the shape `shape` is a translation or turn of (`trsf`), as the unit keeps it
     trsf: object = None  # a `gp_Trsf`, None: `shape` is `base` (or `base` is None: `shape` itself)
+    start: object = None  # GitHub #75: the scene's `relation_ways.StartOverlap` (what explains an overlap as it
+    # stands), else None
 
     def __post_init__(self):
         self._faces: dict = {}
@@ -312,6 +325,11 @@ class _Travel:
         if swept.IsOut(other.box):
             self._finish()
             return
+        reader = mover.start or other.start
+        if reader is not None and reader.blocks(mover, other, d):  # GitHub #75: overlapping as it stands, unexplained
+            self.result = 0.0
+            self._finish()
+            return
         self.front, self.back = mover.facing(d, 1), other.facing(d, -1)
         if not self.front or not self.back:
             self._finish()
@@ -477,7 +495,7 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
 def _riding(every: dict, gone: frozenset, left: frozenset) -> set:
     """The units' keys (`every`: `units`) that ride on those in `gone` (`Assembly.ride`: an O-ring in its piston's
     groove), not in `left`: each a rider's own unit or one below a rider that is a sub-assembly."""
-    from aicad.core.part import _below_of, riders_on
+    from aicad.core.part import riders_on
 
     riders = riders_on(tuple(every[k].part for k in gone if k in every))
     if not riders:
@@ -486,7 +504,7 @@ def _riding(every: dict, gone: frozenset, left: frozenset) -> set:
     for key, unit in every.items():
         if key in gone or key in left:
             continue
-        if any(unit.part is r or _below_of(r, unit.part) for r in riders):
+        if any(unit.part is r or below(r, unit.part) for r in riders):
             out.add(key)
     return out
 
@@ -563,6 +581,7 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
     slide's own axis)."""
     out = []
     ms = sorted(k for k in movers if k in g.kids)
+    lifts = {m for m in ms if _lifts(g, m)}  # W1: what lifts off by a relation rides no bore it merely sits in
     rs, boxes, arrays = g.sorted_boxes()
     for mi, ri in bnd_meeting([g.boxes[m] for m in ms], boxes, arrays):  # M6c: the pairs not IsOut
         m, r = ms[mi], rs[ri]
@@ -572,7 +591,7 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
         kind = _guide_kind(a.part, b.part)
         if kind is not None:
             link = g.link(m, r)
-            if not (g.joined(m, r) or link.contacts or link.touch is not None or link.slides):
+            if not (g.joined(m, r) or link.contacts or touch_of(g, m, r) is not None or slides_of(g, m, r)):
                 continue
             axis = _line(b, kind)
             if abs(_dot(axis, _line(a, kind))) < PARALLEL:  # turned across its guide: it rides nothing
@@ -583,11 +602,13 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
         if axis is not None:  # a gear slides out of mesh along its axis, turning (the reducer)
             out.append(MoverGuide(m, r, axis, "mesh"))
             continue
-        axis = _threaded(a, b)
-        if axis is not None:  # a made screw in the tapped hole of its thread: it unscrews along its axis
-            out.append(MoverGuide(m, r, axis, "thread"))
+        thread = screwed(node, a, b)
+        if thread is not None:  # a made screw in the tapped hole of its thread (a relation): it unscrews along its axis
+            out.append(MoverGuide(m, r, thread[0], "thread"))
             continue
-        for slid in g.link(m, r).slides:
+        if m in lifts and not related(g, m, r):
+            continue
+        for slid in slides_of(g, m, r):
             out.append(MoverGuide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part),
                                   (tuple(slid.point), float(slid.length))))
             break
@@ -760,7 +781,7 @@ def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
         shape = _envelope(unit, shape)
         placed = shape if trsf is None else shape.Moved(TopLoc_Location(trsf))
         out.append(_Body(unit_key(node, unit), unit, placed, box if trsf is None else box.Transformed(trsf), shape,
-                         trsf))
+                         trsf, start_overlap(node)))
     if decl.desk:
         for unit, shape, box, _ in _desk(node, _feet(node)):
             out.append(_Body(None, unit, shape, box))
@@ -770,22 +791,20 @@ def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
 def _candidates(node, g, movers: frozenset, remaining: list, screws: list, declared, guided=None) -> list:
     """The directions a part is tried along, in turn (world unit vectors, each once): `declared` alone, else away from
     what each fastening screw holds it to, away from each contact's other face, then the six axes of the checking
-    node. F1: `guided` (its `MoverGuide`s), each guide's axis both ways only."""
+    node. F1: `guided` (its `MoverGuide`s), each guide's axis both ways only. W1 (#76.1): the ways its relations leave
+    it free first (`free_ways`), guided or not."""
     if declared is not None:
         return [declared]
-    found = []
-    if guided:
-        for gd in guided:
-            for v in (gd.axis, tuple(-c for c in gd.axis)):
-                if not any(_dot(v, w) > 1 - 1e-9 for w in found):
-                    found.append(v)
-        return found
+    found = free_ways(g, movers, remaining)
 
     def add(v):
-        n = math.sqrt(_dot(v, v))
-        v = tuple(c / n for c in v)
-        if not any(_dot(v, w) > 1 - 1e-9 for w in found):
-            found.append(v)
+        add_way(found, v)
+
+    if guided:
+        for gd in guided:
+            add(gd.axis)
+            add(tuple(-c for c in gd.axis))
+        return found
 
     for s in screws:
         add(tuple(-c for c in s.axis) if s.a in movers else s.axis)
@@ -812,7 +831,9 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
                 add(tuple(-c for c in axis))
         for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
             # GitHub #73: a part on one side of a shaft it is held round (a split collet in a tilted valve's groove),
-            # out from the shaft's axis through its own middle (`RADIAL`): no other way read finds that one
+            # out from the shaft's axis through its own middle (`RADIAL`): no other way read finds that one. The
+            # graph's own reading of the rod in its bore, not `touch_of`'s: a pair related only as `rests` has no
+            # round there, but a wrong `along` still falls back to this, after its free ways (first in `found`)
             touch = g.link(ms[mi], rs[ri]).touch
             if touch is not None and touch.axis is not None:
                 lo, hi = g.boxes[ms[mi]].CornerMin(), g.boxes[ms[mi]].CornerMax()
@@ -900,17 +921,6 @@ def _walk(mover: _Body, other: _Body, d, length: float, walks: dict | None) -> "
     return found
 
 
-def _kept(body: _Body) -> bool:
-    return body.unit is not None and not isinstance(body.unit, str) and body.base is not None
-
-
-def _placed_key(body: _Body) -> tuple:
-    """A body's unit, its shape as the unit keeps it and where it stands (`trsf`'s values): two bodies with the same
-    are the same solid in the same place. The ids stay good while a walk keeping the body is kept."""
-    trsf = None if body.trsf is None else tuple(body.trsf.Value(i, j) for i in range(1, 4) for j in range(1, 5))
-    return id(body.unit), id(body.base), trsf
-
-
 def _first(walks: list, d):
     """`_sweep`'s rounds over `walks` (`(mover, other, _Travel)`, in order, along `d`). A kept walk may have gone
     past `reach` in an earlier sweep: what it met there waits for the round that reaches it, as a fresh walk's would."""
@@ -959,7 +969,8 @@ def _moved(body: _Body, d, t: float) -> _Body:
     move = _shift(d, t)
     base = body.shape if body.base is None else body.base
     trsf = move if body.base is None or body.trsf is None else move.Multiplied(body.trsf)
-    return _Body(body.key, body.unit, body.shape.Moved(TopLoc_Location(move)), body.box.Transformed(move), base, trsf)
+    return _Body(body.key, body.unit, body.shape.Moved(TopLoc_Location(move)), body.box.Transformed(move), base, trsf,
+                 body.start)
 
 
 def _two_legs(mine: list, others: list, tried: list, ways: list):
@@ -1152,6 +1163,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
             world = None if way is None else _turn(way, node.placement)
             ride = guides(node, g, gone, left)
             ways = _candidates(node, g, gone, remaining, screws, world, guided=ride)
+            frees = free_ways(g, gone, remaining)
             plans = []
             for d in ways:
                 # F1: along a guide it rides, until clear of the guide's end, the guide no obstacle along its line
@@ -1159,8 +1171,8 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
                 length = _slide_length(mine, others, ride, d)
                 free = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL and gd.through}  # a bore stays
                 plans.append((d, length, [b for b in others if b.key not in free], _names(along)))
-            if ride and world is None:  # the nearer clear end first: the shorter slide
-                plans.sort(key=lambda p: p[1])
+            if ride and world is None:  # the ways its relations leave it free first, then the shorter slide
+                plans.sort(key=lambda p: (not among(p[0], frees), p[1]))
             here = []
             for d, length, past, along in plans:
                 hit = _sweep(mine, past, d, length, walks)
@@ -1310,21 +1322,12 @@ def _removable(node, key, decl) -> object | None:
     for cand in reversed(chain):
         if decl and _holds_target(cand, decl):
             continue
-        if any(u is not None and _within(u.part, cand) for u in needed):
+        if any(u is not None and (u.part is cand or below(cand, u.part)) for u in needed):
             continue
         pattern = getattr(cand, "_pattern", None)
         if cand.owner is node.part or (not export_gap(node.part, cand) and pattern is None):
             return cand
     return None
-
-
-def _within(part, owner) -> bool:
-    """`part` is `owner` or below it."""
-    while part is not None:
-        if part is owner:
-            return True
-        part = part.owner
-    return False
 
 
 def blockers(node, decl, profile, left=None) -> list | None:

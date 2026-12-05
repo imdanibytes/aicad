@@ -18,6 +18,7 @@ from aicad import (
     build_order,
     deg,
     mm,
+    relate,
 )
 from aicad.kernel.build_order import orders_of
 from aicad.kits import mech
@@ -109,6 +110,17 @@ class Valve(Assembly):
 
     def checks(self):
         yield build_order(self)
+
+
+class RelatedValve(Valve):
+    """The set with each collet related to its stem (W1, #76.1): it rests on it, settled in along the radius, so it
+    lifts off outwards, whatever its length."""
+
+    def build(self):
+        super().build()
+        s, c = math.sin(math.radians(self.tilt)), math.cos(math.radians(self.tilt))
+        for collet, side in zip(self.collets, (1.0, -1.0)):  # collets[0] on the set's +y side, collets[1] on its -y
+            relate(collet, self.stem, "rests", along=(0.0, -side * c, -side * s))
 
 
 def _order(cls):

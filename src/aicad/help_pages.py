@@ -496,6 +496,11 @@ _CORE_TOPICS = (
      "any standard screw, bolt, nut or washer: aicad.fastener's standards, designations, Screw, Nut and Washer",
      ("the fastener generator: every standard screw, bolt, nut and washer aicad makes from its table, the "
       "designations it reads and the parts (the text of aicad help fasteners)")),
+    ("relations", "aicad.relations_help:relations_text",
+     "what two parts are to each other: relate(), rests(), the kinds, found threads and bearings, their readers",
+     ("relations between parts: relate(a, b, kind, fit=, along=), joint/attach kind=, rests(), the kinds (the core's "
+      "and the kits'), the threads and bearings the build finds, and the readers: parts-overlap zones, "
+      "thread-engagement, screw_fits, fits_ok, the build order, nested linkages (the text of aicad help relations)")),
     ("addressing", "aicad.help_pages:addressing_text",
      "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused",
      "how faces, patterns, points and frames are named and when each is refused (the text of aicad help addressing)"),
@@ -567,6 +572,7 @@ Its sections (each handler module's docstring is the contract; a name has one ow
   properties, models, materials, material_values   aicad.materials: Property, Model, Material, Values
   traits=(Trait(...),)        part traits and the capabilities the core reads them by (aicad help traits)
   rows, rank, kinds           catalogue rows ("module:ITEMS"), their rank, new row kinds
+  relation_kinds=(RelationKind(...),)   relation kinds relate() takes beyond the core's (aicad help relations)
   facets, solvers, ...        analyses (aicad help analyses)
 Keep the declaration light (no OCP, no aicad.kernel); name the heavy modules by string.
 

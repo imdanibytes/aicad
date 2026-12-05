@@ -42,10 +42,12 @@ class Exported:
     (`self.x.travel`). Its direction is in the axes of the assembly holding its part (`frame`), wherever it is
     checked from: the kernel applies that assembly's placement to its `Shift`s. `port_name` is the name every refusal
     exports it under (`core.part.export_name`): a Slide's travel, a Swing's swing, a Follower's follower, a Train's
-    drive."""
+    drive. `nests`: whether its parts may sit at any depth below its `frame` (a `Linkage`'s, a `CamDrive`'s: relations
+    spec §5.5), not only as its direct children."""
 
     motion_kind = "motion"
     port_name = "motion"
+    nests = False
 
     @property
     def frame(self):

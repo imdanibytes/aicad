@@ -52,6 +52,8 @@ from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.hole.kernel import hole_edge as _hole_edge
 from aicad.kernel import overlaps as _overlaps
+from aicad.kernel import rests as _rests
+from aicad.kernel import thread_engagement as _engagement
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import (centroid, solids_of,
                                volume_props)
@@ -91,7 +93,8 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
                                    ("internal-voids", _internal_voids), ("unused-ports", _unused_ports),
                                    ("evaluation-notes", _evaluation_notes), ("load-path", _nut_flange_loads),
                                    *((code, run, profile) for code, (run, _) in tree_lints().items()),
-                                   ("parts-overlap", _overlaps.lint)):
+                                   ("parts-overlap", _overlaps.lint), ("thread-engagement", _engagement.lint),
+                                   ("rests-on-edge", _rests.lint)):
         with span(f"lint.{name}"):
             diags += tree_lint(built, *args)
     return diags
@@ -138,6 +141,7 @@ def implemented() -> dict[str, tuple[str, ...] | None]:
         "load-across-layers": tuple(kind for kind, p in every.items() if p.extruded),
         "opening-too-small": None, "load-unsupported": None, "load-unstated": None, "internal-void": None,
         "load-path": None, **{code: kinds for code, (_, kinds) in tree_lints().items()}, "parts-overlap": None,
+        "thread-engagement": None, "rests-on-edge": None,
     }
 
 

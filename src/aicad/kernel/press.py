@@ -103,7 +103,7 @@ def pressed(mine: list, others: list, tried: list, plans: list):
             down = _moved(o, way, press)
             start = origin if _dot(way, a) < 0 else tuple(p + press * c for p, c in zip(origin, a))
             shape = _tube(start, a, inner, outer, length - press)
-            short = _Body(spring.key, spring.unit, shape, _box(shape))
+            short = _Body(spring.key, spring.unit, shape, _box(shape), start=spring.start)
             held = Press(o.key, spring.key, tuple(float(c) for c in way), float(press))
             again = []
             for d, run, past, _ in plans:

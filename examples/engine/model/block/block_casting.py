@@ -321,7 +321,7 @@ class BlockCasting(Part):
         self.sump_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=sump_taps_at_o).through(sump_taps_at_f)
         # the oil pressure switch's port, into the gallery
         self.switch_at = Datum.frame(at=(SWITCH_X * mm, SWITCH_FACE * mm, GALLERY_Z * mm), normal="-y")
-        self.switch_port = Holes(hole.tapped(thread.metric(SWITCH_THREAD), thread_length=8 * mm), depth=14 * mm).through(
+        self.switch_port = Holes(hole.tapped(thread.metric(SWITCH_THREAD), thread_length=10 * mm), depth=14 * mm).through(
             self.switch_at)  # into the gallery, no further
         # the head's dowels
         self.dowel_holes = Holes(hole.dowel("ISO 2338 10 m6"), depth=DOWEL_HOLE * mm,

@@ -1,7 +1,7 @@
 """The `parts-overlap` lint (`kernel.overlaps`): two parts that share volume as built, made or bought, on every
 process; touching is fine; a Tool, a cable, a belt on its own wraps, two toothed parts and a part seated inside its
-holder (`seats_inside`) are left out; an allow on the child holding either accepts it, one on a child `with_=` the
-other only that pair."""
+holder (a found `collet` relation) are left out; an allow on the child holding either accepts it, one on a child
+`with_=` the other only that pair."""
 from aicad import Assembly, Box, Part, build, mm
 from aicad.kits.cnc import EndMill, Spindle, collet
 from aicad.profile import Profile
@@ -93,7 +93,8 @@ def test_the_path_is_the_nearest_assembly_holding_both():
 
 
 def test_a_cutter_in_its_spindles_collet_is_seated_inside_it():
-    """Spindle.seats_inside: the cutter jointed at the nut has its shank in the nose (570mm³ on the router)."""
+    """A cutter jointed at a Spindle's nut is held in its collet (the cnc kit's found `collet` relation): its shank in
+    the nose (570mm³ on the router) is explained."""
     from aicad import joint
 
     class Head(Assembly):

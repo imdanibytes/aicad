@@ -83,6 +83,8 @@ def test_fit_texts():
     assert fit_text(20, "k6") == "⌀20 k6 (+0.015/+0.002)"
     assert fit_text(25, "JS7") == "⌀25 JS7 (+0.0105/-0.0105)"
     assert fit_text(12.5, "H7") == "⌀12.5 H7 (+0.018/0)"
+    assert fit_text(50, "h4") == "⌀50 h4 (0/-0.007)"  # IT4: a ground crank journal's (the engine's mains)
+    assert fit_text(54, "H4") == "⌀54 H4 (+0.008/0)"
 
 
 @pytest.mark.parametrize("fit,d,why", [

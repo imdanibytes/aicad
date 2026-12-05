@@ -273,7 +273,7 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              # W3 fix batch 15: electrics_ok's driver-current flags the driver's port
                              "driver-current",
                              # hole-edge flags its Holes feature; parts-overlap its two parts
-                             "hole-edge", "parts-overlap",
+                             "hole-edge", "parts-overlap", "thread-engagement", "rests-on-edge",
                              # findings and allows round two: cut-second-wall flags its hole's instance
                              "cut-second-wall",
                              # the mech kit's Kit(scopable=): the belt checks flag their belt

@@ -70,9 +70,6 @@ class Intake(Assembly):
         self.rail_bolts = [Screw("ISO 4017 M6", length=RAIL_BOLT * mm).at(x * mm, (ry + POST_DY) * mm,
                                                                            (rz - LUG_DROP) * mm, axis="-z")
                            for x in POST_X]
-        for bolt in (*self.bolts, *self.throttle_bolts, *self.rail_bolts):
-            self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in its tapped hole (the "
-                       "tap drill's bore): its engagement is screw_fits'")
         for ring in (self.throttle_ring, *self.lower_rings, *self.upper_rings):
             self.allow("parts-overlap", on=ring, reason="an O-ring drawn squeezed: it overlaps both faces it seals")
         self.port("air_inlet", self.throttle.inlet)

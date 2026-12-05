@@ -1,22 +1,26 @@
-"""Joints, attaches, drills and mates between parts (`aicad.joint`, `attach`, `drill`, `mate`) and the allow
-flags they are covered by. Split out of `aicad.core.part`, which still serves these names (its module `__getattr__`).
+"""Joints, attaches, drills, mates and relations between parts (`aicad.joint`, `attach`, `drill`, `mate`,
+`relate`) and the allow flags they are covered by. Split out of `aicad.core.part`, which still serves these names
+(its module `__getattr__`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
 from dataclasses import dataclass
 
 from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
+from aicad.core.directions import direction
 from aicad.core.features import Holes
 from aicad.core.graph import (
     MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance, ModelError, Ref,
     reserved_name_error,
 )
 from aicad.core.part import (
-    Assembly, DuplicateNameError, Joint, Part, PartPattern, Port, _below_of, _recording, _what, export_target,
-    moved_child, port_origin,
+    Assembly, DuplicateNameError, Joint, Part, PartPattern, Port, _recording, _what, export_target, moved_child,
+    port_origin,
 )
 from aicad.core.part_class import _KIND_NOUN, PATTERN_OFFSET, Facing, FlagSets, _origin_port, relative_name
 from aicad.core.hole_base import HoleSpecBase
+from aicad.core.placement import axis_frame
+from aicad.core.relations import Relation, below, check_relation, end_part
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.core.xyz import PartPoint
 from aicad.errors import caller_source
@@ -211,13 +215,19 @@ def _joint_end(part: "Part", value: object, end: str, how: str, source: str | No
                      code="bad-joint", source=source)
 
 
-def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source: str | None, point=None) -> None:
+def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source: str | None, point=None,
+           kind: str | None = None, fit: object = None) -> None:
     """Record a joint made by `how` (`"joint()"`, `"attach()"` or `"mate()"`) at `source`; `point` (attach's `at=`)
-    the anchor's point in its part's own axes."""
+    the anchor's point in its part's own axes; `kind` and `fit` the relation it is too (W1), else None."""
     verb = how.removesuffix("()")
     part = _recording.get()
     if part is None:
         raise ModelError(f"{how} can only be called inside build()", code="bad-joint", source=source)
+    if kind is not None or fit is not None:
+        if kind is None:
+            raise ModelError(f"{how} fit= is a relation's: give its kind= too (kind=\"press\", fit=\"H7/p6\")",
+                             path=part.path, code="bad-relation", source=source)
+        check_relation(kind, fit, None, False, how=how, path=part.path, source=source)
     anchor = _joint_end(part, anchor, "anchor", how, source)
     moving = _joint_end(part, moving, "moving", how, source)
 
@@ -296,9 +306,11 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
         raise ModelError(f"{how} of two hole patterns puts the holes on the holes, so it takes no at=; drop it",
                          path=part.path, code="bad-joint", source=source)
     got = Joint(anchor, moving, offset, 0.0 if turn is None else require(turn, "angle", f"{verb} turn", source).value,
-                flip)
+                flip, kind=kind, fit=fit)
     object.__setattr__(got, "_source", source)
     object.__setattr__(got, "_how", how)
+    if kind is not None:
+        _check_pair(part, got.relation, how, source)
     # A pattern joint without `turn=` takes its one candidate turn, or is
     # `ambiguous-joint` (spec §3.6): evaluation needs to know it was not given.
     object.__setattr__(got, "_turn_given", turn is not None)
@@ -307,7 +319,7 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
 
 
 def joint(anchor: object, moving: object, offset: tuple = (0 * mm, 0 * mm, 0 * mm), turn: Quantity | None = None,
-          flip: bool = False) -> None:
+          flip: bool = False, *, kind: str | None = None, fit: object = None) -> None:
     """Inside an assembly's `build()` (or a deprecated `Part` with
     children): place the child that owns port `moving` so its frame lands
     on `anchor`'s frame (spec §3.6). By default the frames face each other:
@@ -326,12 +338,16 @@ def joint(anchor: object, moving: object, offset: tuple = (0 * mm, 0 * mm, 0 * m
     anchor's, within 1e-3 mm, at `offset` = (0, 0, gap) only (an in-plane
     offset is `bad-joint`). Without `turn=`, a pattern that fits at one
     turn takes it, and one that fits at several is `ambiguous-joint`
-    (`turn` omitted means 0deg for any other joint)."""
-    _joint(anchor, moving, offset, turn, flip, "joint()", caller_source())
+    (`turn` omitted means 0deg for any other joint).
+
+    `kind=` makes the joint a relation too (W1, `aicad help relate`): what the two parts are to each other
+    (`"press"`, `"thread"`, `"turns"`, ...), with its `fit=` where the kind takes one; refused as `relate()` refuses
+    (`bad-relation`)."""
+    _joint(anchor, moving, offset, turn, flip, "joint()", caller_source(), kind=kind, fit=fit)
 
 
 def attach(moving: object, *, to: object, at: object = None, gap: Quantity = 0 * mm, turn: Quantity | None = None,
-           flush: bool = False) -> None:
+           flush: bool = False, kind: str | None = None, fit: object = None) -> None:
     """One step of an assembly's `build()` (step-by-step spec §2 B): put the child that owns `moving` against `to`,
     face to face as `joint()`'s frames (`flush=True`: the two faces coincide instead, the part on the inside, a
     peg flush with the board it is in), its port's origin at `at`, a point in the axes of the part `to` belongs to
@@ -344,7 +360,8 @@ def attach(moving: object, *, to: object, at: object = None, gap: Quantity = 0 *
         attach(self.rail.facing("-z"), to=self.base.facing("+z"), at=xyz(x=-120*mm, y=0*mm))  # no ports declared
 
     `to=` a child's `facing()` with no `at=` of its own takes the face under this `at`. It is a joint, recorded and
-    checked as one; two hole-pattern ports take no `at=` (the holes line up)."""
+    checked as one; two hole-pattern ports take no `at=` (the holes line up). `kind=` and `fit=` make it a relation
+    too, as `joint()`'s (`attach(self.cover.foot, to=self.base.top, kind="rests")`)."""
     source = caller_source()
     if at is not None and not isinstance(at, PartPoint):
         raise ModelError(f"attach() at= is a point in the axes of the part it attaches to, xyz(x=..., y=...), got "
@@ -354,7 +371,234 @@ def attach(moving: object, *, to: object, at: object = None, gap: Quantity = 0 *
     if at is not None and isinstance(to, Port) and isinstance(to.ref, Facing) and to.ref.at is None:
         facing = dataclasses.replace(to.ref, at=at)  # `to=self.base.facing("+z")`: its outermost face under `at`
         to = Port(to.owner, str(facing), facing, kind="face")
-    _joint(to, moving, (0 * mm, 0 * mm, gap), turn, flush, "attach()", source, point=at)
+    _joint(to, moving, (0 * mm, 0 * mm, gap), turn, flush, "attach()", source, point=at, kind=kind, fit=fit)
+
+
+def _relation_end(assembly: "Part", end: object, how: str, source: str | None) -> tuple:
+    """`(end, its part)` for one end of a relation: a part (a pattern instance among them) or a part port's export;
+    a feature of a part, one instance of a pattern feature, a face ref, or a port (followed down to the part it is
+    declared on). Refused (`bad-relation`) otherwise, and where the part is not below `assembly`."""
+    end = export_target(end)
+    if isinstance(end, Port) and end.kind == "motion":
+        raise ModelError(f"{how} takes a part, a feature, a face or a port of one; {end} exports a motion",
+                         path=assembly.path, code="bad-relation", source=source)
+    if isinstance(end, PartPattern):
+        raise ModelError(f"{how} takes one part; {end.path} is a part pattern: relate each instance ({end.name}[i])",
+                         path=assembly.path, code="bad-relation", source=source)
+    if not isinstance(end, (Part, Port, FeatureInstance, Ref, Feature)):
+        raise ModelError(f"{how} relates parts, features (self.block.taps), one hole of a pattern "
+                         f"(self.block.taps[2]), faces or ports, got {_what(end)}{_param_note(assembly, end)}",
+                         path=assembly.path, code="bad-relation", source=source)
+    part = end_part(end)
+    if part is None or not below(assembly, part):
+        what = f"is on {part.path}, which is" if part is not None else "is"
+        raise ModelError(f"{how} relates parts below {assembly.path} (at any depth); {end} "
+                         f"{what} not one", path=assembly.path, code="bad-relation", source=source)
+    return end, part
+
+
+def _same_end(x: object, y: object) -> bool:
+    """Whether two relation ends name the same thing: one object, one instance of one feature, one face of one node."""
+    if isinstance(x, Ref) and isinstance(y, Ref):
+        return (x.node, x.role, x.key, x.index) == (y.node, y.role, y.key, y.index)
+    return x is y or (type(x) is type(y) and not isinstance(x, (Part, Feature)) and x == y)
+
+
+def _check_pair(assembly: "Part", new: Relation, how: str, source: str | None) -> None:
+    """Refuse (`bad-relation`) a relation whose parts `assembly` already related by another kind, or the same ends
+    by the same kind (a duplicate). One part pair may hold several relations of one kind at different ends (a shaft
+    turning in two bores)."""
+    ends = (new.a, new.b)
+    mine = (end_part(new.a), end_part(new.b))
+    for old in [*_joint_relations(assembly), *assembly._relations]:
+        parts = (end_part(old.a), end_part(old.b))
+        if {id(p) for p in parts} != {id(p) for p in mine}:
+            continue
+        if old.kind != new.kind:
+            raise ModelError(f"{how} relates {mine[0].path} and {mine[1].path} as {new.kind}; they are already "
+                             f"related as {old.kind} ({old._how} at {old._source}): a pair has one kind",
+                             path=assembly.path, code="bad-relation", source=source)
+        if any(_same_end(old.a, x) and _same_end(old.b, y) for x, y in (ends, ends[::-1])):
+            raise ModelError(f"{how} relates {new.a} and {new.b} as {new.kind} again "
+                             f"({old._how} at {old._source}): relate a pair once", path=assembly.path,
+                             code="bad-relation", source=source)
+
+
+def _joint_relations(assembly: "Part") -> list:
+    return [j.relation for j in assembly._joints if j.kind is not None]
+
+
+def relate(a: object, b: object, kind: str, *, fit: object = None, along: object = None, play: object = None,
+           keep: bool = False) -> None:
+    """One step of an assembly's `build()` (W1, relations spec §3): record what `a` and `b` are to each other, for
+    every check that reads it, where they are placed by `.at()` or by their own sub-assemblies:
+
+        relate(self.stud.thread, self.block.taps[2], "thread")       # a stud end in one tapped hole of four
+        relate(self.pin, self.lever.bore, "press", fit="H7/p6")       # a dowel pressed into its bore
+        relate(self.head.cover, self.head.body.top, "rests")          # at any depth below this assembly
+        relate(self.collet, self.stem, "rests", along="-y")           # it settled along -y: it lifts off along +y
+
+    `a` and `b` are its ends: a part (a pattern instance, a part exported up to here), a feature of one
+    (`self.block.taps`, a `Thread`), one instance of a pattern feature (`self.block.taps[2]`), a face ref, or a port;
+    each on a part at any depth below this assembly (`aicad.core.relations.below`), the two on different parts.
+    `kind` a registered kind (`aicad.core.relations.KINDS`: "rests", "turns", "slides", "press", "thread", "seal",
+    "bonded", and any a kit adds); `fit` an ISO 286 class pair ("H7/p6"), a clearance or interference (a length), or a
+    reader's name ("bearing"), on a kind that takes one (not "rests", "seal", "bonded"); `along` the way `a` settled
+    onto `b` (`"-z"`, or an `(x, y, z)`, in this assembly's axes), on a kind that lifts off ("rests"): a build order
+    takes `a` off against it first, and `b` along it. `play=` and `keep=` are
+    reserved for the working-contact checks and refused until they read them. A joint can carry a relation itself:
+    `joint(..., kind="press", fit="H7/p6")`. The relations an assembly recorded are its `Part.relations`.
+
+    Refused (`bad-relation`): outside an assembly's build(); an unknown kind (naming the registered ones); an end that
+    is no part, feature, face or port, or not below the assembly; both ends on one part; a fit on a kind that takes
+    none; `along=` on a kind that does not lift off, or not a direction; `play=`, `keep=`; a pair already related as
+    another kind, or the same ends related twice."""
+    source = caller_source()
+    assembly = _recording.get()
+    if not isinstance(assembly, Assembly):
+        raise ModelError("relate() is a step of an Assembly's build(), relating two of its parts: relate(self.pin, "
+                         "self.lever.bore, \"press\")", path=None if assembly is None else assembly.path,
+                         code="bad-relation", source=source)
+    check_relation(kind, fit, play, keep, how="relate()", path=assembly.path, source=source, along=along)
+    if along is not None:
+        try:
+            along = direction(along, "relate() along=", source)
+        except ModelError as err:
+            raise ModelError(err.message, path=assembly.path, code="bad-relation", source=source) from None
+    a, part_a = _relation_end(assembly, a, "relate()", source)
+    b, part_b = _relation_end(assembly, b, "relate()", source)
+    if part_a is part_b:
+        raise ModelError(f"relate() relates two parts; both ends are on {part_a.path}", path=assembly.path,
+                         code="bad-relation", source=source)
+    got = Relation(kind, a, b, fit=fit, along=along)
+    object.__setattr__(got, "_source", source)
+    _check_pair(assembly, got, "relate()", source)
+    assembly._relations.append(got)
+
+
+@dataclass(eq=False)
+class Rest:
+    """One `rests()` step (W1, relations spec §5.6): `part`, a direct child placed by `.at()` at its start, moved
+    along the unit `along` (the assembly's axes) up to `travel` mm until it touches its supports, `groups` (one group
+    of ends for a plain rest, two for a rocker: each a tuple of face refs, features or parts); with `tilt` (a unit
+    axis through its origin, in its own axes) it also turns about that axis until it touches both groups.
+    `relations` the `rests` relation of each support part, in order. Solved by `kernel.rests.rest_step` when the assembly is evaluated; `_source` its line."""
+
+    part: Part
+    groups: tuple
+    along: tuple
+    tilt: tuple | None
+    travel: float
+    relations: tuple
+    _source: str | None = None
+
+    @property
+    def path(self) -> str:
+        return f"{self.part.path} (rests())"
+
+    def __str__(self) -> str:
+        return self.path
+
+
+def _rest_axis(value: object, what: str, assembly: "Part", source: str | None) -> tuple:
+    """A unit direction from an axis name (`"+x"` ... `"-z"`) or a direction `(x, y, z)`, else `bad-relation`."""
+    try:
+        return axis_frame(value, source)[2]
+    except ModelError:
+        raise ModelError(f"rests() {what}= is an axis, '+x' ... '-z', or a direction (x, y, z), got "
+                         f"{value_text(value)}", path=assembly.path, code="bad-relation", source=source) from None
+
+
+def rests(part: object, on: object, along: object = "-z", *, tilt: object = None,
+          travel: Quantity = 50 * mm) -> None:
+    """One step of an assembly's `build()` (W1, relations spec §5.6, #81): a pose from contact. `part`, a direct
+    child placed with `.at()` at a start clear of its supports, moves along `along` (an axis name, `"+x"` ...
+    `"-z"`, or a direction (x, y, z), in this assembly's axes) until it touches the faces `on`, and is placed there:
+
+        self.cover = Cover().at(0*mm, 0*mm, 30*mm)
+        rests(self.cover, on=[self.base.top])                                   # dropped onto the base's top
+        self.beam = Beam().at(0*mm, 0*mm, 40*mm)
+        rests(self.beam, on=[[self.left.top], [self.right.top]], tilt="+y")     # a rocker on two posts
+
+    `on` is a list of supports: face refs (`self.base.top`, `self.block.face("+z")`), features (all their faces) or
+    parts (all their faces), each of a part at any depth below this assembly, not of `part`. With `tilt=` (an axis
+    through `part`'s origin, in its own axes: a name or a direction) it is a rocker on two groups of supports,
+    `on=[[group 1], [group 2]]`: it moves and turns about `tilt` until it touches both. `travel` is how far it may
+    move before it must touch (`rests-no-contact` past it).
+
+    It records a `rests` relation (`aicad help relate`) between `part` and each support's part, its `along` the
+    direction it settled along (the build order lifts it off against it). Solved when the assembly is evaluated,
+    after its supports are placed (a part resting on a part that rests is solved after it; a cycle is
+    `bad-relation`): the least travel on the parts' meshes, then refined on the exact geometry to 1e-4mm, a rocker's
+    turn by the secant method on the two groups' travels. Contact only at a support face's edge (within 0.05mm) is
+    the warning `rests-on-edge`. Checks read the contact points: `rest_points(part)`, or `built.relations` (each
+    `rests` relation's `contacts`).
+
+    Refused (`bad-relation`): outside an assembly's build(); a part that is not a direct child placed by `.at()` (a
+    joint, `.on()`, a pattern instance), or rested twice; a support not below this assembly, or on `part`; a rocker
+    without two groups; `travel` not a positive length."""
+    source = caller_source()
+    assembly = _recording.get()
+    if not isinstance(assembly, Assembly):
+        raise ModelError("rests() is a step of an Assembly's build(), resting one of its parts on others: "
+                         "rests(self.cover, on=[self.base.top])", path=None if assembly is None else assembly.path,
+                         code="bad-relation", source=source)
+
+    def bad(message: str) -> ModelError:
+        return ModelError(f"rests() {message}", path=assembly.path, code="bad-relation", source=source)
+
+    if isinstance(part, PartPattern) or not isinstance(part, Part):
+        raise bad(f"rests one part, a direct child placed with .at(): got {_what(part)}")
+    if part.__dict__.get("_pattern") is not None:
+        raise bad(f"{part.path} is an instance of a part pattern, placed by the pattern; rest a part placed with its "
+                  f"own .at()")
+    if part._owner is not assembly:
+        raise bad(f"rests a direct child of {assembly.path}; {part.path} is not one")
+    placed = part.__dict__.get("_placed_by")
+    if placed is None or placed[0] != ".at()":
+        how = "nothing" if placed is None else f"{placed[0]} at {placed[1]}"
+        raise bad(f"{part.path} starts where .at() puts it, clear of its supports; it is placed by {how}")
+    if any(moved_child(assembly, j.moving) is part for j in assembly._joints):
+        raise bad(f"{part.path} is placed by a joint; a part rests or is jointed, not both")
+    earlier = next((r for r in assembly._rests if r.part is part), None)
+    if earlier is not None:
+        raise bad(f"rests {part.path} again (rests() at {earlier._source}): a part rests once")
+    if not isinstance(on, (list, tuple)) or not on:
+        raise bad(f"on= is a list of supports (face refs, features or parts), got {value_text(on)}")
+    nested = [isinstance(g, (list, tuple)) for g in on]
+    if tilt is not None:
+        if len(on) != 2 or not all(nested) or not all(on):
+            raise bad("tilt= makes a rocker on two groups of supports: on=[[group 1], [group 2]]")
+        groups = [list(g) for g in on]
+    else:
+        if any(nested):
+            raise bad("on= groups ([[...], [...]]) are a rocker's: give tilt=, the axis it turns about, or one flat "
+                      "list of supports")
+        groups = [list(on)]
+    along = _rest_axis(along, "along", assembly, source)
+    tilt = None if tilt is None else _rest_axis(tilt, "tilt", assembly, source)
+    travel = to_mm(travel, "rests travel", source)
+    if not travel > 0:
+        raise bad(f"travel= is how far it may move, a positive length, got {value_text(travel * mm)}")
+    out_groups, relations = [], {}
+    for group in groups:
+        ends = []
+        for end in group:
+            end = end.ref if isinstance(end, Port) and isinstance(end.ref, Ref) and end.kind == "face" else end
+            end, support = _relation_end(assembly, end, "rests()", source)
+            if support is part or below(part, support):
+                raise bad(f"rests {part.path} on {end}, which is on {part.path} itself")
+            ends.append(end)
+            if id(support) not in relations:
+                got = Relation("rests", part, support, along=along)
+                object.__setattr__(got, "_source", source)
+                object.__setattr__(got, "_how", "rests()")
+                _check_pair(assembly, got, "rests()", source)
+                relations[id(support)] = got
+        out_groups.append(tuple(ends))
+    rest = Rest(part, tuple(out_groups), along, tilt, travel, tuple(relations.values()), source)
+    assembly._relations.extend(relations.values())
+    assembly._rests.append(rest)
 
 
 @dataclass(eq=False)
@@ -423,7 +667,7 @@ def drill(target: object, name: str, spec: object, depth: Quantity | None = None
         raise bad(f"{part.path} is {what}: its instances share one body, so a hole drilled in one would be in every "
                   f"one; make the parts a list (self.posts = [Post().at(...) for ...]) and drill each, or drill the "
                   f"holes in the part's own build()")
-    if not isinstance(part, Part) or not _below_of(assembly, part):
+    if not isinstance(part, Part) or not below(assembly, part):
         raise bad(f"the target is a part of {assembly.path} (a direct child, or one exported up to one: "
                   f"self.ystage.bed), got {value_text(target)}")
     if part.kind == "tool":
@@ -479,9 +723,9 @@ def _drill_mates(assembly: "Part", target: "Part", under: object, bad) -> list:
             kind = f"a {item.kind} port" if isinstance(item, Port) else value_text(item)
             raise bad(f"under= takes the mate's holes (a child's Holes: self.tray.screws), a hole-pattern port "
                       f"(self.drv_x.mount), a frame port (one hole on its axis) or a list of them, got {kind}")
-        if owner is None or not _below_of(assembly, owner):
+        if owner is None or not below(assembly, owner):
             raise bad(f"under= {getattr(item, 'path', item)} is not on a part of {assembly.path}")
-        if owner is target or _below_of(target, owner):
+        if owner is target or below(target, owner):
             raise bad(f"under= {getattr(item, 'path', item)} is {target.path}'s own: a drill matches another "
                       f"part's holes")
         if any(m is item for m in out):

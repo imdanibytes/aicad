@@ -20,10 +20,3 @@ class Ignition(Assembly):
                            for x in CYL_X]
         for i, coil in enumerate(self.coils):
             self.port(f"coils[{i}]", coil)  # the engine's checks reach each coil's bolt hole (its screw_fits)
-        for plug in self.plugs:
-            self.allow("parts-overlap", on=plug, reason="a plug's thread drawn at its major diameter in the head's "
-                       "tapped hole (the tap drill's bore), its gasket drawn crushed: its engagement is checked in "
-                       "model/sparks.py")
-        for bolt in self.coil_bolts:
-            self.allow("parts-overlap", on=bolt, reason="a bolt drawn at its major diameter in its tapped hole (the "
-                       "tap drill's bore): its engagement is screw_fits'")

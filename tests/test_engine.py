@@ -159,10 +159,10 @@ def test_the_oil_pumps_flow_covers_the_bearings_demand(result):
 
 
 def test_the_spark_plugs_sit_in_the_chambers_clear_of_the_crowns_and_valves(result):
-    """Build step 4, the ignition: each M14x1.25 19mm-reach plug's thread all engaged and its end flush with the
-    roof's ridge; its spark gap inside the chamber; its ground strap over the crown at TDC and its electrodes clear of
-    every valve's face over the 720deg cycle."""
-    for name in ("spark plugs' threads all engaged", "spark plugs' ends flush with the roof",
+    """Build step 4, the ignition: each M14x1.25 19mm-reach plug's end flush with the roof's ridge (its thread in the
+    head's is a found thread relation: `test_every_thread_is_found_and_engaged`); its spark gap inside the chamber; its
+    ground strap over the crown at TDC and its electrodes clear of every valve's face over the 720deg cycle."""
+    for name in ("spark plugs' ends flush with the roof",
                  "spark plugs' head threads' strip strength", "spark gaps in the chambers"):
         found = _named(result, name)
         assert found.passed, found.message
@@ -199,8 +199,25 @@ def test_the_intake_and_exhaust_reach_every_valve_sealed_and_apart(result):
 
 def test_the_manifolds_and_cover_are_bolted_and_their_gaskets_clamped(result):
     for name in ("intake manifold's bolts in the head", "intake manifold gasket's clamp",
-                 "exhaust manifold gasket's clamp", "exhaust studs past their nuts", "cam cover's bolts in the head's lugs",
+                 "exhaust manifold gasket's clamp", "cam cover's bolts in the head's lugs",
                  "cam cover gasket's squeeze", "cam cover gasket's groove fill", "cam cover bolts' clamp on its gasket",
                  "throttle body's bolts in the plenum's pad", "heat shield's bolts in the manifold's bosses"):
         found = _named(result, name)
         assert found.passed, found.message
+
+
+def test_every_thread_is_found_and_engaged(result):
+    """W1 (relations): no thread is allowed into its tapped hole by hand. Every bolt, plug, stud end, spark plug, the
+    switch's spigot and the filter's nipple in a tapped hole (or a nut) is a found thread relation: `parts-overlap`
+    reads it less its thread's zone, and `thread-engagement` finds each engaged and none bottomed out."""
+    from aicad.kernel.related import of_kind
+
+    loud = [d for d in result.diagnostics if d.code in ("parts-overlap", "thread-engagement")
+            and d.suppressed_reason is None]
+    assert not loud, [d.message[:300] for d in loud]
+    threads = of_kind(result.built, "thread")
+    threaded = {type(r.a).__name__ for r in threads} | {type(r.b).__name__ for r in threads}
+    for kind in ("SparkPlug", "Stud", "Nut", "OilPressureSwitch", "FilterNipple", "CoverPost", "Screw", "ScrewPlug"):
+        assert kind in threaded, kind
+    plugs = [r for r in threads if "SparkPlug" in (type(r.a).__name__, type(r.b).__name__)]
+    assert len(plugs) == 4 and all(abs(r.thread.length - 17.5) < 1e-6 for r in plugs)

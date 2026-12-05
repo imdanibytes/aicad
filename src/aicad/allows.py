@@ -91,7 +91,7 @@ def _covered_by(on: object, flags: frozenset, code: str) -> bool:
     lint is about (its other flags, the features covering the port, are
     what it measured, not what it is about); or, for `port-obstructed`,
     `on` is the face ref the port is declared on (the port's own face); or,
-    for `load-unstated` (flagging both ends of a joint) and `parts-overlap`
+    for `load-unstated` (flagging both ends of a joint) and `parts-overlap`, `thread-engagement` and `rests-on-edge`
     (flagging both parts), `on` is a direct child holding either; or, for
     `internal-void` (flagging its cut),
     `on` is the part the cut cuts; or, for a lint whose info says `either`
@@ -114,7 +114,7 @@ def _covered_by(on: object, flags: frozenset, code: str) -> bool:
     if info is not None and info.either:
         # its flags meet (a corner between two features: a wear bar's root in its groove): the one allowed is left
         return any(allow_covers(on, f) for f in flags)
-    if code == "parts-overlap" and isinstance(on, Part):
+    if code in ("parts-overlap", "thread-engagement", "rests-on-edge") and isinstance(on, Part):
         # its flags are the two parts: a child holding either covers it, as load-unstated's ends
         return any(allow_covers(on, f) for f in flags)
     if code == "port-obstructed" and isinstance(on, Ref):

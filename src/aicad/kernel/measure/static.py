@@ -4,8 +4,10 @@
 
 import math
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
@@ -14,7 +16,7 @@ from OCP.TopAbs import TopAbs_FACE
 from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import nd_common, non_destructive
 from aicad.checks import FAIL, PASS, CheckResult, Fits, Gap, MaxOverhang, MinWall, NoInterference, Smooth, StackCheck
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
@@ -31,7 +33,7 @@ from aicad.kernel.print_lints import OVERHANG_MARGIN, overhangs, thin_walls
 from aicad.kernel.lint_common import _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face, tight_bounds
 from aicad.process import print_direction_of
 from aicad.profile import Profile
-from aicad.refs.tags import face_label
+from aicad.refs.tags import face_label, most_specific
 from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _KernelFailure, _local_bodies, _local_text,
                                        _measured, _mm_text, _placed_bodies, _result, _shape, _units)
 from aicad.kernel.measure.distance import _closest, _common, _compound, _loose_box, _pairs, _solutions
@@ -179,22 +181,74 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
 _FACES_SHOWN = 4  # an overlap names at most this many faces of each part, then "and N more"
 
 
-def _bounding(op, unit: Built, result) -> tuple[list[str], list[tuple]]:
-    """The faces of `unit`'s placed bodies that bound the overlap `result` of `op` (a `BRepAlgoAPI_Common`): each
-    one the boolean split into faces of the result (`Modified`) or kept whole, named by its tags; and a world
-    point on each of its images (its centroid: every piece of an overlap in pieces), for `render --highlight
-    diagnostics`."""
+@dataclass(frozen=True)
+class Bounding:
+    """A face of a unit's placed bodies that bounds an overlap (`_overlap`): its `name` (its tags, else its part's
+    path), the `part` it is a face of, and the `features` its tags name (most specific first; none untagged)."""
+
+    name: str
+    part: object
+    features: tuple
+
+
+class Overlap(NamedTuple):
+    """What `_overlap` reads of two units' overlap: its `volume` (mm³), a world `point` in it (None for none), `where`
+    (its box, centre and bounding faces, for a message), `marks` (a world point on each bounding face) and `bounds`
+    (each bounding face, a `Bounding`: the first unit's, then the second's)."""
+
+    volume: float
+    point: tuple | None
+    where: str
+    marks: tuple
+    bounds: tuple
+
+
+def _bounding(ops, unit: Built, result) -> tuple[list[str], list[tuple], list[Bounding]]:
+    """The faces of `unit`'s placed bodies that bound `result`, the shape the booleans `ops` made in turn (a
+    `BRepAlgoAPI_Common`, then perhaps a cut of it): each one they split into faces of the result (`Modified`, op by
+    op) or kept whole, named by its tags; a world point on each of its images (its centroid: every piece of an
+    overlap in pieces), for `render --highlight diagnostics`; and each as a `Bounding`, with the features its tags
+    name."""
     kept = ShapeMap()
     TopExp.MapShapes_s(result, TopAbs_FACE, kept)
-    names, marks = [], []
+    first_kept = kept
+    if len(ops) > 1:
+        first_kept = ShapeMap()
+        TopExp.MapShapes_s(ops[0].Shape(), TopAbs_FACE, first_kept)
+    names, marks, bounds = [], [], []
     for built, body in _placed_bodies(unit):
-        for face, name in _named_faces(built, body):
-            images = shapes_of(op.Modified(face))
-            if images or kept.Contains(face):
-                if name not in names:
-                    names.append(name)
-                marks += [centroid(image) for image in images or [face]]
-    return names, marks
+        table = body.table.faces
+        for face in faces_of(body.shape):
+            images = _images(ops, face, first_kept)
+            if not (images or kept.Contains(face)):
+                continue
+            tags = list(table.get(FaceKey(face), ()))
+            name = face_label(tags) or built.part.path
+            if name not in names:
+                names.append(name)
+                best = most_specific(tags)
+                features = [t.feature for t in ([best] if best is not None else []) + tags]
+                bounds.append(Bounding(name, built.part, tuple(dict.fromkeys(f for f in features if f is not None))))
+            marks += [centroid(image) for image in images or [face]]
+    return names, marks, bounds
+
+
+def _images(ops, face, first_kept) -> list:
+    """`face`'s images through the booleans `ops` in turn (`Modified`; a face one leaves whole and does not delete is
+    its own image in the next; `first_kept` the faces of the first's result): [] where every op leaves it whole."""
+    first = shapes_of(ops[0].Modified(face))
+    if len(ops) == 1:
+        return first
+    current = first or ([face] if first_kept.Contains(face) else [])
+    changed = bool(first)
+    for op in ops[1:]:
+        nxt = []
+        for s in current:
+            moved = shapes_of(op.Modified(s))
+            changed = changed or bool(moved)
+            nxt += moved if moved else ([] if op.IsDeleted(s) else [s])
+        current = nxt
+    return current if changed else []
 
 
 _PIECES_SHOWN = 3  # an overlap in pieces names at most this many, largest first, then "and N more pieces"
@@ -245,19 +299,27 @@ class PlacedPairs:
         return (self._kind(a), self._kind(b), place)
 
 
-def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | None, str, tuple]:
-    """`(volume, world point, where, marks)` of the overlap of units `x` and `y` (their shapes `sx`, `sy`): `where`
-    its box and centre in `node`'s frame and the faces of each that bound it (L1 spec §4). An overlap in several
-    pieces (separate solids) names each piece's volume, box and centre, largest first, and its point is the
-    largest piece's centre: one box round them all would span clear space, its centre perhaps in none."""
+def _overlap(node: Built, x: Built, y: Built, sx, sy, less=()) -> Overlap:
+    """The overlap of units `x` and `y` (their shapes `sx`, `sy`), less the solids `less` (world: the zones a
+    relation explains, `kernel.overlaps`), as an `Overlap`: its `where` its box and centre in `node`'s frame and the
+    faces of each that bound it (L1 spec §4), its `bounds` those faces with their features. An overlap in several
+    pieces (separate solids) names each piece's volume, box and centre, largest first, and its point is the largest
+    piece's centre: one box round them all would span clear space, its centre perhaps in none."""
     op = nd_common(sx, sy)
     if not op.IsDone():
         raise _KernelFailure("boolean common did not finish")
+    ops = [op]
     shape = op.Shape()
+    if less:
+        cut = non_destructive(BRepAlgoAPI_Cut(), (shape,), tuple(less))
+        if not cut.IsDone():
+            raise _KernelFailure("boolean cut of a relation's zone did not finish")
+        ops.append(cut)
+        shape = cut.Shape()
     props = volume_props(shape)  # exact on a freeform overlap
     v = max(props.Mass(), 0.0)
     if v <= _EPS:
-        return 0.0, None, "", ()
+        return Overlap(0.0, None, "", (), ())
     pieces = []
     for solid in solids_of(shape):
         p = volume_props(solid)
@@ -276,14 +338,14 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | No
         c = props.CentreOfMass()
         point = (c.X(), c.Y(), c.Z())
         box = f"in {_box_text(node, shape)} (centre {_local_text(node, point)})"
-    names_x, marks_x = _bounding(op, x, shape)
-    names_y, marks_y = _bounding(op, y, shape)
+    names_x, marks_x, bounds_x = _bounding(ops, x, shape)
+    names_y, marks_y, bounds_y = _bounding(ops, y, shape)
     centred = _centred_holes(op, x, shape) + _centred_holes(op, y, shape)
     said = (f" ({', '.join(centred)} has no at=, so it sits at its face's centroid: place it with at=[(u, v)] or "
             f"at=[xyz(...)])" if centred else "")  # the orrery probe: a D-bore mid-slot showed only as an overlap
-    where = (f"{said} {box}, bounded by {_unit_name(node, x)}: {_faces_text(names_x)}; {_unit_name(node, y)}: "
-             f"{_faces_text(names_y)}")
-    return v, point, where, tuple(marks_x + marks_y)
+    sides = [f"{_unit_name(node, u)}: {_faces_text(names)}" for u, names in ((x, names_x), (y, names_y)) if names]
+    where = f"{said} {box}, bounded by {'; '.join(sides)}" if sides else f"{said} {box}"  # (a zone's faces only)
+    return Overlap(v, point, where, tuple(marks_x + marks_y), tuple(bounds_x + bounds_y))
 
 
 def _centred_holes(op, unit: Built, result) -> list[str]:
@@ -446,7 +508,7 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
             if key is not None and key in clear.values:
                 overlap, centre, box, marks = 0.0, None, "", ()
             else:
-                overlap, centre, box, marks = _overlap(node, x, y, sx, sy)
+                overlap, centre, box, marks, _ = _overlap(node, x, y, sx, sy)
                 if key is not None and overlap <= _EPS:
                     clear.values[key] = overlap
             meet_at += 1

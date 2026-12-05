@@ -206,8 +206,9 @@ frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 
     yield from mech.ShaftLoads.of(self, self.input, train=self.train(), ratings=[R1],
                              bearings=[self.bearing_a, self.bearing_b]).checks()
 
-Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (child
-parts or sub-assemblies, built at drive 0 in their own frames) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
+Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (parts
+or sub-assemblies at any depth below the assembly whose build() makes it, built at drive 0 in their own frames; a
+nested one placed by its own sub-assembly where the solve stands it, checked: `linkage-pose`) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
 `slides=[mech.LinkSlide(name, a, pa, b, pb, along=)]`: a piston in its bore, a slider-crank) into closed loops
 with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed from 0 so it keeps
 to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
@@ -351,6 +352,8 @@ KIT = register(Kit(
     kinds=mech_kinds.KINDS,
     materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities), its bearing linings
     properties=mech_materials.PROPERTIES,  # a lining's bearing_pressure
+    # its relation finder (W1, #40): a round in a BearingShell's bore turns in it, judged by its PlainBearing
+    relation_finders=("aicad.kits.mech.kernel.shell_relations:find",),
     material_values=mech_materials.VALUES,  # an aluminium head's bare camshaft bores
     # its checks' warnings (`aicad.process_kits`): Gates' rules for quiet belt running (G2b), a clamp's span off its
     # slide or its tension change under Gates' minimum (G2b round 2); an inertia ratio near or over Oriental's limit,
@@ -367,5 +370,5 @@ KIT = register(Kit(
     # CompressionSpring refused at its line; the gear checks' failures (meshes_ok, turns_ok), as follows-rule is a
     # card rule's; tip_ok(measured=)'s fit needing the joints scaled outside 0.3 to 3x (R3: the model misses a term)
     # a plain bearing, shell, thrust washer or end float refused at its line; a lift curve, lobe, camshaft or cam drive
-    stops=("bad-gear", "bad-linkage", "bad-belt", "bad-spring", "bad-plain-bearing", "bad-cam", "gear-mesh-gap", "gear-interference",
+    stops=("bad-gear", "bad-linkage", "linkage-pose", "bad-belt", "bad-spring", "bad-plain-bearing", "bad-cam", "gear-mesh-gap", "gear-interference",
            "calibration-out-of-range")))

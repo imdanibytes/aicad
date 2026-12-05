@@ -35,6 +35,7 @@ from aicad.core.declaration import (_CHECKING, Check, Declaration, Measured, Sta
                                     check_part, mass, moved, short_name)
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port
+from aicad.core.relations import below
 from aicad.core.units import Quantity, deg, g, mm, mm2, mm3, record_text, require, value_text
 from aicad.diagnostics import filter_text, partial_text
 from aicad.errors import AicadError, _plain, _text, caller_source
@@ -1047,3 +1048,38 @@ def centre_of_mass(part, *more) -> tuple:
     if c is None:
         raise ModelError("centre_of_mass: the parts have no body", code="bad-check-args", source=source)
     return tuple(Quantity(v, "length") for v in c)
+
+
+def rest_points(part, on=None) -> tuple:
+    """Where `part`, placed by `rests()` (W1, relations spec §5.6), touches its supports: the contact points on them,
+    each a world (x, y, z) of mm Quantities, inside `checks()` (the lock's "on their pads": a beam's pins on its
+    followers' pads). `on=` a support part (or a part above one) keeps only the points on it. Empty for a part that
+    touched nothing (a relation only `relate()`d). Outside a build's checks, or for a part `rests()` did not place:
+    `bad-check-args`."""
+    from aicad.check_run import current
+
+    source = caller_source()
+    run = current()
+    reader = None if run is None else run.mass
+    if reader is None:
+        raise ModelError("rest_points(...) reads the evaluated model: call it inside checks() while a build runs",
+                         code="bad-check-args", source=source)
+    if not isinstance(part, Part) or isinstance(part, PartPattern):
+        raise ModelError(f"rest_points takes one part placed by rests(), got {value_text(part)}",
+                         code="bad-check-args", source=source)
+    owner = part._owner
+    try:
+        holder = None if owner is None else reader.nodes(owner)[0]
+    except ModelError as err:
+        raise ModelError(err.message, code="bad-check-args", source=source) from None
+    mine = [] if holder is None else [(r, c) for r, c in holder.rested.items() if r.a is part]
+    if not mine:
+        raise ModelError(f"rest_points({part.path}): rests() did not place it; place it with rests(part, on=[...]) "
+                         f"in {getattr(owner, 'path', 'its assembly')}'s build()", code="bad-check-args",
+                         source=source)
+    out = []
+    for r, c in mine:
+        if on is not None and not (r.b is on or below(on, r.b)):
+            continue
+        out += [tuple(Quantity(v, "length") for v in holder.to_world(p)) for p in c.points]
+    return tuple(out)

@@ -302,7 +302,7 @@ def _first_hit(point, axis, pieces, bodies, named: bool = True) -> _Hit | None:
                 continue
             (props, op), (unit, _, _, trsf) = cut, body
             c = props.CentreOfMass()
-            names, marks = ([], []) if unit is DESK or not named else _bounding(op, unit, op.Shape())
+            names, marks = ([], []) if unit is DESK or not named else _bounding([op], unit, op.Shape())[:2]
             return _Hit(piece, unit, props.Mass(), _move((c.X(), c.Y(), c.Z()), trsf), names, tuple(marks), trsf)
     return None
 

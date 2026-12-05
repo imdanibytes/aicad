@@ -7,7 +7,8 @@ treatment.
 A registry kits add to. The core's traits (`CORE`) are the ones its own checks read by name: the flexible bodies
 (`belt`, `cable`, `sheath`, the `member` between two ports), what a cable is clipped to or carried in (`clip`,
 `cable-carrier`, the drag chain's until it moves with its part), what a cable or a wire reads of the part it leaves
-(`lead`, `dc-motor`, `motor`), and `seal`, `spring`, `foot` and `section`. A kit declares its own as `Kit(traits=...)`
+(`lead`, `dc-motor`, `motor`), `seal`, `spring`, `foot` and `section`, and the two ends of a thread relation the
+build finds (`threaded`, `nut`). A kit declares its own as `Kit(traits=...)`
 (the section's handler is `aicad.trait_kits`: one owner per trait name, a clash refused naming both), the machine roles
 among them (the mech kit's guides, screws, gears and drives, the cnc kit's T-slot frame and its head). A check of the
 core that needs a kit's role asks by capability (`CAPABILITIES`: "any trait declaring `rail-track`"), so a trait a
@@ -98,6 +99,11 @@ CORE = {t.name: t for t in (
           "moved rigidly (turns_ok); its force and limits at every pose (springs_ok)", "ends (two frame ports), "
           "solve(a, b) (aicad.mechanism.member)"),
     Trait("clip", "holds cables to a host: drawn on its host, never a structural member; the clip rules", "spec"),
+    Trait("threaded", "an external thread along its own +z (a screw, a bolt, a stud): coaxial in a tapped hole or a "
+          "nut of its own thread, a found thread relation (aicad.kernel.related)", "thread_spec(), thread_span(), "
+          "modelled"),
+    Trait("nut", "an internal thread along its own +z from z = 0 (a nut): a threaded part coaxial in it is a found "
+          "thread relation (aicad.kernel.related)", "thread_spec(), thread_span(), thread_end()"),
 )}
 
 TRAITS: dict = dict(CORE)  # name -> Trait: the core's, then each registered kit's (`aicad.trait_kits`), in load order

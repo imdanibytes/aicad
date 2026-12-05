@@ -40,7 +40,7 @@ from model.lubrication.pump import (
 from model.lubrication.sump import TOP, DrainNut, Sump, SumpGasket, bolt_points
 
 HOUSING_BOLT = 50.0     # ISO 4017 M8 x 50: the housing's 31 and the plate's 5, 14 into the block
-SUMP_BOLT = 16.0        # ISO 4017 M6 x 16: the flange and the gasket, 13.5 into the block or the housing
+SUMP_BOLT = 12.0        # ISO 4017 M6 x 12: the flange and the gasket, 9.5 into the 12mm thread (block or housing)
 PICKUP_BOLT = 20.0      # ISO 4017 M6 x 20: the flange's 5, 15 into the housing's foot (2.5d in aluminium)
 
 
@@ -88,16 +88,6 @@ class Lubrication(Assembly):
         self.ride(self.pickup_ring, on=self.pickup)
         self.ride(self.dipstick_tube, on=self.sump)
         self.ride(self.dipstick, on=self.dipstick_tube)
-        # the nipple and the pickup's bolts thread into the housing; the housing's and the sump's bolts into the block
-        # (outside this assembly: on= alone); the plugs overlap nothing, so take no allow (#60.5)
-        for part in (*self.pickup_bolts, self.nipple):
-            self.allow("parts-overlap", on=part, with_=self.housing, reason="a thread drawn at its major diameter in "
-                       "its tapped hole (the tap drill's bore): its engagement is screw_fits'")
-        self.allow("parts-overlap", on=self.nipple, with_=self.filter, reason="the spin-on filter's threaded hub on "
-                   "its nipple, both drawn at the thread's major diameter")
-        for part in (*self.housing_bolts, *self.sump_bolts):
-            self.allow("parts-overlap", on=part, reason="a thread drawn at its major diameter in its tapped hole (the "
-                       "tap drill's bore): its engagement is screw_fits'")
         for ring in (self.gallery_ring, self.pickup_ring):
             self.allow("parts-overlap", on=ring, reason="an O-ring drawn squeezed: it overlaps both faces it seals by "
                        "its squeeze")

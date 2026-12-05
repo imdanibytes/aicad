@@ -58,6 +58,7 @@ from aicad.checks import (Composed, PartDistance, RigidSweep, Roll, Shift, Spin,
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, Port, export_gap, export_name, export_target, one_level, port_origin
 from aicad.core.part_class import build_name, export_hint
+from aicad.core.relations import below
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import ADDRESSING, caller_source
 from aicad.kits.mech.mesh import Mesh, planar_motion
@@ -450,10 +451,16 @@ def motion_of(value, what: str, source):
     return value
 
 
+def _held(motion):
+    """The assembly holding `motion`: its `frame` (a linkage's or a cam drive's, the assembly whose build() makes it;
+    another's, its part's owner), else its part's owner."""
+    return motion.frame if isinstance(motion, Exported) else motion.part.owner
+
+
 def exported_motion(assembly, motion) -> bool:
     """Whether `motion` (declared in a sub-assembly below `assembly`) is exported up to one of `assembly`'s direct
     children (A1 spec §2): that child has a motion port whose origin is it."""
-    holder = motion.part.owner
+    holder = _held(motion)
     while holder is not None and holder.owner is not assembly:
         holder = holder.owner
     return holder is not None and any(p.kind == "motion" and port_origin(p).ref is motion
@@ -466,7 +473,7 @@ def unexported(assembly, motion) -> str | None:
     method (`self.axis.train()`: a new one at each call, never the exported one), to keep and export one. None when
     it is `assembly`'s own, exported all the way, or not below `assembly` (its own checks refuse that). Its port is
     named as `core.part.export_name` names it (a Slide's travel), the name `turns` refuses it with too."""
-    holder = motion.part.owner
+    holder = _held(motion)
     child = holder
     while child is not None and child is not assembly and child.owner is not assembly:
         child = child.owner
@@ -483,8 +490,10 @@ def unexported(assembly, motion) -> str | None:
 def _children(assembly, parts, what: str, source, whose: str | None = None, motion=None, call: str | None = None
               ) -> None:
     """Refuse a moving part that is not a direct child of `assembly` (`check_part`, then its owner), unless `motion`,
-    the motion moving it, is exported up to one of `assembly`'s direct children (A1). An unexported one names the
-    exports to add as `unexported` does for drives, sag, lifts and belt_ok (`self.port("travel", self.slide)`).
+    the motion moving it, is exported up to one of `assembly`'s direct children (A1), or is a linkage's or a cam
+    drive's that `assembly` makes, which moves parts at any depth below it (`nests`, relations spec §5.5). An
+    unexported one names the exports to add as `unexported` does for drives, sag, lifts and belt_ok
+    (`self.port("travel", self.slide)`).
     `call` begins each refusal, `"turns slide: "` by default; reach's position gives "" (refused
     as the kernel refuses any part a check names, under the check's own name: `kernel.access.positions_named`)."""
     if not isinstance(assembly, Part):
@@ -495,6 +504,8 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
     for m in parts:
         check_part(m, head.removesuffix(": ") or what, source)
         if m.owner is assembly or (motion is not None and exported_motion(assembly, motion)):
+            continue
+        if isinstance(motion, Exported) and motion.nests and motion.frame is assembly and below(assembly, m):
             continue
         holder = m.owner
         while holder is not None and holder.owner is not assembly:

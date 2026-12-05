@@ -1,12 +1,13 @@
-"""The valvetrain's sub-assemblies. Its camshafts and its follower trains are the engine's own children (a
-`mech.CamDrive` turns a shaft and lifts followers that are direct children of one assembly, the linkage's: the
-engine's, `parts/engine.py`); what stands still round them is `ValveSprings`.
+"""The valvetrain's sub-assemblies. Its camshafts are the engine's own children and its follower trains the head's
+(`model/head/assembly.py`, each stood on its lobe at the crank's angle); the engine's `mech.CamDrive`s turn the shafts
+and lift the trains at that depth (`parts/engine.py`); what stands still round them is `ValveSprings`.
 
 - `ValveSet` (`IntakeValveSet`, `ExhaustValveSet`): one valve's follower train, all that the cam lifts: the bucket
   (its shim in its crown), the valve, the retainer and its two collets. In the drive's follower axes: its origin on
-  the bucket's face where the base circle meets it, its own +z up the valve's axis toward the cam.
+  the bucket's face where the base circle meets it, its own +z up the valve's axis toward the cam. Each collet rests
+  on the valve's stem (`relate(..., "rests")`), settled in from its own side: the build order lifts it off radially.
 - `ValveSprings`: the sixteen springs and stem seals, each on its valve's axis in the head (the engine's axes)."""
-from aicad import Assembly, deg, mm
+from aicad import Assembly, deg, mm, relate
 from model.dims import valve_line, valve_point, valves
 from model.valvetrain.bucket import Bucket
 from model.valvetrain.collet import Collet
@@ -27,6 +28,10 @@ class ValveSet(Assembly):
         top = -(BUCKET_CROWN + RETAINER_TOP)
         self.retainer = Retainer().at(0 * mm, 0 * mm, top * mm)
         self.collets = [Collet().at(0 * mm, 0 * mm, top * mm, turn=t * deg) for t in (0, 180)]
+        # each half settled onto the stem's groove from its own side: it comes off outwards, radially (#76.1); the
+        # unturned half lies on +y (its centroid's y > 0), so it settled along -y, the turned one along +y
+        for collet, along in zip(self.collets, ("-y", "+y")):
+            relate(collet, self.valve, "rests", along=along)
         self.port("face", self.bucket.face)
 
 

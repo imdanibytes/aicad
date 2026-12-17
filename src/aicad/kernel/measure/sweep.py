@@ -754,7 +754,8 @@ def _before(node: Built, motion) -> gp_Trsf | None:
 def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built) -> bool:
     """Whether a linkage sweep's pair lie side by side along its plane's normal, their boxes' extents along it more
     than the sweep's clearance apart: a planar motion never changes a point's place along the normal, so they never
-    meet (the folding chair's links in their layers; never a member, E4: stretched across layers, it tilts)."""
+    meet (the folding chair's links in their layers; never a held body, re-solved at each pose: a member stretched
+    across layers tilts (E4), a belt or a cable leaves the layer its holders move it out of)."""
     _, n = _planar_frame(node, decl)
 
     def span(b: Built) -> tuple:
@@ -762,7 +763,7 @@ def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built
         return min(values), max(values)
 
     (a0, a1), (b0, b1) = span(x), span(y)
-    return max(b0 - a1, a0 - b1) > decl.clear.value and not (has(x.part, "member") or has(y.part, "member"))
+    return max(b0 - a1, a0 - b1) > decl.clear.value and not (flexible.held(x.part) or flexible.held(y.part))
 
 
 def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, dict]:

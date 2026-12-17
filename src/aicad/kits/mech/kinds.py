@@ -106,8 +106,9 @@ class _Kind:
     def bearing(self) -> tuple:
         return ()
 
-    # the one builder's data (`sweep_build.build`): its pair sections in order, whether a switch's actuator's pairs
-    # are set apart (`presses`), whether `also=`'s parts are named, the refusal when there is nothing to sweep
+    # the one builder's data (`sweep_build.build`): its pair sections in order (every kind's places "belts", its held
+    # bodies' pairs: W2 §2.4), whether a switch's actuator's pairs are set apart (`presses`), whether `also=`'s parts
+    # are named, the refusal when there is nothing to sweep
     sections: tuple = ()
     presses = False
     names_also = True
@@ -384,7 +385,7 @@ class LinkageKind(_Kind):
         _refuse(given, (*ALL, "allow"), "turns of a linkage takes no {what}: it sweeps the whole range (Linkage "
                 "range=), mech.turns_ok(self, linkage)", source)
 
-    sections = ("links", "moving_still", "also")
+    sections = ("links", "moving_still", "also", "belts")
     names_also = False
     empty = "turns: a linkage with nothing to sweep its links against"
 

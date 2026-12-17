@@ -604,7 +604,7 @@ class CamKind(_Kind):
         _refuse(given, (*ALL, "allow"), "turns of a cam drive takes no {what}: it sweeps its whole range (CamDrive "
                 "range=, or its tied family's), mech.turns_ok(self, cams)", source)
 
-    sections = ("links", "moving_still", "also")
+    sections = ("links", "moving_still", "also", "belts")
     names_also = False
     empty = "turns: a cam drive with nothing to sweep its parts against"
 

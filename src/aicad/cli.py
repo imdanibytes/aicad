@@ -1195,8 +1195,8 @@ def parser() -> argparse.ArgumentParser:
                      help="an animation a view, <part>-animate-<view>.gif: the build moved through a motion's whole "
                      "range and back (a motion port's path from the root: fold, x.travel; several comma-separated "
                      "move together), each frame the solids moved, nothing rebuilt or checked, the pose written in "
-                     "the frame; cables and belts stay as built. Only with --views, --size, --frames, --format and "
-                     "--camera")
+                     "the frame; belts, cables and springs its holders move re-solved there. Only with --views, "
+                     "--size, --frames, --format and --camera")
     cmd.add_argument("--frames", type=int, metavar="N", help="with --animate, the poses one way (default 24)")
     cmd.add_argument("--format", choices=("gif", "webp", "mp4", "webm"),
                      help="with --animate or --camera, the file: gif (default), webp (smaller), mp4 (H.264) or webm "

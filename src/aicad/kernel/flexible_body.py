@@ -10,7 +10,9 @@ A held body (a belt, a cable, a member) is re-solved where its holders' moves pu
 - `cleared(bands, name, part, moves, key)`: the indices of its pieces at a pose a sweep leaves out of its pair with
   `part` (a cable's spans its clear reads against a stop's part, a member's items seated on it), else none;
 - `shared`: True when a solve at moves alike up to a common translation is that solve moved (its `holders` only
-  translate), so it is solved once (`_Bands._signature`); `holders(bands, part)` the parts whose moves place it.
+  translate), so it is solved once (`_Bands._signature`); `holders(bands, part)` the parts whose moves place it;
+- `kept(bands, part, moves)`: True when `moves` leave it as built though they move its holders (a belt whose wraps
+  only spin about their own axes: a sprocket a crank turns), so its solve as built is drawn and measured there.
 
 A rolled body (a drag chain) is re-solved where a motion's `Roll` puts it (`moves.rolls`: its slide's travel), and
 every one below a sweep's node is:
@@ -57,6 +59,9 @@ class FlexibleBody:
 
     def holders(self, bands, part) -> tuple:
         return ()
+
+    def kept(self, bands, part, moves: dict) -> bool:
+        return False
 
     def cleared(self, bands, name: str, part, moves: dict, key) -> frozenset:
         return frozenset()

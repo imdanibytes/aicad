@@ -195,13 +195,20 @@ class _Bands:
                 return None
         return first
 
+    def kept(self, name: str, moves: dict) -> bool:
+        """Whether `moves` leave the held body `name` as built though they move its holders, by its re-solver
+        (`FlexibleBody.kept`: a belt whose pulleys only spin about their own axes, W2 §2.4)."""
+        belt = self.belts.get(name)
+        body = None if belt is None else flexible.body(belt)
+        return body is not None and body.kept(self, belt, moves)
+
     def solved(self, name: str, moves: dict, key):
         """The held body `name` solved at `moves` (`key` names the step or probe), checked, by its re-solver
         (`FlexibleBody.solve`: a belt's band, `kernel.belts.BeltBody`; a cable's spans under its plan,
         `cables.kernel.solve.CableBody`; a member's state between its ends, `kernel.member_body.MemberBody`). One
-        its holders all turn alike (`carried`) is its solve as built."""
+        its holders all turn alike (`carried`), or that its moves leave as built (`kept`), is its solve as built."""
         if (name, key) not in self._solved:
-            if self.carried(name, moves) is not None:
+            if self.carried(name, moves) is not None or self.kept(name, moves):
                 moves = {}
             self._solved[(name, key)] = flexible.body(self.belts[name]).solve(self, name, moves, key)
         return self._solved[(name, key)]
@@ -332,7 +339,7 @@ class _Bands:
         body = flexible.body(belt)
         solved = self.solved(name, moves, key)
         turned = self.carried(name, moves)
-        if turned is not None:  # its band as built, moved with its holders
+        if turned is not None or self.kept(name, moves):  # its band as built, moved with its holders (or not)
             entry = self._shapes.get((name, self._signature(belt, {})[0]))
             if entry is not None:
                 if entry[2] is None:

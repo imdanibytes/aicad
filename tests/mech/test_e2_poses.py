@@ -456,7 +456,7 @@ def test_an_animation_frame_of_nested_linkages_is_the_mechanisms_pose():
     assert _span(arm.lower) == (-10.0, 40.0, "angle", "deg")
     m = Mech(arm, [arm.lower, arm.upper])
     for t in (0.0, 0.37, 1.0):
-        got = _frame_moves(node, [arm.lower, arm.upper], t, RigidSweep(name="animate"))
+        _, got = _frame_moves(node, [arm.lower, arm.upper], t, RigidSweep(name="animate"))
         q = tuple(c.lo + t * (c.hi - c.lo) for c in m.coordinates)
         for unit, motion in m.moves(q).moves:
             want, have = _motion_trsf(node, motion), got[unit.path.removeprefix(arm.path + ".")]

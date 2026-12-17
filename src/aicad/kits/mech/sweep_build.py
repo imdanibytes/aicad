@@ -13,8 +13,9 @@
     when the kind `presses` (W3);
   - `also`: `also=`'s pairs, each holding a moving part;
   - `chained`: the kind's own extra pairs (a slide's drag-chain loops);
-  - `belts`: each belt or cable a moving holder re-solves (`_moving_belts`), against all but what it sits on
-    (`_belt_pairs`);
+  - `belts` (every kind places it: W2 §2.4): each held body a moving holder carries (a belt on a turning sprocket,
+    a cable, a `SpringBetween` member: `_moving_belts`), re-solved at each pose and swept against all but what it
+    sits on (`_belt_pairs`) and what the kind touches by design (a held body listed as a pin's bolt);
   - `followers`: each follower's units against the still, ridden and moving units;
   never a `touching()` pair. `bearing()` pairs are swept, their indices `bears`.
 - **The bound** from the bodies' `rates()`: a `plane` (a linkage's) gives `planar` (each body's turn in rad and its
@@ -87,7 +88,9 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
     groups = first.groups()
     touching = {(id(a), id(b)) for k in kinds for a, b in k.touching()}
     touching |= {(b, a) for a, b in touching}
-    belts = _moving_belts(assembly, declared) if "belts" in sections else ()
+    if "belts" not in sections:  # a kind whose held bodies' pairs would be left out, with the clashes they guard
+        raise _bad(f"turns: {type(first).__name__}'s sweep sections place no 'belts' (its held bodies' pairs)", source)
+    belts = _moving_belts(assembly, declared)
     skip = {id(u) for u in (*_leaves(declared), *moving, *lifted, *rides, *(u for g in groups for u in g))}
     still = tuple(u for u in _units(assembly) if id(u) not in skip and u not in belts)
 
@@ -96,8 +99,9 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
 
     pairs, pressed = [], ()
     for section in sections:
-        if section == "links":
-            pairs += apart((a, b) for i, ga in enumerate(groups) for gb in groups[i + 1:] for a in ga for b in gb)
+        if section == "links":  # a held body carried with a link (a pin's bolt) is swept re-solved, in `belts`
+            pairs += apart((a, b) for i, ga in enumerate(groups) for gb in groups[i + 1:] for a in ga for b in gb
+                           if a not in belts and b not in belts)
         elif section == "moving_still":
             ms = tuple(apart((m, s) for m in moving for s in still))
             if first.presses:
@@ -108,7 +112,7 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
         elif section == "chained":
             pairs += first.chained()
         elif section == "belts":
-            pairs += _belt_pairs(assembly, belts, rides)
+            pairs += apart(_belt_pairs(assembly, belts, rides))
         elif section == "followers":
             pairs += [(m, s) for k in followers for b in k.bodies() for m in b.units
                       for s in (*still, *rides, *moving) if (id(m), id(s)) not in touching]
@@ -225,8 +229,7 @@ def tied(assembly, kinds, *, steps=None, over=None, also=None, allow=None, name=
     if len(mech.coordinates) == 1:
         family = mech.kinds
         riders = _riders(assembly, family) if any(k.word in ("swing", "linkage") for k in family) else ()
-        belts = bool(riders) or any("belts" in k.sections for k in family)  # as `build`'s sections, `carried`'s
-        return _along(assembly, family, riders, belts, followers, steps=steps, also=also, name=name, source=source)
+        return _along(assembly, family, riders, followers, steps=steps, also=also, name=name, source=source)
     if followers:  # a follower is solved at each step of one line on its swing; a mixed sweep's lines are several
         raise _bad(f"turns: the follower {short_name(followers[0].motion.part)} rides on a swing of a tied family "
                    f"swept with another free coordinate: a follower is solved on its swing along one line only; "
@@ -326,6 +329,8 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
                        f"sweep would never move them apart", source)
         add((rel(a, b), frozenset()), (a, b))
     for belt, c in _belt_pairs(assembly, belts, tuple(u for k in mech.kinds for u in k.rides())):
+        if all((id(belt), id(c)) in t for t in touching):  # touching by design along every coordinate (a pin's bolt)
+            continue
         held = _leaves(_held_by(belt))
         r = frozenset(f for f, fam in enumerate(fams)
                       if any(on(c)[i] is not None or any(on(h)[i] is not None for h in held) for i in fam))
@@ -400,19 +405,19 @@ def carried(assembly, kind, *, steps=None, also=None, name=None, source=None) ->
     riders = _riders(assembly, (kind,))
     if not riders:
         return None
-    return _along(assembly, (kind,), riders, True, steps=steps, also=also, name=name, source=source)
+    return _along(assembly, (kind,), riders, steps=steps, also=also, name=name, source=source)
 
 
-def _along(assembly, family, riders, belted: bool, followers=(), *, steps=None, also=None, name=None,
-           source=None) -> RigidSweep:
+def _along(assembly, family, riders, followers=(), *, steps=None, also=None, name=None, source=None) -> RigidSweep:
     """One line along the free coordinate of `family` (a kind alone, or a root and every kind tied down from it, the
     root first), the `riders` carried at their own built coordinates: its links' pairs (each body of each kind of the
     family) and its moving and still ones among them, every pair a kind of the family moves apart but those it touches
     by design, as `mixed` sweeps it along that coordinate. Its whole range, as `build`'s (a swing's or a linkage's
-    `check_args` refuses `over=`); an `also=` pair it never moves apart refused, as `mixed` refuses it. `belted`: the
-    belts and cables a moving holder re-solves are swept (`_moving_belts`, as `build`'s `belts` section), else none
-    is, each a still unit. `followers`: the followers of the family's swings, each solved at each step on the part it
-    rides on (`RigidSweep.followers`) and swept against every other unit but that part, as `build`'s `followers`."""
+    `check_args` refuses `over=`); an `also=` pair it never moves apart refused, as `mixed` refuses it. The held
+    bodies a moving holder carries (belts, cables, `SpringBetween` members: `_moving_belts`) are re-solved at each pose
+    and swept against all but what they sit on, as `build`'s. `followers`: the followers of the family's swings, each
+    solved at each step on the part it rides on (`RigidSweep.followers`) and swept against every other unit but that
+    part, as `build`'s `followers`."""
     kinds = (*family, *riders)
     for k in kinds:
         k.check_parts(assembly, (), source)
@@ -432,7 +437,7 @@ def _along(assembly, family, riders, belted: bool, followers=(), *, steps=None, 
         return any(on(a)[i] != on(b)[i] for i in fam)
 
     declared = tuple(p for k in (*mech.kinds, *followers) for p in k.declared())
-    belts = _moving_belts(assembly, declared) if belted else ()
+    belts = _moving_belts(assembly, declared)
     touching = {p for k in (*(mech.kinds[i] for i in fam), *followers) for a, b in k.touching()
                 for p in ((id(a), id(b)), (id(b), id(a)))}
     pairs = []
@@ -451,6 +456,8 @@ def _along(assembly, family, riders, belted: bool, followers=(), *, steps=None, 
                        f"sweep would never move them apart", source)
         pairs.append((a, b))
     for belt, c in _belt_pairs(assembly, belts, tuple(u for k in mech.kinds for u in k.rides())):
+        if (id(belt), id(c)) in touching:  # touching by design (a held body listed as a pin's bolt)
+            continue
         if any(on(c)[i] is not None or any(on(h)[i] is not None for h in _leaves(_held_by(belt))) for i in fam):
             pairs.append((belt, c))
     if not pairs:

@@ -35,7 +35,8 @@ built (`Mech.lines`), the rest where they are built. A step's label names every 
 
 **A tied family** (W2 spec §2.3, `mech.tie`): any motion of it named, alone or in a list (`tied`), sweeps the whole
 family, each family closed and ordered root first (`_canonical`), so `turns_ok(self, intake)` is `turns_ok(self,
-cycle)`. One free coordinate is one line (`_along`, as `carried`'s, the root's riders carried): every pair any kind of
+cycle)`. One free coordinate is one line (`_along`, as `carried`'s, the riders of any of its kinds carried, a
+follower of its swing given with it solved on it at each step): every pair any kind of
 the family moves apart, but those a kind of it touches by design, swept continuously, each body bound at its kind's
 rate times its composed tie ratio (`_family_bound`): `planar` when every body turns in one plane (the engine's crank and
 both cams), else `RigidSweep.turning`, each body about its own axis (a cam square to the crank, a slide tied to a
@@ -56,10 +57,12 @@ from aicad.kits.mech.checks import (
     _named,
     _set_apart,
     _steps,
+    _together,
     _units,
     own_axis,
 )
 from aicad.core.vec import dot
+from aicad.kits.mech.tie_state import peeking, read, root
 from aicad.mechanism import Mech
 
 MIX_LINES = 4  # a mixed list's lines: each other coordinate of a pair at 4 intervals of its range and where it is built
@@ -199,27 +202,41 @@ def _canonical(kinds) -> tuple:
 def tied(assembly, kinds, *, steps=None, over=None, also=None, allow=None, name=None, source=None):
     """`turns_ok` of motions tied together (W2 spec §2.3; any named, alone or in a list): their families closed and
     ordered (`_canonical`). One free coordinate is one continuous line moving every kind of the family, each body at
-    its own rate times its composed tie ratio, with the root's riders carried (`_along`); several are `mixed`'s lines,
-    each along a free coordinate moving its whole family. Its range is the free coordinate's whole range."""
+    its own rate times its composed tie ratio, with the riders of any of its kinds carried and its swings' followers
+    solved on them (`_along`); several are `mixed`'s lines, each along a free coordinate moving its whole family. Its
+    range is the free coordinate's whole range."""
     if over is not None:
         raise _bad("turns over: a tied family sweeps its free coordinate's whole range (its root's range=); give "
                    "the root a shorter range, mech.turns_ok(self, motion)", source)
     if allow is not None:
         raise _bad("turns allow= is for a box of untied slides (a cutter entering a spoilboard as the axes move), "
                    "not a tied family", source)
-    kinds = _canonical(kinds)
+    followers = tuple(k for k in kinds if k.word == "follower")
+    kinds = _canonical(tuple(k for k in kinds if k.word != "follower"))
     loose = next((k for k in kinds if not k.coordinates()), None)
     if loose is not None:
-        raise _bad(f"turns: a {loose.word} is swept with its swing alone (mech.turns_ok(self, [swing, follower])), "
-                   f"untied; a tied family takes slides, swings, linkages and cam drives", source)
+        raise _bad(f"turns: a {loose.word} has no coordinate of its own to be tied by: a tied family takes slides, "
+                   f"swings, linkages and cam drives (and the followers of its swings)", source)
     mech = Mech(assembly, kinds, source=source)
+    for f in followers:
+        if not any(k.word == "swing" and k.motion.part is f.motion.rides_on for k in mech.kinds):
+            raise _bad(f"turns: the follower {short_name(f.motion.part)} rides on {short_name(f.motion.rides_on)}, "
+                       f"which no swing of this tied family turns: give it with the swing it rides on", source)
     if len(mech.coordinates) == 1:
         family = mech.kinds
-        root = family[0]
-        riders = _riders(assembly, family) if root.word in ("swing", "linkage") else ()
+        riders = _riders(assembly, family) if any(k.word in ("swing", "linkage") for k in family) else ()
         belts = bool(riders) or any("belts" in k.sections for k in family)  # as `build`'s sections, `carried`'s
-        return _along(assembly, family, riders, belts, steps=steps, also=also, name=name, source=source)
+        return _along(assembly, family, riders, belts, followers, steps=steps, also=also, name=name, source=source)
+    if followers:  # a follower is solved at each step of one line on its swing; a mixed sweep's lines are several
+        raise _bad(f"turns: the follower {short_name(followers[0].motion.part)} rides on a swing of a tied family "
+                   f"swept with another free coordinate: a follower is solved on its swing along one line only; "
+                   f"sweep its family alone, mech.turns_ok(self, [swing, follower])", source)
     return mixed(assembly, kinds, steps=steps, also=also, name=name, source=source)
+
+
+def _tied(motion) -> bool:
+    """Whether `motion` follows a tie or drives one (`mech.tie`)."""
+    return motion.tie is not None or bool(motion.ties)
 
 
 def _family_steps(mech, f: int) -> int:
@@ -247,12 +264,24 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
     """`turns_ok(self, [motion, ...])` of slides, swings, linkages and cam drives together (the module docstring):
     `steps` the samples along each line (default each coordinate's own), `also=` pairs swept along every coordinate
     that moves them apart. Slides along one line moving one part are one axis (`checks._as_axes`), as in a list of
-    slides. Tied motions (W2): each free coordinate moves its whole family (`Mech.family`), a pair moved apart along
-    it when any kind of the family moves its two units apart, touching where any kind of the family says so."""
-    axes = [a.kinematics() for a in _as_axes([k.motion for k in kinds if k.word == "slide"])]
-    first = next((j for j, k in enumerate(kinds) if k.word == "slide"), None)
-    kinds = tuple(x for j, k in enumerate(kinds) if k.word != "slide" or j == first
-                  for x in (axes if k.word == "slide" else (k,)))
+    slides; a tied slide is never one axis with another (each is its family's), and is refused along one line with an
+    untied slide moving its part. Tied motions (W2): each free coordinate moves its whole family (`Mech.family`), a
+    pair moved apart along it when any kind of the family moves its two units apart, touching where any kind of the
+    family says so."""
+    slides = [k.motion for k in kinds if k.word == "slide"]
+    for s_ in slides:
+        other = next((o for o in slides if o is not s_ and _together(o, s_) and root(o)[0] is not root(s_)[0]),
+                     None) if _tied(s_) else None
+        if other is not None:  # one axis is one coordinate: a tied slide is moved by its family's
+            raise _bad(f"turns: {short_name(s_.part)}'s slide is tied (mech.tie) and moves its part along one line "
+                       f"with {short_name(other.part)}'s, which is not of its family: one part moved by two "
+                       f"coordinates; tie the other to it too (mech.tie(other, to=slide)), or give one of them",
+                       source)
+    free = [k for k in kinds if k.word == "slide" and not _tied(k.motion)]
+    axes = [a.kinematics() for a in _as_axes([k.motion for k in free])]
+    first = free[0] if free else None
+    kinds = tuple(x for k in kinds if k.word != "slide" or _tied(k.motion) or k is first
+                  for x in (axes if k is first else (k,)))
     for k in kinds:
         k.check_parts(assembly, (), source)
     mech = Mech(assembly, kinds, source=source)
@@ -326,19 +355,24 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
 
 def _riders(assembly, family) -> tuple:
     """The other slides, swings and linkages `assembly` keeps (in its attributes, and lists of them) that ride on the
-    bodies of `family` (a kind and the kinds tied to it, the first the root), however deep (`Mech.parents`: the lamp's
-    upper arm grounded on the lower's elbow block, the head's tilt on the upper's bracket), but those whose units it
-    or an outer rider moves already (`carried=`: the head's tilt, which the upper arm carries)."""
+    bodies of `family` (a kind and the kinds tied to it, the first the root: a rider of any of them), however deep
+    (`Mech.parents`: the lamp's upper arm grounded on the lower's elbow block, the head's tilt on the upper's bracket),
+    but those whose units it or an outer rider moves already (`carried=`: the head's tilt, which the upper arm
+    carries). Only the riders it takes are marked read (`tie_state.peeking`); a swing of range=None tied to nothing is
+    passed over, refused where it is used."""
     mine = {id(k.motion) for k in family}
     found = {}
-    for value in vars(assembly).values():
-        for m in value if isinstance(value, (list, tuple)) else (value,):
-            k = m.kinematics() if hasattr(m, "kinematics") and callable(m.kinematics) else None
-            if k is not None and k.word in ("slide", "swing", "linkage") and id(k.motion) not in mine:
-                found.setdefault(id(m), k)
-    if not found:
-        return ()
-    mech = Mech(assembly, (*family, *found.values()))
+    with peeking():  # an unrelated motion read here stays free to be tied (`tie_state.read`): only a rider is read
+        for value in vars(assembly).values():
+            for m in value if isinstance(value, (list, tuple)) else (value,):
+                if not (hasattr(m, "kinematics") and callable(m.kinematics)) or (hasattr(m, "lo") and m.lo is None):
+                    continue  # not a motion, or a swing of range=None tied to nothing (refused where it is used)
+                k = m.kinematics()
+                if k is not None and k.word in ("slide", "swing", "linkage") and id(k.motion) not in mine:
+                    found.setdefault(id(m), k)
+        if not found:
+            return ()
+        mech = Mech(assembly, (*family, *found.values()))
     inner = {i for i, k in enumerate(mech.kinds) if id(k.motion) in mine}
 
     def moved(k) -> set:
@@ -352,6 +386,8 @@ def _riders(assembly, family) -> tuple:
         if up is not None and not moved(mech.kinds[i]) <= own:  # a rider another carries already adds nothing
             out.append(mech.kinds[i])
             own |= moved(mech.kinds[i])
+    for k in out:  # swept with the family: a tie made after this is refused
+        read(k.motion)
     return tuple(out)
 
 
@@ -367,17 +403,23 @@ def carried(assembly, kind, *, steps=None, also=None, name=None, source=None) ->
     return _along(assembly, (kind,), riders, True, steps=steps, also=also, name=name, source=source)
 
 
-def _along(assembly, family, riders, belted: bool, *, steps=None, also=None, name=None, source=None) -> RigidSweep:
+def _along(assembly, family, riders, belted: bool, followers=(), *, steps=None, also=None, name=None,
+           source=None) -> RigidSweep:
     """One line along the free coordinate of `family` (a kind alone, or a root and every kind tied down from it, the
     root first), the `riders` carried at their own built coordinates: its links' pairs (each body of each kind of the
     family) and its moving and still ones among them, every pair a kind of the family moves apart but those it touches
     by design, as `mixed` sweeps it along that coordinate. Its whole range, as `build`'s (a swing's or a linkage's
     `check_args` refuses `over=`); an `also=` pair it never moves apart refused, as `mixed` refuses it. `belted`: the
     belts and cables a moving holder re-solves are swept (`_moving_belts`, as `build`'s `belts` section), else none
-    is, each a still unit."""
+    is, each a still unit. `followers`: the followers of the family's swings, each solved at each step on the part it
+    rides on (`RigidSweep.followers`) and swept against every other unit but that part, as `build`'s `followers`."""
     kinds = (*family, *riders)
     for k in kinds:
         k.check_parts(assembly, (), source)
+    for f in followers:
+        [swing] = (k for k in family if k.word == "swing" and k.motion.part is f.motion.rides_on)
+        swing.check_parts(assembly, (f,), source)
+    lifted = tuple(u for f in followers for b in f.bodies() for u in b.units)
     mech = Mech(assembly, kinds, source=source)
     fam = mech.family(0)
     _one_mover(mech, fam, source)
@@ -389,18 +431,20 @@ def _along(assembly, family, riders, belted: bool, *, steps=None, also=None, nam
     def moved_apart(a, b) -> bool:  # a kind of the family puts them in different bodies (or moves one only)
         return any(on(a)[i] != on(b)[i] for i in fam)
 
-    declared = tuple(p for k in mech.kinds for p in k.declared())
+    declared = tuple(p for k in (*mech.kinds, *followers) for p in k.declared())
     belts = _moving_belts(assembly, declared) if belted else ()
-    touching = {p for i in fam for a, b in mech.kinds[i].touching() for p in ((id(a), id(b)), (id(b), id(a)))}
+    touching = {p for k in (*(mech.kinds[i] for i in fam), *followers) for a, b in k.touching()
+                for p in ((id(a), id(b)), (id(b), id(a)))}
     pairs = []
-    units = tuple(u for u in _units(assembly) if u not in belts)
+    units = tuple(u for u in _units(assembly) if u not in belts and u not in lifted)
     for j, a in enumerate(units):
         for b in units[j + 1:]:
             if moved_apart(a, b) and (id(a), id(b)) not in touching:
                 first = a if on(a) != none else b
                 pairs.append((first, b if first is a else a))
+    pairs += [(m, s) for m in lifted for s in units if (id(m), id(s)) not in touching]
     moving = [u for u, got in mech.where.values() if got != none]
-    extra = _also(also, assembly, source, {*declared, *_leaves(declared), *moving})
+    extra = _also(also, assembly, source, {*declared, *_leaves(declared), *moving, *lifted})
     for a, b in extra:
         if not moved_apart(a, b):
             raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these motions, so the "
@@ -419,15 +463,17 @@ def _along(assembly, family, riders, belted: bool, *, steps=None, also=None, nam
     label = name if name is not None else f"turns({c.name})"
     bearing = {(id(a), id(b)) for i in fam for a, b in mech.kinds[i].bearing()}
     return _line(mech, 0, mech.lines(0)[0], n, pairs, pressed, here, bearing, named, label, source,
-                 tied=mech.ties_text())
+                 tied=mech.ties_text(), followers=tuple(f.motion for f in followers))
 
 
-def _line(mech, f, fixed, n, pairs, pressed, belts, bearing, named, label, source, tied="") -> RigidSweep:
+def _line(mech, f, fixed, n, pairs, pressed, belts, bearing, named, label, source, tied="",
+          followers=()) -> RigidSweep:
     """One line of a mixed sweep: free coordinate `f` over its range, the others at `fixed` (its own entry None), each
     step `mech.moves` there, bound by the rates of the kinds moving along it (its family: `Mech.family`) where the
     kinds inside each put each unit (`Mech.before`). `bearing`: its kinds' own bearing pairs (a linkage's `rides`),
     forgiven at this line's ends only when the line is along a kind that declared them: along another coordinate
-    their touch is a clash like any. `tied`: its family's ties, named once in its pass."""
+    their touch is a clash like any. `tied`: its family's ties, named once in its pass. `followers`: the
+    `mech.Follower`s solved at each step on what they ride on (a tied line's: `_along`)."""
     family, c = mech.family(f), mech.coordinates[f]
 
     def q(t: float) -> tuple:
@@ -478,7 +524,7 @@ def _line(mech, f, fixed, n, pairs, pressed, belts, bearing, named, label, sourc
             terms["fix"] = fix
     return RigidSweep(**bound, steps=tuple(at(t) for t in ts), between=at, ts=ts, rest_t=rest_t(c.at, c.lo, c.hi),
                       pairs=pairs, source=source,
-                      belts=belts, named=named, pressed=pressed, name=label, tied=tied,
+                      belts=belts, named=named, pressed=pressed, name=label, tied=tied, followers=followers,
                       bears=tuple(k for k, (a, b) in enumerate(pairs) if (id(a), id(b)) in bearing), **terms)
 
 

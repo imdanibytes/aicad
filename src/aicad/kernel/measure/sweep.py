@@ -19,7 +19,7 @@ from aicad.kernel.nondestructive import nd_common
 from aicad.checks import (FAIL, PASS, CheckResult, Composed, Declaration, Planar, RigidSweep, Roll, Rotate, Shift,
                           Spin, short_name)
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import Part
+from aicad.core.part import Part, port_origin
 from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
@@ -646,6 +646,10 @@ def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, d
             rate = w * max(out(c) for c in _corners(box)) + s
             stroke = max(stroke, rate)
             _unit_rates(node, decl, part, rate, rates)
+    entries = [(parts, w, s) for parts, w, s, *_ in decl.planar[3] if w or s]
+    for owner, point, reach in _cable_stops(node, decl):  # a re-solved cable's arcs, as a swing's
+        stroke = max(stroke, max((w * (out(point) + reach) + s for _, w, s in _carrying(node, entries, owner)),
+                                 default=0.0))
     return stroke, rates
 
 
@@ -655,18 +659,20 @@ def _turning_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, 
     most w times its box's farthest corner from that axis plus s (its box where `before` puts it: a nested unit's
     fixed motion inside the line, as `_planar_stroke` reads it); the largest of them, and each unit's own
     (`_unit_rates`; a held unit's entry, w = s = 0, is 0)."""
-    stroke, rates = 0.0, {}
+    stroke, rates, entries = 0.0, {}, []
     for parts, axis, w, s, before in decl.turning:
         if w == 0.0 and s == 0.0:
             for part in parts:
                 _unit_rates(node, decl, part, 0.0, rates)
             continue
+        o = n = None
         if w:
             if isinstance(axis, tuple):  # (origin, normal, frame): a plane's axis
                 o, n = _axis_frame(node, *axis)
             else:  # a port: a swing's axis
                 frame = port_frame(node, axis)
                 o, n = frame.origin, frame.n
+        entries.append((parts, (abs(w), o, n), s))
         for part, moved in zip(parts, before if before else (None,) * len(parts)):
             rate = s
             if w:
@@ -674,7 +680,41 @@ def _turning_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, 
                 rate += abs(w) * max(_off_axis(c, o, n) for c in _corners(box))
             stroke = max(stroke, rate)
             _unit_rates(node, decl, part, rate, rates)
+    for owner, point, reach in _cable_stops(node, decl):  # a re-solved cable's arcs, as a swing's
+        stroke = max(stroke, max(((w * (_off_axis(point, o, n) + reach) if w else 0.0) + s
+                                  for _, (w, o, n), s in _carrying(node, entries, owner)), default=0.0))
     return stroke, rates
+
+
+def _cable_stops(node: Built, decl: RigidSweep) -> list:
+    """`[(owner, point, 2R)]`: each stop of each re-solved cable of `decl` that its steps move (its way at a step
+    differs from its way at the first), the part holding it, its point at the first step and twice the cable's largest
+    span radius: the arc at a moved end turns with it, its centre at most R further out and its points 2R
+    (a swing's, `_swing_stroke`; a tied line's and a linkage's, `_turning_stroke` and `_planar_stroke`)."""
+    from aicad.cables.kernel.solve import cable_plan, stop_way
+
+    cables = [b for b in decl.belts if _is_cable(b)]
+    if not cables:
+        return []
+    poses = [_step_moves(node, decl, motions) for _, motions in decl.steps]
+    out = []
+    for cable in cables:
+        reach = 2 * max((r for r, _ in cable_plan(node, cable).radii), default=0.0)
+        for port in cable.stops:
+            first, *rest = (stop_way(node, port, moves) for moves in poses)
+            if any(math.dist(first.point, w.point) > 1e-9 or math.dist(first.direction, w.direction) > 1e-12
+                   for w in rest):
+                out.append((port_origin(port).owner, first.point, reach))
+    return out
+
+
+def _carrying(node: Built, entries: list, owner) -> list:
+    """The entries (`(units, ...)`) of a planar or turning bound whose units hold `owner` (a moved cable stop's part:
+    the unit itself or a part inside it); every entry when none does (a stop some other motion carries: the most any
+    of them moves bounds it)."""
+    key = rel(node, owner)
+    mine = [e for e in entries if any(key == k or key.startswith(k + ".") for k in (rel(node, u) for u in e[0]))]
+    return mine or entries
 
 
 def _off_axis(c, o, n) -> float:
@@ -729,7 +769,7 @@ def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, di
     """A swing's bisection bound (G2b): the farthest corner of its moving parts' boxes from its axis, times its turn
     in radians. A cable re-solved at its steps (soundness review 2): the arc at an end the swing moves turns
     with it, its centre at most R further out and its points 2R (its spans' largest radius), so each such end's
-    distance from the axis plus 2R reaches too (`_cable_reach`); its line lies between its arcs. With it, each unit's own
+    distance from the axis plus 2R reaches too (`_cable_stops`); its line lies between its arcs. With it, each unit's own
     rate (`_unit_rates`: its own box's reach times the turn; a mixed line's held units, the tuple's fifth, 0)."""
     about, span, moving, *extra = decl.swing
     before = (extra or [None])[0]
@@ -749,26 +789,9 @@ def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, di
         _unit_rates(node, decl, part, mine * math.radians(span), rates)
     for part in (extra[1] if len(extra) > 1 else ()):  # a mixed sweep's line: units held still along it
         _unit_rates(node, decl, part, 0.0, rates)
-    for cable in (b for b in decl.belts if _is_cable(b)):
-        reach = max(reach, _cable_reach(node, decl, cable, out))
+    for _, point, arcs in _cable_stops(node, decl):
+        reach = max(reach, out(point) + arcs)
     return reach * math.radians(span), rates
-
-
-def _cable_reach(node: Built, decl: RigidSweep, cable, out) -> float:
-    """How far from a swing's axis a cable's points reach (`out`: a point's distance from it): each stop the swing
-    moves (its way at a step differs from its way at the first), its distance plus twice the cable's largest span
-    radius; 0 when the swing moves none."""
-    from aicad.cables.kernel.solve import cable_plan, stop_way
-
-    poses = [_step_moves(node, decl, motions) for _, motions in decl.steps]
-    radius = max((r for r, _ in cable_plan(node, cable).radii), default=0.0)
-    reach = 0.0
-    for port in cable.stops:
-        first, *rest = (stop_way(node, port, moves) for moves in poses)
-        if any(math.dist(first.point, w.point) > 1e-9 or math.dist(first.direction, w.direction) > 1e-12
-               for w in rest):
-            reach = max(reach, out(first.point) + 2 * radius)
-    return reach
 
 
 FOLLOW_TOL = 0.01  # mm: a follower's position is bisected to this

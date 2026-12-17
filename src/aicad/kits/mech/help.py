@@ -331,7 +331,9 @@ _LINES = (
     "  every reader moves the family on one free coordinate: aicad.mechanism.Mech's coordinates are the free ones, "
     "and driver.to(x) moves every motion tied to it",
     "  refused (bad-tie): a motion tied twice, to itself or round a loop; after a check read either motion; after "
-    "a linkage's or cam drive's place() at another build pose",
+    "a linkage's or cam drive's place() at another build pose; a Swing or Slide with its own range and no at= (its "
+    "part stands at the low end) that the tie builds elsewhere; a Linkage that does not assemble over the mapped range",
+    "  turns_ok(self, [swing, follower]) of a tied swing sweeps its family with the follower solved on it",
     "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",

@@ -15,7 +15,7 @@ from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.slide import AXES, Exported, carrying, expand
 from aicad.kits.mech.spec import GearError
-from aicad.kits.mech.tie_state import family_to, read
+from aicad.kits.mech.tie_state import family_to, read, stood
 
 
 class Swing(Exported):
@@ -60,6 +60,7 @@ class Swing(Exported):
         self.ties, self.tie = [], None  # W2: the ties it drives, and the one it follows (`mech.tie`)
         self.carried = expand(carried, "Swing carried", source)
         self.rides = expand(rides, "Swing rides", source)
+        stood(self)  # W2: its part stands at `at` as built: a tie must build it there (`mech.tie`)
 
     def __repr__(self) -> str:
         if self.lo is None:
@@ -69,9 +70,13 @@ class Swing(Exported):
     def ranged(self, what: str, source) -> None:
         """Refuse (`bad-gear`) a swing of range=None that no tie has given a range: it has none to move over."""
         if self.lo is None:
-            raise GearError(f"{what}: the Swing of {short_name(self.part)} has range=None, which is for a swing tied "
-                            f"to another motion (mech.tie(swing, to=driver, ratio=)): tie it, or give it its range "
-                            f"(range=(low, high))", source=source)
+            raise GearError(self.unranged(what), source=source)
+
+    def unranged(self, what: str) -> str:
+        """`ranged`'s refusal of `what` (a swing of range=None no tie has given a range), for its own error or a tied
+        motion's (`tie_state.family_to`)."""
+        return (f"{what}: the Swing of {short_name(self.part)} has range=None, which is for a swing tied to another "
+                f"motion (mech.tie(swing, to=driver, ratio=)): tie it, or give it its range (range=(low, high))")
 
     @property
     def moving(self) -> tuple:

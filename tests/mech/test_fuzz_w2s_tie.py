@@ -65,11 +65,11 @@ def rig(tree):
         pr, pp = maps[parent]
         motions.append(w)
         maps.append((pr * r, pp * r + p))
-    if leaf:
-        far = mech.Slide(RAIL.carriage, along="+x", range=(-1e5 * mm, 1e5 * mm), carried=[RAIL.bearings, RAIL.nut],
-                         rides=[RAIL.rods, RAIL.screw])
-        mech.tie(far, to=motions[-1], ratio=0.5, phase=1 * mm)
+    if leaf:  # built where the tie puts it at the root's 0 (a slide with no at= stands at its range's low end)
         pr, pp = maps[-1]
+        far = mech.Slide(RAIL.carriage, along="+x", range=(-1e5 * mm, 1e5 * mm), at=(pp * 0.5 + 1.0) * mm,
+                         carried=[RAIL.bearings, RAIL.nut], rides=[RAIL.rods, RAIL.screw])
+        mech.tie(far, to=motions[-1], ratio=0.5, phase=1 * mm)
         motions.append(far)
         maps.append((pr * 0.5, pp * 0.5 + 1.0))
     return motions, maps

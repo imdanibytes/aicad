@@ -63,3 +63,51 @@ def test_the_arms_rate_is_its_reach_times_its_turn(swept):
     reach = max(float(np.hypot(c[0], c[1])) for c in _corners(node, decl, units, node.part.arm))  # the post's axis: z
     assert rates[rel(node, node.part.arm)] == pytest.approx(reach * np.pi / 2)
     assert rates[rel(node, node.part.block)] == pytest.approx(40.0)
+
+
+# --- every unit's rate against its corners' speed, over a family's line ----------------------------------------------
+# The cam pair (`cam_rig.Pair`) with its exhaust cam at -1 and 2 times the crank (the planar family's conversion of each
+# cam's turn about its own axis to one about the crank's, its offset in its shift), and a cam square to its crank
+# (`tied_rig.CamAcross`, the turning branch): each unit's rate is never below the speed its box's corners move between
+# 721 poses of the line, and the tied valves' not loose (their corners reach 0.9 of it; a cam's planar rate is read
+# about the crank's axis, its offset added, and a linkage's rod's over the whole range: sound, not tight).
+
+
+def _pair(ratio):
+    from tests.mech import cam_rig as R
+
+    return type("P", (R.Pair,), {"exhaust_ratio": ratio})(), "cycle"
+
+
+def _across():
+    return T.CamAcross(), "cams"
+
+
+@pytest.mark.parametrize("rig, branch", [(lambda: _pair(-1.0), "planar"), (lambda: _pair(2.0), "planar"),
+                                         (_across, "turning")], ids=["pair-ratio-1", "pair-ratio2", "cam-across"])
+def test_each_units_rate_bounds_its_corners_speed_over_a_family(rig, branch):
+    from aicad.kernel.measure import _step_moves
+    from aicad.kernel.measure.sweep import _planar_stroke, _turning_stroke
+    from aicad.kernel.units import rel
+
+    asm, attr = rig()
+    node = build(asm).built
+    decl = mech.turns_ok(node.part, getattr(node.part, attr))
+    assert getattr(decl, branch) is not None
+    units: dict = {}
+    stroke, rates = (_planar_stroke if branch == "planar" else _turning_stroke)(node, decl, units)
+    poses = [_step_moves(node, decl, decl.between(t)[1]) for t in np.linspace(0.0, 1.0, 721)]
+    dt = 1.0 / (len(poses) - 1)
+    parts = {rel(node, p): p for pair in decl.pairs for p in pair}
+    checked = 0
+    for key, rate in rates.items():
+        if rate == 0.0 or key not in parts:
+            continue
+        corners = _corners(node, decl, units, parts[key])
+        fastest = max(float(np.linalg.norm(_moved(b.get(key), c) - _moved(a.get(key), c))) / dt
+                      for a, b in zip(poses, poses[1:]) for c in corners)
+        assert fastest <= rate * (1 + 1e-9), (key, fastest, rate)
+        checked += 1
+        if "valve" in key:
+            assert fastest >= 0.9 * rate, (key, fastest, rate)
+    assert checked >= 6 and stroke == pytest.approx(max(rates.values()))

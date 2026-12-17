@@ -17,7 +17,7 @@ from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.spec import GearError
-from aicad.kits.mech.tie_state import family_to, read
+from aicad.kits.mech.tie_state import family_to, read, stood
 from aicad.core.part_fields import optional
 
 AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
@@ -121,6 +121,7 @@ class Slide(Exported):
         if both is not None:
             raise GearError(f"Slide chains: {short_name(both)} is also the slide's part or carried, but its loop rolls "
                             f"at half the slide's travel: list it in chains= alone", source=source)
+        stood(self)  # W2: its part stands at `at` as built: a tie must build it there (`mech.tie`)
 
     def __repr__(self) -> str:
         return f"Slide({short_name(self.part)}, {self.lo:g} to {self.hi:g}mm)"

@@ -499,6 +499,11 @@ class Linkage(Exported):
         if not self.lo - 1e-9 <= theta <= self.hi + 1e-9:
             raise _bad(f"Linkage {self.name} at {theta:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg",
                        caller_source())
+        return self.closes(theta)
+
+    def closes(self, theta: float) -> dict:
+        """`solve` at drive `theta` (deg) whatever its range: `mech.tie` reads the range it would give the linkage
+        before giving it. Refuses an angle the loops do not reach from 0."""
         key = round(theta, 9) + 0.0
         if key not in self._cache:
             grid = sorted(self._cache)

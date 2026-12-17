@@ -13,9 +13,11 @@ phase=timing)`). A `Spin`, a `Train`, a gear pair and a `Follower` keep their ow
 end.
 
 The tie is recorded on both (`driver.ties`, in order; `driven.tie`), and the driven motion takes its built value and
-range from the driver through it: `at` becomes `ratio * driver.at + phase` (a given `at=` must already be that), the
-range the driver's mapped. A `Slide` keeps its own range, its rails', and is refused where the mapped range leaves
-it; a `Swing` may be made with `range=None` to be tied (untied, it is refused where it is first used).
+range from the driver through it: `at` becomes `ratio * driver.at + phase`, the range the driver's mapped. Where its
+parts already stand must be that: a given `at=`, and a `Swing` or `Slide` made with its own range and no `at=` (its
+part stands at the range's low end), else it is refused, as every pose of it would be off. A `Slide` keeps its own
+range, its rails', and is refused where the mapped range leaves it; a `Swing` may be made with `range=None` to be
+tied (untied, it is refused where it is first used). A tied `Linkage` must assemble over the whole range it is given.
 
 Refused (`bad-tie`, `TieError`), each naming the fix: a motion tied twice, to itself, or round a cycle; a unit change
 with no ratio; and a tie made too late: after either motion was read by a check (`kinematics()`: a sweep, a pose, an
@@ -34,7 +36,7 @@ from aicad.kits.mech.cam_drive import CamDrive
 from aicad.kits.mech.linkage import Linkage
 from aicad.kits.mech.slide import Exported, Slide
 from aicad.kits.mech.spin import Spin
-from aicad.kits.mech.swing import Follower
+from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tie_state import READ, STOOD, TOL, root
 from aicad.kits.mech.train import Train
 
@@ -182,25 +184,43 @@ def _follow(t: MotionTie, source) -> None:
         _set(m, lo, hi, at)
 
 
+TIE_SAMPLES = 24  # a tied linkage is solved at this many intervals of the range its tie gives it (both ends)
+
+
 def _check(m, lo: float, hi: float, at: float, t: MotionTie, source) -> None:
     unit = _unit(m)
     if m in READ:
         raise TieError(f"tie: {_name(m)}, which the tie would move, was read by a check already (a sweep, a pose or "
                        f"an animation saw it untied): make the tie in the build() that makes the motions, before any "
                        f"check reads them", source=source)
-    if isinstance(m, (Linkage, CamDrive)) and m in STOOD and abs(STOOD[m] - at) > TOL:
-        raise TieError(f"tie: {_name(m)}'s place() stood its parts at {STOOD[m]:g}deg already, and the tie builds "
+    stands = STOOD.get(m)
+    moved = stands is not None and abs(stands - at) > TOL * max(1.0, abs(at))
+    if isinstance(m, (Linkage, CamDrive)) and moved:
+        raise TieError(f"tie: {_name(m)}'s place() stood its parts at {stands:g}deg already, and the tie builds "
                        f"it at {at:g}deg: make the tie before {_name(m)}.place()", source=source)
     if m.at_value is not None and m.at is not None and abs(m.at - at) > TOL * max(1.0, abs(at)):
         raise TieError(f"tie: {_name(m)} was given at={m.at:g}{unit}, and the tie builds it at {at:g}{unit} "
                        f"(where {_name(t.driver)} is built, through the tie): leave at= out (a tied motion is built "
                        f"where its driver puts it), or change the phase", source=source)
+    if isinstance(m, (Swing, Slide)) and moved:  # its part stands at the low end of its own range, as made
+        fix = ("make it with range=None (a tied swing takes its range and build angle from its tie)"
+               if isinstance(m, Swing) else "change the phase")
+        raise TieError(f"tie: {_name(m)} is built at {stands:g}{unit}, the low end of its own range (no at= given: "
+                       f"its part stands there as built), and the tie builds it at {at:g}{unit} (where "
+                       f"{_name(t.driver)} is built, through the tie): give it at={at:g}{unit} if its part stands "
+                       f"there, or {fix}", source=source)
     if isinstance(m, Slide) and (lo < m.lo - TOL or hi > m.hi + TOL):
         raise TieError(f"tie: {_name(m)} would run {lo:g} to {hi:g}{unit} as {_name(t.driver)} runs its range, past "
                        f"its own range {m.lo:g} to {m.hi:g}mm (its rails'): a smaller ratio or another phase, or a "
                        f"shorter range on {_name(t.driver)}", source=source)
-    if isinstance(m, Linkage):
-        m.solve(at)  # refused now, at the tie's line, where its build pose does not close
+    if isinstance(m, Linkage):  # refused now, at the tie's line, where it does not close over the range it is given
+        for x in (at, *(lo + (hi - lo) * k / TIE_SAMPLES for k in range(TIE_SAMPLES + 1))):
+            try:
+                m.closes(x)
+            except AicadError as e:
+                raise TieError(f"tie: {_name(m)} would run {lo:g} to {hi:g}deg as {_name(t.driver)} runs its range, "
+                               f"and does not assemble at {x:g}deg ({e.message}): a smaller ratio or another phase, "
+                               f"or a shorter range on {_name(t.driver)}", source=source) from None
 
 
 def _set(m, lo: float, hi: float, at: float) -> None:

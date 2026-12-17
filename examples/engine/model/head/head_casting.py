@@ -249,6 +249,7 @@ class HeadCasting(Part):
                 s_seat = spring_seat_s(side)
                 bore_floor = face_s(side) - BUCKET_H - FULL_LIFT - 1.5
                 guide = frame(s_seat, 1, "guide")
+                self.port(f"{name}_spring_{j + 1}", guide)  # the pocket's floor: its valve spring's seat
                 setattr(self, f"guide_{tag}", Holes(GUIDE_D * mm, depth=(s_seat - PORT_S - 4) * mm).through(guide))
                 self.fit(getattr(self, f"guide_{tag}"), GUIDE_FIT[1])
                 pocket = frame(bore_floor, 1, "pocket")

@@ -7,6 +7,7 @@ import math
 
 from aicad import (
     M6,
+    Angle,
     Cylinder,
     Extrude,
     Fillet,
@@ -107,6 +108,7 @@ class WaterPumpHousing(Part):
                    "into the impeller's cavity by design")
         self.allow("hole-edge", on=self.spigot_bore, reason="the inlet's bore opens into the ear's pocket by design")
         self.port("mouth", auto(self, INLET_FRONT, iy, iz, "-x"))
+        self.port("shaft_axis", auto(self, BOSS_FRONT, PUMP_Y, PUMP_Z, "+x"))  # what the pump's shaft turns about
 
     @property
     def designation(self) -> str:
@@ -137,10 +139,12 @@ class WaterPumpPlate(Part):
 
 
 class Impeller(Part):
-    """A pressed steel impeller: a disc and six straight radial vanes toward the back plate, on the shaft."""
+    """A pressed steel impeller: a disc and six straight radial vanes toward the back plate, on the shaft, `turn` from
+    where it stands at crank 0 (right-handed about +x: the engine turns the pump at the belt's ratio)."""
 
     process = "none"
     material = "steel"
+    turn: Angle = 0 * deg
 
     def build(self):
         d, t, h = IMPELLER
@@ -149,7 +153,7 @@ class Impeller(Part):
         vat = auto(self, IMPELLER_FRONT + t, 0, 0, "+x")
         r = (d / 2 + 9) / 2
         for k in range(6):
-            a = math.pi * k / 3
+            a = math.pi * k / 3 + math.radians(self.turn.value)
             setattr(self, f"vane_{k}", Extrude(Sketch.rect((d / 2 - 9) * mm, 2 * mm).on(
                 vat, offset=((PUMP_Y + r * math.cos(a)) * mm, (PUMP_Z + r * math.sin(a)) * mm),
                 turn=math.degrees(a) * deg), h * mm))

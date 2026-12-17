@@ -1,7 +1,9 @@
-"""The lubrication's fixed parts: the oil pump (its housing, back plate and outer rotor; the inner rotor turns with the
-crank, a child of `model/crank`), its plugs and O-rings, the pickup, the spin-on filter on its nipple, the sump with
-its gasket, drain nut and plug, and the dipstick in its tube. In the engine's axes. Its ports: `pickup_mouth` (the
-strainer's mouth, n down out of the oil), what the engine's oil check (`model/oiling.py`) opens the circuit at."""
+"""The lubrication's fixed parts: the oil pump (its housing and back plate; the inner rotor turns with the crank, a
+child of `model/crank`, and the outer rotor is the engine's own child, turned at 8/9 of the crank about the cavity's
+axis, a tied `mech.Swing` riding the inner rotor it meshes with), its plugs and O-rings, the pickup, the spin-on filter
+on its nipple, the sump with its gasket, drain nut and plug, and the dipstick in its tube. In the engine's axes. Its
+ports: `pickup_mouth` (the strainer's mouth, n down out of the oil), what the engine's oil check (`model/oiling.py`)
+opens the circuit at; `rotor_axis`, the outer rotor's (the cavity's axis, +x)."""
 from aicad import M6, Assembly, mm, screw_fits
 from aicad.kits import fluid
 from aicad.parts import Screw, ScrewPlug, SealingRing, screw_plug, sealing_ring
@@ -34,7 +36,6 @@ from model.lubrication.pump import (
     PICKUP_BOLTS,
     PICKUP_GLAND,
     OilPumpHousing,
-    OuterRotor,
     PumpPlate,
 )
 from model.lubrication.sump import TOP, DrainNut, Sump, SumpGasket, bolt_points
@@ -57,7 +58,6 @@ class Lubrication(Assembly):
     def build(self):
         self.housing = OilPumpHousing()
         self.plate = PumpPlate()
-        self.outer_rotor = OuterRotor()
         gy, gz = GALLERY_MOUTH
         self.gallery_ring = fluid.ORing(GALLERY_GLAND, 0 * mm).at(BLOCK_FRONT * mm, gy * mm, gz * mm, axis="+x")
         self.housing_bolts = [Screw("ISO 4017 M8", length=HOUSING_BOLT * mm).at(HOUSING_FRONT * mm, y * mm, z * mm,
@@ -93,6 +93,7 @@ class Lubrication(Assembly):
                        "its squeeze")
         self.port("pickup_mouth", self.pickup.mouth)
         self.port("housing", self.housing)
+        self.port("rotor_axis", self.housing.rotor_axis)
 
     def checks(self):
         yield screw_fits(M6, PICKUP_BOLT * mm, through=self.pickup.bolt_holes, into=self.housing.pickup_taps)

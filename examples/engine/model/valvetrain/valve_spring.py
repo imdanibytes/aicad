@@ -1,15 +1,19 @@
-"""A valve spring: the helix at its installed length (the valve shut), standing on the head's spring pocket's floor
-along its own +z. Bought. It is drawn still: aicad's cam drive moves the follower train, and the spring's length with
-it is read by the drive's checks (no float, coil bind), not drawn (GitHub #52)."""
-from aicad import Length, mm
+"""A valve spring: a music-wire helix between the head's spring pocket floor and its valve's retainer, a
+`mech.SpringBetween` member: the kernel draws it between the two (the tube its coils fill: the stem, the guide, the
+seal and the retainer's boss stand inside it) at its installed length with the valve shut, and every sweep and
+animation frame re-solves it at the pose's lift, swept against everything but its two seats. Bought. Its rate, preload
+and coil bind are the cam drive's checks (`mech.CamFollower(spring=SPRING, installed=SPRING_INSTALLED)`, the same
+spec)."""
 from aicad.kits import mech
-from model.valvetrain.dims import SPRING, SPRING_INSTALLED
+from model.valvetrain.dims import SPRING
 
 
-class ValveSpring(mech.CoilSpring):
-    material = "steel"
-    spec: mech.CompressionSpring = SPRING
-    length: Length = SPRING_INSTALLED * mm
+class ValveSpring(mech.SpringBetween):
+    """`ValveSpring(seat, retainer)`: SPRING between the pocket floor's frame port `seat` and the retainer's `retainer`
+    (its spring port, forwarded by its valve set)."""
+
+    def __init__(self, seat, retainer):
+        super().__init__(SPRING, seat, retainer)
 
     @property
     def designation(self) -> str:

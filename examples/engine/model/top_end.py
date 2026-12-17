@@ -1,7 +1,8 @@
 """The top end's checks, read from the engine's model (`parts/engine.py` yields them after the bottom end's): the
 compression ratio, each valve's clearance to its piston and to its neighbour across the chamber over the whole
 four-stroke cycle, the cam drives at the redline, the head bolts' clamp against the firing pressure, and the cycle
-swept with both cam drives as one motion of the crank (`turns(cycle)`; `--skip turns` leaves it out).
+swept with both cam drives and all else tied to the crank as one motion (`turns(cycle)`; `--skip turns` leaves it
+out).
 
 The valves' motion is the model's: each piston's crown from the cycle's solved travel (`lk.travel`), each valve's
 lift from its cam drive (`cams.travel`, the lobe's lift less the lash, at the cam's turn its tie gives the crank's:
@@ -115,9 +116,11 @@ def top_end_checks(engine):
         yield from cams.checks(speed)
     yield from head_bolts(engine)
     yield from cam_journals(engine)
-    # the four strokes and both cam drives swept as one motion of the crank over 720deg, every pair of their parts
-    # kept apart: the rods, pistons and counterweights, each valve train against the pistons, the head and the other
-    # drive's valves (each cam at its own timing, none left where it is built)
+    # the four strokes and both cam drives swept as one motion of the crank over 720deg, with all that is tied to it
+    # (the gerotor's outer rotor, the water pump, the cam pulleys on their shafts), every pair of their parts kept
+    # apart: the rods, pistons and counterweights, each valve train against the pistons, the head and the other
+    # drive's valves (each cam at its own timing, none left where it is built); the belt riding its wheels and each
+    # valve spring re-solved between the head and its lifted retainer, swept against all but what they sit on
     yield mech.turns_ok(engine, [lk, engine.intake_cams, engine.exhaust_cams])
 
 

@@ -1,8 +1,9 @@
-"""The timing drive's fixed parts: the two cam pulleys bolted to the camshafts' front ends, the back idler on its hub,
-spacer and bolt, the tensioner's spacer, bolt, spring and the spring's post (its roller and eccentric hub are the
+"""The timing drive's parts: the two cam pulleys bolted to the camshafts' front ends (turned half the crank from where
+they stand at crank 0, `crank_angle`: the engine's cam drives carry them with their shafts), the back idler on its
+hub, spacer and bolt, the tensioner's spacer, bolt, spring and the spring's post (its roller and eccentric hub are the
 engine's own children: the belt's tensioner slide moves them), and the two covers on their posts. In the engine's
 axes; the wheels along +x (`axis="+x"`: their own x, y the engine's y, z) from their front faces."""
-from aicad import Assembly, mm
+from aicad import Angle, Assembly, deg, mm
 from aicad.kits import mech
 from aicad.parts import Screw
 from model.dims import BLOCK_FRONT
@@ -10,8 +11,10 @@ from model.lubrication.dims import HOUSING_FRONT
 from model.timing.cover import LOWER_POSTS, UPPER_POSTS, LowerCover, UpperCover
 from model.timing.dims import (
     ARM_BACK,
+    CAM_TEETH,
     COVER_BACK,
     COVER_T,
+    CRANK_TEETH,
     EXHAUST,
     FACE,
     FACE_BACK,
@@ -39,11 +42,15 @@ COVER_BOLT = 12.0       # ISO 4017 M6 x 12: the cover's 1.5, 10.5 into its post 
 
 
 class Timing(Assembly):
+    crank_angle: Angle = 0 * deg  # the engine's crank angle: the cams, and their pulleys, turn half of it
+
     def build(self):
-        self.intake_pulley = CamPulley().at(FRONT * mm, INTAKE[0] * mm, INTAKE[1] * mm, axis="+x")
-        self.exhaust_pulley = CamPulley().at(FRONT * mm, EXHAUST[0] * mm, EXHAUST[1] * mm, axis="+x")
+        cam = CRANK_TEETH / CAM_TEETH * self.crank_angle.value  # the cams' turn from crank 0: the belt's ratio
+        self.intake_pulley = CamPulley().at(FRONT * mm, INTAKE[0] * mm, INTAKE[1] * mm, turn=cam * deg, axis="+x")
+        self.exhaust_pulley = CamPulley().at(FRONT * mm, EXHAUST[0] * mm, EXHAUST[1] * mm, turn=cam * deg, axis="+x")
         seat = FRONT + FACE - 6.0
-        self.cam_bolts = [Screw("ISO 4017 M10", length=CAM_BOLT * mm).at(seat * mm, y * mm, z * mm, axis="+x")
+        self.cam_bolts = [Screw("ISO 4017 M10", length=CAM_BOLT * mm).at(seat * mm, y * mm, z * mm, turn=cam * deg,
+                                                                          axis="+x")
                           for y, z in (INTAKE, EXHAUST)]
         # the back idler: its roller on a concentric hub, on a spacer, on an M10 bolt into the block's front face
         self.idler = Roller().at(ROLLER_FRONT * mm, IDLER[0] * mm, IDLER[1] * mm, axis="+x")

@@ -12,6 +12,10 @@ small end on its piston's gudgeon pin; each piston slides in its bore (`mech.Lin
 so the one crank angle (`crank`, the linkage's drive, 0 to 720deg: the four strokes) moves every piston, timed by the
 crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. Each cylinder's rod and piston are one
 sub-assembly (`model/pistons/cylinder.py`), which places them where the linkage stands them (links at any depth).
+Everything else that turns is tied to that one coordinate (`mech.tie`, one motion state): both cam drives at half the
+crank (their pulleys and bolts carried with the shafts), the gerotor's outer rotor at 8/9 of it about its own axis,
+and the water pump at 21/24 (the belt's teeth); the cam belt rides its turning wheels and the sixteen valve springs
+(`mech.SpringBetween`) are re-solved at every pose between the head and their lifted retainers.
 
 What it checks (`model/bottom_end.py`): the displacement from the bores and the solved stroke, the deck height stack
 and the crowns at the deck at TDC, the cycle swept over 720deg with both cam drives (`mech.turns_ok`, from
@@ -26,7 +30,7 @@ from model.block.assembly import Block
 from model.bottom_end import bottom_end_checks
 from model.breathing import breathing_checks
 from model.coolant import coolant_checks
-from model.cooling.assembly import Cooling
+from model.cooling.assembly import PUMP_RATIO, Cooling
 from model.crank.assembly import Crank
 from model.dims import (
     CAM_Z,
@@ -44,6 +48,8 @@ from model.head.dims import HEAD_BOLT, HEAD_BOLT_SEAT
 from model.ignition.assembly import Ignition
 from model.intake.assembly import Intake
 from model.lubrication.assembly import Lubrication
+from model.lubrication.gerotor import RATIO as ROTOR_RATIO
+from model.lubrication.pump import OuterRotor
 from model.mounts.bracket import MountBracket
 from model.mounts.checks import mount_checks
 from model.mounts.dims import BOLT_LEN, BOLT_Z, FOOT, MOUNT_X
@@ -55,7 +61,7 @@ from model.timing.dims import BELT_W, ROLLER_BACK, ROLLER_FACE, TENSIONER, TRAVE
 from model.timing.wheels import Eccentric, Roller
 from model.top.assembly import Top
 from model.top_end import top_end_checks
-from model.valvetrain.assembly import ValveSprings
+from model.valvetrain.assembly import StemSeals
 from model.valvetrain.dims import (
     BUCKET_D,
     CAM_FRONT,
@@ -86,24 +92,29 @@ class Engine(Assembly):
         # washers on the crank's journals, each rod's shells on its crank pin, each gudgeon pin in its rod's small end;
         # the oil pump's housing and back plate, whose bores the crank's seal journal turns in (the front seal's
         # place: their bores are the journal's diameter, the seal not drawn) and between whose faces the gerotor's
-        # inner rotor turns; the outer rotor, turned by the inner at 8/9 (no ratio-driven part: #58; the gerotor's
-        # mesh is `model/lubrication/gerotor.py`'s); and the cam belt, wrapped on the crank's
-        # sprocket: a linkage's sweep holds a belt still, and a running belt's band keeps its shape, so it is swept
-        # against everything but the crank it wraps (its pulleys are not turned by the cycle: #58)
+        # inner rotor turns
         b = self.block
         self.lubrication = Lubrication()
         lube = self.lubrication
+        # the gerotor's outer rotor, in the housing's cavity: turned by the inner rotor (on the crank) at 8/9 of the
+        # crank, the same way round, about the cavity's axis ECC above the crank's; it rides the inner rotor (they
+        # mesh: `model/lubrication/gerotor.py`'s envelope, drawn CLEAR inside the lobes) and its cavity's walls. The
+        # engine's own child (as the tensioner's roller is): its swing names the crank's inner rotor it meshes with
+        self.outer_rotor = OuterRotor(turn=ROTOR_RATIO * self.crank_angle.value * deg)
+        self.rotor_turn = mech.Swing(self.outer_rotor, about=lube.rotor_axis, range=None,
+                                     at=ROTOR_RATIO * self.crank_angle.value * deg,
+                                     rides=[lube.housing, lube.plate, self.crank.pump_rotor])
         # a real clash, shown when the cap bolts' allow was narrowed to their block casting: the rear cap's two bolt
         # heads (z -50 to -56.4) stand 1.4mm under the block's sump face, into the sump's unbolted 12mm rear flange
         # and its gasket (x 176 to 188); the fix is the sump's (a relief in its rear flange) or a shallower rear cap
         self.allow("parts-overlap", on=b.cap_bolts[-2:], with_=(lube.sump, lube.gasket), reason="the rear main "
                    "cap's bolt heads reach 1.4mm into the sump's rear flange and gasket: a known clash, its fix the "
                    "sump's rear flange relieved round them")
-        # the timing drive and the cooling, made before the linkage (its main pin names the belt); the cam belt round
-        # the crank's sprocket, the tensioner's roller, the cam pulleys, the water pump's pulley and the back idler
-        # (anticlockwise seen from the rear)
-        self.timing = Timing()
-        self.cooling = Cooling()
+        # the timing drive and the cooling (the cam pulleys and the pump turned with the crank at their ratios); the
+        # cam belt round the crank's sprocket, the tensioner's roller, the cam pulleys, the water pump's pulley and the
+        # back idler (anticlockwise seen from the rear), riding them as they turn
+        self.timing = Timing(crank_angle=self.crank_angle)
+        self.cooling = Cooling(crank_angle=self.crank_angle)
         roller = (ROLLER_BACK - ROLLER_FACE) * mm
         self.tensioner = Roller().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm, axis="+x")
         self.tensioner_hub = Eccentric().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm,
@@ -117,7 +128,7 @@ class Engine(Assembly):
                               profile="HTD 8M")
         pins = [mech.LinkPin("main", b, (0, 0), self.crank, (0, 0),
                              bolt=[*b.upper_shells, *b.lower_shells, b.thrust_front, b.thrust_rear, lube.housing,
-                                   lube.plate, lube.outer_rotor, self.belt])]
+                                   lube.plate])]
         slides, guess = [], {}
         for i, cylinder in enumerate(self.cylinders):
             rod, piston = cylinder.rod, cylinder.piston
@@ -138,22 +149,25 @@ class Engine(Assembly):
         # puts them)
         u, v, turn = self.cycle.pose(self.crank)
         self.crank.at(0 * mm, u * mm, v * mm, turn=turn * deg, axis="+x")
+        # the gerotor's outer rotor and the water pump turned with the crank at their ratios (the belt rides its
+        # wheels: a sweep re-solves it as they turn, a band whose wraps only spin kept as built)
+        mech.tie(self.rotor_turn, to=self.cycle, ratio=ROTOR_RATIO)
+        mech.tie(self.cooling.pump, to=self.cycle, ratio=PUMP_RATIO)
         # the top end: the head on the block's deck, the two camshafts turned by the crank at half its speed, each
         # lifting its eight follower trains (bucket, valve, retainer, collets) against their springs
         self.head = Head(crank_angle=self.crank_angle)  # its follower trains stood on their lobes at the crank
         self.head_bolts = [Screw("ISO 4014 M10", length=HEAD_BOLT * mm).at(x * mm, y * mm, HEAD_BOLT_SEAT * mm,
                                                                              axis="-z") for x, y in HEAD_BOLTS]
-        self.springs = ValveSprings()
-        self.allow("parts-overlap", on=self.springs, reason="each spring is drawn at its installed length, not "
-                   "compressed with its lifted train (a cam drive's spring isn't tied to its follower's travel: known "
-                   "issue #52); its coil bind and preload are the cam drive's checks")
+        self.seals = StemSeals()  # the springs are the head's: each between its pocket's floor and its retainer
         self.intake_cam = IntakeCamshaft()
         self.exhaust_cam = ExhaustCamshaft()
         # the cam drives: the shafts the engine's own, the follower trains the head's (#76.2), lifted at any depth
         self.intake_cams = self._drive(1, self.intake_cam, self.head.intake_valves, INTAKE_TIMING, "intake cams")
         self.exhaust_cams = self._drive(-1, self.exhaust_cam, self.head.exhaust_valves, EXHAUST_TIMING,
                                         "exhaust cams")
-        self.port("cycle", self.cycle)  # aicad render --animate cycle: the crank, the pistons and both cam drives
+        # aicad render --animate cycle: the crank, the pistons, both cam drives, the rotors, the pump, the belt and the
+        # springs
+        self.port("cycle", self.cycle)
         # the intake, the exhaust, the cam cover and the ignition on the head
         self.intake = Intake()
         self.exhaust = Exhaust()
@@ -178,11 +192,12 @@ class Engine(Assembly):
 
     def _drive(self, side, shaft, trains, timing, name):
         """A camshaft's drive, tied to the crank (the cycle's drive) at half its turn, `timing` on; each train rides its lobe
-        along its valve's axis, in its guide, seat, spring and seal (never swept against them); the shaft rides in the
-        head's bearings and carries its pulley."""
+        along its valve's axis, in its guide, seat and seal (never swept against them; its spring is a member between
+        the head and its retainer, re-solved at each pose); the shaft rides in the head's bearings and carries its
+        pulley."""
         key = "intake" if side > 0 else "exhaust"
-        head, springs = self.head, self.springs
-        # its pulley and the pulley's bolt on its front end turn with it (driven by the belt, not by a ratio: #58)
+        head, seals = self.head, self.seals
+        # its pulley and the pulley's bolt on its front end turn with it: carried, the belt riding the pulley
         pulley = getattr(self.timing, f"{key}_pulley")
         bolt = self.timing.cam_bolts[0 if side > 0 else 1]
         _, (uy, uz) = valve_line(side)
@@ -190,10 +205,10 @@ class Engine(Assembly):
             train, j, along=(0.0, -uy, -uz), lash=lash(side) * mm, face=BUCKET_D * mm, spring=SPRING,
             installed=SPRING_INSTALLED * mm,
             rides=[head.casting, getattr(head, f"{key}_guides")[j], getattr(head, f"{key}_seats")[j],
-                   getattr(springs, f"{key}_springs")[j], getattr(springs, f"{key}_seals")[j]])
+                   getattr(seals, f"{key}_seals")[j]])
             for j, train in enumerate(trains)]
         drive = mech.CamDrive(shaft, followers, axis="+x", origin=(CAM_FRONT, cam_y(side), CAM_Z),
-                              rides=[head.casting, *head.cam_caps, pulley, bolt], name=name)
+                              carried=[pulley, bolt], rides=[head.casting, *head.cam_caps], name=name)
         mech.tie(drive, to=self.cycle, ratio=0.5, phase=timing * deg)  # the cam turns half the crank, timing on
         # the shaft turned to the crank's angle (its trains are the head's, stood on their lobes there: linkage-pose)
         shaft.at(CAM_FRONT * mm, cam_y(side) * mm, CAM_Z * mm, turn=(drive.at + drive.reference) * deg,

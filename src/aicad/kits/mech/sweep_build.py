@@ -157,6 +157,14 @@ def linkage_sweep(assembly, linkage, pairs, lo: float, hi: float, steps, source,
                       named=own_axis(assembly, linkage), bears=bears, name=name, **kind.terms())
 
 
+def _untied(mech, source) -> None:
+    """Refuse a sweep over tied motions (`mech.tie`): a tied family is swept as one line of its free coordinate, which
+    these builders, one line per motion, do not do yet."""
+    if mech.tied:
+        raise _bad(f"turns: {', '.join(t.text() for t in mech.tied)} (mech.tie): a tied family is not swept yet; "
+                   f"sweep its motions untied", source)
+
+
 def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> Swept:
     """`turns_ok(self, [motion, ...])` of slides, swings and linkages together (the module docstring): `steps` the
     samples along each line (default each coordinate's own), `also=` pairs swept along every coordinate that moves
@@ -168,6 +176,7 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
     for k in kinds:
         k.check_parts(assembly, (), source)
     mech = Mech(assembly, kinds, source=source)
+    _untied(mech, source)
     none = (None,) * len(kinds)
 
     def on(u) -> tuple:
@@ -272,6 +281,7 @@ def carried(assembly, kind, *, steps=None, also=None, name=None, source=None) ->
     for k in kinds:
         k.check_parts(assembly, (), source)
     mech = Mech(assembly, kinds, source=source)
+    _untied(mech, source)
     none = (None,) * len(kinds)
 
     def on(u) -> tuple:

@@ -17,6 +17,7 @@ from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.spec import GearError
+from aicad.kits.mech.tie_state import family_to, read
 from aicad.core.part_fields import optional
 
 AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
@@ -48,6 +49,11 @@ class Exported:
     motion_kind = "motion"
     port_name = "motion"
     nests = False
+    # W2 (`mech.tie`): the unit a tieable motion's coordinate is in (None: it ties to nothing), the tie it follows and
+    # the ties it drives; a tieable motion keeps its own
+    tie_unit = None
+    tie = None
+    ties = ()
 
     @property
     def frame(self):
@@ -76,6 +82,8 @@ class Slide(Exported):
     its travel (`half`; each re-solved whole there): in `turns` against still parts, the slide's own and its
     rides, and in `to()`."""
 
+    tie_unit = "mm"  # W2: what its coordinate is in, for `mech.tie`
+
     port_name = "travel"
 
     def __init__(self, part, along, range, *, at=None, carried=(), rides=(), chains=()):
@@ -102,6 +110,7 @@ class Slide(Exported):
         self.check(position, "Slide at", source)
         self.part, self.vector, self.at = part, vector, position
         self.at_value = at  # W1: the value given (a parameter's own), so a pose is named as its -o override
+        self.ties, self.tie = [], None  # W2: the ties it drives, and the one it follows (`mech.tie`)
         # a part of a sub-assembly the slide already moves (its part, or one carried) moves with
         # it as a unit: taken, once (it was refused "inside gantry, which does not export this motion")
         listed = expand(carried, "Slide carried", source)
@@ -122,6 +131,7 @@ class Slide(Exported):
         # lazily: kinds imports mech.checks, which imports this module
         from aicad.kits.mech.kinds import SlideKind
 
+        read(self)  # W2: a tie made after this is refused (`mech.tie`)
         return SlideKind(self)
 
     def outside(self, position: float, what: str) -> str | None:
@@ -164,8 +174,9 @@ class Slide(Exported):
         p = require(position, "length", "Slide.to position", source).value
         self.check(p, "Slide.to", source)
         move, half = self.shift(p), self.half(p)
-        return Moved(self.label(p), (*((m, move) for m in self.moving), *((c, half) for c in self.chains)),
-                     (self,))  # A1: held to its export
+        own = Moved(self.label(p), (*((m, move) for m in self.moving), *((c, half) for c in self.chains)),
+                    (self,))  # A1: held to its export
+        return family_to(self, p, own, lambda m: GearError(f"Slide.to: {m}", source=source))  # W2: with its ties
 
 
 def _within(p, moving) -> bool:

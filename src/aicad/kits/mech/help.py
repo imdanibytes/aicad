@@ -319,6 +319,20 @@ _LINES = (
     "the elbow block, then carried by the lower",
     "    aicad render --animate shoulder,elbow   motion ports moved together, the nested one carried",
     "",
+    "Ties: one motion's coordinate a function of another's (W2, aicad help mech.tie)",
+    "  mech.tie(driven, to=driver, ratio=1.0, phase=0)   driven = ratio x driver + phase (phase in the driven unit, "
+    "deg or mm; a ratio is given across units: mech.tie(feed, to=screw_turn, ratio=5 / 360), mm per deg)",
+    "  ties a Slide, a Swing, a Linkage or a CamDrive, either end; a Spin, a Train, a gear pair or a Follower keeps "
+    "its own proof and is refused",
+    "  recorded as driver.ties and driven.tie; the driven motion is built where the tie puts it (its at= left out) "
+    "and runs the driver's range mapped (a Slide within its own rails)",
+    "  mech.Swing(part, about=, range=None)   a part turned at a ratio (an oil pump's outer rotor at 8/9 of the "
+    "crank): its range is its tie's; untied it is refused where it is first used",
+    "  every reader moves the family on one free coordinate: aicad.mechanism.Mech's coordinates are the free ones, "
+    "and driver.to(x) moves every motion tied to it",
+    "  refused (bad-tie): a motion tied twice, to itself or round a loop; after a check read either motion; after "
+    "a linkage's or cam drive's place() at another build pose; a CamDrive timed by by=",
+    "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
     "  pointed teeth (top land 0 or less): less shift, a smaller addendum, more teeth; pointed only after the "

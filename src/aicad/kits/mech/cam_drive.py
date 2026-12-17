@@ -74,6 +74,7 @@ from aicad.kits.mech.camshaft import RAD, Cam, Camshaft, pitch_radius, pressure_
 from aicad.kits.mech.checks import LINKAGE_STEPS, _children, _leaves
 from aicad.kits.mech.kinds import ALL, LinkageKind, _Kind, _refuse
 from aicad.kits.mech.linkage import Linkage
+from aicad.kits.mech.tie_state import family_to, read, stood
 from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, still_making
 from aicad.kits.mech.slide import Exported, carrying, expand
 from aicad.kits.mech.spec import check_of
@@ -162,6 +163,8 @@ class CamDrive(Exported, Settles):
     carried=(), rides=(), name="cams")`: the module docstring. `carried` parts turn with the shaft (its pulley);
     `rides` (its bearing caps, the head's bores) are never swept against it."""
 
+    tie_unit = "deg"  # W2: what its coordinate is in, for `mech.tie`
+
     port_name = "cams"
     nests = True
 
@@ -231,6 +234,7 @@ class CamDrive(Exported, Settles):
                                source=source)
         self.carried = expand(carried, "CamDrive carried", source)
         self.rides = expand(rides, "CamDrive rides", source)
+        self.ties, self.tie = [], None  # W2: the ties it drives, and the one it follows (`mech.tie`)
         self._frame = making("CamDrive", "shaft and followers", (shaft, *(f.part for f in self.followers)),
                              lambda m: CamError(m, source=source))
         if by is not None and by.frame is not self._frame:
@@ -322,6 +326,7 @@ class CamDrive(Exported, Settles):
                            f"place it in {type(inside[0].owner).__name__}.build() where the drive stands it, and this "
                            f"assembly's own with .at() in its build()", source=caller_source())
         o = self.origin
+        stood(self)  # W2: a tie that would move the build pose after this is refused
         turn = self.cam_turn() + self.reference
         self.shaft.at(o[0] * mm, o[1] * mm, o[2] * mm, turn=turn * deg, axis=self.axis_value)
         for f in self.followers:
@@ -398,7 +403,8 @@ class CamDrive(Exported, Settles):
         a = require(angle, "angle", "CamDrive.to angle", source).value
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise CamError(f"CamDrive.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source=source)
-        return Moved(self.label(a), self.moves(a), (self,))
+        own = Moved(self.label(a), self.moves(a), (self,))
+        return family_to(self, a, own, lambda m: CamError(f"CamDrive.to: {m}", source=source))  # W2: with its ties
 
     @property
     def span(self) -> Quantity:
@@ -416,6 +422,7 @@ class CamDrive(Exported, Settles):
     def kinematics(self):
         """The drive as an `aicad.mechanism.MotionKind`: `CamKind`; timed to a linkage (`by=`), the linkage's own
         (`TimedKind`: the linkage and every drive timed to it, one motion)."""
+        read(self)  # W2: a tie made after this is refused (`mech.tie`)
         return CamKind(self) if self.by is None else self.by.kinematics()
 
     # --- the checks ----------------------------------------------------------------------------------------------

@@ -39,6 +39,7 @@ from aicad.kits.mech.checks import (
     train_step,
 )
 from aicad.kits.mech.mesh import planar_motion
+from aicad.kits.mech.slide import Exported
 from aicad.kits.mech.sweep_build import build, carried, mixed
 from aicad.kits.mech.train import pair_relation
 from aicad.mechanism import Body, Coordinate, MechanismError, Rate
@@ -72,6 +73,16 @@ class _Kind:
 
     def kinematics(self):
         return self
+
+    @property
+    def tie(self):
+        """The `mech.tie` its motion follows (W2), else None."""
+        return self.motion.tie if isinstance(self.motion, Exported) else None
+
+    @property
+    def ties(self) -> tuple:
+        """The `mech.tie`s its motion drives (W2), in order."""
+        return tuple(self.motion.ties) if isinstance(self.motion, Exported) else ()
 
     def units(self, assembly) -> tuple:
         return _units(assembly)

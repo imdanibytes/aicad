@@ -4,8 +4,8 @@ the top end's):
 - `mech.belt_ok`: the HTD 8M profile's rules on the solved loop (the path and each wrap, the teeth in mesh on every
   toothed wheel, the 18-groove floor, the rollers, the faces, the closed length against the stock loops, the
   tensioner's travel, the tension targets);
-- the ratio: the crank's sprocket over each cam's pulley, in whole teeth, against the `ratio=` its `mech.CamDrive`
-  turns the cams at (0.5), exactly;
+- the ratio: the crank's sprocket over each cam's pulley, in whole teeth, against the `ratio=` its `mech.CamDrive` is
+  tied to the crank at (0.5, `mech.tie`), exactly;
 - the crank's teeth in mesh: its wrap on the loop solved from the wheels as drawn (`belt_path.solve`, the solver the
   kernel runs, on the same pitch circles), at least 6 (Gates' full-rating line);
 - the belt's effective tension from the cams' torque: each follower's contact force (its spring at its travel plus
@@ -40,16 +40,17 @@ def belt_checks(engine):
 
 
 def ratio(engine):
-    """The crank's teeth over each cam pulley's, as an exact fraction, against its cam drive's `ratio=`."""
+    """The crank's teeth over each cam pulley's, as an exact fraction, against its cam drive's tie to the crank
+    (`mech.tie(..., ratio=)`)."""
     crank = engine.crank.sprocket.spec.teeth
     for drive, pulley in ((engine.intake_cams, engine.timing.intake_pulley),
                           (engine.exhaust_cams, engine.timing.exhaust_pulley)):
         cam = pulley.spec.teeth
         got = Fraction(crank, cam)
-        want = Fraction(drive.ratio).limit_denominator(1000)
+        want = Fraction(drive.tie.ratio).limit_denominator(1000)
         yield check(f"cam belt ratio: crank to {drive.name}", got == want,
                     measured=f"{crank}T crank sprocket to {cam}T cam pulley: {got.numerator}:{got.denominator}",
-                    expected=f"the {drive.name}' CamDrive ratio={drive.ratio:g} ({want.numerator}:{want.denominator}),"
+                    expected=f"the {drive.name}' tie ratio={drive.tie.ratio:g} ({want.numerator}:{want.denominator}),"
                              f" exactly: the cams turn once to the crank's twice")
 
 
@@ -94,15 +95,16 @@ def drive_torque(drive, rpm: float) -> list:
     """The torque (N m) the drive's followers put on its camshaft at each sampled crank angle, at crank speed `rpm`:
     each follower in touch (its lift past its lash) pushes back with its spring's force at that lift plus its train's
     mass times its acceleration along its line; the torque is that force times the lift's slope per radian of cam."""
-    w_cam = abs(drive.ratio) * rpm * 2 * math.pi / 60   # rad/s
-    per_deg = abs(drive.ratio) * math.pi / 180          # cam rad per crank deg
+    tie = drive.tie                                    # the cam's turn from the crank's
+    w_cam = abs(tie.ratio) * rpm * 2 * math.pi / 60     # rad/s
+    per_deg = abs(tie.ratio) * math.pi / 180            # cam rad per crank deg
     masses = [_train_mass(f) for f in drive.followers]
     out = []
     for k in range(int(720 / STEP)):
         c = k * STEP
         total = 0.0
         for j, f in enumerate(drive.followers):
-            lo, mid, hi = (drive.lift(j, c + d) for d in (-H, 0.0, H))
+            lo, mid, hi = (drive.lift(j, tie.value(c + d)) for d in (-H, 0.0, H))
             if mid <= f.lash:
                 continue
             slope = (hi - lo) / (2 * H * per_deg)                 # mm per cam rad

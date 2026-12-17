@@ -8,8 +8,9 @@ coordinate per family of tied motions and every reader moves the whole family at
 
 `phase` is in the driven coordinate's unit (an angle, or a length for a `Slide`; a plain 0 for none), `ratio` a plain
 number in the driven unit per the driver's, required when the two units differ. Any posed motion ties, as driven or
-driver: a `Slide`, a `Swing`, a `Linkage`, a `CamDrive` (not one timed to a linkage by `by=`). A `Spin`, a `Train`, a
-gear pair and a `Follower` keep their own proofs and are refused at either end.
+driver: a `Slide`, a `Swing`, a `Linkage`, a `CamDrive` (a cam timed to a crank: `mech.tie(cams, to=cycle, ratio=0.5,
+phase=timing)`). A `Spin`, a `Train`, a gear pair and a `Follower` keep their own proofs and are refused at either
+end.
 
 The tie is recorded on both (`driver.ties`, in order; `driven.tie`), and the driven motion takes its built value and
 range from the driver through it: `at` becomes `ratio * driver.at + phase` (a given `at=` must already be that), the
@@ -87,10 +88,6 @@ def _dimension(motion) -> str:
 def _refuse_kind(motion, end: str, source) -> None:
     """Refuse a motion that does not tie, naming why."""
     if _tieable(motion):
-        if isinstance(motion, CamDrive) and motion.by is not None:
-            raise TieError(f"tie {end}: the CamDrive {motion.name} is timed to the linkage {motion.by.name} by by=: "
-                           f"leave by= out and tie it instead (mech.tie({motion.name}, to=linkage, ratio=, phase=))",
-                           source=source)
         return
     what = type(motion).__name__
     if isinstance(motion, (Spin, Train)) or what in ("Mesh", "WormPair", "Planetary", "RackSpec"):

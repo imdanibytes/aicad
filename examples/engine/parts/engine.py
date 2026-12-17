@@ -177,7 +177,7 @@ class Engine(Assembly):
                    "of take-up")
 
     def _drive(self, side, shaft, trains, timing, name):
-        """A camshaft's drive, timed to the crank (the cycle's drive) at half its turn; each train rides its lobe
+        """A camshaft's drive, tied to the crank (the cycle's drive) at half its turn, `timing` on; each train rides its lobe
         along its valve's axis, in its guide, seat, spring and seal (never swept against them); the shaft rides in the
         head's bearings and carries its pulley."""
         key = "intake" if side > 0 else "exhaust"
@@ -192,11 +192,11 @@ class Engine(Assembly):
             rides=[head.casting, getattr(head, f"{key}_guides")[j], getattr(head, f"{key}_seats")[j],
                    getattr(springs, f"{key}_springs")[j], getattr(springs, f"{key}_seals")[j]])
             for j, train in enumerate(trains)]
-        drive = mech.CamDrive(shaft, followers, axis="+x", origin=(CAM_FRONT, cam_y(side), CAM_Z), by=self.cycle,
-                              ratio=0.5, timing=timing * deg,
+        drive = mech.CamDrive(shaft, followers, axis="+x", origin=(CAM_FRONT, cam_y(side), CAM_Z),
                               rides=[head.casting, *head.cam_caps, pulley, bolt], name=name)
+        mech.tie(drive, to=self.cycle, ratio=0.5, phase=timing * deg)  # the cam turns half the crank, timing on
         # the shaft turned to the crank's angle (its trains are the head's, stood on their lobes there: linkage-pose)
-        shaft.at(CAM_FRONT * mm, cam_y(side) * mm, CAM_Z * mm, turn=(drive.cam_turn() + drive.reference) * deg,
+        shaft.at(CAM_FRONT * mm, cam_y(side) * mm, CAM_Z * mm, turn=(drive.at + drive.reference) * deg,
                  axis="+x")
         return drive
 

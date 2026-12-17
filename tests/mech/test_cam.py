@@ -1,7 +1,8 @@
 """Cams (`aicad.kits.mech.cam_lift`, `camshaft`, `cam_drive`): the lift law's key values and continuity, a flat
 follower's convex outline and the concave flank refused, a roller's pitch curve, a two-lobe camshaft driving two
 bucket followers (built, placed at several angles against the lift, swept, its train checked, floating at too high
-a speed), the cam timed to a slider-crank's crank at half its speed and swept with it, and the refusals."""
+a speed), the cam tied to a slider-crank's crank at half its speed (`mech.tie`) and swept with it, and the
+refusals."""
 import math
 
 import pytest
@@ -205,17 +206,17 @@ def test_a_valve_runs_into_the_stop():
     assert not sweep.passed and "stop" in sweep.message and "valve" in sweep.message, sweep.message
 
 
-def test_the_cam_timed_to_the_crank_sweeps_with_it():
-    result = build(R.Timed())
+def test_the_cam_tied_to_the_crank_sweeps_with_it():
+    r = R.Timed()
+    result = build(r)
     sweep = next(c for c in result.checks if c.name == "turns(cycle)")
     assert sweep.passed, sweep.message
-    r = R.Timed()
-    build(r)
-    assert r.cams.cam_turn(720) == pytest.approx(360 + 90)  # half the crank's turn
-    assert r.cams.lo == 0.0 and r.cams.hi == 720.0
-    # animated together, each over its own range at one pace: the crank's 720deg and the cam drive's (the crank's)
+    assert "with cams at 0.5x + 90deg" in sweep.message  # the tie named once
+    assert r.cams.tie.value(720) == pytest.approx(360 + 90)  # half the crank's turn, timed 90deg on
+    assert (r.cams.lo, r.cams.hi, r.cams.at) == (90.0, 450.0, 90.0)  # the crank's range through the tie
+    # animated together at one pace, each over its own range: the crank's 720deg and the cams' 360deg, through the tie
     (out,) = animate(result, "cycle,cams", views=("front",), size=(120, 90), frames=2)
-    assert [m[1:3] for m in out.motions] == [(0.0, 720.0), (0.0, 720.0)]
+    assert [m[1:3] for m in out.motions] == [(0.0, 720.0), (90.0, 450.0)]
 
 
 def test_a_valve_open_at_top_dead_centre_meets_the_piston():
@@ -227,7 +228,7 @@ def test_a_valve_open_at_top_dead_centre_meets_the_piston():
     assert "piston" in sweep.message and "valves[0].valve" in sweep.message and "cycle at 3" in sweep.message
 
 
-# --- two drives timed to one linkage: one motion -------------------------------------------------------------------
+# --- two drives tied to one linkage: one motion --------------------------------------------------------------------
 
 def _travel(timing: float, crank: float) -> float:
     """A `Pair` follower's reach off its base circle at `crank` (deg): the lift at the cam's half turn plus its timing,
@@ -244,19 +245,21 @@ def test_two_drives_on_one_linkage_sweep_as_one():
     (sweep,) = result.checks
     assert sweep.name == "turns(cycle)" and sweep.passed, sweep.message
     assert "720deg" in sweep.message
-    # the linkage's motion is its drives' too, however it is named
-    assert {type(k).__name__ for k in (r.cycle.kinematics(), r.intake_cams.kinematics(),
-                                       r.exhaust_cams.kinematics())} == {"TimedKind"}
-    assert r.cycle.timed == [r.intake_cams, r.exhaust_cams]
-    mech_ = Mech(r, [r.cycle])
-    moved = {id(p): m for p, m in mech_.moves((360.0,)).moves}
+    # the linkage's motion is its drives' too, however it is named: one free coordinate moves the three
+    assert r.cycle.ties == [r.intake_cams.tie, r.exhaust_cams.tie]
+    for named in (r.cycle, r.intake_cams, r.exhaust_cams):
+        mech_ = Mech(r, [named])
+        assert [c.name for c in mech_.coordinates] == ["cycle"] and len(mech_.kinds) == 3
+    moved = {id(p): m for p, m in Mech(r, [r.cycle]).moves((360.0,)).moves}
     assert id(r.intake_valve) in moved and id(r.exhaust_valve) in moved and id(r.exhaust_cam) in moved
-    # the frozen sweep the combined one replaces: the linkage's links alone, the exhaust valve left open
+    # the frozen sweep the combined one replaces: the linkage's links alone (the one builder, no ties read), the
+    # exhaust valve left open
     from aicad.kits.mech.kinds import LinkageKind
+    from aicad.kits.mech.sweep_build import build as one_kind
 
     class Frozen(R.Pair):
         def checks(self):
-            yield LinkageKind(self.cycle).sweep(self, name="frozen")
+            yield one_kind(self, (LinkageKind(self.cycle),), name="frozen")
 
     frozen = next(c for c in build(Frozen()).checks if c.name == "frozen")
     assert not frozen.passed and "piston" in frozen.message and "exhaust_valve" in frozen.message, frozen.message
@@ -293,27 +296,16 @@ def test_an_intake_opening_into_the_exhausts_tab_fails_where_they_meet():
     assert "two trains that meet" in sweep.message
 
 
-def test_cycle_to_and_animate_move_the_timed_drives():
+def test_cycle_to_and_animate_move_the_tied_drives():
     r = R.Pair()
     result = build(r, level="heavy")
     moved = {id(p): m for p, m in r.cycle.to(360 * deg).moves}
     for drive, valve in ((r.intake_cams, r.intake_valve), (r.exhaust_cams, r.exhaust_valve)):
-        want = drive._reach(drive.followers[0], 360.0) - drive._reach(drive.followers[0], 180.0)
+        want = drive._reach(drive.followers[0], drive.tie.value(360.0)) - drive._reach(drive.followers[0], drive.at)
         assert moved[id(valve)].shift[2] == pytest.approx(-want, abs=1e-9)
-    # the linkage and a drive named together are one motion, moved once
+    # the linkage and a drive named together are one family, moved once, each over its own range
     (out,) = animate(result, "cycle,exhaust_cams", views=("front",), size=(120, 90), frames=2)
-    assert [m[1:3] for m in out.motions] == [(0.0, 720.0), (0.0, 720.0)]
-
-
-def test_a_shaft_driven_twice_is_refused():
-    class Twice(R.Pair):
-        def build(self):
-            super().build()
-            mech.CamDrive(self.intake_cam, [self.follower(self.intake_valve)], axis="+x", origin=(0, 0, R.AXIS_Z),
-                          by=self.cycle, ratio=0.5, name="again")
-
-    errors = [d for d in build(Twice()).diagnostics if d.level == "error"]
-    assert errors and "turns this shaft already" in errors[0].message, [d.message for d in errors]
+    assert [m[1:3] for m in out.motions] == [(0.0, 720.0), (-90.0, 270.0)]
 
 
 def test_parts_inside_a_child_ridden_or_on_the_ground_leave_the_motions_exportable():
@@ -405,8 +397,7 @@ def test_drive_refusals():
     assert "never move" in _refused(followers=lambda rig: [
         mech.CamFollower(rig.valves[0], 0, along="-z", face=30 * mm, lash=9 * mm)])
     assert "range is (low, high)" in _refused(change=lambda rig: {"range": (90 * deg, 10 * deg)})
-    assert "ratio" in _refused(change=lambda rig: {"ratio": 0})
-    assert "by is the mech.Linkage" in _refused(change=lambda rig: {"by": rig.camshaft})
+    assert "lies outside its range" in _refused(change=lambda rig: {"at": 400 * deg})
 
 
 def test_follower_refusals():
@@ -418,14 +409,15 @@ def test_follower_refusals():
         mech.CamFollower(R.ValveSet(), -1, along="-z")
 
 
-def test_a_cam_is_swept_alone_or_with_its_linkage():
+def test_a_cam_drive_is_swept_in_a_list_with_other_motions():
+    """W2 (#52.2): a cam drive in a list with a slide is one mixed sweep, each pair along each coordinate that moves
+    it (the stop slid down and back while the cams turn): no longer refused."""
     class Mixed(R.Rig):
         def checks(self):
-            swing = mech.Swing(self.stop, about=self.camshaft.axis, range=(0 * deg, 10 * deg))
-            yield mech.turns_ok(self, [self.cams, swing])
+            yield mech.turns_ok(self, [self.cams, mech.Slide(self.stop, "-z", (0 * mm, 10 * mm))])
 
-    (check,) = build(Mixed()).checks
-    assert not check.passed and check.code == "bad-cam" and "swept alone" in check.message, check.message
+    (check,) = build(Mixed(), level="heavy").checks
+    assert check.name == "turns(cams, stop)" and check.passed, check.message
 
 
 def test_a_long_asymmetric_event_passes_180_without_a_step():

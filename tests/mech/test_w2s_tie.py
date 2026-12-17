@@ -136,12 +136,16 @@ def test_a_tie_moving_a_placed_linkage_is_refused():
     assert (follow.lk.lo, follow.lk.hi, follow.lk.at) == (-10.0, 20.0, 0.0)
 
 
-def test_cam_drives_tie_but_not_one_timed_by_by():
-    timed = R.Timed().record()
+def test_cam_drives_tie_to_a_crank():
+    timed = R.Timed().record()  # its cams tied to its crank at 0.5x + 90deg (T2: no by=, ratio= or timing=)
+    cams, cycle = timed.cams, timed.cycle
+    assert cams.tie.driver is cycle and cycle.ties == [cams.tie]
+    assert (cams.lo, cams.hi, cams.at) == (90.0, 450.0, 90.0)  # the crank's 0 to 720deg mapped, built at crank 0
+    assert cams.tie.value(720.0) == 450.0 and cams.drive_ratio() == 0.5
     rig = R.Rig().record()
-    refused("leave by= out and tie it", lambda: mech.tie(timed.cams, to=rig.cams))
-    mech.tie(rig.cams, to=timed.cams.by, ratio=0.5)  # built at 0, as placed
-    assert (rig.cams.lo, rig.cams.hi) == (timed.cams.by.lo * 0.5, timed.cams.by.hi * 0.5)
+    refused("is tied already", lambda: mech.tie(cams, to=rig.cams))
+    mech.tie(rig.cams, to=cycle, ratio=0.5)  # built at 0, as placed
+    assert (rig.cams.lo, rig.cams.hi) == (cycle.lo * 0.5, cycle.hi * 0.5)
 
 
 def test_an_untied_swing_of_no_range_is_refused_where_it_is_used(pens):

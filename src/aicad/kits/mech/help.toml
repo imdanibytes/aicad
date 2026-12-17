@@ -30,4 +30,4 @@ resource = "plain (hydrodynamic) bearings: half shells and thrust washers as par
 name = "cams"
 page = "aicad.kits.mech.help:cams_text"
 summary = "cams: mech.LiftCurve, Lobe, Camshaft, Cam, CamDrive and CamFollower (lift, timing, valve-train checks)"
-resource = "cams: a lift curve (ramps, flank law, duration at a lift), lobes for flat and roller followers, camshafts, a cam drive timed to a linkage's crank moving followers, and the valve train's checks: acceleration, no float, coil bind, Hertz contact, face width (the text of aicad help cams)"
+resource = "cams: a lift curve (ramps, flank law, duration at a lift), lobes for flat and roller followers, camshafts, a cam drive moving followers, tied to a crank by mech.tie, and the valve train's checks: acceleration, no float, coil bind, Hertz contact, face width (the text of aicad help cams)"

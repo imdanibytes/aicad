@@ -4,7 +4,7 @@ within 0.5%; the crowns stand at the deck at TDC; the mains, big ends, end float
 pass. The top end: the compression ratio is 10.5 within 0.2 (its chamber's closed form against the chamber's solid,
 measured); every valve clears its piston and its neighbour over the 720deg cycle; the cam drives' checks pass at the
 redline; the head bolts fit and clamp. Step 3, the timing, oil and coolant: the HTD 8M cam belt turns both cams at
-exactly half the crank (the 21T sprocket against the 42T pulleys, tied to each CamDrive's ratio) with at least six teeth
+exactly half the crank (the 21T sprocket against the 42T pulleys, each CamDrive's tie ratio) with at least six teeth
 in mesh on the crank; the oil circuit, strainer to every big end and cam journal, and the coolant circuit, pump inlet
 through the jackets and thermostat to the outlet, are each sealed and apart, their O-rings pass at their pressures; the
 gerotor pump's flow covers the bearings' side flow at idle and at the redline. Step 4, the intake, exhaust, ignition
@@ -119,7 +119,7 @@ def test_the_head_bolts_fit_and_clamp(result):
 
 
 def test_the_cam_belt_turns_the_cams_at_half_the_crank_with_its_teeth_in_mesh(result):
-    """The timing drive (build step 3): the crank's 21T sprocket over each 42T cam pulley is the CamDrive's ratio=0.5
+    """The timing drive (build step 3): the crank's 21T sprocket over each 42T cam pulley is the CamDrive's tie ratio=0.5
     exactly; the crank's wrap meshes at least 6 teeth; the loop is a stock HTD 8M length; the cams' torque at idle and
     at the redline stays within the belt's working tension with the slack span taut."""
     for cams in ("intake cams", "exhaust cams"):

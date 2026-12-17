@@ -5,7 +5,7 @@
   stated lift is the one stated;
 - a lobe's outline (flat or roller) closes round the shaft: one counterclockwise turn of small steps, no crossing;
 - the spring's hold on the follower train falls as the speed rises, as its square;
-- two drives timed to one linkage (`cam_rig.Pair`) at random timings: at every crank angle c of the linkage's sweep
+- two drives tied to one linkage (`cam_rig.Pair`) at random timings: at every crank angle c of the linkage's sweep
   (the combined `turns`' own pose between its steps), each shaft has turned ratio·(c - at) and each follower stands
   out by its lobe's lift at ratio·c + timing (or its lash), from where it is built."""
 import math
@@ -92,18 +92,30 @@ class _Valve(Part):
 SPRING = mech.CompressionSpring(3.5 * mm, 24 * mm, 5, 45 * mm, material="music_wire")
 
 
-@given(st.floats(min_value=100.0, max_value=8000.0), st.floats(min_value=1.01, max_value=4.0),
-       st.floats(min_value=10.0, max_value=200.0), st.sampled_from([0.5, 1.0, 2.0]))
-def test_the_hold_falls_with_the_speed_squared(speed, k, grams, ratio):
-    curve = mech.LiftCurve(17 * mm, 8 * mm, 110 * deg, at=1 * mm, ramp=(0.25 * mm, 25 * deg))
+def _drive(curve):
     shaft = mech.Camshaft([mech.Lobe(curve, width=14 * mm, z=10 * mm)], d=20 * mm, length=40 * mm)
-    drive = mech.CamDrive(shaft, [mech.CamFollower(_Valve(), 0, along="-z", face=30 * mm, spring=SPRING,
-                                                   installed=37 * mm, lash=0.2 * mm)], axis="+x", ratio=ratio)
+    return mech.CamDrive(shaft, [mech.CamFollower(_Valve(), 0, along="-z", face=30 * mm, spring=SPRING,
+                                                 installed=37 * mm, lash=0.2 * mm)], axis="+x")
+
+
+@given(st.floats(min_value=100.0, max_value=8000.0), st.floats(min_value=1.01, max_value=4.0),
+       st.floats(min_value=10.0, max_value=200.0))
+def test_the_hold_falls_with_the_speed_squared(speed, k, grams):
+    drive = _drive(mech.LiftCurve(17 * mm, 8 * mm, 110 * deg, at=1 * mm, ramp=(0.25 * mm, 25 * deg)))
     slow = drive.hold(0, speed * rpm, grams * g)
     fast = drive.hold(0, speed * k * rpm, grams * g)
     assert fast[0] <= slow[0]
     assert math.isclose(slow[0] / fast[0], k * k, rel_tol=1e-9)
     assert math.isinf(drive.hold(0, 0 * rpm, grams * g)[0])  # at rest nothing decelerates it
+
+
+@given(st.floats(min_value=100.0, max_value=8000.0), st.floats(min_value=10.0, max_value=200.0))
+def test_a_tied_drive_holds_at_its_drivers_speed_times_the_ratio(speed, grams):
+    """`speed` is the free coordinate's (the crank's): a drive tied at 0.5 holds as an untied one at half of it."""
+    tied, own = R.Pair().record().intake_cams, _drive(R.CURVE)  # its intake cams tied to the crank at 0.5
+    assert tied.drive_ratio() == 0.5
+    assert math.isclose(tied.hold(0, speed * rpm, grams * g)[0], own.hold(0, 0.5 * speed * rpm, grams * g)[0],
+                        rel_tol=1e-12)
 
 
 @given(st.floats(min_value=0.4, max_value=2.5), positives)
@@ -152,7 +164,7 @@ def test_each_follower_in_the_combined_sweep_stands_at_its_lift(intake, exhaust,
         moved = {id(p): m for p, m in moves}
         for drive, valve, shaft, timing in ((rig.intake_cams, rig.intake_valve, rig.intake_cam, intake),
                                             (rig.exhaust_cams, rig.exhaust_valve, rig.exhaust_cam, exhaust)):
-            assert math.isclose(drive.cam_turn(c), 0.5 * c + timing, abs_tol=1e-9)
+            assert math.isclose(drive.tie.value(c), 0.5 * c + timing, abs_tol=1e-9)
             want = _reach(timing, c) - _reach(timing, at)
             shift = moved[id(valve)].shift
             assert math.isclose(shift[2], -want, abs_tol=1e-9) and shift[:2] == (0.0, 0.0), (c, shift, want)

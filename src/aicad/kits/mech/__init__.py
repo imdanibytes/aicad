@@ -248,10 +248,10 @@ constant-velocity ramps; lift, velocity, acceleration and jerk continuous but at
 `velocity(θ)`, `acceleration(θ)` per cam degree; `mech.Lobe(curve, width=, z=, phase=, roller=None)` a lobe whose
 outline is the flat follower's envelope (or a roller's pitch curve offset), a concave flank refused; `mech.Camshaft(
 lobes, d=, length=, journals=)` and `mech.Cam(lobe, bore=)` the parts; `mech.CamDrive(shaft, [mech.CamFollower(part,
-lobe, along=, lash=, face=, spring=, installed=)], axis=, origin=, by=linkage, ratio=0.5, timing=)` the motion
-(`place()`, `to(c)`, `turns_ok`, `render --animate`), timed to a linkage's drive and part of its motion (every drive
-timed to it swept and animated with it), and `cams.checks(speed=)` its followers' acceleration, no float, coil bind,
-Hertz contact and face width:
+lobe, along=, lash=, face=, spring=, installed=)], axis=, origin=)` the motion, its coordinate the shaft's own turn
+(`place()`, `to(θ)`, `turns_ok`, `render --animate`), timed to a crank by a tie (`mech.tie(cams, to=cycle, ratio=0.5,
+phase=timing)`: swept and animated with its whole tied family), and `cams.checks(speed=)` its followers'
+acceleration, no float, coil bind, Hertz contact and face width at the crank's speed:
 
     yield mech.turns_ok(self, self.cycle)                 # or [self.cycle, self.intake, self.exhaust]: one sweep
     yield from self.cams.checks(speed=6500 * rpm)

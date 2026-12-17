@@ -122,7 +122,7 @@ def electrodes(engine):
     for c in sampled():
         for side, cams in drives.items():
             for j, (i, k) in enumerate(order):
-                disc = _disc(side, i, k, cams.travel(j, c))
+                disc = _disc(side, i, k, cams.travel(j, cams.tie.value(c)))
                 d = min(_point_disc(p, disc) for p in points[i])
                 if d < worst[0]:
                     worst = (d, c, f"cylinder {i + 1}'s {'intake' if side > 0 else 'exhaust'} valve {k + 1}")

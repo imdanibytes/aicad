@@ -255,7 +255,7 @@ class CamHead(Assembly):
             axis="+x", origin=(0, 0, AXIS_Z), range=(0 * deg, 360 * deg))
         if self.place_all:
             self.cams.place()
-        self.camshaft.at(0 * mm, 0 * mm, AXIS_Z * mm, turn=(self.cams.cam_turn() + self.cams.reference) * deg,
+        self.camshaft.at(0 * mm, 0 * mm, AXIS_Z * mm, turn=(self.cams.at + self.cams.reference) * deg,
                          axis="+x")
         self.port("cams", self.cams)
 

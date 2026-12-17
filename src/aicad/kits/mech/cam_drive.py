@@ -7,19 +7,21 @@
     self.cams = mech.CamDrive(self.camshaft, [
         mech.CamFollower(v, i, along="-z", lash=0.2*mm, face=30*mm, spring=SPRING, installed=37*mm,
                          rides=[self.head, self.springs[i]]) for i, v in enumerate(self.valves)],
-        axis="+x", origin=(0, 0, 60), by=self.cycle, ratio=0.5, timing=-20*deg, rides=[self.head])
+        axis="+x", origin=(0, 0, 60), rides=[self.head])
+    mech.tie(self.cams, to=self.cycle, ratio=0.5, phase=-20*deg)   # timed to the crank: half its turn, 20deg back
     self.cams.place()                                         # the shaft turned, each follower at its lift
     ...
     yield mech.turns_ok(self, self.cycle)                     # pistons and valves together over the crank's 720deg
-    yield from self.cams.checks(speed=6500*rpm)                # the crank's speed: the cam turns at ratio x it
+    yield from self.cams.checks(speed=6500*rpm)                # the crank's speed: the cam turns at the tie's ratio x it
 
 **The drive.** The shaft (a `Camshaft` or a `Cam`) turns about the line through `origin` (x, y, z in the axes of the
 assembly whose build() makes the drive, its `frame`, mm) along `axis` ("+x" ... or a direction, right-handed), its
 own +z along it; the plane square to the axis has the axis' `axis_frame` x and y as its u and v. The drive's
-coordinate is an angle c (deg): the cam's own turn, or with `by=` a `mech.Linkage` its drive's (a crank's), its range and build angle the linkage's. The
-cam turns θ = ratio·c + timing; a lobe's lift on a follower on the first follower's line is lift(θ - phase), and one
-standing α further round the shaft meets it α later. Without `by`, `range` (default 0 to 360deg) and `at` (default
-its low end) are the drive's own.
+coordinate θ (deg) is the shaft's own turn, over `range` (default 0 to 360deg), built at `at` (default its low end). A
+lobe's lift on a follower on the first follower's line is lift(θ - phase), and one standing α further round the shaft
+meets it α later. Timed to a crank, it is tied (`mech.tie(cams, to=cycle, ratio=0.5, phase=timing)`): θ is then
+0.5·c + timing at crank angle c, its range and build angle the crank's mapped (W2, one motion state); `cams.tie.value(c)`
+is θ at c, for `lift`, `travel` and `lobe_angle`, which take θ.
 
 **Followers.** `CamFollower(part, lobe, *, along, ...)`: `part` (a sub-assembly of a bucket, a valve, its retainer and
 collets, or one part) rides lobe number `lobe` of the shaft, lifting along `along` (a direction in
@@ -27,31 +29,28 @@ the assembly's axes, square to the cam's axis, pointing away from it). Its own o
 circle (a flat face's centre; a roller's lowest point), its own +z toward the cam: `place()` sets it there, at the
 lobe's middle along the shaft, out by the lift. The shaft and followers are parts at any depth below the drive's frame
 (valves in the head): one inside a sub-assembly is placed by that one's build() where the drive stands it, `place()`
-then refused, and checked when the drive is first used (`linkage-pose`, as a linkage's nested link); a drive timed to
-a linkage (`by=`) is made in the same build() as it. `lash` the gap at the base circle (the valve opens once the lift
-passes it: its travel is lift - lash, never under 0); `carried` parts move with it; `rides` (its bore, its guide, its
-spring and seat: what it runs in by design) are never swept against it; nor is the shaft. `face` a flat follower's
-face diameter; a roller follower's is the lobe's `roller=`. `spring` (a `mech.CompressionSpring`) and `installed`
-(its length with the follower on the base circle) for the checks; `mass` the follower train's moving mass when not
-read from the model (its parts' and a third of the spring's).
+then refused, and checked when the drive is first used (`linkage-pose`, as a linkage's nested link). `lash` the gap at
+the base circle (the valve opens once the lift passes it: its travel is lift - lash, never under 0); `carried` parts
+move with it; `rides` (its bore, its guide, its spring and seat: what it runs in by design) are never swept against
+it; nor is the shaft. `face` a flat follower's face diameter; a roller follower's is the lobe's `roller=`. `spring` (a
+`mech.CompressionSpring`) and `installed` (its length with the follower on the base circle) for the checks; `mass` the
+follower train's moving mass when not read from the model (its parts' and a third of the spring's).
 
 **Sweeps.** `mech.turns_ok(self, cams)` sweeps the shaft and every follower over the drive's range, each pair of them
-and each against the still parts (the shaft's `rides`, the followers' own, never). A drive timed to a linkage (`by=`)
-is part of the linkage's motion (`Linkage.timed`, `TimedKind`): the linkage and every drive timed to it move on its
-one coordinate c, each cam at its own ratio·c + timing, and a linkage's sweep is theirs together, however it is
-asked for: `turns_ok(self, cycle)`, `turns_ok(self, [cycle, intake, exhaust])` or `turns_ok(self, intake)` are one
-sweep (named `turns(cycle)`), every pair of the links' and drives' parts swept continuously: a valve and a piston, an
-intake and an exhaust valve, a valve and the head. No follower is ever left frozen at its build pose while the crank
-turns (each cam's axis along the linkage's normal, so a turn about it stays in the linkage's plane and its bound
-holds). `cams.to(c)` is the drive alone at c for `reach(at=)`, `cycle.to(c)` the linkage with its drives; a motion port
-of either animates them all (`aicad render --animate cycle`), each named once.
+and each against the still parts (the shaft's `rides`, the followers' own, never). A drive tied to another motion (a
+linkage's crank) is swept with its whole tied family, however it is asked for: `turns_ok(self, cycle)`,
+`turns_ok(self, [cycle, intake, exhaust])` or `turns_ok(self, intake)` are one sweep along the crank (named
+`turns(cycle)`), every pair of the links' and drives' parts swept continuously: a valve and a piston, an intake and an
+exhaust valve, a valve and the head (`sweep_build.tied`). No follower is ever left frozen at its build pose while the
+crank turns, whatever the cam's axis. `cams.to(θ)` and `cycle.to(c)` both move the whole family for `reach(at=)`; a
+motion port of either animates them all (`aicad render --animate cycle`).
 
-**Checks** (`checks(speed, ...)`, `speed` the drive's: the crank's when timed): each follower's acceleration peaks at
-that speed; no float (the spring at every lift holds the train's mass against its negative acceleration, with a
-margin); coil bind at full lift (the spring's solid length and a gap); the Hertz line contact between lobe and
-follower (a cylinder on a plane, or two cylinders for a roller) at the nose and on the flanks, at rest and at speed,
-against an allowable; a flat face wide enough for the contact's run across it (max |p'|), or a roller's pressure
-angle. Identical followers are checked once, named together.
+**Checks** (`checks(speed, ...)`, `speed` the free coordinate's the drive is tied to (the crank's), its own when
+untied): each follower's acceleration peaks at that speed; no float (the spring at every lift holds the train's mass
+against its negative acceleration, with a margin); coil bind at full lift (the spring's solid length and a gap); the
+Hertz line contact between lobe and follower (a cylinder on a plane, or two cylinders for a roller) at the nose and on
+the flanks, at rest and at speed, against an allowable; a flat face wide enough for the contact's run across it (max
+|p'|), or a roller's pressure angle. Identical followers are checked once, named together.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -71,10 +70,9 @@ from aicad.core.vec import dot
 from aicad.errors import caller_source
 from aicad.kits.mech.cam_lift import CamError, cam_speed
 from aicad.kits.mech.camshaft import RAD, Cam, Camshaft, pitch_radius, pressure_angle
-from aicad.kits.mech.checks import LINKAGE_STEPS, _children, _leaves
-from aicad.kits.mech.kinds import ALL, LinkageKind, _Kind, _refuse
-from aicad.kits.mech.linkage import Linkage
-from aicad.kits.mech.tie_state import family_to, read, stood
+from aicad.kits.mech.checks import _children, _leaves
+from aicad.kits.mech.kinds import ALL, _Kind, _refuse
+from aicad.kits.mech.tie_state import family_to, read, root, stood
 from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, still_making
 from aicad.kits.mech.slide import Exported, carrying, expand
 from aicad.kits.mech.spec import check_of
@@ -85,10 +83,10 @@ from aicad.mechanism import Body, Coordinate, Rate
 CAM_STEPS = 24  # a cam drive's samples over its range (both ends: 25); the kernel bisects between them
 CAM_FIX = ("the cam's parts meet as it turns: move the part, give the follower room, or list what it runs in by "
            "design (CamFollower rides=, CamDrive rides=)")
-TIMED_FIX = ("they meet over the cycle: a valve on a piston wants a valve pocket in the crown, a later or shorter "
-             "event (timing=, the lift curve), or more deck clearance; two trains that meet want their events further "
-             "apart (each drive's timing=) or more room between them")
-RATE_MARGIN = 1.02  # a follower's fastest travel per degree, sampled at 0.25deg: a margin for between the samples
+TIED_FIX = ("they meet over the cycle: a valve on a piston wants a valve pocket in the crown, a later or shorter "
+            "event (the tie's phase=, the lift curve), or more deck clearance; two trains that meet want their events "
+            "further apart (each drive's tie phase=) or more room between them")
+RATE_MARGIN = 1.02  # a follower's fastest travel per degree of the cam, sampled at 0.25deg: a margin for between them
 HERTZ = Source("Johnson, K. L., Contact Mechanics (Cambridge, 1985), section 4.2; Shigley's Mechanical Engineering "
                "Design, section 3-19", "two cylinders in line contact (a plane: R infinite): p_max = sqrt(F E* / (pi "
                "L R)), 1/R = 1/R1 + 1/R2, 1/E* = (1 - nu1^2)/E1 + (1 - nu2^2)/E2", "typical", note="from memory")
@@ -159,17 +157,17 @@ class CamFollower:
 
 
 class CamDrive(Exported, Settles):
-    """`CamDrive(shaft, followers, *, axis, origin=(0, 0, 0), ratio=1.0, timing=0*deg, by=None, range=None, at=None,
-    carried=(), rides=(), name="cams")`: the module docstring. `carried` parts turn with the shaft (its pulley);
-    `rides` (its bearing caps, the head's bores) are never swept against it."""
+    """`CamDrive(shaft, followers, *, axis, origin=(0, 0, 0), range=None, at=None, carried=(), rides=(),
+    name="cams")`: the module docstring. `carried` parts turn with the shaft (its pulley); `rides` (its bearing caps,
+    the head's bores) are never swept against it."""
 
     tie_unit = "deg"  # W2: what its coordinate is in, for `mech.tie`
 
     port_name = "cams"
     nests = True
 
-    def __init__(self, shaft, followers, *, axis, origin=(0, 0, 0), ratio=1.0, timing=0 * deg, by=None, range=None,
-                 at=None, carried=(), rides=(), name: str = "cams"):
+    def __init__(self, shaft, followers, *, axis, origin=(0, 0, 0), range=None, at=None, carried=(), rides=(),
+                 name: str = "cams"):
         source = caller_source()
         if not isinstance(shaft, (Camshaft, Cam)):
             raise CamError(f"CamDrive turns a mech.Camshaft or mech.Cam child, got {value_text(shaft)}", source=source)
@@ -186,11 +184,6 @@ class CamDrive(Exported, Settles):
                            f"{value_text(origin)}", source=source)
         self.origin = tuple((require(c, "length", "CamDrive origin", source).value if isinstance(c, Quantity)
                              else float(c)) for c in origin)
-        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not math.isfinite(ratio) or ratio == 0:
-            raise CamError(f"CamDrive ratio is the cam's turn per degree of the drive, a number other than 0 (0.5: "
-                           f"half the crank's), got {value_text(ratio)}", source=source)
-        self.ratio = float(ratio)
-        self.timing = require(timing, "angle", "CamDrive timing", source).value
         for f in self.followers:
             if f.lobe >= len(lobes):
                 raise CamError(f"{f!r}: the shaft has {len(lobes)} lobes (0 to {len(lobes) - 1})", source=f.source)
@@ -209,55 +202,34 @@ class CamDrive(Exported, Settles):
                                f"face: leave face= out", source=f.source)
             f.angle = math.degrees(math.atan2(dot(f.vector, self.v), dot(f.vector, self.u)))
         self.reference = self.followers[0].angle
-        self.by = by
-        if by is not None:
-            if not isinstance(by, Linkage):
-                raise CamError(f"CamDrive by is the mech.Linkage whose drive turns the cam (the engine's crank), got "
-                               f"{value_text(by)}", source=source)
-            if range is not None or at is not None:
-                raise CamError("a CamDrive timed to a linkage (by=) takes its range and build angle from it: leave "
-                               "range= and at= out", source=source)
-            self.lo, self.hi, self.at, self.at_value = by.lo, by.hi, by.at, by.at_value
-        else:
-            if range is None:
-                range = (0 * deg, 360 * deg)
-            if not isinstance(range, (tuple, list)) or len(range) != 2:
-                raise CamError(f"CamDrive range is (low, high), two angles, got {value_text(range)}", source=source)
-            self.lo, self.hi = (require(r, "angle", "CamDrive range", source).value for r in range)
-            if not self.lo < self.hi:
-                raise CamError(f"CamDrive range is (low, high) with low < high, got {value_text(range)}",
-                               source=source)
-            self.at = self.lo if at is None else require(at, "angle", "CamDrive at", source).value
-            self.at_value = at
-            if not self.lo - 1e-9 <= self.at <= self.hi + 1e-9:
-                raise CamError(f"CamDrive at {self.at:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg",
-                               source=source)
+        if range is None:
+            range = (0 * deg, 360 * deg)
+        if not isinstance(range, (tuple, list)) or len(range) != 2:
+            raise CamError(f"CamDrive range is (low, high), two angles of the shaft's own turn, got "
+                           f"{value_text(range)}", source=source)
+        self.lo, self.hi = (require(r, "angle", "CamDrive range", source).value for r in range)
+        if not self.lo < self.hi:
+            raise CamError(f"CamDrive range is (low, high) with low < high, got {value_text(range)}", source=source)
+        self.at = self.lo if at is None else require(at, "angle", "CamDrive at", source).value
+        self.at_value = at
+        if not self.lo - 1e-9 <= self.at <= self.hi + 1e-9:
+            raise CamError(f"CamDrive at {self.at:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg",
+                           source=source)
         self.carried = expand(carried, "CamDrive carried", source)
         self.rides = expand(rides, "CamDrive rides", source)
         self.ties, self.tie = [], None  # W2: the ties it drives, and the one it follows (`mech.tie`)
         self._frame = making("CamDrive", "shaft and followers", (shaft, *(f.part for f in self.followers)),
                              lambda m: CamError(m, source=source))
-        if by is not None and by.frame is not self._frame:
-            raise CamError(f"CamDrive {name}: it and the linkage {by.name} it is timed to (by=) are made in one "
-                           f"assembly's build(), whose axes both move in", source=source)
-        if by is not None:
-            twice = next((d for d in by.timed if d.shaft is shaft), None)
-            if twice is not None:
-                raise CamError(f"CamDrive {name}: the cam drive {twice.name} timed to {by.name} turns this shaft "
-                               f"already (one CamDrive a shaft)", source=source)
-            by.timed.append(self)  # it moves with the linkage's drive: its sweep, `to`, `render --animate`
 
     def __repr__(self) -> str:
         return f"CamDrive({self.name}: {len(self.followers)} followers, {self.lo:g} to {self.hi:g}deg)"
 
     # --- the motion ----------------------------------------------------------------------------------------------
 
-    def cam_turn(self, angle=None) -> float:
-        """The cam's turn θ (deg) at drive angle `angle` (default `at`): ratio·c + timing."""
-        c = self.at if angle is None else self._angle(angle)
-        return self.ratio * c + self.timing
-
     def _angle(self, angle) -> float:
+        """The drive's own θ (deg): `angle` (a number of degrees, or an angle), default `at`."""
+        if angle is None:
+            return self.at
         return require(angle, "angle", "CamDrive angle", caller_source()).value if isinstance(angle, Quantity) \
             else float(angle)
 
@@ -270,26 +242,26 @@ class CamDrive(Exported, Settles):
         return found
 
     def lobe_angle(self, follower, angle=None) -> float:
-        """The lift-curve angle (deg from the nose) follower `follower` (its number, part or CamFollower) sees at drive
-        angle `angle` (default `at`)."""
+        """The lift-curve angle (deg from the nose) follower `follower` (its number, part or CamFollower) sees with the
+        shaft at its own turn `angle` (θ, default `at`; tied, `cams.tie.value(c)` at the driver's c)."""
         f = self._follower(follower)
         lobe = self.lobes[f.lobe]
-        return self.cam_turn(angle) - lobe.phase.value - (f.angle - self.reference)
+        return self._angle(angle) - lobe.phase.value - (f.angle - self.reference)
 
     def lift(self, follower, angle=None) -> float:
-        """The lobe's lift (mm) under follower `follower` at drive angle `angle` (default `at`)."""
+        """The lobe's lift (mm) under follower `follower` with the shaft at θ `angle` (default `at`)."""
         f = self._follower(follower)
         return self.lobes[f.lobe].curve.lift(self.lobe_angle(f, angle))
 
     def travel(self, follower, angle=None) -> float:
-        """How far follower `follower` stands lifted from its seat (mm) at drive angle `angle`: lift - lash, never
+        """How far follower `follower` stands lifted from its seat (mm) with the shaft at θ `angle`: lift - lash, never
         under 0 (a valve's lift)."""
         f = self._follower(follower)
         return max(self.lift(f, angle) - f.lash, 0.0)
 
     def _reach(self, f, c: float) -> float:
-        """Where follower f's own origin stands from the axis (mm) at drive angle c: the base circle, out by the lift
-        or the lash, whichever is more."""
+        """Where follower f's own origin stands from the axis (mm) with the shaft at θ c: the base circle, out by the
+        lift or the lash, whichever is more."""
         return self.lobes[f.lobe].curve.base.value + max(self.lift(f, c), f.lash)
 
     def _centre(self, f) -> tuple:
@@ -327,7 +299,7 @@ class CamDrive(Exported, Settles):
                            f"assembly's own with .at() in its build()", source=caller_source())
         o = self.origin
         stood(self)  # W2: a tie that would move the build pose after this is refused
-        turn = self.cam_turn() + self.reference
+        turn = self.at + self.reference
         self.shaft.at(o[0] * mm, o[1] * mm, o[2] * mm, turn=turn * deg, axis=self.axis_value)
         for f in self.followers:
             (x, y, z), axis = self._stood(f)
@@ -340,7 +312,7 @@ class CamDrive(Exported, Settles):
         `Linkage._placed`."""
         frame = self.frame
         if nested(frame, (self.shaft,)):
-            turn = math.radians(self.cam_turn() + self.reference)
+            turn = math.radians(self.at + self.reference)
             check_placed(self, self.shaft, frame_at(self.origin, self.u, self.v, self.n, turn), "shaft", self.source)
         for f in self.followers:
             if nested(frame, (f.part,)):
@@ -365,12 +337,12 @@ class CamDrive(Exported, Settles):
         return tuple(dict.fromkeys(holder_child(self.frame, p) or p for p in (*self.moving, *rides)))
 
     def moves(self, angle: float) -> tuple:
-        """`((part, Planar), ...)`: the shaft turned and every follower shifted from where they are built to drive
-        angle `angle` (deg)."""
+        """`((part, Planar), ...)`: the shaft turned and every follower shifted from where they are built to θ `angle`
+        (deg)."""
         frame = self.frame
         if not still_making(frame):
             self._placed  # read once: the nested shaft and followers checked
-        turn = Planar(round(self.ratio * (angle - self.at), 12) + 0.0, (0.0, 0.0, 0.0), self.origin, self.n,
+        turn = Planar(round(angle - self.at, 12) + 0.0, (0.0, 0.0, 0.0), self.origin, self.n,
                       frame=frame)
         out = [(p, turn) for p in self.turning]
         for f in self.followers:
@@ -398,7 +370,7 @@ class CamDrive(Exported, Settles):
         return f"{self.name} at {angle:g}deg"
 
     def to(self, angle) -> Moved:
-        """The shaft and followers at drive angle `angle`, for `reach(..., at=)`."""
+        """The shaft and followers at θ `angle`, for `reach(..., at=)`; tied, with the whole family (`Mech`)."""
         source = caller_source()
         a = require(angle, "angle", "CamDrive.to angle", source).value
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
@@ -411,32 +383,38 @@ class CamDrive(Exported, Settles):
         return Quantity(self.hi - self.lo, "angle")
 
     def follower_rate(self, f) -> float:
-        """Follower f's fastest travel (mm per degree of the drive), with a margin: the lift curve's sampled."""
+        """Follower f's fastest travel (mm per degree of θ), with a margin: the lift curve's sampled."""
         curve = self.lobes[f.lobe].curve
-        return max(abs(curve.velocity(t)) for t in curve.samples()) * abs(self.ratio) * RATE_MARGIN
-
-    def timed_kind(self) -> "TimedKind":
-        """The linkage it is timed to and every drive timed to it, as one motion (`Linkage.kinematics()`)."""
-        return TimedKind(self.by)
+        return max(abs(curve.velocity(t)) for t in curve.samples()) * RATE_MARGIN
 
     def kinematics(self):
-        """The drive as an `aicad.mechanism.MotionKind`: `CamKind`; timed to a linkage (`by=`), the linkage's own
-        (`TimedKind`: the linkage and every drive timed to it, one motion)."""
+        """The drive as an `aicad.mechanism.MotionKind`: `CamKind` (tied, `Mech` closes over its family)."""
         read(self)  # W2: a tie made after this is refused (`mech.tie`)
-        return CamKind(self) if self.by is None else self.by.kinematics()
+        return CamKind(self)
+
+    def drive_ratio(self) -> float:
+        """θ per unit of the free coordinate it is tied down from (`ratio` composed through its ties; 1 untied): the
+        cam's speed is the driver's times it. Refused where that coordinate is no turn (a slide's mm)."""
+        top, r, _ = root(self)
+        if top.tie_unit != "deg":
+            raise CamError(f"CamDrive {self.name} is tied to {top!r}, which moves in {top.tie_unit}: its checks take a "
+                           f"turning speed, so tie it to a turning motion", source=caller_source())
+        return r
 
     # --- the checks ----------------------------------------------------------------------------------------------
 
     def checks(self, speed, *, margin: float = 1.2, allowable=None, E=210000 * MPa, poisson: float = 0.3,
                bind=0.5 * mm, edge=1 * mm, max_accel=None, pressure=30 * deg, name: str | None = None):
-        """Each follower train's checks at drive `speed` (the module docstring): `margin` the spring's over the force
+        """Each follower train's checks at `speed`, the free coordinate's it is tied down from (the crank's), its own
+        untied (the module docstring): `margin` the spring's over the force
         the train's deceleration asks; `allowable` the contact pressure (default `CONTACT`'s 1200MPa), `E` and
         `poisson` both bodies'; `bind` the least gap between coils at full lift; `edge` the least of a flat face left
         beyond the contact's run; `max_accel` (an acceleration, or None: reported) the follower's limit; `pressure` a
         roller's greatest pressure angle. Mass is read from the model (inside checks()) unless the follower gives
         `mass=`."""
         source = caller_source()
-        w = abs(self.ratio) * cam_speed(speed)
+        ratio = abs(self.drive_ratio())
+        w = ratio * cam_speed(speed)
         if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not margin >= 1:
             raise CamError(f"checks margin is a number, 1 or more, got {value_text(margin)}", source=source)
         allow = 1200.0 if allowable is None else require(allowable, "stress", "checks allowable", source).value
@@ -461,8 +439,8 @@ class CamDrive(Exported, Settles):
                 got[3].append(short_name(f.part))
         rpm = w / 6.0
         for _, f, m, names in groups:
-            yield from self._follower_checks(f, m, f"{label} {', '.join(names)}", w, rpm, margin, allow, estar, gap,
-                                             rim, limit, most, source)
+            yield from self._follower_checks(f, m, f"{label} {', '.join(names)}", w, rpm, ratio, margin, allow, estar,
+                                             gap, rim, limit, most, source)
 
     def _touch(self, f) -> list:
         """`[(θ, lift, velocity, acceleration)]` over follower f's lobe's event where it bears on the lobe (past its
@@ -482,12 +460,12 @@ class CamDrive(Exported, Settles):
 
     def hold(self, follower, speed, mass) -> tuple:
         """`(ratio, spring N, needed N, θ deg, lift mm)`: where follower `follower`'s spring holds its train (`mass`,
-        a mass) on the lobe with the least to spare at drive `speed`, the spring's force over the train's mass times
-        its deceleration there; ratio inf where nothing decelerates it (at rest)."""
+        a mass) on the lobe with the least to spare at `speed` (the free coordinate's, as `checks`), the spring's
+        force over the train's mass times its deceleration there; ratio inf where nothing decelerates it (at rest)."""
         source = caller_source()
         f = self._follower(follower)
         kg = require(mass, "mass", "CamDrive.hold mass", source).value / 1000.0
-        w = abs(self.ratio) * cam_speed(speed)
+        w = abs(self.drive_ratio()) * cam_speed(speed)
         need = [(self.spring_force(f, s), kg * -a * w * w / 1000.0, t, s) for t, s, v, a in self._touch(f)
                 if a < 0 and w > 0]
         if not need:
@@ -495,7 +473,7 @@ class CamDrive(Exported, Settles):
         fs, fi, t, s = min(need, key=lambda x: x[0] / x[1])
         return fs / fi, fs, fi, t, s
 
-    def _follower_checks(self, f, m, label, w, rpm, margin, allow, estar, gap, rim, limit, most, source):
+    def _follower_checks(self, f, m, label, w, rpm, r, margin, allow, estar, gap, rim, limit, most, source):
         lobe = self.lobes[f.lobe]
         curve = lobe.curve
         touch = self._touch(f)  # the follower on the lobe
@@ -517,11 +495,10 @@ class CamDrive(Exported, Settles):
         def force(s):  # the spring (N) at lift s
             return self.spring_force(f, s)
 
-        ratio, fs, fi, t, s = self.hold(f, rpm / abs(self.ratio) * RPM, m * GRAM)
+        ratio, fs, fi, t, s = self.hold(f, rpm / r * RPM, m * GRAM)
         if fi > 0:
-            drive = rpm / abs(self.ratio) * math.sqrt(ratio / margin)
-            at = f"{drive:.0f}rpm" + ("" if self.ratio == 1 else f" of the drive (the cam's "
-                                                                  f"{drive * abs(self.ratio):.0f}rpm)")
+            drive = rpm / r * math.sqrt(ratio / margin)
+            at = f"{drive:.0f}rpm" + ("" if r == 1 else f" of the drive (the cam's {drive * r:.0f}rpm)")
             yield check_of(f"{label}: no float", ratio >= margin - 1e-9, measured=f"{ratio:.2f}x",
                            expected=f">= {margin:g}x the force the follower train's deceleration asks ({speed_text})",
                            fix=f"it holds the lobe to the cam at {at}: a stiffer spring or more preload "
@@ -581,8 +558,8 @@ def _spring_mass(spring: CompressionSpring) -> float:
 
 
 class CamKind(_Kind):
-    """A `CamDrive`: one coordinate, its drive's angle (deg); the shaft one body, each follower another, dependent
-    on it. A drive timed to a linkage is swept with it (`TimedKind`)."""
+    """A `CamDrive`: one coordinate, the shaft's own turn θ (deg); the shaft one body, each follower another,
+    dependent on it. Tied to another motion, it is swept with its family (`sweep_build.tied`)."""
 
     word = "cam"
     posed = True
@@ -598,7 +575,7 @@ class CamKind(_Kind):
     def bodies(self) -> tuple:
         d = self.motion
         shaft, *followers = self._groups()
-        return (Body(shaft, 0, d.by is not None or d.ratio != 1.0), *(Body(g, 0, True) for g in followers))
+        return (Body(shaft, 0), *(Body(g, 0, True) for g in followers))
 
     def moves(self, values) -> Moved:
         d, (c,) = self.motion, values
@@ -611,7 +588,7 @@ class CamKind(_Kind):
     def rates(self) -> tuple:
         d = self.motion
         plane = self._plane()
-        return (Rate(abs(d.ratio), 0.0, plane=plane),
+        return (Rate(1.0, 0.0, plane=plane),
                 *(Rate(0.0, d.follower_rate(f), plane=plane) for f in d.followers))
 
     def touching(self) -> tuple:
@@ -626,7 +603,7 @@ class CamKind(_Kind):
 
     def check_args(self, given: dict, source) -> None:
         _refuse(given, (*ALL, "allow"), "turns of a cam drive takes no {what}: it sweeps its whole range (CamDrive "
-                "range=, or the linkage's it is timed to), mech.turns_ok(self, cams)", source)
+                "range=, or its tied family's), mech.turns_ok(self, cams)", source)
 
     sections = ("links", "moving_still", "also")
     names_also = False
@@ -647,78 +624,6 @@ class CamKind(_Kind):
 
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
         if others:
-            raise CamError(f"turns: a cam drive is swept alone (mech.turns_ok(self, cams)), and one timed to a linkage "
-                           f"(by=) with it and every drive timed to it (mech.turns_ok(self, linkage)); got "
+            raise CamError(f"turns: a cam drive is swept alone (mech.turns_ok(self, cams)); got "
                            f"{', '.join(o.word for o in others)} with it", source=source)
         return build(assembly, (self,), steps=steps, also=also, name=name, source=source)
-
-
-class TimedKind(LinkageKind):
-    """A `Linkage` and every `CamDrive` timed to it (`by=`; its `timed`), as one motion of the linkage's coordinate
-    (`Linkage.kinematics()` and each drive's): every link and each drive's shaft and followers at each drive angle c,
-    each drive's cam at its own ratio·c + timing; each pair of all their parts swept continuously (a valve and a
-    piston, an intake valve and an exhaust valve, a valve and the head), bound in the linkage's plane (each cam's
-    axis along its normal: a turn about it is a planar motion there, its offset from the linkage's axis in its
-    shift's bound). A linkage kind otherwise: its word, refusals and nesting are a linkage's."""
-
-    def __init__(self, motion, source=None):
-        super().__init__(motion)
-        lk = motion
-        self.drives = tuple(lk.timed)
-        for d in self.drives:
-            if abs(abs(dot(d.n, lk.n)) - 1) > 1e-9:
-                raise CamError(f"turns: the cam drive {d.name} turns about {d.n}, not along the normal {lk.n} of the "
-                               f"linkage {lk.name} it is timed to: one sweep holds both when the cam's axis is square "
-                               f"to the linkage's plane (an engine's camshaft along its crank)", source=d.source)
-            if d.frame is not lk.frame:
-                raise CamError(f"turns: the cam drive {d.name} and the linkage {lk.name} are in two assemblies' axes",
-                               source=d.source)
-        self.cams = tuple(CamKind(d) for d in self.drives)
-
-    def coordinates(self) -> tuple:
-        lk = self.motion
-        return (Coordinate(lk.name, lk.lo, lk.hi, lk.at, "deg", max(LINKAGE_STEPS, CAM_STEPS)),)
-
-    def bodies(self) -> tuple:
-        return (*super().bodies(), *(b for k in self.cams for b in k.bodies()))
-
-    def moves(self, values) -> Moved:
-        lk, (c,) = self.motion, values
-        return Moved(lk.label(round(c, 6)), (*lk.moves(c), *(m for d in self.drives for m in d.moves(c))),
-                     (lk, *self.drives))
-
-    def rates(self) -> tuple:
-        lk = self.motion
-        plane = (lk.origin, lk.n, lk.frame)
-        out = list(super().rates())
-        for d in self.drives:
-            rel = tuple(a - b for a, b in zip(d.origin, lk.origin))
-            along = dot(rel, lk.n)
-            off = math.sqrt(max(dot(rel, rel) - along * along, 0.0))  # the cam's axis from the linkage's
-            turn = abs(d.ratio)
-            out += [Rate(turn, math.radians(turn) * off, plane=plane),
-                    *(Rate(0.0, d.follower_rate(f), plane=plane) for f in d.followers)]
-        return tuple(out)
-
-    def touching(self) -> tuple:
-        return (*super().touching(), *(p for k in self.cams for p in k.touching()))
-
-    def declared(self) -> tuple:
-        return (*super().declared(), *(p for k in self.cams for p in k.declared()))
-
-    def groups(self) -> tuple:
-        return (*super().groups(), *(g for k in self.cams for g in k.groups()))
-
-    def check_parts(self, assembly, others, source) -> None:
-        super().check_parts(assembly, others, source)
-        for k in self.cams:
-            k.check_parts(assembly, (), source)
-
-    def check_args(self, given: dict, source) -> None:
-        names = ", ".join(d.name for d in self.drives)
-        _refuse(given, (*ALL, "allow"), f"turns of a linkage and the cam drives timed to it ({names}) takes no "
-                "{what}: it sweeps the linkage's whole range, every drive with it, mech.turns_ok(self, linkage)",
-                source)
-
-    def terms(self) -> dict:
-        return {"fix": TIMED_FIX}

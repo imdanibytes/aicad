@@ -353,7 +353,6 @@ class Linkage(Exported):
                 carrying.append((pin.a, bolts))
         self._carrying = tuple(carrying)
         self.rides = tuple((x, y) for x, y in rides)
-        self.timed: list = []  # the `CamDrive`s timed to it (by=), each adding itself: they move with its drive
         self.ties, self.tie = [], None  # W2: the ties it drives, and the one it follows (`mech.tie`)
         self.catches = tuple(catches)
         for c in self.catches:
@@ -776,24 +775,23 @@ class Linkage(Exported):
         return tuple(out)
 
     def to(self, angle) -> Moved:
-        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose; the cam drives timed to it
-        (`timed`) turned and their followers lifted there too."""
+        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose; every motion tied to it moved
+        there too (`family_to`)."""
         source = caller_source()
         a = _deg(angle, "Linkage.to angle", source)
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise _bad(f"Linkage.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
-        own = Moved(self.label(a), (*self.moves(a), *(m for d in self.timed for m in d.moves(a))), (self,))
+        own = Moved(self.label(a), self.moves(a), (self,))
         return family_to(self, a, own, lambda m: _bad(f"Linkage.to: {m}", source))  # W2: with its ties
 
     def kinematics(self):
         """The linkage as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.LinkageKind`): its coordinates, bodies and
-        poses, and its `turns` sweep; with cam drives timed to it (`timed`), `cam_drive.TimedKind`: it and they as one
-        motion of its drive."""
+        poses, and its `turns` sweep (tied, `Mech` closes over its family)."""
         # lazily: kinds imports mech.checks, which imports this module
         from aicad.kits.mech.kinds import LinkageKind
 
         read(self)  # W2: a tie made after this is refused (`mech.tie`)
-        return self.timed[0].timed_kind() if self.timed else LinkageKind(self)
+        return LinkageKind(self)
 
     def rates(self, samples: int = 64) -> dict:
         """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin

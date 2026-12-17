@@ -142,7 +142,8 @@ _LINES = (
     "LIFT.stress(L), LIFT.hook_bending(L), LIFT.hook_torsion(L), LIFT.longest",
     "  self.spring = mech.ExtensionSpring(LIFT, self.base.hook, self.arm.hook, pin=4*mm)   hooked between two frame "
     "ports (n: the pin's axis; pin= the pins' diameter, under L_H - d, the ports at their centres); "
-    "mech.SpringBetween(SPRING, a, b, axis_guided=True) a CompressionSpring seated between two (no pin=). The kernel "
+    "mech.SpringBetween(SPRING, a, b, axis_guided=True) a CompressionSpring seated between two (no pin=), drawn as "
+    "the tube its coils fill (a stem or its rod stands inside it). The kernel "
     "draws it between its ports and turns_ok re-solves it at every pose (it stretches, never rides one arm rigidly), "
     "its coil swept against everything, its loops against all but their pins' parts (the overlap lint alike)",
     "  yield mech.springs_ok(self, [self.lower, self.upper], steps=8)   every spring at every pose (each motion's "

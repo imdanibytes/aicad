@@ -36,28 +36,41 @@ def state_at(node: Built, member, moves=None) -> MemberState:
 
 
 def _rod(rod: Bar):
+    """The bar as a cylinder, or with a bore a tube (an annulus revolved: no boolean, a sweep makes one at every
+    probe)."""
     v = tuple(q - p for p, q in zip(rod.start, rod.end))
     h = sum(c * c for c in v) ** 0.5
     if h < LEAST or rod.radius < LEAST:
         return None
-    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*rod.start), gp_Dir(*v)), rod.radius, h).Shape()
+    if rod.bore < LEAST:
+        return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*rod.start), gp_Dir(*v)), rod.radius, h).Shape()
+    if rod.radius - rod.bore < LEAST:
+        return None
+    return _annulus(rod.start, v, rod.bore, rod.radius, 0.0, h)
+
+
+def _annulus(centre, normal, inner: float, outer: float, low: float, high: float):
+    """The solid between radii `inner` and `outer` about the axis through `centre` along `normal`, from `low` to
+    `high` along it: a rectangle in a plane through the axis, revolved a full turn."""
+    n = gp_Dir(*normal)
+    x = gp_Ax2(gp_Pnt(*centre), n).XDirection()
+    c = gp_Pnt(*centre)
+
+    def at(r: float, z: float) -> gp_Pnt:
+        return c.Translated(gp_Vec(x).Multiplied(r).Added(gp_Vec(n).Multiplied(z)))
+
+    corners = [at(inner, low), at(outer, low), at(outer, high), at(inner, high)]
+    wire = BRepBuilderAPI_MakePolygon(*corners, True).Wire()
+    face = BRepBuilderAPI_MakeFace(wire, True).Face()
+    return BRepPrimAPI_MakeRevol(face, gp_Ax1(c, n)).Shape()
 
 
 def _ring(ring: Hoop):
     """The ring as a revolved rectangle (no boolean: a sweep makes one at every probe)."""
     if ring.thickness < LEAST or ring.inner < LEAST or ring.outer - ring.inner < LEAST:
         return None
-    n = gp_Dir(*ring.normal)
-    x = gp_Ax2(gp_Pnt(*ring.centre), n).XDirection()
-    c, h = gp_Pnt(*ring.centre), ring.thickness / 2
-
-    def at(r: float, z: float) -> gp_Pnt:
-        return c.Translated(gp_Vec(x).Multiplied(r).Added(gp_Vec(n).Multiplied(z)))
-
-    corners = [at(ring.inner, -h), at(ring.outer, -h), at(ring.outer, h), at(ring.inner, h)]
-    wire = BRepBuilderAPI_MakePolygon(*corners, True).Wire()
-    face = BRepBuilderAPI_MakeFace(wire, True).Face()
-    return BRepPrimAPI_MakeRevol(face, gp_Ax1(c, n)).Shape()
+    h = ring.thickness / 2
+    return _annulus(ring.centre, ring.normal, ring.inner, ring.outer, -h, h)
 
 
 def solid_of(item):
@@ -140,7 +153,8 @@ class MemberBody(FlexibleBody):
             k = (item.start, item.end, item.radius) if not isinstance(item, Hoop) else (
                 item.centre, tuple(c + n for c, n in zip(item.centre, item.normal)),
                 (item.inner, item.outer, item.thickness))
-            memo = (name, i, tuple(round(c, 9) for v in k for c in (v if isinstance(v, tuple) else (v,))))
+            sizes = (item.bore,) if isinstance(item, Bar) else ()  # a tube's bore (#90): the spine reads its outside
+            memo = (name, i, tuple(round(c, 9) for v in (*k, *sizes) for c in (v if isinstance(v, tuple) else (v,))))
             if memo not in units:
                 solid = solid_of(item)
                 units[memo] = None if solid is None else _Unit(Built(member, TaggedShape(solid, TagTable({}))),

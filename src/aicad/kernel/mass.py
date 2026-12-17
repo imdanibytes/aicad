@@ -1,11 +1,14 @@
 """Masses (G2b spec §3): one reckoning for `aicad measure`'s `mass()` and for `mass(part)` and `part.mass` inside
-`checks()`. Each body's volume times its own part's material density (`aicad.process.material_of`); a `Tool` has
-none, nor anything under it. A check run keeps a `MassReader` of the evaluated tree (`CheckRun.mass`)."""
+`checks()`. Each body's volume times its own part's material density (`aicad.process.material_of`); a member (its
+`own_grams()`: a spring drawn as its coil's envelope weighs its wire, as statics reads it, GitHub #91) weighs that, at
+its body's centre; a `Tool` has none, nor anything under it. A check run keeps a
+`MassReader` of the evaluated tree (`CheckRun.mass`)."""
 from aicad.core.graph import ModelError
 from aicad.core.part import PartPattern
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import volume_props
 from aicad.process import material_of
+from aicad.mechanism.member import is_member
 
 
 def nodes(node: Built, *, tools: bool = True):
@@ -17,6 +20,14 @@ def nodes(node: Built, *, tools: bool = True):
             yield from nodes(child, tools=tools)
 
 
+def _density(n: Built, props, profile) -> float:
+    """The g/cm³ that weighs `n`'s body (volume `props.Mass()`, mm³): its material's, or for a member (its `own_grams()`,
+    `aicad.mechanism.member.MemberKind`: a spring's wire) what makes its drawn body weigh that."""
+    if is_member(n.part) and props.Mass() > 0:
+        return n.part.own_grams() * 1000 / props.Mass()
+    return material_of(n.part, profile).density.value
+
+
 def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
     """The grams and the centre of mass (world, or None with no body) of the bodies under `tops` (evaluated nodes)."""
     total, moment = 0.0, [0.0, 0.0, 0.0]
@@ -26,7 +37,7 @@ def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
                 continue
             props = volume_props(n.body.shape)
             c = props.CentreOfMass()
-            grams = props.Mass() / 1000 * material_of(n.part, profile).density.value  # mm³ -> cm³, times g/cm³
+            grams = props.Mass() / 1000 * _density(n, props, profile)  # mm³ -> cm³, times g/cm³
             total += grams
             moment = [m + grams * x for m, x in zip(moment, (c.X(), c.Y(), c.Z()))]
     return total, (tuple(m / total for m in moment) if total else None)
@@ -43,7 +54,7 @@ def mass_inertia(tops, profile) -> tuple[float, tuple | None, tuple | None]:
                 continue
             props = volume_props(n.body.shape)
             c, mat = props.CentreOfMass(), props.MatrixOfInertia()
-            density = material_of(n.part, profile).density.value / 1000  # g/cm³ -> g/mm³
+            density = _density(n, props, profile) / 1000  # g/cm³ -> g/mm³
             own = [[mat.Value(i, j) * density for j in (1, 2, 3)] for i in (1, 2, 3)]
             rows.append((props.Mass() * density, (c.X(), c.Y(), c.Z()), own))
     total = sum(g for g, _, _ in rows)

@@ -167,7 +167,7 @@ def test_animation_frames_draw_the_spring_at_each_poses_length():
         bodies = frame_bodies(node, [motion], t)
         [spring] = [b for n, b in bodies if rel(node, n.part) == "spring"]
         low.append(bnd_box(spring.shape).CornerMin().Z())
-        lengths.append(volume(spring.shape) / (math.pi * 4.5 ** 2))  # a rod of its outside diameter
+        lengths.append(volume(spring.shape) / (math.pi * (4.5 ** 2 - 3.5 ** 2)))  # a tube, 7 to 9mm across (#90)
     assert low[1] - low[0] == pytest.approx(7.8, abs=0.5), low  # its hooked end 7.8mm lower at full lift
     want = [math.hypot(40.0, 43.0 - z) for z in (31.0, 38.8)]  # the hook at y 40, the seat at (y 80, z 43)
     assert lengths == pytest.approx(want, abs=0.01), (lengths, want)

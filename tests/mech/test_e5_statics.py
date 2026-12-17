@@ -130,7 +130,7 @@ def test_a_spring_member_weighs_its_wire_not_its_drawn_envelope():
     wire = rig.coil.own_grams()
     d, D, n = 0.6, 10.0, 60
     assert wire == pytest.approx(math.pi * d * d / 4 * (n + 1 + 2) * math.hypot(math.pi * D, d) * 7.85 / 1000)
-    assert wire < MassReader(result.built, Profile())(rig.coil) / 3
+    assert MassReader(result.built, Profile())(rig.coil) == pytest.approx(wire, rel=1e-9)  # mass() too (#91)
 
 
 @pytest.mark.parametrize("kw, words", [

@@ -342,14 +342,16 @@ def compression_limits(spec: CompressionSpring, length: float) -> tuple:
 
 
 def compression_state(spec: CompressionSpring, a: MemberEnd, b: MemberEnd, pin: float = 0.0) -> MemberState:
-    """A `mech.CompressionSpring` seated between `a` and `b`: a rod of its outside diameter between them, pushing
-    them apart with rate x (L0 - L) (never pulling: 0 past L0). Its body sits on both ends' parts by design (in a
-    bore, on a seat: `MemberState.seats`)."""
+    """A `mech.CompressionSpring` seated between `a` and `b`: a tube from its inside to its outside diameter between
+    them (its coils' envelope: a stem, a guide or its rod stands inside it, GitHub #90), pushing them apart with rate
+    x (L0 - L) (never pulling: 0 past L0). Its body sits on both ends' parts by design (in a bore, on a seat:
+    `MemberState.seats`)."""
     L, u = line(a, b)
     push = max(spec.rate.value * (spec.free.value - L), 0.0)
     on_a, on_b = pulls(-push, u)
     r = spec.outside_d.value / 2
-    return MemberState((Bar(tuple(a.point), tuple(b.point), r),), on_a, on_b, L, compression_limits(spec, L),
+    return MemberState((Bar(tuple(a.point), tuple(b.point), r, spec.inside_d.value / 2),), on_a, on_b, L,
+                       compression_limits(spec, L),
                        reach=r, force=-push, seats=((0,), (0,)))
 
 

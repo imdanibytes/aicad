@@ -476,6 +476,67 @@ def test_springs_ok_reads_a_compression_springs_own_checks():
     assert "buckling" not in guided.message, guided.message
 
 
+class GuideRod(Part):
+    """A rod standing on the base's seat up the spring's axis, 28mm tall."""
+
+    d = 5.0
+
+    def build(self):
+        self.body = Cylinder(self.d / 2 * mm, 28 * mm).at(0 * mm, 0 * mm, 2 * mm)
+
+
+class RodGuided(Plunger):
+    """The plunger's spring on a rod inside its coils (7mm across inside, 9 outside), the slide squeezing it."""
+
+    rod_d = 5.0
+
+    def build(self):
+        super().build()
+        self.rod = type("Rod", (GuideRod,), {"d": self.rod_d})()
+
+    def checks(self):
+        yield mech.turns_ok(self, self.push)
+
+
+def test_a_rod_inside_a_compression_springs_coils_is_clear_of_it():
+    """GitHub #90: a compression spring is drawn as the tube its coils fill, from its inside diameter to its outside,
+    so a rod (a valve's stem and guide) standing inside it is no clash at any pose; one wider than its bore is."""
+    from aicad.kernel.faces import volume
+    from aicad.kernel.member_body import state_at
+    from aicad.kernel.units import rel
+
+    node = build(RodGuided()).built
+    [rod] = state_at(node, node.part.spring).shape
+    assert (rod.radius, rod.bore) == pytest.approx((4.5, 3.5))
+    [body] = [b for n, b in node.bodies() if rel(node, n.part) == "spring"]
+    assert volume(body.shape) == pytest.approx(math.pi * (4.5 ** 2 - 3.5 ** 2) * 80, rel=1e-6)  # z 2 to 82
+    [sweep] = build(RodGuided(), level="heavy", only=["turns"]).checks
+    assert sweep.passed, sweep.message
+    [wide] = build(type("Wide", (RodGuided,), {"rod_d": 8.0})(), level="heavy", only=["turns"]).checks
+    assert not wide.passed and "spring" in wide.message and "rod" in wide.message, wide.message
+
+
+def test_mass_weighs_a_member_by_its_wire_not_its_envelope():
+    """GitHub #91: `mass()` and `centre_of_mass()` read a member's own grams (`own_grams()`, its wire, as statics
+    does), at its drawn body's centre, never the tube or bar it is drawn as."""
+    from aicad import centre_of_mass, check, mass
+
+    class Weighed(RodGuided):
+        def checks(self):
+            wire = self.spring.own_grams()
+            got = mass(self.spring).value
+            yield check("the spring weighs its wire", got == pytest.approx(wire, rel=1e-9),
+                        measured=f"{got}g", expected=f"{wire}g")
+            com = tuple(c.value for c in centre_of_mass(self.spring))
+            yield check("at its middle", com == pytest.approx((0.0, 0.0, 42.0), abs=1e-6), measured=str(com),
+                        expected="z 42")
+
+    for c in build(Weighed()).checks:
+        assert c.passed, (c.name, c.measured, c.expected)
+    envelope = math.pi * (4.5 ** 2 - 3.5 ** 2) * 80 / 1000 * 7.85
+    assert Plunger().record().spring.own_grams() < envelope / 2  # the tube would weigh several times the wire
+
+
 def test_a_compression_spring_refuses_a_pin():
     with pytest.raises(mech.SpringError) as err:
         mech.SpringBetween(mech.CompressionSpring(1 * mm, 8 * mm, 5, 20 * mm), Pin().record().hook,

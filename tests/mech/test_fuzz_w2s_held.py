@@ -1,6 +1,6 @@
 """Property-based fuzz of held bodies at a pose (one motion state, W2 spec §2.4): over random poses of
 `test_w2s_held.SprungTappet`'s cam, the spring a frame draws (`animate.frame_bodies`, re-solved by the sweep's band
-solver) is a rod between its two ports where that pose puts them: its length (its solid's volume over its section)
+solver) is a tube between its two ports where that pose puts them (#90): its length (its solid's volume over its section)
 is the distance between the hook, moved with the tappet, and the still seat.
 
 `ci` runs a few examples; the `fuzz` profile runs `FUZZ_EXAMPLES` (`AICAD_FUZZ_W2S_HELD` overrides it):
@@ -50,5 +50,5 @@ def test_a_held_springs_length_is_its_ports_distance_at_the_pose(t):
     hook, _ = moved_point(port_frame(node, rig.lifter.tappet.hook).origin, (0.0, 0.0, 1.0),
                           moves.get(rel(node, rig.lifter.tappet)))
     seat = port_frame(node, rig.seat.seat).origin
-    r = rig.spring.spec.outside_d.value / 2
-    assert math.isclose(volume(spring.shape) / (math.pi * r * r), math.dist(hook, seat), abs_tol=1e-3)
+    r, bore = rig.spring.spec.outside_d.value / 2, rig.spring.spec.inside_d.value / 2
+    assert math.isclose(volume(spring.shape) / (math.pi * (r * r - bore * bore)), math.dist(hook, seat), abs_tol=1e-3)

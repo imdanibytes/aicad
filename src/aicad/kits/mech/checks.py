@@ -1182,11 +1182,14 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
     `turns_ok(self, spin)` (a `mech.Spin`, alone): the whole turn by the rotor's revolved envelope, one period swept
     only for a pair that reaches inside it (`aicad.kits.mech.spin`).
 
-    `turns_ok(self, cams)` (a `mech.CamDrive`): the shaft turned and its followers lifted over the drive's range.
-    Drives timed to a linkage (`by=`) are that linkage's motion: `turns_ok(self, linkage)`,
-    `turns_ok(self, [linkage, intake, exhaust])` and `turns_ok(self, intake)` are one sweep, the linkage and every
-    drive timed to it moving on its one coordinate, each cam at its own ratio and timing, every pair of their parts
-    swept (`aicad.kits.mech.cam_drive`): no follower is left where it is built.
+    `turns_ok(self, cams)` (a `mech.CamDrive`): the shaft turned and its followers lifted over the drive's range; in a
+    list with slides, swings and linkages, `mixed`'s lines as theirs.
+
+    Tied motions (W2, `mech.tie`): a motion tied to others is swept with its whole family, however it is named:
+    `turns_ok(self, cycle)`, `turns_ok(self, [cycle, intake, exhaust])` and `turns_ok(self, intake)` (cam drives tied
+    to a crank) are one sweep along the free coordinate, every kind of the family moving on it at its tie's ratio and
+    phase, every pair of their parts swept continuously (`sweep_build.tied`): no tied part is left where it is built.
+    Several free coordinates are a mixed list's lines; the pass names the ties once.
 
     A sub-assembly's exported motion (`self.x.travel`, a motion port: A1) is swept from here as any motion, its parts
     moved in their own assembly's axes; a list takes them too."""
@@ -1207,13 +1210,9 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
              "allow": allow, "also": also}
     kind = None if listed else kinds[0]
     sweep = {"steps": steps, "over": over, "also": also, "allow": allow, "name": name}
-    if _is(kind, "slide", "swing", "linkage", "spin", "cam"):  # swept alone; their refusals come before a planetary's sun=
+    if _is(kind, "slide", "swing", "linkage", "spin", "cam"):  # one motion and its tied family; refusals before sun=
         kind.check_args(given, source)
         return Mech(first, (kind,), source=source).sweep(**sweep)
-    if listed and any(_is(k, "cam") for k in kinds):  # an untimed cam drive in a list: its sweep refuses the others
-        kinds = tuple(sorted(kinds, key=lambda k: not _is(k, "cam")))
-        kinds[0].check_args(given, source)
-        return Mech(first, kinds, source=source).sweep(**sweep)
     if listed and any(_is(k, "spin") for k in kinds):
         raise _bad(f"turns: a Spin is proved alone, by its revolved envelope: mech.turns_ok(self, spin), and the "
                    f"other motions in their own turns_ok, got {value_text(second)}", source)
@@ -1224,10 +1223,10 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
                            f"mech.turns_ok(self, [swing, follower])", source)
         if not ((len(kinds) >= 2 and all(_is(k, "slide") for k in kinds))
                 or (kinds and _is(kinds[0], "swing") and all(_is(k, "follower") for k in kinds[1:]))):
-            if not (kinds and all(_is(k, "slide", "swing", "linkage") for k in kinds)):
+            if not (kinds and all(_is(k, "slide", "swing", "linkage", "cam") for k in kinds)):
                 raise _bad(f"turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its "
                            f"Followers ([swing, pen]), got {value_text(second)}", source)
-            # E1 (e): slides, swings and linkages together, nested or not (each given once), as one check
+            # E1 (e): slides, swings, linkages and cam drives together, nested or not (each given once), as one check
             kinds = tuple({id(k.motion): k for k in kinds}.values())
         return Mech(first, kinds, source=source).sweep(**sweep)
     if sun is not None or planets is not None or ring is not None or isinstance(second, Planetary):

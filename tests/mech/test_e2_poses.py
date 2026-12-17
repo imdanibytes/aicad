@@ -471,7 +471,7 @@ def test_animate_still_refuses_what_has_no_pose():
     from tests.mech.test_w1_chain_rules import PenLift
 
     pen = PenLift().record()
-    with pytest.raises(AicadError, match="animate takes a Slide, a Swing or a Linkage"):
+    with pytest.raises(AicadError, match="animate takes a posed motion \\(a Slide, a Swing, a Linkage, a CamDrive or a Spin\\)"):
         _span(pen.follow)
 
 

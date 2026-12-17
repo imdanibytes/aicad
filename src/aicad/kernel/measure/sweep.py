@@ -31,7 +31,7 @@ from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _nod
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from aicad.traits import has
 from .sweep_bounds import SWEPT_MARGIN, _face_boxes, boxed_gap, cable_gap, least_box_gap, planar_gap, refine_scale
-from .sweep_bounds import band_spine_gap as _spine_gap, planar_frame as _planar_frame
+from .sweep_bounds import axis_frame as _axis_frame, band_spine_gap as _spine_gap, planar_frame as _planar_frame
 from aicad import flexible
 from .sweep_bands import _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
 from . import triangles
@@ -210,7 +210,8 @@ def _turns(motion) -> bool:
     """Whether a step's motion turns its unit (a gear's spin), not only translates it (a Shift, a Spin with no
     turn: a rack's travel, a nut's lift): the continuous refinement's bound holds for translations only."""
     if isinstance(motion, (Shift, Rotate, Planar)):
-        return False  # a swing's bound is its reach times its turn (`_swing_stroke`), a linkage's `_planar_stroke`
+        return False  # a swing's bound is its reach times its turn (`_swing_stroke`), a linkage's `_planar_stroke`, a
+        # tied family's `_turning_stroke`
     if isinstance(motion, Composed):
         return any(_turns(m) for m in motion.motions)
     if isinstance(motion, Spin):
@@ -648,6 +649,41 @@ def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, d
     return stroke, rates
 
 
+def _turning_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, dict]:
+    """A tied family's line's bisection bound (one motion state, W2 spec §2.3, `RigidSweep.turning`): each body's
+    units turn at most w about their body's own axis and the axis point moves at most s, so a unit's points move at
+    most w times its box's farthest corner from that axis plus s (its box where `before` puts it: a nested unit's
+    fixed motion inside the line, as `_planar_stroke` reads it); the largest of them, and each unit's own
+    (`_unit_rates`; a held unit's entry, w = s = 0, is 0)."""
+    stroke, rates = 0.0, {}
+    for parts, axis, w, s, before in decl.turning:
+        if w == 0.0 and s == 0.0:
+            for part in parts:
+                _unit_rates(node, decl, part, 0.0, rates)
+            continue
+        if w:
+            if isinstance(axis, tuple):  # (origin, normal, frame): a plane's axis
+                o, n = _axis_frame(node, *axis)
+            else:  # a port: a swing's axis
+                frame = port_frame(node, axis)
+                o, n = frame.origin, frame.n
+        for part, moved in zip(parts, before if before else (None,) * len(parts)):
+            rate = s
+            if w:
+                box = _unit(units, _unit_of(node, part, decl)).box_at(_before(node, moved))
+                rate += abs(w) * max(_off_axis(c, o, n) for c in _corners(box))
+            stroke = max(stroke, rate)
+            _unit_rates(node, decl, part, rate, rates)
+    return stroke, rates
+
+
+def _off_axis(c, o, n) -> float:
+    """Point `c`'s distance from the axis through `o` along unit `n`."""
+    rel_ = tuple(a - b for a, b in zip(c, o))
+    along = sum(a * b for a, b in zip(rel_, n))
+    return math.sqrt(max(sum(a * a for a in rel_) - along * along, 0.0))
+
+
 def _unit_rates(node: Built, decl: RigidSweep, part, rate: float, rates: dict) -> None:
     """Record `rate` (mm per unit t, the most any point of `part` moves) for each unit `_pairs` makes of it, by path
     as `moving` keys them; a unit given twice keeps its larger."""
@@ -843,6 +879,9 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
         decl = dataclasses.replace(decl, stroke=stroke)
     if decl.planar is not None:  # the folding chair: each link's points move at most w x reach + s
         stroke, rates = _planar_stroke(node, decl, units)
+        decl = dataclasses.replace(decl, stroke=stroke)
+    if decl.turning is not None:  # W2: a tied family, each body about its own axis, w x reach + s
+        stroke, rates = _turning_stroke(node, decl, units)
         decl = dataclasses.replace(decl, stroke=stroke)
     stepped = None if fresh() else getattr(bands, "stepped", None)
     steps = list(stepped[1]) if stepped is not None and stepped[0] is decl.steps else \

@@ -77,7 +77,7 @@ from aicad.kits.mech.placed import check as check_placed, frame_at, making, nest
 from aicad.kits.mech.slide import Exported, carrying, expand
 from aicad.kits.mech.spec import check_of
 from aicad.kits.mech.spring import CompressionSpring
-from aicad.kits.mech.sweep_build import build
+from aicad.kits.mech.sweep_build import build, is_tied, mixed, tied
 from aicad.mechanism import Body, Coordinate, Rate
 
 CAM_STEPS = 24  # a cam drive's samples over its range (both ends: 25); the kernel bisects between them
@@ -573,7 +573,6 @@ class CamKind(_Kind):
         return (_leaves(d.turning), *(_leaves(f.moving) for f in d.followers))
 
     def bodies(self) -> tuple:
-        d = self.motion
         shaft, *followers = self._groups()
         return (Body(shaft, 0), *(Body(g, 0, True) for g in followers))
 
@@ -622,8 +621,12 @@ class CamKind(_Kind):
     def terms(self) -> dict:
         return {"fix": CAM_FIX}
 
+    tied_fix = TIED_FIX
+
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
-        if others:
-            raise CamError(f"turns: a cam drive is swept alone (mech.turns_ok(self, cams)); got "
-                           f"{', '.join(o.word for o in others)} with it", source=source)
+        if is_tied((self, *others)):  # W2: its tied family (a crank and every drive tied to it), one sweep
+            return tied(assembly, (self, *others), steps=steps, over=over, also=also, allow=allow, name=name,
+                        source=source)
+        if others:  # in a list with slides, swings and linkages (W2, #52.2)
+            return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
         return build(assembly, (self,), steps=steps, also=also, name=name, source=source)

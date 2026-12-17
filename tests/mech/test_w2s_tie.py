@@ -223,13 +223,6 @@ def test_to_moves_the_whole_family(glide, pens):
     assert slide.to(30 * mm).label == "carriage at 30mm"
 
 
-def test_a_tied_family_is_not_swept_yet(glide, pens):
-    slide, w = glide.slide(), swing(pens[0])
-    mech.tie(w, to=slide, ratio=0.5)
-    with pytest.raises(MechanismError, match="a tied family is not swept yet"):
-        Mech(glide, [slide]).sweep()
-
-
 def test_untied_mechanisms_are_as_before(glide):
     slide = glide.slide()
     m = Mech(glide, [slide])

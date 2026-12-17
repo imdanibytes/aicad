@@ -181,6 +181,7 @@ class Pair(Assembly):
     angle: Angle = 180 * deg
     intake = 90.0
     exhaust = -90.0
+    exhaust_ratio = 0.5  # the exhaust cam's turn per degree of the crank (its tie's ratio)
     finger = False
     FINGER_GAP = 2.0
 
@@ -212,7 +213,7 @@ class Pair(Assembly):
         self.exhaust_cams = mech.CamDrive(self.exhaust_cam, [self.follower(self.exhaust_valve, carried)], axis="+x",
                                           origin=(50, 0, AXIS_Z), name="exhaust cams")
         mech.tie(self.intake_cams, to=self.cycle, ratio=0.5, phase=self.intake * deg)
-        mech.tie(self.exhaust_cams, to=self.cycle, ratio=0.5, phase=self.exhaust * deg)
+        mech.tie(self.exhaust_cams, to=self.cycle, ratio=self.exhaust_ratio, phase=self.exhaust * deg)
         self.intake_cams.place()
         self.exhaust_cams.place()
         self.port("intake_cams", self.intake_cams)

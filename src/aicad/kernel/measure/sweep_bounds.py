@@ -3,6 +3,7 @@ measuring it exactly:
 
 - `_face_boxes`: a unit's faces' boxes as placed, as arrays (B1's, moved here from `measure.sweep`).
 - `planar_gap` and `together`, below, over an interval; `spine_gap` at one probe.
+- `axis_frame`: a plane's axis (`planar`'s, a `turning` body's) in the world;
 - `planar_gap` (lamp after-probe speed): a linkage sweep whose every motion turns in one plane (`RigidSweep.planar`,
   layered). A planar motion keeps each point's place along the plane's normal, so each face box keeps its extent along
   the normal exactly and grows across it only, by the pair's own rate (`sweep._pair_scale`: the most a point of either
@@ -400,7 +401,12 @@ def _in(v, back, direction: bool = False) -> np.ndarray:
 
 def planar_frame(node, decl) -> tuple:
     """`(origin, normal)` of a linkage sweep's plane axis in the world (`RigidSweep.planar`)."""
-    origin, normal, frame = decl.planar[:3]
+    return axis_frame(node, *decl.planar[:3])
+
+
+def axis_frame(node, origin, normal, frame) -> tuple:
+    """`(origin, normal)` in the world of an axis through `origin` along `normal`, both in `frame`'s axes (a planar
+    sweep's plane axis; a `RigidSweep.turning` body's axis given as a plane's)."""
     place = frame_of(node, Planar(frame=frame)).placement
     o, n = gp_Pnt(*origin), gp_Dir(*normal)
     if place is not None:

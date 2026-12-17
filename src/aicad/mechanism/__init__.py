@@ -164,7 +164,9 @@ class Mech:
 
     def __init__(self, assembly, motions, *, source=None):
         self.assembly, self.source = assembly, source
-        self.kinds = _closed(tuple(m.kinematics() for m in motions))
+        given = tuple(m.kinematics() for m in motions)
+        self.given = len(given)  # the kinds named (`kinds[:given]`); the rest joined through their ties
+        self.kinds = _closed(given)
 
     def __repr__(self) -> str:
         return f"Mech({', '.join(type(k.motion).__name__ for k in self.kinds)})"
@@ -218,6 +220,16 @@ class Mech:
         coordinate (a follower, solved by the kernel)."""
         got = self._map[i]
         return got[0][0] if got else None
+
+    def root_of(self, f: int) -> int:
+        """The kind whose own coordinate is free coordinate `f` (the root of its family)."""
+        return next(i for i, got in enumerate(self._map) if any(g[0] == f and g[1] is None for g in got))
+
+    def ratio(self, i: int) -> float:
+        """Kind `i`'s own coordinate per unit of the free coordinate it moves along (its ties' ratios composed; 1 for
+        a free one): how much faster than the free coordinate its bodies' rates run."""
+        got = self._map[i]
+        return 1.0 if not got or got[0][1] is None else got[0][1]
 
     def family(self, f: int) -> tuple:
         """The kind indices moved along free coordinate `f`: its own kind and every kind tied down from it."""
@@ -509,14 +521,12 @@ class Mech:
         return tuple(out)
 
     def sweep(self, *, steps=None, over=None, also=None, allow=None, name=None):
-        """The kernel's declaration for `mech.turns_ok`: the first kind's own sweep, the others (a list's other
-        slides, a swing's followers) given with it."""
+        """The kernel's declaration for `mech.turns_ok`: the first kind's own sweep, the others named (a list's other
+        slides, a swing's followers) given with it; a kind tied to others sweeps its whole family (each kind's
+        `sweep` reads its ties: W2 spec §2.3)."""
         if not self.kinds:
             raise MechanismError("sweep: a mechanism of no motions")
-        if self.tied:
-            raise MechanismError(f"turns: {', '.join(t.text() for t in self.tied)} (mech.tie): a tied family is not "
-                                 f"swept yet; sweep its motions untied")
-        first, *others = self.kinds
+        first, *others = self.kinds[:self.given]
         return first.sweep(self.assembly, others=tuple(others), steps=steps, over=over, also=also, allow=allow,
                            name=name, source=self.source)
 

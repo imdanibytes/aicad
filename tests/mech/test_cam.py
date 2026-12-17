@@ -416,7 +416,7 @@ def test_a_cam_drive_is_swept_in_a_list_with_other_motions():
         def checks(self):
             yield mech.turns_ok(self, [self.cams, mech.Slide(self.stop, "-z", (0 * mm, 10 * mm))])
 
-    (check,) = build(Mixed(), level="heavy").checks
+    (check,) = build(Mixed(), level="heavy", only=["turns"]).checks
     assert check.name == "turns(cams, stop)" and check.passed, check.message
 
 

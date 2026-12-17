@@ -78,13 +78,20 @@ class Animation:
 
 def _span(motion) -> tuple:
     """`(low, high, dim, unit)` of a motion's range: its one coordinate's (E2: read from its kind, `MotionKind.posed`:
-    a Slide's, a Swing's, a Linkage's or a Spin's, nested or not)."""
+    a Slide's, a Swing's, a Linkage's, a CamDrive's or a Spin's, nested or not), its values at the start and the end
+    of the frames: a tied motion's (W2) its root's ends mapped through its ties, the family animated by its root (a
+    negative ratio runs it high to low)."""
     kind = motion.kinematics() if hasattr(motion, "kinematics") else None
     if kind is not None and kind.posed and len(kind.coordinates()) == 1:
         c = kind.coordinates()[0]
-        return c.lo, c.hi, "length" if c.unit == "mm" else "angle", c.unit
-    raise AicadError(f"animate takes a Slide, a Swing or a Linkage, exported as a motion port; "
-                     f"{type(motion).__name__} has no range to move over", code=BAD_ARGS_CODE)
+        lo, hi = c.lo, c.hi
+        if kind.tie is not None:
+            mech = Mech(None, (kind,))  # its family: one free coordinate, its root's
+            [root] = mech.coordinates
+            lo, hi = (mech.values((x,))[0][0] for x in (root.lo, root.hi))
+        return lo, hi, "length" if c.unit == "mm" else "angle", c.unit
+    raise AicadError(f"animate takes a posed motion (a Slide, a Swing, a Linkage, a CamDrive or a Spin), exported as a "
+                     f"motion port; {type(motion).__name__} has no range to move over", code=BAD_ARGS_CODE)
 
 
 def motion_named(root_part, path: str):
@@ -113,7 +120,7 @@ def _frame_moves(built, motions, t: float, stub):
     (`Mech.moves`: a linkage grounded on another's link carried by it)."""
     from aicad.kernel.measure import _step_moves
 
-    kinds = {}  # one motion named twice is moved once (a cam drive timed to a linkage is the linkage's motion)
+    kinds = {}  # one motion named twice is moved once; a tied family moves along its root's coordinate (`Mech`)
     for m in motions:
         k = m.kinematics()
         kinds.setdefault(id(k.motion), k)

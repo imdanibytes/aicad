@@ -40,7 +40,7 @@ from aicad.kits.mech.checks import (
 )
 from aicad.kits.mech.mesh import planar_motion
 from aicad.kits.mech.slide import Exported
-from aicad.kits.mech.sweep_build import build, carried, mixed
+from aicad.kits.mech.sweep_build import build, carried, is_tied, mixed, tied
 from aicad.kits.mech.train import pair_relation
 from aicad.mechanism import Body, Coordinate, MechanismError, Rate
 
@@ -112,6 +112,9 @@ class _Kind:
     presses = False
     names_also = True
     empty = "turns: nothing to sweep"
+    # W2: the clash fix a tied family's line gives when this kind is in it (a cam drive's: valves and pistons over the
+    # cycle), else None: the root's own
+    tied_fix: str | None = None
 
     def declared(self) -> tuple:
         """The parts it moves as the motion names them (a sub-assembly as itself: a belt's clamp on it moves)."""
@@ -213,6 +216,9 @@ class SlideKind(_Kind):
         return {"fix": STROKE_FIX, "apart_fix": TRAIN_APART, "slide": self.motion}
 
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
+        if is_tied((self, *others)):  # W2: a tied family, swept along its free coordinates
+            return tied(assembly, (self, *others), steps=steps, over=over, also=also, allow=allow, name=name,
+                        source=source)
         if others and any(o.word != "slide" for o in others):  # slides, swings and linkages together
             return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
         if others:  # a list of slides
@@ -280,6 +286,9 @@ class SwingKind(_Kind):
         return {"fix": SWING_FIX}
 
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
+        if is_tied((self, *others)):  # W2: a tied family, swept along its free coordinates
+            return tied(assembly, (self, *others), steps=steps, over=over, also=also, allow=allow, name=name,
+                        source=source)
         if any(o.word != "follower" for o in others):  # slides, swings and linkages together
             return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
         alone = None if others else carried(assembly, self, steps=steps, also=also, name=name, source=source)
@@ -395,7 +404,10 @@ class LinkageKind(_Kind):
         return {"fix": LINKAGE_FIX}
 
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None, source=None):
-        if others:  # slides, swings and linkages together
+        if is_tied((self, *others)):  # W2: a tied family, swept along its free coordinates
+            return tied(assembly, (self, *others), steps=steps, over=over, also=also, allow=allow, name=name,
+                        source=source)
+        if others:  # slides, swings, linkages and cam drives together
             return mixed(assembly, (self, *others), steps=steps, also=also, name=name, source=source)
         alone = carried(assembly, self, steps=steps, also=also, name=name, source=source)
         return alone or build(assembly, (self,), steps=steps, also=also, name=name, source=source)

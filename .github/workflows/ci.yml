@@ -6,6 +6,8 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"  # the fast tests take over an hour on a runner: nightly, on pull requests and by hand
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -51,6 +53,7 @@ jobs:
 
   tests:
     # the tests under 10s (the `slow` marker comes from the test map on the test-map branch)
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

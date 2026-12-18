@@ -8,7 +8,7 @@ import pytest
 from aicad import N, deg, m, mm, rpm
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.kits.mech.rating import HOUR, dynamic_factor, equivalent_load, tooth_form
+from aicad.kits.mech.rating import HOUR, dynamic_factor, equivalent_load, single_pair_factors, tooth_form
 from aicad.kits.mech import ball_bearing
 
 P = mech.GearSpec(19, 2 * mm, helix_angle=15 * deg, hand="left")
@@ -40,6 +40,50 @@ def test_the_factors_are_the_textbook_ones():
     y_f, y_s = inputs["Y_F, Y_S (a)"]
     assert 1.5 < y_f < 1.9 and 1.6 < y_s < 2.0  # ISO 6336-3 z=20, x=0 at the outer point of single contact
     assert 2.7 < y_f * y_s < 3.2
+
+
+def test_a_spur_pinions_contact_stress_is_read_at_its_inner_point_of_single_contact():
+    # ISO 6336-2 (UR M56.2.3): Z_B = max(1, M_1), M_1 = tan a_wt / sqrt((sqrt(da1^2/db1^2 - 1) - 2pi/z1)
+    # (sqrt(da2^2/db2^2 - 1) - (eps_a - 1) 2pi/z2)); the wheel's M_2 the same with the gears swapped
+    p, g = mech.GearSpec(17, 2 * mm), mech.GearSpec(60, 2 * mm)
+    mesh = mech.Mesh(p, g)
+    r = _rating(mesh=mesh, width=20)
+    a_wt, eps = math.radians(mesh.working_pressure_angle.value), mesh.contact_ratio
+    s1 = math.sqrt((p.tip_d.value / p.base_d.value) ** 2 - 1)
+    s2 = math.sqrt((g.tip_d.value / g.base_d.value) ** 2 - 1)
+    m1 = math.tan(a_wt) / math.sqrt((s1 - 2 * math.pi / 17) * (s2 - (eps - 1) * 2 * math.pi / 60))
+    m2 = math.tan(a_wt) / math.sqrt((s2 - 2 * math.pi / 60) * (s1 - (eps - 1) * 2 * math.pi / 17))
+    z_b, z_d = dict((k, v) for k, v, _ in r.inputs)["Z_B, Z_D"]
+    assert m1 > 1 > m2  # a small spur pinion: its single pair zone sits low on its flank
+    assert z_b == pytest.approx(m1, abs=1e-3) and z_d == 1.0
+    pinion, wheel = (s.value for s in r.contact_stresses)
+    assert pinion / wheel == pytest.approx(m1)
+    assert r.contact_stress.value == pinion  # the same material both sides: the pinion governs
+    assert "17T" in next(c for c in r.checks() if c.name.endswith("pitting")).measured
+
+
+def test_single_pair_factors_fall_to_1_as_the_overlap_ratio_reaches_1():
+    p, g = mech.GearSpec(17, 2 * mm), mech.GearSpec(60, 2 * mm)
+    a_wt, eps = math.radians(mech.Mesh(p, g).working_pressure_angle.value), mech.Mesh(p, g).contact_ratio
+    spur = single_pair_factors(p, g, a_wt, eps, 0.0)[0]
+    half = single_pair_factors(p, g, a_wt, eps, 0.5)[0]
+    assert half == pytest.approx(spur - 0.5 * (spur - 1))
+    assert single_pair_factors(p, g, a_wt, eps, 1.0) == (1.0, 1.0)
+    assert single_pair_factors(p, g, a_wt, eps, 1.7) == (1.0, 1.0)
+    wide = _rating(width=40)  # the reducer's helical pair at an overlap ratio over 1
+    assert wide.overlap_ratio > 1
+    assert dict((k, v) for k, v, _ in wide.inputs)["Z_B, Z_D"] == (1.0, 1.0)
+
+
+def test_each_gear_is_rated_against_its_own_contact_limit():
+    spur = mech.Mesh(mech.GearSpec(20, 2 * mm), mech.GearSpec(40, 2 * mm))
+    # a case-hardened pinion on a through-hardened wheel: the pinion bears the higher stress (Z_B), the wheel the
+    # lower limit; each against its own (one figure against the lower limit read the pinion low)
+    mixed = _rating(mesh=spur, width=20, material="18CrNiMo7-6", material_b="42CrMo4")
+    lim_a, lim_b = (mech.GEAR_MATERIALS[k].contact_limit.value for k in ("18CrNiMo7-6", "42CrMo4"))
+    (sa, sb), (fa, fb) = (s.value for s in mixed.contact_stresses), mixed.contact_safeties
+    assert sa > sb and fa == pytest.approx(lim_a / sa) and fb == pytest.approx(lim_b / sb)
+    assert mixed.contact_safety == fb and mixed.contact_stress.value == sb
 
 
 def test_tooth_form_falls_with_more_teeth():

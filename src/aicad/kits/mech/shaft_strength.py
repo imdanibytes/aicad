@@ -12,8 +12,9 @@ fully reversed for a reversing drive), the axial force steady. The notch's fatig
 K2(d) + 1/K_F - 1) / K_V (K_V 1: no surface treatment), beta the notch factor (a shoulder's and a groove's from
 alpha over the support number n of the stress gradient; a keyseat's from DIN 743-2's own formula, at 40mm and moved
 to d by K3), K2 the geometric size factor, K_F the roughness factor; the amplitude it bears with its mean stress
-held in proportion (DIN 743-1's case 2, the mean-stress sensitivity psi); the safety S = 1 / sqrt((sigma_a /
-sigma_ADK)^2 + (tau_a / tau_ADK)^2). The static safety against yield: the peak loads against K1 K2F gamma_F R_e,N
+held in proportion (DIN 743-1's case 2, the mean-stress sensitivity psi), capped where the line to yield
+(sigma_FK, the static proof's) falls lower; the safety S = 1 / sqrt((sigma_a / sigma_ADK)^2 + (tau_a /
+tau_ADK)^2). The static safety against yield: the peak loads against K1 K2F gamma_F R_e,N
 (K2F 1.2 in bending and torsion of a solid shaft, gamma_F by the notch). Both against DIN 743-1's S_min 1.2.
 
 **Stiffness.** The shaft as a beam on two pins (its bearings): curvature M / EI integrated exactly over each step
@@ -31,10 +32,16 @@ _FROM_MEMORY = ("from memory of the standard: the cloud network blocks DIN's and
 
 DIN_743_1 = Source("DIN 743-1:2012 Calculation of load capacity of shafts and axles, general", "the safety S = 1 / "
                    "sqrt((sigma_zda/sigma_zdADK + sigma_ba/sigma_bADK)^2 + (tau_ta/tau_tADK)^2), case 2 (the mean "
-                   "stress in proportion to the amplitude, psi_K = sigma_WK / (2 K1 R_m,N - sigma_WK)), the static "
+                   "stress in proportion to the amplitude, sigma_ADK = sigma_WK / (1 + psi_K sigma_mv/sigma_a), "
+                   "psi_K = sigma_WK / (2 K1 R_m,N - sigma_WK), or sigma_FK / (1 + sigma_mv/sigma_a) where that is "
+                   "lower: the amplitude limit capped by yield), the static "
                    "proof against K1 K2F gamma_F R_e,N (K2F 1.2 for bending and torsion of a solid shaft; gamma_F "
                    "1.0, 1.05, 1.1, 1.15 for a circumferential notch of beta_sigma up to 1.5, 2, 3 and over; 1.0 in "
-                   "torsion and at a keyseat), S_min 1.2", "standard", note=_FROM_MEMORY)
+                   "torsion and at a keyseat), S_min 1.2", "standard",
+                   note=_FROM_MEMORY + ". The case split (eq. 15-17 against 18-19), sigma_mv = sqrt((sigma_zdm + "
+                        "sigma_bm)^2 + 3 tau_tm^2) and tau_mv = sigma_mv/sqrt(3) (eq. 23-24) and sigma_FK = K1(d_eff) "
+                        "K2F gamma_F R_e (eq. 31-32) seen 2026-12-18 in a garbled preview of the standard; the yield "
+                        "branch's form is the one that meets the fatigue branch where the case changes")
 DIN_743_2 = Source("DIN 743-2:2012 Theoretical stress concentration factors and fatigue notch factors", "a "
                    "shoulder's alpha_sigma,b = 1 + 1/sqrt(0.62 r/t + 11.6 r/d (1 + 2r/d)^2 + 0.2 (r/t)^3 d/D), "
                    "alpha_sigma,zd = 1 + 1/sqrt(0.62 r/t + 7 r/d (1 + 2r/d)^2), alpha_tau = 1 + 1/sqrt(3.4 r/t + "
@@ -206,18 +213,20 @@ def notch_safety(kind: str, z: float, d: float, label: str, betas, steel: ShaftS
     k_t = beta_t / k2(d) + 1 / kft - 1
     s_wk, t_wk = 0.5 * rm_d / k_s, 0.3 * rm_d / k_t
     psi_s, psi_t = s_wk / (2 * rm_d - s_wk), t_wk / (2 * rm_d - t_wk)
+    # the component yield points sigma_FK = K1(d_eff) K2F gamma_F R_e: the static proof's, and the fatigue's cap
+    gf = gamma_f(kind, beta_b)
+    s_fk, z_fk, t_fk = 1.2 * gf * re_d, gf * re_d, 1.2 * re_d / math.sqrt(3)
     sb_a = application * abs(bending) / wb
     tau = application * abs(torque) / wt
     t_a, t_m = (tau, 0.0) if reversing else (0.0, tau)
     s_m = application * axial / area
     mean = math.sqrt(s_m ** 2 + 3 * t_m ** 2)
-    term_s = sb_a / s_wk + psi_s * mean / s_wk if sb_a > 0 else 0.0  # case 2: sigma_a / sigma_ADK
-    term_t = t_a / t_wk + psi_t * (mean / math.sqrt(3)) / t_wk if t_a > 0 else 0.0
+    # case 2: sigma_a / sigma_ADK, sigma_ADK = sigma_WK / (1 + psi sigma_mv / sigma_a), but never past the line to
+    # yield, sigma_FK / (1 + sigma_mv / sigma_a): the larger term (the smaller sigma_ADK) governs
+    term_s = max(sb_a / s_wk + psi_s * mean / s_wk, (sb_a + mean) / s_fk) if sb_a > 0 else 0.0
+    t_mv = mean / math.sqrt(3)
+    term_t = max(t_a / t_wk + psi_t * t_mv / t_wk, (t_a + t_mv) / t_fk) if t_a > 0 else 0.0
     fatigue = 1 / math.hypot(term_s, term_t) if term_s or term_t else math.inf
-    gf = gamma_f(kind, beta_b)
-    s_fk = k1e * 1.2 * gf * steel.yield_strength
-    z_fk = k1e * gf * steel.yield_strength
-    t_fk = k1e * 1.2 * steel.yield_strength / math.sqrt(3)
     sb_max, t_max, sz_max = peak * abs(bending) / wb, peak * abs(torque) / wt, peak * abs(axial) / area
     static_term = math.hypot(sz_max / z_fk + sb_max / s_fk, t_max / t_fk)
     static = 1 / static_term if static_term else math.inf

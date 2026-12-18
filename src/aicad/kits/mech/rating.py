@@ -50,11 +50,14 @@ _JTEKT = "https://www.jtekt.co.jp/products/bearing/en/support/bearing-knowledge/
 _ITEH_6336_5 = "https://cdn.standards.iteh.ai/samples/32503/46280fdc3865424a8d57a61d036bf354/ISO-6336-5-2003.pdf"
 
 ISO_6336_2 = Source("ISO 6336-2:2006 Calculation of load capacity of spur and helical gears, surface durability",
-                    "Z_H, Z_E, Z_epsilon, Z_beta = 1/sqrt(cos beta) and the contact stress sigma_H", "standard",
+                    "Z_H, Z_E, Z_epsilon, Z_beta = 1/sqrt(cos beta), the single pair tooth contact factors Z_B "
+                    "(pinion) and Z_D (wheel) from M_1 and M_2, and each gear's contact stress sigma_H against its "
+                    "own sigma_Hlim", "standard",
                     url=_UR_M56,
                     note=_M56_READ + ": sigma_H0, Z_H, Z_E and Z_epsilon match term by term; Z_beta was sqrt(cos "
                          "beta), DIN 3990's, which read sigma_H 3.5% low at 15deg (ISO 6336-2:2019 changes Z_beta "
-                         "again, unread)")
+                         "again, unread). Z_B and Z_D read 2026-12-18 in UR M56.2.3 (Z_B = Z_D = 1 was taken until "
+                         "then, which read a small spur pinion's sigma_H low)")
 ISO_6336_3 = Source("ISO 6336-3:2006 Calculation of load capacity of spur and helical gears, tooth bending strength",
                     "method B: Y_F and Y_S at the outer point of single tooth contact, Y_beta, Y_ST = 2", "standard",
                     url=_UR_M56,
@@ -211,6 +214,26 @@ def tooth_form(z: int, x: float, alpha_n: float, beta: float, d: float, da: floa
     return y_f, y_s
 
 
+def single_pair_factors(a, b, alpha_wt: float, eps_a: float, eps_b: float) -> tuple[float, float]:
+    """(Z_B, Z_D): ISO 6336-2's single pair tooth contact factors of external gears `a` (the pinion) and `b`, at
+    working transverse pressure angle `alpha_wt` (radians), transverse and overlap ratios `eps_a`, `eps_b`. They
+    carry sigma_H from the pitch point to each gear's inner point of single pair contact: M_1 (the pinion's) and M_2
+    for a spur pair, interpolated to 1 at an overlap ratio of 1, never under 1. A pair whose M has no real value (a
+    tip that barely clears its single pair zone) is taken as 1."""
+    (_, rb1, ra1, _), (_, rb2, ra2, _) = a.radii(), b.radii()
+    s1 = math.sqrt(max((ra1 / rb1) ** 2 - 1, 0.0))
+    s2 = math.sqrt(max((ra2 / rb2) ** 2 - 1, 0.0))
+    p1, p2 = 2 * math.pi / a.teeth, 2 * math.pi / b.teeth
+
+    def m(own_s, own_p, mate_s, mate_p):
+        under = (own_s - own_p) * (mate_s - (eps_a - 1) * mate_p)
+        return math.tan(alpha_wt) / math.sqrt(under) if under > 0 else 1.0
+
+    m1, m2 = m(s1, p1, s2, p2), m(s2, p2, s1, p1)
+    e = min(max(eps_b, 0.0), 1.0)
+    return max(1.0, m1 - e * (m1 - 1)), max(1.0, m2 - e * (m2 - 1))
+
+
 def dynamic_factor(pitch_speed: float, accuracy: int) -> float:
     """AGMA 2001's K_v at a pitch-line speed in m/s and transmission accuracy Q_v (5 to 11; a hobbed steel gear 8)."""
     b = 0.25 * (12 - accuracy) ** (2 / 3)
@@ -226,7 +249,9 @@ class Rating:
     reported; the limits are the long-life ones, conservative for fewer cycles) and the minimum safety factors.
 
     `ft`, `fr`, `fa`: the tangential, radial and axial forces at the mesh (nominal, at the reference circle);
-    `contact_stress` and `contact_safety`; `bending_stress` and `bending_safety`, each an (a, b) pair;
+    `contact_stresses` and `contact_safeties`, each an (a, b) pair (each gear's at its inner point of single pair
+    contact, against its own material), `contact_stress` and `contact_safety` the governing gear's;
+    `bending_stress` and `bending_safety`, each an (a, b) pair;
     `torque_b`, `speed_b`; `inputs` the factors with their sources. A ring or rack pair is not rated yet
     (`bad-gear`)."""
 
@@ -278,7 +303,7 @@ class Rating:
         beta = math.radians(a.helix_angle.value)
         beta_b = math.radians(a.base_helix_angle.value)
         alpha_wt = math.radians(mesh.working_pressure_angle.value)
-        d1, d2 = a.pitch_d.value, b.pitch_d.value
+        d1 = a.pitch_d.value  # sigma_H0 and F_t read the pinion's reference circle; the wheel enters by u alone
         u = b.teeth / a.teeth
         bw = self.width.value
         t1 = self.torque.value * 1000  # N·mm
@@ -295,7 +320,8 @@ class Rating:
         n_f = bh ** 2 / (1 + bh + bh ** 2)
         k_fb = self.face_load ** n_f
         load = self.application * k_v
-        # contact (ISO 6336-2): the pinion's and the wheel's are one figure here (Z_B = Z_D = 1)
+        # contact (ISO 6336-2): at the pitch point, then each gear's at its inner point of single pair contact (Z_B
+        # the pinion's, Z_D the wheel's)
         z_h = math.sqrt(2 * math.cos(beta_b) * math.cos(alpha_wt) / (math.cos(alpha_t) ** 2 * math.sin(alpha_wt)))
         ea, eb = self.material_a.youngs.value, self.material_b.youngs.value
         na, nb = self.material_a.poisson, self.material_b.poisson
@@ -304,10 +330,14 @@ class Rating:
                  math.sqrt((4 - eps_a) / 3 * (1 - eps_b) + eps_b / eps_a))
         z_beta = 1 / math.sqrt(math.cos(beta))  # ISO 6336-2's (DIN 3990's sqrt(cos beta) was taken until 2026-10-28)
         sigma_h0 = z_h * z_e * z_eps * z_beta * math.sqrt(ft / (d1 * bw) * (u + 1) / u)
-        sigma_h = sigma_h0 * math.sqrt(load * self.face_load)
-        limit_h = min(self.material_a.contact_limit.value, self.material_b.contact_limit.value)
-        self.contact_stress = sigma_h * MPa
-        self.contact_safety = limit_h / sigma_h
+        z_b, z_d = single_pair_factors(a, b, alpha_wt, eps_a, eps_b)
+        sigma_hs = tuple(z * sigma_h0 * math.sqrt(load * self.face_load) for z in (z_b, z_d))
+        limits_h = (self.material_a.contact_limit.value, self.material_b.contact_limit.value)
+        self.contact_stresses = tuple(sh * MPa for sh in sigma_hs)
+        self.contact_safeties = tuple(lim / sh for lim, sh in zip(limits_h, sigma_hs))
+        worst = min((0, 1), key=lambda i: self.contact_safeties[i])
+        self.contact_stress, self.contact_safety = self.contact_stresses[worst], self.contact_safeties[worst]
+        self._contact_worst = worst
         # bending (ISO 6336-3 method B): each gear's own form
         y_beta = 1 - min(eps_b, 1.0) * min(math.degrees(beta), 30) / 120
         stresses, safeties, forms = [], [], []
@@ -331,10 +361,11 @@ class Rating:
                                                  note="not modelled")),
             ("Z_H", round(z_h, 3), ISO_6336_2), ("Z_E", round(z_e, 1), STEEL_ELASTIC),
             ("Z_epsilon", round(z_eps, 3), ISO_6336_2), ("Z_beta", round(z_beta, 3), ISO_6336_2),
+            ("Z_B, Z_D", (round(z_b, 3), round(z_d, 3)), ISO_6336_2),
             ("Y_F, Y_S (a)", tuple(round(f, 3) for f in forms[0]), ISO_6336_3),
             ("Y_F, Y_S (b)", tuple(round(f, 3) for f in forms[1]), ISO_6336_3),
             ("Y_beta", round(y_beta, 3), ISO_6336_3),
-            ("sigma_Hlim", limit_h, self.material_a.source), ("efficiency", self.efficiency, MESH_EFFICIENCY),
+            ("sigma_Hlim (a, b)", limits_h, self.material_a.source), ("efficiency", self.efficiency, MESH_EFFICIENCY),
             ("S_Hmin, S_Fmin", (self.min_contact, self.min_bending), MIN_SAFETY))
 
     def checks(self, name: str | None = None):
@@ -344,10 +375,14 @@ class Rating:
         label = name or self.label
         ft = self.ft.value
         duty = f"{self.torque.to(N * m):.3g}N·m at {self.speed.value:.4g}rpm, Ft {ft:.0f}N"
+        each = "; ".join(f"{g.teeth}T sigma_H {sh.value:.0f}MPa, S_H {sf:.2f}" for g, sh, sf in
+                         zip((self.mesh.a, self.mesh.b), self.contact_stresses, self.contact_safeties))
+        worst = (self.mesh.a, self.mesh.b)[self._contact_worst]
         yield check_of(f"{label}: pitting", self.contact_safety >= self.min_contact,
-                       measured=f"S_H {self.contact_safety:.2f} (sigma_H {self.contact_stress.value:.0f}MPa)",
+                       measured=f"S_H {self.contact_safety:.2f} (sigma_H {self.contact_stress.value:.0f}MPa, the "
+                                f"{worst.teeth}T)",
                        expected=f">= {self.min_contact:g}",
-                       note=f"{duty}: sigma_H {self.contact_stress.value:.0f}MPa, S_H {self.contact_safety:.2f}",
+                       note=f"{duty}: {each} (each at its inner point of single pair contact)",
                        fix=f"sigma_H {self.contact_stress.value:.0f}MPa: widen the face, raise the module or the "
                            f"centre distance, or a harder steel (case hardened: 18CrNiMo7-6)")
         for i, (gear, mat) in enumerate(((self.mesh.a, self.material_a), (self.mesh.b, self.material_b))):

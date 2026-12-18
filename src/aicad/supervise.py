@@ -73,7 +73,8 @@ HEARTBEAT = 30.0  # and how often it repeats one stage's line
 KILL_WAIT = 10.0  # the longest a kill waits to reap the child, as `aicad.client.kill_tree`
 _TICK = 0.25
 _DUPLICATE = 0.5  # seconds: the child drops a second SIGINT this soon after one
-_PARENT_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+# (Windows has no SIGHUP: there the command runs unforked, `_unforked`, and these are never blocked)
+_PARENT_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
 
 # Loaded before the fork, these make it unsafe (the kernel's or VTK's
 # native state, or the Objective-C runtime's, which a forked child must not

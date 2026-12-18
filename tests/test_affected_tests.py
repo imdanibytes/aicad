@@ -164,6 +164,8 @@ def _git(root: Path, *args: str) -> str:
 def _clone(tmp_path: Path, origin: Path, name: str, tests: list[str]) -> Path:
     root = tmp_path / name
     _git(tmp_path, "clone", "-q", str(origin), name)
+    for key, value in (("user.name", "t"), ("user.email", "t@t")):  # test_map's own git calls commit here too
+        _git(root, "config", key, value)
     for test in TESTS:
         (root / test).parent.mkdir(parents=True, exist_ok=True)
         (root / test).write_text("") if test in tests else (root / test).unlink(missing_ok=True)

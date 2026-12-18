@@ -119,9 +119,15 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
   moved by the motion's state, first reaches `reaches` along `along` (bisected over the free coordinate, its pose
   read from the state). `mech.before_ok(a, b, margin=)`: event `a` happens before event `b` by at least `margin`.
 - **Nested links placed by the state** (#88): a `Linkage` or `CamDrive` whose link or follower lives in a sub-assembly
-  hands it its pose: `cycle.pose_of(part, at=)` reads the solve for a part at any depth, so a sub-assembly built with
-  the parent's param reads the same closed form the motion solves (the engine's `PistonAndRod` and head trains read
-  it instead of repeating it); `linkage-pose` stays the guard.
+  hands it its pose. As built: the motion cannot place it (it is made in the parent's build(), after the sub-assembly
+  is recorded, whose tree is then frozen and whose geometry its params key in the build cache), and a
+  `cycle.pose_of()` cannot be read before the motion exists; so the closed forms are the kit's, one copy each, read
+  by the sub-assembly from the parent's param: `mech.slider_crank(at, crank=, rod=, along=, throw=, offset=)` (the
+  rod's and slider's `(u, v, turn)` in the linkage's plane, as `Linkage.pose` gives them) and `Lobe.reach(θ, lash=,
+  turned=)` (a follower's stand from the shaft's axis), which `CamDrive` itself stands its followers at
+  (`_reach`, `lobe_angle` through `Lobe.nose_angle`). The engine's `PistonAndRod` reads `mech.slider_crank` and its
+  head's trains `IntakeCamshaft.spec.lobes[j].reach(CAM_RATIO * crank + timing, ...)` (`CAM_RATIO` the ties' too):
+  their copies deleted, every placement bit-identical. `linkage-pose` stays the guard against the Newton solve.
 
 ### 2.6 Smaller items in the state's reach
 
@@ -136,7 +142,8 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
   gerotor's outer rotor and the water pump's pulley tied Swings at 8/9 and 21/24; the belt off the main pin's `bolt=`,
   riding its sprockets; the valve springs `SpringBetween` members compressed at each pose (their part-wide allow
   gone); `turns(cycle)` one sweep of all of it; `aicad render --animate cycle --section` showing the bottom end.
-  `PistonAndRod` and the head read their poses from `cycle.pose_of` / the cam drive (#88).
+  `PistonAndRod` and the head read their poses from the kit's closed forms, `mech.slider_crank` and `Lobe.reach`
+  (#88).
 - **The lock:** `every_ok` over the 103,462 keys, expecting one, its closest wrong key's margin printed; its clamp and
   fence events through `mech.event` and `before_ok`.
 - **The arm** (tests' rig): `grid_ok` over two joints.

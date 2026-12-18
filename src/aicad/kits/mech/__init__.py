@@ -208,7 +208,9 @@ frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 
 
 Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (parts
 or sub-assemblies at any depth below the assembly whose build() makes it, built at drive 0 in their own frames; a
-nested one placed by its own sub-assembly where the solve stands it, checked: `linkage-pose`) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
+nested one placed by its own sub-assembly where the solve stands it, from the parent's param (a slider-crank's rod and
+slider by `mech.slider_crank(at, crank=, rod=, along=, throw=, offset=)`, a follower by `lobe.reach(θ, lash=)`),
+checked: `linkage-pose`) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
 `slides=[mech.LinkSlide(name, a, pa, b, pb, along=)]`: a piston in its bore, a slider-crank) into closed loops
 with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed from 0 so it keeps
 to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
@@ -327,6 +329,7 @@ from aicad.kits.mech.plain_bearing import (OILS, BearingShell, EndFloat, Film, O
 from aicad.kits.mech.extension import ExtensionSpec, ExtensionSpring, SpringBetween, SpringsOk, springs_ok
 from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.slider_crank import SliderCrank, slider_crank
 from aicad.kits.mech.spin import Spin
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tie import MotionTie, TieError, tie
@@ -340,7 +343,7 @@ __all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSp
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
-           "Rejected", "RingGear", "Sling", "Slide",
+           "Rejected", "RingGear", "Sling", "Slide", "SliderCrank", "slider_crank",
            "SpurGear", "Spin", "Stop", "Swing", "MotionTie", "TieError", "tie", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "trips_ok", "Trips",

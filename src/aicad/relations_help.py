@@ -85,6 +85,7 @@ The readers
   rests-on-edge   (lint, warning) a rests() part whose contact is within 0.05mm of a support face's real edge.
   mechanisms      mech.Linkage and mech.CamDrive take links and followers at any depth below the assembly making
                   them (their frame); a nested link is placed by its own sub-assembly where the solve stands it,
+                  read from the parent's param through the kit's closed forms (mech.slider_crank, lobe.reach),
                   checked by linkage-pose (two nested links a pin or slide joins at one lift), and exports and animates.
 
 Not yet: seals as relations (W8), play and keep's working-contact readers (W7), rests per pose (W2).

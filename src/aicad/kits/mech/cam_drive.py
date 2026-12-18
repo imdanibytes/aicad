@@ -245,8 +245,7 @@ class CamDrive(Exported, Settles):
         """The lift-curve angle (deg from the nose) follower `follower` (its number, part or CamFollower) sees with the
         shaft at its own turn `angle` (θ, default `at`; tied, `cams.tie.value(c)` at the driver's c)."""
         f = self._follower(follower)
-        lobe = self.lobes[f.lobe]
-        return self._angle(angle) - lobe.phase.value - (f.angle - self.reference)
+        return self.lobes[f.lobe].nose_angle(self._angle(angle), f.angle - self.reference)
 
     def lift(self, follower, angle=None) -> float:
         """The lobe's lift (mm) under follower `follower` with the shaft at θ `angle` (default `at`)."""
@@ -261,8 +260,8 @@ class CamDrive(Exported, Settles):
 
     def _reach(self, f, c: float) -> float:
         """Where follower f's own origin stands from the axis (mm) with the shaft at θ c: the base circle, out by the
-        lift or the lash, whichever is more."""
-        return self.lobes[f.lobe].curve.base.value + max(self.lift(f, c), f.lash)
+        lift or the lash, whichever is more (`Lobe.reach`, which a sub-assembly holding the follower reads too)."""
+        return self.lobes[f.lobe].reach(c, lash=f.lash, turned=f.angle - self.reference)
 
     def _centre(self, f) -> tuple:
         """The point on the axis level with follower f's lobe's middle (assembly axes, mm)."""

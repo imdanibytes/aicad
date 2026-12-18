@@ -44,27 +44,26 @@ from model.head.valve_guide import ValveGuide
 from model.valvetrain.assembly import ExhaustValveSet, IntakeValveSet
 from model.valvetrain.valve_spring import ValveSpring
 from model.valvetrain.dims import (
-    EXHAUST_CURVE,
+    CAM_RATIO,
     EXHAUST_TIMING,
     GUIDE_L,
     GUIDE_PROUD,
-    INTAKE_CURVE,
     INTAKE_TIMING,
     THROAT,
     lash,
-    phase,
     spring_seat_s,
 )
+from model.valvetrain.exhaust_camshaft import ExhaustCamshaft
+from model.valvetrain.intake_camshaft import IntakeCamshaft
 
 
-def train_s(side: int, cyl: int, crank: float) -> float:
-    """Where a valve's follower train stands (its bucket's face) along its valve's axis at crank angle `crank` (deg):
-    the cam's axis less the base circle and the lift of its lobe (or the lash, shut), the lobe turned half the crank
-    from the drive's timing, back by its cylinder's phase. What the engine's cam drive stands it at
-    (`mech.CamDrive`, checked: `linkage-pose`)."""
-    curve, timing = (INTAKE_CURVE, INTAKE_TIMING) if side > 0 else (EXHAUST_CURVE, EXHAUST_TIMING)
-    lift = curve.lift(0.5 * crank + timing - phase(cyl))
-    return cam_s(side) - curve.base.value - max(lift, lash(side))
+def train_s(side: int, j: int, crank: float) -> float:
+    """Where follower train `j` of a side (its bucket's face) stands along its valve's axis at crank angle `crank`
+    (deg): the cam's axis less where the drive stands it from the axis, its lobe's `reach` (the kit's: the base circle
+    out by the lift or the lash) with the cam at its tie's angle to the crank. The one copy is the kit's, which the
+    engine's cam drive stands it at too (`mech.CamDrive`, checked: `linkage-pose`)."""
+    shaft, timing = (IntakeCamshaft, INTAKE_TIMING) if side > 0 else (ExhaustCamshaft, EXHAUST_TIMING)
+    return cam_s(side) - shaft.spec.lobes[j].reach(CAM_RATIO * crank + timing, lash=lash(side))
 
 
 class Head(Assembly):
@@ -94,8 +93,8 @@ class Head(Assembly):
             # the engine's cam drives lift them (#76.2)
             train = IntakeValveSet if side > 0 else ExhaustValveSet
             setattr(self, f"{key}_valves", [
-                train().at(*(c * mm for c in valve_point(i, k, side, train_s(side, i, self.crank_angle.value))),
-                           axis=axis) for i, k in valves()])
+                train().at(*(c * mm for c in valve_point(i, k, side, train_s(side, j, self.crank_angle.value))),
+                           axis=axis) for j, (i, k) in enumerate(valves())])
             # each spring between its pocket's floor and its train's retainer
             setattr(self, f"{key}_springs", [
                 ValveSpring(getattr(self.casting, f"{key}_spring_{j + 1}"), getattr(self, f"{key}_valves")[j].spring)

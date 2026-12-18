@@ -9,7 +9,8 @@ random helical gears, places, frames and loads,
   turning sense, and so the same reactions;
 - the deflections and slopes go as the load (a linear beam), the twist as the torque;
 - DIN 743's fatigue safety at a notch is never above the line to yield's (sigma_FK / (1 + sigma_mv/sigma_a)) nor
-  above the mean-stress line's, and it falls as the steady torque on it grows.
+  above the mean-stress line's, and it falls as the steady torque on it grows; a compressive axial mean never
+  reads worse than none.
 
 `ci` runs a few examples; `--hypothesis-profile=fuzz` runs many."""
 import math
@@ -21,7 +22,7 @@ from hypothesis import strategies as st
 from aicad import N, deg, m, mm, rpm
 from aicad.kits import mech
 from aicad.kits.mech import ball_bearing
-from aicad.kits.mech.shaft_strength import SHAFT_STEELS, gamma_f, k1, k2, notch_safety, roughness
+from aicad.kits.mech.shaft_strength import SHAFT_STEELS, gamma_f, k1, k2, mean_stresses, notch_safety, roughness
 from tests.mech.shaft_rig import MESH, rig
 
 helical = st.builds(lambda z1, ratio, mod, helix, hand: mech.Mesh(
@@ -125,3 +126,17 @@ def test_din_743_fatigue_never_passes_either_line(d, beta, bending, torque, k, s
     assert got.fatigue <= s_wk / (1 + psi * ratio) / sigma_a * (1 + 1e-9)
     assert got.fatigue <= s_fk / (1 + ratio) / sigma_a * (1 + 1e-9)
     assert at(k * torque).fatigue <= got.fatigue * (1 + 1e-9)
+
+
+@given(st.floats(-500, 500), st.floats(0, 500), st.floats(1e3, 1e6), st.floats(0, 1e6), st.floats(1e3, 1e5))
+def test_din_743_mean_stresses_and_compression(s_m, t_m, bending, torque, axial):
+    mv, tmv = mean_stresses(s_m, t_m)
+    assert mv >= 0 and tmv == pytest.approx(mv / math.sqrt(3))
+    assert mv <= math.sqrt(s_m ** 2 + 3 * t_m ** 2) * (1 + 1e-9)  # compression never raises the mean
+    steel = SHAFT_STEELS["42CrMo4"]
+
+    def at(n):
+        return notch_safety("shoulder", 0, 25, "x", (1.6, 1.6, 1.3), steel, 25, 6.3, bending, torque, n,
+                            application=1.0, peak=1.0, reversing=False).fatigue
+
+    assert at(-axial) >= at(0.0) * (1 - 1e-9) >= at(axial) * (1 - 1e-9)

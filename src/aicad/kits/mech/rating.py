@@ -753,8 +753,9 @@ class ShaftLoads:
             for z in zs:
                 for left in (False, True):
                     mx, my, _, nz = beam.at(z, left)
-                    m, n = max(m, math.hypot(mx, my)), max(n, abs(nz))
-                    t = max(t, beam.torque(z, left))
+                    m, t = max(m, math.hypot(mx, my)), max(t, beam.torque(z, left))
+                    if abs(nz) > abs(n):
+                        n = -nz  # the section's axial force, + in tension: the -z side's forces on it reversed
             z = where if kind != "keyseat" else (where[0] + where[1]) / 2
             out.append(notch_safety(kind, z, d, label, betas, self.material, d_eff, self.roughness, m, t, n,
                                     application=self.application, peak=self.peak, reversing=self.reversing))

@@ -13,7 +13,7 @@ K2(d) + 1/K_F - 1) / K_V (K_V 1: no surface treatment), beta the notch factor (a
 alpha over the support number n of the stress gradient; a keyseat's from DIN 743-2's own formula, at 40mm and moved
 to d by K3), K2 the geometric size factor, K_F the roughness factor; the amplitude it bears with its mean stress
 held in proportion (DIN 743-1's case 2, the mean-stress sensitivity psi), capped where the line to yield
-(sigma_FK, the static proof's) falls lower; the safety S = 1 / sqrt((sigma_a / sigma_ADK)^2 + (tau_a /
+(sigma_FK, the static proof's) falls lower; a compressive axial mean by §4.3's H rule, read no better than none; the safety S = 1 / sqrt((sigma_a / sigma_ADK)^2 + (tau_a /
 tau_ADK)^2). The static safety against yield: the peak loads against K1 K2F gamma_F R_e,N
 (K2F 1.2 in bending and torsion of a solid shaft, gamma_F by the notch). Both against DIN 743-1's S_min 1.2.
 
@@ -29,6 +29,8 @@ from aicad.kits.mech.spec import GearError
 _FROM_MEMORY = ("from memory of the standard: the cloud network blocks DIN's and Beuth's sites and no open source "
                 "printing the formulas was found (2026-10-28); read it against DIN 743-1/-2:2012 before trusting a "
                 "margin under 1.5")
+_DIN_743_1_READ = ("read 2026-12-18 in DIN 743-1:2012 §4.3 itself (eq. 5-24): sigma_WK, K, both cases and their switch "
+                   "conditions, the H rule for a compressive mean, psi, sigma_mv and tau_mv")
 _MESYS = ("read 2026-12-18 in MESYS's 'Shaft Analysis - Calculation Basis: DIN 743' (2014), a vendor's summary of the "
           "standard")
 
@@ -40,11 +42,12 @@ DIN_743_1 = Source("DIN 743-1:2012 Calculation of load capacity of shafts and ax
                    "proof against K1 K2F gamma_F R_e,N (K2F 1.2 for bending and torsion of a solid shaft; gamma_F "
                    "1.0, 1.05, 1.1, 1.15 for a circumferential notch of beta_sigma up to 1.5, 2, 3 and over; 1.0 in "
                    "torsion and at a keyseat), S_min 1.2", "standard",
-                   note=_MESYS + ": S, case 2's sigma_ADK = sigma_WK / (1 + psi_K sigma_mv/sigma_a), sigma_mv, "
-                        "tau_mv, psi_K = sigma_WK / (2 K1 R_m - sigma_WK), sigma_FK = K1 K2F gamma_F R_e and the "
-                        "static S match term by term. It stops at the mean-stress line: the yield branch (eq. 18-19, "
-                        "sigma_FK / (1 + sigma_mv/sigma_a)) was seen only in a garbled preview of the standard, its "
-                        "form the one that meets the mean-stress line where the case changes")
+                   note=_DIN_743_1_READ + ". aicad takes case 2 (every load scales with K_A, so mean over amplitude "
+                        "holds; §4.3 takes case 2 in case of doubt when sigma_zdm + sigma_bm >= 0): eq. 15-17 up to "
+                        "the switch sigma_mv/sigma_a <= (sigma_FK - sigma_WK) / (sigma_WK - sigma_FK psi), eq. 18-19 "
+                        "past it. Case 1 (eq. 10-14) is not offered. A sigma_mv under 0 is read as 0, not by Table A.1 "
+                        "(sigma_mvgrenzF1, F2), which is unread. sigma_FK (eq. 31-32) and the static proof " +
+                        _MESYS)
 DIN_743_2 = Source("DIN 743-2:2012 Theoretical stress concentration factors and fatigue notch factors", "a "
                    "shoulder's alpha_sigma,b = 1 + 1/sqrt(0.62 r/t + 11.6 r/d (1 + 2r/d)^2 + 0.2 (r/t)^3 d/D), "
                    "alpha_sigma,zd = 1 + 1/sqrt(0.62 r/t + 7 r/d (1 + 2r/d)^2), alpha_tau = 1 + 1/sqrt(3.4 r/t + "
@@ -186,6 +189,22 @@ def gamma_f(kind: str, beta_b: float) -> float:
     return 1.05 if beta_b <= 2 else 1.1 if beta_b <= 3 else 1.15
 
 
+def mean_stresses(s_m: float, t_m: float) -> tuple[float, float]:
+    """(sigma_mv, tau_mv), DIN 743-1 eq. 23-24, for a direct mean `s_m` (sigma_zdm + sigma_bm, MPa, + in tension)
+    and a torsional mean `t_m`. A compressive direct mean takes §4.3's H = s_m^3/|s_m| + 3 t_m^2, sigma_mv =
+    sign(H) sqrt|H|. A sigma_mv under 0 (compression outweighing the torsion) is read as 0, and tau_mv 0 with it:
+    the standard sends that range to its Table A.1 limits (sigma_mvgrenzF1, F2), not modelled; a compressive mean
+    only raises the endurable amplitude, so 0 is on the safe side."""
+    if s_m >= 0:
+        mv = math.sqrt(s_m ** 2 + 3 * t_m ** 2)
+    else:
+        h = s_m ** 3 / abs(s_m) + 3 * t_m ** 2
+        mv = math.copysign(math.sqrt(abs(h)), h)
+    if mv < 0:
+        return 0.0, 0.0
+    return mv, mv / math.sqrt(3)
+
+
 @dataclass(frozen=True)
 class NotchResult:
     """One notch's reading: `kind`, `z` (mm along the shaft), `d` (its section), `label` (what it is), the
@@ -208,7 +227,9 @@ def notch_safety(kind: str, z: float, d: float, label: str, betas, steel: ShaftS
                  bending: float, torque: float, axial: float, *, application: float, peak: float,
                  reversing: bool) -> NotchResult:
     """DIN 743's fatigue and static safety at one notch of section `d` (mm) under the nominal `bending` moment and
-    `torque` (N·mm) and `axial` force (N): fatigue at `application` times them, static at `peak` times them."""
+    `torque` (N·mm) and `axial` force (N, + in tension): fatigue at `application` times them, static at `peak` times
+    them. The fatigue is DIN 743-1's case 2 (every load scales with the duty, so the ratio of mean to amplitude
+    holds), eq. 15-19."""
     k1m, k1e = k1(d_eff)
     rm_d, re_d = k1m * steel.tensile, k1e * steel.yield_strength
     wb, wt, area = math.pi * d ** 3 / 32, math.pi * d ** 3 / 16, math.pi * d * d / 4
@@ -224,12 +245,12 @@ def notch_safety(kind: str, z: float, d: float, label: str, betas, steel: ShaftS
     sb_a = application * abs(bending) / wb
     tau = application * abs(torque) / wt
     t_a, t_m = (tau, 0.0) if reversing else (0.0, tau)
-    s_m = application * axial / area
-    mean = math.sqrt(s_m ** 2 + 3 * t_m ** 2)
-    # case 2: sigma_a / sigma_ADK, sigma_ADK = sigma_WK / (1 + psi sigma_mv / sigma_a), but never past the line to
-    # yield, sigma_FK / (1 + sigma_mv / sigma_a): the larger term (the smaller sigma_ADK) governs
+    s_m = application * axial / area  # sigma_zdm (the bending mean is 0: the shaft turns under a still load)
+    mean, t_mv = mean_stresses(s_m, t_m)
+    # case 2: sigma_a / sigma_ADK, sigma_ADK = sigma_WK / (1 + psi sigma_mv / sigma_a) (eq. 15-17), or past the
+    # switch the line to yield, sigma_FK / (1 + sigma_mv / sigma_a) (eq. 18-19): the larger term (the smaller
+    # sigma_ADK) is the one the switch picks
     term_s = max(sb_a / s_wk + psi_s * mean / s_wk, (sb_a + mean) / s_fk) if sb_a > 0 else 0.0
-    t_mv = mean / math.sqrt(3)
     term_t = max(t_a / t_wk + psi_t * t_mv / t_wk, (t_a + t_mv) / t_fk) if t_a > 0 else 0.0
     fatigue = 1 / math.hypot(term_s, term_t) if term_s or term_t else math.inf
     sb_max, t_max, sz_max = peak * abs(bending) / wb, peak * abs(torque) / wt, peak * abs(axial) / area

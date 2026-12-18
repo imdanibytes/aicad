@@ -33,7 +33,7 @@ The first public release, on PyPI and as a Claude Code plugin. This entry summar
 - Gears (planetary, helical, worm and rack, proved to mesh and turn, ISO 6336 ratings, each gear's contact stress read at its inner point of single pair contact), belts, ball-screw axes, cams and cam drives, slider-cranks, planar linkages and Burmester four-bar synthesis, catches and folds.
 - Motion checked over its range: sweeps of a turn or a slide with every pair's clearance, a combined cycle of several drives, and a sweep that stops at its first failing step.
 - The flex kit: one-piece compliant mechanisms solved as co-rotational beams, with stress, fatigue, buckling and print checks.
-- Structure: frames of beams (`holds_ok`), plate superelements, a machine's tool-tip stiffness and first mode, DIN 743 shafts (the fatigue limit capped by yield under a high mean stress), welded space frames, statics of a pose with weight and slings.
+- Structure: frames of beams (`holds_ok`), plate superelements, a machine's tool-tip stiffness and first mode, DIN 743 shafts (case 2 per DIN 743-1 §4.3: the fatigue limit capped by yield under a high mean stress, a compressive mean by its H rule), welded space frames, statics of a pose with weight and slings.
 - Fluids: O-ring and face glands, sealed passages and walls, leak paths traced, diaphragms and regulators, G, NPT, ISO 7-1 and NH threads.
 - Composite pressure vessels: isotensoid domes, wound plies and liner, burst, autofrettage and liner fatigue.
 - `aicad sim`: a part's `probes()` read over a sweep of a pose, a load or a size, to a CSV and a chart.

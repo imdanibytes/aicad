@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from aicad.core.sources import Source
 from aicad.core.features import SinglePlacement
 from aicad.core.graph import Feature, ModelError
-from aicad.core.units import Quantity, deg, mm, positive, require, value_text
+from aicad.core.units import Quantity, deg, positive, require, value_text
 
 ISO_272_SOURCE = Source("ISO 272:1982 Fasteners - Hexagon products - Widths across flats", "tables 1 and 2: the "
                         "normal and large series and the flanged products' (bolts, nuts) widths across flats s",

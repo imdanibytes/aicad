@@ -1,6 +1,6 @@
 # Processes and materials
 
-Each part's own process and material, inherited from its ancestors and the project, what a mixed build lints and lists, and the built-in materials; strengths: `uv run aicad help materials`. [Back to the README](../../README.md#documentation)
+Each part's own process and material, inherited from its ancestors and the project, what a mixed build lints and lists, and the built-in materials; strengths: `uv run aicad help materials`. [Back to the guide](README.md)
 
 A part can set its own `process` and `material` as class attributes. A part that sets neither inherits its nearest ancestor's, and then the project's. Each part is linted for its own process, and `mass()` uses each part's own material:
 

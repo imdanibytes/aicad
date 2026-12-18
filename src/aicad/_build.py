@@ -45,7 +45,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, _overrides, _stage, source_of
 from aicad.allows import allowing, apply_allows, covered, scoped_allows
 from aicad.diagnostics import ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result, sort_diagnostics
-from aicad.errors import _PACKAGE, AicadError, frame_kind as _kind
+from aicad.errors import AicadError, frame_kind as _kind
 from aicad import skills as _skills
 from aicad.colour import check_colours
 from aicad import verdicts

@@ -37,7 +37,7 @@ Nothing here has been reported upstream. "Candidate for upstream report" marks e
 | **Upstream** | whether worth reporting |
 | **Repro test** | its `tests/occt/test_occt_0NN.py` and what it pins, or `none:` and why (not reproduced at OCCT 8.0.1 with what was tried, or aicad-level) |
 
-Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited by section (§5.2 shape construction, §5.5 error causes, §5.6 worker, §10 carry-overs). Research: `docs/superpowers/research/2026-10-01-shell-investigation.md` (shell research). Spikes: `docs/milestone-2b-spike.md`, `docs/milestone-0-results.md`, `docs/milestone-2a-spike.md`. Reports: `.superpowers/sdd/*-report.md` (git-ignored working notes; cited by file name).
+Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited by section (§5.2 shape construction, §5.5 error causes, §5.6 worker, §10 carry-overs). Research: `docs/superpowers/research/2026-10-01-shell-investigation.md` (shell research). Spikes: `docs/superpowers/practice/milestone-2b-spike.md`, `docs/superpowers/practice/milestone-0-results.md`, `docs/superpowers/practice/milestone-2a-spike.md`. Reports: `.superpowers/sdd/*-report.md` (git-ignored working notes; cited by file name).
 
 ---
 
@@ -116,7 +116,7 @@ Spec sources: `docs/superpowers/specs/2026-09-26-aicad-design.md` (spec), cited 
 - **Operation / API:** `TopoDS_Shape::ShapeType()` on the null shape that `BRepPrimAPI_MakeRevol.Revol().Shape(edge)` returns for an edge lying on the axis.
 - **Class:** native crash.
 - **Symptom:** asking a null shape its type crashes OCCT instead of raising.
-- **Trigger:** revolve a sketch with an edge on the axis (e.g. a rect with one side on the axis) and ask the result of `Shape(edge)` for `ShapeType()`. Documented in `docs/milestone-2b-spike.md` §2; `tests/kernel/test_m2b_spike.py` line 366 asserts `sweep.Shape(sf.edges[3]).IsNull()` with the comment "never ask a null shape its type" (no test calls `ShapeType()` on it, by design).
+- **Trigger:** revolve a sketch with an edge on the axis (e.g. a rect with one side on the axis) and ask the result of `Shape(edge)` for `ShapeType()`. Documented in `docs/superpowers/practice/milestone-2b-spike.md` §2; `tests/kernel/test_m2b_spike.py` line 366 asserts `sweep.Shape(sf.edges[3]).IsNull()` with the comment "never ask a null shape its type" (no test calls `ShapeType()` on it, by design).
 - **Cause:** unknown (null-handle dereference).
 - **aicad's handling:** `sweeps.revolve` asks only `IsNull()` of that shape (docstring and body); an on-axis edge's `side[key]` is recorded as known with no face (spec §5.2 Revolve).
 - **Status:** handled (avoided).
@@ -243,7 +243,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Operation / API:** `MakeThickSolidByJoin`.
 - **Class:** wrong geometry (silent) from OCCT; detected.
 - **Symptom:** three forms, none raising: (a) with no faces removed it returns "a closed offset (a skin or a sealed void) that is not the requested shell" (comment in `ops.shell`); (b) the input comes back unchanged (no face `Generated`, same volume) ("did not hollow the solid": 133 of 537 captured refusals, research §2); (c) a bare shell, not a solid, with no openings (`_shape_or_raise` docstring: "OCCT can hand back a bare shell").
-- **Trigger:** (a) `Shell` with no faces; (b) an opening too narrow for its walls: a 45deg chamfer with legs d opened with walls t needs d > 2t, below that OCCT hands the body back unchanged (research §2 cause 2); the M0 whole-branch review found a shell that left the solid unhollowed while reporting success (`docs/milestone-0-results.md`, `final-fix-report.md` Finding 1).
+- **Trigger:** (a) `Shell` with no faces; (b) an opening too narrow for its walls: a 45deg chamfer with legs d opened with walls t needs d > 2t, below that OCCT hands the body back unchanged (research §2 cause 2); the M0 whole-branch review found a shell that left the solid unhollowed while reporting success (`docs/superpowers/practice/milestone-0-results.md`, `final-fix-report.md` Finding 1).
 - **Cause:** for (b), the inward offset of each face meeting the opening at a convex edge is extended, and the hollow reaches the opening only where a point lies more than a wall behind all of them (research §2).
 - **aicad's handling:** `ops.shell` raises up front when no face is removed (`tests/kernel/test_failures.py::test_shell_with_no_openings_raises`), and after the build checks `generated_any` and that the volume shrank, else `no-effect` "did not hollow the solid"; `explain._narrow_opening` (explain.py:295) names the narrowest opening when every measurable one reaches 1.05 t or less. Through `_shape_or_raise(check=True)`, a result that is not exactly one valid solid of positive volume is refused.
 - **Status:** handled (the failure is always refused); the narrow-opening cause fires on 36 of 537 refusals and on none of 297 shells that build.
@@ -257,7 +257,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 - **Class:** misleading error (OCCT says `did not hollow` / not a valid solid at every size).
 - **Symptom / triggers:**
   - a face that runs tangentially into a fillet: a box rounded on every edge, opened at the top, fails at any thickness (12 of 12 corpus builds; a filleted cylinder top fails too) (`shell-tight-report.md`; `explain.py` `explain_shell`, line 199);
-  - one piece of a split face while its coplanar sibling stays: "`did not hollow`, at every size" (spike, `docs/milestone-2b-spike.md` table: 21 of 21 dims);
+  - one piece of a split face while its coplanar sibling stays: "`did not hollow`, at every size" (spike, `docs/superpowers/practice/milestone-2b-spike.md` table: 21 of 21 dims);
   - a planar loft side that is still a B-spline: "`no-effect` or `feature-failed` by size, 21 of 21" in the spike; and with ThruSections' B-spline edges, a thick solid "opening such a side left the solid whole" until the side and its edges were rebuilt (`sweeps._planar_sides` docstring);
   - a fillet or round post thinner than the wall (the offset would collapse it): `explain.py` shell causes (post-thinner-than-wall test `tests/kernel/test_explain.py::test_a_shell_thicker_than_a_post_names_the_post`).
 - **Cause:** not known beyond the observations above.
@@ -310,7 +310,7 @@ All shell entries use `MakeThickSolidByJoin` as `ops.shell` calls it. Research: 
 
 ## C. `BRepOffsetAPI_ThruSections` (loft)
 
-Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`.
+Spec §3.4 and §5.2 Loft; spike `docs/superpowers/practice/milestone-2b-spike.md` §3; `sweeps.loft`.
 
 ### OCCT-014: every loft side is a B-spline, even a planar one
 
@@ -356,7 +356,7 @@ Spec §3.4 and §5.2 Loft; spike `docs/milestone-2b-spike.md` §3; `sweeps.loft`
 - **Operation / API:** `BRepOffsetAPI_ThruSections.CheckCompatibility`.
 - **Class:** wrong geometry (silent) for the twist; misleading for the compatibility shift.
 - **Symptom:** with `CheckCompatibility(True)` OCCT may shift a wire's start and re-pair the edges (a 150deg turn paired `+u` with the edge 90deg away: 26928.203mm3, the untwisted volume, instead of 13071.797 with keys kept). With it off, a rect -> circle loft is **invalid**; with it on, OCCT matches the wires itself. `BRepAlgoAPI_Check` passes a keyed 150deg twist (valid, simple sections, no self-intersection), and nothing reports it.
-- **Trigger:** `tests/kernel/test_loft.py::test_a_square_turned_150deg_is_twisted_but_does_not_cross` (line 333); spike `docs/milestone-2b-spike.md` §3 table.
+- **Trigger:** `tests/kernel/test_loft.py::test_a_square_turned_150deg_is_twisted_but_does_not_cross` (line 333); spike `docs/superpowers/practice/milestone-2b-spike.md` §3 table.
 - **Cause:** a loft's edge pairing is by order, not geometry.
 - **aicad's handling:** keyed lofts set `CheckCompatibility(False)` and order each wire to start at the first section's first key running the same way round (`sweeps._thru`, `_section_wires`); each keyed side is checked to join its key's edges (`_require_paired`); a keyed section facing the other way is refused. Unkeyed lofts (rect -> circle) leave the check on.
 - **Status:** partially handled: **silent**: there is no twist limit (spec §10 Loft: a square into a square turned 150deg builds, validly, and nothing says it is twisted).
@@ -415,7 +415,7 @@ Spec §5.2 Revolve; `sweeps.revolve`; M2b Task 3 fuzz.
 - **Operation / API:** `BRepPrimAPI_MakeRevol::Generated`, `IsDeleted`.
 - **Class:** misleading error (history that claims a face is deleted).
 - **Symptom:** at 360deg an edge perpendicular to the axis (a cylinder's discs, a tube's annuli) reports nothing and `IsDeleted` says True, although the face is in the solid. At 90deg it is complete. A profile touching the axis at a vertex leaves a cone with a degenerate apex edge (`HasDegenerated`), and the sweep's face is then not the solid's.
-- **Trigger:** `docs/milestone-2b-spike.md` §2 table (rect on the axis: `Generated` names 1 of 3 faces; `Revol().Shape(edge)` names 3). Pins in `test_m2b_spike.py`; `tests/kernel/test_revolve.py::test_a_profile_touching_its_axis_at_one_vertex_names_the_rebuilt_cone` (928).
+- **Trigger:** `docs/superpowers/practice/milestone-2b-spike.md` §2 table (rect on the axis: `Generated` names 1 of 3 faces; `Revol().Shape(edge)` names 3). Pins in `test_m2b_spike.py`; `tests/kernel/test_revolve.py::test_a_profile_touching_its_axis_at_one_vertex_names_the_rebuilt_cone` (928).
 - **Cause:** not known.
 - **aicad's handling:** sides are read from the sweep itself (`Revol().Shape(edge)`); where MakeRevol rebuilt a face, the side is its one image among `Generated(edge)`, any other count `feature-failed` (`sweeps.revolve` docstring).
 - **Status:** handled.

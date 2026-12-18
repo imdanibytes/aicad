@@ -19,7 +19,6 @@ Pure Python: never imports OCP or `aicad.kernel` (as the mechanism)."""
 import math
 from dataclasses import dataclass
 
-from aicad.core.vec import dot
 
 G = 9.80665  # m/s^2, standard gravity
 STEP = {"deg": 0.01, "mm": 0.01}  # the finite difference's step in each unit (a linkage's solve is exact)

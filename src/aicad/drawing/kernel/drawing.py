@@ -81,7 +81,6 @@ from aicad.drawing.kernel.drawing_views import (
     view_annotations,
     view_axes,
 )
-from aicad.process import processes
 from aicad.traits import capable
 
 DEFAULT_VIEWS = ("front", "top", "right", "iso")

@@ -1,6 +1,6 @@
 # Gears
 
-The gear kit: a planetary gearbox from `mech.Planetary.options`, helical gears, worms, racks and trains, proved to mesh and turn; the full reference is `uv run aicad help gears`. [Back to the README](../../README.md#documentation)
+The gear kit: a planetary gearbox from `mech.Planetary.options`, helical gears, worms, racks and trains, proved to mesh and turn; the full reference is `uv run aicad help gears`. [Back to the guide](README.md)
 
 An agent never draws a tooth by hand. It starts at the top, `mech.Planetary.options(ratio=, planets=, fits_in=, process=)` (`from aicad.kits import mech`), which picks tooth counts that mesh, fit and assemble, ranked and explained. The kit returns the gears' specs and their poses for any turn of the carrier (`crank`); the agent designs the carrier, the hubs and the bores itself, as ordinary parts. `mech.SpurGear` and `mech.RingGear` are ready-made gears, and `mech.gear_sketch` and `mech.ring_sketch` the outlines for a gear of your own. This is [examples/gearbox/](../../examples/gearbox/):
 

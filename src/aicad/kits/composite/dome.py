@@ -22,7 +22,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.core.layup import _catmull_rom
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.composite.materials import CompositeError
 

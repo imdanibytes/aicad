@@ -7,10 +7,9 @@ import math
 from aicad.catalog import Bolt
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes, Revolve
-from aicad.core.graph import ModelError
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, deg, mm, value_text
+from aicad.core.units import Length, mm, value_text
 from aicad.errors import caller_source
 from aicad import hole, thread
 from aicad.fastener import FastenerError, check_length, designation as screw_designation, nut as nut_spec
@@ -19,7 +18,7 @@ from aicad.fastener import washer as washer_spec
 from aicad.fastener.stud import parse_stud
 from aicad.parts.nut_data import NutSpec, StudSpec, WasherSpec
 from aicad.parts import grip_rules as gr
-from aicad.parts.data import PartError, _plain, check_size
+from aicad.parts.data import PartError, check_size
 
 # a cross recess's diameter m by its size (ISO 4757 type H), mm: typical, the recess gauges' (no table read)
 CROSS_M = {0: 1.9, 1: 3.1, 2: 4.9, 3: 6.9, 4: 9.4}

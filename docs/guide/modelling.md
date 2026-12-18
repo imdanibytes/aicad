@@ -1,6 +1,6 @@
 # Modelling
 
-Sketches, operations, datums, patterns, catalog sizes, joints between parts, loads, measuring, and a stepped Gridfinity foot as a ruled loft. [Back to the README](../../README.md#documentation)
+Sketches, operations, datums, patterns, catalog sizes, joints between parts, loads, measuring, and a stepped Gridfinity foot as a ruled loft. [Back to the guide](README.md)
 
 A shape is a **sketch** placed on a face or a datum, then an operation on it:
 

@@ -671,7 +671,6 @@ def _pattern_frame(built: Built, port: Port) -> PortFrame:
     frames = _drilled(owner, holes)
     first = frames[0][1]
     n = first.n
-    levels: dict[float, tuple] = {}
     for ref, frame in frames:
         if _dot(frame.n, n) < 1 - 1e-9 or abs(_dot(_sub(frame.origin, first.origin), n)) > _PLANE_TOL:
             where = ", ".join(f"{r} at {_level_text(f, n)}" if _dot(f.n, n) >= 1 - 1e-9 else f"{r} facing {_shown(f.n)}"

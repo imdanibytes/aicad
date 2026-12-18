@@ -1,6 +1,6 @@
 # A project
 
-A project's layout, `__main_part__`, imports between part files, the default process and `project.toml`; every key: `uv run aicad help project`. [Back to the README](../../README.md#documentation)
+A project's layout, `__main_part__`, imports between part files, the default process and `project.toml`; every key: `uv run aicad help project`. [Back to the guide](README.md)
 
 ```
 my-enclosure/

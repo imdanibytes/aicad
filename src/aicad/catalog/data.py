@@ -20,7 +20,7 @@ from dataclasses import replace
 from aicad import fastener
 from aicad.core.units import deg, inch, mm
 
-from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, PanelPart, Shaft, WoodScrew
+from aicad.catalog import Bearing, Connector, Contact, Insert, PanelPart, Shaft, WoodScrew
 
 # The catalog's screws, made by `aicad.fastener` from the standards' tables (aicad help fasteners): the ISO 4762
 # socket head cap screws (each with its ISO 4032 nut, ISO 261 coarse pitch and ISO 273 holes), ISO 10642's flat heads,

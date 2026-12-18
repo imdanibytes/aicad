@@ -17,7 +17,6 @@ from typing import ClassVar, Protocol
 from aicad.core.sketch import Sketch
 from aicad.core.sources import SOURCE_KINDS, CardError, Source, SpecBase  # noqa: F401  (re-exported)
 from aicad.core.units import Quantity
-from aicad.errors import AicadError
 from aicad.profile import active_profile
 
 ROLE_KINDS = ("face", "pattern", "feature", "part")

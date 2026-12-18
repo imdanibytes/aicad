@@ -12,12 +12,11 @@ import math
 import numpy as np
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.core.part import port_origin
 from aicad.core.units import Quantity
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import _below, rel
 from aicad.cables import clip_rules as clr
-from aicad.cables.clip_catalogue import AICAD_TIE_SLOT, CLIPS, TIES
+from aicad.cables.clip_catalogue import AICAD_TIE_SLOT, CLIPS
 from aicad.cables.kernel.sheath_measured import split_text
 from aicad.cables.clips import clip_bundle
 from aicad.core.wording import and_list as _and

@@ -181,7 +181,7 @@ def measure_controller(node, decl, declared):
         sign = 1 if dot > 0 else -1
         tool = _carries_tool(slide, decl.tool)
         if not any(_carries_tool(d.slide, decl.tool) for d in drives):
-            fails.append(f"no driven slide carries " + (f"{short_name(decl.tool)}" if decl.tool is not None else
+            fails.append("no driven slide carries " + (f"{short_name(decl.tool)}" if decl.tool is not None else
                          "a tool (an EndMill or a Spindle below its moving parts)") + ", so which slides move the "
                          "work, and run the other way in machine terms (ISO 841), is not in the model: name the part "
                          "that does the work, controller_ok(self, tool=self.pen), on the slide that carries it")
@@ -196,7 +196,7 @@ def measure_controller(node, decl, declared):
             Input(f"{L} motor", motor.path, "measured", f"{board.name}.{port.name} to {driver.path}'s control, its "
                                                        f"motor output to this motor's lead"),
             Input(f"{L} driver", driver.path, "measured", f"{board.name}.{port.name} to its control"),
-            Input(f"{L} microsteps", driver.microsteps, "declared", f"StepperDriver(microsteps=): its switches"),
+            Input(f"{L} microsteps", driver.microsteps, "declared", "StepperDriver(microsteps=): its switches"),
             Input(f"{L} steps/mm", spm, "derived", f"{full} full steps a turn ({ct.FULL_STEPS.title}) x "
                                                    f"{driver.microsteps} microsteps ({driver.path}) / "
                                                    f"{_fmt(per_turn)}mm a turn ({what})"),

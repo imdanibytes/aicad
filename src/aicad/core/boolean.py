@@ -201,7 +201,7 @@ class Cut(Feature):
     def _tools(assembly: Part, target: Part, by: object, source: str | None) -> list:
         items = list(by) if isinstance(by, (list, tuple)) else [by]
         if not items:
-            raise ModelError(f"Cut by= is empty; give a part, a Tool or a part pattern",
+            raise ModelError("Cut by= is empty; give a part, a Tool or a part pattern",
                              path=assembly.path, code="bad-feature-args", source=source)
         tools: list = []
         for item in items:

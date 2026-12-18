@@ -7,8 +7,7 @@ import pytest
 
 from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Sketch, deg, grid, mm, polar
 from aicad.core.datums import DatumRef
-from aicad.core.features import FeatureInstance
-from aicad.core.graph import ModelError, Ref
+from aicad.core.graph import FeatureInstance, ModelError, Ref
 from aicad.core.pattern import poses
 from aicad.core.units import UnitError
 from aicad.errors import UnknownRoleError

@@ -32,7 +32,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import Extrude
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, N, Quantity, deg, m, mm, require, rpm, s, um, value_text
+from aicad.core.units import Length, N, Quantity, m, mm, require, s, um, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STEELS, ShaftBeam, NotchResult, ShaftSteel,
@@ -504,7 +504,7 @@ class ShaftLoads:
 
     @classmethod
     def of(cls, assembly, shaft, *, train, ratings, bearings, input="ccw", speed=None, steps=None, notches=(),
-           coupling=None, name: str | None = None, **options) -> "Shaft":
+           coupling=None, name: str | None = None, **options) -> "ShaftLoads":
         """The `Shaft` of `shaft` (a child part of `assembly`, a member of `train`) read from the model: each gear on
         it (the train's members on its shaft: itself and its `same_shaft` partners), its face's middle along the
         shaft (where its face and its mate's overlap, each `width` along its own +z from its origin: a `SpurGear`'s

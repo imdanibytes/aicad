@@ -163,15 +163,16 @@ def _build_blocks(markdown: str, where: str, tmp: Path) -> list[dict]:
     return replies
 
 
-# the kinds of block a doc must hold: the README's part and assembly (the kit), and the guides' own
-KINDS = {"README.md": {"part", "assembly"}, "parts.md": {"part"}, "assemblies.md": {"assembly"},
-         "materials.md": {"assembly"}}
+# the kinds of block a doc must hold, by its path in the repository: the README's part and assembly (the kit), and the
+# guides' own (the guide's index, docs/guide/README.md, holds none)
+KINDS = {"README.md": {"part", "assembly"}, "docs/guide/parts.md": {"part"}, "docs/guide/assemblies.md": {"assembly"},
+         "docs/guide/materials.md": {"assembly"}}
 
 
 @pytest.mark.parametrize("path", DOCS, ids=_where)
 def test_every_doc_block_builds_clean(tmp_path, path):
     replies = _build_blocks(path.read_text(encoding="utf-8"), _where(path), tmp_path)
-    assert KINDS.get(path.name, set()) <= {r["tree"]["kind"] for r in replies}, path.name
+    assert KINDS.get(_where(path), set()) <= {r["tree"]["kind"] for r in replies}, _where(path)
 
 
 def test_the_readmes_examples_are_the_guides():

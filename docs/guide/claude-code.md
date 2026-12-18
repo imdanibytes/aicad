@@ -1,11 +1,11 @@
 # Use with Claude Code
 
-Installing aicad as a Claude Code plugin or as an MCP server, and the server's tools, resources and prompts. [Back to the README](../../README.md#documentation)
+Installing aicad as a Claude Code plugin or as an MCP server, and the server's tools, resources and prompts. [Back to the guide](README.md)
 
 The repository is a Claude Code plugin and its own marketplace: installing it gives Claude the skills and the MCP server together.
 
 ```sh
-claude plugin marketplace add /path/to/aicad     # or owner/repo on GitHub
+claude plugin marketplace add imdanibytes/aicad   # or the path of a local clone
 claude plugin install aicad@aicad
 ```
 

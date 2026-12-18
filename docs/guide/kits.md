@@ -4,6 +4,7 @@ Everything outside aicad's core is a kit: mechanisms, CNC, wood, welding, sheet 
 of making things (a process and its lints), `project.toml` sections, materials, part traits, catalogue rows or
 analyses, and the core reads them from one registry. It never names a kit. So you can add resin printing, pottery
 or a new analysis with no edit to aicad. `aicad help kits` prints a short form of this page.
+[Back to the guide](README.md)
 
 ## The declaration
 

@@ -1,6 +1,6 @@
 # The feature reference
 
-Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases and keys, and the default-pose frames: the same as `uv run aicad help features`, generated from the code. [Back to the README](../../README.md#documentation)
+Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases and keys, and the default-pose frames: the same as `uv run aicad help features`, generated from the code. [Back to the guide](README.md)
 
 <!-- features:start -->
 ## Features

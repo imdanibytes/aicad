@@ -41,7 +41,7 @@ from aicad.kernel.common import findings_lint
 from aicad.kernel.lint_common import SKIPPED, _walk, face_diag as _diag, feature_faces as _feature_faces
 from aicad.core.vec import dot as _dot
 from aicad.process import process_of
-from aicad.traits import capable, has
+from aicad.traits import capable
 from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as _FACES
 from aicad.hole.kernel.hole_edge import _count
 from aicad.kernel.cnc_brep import first_sample as _at

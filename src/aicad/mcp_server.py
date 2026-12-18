@@ -576,12 +576,17 @@ class AicadTools:
         params = self._params(file, overrides, root, debug, path=path, checks=checks, depth=depth, kinds=kinds)
         return await self._building("inspect", file, root, params, inspect_text)
 
-    async def measure(self, file: File, expr: Annotated[str | list[str], Field(
+    async def measure(self, file: File, expr: Annotated[str | list[str] | None, Field(
             description="one expression or a list (measured from one build, a line each), e.g. "
                         "enclosure.lid.volume, distance(enclosure.lid.plate.bottom, enclosure.floor.top), "
-                        "angle(a.top, b.side), bbox(enclosure), mass(enclosure), area(enclosure.floor.top)")],
+                        "angle(a.top, b.side), bbox(enclosure), mass(enclosure), area(enclosure.floor.top)")] = None,
             overrides: Overrides = None, root: Root = None, debug: Debug = False,
-            checks: RunChecks = None) -> CallToolResult:
+            checks: RunChecks = None, clearances: Annotated[str | None, Field(
+                description="in place of expr: a motion port's path (cycle, x.travel; several comma-separated, "
+                            "swept as one list): every pair its sweep would check, at the build pose, nearest "
+                            "first")] = None,
+            all_pairs: Annotated[bool, Field(description="with clearances: every pair, not the nearest 20")] = False
+            ) -> CallToolResult:
         """Measure one or more expressions on a fresh build: a value with units, and where it was measured.
         Functions: distance(a, b) (the nearest distance between two parts or faces: what a gap() check reads),
         angle(a, b), bbox(x), volume(x), area(x), mass(x); a path's property (.volume, .area, .center (the
@@ -592,8 +597,17 @@ class AicadTools:
         Returns `EXPR = 4800mm³  at (0, 0, 1)`, a line per expression. Structured: `{"expr", "value": {"value",
         "unit"}, "location", "note"?}` (mm, mm2, mm3, deg, g); for a list, `{"results": [...]}`, one such reply
         each. A bad expression is an error pointing at its column (in a list, that expression's reply, and the
-        whole reply is an error, as the CLI exits 1)."""
-        params = self._params(file, overrides, root, debug, expr=expr, checks=checks)
+        whole reply is an error, as the CLI exits 1).
+
+        `clearances` (in place of expr; before a long `turns` sweep): every pair the sweep of that motion port would
+        check (`mech.turns_ok(root, motion)`, a tied motion's whole family), each pair's exact least distance at the
+        build pose, nearest first, `touch` at or under the sweep's clear, `overlap` where the solids share volume:
+        the nearest 20 and a count of the rest with the least they can be apart (`all_pairs`: every pair).
+        Structured: `{"clearances": {"motion", "check", "clear", "pairs": [{"a", "b", "distance", "flag"?}], "of",
+        "more"?: {"count", "at_least"}}}`."""
+        params = self._params(file, overrides, root, debug, expr=expr, checks=checks,
+                              **({"clearances": clearances} if clearances is not None else {}),
+                              **({"all": True} if all_pairs else {}))
         return await self._building("measure", file, root, params, lambda out, _: measure_text(out))
 
     async def query(self, file: File, selector: Annotated[str, Field(

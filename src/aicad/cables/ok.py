@@ -625,6 +625,10 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
                                  f"cable's end, clip or chain here: leave it out of by= (it lists the motions that "
                                  f"move them)", code="bad-check-args", source=source)
             raise ModelError(_unsampled("by= lists", m), code="bad-check-args", source=source)
+        if m.tie is not None or m.ties:
+            raise ModelError(f"cables_ok by= lists {value_text(m)}, which is tied to another motion (mech.tie): a "
+                             f"cable is sampled over each motion's range on its own, and a tied family moves as one; "
+                             f"list untied motions", code="bad-check-args", source=source)
         fix = unexported(machine, m)
         if fix is not None:
             raise ModelError(f"cables_ok by: {short_name(m.part)}'s motion is inside a sub-assembly that does not "

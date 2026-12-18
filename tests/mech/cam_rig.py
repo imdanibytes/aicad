@@ -1,8 +1,8 @@
 """A small valve train for the cam tests (`test_cam.py`): a two-lobe camshaft along x over two bucket followers,
 each a bucket, a valve and a retainer (its face at its own origin, its body down its own -z), a still head (two
 rails beside the buckets), and a still stop under the valves (`Rig.stop_z`: moved up, a valve meets it at full
-lift); `Timed`, the same over a slider-crank whose piston rises under valve 0, the cam timed to its crank; and
-`Pair`, two one-lobe camshafts (an intake and an exhaust) timed to one slider-crank, swept as one motion."""
+lift); `Timed`, the same over a slider-crank whose piston rises under valve 0, the cam tied to its crank (`mech.tie`);
+and `Pair`, two one-lobe camshafts (an intake and an exhaust) tied to one slider-crank, swept as one motion."""
 from aicad import Angle, Assembly, Box, Cylinder, Length, Part, deg, gap, mm, rpm
 from aicad.kits import mech
 
@@ -64,6 +64,7 @@ class Rig(Assembly):
         if self.stop_z is not None:
             self.stop = Stop().at(0 * mm, 0 * mm, self.stop_z * mm)
         self.cams = mech.CamDrive(self.camshaft, self.followers(), axis="+x", origin=(0, 0, AXIS_Z), **self.drive())
+        self.tied()
         self.cams.place()
         self.port("cams", self.cams)
 
@@ -73,6 +74,9 @@ class Rig(Assembly):
 
     def drive(self) -> dict:
         return {"range": (0 * deg, 360 * deg), "at": self.angle}
+
+    def tied(self) -> None:
+        """Tie the drive before it is placed (`Timed`'s, to its crank): none."""
 
     def checks(self):
         if self.gaps:
@@ -85,7 +89,7 @@ class Rig(Assembly):
         yield from self.cams.checks(speed=self.speed * rpm)
 
 
-# --- a slider-crank under valve 0, the cam timed to its crank at half its speed -------------------------------------
+# --- a slider-crank under valve 0, the cam tied to its crank at half its speed --------------------------------------
 CRANK_R, ROD_L = 20.0, 60.0
 
 
@@ -136,7 +140,10 @@ class Timed(Rig):
         super().build()
 
     def drive(self) -> dict:
-        return {"by": self.cycle, "ratio": 0.5, "timing": self.timing * deg}
+        return {}
+
+    def tied(self) -> None:
+        mech.tie(self.cams, to=self.cycle, ratio=0.5, phase=self.timing * deg)
 
     def checks(self):
         yield mech.turns_ok(self, [self.cycle, self.cams])
@@ -164,7 +171,7 @@ class Finger(Part):
 
 class Pair(Assembly):
     """One slider-crank (`Timed`'s, its piston `WidePiston`, rising to z -45 at top dead centre, crank 0, 360 and
-    720) and two one-lobe camshafts on one axis (x, z 80), each timed to the crank at half its speed: the intake's
+    720) and two one-lobe camshafts on one axis (x, z 80), each tied to the crank at half its speed: the intake's
     (x 0 to 45, its valve at x 27) and the exhaust's (x 50 to 95, its valve at x 77), both over the crown. `intake`
     and `exhaust` are the timings: 90 and -90deg put each nose at a bottom dead centre (crank 540 and 180), clear.
     Built at `angle` (180: the exhaust valve fully open, where a sweep leaving it frozen meets the rising piston).
@@ -174,6 +181,7 @@ class Pair(Assembly):
     angle: Angle = 180 * deg
     intake = 90.0
     exhaust = -90.0
+    exhaust_ratio = 0.5  # the exhaust cam's turn per degree of the crank (its tie's ratio)
     finger = False
     FINGER_GAP = 2.0
 
@@ -201,11 +209,11 @@ class Pair(Assembly):
             self.tab = Finger(top=self.finger_top() * mm)
             carried = [self.tab]
         self.intake_cams = mech.CamDrive(self.intake_cam, [self.follower(self.intake_valve)], axis="+x",
-                                         origin=(0, 0, AXIS_Z), by=self.cycle, ratio=0.5, timing=self.intake * deg,
-                                         name="intake cams")
+                                         origin=(0, 0, AXIS_Z), name="intake cams")
         self.exhaust_cams = mech.CamDrive(self.exhaust_cam, [self.follower(self.exhaust_valve, carried)], axis="+x",
-                                          origin=(50, 0, AXIS_Z), by=self.cycle, ratio=0.5,
-                                          timing=self.exhaust * deg, name="exhaust cams")
+                                          origin=(50, 0, AXIS_Z), name="exhaust cams")
+        mech.tie(self.intake_cams, to=self.cycle, ratio=0.5, phase=self.intake * deg)
+        mech.tie(self.exhaust_cams, to=self.cycle, ratio=self.exhaust_ratio, phase=self.exhaust * deg)
         self.intake_cams.place()
         self.exhaust_cams.place()
         self.port("intake_cams", self.intake_cams)

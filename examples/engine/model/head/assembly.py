@@ -1,6 +1,8 @@
 """The head: its casting, the gasket under it, the ten cam caps and their twenty bolts, the sixteen valve guides and seat
 inserts pressed into it, the sixteen follower trains in them (each valve, bucket, retainer and collets, stood on its
-lobe at `crank_angle`: the engine's cam drives lift them), and the four chambers' spaces (`ChamberSpace`,
+lobe at `crank_angle`: the engine's cam drives lift them) and their sixteen springs (each a `mech.SpringBetween` from
+its pocket's floor to its retainer, drawn at the train's lift and re-solved at every pose that lifts it), and the
+four chambers' spaces (`ChamberSpace`,
 a measuring solid, never made). In the engine's axes: the gasket on the block's deck, the head on the gasket. The
 ten head bolts that hold it to the block are the engine's own children (`parts/engine.py`): they join two of its
 sub-assemblies (each one's thread in the block's tap a found thread relation)."""
@@ -40,6 +42,7 @@ from model.head.head_gasket import HeadGasket
 from model.head.seat_insert import SeatInsert
 from model.head.valve_guide import ValveGuide
 from model.valvetrain.assembly import ExhaustValveSet, IntakeValveSet
+from model.valvetrain.valve_spring import ValveSpring
 from model.valvetrain.dims import (
     EXHAUST_CURVE,
     EXHAUST_TIMING,
@@ -93,6 +96,10 @@ class Head(Assembly):
             setattr(self, f"{key}_valves", [
                 train().at(*(c * mm for c in valve_point(i, k, side, train_s(side, i, self.crank_angle.value))),
                            axis=axis) for i, k in valves()])
+            # each spring between its pocket's floor and its train's retainer
+            setattr(self, f"{key}_springs", [
+                ValveSpring(getattr(self.casting, f"{key}_spring_{j + 1}"), getattr(self, f"{key}_valves")[j].spring)
+                for j in range(len(valves()))])
         self.chambers = [ChamberSpace().at(x * mm, 0 * mm, HEAD_Z * mm) for x in CYL_X]
         # the oil galleries' plugs: each gallery's end mouth (the intake's at the rear, the exhaust's at the front)
         # and each cross drilling's side mouth

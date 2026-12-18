@@ -19,7 +19,7 @@ from aicad.kernel.nondestructive import nd_common
 from aicad.checks import (FAIL, PASS, CheckResult, Composed, Declaration, Planar, RigidSweep, Roll, Rotate, Shift,
                           Spin, short_name)
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import Part
+from aicad.core.part import Part, port_origin
 from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
@@ -31,11 +31,11 @@ from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _nod
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from aicad.traits import has
 from .sweep_bounds import SWEPT_MARGIN, _face_boxes, boxed_gap, cable_gap, least_box_gap, planar_gap, refine_scale
-from .sweep_bounds import band_spine_gap as _spine_gap, planar_frame as _planar_frame
+from .sweep_bounds import axis_frame as _axis_frame, band_spine_gap as _spine_gap, planar_frame as _planar_frame
 from aicad import flexible
 from .sweep_bands import _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
 from . import triangles
-from .sweep_steps import Sample, bearing, fails
+from .sweep_steps import Sample, _closest_text, _entered, bearing, fails, nearest, reading
 from .swept import Kept, Relative, apart_over
 
 
@@ -210,7 +210,8 @@ def _turns(motion) -> bool:
     """Whether a step's motion turns its unit (a gear's spin), not only translates it (a Shift, a Spin with no
     turn: a rack's travel, a nut's lift): the continuous refinement's bound holds for translations only."""
     if isinstance(motion, (Shift, Rotate, Planar)):
-        return False  # a swing's bound is its reach times its turn (`_swing_stroke`), a linkage's `_planar_stroke`
+        return False  # a swing's bound is its reach times its turn (`_swing_stroke`), a linkage's `_planar_stroke`, a
+        # tied family's `_turning_stroke`
     if isinstance(motion, Composed):
         return any(_turns(m) for m in motion.motions)
     if isinstance(motion, Spin):
@@ -645,7 +646,82 @@ def _planar_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, d
             rate = w * max(out(c) for c in _corners(box)) + s
             stroke = max(stroke, rate)
             _unit_rates(node, decl, part, rate, rates)
+    entries = [(parts, w, s) for parts, w, s, *_ in decl.planar[3] if w or s]
+    for owner, point, reach in _cable_stops(node, decl):  # a re-solved cable's arcs, as a swing's
+        stroke = max(stroke, max((w * (out(point) + reach) + s for _, w, s in _carrying(node, entries, owner)),
+                                 default=0.0))
     return stroke, rates
+
+
+def _turning_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, dict]:
+    """A tied family's line's bisection bound (one motion state, W2 spec §2.3, `RigidSweep.turning`): each body's
+    units turn at most w about their body's own axis and the axis point moves at most s, so a unit's points move at
+    most w times its box's farthest corner from that axis plus s (its box where `before` puts it: a nested unit's
+    fixed motion inside the line, as `_planar_stroke` reads it); the largest of them, and each unit's own
+    (`_unit_rates`; a held unit's entry, w = s = 0, is 0)."""
+    stroke, rates, entries = 0.0, {}, []
+    for parts, axis, w, s, before in decl.turning:
+        if w == 0.0 and s == 0.0:
+            for part in parts:
+                _unit_rates(node, decl, part, 0.0, rates)
+            continue
+        o = n = None
+        if w:
+            if isinstance(axis, tuple):  # (origin, normal, frame): a plane's axis
+                o, n = _axis_frame(node, *axis)
+            else:  # a port: a swing's axis
+                frame = port_frame(node, axis)
+                o, n = frame.origin, frame.n
+        entries.append((parts, (abs(w), o, n), s))
+        for part, moved in zip(parts, before if before else (None,) * len(parts)):
+            rate = s
+            if w:
+                box = _unit(units, _unit_of(node, part, decl)).box_at(_before(node, moved))
+                rate += abs(w) * max(_off_axis(c, o, n) for c in _corners(box))
+            stroke = max(stroke, rate)
+            _unit_rates(node, decl, part, rate, rates)
+    for owner, point, reach in _cable_stops(node, decl):  # a re-solved cable's arcs, as a swing's
+        stroke = max(stroke, max(((w * (_off_axis(point, o, n) + reach) if w else 0.0) + s
+                                  for _, (w, o, n), s in _carrying(node, entries, owner)), default=0.0))
+    return stroke, rates
+
+
+def _cable_stops(node: Built, decl: RigidSweep) -> list:
+    """`[(owner, point, 2R)]`: each stop of each re-solved cable of `decl` that its steps move (its way at a step
+    differs from its way at the first), the part holding it, its point at the first step and twice the cable's largest
+    span radius: the arc at a moved end turns with it, its centre at most R further out and its points 2R
+    (a swing's, `_swing_stroke`; a tied line's and a linkage's, `_turning_stroke` and `_planar_stroke`)."""
+    from aicad.cables.kernel.solve import cable_plan, stop_way
+
+    cables = [b for b in decl.belts if _is_cable(b)]
+    if not cables:
+        return []
+    poses = [_step_moves(node, decl, motions) for _, motions in decl.steps]
+    out = []
+    for cable in cables:
+        reach = 2 * max((r for r, _ in cable_plan(node, cable).radii), default=0.0)
+        for port in cable.stops:
+            first, *rest = (stop_way(node, port, moves) for moves in poses)
+            if any(math.dist(first.point, w.point) > 1e-9 or math.dist(first.direction, w.direction) > 1e-12
+                   for w in rest):
+                out.append((port_origin(port).owner, first.point, reach))
+    return out
+
+
+def _carrying(node: Built, entries: list, owner) -> list:
+    """The entries (`(units, ...)`) of a planar or turning bound whose units hold `owner` (a moved cable stop's part:
+    the unit itself or a part inside it); every entry when none does (a stop some other motion carries: the most any
+    of them moves bounds it)."""
+    key = rel(node, owner)
+    mine = [e for e in entries if any(key == k or key.startswith(k + ".") for k in (rel(node, u) for u in e[0]))]
+    return mine or entries
+
+
+def _off_axis(c, o, n) -> float:
+    """Point `c`'s distance from the axis through `o` along unit `n`."""
+    rel_ = tuple(a - b for a, b in zip(c, o))
+    along = sum(a * b for a, b in zip(rel_, n))
+    return math.sqrt(max(sum(a * a for a in rel_) - along * along, 0.0))
 
 
 def _unit_rates(node: Built, decl: RigidSweep, part, rate: float, rates: dict) -> None:
@@ -678,7 +754,8 @@ def _before(node: Built, motion) -> gp_Trsf | None:
 def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built) -> bool:
     """Whether a linkage sweep's pair lie side by side along its plane's normal, their boxes' extents along it more
     than the sweep's clearance apart: a planar motion never changes a point's place along the normal, so they never
-    meet (the folding chair's links in their layers; never a member, E4: stretched across layers, it tilts)."""
+    meet (the folding chair's links in their layers; never a held body, re-solved at each pose: a member stretched
+    across layers tilts (E4), a belt or a cable leaves the layer its holders move it out of)."""
     _, n = _planar_frame(node, decl)
 
     def span(b: Built) -> tuple:
@@ -686,14 +763,14 @@ def _apart_across(node: Built, decl: RigidSweep, units: dict, x: Built, y: Built
         return min(values), max(values)
 
     (a0, a1), (b0, b1) = span(x), span(y)
-    return max(b0 - a1, a0 - b1) > decl.clear.value and not (has(x.part, "member") or has(y.part, "member"))
+    return max(b0 - a1, a0 - b1) > decl.clear.value and not (flexible.held(x.part) or flexible.held(y.part))
 
 
 def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, dict]:
     """A swing's bisection bound (G2b): the farthest corner of its moving parts' boxes from its axis, times its turn
     in radians. A cable re-solved at its steps (soundness review 2): the arc at an end the swing moves turns
     with it, its centre at most R further out and its points 2R (its spans' largest radius), so each such end's
-    distance from the axis plus 2R reaches too (`_cable_reach`); its line lies between its arcs. With it, each unit's own
+    distance from the axis plus 2R reaches too (`_cable_stops`); its line lies between its arcs. With it, each unit's own
     rate (`_unit_rates`: its own box's reach times the turn; a mixed line's held units, the tuple's fifth, 0)."""
     about, span, moving, *extra = decl.swing
     before = (extra or [None])[0]
@@ -713,26 +790,9 @@ def _swing_stroke(node: Built, decl: RigidSweep, units: dict) -> tuple[float, di
         _unit_rates(node, decl, part, mine * math.radians(span), rates)
     for part in (extra[1] if len(extra) > 1 else ()):  # a mixed sweep's line: units held still along it
         _unit_rates(node, decl, part, 0.0, rates)
-    for cable in (b for b in decl.belts if _is_cable(b)):
-        reach = max(reach, _cable_reach(node, decl, cable, out))
+    for _, point, arcs in _cable_stops(node, decl):
+        reach = max(reach, out(point) + arcs)
     return reach * math.radians(span), rates
-
-
-def _cable_reach(node: Built, decl: RigidSweep, cable, out) -> float:
-    """How far from a swing's axis a cable's points reach (`out`: a point's distance from it): each stop the swing
-    moves (its way at a step differs from its way at the first), its distance plus twice the cable's largest span
-    radius; 0 when the swing moves none."""
-    from aicad.cables.kernel.solve import cable_plan, stop_way
-
-    poses = [_step_moves(node, decl, motions) for _, motions in decl.steps]
-    radius = max((r for r, _ in cable_plan(node, cable).radii), default=0.0)
-    reach = 0.0
-    for port in cable.stops:
-        first, *rest = (stop_way(node, port, moves) for moves in poses)
-        if any(math.dist(first.point, w.point) > 1e-9 or math.dist(first.direction, w.direction) > 1e-12
-               for w in rest):
-            reach = max(reach, out(first.point) + 2 * radius)
-    return reach
 
 
 FOLLOW_TOL = 0.01  # mm: a follower's position is bisected to this
@@ -843,6 +903,9 @@ def sweep_samples(node: Built, decl: RigidSweep, skipped: list | None = None, *,
         decl = dataclasses.replace(decl, stroke=stroke)
     if decl.planar is not None:  # the folding chair: each link's points move at most w x reach + s
         stroke, rates = _planar_stroke(node, decl, units)
+        decl = dataclasses.replace(decl, stroke=stroke)
+    if decl.turning is not None:  # W2: a tied family, each body about its own axis, w x reach + s
+        stroke, rates = _turning_stroke(node, decl, units)
         decl = dataclasses.replace(decl, stroke=stroke)
     stepped = None if fresh() else getattr(bands, "stepped", None)
     steps = list(stepped[1]) if stepped is not None and stepped[0] is decl.steps else \
@@ -1394,10 +1457,12 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     pool = [s for s in samples if s not in lying]
     if not pool:  # only the chain on its tray came within the margin
         return _result(node, decl, PASS, f"clear at {span}" + far + rests + said, None, expected)
-    near = min(pool, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance)
-    near_d = disputed[id(near)][1] if id(near) in disputed else near.distance
-    if trays[(near.a, near.b)] is not None and id(near) not in disputed:
-        near_d = near.distance - trays[(near.a, near.b)].lift  # read lifted off what it rests on: this apart
+
+    near = nearest(pool, disputed, trays)  # by the reading reported (`sweep_steps.reading`)
+    near_d = reading(near, disputed, trays)
+    # W2 (#66.2): the closest pair not allowed into each other (R1 `allow=`: a cutter's margin to its depth is no gap)
+    gap = nearest([s for s in pool if _entered(decl, s) is None], disputed, trays)
+    closest = None if gap is None else (gap.a, gap.b, reading(gap, disputed, trays) * mm, gap.label)
     touching = sum(s.slack for s in samples)
     if touching:
         message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples) + len(meshed)} pair samples "
@@ -1408,7 +1473,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         if trays[(near.a, near.b)] is not None and id(near) not in disputed:
             message += trays[(near.a, near.b)].read
     return _result(node, decl, PASS, message + far + rests + said, near_d * mm, expected,
-                   location=None if id(near) in disputed else near.location)
+                   location=None if id(near) in disputed else near.location, closest=closest)
 
 
 def _all_pairs(n: int, across: list) -> str:
@@ -1416,19 +1481,3 @@ def _all_pairs(n: int, across: list) -> str:
     normal), ...: the subject of a pass whose pairs were all skipped."""
     other = "other " if across else ""
     return f"the {other or 'one '}pair stays" if n == 1 else f"all {n} {other}pairs stay"
-
-
-def _closest_text(decl: RigidSweep, near: Sample, d: float) -> str:
-    """A pass's closest reading, `"a and b, 2mm at <label>"`; an allowed pair's (R1 `allow=`, measured with the part
-    moved `depth` away: its margin to the allowed depth) says how deep the cutter enters, or how far it stays off
-    (T11 (a): "closest y.spoil and z.cutter, 1mm" read as clearance with the cutter 1mm into the board)."""
-    entered = next(((c, p, depth) for c, p, depth in decl.allow if (_within(near.a, c) and _within(near.b, p))
-                    or (_within(near.b, c) and _within(near.a, p))), None)
-    if entered is None:
-        return f"{near.a} and {near.b}, {d * mm} at {near.label}"
-    c, p, depth = entered
-    into = depth - d
-    if into > _EPS:
-        return (f"{near.a} and {near.b}: {short_name(c)} enters {short_name(p)} {into * mm} of its {depth * mm} "
-                f"allowed, at {near.label}")
-    return f"{near.a} and {near.b}, {max(-into, 0.0) * mm} at {near.label} (its {depth * mm} allowed into it unused)"

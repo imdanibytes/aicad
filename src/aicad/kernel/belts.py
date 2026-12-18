@@ -427,6 +427,24 @@ class BeltBody(FlexibleBody):
     def holders(self, bands, belt) -> tuple:
         return (*belt.wrap_parts, *belt.clamp_owners)
 
+    def kept(self, bands, belt, moves: dict) -> bool:
+        """Whether `moves` leave `belt` as built (W2 §2.4): no clamp's owner moved, and each wrap's belt frame where
+        it was, its centre and axis (a pulley turned about its own axis by a crank or a cam's tie).
+
+        "Kept" is judged pose by pose: at each sampled pose, each holder's move is a turn about its wrap's own axis
+        (centre and axis unchanged), so the band as built stands. It says nothing between the samples, nor that the
+        holders' motions are such turns in general: a holder that only happens to return its wrap's frame at a sampled
+        pose keeps the belt there and nowhere else."""
+        if any(moves.get(rel(bands.node, o)) is not None for o in belt.clamp_owners):
+            return False
+        for w in belt.wraps:
+            if not any(moves.get(rel(bands.node, p)) is not None for p in w.parts):
+                continue
+            (o0, a0), (o1, a1) = (wrap_frame(bands.node, w, m, belt.source) for m in (None, moves))
+            if math.dist(o0, o1) > 1e-6 or 1 - abs(sum(x * y for x, y in zip(_unit(a0), _unit(a1)))) > 1e-12:
+                return False
+        return True
+
     def solve(self, bands, name: str, moves: dict, key):
         from aicad.kernel.measure.sweep_bands import STROKE_BELT_FIX, _BandBroken
 

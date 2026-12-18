@@ -7,7 +7,7 @@ Recorded on the code before E2 changes anything:
 - **checks**: each example that declares a `cables_ok` or a `reach(at=)` built with only those checks (`build_file(...,
   only=)`), every check result and diagnostic kept as its JSON reply gives it (a source as a path relative to the
   example, so a checkout's place never moves it);
-- **frames**: `kernel.animate._frame_moves` of each example's motion ports at fractions 0, 0.37 and 1 of their
+- **frames**: `kernel.animate._frame_moves`' moves of each example's motion ports at fractions 0, 0.37 and 1 of their
   ranges, each moved unit's world transform rounded to 1e-9.
 
 Re-record (only on purpose):
@@ -130,16 +130,17 @@ def _trsf(t) -> list:
 def test_animate_frames_unchanged(key, example, target, ports, tmp_path):
     from aicad import build_file
     from aicad.checks import RigidSweep
-    from aicad.kernel.animate import _frame_moves, motion_named
+    from aicad.kernel.animate import _frame_moves
+    from aicad.mechanism import motion_named
 
     root = _copy(example, tmp_path)
     result = build_file(target, root=root, checks=False)
     built = result.built
     assert built is not None, [d.message for d in result.diagnostics if d.level == "error"]
-    found = [motion_named(built.part, p) for p in ports]
+    found = [motion_named(built.part, p, what="animate", code="bad-render-args") for p in ports]
     stub = RigidSweep(name="animate")
     got = []
     for t in TS:
-        moves = _frame_moves(built, found, t, stub)
+        _, moves = _frame_moves(built, found, t, stub)
         got.append([[str(k), _trsf(v)] for k, v in sorted(moves.items(), key=lambda kv: str(kv[0]))])
     _compare(f"frames:{key}", got)

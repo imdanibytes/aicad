@@ -248,13 +248,24 @@ constant-velocity ramps; lift, velocity, acceleration and jerk continuous but at
 `velocity(θ)`, `acceleration(θ)` per cam degree; `mech.Lobe(curve, width=, z=, phase=, roller=None)` a lobe whose
 outline is the flat follower's envelope (or a roller's pitch curve offset), a concave flank refused; `mech.Camshaft(
 lobes, d=, length=, journals=)` and `mech.Cam(lobe, bore=)` the parts; `mech.CamDrive(shaft, [mech.CamFollower(part,
-lobe, along=, lash=, face=, spring=, installed=)], axis=, origin=, by=linkage, ratio=0.5, timing=)` the motion
-(`place()`, `to(c)`, `turns_ok`, `render --animate`), timed to a linkage's drive and part of its motion (every drive
-timed to it swept and animated with it), and `cams.checks(speed=)` its followers' acceleration, no float, coil bind,
-Hertz contact and face width:
+lobe, along=, lash=, face=, spring=, installed=)], axis=, origin=)` the motion, its coordinate the shaft's own turn
+(`place()`, `to(θ)`, `turns_ok`, `render --animate`), timed to a crank by a tie (`mech.tie(cams, to=cycle, ratio=0.5,
+phase=timing)`: swept and animated with its whole tied family), and `cams.checks(speed=)` its followers'
+acceleration, no float, coil bind, Hertz contact and face width at the crank's speed:
 
     yield mech.turns_ok(self, self.cycle)                 # or [self.cycle, self.intake, self.exhaust]: one sweep
     yield from self.cams.checks(speed=6500 * rpm)
+
+Ties (one motion state, W2, `aicad.kits.mech.tie`): `mech.tie(driven, to=driver, ratio=1.0, phase=0)` makes a
+motion's coordinate `ratio * driver + phase` (phase in the driven unit; a ratio is given across units), recorded as
+`driver.ties` and `driven.tie`. Any `Slide`, `Swing`, `Linkage` or `CamDrive` ties; a `Spin`, a train, a gear pair or
+a follower is refused. The driven motion is built where the tie puts it and runs the driver's range mapped (a slide
+within its own); `mech.Swing(part, about=, range=None)` is a part turned at a ratio, its range its tie's.
+`aicad.mechanism.Mech` closes over ties: one free coordinate per family, each tied motion moved with it, and `to()`
+moves the whole family (refused, `bad-tie`: twice, a cycle, after a check read either motion, after `place()`):
+
+    mech.tie(self.outer_rotor_turn, to=self.cycle, ratio=8 / 9)
+    mech.tie(self.feed, to=self.screw_turn, ratio=5 / 360)              # mm per deg: a slide on a screw
 
 A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`
 bores one bar through two parts bolted together, split through its axis, so the two half-bores are one cylinder;
@@ -318,6 +329,7 @@ from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.spin import Spin
 from aicad.kits.mech.swing import Follower, Swing
+from aicad.kits.mech.tie import MotionTie, TieError, tie
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 from aicad.kits.mech.train import Train
 from aicad.kits.mech.trips import Trips, trips_ok
@@ -329,7 +341,7 @@ __all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSp
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide",
-           "SpurGear", "Spin", "Stop", "Swing", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
+           "SpurGear", "Spin", "Stop", "Swing", "MotionTie", "TieError", "tie", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "trips_ok", "Trips",
            "turns_ok", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
@@ -369,6 +381,7 @@ KIT = register(Kit(
     # clamp off its plane, a toothed wrap on its back, ends that are not clamp frames, a closed loop with clamps); a
     # CompressionSpring refused at its line; the gear checks' failures (meshes_ok, turns_ok), as follows-rule is a
     # card rule's; tip_ok(measured=)'s fit needing the joints scaled outside 0.3 to 3x (R3: the model misses a term)
-    # a plain bearing, shell, thrust washer or end float refused at its line; a lift curve, lobe, camshaft or cam drive
-    stops=("bad-gear", "bad-linkage", "linkage-pose", "bad-belt", "bad-spring", "bad-plain-bearing", "bad-cam", "gear-mesh-gap", "gear-interference",
+    # a plain bearing, shell, thrust washer or end float refused at its line; a lift curve, lobe, camshaft or cam drive;
+    # a tie between motions refused at its line (W2: twice, a cycle, too late, a unit change with no ratio)
+    stops=("bad-gear", "bad-linkage", "bad-tie", "linkage-pose", "bad-belt", "bad-spring", "bad-plain-bearing", "bad-cam", "gear-mesh-gap", "gear-interference",
            "calibration-out-of-range")))

@@ -11,39 +11,47 @@ OUTER_LOBES = LOBES + 1
 LOBE0 = -math.pi / 2  # a lobe of the outer rotor straight under its centre at crank 0 (the mesh's deepest point)
 
 
+RATIO = LOBES / OUTER_LOBES  # the outer rotor's turn per the inner's (the crank's): 8/9, the same way round
+
+
+def outer_lobes(beta: float = 0.0) -> list:
+    """The outer rotor's lobe circles' centres (y, z) in the engine's front view, the outer rotor turned `beta` (rad,
+    right-handed about +x) about its own centre, ECC above the crank's axis."""
+    return [(GEN_R * math.cos(t), ECC + GEN_R * math.sin(t))
+            for t in (LOBE0 + 2 * math.pi * k / OUTER_LOBES + beta for k in range(OUTER_LOBES))]
+
+
 def lobe_centres(alpha: float = 0.0) -> list:
-    """The outer rotor's lobe circles' centres (y, z) in the inner rotor's frame, the inner turned `alpha`."""
-    out = []
-    beta = alpha * LOBES / OUTER_LOBES
+    """The outer rotor's lobe circles' centres (y, z) in the inner rotor's frame, the inner turned `alpha` (the outer
+    `RATIO` of it)."""
     ca, sa = math.cos(-alpha), math.sin(-alpha)
-    for k in range(OUTER_LOBES):
-        t = LOBE0 + 2 * math.pi * k / OUTER_LOBES + beta
-        y, z = GEN_R * math.cos(t), ECC + GEN_R * math.sin(t)
-        out.append((ca * y - sa * z, sa * y + ca * z))
-    return out
+    return [(ca * y - sa * z, sa * y + ca * z) for y, z in outer_lobes(alpha * RATIO)]
 
 
-def _radius(theta: float, circles: list) -> float:
-    """How far the ray at `theta` from the inner rotor's centre runs before it enters one of `circles`."""
+def _radius(theta: float, circles: list, radius: float) -> float:
+    """How far the ray at `theta` from the inner rotor's centre runs before it enters one of `circles` (each of
+    `radius`)."""
     dy, dz = math.cos(theta), math.sin(theta)
     best = math.inf
     for cy, cz in circles:
         b = cy * dy + cz * dz
-        c = cy * cy + cz * cz - ROLLER_R * ROLLER_R
+        c = cy * cy + cz * cz - radius * radius
         disc = b * b - c
         if disc >= 0 and b > 0:
             best = min(best, b - math.sqrt(disc))
     return best
 
 
-def inner_profile(points: int = 96, steps: int = 720) -> list:
+def inner_profile(points: int = 192, steps: int = 720) -> list:
     """The inner rotor's outline [(y, z)], `points` round it: at each direction the nearest the outer rotor's lobes
-    come over a whole relative turn (their envelope), less CLEAR."""
+    come over a whole relative turn, each lobe grown by CLEAR (the envelope of circles ROLLER_R + CLEAR is the lobes'
+    envelope offset CLEAR along its normal: CLEAR all round, where taking it off along each ray left a fraction of it
+    on the flanks)."""
     circles = [c for i in range(steps) for c in lobe_centres(2 * math.pi * OUTER_LOBES * i / steps / LOBES)]
     out = []
     for j in range(points):
         th = 2 * math.pi * j / points
-        r = _radius(th, circles) - CLEAR
+        r = _radius(th, circles, ROLLER_R + CLEAR)
         out.append((r * math.cos(th), r * math.sin(th)))
     return out
 

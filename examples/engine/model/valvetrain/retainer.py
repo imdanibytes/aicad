@@ -27,6 +27,8 @@ class Retainer(Part):
         self.xz = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-y")
         self.body = Revolve(path.on(self.xz))
         self.port("spring_seat", self.body.side[2])
+        self.spring_at = Datum.frame(at=(0 * mm, 0 * mm, -RETAINER_FLANGE * mm), normal="-z")  # the spring's top
+        self.port("spring", self.spring_at)  # where its `ValveSpring` seats (its member's end, at the flange's underside)
 
     @property
     def designation(self) -> str:

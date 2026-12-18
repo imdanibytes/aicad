@@ -82,6 +82,7 @@ from aicad.core.relations import below, holder_child
 from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import AicadError, caller_source
+from aicad.kits.mech.tie_state import family_to, read, stood
 from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, stands, still_making
 from aicad.kits.mech.slide import Exported, expand
 
@@ -270,6 +271,8 @@ class Linkage(Exported):
     hold it at an end (a stop, a latch), whose parts `mech.catches_ok` checks; `slides` its `LinkSlide`s (a piston in
     its bore). `name` labels its poses ("fold at 40deg")."""
 
+    tie_unit = "deg"  # W2: what its coordinate is in, for `mech.tie`
+
     port_name = "linkage"
     nests = True
 
@@ -350,7 +353,7 @@ class Linkage(Exported):
                 carrying.append((pin.a, bolts))
         self._carrying = tuple(carrying)
         self.rides = tuple((x, y) for x, y in rides)
-        self.timed: list = []  # the `CamDrive`s timed to it (by=), each adding itself: they move with its drive
+        self.ties, self.tie = [], None  # W2: the ties it drives, and the one it follows (`mech.tie`)
         self.catches = tuple(catches)
         for c in self.catches:
             if not isinstance(c, Catch):
@@ -496,6 +499,11 @@ class Linkage(Exported):
         if not self.lo - 1e-9 <= theta <= self.hi + 1e-9:
             raise _bad(f"Linkage {self.name} at {theta:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg",
                        caller_source())
+        return self.closes(theta)
+
+    def closes(self, theta: float) -> dict:
+        """`solve` at drive `theta` (deg) whatever its range: `mech.tie` reads the range it would give the linkage
+        before giving it. Refuses an angle the loops do not reach from 0."""
         key = round(theta, 9) + 0.0
         if key not in self._cache:
             grid = sorted(self._cache)
@@ -603,6 +611,7 @@ class Linkage(Exported):
                        f"{type(inside[0].owner).__name__}.build() where the linkage stands it (lk.pose(), lk.world()), "
                        f"and this assembly's own links with .at() in its build()", caller_source())
         poses = self.solve(self.at)
+        stood(self)  # W2: a tie that would move the build pose after this is refused
         ground = self.ground.__dict__.get("_placement")
         owner = self.ground._owner
         jointed = None if ground is not None or owner is None else next(
@@ -771,22 +780,23 @@ class Linkage(Exported):
         return tuple(out)
 
     def to(self, angle) -> Moved:
-        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose; the cam drives timed to it
-        (`timed`) turned and their followers lifted there too."""
+        """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose; every motion tied to it moved
+        there too (`family_to`)."""
         source = caller_source()
         a = _deg(angle, "Linkage.to angle", source)
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise _bad(f"Linkage.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
-        return Moved(self.label(a), (*self.moves(a), *(m for d in self.timed for m in d.moves(a))), (self,))
+        own = Moved(self.label(a), self.moves(a), (self,))
+        return family_to(self, a, own, lambda m: _bad(f"Linkage.to: {m}", source))  # W2: with its ties
 
     def kinematics(self):
         """The linkage as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.LinkageKind`): its coordinates, bodies and
-        poses, and its `turns` sweep; with cam drives timed to it (`timed`), `cam_drive.TimedKind`: it and they as one
-        motion of its drive."""
+        poses, and its `turns` sweep (tied, `Mech` closes over its family)."""
         # lazily: kinds imports mech.checks, which imports this module
         from aicad.kits.mech.kinds import LinkageKind
 
-        return self.timed[0].timed_kind() if self.timed else LinkageKind(self)
+        read(self)  # W2: a tie made after this is refused (`mech.tie`)
+        return LinkageKind(self)
 
     def rates(self, samples: int = 64) -> dict:
         """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin

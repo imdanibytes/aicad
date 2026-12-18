@@ -529,7 +529,8 @@ def run_revolved(node, decl, call):
     if not swept:
         x, y, g = min(proved, key=lambda p: p[2].bound)
         return _result(node, decl, PASS, f"clear at every angle, {words}: closest {x.part.path} and {y.part.path}, at "
-                       f"least {g.bound * mm}{shaft}", g.bound * mm, expected, location=g.at)
+                       f"least {g.bound * mm}{shaft}", g.bound * mm, expected, location=g.at,
+                       closest=(x.part.path, y.part.path, g.bound * mm, "every angle"))
     movers = list({id(x): _unit(units, x) for x, _, _ in pieces}.values())
     period = decl.period
     note = ""
@@ -565,6 +566,8 @@ def run_revolved(node, decl, call):
         tail = f"; closest by the envelope {px.part.path} and {py.part.path}, at least {g.bound * mm}"
         if g.bound < d:
             return _result(node, decl, PASS, f"{lead}: closest swept {x.part.path} and {y.part.path}, {d * mm} at "
-                           f"{decl.rotor} at {theta:.4g}deg{tail}{shaft}", g.bound * mm, expected, location=g.at)
+                           f"{decl.rotor} at {theta:.4g}deg{tail}{shaft}", g.bound * mm, expected, location=g.at,
+                           closest=(px.part.path, py.part.path, g.bound * mm, "every angle"))
     return _result(node, decl, PASS, f"{lead}: closest {x.part.path} and {y.part.path}, {d * mm} at {decl.rotor} at "
-                   f"{theta:.4g}deg{tail}{shaft}", d * mm, expected, location=where)
+                   f"{theta:.4g}deg{tail}{shaft}", d * mm, expected, location=where,
+                   closest=(x.part.path, y.part.path, d * mm, f"{decl.rotor} at {theta:.4g}deg"))

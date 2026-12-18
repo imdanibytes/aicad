@@ -1,10 +1,12 @@
 """The top end's checks, read from the engine's model (`parts/engine.py` yields them after the bottom end's): the
 compression ratio, each valve's clearance to its piston and to its neighbour across the chamber over the whole
 four-stroke cycle, the cam drives at the redline, the head bolts' clamp against the firing pressure, and the cycle
-swept with both cam drives as one motion of the crank (`turns(cycle)`; `--skip turns` leaves it out).
+swept with both cam drives and all else tied to the crank as one motion (`turns(cycle)`; `--skip turns` leaves it
+out).
 
 The valves' motion is the model's: each piston's crown from the cycle's solved travel (`lk.travel`), each valve's
-lift from its cam drive (`cams.travel`, the lobe's lift less the lash), at every crank angle sampled. The shapes they
+lift from its cam drive (`cams.travel`, the lobe's lift less the lash, at the cam's turn its tie gives the crank's:
+`cams.tie.value(c)`), at every crank angle sampled. The shapes they
 are measured on are the dims the parts are built from: the valve's face (a flat disc in the roof's plane when shut,
 `model/valvetrain/valve.py`) and the flat crown (`model/pistons`). aicad has no solid's volume inside checks() (#45),
 so the chamber's volume is the pent roof's closed form, the one `ChamberSpace` is built to: `tests/test_engine.py`
@@ -114,9 +116,11 @@ def top_end_checks(engine):
         yield from cams.checks(speed)
     yield from head_bolts(engine)
     yield from cam_journals(engine)
-    # the four strokes and both cam drives swept as one motion of the crank over 720deg, every pair of their parts
-    # kept apart: the rods, pistons and counterweights, each valve train against the pistons, the head and the other
-    # drive's valves (each cam at its own timing, none left where it is built)
+    # the four strokes and both cam drives swept as one motion of the crank over 720deg, with all that is tied to it
+    # (the gerotor's outer rotor, the water pump, the cam pulleys on their shafts), every pair of their parts kept
+    # apart: the rods, pistons and counterweights, each valve train against the pistons, the head and the other
+    # drive's valves (each cam at its own timing, none left where it is built); the belt riding its wheels and each
+    # valve spring re-solved between the head and its lifted retainer, swept against all but what they sit on
     yield mech.turns_ok(engine, [lk, engine.intake_cams, engine.exhaust_cams])
 
 
@@ -169,7 +173,7 @@ def valve_clearances(lk, drives):
         discs = {}
         for side, cams in drives.items():
             for j, (i, k) in enumerate(order):
-                t = cams.travel(j, c)
+                t = cams.travel(j, cams.tie.value(c))
                 disc = _disc(side, i, k, t)
                 discs[side, j] = disc
                 # the face's lowest point stands over the crown (inside its radius in plan): the gap is its height
@@ -177,7 +181,7 @@ def valve_clearances(lk, drives):
                 if gap < worst_piston[side][0]:
                     worst_piston[side] = (gap, c, f"cylinder {i + 1} valve {k + 1} at {t:.2f}mm lift")
         for j, (i, k) in enumerate(order):
-            ti, te = drives[1].travel(j, c), drives[-1].travel(j, c)
+            ti, te = (drives[s].travel(j, drives[s].tie.value(c)) for s in (1, -1))
             if ti > 0 and te > 0:  # the overlap: both open
                 gap = _disc_gap(discs[1, j], discs[-1, j])
                 if gap < worst_valve[0]:

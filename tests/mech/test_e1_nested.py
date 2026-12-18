@@ -287,7 +287,7 @@ def test_a_swing_carries_a_linkage():
 def test_the_sampler_walks_each_line_on_a_grid_of_the_others():
     arm = Arm().record()
     m = Mech(arm, [arm.lower, arm.upper])
-    assert m.values(0, 2) == (-10.0, 0.0, 15.0, 40.0)  # both ends, 2 intervals, and where it is built
+    assert m.grid_values(0, 2) == (-10.0, 0.0, 15.0, 40.0)  # both ends, 2 intervals, and where it is built
     poses = m.poses(steps=2, lines=2)
     assert len(poses) == 2 * 4 * 3
     along = [p.q for p in poses[:12]]  # the shoulder's lines, the elbow held at each of its values

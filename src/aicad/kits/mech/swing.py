@@ -15,13 +15,18 @@ from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.slide import AXES, Exported, carrying, expand
 from aicad.kits.mech.spec import GearError
+from aicad.kits.mech.tie_state import family_to, read, stood
 
 
 class Swing(Exported):
     """`mech.Swing(part, about, range, *, at=None, carried=(), rides=())` (G2b spec §4): `part` (a direct child)
     turns about `about` (a frame or datum port of a direct child: its origin and n, right-handed) over `range` (low,
     high angles), built at `at` (default low); `carried` parts turn with it; `rides` are never swept against them.
+    `range=None` (W2): a part turned at a ratio of another motion, its range and build angle its tie's
+    (`mech.tie(swing, to=self.cycle, ratio=8 / 9)`); untied, it is refused where it is first used.
     `turns(self, swing)` proves the range; `swing.to(angle)` is the swing elsewhere, for `reach(..., at=)`."""
+
+    tie_unit = "deg"  # W2: what its coordinate is in, for `mech.tie`
 
     port_name = "swing"
 
@@ -36,22 +41,42 @@ class Swing(Exported):
                                 f"on it, n along it)", source=source)
             raise GearError(f"Swing about is a frame or datum port on its axis (self.servo.shaft: its origin on the "
                             f"axis, n along it), got {value_text(about)}", source=source)
-        if not isinstance(range, (tuple, list)) or len(range) != 2:
-            raise GearError(f"Swing range is (low, high), two angles, got {value_text(range)}", source=source)
-        lo, hi = (require(r, "angle", "Swing range", source).value for r in range)
-        if not lo < hi:
-            raise GearError(f"Swing range is (low, high) with low < high, got {value_text(range)}", source=source)
-        self.lo, self.hi = lo, hi
-        position = lo if at is None else require(at, "angle", "Swing at", source).value
-        if not lo - 1e-9 <= position <= hi + 1e-9:
-            raise GearError(f"Swing at {position:g}deg lies outside its range {lo:g} to {hi:g}deg", source=source)
+        if range is None:  # W2: a swing turned at a ratio of another motion takes its range from its tie
+            self.lo = self.hi = None
+            position = None if at is None else require(at, "angle", "Swing at", source).value
+        else:
+            if not isinstance(range, (tuple, list)) or len(range) != 2:
+                raise GearError(f"Swing range is (low, high), two angles (or None for a swing tied to another motion: "
+                                f"mech.tie(swing, to=...)), got {value_text(range)}", source=source)
+            lo, hi = (require(r, "angle", "Swing range", source).value for r in range)
+            if not lo < hi:
+                raise GearError(f"Swing range is (low, high) with low < high, got {value_text(range)}", source=source)
+            self.lo, self.hi = lo, hi
+            position = lo if at is None else require(at, "angle", "Swing at", source).value
+            if not lo - 1e-9 <= position <= hi + 1e-9:
+                raise GearError(f"Swing at {position:g}deg lies outside its range {lo:g} to {hi:g}deg", source=source)
         self.part, self.about, self.at = part, about, position
         self.at_value = at  # W1: the value given (a parameter's own), so a pose is named as its -o override
+        self.ties, self.tie = [], None  # W2: the ties it drives, and the one it follows (`mech.tie`)
         self.carried = expand(carried, "Swing carried", source)
         self.rides = expand(rides, "Swing rides", source)
+        stood(self)  # W2: its part stands at `at` as built: a tie must build it there (`mech.tie`)
 
     def __repr__(self) -> str:
+        if self.lo is None:
+            return f"Swing({short_name(self.part)}, range=None)"
         return f"Swing({short_name(self.part)}, {self.lo:g} to {self.hi:g}deg)"
+
+    def ranged(self, what: str, source) -> None:
+        """Refuse (`bad-gear`) a swing of range=None that no tie has given a range: it has none to move over."""
+        if self.lo is None:
+            raise GearError(self.unranged(what), source=source)
+
+    def unranged(self, what: str) -> str:
+        """`ranged`'s refusal of `what` (a swing of range=None no tie has given a range), for its own error or a tied
+        motion's (`tie_state.family_to`)."""
+        return (f"{what}: the Swing of {short_name(self.part)} has range=None, which is for a swing tied to another "
+                f"motion (mech.tie(swing, to=driver, ratio=)): tie it, or give it its range (range=(low, high))")
 
     @property
     def moving(self) -> tuple:
@@ -63,10 +88,13 @@ class Swing(Exported):
         # lazily: kinds imports mech.checks, which imports this module
         from aicad.kits.mech.kinds import SwingKind
 
+        self.ranged(f"{short_name(self.part)}'s swing", caller_source())
+        read(self)  # W2: a tie made after this is refused (`mech.tie`)
         return SwingKind(self)
 
     @property
     def span(self) -> Quantity:
+        self.ranged("Swing.span", caller_source())
         return Quantity(self.hi - self.lo, "angle")
 
     def rotate(self, angle: float) -> Rotate:
@@ -80,10 +108,12 @@ class Swing(Exported):
         """The swing's part and carried parts at `angle`, for `reach(..., at=)`."""
         source = caller_source()
         a = require(angle, "angle", "Swing.to angle", source).value
+        self.ranged("Swing.to", source)
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
             raise GearError(f"Swing.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source=source)
         move = self.rotate(a)
-        return Moved(self.label(a), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
+        own = Moved(self.label(a), tuple((m, move) for m in self.moving), (self,))  # A1: held to its export
+        return family_to(self, a, own, lambda m: GearError(f"Swing.to: {m}", source=source))  # W2: with its ties
 
 
 def _feature_port_fix(about) -> str | None:

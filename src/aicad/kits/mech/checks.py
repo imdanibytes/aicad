@@ -379,15 +379,22 @@ def _moving_belts(assembly, moving) -> tuple:
     return tuple(c for c in _units(assembly) if _deformable(c) and any(id(p) in ids for p in _held_by(c)))
 
 
-def _belt_pairs(assembly, belts, rides) -> tuple:
-    """Each re-solved belt against every unit but itself, its wraps, its clamps' owners, the rides and `Tool`s (G2b
-    Decision 17); two re-solved belts once. A cable (W1) against none of its chains nor what every span of it sits on
+def _belt_pairs(assembly, belts, rides=()) -> tuple:
+    """Each re-solved belt against every unit but itself, its wraps, its clamps' owners and `Tool`s (G2b Decision
+    17); two re-solved belts once. A cable (W1) against none of its chains nor what every span of it sits on
     (`_sits_on`: the kernel leaves out of each span what its own stops sit on), nor any other cable (cables lie
-    together by design)."""
+    together by design).
+
+    `rides`: each kind's `(moved, ridden)`, the units it moves and those they ride on. A ride is never swept against
+    its own kind's moving parts, and only those: a held body is left out of its pairs with a kind's rides only when
+    it is itself one of that kind's moved units (every kind's rides pooled would leave a held body unswept against
+    what another kind of the family rides on: the engine's cam belt against the gerotor's housing and the crank's
+    pump rotor). What a held body sits on by design is `_sits_on`'s, and a kind's `touching()`."""
     out = []
     units = _units(assembly)
     for i, belt in enumerate(belts):
-        skip = {id(p) for p in (belt, *_sits_on(belt, assembly), *_leaves(rides))}
+        ridden = (r for moved, by in rides if any(m is belt for m in _leaves(moved)) for r in _leaves(by))
+        skip = {id(p) for p in (belt, *_sits_on(belt, assembly), *ridden)}
         skip |= {id(b) for b in belts[:i]}
         if has(belt, "cable"):
             skip |= {id(c) for c in units if has(c, "cable")}
@@ -413,7 +420,7 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
     still = tuple(c for c in _still(assembly, translating, rides) if c not in belts)
     swept, pressed = _set_apart(tuple((m, s) for m in translating for s in still))
     pairs = tuple(rest) + swept + tuple(extra)
-    pairs += _belt_pairs(assembly, belts, rides)
+    pairs += _belt_pairs(assembly, belts, ((translating, rides),))
     if not pairs and not pressed:
         raise _bad("turns: nothing still to sweep the moving parts against (every other part rides or moves)",
                    source)
@@ -1182,11 +1189,14 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
     `turns_ok(self, spin)` (a `mech.Spin`, alone): the whole turn by the rotor's revolved envelope, one period swept
     only for a pair that reaches inside it (`aicad.kits.mech.spin`).
 
-    `turns_ok(self, cams)` (a `mech.CamDrive`): the shaft turned and its followers lifted over the drive's range.
-    Drives timed to a linkage (`by=`) are that linkage's motion: `turns_ok(self, linkage)`,
-    `turns_ok(self, [linkage, intake, exhaust])` and `turns_ok(self, intake)` are one sweep, the linkage and every
-    drive timed to it moving on its one coordinate, each cam at its own ratio and timing, every pair of their parts
-    swept (`aicad.kits.mech.cam_drive`): no follower is left where it is built.
+    `turns_ok(self, cams)` (a `mech.CamDrive`): the shaft turned and its followers lifted over the drive's range; in a
+    list with slides, swings and linkages, `mixed`'s lines as theirs.
+
+    Tied motions (W2, `mech.tie`): a motion tied to others is swept with its whole family, however it is named:
+    `turns_ok(self, cycle)`, `turns_ok(self, [cycle, intake, exhaust])` and `turns_ok(self, intake)` (cam drives tied
+    to a crank) are one sweep along the free coordinate, every kind of the family moving on it at its tie's ratio and
+    phase, every pair of their parts swept continuously (`sweep_build.tied`): no tied part is left where it is built.
+    Several free coordinates are a mixed list's lines; the pass names the ties once.
 
     A sub-assembly's exported motion (`self.x.travel`, a motion port: A1) is swept from here as any motion, its parts
     moved in their own assembly's axes; a list takes them too."""
@@ -1207,13 +1217,9 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
              "allow": allow, "also": also}
     kind = None if listed else kinds[0]
     sweep = {"steps": steps, "over": over, "also": also, "allow": allow, "name": name}
-    if _is(kind, "slide", "swing", "linkage", "spin", "cam"):  # swept alone; their refusals come before a planetary's sun=
+    if _is(kind, "slide", "swing", "linkage", "spin", "cam"):  # one motion and its tied family; refusals before sun=
         kind.check_args(given, source)
         return Mech(first, (kind,), source=source).sweep(**sweep)
-    if listed and any(_is(k, "cam") for k in kinds):  # an untimed cam drive in a list: its sweep refuses the others
-        kinds = tuple(sorted(kinds, key=lambda k: not _is(k, "cam")))
-        kinds[0].check_args(given, source)
-        return Mech(first, kinds, source=source).sweep(**sweep)
     if listed and any(_is(k, "spin") for k in kinds):
         raise _bad(f"turns: a Spin is proved alone, by its revolved envelope: mech.turns_ok(self, spin), and the "
                    f"other motions in their own turns_ok, got {value_text(second)}", source)
@@ -1224,10 +1230,10 @@ def turns_ok(first, second, mesh=None, *, sun=None, planets=None, ring=None, cra
                            f"mech.turns_ok(self, [swing, follower])", source)
         if not ((len(kinds) >= 2 and all(_is(k, "slide") for k in kinds))
                 or (kinds and _is(kinds[0], "swing") and all(_is(k, "follower") for k in kinds[1:]))):
-            if not (kinds and all(_is(k, "slide", "swing", "linkage") for k in kinds)):
+            if not (kinds and all(_is(k, "slide", "swing", "linkage", "cam") for k in kinds)):
                 raise _bad(f"turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its "
                            f"Followers ([swing, pen]), got {value_text(second)}", source)
-            # E1 (e): slides, swings and linkages together, nested or not (each given once), as one check
+            # E1 (e): slides, swings, linkages and cam drives together, nested or not (each given once), as one check
             kinds = tuple({id(k.motion): k for k in kinds}.values())
         return Mech(first, kinds, source=source).sweep(**sweep)
     if sun is not None or planets is not None or ring is not None or isinstance(second, Planetary):

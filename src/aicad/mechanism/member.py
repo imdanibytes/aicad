@@ -34,11 +34,14 @@ class MemberEnd:
 
 @dataclass(frozen=True)
 class Bar:
-    """A solid round bar from `start` to `end` (mm) of `radius`: a coil's envelope."""
+    """A round bar from `start` to `end` (mm) of `radius`: a coil's envelope; with a `bore` (its inside radius, mm,
+    under `radius`) a tube, a compression spring's coils round what stands inside them (a valve's stem and guide,
+    its rod: GitHub #90)."""
 
     start: Vec
     end: Vec
     radius: float
+    bore: float = 0.0
 
 
 @dataclass(frozen=True)

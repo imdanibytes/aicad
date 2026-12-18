@@ -6,8 +6,11 @@ the plugs' and the bolts' holes drilled (model/lubrication/dims.py has the oil's
 cavity's back wall, a 5mm steel plate between the housing and the block, carrying the gallery's O-ring (a face gland).
 `InnerRotor` (on the crank's flats: a child of the crank) and `OuterRotor` (sintered steel, in the cavity's bore):
 the gerotor (`model/lubrication/gerotor.py`). All in the engine's axes but the inner rotor, in the crank's."""
+import math
+
 from aicad import (
     M8,
+    Angle,
     Datum,
     Draft,
     Extrude,
@@ -61,7 +64,7 @@ from model.lubrication.dims import (
     TOP_PLUG,
     TOP_Z,
 )
-from model.lubrication.gerotor import OUTER_LOBES, inner_profile, lobe_centres
+from model.lubrication.gerotor import OUTER_LOBES, inner_profile, outer_lobes
 from model.timing.cover import LOWER_POSTS
 
 GALLERY_GLAND = fluid.Gland(fluid.oring(20 * mm, 2.5 * mm), "face", 24.5 * mm)  # round the gallery's mouth
@@ -146,6 +149,8 @@ class OilPumpHousing(Part):
         self.cover_taps = Holes(hole.tapped(m6, thread_length=12 * mm), depth=15 * mm, at=cover_taps_at_o).through(cover_taps_at_f)
         self.machined(self.body.start, self.body.end, self.ledge.start, self.ledge.side["-v"],
                       self.body.side[len(OUTLINE) - 1], self.groove_core.side, self.groove_core.end)
+        # the outer rotor's axis, the cavity's: what it turns about (the engine's tied `mech.Swing`)
+        self.port("rotor_axis", frame(self, "rotor_at", HOUSING_BACK, 0, ECC, "+x"))
         self.allow("hole-edge", on=self.cavity, reason="the crank's bore and the kidney ports open into the rotors' "
                    "cavity by design")
         for name in ("inlet_port", "outlet_port", "inlet", "outlet", "feed", "groove", "return_", "return_cross",
@@ -183,23 +188,28 @@ class PumpPlate(Part):
 
 class OuterRotor(Part):
     """The gerotor's outer rotor: sintered steel, nine lobes (its bore's circles), turning in the cavity's bore about
-    a centre ECC above the crank's."""
+    a centre ECC above the crank's, `turn` from where it stands at crank 0 (the engine turns it 8/9 of the crank,
+    `gerotor.RATIO`: a tied `mech.Swing`)."""
 
     process = "none"
     material = "steel"
+    turn: Angle = 0 * deg
 
     def build(self):
         at = auto(self, CAVITY_FRONT, 0, 0, "+x")
         self.ring = Extrude(Sketch.circle(OUTER_D / 2 * mm).on(at, offset=(0 * mm, ECC * mm)), ROTOR_W * mm)
         self.bore = Extrude(Sketch.circle(GEN_R * mm).on(auto(self, CAVITY_BACK, 0, 0, "+x"), offset=(0 * mm, ECC * mm)),
                             ROTOR_W * mm, cut=True)
-        for k, (y, z) in enumerate(lobe_centres(0.0)):
+        for k, (y, z) in enumerate(outer_lobes(math.radians(self.turn.value))):
             setattr(self, f"lobe_{k}", Extrude(Sketch.circle(ROLLER_R * mm).on(at, offset=(y * mm, z * mm)),
                                                ROTOR_W * mm))
 
     @property
     def designation(self) -> str:
         return f"gerotor outer rotor, {OUTER_LOBES} lobes, Ø{OUTER_D:g} x {ROTOR_W:g}"
+
+
+FLAT_FILL = (3.0, 20.0)  # the inner rotor's flats' fill, across (from the flat out) and along the flat
 
 
 class InnerRotor(Part):
@@ -214,9 +224,13 @@ class InnerRotor(Part):
         self.body = Extrude(Sketch.spline([(y * mm, z * mm) for y, z in inner_profile()]).on(at), ROTOR_W * mm)
         self.back_at = Datum.frame(at=(0 * mm, 0 * mm, CAVITY_BACK * mm), normal="+z")
         self.bore = Extrude(Sketch.circle(NOSE_SEAL_D / 2 * mm).on(self.back_at), ROTOR_W * mm, cut=True)
+        # each flat fills the bore's segment past it (u PUMP_FLATS/2 to the bore's NOSE_SEAL_D/2, |v| under 8.5) and
+        # fuses into the body just past the bore: its corners stay well inside the lobes' valleys (r 22.4 against
+        # 27.9; a rect the bore's height across stood 0.67mm out of the four valleys near 45deg, into the outer
+        # rotor's lobes as they turn through them)
         for s, name in ((1, "flat_a"), (-1, "flat_b")):
-            setattr(self, name, Extrude(Sketch.rect(5 * mm, NOSE_SEAL_D * mm).on(
-                at, offset=(s * (PUMP_FLATS / 2 + 2.5) * mm, 0 * mm)), ROTOR_W * mm))
+            setattr(self, name, Extrude(Sketch.rect(FLAT_FILL[0] * mm, FLAT_FILL[1] * mm).on(
+                at, offset=(s * (PUMP_FLATS + FLAT_FILL[0]) / 2 * mm, 0 * mm)), ROTOR_W * mm))
 
     @property
     def designation(self) -> str:

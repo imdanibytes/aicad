@@ -6,7 +6,10 @@ A motion is a motion port's (`self.port("fold", linkage)`; `x.travel`, a sub-ass
 root): a `mech.Slide`, `Swing` or `Linkage`. Several, comma-separated, move together, each over its own range at the
 same pace. Each frame moves the built solids rigidly, as a sweep's step does (`kernel.measure._step_moves`): no part
 is rebuilt and no check runs, so a frame costs its drawing. Each body is meshed once and its mesh placed per frame.
-Each frame says the pose under the view's name (`fold 43.3deg`).
+Each frame says the pose under the view's name (`fold 43.3deg`). A held body (`aicad.flexible.held`: a belt, a
+cable, a `mech.SpringBetween`) whose holders the frame moves is re-solved there, as a sweep's band solver re-solves
+it (`frame_bodies`, `measure.sweep_bands._Bands`; W2 §2.4): a belt round a pulley a linkage carries, a valve spring
+at each lift's length; one the frame cannot solve is `bad-belt` (or its body's code), naming the pose.
 
 **The camera.** Without `camera`, each view in `views` is one animation, its camera still. `camera="orbit"` turns
 each view's camera one full turn about the world's z over the loop (its height kept: an iso orbits at the iso's
@@ -20,9 +23,9 @@ changed), `webp` (Pillow's animated WebP, lossless: about half the GIF, every co
 browsers and phones play it) and `webm` (VP9). MP4 and WebM need `ffmpeg`: `AICAD_FFMPEG` (a path), else `ffmpeg` on
 the PATH, else the `imageio-ffmpeg` package's; with none it is `needs-encoder`, naming the formats that need nothing.
 
-What it leaves as built: cables and belts (a sweep re-solves them; a frame does not), and a follower (a `Swing`'s),
-drawn where it is built. A pose the model refuses (a slide's drag chain past its stroke) is not drawn: the range is
-the motion's own, which its checks prove."""
+What it leaves as built: a follower (a `Swing`'s) and a rolled body (a drag chain), drawn where they are built. A
+pose the model refuses (a slide's drag chain past its stroke) is not drawn: the range is the motion's own, which its
+checks prove."""
 import math
 import os
 import shutil
@@ -37,13 +40,13 @@ import numpy as np
 from OCP.TopLoc import TopLoc_Location
 from PIL import Image, ImageFont
 
+from aicad import flexible
 from aicad.checks import RigidSweep
-from aicad.core.part import Port, export_target
 from aicad.errors import AicadError
-from aicad.mechanism import Mech
+from aicad.mechanism import Mech, motion_named
 from aicad.kernel.render import FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, check_args, view_direction
 from aicad.kernel.render_scene import BAD_ARGS_CODE, _scene
-from aicad.kernel.units import rel
+from aicad.kernel.units import rel, units
 from aicad.timing import timed
 from aicad.kernel.common import np_unit as _unit
 
@@ -78,55 +81,85 @@ class Animation:
 
 def _span(motion) -> tuple:
     """`(low, high, dim, unit)` of a motion's range: its one coordinate's (E2: read from its kind, `MotionKind.posed`:
-    a Slide's, a Swing's, a Linkage's or a Spin's, nested or not)."""
+    a Slide's, a Swing's, a Linkage's, a CamDrive's or a Spin's, nested or not), its values at the start and the end
+    of the frames: a tied motion's (W2) its root's ends mapped through its ties, the family animated by its root (a
+    negative ratio runs it high to low)."""
     kind = motion.kinematics() if hasattr(motion, "kinematics") else None
     if kind is not None and kind.posed and len(kind.coordinates()) == 1:
         c = kind.coordinates()[0]
-        return c.lo, c.hi, "length" if c.unit == "mm" else "angle", c.unit
-    raise AicadError(f"animate takes a Slide, a Swing or a Linkage, exported as a motion port; "
-                     f"{type(motion).__name__} has no range to move over", code=BAD_ARGS_CODE)
+        lo, hi = c.lo, c.hi
+        if kind.tie is not None:
+            mech = Mech(None, (kind,))  # its family: one free coordinate, its root's
+            [root] = mech.coordinates
+            lo, hi = (mech.values((x,))[0][0] for x in (root.lo, root.hi))
+        return lo, hi, "length" if c.unit == "mm" else "angle", c.unit
+    raise AicadError(f"animate takes a posed motion (a Slide, a Swing, a Linkage, a CamDrive or a Spin), exported as a "
+                     f"motion port; {type(motion).__name__} has no range to move over", code=BAD_ARGS_CODE)
 
 
-def motion_named(root_part, path: str):
-    """The motion a dotted path from the root names (`fold`, `x.travel`): a motion port's export."""
-    part, names = root_part, [p for p in path.split(".") if p]
-    if not names:
-        raise AicadError("animate names a motion port (fold, x.travel)", code=BAD_ARGS_CODE)
-    for i, name in enumerate(names):
-        last = i == len(names) - 1
-        port = part.ports.get(name) if hasattr(part, "ports") else None
-        if last:
-            if isinstance(port, Port) and port.kind == "motion":
-                return export_target(port)
-            have = sorted(n for n, p in getattr(part, "ports", {}).items() if p.kind == "motion")
-            raise AicadError(f"animate {path}: {part.path} has no motion port {name!r}"
-                             + (f"; it has {', '.join(have)}" if have else
-                                "; export one, self.port(\"fold\", linkage), in its build()"), code=BAD_ARGS_CODE)
-        child = getattr(part, "children", {}).get(name) if hasattr(part, "children") else None
-        if child is None:
-            raise AicadError(f"animate {path}: {part.path} has no child {name!r}", code=BAD_ARGS_CODE)
-        part = child
-
-
-def _frame_moves(built, motions, t: float, stub):
-    """`{path: world trsf}` of every unit the motions move at fraction `t` of their ranges: the mechanism's pose there
-    (`Mech.moves`: a linkage grounded on another's link carried by it)."""
+def _frame_moves(built, motions, t: float, stub) -> tuple:
+    """`(label, {path: world trsf})` of every unit the motions move at fraction `t` of their ranges: the mechanism's
+    pose there (`Mech.moves`: a linkage grounded on another's link carried by it) and its words."""
     from aicad.kernel.measure import _step_moves
 
-    kinds = {}  # one motion named twice is moved once (a cam drive timed to a linkage is the linkage's motion)
+    kinds = {}  # one motion named twice is moved once; a tied family moves along its root's coordinate (`Mech`)
     for m in motions:
         k = m.kinematics()
         kinds.setdefault(id(k.motion), k)
     mech = Mech(built.part, tuple(kinds.values()))
     moved = mech.moves(tuple(c.lo + t * (c.hi - c.lo) for c in mech.coordinates))
-    return _step_moves(built, stub, moved.moves)
+    return moved.label, _step_moves(built, stub, moved.moves)
 
 
-def _placed(built, bodies, moves) -> list:
-    """`bodies` with each one a frame moves placed there: its shape moved (`Moved`), the rest as built."""
+class _Held:
+    """The held bodies below `built` (`aicad.flexible.held`), re-solved at a frame's moves by their re-solvers, as a
+    sweep's band solver re-solves them (`sweep_bands._Bands`, a pose's: an open belt's length is not held), each where
+    the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built."""
+
+    def __init__(self, built):
+        from aicad.kernel.measure.sweep_bands import _Bands
+
+        self.labels: dict = {}
+        parts = tuple(b.part for b in units(built).values() if flexible.held(b.part))
+        self.decl = RigidSweep(name="animate", belts=parts, between=lambda t: (self.labels.get(t, ""), ()))
+        self.bands = _Bands(built, self.decl, hold=False)
+        self.holders = {name: {rel(built, h) for h in flexible.body(b).holders(self.bands, b)}
+                        for name, b in self.bands.belts.items()}
+
+    def shapes(self, moves: dict, label: str, t: float) -> dict:
+        """`{path: shape}` of each held body whose holders `moves` moves, re-solved there (in the world)."""
+        from aicad.kernel.measure.sweep_bands import _BandBroken
+
+        self.labels[t] = label
+        out = {}
+        for name, held in self.holders.items():
+            if not any(k == h or k.startswith(h + ".") or h.startswith(k + ".") for k in moves for h in held):
+                continue
+            try:
+                unit, trsf = self.bands.placed(name, moves, ("t", t))
+            except _BandBroken as broke:
+                raise AicadError(f"animate: {broke.message}", code=broke.code or BAD_ARGS_CODE) from None
+            out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
+        return out
+
+
+def frame_bodies(built, motions, t: float, bodies=None, held: "_Held | None" = None) -> list:
+    """The `(node, body)` of every body of `built` at fraction `t` of the motions' ranges (`_frame_moves`): each moved
+    unit's shape moved there, each held body its holders move re-solved there (`_Held`), the rest as built."""
+    held = _Held(built) if held is None else held
+    label, moves = _frame_moves(built, motions, t, held.decl)
+    return _placed(built, _bodies(built) if bodies is None else bodies, moves, held.shapes(moves, label, t))
+
+
+def _placed(built, bodies, moves, solved=None) -> list:
+    """`bodies` with each one a frame moves placed there: its shape moved (`Moved`), a held body re-solved there
+    its `solved` shape (`{path: shape}`), the rest as built."""
     out = []
     for node, body in bodies:
         key = rel(built, node.part)
+        if solved and key in solved:
+            out.append((node, SimpleNamespace(shape=solved[key])))
+            continue
         trsf = moves.get(key)
         while trsf is None and "." in key:  # a body below a moved unit moves with it
             key = key.rsplit(".", 1)[0]
@@ -362,7 +395,8 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
     if items and field is not None:
         raise AicadError("field and a motion don't combine: a rigid move solves no field; sweep the param that "
                          "poses it (--animate travel=-2.4mm:2.4mm) or give a camera alone", code=BAD_ARGS_CODE)
-    found = [motion_named(built.part, m) if isinstance(m, str) else m for m in items]
+    found = [motion_named(built.part, m, what="animate", code=BAD_ARGS_CODE) if isinstance(m, str) else m
+             for m in items]
     spans = []
     for m, f in zip(items, found):
         lo, hi, _, unit = _span(f)
@@ -370,7 +404,6 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
     bodies = _bodies(built)
     if not bodies:
         raise AicadError(f"{built.part.path}: nothing to animate: no part in it has a body", code="needs-body")
-    stub = RigidSweep(name="animate")
     roots = [built]
     if sweep is not None:
         pname, unit, made = sweep
@@ -381,7 +414,8 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
         captions = [f"{pname} {made[k][0]:.2f}{unit}" for k in order]
         spans = [(pname, made[0][0], made[-1][0], unit)]
     elif found:
-        poses = [_placed(built, bodies, _frame_moves(built, found, k / (frames - 1), stub)) for k in range(frames)]
+        held = _Held(built)
+        poses = [frame_bodies(built, found, k / (frames - 1), bodies, held) for k in range(frames)]
         order = list(range(frames)) + list(range(frames - 2, 0, -1))  # out and back: the ends are not shown twice
         captions = [", ".join(f"{m} {a + k / (frames - 1) * (b - a):.1f}{u}" for m, a, b, u in spans) for k in order]
     else:  # a camera path round the build as built: one pose, `frames` camera stops each way

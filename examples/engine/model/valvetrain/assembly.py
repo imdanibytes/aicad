@@ -1,12 +1,15 @@
-"""The valvetrain's sub-assemblies. Its camshafts are the engine's own children and its follower trains the head's
-(`model/head/assembly.py`, each stood on its lobe at the crank's angle); the engine's `mech.CamDrive`s turn the shafts
-and lift the trains at that depth (`parts/engine.py`); what stands still round them is `ValveSprings`.
+"""The valvetrain's sub-assemblies. Its camshafts are the engine's own children and its follower trains and springs
+the head's (`model/head/assembly.py`, each train stood on its lobe at the crank's angle, each spring a
+`mech.SpringBetween` from its pocket floor to its retainer); the engine's `mech.CamDrive`s turn the shafts and lift
+the trains at that depth, the springs re-solved with them (`parts/engine.py`); what stands still round them is
+`StemSeals`.
 
 - `ValveSet` (`IntakeValveSet`, `ExhaustValveSet`): one valve's follower train, all that the cam lifts: the bucket
   (its shim in its crown), the valve, the retainer and its two collets. In the drive's follower axes: its origin on
   the bucket's face where the base circle meets it, its own +z up the valve's axis toward the cam. Each collet rests
   on the valve's stem (`relate(..., "rests")`), settled in from its own side: the build order lifts it off radially.
-- `ValveSprings`: the sixteen springs and stem seals, each on its valve's axis in the head (the engine's axes)."""
+  Its ports: `face` (the bucket's) and `spring` (the retainer's flange's underside: its spring's top).
+- `StemSeals`: the sixteen stem seals, each on its valve's guide in the head (the engine's axes)."""
 from aicad import Assembly, deg, mm, relate
 from model.dims import valve_line, valve_point, valves
 from model.valvetrain.bucket import Bucket
@@ -16,7 +19,6 @@ from model.valvetrain.exhaust_valve import ExhaustValve
 from model.valvetrain.intake_valve import IntakeValve
 from model.valvetrain.retainer import Retainer
 from model.valvetrain.stem_seal import StemSeal
-from model.valvetrain.valve_spring import ValveSpring
 
 
 class ValveSet(Assembly):
@@ -33,6 +35,7 @@ class ValveSet(Assembly):
         for collet, along in zip(self.collets, ("-y", "+y")):
             relate(collet, self.valve, "rests", along=along)
         self.port("face", self.bucket.face)
+        self.port("spring", self.retainer.spring)
 
 
 class IntakeValveSet(ValveSet):
@@ -43,9 +46,8 @@ class ExhaustValveSet(ValveSet):
     valve_class = ExhaustValve
 
 
-class ValveSprings(Assembly):
+class StemSeals(Assembly):
     def build(self):
-        self.intake_springs, self.exhaust_springs = _row(ValveSpring, 0.0)
         self.intake_seals, self.exhaust_seals = _row(StemSeal, GUIDE_PROUD)
 
 

@@ -95,6 +95,10 @@ class CheckResult:
     # check levels: the form it was measured at (`"fast"`, `"medium"`, `"heavy"`: a heavier form's result replayed
     # for a lighter run says its own), None for a card rule or a result made by hand
     level: str | None = field(default=None, compare=False)
+    # W2 (#66.2): a passing sweep's closest pair, `(a, b, distance, at)`: the two parts' full paths, their least
+    # distance (a Quantity, mm) and the pose it was read at (a sweep step's label, `"fold at 86.6deg"`); a pair allowed
+    # into each other (`turns(allow=)`: a cutter and its spoilboard) is left out; None for any other result. `aicad build` prints a line per passing sweep from it (`diagnostics.closest_lines`)
+    closest: tuple | None = None
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -125,6 +129,9 @@ class CheckResult:
             out["inputs"] = [i.to_dict() for i in self.inputs]
         if self.level is not None:  # check levels: the form it was measured at
             out["level"] = self.level
+        if self.closest is not None:  # W2 (#66.2): a passing sweep's closest pair
+            a, b, distance, at = self.closest
+            out["closest"] = {"a": a, "b": b, "distance": _plain(distance), "at": at}
         return out
 
 
@@ -620,6 +627,17 @@ class RigidSweep(Declaration):
     # The kernel bounds each pair by its own units' rates (w·its reach + s, summed); a mixed line adds an entry
     # `(held units, 0, 0)` for the units the other coordinates hold still along it
     planar: tuple | None = None
+    # one motion state (W2 spec §2.3): a tied family's line whose bodies do not all turn in one plane (a cam square to
+    # the crank, a slide tied to a turn), `((units, axis, w, s, before), ...)`, one entry per body: its units turn at
+    # most w (rad over the line) about `axis` (a port, as `swing`'s about, or `(origin, normal, frame)`, as `planar`'s;
+    # None where w is 0) and their axis point moves at most s (mm); `before` each unit's fixed motion inside the line
+    # (or None), its reach read where that puts it. The kernel bounds each unit by w x its box's farthest corner from
+    # its own axis + s (`kernel.measure.sweep._turning_stroke`) and each pair by its two units' (`_pair_scale`); the
+    # units the other coordinates hold still are an entry of w = s = 0
+    turning: tuple | None = None
+    # one motion state: the ties of the family the line moves (`Mech.ties_text`: "with intake cams at 0.5x + -20deg"),
+    # named once at the end of its pass; "" for a motion with none
+    tied: str = ""
     # the indices into `pairs` of pairs that bear on each other by design at one pose (`mech.Linkage(rides=)`: a stop
     # and the rail it bears on): each is swept as any pair but where it touches in the run of samples at an end of the
     # range (its bearing pose), and the interval next to that run, which no bisection reads

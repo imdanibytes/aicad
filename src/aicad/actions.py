@@ -23,7 +23,7 @@ flat)`:
 |---|---|---|
 | `build` | `checks?` (L1: the text lists the passing checks too), `only?`, `skip?` (check-name prefixes: a partial build), `on?` (part paths: their checks and their parts' below, partial too), `level?` (`fast`, `medium`, `heavy`: check levels), `fail_fast?` | none: the reply is the build |
 | `inspect` | `path?`, `checks?`, `depth?`, `kinds?` (M6c: the levels of parts below, what each lists) | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}`; a part's carries `depth`/`kinds` when given, and when its text pages its node's parts gain `collapsed` (the range they print as) and `below` (leaf parts) |
-| `measure` | `expr` (a string, or a list of them: M2d Task 8), `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
+| `measure` | `expr` (a string, or a list of them: M2d Task 8) or `clearances` (a motion port, W2), `all?`, `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}`; `{"clearances": {...}}` (`kernel.measure.clearances`) |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `animate?`, `frames?` (the folding chair), `format?`, `camera?`, `field?` (viewing round two), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]`; `field` puts its range, peak and note in each view's `legend`; `animate` (or `camera` alone) returns `{"animations": [{"view", "width", "height", "frames", "format", "data", "png", "camera", "motions": [{"motion", "low", "high", "unit"}]}]}` instead (`data` the file's bytes, base64) |
 | `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `wiring?` (true: the wiring diagram instead, W5: `drawings/wiring.pdf`, `.svg`, `.png`, `wiring-2.svg` for sheet 2), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes", "diagnostics", "png"?}]}` (`removed`: the stale files of formats not written now) (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`, the wiring diagram's `"id": "WIR"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
@@ -156,6 +156,9 @@ def validate(name: str, action: "ActionSpec", request: dict) -> dict:
         elif field in fields and not param.check(value):
             raise WorkerError(f"{field} {param.expect}")
         out[field] = value if value is not None else param.default
+    refused = action.refuse(out) if action.refuse is not None else None
+    if refused:
+        raise WorkerError(f"{name} {refused}")
     return out
 
 
@@ -196,6 +199,8 @@ class ActionSpec(NamedTuple):
     params: dict
     needs_build: bool
     flat: bool = False  # the output is the reply itself (`ping`), not its `action`
+    # the params together, filled in: what is wrong with them (after the action's name), or None (`validate`)
+    refuse: Callable | None = None
 
 
 LEVEL_NEEDS_CHECKS = ("{name}: --level (level=) is the level the checks run at, and this {name} runs none: give "
@@ -424,10 +429,18 @@ def _measure(result, params) -> dict:
     """One expression: its reply (`{"expr", "value", "location"?}` or
     `{"expr", "error"}`). A list (friction 41): `{"results":
     [reply, ...]}`, one per expression in order, all from the one build; a
-    bad expression is its own reply's error and the others still measure."""
-    from aicad.kernel.measure_expr import measure
+    bad expression is its own reply's error and the others still measure. `clearances` (in place of `expr`, W2
+    #63.3): `{"clearances": {"motion", "check", "clear", "pairs": [{"a", "b", "distance", "flag"?}], "of", "more"?:
+    {"count", "at_least"}}}`, the nearest 20 pairs the motion's sweep would check at the build pose (all with
+    `all`), `aicad.kernel.measure.clearances`."""
+    from aicad.kernel.measure_expr import clearances, measure
 
-    expr = params["expr"]
+    expr, motion = params["expr"], params.get("clearances")
+    if motion is not None:  # W2 (#63.3): every pair the motion's sweep would check, at the build pose
+        if result.built is None:
+            raise AicadError("the build failed, so nothing was evaluated to measure; fix its errors first",
+                             code="not-measurable")
+        return {"clearances": _plain(clearances(result.built, motion, every=params["all"]))}
     if isinstance(expr, list):
         return {"results": [measure(result, e) for e in expr]}
     return measure(result, expr)
@@ -1119,8 +1132,16 @@ ACTIONS: dict[str, ActionSpec] = {
         "kinds": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(k in INSPECT_KINDS for k in v)),
                        "must be a non-empty list of part, feature, port, param, or null")}, needs_build=True),
     "measure": ActionSpec(_measure, {**BUILD_PARAMS, "expr": Param(
-        lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
-        "string", required=True), "checks": CHECKS, "level": READ_LEVEL}, needs_build=True),  # or a non-empty list of strings
+        _optional(lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v))),
+        "must be a string, a non-empty list of strings or null"),
+        # W2 (#63.3): a motion port's path (several comma-separated) whose sweep's pairs are listed, in place of expr
+        "clearances": Param(_optional(lambda v: _string(v) and bool(v.strip())),
+                            "must be a motion port's path (cycle, x.travel), several comma-separated, or null"),
+        "all": BOOL, "checks": CHECKS, "level": READ_LEVEL}, needs_build=True, refuse=lambda p: (
+            "needs an 'expr' string (or 'clearances', a motion port's path)" if p["expr"] is None and
+            p["clearances"] is None else "takes an 'expr' or 'clearances', not both" if p["expr"] is not None and
+            p["clearances"] is not None else "takes 'all' with 'clearances' only" if p["all"] and
+            p["clearances"] is None else None)),
     "query": ActionSpec(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
         "view": Param(_string, "must be a view name", default="iso"), "size": SIZE, "checks": CHECKS,

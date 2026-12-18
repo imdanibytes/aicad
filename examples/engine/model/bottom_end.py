@@ -74,7 +74,7 @@ def bottom_end_checks(engine):
         for i in (0, 3):  # 1 and 4 at TDC at crank 0 (and 360)
             yield gap(engine.cylinders[i].crown, block.deck, at_least=(CROWN_DROP - 0.05) * mm,
                       at_most=(CROWN_DROP + 0.05) * mm, name=f"piston {i + 1}'s crown at TDC under the deck")
-    # --- motion: the four strokes are swept with the cam drives timed to the crank, one sweep (model/top_end.py) ---
+    # --- motion: the four strokes are swept with the cam drives tied to the crank, one sweep (model/top_end.py) ---
     yield mech.fits_ok(engine)  # the floating pins in the rods' small ends (h5 in F7)
     # --- bearings ----------------------------------------------------------------------------------------------
     # each journal's and bore's class and grades read from the parts (h4 and H4 in three grades), the shells' wall

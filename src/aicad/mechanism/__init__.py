@@ -18,6 +18,12 @@ every body at those values), `rates()`, `touching()`, and `sweep(...)`, the kern
 carries), and a pose moves each unit by the innermost motion first, then each that carries it (`where`, `moves`).
 `poses(lines=4)` samples each coordinate's line on a grid of the others' values, as a mixed `turns_ok` sweeps them.
 
+**Ties** (W2, `mech.tie`): a motion tied to another moves with it, `ratio * driver + phase`. A mechanism closes over
+ties (every motion tied to a given one, up to its root and down every tie, joins `kinds` once), and its `coordinates`
+are the free ones only, each root's: `values(q)` gives every kind its own value at free values `q` (a tie of a tie
+composed), and `moves`, `poses`, `label` (the free coordinates named; `ties_text` the tied) read through it.
+`free_of(i)` and `family(f)` say which free coordinate moves a kind, and which kinds move along one.
+
 The spec's `Mechanism` and `Pose` are `Mech` and `Posed` here: `flex.Mechanism` (a compliant mechanism) and
 `aicad.Pose` (a placement) hold those names, and a public class name names one class (`tests/architecture`).
 
@@ -28,6 +34,7 @@ from functools import cached_property
 from typing import Protocol, runtime_checkable
 
 from aicad.core.motions import Composed, Moved, combine
+from aicad.core.part import Port, export_target
 from aicad.errors import AicadError
 
 
@@ -39,6 +46,20 @@ def _composed(motions):
     """Motions in order as one: each `Composed` flattened, one alone as itself."""
     flat = tuple(x for m in motions for x in (m.motions if isinstance(m, Composed) else (m,)))
     return flat[0] if len(flat) == 1 else Composed(flat)
+
+
+def _closed(kinds) -> tuple:
+    """`kinds`, then every motion tied to one of them (W2 spec §2.2): up to its root (`.tie`) and down every `.ties`,
+    each once by identity of its motion, in the order found."""
+    out, seen, k = list(kinds), {id(k.motion) for k in kinds}, 0
+    while k < len(out):
+        t = out[k].tie
+        for m in ((t.driver,) if t is not None else ()) + tuple(x.driven for x in out[k].ties):
+            if id(m) not in seen:
+                seen.add(id(m))
+                out.append(m.kinematics())
+        k += 1
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -116,6 +137,10 @@ class MotionKind(Protocol):
     posed: bool  # its `moves` at any coordinate values are its bodies' rigid poses, read with no kernel solve (E2)
 
     def kinematics(self) -> "MotionKind": ...
+    @property
+    def tie(self): ...  # W2: the tie its motion follows (`mech.tie`), else None
+    @property
+    def ties(self) -> tuple: ...  # W2: the ties its motion drives
     def coordinates(self) -> tuple: ...
     def bodies(self) -> tuple: ...
     def moves(self, values: tuple) -> Moved: ...
@@ -140,28 +165,91 @@ class Mech:
 
     def __init__(self, assembly, motions, *, source=None):
         self.assembly, self.source = assembly, source
-        self.kinds = tuple(m.kinematics() for m in motions)
+        given = tuple(m.kinematics() for m in motions)
+        self.given = len(given)  # the kinds named (`kinds[:given]`); the rest joined through their ties
+        self.kinds = _closed(given)
 
     def __repr__(self) -> str:
         return f"Mech({', '.join(type(k.motion).__name__ for k in self.kinds)})"
 
     @cached_property
-    def _offsets(self) -> tuple:
-        out, n = [], 0
-        for k in self.kinds:
-            out.append(n)
-            n += len(k.coordinates())
+    def _map(self) -> tuple:
+        """Per kind, per coordinate of its own, `(f, ratio, phase)`: its value is `ratio * q[f] + phase` at free values
+        `q` (W2 spec §2.2); an untied kind's own coordinates are free, `(f, None, None)`, each read as it is. A tie
+        of a tie composes (`ratio * (r * q + p) + phase`)."""
+        out, n = [None] * len(self.kinds), 0
+        index = {}
+        for i, k in enumerate(self.kinds):
+            index.setdefault(id(k.motion), i)
+
+        def of(i):
+            if out[i] is not None:
+                return out[i]
+            k = self.kinds[i]
+            t = k.tie
+            if t is None:
+                return None
+            (f, r, p), = of(index[id(t.driver)])
+            r, p = (1.0, 0.0) if r is None else (r, p)
+            out[i] = ((f, r * t.ratio, p * t.ratio + t.phase),)
+            return out[i]
+
+        for i, k in enumerate(self.kinds):  # the free ones first, numbered in the kinds' order
+            if k.tie is None:
+                out[i] = tuple((n + j, None, None) for j in range(len(k.coordinates())))
+                n += len(out[i])
+        for i in range(len(self.kinds)):
+            of(i)
         return tuple(out)
 
     @cached_property
     def coordinates(self) -> tuple:
-        return tuple(c for k in self.kinds for c in k.coordinates())
+        """The free coordinates: each untied kind's own (a tied kind's moves along its root's, W2 spec §2.2)."""
+        return tuple(c for k in self.kinds if k.tie is None for c in k.coordinates())
+
+    @cached_property
+    def tied(self) -> tuple:
+        """The ties among the kinds (each tied kind's, in the kinds' order): () for a mechanism of free motions."""
+        return tuple(t for k in self.kinds for t in (k.tie,) if t is not None)
+
+    def ties_text(self) -> str:
+        """`with intake cams at 0.5x + -20deg`: the tied motions as they follow their drivers ('' when none)."""
+        return "with " + ", ".join(t.text() for t in self.tied) if self.tied else ""
+
+    def free_of(self, i: int) -> int | None:
+        """The free coordinate kind `i` moves along (its own, or its root's through its ties); None for a kind with no
+        coordinate (a follower, solved by the kernel)."""
+        got = self._map[i]
+        return got[0][0] if got else None
+
+    def root_of(self, f: int) -> int:
+        """The kind whose own coordinate is free coordinate `f` (the root of its family)."""
+        return next(i for i, got in enumerate(self._map) if any(g[0] == f and g[1] is None for g in got))
+
+    def ratio(self, i: int) -> float:
+        """Kind `i`'s own coordinate per unit of the free coordinate it moves along (its ties' ratios composed; 1 for
+        a free one): how much faster than the free coordinate its bodies' rates run."""
+        got = self._map[i]
+        return 1.0 if not got or got[0][1] is None else got[0][1]
+
+    def family(self, f: int) -> tuple:
+        """The kind indices moved along free coordinate `f`: its own kind and every kind tied down from it."""
+        return tuple(i for i, got in enumerate(self._map) if any(g[0] == f for g in got))
+
+    def values(self, q) -> tuple:
+        """Each kind's own coordinate values at free values `q` (a tuple per kind: () for a kind with none)."""
+        q = tuple(q)
+        if len(q) != len(self.coordinates):
+            raise MechanismError(f"moves: expected {len(self.coordinates)} coordinate values "
+                                 f"({', '.join(c.name for c in self.coordinates)}), got {len(q)}")
+        return tuple(tuple(q[f] if r is None else r * q[f] + p for f, r, p in got) for got in self._map)
 
     @cached_property
     def bodies(self) -> tuple:
         """Every kind's bodies, their coordinates indexed in the mechanism's."""
-        return tuple(b if b.coordinate is None else replace(b, coordinate=b.coordinate + off)
-                     for k, off in zip(self.kinds, self._offsets) for b in k.bodies())
+        return tuple(b if b.coordinate is None else replace(b, coordinate=got[b.coordinate][0],
+                                                           dependent=b.dependent or got[b.coordinate][1] is not None)
+                     for k, got in zip(self.kinds, self._map) for b in k.bodies())
 
     @cached_property
     def touching(self) -> tuple:
@@ -181,16 +269,17 @@ class Mech:
 
     @property
     def built(self) -> tuple:
-        """The coordinates where the assembly is built."""
+        """The free coordinates where the assembly is built (a tied kind's own is its tie's of its root's)."""
         return tuple(c.at for c in self.coordinates)
 
     def _values(self, q) -> list:
-        q = tuple(q)
-        if len(q) != len(self.coordinates):
-            raise MechanismError(f"moves: expected {len(self.coordinates)} coordinate values "
-                                 f"({', '.join(c.name for c in self.coordinates)}), got {len(q)}")
-        return [(k, q[off:off + len(k.coordinates())]) for k, off in zip(self.kinds, self._offsets)
-                if k.coordinates()]  # a kind with none (a follower) is solved by the kernel
+        """`[(kind, its own values)]` at free values `q`, for each kind with a coordinate (a kind with none, a
+        follower, is solved by the kernel)."""
+        return [(k, v) for k, v in zip(self.kinds, self.values(q)) if v]
+
+    def _free(self, kind) -> bool:
+        """Whether `kind` (one of `kinds`) names a free coordinate: untied, with one."""
+        return kind.tie is None and bool(kind.coordinates())
 
     @cached_property
     def parents(self) -> tuple:
@@ -267,8 +356,7 @@ class Mech:
     def _bodies_at(self, q) -> list:
         """Per kind, `{id(leaf): motion}` of its own moves at `q` (a sub-assembly's motion on each of its leaves, a
         leaf's own first), or None for a kind with no coordinate."""
-        values = dict((id(k), v) for k, v in self._values(q))
-        return [self._own(k, values[id(k)]) if id(k) in values else None for k in self.kinds]
+        return [self._own(k, v) if v else None for k, v in zip(self.kinds, self.values(q))]
 
     def _own(self, k, values) -> dict:
         """`{id(leaf): motion}`: kind `k`'s own moves at its coordinate `values`."""
@@ -373,10 +461,11 @@ class Mech:
         kind that moves it, nested levels as `combine` composes them), labelled each in turn. When a kind rides on
         another's body (`parents`), each unit's motions compose from the innermost out (`_chains`): the outer moves
         the inner rigidly, the inner turns within it."""
-        parts = [k.moves(v) for k, v in self._values(q)]
+        values = self._values(q)
+        parts = [k.moves(v) for k, v in values]
         if len(parts) == 1:
             return parts[0]
-        label = ", ".join(p.label for p in parts)
+        label = ", ".join(p.label for (k, _), p in zip(values, parts) if self._free(k))  # the free coordinates
         if not any(p is not None for p in self.parents):
             joined = combine(parts)
             return Moved(label, joined.moves, joined.motions)
@@ -393,20 +482,22 @@ class Mech:
                 out[key] = _composed(m for _, m in chain[:kinds.index(i)])
         return out
 
-    def values(self, i: int, lines: int) -> tuple:
-        """Coordinate `i`'s values on a grid of `lines` intervals over its range, both ends, and where it is built."""
+    def grid_values(self, i: int, lines: int) -> tuple:
+        """Free coordinate `i`'s values on a grid of `lines` intervals over its range, both ends, and where it is
+        built."""
         c = self.coordinates[i]
         return tuple(sorted({*(c.lo + k / lines * (c.hi - c.lo) for k in range(lines + 1)), c.at}))
 
     def label(self, q) -> str:
-        return ", ".join(k.label(v) for k, v in self._values(q))
+        """Where the free coordinates are at `q` (the tied ones follow: `ties_text`)."""
+        return ", ".join(k.label(v) for k, v in self._values(q) if self._free(k))
 
     def lines(self, along: int, lines=None, among=None) -> tuple:
-        """The fixed values of the other coordinates for each line along coordinate `along`: each of `among` (indices,
-        default all) on its grid of `lines` intervals (`values`), the rest where they are built; `lines` None: all
-        where they are built (one line)."""
+        """The fixed values of the other free coordinates for each line along free coordinate `along`: each of `among`
+        (indices, default all) on its grid of `lines` intervals (`grid_values`), the rest where they are built;
+        `lines` None: all where they are built (one line)."""
         among = range(len(self.coordinates)) if among is None else among
-        grids = [(self.values(j, lines) if lines is not None and j in among and j != along else (c.at,))
+        grids = [(self.grid_values(j, lines) if lines is not None and j in among and j != along else (c.at,))
                  for j, c in enumerate(self.coordinates)]
         out = [()]
         for j, grid in enumerate(grids):
@@ -415,8 +506,8 @@ class Mech:
 
     def poses(self, over=None, steps=None, lines=None) -> tuple:
         """The sampler (spec §2.2): one coordinate's samples (`Coordinate.samples`: both ends of a range); several:
-        each coordinate's line in turn, the others where they are built, or (`lines`: a number of intervals) on a
-        grid of the others' values (`values`: both ends, `lines` intervals, and where each is built). `over` (one
+        each free coordinate's line in turn, the others where they are built, or (`lines`: a number of intervals) on
+        a grid of the others' values (`grid_values`: both ends, `lines` intervals, and where each is built). `over` (one
         coordinate only): from where it is built, that far."""
         cs = self.coordinates
         if over is not None and len(cs) != 1:
@@ -431,11 +522,12 @@ class Mech:
         return tuple(out)
 
     def sweep(self, *, steps=None, over=None, also=None, allow=None, name=None):
-        """The kernel's declaration for `mech.turns_ok`: the first kind's own sweep, the others (a list's other
-        slides, a swing's followers) given with it."""
+        """The kernel's declaration for `mech.turns_ok`: the first kind's own sweep, the others named (a list's other
+        slides, a swing's followers) given with it; a kind tied to others sweeps its whole family (each kind's
+        `sweep` reads its ties: W2 spec §2.3)."""
         if not self.kinds:
             raise MechanismError("sweep: a mechanism of no motions")
-        first, *others = self.kinds
+        first, *others = self.kinds[:self.given]
         return first.sweep(self.assembly, others=tuple(others), steps=steps, over=over, also=also, allow=allow,
                            name=name, source=self.source)
 
@@ -459,3 +551,25 @@ def together(moveds) -> Moved:
     own = [mech._by_leaf(k, moved) for k, moved in zip(mech.kinds, moveds)]
     moves = tuple((u, _composed(m for _, m in chain)) for u, chain in mech._chains(None, own).values())
     return Moved(listed.label, moves, listed.motions)
+
+
+def motion_named(root_part, path: str, *, what: str, code: str):
+    """The motion a dotted path from the root names (`fold`, `x.travel`): a motion port's export (`render --animate`,
+    `measure --clearances`). `what` the request a refusal names (`animate`, `clearances`), with `code`."""
+    part, names = root_part, [p for p in path.split(".") if p]
+    if not names:
+        raise AicadError(f"{what} names a motion port (fold, x.travel)", code=code)
+    for i, name in enumerate(names):
+        last = i == len(names) - 1
+        port = part.ports.get(name) if hasattr(part, "ports") else None
+        if last:
+            if isinstance(port, Port) and port.kind == "motion":
+                return export_target(port)
+            have = sorted(n for n, p in getattr(part, "ports", {}).items() if p.kind == "motion")
+            raise AicadError(f"{what} {path}: {part.path} has no motion port {name!r}"
+                             + (f"; it has {', '.join(have)}" if have else
+                                "; export one, self.port(\"fold\", linkage), in its build()"), code=code)
+        child = getattr(part, "children", {}).get(name) if hasattr(part, "children") else None
+        if child is None:
+            raise AicadError(f"{what} {path}: {part.path} has no child {name!r}", code=code)
+        part = child

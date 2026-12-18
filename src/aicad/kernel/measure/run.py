@@ -978,7 +978,14 @@ def run_rigid_sweep(node: Built, decl: RigidSweep, call: MeasureCall) -> CheckRe
         from aicad.kits.mech.kernel.trips_measured import sweep_pressed
 
         return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
-    return _allow_note(_rigid_sweep(node, decl, form=call.level), decl.allow)
+    return _tied_note(_allow_note(_rigid_sweep(node, decl, form=call.level), decl.allow), decl.tied)
+
+
+def _tied_note(result: CheckResult, tied: str) -> CheckResult:
+    """A passing sweep of a tied family (W2) names its ties once: "; with intake cams at 0.5x + -20deg"."""
+    if not tied or not result.passed:
+        return result
+    return dataclasses.replace(result, message=f"{result.message}; {tied}")
 
 
 def run_swept(node: Built, decl: Swept, call: MeasureCall) -> CheckResult:

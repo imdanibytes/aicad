@@ -574,6 +574,32 @@ def _error_count(codes: list[str]) -> str | None:
     return f"{_count(len(codes), 'error')} ({codes[0]}{rest})"
 
 
+CLOSEST_LINES = 10  # W2 (#66.2): the passing sweeps' closest pairs a build prints, the nearest first
+
+
+def closest_lines(checks, limit: int = CLOSEST_LINES) -> list[str]:
+    """A line per passing sweep (W2, #66.2: `CheckResult.closest`), its closest pair and where:
+    `turns(cycle): closest pistons[2].piston and head.gasket, 0.83mm at cycle at 180deg`, the pair's paths relative
+    to the checking part (` (on engine.head)` after the name when that is not the root), sorted by distance, the
+    first `limit` (then `... and 3 more passing sweeps`)."""
+    near = sorted((c for c in checks if c.passed and c.closest is not None), key=lambda c: c.closest[2].value)
+    out = []
+    for c in near[:limit]:
+        a, b, distance, at = c.closest
+        on = f" (on {c.path})" if "." in c.path else ""
+        out.append(f"{c.name}{on}: closest {_under(a, c.path)} and {_under(b, c.path)}, {_text(distance)} at {at}")
+    if len(near) > limit:
+        more = len(near) - limit
+        out.append(f"... and {more} more passing sweep{'' if more == 1 else 's'} (aicad build --json: each check's "
+                   f"closest)")
+    return out
+
+
+def _under(path: str, owner: str) -> str:
+    """`path` relative to `owner` when below it, else whole."""
+    return path[len(owner) + 1:] if path.startswith(owner + ".") else path
+
+
 def _check_message(check) -> str:
     """A failed check's message as its text-form row shows it: a `follows-rule` check's (M2e) leaves out the rule
     sentence its name already ends with, `measured 129mm, expected <= 115mm (<source>)`; a `no_interference`
@@ -856,7 +882,8 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
     passed`). A build that ran its checks says the level they passed at (check levels: `18 checks passed at fast`).
     A build over a minute (its `slowest`) then names its slowest check groups and the prefix to skip,
     `slowest: turns 120s, cables_ok 25s: aicad build --skip turns to iterate`. Then, when a heavier level would still
-    check something, what (`above_text`: current, out of date, never run) and the command that runs it. Then one row
+    check something, what (`above_text`: current, out of date, never run) and the command that runs it. Then, but
+    with `brief`, a line per passing sweep naming its closest pair (`closest_lines`, W2). Then one row
     per item: errors, failed checks (each followed, indented four spaces, by
     `measured X; required Y` where its message does not already say them, and an engineering check's inputs, G2b),
     passing checks with `passed` only (`--checks`, MCP `checks="all"`; an engineering check's inputs under its row),
@@ -954,5 +981,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
                        result.target, result.overrides)
     if above:
         lines.append(above)
+    if checked and not brief:  # W2 (#66.2): each passing sweep's closest pair
+        lines += closest_lines(passing)
     lines += rows
     return "\n".join(lines)

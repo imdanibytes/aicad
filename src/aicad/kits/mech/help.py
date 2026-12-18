@@ -142,7 +142,8 @@ _LINES = (
     "LIFT.stress(L), LIFT.hook_bending(L), LIFT.hook_torsion(L), LIFT.longest",
     "  self.spring = mech.ExtensionSpring(LIFT, self.base.hook, self.arm.hook, pin=4*mm)   hooked between two frame "
     "ports (n: the pin's axis; pin= the pins' diameter, under L_H - d, the ports at their centres); "
-    "mech.SpringBetween(SPRING, a, b, axis_guided=True) a CompressionSpring seated between two (no pin=). The kernel "
+    "mech.SpringBetween(SPRING, a, b, axis_guided=True) a CompressionSpring seated between two (no pin=), drawn as "
+    "the tube its coils fill (a stem or its rod stands inside it). The kernel "
     "draws it between its ports and turns_ok re-solves it at every pose (it stretches, never rides one arm rigidly), "
     "its coil swept against everything, its loops against all but their pins' parts (the overlap lint alike)",
     "  yield mech.springs_ok(self, [self.lower, self.upper], steps=8)   every spring at every pose (each motion's "
@@ -318,6 +319,22 @@ _LINES = (
     "    reach(..., at=[lower.to(30*deg), upper.to(-20*deg)])   positions together, in any order: the upper turned on "
     "the elbow block, then carried by the lower",
     "    aicad render --animate shoulder,elbow   motion ports moved together, the nested one carried",
+    "",
+    "Ties: one motion's coordinate a function of another's (W2, aicad help mech.tie)",
+    "  mech.tie(driven, to=driver, ratio=1.0, phase=0)   driven = ratio x driver + phase (phase in the driven unit, "
+    "deg or mm; a ratio is given across units: mech.tie(feed, to=screw_turn, ratio=5 / 360), mm per deg)",
+    "  ties a Slide, a Swing, a Linkage or a CamDrive, either end; a Spin, a Train, a gear pair or a Follower keeps "
+    "its own proof and is refused",
+    "  recorded as driver.ties and driven.tie; the driven motion is built where the tie puts it (its at= left out) "
+    "and runs the driver's range mapped (a Slide within its own rails)",
+    "  mech.Swing(part, about=, range=None)   a part turned at a ratio (an oil pump's outer rotor at 8/9 of the "
+    "crank): its range is its tie's; untied it is refused where it is first used",
+    "  every reader moves the family on one free coordinate: aicad.mechanism.Mech's coordinates are the free ones, "
+    "and driver.to(x) moves every motion tied to it",
+    "  refused (bad-tie): a motion tied twice, to itself or round a loop; after a check read either motion; after "
+    "a linkage's or cam drive's place() at another build pose; a Swing or Slide with its own range and no at= (its "
+    "part stands at the low end) that the tie builds elsewhere; a Linkage that does not assemble over the mapped range",
+    "  turns_ok(self, [swing, follower]) of a tied swing sweeps its family with the follower solved on it",
     "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
@@ -679,22 +696,24 @@ _CAMS = (
     "  The motion, in build():",
     "  self.cams = mech.CamDrive(self.camshaft, [mech.CamFollower(self.valves[i], i, along=\"-z\", lash=0.2*mm,",
     "                            face=30*mm, spring=SPRING, installed=37*mm, rides=[self.head]) for i in ...],",
-    "                            axis=\"+x\", origin=(0, 0, 80), by=self.cycle, ratio=0.5, timing=-20*deg)",
+    "                            axis=\"+x\", origin=(0, 0, 80))",
+    "  mech.tie(self.cams, to=self.cycle, ratio=0.5, phase=-20*deg)   timed to the crank: θ = 0.5 x crank - 20",
     "  self.cams.place()                                   the shaft turned, each follower at its lift",
     "    a follower's own origin where it meets the base circle, its own +z toward the cam; lift(θ - phase) on the",
-    "    first follower's line, θ = ratio x drive + timing; by= a mech.Linkage: its drive's angle and range",
-    "    (range=, at= otherwise: the cam's own turn). cams.lift(i, a), travel(i, a), cam_turn(a), to(a*deg).",
+    "    first follower's line, θ the shaft's own turn (range=, default 0 to 360deg, at=; tied: the crank's mapped).",
+    "    cams.lift(i, θ), travel(i, θ), lobe_angle(i, θ), to(θ*deg); at a crank angle c: θ = cams.tie.value(c).",
     "",
     "  In checks():",
-    "  yield mech.turns_ok(self, self.cycle)               pistons and every drive timed to the crank swept",
-    "    together (one coordinate, each cam at its own ratio and timing); [cycle, intake, exhaust] is the same",
+    "  yield mech.turns_ok(self, self.cycle)               pistons and every drive tied to the crank swept",
+    "    together (one coordinate, each cam at its tie's ratio and phase); [cycle, intake, exhaust] or intake alone",
+    "    is the same sweep; a cam's axis need not lie along the crank's",
     "  yield from self.cams.checks(speed=6500*rpm, margin=1.2, allowable=1200*MPa, bind=0.5*mm, edge=1*mm)",
-    "    follower acceleration  the peaks at the drive's speed (max_accel= a limit)",
+    "    follower acceleration  the peaks at the crank's speed through the tie (untied: the cam's own)",
     "    no float               the spring at every lift >= margin x the train's mass x its deceleration",
     "    coil bind              installed - (lift - lash) >= the spring's solid length + bind",
     "    contact stress         Hertz line contact at the nose and on the flanks, at rest and at speed",
     "    follower face          max |p'| within the flat face's radius less edge (a roller: its pressure angle)",
-    "  self.port(\"cycle\", self.cycle); aicad render --animate cycle   the crank and every drive timed to it",
+    "  self.port(\"cycle\", self.cycle); aicad render --animate cycle   the crank and every drive tied to it",
 )
 
 

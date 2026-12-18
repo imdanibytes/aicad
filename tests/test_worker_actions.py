@@ -293,8 +293,13 @@ def test_the_test_action(worker, suite):
 
 
 @pytest.mark.parametrize("request_, message", [
-    ({"action": "measure", "target": "x.py"}, "measure needs an 'expr' string"),
-    ({"action": "measure", "target": "x.py", "expr": 3}, "measure needs an 'expr' string"),
+    ({"action": "measure", "target": "x.py"}, "measure needs an 'expr' string (or 'clearances', a motion port's path)"),
+    ({"action": "measure", "target": "x.py", "expr": 3}, "expr must be a string, a non-empty list of strings or null"),
+    ({"action": "measure", "target": "x.py", "expr": "a", "clearances": "fold"},
+     "measure takes an 'expr' or 'clearances', not both"),
+    ({"action": "measure", "target": "x.py", "expr": "a", "all": True}, "measure takes 'all' with 'clearances' only"),
+    ({"action": "measure", "target": "x.py", "clearances": 3},
+     "clearances must be a motion port's path (cycle, x.travel), several comma-separated, or null"),
     ({"action": "measure", "expr": "a.volume"}, "measure needs a 'target' string"),
     ({"action": "render", "target": "x.py", "size": [10]}, "size must be [width, height] in whole pixels"),
     ({"action": "render", "target": "x.py", "views": [1]}, "views must be a view name or a list of them"),
@@ -306,7 +311,7 @@ def test_the_test_action(worker, suite):
     ({"action": "catalog", "query": 3}, "query must be a string or null"),  # none lists the kinds (quick fix 8)
     ({"action": "test"}, "test needs a 'dir' string"),
     ({"action": "measure", "target": "x.py", "expr": "a", "colour": "red"},
-     "measure takes no 'colour' (it takes: target, overrides, root, debug, expr, checks, level)"),
+     "measure takes no 'colour' (it takes: target, overrides, root, debug, expr, clearances, all, checks, level)"),
     ({"action": "build", "target": "x.py", "overrides": [1]}, "overrides must be an object"),
 ])
 def test_a_bad_parameter_is_a_worker_error_naming_it(worker, request_, message):

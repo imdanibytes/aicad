@@ -12,6 +12,7 @@
                                               tree over 9 KB pages (patterns collapsed, then depth-limited)
     aicad measure TARGET EXPR [EXPR ...] [--checks]
                                               a value with units, a line each
+    aicad measure TARGET --clearances MOTION [--all]   the pairs MOTION's sweep checks, nearest first
     aicad query   TARGET SELECTOR [--render] [--checks]
                                               the matching faces
     aicad render  TARGET [--views iso,top] [--checks] [--explode [FACTOR] [--explode-depth N] [--steps]
@@ -458,9 +459,10 @@ def cmd_inspect(args) -> int:
 
 def cmd_measure(args) -> int:
     """One expression, or several from one build (a line each; exit 1 when
-    any of them is an error)."""
-    expr = args.expr[0] if len(args.expr) == 1 else list(args.expr)
-    built = _build(args, "measure", expr=expr, checks=args.checks)
+    any of them is an error); or `--clearances MOTION` (W2, #63.3: `replies.clearances_text`)."""
+    expr = None if not args.expr else args.expr[0] if len(args.expr) == 1 else list(args.expr)
+    extra = {"clearances": args.clearances, "all": True} if args.all else {"clearances": args.clearances}
+    built = _build(args, "measure", expr=expr, checks=args.checks, **extra)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -1138,8 +1140,12 @@ def parser() -> argparse.ArgumentParser:
               "distance between two parts or faces, naming the face each nearest point lies on: what a gap() check "
               "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x); a feature or pattern instance measures "
               "as its faces, and a face split by later cuts as its pieces (the reply says so); the checks do not "
-              "run unless --checks", [builds, limit])
-    cmd.add_argument("expr", nargs="+", help="an expression; several are measured from one build")
+              "run unless --checks; or --clearances MOTION, the pairs a motion's sweep checks", [builds, limit])
+    cmd.add_argument("expr", nargs="*", help="an expression; several are measured from one build")
+    cmd.add_argument("--clearances", metavar="MOTION", help="in place of expressions: every pair this motion port's "
+                     "sweep would check (cycle, x.travel; several comma-separated), at the build pose, nearest first, "
+                     "touch and overlap flagged; the nearest 20 (aicad help machines)")
+    cmd.add_argument("--all", action="store_true", help="with --clearances: every pair, not the nearest 20")
     cmd.add_argument("--checks", action=argparse.BooleanOptionalAction, help=CHECKS_HELP)
     cmd.add_argument("--level", choices=LEVEL_NAMES, help=READ_LEVEL_HELP)
 

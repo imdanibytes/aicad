@@ -781,7 +781,8 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     if measured:
         near = min(measured, key=lambda r: r.measured.value)
         message += f"; nearest line: {near.message}"
-        return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location)
+        return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location,
+                       closest=near.closest)
     return _result(node, decl, PASS, message)
 
 
@@ -1049,7 +1050,8 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     if measured:
         near = min(measured, key=lambda r: r.measured.value)
         message += f"; nearest line: {near.message}"
-        return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location)
+        return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location,
+                       closest=near.closest)
     return _result(node, decl, PASS, message)
 
 
@@ -1063,7 +1065,7 @@ def _swept(node: Built, decl: Swept, form: str = HEAVY) -> CheckResult:
     _lined(node, decl)
     split = SPLIT.get()
     split = split if split is not None and split.label == decl.label else None
-    passes = []
+    passes, closest = [], None
     for k, (sweep, words) in enumerate(zip(decl.sweeps, decl.what)):
         if sweep.grid is not None and len(_parallel(_grid_vectors(node, sweep.grid))) < len(sweep.grid.slides):
             words = f"over {_listed_names([short_name(x.part) for x in sweep.grid.slides])}"  # no rectangle
@@ -1078,8 +1080,10 @@ def _swept(node: Built, decl: Swept, form: str = HEAVY) -> CheckResult:
         if not result.passed:
             return result
         passes.append(f"{words}: {result.message}")
+        if result.closest is not None and (closest is None or result.closest[2] < closest[2]):
+            closest = result.closest  # W2 (#66.2): the least over its lines
     if split is not None and split.only is not None:
         raise PieceMeasured  # no sweep k: the whole check measures it
     if form != HEAVY:  # check levels: the lead says what heavy proves; each line's pass says what its form read
-        return _result(node, decl, PASS, " | ".join(passes))
-    return _result(node, decl, PASS, decl.lead + " | ".join(passes))
+        return _result(node, decl, PASS, " | ".join(passes), closest=closest)
+    return _result(node, decl, PASS, decl.lead + " | ".join(passes), closest=closest)

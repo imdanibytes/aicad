@@ -756,7 +756,10 @@ def inspect_text(out: dict, root) -> list[str]:
 
 def measure_text(out: dict) -> list[str]:
     """`EXPR = value  at (x, y, z)  (note)`; for several expressions (`"results"`),
-    a line each, an error as `EXPR: error: <code>: <message>`."""
+    a line each, an error as `EXPR: error: <code>: <message>`; a clearance listing (`"clearances"`) as
+    `clearances_text`."""
+    if "clearances" in out:
+        return clearances_text(out["clearances"])
     if "results" in out:
         lines = []
         for item in out["results"]:
@@ -772,6 +775,25 @@ def measure_text(out: dict) -> list[str]:
     if out.get("note"):  # L1: what a name was reduced to, where the nearest points lie
         line += f"  ({out['note']})"
     return [line]
+
+
+def clearances_text(out: dict) -> list[str]:
+    """`aicad measure --clearances MOTION` (W2, #63.3): a head line, `turns(cycle) at the build pose: 29 pairs, the
+    nearest 20 (touch at or under 1e-06mm)`, then a row per pair nearest first, `  a  b  0.5mm` (`touch` or
+    `overlap` after it), aligned, and a tail counting the pairs left out with the least they can be apart."""
+    pairs = out["pairs"]
+    shown = f", the nearest {len(pairs)}" if out.get("more") else ""
+    lines = [f"{out['check']} at the build pose: {_count(out['of'], 'pair')}{shown} (touch at or under "
+             f"{fmt(out['clear'])})"]
+    rows = [(p["a"], p["b"], fmt(p["distance"]), p.get("flag", "")) for p in pairs]
+    if rows:
+        wa, wb, wd = (max(len(r[i]) for r in rows) for i in range(3))
+        lines += [f"  {a.ljust(wa)}  {b.ljust(wb)}  {d.rjust(wd)}  {flag}".rstrip() for a, b, d, flag in rows]
+    more = out.get("more")
+    if more:
+        lines.append(f"... and {_count(more['count'], 'more pair')}, each at least {fmt(more['at_least'])} apart "
+                     f"(--all lists them)")
+    return lines
 
 
 _FACE_KEYS = ("type", "area", "center", "normal")

@@ -42,9 +42,8 @@ from PIL import Image, ImageFont
 
 from aicad import flexible
 from aicad.checks import RigidSweep
-from aicad.core.part import Port, export_target
 from aicad.errors import AicadError
-from aicad.mechanism import Mech
+from aicad.mechanism import Mech, motion_named
 from aicad.kernel.render import FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, check_args, view_direction
 from aicad.kernel.render_scene import BAD_ARGS_CODE, _scene
 from aicad.kernel.units import rel, units
@@ -96,27 +95,6 @@ def _span(motion) -> tuple:
         return lo, hi, "length" if c.unit == "mm" else "angle", c.unit
     raise AicadError(f"animate takes a posed motion (a Slide, a Swing, a Linkage, a CamDrive or a Spin), exported as a "
                      f"motion port; {type(motion).__name__} has no range to move over", code=BAD_ARGS_CODE)
-
-
-def motion_named(root_part, path: str):
-    """The motion a dotted path from the root names (`fold`, `x.travel`): a motion port's export."""
-    part, names = root_part, [p for p in path.split(".") if p]
-    if not names:
-        raise AicadError("animate names a motion port (fold, x.travel)", code=BAD_ARGS_CODE)
-    for i, name in enumerate(names):
-        last = i == len(names) - 1
-        port = part.ports.get(name) if hasattr(part, "ports") else None
-        if last:
-            if isinstance(port, Port) and port.kind == "motion":
-                return export_target(port)
-            have = sorted(n for n, p in getattr(part, "ports", {}).items() if p.kind == "motion")
-            raise AicadError(f"animate {path}: {part.path} has no motion port {name!r}"
-                             + (f"; it has {', '.join(have)}" if have else
-                                "; export one, self.port(\"fold\", linkage), in its build()"), code=BAD_ARGS_CODE)
-        child = getattr(part, "children", {}).get(name) if hasattr(part, "children") else None
-        if child is None:
-            raise AicadError(f"animate {path}: {part.path} has no child {name!r}", code=BAD_ARGS_CODE)
-        part = child
 
 
 def _frame_moves(built, motions, t: float, stub) -> tuple:
@@ -417,7 +395,8 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
     if items and field is not None:
         raise AicadError("field and a motion don't combine: a rigid move solves no field; sweep the param that "
                          "poses it (--animate travel=-2.4mm:2.4mm) or give a camera alone", code=BAD_ARGS_CODE)
-    found = [motion_named(built.part, m) if isinstance(m, str) else m for m in items]
+    found = [motion_named(built.part, m, what="animate", code=BAD_ARGS_CODE) if isinstance(m, str) else m
+             for m in items]
     spans = []
     for m, f in zip(items, found):
         lo, hi, _, unit = _span(f)

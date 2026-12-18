@@ -95,6 +95,10 @@ class CheckResult:
     # check levels: the form it was measured at (`"fast"`, `"medium"`, `"heavy"`: a heavier form's result replayed
     # for a lighter run says its own), None for a card rule or a result made by hand
     level: str | None = field(default=None, compare=False)
+    # W2 (#66.2): a passing sweep's closest pair, `(a, b, distance, at)`: the two parts' full paths, their least
+    # distance (a Quantity, mm) and the pose it was read at (a sweep step's label, `"fold at 86.6deg"`); a pair allowed
+    # into each other (`turns(allow=)`: a cutter and its spoilboard) is left out; None for any other result. `aicad build` prints a line per passing sweep from it (`diagnostics.closest_lines`)
+    closest: tuple | None = None
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -125,6 +129,9 @@ class CheckResult:
             out["inputs"] = [i.to_dict() for i in self.inputs]
         if self.level is not None:  # check levels: the form it was measured at
             out["level"] = self.level
+        if self.closest is not None:  # W2 (#66.2): a passing sweep's closest pair
+            a, b, distance, at = self.closest
+            out["closest"] = {"a": a, "b": b, "distance": _plain(distance), "at": at}
         return out
 
 

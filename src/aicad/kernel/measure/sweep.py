@@ -1457,10 +1457,19 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     pool = [s for s in samples if s not in lying]
     if not pool:  # only the chain on its tray came within the margin
         return _result(node, decl, PASS, f"clear at {span}" + far + rests + said, None, expected)
+
+    def reading(s: Sample) -> float:
+        d = disputed[id(s)][1] if id(s) in disputed else s.distance
+        if trays[(s.a, s.b)] is not None and id(s) not in disputed:
+            d = s.distance - trays[(s.a, s.b)].lift  # read lifted off what it rests on: this apart
+        return d
+
     near = min(pool, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance)
-    near_d = disputed[id(near)][1] if id(near) in disputed else near.distance
-    if trays[(near.a, near.b)] is not None and id(near) not in disputed:
-        near_d = near.distance - trays[(near.a, near.b)].lift  # read lifted off what it rests on: this apart
+    near_d = reading(near)
+    # W2 (#66.2): the closest pair not allowed into each other (R1 `allow=`: a cutter's margin to its depth is no gap)
+    free = [s for s in pool if _entered(decl, s) is None]
+    gap = min(free, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance) if free else None
+    closest = None if gap is None else (gap.a, gap.b, reading(gap) * mm, gap.label)
     touching = sum(s.slack for s in samples)
     if touching:
         message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples) + len(meshed)} pair samples "
@@ -1471,7 +1480,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         if trays[(near.a, near.b)] is not None and id(near) not in disputed:
             message += trays[(near.a, near.b)].read
     return _result(node, decl, PASS, message + far + rests + said, near_d * mm, expected,
-                   location=None if id(near) in disputed else near.location)
+                   location=None if id(near) in disputed else near.location, closest=closest)
 
 
 def _all_pairs(n: int, across: list) -> str:
@@ -1481,12 +1490,17 @@ def _all_pairs(n: int, across: list) -> str:
     return f"the {other or 'one '}pair stays" if n == 1 else f"all {n} {other}pairs stay"
 
 
+def _entered(decl: RigidSweep, s: Sample) -> tuple | None:
+    """The `(cutter, part, depth)` of `decl.allow` (R1) a sample's pair is, else None."""
+    return next(((c, p, depth) for c, p, depth in decl.allow if (_within(s.a, c) and _within(s.b, p))
+                 or (_within(s.b, c) and _within(s.a, p))), None)
+
+
 def _closest_text(decl: RigidSweep, near: Sample, d: float) -> str:
     """A pass's closest reading, `"a and b, 2mm at <label>"`; an allowed pair's (R1 `allow=`, measured with the part
     moved `depth` away: its margin to the allowed depth) says how deep the cutter enters, or how far it stays off
     (T11 (a): "closest y.spoil and z.cutter, 1mm" read as clearance with the cutter 1mm into the board)."""
-    entered = next(((c, p, depth) for c, p, depth in decl.allow if (_within(near.a, c) and _within(near.b, p))
-                    or (_within(near.b, c) and _within(near.a, p))), None)
+    entered = _entered(decl, near)
     if entered is None:
         return f"{near.a} and {near.b}, {d * mm} at {near.label}"
     c, p, depth = entered

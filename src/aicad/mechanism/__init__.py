@@ -34,6 +34,7 @@ from functools import cached_property
 from typing import Protocol, runtime_checkable
 
 from aicad.core.motions import Composed, Moved, combine
+from aicad.core.part import Port, export_target
 from aicad.errors import AicadError
 
 
@@ -550,3 +551,25 @@ def together(moveds) -> Moved:
     own = [mech._by_leaf(k, moved) for k, moved in zip(mech.kinds, moveds)]
     moves = tuple((u, _composed(m for _, m in chain)) for u, chain in mech._chains(None, own).values())
     return Moved(listed.label, moves, listed.motions)
+
+
+def motion_named(root_part, path: str, *, what: str, code: str):
+    """The motion a dotted path from the root names (`fold`, `x.travel`): a motion port's export (`render --animate`,
+    `measure --clearances`). `what` the request a refusal names (`animate`, `clearances`), with `code`."""
+    part, names = root_part, [p for p in path.split(".") if p]
+    if not names:
+        raise AicadError(f"{what} names a motion port (fold, x.travel)", code=code)
+    for i, name in enumerate(names):
+        last = i == len(names) - 1
+        port = part.ports.get(name) if hasattr(part, "ports") else None
+        if last:
+            if isinstance(port, Port) and port.kind == "motion":
+                return export_target(port)
+            have = sorted(n for n, p in getattr(part, "ports", {}).items() if p.kind == "motion")
+            raise AicadError(f"{what} {path}: {part.path} has no motion port {name!r}"
+                             + (f"; it has {', '.join(have)}" if have else
+                                "; export one, self.port(\"fold\", linkage), in its build()"), code=code)
+        child = getattr(part, "children", {}).get(name) if hasattr(part, "children") else None
+        if child is None:
+            raise AicadError(f"{what} {path}: {part.path} has no child {name!r}", code=code)
+        part = child

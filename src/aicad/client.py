@@ -73,7 +73,8 @@ class WorkerError(AicadError):
 # The fatal signals the worker turns into a plain exit with the signal's
 # number on macOS (`aicad.worker.quiet_fatal_signals`), so a crash leaves no
 # crash report and no "report a problem" dialog.
-QUIET_SIGNALS = (signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGFPE)
+QUIET_SIGNALS = tuple(getattr(signal, name) for name in ("SIGSEGV", "SIGBUS", "SIGILL", "SIGFPE")
+                      if hasattr(signal, name))  # Windows has no SIGBUS
 
 
 def worker_returncode(returncode: int | None) -> int | None:

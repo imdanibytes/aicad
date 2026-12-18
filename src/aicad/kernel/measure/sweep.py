@@ -35,7 +35,7 @@ from .sweep_bounds import axis_frame as _axis_frame, band_spine_gap as _spine_ga
 from aicad import flexible
 from .sweep_bands import _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
 from . import triangles
-from .sweep_steps import Sample, bearing, fails
+from .sweep_steps import Sample, _closest_text, _entered, bearing, fails
 from .swept import Kept, Relative, apart_over
 
 
@@ -1488,24 +1488,3 @@ def _all_pairs(n: int, across: list) -> str:
     normal), ...: the subject of a pass whose pairs were all skipped."""
     other = "other " if across else ""
     return f"the {other or 'one '}pair stays" if n == 1 else f"all {n} {other}pairs stay"
-
-
-def _entered(decl: RigidSweep, s: Sample) -> tuple | None:
-    """The `(cutter, part, depth)` of `decl.allow` (R1) a sample's pair is, else None."""
-    return next(((c, p, depth) for c, p, depth in decl.allow if (_within(s.a, c) and _within(s.b, p))
-                 or (_within(s.b, c) and _within(s.a, p))), None)
-
-
-def _closest_text(decl: RigidSweep, near: Sample, d: float) -> str:
-    """A pass's closest reading, `"a and b, 2mm at <label>"`; an allowed pair's (R1 `allow=`, measured with the part
-    moved `depth` away: its margin to the allowed depth) says how deep the cutter enters, or how far it stays off
-    (T11 (a): "closest y.spoil and z.cutter, 1mm" read as clearance with the cutter 1mm into the board)."""
-    entered = _entered(decl, near)
-    if entered is None:
-        return f"{near.a} and {near.b}, {d * mm} at {near.label}"
-    c, p, depth = entered
-    into = depth - d
-    if into > _EPS:
-        return (f"{near.a} and {near.b}: {short_name(c)} enters {short_name(p)} {into * mm} of its {depth * mm} "
-                f"allowed, at {near.label}")
-    return f"{near.a} and {near.b}, {max(-into, 0.0) * mm} at {near.label} (its {depth * mm} allowed into it unused)"

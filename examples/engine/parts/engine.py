@@ -1,18 +1,16 @@
 """A 1.6 litre inline-4 petrol engine (78.5 x 82mm, 1,587cc), the class of a 2000s family hatchback's, designed here:
 aicad's engine, built once to full depth (engine spec, docs/superpowers/specs/2026-11-22-aicad-engine-design.md).
 
-This file is the main assembly only: it places the sub-assemblies (each in `model/<name>/`) and joins the moving ones
-into one linkage. Build step 1 of 5, the bottom end: the block (`model/block`), the crank (`model/crank`), and four
-pistons (`model/pistons`) on four connecting rods (`model/rods`). The head, valvetrain, timing, lubrication, cooling,
-intake, exhaust, ignition and top cover come next, each a sub-assembly placed here.
+This file is the main assembly only: it places the sub-assemblies (each in `model/<name>/`: the block, the crank, four
+pistons on four rods, the head, valvetrain, timing, lubrication, cooling, intake, exhaust, ignition and top cover)
+and joins the moving ones into one linkage.
 
 The motion: the block is the ground; the crank turns on it about x; each rod's big end turns on its crank pin and its
 small end on its piston's gudgeon pin; each piston slides in its bore (`mech.LinkSlide`). All four cylinders are one
 `mech.Linkage` of ten links (block, crank, four rods, four pistons; nine pins and four slides: 3 x 9 = 2 x 13 + 1),
 so the one crank angle (`crank`, the linkage's drive, 0 to 720deg: the four strokes) moves every piston, timed by the
-crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. Each cylinder's rod and piston are one
-sub-assembly (`model/pistons/cylinder.py`), which places them where the linkage stands them (links at any depth),
-from the kit's `mech.slider_crank`; the head's follower trains likewise from their lobes' `reach` (#88).
+crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. Each cylinder's rod and piston (one
+sub-assembly, `model/pistons/cylinder.py`) and the head's trains are placed from the kit's closed forms (#88).
 Everything else that turns is tied to that one coordinate (`mech.tie`, one motion state): both cam drives at half the
 crank (their pulleys and bolts carried with the shafts), the gerotor's outer rotor at 8/9 of it about its own axis,
 and the water pump at 21/24 (the belt's teeth); the cam belt rides its turning wheels and the sixteen valve springs

@@ -61,7 +61,8 @@ def train_s(side: int, j: int, crank: float) -> float:
     """Where follower train `j` of a side (its bucket's face) stands along its valve's axis at crank angle `crank`
     (deg): the cam's axis less where the drive stands it from the axis, its lobe's `reach` (the kit's: the base circle
     out by the lift or the lash) with the cam at its tie's angle to the crank. The one copy is the kit's, which the
-    engine's cam drive stands it at too (`mech.CamDrive`, checked: `linkage-pose`)."""
+    engine's cam drive stands it at too (`mech.CamDrive`, checked: `linkage-pose`); the drive, made later in the
+    engine's build(), cannot place a train inside this sub-assembly itself (#88)."""
     shaft, timing = (IntakeCamshaft, INTAKE_TIMING) if side > 0 else (ExhaustCamshaft, EXHAUST_TIMING)
     return cam_s(side) - shaft.spec.lobes[j].reach(CAM_RATIO * crank + timing, lash=lash(side))
 

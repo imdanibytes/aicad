@@ -6,7 +6,16 @@ onto the engine's x.
 
 The pose is the kit's in-line slider-crank (`mech.slider_crank`, the one copy of its closed form; the crank about +x,
 its pin `throw` from +z at crank 0, the bore along the plane's v: the engine's z): the big end on the crank pin, the
-rod turned from +z toward the piston, the piston on the bore's line (y 0), unturned."""
+rod turned from +z toward the piston, the piston on the bore's line (y 0), unturned.
+
+Why here and not by the cycle: the engine makes its `cycle` linkage in its own build(), after this sub-assembly is
+recorded, and a recorded sub-assembly's tree is frozen (its geometry is its params', `throw` and `crank_angle`, as
+the build cache keys it). So the linkage cannot place the rod and the piston itself; this build reads the same pose
+from the engine's param through the kit, and the linkage only checks it.
+
+The rod's own frame has its big end at its origin and its small end along its own +y; the piston's own origin is its
+gudgeon pin's centre. Both lie in the plane x = 0 of this sub-assembly, which the engine places at its cylinder's x
+(`model/dims.py`'s `CYL_X`)."""
 from aicad import Angle, Assembly, deg, mm
 from aicad.kits import mech
 from model.dims import CRANK_R, ROD_LEN

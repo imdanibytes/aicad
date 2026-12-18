@@ -29,6 +29,8 @@ from aicad.kits.mech.spec import GearError
 _FROM_MEMORY = ("from memory of the standard: the cloud network blocks DIN's and Beuth's sites and no open source "
                 "printing the formulas was found (2026-10-28); read it against DIN 743-1/-2:2012 before trusting a "
                 "margin under 1.5")
+_MESYS = ("read 2026-12-18 in MESYS's 'Shaft Analysis - Calculation Basis: DIN 743' (2014), a vendor's summary of the "
+          "standard")
 
 DIN_743_1 = Source("DIN 743-1:2012 Calculation of load capacity of shafts and axles, general", "the safety S = 1 / "
                    "sqrt((sigma_zda/sigma_zdADK + sigma_ba/sigma_bADK)^2 + (tau_ta/tau_tADK)^2), case 2 (the mean "
@@ -38,10 +40,11 @@ DIN_743_1 = Source("DIN 743-1:2012 Calculation of load capacity of shafts and ax
                    "proof against K1 K2F gamma_F R_e,N (K2F 1.2 for bending and torsion of a solid shaft; gamma_F "
                    "1.0, 1.05, 1.1, 1.15 for a circumferential notch of beta_sigma up to 1.5, 2, 3 and over; 1.0 in "
                    "torsion and at a keyseat), S_min 1.2", "standard",
-                   note=_FROM_MEMORY + ". The case split (eq. 15-17 against 18-19), sigma_mv = sqrt((sigma_zdm + "
-                        "sigma_bm)^2 + 3 tau_tm^2) and tau_mv = sigma_mv/sqrt(3) (eq. 23-24) and sigma_FK = K1(d_eff) "
-                        "K2F gamma_F R_e (eq. 31-32) seen 2026-12-18 in a garbled preview of the standard; the yield "
-                        "branch's form is the one that meets the fatigue branch where the case changes")
+                   note=_MESYS + ": S, case 2's sigma_ADK = sigma_WK / (1 + psi_K sigma_mv/sigma_a), sigma_mv, "
+                        "tau_mv, psi_K = sigma_WK / (2 K1 R_m - sigma_WK), sigma_FK = K1 K2F gamma_F R_e and the "
+                        "static S match term by term. It stops at the mean-stress line: the yield branch (eq. 18-19, "
+                        "sigma_FK / (1 + sigma_mv/sigma_a)) was seen only in a garbled preview of the standard, its "
+                        "form the one that meets the mean-stress line where the case changes")
 DIN_743_2 = Source("DIN 743-2:2012 Theoretical stress concentration factors and fatigue notch factors", "a "
                    "shoulder's alpha_sigma,b = 1 + 1/sqrt(0.62 r/t + 11.6 r/d (1 + 2r/d)^2 + 0.2 (r/t)^3 d/D), "
                    "alpha_sigma,zd = 1 + 1/sqrt(0.62 r/t + 7 r/d (1 + 2r/d)^2), alpha_tau = 1 + 1/sqrt(3.4 r/t + "
@@ -51,11 +54,13 @@ DIN_743_2 = Source("DIN 743-2:2012 Theoretical stress concentration factors and 
                    "2); a keyseat's beta_sigma = 3.0 (R_m(d)/1000MPa)^0.38 at d_BK 40mm, beta_tau = 0.56 beta_sigma "
                    "+ 0.1, moved to d by K3 = 1 - 0.2 lg(beta) lg(d/7.5mm)/lg 20; K2 = 1 - 0.2 lg(d/7.5mm)/lg 20 "
                    "(7.5 to 150mm); K_F,sigma = 1 - 0.22 lg(Rz/um) (lg(R_m(d)/20MPa) - 1), K_F,tau = 0.575 "
-                   "K_F,sigma + 0.425", "standard", note=_FROM_MEMORY)
+                   "K_F,sigma + 0.425", "standard",
+                   note=_MESYS + ": K2, K3 and K_F match; the notches' alpha, G' and n and the keyseat's beta are not "
+                        "in it, still " + _FROM_MEMORY)
 DIN_743_3 = Source("DIN 743-3:2012 Strength of materials", "the fatigue limits of the polished 7.5mm specimen, "
                    "sigma_bW 0.5 R_m, sigma_zdW 0.4 R_m, tau_tW 0.3 R_m; the technological size factor of a quenched "
                    "and tempered steel K1 = 1 - 0.26 lg(d_eff/16mm) on R_m and 1 - 0.34 lg(d_eff/16mm) on R_e (16 to "
-                   "300mm; 1 under 16mm)", "standard", note=_FROM_MEMORY)
+                   "300mm; 1 under 16mm)", "standard", note=_MESYS + ": the fatigue limits and both K1 laws match")
 EN_10083 = Source("EN 10083-2/-3:2006 Steels for quenching and tempering", "R_m and R_e of the +QT condition at "
                   "d 16mm or less (DIN 743's reference size d_B): 42CrMo4 1100 and 900MPa, 34CrNiMo6 1200 and "
                   "1000, C45 700 and 490", "standard", note="the tables' minimums, from memory; no open copy read")

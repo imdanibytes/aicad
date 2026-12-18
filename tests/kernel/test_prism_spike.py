@@ -1,5 +1,5 @@
 """M2a Task 1 spike: prism and cut histories carry keyed face tags (spec
-§3.4, §5.2, §10 M2a; the kill criterion is in `docs/milestone-2a-spike.md`).
+§3.4, §5.2, §10 M2a; the kill criterion is in `docs/superpowers/practice/milestone-2a-spike.md`).
 
 Every face here is found through `BRepPrimAPI_MakePrism`'s own history
 (`FirstShape`, `LastShape`, `Generated(edge)`), then checked against the

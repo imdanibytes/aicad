@@ -2,7 +2,7 @@
 Draft"): split faces along a plane, and draft (tilt) planar faces about a
 neutral plane. Both carry every tag through the builder's own history
 (`history.propagate`) and name nothing by geometric matching (the M2b Task
-1 spike, `docs/milestone-2b-spike.md`).
+1 spike, `docs/superpowers/practice/milestone-2b-spike.md`).
 
 The routes, and why (the spike):
 - `split_faces` is `BRepFeat_SplitShape`, fed the edges

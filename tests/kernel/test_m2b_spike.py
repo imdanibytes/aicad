@@ -1,6 +1,6 @@
 """M2b Task 1 spike: tapered prism, revolve, loft, split and draft
 histories (spec §3.4, §5.2, §10; the kill criterion and the findings are
-in `docs/milestone-2b-spike.md`).
+in `docs/superpowers/practice/milestone-2b-spike.md`).
 
 Each test pins one finding: an OCCT behaviour the cores rely on or were
 designed around, or a core's result against an oracle computed here from

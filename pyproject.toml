@@ -1,8 +1,25 @@
 [project]
 name = "aicad"
 version = "0.0.1"
-description = "AI-native parametric CAD"
+description = "AI-native parametric CAD in Python, on OpenCascade: parts that know how they are made, checked and fabricated"
+dynamic = ["readme"]
 license = "Apache-2.0"
+authors = [{ name = "DaniBytes" }]
+keywords = ["cad", "parametric", "opencascade", "build123d", "mcp", "ai", "fabrication", "step"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+]
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.15"
 dependencies = [
@@ -12,6 +29,12 @@ dependencies = [
     "sectionproperties>=3.10",
     "threadpoolctl>=3.7.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/imdanibytes/aicad"
+Documentation = "https://github.com/imdanibytes/aicad/tree/master/docs/guide"
+Source = "https://github.com/imdanibytes/aicad"
+Issues = "https://github.com/imdanibytes/aicad/issues"
 
 [project.scripts]
 aicad = "aicad.cli:main"
@@ -31,14 +54,30 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme>=24"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aicad"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/evals"]
+# the package and what building it needs: the specs, probes, evals and tests stay in the repository
+only-include = ["src/aicad", "README.md", "LICENSE", "pyproject.toml"]
+
+# PyPI shows the README away from the repository, so its relative links and images point at GitHub
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(src|srcset)="(?!https?://)([^"]+)"'
+replacement = '\1="https://raw.githubusercontent.com/imdanibytes/aicad/master/\2"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|#)([^)]+)\)'
+replacement = '](https://github.com/imdanibytes/aicad/blob/master/\1)'
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "evals/tests"]

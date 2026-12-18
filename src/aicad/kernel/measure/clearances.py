@@ -14,14 +14,15 @@ bound is read again a tier finer and put back (for a pair of many faces, `triang
 second: the least gap between a face's box of each, `sweep_bounds.boxed_gap`, the sweep's own bound, which puts two
 long tubes crossing far apart, their boxes meeting, far back; else exact), until the pair with the least bound is read
 exactly, which is then the nearest pair left. So only the listed pairs, and those whose bounds fall under theirs, are
-ever read exactly; the rest are counted with the least bound left. A pair at or under the sweep's `clear` is
-`touch`, one whose solids share volume `overlap` (a boolean, run on those alone)."""
+ever read exactly; the rest are counted with the least bound left (a pair with no body, nothing to meet, is neither).
+A pair at or under its own line's `clear` is `touch`, one whose solids, placed as read, share volume `overlap` (a
+boolean, run on those alone)."""
 
 import heapq
-import math
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
+from OCP.TopLoc import TopLoc_Location
 
 from aicad.checks import RigidSweep, Swept
 from aicad.core.graph import ModelError
@@ -107,7 +108,10 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
     bands: dict = {}  # id(sweep) -> (sweep, its `_Bands`): its belts, cables and rolled bodies as built
 
     def held(x: Built, y: Built, sweep) -> "_Bands | None":
-        """The sweep's bands when either of the pair is one of its re-solved bodies, else None."""
+        """The sweep's bands when either of the pair is one of its re-solved bodies, else None (and None for a sweep
+        that re-solves nothing: a kit's own, such as a spin's envelope, `mech.Spin`)."""
+        if not isinstance(sweep, RigidSweep):
+            return None
         if id(sweep) not in bands:
             bands[id(sweep)] = (sweep, _Bands(root, sweep))
         got = bands[id(sweep)][1]
@@ -124,7 +128,7 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
 
     heap = []  # (lower bound, tier, i): tier 0 the boxes' gap, 1 their faces' boxes', 2 exact
     for i, (x, y, sweep) in enumerate(pairs):
-        if any(_shape_or_none(b) is None for b in (x, y)):
+        if any(_shape_or_none(b) is None for b in (x, y)):  # nothing to meet: not one of the pairs listed or counted
             continue
         # a re-solved body's pair is read as the sweep reads it, from the start (its box as built says nothing)
         gap = 0.0 if held(x, y, sweep) is not None else max(_box(x, boxes).Distance(_box(y, boxes)), 0.0)
@@ -148,15 +152,14 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
     listed = read[:want]
     out = []
     for d, i in listed:
-        x, y, _ = pairs[i]
+        x, y, sweep = pairs[i]
         row = {"a": x.part.path, "b": y.part.path, "distance": d * mm}
-        if d <= clear:
-            row["flag"] = "overlap" if _overlap(x, y) else "touch"
+        if d <= sweep.clear.value:  # each pair against its own line's clear (a mixed sweep's lines may differ)
+            row["flag"] = "overlap" if _overlap(*placed(i)) else "touch"
         out.append(row)
-    reply = {"motion": names, "check": decl.label, "clear": clear * mm, "pairs": out, "of": len(pairs)}
-    left = len(pairs) - len(listed)
-    if left:
-        reply["more"] = {"count": left, "at_least": min((b for b, *_ in heap), default=math.inf) * mm}
+    reply = {"motion": names, "check": decl.label, "clear": clear * mm, "pairs": out, "of": len(read) + len(heap)}
+    if heap:  # the pairs with something to meet not listed: each bound a lower bound on its distance
+        reply["more"] = {"count": len(heap), "at_least": min(b for b, *_ in heap) * mm}
     return reply
 
 
@@ -167,6 +170,8 @@ def _shape_or_none(built: Built):
         return None
 
 
-def _overlap(x: Built, y: Built) -> bool:
-    common = nd_common(_shape(x), _shape(y))
+def _overlap(ux, uy, tx, ty) -> bool:
+    """Whether the two units share volume as the pair was read (`placed`: a held body where its pose puts it, a
+    cable less its cleared spans, a rolled body lifted off its tray), each moved by its transform."""
+    common = nd_common(*(u.shape if t is None else u.shape.Moved(TopLoc_Location(t)) for u, t in ((ux, tx), (uy, ty))))
     return common.IsDone() and volume(common.Shape()) > OVERLAP

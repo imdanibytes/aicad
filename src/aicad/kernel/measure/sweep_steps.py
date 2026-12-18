@@ -108,6 +108,22 @@ def bearing(decl: RigidSweep, groups: list, steps: list, per_step: list, values:
                     touch[k] = False
 
 
+def reading(s: Sample, disputed: dict, trays: dict) -> float:
+    """A passing sweep's reading of `s` (mm): its second reading where one was made (`disputed`: id -> (_, d)), else
+    its distance, less its tray's lift where it rests on one by design (`trays`: (a, b) -> `Resting` or None; a drag
+    chain swept lifted off its tray reads that much nearer than it is)."""
+    if id(s) in disputed:
+        return disputed[id(s)][1]
+    rest = trays.get((s.a, s.b))
+    return s.distance if rest is None else s.distance - rest.lift
+
+
+def nearest(samples: list, disputed: dict, trays: dict) -> Sample | None:
+    """The sample of least `reading`, the one reported (picked by its raw distance, a pair lifted off its tray would
+    be passed over for a farther one), else None."""
+    return min(samples, key=lambda s: reading(s, disputed, trays)) if samples else None
+
+
 def _entered(decl: RigidSweep, s: Sample) -> tuple | None:
     """The `(cutter, part, depth)` of `decl.allow` (R1) a sample's pair is, else None."""
     return next(((c, p, depth) for c, p, depth in decl.allow if (_within(s.a, c) and _within(s.b, p))

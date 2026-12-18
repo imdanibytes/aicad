@@ -112,7 +112,7 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
         elif section == "chained":
             pairs += first.chained()
         elif section == "belts":
-            pairs += apart(_belt_pairs(assembly, belts, rides))
+            pairs += apart(_belt_pairs(assembly, belts, kind_rides(kinds)))
         elif section == "followers":
             pairs += [(m, s) for k in followers for b in k.bodies() for m in b.units
                       for s in (*still, *rides, *moving) if (id(m), id(s)) not in touching]
@@ -126,6 +126,12 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
                       followers=tuple(k.motion for k in followers), named=named, pressed=pressed, allow=allow,
                       bears=tuple(i for i, (a, b) in enumerate(pairs) if (id(a), id(b)) in bearing),
                       name=name if name is not None else f"turns({coordinate.name})", **first.terms())
+
+
+def kind_rides(kinds) -> tuple:
+    """Each kind's `(moved, ridden)` for `_belt_pairs`: the units it moves (its bodies' and what it declares) and its
+    `rides()`, kept per kind (a ride is never swept against its own kind's moving parts, and only those)."""
+    return tuple(((*(u for b in k.bodies() for u in b.units), *k.declared()), k.rides()) for k in kinds)
 
 
 def stroke(kind, bodies, p0: float, p1: float, n: int) -> dict:
@@ -328,7 +334,7 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
             raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these motions, so the "
                        f"sweep would never move them apart", source)
         add((rel(a, b), frozenset()), (a, b))
-    for belt, c in _belt_pairs(assembly, belts, tuple(u for k in mech.kinds for u in k.rides())):
+    for belt, c in _belt_pairs(assembly, belts, kind_rides(mech.kinds)):
         if all((id(belt), id(c)) in t for t in touching):  # touching by design along every coordinate (a pin's bolt)
             continue
         held = _leaves(_held_by(belt))
@@ -455,7 +461,7 @@ def _along(assembly, family, riders, followers=(), *, steps=None, also=None, nam
             raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these motions, so the "
                        f"sweep would never move them apart", source)
         pairs.append((a, b))
-    for belt, c in _belt_pairs(assembly, belts, tuple(u for k in mech.kinds for u in k.rides())):
+    for belt, c in _belt_pairs(assembly, belts, kind_rides((*mech.kinds, *followers))):
         if (id(belt), id(c)) in touching:  # touching by design (a held body listed as a pin's bolt)
             continue
         if any(on(c)[i] is not None or any(on(h)[i] is not None for h in _leaves(_held_by(belt))) for i in fam):

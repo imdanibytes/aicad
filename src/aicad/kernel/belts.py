@@ -429,7 +429,12 @@ class BeltBody(FlexibleBody):
 
     def kept(self, bands, belt, moves: dict) -> bool:
         """Whether `moves` leave `belt` as built (W2 §2.4): no clamp's owner moved, and each wrap's belt frame where
-        it was, its centre and axis (a pulley turned about its own axis by a crank or a cam's tie)."""
+        it was, its centre and axis (a pulley turned about its own axis by a crank or a cam's tie).
+
+        "Kept" is judged pose by pose: at each sampled pose, each holder's move is a turn about its wrap's own axis
+        (centre and axis unchanged), so the band as built stands. It says nothing between the samples, nor that the
+        holders' motions are such turns in general: a holder that only happens to return its wrap's frame at a sampled
+        pose keeps the belt there and nowhere else."""
         if any(moves.get(rel(bands.node, o)) is not None for o in belt.clamp_owners):
             return False
         for w in belt.wraps:

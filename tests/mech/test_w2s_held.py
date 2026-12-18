@@ -151,6 +151,86 @@ def test_as_built_the_stud_is_clear_of_the_spring():
     assert off - rod.radius > 1.0  # the stud's half-diagonal is 0.87mm
 
 
+class Guide(Part):
+    """A still block on the spring's line between hook and seat (y 55 to 65, 10mm square about z 41): wider than the
+    spring's 7mm bore, so the spring runs through it at every pose."""
+
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm).at(27 * mm, 60 * mm, 36 * mm)
+
+
+class Guided(SprungTappet):
+    """The tappet's follower rides in `guide` (declared its ride, as an engine's valve rides its guide): the ride
+    forgives the follower's own moving parts against it, never the spring its tappet holds."""
+
+    def build(self):
+        self.guide = Guide()
+        self.camshaft = mech.Camshaft(R.ONE_LOBE, d=20 * mm, length=45 * mm)
+        self.lifter = Lifter()
+        self.seat = Seat()
+        self.cams = mech.CamDrive(self.camshaft, [
+            mech.CamFollower(self.lifter, 0, along="-z", lash=R.LASH * mm, face=30 * mm, spring=R.SPRING,
+                             installed=37 * mm, rides=[self.guide])], axis="+x", origin=(0, 0, R.AXIS_Z),
+            range=(0 * deg, 360 * deg), at=self.angle, name="cams")
+        self.cams.place()
+        self.spring = mech.SpringBetween(SPRING, self.lifter.tappet.hook, self.seat.seat)
+        self.port("cams", self.cams)
+
+
+def test_a_spring_is_swept_against_its_followers_ride():
+    """Fix batch 2: every kind's rides were pooled and left out of every held body's pairs, so the spring was never
+    swept against the guide its follower rides in (the engine's valve springs against their guides, #90)."""
+    rig = Guided().record()
+    decl = mech.turns_ok(rig, rig.cams)
+    assert any(rig.spring in p and rig.guide in p for p in decl.pairs)
+    assert not any(rig.lifter.tappet in p and rig.guide in p for p in decl.pairs)  # the follower rides it
+    sweep = _turns(Guided())
+    assert not sweep.passed and "spring" in sweep.message and "guide" in sweep.message, sweep.message
+
+
+class Wheel(Part):
+    """A small disc turning about +x, far from the cams (x -100), its axis frame at its centre."""
+
+    def build(self):
+        self.disc = Cylinder(10 * mm, 4 * mm).at(-100 * mm, 0 * mm, 0 * mm, axis="+x")
+        self.axis_frame = Datum.frame(at=(-100 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.port("axis", self.axis_frame)
+
+
+class TiedGuide(Guided):
+    """`Guided`'s cams tied to a wheel's swing (one tied family) that names the guide as its own ride (`rides=`): a
+    ride of another kind of the family than the one moving the spring's holder."""
+
+    def build(self):
+        self.guide = Guide()
+        self.wheel = Wheel()
+        self.swing = mech.Swing(self.wheel, about=self.wheel.axis, range=(0 * deg, 360 * deg), at=0 * deg,
+                                rides=[self.guide])
+        self.camshaft = mech.Camshaft(R.ONE_LOBE, d=20 * mm, length=45 * mm)
+        self.lifter = Lifter()
+        self.seat = Seat()
+        self.cams = mech.CamDrive(self.camshaft, [
+            mech.CamFollower(self.lifter, 0, along="-z", lash=R.LASH * mm, face=30 * mm, spring=R.SPRING,
+                             installed=37 * mm)], axis="+x", origin=(0, 0, R.AXIS_Z), name="cams")
+        mech.tie(self.cams, to=self.swing, ratio=1, phase=180 * deg)
+        self.cams.place()
+        self.spring = mech.SpringBetween(SPRING, self.lifter.tappet.hook, self.seat.seat)
+        self.port("cams", self.cams)
+
+
+def test_a_held_body_is_swept_against_another_kinds_rides():
+    """Fix batch 2: each kind's rides were pooled and left out of every held body's pairs, so a spring the cam's
+    follower holds was never swept against what a swing tied to the cam rides on (the engine: the cam belt and the
+    valve springs against the gerotor's and the water pump's housings, plates and the crank's pump rotor). A ride is
+    never swept against its own kind's moving parts, and only those."""
+    rig = TiedGuide().record()
+    decl = mech.turns_ok(rig, rig.cams)
+    assert any(rig.spring in p and rig.guide in p for p in decl.pairs)
+    assert not any(rig.wheel in p and rig.guide in p for p in decl.pairs)  # the swing's own part rides it
+    sweep = _turns(TiedGuide())
+    assert not sweep.passed and "spring" in sweep.message and "guide" in sweep.message, sweep.message
+
+
 # --- animation ------------------------------------------------------------------------------------------------------
 
 

@@ -35,7 +35,7 @@ from .sweep_bounds import axis_frame as _axis_frame, band_spine_gap as _spine_ga
 from aicad import flexible
 from .sweep_bands import _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
 from . import triangles
-from .sweep_steps import Sample, _closest_text, _entered, bearing, fails
+from .sweep_steps import Sample, _closest_text, _entered, bearing, fails, nearest, reading
 from .swept import Kept, Relative, apart_over
 
 
@@ -1458,18 +1458,11 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     if not pool:  # only the chain on its tray came within the margin
         return _result(node, decl, PASS, f"clear at {span}" + far + rests + said, None, expected)
 
-    def reading(s: Sample) -> float:
-        d = disputed[id(s)][1] if id(s) in disputed else s.distance
-        if trays[(s.a, s.b)] is not None and id(s) not in disputed:
-            d = s.distance - trays[(s.a, s.b)].lift  # read lifted off what it rests on: this apart
-        return d
-
-    near = min(pool, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance)
-    near_d = reading(near)
+    near = nearest(pool, disputed, trays)  # by the reading reported (`sweep_steps.reading`)
+    near_d = reading(near, disputed, trays)
     # W2 (#66.2): the closest pair not allowed into each other (R1 `allow=`: a cutter's margin to its depth is no gap)
-    free = [s for s in pool if _entered(decl, s) is None]
-    gap = min(free, key=lambda s: disputed[id(s)][1] if id(s) in disputed else s.distance) if free else None
-    closest = None if gap is None else (gap.a, gap.b, reading(gap) * mm, gap.label)
+    gap = nearest([s for s in pool if _entered(decl, s) is None], disputed, trays)
+    closest = None if gap is None else (gap.a, gap.b, reading(gap, disputed, trays) * mm, gap.label)
     touching = sum(s.slack for s in samples)
     if touching:
         message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples) + len(meshed)} pair samples "

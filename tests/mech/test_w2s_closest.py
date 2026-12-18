@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import build, verdicts
+from aicad import Part, build, verdicts
 from aicad.checks import PASS, CheckResult
 from aicad.cli import main
 from aicad.core.units import mm
@@ -154,3 +154,80 @@ def test_clearances_or_an_expression(project, capsys):
     assert code == 2 and "needs an 'expr' string (or 'clearances'" in capsys.readouterr().err
     code = main(["measure", "parts/rig.py", "rig.car.volume", "--clearances", "travel"])
     assert code == 2 and "not both" in capsys.readouterr().err
+
+
+def test_the_clearances_of_a_spin():
+    """A `mech.Spin`'s sweep (a `Revolved`, no belts) is listed like any other (fix batch 2: it crashed in `held`)."""
+    from tests.mech.test_e3_spin import Fan
+
+    class Ported(Fan):
+        def build(self):
+            super().build()
+            self.port("rotor", self.spin())
+
+    built = build(Ported(), checks=False).built
+    out = clearances(built, "rotor", every=True)
+    assert out["pairs"] and {(r["a"], r["b"]) for r in out["pairs"]} >= {("ported.wheel", "ported.cup")}
+    assert all(r["distance"].value >= 0 for r in out["pairs"])
+
+
+class _Hollow(Part):
+    def build(self):
+        pass
+
+
+def test_a_pair_with_nothing_to_meet_is_neither_listed_nor_counted():
+    """A bodiless part is one of the sweep's pairs but has nothing to meet: `of` and `more` leave it out, so `more`
+    never reads an infinite bound (`--json` would emit `Infinity`, not JSON)."""
+    rig = type("H", (C.Rig,), {"build": lambda self: (C.Rig.build(self), setattr(self, "void", _Hollow()))})()
+    out = clearances(build(rig, checks=False).built, "travel", every=True)
+    assert out["of"] == 2 and len(out["pairs"]) == 2 and "more" not in out
+    json.dumps({k: v for k, v in out.items() if k == "more"}, allow_nan=False)
+
+
+def test_each_pair_is_flagged_against_its_own_lines_clear(monkeypatch):
+    """A mixed sweep's lines may each have their own `clear`: a pair is flagged against its line's, not the widest."""
+    import dataclasses
+
+    from aicad.checks import Swept
+    from aicad.kernel.measure import clearances as module
+
+    built = build(C.Rig(), checks=False).built
+    line = module.declaration(built, "travel")
+    base = tuple(p for p in line.pairs if "base" in {getattr(q, "name", "") for q in p})
+    wall = tuple(p for p in line.pairs if p not in base)
+    assert base and wall
+    lines = (dataclasses.replace(line, pairs=wall, clear=100 * mm), dataclasses.replace(line, pairs=base, clear=0.5 * mm))
+    monkeypatch.setattr(module, "declaration", lambda root, names: Swept(name="sweep", sweeps=lines))
+    rows = {(r["a"], r["b"]): r for r in module.clearances(built, "travel", every=True)["pairs"]}
+    assert "flag" not in rows[("rig.car", "rig.base")]  # 1mm: over its own line's 0.5mm, under the wall line's 100mm
+    assert rows[("rig.car", "rig.wall")]["flag"] == "touch"  # 67.5mm, under its own line's 100mm
+
+
+def test_overlap_is_read_on_the_units_as_the_distance_placed_them(monkeypatch):
+    """`overlap` reads the units the distance read (`placed`), each moved by its transform, not the parts as built."""
+    from aicad.kernel.measure import clearances as module
+
+    built = build(type("T", (C.Rig,), {"lift": 0.0})(), checks=False).built
+    seen = []
+    real = module._overlap
+    monkeypatch.setattr(module, "_overlap", lambda *placed: seen.append(placed) or real(*placed))
+    rows = {(r["a"], r["b"]): r for r in module.clearances(built, "travel", every=True)["pairs"]}
+    assert rows[("t.car", "t.base")]["flag"] == "touch" and len(seen) == 1 and len(seen[0]) == 4
+
+
+def test_the_nearest_sample_is_picked_by_the_reading_it_reports():
+    """A pair resting on a tray by design is read lifted off it: its reading is its distance less the lift, and the
+    nearest is picked by that reading (fix batch 2: by the raw distance, a farther pair was reported instead)."""
+    from aicad.kernel.flexible_body import Resting
+    from aicad.kernel.measure.sweep_steps import Sample, nearest, reading
+
+    chain = Sample("x at 5mm", "r.chain", "r.tray", 0.015, (0, 0, 0))  # lifted 0.01 off: 0.005 apart
+    post = Sample("x at 9mm", "r.car", "r.post", 0.008, (0, 0, 0))
+    told = Sample("x at 1mm", "r.car", "r.wall", 0.001, (0, 0, 0))  # its second reading: 0.02
+    trays = {("r.chain", "r.tray"): Resting(lift=0.01, note="", read=""), ("r.car", "r.post"): None,
+             ("r.car", "r.wall"): None}
+    disputed = {id(told): (None, 0.02)}
+    assert nearest([post, chain, told], disputed, trays) is chain
+    assert reading(chain, disputed, trays) == pytest.approx(0.005) and reading(told, disputed, trays) == 0.02
+    assert nearest([], disputed, trays) is None

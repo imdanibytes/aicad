@@ -379,15 +379,22 @@ def _moving_belts(assembly, moving) -> tuple:
     return tuple(c for c in _units(assembly) if _deformable(c) and any(id(p) in ids for p in _held_by(c)))
 
 
-def _belt_pairs(assembly, belts, rides) -> tuple:
-    """Each re-solved belt against every unit but itself, its wraps, its clamps' owners, the rides and `Tool`s (G2b
-    Decision 17); two re-solved belts once. A cable (W1) against none of its chains nor what every span of it sits on
+def _belt_pairs(assembly, belts, rides=()) -> tuple:
+    """Each re-solved belt against every unit but itself, its wraps, its clamps' owners and `Tool`s (G2b Decision
+    17); two re-solved belts once. A cable (W1) against none of its chains nor what every span of it sits on
     (`_sits_on`: the kernel leaves out of each span what its own stops sit on), nor any other cable (cables lie
-    together by design)."""
+    together by design).
+
+    `rides`: each kind's `(moved, ridden)`, the units it moves and those they ride on. A ride is never swept against
+    its own kind's moving parts, and only those: a held body is left out of its pairs with a kind's rides only when
+    it is itself one of that kind's moved units (every kind's rides pooled would leave a held body unswept against
+    what another kind of the family rides on: the engine's cam belt against the gerotor's housing and the crank's
+    pump rotor). What a held body sits on by design is `_sits_on`'s, and a kind's `touching()`."""
     out = []
     units = _units(assembly)
     for i, belt in enumerate(belts):
-        skip = {id(p) for p in (belt, *_sits_on(belt, assembly), *_leaves(rides))}
+        ridden = (r for moved, by in rides if any(m is belt for m in _leaves(moved)) for r in _leaves(by))
+        skip = {id(p) for p in (belt, *_sits_on(belt, assembly), *ridden)}
         skip |= {id(b) for b in belts[:i]}
         if has(belt, "cable"):
             skip |= {id(c) for c in units if has(c, "cable")}
@@ -413,7 +420,7 @@ def _stroke(assembly, translating, rest, at, n: int, span: float, extra, rides, 
     still = tuple(c for c in _still(assembly, translating, rides) if c not in belts)
     swept, pressed = _set_apart(tuple((m, s) for m in translating for s in still))
     pairs = tuple(rest) + swept + tuple(extra)
-    pairs += _belt_pairs(assembly, belts, rides)
+    pairs += _belt_pairs(assembly, belts, ((translating, rides),))
     if not pairs and not pressed:
         raise _bad("turns: nothing still to sweep the moving parts against (every other part rides or moves)",
                    source)

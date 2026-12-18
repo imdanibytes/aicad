@@ -1,6 +1,6 @@
 # The CLI
 
-Every `aicad` command, the options the building ones share, and the spec cards; each help topic is `uv run aicad help <topic>`. [Back to the README](../../README.md#documentation)
+Every `aicad` command, the options the building ones share, and the spec cards; each help topic is `uv run aicad help <topic>`. [Back to the guide](README.md)
 
 ```sh
 uv run aicad build   parts/enclosure.py                 # part tree, diagnostics, checks, skills

@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to aicad are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version may change the modelling language.
+
+## [0.1.0] - Unreleased
+
+The first public release, on PyPI and as a Claude Code plugin. This entry summarises what aicad can do; the design and the history of each piece are in [docs/superpowers/](docs/superpowers/).
+
+### The modelling language
+
+- Parts and assemblies as Python classes, with typed, unit-aware params, a `build()` that records features by assignment, and a stable dotted path for every feature, face and port (`bracket.base.top`).
+- Features: `Box`, `Cylinder`, `Extrude` (with taper and `until=`), `Revolve`, `Loft` (ruled and smooth, on shared spline parameters), `Sweep`, `Shell`, `Fillet` (variable-radius, G2 and `heal=True`), `Chamfer`, `Draft`, `Split`, `Wrap` and `Skin.network` Gordon surfaces; sketches by path, with keyed edges; datums, patterns and face frames.
+- Placement by `.at()`, `.on()`, `joint()` and `attach()`, `drill()` under a placed part's screws, `relate()` and `rests()` for a pose from contact, and relations as data (rests, turns, slides, press, thread, seal, bonded).
+- Each part's own process and material, inherited from its ancestors and the project's `project.toml`, so one assembly mixes printed, machined, sheet, moulded, wooden and welded parts.
+- `Grow`: a part's body grown from a brief (its space, kept interfaces, voids, loads and supports) as a least-weight truss, evened to even edge stress.
+- Holes named by what they are for (`hole.clearance`, `tapped`, `pilot`, `insert`, `bore`, `panel`, `dowel`, `clinch`), sized for the part's process; modelled ISO, unified and pipe threads.
+
+### Processes and their rules
+
+- Lints for FDM printing (walls, overhangs, bridges, loads across layers, `fdm.split`), CNC machining (stock, tool reach, taps), casting, injection moulding (parting surfaces, slides, lifters, core pins, sink and ribs), sheet metal (flanges, hems, jogs, louvres, flat patterns by DIN 6935, the bend order against the brake, nesting), solid wood (grain, seasonal movement, cupping, joints), welding and filament winding.
+- Wood joints (`wood.mortise_tenon`, `wood.dovetail`, dados, rebates), framing and EN 1995-1-1 nails, and the boards to buy laid out.
+- Every ISO 286-1 tolerance class made from the standard's rules, `aicad.Tolerance` deviations, fits checked by `mech.fits_ok`, and graded (selective) assembly.
+
+### Hardware and the catalogue
+
+- `aicad.fastener`: any standard screw, bolt, nut or washer, ISO/DIN metric and ASME inch, from its standard's tables with every value sourced; `Screw`, `Nut` and `Washer` parts with real threads.
+- The mech kit's bought parts: steppers, couplers, lead and ball screws, rods, rails and linear bearings, belts and pulleys, springs, plain bearings, circlips, lip seals, shims, plugs and clinch nuts.
+- `aicad catalog`: one catalogue over aicad's rows, every kit's part classes and the project's own, with remote package indexes of versioned parts (`catalog.toml`, `catalog.lock`).
+- Spec cards for standards (VESA, NEMA motors, Gridfinity, ISO 1222 and others): sourced values, helpers and rules.
+
+### Mechanisms and analysis
+
+- Gears (planetary, helical, worm and rack, proved to mesh and turn, ISO 6336 ratings), belts, ball-screw axes, cams and cam drives, slider-cranks, planar linkages and Burmester four-bar synthesis, catches and folds.
+- Motion checked over its range: sweeps of a turn or a slide with every pair's clearance, a combined cycle of several drives, and a sweep that stops at its first failing step.
+- The flex kit: one-piece compliant mechanisms solved as co-rotational beams, with stress, fatigue, buckling and print checks.
+- Structure: frames of beams (`holds_ok`), plate superelements, a machine's tool-tip stiffness and first mode, DIN 743 shafts, welded space frames, statics of a pose with weight and slings.
+- Fluids: O-ring and face glands, sealed passages and walls, leak paths traced, diaphragms and regulators, G, NPT, ISO 7-1 and NH threads.
+- Composite pressure vessels: isotensoid domes, wound plies and liner, burst, autofrettage and liner fatigue.
+- `aicad sim`: a part's `probes()` read over a sweep of a pose, a load or a size, to a CSV and a chart.
+
+### Machines, cables and electrics
+
+- Cables routed through drag chains and clips at every pose, checked against the makers' rules, cut to length and drawn as a harness.
+- Electrics: power on ports, the current through every link, `electrics_ok`, AC circuits, `earthed` and `estop_ok`, limit switches tripped by `mech.trips_ok`.
+- Wiring to the pin: `pins=` on ports, cores landed by role, `wiring_ok`, terminal tables and a wiring diagram.
+- Controller settings from the model (`controller_ok`): grbl `$` settings and FluidNC axes.
+
+### Outputs
+
+- `aicad render`: views, sections, highlights, exploded views, stress and deflection fields, and animations of a pose or a param sweep as WebP, MP4 or WebM.
+- `aicad export`: STL, 3MF, STEP (a structured assembly STEP) and sheet flat patterns.
+- `aicad drawing`: shop drawings with hidden-line views, sections, dimensions and hole callouts, ISO 2768 and 286 limits, BOM tables and balloons, cosmetic threads, as SVG, PDF, PNG and DXF.
+- The fab pack (`aicad export --format fab`): a bill of materials with every screw's length, a file per made part in its shop frame, hole tables, a cut list, drawings, wiring tables, controller settings, mould pieces, a verified build order and a `GAPS.md` of what the model could not fill.
+
+### Builds, checks and tools
+
+- A build never raises for a modelling mistake: it returns diagnostics and check results as text and JSON, each naming the file, line, path and fix, and `self.allow()` with a reason for a warning that is meant.
+- Check levels (fast, medium and heavy, `--level`, `--fail-fast`), a project's named build tasks (`aicad run TASK`), and background jobs (`aicad run TASK --async`, `aicad jobs`).
+- A build cache, instancing for large models and paged replies, so models of several hundred parts (the 566-part truss footbridge) build and answer within budget.
+- The CLI: `build`, `run`, `inspect`, `measure`, `query`, `render`, `export`, `drawing`, `sim`, `analyse`, `compare`, `catalog`, `card`, `test`, `help` (with `--find`), `skill`, `guide`, `cache` and `jobs`.
+- The MCP server (`aicad mcp serve --stdio`) with one tool per command, the reference pages and skills as resources, and design prompts.
+- Ten design skills (`designing-an-object`, `designing-for-fdm`, `machining-parts`, `making-joints`, `building-mechanisms`, `building-a-cnc-machine` and others), each with Check items a build lists, and a Claude Code plugin that brings them and the server together.
+- An open core: kits declare processes, `project.toml` sections, materials, part traits, catalogue rows, relation kinds and their own help through one `Kit` contract, with no edit to aicad ([Writing a kit](docs/guide/kits.md)).
+
+### Examples
+
+- Projects from a printed bracket, a knob, an enclosure and a bookshelf to a pen plotter, a desktop CNC router with its electrics and enclosure, a solid-wood table, a folding chair, a sheet-metal PC case, a freeform mouse, a car tire, a moulded junction box, a garden hose regulator, a flexure gripper, a composite pressure vessel, a truss footbridge, a crew capsule, a pick-resistant lock and a 1.6 litre inline-4 engine ([The examples](docs/guide/examples.md)).
+
+[0.1.0]: https://github.com/imdanibytes/aicad/commits/master

@@ -1,6 +1,6 @@
 # Skills
 
-The skills: how a kind of object is conventionally made, the Check items a build lists, and how to read them from the CLI and over MCP. [Back to the README](../../README.md#documentation)
+The skills: how a kind of object is conventionally made, the Check items a build lists, and how to read them from the CLI and over MCP. [Back to the guide](README.md)
 
 A skill says how a kind of object is conventionally made and how to model it that way in aicad: when to use it, its steps, and a short **Check** list to answer before calling the design done. Its resources hold the detail (decision tables, numbers with their sources or labelled typical, and what a request sounds like in a non-expert's words), and its example is an aicad project that CI builds. Skills use the Agent Skills format and live in the package, `src/aicad/skills/<name>/`.
 

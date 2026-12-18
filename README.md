@@ -5,24 +5,29 @@
   </picture>
 </h1>
 
-AI-native parametric CAD in Python, on OpenCascade. Each part says how it is made (3D printed, sintered, CNC machined, or nothing in particular) and what of, so one assembly can mix printed, milled and wooden parts.
-
-A part is a Python class, much like a PyTorch `nn.Module`: typed, unit-aware params, and a `build()` that records features by assigning them to `self.<name>`. An assembly is a class too: its `build()` assigns child parts and places them. Every feature, face and port gets a stable dotted path (`bracket.base.top`), so an AI can name what it means without inventing IDs.
-
-A build never raises for a modelling mistake. It returns diagnostics (errors, and lints for each part's manufacturing process) and the results of the part's own `checks()`, as text and as JSON, and it ends with the skills that apply to the design, each with the Check items to answer. The CLI and an MCP server give an AI agent the same tools: build, inspect, measure, query, render, export, the hardware catalog and the skills.
-
-The design is in [docs/superpowers/specs/2026-09-26-aicad-design.md](docs/superpowers/specs/2026-09-26-aicad-design.md).
+aicad is parametric CAD in Python, built on OpenCascade, for designs an AI agent writes and a person builds. A part is a Python class that says what it is made of and how it is made: 3D printed, machined, cut from sheet, moulded, wound, or joined from wood. aicad builds it, checks it against the rules of that process and against the part's own stated checks, and writes what a workshop needs: STEP and STL files, drawings, a bill of materials with every screw's length, hole tables, a cut list and a build order. A build never raises for a modelling mistake; it returns diagnostics that name the face, the rule and the fix, as text for a person and as JSON for an agent. The same tools are a command line and an MCP server, so Claude or another agent can design, check and revise a part in a loop.
 
 ## Install
 
-aicad needs Python 3.13 or later and [uv](https://docs.astral.sh/uv/).
+aicad needs Python 3.13 or later, on macOS, Linux or Windows.
 
 ```sh
-uv sync               # the library and the aicad CLI
-uv sync --extra mcp   # plus the MCP server (the official mcp SDK)
+uv tool install "aicad[mcp]"   # the aicad command and its MCP server
+pip install aicad              # or into an environment of your own, as a library
 ```
 
-## A part
+For Claude Code, the plugin brings the MCP server and aicad's design skills together. It runs the server with `uvx`, so it needs [uv](https://docs.astral.sh/uv/):
+
+```sh
+claude plugin marketplace add imdanibytes/aicad
+claude plugin install aicad@aicad
+```
+
+To work on aicad itself, clone the repository and run `uv sync`; then `uv run aicad ...` and `uv run pytest` run from the checkout ([This repository](docs/guide/repository.md)).
+
+## A first part
+
+Save this as `bracket.py`. It is a printed L bracket with two M3 clearance holes, a fillet in its corner and two checks of its own.
 
 ```python
 from aicad import M3, Bolt, Box, Fillet, Holes, Length, Part, build, check, clearance, min_wall, mm
@@ -62,9 +67,31 @@ bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and br
 bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
 ```
 
-[A part](docs/guide/parts.md) explains it: units, the catalog's `clearance(M3)`, the process lints and reading a build.
+Run as a script (`python bracket.py`), the second build's 0.5mm wall fails the part's own check and the printing lints:
+
+```
+ok — 2 checks passed at fast
+FAILED — 1 check passed at fast, 1 failed, 2 warnings
+bracket.py:18  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
+    at (0, -1.25, 0.25)mm
+bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
+bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
+```
+
+The command line does the same without editing the file, and goes on from there:
+
+```sh
+aicad build bracket.py -o wall=0.5mm          # the same diagnostics, then the skills that apply
+aicad render bracket.py                       # out/bracket-iso.png, -front.png, -top.png
+aicad measure bracket.py "mass(bracket)"      # 7.40258g at the default 1.24g/cm³
+aicad export bracket.py --format stl          # out/bracket.stl, ready to slice
+```
+
+Every feature, face and port has a stable dotted path (`bracket.base.top`, `bracket.mount`), so an agent names what it means without inventing IDs. [Getting started](docs/guide/getting-started.md) carries this bracket on to an assembly and a fab pack, and [A part](docs/guide/parts.md) explains each line.
 
 ## An assembly
+
+An assembly is a class too: its `build()` makes child parts and places them. Each part keeps its own process and material, so one assembly can mix printed, milled and wooden parts.
 
 ```toml project.toml
 [project]
@@ -101,82 +128,58 @@ class Kit(Assembly):  # three parts side by side
 __main_part__ = Kit
 ```
 
-A milled, a printed and an oak panel, side by side: each part is linted for its own process, so the same 0.6mm sheet is too thin where it is printed and where it is milled, not as oak veneer ([Processes and materials](docs/guide/materials.md) has the build). [An assembly](docs/guide/assemblies.md) places children with joints and checks the gaps between them, and builds machines of sub-assemblies.
-
-## Step by step
-
-An assembly's `build()` reads as the steps a person would say: make a part, attach it to what holds it. "Make a base, attach a rail through its left holes, make a VESA 100 head with a boss extruded up to the pad's back face, attach it to the rail's front" is [examples/monitor_stand.py](examples/monitor_stand.py):
-
-```python fragment
-class Head(Part):
-    def build(self):
-        self.pad = Extrude(VESA.pad_outline(), VESA.plate)                       # VESA = vesa.MIS_D(100)
-        self.holes = Holes(VESA.hole, at=VESA.pattern()).through(self.pad.start)
-        self.behind = Datum.frame(at=(0 * mm, 0 * mm, VESA.plate + 30 * mm), normal="-z")
-        self.boss = Extrude(Sketch.rect(40 * mm, 60 * mm).on(self.behind), until=self.pad.end)
-        self.port("back", self.boss.start)
-
-
-class MonitorStand(Assembly):
-    def build(self):
-        self.base = Base()
-        self.rail = Rail()
-        attach(self.rail.foot, to=self.base.left_holes, turn=0 * deg)   # hole patterns: the holes land on the holes
-        self.head = Head()
-        attach(self.head.back, to=self.rail.facing("-y"), at=xyz(x=0 * mm, z=self.rail.height - 60 * mm))
-```
-
-`attach(moving, to=..., at=xyz(...))` places a child against another by ports or by a child's outer face, `facing("-y")`, at a point in that child's own axes, so no step works out a coordinate in the assembly's. A list names its parts (`self.legs = [Leg() for ...]` is `legs[0]` ...) and its kit joints (`self.tenons = [wood.mortise_tenon(leg, apron) for ...]`). [The table](examples/table/parts/table.py) is written this way: the top, a leg under each corner, the aprons against its underside, the tenons, the breadboard ends against its shoulders, the pegs, the buttons.
-
-`drill(self.base, "tray_taps", hole.tapped(M4), under=self.tray.screws)` is the step after placing a part: the base gets tapped holes on the tray's screw axes, wherever the tray stands, and the checks, drawings and hole tables read them as `base.tray_taps`. [The router](examples/router/parts/router.py) drills its base this way under every part on it.
+A milled, a printed and an oak panel side by side: each is linted for its own process, so the same 0.6mm sheet is too thin where it is printed and where it is milled, not as oak veneer ([Processes and materials](docs/guide/materials.md) has the build). [An assembly](docs/guide/assemblies.md) places children with ports, joints and `attach()`, checks the gaps between them, and builds machines of sub-assemblies.
 
 ## The examples
 
-Each is an aicad project built clean in CI; [The examples](docs/guide/examples.md) describes each in full, with its renders.
+Each example is an aicad project that builds clean in CI. [The examples](docs/guide/examples.md) describes each in full, with the skills it follows.
 
-- [examples/monitor_stand.py](examples/monitor_stand.py): a VESA 100 monitor stand written as steps, each part attached to what holds it.
-- [examples/wall_bracket.py](examples/wall_bracket.py): a printed shelf bracket, one keyed `Sketch.path` profile modelled on its side as it prints. [iso](docs/images/m2d/examples/wall-bracket-iso.png)
-- [examples/enclosure/](examples/enclosure/): a printed case for a bought-in PCB: inserts, countersunk lid screws and a USB-C opening cut by its plug. [iso](docs/images/m2d/examples/enclosure-iso.png)
-- [examples/bookshelf/](examples/bookshelf/): a 1.6m pine bookshelf whose dados and rebates the wood kit cuts. [iso](docs/images/m2d/examples/bookshelf-iso.png)
-- [examples/knob/](examples/knob/): a revolved knob with grip ribs, pressed on a 6mm D-shaft. [iso](docs/images/m2c/knob-iso.png)
-- [examples/gearbox/](examples/gearbox/): a printed planetary gearbox, proved to mesh and turn. [iso](docs/images/g1/gearbox-iso.png)
-- [examples/slide/](examples/slide/): a worm, a pinion and a rack driving a carriage, locked by a printed M10 thumb screw.
-- [examples/stage/](examples/stage/): a motorised focus stage of the mech kit's bought parts: a NEMA 17, a lead screw, rods and LM8UU.
-- [examples/plotter_axis/](examples/plotter_axis/): one belt-driven axis of a pen plotter, with a servo pen lift.
-- [examples/plotter/](examples/plotter/): an A6 pen plotter, one belt-axis sub-assembly placed twice.
-- [examples/router/](examples/router/): a machined desktop CNC router, 300 x 300 x 80mm of travel on three ball-screw axes.
-- [examples/chair/](examples/chair/): a folding camp chair, four welded steel frames pinned into a four-bar: its fold swept, its open pose loaded.
+<table>
+<tr>
+<td align="center"><a href="examples/wall_bracket.py"><img src="docs/images/m2d/examples/wall-bracket-iso.png" width="250" alt="a printed shelf bracket"></a><br>a printed shelf bracket</td>
+<td align="center"><a href="examples/enclosure/"><img src="docs/images/m2d/examples/enclosure-iso.png" width="250" alt="a printed case for a PCB"></a><br>a printed case for a PCB</td>
+<td align="center"><a href="examples/bookshelf/"><img src="docs/images/m2d/examples/bookshelf-iso.png" width="250" alt="a pine bookshelf"></a><br>a pine bookshelf</td>
+</tr>
+<tr>
+<td align="center"><a href="examples/knob/"><img src="docs/images/m2c/knob-iso.png" width="250" alt="a knob on a D-shaft"></a><br>a knob on a D-shaft</td>
+<td align="center"><a href="examples/gearbox/"><img src="docs/images/g1/gearbox-iso.png" width="250" alt="a planetary gearbox"></a><br>a planetary gearbox</td>
+<td align="center"><a href="docs/images/m2d/examples/bookshelf-section-front.png"><img src="docs/images/m2d/examples/bookshelf-section-front.png" width="250" alt="the bookshelf in section"></a><br>the bookshelf's dados, in section</td>
+</tr>
+</table>
 
-## Documentation
+- [examples/wall_bracket.py](examples/wall_bracket.py): a printed shelf bracket, one profile modelled on its side as it prints.
+- [examples/monitor_stand.py](examples/monitor_stand.py): a VESA 100 monitor stand written as the steps a person would say.
+- [examples/enclosure/](examples/enclosure/): a printed case for a bought-in PCB, with heat-set inserts, countersunk lid screws and a USB-C opening.
+- [examples/bookshelf/](examples/bookshelf/): a 1.6m pine bookshelf whose dados and rebates the wood kit cuts.
+- [examples/knob/](examples/knob/): a revolved knob with grip ribs, pressed on a 6mm D-shaft.
+- [examples/gearbox/](examples/gearbox/): a printed planetary gearbox, proved to mesh and turn.
+- [examples/plotter/](examples/plotter/): an A6 pen plotter, one belt-driven axis sub-assembly placed twice.
+- [examples/router/](examples/router/): a machined desktop CNC router with three ball-screw axes, its cables, its electrics checked by `electrics_ok` and `wiring_ok`, and its fab pack.
+- [examples/table/](examples/table/): an oak dining table for six, mortise and tenon joints, its seasonal movement allowed for.
+- [examples/chair/](examples/chair/): a folding camp chair of welded steel frames, a four-bar linkage swept through its fold.
+- [examples/pc_case/](examples/pc_case/): a mini-ITX case in 1mm steel sheet, its flat patterns and bend order.
+- [examples/engine/](examples/engine/): a 1.6 litre inline-4 engine, 464 parts, its crank, pistons and cams swept through a full cycle.
 
-- [The examples](docs/guide/examples.md): each example project in full, the skills it follows, its renders; each skill's own example.
-- [A part](docs/guide/parts.md): params, `build()` and `checks()`, units, the hardware catalog, what a build prints.
-- [An assembly](docs/guide/assemblies.md): placing children, the checks between them, ports, sub-assemblies, face frames.
-- [A project](docs/guide/projects.md): the project's layout, `__main_part__`, imports between part files, `project.toml`.
-- [Processes and materials](docs/guide/materials.md): each part's process and material, a mixed build, the built-in materials.
-- [Modelling](docs/guide/modelling.md): sketches, operations, datums, patterns, joints, loads, measuring; a ruled-loft Gridfinity foot.
-- [The feature reference](docs/guide/features.md): every feature, sketch and datum with its roles and keys, and the default-pose frames.
-- [Holes](docs/guide/holes.md): `hole.clearance`, `tapped`, `pilot`, `insert`, `bore` and `panel`, sized for the process.
-- [Layout](docs/guide/layout.md): `Stack` levels, `xyz()` points, what measures and checks take.
-- [Threads](docs/guide/threads.md): modelled screw threads and `threads_mate`, and wrench flats (`WrenchFlats`).
-- [Gears](docs/guide/gears.md): planetary, helical, worm and rack drives and trains, proved to mesh and turn.
-- [Bought-in parts and mechanisms](docs/guide/bought-parts.md): the mech kit's motion parts and `aicad.parts`' hardware, a slide's stroke, every screw's reach.
-- [Belts and drives](docs/guide/belts-and-drives.md): GT2 belts, sizing the motor, rod sag, a servo pen lift.
-- [Frame strength](docs/guide/frame-strength.md): `holds_ok()`, a printed frame's loads as a frame of beams; `fdm.split`.
-- [Ball screws and a router](docs/guide/router.md): ball-screw axes, spindles, the cut force, the working area, feet.
-- [Cable runs](docs/guide/cables.md): a machine's cables through its drag chains and catalogue clips, checked, cut to length and drawn as a harness.
-- [Electrics](docs/guide/electrics.md): power supplies, stepper drivers and spindle controllers, limit switches, `power=` on ports, the current through every cable link, `electrics_ok` and `mech.trips_ok`, and the wiring to the pin (`pins=`, `Cable(wiring=)`, `wiring_ok`, `wiring.md`, the wiring diagram).
-- [The fab pack](docs/guide/fab.md): `aicad export --format fab`: the BOM with every screw's length, a file per made part, hole tables, the cut list and a verified build order.
-- [Skills](docs/guide/skills.md): the skills, the Check items a build lists, and reading them from the CLI and over MCP.
-- [The CLI](docs/guide/cli.md): every command and the options they share; the spec cards.
-- [Use with Claude Code](docs/guide/claude-code.md): the plugin, the MCP server, its tools, resources and prompts.
-- [Writing a kit](docs/guide/kits.md): a kit's `Kit(...)` declaration and each section, project kits, the lint signature and helpers, and a resin-printing kit worked through.
-- [This repository](docs/guide/repository.md): the source tree and running the tests.
+There are more under [examples/](examples/): a freeform mouse, a moulded junction box, a car tire, a garden hose regulator, a filament-wound pressure vessel, a truss footbridge and others.
 
-## The CLI and the MCP server
+## The guide
 
-`uv run aicad build parts/kit.py` builds a part file; `uv run aicad help` lists the reference topics (`aicad help <topic>` prints one, `aicad help --find WORD` searches them all with the guides, skills and examples) and `uv run aicad skill` the skills. Every command is in [The CLI](docs/guide/cli.md). For Claude Code, the repository is a plugin that brings the skills and the MCP server together: `claude plugin marketplace add /path/to/aicad`, then `claude plugin install aicad@aicad` ([Use with Claude Code](docs/guide/claude-code.md)).
+[The guide](docs/guide/README.md) lists every page in reading order. A few places to start:
+
+- [Getting started](docs/guide/getting-started.md): install, a first part, a first assembly, and the commands you will use most.
+- [A part](docs/guide/parts.md) and [An assembly](docs/guide/assemblies.md): the two classes everything is made of.
+- [Modelling](docs/guide/modelling.md) and [The feature reference](docs/guide/features.md): sketches, operations, datums and patterns.
+- [Ball screws and a router](docs/guide/router.md), [Cable runs](docs/guide/cables.md) and [Electrics](docs/guide/electrics.md): a whole machine, down to its wiring.
+- [The fab pack](docs/guide/fab.md): what a builder gets from `aicad export --format fab`.
+- [The CLI](docs/guide/cli.md) and [Use with Claude Code](docs/guide/claude-code.md): every command, and the MCP server's tools.
+- [Writing a kit](docs/guide/kits.md): add a process, materials or checks of your own without editing aicad.
+
+`aicad help` lists the reference topics, `aicad help --find WORD` searches them with the skills and examples, and `aicad skill` lists the design skills.
+
+## How it's designed
+
+The design and its history are in [docs/superpowers/](docs/superpowers/): the main spec is [2026-09-26-aicad-design.md](docs/superpowers/specs/2026-09-26-aicad-design.md), and each feature has its own spec and plan beside it. Changes by release are in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-Apache-2.0 (see `LICENSE`). Third-party engines under GPL (e.g. CalculiX, Gmsh), if used later, run only as separately installed programs, never imported or bundled.
+Apache-2.0 (see [LICENSE](LICENSE)). Third-party engines under the GPL (CalculiX or Gmsh, for example), if aicad uses them later, will run only as separately installed programs, never imported or bundled.

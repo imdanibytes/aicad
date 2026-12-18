@@ -1,6 +1,6 @@
 # A part
 
-A `Part` class: typed, unit-aware params, `build()`, `checks()`, units, the hardware catalog, and what a build prints. [Back to the README](../../README.md#documentation)
+A `Part` class: typed, unit-aware params, `build()`, `checks()`, units, the hardware catalog, and what a build prints. [Back to the guide](README.md)
 
 ```python
 from aicad import M3, Bolt, Box, Fillet, Holes, Length, Part, build, check, clearance, min_wall, mm

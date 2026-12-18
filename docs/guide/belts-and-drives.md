@@ -1,6 +1,6 @@
 # Belts and drives
 
-GT2 belts (`mech.Belt`, `belt_ok`), sizing the motor (`drives`), rod sag and a servo pen lift; the full reference is `uv run aicad help belts`. [Back to the README](../../README.md#documentation)
+GT2 belts (`mech.Belt`, `belt_ok`), sizing the motor (`drives`), rod sag and a servo pen lift; the full reference is `uv run aicad help belts`. [Back to the guide](README.md)
 
 A belt is declared, not drawn. `aicad catalog gt2` lists the GT2 pulleys, idlers and belts, each value sourced; `from aicad.kits.mech import Pulley, Idler, Servo` places them as parts. `mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.clamp_a, self.carriage.clamp_b))` names the wraps in order along the belt, each with its sense seen from the belt plane's side, and the two ends clamped in the carriage (`hole.belt_clamp()`, a printed tooth clamp; a port on it is an end). aicad solves the path at the pitch line, its length, wrap and teeth in mesh, and builds the band as a child part. `mech.belt_ok(belt, slide=...)` yields one check per rule, each citing its source (Gates' Light Power & Precision manual for the most): teeth in mesh, wrap, idler sizes, faces, clamps, the spans over the stroke, the length to cut and the tensioner's range (`tensioner=`, a `mech.Slide` on the idler's slider, locked by a screw).
 

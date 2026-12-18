@@ -196,8 +196,8 @@ def _check(m, lo: float, hi: float, at: float, t: MotionTie, source) -> None:
     stands = STOOD.get(m)
     moved = stands is not None and abs(stands - at) > TOL * max(1.0, abs(at))
     if isinstance(m, (Linkage, CamDrive)) and moved:
-        raise TieError(f"tie: {_name(m)}'s place() stood its parts at {stands:g}deg already, and the tie builds "
-                       f"it at {at:g}deg: make the tie before {_name(m)}.place()", source=source)
+        raise TieError(f"tie: {_name(m)}'s place() stood its parts at {stands:g}{unit} already, and the tie builds "
+                       f"it at {at:g}{unit}: make the tie before {_name(m)}.place()", source=source)
     if m.at_value is not None and m.at is not None and abs(m.at - at) > TOL * max(1.0, abs(at)):
         raise TieError(f"tie: {_name(m)} was given at={m.at:g}{unit}, and the tie builds it at {at:g}{unit} "
                        f"(where {_name(t.driver)} is built, through the tie): leave at= out (a tied motion is built "
@@ -218,8 +218,8 @@ def _check(m, lo: float, hi: float, at: float, t: MotionTie, source) -> None:
             try:
                 m.closes(x)
             except AicadError as e:
-                raise TieError(f"tie: {_name(m)} would run {lo:g} to {hi:g}deg as {_name(t.driver)} runs its range, "
-                               f"and does not assemble at {x:g}deg ({e.message}): a smaller ratio or another phase, "
+                raise TieError(f"tie: {_name(m)} would run {lo:g} to {hi:g}{unit} as {_name(t.driver)} runs its "
+                               f"range, and does not assemble at {x:g}{unit} ({e.message}): a smaller ratio or another phase, "
                                f"or a shorter range on {_name(t.driver)}", source=source) from None
 
 

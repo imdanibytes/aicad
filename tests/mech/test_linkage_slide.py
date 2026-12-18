@@ -87,7 +87,7 @@ def test_a_rod_too_short_for_its_offset_does_not_close():
     ("dof", "4 links, 3 pins and 2 slides move with -1 degrees of freedom"),
     ("no slide", "4 links, 3 pins move with 3 degrees of freedom"),
     ("off line", "slide bore's point on .* lies 7mm off its line"),
-    ("drive", "is a slide: a linkage is driven by a pin's turn"),
+    ("drive", "Linkage range is 0deg, but linkage is driven by slide bore.s displacement along its line"),
     ("twice", "two joints .* are named 'main'"),
     ("slides", "slides is a list of mech.LinkSlide"),
 ])

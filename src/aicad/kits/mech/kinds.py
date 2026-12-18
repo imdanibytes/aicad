@@ -327,7 +327,7 @@ class FollowerKind(_Kind):
 
 
 class LinkageKind(_Kind):
-    """A `mech.Linkage`: one coordinate, its drive in deg; a body per moving link, dependent but the one the drive
+    """A `mech.Linkage`: one coordinate, its drive in deg (a pin's) or mm (a slide's); a body per moving link, dependent but the one the drive
     turns against the ground."""
 
     word = "linkage"
@@ -338,7 +338,7 @@ class LinkageKind(_Kind):
 
     def coordinates(self) -> tuple:
         lk = self.motion
-        return (Coordinate(lk.name, lk.lo, lk.hi, lk.at, "deg", LINKAGE_STEPS),)
+        return (Coordinate(lk.name, lk.lo, lk.hi, lk.at, lk.unit, LINKAGE_STEPS),)
 
     def bodies(self) -> tuple:
         lk = self.motion
@@ -347,12 +347,12 @@ class LinkageKind(_Kind):
         return tuple(Body(_leaves(lk.members(link)), 0, link is not driven) for link in self._links())
 
     def moves(self, values) -> Moved:
-        """Every link at its solved pose for drive angle a (`Linkage.moves`)."""
+        """Every link at its solved pose for drive value a (`Linkage.moves`)."""
         lk, (a,) = self.motion, values
         return Moved(lk.label(round(a, 6)), lk.moves(a), (lk,))
 
     def rates(self) -> tuple:
-        """`Linkage.rates` (per fraction of the range) per degree of the drive."""
+        """`Linkage.rates` (per fraction of the range) per unit of the drive (a degree, or a mm of a slide's)."""
         lk = self.motion
         rates, span = lk.rates(), lk.hi - lk.lo
         plane = (lk.origin, lk.n, lk.frame)

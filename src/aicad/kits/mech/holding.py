@@ -42,7 +42,7 @@ from aicad.kits.mech.spec import check_of
 from aicad.kits.mech.sweep_build import linkage_sweep
 
 STEPS = 90  # samples of the range `transmission` reads
-NUDGE = 0.25  # deg: how far into the range a stop is turned to see it open
+NUDGE = 0.25  # deg (or mm, a slide's drive): how far into the range a stop is moved to see it open
 
 
 def _bad(message: str, source) -> LinkageError:
@@ -60,8 +60,8 @@ def _pairs(catch) -> tuple:
 
 
 def _opens(lk: Linkage, catch) -> float:
-    """How fast a stop opens as the drive turns from it into the range, mm per degree along its normal (positive:
-    it opens)."""
+    """How fast a stop opens as the drive moves from it into the range, mm per unit of the drive (a degree, or a mm of a
+    slide's) along its normal (positive: it opens)."""
     into = 1.0 if abs(catch.at - lk.lo) <= abs(catch.at - lk.hi) else -1.0
     step = min(NUDGE, (lk.hi - lk.lo) / 4)
     p = lk.point(catch.a, catch.pa, catch.at)
@@ -91,8 +91,8 @@ def catches_ok(assembly, lk, *, steps=None) -> tuple:
                            f"name the two parts that meet (the pad and the leg it bears on), so each pair is checked "
                            f"to seat", c.source)
         pairs = _pairs(c)
-        label = f"{c.name} ({c.kind} at {lk.name} {c.at:g}deg)"
-        fix = (f"the {c.kind} does not seat at {c.at:g}deg: move its parts so they meet there within {c.gap:g}mm, "
+        label = f"{c.name} ({c.kind} at {lk.name} {lk.text(c.at)})"
+        fix = (f"the {c.kind} does not seat at {lk.text(c.at)}: move its parts so they meet there within {c.gap:g}mm, "
                f"not touching")
         out.append(RigidSweep(steps=((lk.label(round(c.at, 6)), lk.moves(c.at)),), pairs=pairs,
                               engaged=tuple(c.gap * mm for _ in pairs), fix=LINKAGE_FIX, apart_fix=fix,
@@ -102,21 +102,21 @@ def catches_ok(assembly, lk, *, steps=None) -> tuple:
         spans = [(a, b) for a, b in spans if b - a > 1e-6]
         for a, b in spans:
             out.append(linkage_sweep(assembly, lk, pairs, max(a, lo), min(b, hi), steps, c.source,
-                                     f"{label}: clear from {max(a, lo):.4g} to {min(b, hi):.4g}deg"))
+                                     f"{label}: clear from {max(a, lo):.4g} to {min(b, hi):.4g}{lk.unit}"))
         if c.normal is None:
             out.append(check_of(f"{label}: holds", True, "both ways", "both ways",
                                 note="a latch holds both ways by its shape; its detent's force (what it takes to "
                                      "open by hand) is not modelled"))
             continue
         if not (abs(c.at - lo) < 1e-6 or abs(c.at - hi) < 1e-6):
-            out.append(check_of(f"{label}: holds", False, f"at {c.at:g}deg", f"at {lo:g} or {hi:g}deg",
+            out.append(check_of(f"{label}: holds", False, f"at {lk.text(c.at)}", f"at {lo:g} or {lk.text(hi)}",
                                 fix="a stop holds one way, so it ends the range: put it at an end (range=), or make "
                                     "it a latch (no normal=)"))
             continue
         rate = _opens(lk, c)
-        out.append(check_of(f"{label}: holds", rate > 0, f"opens {rate:.3g}mm/deg into the range",
+        out.append(check_of(f"{label}: holds", rate > 0, f"opens {rate:.3g}mm/{lk.unit} into the range",
                             "> 0 (the range on its open side)",
-                            fix=None if rate > 0 else (f"turning into the range closes it: {short_name(c.a)} pushes "
+                            fix=None if rate > 0 else (f"moving into the range closes it: {short_name(c.a)} pushes "
                                                        f"{short_name(c.b)} the other way; flip normal= or put the stop "
                                                        f"at the other end")))
     return tuple(out)
@@ -148,7 +148,7 @@ def transmission_ok(lk, pin, *, between, least=40 * deg, name: str | None = None
             worst = (mu, a)
     label = name or f"transmission({lk.name}) at {p.name}"
     return check_of(label, worst[0] >= floor, Quantity(round(worst[0], 3), "angle"), f">= {floor:g}deg",
-                    note=f"least at {lk.name} {worst[1]:.3g}deg, between pins {q.name} and {r.name}",
+                    note=f"least at {lk.name} {worst[1]:.3g}{lk.unit}, between pins {q.name} and {r.name}",
                     fix=None if worst[0] >= floor else ("it nears a toggle: move the pins (Linkage.synthesise ranks by "
                                                         "this angle)"))
 
@@ -156,7 +156,7 @@ def transmission_ok(lk, pin, *, between, least=40 * deg, name: str | None = None
 @dataclass(frozen=True, eq=False)
 class Folds(Declaration):
     """`folds`' declaration (the module docstring): the units' `moves` at the pose (`(part, Planar)` each, drive `at`
-    deg, `pose` its label), the plane's `origin` and `axes` (u, v, n: the assembly's), and the limits (mm, None: not
+    in its unit, `pose` its label), the plane's `origin` and `axes` (u, v, n: the assembly's), and the limits (mm, None: not
     checked)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.linkage_checks:run_folds")
@@ -180,9 +180,9 @@ def folds_ok(assembly, lk, *, at=None, thickness=None, length=None, width=None, 
     source = caller_source()
     lk = _linkage(lk, "folds", source)
     _children(assembly, tuple(lk.moving) + (lk.ground,), "linkage", source, motion=lk)
-    a = (lk.hi if abs(lk.hi - lk.at) >= abs(lk.lo - lk.at) else lk.lo) if at is None else _deg(at, "folds at", source)
+    a = (lk.hi if abs(lk.hi - lk.at) >= abs(lk.lo - lk.at) else lk.lo) if at is None else lk.coordinate(at, "folds at", source)
     if not lk.lo - 1e-9 <= a <= lk.hi + 1e-9:
-        raise _bad(f"folds at {a:g}deg lies outside the range {lk.lo:g} to {lk.hi:g}deg", source)
+        raise _bad(f"folds at {lk.text(a)} lies outside the range {lk.text(lk.lo)} to {lk.text(lk.hi)}", source)
     limits = [None if v is None else _mm(v, f"folds {w}", source) for w, v in
               (("thickness", thickness), ("length", length), ("width", width))]
     if all(v is None for v in limits):

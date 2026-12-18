@@ -315,6 +315,8 @@ _LINES = (
     "    reach(..., at=spin.to(30*deg))   the rotor turned there",
     "",
     "Linkages: the motions of a mech.Linkage's drive (aicad help mech.Linkage)",
+    "    drive=\"ram\" (a LinkSlide's name)   a cylinder, press or lead screw drives it: its coordinate is a length, "
+    "range=, at=, to(12*mm) and its poses in mm (mech.tie(lk, to=screw_turn, ratio=lead/360): mm per deg)",
     "    cables_ok(self, by=[lower, upper])   each drive sampled over its range; a linkage grounded on another's link "
     "(a lamp's upper arm on the lower's elbow block) is carried by it: list both",
     "    reach(..., at=[lower.to(30*deg), upper.to(-20*deg)])   positions together, in any order: the upper turned on "

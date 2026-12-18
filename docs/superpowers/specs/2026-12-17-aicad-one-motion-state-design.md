@@ -158,8 +158,18 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
 
 ### 2.6 Smaller items in the state's reach
 
-- **Slides drive linkages** (#34.2): a `Linkage(drive=)` naming a `LinkSlide` takes a length coordinate (mm); its
-  label, range and rates are a length's. Statics of a slide (#34.1) and slide transmission (#34.3) stay open.
+- **Slides drive linkages** (#34.2): a `Linkage(drive=)` naming a `LinkSlide` takes a length coordinate (mm): the
+  solve's drive row is the slide's travel along its line less its travel at 0 (where a pin's is its turn, scaled by
+  the linkage's size), followed from 0 in steps of `2deg x size` of travel. `Linkage.unit`/`dim` and `tie_unit` are
+  the drive's ("mm"/"length"); `range=`, `at=`, `to()`, `solve()`, `folds_ok(at=)` and a `Catch`'s `at=` and
+  `engage=` (default 1mm there, 3deg on a pin) take lengths, an angle refused naming the slide; labels, spans
+  (`Quantity` length), the `Coordinate` and the animation's span are in mm; `rates` are per mm (the kind divides
+  the per-fraction rates by the span, unit-free), so the planar bound holds. It ties either way (a lead screw's
+  `Swing` driving it at `lead/360` mm per deg; a swing tied to it in deg per mm), the tie's refusals in its unit.
+  `stands` keeps refusing a linkage with slides, so a slide-driven one too (#34.1); slide transmission (#34.3) stays
+  open. Tests: `tests/mech/test_w2s_slide_drive.py` (a cylinder-worked rocker: closed form, refusals, a toggle,
+  catches, `turns_ok` passing and a seeded clash at 25.77mm, animate, the lead-screw tie and the reverse) and the
+  fuzz `test_w2s_fuzz_slide_drive.py` (random rockers: the ram on its line, link lengths kept, path-independent).
 - **A pivoting tensioner** (#58.2): a belt's `tensioner=` takes a `Swing` (an eccentric's roller turned about its
   hub), its take-up the chord the swing moves the roller through.
 

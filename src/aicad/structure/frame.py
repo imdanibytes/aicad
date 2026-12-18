@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from threadpoolctl import ThreadpoolController
 
-from aicad.errors import AicadError, UnknownRoleError, caller_source
+from aicad.errors import AicadError, caller_source
 
 SINGULAR = 1e-12  # a scaled eigenvalue under this: the frame moves freely (a mechanism)
 # numeric tolerances (design choice: not engineering data): a tie's two nodes this near are one point (mm); a beam

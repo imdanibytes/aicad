@@ -10,7 +10,7 @@ from OCP.gp import gp_Pnt
 from aicad.core.directions import direction_name
 from aicad.core.graph import ModelError
 from aicad.kernel.faces import centroid, faces_of, is_planar, plane_normal
-from aicad.kernel.frames import face_frame
+from aicad.kernel.frames import Frame, face_frame
 from aicad.core.vec import dot as _dot
 
 ALIGNED = 1e-6  # the face's normal within this (1 - cosine) of the direction

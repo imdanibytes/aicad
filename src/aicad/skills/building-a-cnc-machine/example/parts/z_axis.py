@@ -17,7 +17,7 @@ building-a-cnc-machine:
 - drives, tip, pen-lift, feet, switches, controller: not applicable: one axis, no motor, no frame, no board.
 machining-parts: the saddle is cut from 15mm plate in one setup, its faces as the plate gives them; the example
 shows the machine, not the part's drawing."""
-from aicad import Assembly, Box, Datum, Part, joint, mm, xyz
+from aicad import Assembly, Box, Datum, Part, joint, mm
 from aicad.kits import mech
 from aicad.kits.cnc import EndMill, Spindle
 

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.hole_base import HoleError, HoleSpecBase  # noqa: F401  (HoleError re-exported)
-from aicad.errors import AicadError, caller_source
+from aicad.errors import caller_source
 from aicad.process import HoleRules, processes
 from aicad.profile import Profile, active_profile
 

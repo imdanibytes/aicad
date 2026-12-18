@@ -86,3 +86,20 @@ pythonpath = ["."]
 # crash). The worker exits quietly on a fatal signal (no macOS crash report
 # or dialog), so they run with the suite; `-m crash` selects just them.
 markers = ["crash: runs an input that crashes OpenCascade in a worker subprocess"]
+
+# CI runs `ruff check`: the pyflakes rules and syntax errors. Package __init__ modules re-export by import, so they may
+# import names they don't use; a loop variable may shadow an import it never needs inside the loop.
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["evals/runs", "evals/layouts", "docs"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+ignore = ["F402"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401", "F403", "F405"]
+# their unused locals (d2 in the gear rating, re_d in the DIN 743 shaft check) wait on a reading of the standards
+"src/aicad/kits/mech/rating.py" = ["F841"]
+"src/aicad/kits/mech/shaft_strength.py" = ["F841"]

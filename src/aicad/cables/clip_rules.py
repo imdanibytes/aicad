@@ -877,7 +877,7 @@ def span_limit(d: float, vertical: bool, stated: float | None = None) -> tuple:
             way = "vertical" if vertical else "horizontal"
             ext = ", extrapolated from flat cable" if top == 9.0 else ""
             return (upright if vertical else horizontal), (f"IET, {way}, d ≤ {top:g}mm: typical{ext}")
-    return None, f"no IET row past 40mm: give span="
+    return None, "no IET row past 40mm: give span="
 
 
 def lead_in(bundle: float) -> float:

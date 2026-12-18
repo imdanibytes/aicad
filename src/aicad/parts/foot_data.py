@@ -7,7 +7,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source, Sourced, sourced
+from aicad.cards._core import Source, sourced
 from aicad.catalog import M2_5, M3, M4, M5, M6, M8, Bolt
 from aicad.core.units import Quantity, kg, mm
 from aicad.parts.data import _BoughtIn, _refuse, _s

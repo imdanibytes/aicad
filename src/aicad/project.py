@@ -54,7 +54,7 @@ from aicad.core.part_class import _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source, frame_kind
-from aicad.profile import (PROJECT_FILE, Profile, active_profile, find_profile, find_root, read_value,
+from aicad.profile import (Profile, active_profile, find_profile, find_root, read_value,
                            recording_reads, using)
 from aicad.settings import expected_quantity, parse_quantity
 from aicad.timing import span

@@ -4,13 +4,12 @@ not drawn by it), spacer sleeves, washers, nut. Its screws, nuts and washers are
 `Screw`, `Nut` and `Washer`, of any standard `aicad.fastener` makes. Each part's axis is its own z, its head's
 bearing face (or a nut's, a washer's) at z = 0. Its grip is checked by `grip_ok(part)` / `grips_ok(self)`
 (`aicad.parts.grip_rules`, read from the build by `kernel.grip`). Pure Python."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.datums import Datum
-from aicad.core.features import Cylinder, Extrude, Holes
+from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Assembly, Part
-from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, value_text
 from aicad.core.graph import ModelError
 from aicad.errors import caller_source

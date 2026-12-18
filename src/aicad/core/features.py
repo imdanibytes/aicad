@@ -1,8 +1,9 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
 import math
+from typing import TYPE_CHECKING
 
-from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, PieceRef, Ref, SideRef, _paired
+from aicad.core.graph import EncapsulationError, Feature, ModelError, PieceRef, Ref, SideRef, _paired
 from aicad.core.part import Port, _recording
 from aicad.core.placement import Placeable, Placement, pattern_targets
 from aicad.core.sketch import InvalidSketchError, Sketch
@@ -10,6 +11,9 @@ from aicad.core.sketch_path import SketchPath
 from aicad.core.spine import Spine, _direction
 from aicad.core.units import Bound, Quantity, UnitError, deg, mm, positive, require, to_mm, value_text
 from aicad.core.xyz import PATTERN, PartPoint, PointError
+
+if TYPE_CHECKING:
+    from aicad.core.hole_base import HoleSpecBase
 from aicad.errors import ADDRESSING, UnknownRoleError, caller_source
 
 Offset = tuple[Quantity, Quantity] | PartPoint
@@ -190,7 +194,7 @@ class Holes(Feature):
 
     ROLES = ("wall", "bottom", "start", "seat", "pocket", "slot", "clamp", "teeth")
 
-    def __init__(self, diameter: "Quantity | HoleSpec", depth: Quantity | None = None,
+    def __init__(self, diameter: "Quantity | HoleSpecBase", depth: Quantity | None = None,
                  at: list[Offset] | None = None, *, teardrop: bool | None = None, until: str | None = None):
         super().__init__()
         src = self._source
@@ -261,7 +265,7 @@ class Holes(Feature):
             face = [DatumRef(face, i) for i in range(face.count)]
         if isinstance(face, (list, tuple)) and any(isinstance(item, (Datum, DatumRef)) for item in face):
             if not all(isinstance(item, (Datum, DatumRef)) and not isinstance(item, DatumPattern) for item in face):
-                raise ModelError(f"Holes.through() takes faces or datum frames, not both in one list: a Holes each"
+                raise ModelError("Holes.through() takes faces or datum frames, not both in one list: a Holes each"
                                  + ADDRESSING, code="bad-feature-args", source=caller_source())
             self._check_mutable()
             self.target, self.faces, self.pattern = list(face), tuple(face), len(face) > 1
@@ -1357,7 +1361,6 @@ class Split(Feature):
     def inputs(self) -> list:
         """The faces' refs (with the refs they are derived from) and the
         plane's: the timeline and encapsulation checks apply to them."""
-        from aicad.core.datums import frame_refs  # datums imports this module
 
         return _plane_inputs(self, self.faces, self.at, "Split at")
 

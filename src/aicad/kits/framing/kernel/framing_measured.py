@@ -74,7 +74,7 @@ from aicad.core.vec import unit as _unit3
 from aicad.core.part_fields import optional
 from aicad.kernel.common import short_path
 from .framing_spans import (
-    CUT, TOUCH, Unread, _axes, bearings_of, load_gq, notches_of, pieces, reactions, shear, vertices,
+    CUT, TOUCH, Unread, _axes, bearings_of, load_gq, notches_of, vertices,
 )
 
 PLANE = 0.05  # mm: a vertex this near a face's plane lies on it

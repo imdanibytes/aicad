@@ -12,7 +12,7 @@ guides summarise, each labelled `typical`. A project's engineer replaces them.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from aicad.cards._core import Source
 from aicad.kits.framing.framing_rules import ALONG, EDGE, END, clip, inset

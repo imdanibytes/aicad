@@ -29,7 +29,6 @@ from aicad.kernel.faces import volume
 from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of, _units
 from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _node_axis, _pairs,
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
-from aicad.traits import has
 from .sweep_bounds import SWEPT_MARGIN, _face_boxes, boxed_gap, cable_gap, least_box_gap, planar_gap, refine_scale
 from .sweep_bounds import axis_frame as _axis_frame, band_spine_gap as _spine_gap, planar_frame as _planar_frame
 from aicad import flexible

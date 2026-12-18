@@ -105,8 +105,8 @@ def catches_ok(assembly, lk, *, steps=None) -> tuple:
                                      f"{label}: clear from {max(a, lo):.4g} to {min(b, hi):.4g}deg"))
         if c.normal is None:
             out.append(check_of(f"{label}: holds", True, "both ways", "both ways",
-                                note=f"a latch holds both ways by its shape; its detent's force (what it takes to "
-                                     f"open by hand) is not modelled"))
+                                note="a latch holds both ways by its shape; its detent's force (what it takes to "
+                                     "open by hand) is not modelled"))
             continue
         if not (abs(c.at - lo) < 1e-6 or abs(c.at - hi) < 1e-6):
             out.append(check_of(f"{label}: holds", False, f"at {c.at:g}deg", f"at {lo:g} or {hi:g}deg",

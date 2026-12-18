@@ -163,7 +163,6 @@ def _rotor(decl) -> float:
 def run_drives_any(node, decl, call):
     st = _statics(node, decl, call)
     rows = [st.at(q, label) for q, label in decl.poses]
-    c = st.coordinates[0]
     rotary = decl.unit == "deg"
     if rotary:
         k = 1.0 / decl.ratio  # N·m on the coordinate to N·m at the motor

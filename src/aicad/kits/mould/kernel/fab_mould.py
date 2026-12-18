@@ -47,7 +47,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.fab.gaps import FabGap
-from aicad.kernel.faces import FaceKey, faces_of, solids_of
+from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.nondestructive import non_destructive
 from aicad.core.graph import walk as _nodes
 

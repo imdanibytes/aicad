@@ -355,9 +355,9 @@ def _pins_md(settings: ControllerSettings, pins: FluidPins) -> list:
         lines.append(f"- `i2so:` {', '.join(f'{k} `{v}`' for k, v in pins.i2so)}: {_cell(pins.i2so_why)}")
     for k, v, why in pins.stepping:
         lines.append(f"- `stepping: {k}: {v}`: {_cell(why)}")
-    lines.append(f"- `probe:` " + (f"`{pins.probe}`: {_cell(pins.probe_why)}" if pins.probe else
+    lines.append("- `probe:` " + (f"`{pins.probe}`: {_cell(pins.probe_why)}" if pins.probe else
                                     f"not written: {_cell(pins.probe_why or 'no probe is wired')}"))
-    lines.append(f"- `PWM` spindle: " + (f"`output_pin: {pins.spindle}`: {_cell(pins.spindle_why)}; its `pwm_hz` "
+    lines.append("- `PWM` spindle: " + (f"`output_pin: {pins.spindle}`: {_cell(pins.spindle_why)}; its `pwm_hz` "
                                          f"left at FluidNC's 5000 and its `speed_map` at FluidNC's default (the "
                                          f"model holds neither): set them to what the spindle's speed input takes"
                                          if pins.spindle else
@@ -400,7 +400,7 @@ def _commissioning_md(settings: ControllerSettings, c: Commissioning) -> list:
             lines.append(f"  - [ ] with {off} (a motor's winding across + and - reads about an ohm, not a short): "
                          f"no continuity from its + to its -; plug it back on after")
         else:
-            lines.append(f"  - [ ] no continuity from its + to its -")
+            lines.append("  - [ ] no continuity from its + to its -")
     lines += ["", "### 3. The drivers' switches", ""]
     lines += [f"- [ ] `{d}` ({what}): microsteps {m} ({pulses} pulses a turn); current: {cur}"
               for d, what, m, pulses, cur in c.drivers]

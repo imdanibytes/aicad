@@ -24,7 +24,7 @@ import math
 import numpy as np
 
 from aicad.kernel.measure import triangles
-from aicad.kernel.measure.triangles import LEAF, SLACK, _Tree, tri_distance
+from aicad.kernel.measure.triangles import LEAF, _Tree, tri_distance
 
 FINE = 16  # poses read between two steps of a sweep for a pair's relative motion
 MARGIN = 1.25  # a path read as chords between poses is taken this many times over (`mech.linkage.RATE_MARGIN`)
@@ -441,7 +441,7 @@ def _sweep(mover: _Tree, grid: _Grid, poses: list, reach: float) -> tuple:
     which any does. Down the mover's tree (its spheres, level by level), so a rod that passes nowhere near a bolt
     reads a handful of spheres."""
     turn, shift = np.array([p[0] for p in poses]), np.array([p[1] for p in poses])
-    lo, hi, cell = grid.lo, grid.hi, grid.cell
+    lo, hi = grid.lo, grid.hi
 
     def moved(centre: np.ndarray, pick: np.ndarray) -> np.ndarray:
         return np.einsum("ni,pji->pnj", centre, turn[pick]) + shift[pick][:, None, :]

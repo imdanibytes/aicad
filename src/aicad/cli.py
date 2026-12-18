@@ -495,15 +495,13 @@ def cmd_query(args) -> int:
 
 def cmd_render(args) -> int:
     extra = {"part": args.part, "labels": args.labels, "checks": args.checks}
-    for key in ("views", "size", "highlight"):
+    for key in ("views", "size", "highlight", "print_pose", "field"):
         if getattr(args, key):
             extra[key] = getattr(args, key)
     if args.section:
         extra["section"] = {**args.section, **({"flip": True} if args.flip else {})}
-    if args.print_pose:
-        extra["print_pose"] = True
-    if args.field:
-        extra["field"] = args.field
+    if args.ghost:  # W2: the comma-separated paths of every --ghost
+        extra["ghost"] = [p.strip() for given in args.ghost for p in given.split(",") if p.strip()]
     if args.animate or args.camera:  # the folding chair: a motion's range as an animation
         extra.update({k: v for k, v in (("animate", args.animate), ("frames", args.frames), ("format", args.format),
                                         ("camera", args.camera)) if v})
@@ -523,7 +521,8 @@ def cmd_render(args) -> int:
         return _finish(args, result, out, root, error_text(out["error"]))
     out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
     for shown in out.get("animations", ()):
-        path = out_dir / animation_file(name, shown["view"], shown["format"], shown["camera"])
+        path = out_dir / animation_file(name, shown["view"], shown["format"], shown["camera"], extra.get("section"),
+                                        bool(args.ghost))
         shown.pop("png")
         failed = write_png(shown.pop("data"), path)
         if failed:
@@ -533,7 +532,7 @@ def cmd_render(args) -> int:
         lines.append(animation_text(shown, path))
     for view in out.get("views", ()):
         path = out_dir / render_file(name, view["view"], extra.get("section"), args.print_pose,
-                                     args.explode is not None, args.field)
+                                     args.explode is not None, args.field, bool(args.ghost))
         failed = write_png(view.pop("png"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
@@ -1179,6 +1178,8 @@ def parser() -> argparse.ArgumentParser:
                      "keeps the - side); a plane that misses every body is refused")
     cmd.add_argument("--flip", action="store_true", help="with --section, remove the other half: the camera sees "
                      "the outside of the half nearer it")
+    cmd.add_argument("--ghost", action="append", metavar="PATH,...", help="draw these parts (paths from the root, "
+                     "comma-separated; repeatable) see-through, as <part>-<view>-ghost.png; not with --print")
     cmd.add_argument("--print", dest="print_pose", action="store_true",
                      help="render --part's own body in its print pose, as export --each writes it (its "
                      "print_direction up, on z = 0), as <part>-print-<view>.png; a machined (cnc) part has none")
@@ -1201,8 +1202,8 @@ def parser() -> argparse.ArgumentParser:
                      help="an animation a view, <part>-animate-<view>.gif: the build moved through a motion's whole "
                      "range and back (a motion port's path from the root: fold, x.travel; several comma-separated "
                      "move together), each frame the solids moved, nothing rebuilt or checked, the pose written in "
-                     "the frame; belts, cables and springs its holders move re-solved there. Only with --views, "
-                     "--size, --frames, --format and --camera")
+                     "the frame; belts, cables and springs its holders move re-solved there; --section cuts each "
+                     "frame. Only with --views, --size, --frames, --format, --camera, --field, --section, --ghost")
     cmd.add_argument("--frames", type=int, metavar="N", help="with --animate, the poses one way (default 24)")
     cmd.add_argument("--format", choices=("gif", "webp", "mp4", "webm"),
                      help="with --animate or --camera, the file: gif (default), webp (smaller), mp4 (H.264) or webm "

@@ -32,6 +32,8 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, bounds, faces_of, smooth_edges
 from aicad.kernel.history import shapes_of
 from aicad.kernel.op_guards import _box, _shape_or_raise
+from aicad.kernel.query import part_nodes
+from aicad.paths import UnknownPathError
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import face_label
 from aicad.timing import timed
@@ -93,6 +95,7 @@ class _Face:
     colour: tuple
     flat: bool = False  # drawn unshaded (hatch)
     label: str | None = None
+    ghost: bool = False  # `render --ghost`: drawn translucent, over what is behind it (`render._ghost_layer`)
 
 
 @dataclass
@@ -116,6 +119,7 @@ class _Scene:
     body_spans: list = field(default_factory=list)  # each body's `fields.PartField` (None: not coloured by the field)
     trails: list = field(default_factory=list)  # (k, 3) world polylines drawn over the picture (a leak's path)
     caption: str | None = None  # a line drawn under the view name (an animation's pose)
+    ghost_segments: np.ndarray | None = None  # (G, 2, 3) the ghosted bodies' edges, drawn faint over the picture
 
 
 def _print_bodies(result, built: Built) -> list[tuple[Built, object]]:
@@ -383,8 +387,31 @@ def _turned(normals: np.ndarray, trsf) -> np.ndarray:
     return normals @ rot.T
 
 
+def _side_of(body_box: tuple, axis: int, offset: float, removed_plus: bool) -> str:
+    """Where a body whose (loose, never short) box is `body_box` stands against a section plane: `"kept"` wholly on
+    the kept side, `"removed"` wholly on the removed one, else `"cut"` (a body touching the plane is cut)."""
+    lo, hi = body_box[axis], body_box[axis + 3]
+    eps = 1e-6
+    below, above = hi < offset - eps, lo > offset + eps
+    if below or above:
+        return "removed" if above == removed_plus else "kept"
+    return "cut"
+
+
+def _trsf_key(trsf) -> tuple:
+    """A placement as a key: its 3x4 matrix, to 1e-9 (a section's cut is cached by where its body stands)."""
+    return tuple(round(trsf.Value(i, j), 9) for i in (1, 2, 3) for j in (1, 2, 3, 4))
+
+
 @timed("render.scene")
-def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None = None) -> _Scene:
+def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None = None, *, ghost=frozenset(),
+           cuts: dict | None = None) -> _Scene:
+    """The scene of `bodies`: each meshed (shared, `meshes`), coloured, `highlighted` faces red, cut by `section`
+    (`(axis, offset, removed_plus)`), the bodies at the indices in `ghost` marked to be drawn translucent.
+
+    A section cuts only a body that crosses its plane: one wholly on the kept side is drawn as its shared mesh, one
+    wholly on the removed side not at all. A cut body is cut where it stands, and `cuts` (an animation passes one for
+    all its frames) keeps each cut by the body and its placement, so a body no frame moves is cut once."""
     shapes = [body.shape for _, body in bodies]
     box = _union_bounds(shapes)
     diag = float(np.linalg.norm(np.subtract(box[3:], box[:3]))) or 1.0
@@ -393,8 +420,9 @@ def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None 
     if section is not None:
         axis, offset, plus = section
         half = _half_space(axis, offset, not plus, box)
+    cuts = {} if cuts is None else cuts
 
-    vertices, triangles, tri_face, faces, segments, normals, soft = [], [], [], [], [], [], []
+    vertices, triangles, tri_face, faces, segments, normals, soft, ghosts = [], [], [], [], [], [], [], []
     shared = ShapeMap()  # the unlocated shapes keyed by their TShape (`_mesh_key`)
     # `_mesh_key` -> its _Mesh, in the body's own frame; an animation passes one dict for all its frames' scenes (its
     # frames list the same bodies in one order, so an unkeyed body's index in each frame's map names the same body)
@@ -402,22 +430,30 @@ def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None 
     base = 0
     for b, (node, body) in enumerate(bodies):
         colour = _body_colour(node, b)
-        if half is not None:  # a section cuts each body where it stands: a mesh per instance, in the world
-            mesh, trsf = _mesh(body.shape, deflection, half, node.part.path), None
+        local = body.shape.Located(TopLoc_Location())
+        key = _mesh_key(node, local, shared)
+        side = "kept" if half is None else _side_of(_box(body.shape), axis, offset, plus)
+        if side == "removed":
+            continue
+        if side == "cut":  # a section cuts each body where it stands: a mesh per placement, in the world
+            at = (key, _trsf_key(body.shape.Location().Transformation()), section)
+            mesh = cuts.get(at)
+            if mesh is None:
+                mesh = cuts[at] = _mesh(body.shape, deflection, half, node.part.path)
+            trsf = None
         else:  # meshed in its own frame and placed, shared or not (OCCT-080: meshing it placed gives other triangles)
-            local = body.shape.Located(TopLoc_Location())
-            key = _mesh_key(node, local, shared)
             mesh = meshes.get(key) if SHARE_MESHES else None
             if mesh is None:
                 mesh = meshes[key] = _mesh(local, deflection)
             trsf = body.shape.Location().Transformation()
+        see_through = b in ghost
         originals = faces_of(body.shape) if labels else ()
         for j, idx in mesh.faces:
             if j == _FLAT_CUT:
-                record = _Face(b, j, HATCH, flat=True)
+                record = _Face(b, j, HATCH, flat=True, ghost=see_through)
             else:
                 lit = (b, j) in highlighted
-                record = _Face(b, j, HIGHLIGHT if lit else colour)
+                record = _Face(b, j, HIGHLIGHT if lit else colour, ghost=see_through)
                 if labels:
                     record.label = _label(body, originals[j])
             triangles.append(idx + base)
@@ -425,8 +461,9 @@ def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None 
             faces.append(record)
         vertices.append(_placed(mesh.nodes, trsf))
         normals.append(_turned(mesh.normals, trsf))
-        segments.append(_placed(mesh.segments, trsf))
-        soft.append(_placed(mesh.soft, trsf))
+        (ghosts if see_through else segments).append(_placed(mesh.segments, trsf))
+        if not see_through:
+            soft.append(_placed(mesh.soft, trsf))
         base += len(mesh.nodes)
 
     return _Scene(
@@ -438,7 +475,34 @@ def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None 
         [],
         normals=np.concatenate(normals) if normals else np.zeros((0, 3)),
         soft_segments=np.concatenate(soft) if soft else np.zeros((0, 2, 3)),
+        ghost_segments=np.concatenate(ghosts) if ghosts else None,
     )
+
+
+def ghost_bodies(root: Built, bodies, paths) -> set:
+    """The indices into `bodies` of the bodies `render --ghost` draws translucent: each path (full or relative to the
+    root, as `--part` takes it: a part, a sub-assembly, a part port, or a whole pattern) names a part of the build
+    whose bodies, and those below it, are ghosted. An unknown path, or one that names no part or no body drawn here,
+    is `bad-render-args`."""
+    names = [paths] if isinstance(paths, str) else list(paths)
+    if not names or not all(isinstance(p, str) and p.strip() for p in names):
+        raise AicadError(f"ghost takes part paths (housing, frame.block), got {paths!r}", code=BAD_ARGS_CODE)
+    out: set = set()
+    for name in names:
+        try:
+            nodes = part_nodes(root, name.strip(), code=BAD_ARGS_CODE)
+        except UnknownPathError as err:
+            raise AicadError(f"ghost {name!r}: {err.message}", code=BAD_ARGS_CODE) from None
+        except AicadError as err:  # a datum, a feature, a motion: not a part
+            raise AicadError(f"ghost {name!r}: {err.message}", code=BAD_ARGS_CODE) from None
+        prefixes = [n.part.path for n in nodes]
+        got = {i for i, (node, _) in enumerate(bodies)
+               if any(node.part.path == q or node.part.path.startswith(q + ".") for q in prefixes)}
+        if not got:
+            raise AicadError(f"ghost {name!r}: no body of it is drawn here (it has none, or it is outside the part "
+                             f"rendered)", code=BAD_ARGS_CODE)
+        out |= got
+    return out
 
 
 def _resolve_path(root: Built, path: str):

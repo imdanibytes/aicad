@@ -90,7 +90,14 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
   the tie) needs no range of its own when tied: `mech.Swing(part, about=, range=None)` is allowed for a tied swing.
 - **Animation** (#51, #52.1): each frame re-solves held bodies at the frame's pose (`kernel.member_body`, the belts'
   solver), and `--section` and `--ghost PATH,...` (drawn translucent: a housing seen through) combine with
-  `--animate`.
+  `--animate`. Built: every frame cut at the one plane, each view removing the half on its side (a camera path: its
+  first view's); a body is cut only where it crosses the plane (one wholly on a side drawn whole from its shared
+  mesh, or left out: stills too), and an animation keeps each cut by body and placement, so a body no frame moves is
+  cut once and only the moving ones are cut per frame (OCCT's cut, as a still's, on the frame's placed shape). `--ghost`
+  (stills too; `ghost=` in the MCP tool and the render action) draws the named parts and all below them as a second
+  z-buffer layer laid over the opaque picture at `GHOST_ALPHA` 0.28, its outlines and nearest edges faint; a path
+  naming no part or no body drawn is refused. Files: `<part>-animate-<view>-section-<plane>...[-ghost].<fmt>`,
+  `<part>-<view>[-section-...]-ghost.png`.
 
 ### 2.5 Reading the state
 

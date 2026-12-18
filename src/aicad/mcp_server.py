@@ -658,6 +658,10 @@ class AicadTools:
             = None,
             flip: Annotated[bool, Field(description="with section, remove the other half: the camera sees the "
                                                     "outside of the half nearer it")] = False,
+            ghost: Annotated[list[str] | None, Field(
+                description="parts to draw translucent (and all below them), so what they hide shows through: "
+                            "part or sub-assembly paths, full or relative to the root part; written as "
+                            "<part>-<view>-ghost.png (an animation's -ghost too); not with print_pose")] = None,
             print_pose: Annotated[bool, Field(description="render part's own body in its print pose, as export "
                                                           "each= writes it (its print_direction up, on z = 0), "
                                                           "written as <part>-print-<view>.png; needs part, not "
@@ -683,8 +687,9 @@ class AicadTools:
                 description="an animation a view, written as <part>-animate-<view>.gif: the build moved through "
                             "a motion port's whole range and back (its path from the root: folding, x.travel; "
                             "several comma-separated move together), the pose written in each frame, the first "
-                            "frame returned as the image. Only views, size, frames, format and camera combine with "
-                            "it")] = None,
+                            "frame returned as the image; section cuts every frame at its plane and ghost draws "
+                            "parts see-through, so a mechanism in a housing is seen working. Only views, size, "
+                            "frames, format, camera, field, section, flip and ghost combine with it")] = None,
             frames: Annotated[int | None, Field(
                 description="with animate, the poses one way (2 to 240, default 24)")] = None,
             format: Annotated[Literal["gif", "webp", "mp4", "webm"] | None, Field(
@@ -724,13 +729,14 @@ class AicadTools:
                               labels=labels, section=cut, print_pose=print_pose, checks=checks,
                               explode=explode, explode_depth=explode_depth, steps=steps, show_flexible=show_flexible,
                               **{k: v for k, v in (("animate", animate), ("frames", frames), ("format", format),
-                                                   ("camera", camera), ("field", field)) if v})
+                                                   ("camera", camera), ("field", field), ("ghost", ghost)) if v})
 
         def images(output, tree, project):
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
             for shown in output.get("animations", ()):
                 png = shown.pop("png")
-                path = directory / animation_file(name, shown["view"], shown["format"], shown["camera"])
+                path = directory / animation_file(name, shown["view"], shown["format"], shown["camera"], cut,
+                                                  bool(ghost))
                 failed = write_png(shown.pop("data"), path)
                 if failed:
                     return pngs, failed
@@ -738,7 +744,8 @@ class AicadTools:
                 pngs.append(png)
             for shown in output.get("views", ()):
                 png = shown.pop("png")
-                path = directory / render_file(name, shown["view"], cut, print_pose, explode is not None, field)
+                path = directory / render_file(name, shown["view"], cut, print_pose, explode is not None, field,
+                                               bool(ghost))
                 failed = write_png(png, path)
                 if failed:
                     return pngs, failed

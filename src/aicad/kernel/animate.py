@@ -44,8 +44,10 @@ from aicad import flexible
 from aicad.checks import RigidSweep
 from aicad.errors import AicadError
 from aicad.mechanism import Mech, motion_named
-from aicad.kernel.render import FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, check_args, view_direction
-from aicad.kernel.render_scene import BAD_ARGS_CODE, _scene
+from aicad.kernel.render import (
+    FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, _removed_plus, _require_crossing, check_args, view_direction,
+)
+from aicad.kernel.render_scene import BAD_ARGS_CODE, _scene, _section_args, ghost_bodies
 from aicad.kernel.units import rel, units
 from aicad.timing import timed
 from aicad.kernel.common import np_unit as _unit
@@ -372,7 +374,7 @@ def check_animate(*, fmt="gif", camera=None, motions=None) -> list | None:
 
 @timed("render.animate")
 def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: int = FRAMES, fmt: str = "gif",
-            camera=None, sweep=None, field=None) -> list[Animation]:
+            camera=None, sweep=None, field=None, section=None, ghost=None) -> list[Animation]:
     """An `Animation` a view of `result` moved through `motions` (motion port paths from the root, or the motions
     themselves; None or empty with a camera path: as built) over `frames` poses, out and back, in `fmt`, the camera
     still or along `camera` (`"orbit"`, or view names to move between).
@@ -380,14 +382,21 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
     `sweep` (a param swept, the render action's `--animate travel=-2.4mm:2.4mm`) is `(name, unit, [(value,
     result)])`: a build a frame, each drawn as built, in place of motions (a flexure bends; nothing rigid moves it).
     `field` (`kernel.fields.NAMES`) colours each frame's parts by it, one scale for every frame (from the largest
-    value of any): with a sweep or a camera alone, not with motions (a rigid move solves no field)."""
+    value of any): with a sweep or a camera alone, not with motions (a rigid move solves no field).
+
+    `section` (as `render`'s, W2 #51) cuts every frame at the one plane, each view removing the half on its side (a
+    camera path: its first view's side, for the whole loop), so a mechanism in a housing is seen working: each body
+    that crosses the plane is cut where the frame puts it, a body no frame moves once for every frame (`_scene`'s
+    `cuts`), one wholly on either side not at all. A plane that misses every body as built is refused. `ghost` (as
+    `render`'s) draws the named parts translucent in every frame."""
     built = getattr(result, "built", result)
     if built is None:
         raise AicadError("nothing to animate: the build failed before any geometry was made", code="needs-body")
     if isinstance(frames, bool) or not isinstance(frames, int) or not 2 <= frames <= MAX_FRAMES:
         raise AicadError(f"frames is a whole number from 2 to {MAX_FRAMES}, got {frames!r}", code=BAD_ARGS_CODE)
     path = check_animate(fmt=fmt, camera=camera, motions=motions or sweep)
-    names, w, h = check_args(views=views if path is None or path == [ORBIT] else path[:1], size=size, field=field)
+    names, w, h = check_args(views=views if path is None or path == [ORBIT] else path[:1], size=size, field=field,
+                             section=section, ghost=ghost)
     items = ([m.strip() for m in motions.split(",") if m.strip()] if isinstance(motions, str) else
              list(motions or ()))
     if items and sweep is not None:
@@ -421,31 +430,50 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
     else:  # a camera path round the build as built: one pose, `frames` camera stops each way
         poses, order = [bodies], [0] * (2 * frames - 2)
         captions = [None] * len(order)
+    cut = None if section is None else _section_args(section)
+    if cut is not None:
+        _require_crossing(bodies, *cut[:2])
+    ghosts = [set()] * len(poses) if ghost is None else (
+        [ghost_bodies(r, p, ghost) for r, p in zip(roots, poses)] if sweep is not None else
+        [ghost_bodies(built, bodies, ghost)] * len(poses))  # a frame lists the build's bodies in one order
     meshes: dict = {}
-    scenes = [_scene(p, set(), None, False, meshes=meshes if sweep is None else None) for p in poses]
-    panel = 0
+    cuts: dict = {}
+    panel, fields = 0, None
     if field is not None:
-        from dataclasses import replace
-
         from aicad.kernel.fields import field_of
         from aicad.kernel.render import FIELD_PANEL
 
         profile = getattr(result, "profile", None)
         fields = [field_of(r, field, profile) for r in roots]
-        top = max(fields, key=lambda f: f.hi)
-        for scene, fld, pose in zip(scenes, fields, poses):
-            fld = replace(fld, hi=top.hi)
-            by_path = {span.path: span for span in fld.spans}
-            scene.colour_field, scene.body_spans = fld, [by_path.get(node.part.path) for node, _ in pose]
         panel = FIELD_PANEL
-    every = np.concatenate([s.vertices for s in scenes])
-    lo, hi = every.min(axis=0), every.max(axis=0)
-    corners = np.array([(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
-    centre = (lo + hi) / 2
+    made: dict = {}
+
+    def scenes_for(side) -> list:
+        """Each pose's scene, cut on `side` (None: uncut), made once a side."""
+        if side not in made:
+            got = [_scene(p, set(), None if cut is None else (cut[0], cut[1], side), False,
+                          meshes=meshes if sweep is None else None, ghost=g, cuts=cuts if sweep is None else None)
+                   for p, g in zip(poses, ghosts)]
+            if fields is not None:
+                from dataclasses import replace
+
+                top = max(fields, key=lambda f: f.hi)
+                for scene, fld, pose in zip(got, fields, poses):
+                    fld = replace(fld, hi=top.hi)
+                    by_path = {span.path: span for span in fld.spans}
+                    scene.colour_field, scene.body_spans = fld, [by_path.get(node.part.path) for node, _ in pose]
+            made[side] = got
+        return made[side]
+
     font = ImageFont.load_default(size=FONT_SIZE)
     shown = None if path is None else (ORBIT if path == [ORBIT] else ",".join(path))
     out = []
     for name in names:
+        scenes = scenes_for(None if cut is None else _removed_plus(cut[0], name, cut[2]))
+        every = np.concatenate([s.vertices for s in scenes])
+        lo, hi = every.min(axis=0), every.max(axis=0)
+        corners = np.array([(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        centre = (lo + hi) / 2
         cams = _cameras(path, name, len(order))
         scale = _fit(corners, cams, w - panel, h)
         images, first = [], None

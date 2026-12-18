@@ -1365,25 +1365,29 @@ def parse_section(text: str) -> dict | None:
     return {"plane": plane.strip(), "offset": value}
 
 
-def animation_file(name: str, view: str, fmt: str = "gif", camera: str | None = None) -> str:
+def animation_file(name: str, view: str, fmt: str = "gif", camera: str | None = None, section: dict | None = None,
+                   ghost: bool = False) -> str:
     """The file an animation writes: `<name>-animate-<view>.<fmt>`; along a camera path `<name>-animate-<v1>-<v2>...`,
-    an orbit `<name>-animate-<view>-orbit...`."""
+    an orbit `<name>-animate-<view>-orbit...`; a section's (W2) with `render_file`'s `-section-<plane>...` after the
+    view, a ghosted one's with `-ghost`, so neither overwrites the plain animation."""
     if camera and camera != "orbit":
         view = camera.replace(",", "-")
     elif camera == "orbit":
         view = f"{view}-orbit"
-    return f"{name}-animate-{view}.{fmt}"
+    return render_file(f"{name}-animate", view, section, ghost=ghost)[:-len(".png")] + f".{fmt}"
 
 
 def render_file(name: str, view: str, section: dict | None, print_pose: bool = False, explode: bool = False,
-                field: str | None = None) -> str:
+                field: str | None = None, ghost: bool = False) -> str:
     """The file a render writes: `<name>-<view>.png`, or for a section
     `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
     never overwrites the plain view (friction 22). A negative
     offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1). A
     part in its print pose (L1 `render --print`) is `<name>-print-<view>...`,
     an exploded view (X1 `render --explode`) `<name>-explode-<view>.png`, a field's (`render --field stress`)
-    `<name>-stress-<view>...`."""
+    `<name>-stress-<view>...`; one with parts ghosted (W2 `render --ghost`) ends `-ghost` (`<name>-<view>-ghost.png`,
+    `...-section-xz-ghost.png`)."""
+    ghosted = "-ghost" if ghost else ""
     if field:
         name = f"{name}-{field}"
     if print_pose:
@@ -1391,11 +1395,11 @@ def render_file(name: str, view: str, section: dict | None, print_pose: bool = F
     if explode:
         name = f"{name}-explode"
     if not section:
-        return f"{name}-{view}.png"
+        return f"{name}-{view}{ghosted}.png"
     offset = float(section.get("offset", 0.0) or 0.0)
     shown = f"m{-offset:g}" if offset < 0 else f"{offset:g}"
     return (f"{name}-{view}-section-{section['plane']}" + (f"-{shown}mm" if offset else "")
-            + ("-flip" if section.get("flip") else "") + ".png")
+            + ("-flip" if section.get("flip") else "") + f"{ghosted}.png")
 
 
 def not_exploded_text(out: dict) -> list[str]:

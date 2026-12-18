@@ -1,0 +1,63 @@
+# Lint, the fast tests, and the built wheel installed and run on every platform aicad supports.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uvx ruff check src
+
+  wheel:
+    # the package as a user gets it: built, installed into a clean environment with no checkout on the path, and run
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.13", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv build --wheel --out-dir dist
+      - name: Install the wheel into a clean environment
+        shell: bash
+        run: |
+          uv venv --python ${{ matrix.python }} "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv" "$(ls dist/*.whl)[mcp]"
+      - name: Run it outside the checkout
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
+          mkdir "$RUNNER_TEMP/smoke" && cp examples/wall_bracket.py examples/monitor_stand.py "$RUNNER_TEMP/smoke/"
+          cd "$RUNNER_TEMP/smoke"
+          "$BIN/aicad" help > /dev/null
+          "$BIN/aicad" build wall_bracket.py
+          "$BIN/aicad" build monitor_stand.py
+          "$BIN/aicad" export wall_bracket.py --format step --out out
+          ls out/*.step
+          "$BIN/aicad" mcp serve --help > /dev/null
+
+  tests:
+    # the tests under 10s (the `slow` marker comes from the test map on the test-map branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync
+      - run: uv run python tools/test_map.py fetch
+      - run: uv run pytest -n auto --dist loadfile -m "not slow and not budget" -q

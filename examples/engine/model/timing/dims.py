@@ -31,15 +31,15 @@ PUMP = (-64.0, 145.0)       # the water pump's pulley (model/cooling)
 IDLER = (-32.0, 88.0)       # the back idler, on the belt's back
 
 # the tensioner: its roller on an eccentric hub, the hub on a stud into the block's front face; a spring turns the
-# eccentric to press the roller into the belt. Drawn at mid-travel; the travel is a slide along the roller's line of
-# action (its arc's tangent) over +-6mm (`mech.Slide`: aicad's belt tensioner is a slide, the eccentric's arc
-# approximated by its chord: 12mm of a 2 x 8mm eccentric's 16mm). The range takes up the belt's own stretch to its
-# working tension (T·L/EA, 1.43mm at 400N on the 1096mm loop) and the frame's give (belt_ok's frame rule): +-4mm
-# changed the path by 1.3mm only, the slide running across the belt's bisector
+# eccentric about the stud to press the roller into the belt (an automotive semi-automatic tensioner). Drawn at
+# mid-travel; the travel is the hub's turn about its stud, `TURN` either way (`mech.Swing`, the belt's tensioner=: the
+# roller's centre swings on the 8mm eccentric's arc, an 11.3mm chord across the belt's span from the crank to the cam,
+# dropping 2.3mm at each end). Its take-up is the change in the belt's path over the turn (belt_ok re-solves the loop
+# across it), which takes up the belt's own stretch to its working tension (T·L/EA, 1.43mm at 400N on the 1096mm
+# loop) and the frame's give (belt_ok's frame rule)
 ECCENTRIC = 8.0         # the stud's axis off the roller's
 ECC_DIR = (-0.3, -1.0)  # (y, z) from the roller's axis to the stud's: below it, so the roller swings up into the belt
-TRAVEL = 6.0            # either way of mid-travel along the line of action
-ACTION = (1.0, 0.0)     # (y, z): the line of action, across the belt's span from the crank to the cam
+TURN = 45.0             # deg: the eccentric's turn either way of mid-travel
 STUD = "ISO 4017 M10"
 STUD_TAP = 22.0         # the studs' taps in the block's front face (2.2d in grey iron)
 SPACER_D = 22.0         # the studs' spacer sleeves from the block's face to the rollers' hubs

@@ -56,7 +56,7 @@ from model.oiling import oil_checks
 from model.pistons.cylinder import PistonAndRod
 from model.sparks import spark_checks
 from model.timing.assembly import Timing
-from model.timing.dims import BELT_W, ROLLER_BACK, ROLLER_FACE, TENSIONER, TRAVEL
+from model.timing.dims import BELT_W, ROLLER_BACK, ROLLER_FACE, TENSIONER, TURN
 from model.timing.wheels import Eccentric, Roller
 from model.top.assembly import Top
 from model.top_end import top_end_checks
@@ -119,12 +119,12 @@ class Engine(Assembly):
         self.tensioner = Roller().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm, axis="+x")
         self.tensioner_hub = Eccentric().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm,
                                                                     axis="+x")
-        self.tensioner_slide = mech.Slide(self.tensioner, "+y", (-TRAVEL * mm, TRAVEL * mm), at=0 * mm,
-                                          carried=[self.tensioner_hub])
+        self.tensioner_turn = mech.Swing(self.tensioner, about=self.tensioner_hub.bolt, range=(-TURN * deg, TURN * deg),
+                                         at=0 * deg, carried=[self.tensioner_hub])  # the eccentric about its stud
         t = self.timing
         self.belt = mech.Belt([(self.crank.sprocket, "ccw"), (self.tensioner, "ccw"), (t.intake_pulley, "ccw"),
                                (t.exhaust_pulley, "ccw"), (self.cooling.pump_pulley, "ccw"), (t.idler, "cw")],
-                              closed=True, width=BELT_W * mm, tensioner=self.tensioner_slide, lockable=False,
+                              closed=True, width=BELT_W * mm, tensioner=self.tensioner_turn, lockable=False,
                               profile="HTD 8M")
         pins = [mech.LinkPin("main", b, (0, 0), self.crank, (0, 0),
                              bolt=[*b.upper_shells, *b.lower_shells, b.thrust_front, b.thrust_rear, lube.housing,
@@ -186,8 +186,8 @@ class Engine(Assembly):
                    "eccentric is the automotive tensioner, on the slack side after the crank")
         self.allow("fixity-decides", reason="the frame closing the belt's loop runs through the tensioner's "
                    "eccentric hub on its one M10 bolt (through its spacer into the block): the hub pivots on it, "
-                   "the automatic tensioner's own motion, held by its spring (belt_ok's tensioner rule), so the "
-                   "pinned bound's free turn is the tensioner's; rigid, the frame gives 0.004mm against its 1.95mm "
+                   "the tensioner's own turn (tensioner_turn, the belt's tensioner=) held by its spring, so the "
+                   "pinned bound's free turn is the tensioner's; rigid, the frame gives 0.004mm against its 1.88mm "
                    "of take-up")
 
     def _drive(self, side, shaft, trains, timing, name):

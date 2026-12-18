@@ -140,7 +140,9 @@ class Belt(Part):
     profile="GT2")` (G2b spec §2): a GT2 belt (or `profile="HTD 8M"`, an 8mm-pitch curvilinear belt 20 to 85mm wide:
     a cam belt; its pulleys `htd8m_pulley` specs, its idlers `htd8m_idler`) round `wraps` (`[(wrap, "ccw" | "cw"), ...]`, in order along the belt), either open, from
     `ends[0]` to `ends[1]` (its clamps' ports, the carriage's), or `closed` (a loop). `width` 6 or 9mm. `tensioner`
-    the `Slide` that moves one of its idlers (the travel `belt_ok` checks), `lockable=False` when it is a free spring.
+    the `Slide` that moves one of its idlers (the travel `belt_ok` checks), or the `Swing` that turns one about a pivot
+    off its axis (#58.2: an automotive tensioner's roller on its eccentric hub, turned about the hub's bolt), its
+    take-up the change in the belt's path over the swing's range; `lockable=False` when it is a free spring.
     Assign it in an Assembly's `build()`: it is a child part, its body the band the kernel builds along its path; never
     swept against its own wraps or its clamps' parts, and `no_interference` with them fails (its teeth sit in a
     pulley's grooves). `tension` (E1) the span tension it is set to (a force), else Gates' general for its width: what
@@ -156,6 +158,7 @@ class Belt(Part):
     def __init__(self, wraps, *, ends=None, closed=False, width=6 * mm, tensioner=None, lockable=True,
                  tension=None, profile="GT2"):
         from aicad.kits.mech.slide import Slide
+        from aicad.kits.mech.swing import Swing
         from aicad.kits.mech.catalogue.drive_data import PITCH, belt_spec
 
         source = caller_source()
@@ -193,9 +196,14 @@ class Belt(Part):
         if profile != "GT2":
             object.__setattr__(self, "material", "htd_belt")
         if tensioner is not None:
-            if not isinstance(tensioner, Slide) or not any(p in tensioner.moving for w in made for p in w.parts):
-                raise BeltError(f"tensioner is the mech.Slide that moves one of this belt's idlers (its part or a "
+            if not isinstance(tensioner, (Slide, Swing)) or not any(p in tensioner.moving for w in made for p in
+                                                                    w.parts):
+                raise BeltError(f"tensioner is the mech.Slide that moves one of this belt's idlers, or the mech.Swing "
+                                f"that turns one about a pivot off its axis (an eccentric's roller: its part or a "
                                 f"carried part), got {value_text(tensioner)}", source=source)
+            if isinstance(tensioner, Swing) and tensioner.lo is None:
+                raise BeltError(f"tensioner {tensioner!r} has range=None (a swing tied to another motion): a "
+                                f"tensioner's swing has its own range, how far its eccentric turns", source=source)
         if tension is not None:
             tension = require(tension, "force", "Belt tension", source)
             if not tension.value > 0:

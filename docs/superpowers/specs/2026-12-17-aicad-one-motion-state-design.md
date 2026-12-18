@@ -171,7 +171,16 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
   catches, `turns_ok` passing and a seeded clash at 25.77mm, animate, the lead-screw tie and the reverse) and the
   fuzz `test_w2s_fuzz_slide_drive.py` (random rockers: the ram on its line, link lengths kept, path-independent).
 - **A pivoting tensioner** (#58.2): a belt's `tensioner=` takes a `Swing` (an eccentric's roller turned about its
-  hub), its take-up the chord the swing moves the roller through.
+  hub's bolt) as well as a `Slide`; one of range=None is refused. Its take-up is what belt_ok's rules read for a
+  slide, the change in the belt's re-solved path, not the chord the roller moves through: `tensioner_moves` turns its
+  parts by `Swing.rotate`, and `_range_lengths` gives the least and greatest path over the range, a swing's solved at
+  12 steps (an eccentric past its line of action gives back what it took up: over -90 to 90deg its two ends stand
+  alike), a slide's at its two ends as before. The engine's `tensioner_turn` is a Swing of the roller (the hub
+  carried) about the hub's bolt, 45deg either way (`TURN`, the 8mm eccentric's 11.3mm chord); the loop still snaps
+  to its 1096mm stock length (the path 1095 to 1097mm over the turn), the frame rule's take-up 1.88mm (1.95mm on the
+  slide) against 0.004mm of rigid give and the 1.43mm stretch; the `belt-tensioner` (free spring) and
+  `fixity-decides` allows stand, the latter's pinned bound reading the tensioner's own pivot as a mechanism (#96).
+  Tests: `tests/mech/test_w2s_swing_tensioner.py`.
 
 ## 3. Proofs
 

@@ -10,8 +10,8 @@ from aicad import N, deg, m, mm, rpm  # noqa: F401 (N*m)
 from aicad.errors import AicadError
 from aicad.kits import mech
 from aicad.kits.mech.shaft_model import world_frame
-from aicad.kits.mech.shaft_strength import (SHAFT_STEELS, circumferential_betas, k1, k2, keyseat_betas, notch_safety,
-                                            roughness)
+from aicad.kits.mech.shaft_strength import (SHAFT_STEELS, ShaftBeam, circumferential_betas, k1, k2, keyseat_betas,
+                                            mean_stresses, notch_safety, roughness)
 from aicad.kits.mech import ball_bearing
 from tests.mech.shaft_rig import MESH, G, P, rig
 
@@ -350,6 +350,47 @@ def test_a_high_mean_stress_caps_the_amplitude_at_yield():
         if ratio == 10.0:  # past the change the yield line governs: the uncapped limit read it 29% high
             assert got.fatigue == pytest.approx(s_fk / (1 + ratio) / sigma_a)
             assert s_wk / (1 + psi * ratio) / sigma_a > 1.25 * got.fatigue
+
+
+def test_a_compressive_mean_takes_the_h_rule():
+    # DIN 743-1 §4.3: sigma_zdm + sigma_bm < 0: H = s^3/|s| + 3 tau^2, sigma_mv = sign(H) sqrt|H|; under 0 read as 0
+    assert mean_stresses(30.0, 40.0) == pytest.approx((math.sqrt(900 + 3 * 1600), math.sqrt(900 + 3 * 1600) / 3 ** .5))
+    mv, tmv = mean_stresses(-30.0, 40.0)  # torsion outweighs: H = -900 + 4800
+    assert mv == pytest.approx(math.sqrt(3900)) and tmv == pytest.approx(mv / math.sqrt(3))
+    assert mean_stresses(-80.0, 20.0) == (0.0, 0.0)  # H = -6400 + 1200 < 0: no credit taken for the compression
+    assert mean_stresses(-30.0, 0.0) == (0.0, 0.0)
+
+
+def test_a_compressive_axial_mean_reads_no_worse_than_none_and_a_tensile_one_worse():
+    def at(axial):
+        return notch_safety("shoulder", 0, 20, "x", (1.5, 1.8, 1.3), STEEL, 20, 6.3, 50000, 80000, axial,
+                            application=1.0, peak=1.0, reversing=False).fatigue
+    none, pull, push = at(0.0), at(20000.0), at(-20000.0)
+    assert pull < none < push  # the torque's mean is lowered by the compression (H), raised by the tension
+    no_mean = notch_safety("shoulder", 0, 20, "x", (1.5, 1.8, 1.3), STEEL, 20, 6.3, 50000, 0, 0, application=1.0,
+                           peak=1.0, reversing=False).fatigue
+    assert at(-200000.0) == pytest.approx(no_mean)  # compression past the torque: sigma_mv read as 0
+
+
+def test_the_axial_force_is_read_in_tension_positive():
+    # ShaftBeam.at's N sums the -z side's forces: a gear pushing +z at 50, its thrust taken at 100: 50 to 100 is in
+    # compression, so the section's force (+ in tension) is -N there; ShaftLoads passes that sign to notch_safety
+    beam = ShaftBeam([(0, 100, 20)], [((0, 0, 1000.0), (0, 0, 50)), ((0, 0, -1000.0), (0, 0, 100))], [], (0, 100),
+                     210000, 80800)
+    assert beam.at(75)[3] == pytest.approx(1000.0) and beam.at(25)[3] == 0
+    helical = mech.Rating(mech.Mesh(P, G), torque=20 * N * m, speed=500 * rpm, width=20 * mm)
+    shaft = mech.ShaftLoads(gears=[(helical, "a", 100 * mm, 0 * deg)], speed=500 * rpm,
+                            bearings=[(0 * mm, ball_bearing("6206")), (200 * mm, ball_bearing("6206"))],
+                            steps=[(-20 * mm, 280 * mm, 30 * mm)], coupling=260 * mm,
+                            notches=[("groove", 50 * mm, 0.5 * mm, 1 * mm), ("groove", 150 * mm, 0.5 * mm, 1 * mm)])
+    thrust_z = shaft.bearings[shaft.thrust_on][0]
+    gear_fz = shaft._forces()[0][0][2]
+    assert abs(gear_fz) > 1 and thrust_z in (0, 200)
+    grooves = {r.z: r.axial for r in shaft.notch_results() if r.kind == "groove"}
+    held, free = (50, 150) if thrust_z == 0 else (150, 50)
+    # the gear pushes toward the bearing that holds it: compression between them; away from it: tension
+    assert (grooves[held] < 0) == ((thrust_z - 100) * gear_fz > 0) and grooves[held] != 0
+    assert grooves[free] == 0
 
 
 def test_the_steels_are_offered():

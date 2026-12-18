@@ -88,7 +88,10 @@ def test_the_code_is_read_on_the_geometry_at_heavy(root):
 
 def test_the_picker_channels_read_their_figures(result):
     found = {c.name: c for c in result.checks}
-    assert found["the clamp closes before the fence moves"].measured == "11.4deg"
+    timing = found["the clamp closes before the fence moves"]  # #83: each pusher's corner turned with the plug
+    assert timing.passed and "the clamp closes at inner 11.411deg; the fence moves at inner 15.411deg" in \
+        timing.message, timing.message
+    assert float(timing.measured.value) == pytest.approx(4.0, abs=1e-5)
     assert found["the fence's drag hides under the clamp's hold"].measured == "4.1%"
     assert found["the fence's force (whatever the torque)"].measured == "0.27N"
     assert found["each beam clamped by its own spring"].measured == "6.51 to 6.85N"
@@ -99,3 +102,19 @@ def test_the_picker_channels_read_their_figures(result):
     # key's)
     pads = found["beams clear at every key: on their pads"]
     assert pads.passed and pads.measured == 103462 and "the passing key of least margin: cut_1=0" in pads.message
+
+
+def test_the_placed_pushers_follow_the_events(root, result):
+    """The pushers are placed by hand at each state from `events()` (the bore cam is not solved, #83's first half);
+    the events read from the plug's turn (`mech.event`) agree with those angles to the bisection's tolerance."""
+    import re
+
+    from tests.helpers import example_lib
+
+    with example_lib(root):
+        from parts import lock
+
+        closed, moves, _ = lock.events()
+    timing = {c.name: c for c in result.checks}["the clamp closes before the fence moves"]
+    got = [float(v) for v in re.findall(r"at inner ([0-9.]+)deg", timing.message)]
+    assert got == [pytest.approx(closed, abs=1e-3), pytest.approx(moves, abs=1e-3)], timing.message

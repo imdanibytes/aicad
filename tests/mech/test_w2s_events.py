@@ -1,0 +1,142 @@
+"""Events (one motion state, W2 spec §2.5, #83): `mech.event` and `mech.before_ok`.
+
+The rig: a carriage sliding along +x from 0 to 100mm (built at 20mm), a 50mm bar turning about +z from 0 to 180deg
+with a tip port at its end, and a cam slide tied to the bar's turn at 0.5mm per degree: events read on the slide in
+mm, on the bar in degrees, and on the tied slide in the bar's degrees."""
+import math
+
+import pytest
+
+from aicad import Assembly, Box, Datum, Part, build, deg, mm
+from aicad.core.graph import ModelError
+from aicad.kits import mech
+from aicad.kits.mech.events import Event
+
+
+class Block(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+        self.nose_at = Datum.frame(at=(5 * mm, 0 * mm, 5 * mm), normal="+x")
+        self.port("nose", self.nose_at)
+
+
+class Bar(Part):
+    def build(self):
+        self.body = Box(50 * mm, 6 * mm, 6 * mm).at(25 * mm, 0 * mm, 0 * mm)
+        self.pivot_at = Datum.frame(at=(0 * mm, 0 * mm, 3 * mm), normal="+z")
+        self.tip_at = Datum.frame(at=(50 * mm, 0 * mm, 3 * mm), normal="+x")
+        self.port("pivot", self.pivot_at)
+        self.port("tip", self.tip_at)
+
+
+class Rig(Assembly):
+    """The module docstring's rig; `cases` its events and before_ok calls, as `(a, b, kwargs)` naming events."""
+
+    cases = ()
+
+    def build(self):
+        self.carriage = Block().at(20 * mm, 0 * mm, 0 * mm)
+        self.bar = Bar().at(0 * mm, 100 * mm, 0 * mm)
+        self.follower = Block().at(0 * mm, -100 * mm, 0 * mm)
+        self.slide = mech.Slide(self.carriage, along="+x", range=(0 * mm, 100 * mm), at=20 * mm)
+        self.turn = mech.Swing(self.bar, about=self.bar.pivot, range=(0 * deg, 180 * deg))
+        self.lift = mech.Slide(self.follower, along="+y", range=(0 * mm, 90 * mm))
+        mech.tie(self.lift, to=self.turn, ratio=0.5)
+
+    def events(self):
+        e = {
+            # the carriage's origin (its x 20mm as built) at x 40 and 70: slide 40mm and 70mm
+            "at 40": mech.event("at 40", self.slide, self.carriage, along="+x", reaches=40 * mm),
+            "at 70": mech.event("at 70", self.slide, self.carriage, along="+x", reaches=70 * mm),
+            "nose at 70": mech.event("nose at 70", self.slide, self.carriage.nose, along="+x", reaches=70 * mm),
+            "never": mech.event("never", self.slide, self.carriage, along="+x", reaches=200 * mm),
+            "already": mech.event("already", self.slide, self.carriage, along="+x", reaches=-10 * mm),
+            # the bar's tip crosses the plane x = 25 (at 60deg) and the half-plane at 120deg
+            "tip at 60": mech.event("tip at 60", self.turn, self.bar.tip, along="-x", reaches=-25 * mm),
+            "tip at 120": mech.event("tip at 120", self.turn, self.bar.tip, along=(-math.sin(math.radians(120)),
+                                                                                  math.cos(math.radians(120)), 0),
+                                     reaches=100 * math.cos(math.radians(120)) * mm),
+            # the follower rises 0.5mm a degree: at y -100 + 30 at 60deg of the bar
+            "lift 30": mech.event("lift 30", self.lift, self.follower, along="+y", reaches=-70 * mm),
+        }
+        return e
+
+    def checks(self):
+        e = self.events()
+        for a, b, kw in self.cases:
+            yield mech.before_ok(e[a], e[b], **kw)
+
+
+def run(*cases):
+    r = build(type("Rig", (Rig,), {"cases": tuple(cases)})())
+    return [c for c in r.checks]
+
+
+def test_a_slide_event_before_another():
+    [c] = run(("at 40", "at 70", {}))
+    assert c.passed and c.name == "at 40 before at 70", c.message
+    assert c.message == "at 40 at carriage 40mm; at 70 at carriage 70mm: 30mm apart", c.message
+    assert float(c.measured.value) == pytest.approx(30.0, abs=1e-3)
+
+
+def test_a_port_is_read_where_it_stands():
+    [c] = run(("nose at 70", "at 70", {}))  # the nose 5mm ahead of the origin: 5mm sooner
+    assert c.passed and float(c.measured.value) == pytest.approx(5.0, abs=1e-3), c.message
+
+
+def test_the_margin_is_held():
+    [ok, short] = run(("at 40", "at 70", {"margin": 30 * mm}), ("at 40", "at 70", {"margin": 31 * mm}))
+    assert ok.passed, ok.message
+    assert not short.passed and short.message.endswith("30mm apart, under the 31mm margin"), short.message
+
+
+def test_the_wrong_order_and_a_missing_event_fail():
+    [late, never] = run(("at 70", "at 40", {}), ("at 40", "never", {}))
+    assert not late.passed and late.message.endswith(": at 40 comes first"), late.message
+    assert not never.passed and "never never happens over carriage 0 to 100mm" in never.message, never.message
+
+
+def test_an_event_reached_at_the_start_says_so():
+    [c] = run(("already", "at 40", {}))
+    assert c.passed and "already at carriage 0mm (already at the range's start)" in c.message, c.message
+
+
+def test_a_swing_event_is_its_angle():
+    [c] = run(("tip at 60", "tip at 120", {"margin": 59 * deg}))
+    assert c.passed and float(c.measured.value) == pytest.approx(60.0, abs=1e-3), c.message
+    assert "tip at 60 at bar 60deg; tip at 120 at bar 120deg" in c.message
+
+
+def test_a_tied_motions_event_is_read_on_its_drivers_coordinate():
+    [c] = run(("lift 30", "tip at 120", {}))
+    assert c.passed and "lift 30 at bar 60deg" in c.message, c.message
+
+
+def test_events_on_two_coordinates_are_refused():
+    [c] = run(("at 40", "tip at 60", {}))
+    assert not c.passed and c.code == "bad-check-args" and "compare along one free coordinate" in c.message
+
+
+def test_a_margin_of_the_wrong_unit_is_refused():
+    [c] = run(("at 40", "at 70", {"margin": 3 * deg}))
+    assert not c.passed and "margin=: a length, as carriage is in mm" in c.message, c.message
+
+
+@pytest.mark.parametrize("kw, words", [({"along": "up"}, "a direction"), ({"along": (0, 0, 0)}, "a direction"),
+                                       ({"reaches": 3 * deg}, "reaches=: a length")])
+def test_event_refusals(kw, words):
+    r = type("Rig", (Rig,), {})().record()
+    args = {"along": "+x", "reaches": 1 * mm, **kw}
+    with pytest.raises(ModelError, match=words):
+        mech.event("e", r.slide, r.carriage, **args)
+    with pytest.raises(ModelError, match="a part .* or a frame or datum port"):
+        mech.event("e", r.slide, 3, along="+x", reaches=1 * mm)
+    with pytest.raises(ModelError, match="a motion with a pose"):
+        mech.event("e", r.carriage, r.carriage, along="+x", reaches=1 * mm)
+
+
+def test_an_event_is_a_value():
+    r = type("Rig", (Rig,), {})().record()
+    e = mech.event("e", r.slide, r.carriage, along="-y", reaches=2 * mm)
+    assert isinstance(e, Event) and e.along == (0.0, -1.0, 0.0) and e.reaches == 2.0
+    assert e.coordinate.name == "carriage"

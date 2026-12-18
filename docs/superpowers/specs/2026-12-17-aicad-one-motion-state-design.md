@@ -135,9 +135,16 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
   each for overlapping parts as the `parts-overlap` lint does, less what it accepts: a passing configuration must
   build clear and a failing one must overlap (the geometry in the state the test judges: the lock's plug with its fence
   pushed home), and a disagreement fails naming the configuration. The lock's 103,462 keys scan in about 0.5s.
-- **Events** (#83): `mech.event(name, motion, part, along=, reaches=)`: the coordinate value where `part`'s origin,
-  moved by the motion's state, first reaches `reaches` along `along` (bisected over the free coordinate, its pose
-  read from the state). `mech.before_ok(a, b, margin=)`: event `a` happens before event `b` by at least `margin`.
+- **Events** (#83's second half; `aicad.kits.mech.events`). `mech.event(name, motion, part, *, along, reaches)` is a
+  value: the free coordinate's value (a tied motion's root's: a cam's event in crank degrees) where `part`'s origin or
+  a frame or datum port's, moved by the state (`Mech.moves`, its unit's motion as a world transform), first reaches
+  `reaches` (a length) along `along` (`"+x"` or a vector, in the checking assembly's axes), from the range's low end
+  up: 360 samples, the first interval whose end has reached it bisected to 1e-6 of the range, its middle read and
+  reported to the digits that width leaves sure; reached already at the low end, it is read there and said so; a
+  crossing in and back out between two samples is not seen. `mech.before_ok(a, b, margin=0)` (fast alone) holds `a`
+  at least `margin` (the coordinate's unit) before `b`, both on one free coordinate (else refused), reporting both
+  values and the gap, failing naming them, `b` first, or an event that never happens over the range. The bore cam
+  that would move the lock's pushers stays out (issue #95).
 - **Nested links placed by the state** (#88): a `Linkage` or `CamDrive` whose link or follower lives in a sub-assembly
   hands it its pose. As built: the motion cannot place it (it is made in the parent's build(), after the sub-assembly
   is recorded, whose tree is then frozen and whose geometry its params key in the build cache), and a
@@ -168,8 +175,11 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
   expected, margin 0.1mm both ways: the nearest wrong key named at -0.15mm; heavy builds the true key and the three
   nearest wrong ones as `ForcedPlug`, the fence pushed home, and finds the true key clear and each wrong one
   overlapping, 15s), the beams on their pads and the centre pins in their slots at every key (all expected); the hand
-  enumeration (`keys()`, the scans in `code_checks`) deleted. Its clamp and fence events through `mech.event` and
-  `before_ok`.
+  enumeration (`keys()`, the scans in `code_checks`) deleted. The plug's turn is a `mech.Swing` (`plug_turn`), and
+  each pusher's leading corner (a datum on the plug, exported by `PlugAssembly`) is turned through it: `mech.event`
+  finds the clamp home at 11.411deg and the fence moving at 15.411deg, and `before_ok` holds the order (4deg). The
+  pushers themselves are still placed by hand at two states from `events()` (the bore cam, #95), which the test holds
+  to the events read from the turn.
 - **The arm** (tests' rig, `tests/mech/test_w2s_spaces.py`): a shoulder carrying a forearm that folds back; a post
   only the shoulder up with the forearm folded reaches. Each joint's `turns_ok` alone passes; `grid_ok` (and the named
   pose) finds the clash, at fast and heavy.

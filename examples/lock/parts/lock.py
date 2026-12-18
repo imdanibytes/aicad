@@ -68,10 +68,12 @@ fence pushed home, `ForcedPlug`, and read for overlap); a tolerance budget for b
 their pads and their centre pins in their slots at every key (`beams clear at every key`, each a `mech.every_ok` too);
 the followers and beams placed by contact (`rests()`: each follower dropped on its land, each beam a rocker on its two
 pads), their end pins on their pads at the key built read from the contacts (`beams on their pads`) and the gates as
-rested where the code reads them; the clamp closing before the fence moves, read from the reliefs; the tension path;
-the fence's force and its drag; the keyspace (103,462 keys) and a brute-force estimate. Where aicad falls short, worked
-round by hand: the reliefs' timing (`events()`, issue #83), the tension path (one clearance, issue #84) and the
-tolerance stack (summed by hand, #85).
+rested where the code reads them; the clamp closing before the fence moves, each pusher's leading corner turned with
+the plug (`plug_turn`, a `mech.Swing`) past its relief's ramp (`mech.event`, `mech.before_ok`); the tension path; the
+fence's force and its drag; the keyspace (103,462 keys) and a brute-force estimate. Where aicad falls short, worked
+round by hand: the pushers riding the reliefs (a cam cut in a bore, not solved: each pusher, and the clamp and fence
+it drives, placed at two states from the angles `events()` gives, which the events read from the turn agree with,
+issue #95), the tension path (one clearance, issue #84) and the tolerance stack (summed by hand, #85).
 
 What it does not check: the tailpiece's rest stop, the plug's stop and its retainer (drawn as the housing's counterbore
 and the tailpiece's disc only); the springs as bodies; attack by drilling, by the back of the door, or by copying a key;
@@ -327,6 +329,13 @@ class Plug(Part):
         self.clamp_pocket = box(FENCE_X[0] - 0.2, FENCE_X[1] + 0.2, -6.0, -WALL[1], -50.0, -2.5, cut=True)
         rod_y(self, "fence_bore", 0, PUSH_Z, PUSH_R + 0.05, 5.0, 13.0, cut=True)
         rod_y(self, "clamp_bore", 0, PUSH_Z, PUSH_R + 0.05, -13.0, -5.0, cut=True)
+        # where each pusher's leading corner (its flat end bears on it, turning +z) meets the plug's surface: the
+        # point whose turn through the housing's reliefs times the clamp and the fence (`Lock.channel_checks`)
+        edge = math.sqrt(R_PLUG ** 2 - PUSH_R ** 2)
+        self.clamp_edge_at = Datum.frame(at=(PUSH_R * mm, -edge * mm, PUSH_Z * mm), normal="-y")
+        self.fence_edge_at = Datum.frame(at=(-PUSH_R * mm, edge * mm, PUSH_Z * mm), normal="+y")
+        self.port("clamp_edge", self.clamp_edge_at)
+        self.port("fence_edge", self.fence_edge_at)
         for code in ("cnc-undercut", "cnc-inside-corner", "cnc-pocket-depth"):
             self.allow(code, reason=f"its inside is {EDM}")
 
@@ -451,7 +460,9 @@ class ClampPusher(Part):
 
 
 def events():
-    """The turns (deg) where the clamp is closed, where the fence's pusher starts to move, and where it is fully in:
+    """The turns (deg) where the clamp is closed, where the fence's pusher starts to move, and where it is fully in, by
+    which the plug's build places the pushers (the bore cam is not solved, issue #95; `the clamp closes before the
+    fence moves` reads the first two from the turn itself, `mech.event`):
     a pusher's flat end bears on its leading corner, which reaches the foot of its relief's ramp at the relief's end
     less the pusher's half-width, and the bore at the ramp's top."""
     return (CLAMP_AT + RAMP - PUSH_HALF, FENCE_AT - PUSH_HALF, FENCE_AT + RAMP - PUSH_HALF)
@@ -499,6 +510,8 @@ class PlugAssembly(Assembly):
         self.clamp_pusher = ClampPusher().at(0 * mm, -(5.0 + (0.0 if clamped else CLAMP_RELIEF)) * mm, PUSH_Z * mm,
                                              axis="-y")
         self.dropped = pushed and opens(cuts)
+        self.port("clamp_edge", self.plug.clamp_edge)
+        self.port("fence_edge", self.plug.fence_edge)
 
     def checks(self):
         yield from self.rest_checks()
@@ -571,6 +584,8 @@ class Housing(Part):
         self.fence_relief = relief(90.0, FENCE_AT, R_BORE + FENCE_RELIEF)
         self.clamp_relief = relief(-90.0, CLAMP_AT, R_BORE + CLAMP_RELIEF)
         self.allow("turn-off-axis", reason=f"the reliefs in its bore are {EDM}")
+        self.axis_at = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.port("axis", self.axis_at)
 
 
 def relief(at, end, r, back=6.0):
@@ -624,6 +639,9 @@ class Lock(Assembly):
         self.inner = PlugAssembly(turn=self.turn, **cuts).at(0 * mm, 0 * mm, 0 * mm, turn=self.turn)
         driven = opens(cut_steps(self)) and t >= DROP
         self.tail = Tailpiece().at(0 * mm, 0 * mm, 0 * mm, turn=(t if driven else DROP) * deg)
+        # the plug's turn, as the one motion it is: what the events read (its pushers ride the housing's reliefs, a
+        # cam in a bore aicad does not solve: they are placed by hand at each state, `events()`)
+        self.plug_turn = mech.Swing(self.inner, about=self.housing.axis, range=(0 * deg, TURN_MAX * deg), at=self.turn)
 
     def checks(self):
         yield no_interference(self.housing, self.inner)
@@ -667,10 +685,19 @@ class Lock(Assembly):
                     expected=f">= 24h at {TRY_S:.0f}s a try, half the keyspace")
 
     def channel_checks(self):
-        """The picker's channels: the clamp closes before the fence moves; the tension path; the fence's drag."""
-        closed, moves, _ = events()
-        yield check("the clamp closes before the fence moves", closed < moves, measured=f"{closed:.1f}deg",
-                    expected=f"< {moves:.1f}deg, where the fence's pusher starts up its ramp")
+        """The picker's channels: the clamp closes before the fence moves (each pusher's leading corner turned with the
+        plug past its relief, `mech.event`); the tension path; the fence's drag."""
+        def across(angle):  # the normal of the half-plane through the axis at `angle` (deg), toward +turn
+            a = math.radians(angle)
+            return (-math.sin(a), math.cos(a), 0.0)
+
+        # the clamp is home when its pusher's corner tops its relief's ramp; the fence starts in when its pusher's
+        # corner leaves its relief's floor (each relief cut round its pusher's rest, at -90 and +90deg: `relief`)
+        clamp = mech.event("the clamp closes", self.plug_turn, self.inner.clamp_edge, along=across(-90 + CLAMP_AT + RAMP),
+                           reaches=0 * mm)
+        fence = mech.event("the fence moves", self.plug_turn, self.inner.fence_edge, along=across(90 + FENCE_AT),
+                           reaches=0 * mm)
+        yield mech.before_ok(clamp, fence, name="the clamp closes before the fence moves")
         x = max(abs(v) for v in LUG_X)
         clear = (CPIN_Y + CLAMP_SHIFT) - math.sqrt(HUB_R ** 2 - x ** 2)
         yield check("tension reaches no tumbler: a held-out lug clears the hub", clear > 0.05, measured=clear * mm,

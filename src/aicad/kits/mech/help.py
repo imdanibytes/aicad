@@ -352,6 +352,13 @@ _LINES = (
     "    heavy=lambda c: Plug(**c)   at --level heavy, the k (3) passing configurations of least margin and the k "
     "failing of greatest built and read for overlapping parts: the geometry must agree with the test",
     "",
+    "Events: when along a motion a part gets somewhere (W2, aicad help mech.event)",
+    "  e = mech.event(\"clamp closes\", self.turn, self.inner.clamp_edge, along=\"+x\", reaches=0*mm)   the free "
+    "coordinate's value (a tied motion's: its root's) where the part's origin (or a frame port's) first reaches the "
+    "value along the direction, found by bisection to 1e-6 of the range",
+    "  yield mech.before_ok(e1, e2, margin=2*deg)   e1 at least margin before e2, both on one coordinate; an event "
+    "that never happens over the range fails, saying so",
+    "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
     "  pointed teeth (top land 0 or less): less shift, a smaller addendum, more teeth; pointed only after the "

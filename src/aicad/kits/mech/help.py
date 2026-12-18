@@ -303,8 +303,8 @@ _LINES = (
     "  takes no Swing yet (each refuses one, naming what it takes):",
     "    mech.covers_ok(tip, area, by=[...])   Slides only: a tip's reach over a swing's arc is not checked",
     "    mech.Belt(..., tensioner=)   the Slide that moves one of the belt's idlers",
-    "    turns over two joints   a second Swing, or a Swing with a Slide, in one turns is refused: sweep each swing "
-    "alone, the other placed by an Angle param (-o shoulder=30deg) and built at=it",
+    "    turns over two joints   mech.turns_ok(self, [shoulder, elbow]) sweeps each continuously on lines of the "
+    "other; mech.grid_ok(self, [shoulder, elbow], lines=4) reads a grid of their static poses (aicad help mech.grid_ok)",
     "",
     "Spins: a part that turns without end (aicad help mech.Spin)",
     "  spin = mech.Spin(self.impeller, about=self.motor.shaft, symmetry=14): an impeller, a fan, a pulley or a disc "
@@ -336,6 +336,21 @@ _LINES = (
     "a linkage's or cam drive's place() at another build pose; a Swing or Slide with its own range and no at= (its "
     "part stands at the low end) that the tie builds elsewhere; a Linkage that does not assemble over the mapped range",
     "  turns_ok(self, [swing, follower]) of a tied swing sweeps its family with the follower solved on it",
+    "",
+    "Spaces: checks over a family of poses or configurations (W2, aicad help mech.grid_ok, mech.every_ok)",
+    "  mech.poses_ok(self, [shoulder, elbow], at=[{shoulder: 90*deg, elbow: 150*deg}], names=[\"folded\"])   named "
+    "poses, each a static clash check of every pair turns_ok would sweep (a tied motion's value read through its tie)",
+    "  mech.grid_ok(self, [shoulder, elbow], lines=4)   every point of a grid of their free coordinates (both ends, 4 "
+    "intervals, where built): the cheap look at a space; turns_ok of the list proves each line continuously",
+    "    each reports how many poses are clear and the closest pair with its pose; fast prunes as a sweep's samples "
+    "do, heavy reads every pair at every pose exactly",
+    "  KEYS = mech.Space(params={\"cut_1\": range(8), ...}, where=lambda c: ...)   a discrete product of params with "
+    "a filter; len(KEYS) counts it",
+    "  mech.every_ok(\"only the true key opens\", KEYS, test, expect=\"one\", margin=0.1*mm, what=\"key\")   test(config) "
+    "-> a margin (>= 0 passes) or a bool over every configuration; the count held to expect (one, all, none, a number), "
+    "every margin clear of 0 by margin=, the closest failing configuration named",
+    "    heavy=lambda c: Plug(**c)   at --level heavy, the k (3) passing configurations of least margin and the k "
+    "failing of greatest built and read for overlapping parts: the geometry must agree with the test",
     "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",

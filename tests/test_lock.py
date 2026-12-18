@@ -66,12 +66,24 @@ def test_a_fence_forced_in_on_a_wrong_key_hits_the_beams_it_moved(root):
 
 
 def test_only_the_true_key_opens(result):
+    """#82: mech.every_ok over every key the keyway takes (a mech.Space under MACS), one expected, each wrong key
+    blocked by at least 0.1mm: the nearest wrong key's margin is a quarter step (0.25mm) less the 0.1mm fit."""
     found = {c.name: c for c in result.checks}
     opening = found["only the true key opens"]
-    assert opening.passed and opening.measured == 1 and "1 key of 103462" in opening.message, opening.message
-    nearest = found["the nearest wrong key is blocked by"]
-    assert float(nearest.measured.value) == pytest.approx(0.15)  # a quarter step (0.25mm) less the 0.1mm fit
+    assert opening.passed and opening.measured == 1 and "1 key of 103462 passes" in opening.message, opening.message
+    assert "the passing key: cut_1=2, cut_2=6, cut_3=3, cut_4=7, cut_5=4, cut_6=1 at 0.1mm" in opening.message
+    assert "the closest failing key: cut_1=2, cut_2=5, cut_3=3, cut_4=6, cut_5=4, cut_6=0 at -0.15mm" in \
+        opening.message, opening.message
     assert found["tolerance budget: one step off is blocked"].passed
+
+
+def test_the_code_is_read_on_the_geometry_at_heavy(root):
+    """#82's heavy form: the true key and the three nearest wrong keys built with the fence pushed home; the true key
+    builds clear and each wrong one overlaps, as the code says."""
+    r = build_file("parts/lock.py", root=root, level="heavy", only=["only the true key opens"])
+    [opening] = r.checks
+    assert opening.passed and opening.level == "heavy", opening.message
+    assert opening.message.endswith("built: 1 passing clear, 3 failing overlapping, as the test says"), opening.message
 
 
 def test_the_picker_channels_read_their_figures(result):
@@ -83,6 +95,7 @@ def test_the_picker_channels_read_their_figures(result):
     assert found["follower tips stay on their lands under the key's play"].passed
     assert found["follower shoulders clear the flanks under the key's play"].passed
     assert all(found[n].passed for n in found if n.startswith(("tension", "beams clear", "brute force")))
-    # #82: on their pads over every key, the code's worst tilt (the rested "beams on their pads" reads this key's)
-    assert found["beams clear at every key: on their pads"].passed
-    assert "the worst tilt" in found["beams clear at every key: on their pads"].expected
+    # #82: on their pads over every key, the key of least margin named (the rested "beams on their pads" reads this
+    # key's)
+    pads = found["beams clear at every key: on their pads"]
+    assert pads.passed and pads.measured == 103462 and "the passing key of least margin: cut_1=0" in pads.message

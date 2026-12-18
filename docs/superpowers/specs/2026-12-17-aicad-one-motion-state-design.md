@@ -107,14 +107,34 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
 - **Clearances before a sweep** (#63.3): `aicad measure FILE --clearances MOTION` lists, at the build pose, every pair
   the motion's sweep would check, sorted by distance, each touching pair flagged (`touch`), read through the fast
   distance tier, so the model faults show in one minute, not one per 11-minute sweep.
-- **Spaces** (#30, #82): `mech.poses_ok(self, motions, at=[...])` sweeps named poses (dicts of motion to value) and
-  `mech.grid_ok(self, [a, b], lines=n)` a grid of several free coordinates, each pose a static clash check, reporting
-  how many poses pass and the least clearance with its pose. `mech.every_ok(name, space, test, *, expect=)` runs an
-  analytic `test(config) -> margin` over a discrete `mech.Space(params={...}, where=filter)` (a product of params
-  with a filter, such as every key code under MACS), reporting how many pass, whether that matches `expect`
-  (`"one"`, `"all"`, `"none"` or a count) and the closest failing margin with its configuration; with `heavy=` a
-  callable building the configuration's geometry, the heavy level rebuilds the passing ones and the `k` closest
-  failing ones (default 3) and runs the parts-overlap check on each.
+- **Spaces** (#30, #82; `aicad.kits.mech.spaces`). `mech.poses_ok(self, motions, at=[{motion: value, ...}],
+  names=None)` reads named poses (a tied motion's value read back through its tie to its root's free coordinate; one
+  not named stands where built; a value past its range, of the wrong unit or two disagreeing values of one family
+  refused) and `mech.grid_ok(self, [a, b], lines=n)` every point of a grid of the free coordinates (`Mech.grid_values`:
+  both ends, n intervals, where built; over 4096 points refused), each pose a static clash check of exactly the pairs
+  `mech.turns_ok(self, motions)` sweeps (its declaration is made and read: every line's pairs, its held bodies
+  re-solved at each pose, its followers solved on their swings). As built: one `Poses` declaration holding a
+  `RigidSweep` whose steps are the poses and no `between` (read at its steps only); its fast form reads the poses as a
+  sweep's samples are read (moved boxes past the margin skipped, meshes bounding, OCCT for a touch and the closest
+  candidates: `sweep_samples(prune=True)`), its heavy form every pair at every pose by OCCT (`prune=False`). It passes
+  with `all N poses clear; closest A and B, d at <pose>` (`CheckResult.closest`), and fails with `k of N poses
+  clear` naming each failing pose's first touching pair (five, then a count). How it differs from a mixed `turns_ok`:
+  the grid reads its points only (a 2-joint arm at 4 lines is 25 static reads), `turns_ok` proves each line
+  continuously on lines of the others (a sweep per line). Not carried over from the sweep: a linkage's `bears` pairs
+  (a stop on its rail at a range end) are read as any pair, and a family two of whose kinds move one unit is refused
+  as `turns_ok` refuses it. `mech.Space(params={name: values}, where=filter)` is a discrete product (each config a dict
+  in the params' order; `len()` counts it once, kept beside it so its cache key is its value) and `mech.every_ok(name,
+  space, test, *, expect="one", margin=0, heavy=None, k=3, what="configuration")` runs `test(config)` (a margin, number
+  or Quantity, >= 0 passes; or a bool; mixing refused) over every configuration (`spaces.scan`: one pass, the `k`
+  passing of least margin and the `k` failing of greatest kept on heaps). It passes when the count matches `expect`
+  (`"one"`, `"all"`, `"none"` or a count) and every margin is clear of 0 by `margin=` (a band both ways: a passing
+  one at or over it, a failing one at or under its negative: the lock's "every wrong key blocked by 0.1mm"), naming the
+  passing configuration of least margin and the closest failing one with their margins. Decided: `heavy=` (a function
+  of a config to a part) gives the declaration a heavy form (`EveryHeavy`; without it `Every` is fast alone) that
+  builds the `k` passing configurations of least margin and the `k` failing of greatest (`kernel.evaluate`) and reads
+  each for overlapping parts as the `parts-overlap` lint does, less what it accepts: a passing configuration must
+  build clear and a failing one must overlap (the geometry in the state the test judges: the lock's plug with its fence
+  pushed home), and a disagreement fails naming the configuration. The lock's 103,462 keys scan in about 0.5s.
 - **Events** (#83): `mech.event(name, motion, part, along=, reaches=)`: the coordinate value where `part`'s origin,
   moved by the motion's state, first reaches `reaches` along `along` (bisected over the free coordinate, its pose
   read from the state). `mech.before_ok(a, b, margin=)`: event `a` happens before event `b` by at least `margin`.
@@ -144,9 +164,15 @@ family's parts swept continuously; several are `mixed`'s lines. A `Spin`, a trai
   gone); `turns(cycle)` one sweep of all of it; `aicad render --animate cycle --section` showing the bottom end.
   `PistonAndRod` and the head read their poses from the kit's closed forms, `mech.slider_crank` and `Lobe.reach`
   (#88).
-- **The lock:** `every_ok` over the 103,462 keys, expecting one, its closest wrong key's margin printed; its clamp and
-  fence events through `mech.event` and `before_ok`.
-- **The arm** (tests' rig): `grid_ok` over two joints.
+- **The lock:** `KEYS`, a `mech.Space` of every cut under MACS, and `every_ok` over it: only the true key opens (one
+  expected, margin 0.1mm both ways: the nearest wrong key named at -0.15mm; heavy builds the true key and the three
+  nearest wrong ones as `ForcedPlug`, the fence pushed home, and finds the true key clear and each wrong one
+  overlapping, 15s), the beams on their pads and the centre pins in their slots at every key (all expected); the hand
+  enumeration (`keys()`, the scans in `code_checks`) deleted. Its clamp and fence events through `mech.event` and
+  `before_ok`.
+- **The arm** (tests' rig, `tests/mech/test_w2s_spaces.py`): a shoulder carrying a forearm that folds back; a post
+  only the shoulder up with the forearm folded reaches. Each joint's `turns_ok` alone passes; `grid_ok` (and the named
+  pose) finds the clash, at fast and heavy.
 
 ## 4. Tests
 

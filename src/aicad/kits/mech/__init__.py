@@ -269,6 +269,20 @@ moves the whole family (refused, `bad-tie`: twice, a cycle, after a check read e
     mech.tie(self.outer_rotor_turn, to=self.cycle, ratio=8 / 9)
     mech.tie(self.feed, to=self.screw_turn, ratio=5 / 360)              # mm per deg: a slide on a screw
 
+Spaces (one motion state, W2 spec §2.5, `aicad.kits.mech.spaces`): `mech.poses_ok(self, motions, at=[{self.shoulder:
+90*deg, self.elbow: -90*deg}], names=["reach"])` reads named poses of several motions (tied ones through their ties),
+each a static clash check of every pair `turns_ok` would sweep; `mech.grid_ok(self, [self.shoulder, self.elbow],
+lines=4)` reads every point of a grid of their free coordinates (both ends, 4 intervals and where each is built), the
+cheap look where a mixed `turns_ok` sweeps each line continuously. `mech.Space(params={...}, where=filter)` is a
+discrete product of params, and `mech.every_ok(name, space, test, expect="one", margin=, what="key", heavy=)` reads an
+analytic `test(config)` (a margin, or a bool) over every configuration, the count passing held to `expect` ("one",
+"all", "none" or a number) and each margin clear of 0 by `margin=`, naming the closest failing configuration;
+`heavy=` (a function of a configuration to a part) builds the configurations nearest the boundary at the heavy level
+and reads them for overlapping parts:
+
+    yield mech.grid_ok(self, [self.shoulder, self.elbow], lines=4)
+    yield mech.every_ok("only the true key opens", KEYS, opens_by, expect="one", margin=0.1 * mm, what="key")
+
 A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`
 bores one bar through two parts bolted together, split through its axis, so the two half-bores are one cylinder;
 their hole tables and drawings call each half out with its fit, "bored with cap bolted on", and
@@ -331,6 +345,7 @@ from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.slider_crank import SliderCrank, slider_crank
 from aicad.kits.mech.spin import Spin
+from aicad.kits.mech.spaces import Every, EveryHeavy, Poses, Space, every_ok, grid_ok, poses_ok
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tie import MotionTie, TieError, tie
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
@@ -347,7 +362,8 @@ __all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSp
            "SpurGear", "Spin", "Stop", "Swing", "MotionTie", "TieError", "tie", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "trips_ok", "Trips",
-           "turns_ok", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
+           "turns_ok", "Every", "EveryHeavy", "Poses", "Space", "every_ok", "grid_ok", "poses_ok",
+           "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
 # the catalogue's (open core O5: was aicad.parts')
 CATALOGUE = ["BallBearing", "BallNut", "BallScrew", "BearingBlock", "Carriage", "Coupler", "DcMotor", "EndSupport",
              "FlangeNut", "Idler", "LeadScrew", "LinearBearing", "Nema", "PillowBlock", "Pulley", "Rail", "Rod",

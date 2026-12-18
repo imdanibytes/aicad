@@ -16,7 +16,8 @@ def test_the_wheel_ships_only_the_package():
 
 
 def test_the_sdist_excludes_the_harness():
-    assert "/evals" in _pyproject()["tool"]["hatch"]["build"]["targets"]["sdist"]["exclude"]
+    included = _pyproject()["tool"]["hatch"]["build"]["targets"]["sdist"]["only-include"]
+    assert "src/aicad" in included and not any(p.lstrip("/").startswith("evals") for p in included)
 
 
 def test_the_normal_suite_collects_the_harness_tests():

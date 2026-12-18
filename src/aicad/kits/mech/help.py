@@ -94,7 +94,8 @@ _LINES = (
     "",
     "Load capacity, steel gears on bearings (examples/reducer)",
     "  R = mech.Rating(STAGE, torque=4.97*N*m, speed=1440*rpm, width=20*mm, material=\"42CrMo4\")   ISO 6336 method "
-    "B: R.ft/fr/fa (the mesh forces), contact_stress/contact_safety, bending_stress/bending_safety (a, b), "
+    "B: R.ft/fr/fa (the mesh forces), contact_stresses/contact_safeties (a, b; contact_stress/contact_safety the "
+    "governing gear's), bending_stress/bending_safety (a, b), "
     "torque_b/speed_b (the next stage's input); yield from R.checks(): pitting (S_H >= 1), each gear's root bending "
     "(S_F >= 1.4), a helical pair's overlap ratio (a warning note under 1); external pairs only (a ring or rack "
     "refused)",

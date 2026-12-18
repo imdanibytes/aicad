@@ -331,6 +331,27 @@ def test_a_smooth_notch_in_bending_is_the_material_limit():
     assert got.fatigue == pytest.approx(330 / (5000 / wt))
 
 
+def test_a_high_mean_stress_caps_the_amplitude_at_yield():
+    # DIN 743-1 case 2: sigma_ADK = sigma_WK / (1 + psi sigma_mv/sigma_a) until sigma_mv/sigma_a passes
+    # (sigma_FK - sigma_WK) / (sigma_WK - psi sigma_FK), then sigma_FK / (1 + sigma_mv/sigma_a). Smooth 7.5mm notch
+    # in 42CrMo4: sigma_WK 550, psi 550/1650, sigma_FK = K2F 1.2 x R_e 900 = 1080: the case changes at 2.79
+    wb, wt = math.pi * 7.5 ** 3 / 32, math.pi * 7.5 ** 3 / 16
+    s_wk, psi, s_fk = 550.0, 550 / 1650, 1080.0
+    change = (s_fk - s_wk) / (s_wk - psi * s_fk)
+    assert change == pytest.approx(2.789, abs=1e-3)
+    bending = 2000.0
+    sigma_a = bending / wb
+    for ratio in (1.0, change, 10.0):
+        torque = ratio * sigma_a / math.sqrt(3) * wt  # sigma_mv = sqrt(3) tau_m
+        got = notch_safety("shoulder", 0, 7.5, "x", (1.0, 1.0, 1.0), STEEL, 16, 1.0, bending, torque, 0,
+                           application=1.0, peak=1.0, reversing=False)
+        adk = min(s_wk / (1 + psi * ratio), s_fk / (1 + ratio))
+        assert got.fatigue == pytest.approx(adk / sigma_a)
+        if ratio == 10.0:  # past the change the yield line governs: the uncapped limit read it 29% high
+            assert got.fatigue == pytest.approx(s_fk / (1 + ratio) / sigma_a)
+            assert s_wk / (1 + psi * ratio) / sigma_a > 1.25 * got.fatigue
+
+
 def test_the_steels_are_offered():
     assert {"42CrMo4", "34CrNiMo6", "C45"} <= set(mech.SHAFT_STEELS)
     assert isinstance(mech.SHAFT_STEELS["C45"], mech.ShaftSteel)

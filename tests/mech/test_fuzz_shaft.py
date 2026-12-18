@@ -7,7 +7,9 @@ random helical gears, places, frames and loads,
   (either way up on its shaft) and bearing places:
   each gear's middle along the shaft and its direction to its mate, the bearings' places, the
   turning sense, and so the same reactions;
-- the deflections and slopes go as the load (a linear beam), the twist as the torque.
+- the deflections and slopes go as the load (a linear beam), the twist as the torque;
+- DIN 743's fatigue safety at a notch is never above the line to yield's (sigma_FK / (1 + sigma_mv/sigma_a)) nor
+  above the mean-stress line's, and it falls as the steady torque on it grows.
 
 `ci` runs a few examples; `--hypothesis-profile=fuzz` runs many."""
 import math
@@ -19,6 +21,7 @@ from hypothesis import strategies as st
 from aicad import N, deg, m, mm, rpm
 from aicad.kits import mech
 from aicad.kits.mech import ball_bearing
+from aicad.kits.mech.shaft_strength import SHAFT_STEELS, gamma_f, k1, k2, notch_safety, roughness
 from tests.mech.shaft_rig import MESH, rig
 
 helical = st.builds(lambda z1, ratio, mod, helix, hand: mech.Mesh(
@@ -100,3 +103,25 @@ def test_deflection_goes_as_the_load(meshes, gears, torque, k):
     for (_, _, wa, sa), (_, _, wb, sb) in zip(a["gears"], b["gears"]):
         assert wb == pytest.approx(k * wa, rel=1e-9, abs=1e-15) and sb == pytest.approx(k * sa, rel=1e-9, abs=1e-15)
     assert b["twist"][0] == pytest.approx(k * a["twist"][0], rel=1e-9, abs=1e-15)
+
+
+@given(st.floats(10, 60), st.floats(1.0, 3.0), st.floats(100, 1e6), st.floats(0, 3e6), st.floats(1.0, 3.0),
+       st.sampled_from(sorted(SHAFT_STEELS)))
+def test_din_743_fatigue_never_passes_either_line(d, beta, bending, torque, k, steel_name):
+    steel = SHAFT_STEELS[steel_name]
+
+    def at(t):
+        return notch_safety("shoulder", 0, d, "x", (beta, beta, beta), steel, d, 6.3, bending, t, 0,
+                            application=1.0, peak=1.0, reversing=False)
+
+    got = at(torque)
+    k1m, k1e = k1(d)
+    rm_d, re_d = k1m * steel.tensile, k1e * steel.yield_strength
+    s_wk = 0.5 * rm_d / (beta / k2(d) + 1 / roughness(6.3, rm_d)[0] - 1)
+    psi = s_wk / (2 * rm_d - s_wk)
+    s_fk = 1.2 * gamma_f("shoulder", beta) * re_d
+    sigma_a = bending / (math.pi * d ** 3 / 32)
+    ratio = math.sqrt(3) * torque / (math.pi * d ** 3 / 16) / sigma_a
+    assert got.fatigue <= s_wk / (1 + psi * ratio) / sigma_a * (1 + 1e-9)
+    assert got.fatigue <= s_fk / (1 + ratio) / sigma_a * (1 + 1e-9)
+    assert at(k * torque).fatigue <= got.fatigue * (1 + 1e-9)

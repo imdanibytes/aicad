@@ -9,7 +9,7 @@ lift from its cam drive (`cams.travel`, the lobe's lift less the lash, at the ca
 `cams.tie.value(c)`), at every crank angle sampled. The shapes they
 are measured on are the dims the parts are built from: the valve's face (a flat disc in the roof's plane when shut,
 `model/valvetrain/valve.py`) and the flat crown (`model/pistons`). aicad has no solid's volume inside checks() (#45),
-so the chamber's volume is the pent roof's closed form, the one `ChamberSpace` is built to: `tests/test_engine.py`
+so the chamber's volume is the pent roof's closed form, the one `ChamberSpace` is built to: `tests/examples/test_engine.py`
 measures that solid (`aicad measure "volume(...)"`) against it."""
 import math
 

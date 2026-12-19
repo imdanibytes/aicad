@@ -3,7 +3,7 @@ thin-walled member whose ends are both joined to the loop by a spread screw grou
 end faces, the torque's form read from where the tip's load comes into it (a carriage, its rail, a drive, the tip;
 never a screw group to another part). A member here is a 500mm stand-in on x (its start, length, axis, E and G, what
 `_warping` reads of a `kernel.members.PathMember`); the 2020 is a catalogue `Extrusion` on it (`_member_band`). The router's
-own X bed: tests/test_router.py."""
+own X bed: tests/examples/test_router.py."""
 from types import SimpleNamespace
 
 import numpy as np

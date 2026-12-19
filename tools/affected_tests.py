@@ -37,6 +37,13 @@ class's bases or decorators, a decorated function added, a dunder method)
 affects every test that depends on the module, as does any change to a
 module whose map entry predates function records.
 
+The examples' end-to-end tests (`tests/examples/`: each example built
+whole, its golden and its own checks) are not picked by a change to
+aicad's own code (`src/`): the unit and area tests cover the code, and
+CI's master and nightly runs build every example. A change to an example,
+to its test or to another file it ran or read still picks it; `--examples`
+lets `src/` pick them too.
+
 `pyproject.toml` and `uv.lock` select everything. A changed file no test
 depends on (a doc, a plan) is listed, so a surprise stands out.
 
@@ -63,6 +70,8 @@ from tools.testing.plugin import MAP, load_map  # noqa: E402
 SRC = ROOT / "src"
 TEST_ROOTS = ("tests/",)
 EVERYTHING = ("pyproject.toml", "uv.lock")  # the environment: any test can change with it
+EXAMPLES = "tests/examples/"  # the examples' end-to-end tests: not picked by a change to aicad's own code
+LIBRARY = "src/"
 
 
 def git(*args: str) -> str:
@@ -337,7 +346,7 @@ def conftests(test: str) -> list[str]:
 
 
 def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: list[str] | None = None,
-           changes: dict[str, Change] | None = None):
+           changes: dict[str, Change] | None = None, examples: bool = False):
     """(the affected test files, why each one was picked, the changed files
     no test depends on), among `tests` (default: every test file). `changes`
     (`narrowed`): a changed file whose change touched only bindings and
@@ -345,7 +354,10 @@ def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: l
     of the functions that changed (its map entry's `funcs`; an entry recorded
     without them counts as running every one), or the test file, or a file
     it ran or read, names a binding that changed (or `__all__`, which lists
-    them), or the test read the file itself."""
+    them), or the test read the file itself. A test of the examples' (`tests/examples/`) is not picked by a change
+    to aicad's own code (`src/`), only by one to its example, to itself or to the other files it ran or read; the
+    unit and area tests cover the code, and CI's master and nightly runs run the examples whole. `examples`: picked
+    by `src/` too, as any other test."""
     changes = changes or {}
     texts = _Texts()
     recorded = load_map() if recorded is None else recorded
@@ -402,6 +414,10 @@ def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: l
                     reasons[dep] = f"{reasons[dep]} ({hit} names {sorted(texts.of(hit) & wanted)[0]})"
                     continue
             del reasons[dep]
+        if not examples and test.startswith(EXAMPLES):
+            for dep in [d for d in reasons if d.startswith(LIBRARY)]:
+                used.add(dep)
+                del reasons[dep]
         if reasons:
             used |= reasons.keys()
             why[test] = "; ".join(reasons[k] for k in sorted(reasons))
@@ -423,6 +439,8 @@ def main(argv: list[str] | None = None) -> int:
                         "even where only its bindings or functions changed (no narrowing)")
     parser.add_argument("--files", nargs="+", help="these changed paths instead of git's")
     parser.add_argument("--why", action="store_true", help="print why each test file is picked")
+    parser.add_argument("--examples", action="store_true", help="a change to src/ picks the examples' tests "
+                        "(tests/examples/) it reaches too, as it picks any other test")
     parser.add_argument("--run", action="store_true", help="run the picked test files with pytest")
     parser.add_argument("-n", "--workers", default="auto", help="pytest-xdist workers for --run (default auto; 0: in process)")
     args = parser.parse_args(argv)
@@ -436,7 +454,8 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
     recorded = load_map()
     picked, why, unused = select(changed, recorded,
-                                 changes=None if args.whole or args.files else narrowed(changed, args.base))
+                                 changes=None if args.whole or args.files else narrowed(changed, args.base),
+                                 examples=args.examples)
     # a share, not minutes: the recorded times are as slow as the box that recorded them was busy
     seconds = sum(recorded.get(t, {}).get("seconds", 0.0) for t in picked)
     share = seconds / (sum(e.get("seconds", 0.0) for e in recorded.values()) or 1)

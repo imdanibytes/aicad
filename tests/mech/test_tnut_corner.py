@@ -12,7 +12,7 @@ bounded joint ("the Bracket–TNut joints"), rigid to EC3's nominally pinned lim
   the long run.
 
 The weak router's and the router's tip_ok figures do not move: none of their brackets has both legs in T-nuts
-(checked by diffing their tip_ok messages before and after the change; `tests/test_weak_router.py` pins them)."""
+(checked by diffing their tip_ok messages before and after the change; `tests/examples/test_weak_router.py` pins them)."""
 import re
 
 from hypothesis import given

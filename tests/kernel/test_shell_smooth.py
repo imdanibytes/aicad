@@ -154,7 +154,7 @@ class Leaning(Dome):
 def test_a_rim_that_occt_cannot_cut_back_is_noted():
     """The simple offset stands the leaning nose's rim 2 sin 10deg = 0.347mm under the floor; OCCT's cut leaves it there
     (OCCT-162), so the shell keeps it and its note says how far and why (the mouse's own rim is cut back:
-    `tests/test_mouse.py`)."""
+    `tests/examples/test_mouse.py`)."""
     import math
 
     from OCP.Bnd import Bnd_Box

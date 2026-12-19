@@ -151,6 +151,29 @@ def test_a_test_file_is_picked_by_what_it_ran_read_or_listed():
     assert unused == ["docs/notes.md"]
 
 
+def test_an_examples_test_is_picked_by_its_example_not_by_aicads_code():
+    """tests/examples/: a change to src/ leaves it to the unit and area tests (and CI's whole master run); a change to
+    its example, to itself or to another file it ran picks it; `examples=True` picks it by src/ as any test."""
+    recorded = {"tests/examples/test_router.py": {"run": ["src/aicad/fab/bom.py", "examples/router/parts/router.py",
+                                                           "tests/examples/golden.py"]},
+                "tests/fab/test_bom.py": {"run": ["src/aicad/fab/bom.py"]}}
+    tests = sorted(recorded)
+
+    def picked(*changed, examples=False):
+        return affected_tests.select(list(changed), recorded, tests, examples=examples)[0]
+
+    assert picked("src/aicad/fab/bom.py") == ["tests/fab/test_bom.py"]
+    assert picked("src/aicad/fab/bom.py", examples=True) == tests
+    assert picked("examples/router/parts/router.py") == ["tests/examples/test_router.py"]
+    assert picked("tests/examples/golden.py") == ["tests/examples/test_router.py"]
+    assert picked("tests/examples/test_router.py") == ["tests/examples/test_router.py"]
+    assert picked("uv.lock") == tests
+    _, _, unused = affected_tests.select(["src/aicad/fab/bom.py"], {"tests/examples/test_router.py":
+                                                                    recorded["tests/examples/test_router.py"]},
+                                         ["tests/examples/test_router.py"])
+    assert unused == []  # it depends on the file: a src/ change it is not picked by is not "no test depends on"
+
+
 def test_from_aicad_import_follows_the_lazy_table():
     imports = affected_tests.Imports().of("examples/wall_bracket.py")  # from aicad import M4, Bolt, ..., Part, ...
     assert {"src/aicad/__init__.py", "src/aicad/core/part.py", "src/aicad/catalog/__init__.py"} <= imports

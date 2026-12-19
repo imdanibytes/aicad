@@ -1,4 +1,4 @@
-"""The golden tests' comparison (the identity oracles `test_open_core_golden`, `test_cnc_golden`,
+"""The golden tests' comparison (the identity oracles: the examples' goldens, `tests/examples/golden.py`, `test_cnc_golden`,
 `mech/test_members_golden`, `mech/test_tip_golden`, `analysis/test_facets_golden`): strict, but for float
 noise.
 

@@ -26,7 +26,7 @@ at. The door's gasket gap is read from the door's inside face to the frame's sea
 gasket's 25 to 50%): hot it must stay in the gasket's working range, 5 to 7.5mm (`GASKET_GAP`). Its lower end is
 `gap_hot_ok`'s (min=); its upper end has no check of its own: `growth.gap_hot_ok` takes a min= only (the growth kit's
 contract gap: no max=), so the 7.5mm is held cold by `cabinet.sealed_ok` (the gasket compressed within its 25 to 50%
-shut) and hot by tests/parts/test_router_enclosed.py's read of this check's hot gap (6.26mm: 0.01mm over cold). The
+shut) and hot by tests/examples/test_router_enclosed.py's read of this check's hot gap (6.26mm: 0.01mm over cold). The
 spindle's top to
 the roof's inside at least 20mm (assumed: its cable's bend leaves it, and the outlet's housing hangs 20mm below the
 roof).

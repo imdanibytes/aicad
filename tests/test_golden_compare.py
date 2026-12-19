@@ -67,7 +67,7 @@ def test_structure_compares_strictly():
     ("source parts/router.py:1105", "source parts/router.py:1106"),  # a source's line
     ("x.rods[100]", "x.rods[101]"),
     ("a M100 screw", "a M101 screw"),
-    ("Check(source='tests/mech/test_e4_members_golden.py:161')", "Check(source='tests/mech/test_e4_members_golden.py:162')"),
+    ("Check(source='tests/mech/test_members_golden.py:161')", "Check(source='tests/mech/test_members_golden.py:162')"),
 ])
 def test_numbers_in_names_and_references_are_exact(got, want):
     assert not same(got, want)

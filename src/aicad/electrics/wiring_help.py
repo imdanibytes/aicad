@@ -1,6 +1,6 @@
 """`aicad help wiring` (W5 spec §5, plan Task 9): the machine's wiring to the pin, one page: a port's pins, how a
 cable's cores land on them, `wiring_ok`'s rules and their fixes, and what the outputs write from the landing. Its
-example is the guide's (`docs/guide/electrics.md`, "Wiring to the pin", built by tests/test_w5_discovery.py), and the
+example is the guide's (`docs/guide/electrics.md`, "Wiring to the pin", built by tests/test_wiring_help.py), and the
 figures it prints are read from the code that applies them (the roles, the rules, the LED drop, the DM556T's opto
 level), never typed twice.
 
@@ -21,7 +21,7 @@ HEADINGS = (
     "Not checked",
 )
 
-# The guide's example (docs/guide/electrics.md, "Wiring to the pin"), the same text: tests/test_w5_discovery.py
+# The guide's example (docs/guide/electrics.md, "Wiring to the pin"), the same text: tests/test_wiring_help.py
 # builds it and holds the guide's block to it.
 EXAMPLE = '''"""A driver bay wired to the pin: the guide's bay with its step cable, every core landed by matching."""
 from aicad import Assembly, deg, mm

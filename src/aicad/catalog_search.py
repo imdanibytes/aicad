@@ -174,7 +174,7 @@ def lookup(query: str) -> list[object]:
             results.append(item)
     # W3 (a deviation from the plan, which asked for KIND_QUERIES' order): a narrow rule, not a general ranking. It
     # reorders only a one-word query that is an alias and one word of a multi-word kind; "controller" still lists the
-    # boards before the speed controllers, and "key" the hex keys before the battery contacts (tests/test_w3_fix2_rows.py
+    # boards before the speed controllers, and "key" the hex keys before the battery contacts (tests/test_electrics_rows.py
     # pins these orders so a later change is seen).
     # A kind that is named by the query ranks first: "driver" lists the stepper drivers (a kind of two words, one
     # of them the query) before the screwdrivers, whose alias it also is; then (W3 fix 5, fix 2's re-review n5) an

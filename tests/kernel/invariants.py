@@ -170,7 +170,7 @@ def assert_keyed_sides_on_edge_planes(result, sf, feature):
     face tagged `side[k]` is the one swept from edge `k` and stays on its
     plane; it does not check what a key means (that `+u` is the edge at
     the +u side): the key → edge map is `sketch_face`'s, tested in
-    `test_prism_spike.py`."""
+    `test_prism_histories.py`."""
     from aicad.refs.tags import Tag
 
     n = sf.frame.n

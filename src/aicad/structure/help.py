@@ -1,6 +1,6 @@
 """`aicad help structure` (E1 spec §7; MCP aicad://reference/structure): loads, supports, paths and members, the
 bounds, validity and "needs FEA", allowables and their factors, joints, seams, the limits, and a worked tower-and-base
-example (`STRUCTURE_EXAMPLE`, built by tests/test_e1_discovery.py). Pure Python."""
+example (`STRUCTURE_EXAMPLE`, built by tests/test_structure_help.py). Pure Python."""
 
 STRUCTURE_EXAMPLE = '''\
 from aicad import (M3, M3_HEATSET, Assembly, Box, Datum, Holes, Load, N, Part, Support, hole, holds_ok, mm,

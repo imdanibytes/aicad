@@ -1,5 +1,5 @@
 """A junction's or a terminal's n pointed the wrong way makes the cable turn back on itself there (the W2 baseline cable
-probe's stuck point 3): the failing rule names the U-turn first, with the n to give. The rig is test_w1_cable_rules':
+probe's stuck point 3): the failing rule names the U-turn first, with the n to give. The rig is test_cable_rules':
 a 23HS22's stock lead to a junction on the carriage, a CF10_4X05C on from it through the chain to a ferrule on the
 base."""
 from dataclasses import replace
@@ -7,7 +7,7 @@ from dataclasses import replace
 from aicad import Box, Datum, build, mm
 from aicad.parts import FERRULE_05
 from aicad.cables.catalogue import cable
-from tests.mech.test_w1_cable_rules import Base, Carriage, Rig
+from tests.mech.test_cable_rules import Base, Carriage, Rig
 
 
 def _carriage(n: str):

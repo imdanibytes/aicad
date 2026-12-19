@@ -38,7 +38,7 @@ from aicad.kits.cnc import Extrusion
 from aicad.kits.cnc import frame_data as fd
 from aicad.profile import Profile
 
-E_AL, G_AL = 69000.0, 26000.0  # EN AW-6063 (Hydro), pinned by test_r1_extrusion
+E_AL, G_AL = 69000.0, 26000.0  # EN AW-6063 (Hydro), pinned by test_extrusion
 KAPPA = 5 / 6
 NAMED = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
 PROFILES = sorted(fd.EXTRUSIONS)

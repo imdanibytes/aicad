@@ -4,8 +4,8 @@
 tool's springs, the router's report quoted, acting on it, a dial's calibration, the validation machine and a weak
 router made stiff). `aicad help controller` is `aicad.kits.cnc.controller.controller_text`. The generic pages these
 build on are the core's: `aicad help stiffness` (`aicad.structure.stiffness_help`), `aicad help machines`
-(`aicad.parts.help`). tests/test_r2_weak_router.py holds the worked numbers and the quoted report to the built ones;
-tests/test_r3_htmcnc.py the validation's. Pure Python."""
+(`aicad.parts.help`). tests/test_weak_router.py holds the worked numbers and the quoted report to the built ones;
+tests/test_htmcnc.py the validation's. Pure Python."""
 from pathlib import Path
 
 from aicad.kits.cnc import tip as _tip
@@ -15,7 +15,7 @@ from aicad.structure.stiffness_help import WIDTH, _wrapped  # noqa: F401  (the p
 
 TIP_EXAMPLE = ("yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
-# The worked example's stiff ends along Y (µm at 30N), as tests/test_r2_weak_router.py builds them; the router's
+# The worked example's stiff ends along Y (µm at 30N), as tests/test_weak_router.py builds them; the router's
 # with its cutter read at the cut's peak at the router's feed, 0.04mm a tooth: 30.5N with its radial share (the
 # Onsrud's feed; the weak router's beam on its two single brackets alone, no end screws: was 880 and 870);
 # "router_soft" the router's soft end along Y (the page says the pass's whole band)
@@ -23,7 +23,7 @@ WORKED = {"weak": 912, "two_z": 891, "router": 59, "router_soft": 390}  # fab ga
 # from its shaft (the plates superelements, with the nose rigid: 882, 861, 28.6 and 89.1)
 # (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
 # order, each a whole line but those ending in "…", cut there (the head's centre and target, and
-# the cutter's fix, FIXES' printed in full below); tests/test_r2_weak_router.py holds each to a line of the built
+# the cutter's fix, FIXES' printed in full below); tests/test_weak_router.py holds each to a line of the built
 # report (spaces collapsed). R3 Task 4: re-read from the build with the plates as superelements (the
 # centre their compliance's middle, the first mode and the closing forces re-read); fab gaps 2026-11-08: re-read
 # with the spindle's nose from its shaft, its first term
@@ -252,7 +252,7 @@ def tip_text() -> str:
         "  The honest result: X's band brackets its reading; Z's centre is within 2x of its reading; Y's centre misses "
         "by more than 2x, and so does the load-point split (how much of X's give the author found at the gantry's "
         "top, against the model's). The misses are pinned as the recorded result, not loosened "
-        "(tests/test_r3_htmcnc.py has the figures); ASSUMPTIONS.md's closing notes record what was found after the "
+        "(tests/test_htmcnc.py has the figures); ASSUMPTIONS.md's closing notes record what was found after the "
         "first result and what the model leaves out, and examples/htmcnc/SENSITIVITY.md the sensitivity to its three "
         "likeliest assumptions and the alternatives tried (sensitivity.py writes it).",
         "  What it means for your machine: the band is the model's, held to one machine on two axes of three; a pass "

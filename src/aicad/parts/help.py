@@ -1,6 +1,6 @@
 """`aicad help machines` (R1 spec §5): the travel, reach, stance and frame a machine's checks read; `aicad help cables` (W1 spec §8): a cable run, its checks, its cut and
 its export. The numbers in the text are the parts' and the checks' own, each with its source
-(`tests/test_r1_discovery.py` and `tests/test_w1_discovery.py` hold them to the code). Pure Python."""
+(`tests/test_screws_cutting_help.py` and `tests/test_cables_help.py` hold them to the code). Pure Python."""
 import textwrap
 
 from aicad.cables import catalogue as cable_data, path as cable_path
@@ -76,7 +76,7 @@ _MACHINES = (
 )
 
 
-# W1: `aicad help cables`, its worked axis built by tests/test_w1_discovery.py
+# W1: `aicad help cables`, its worked axis built by tests/test_cables_help.py
 CABLE_EXAMPLE = '''from aicad import A, Assembly, Box, Datum, Length, Part, mm
 from aicad.kits import cnc, mech
 from aicad.parts import FERRULE_05, JST_VH, Cable, cables_ok
@@ -321,7 +321,7 @@ def cables_text() -> str:
     return "\n".join(_CABLES)
 
 
-# W2: `aicad help clips`, its worked run built by tests/test_w2_discovery.py
+# W2: `aicad help clips`, its worked run built by tests/test_clips_help.py
 CLIP_EXAMPLE = '''from aicad import Assembly, Box, Datum, Part, mm, xyz
 from aicad.parts import FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, Clip, cables_ok
 
@@ -364,7 +364,7 @@ __main_part__ = Run
 '''
 
 
-# What span prints for the worked run with one cable (tests/test_w2_discovery.py builds it and compares)
+# What span prints for the worked run with one cable (tests/test_clips_help.py builds it and compares)
 PROPOSAL = (
     "  fix: add a clip on base's +z face: self.spindle_c1 = Clip(\"HT_MB4A\", on=self.base, face=\"+z\",",
     "  at=xyz(x=0*mm, y=-6*mm), along=\"x\", fix=\"screw\"), then self.spindle_c1 in spindle's via after self.base.j0",

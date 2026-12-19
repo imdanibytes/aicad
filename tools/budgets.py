@@ -17,7 +17,7 @@ Every measurement is a fresh `aicad` subprocess on a copy of the example in a te
 
 The fixture's numbers are medians of `FIXTURE_RUNS` runs; the router's (`cold_build_s`, `render_s`) one run.
 Baselines are per hostname in `tests/budgets/baselines.json`; a measurement over `REGRESSION` x its baseline is
-a regression. The absolute budgets (`ABSOLUTE`) hold on any machine. `tests/budgets/test_m6c_budgets.py`
+a regression. The absolute budgets (`ABSOLUTE`) hold on any machine. `tests/budgets/test_budgets.py`
 asserts both (the `budget` marker; the router's only with `AICAD_BUDGETS=router`).
 """
 import argparse

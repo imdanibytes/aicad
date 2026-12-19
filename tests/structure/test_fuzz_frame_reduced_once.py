@@ -17,10 +17,10 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 import aicad.structure.frame as fr
-from tests.structure.test_fuzz_r2_linear import frames
+from tests.structure.test_fuzz_linear import frames
 
 # two solves of one frame, its products taken in another order, agree to its conditioning (`TOO_SOFT`: ε·1e13 of
-# the largest reading, as `test_fuzz_r3_kinematic.READ`)
+# the largest reading, as `test_fuzz_kinematic.READ`)
 READ = 2 * fr.ROUNDED * fr.TOO_SOFT
 
 

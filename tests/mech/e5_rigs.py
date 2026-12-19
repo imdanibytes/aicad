@@ -1,4 +1,4 @@
-"""E5's test rigs (`tests/mech/test_e5_statics.py`, `test_fuzz_e5_statics.py`): a bar swinging about a level axis, a
+"""E5's test rigs (`tests/mech/test_statics.py`, `test_fuzz_statics.py`): a bar swinging about a level axis, a
 block on a slide, and the bar balanced by a zero-free-length extension spring (F0 = k L0, so F = k L: a spring of
 rate k from a point `a` above the pivot to one `b` out along the bar balances m g r when k a b = m g r, at every
 angle)."""

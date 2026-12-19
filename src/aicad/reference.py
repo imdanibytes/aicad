@@ -509,7 +509,7 @@ def features_text() -> str:
     return "\n".join(lines)
 
 
-# A worked joint (friction 60, 68, 85, 90, 96), checked by tests/test_m2d_friction.py.
+# A worked joint (friction 60, 68, 85, 90, 96), checked by tests/test_friction.py.
 JOINT_WORKED = (
     "  worked: a base Box(100, 50, 10) with port top (its top: n +z, u +x, v +y, origin (0, 0, 10)) and a lid "
     "Box(40, 20, 4) modelled lip-up, port seat on its top; joint(self.base.top, self.lid.seat, offset=(10*mm, "

@@ -13,7 +13,7 @@ from aicad.kits import mech
 from aicad.parts import Cable
 from aicad.kits.mech import Idler, Nema, Pulley
 from tests.mech.test_swing import PenLift
-from tests.mech.test_w1_sweep_fixes import Arm, Block
+from tests.mech.test_sweep_fixes import Arm, Block
 
 GUIDE = Path(__file__).parents[1] / "docs" / "guide" / "gears.md"
 
@@ -65,7 +65,7 @@ def test_what_takes_a_swing_takes_one(rig):
 
 
 class Cabled(Assembly):
-    """An arm on a swing with a cable from its tip to a still block (tests/mech/test_w1_sweep_fixes.py's parts)."""
+    """An arm on a swing with a cable from its tip to a still block (tests/mech/test_sweep_fixes.py's parts)."""
 
     def build(self):
         self.base = Block().at(0 * mm, -150 * mm, 0 * mm)

@@ -1,7 +1,7 @@
 """`aicad help analyses` (analysis layer spec §2.7, §2.8): the facet registry, the plugins and their reads and writes,
 the checks that read facets, the kits and how each asks for its analyses, and how a kit is added. Made from the
 registry (`aicad.kit`, the analysis section `aicad.analysis.kits`: every kit's facets, fallbacks, plugins, readers, codes; its topic from its help file), so the page and the
-code are one list (tests/analysis/test_p1_help.py).
+code are one list (tests/analysis/test_help.py).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import textwrap

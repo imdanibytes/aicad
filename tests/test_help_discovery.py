@@ -18,7 +18,7 @@ from aicad.profile import (_CACHE_KEYS, _CATALOG_KEYS, _DRAWING_KEYS, _EXTENDS, 
 from aicad.settings import keys, section_names, sections
 from aicad.structure import data
 from aicad.tasks import DEFAULT_KEYS as TASK_KEYS
-from tests.reach.test_g2b_reach import Block, Roof
+from tests.reach.test_reach_positions_and_holes import Block, Roof
 
 
 def _help_choices() -> tuple:
@@ -172,7 +172,7 @@ def test_help_api_gives_any_of_its_signature_under_the_checks():
 
 
 class _Covered(Assembly):
-    """The block's M3 pilot under a roof 10mm over it, the roof on a slide along x (tests/reach/test_e1_reach.py)."""
+    """The block's M3 pilot under a roof 10mm over it, the roof on a slide along x (tests/reach/test_reach_without.py)."""
 
     def build(self):
         self.block = Block()

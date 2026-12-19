@@ -1,4 +1,4 @@
-"""E6's test rigs (`tests/structure/test_e6_stiffness.py`, `test_fuzz_e6_stiffness.py`): structures with no tool in
+"""E6's test rigs (`tests/structure/test_stiffness.py`, `test_fuzz_stiffness.py`): structures with no tool in
 them for `structure.stiffness_ok`.
 
 - `cantilever(...)`: a rectangular bar bonded at its root to a block (a `joint()` between parts that touch: rigid,
@@ -7,7 +7,7 @@ them for `structure.stiffness_ok`.
   bar sliced into beams: a textbook cantilever of length `length` + 0.04 from the tie, δ = F L³ / (3 E I) across it
   (plus Timoshenko's shear, F L / (κ G A), a fraction of a percent here), F L / (E A) along it.
 - `corner(...)`: a 2040 beam on a 2040 post joined by a corner bracket on T-nuts (the R3 T-nut corner's rig,
-  tests/mech/test_r3_tnut_corner.py), the beam's end loaded against the post: a loop with a banded term (the
+  tests/mech/test_tnut_corner.py), the beam's end loaded against the post: a loop with a banded term (the
   bracket's row), so its stiff and soft ends differ.
 """
 from aicad import M5, Assembly, Box, Datum, Part, deg, joint, mm, screw_fits

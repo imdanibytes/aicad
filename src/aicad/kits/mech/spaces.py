@@ -87,7 +87,7 @@ def _motions(motions, source) -> tuple:
 
 
 # How a pose family reads each field of the `RigidSweep`s `turns_ok` declares (`_pairs_of`): every field is one of
-# these, so a field added to `RigidSweep` must be placed here (tests/mech/test_w2s_spaces.py holds it to that).
+# these, so a field added to `RigidSweep` must be placed here (tests/mech/test_spaces.py holds it to that).
 CARRIED = ("pairs", "belts", "followers", "clear", "slack", "code", "fix", "apart_code", "apart_fix", "fix_for",
            "named", "allow", "bears")  # read at every pose as the sweep reads them (`bears` at its range ends)
 TERMS = ("clear", "slack", "code", "fix", "apart_code", "apart_fix", "fix_for", "allow")  # a line's own: one sweep each

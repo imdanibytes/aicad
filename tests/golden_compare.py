@@ -1,5 +1,5 @@
-"""The golden tests' comparison (the identity oracles `test_open_core_golden`, `test_e7_cnc_golden`,
-`mech/test_e4_members_golden`, `mech/test_e6_tip_golden`, `analysis/test_p1_facets_golden`): strict, but for float
+"""The golden tests' comparison (the identity oracles `test_open_core_golden`, `test_cnc_golden`,
+`mech/test_members_golden`, `mech/test_tip_golden`, `analysis/test_facets_golden`): strict, but for float
 noise.
 
 A golden recorded on one machine was read on another (theaiserver, 48 cores, against the 4-CPU cloud box that

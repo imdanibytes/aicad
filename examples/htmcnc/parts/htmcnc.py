@@ -43,7 +43,7 @@ slide's scale is the plate's own coordinate, so the pose is `y.to(0)`, `x.to(0)`
 
 The checks: `tip_ok` along X and Y at 50N and along Z (vertical, ASSUMPTIONS §8) at 70N, each `within=` the author's
 own reading (X 0.10mm, Y 0.10mm, Z 0.17mm), at the parked pose. The pushes at other points (ASSUMPTIONS §8's load-point
-series) are read in tests/test_r3_htmcnc.py.
+series) are read in tests/test_htmcnc.py.
 
 The three assumptions the result is most sensitive to (ASSUMPTIONS §9): the Z lever arm (the nose, the pin and Z at
 mid-travel); the router mount and the router's own compliance (omitted); the X and Z block pitches (65 and 83.6, two
@@ -87,7 +87,7 @@ def _holes(length):
 
 class HTMCNC(Assembly):
     """The machine in its parked pose (the module's docstring). Its parameters are ASSUMPTIONS' values, there to be
-    varied for the sensitivity reads (tests/test_r3_htmcnc.py): `nose` (§5), `x_pitch` and `z_pitch` (the X and Z
+    varied for the sensitivity reads (tests/test_htmcnc.py): `nose` (§5), `x_pitch` and `z_pitch` (the X and Z
     blocks' spacing along their rails, §3, §4)."""
 
     nose: Length = NOSE

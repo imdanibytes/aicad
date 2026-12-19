@@ -1,5 +1,5 @@
 {
-  "about": "M6c's budget baselines per machine (hostname). tools/budgets.py --record writes the running host's entry; tests/budgets/test_m6c_budgets.py fails a measurement over 2x its host's value. theaiserver's entry is recorded at each merge.",
+  "about": "M6c's budget baselines per machine (hostname). tools/budgets.py --record writes the running host's entry; tests/budgets/test_budgets.py fails a measurement over 2x its host's value. theaiserver's entry is recorded at each merge.",
   "hosts": {
     "theaiserver": {
       "cpus": 48,

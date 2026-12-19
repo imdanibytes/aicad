@@ -37,7 +37,7 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
   run reports it above its level, current while its key is held (`aicad.check_index`).
   R3: `tip_ok`'s `measured=` dials are fields of its declaration, each by value (its reading, force,
   resolution and pose), and a `Bracket(stiffness=)` is its part's state, by value in its identity: either changed
-  re-measures the check (`tests/mech/test_r3_measured.py`, `tests/parts/test_r3_bracket_stiffness.py`).
+  re-measures the check (`tests/mech/test_measured.py`, `tests/parts/test_bracket_stiffness.py`).
 
 **Narrowed** (M6c, spec §5): a check whose reads are exactly its operands holds, in place of `N`'s subtree digest,
 `CheckStore._narrowed`'s reads, so an edit elsewhere in `N`'s tree replays it (on `examples/machine_scale`, a side
@@ -61,7 +61,7 @@ operand holds a part solved with parts outside it (`_solved_elsewhere`: a cable 
 drag chain's envelope). The wide key's own conditions still hold first: a narrowed check is stored only when `N`'s
 whole subtree could be keyed. `min_wall` and `max_overhang` read `N`'s whole subtree, so their wide key is already
 their operand's; a `check()` (with `mass()` or not) is never stored. Every other check keeps the wide key
-(`tests/test_m6c_check_keys.py`).
+(`tests/test_check_keys.py`).
 
 **A node's identity** (`_Identities.node`) is what the part is, not the source it came from: its classes (aicad's
 by name; a user's by name with every attribute, data by value and a method by where its code is), its recorded
@@ -120,7 +120,7 @@ checks keyed (the router's `x`: its clips and chain carry the root's cables, its
 thing such a cable moves there is a bundle's width, and it reaches a host only through the host's mount cut (a tie
 slot's two slots sit a bundle's width apart): the build cache keys that cut by `mount_key`'s shapes, exact, and the
 cut's digest is in the host's identity here, so a changed bundle changes the host's key and re-measures its checks
-(`tests/mech/test_w2_check_cache.py`, a printed host with a `TIE_SLOT` in a cable-free sub-assembly).
+(`tests/mech/test_check_cache.py`, a printed host with a `TIE_SLOT` in a cable-free sub-assembly).
 
 A check that read project files (`read_project_file`) lists them in its entry, which replays only while each reads
 the same (`verdicts._unchanged`), as the whole build's verdicts do. The lints run again whenever the whole build's

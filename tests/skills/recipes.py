@@ -1,8 +1,8 @@
-"""The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_d1_recipes.py; the G2b
-recipes after them (G2b spec §6), built by tests/skills/test_g2b_recipes.py; the E1 recipe (E1 spec §7), built by
-tests/skills/test_e1_recipes.py; the A1 recipe (A1 spec §7), built by tests/skills/test_a1_recipes.py; the R1 recipe
-(R1 spec §5), built by tests/skills/test_r1_recipes.py; the R2 recipe last (a router's tool tip), a project file on
-examples/router, built in a copy of it by tests/skills/test_r2_recipes.py."""
+"""The D1 recipes (spec §6), each as the skills' resources write it, built by tests/skills/test_fitting_recipes.py; the G2b
+recipes after them (G2b spec §6), built by tests/skills/test_belt_axis_recipes.py; the E1 recipe (E1 spec §7), built by
+tests/skills/test_belt_loop_recipe.py; the A1 recipe (A1 spec §7), built by tests/skills/test_two_axes_recipe.py; the R1 recipe
+(R1 spec §5), built by tests/skills/test_ballscrew_axis_recipe.py; the R2 recipe last (a router's tool tip), a project file on
+examples/router, built in a copy of it by tests/skills/test_tool_tip_recipe.py."""
 from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N, Part, Pose, Sketch, Stack, check,
                    deg, hole, holds_ok, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
@@ -280,7 +280,7 @@ class PenLift(Assembly):
         yield reach(self.servo.tab_holes)
 
 
-# --- E1 (spec §7): a stiff belt loop, built by tests/skills/test_e1_recipes.py -------------------------------------
+# --- E1 (spec §7): a stiff belt loop, built by tests/skills/test_belt_loop_recipe.py -------------------------------------
 class LoopCarriage(Part):
     """A carriage over the top run, a toothed clamp at each end; the belt's plane at z 13."""
 
@@ -352,7 +352,7 @@ class StiffLoop(Assembly):
         yield screw_fits(M3, 25 * mm, through=self.frame.pull, into=self.slider.nut)
 
 
-# --- A1 (spec §7): two axes from one sub-assembly, built by tests/skills/test_a1_recipes.py ---------------------------
+# --- A1 (spec §7): two axes from one sub-assembly, built by tests/skills/test_two_axes_recipe.py ---------------------------
 class LoopAxis(StiffLoop):
     """The stiff belt loop as an axis a machine places twice: it exports its travel, its carriage and its belt."""
 
@@ -376,7 +376,7 @@ class TwoAxes(Assembly):
         yield from mech.belt_ok(self.y.belt, slide=self.y.travel)
 
 
-# --- R1 (spec §5): a router's ball-screw axis, built by tests/skills/test_r1_recipes.py ------------------------------
+# --- R1 (spec §5): a router's ball-screw axis, built by tests/skills/test_ballscrew_axis_recipe.py ------------------------------
 class AxisBed(Part):
     """The axis' bed: a 500 x 120 x 10 6061 plate under the rails and the supports."""
 

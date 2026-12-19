@@ -14,7 +14,7 @@ from aicad.cables.kernel.solve import solve_cable
 from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, FERRULE_15, Cable, cables_ok
-from tests.mech.test_w2_bundle import Shared
+from tests.mech.test_bundle import Shared
 
 
 class Plate(Part):
@@ -185,7 +185,7 @@ class SheathOver(Shared):
     def build(self):
         from aicad.parts import Clip
         from aicad.core.xyz import xyz
-        from tests.mech.test_w2_bundle import Base, Upright
+        from tests.mech.test_bundle import Base, Upright
 
         self.base = Base()
         self.upright = Upright()

@@ -11,7 +11,7 @@ them with no edit. These tests fail when a hand-kept list comes back:
 
 The help index's grouping (core topics, then each kit's under the kit) is tests/test_kit_help.py's; the kit lists
 tests read (`tests/architecture/test_audit.py`'s) come from `aicad.kit.builtin_files()`; the examples list is
-tests/test_m2c_examples.py's, found on disk."""
+tests/test_examples_spellings.py's, found on disk."""
 import re
 from pathlib import Path
 

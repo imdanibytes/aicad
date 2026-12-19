@@ -1,4 +1,4 @@
-"""Small rigs for the tied sweep's tests (`test_w2s_tied_sweep.py`, one motion state, W2 spec §2.3):
+"""Small rigs for the tied sweep's tests (`test_tied_sweep.py`, one motion state, W2 spec §2.3):
 
 - `SlideOnSwing`: an arm swung about a post (`Swing`, 0 to 90deg) and a block slid along +x (`Slide`, 0 to 40mm) tied to
   it at 40/90 mm per degree; a wall `wall_x` along +x that the block's face (x 105 as built) meets once it has slid

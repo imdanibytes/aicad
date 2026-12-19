@@ -14,7 +14,7 @@
   not bracket item's 20 x 20 (3% under it). R3 (spec §2): Misumi's six profiles carry the warping solve on their
   traced outlines (`aicad.kits.cnc.frame_data.SOLVED`). A single-module profile's (2020, 3030) is banded by the fixture's
   error, ±`IT_FIXTURE` (item's 20 x 20 and 40 x 40 solved −5.2% and −6.8% under their published It: the kernel's,
-  tests/kernel/test_r3_sections.py); a multi-module profile's (2040, 2080, 4040, 3060) runs from the solve at its
+  tests/kernel/test_sections.py); a multi-module profile's (2040, 2080, 4040, 3060) runs from the solve at its
   stiff end to the typical 0.10·I at its soft end: its closed joint cells, which set its J (0.43 to 0.88·I), no
   fixture tests.
 - **Warping** (R3 spec §2, the feasibility study's A4). An open thin-walled member (`thin_walled`: C_w/(J·d²) at least
@@ -61,7 +61,7 @@ IT_FIXTURES = Source("R3 research: item's profiles traced and solved against the
                      url="docs/sources/research_notes/Router stiffness R3/extrusion_outlines.md",
                      note="derived: the 20x20's outline a third-party item-compatible model checked against item's "
                           "groove table, the 40x40's a family fit to its area; neither has a closed joint cell "
-                          "(tests/kernel/test_r3_sections.py solves both)")
+                          "(tests/kernel/test_sections.py solves both)")
 VLASOV = Source("R3 feasibility study (the solver), A4: restrained warping", "the twist of a member whose two ends' "
                 "warping is held over St Venant's: 1 − tanh(kL/4)/(kL/4) for a torque at mid-span, "
                 "1 − tanh(kL/2)/(kL/2) for one at an end, k = √(GJ/(E·C_w)); the router's X bed U x0.372 at 500mm, "

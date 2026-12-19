@@ -409,7 +409,7 @@ def _harness_matches_cuts(out, folder, root: str, cables: set, power: bool = Fal
     for path, cable in harness["cables"].items():
         assert cable["length"] == pytest.approx(cuts[path] / 1000), path
     if wiring:  # W5: each core on its pin, not straight through; read core for core against wiring.md in
-        return cuts  # tests/test_w5_outputs.py (the router's, and a bed machine's)
+        return cuts  # tests/test_wiring_outputs.py (the router's, and a bed machine's)
     assert len(harness["connections"]) == len(cables)
     on: dict = {}  # each connector's pin runs, cable by cable
     for a, wire, b in harness["connections"]:
@@ -745,7 +745,7 @@ def _heads(c) -> dict:
 
 def test_the_docstrings_tip_numbers_are_the_builds(router):
     """R2 fix G1 (T8 m2): every number "The tip (R2)" and "The cut" quote from the router's own tip_ok checks, read
-    from the build (the cutter comparison's other builds: tests/test_r2_weak_router.py). Fab gaps 2026-11-08: the
+    from the build (the cutter comparison's other builds: tests/test_weak_router.py). Fab gaps 2026-11-08: the
     spindle's nose read from its shaft, wood Y straddles, and the aluminium point is the lighter cut."""
     doc = _flat(DOC)
     wood, aluminium = _tip(router, "tip_ok wood"), _tip(router, "tip_ok aluminium")

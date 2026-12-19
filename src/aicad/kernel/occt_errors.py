@@ -1,7 +1,7 @@
 """OCCT-064: every exception class OCP exports, as one tuple for `except`. On Linux x86_64 (OCP 8.0.1) each derives
 straight from Exception, so `except Standard_Failure` misses Standard_ConstructionError, Standard_DomainError,
 Standard_RangeError and StdFail_NotDone; on macOS they arrive as Standard_Failure. Built once, at import, from the
-modules that define them (`_MODULES`; tests/test_f1_occt_errors.py fails naming any module this list misses). Kernel."""
+modules that define them (`_MODULES`; tests/test_occt_errors.py fails naming any module this list misses). Kernel."""
 import importlib
 import inspect
 

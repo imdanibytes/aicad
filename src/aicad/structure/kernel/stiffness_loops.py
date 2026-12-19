@@ -1000,7 +1000,7 @@ def _plate(b, data, reduction: tuple, axis, e: float, sources: list, u: str) -> 
     condenses; else `(None, why)`, `why` what keeps it from being a superelement (the gate's words, a printed part's,
     the condensation's refusal, a box read as a beam: `_shape` says it only where R2's slices band it as a plate
     all the same), "" for a catalogue section. Whether it would be banded is read from its box (`_box_reads_plate`;
-    on the router's members the two readings agree, tests/mech/test_r3_tip_plates.py). A
+    on the router's members the two readings agree, tests/mech/test_tip_plates.py). A
     `structure.plates.PlateInvariant` is a bug, never a fallback: it propagates."""
     from aicad.structure.kernel.plate_measured import faces, plate_member
     from aicad.structure.data import NU, Printed

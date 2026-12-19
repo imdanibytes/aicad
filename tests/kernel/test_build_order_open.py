@@ -157,7 +157,7 @@ def test_a_piston_and_rod_pinned_go_down_the_bore_together():
 
 
 def test_a_pair_that_no_bench_order_puts_together_is_no_lock():
-    """A pin with a head at both ends through a plate (`test_f1_build_order.Locked`) still has no order: the two
+    """A pin with a head at both ends through a plate (`test_build_order.Locked`) still has no order: the two
     lock each other, but nothing puts them together on the bench either."""
 
     class Plate(Part):

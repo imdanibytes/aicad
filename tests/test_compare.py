@@ -1,7 +1,7 @@
 """`aicad.compare` (M2d Task 7), the pure half of `aicad compare`: reading
 an `--option`, naming the options, the key numbers of one option's reply,
 the differences between the options' trees, and the sheet's text. The
-trees and replies here are written by hand; `tests/test_m2d_compare_cli.py`
+trees and replies here are written by hand; `tests/test_compare_cli.py`
 builds real ones."""
 import pytest
 

@@ -300,7 +300,7 @@ def test_a_belts_tension_refusal_names_its_own_width():
 
 def _up_peak(counter):
     from aicad.kernel.loads import drive_forces
-    from tests.mech.test_r1_drives import Up
+    from tests.mech.test_drives import Up
 
     result = build(type("U", (Up,), {"counter": counter})())
     node = result.built.children["axis"]

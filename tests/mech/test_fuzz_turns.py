@@ -16,7 +16,7 @@ The oracles:
   changes the verdict; moving and turning the whole machine (flat, or as a sub-assembly placed with `turn=` and
   `axis=`) changes nothing; the nested twin reads as the flat one; an `allow=` depth that passes passes deeper;
 - a drag chain's loop against a post across its whole height (closed form: its bend at (L - pi*R + p)/2 from its
-  fixed end, `tests/mech/test_r1_chains.py`), and a lead screw's stroke against the same carriage on a `Slide`.
+  fixed end, `tests/mech/test_chains.py`), and a lead screw's stroke against the same carriage on a `Slide`.
 
 `ci` runs a few examples of each (the builds are a few tenths of a second); the `fuzz` profile runs `FUZZ_EXAMPLES`
 of each (`AICAD_FUZZ_TURNS` overrides it), e.g.
@@ -562,7 +562,7 @@ def test_the_one_line_refusal_never_depends_on_the_lists_order():
     all overlapping as built: [x, a, b] was refused (bad-check-args: "carriage and a slide along one line, and a and
     rail ride on one of them"), [a, x, b] failed ("g.carriage and g.a touch or overlap"). Batch 8's carry-over 9
     sweeps a ride along one line (both fail now); the refusal left (a belt or a drag chain on one-line slides) is
-    raised before any sweep (tests/mech/test_r1_chains.py, test_the_one_line_refusal_does_not_depend_on_the_lists_
+    raised before any sweep (tests/mech/test_chains.py, test_the_one_line_refusal_does_not_depend_on_the_lists_
     order)."""
     box = Shape("box", (2, 2, 2), (0, 0, 0))
     spec = Spec((box, Shape("box", (2, 2, 2), (0, 0, -2)), box, box),
@@ -679,7 +679,7 @@ def test_an_allowed_depth_that_passes_passes_deeper(case, depth, more):
 
 # --- a drag chain's loop ---------------------------------------------------------------------------------------------
 
-LIFT = -9.65  # the chain's lower run's pitch line on z = 0 (as tests/mech/test_r1_chains.py places it)
+LIFT = -9.65  # the chain's lower run's pitch line on z = 0 (as tests/mech/test_chains.py places it)
 CHAIN_L = 320.0  # IGUS_08_20_R38 on a 300mm stroke: 300/2 + 160, up to whole 20mm links
 CHAIN_R = 38.0
 CHAIN_OUT = 47.65  # the bend's outer radius: R + outer height / 2

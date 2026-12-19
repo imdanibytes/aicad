@@ -1,4 +1,4 @@
-"""W5 Task 3's bed: small machines whose wiring `wiring_ok` holds pin by pin (`tests/parts/test_w5_wiring.py`). Each
+"""W5 Task 3's bed: small machines whose wiring `wiring_ok` holds pin by pin (`tests/parts/test_wiring.py`). Each
 part is a box with frame ports carrying `Power` and `pins=` (aicad's W5 test bed, no catalogue row), each machine an
 assembly with cables between them, built by a function whose keywords seed one fault:
 

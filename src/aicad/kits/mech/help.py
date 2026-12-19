@@ -391,7 +391,7 @@ def gears_text() -> str:
     return "\n".join(_LINES)
 
 
-# G2b: `aicad help belts`, its worked example built by tests/test_g2b_discovery.py
+# G2b: `aicad help belts`, its worked example built by tests/test_belts_help.py
 BELT_EXAMPLE = '''from aicad import Assembly, Box, Holes, Part, hole, joint, mm, s, xyz
 from aicad.hole import clamp_pitch_offset
 from aicad.kits import mech

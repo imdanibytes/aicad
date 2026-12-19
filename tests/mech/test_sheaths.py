@@ -2,7 +2,7 @@
 breaks out of it at its lane; `cables_ok` reads the sheath's clearance at that D, every two cable bodies apart, and
 proposes a split for a bundle grown past its clip.
 
-The rigs are W2's two-clip rig (`test_w2_bundle.Shared`: a 9mm and a 7mm cable through two HT_MB4A they share), a
+The rigs are W2's two-clip rig (`test_bundle.Shared`: a 9mm and a 7mm cable through two HT_MB4A they share), a
 block under its shared span, the two cables crossed with no clip, and a clip too small for the bundle."""
 import math
 
@@ -14,7 +14,7 @@ from aicad.kernel.mass import mass_and_centre
 from aicad.cables.kernel.sheath_measured import splits
 from aicad.parts import FERRULE_05, FERRULE_15, Cable, Clip, Sheath, cables_ok
 from aicad.cables import clip_rules as clr
-from tests.mech.test_w2_bundle import Base, Shared, Upright
+from tests.mech.test_bundle import Base, Shared, Upright
 
 D = 16.0  # Glenair: 9.0 + 7.0
 
@@ -213,7 +213,7 @@ def test_a_sheath_is_in_the_step_and_the_render_but_no_bom_row(shared):
 
 
 class _Posts(Part):
-    """Two terminals far apart either side of `test_w2_spans.Pair`, for a cable of the root's through the pair's
+    """Two terminals far apart either side of `test_spans.Pair`, for a cable of the root's through the pair's
     clips."""
 
     process = "cnc"
@@ -232,7 +232,7 @@ class Across(Assembly):
     in two assemblies."""
 
     def build(self):
-        from tests.mech.test_w2_spans import Pair, Plate
+        from tests.mech.test_spans import Pair, Plate
 
         self.plate = Plate()
         self.posts = _Posts()

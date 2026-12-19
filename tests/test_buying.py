@@ -206,7 +206,7 @@ def test_a_catalogue_clip_screw_is_a_stock_length_in_the_bom():
     from aicad import xyz
     from aicad.kernel.fab_screws import clip_screws
     from aicad.parts import Clip
-    from tests.test_f1_screws import Block
+    from tests.test_screws import Block
 
     class One(Assembly):
         def build(self):

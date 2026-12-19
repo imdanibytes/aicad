@@ -72,7 +72,7 @@ SOFT_KEEP = 1e-4
 # stable to a modest multiple of r·ε, Householder's bound), so a load on nodes the free motion does not move still
 # does up to that much work on it, per unit of itself, which `_Free.bound` adds to the rounding's reach as ENTRY·r·ε·|F|.
 # The margin, 10, is the worst measured rounded up 4x: the fuzz profile's random frames, where a load on a held beam
-# did 1.5r·ε and 2.3r·ε of work on the free beam beside it (`test_fuzz_r3_kinematic._beside`) and read a false drive.
+# did 1.5r·ε and 2.3r·ε of work on the free beam beside it (`test_fuzz_kinematic._beside`) and read a false drive.
 # It is the work's floor, not the share's (`_Free.share`, the free motion's size at the loaded nodes, carries the same
 # r·ε but is compared with DRIVEN of the load, so its floor would be ENTRY·r·ε/DRIVEN, the floor `_Free.scale` takes
 # from `bound` already); at the router's 1164 reduced dofs it is 2.6e-12 of the load, 4e5x under DRIVEN, so it never
@@ -754,7 +754,7 @@ class _Free:
         node, 1.5r·ε and 2.3r·ε, over the soft modes' 4ε, and read a false mechanism). The size is the load's own,
         |F| (`size`), where given, never only the reduced |Fr|: a load locked to the ground by ties reduces to rounding
         of itself (ZᵀF at ε·|F|), and against |Fr| that rounding's work on a free motion beside it read as a drive (R3
-        E1's locked-load repro, `test_r2_springs`, once springless frames took the kinematic reference)."""
+        E1's locked-load repro, `test_springs`, once springless frames took the kinematic reference)."""
         if not self.Q.shape[1]:
             return 0.0
         Fr = np.asarray(Fr, float)

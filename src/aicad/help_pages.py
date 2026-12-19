@@ -1,6 +1,6 @@
 """`aicad help addressing`, `aicad help api` and `aicad help materials` (D1 spec §5): how faces, patterns, points,
 frames and sub-assemblies' exports are named and when each is refused (every snippet built by
-tests/addressing/test_help.py and tests/test_a1_discovery.py, in tests/addressing/parts.py); the exported names by
+tests/addressing/test_help.py and tests/test_addressing_help.py, in tests/addressing/parts.py); the exported names by
 area; the materials and their densities. `aicad help project`: every key project.toml takes, its default and what
 reads it (tests/test_help_discovery.py holds it to the parser's own keys). `TOPICS` is every `aicad help` topic:
 the CLI's choices and its index (`aicad help` alone) are made from it, and the MCP server serves each page
@@ -30,8 +30,8 @@ SNIPPETS = (
     "yield mech.turns_ok(self, [self.x.travel, self.y.travel])",
 )
 
-# A build state as `help addressing` shows it (R2 spec §7): tests/test_r2_help.py builds it on the bench of
-# tests/reach/test_r2_states.py
+# A build state as `help addressing` shows it (R2 spec §7): tests/test_stiffness_help.py builds it on the bench of
+# tests/reach/test_states.py
 STATES_EXAMPLE = 'yield reach(self.bracket.screw, without=[self.over, self.lid], out={self.lid: "+z"})'
 
 _LINES = (

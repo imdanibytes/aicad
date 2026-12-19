@@ -14,7 +14,7 @@ from OCP.Standard import Standard_ConstructionError, Standard_DomainError, Stand
 from OCP.StdFail import StdFail_NotDone
 
 ENTRY = "OCCT-064"
-GUARD = "aicad.kernel.occt_errors.OCCT_ERRORS at every except site; tests/test_f1_occt_errors.py"
+GUARD = "aicad.kernel.occt_errors.OCCT_ERRORS at every except site; tests/test_occt_errors.py"
 
 
 def occt_version() -> str:

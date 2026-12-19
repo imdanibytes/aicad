@@ -27,7 +27,7 @@ from OCP.TopLoc import TopLoc_Location
 
 ENTRY = "OCCT-082"
 GUARD = ("kernel/nondestructive.py (every measuring boolean runs non-destructive; "
-         "tests/test_m6c_build_instancing.py `test_nothing_changes_a_shared_shape_in_place`)")
+         "tests/test_build_instancing.py `test_nothing_changes_a_shared_shape_in_place`)")
 
 
 def occt_version() -> str:

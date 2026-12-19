@@ -12,7 +12,7 @@ from aicad.kernel import sweeps
 from aicad.kernel.frames import WORLD
 from aicad.kernel.sketch import sketch_face
 from tests.kernel.test_primitive_prism import FRAMES
-from tests.kernel.test_prism_spike import describe
+from tests.kernel.test_prism_histories import describe
 
 
 def _frames(ts) -> dict:

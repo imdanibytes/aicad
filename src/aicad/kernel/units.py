@@ -27,7 +27,7 @@ from aicad import flexible
 # part kept so their ids hold for the run; a run's tree never changes. None outside a run: computed each time
 # A test hook, never a user's flag: True reads everything afresh, the W3 speed pass's caches bypassed (this memo, and
 # `kernel.measure`'s: `fresh()`), so a test can check cached readings against fresh ones
-# (`tests/mech/test_fuzz_w3_turns_caches.py`)
+# (`tests/mech/test_fuzz_turns_caches.py`)
 _FRESH = False
 
 

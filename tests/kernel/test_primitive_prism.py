@@ -11,7 +11,7 @@ import pytest
 from aicad.kernel.frames import WORLD, Frame
 from aicad.kernel.ops import extrude
 from aicad.kernel.sketch import sketch_face
-from tests.kernel.test_prism_spike import M0_OPS, describe
+from tests.kernel.test_prism_histories import M0_OPS, describe
 
 SKETCHES = {"rect": {"du": 30, "dv": 20}, "circle": {"r": 8}}
 

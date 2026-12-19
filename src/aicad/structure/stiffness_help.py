@@ -7,7 +7,7 @@ section solve, its store and the warping band; how to read the first mode's line
 tool's tip, `tip_ok`, and its worked examples (the router's report, a dial's calibration, the validation machine, a
 weak router made stiff) are the CNC kit's page, `aicad help tip` (`aicad.kits.cnc.help`; engine spec §2.7). The
 constants are read from the tables they describe; the kernel's (the gate, the mesh, the shear centre's 10%) are
-held to theirs by tests/test_r3_help.py. Pure Python."""
+held to theirs by tests/test_stiffness_plates_help.py. Pure Python."""
 
 GENERIC_EXAMPLE = "yield structure.stiffness_ok(self.arm.end, self.base, load=20 * N, within=0.05 * mm)"
 COUPON_ARM = 200.0  # mm: the bracket coupon's arm
@@ -73,7 +73,7 @@ def stiffness_text() -> str:
         "  rigid).",
         "    " + GENERIC_EXAMPLE,
         "  Its report (below): the ground omitted (rigid, not priced), the accuracy line, no reference figures. A bar",
-        "  bonded to a block reads beam theory, F·L³/(3·E·I) across it (tests/structure/test_e6_stiffness.py).",
+        "  bonded to a block reads beam theory, F·L³/(3·E·I) across it (tests/structure/test_stiffness.py).",
         "",
         "The loop",
         "  The parts between the point and the ground: the blocks of the connection graph on the way from one to the",

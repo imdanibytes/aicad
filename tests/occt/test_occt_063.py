@@ -23,7 +23,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pln, gp_Pnt, gp_Quaternion, gp_Trsf
 
 ENTRY = "OCCT-063"
-GUARD = "none (unreached): tests/structure/test_fuzz_r2_members.py rounds its quaternion components"
+GUARD = "none (unreached): tests/structure/test_fuzz_members.py rounds its quaternion components"
 
 
 def occt_version() -> str:

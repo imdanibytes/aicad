@@ -1,5 +1,5 @@
 """Fuzzing `drives` and the screw formulas (G2b spec §3, R1 spec §3): random axes, level, inclined and vertical
-(the G2b belt gantry of tests/mech/test_sizing.py, the R1 SFU1204 ball-screw axis of tests/mech/test_r1_drives.py and
+(the G2b belt gantry of tests/mech/test_sizing.py, the R1 SFU1204 ball-screw axis of tests/mech/test_drives.py and
 the D1 Tr8x2 lead-screw stand of tests/mech/test_lead_screw.py, each stood at a random angle inside an outer
 assembly), with random masses, accelerations, speeds, supplies, safety factors, friction=, force= and counter=.
 
@@ -28,7 +28,7 @@ from aicad.kits import mech
 from aicad.kits.mech import Nema
 from aicad.kits.mech import screw_data as sd
 from tests.mech.test_lead_screw import Stand
-from tests.mech.test_r1_drives import Axis as BallAxis
+from tests.mech.test_drives import Axis as BallAxis
 from tests.mech.test_sizing import Axis as BeltAxis
 
 G = 9.80665  # N/kg

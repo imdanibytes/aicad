@@ -1,5 +1,5 @@
 """`aicad help electrics` (W3 spec §10.5, plan Task 10): the machine's power and its switches, one page. Its six sections
-are the guide's (`docs/guide/electrics.md`, whose runnable examples tests/test_w3_discovery.py builds); every number
+are the guide's (`docs/guide/electrics.md`, whose runnable examples tests/test_electrics_help.py builds); every number
 here is read from the code that applies it (the ampacity tables, the rows, grbl's defaults), never typed twice.
 
 Pure Python: never imports OCP or `aicad.kernel`."""

@@ -5,7 +5,7 @@ screws, patterned as one sub-assembly), three motors, four side panels on spacer
 that hold them (the screws and washers made by `aicad.fastener`: ISO 4762 M5 x 16, ISO 7089 5). It is modelled as an aicad user models a machine, with patterns where parts repeat, and is the tree
 the scale budgets (tests/budgets), the after-probe and `aicad inspect`'s paging run on.
 
-Counts (tests/test_m6c_fixture.py asserts them): 12 part classes, 300 leaf parts, 250 of them in patterns (the
+Counts (tests/test_scale_fixture.py asserts them): 12 part classes, 300 leaf parts, 250 of them in patterns (the
 carriages' blocks and screws count as patterned, being inside a pattern of sub-assemblies), 50 placed singly.
 
     uv run aicad build parts/machine_scale.py --root examples/machine_scale"""

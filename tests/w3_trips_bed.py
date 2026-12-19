@@ -1,4 +1,4 @@
-"""The `Bed` that `tests/test_w3_trips.py` and `tests/test_fuzz_w3_trips.py` check `mech.trips_ok` on (W3 Task 8): a base
+"""The `Bed` that `tests/test_trips.py` and `tests/test_fuzz_trips.py` check `mech.trips_ok` on (W3 Task 8): a base
 plate, a carriage on a `mech.Slide` (0 to 100mm along +x), a switch on a bracket past the high end, an end block (the
 hard stop) beyond it, and, by `layout`, a dog or an aluminium flag on the carriage. Every figure in mm, the Bed's axes.
 

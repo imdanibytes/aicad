@@ -374,7 +374,7 @@ twin ferrule on one screw terminal is how a panel builder lands them.
 The 13 items rated lists (rated="list"; "all" fails on them): the converter's six derived pins, its PWM input's and
 0-10V output's unpublished levels (so those two nets are not read), psu24's twin ferrules on +V and -V, and the
 bridged PUL- on each driver's P1 (two conductors on a pin whose port names no Socket). The reviews seeded faults into
-this file (tests/parts/test_w5_router_seeded.py): a swapped phase fails "the motor will not turn", a reversed feed
+this file (tests/parts/test_router_seeded.py): a swapped phase fails "the motor will not turn", a reversed feed
 "reversed ... land each + on a +", ENA made needed "4 cores needed, the cable has 3" naming CF10_4X025C, a speed cable
 with no return "the signal floats", step and dir swapped "swap cores 1 and 2", a reversed opto "its LED never
 conducts", PWM straight onto the governor's 0-10V "a converter between them", the DLC32's step at 3.3V "under its 4 to

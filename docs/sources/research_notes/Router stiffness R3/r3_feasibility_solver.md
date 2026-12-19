@@ -278,19 +278,19 @@ The mechanism question is settled exactly. The remaining limit is the physical s
 
 ### C3. Existing tests whose outcomes change (`c_pytest_kin_global.out`; "own" in `c_pytest_kin.out`, `c_pytest_holds_modes.out`)
 
-The 11 files: `test_r2_linear_conditioning`, `test_r2_drive_per_load`, `test_r2_drive_gaps`, `test_fuzz_r2_conditioning`, `test_fuzz_r2_drive_per_load`, `test_fuzz_r2_drive_gaps`, `test_r2_linear_mechanisms`, `test_fuzz_r2_linear`, `test_fuzz_r2_springs`, `test_r2_springs` and `test_r2_h1_holds`. All are in `tests/structure/`, run under `ci`.
+The 11 files: `test_linear_conditioning`, `test_drive_per_load`, `test_drive_gaps`, `test_fuzz_conditioning`, `test_fuzz_drive_per_load`, `test_fuzz_drive_gaps`, `test_linear_mechanisms`, `test_fuzz_linear`, `test_fuzz_springs`, `test_springs` and `test_holds_drive_path`. All are in `tests/structure/`, run under `ci`.
 - **Global:** 6 failed, 75 passed (2m42s).
 - **"Own":** 7 failed, 74 passed (12m20s, loaded).
 
-1. `test_r2_linear_conditioning::test_an_ill_conditioned_frame_is_refused_…` (the 0.5mm hair, free about x). It is no longer `IllConditioned`: it reads finite, and the moment is a mechanism. The finite figures (2.27e8mm across) are absurd but honest. With κ > 1e15 this is the case that needs a solve-conditioning refusal.
-2. `test_r2_drive_per_load::test_a_load_rounding_cant_place_is_refused_…` (1000×2, 3e-3 toward the slide). Not `Undecided`: a **mechanism** in both solvers, which is the right answer (it does 3e-3 of itself of work on the exact slide).
-3. `test_r2_drive_per_load::test_an_undriven_load_rounding_puts_over_driven_is_refused_…` (the turned chain). Loads 1 and 2 read **finite**, 3.80e4 and 4.32e4mm, accurate to 6.5e-5 (C1), not `Undecided`. Load 3 is still a mechanism.
-4. `test_r2_drive_gaps::test_a_drive_rounding_could_hide_under_driven_is_refused_…` (hidden). `['finite', 'finite']` instead of `['refused', 'refused']` in that test's `verdicts`. In `c_cases` the same load reads a mechanism in both solvers: work 1.37e-5 on the exact Q, the drive today's rounding hid.
-5. `test_r2_drive_gaps::test_holds_refuses_a_load_it_cant_place_in_the_users_terms`. This test forces `FREE_LEAK` = 1e30 and `REACH_CAP` = 0, so it is still refused. But the "members it bends" now names carriages[0], carriages[2] and the plate, not the rails: `_Free.response` reads the **reference's** soft modes, which on a kinematic reference say nothing about physical softness.
-6. `test_r2_h1_holds::test_an_ill_conditioned_drive_path_names_the_drive_parts_missing_from_it`. The Y path without its drive **passes** (with its "capacity unknown" lines), where today it is refused `ill-conditioned`. The rails' free slide is classified cleanly, and the load does no work on it.
-7. "Own" scaling only: `test_r2_h1_holds::test_with_its_drive_parts_on_it_the_path_holds` **fails**. The kinematic reference itself is ill-conditioned ("7.8e-14 … bend y.bed, base, y.plate"), because per-beam ℓ² mixes 0.15mm and 500mm beams' rotational scales. Global and unit scaling pass it, so per-beam scaling is ruled out.
+1. `test_linear_conditioning::test_an_ill_conditioned_frame_is_refused_…` (the 0.5mm hair, free about x). It is no longer `IllConditioned`: it reads finite, and the moment is a mechanism. The finite figures (2.27e8mm across) are absurd but honest. With κ > 1e15 this is the case that needs a solve-conditioning refusal.
+2. `test_drive_per_load::test_a_load_rounding_cant_place_is_refused_…` (1000×2, 3e-3 toward the slide). Not `Undecided`: a **mechanism** in both solvers, which is the right answer (it does 3e-3 of itself of work on the exact slide).
+3. `test_drive_per_load::test_an_undriven_load_rounding_puts_over_driven_is_refused_…` (the turned chain). Loads 1 and 2 read **finite**, 3.80e4 and 4.32e4mm, accurate to 6.5e-5 (C1), not `Undecided`. Load 3 is still a mechanism.
+4. `test_drive_gaps::test_a_drive_rounding_could_hide_under_driven_is_refused_…` (hidden). `['finite', 'finite']` instead of `['refused', 'refused']` in that test's `verdicts`. In `c_cases` the same load reads a mechanism in both solvers: work 1.37e-5 on the exact Q, the drive today's rounding hid.
+5. `test_drive_gaps::test_holds_refuses_a_load_it_cant_place_in_the_users_terms`. This test forces `FREE_LEAK` = 1e30 and `REACH_CAP` = 0, so it is still refused. But the "members it bends" now names carriages[0], carriages[2] and the plate, not the rails: `_Free.response` reads the **reference's** soft modes, which on a kinematic reference say nothing about physical softness.
+6. `test_holds_drive_path::test_an_ill_conditioned_drive_path_names_the_drive_parts_missing_from_it`. The Y path without its drive **passes** (with its "capacity unknown" lines), where today it is refused `ill-conditioned`. The rails' free slide is classified cleanly, and the load does no work on it.
+7. "Own" scaling only: `test_holds_drive_path::test_with_its_drive_parts_on_it_the_path_holds` **fails**. The kinematic reference itself is ill-conditioned ("7.8e-14 … bend y.bed, base, y.plate"), because per-beam ℓ² mixes 0.15mm and 500mm beams' rotational scales. Global and unit scaling pass it, so per-beam scaling is ruled out.
 
-Not run: `tests/mech/test_r2_tip_conditioning.py` (it builds the weak router; heavy). Its assertions are margins over today's cut and gap, and C2 suggests they would only grow.
+Not run: `tests/mech/test_tip_conditioning.py` (it builds the weak router; heavy). Its assertions are margins over today's cut and gap, and C2 suggests they would only grow.
 
 ### C: decisions the spec should take
 1. **Scaling.** One global ℓ, the median beam length (or the frame's size), never per-beam. Pin a property: the kinematic reference's softest real mode stays over 1e3·FREE_CUT on random frames. A chain of n kinematic beams softens as about n⁻⁴: the 100-node arm reads 3.5e-8 (`c_cases_*.out`), so about 1000 beams in series would reach the cut.
@@ -309,7 +309,7 @@ Not run: `tests/mech/test_r2_tip_conditioning.py` (it builds the weak router; he
 - **Absurd but honest readings.** The 1.2 and 1.0mm wires now read finite deflections of km (6.86e6mm). That is honest, and the verdict check fails them on the target anyway, but help text that said "refused, rightly: wires" changes.
 - **`holds` paths.** Behaviour moves on `holds` paths (C3 item 6): a path missing its drive may now pass where it was refused. That is right when the loads are square to the slide, but it removes the nudge H1 gave the after-probe.
 - **The n⁻⁴ chain softening** is untested on long printed frames, such as a CoreXY's many short members.
-- **Both solvers patched together.** `solve` and `Linear` must stay on one rule (R2's invariant). The prototype patched both, and the `ci` fuzz properties agreeing (`test_fuzz_r2_conditioning`, `_linear`, `_springs` all pass) is the evidence. The `fuzz` profile was not run.
+- **Both solvers patched together.** `solve` and `Linear` must stay on one rule (R2's invariant). The prototype patched both, and the `ci` fuzz properties agreeing (`test_fuzz_conditioning`, `_linear`, `_springs` all pass) is the evidence. The `fuzz` profile was not run.
 
 ---
 

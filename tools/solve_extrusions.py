@@ -2,7 +2,7 @@
 
 The kernel never solves a catalogue section at build time (R3 spec §2): each Misumi profile's It, C_w and shear centre
 are data in the catalogue, with the mesh and the solver's version they were solved at. This script is how they were
-made, and how they are remade when the outlines or the solver change (tests/kernel/test_r3_sections.py fails when
+made, and how they are remade when the outlines or the solver change (tests/kernel/test_sections.py fails when
 the data drift more than 0.5% from a fresh solve):
 
     uv run python tools/solve_extrusions.py

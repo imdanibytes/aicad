@@ -1,0 +1,137 @@
+"""Split the test suite into time-balanced shards from `tests/deps.jsonl`, using
+Longest-Processing-Time-first (LPT) assignment so CI runners finish together:
+
+    uv run python tools/shard_tests.py --shard 1 --total 10 --fast
+    uv run python tools/shard_tests.py --shard 1 --total 10 --fast --run -- -m "not slow and not budget" -q
+
+Each shard receives its files ordered heaviest-first, so `pytest -n auto --dist loadfile`
+starts the longest files first on each runner's workers and packs small files into the tail.
+When `--fast` is set, files recorded at `SLOW_FILE_SECONDS` (60s) or more are skipped up
+front (every test in them is already marked `slow` by `tools/testing/plugin.py`). Test files
+not yet present in `tests/deps.jsonl` are never dropped: they receive `UNKNOWN_SECONDS`
+so they are distributed evenly across shards.
+"""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.affected_tests import test_files  # noqa: E402
+from tools.testing.plugin import SLOW_FILE_SECONDS, load_map  # noqa: E402
+
+UNKNOWN_SECONDS = 10.0  # fallback weight for test files not yet recorded in tests/deps.jsonl
+
+
+def shard_weights(
+    files: list[str],
+    recorded: dict[str, dict],
+    *,
+    fast: bool = False,
+    slow_file_seconds: float = SLOW_FILE_SECONDS,
+    unknown_seconds: float = UNKNOWN_SECONDS,
+) -> list[tuple[str, float]]:
+    """Pair each test file with its recorded duration (or `unknown_seconds` when unmapped).
+
+    With `fast=True`, omit files recorded at `slow_file_seconds` or above (every test in
+    those files is already marked `slow` by the pytest plugin). Unmapped files are kept.
+    """
+    weighted: list[tuple[str, float]] = []
+    for path in files:
+        if path in recorded:
+            duration = float(recorded[path].get("seconds", 0.0))
+            if fast and duration >= slow_file_seconds:
+                continue
+            weighted.append((path, duration))
+        else:
+            weighted.append((path, float(unknown_seconds)))
+    return weighted
+
+
+def assign_shards(weighted: list[tuple[str, float]], total: int) -> list[list[str]]:
+    """Partition `(path, weight)` pairs across `total` shards with LPT balancing.
+
+    Each returned shard is ordered heaviest-first (tie-broken by path).
+    """
+    if total < 1:
+        raise ValueError(f"total shards must be >= 1, got {total}")
+    loads = [0.0] * total
+    counts = [0] * total
+    buckets: list[list[str]] = [[] for _ in range(total)]
+    for path, weight in sorted(weighted, key=lambda item: (-item[1], item[0])):
+        index = min(range(total), key=lambda i: (loads[i], counts[i], i))
+        buckets[index].append(path)
+        loads[index] += weight
+        counts[index] += 1
+    return buckets
+
+
+def select_shard(
+    shard: int,
+    total: int,
+    *,
+    files: list[str] | None = None,
+    recorded: dict[str, dict] | None = None,
+    fast: bool = False,
+) -> tuple[list[str], float, float]:
+    """Return `(shard_files, shard_weight, total_weight)` for 1-indexed `shard` of `total`."""
+    if total < 1:
+        raise ValueError(f"total shards must be >= 1, got {total}")
+    if not 1 <= shard <= total:
+        raise ValueError(f"shard must be between 1 and {total}, got {shard}")
+    all_files = test_files() if files is None else files
+    map_data = load_map() if recorded is None else recorded
+    weighted = shard_weights(all_files, map_data, fast=fast)
+    weight_by_path = dict(weighted)
+    buckets = assign_shards(weighted, total)
+    picked = buckets[shard - 1]
+    shard_weight = sum(weight_by_path[path] for path in picked)
+    total_weight = sum(weight_by_path.values())
+    return picked, shard_weight, total_weight
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    extra: list[str] = []
+    if "--" in argv:
+        at = argv.index("--")
+        argv, extra = argv[:at], argv[at + 1:]
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        epilog=__doc__.split("\n\n", 1)[1],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--shard", type=int, required=True, help="1-indexed shard number to select")
+    parser.add_argument("--total", type=int, required=True, help="total number of shards (>= 1)")
+    parser.add_argument("--fast", action="store_true", help=f"skip files recorded at >= {SLOW_FILE_SECONDS:g}s")
+    parser.add_argument("--run", action="store_true", help="run the selected test files with pytest")
+    parser.add_argument("-n", "--workers", default="auto", help="pytest-xdist workers for --run (default auto; 0: in process)")
+    args = parser.parse_args(argv)
+
+    all_files = test_files()
+    map_data = load_map()
+    weighted = shard_weights(all_files, map_data, fast=args.fast)
+    picked, shard_s, total_s = select_shard(args.shard, args.total, files=all_files, recorded=map_data, fast=args.fast)
+    share = shard_s / (total_s or 1.0)
+    out = sys.stderr if args.run else sys.stdout
+    print(
+        f"shard {args.shard}/{args.total}: {len(picked)} of {len(weighted)} test files "
+        f"({share:.0%} of recorded weight, {shard_s:.1f}s)",
+        file=sys.stderr,
+    )
+    if not args.run:
+        for path in picked:
+            print(path, file=out)
+        return 0
+    if not picked:
+        print("nothing to run", file=sys.stderr)
+        return 0
+    command = [sys.executable, "-m", "pytest", *picked, *extra]
+    if args.workers != "0":
+        command[3:3] = ["-n", args.workers, "--dist", "loadfile"]
+    return subprocess.call(command, cwd=ROOT)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

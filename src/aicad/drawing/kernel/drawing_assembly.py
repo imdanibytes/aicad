@@ -46,6 +46,7 @@ from OCP.HLRBRep import HLRBRep_PolyAlgo, HLRBRep_PolyHLRToShape
 
 from aicad.drawing import sheet as sheets
 from aicad.drawing.decl import refused
+from aicad.fab.bom import none_in_model
 from aicad.drawing.model import (
     Arc,
     PlacedView,
@@ -590,7 +591,7 @@ def assembly_drawing(result, profile, *, path=None, bom=None, sheet=None, scale=
     under = node.part.path
     notes = []
     if node is result.built:
-        rows = list(bom.rows)
+        rows = [r for r in bom.rows if not none_in_model(r)]  # a zero "none in the model" row is no part to balloon
     else:
         rows, whole = _rows_under(bom, under)
         notes.append(f"the BOM table lists the rows with a part under {under}, each qty the count under it; "

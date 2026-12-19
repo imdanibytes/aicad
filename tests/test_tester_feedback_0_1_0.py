@@ -120,3 +120,38 @@ def test_tpu_is_built_in():
     from aicad.materials import density, known
 
     assert known("tpu") and density("tpu") == pytest.approx(1.22)
+
+
+def test_a_shouldered_bearing_bores_fit_is_on_its_seat_not_the_lip():
+    from aicad.drawing.callouts import hole_text
+    from aicad.fab.tables import HoleCall
+
+    call = HoleCall("bore", "bore", 20.0, None, seats=(("cyl", 22.0, 7.0, None),), fit="H7", nominal=22.0)
+    text, gaps = hole_text(call)
+    assert text == "⌀20 THRU, ⌴ ⌀22 H7 (+0.021/0) ↧7" and gaps == [], text
+    plain = HoleCall("bore", "bore", 8.0, None, fit="H7", nominal=8.0)
+    assert hole_text(plain)[0] == "⌀8 H7 (+0.015/0) THRU"
+
+
+def test_a_bom_md_says_none_in_the_model_in_a_line():
+    from aicad.fab.bom import Row, bom_md
+
+    rows = [Row("F01", "fastener", "washers: 0, none in the model", 0, "each", "", "", "", "", "", "model")]
+    md = bom_md(rows, {})
+    assert "| F01 |" not in md and "None in the model: washers." in md, md
+
+
+def test_a_ball_bearing_by_number_or_spec_alike():
+    from aicad.kits.mech import BallBearing
+    from aicad.kits.mech.catalogue.data import B608
+
+    assert hole.bore("608", shoulder=True).segments == hole.bore(B608, shoulder=True).segments
+    assert BallBearing(B608).spec == BallBearing("608").spec
+
+
+def test_a_pose_has_u_and_v_and_says_so_for_x():
+    from aicad import Pose
+
+    with pytest.raises(AttributeError) as exc:
+        Pose(1 * mm, 2 * mm).x
+    assert "pose.u" in str(exc.value)

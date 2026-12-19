@@ -100,6 +100,12 @@ def _table(rows, columns) -> list[str]:
     return lines
 
 
+def none_in_model(r) -> bool:
+    """Whether `r` is a zero fastener row (`"washers: 0, none in the model"`): `bom.csv` keeps it as data; `bom.md`
+    and the assembly drawing's table say it in a line instead of a row of nothing."""
+    return r.kind == "fastener" and r.qty == 0 and r.source == "model"
+
+
 def bom_md(rows, head: dict) -> str:
     """The BOM as Markdown: made parts, bought parts, fasteners, what parts come with, stock by length and `buy`'s
     rows, each a table with its source in the last column; the head line names the build and aicad's version."""
@@ -119,7 +125,7 @@ def bom_md(rows, head: dict) -> str:
     sections = [
         ("Made parts", [r for r in free if r.kind == "made"], made),
         ("Bought parts", [r for r in free if r.kind == "bought" and r.source != "declared"], plain),
-        ("Fasteners", [r for r in free if r.kind == "fastener"], plain),
+        ("Fasteners", [r for r in free if r.kind == "fastener" and not none_in_model(r)], plain),
         ("Comes with", [r for r in rows if r.comes_with], comes),
         ("Stock by length", [r for r in free if r.kind == "stock"], stock),
         ("Bought, not drawn (buy)", [r for r in free if r.kind == "bought" and r.source == "declared"], plain),
@@ -136,5 +142,8 @@ def bom_md(rows, head: dict) -> str:
             columns = [*columns[:2], col("colour", lambda r: r.colour), *columns[2:]]
         lines += [f"## {title}", ""]
         lines += _table(found, columns) if found else ["None."]
+        none = [r.designation.split(":")[0] for r in free if none_in_model(r)] if title == "Fasteners" else []
+        if none:
+            lines += ["", f"None in the model: {', '.join(none)}."]
         lines.append("")
     return "\n".join(lines)

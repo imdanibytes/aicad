@@ -9,7 +9,7 @@ from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft
                            counterbore, import_name)
 from aicad.catalog.data import ITEMS
 from aicad.core.units import Quantity, mm, require, value_text
-from aicad.errors import caller_source
+from aicad.errors import AicadError, caller_source
 from aicad import fastener
 from aicad.hole.spec import BORE_FITS, CheckSpec, HoleError, HoleSpec, Segment, mm_text
 
@@ -654,7 +654,7 @@ def _lip(item, shoulder, who: str, source) -> tuple[Quantity, str]:
 
 def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> HoleSpec:
     """A hole a shaft or bearing fits in (M6a spec §1, D1 §2): a `Shaft` (a D-shaft's flat too), a `Bearing` (its
-    OD; the mech kit's ball bearings too), a linear bearing (`LM8UU`, or the mech kit's `LinearBearing`) or a
+    OD; the mech kit's ball bearings too, by spec, `B608`, or number, `"608"`), a linear bearing (`LM8UU`, or the mech kit's `LinearBearing`) or a
     diameter (`6*mm`), at `fit` `"press"`, `"snug"` or `"slide"`. On FDM the bore is the shaft plus the fit's own
     allowance (0.1, 0.25, 0.4mm), on the flat too: never smaller than the shaft, so `no_interference` passes.
     Machined, the shaft's nominal size, the fit an ISO 286 class (H7) in the metadata. `shoulder=True` (a bearing's
@@ -673,6 +673,13 @@ def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> Ho
         raise HoleError(f"hole.bore flat is '+u', '-u', '+v' or '-v' (the drilled face's frame) or '+x', '-x', '+y', "
                         f"'-y', '+z' or '-z' (the part's own axes), got {value_text(flat)}", source=source)
     shaft = _bearing_of(shaft)
+    if isinstance(shaft, str):  # a ball bearing by its number, as BallBearing("608") takes it
+        from aicad.kits.mech.catalogue.data import ball_bearing
+
+        try:
+            shaft = ball_bearing(shaft)
+        except AicadError as err:
+            raise CatalogError(f"hole.bore {shaft!r}: {err.message}", source=source) from None
     bearing = isinstance(shaft, (Bearing, LinearBearingSpec))
     if shoulder is not None and shoulder is not True and not isinstance(shoulder, Quantity):
         raise HoleError(f"hole.bore shoulder= is True or a lip's diameter, got {value_text(shoulder)}", source=source)

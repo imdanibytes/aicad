@@ -7,7 +7,8 @@ back out of those cells. Pure.
   - tapped `2× M4×0.7 ↧10, tap drill ⌀3.3 ↧14` (a through thread or drill reads `THRU`);
   - insert `4× ⌀4.2 ↧6 for M3 heat-set`; pilot `⌀2.5 ↧10 pilot for M3`;
   - slot `2× slot 5.5 × 11.5 THRU` (its width and overall length), its seat a slot too;
-  - bore with a fit `⌀8 H7 (+0.015/0) THRU` (`drawing.tolerance.fit_text`), on its spec's nominal size; a fit outside
+  - bore with a fit `⌀8 H7 (+0.015/0) THRU` (`drawing.tolerance.fit_text`), on its spec's nominal size; a shouldered
+    bearing bore's fit on its seat, the lip plain: `⌀20 THRU, ⌴ ⌀22 H7 (+0.021/0) ↧7`; a fit outside
     the tables reads its plain name and is a gap (`fit not in the table: H7 at ⌀600`), as is a fit that is no ISO 286
     class; a press fit reads `⌀8 (press fit) ↧10`, its gap `press fit at ⌀8: give the interference on the drawing`;
     a split bore (`mech.split_bore`) adds what it is bored with: `⌀30 H7 (+0.021/0) THRU, bored with cap bolted on`;
@@ -89,6 +90,12 @@ def hole_text(call, n: int = 1) -> tuple[str, list]:
             head = f"⌀{d} {deep} for {call.item}"
         elif call.purpose == "pilot":
             head = f"⌀{d} {deep} pilot for {call.item}"
+        elif call.purpose == "bore" and call.fit and call.seats and call.seats[0][0] not in ("cone", "hex"):
+            # a shouldered bearing bore (`hole.bore(..., shoulder=)`): the fit is the bearing seat's, the lip plain
+            size, gaps = _fit(call.seats[0][1] if getattr(call, "nominal", None) is None else call.nominal, call.fit,
+                              call.grades)
+            seats[0] = f"⌴ {size} {_deep(call.seats[0][2])}"
+            head = f"⌀{d} {deep}"
         elif call.purpose == "bore" and call.fit:
             size, gaps = _fit(call.d if getattr(call, "nominal", None) is None else call.nominal, call.fit,
                               call.grades)  # spec's

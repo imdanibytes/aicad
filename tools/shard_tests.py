@@ -4,8 +4,10 @@ Longest-Processing-Time-first (LPT) assignment so CI runners finish together:
     uv run python tools/shard_tests.py --shard 1 --total 10 --fast
     uv run python tools/shard_tests.py --shard 1 --total 10 --fast --run -- -m "not slow and not budget" -q
 
-Each shard receives its files ordered heaviest-first, so `pytest -n auto --dist loadfile`
-starts the longest files first on each runner's workers and packs small files into the tail.
+Each shard keeps every directory subtree contiguous (so pytest 9.x binds nested
+`conftest.py` fixtures consistently) while ordering roots, directories, and files
+heaviest-first so `pytest -n auto --dist loadfile` starts the longest files first
+and packs small files into the tail.
 When `--fast` is set, files recorded at `SLOW_FILE_SECONDS` (60s) or more are skipped up
 front (every test in them is already marked `slow` by `tools/testing/plugin.py`). Test files
 not yet present in `tests/deps.jsonl` are never dropped: they receive `UNKNOWN_SECONDS`
@@ -49,22 +51,54 @@ def shard_weights(
     return weighted
 
 
+def _root_of(path: str) -> str:
+    return "evals/tests" if path.startswith("evals/tests/") else path.split("/", 1)[0]
+
+
 def assign_shards(weighted: list[tuple[str, float]], total: int) -> list[list[str]]:
     """Partition `(path, weight)` pairs across `total` shards with LPT balancing.
 
-    Each returned shard is ordered heaviest-first (tie-broken by path).
+    Each returned shard groups files contiguously by root and directory (so pytest
+    binds nested `conftest.py` fixtures once) while ordering roots, directories, and
+    files heaviest-first (tie-broken by path).
     """
     if total < 1:
         raise ValueError(f"total shards must be >= 1, got {total}")
     loads = [0.0] * total
     counts = [0] * total
     buckets: list[list[str]] = [[] for _ in range(total)]
+    weight_by_path = dict(weighted)
     for path, weight in sorted(weighted, key=lambda item: (-item[1], item[0])):
         index = min(range(total), key=lambda i: (loads[i], counts[i], i))
         buckets[index].append(path)
         loads[index] += weight
         counts[index] += 1
-    return buckets
+    ordered: list[list[str]] = []
+    for bucket in buckets:
+        root_max: dict[str, float] = {}
+        dir_max: dict[str, float] = {}
+        for path in bucket:
+            weight = weight_by_path[path]
+            root = _root_of(path)
+            directory = Path(path).parent.as_posix()
+            if weight > root_max.get(root, float("-inf")):
+                root_max[root] = weight
+            if weight > dir_max.get(directory, float("-inf")):
+                dir_max[directory] = weight
+        ordered.append(
+            sorted(
+                bucket,
+                key=lambda path: (
+                    -root_max[_root_of(path)],
+                    _root_of(path),
+                    -dir_max[Path(path).parent.as_posix()],
+                    Path(path).parent.as_posix(),
+                    -weight_by_path[path],
+                    path,
+                ),
+            )
+        )
+    return ordered
 
 
 def select_shard(

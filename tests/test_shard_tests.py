@@ -43,14 +43,14 @@ def test_assign_shards_forms_an_exact_partition(weighted, total):
 
 def test_assign_shards_balances_loads_and_orders_heaviest_first():
     weights = [
-        ("tests/test_a.py", 50.0),
+        ("tests/cards/test_a.py", 50.0),
         ("tests/test_b.py", 40.0),
-        ("tests/test_c.py", 30.0),
-        ("tests/test_d.py", 20.0),
-        ("tests/test_e.py", 10.0),
-        ("tests/test_f.py", 5.0),
+        ("tests/cards/test_c.py", 30.0),
+        ("tests/mech/test_d.py", 20.0),
+        ("tests/mech/test_e.py", 10.0),
+        ("tests/cards/test_f.py", 5.0),
         ("tests/test_g.py", 5.0),
-        ("tests/test_h.py", 5.0),
+        ("tests/mech/test_h.py", 5.0),
     ]
     weight_map = dict(weights)
     buckets = shard_tests.assign_shards(weights, 4)
@@ -58,8 +58,34 @@ def test_assign_shards_balances_loads_and_orders_heaviest_first():
     # Sum is 165 across 4 shards; the single 50.0 item sets the optimal makespan.
     assert sorted(loads, reverse=True) == [50.0, 40.0, 40.0, 35.0]
     for bucket in buckets:
-        bucket_weights = [weight_map[path] for path in bucket]
-        assert bucket_weights == sorted(bucket_weights, reverse=True)
+        seen_dirs: list[str] = []
+        by_dir: dict[str, list[float]] = {}
+        for path in bucket:
+            directory = Path(path).parent.as_posix()
+            if not seen_dirs or seen_dirs[-1] != directory:
+                assert directory not in seen_dirs, f"directory {directory} split across {bucket}"
+                seen_dirs.append(directory)
+            by_dir.setdefault(directory, []).append(weight_map[path])
+        for directory, dir_weights in by_dir.items():
+            assert dir_weights == sorted(dir_weights, reverse=True), directory
+
+
+def test_shard_keeps_conftest_directories_contiguous_for_pytest():
+    weights = [
+        ("tests/cards/test_nema_wd6.py", 50.0),
+        ("tests/test_m2d_compare_cli.py", 30.0),
+        ("tests/cards/test_card_reply.py", 1.0),
+    ]
+    [bucket] = shard_tests.assign_shards(weights, 1)
+    assert bucket.index("tests/cards/test_nema_wd6.py") + 1 == bucket.index("tests/cards/test_card_reply.py")
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", *bucket, "-k", "test_card_reply", "-q"],
+        cwd=ROOT,
+        env=_clean_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
 
 
 def test_fast_filter_skips_slow_files_but_keeps_and_spreads_unmapped_files():

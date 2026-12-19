@@ -1,8 +1,8 @@
 """Property-based fuzz of a pivoting tensioner (#58.2, W2 spec §2.6): two 20T GT2 pulleys 100mm apart in a closed
 loop, the second turned on a random eccentric `e` (its pivot `e` toward the first, then turned `phase` about it) over
 a random range through 0. The oracle: the loop's path is 2C + 40mm (C the centre distance), so belt_ok's length rule
-names the path's least and greatest over the swing as the closed form's over the same samples (`SWING_SAMPLES`
-intervals), and the take-up the tensioner rule reads is their difference: never more than twice the chord the wheel
+names the path's least and greatest over the swing as the closed form's over the whole swing (read densely: an
+eccentric's turning point between two of the rule's `SWING_SAMPLES` samples included), and the take-up the tensioner rule reads is their difference: never more than twice the chord the wheel
 moves through, and none where the wheel turns about its own axis.
 
 `ci` runs a few examples; the `fuzz` profile runs `FUZZ_EXAMPLES` (`AICAD_FUZZ_SWING_TENSIONER` overrides it):
@@ -13,7 +13,7 @@ import math
 import os
 import re
 
-from hypothesis import Phase, given, settings
+from hypothesis import Phase, example, given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Datum, Part, build, deg, mm
@@ -67,10 +67,14 @@ def path(t: float, pivot: tuple) -> float:
 
 @examples(4)
 @given(st.floats(0.0, 4.0), st.floats(-180, 180), st.floats(-120, -1), st.floats(1, 120))
+@example(1.0, 45.0, -100.0, 1.0)  # its shortest between two of 13 samples: the take-up read 0.5% short
 def test_the_take_up_is_the_loops_change_over_the_swing(e, phase, lo, hi):
     assembly, pivot = rig(e, phase, lo, hi)
     checks = {c.name.split(": ")[-1]: c for c in build(assembly).checks if c.name.startswith("belt_ok")}
-    lengths = [path(lo + (hi - lo) * k / SWING_SAMPLES, pivot) for k in range(SWING_SAMPLES + 1)]
+    # the path's true least and greatest over the whole swing (the closed form read densely), not its samples': the
+    # rule refines its SWING_SAMPLES samples to SWING_TOL of the range
+    dense = 20 * SWING_SAMPLES * 12
+    lengths = [path(lo + (hi - lo) * k / dense, pivot) for k in range(dense + 1)]
     least, most = min(lengths), max(lengths)
     found = re.search(r"the path ([\d.]+) to ([\d.]+)mm over its range", checks["length"].message)
     if found:  # a stock loop in reach: the path's range named

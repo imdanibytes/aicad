@@ -360,13 +360,52 @@ def _solved_at(node: Built, belt, moves: dict, position: float):
         raise _Unroutable(position, err.message) from None
 
 
+SWING_TOL = 1e-3  # of a swing tensioner's range: where the search for its path's least and greatest stops
+
+
 def _range_lengths(node, belt) -> tuple[float, float] | None:
     """The path's least and greatest length over the tensioner's range (`_positions`; None without one): their
-    difference is the belt it takes up. `_Unroutable` where the belt cannot be routed."""
-    if belt.tensioner is None:
+    difference is the belt it takes up. A swing's samples are refined (`_extreme`): its least and greatest each
+    searched for between the samples either side of the sample that holds it, so an eccentric's turning point
+    between two samples is read, not the samples' nearest. `_Unroutable` where the belt cannot be routed."""
+    from aicad.kits.mech.swing import Swing
+
+    t = belt.tensioner
+    if t is None:
         return None
-    lengths = [_solved_at(node, belt, tensioner_moves(node, belt, p), p).length for p in _positions(belt.tensioner)]
-    return min(lengths), max(lengths)
+    found: dict = {}
+
+    def length(p: float) -> float:
+        if p not in found:
+            found[p] = _solved_at(node, belt, tensioner_moves(node, belt, p), p).length
+        return found[p]
+
+    ps = _positions(t)
+    lengths = [length(p) for p in ps]
+    if not isinstance(t, Swing):
+        return min(lengths), max(lengths)
+    tol = SWING_TOL * (t.hi - t.lo)
+    return _extreme(length, ps, lengths, tol), -_extreme(lambda p: -length(p), ps, [-x for x in lengths], tol)
+
+
+def _extreme(f, ps, values, tol: float) -> float:
+    """The least of `f` over `ps`' range: its least sample's, refined by a golden-section search between the samples
+    either side of it (to `tol`), which finds a turning point there (`f` one-humped between three samples)."""
+    k = min(range(len(values)), key=values.__getitem__)
+    a, b = ps[max(k - 1, 0)], ps[min(k + 1, len(ps) - 1)]
+    best = values[k]
+    c, d = b - GOLDEN * (b - a), a + GOLDEN * (b - a)
+    fc, fd = f(c), f(d)
+    while b - a > tol:
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - GOLDEN * (b - a)
+            fc = f(c)
+        else:
+            a, c, fc = c, d, fd
+            d = a + GOLDEN * (b - a)
+            fd = f(d)
+    return min(best, fc, fd)
 
 
 def _length(solved, belt, node) -> tuple:

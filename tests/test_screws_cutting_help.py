@@ -13,7 +13,7 @@ import aicad.parts
 from aicad.kits import cnc, mech
 from aicad import build, mm
 from aicad.cli import main
-from aicad.help_pages import TOPICS, api_text, topic_text
+from aicad.help.pages import TOPICS, api_text, topic_text
 from aicad.kits.cnc import cutting_force
 from aicad.kits.mech import drive_data as dd, screw_data as sd
 from aicad.kits.cnc import cutting, tool_data as td
@@ -197,7 +197,7 @@ def test_the_api_lists_the_new_names():
 
 
 def test_the_skills_and_the_readme_point_to_them():
-    mech = _cli("help", "machine-tools")
+    mech = _cli("help", "machine_tools")
     for word in ("mech.BallScrewPair", "aicad help cutting", "aicad help screws", "examples/router", "supply=48",
                  "allow=[(cutter, spoilboard, 2*mm)]"):
         assert word in mech, word
@@ -280,7 +280,7 @@ def test_covers_is_taught_with_z_in_by():
     tests Z; each teaches every slide that moves the tip, Z included."""
     import aicad.kits.mech
 
-    texts = {"machine-tools": _cli("help", "machine-tools"), "router guide": (GUIDE / "router.md").read_text(
+    texts = {"machine_tools": _cli("help", "machine_tools"), "router guide": (GUIDE / "router.md").read_text(
         encoding="utf-8"), "kits.mech": aicad.kits.mech.__doc__}
     for where, text in texts.items():
         assert "by=[x, y, z]" in text and "by=[x, y])" not in text, where
@@ -320,7 +320,7 @@ def test_the_readme_lists_every_mcp_resource():
               if line.startswith("The server has one tool per CLI command")]
     listed = set(re.findall(r"`(aicad://[^`]*)`", para))
     # every kit's topics as one entry, `aicad://reference/<topic>` (kit help, 2026-11-17: a new kit edits no doc)
-    from aicad.kit_help import topics
+    from aicad.help.kit_files import topics
 
     kit_uris = {f"aicad://reference/{t.name}" for t in topics()}
     assert "aicad://reference/<topic>" in listed and kit_uris <= uris

@@ -257,7 +257,7 @@ def test_every_golden_has_its_target():
 
 
 def _help() -> dict:
-    from aicad.help_pages import help_index_text, topic_names, topic_text
+    from aicad.help.pages import help_index_text, topic_names, topic_text
 
     return {"index": help_index_text(), **{t: topic_text(t) for t in topic_names()}}
 

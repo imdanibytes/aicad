@@ -184,9 +184,9 @@ def _version(dist: str) -> str:
 # file inside the package). Anything not named here is keyed: a new module is, until it is shown to change no result
 # (`tests/test_cache_unkeyed.py` runs builds and fails on any of these running inside one).
 UNKEYED = ("skills/", "guides/", "_dirs.py",
-           "help_pages.py", "layout_help.py", "reference.py", "prompts.py",
+           "help/pages.py", "help/layouts.py", "reference.py", "prompts.py",
            "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
-           "fab_help.py", "render_help.py", "drawing/help.py",
+           "help/fab.py", "help/rendering.py", "drawing/help.py",
            "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py", "store_gc.py")
 
 

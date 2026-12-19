@@ -1,4 +1,4 @@
-# the toy kit's help (aicad.kit_help): a kit outside aicad ships its help beside its module the same way
+# the toy kit's help (aicad.help.kit_files): a kit outside aicad ships its help beside its module the same way
 format = 1
 prefix = "toy"
 

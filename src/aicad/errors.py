@@ -14,7 +14,7 @@ from aicad.run_context import kit_record as _kit_record
 
 _PACKAGE = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
-# The end of every refusal that touches the addressing page's rules (`aicad.help_pages`). Here, not on the page: a
+# The end of every refusal that touches the addressing page's rules (`aicad.help.pages`). Here, not on the page: a
 # refusal can be a check's cached message, so the cache keys this module's bytes, and not the help pages' (`aicad.cache`).
 ADDRESSING = " (aicad help addressing)"
 

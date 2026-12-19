@@ -11,7 +11,7 @@ from aicad import Box, Part, build, check, max_overhang, min_wall, mm
 from aicad.actions import run_tests
 from aicad.checks import CheckFilter
 from aicad.cli import PARTIAL_EXIT, main
-from aicad.cli_help import ONLY_HELP, SKIP_HELP, TEST_ONLY_HELP
+from aicad.help.commands import ONLY_HELP, SKIP_HELP, TEST_ONLY_HELP
 from aicad.errors import AicadError
 
 KIT = """from aicad import Box, Part, check, max_overhang, min_wall, mm

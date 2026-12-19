@@ -7,7 +7,7 @@ import pytest
 
 from aicad import Assembly, Pose, build, mm, no_interference, skills
 from aicad.core.graph import EncapsulationError
-from aicad.help_pages import ADDRESSING, SNIPPETS, addressing_text
+from aicad.help.pages import ADDRESSING, SNIPPETS, addressing_text
 from aicad.kits import mech
 from aicad.kits.mech import Rod
 from aicad.profile import Profile

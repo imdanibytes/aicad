@@ -32,6 +32,7 @@ src/aicad/
   worker.py      the build worker process; client.py talks to it
   actions.py     the actions the CLI and the worker serve
   cli.py         the aicad command
+  help/          aicad help: the topic pages, the name pages, the kits' help files, --find
   mcp_server.py  aicad mcp serve --stdio; prompts.py: its prompts
 .claude-plugin/  the Claude Code plugin and marketplace
 examples/        example projects, from a wall bracket and a knob to the router, the engine and the bridge (examples.md)

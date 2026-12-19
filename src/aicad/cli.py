@@ -51,12 +51,12 @@
                                               line each; or a topic's page (every feature, lint, project.toml
                                               key, material, ...); or an exported name's page (aicad help
                                               mech.Swing: its signature, docstring and, for a dataclass,
-                                              fields; `aicad.help_names`), a name nothing exports a usage
+                                              fields; `aicad.help.names`), a name nothing exports a usage
                                               error naming the close names. A project's own kits load first
                                               (the nearest project.toml's, or --root's)
     aicad help    --find WORD [WORD ...]      every help topic, name page, guide, skill and example
                                               docstring searched: source:line hits, best first
-                                              (`aicad.help_find`; the MCP tool `find`)
+                                              (`aicad.help.find`; the MCP tool `find`)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -212,7 +212,7 @@ from pathlib import Path
 from aicad import trace
 from aicad.actions import ACTION_CACHE, ACTIONS, run, run_level, runs_checks, validate
 from aicad.levels import NAMES as LEVEL_NAMES
-from aicad.cli_help import (BRIEF_HELP, CHECKS_HELP, DEPTH_HELP, FAIL_FAST_HELP, KINDS_HELP, LEVEL_HELP, NO_SKILLS_HELP,
+from aicad.help.commands import (BRIEF_HELP, CHECKS_HELP, DEPTH_HELP, FAIL_FAST_HELP, KINDS_HELP, LEVEL_HELP, NO_SKILLS_HELP,
                              NO_SKILLS_NOOP_HELP, ONLY_HELP, ON_HELP, READ_LEVEL_HELP, SKIP_HELP, TEST_ONLY_HELP)
 from aicad import check_index, cli_feedback
 from aicad.client import WorkerError
@@ -221,7 +221,7 @@ from aicad.process import EXPORT_FORMATS, export_hooks
 from aicad.profile import PROJECT_FILE, cache_max_size, find_root
 from aicad.settings import ProfileError, split_override
 from aicad.analysis.kits import tables as analysis_tables
-from aicad.help_pages import TOPICS, help_index_text, load_project_kits, topic_names, topic_text
+from aicad.help.pages import TOPICS, help_index_text, load_project_kits, topic_names, topic_text
 from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, catalog_text, compare_files,
                            drawing_text, error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, test_dir, test_text, write_png)
@@ -763,10 +763,10 @@ def cmd_compare(args) -> int:
 
 
 def cmd_help(args) -> int:
-    """A topic's page, or with none the index of topics (`aicad.help_pages.TOPICS`); an exported name's page
-    (`aicad help mech.Swing`: `aicad.help_names`), a name nothing exports being bad usage (2), naming the close
-    names; `--find WORD ...` the search over every page (`aicad.help_find`), which with a topic is bad usage. The
-    project's own kits load first (`aicad.help_pages.load_project_kits`)."""
+    """A topic's page, or with none the index of topics (`aicad.help.pages.TOPICS`); an exported name's page
+    (`aicad help mech.Swing`: `aicad.help.names`), a name nothing exports being bad usage (2), naming the close
+    names; `--find WORD ...` the search over every page (`aicad.help.find`), which with a topic is bad usage. The
+    project's own kits load first (`aicad.help.pages.load_project_kits`)."""
     if (code := load_project_kits(args.root)) is not None:
         return code
 
@@ -775,7 +775,7 @@ def cmd_help(args) -> int:
             print("aicad help: give a topic or --find, not both: aicad help --find WORD [WORD ...] searches every "
                   "page, the topics among them", file=sys.stderr)
             return 2
-        from aicad.help_find import find, find_text
+        from aicad.help.find import find, find_text
 
         print(find_text(find(args.find)))
     elif not args.topic:
@@ -783,7 +783,7 @@ def cmd_help(args) -> int:
     elif args.topic in topic_names():
         print(topic_text(args.topic))
     else:
-        from aicad.help_names import UnknownNameError, name_text
+        from aicad.help.names import UnknownNameError, name_text
 
         try:
             print(name_text(args.topic))

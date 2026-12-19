@@ -228,8 +228,8 @@ def test_cli_a_name_no_entry_has_is_an_error(capsys):
 
 
 def test_help_catalog_is_a_topic_and_find_reads_the_catalog():
-    from aicad.help_find import find
-    from aicad.help_pages import topic_names, topic_text
+    from aicad.help.find import find
+    from aicad.help.pages import topic_names, topic_text
 
     assert "catalog" in topic_names() and "library.search" in topic_text("catalog")
     hits = find(["GLAND_M16"], limit=None)["hits"]

@@ -4,7 +4,7 @@ a docstring or a dataclass's fields without Python's `inspect` (four probe runs 
 A name is looked up as written in a part file: `Swing` or `mech.Swing` (`from aicad.kits import mech`),
 `BallBearingSpec` or `parts.BallBearingSpec`, `aicad.kits.mech.Swing`, a member by its dotted path
 (`mech.Swing.to`, `mech.NEMA17.torque`), or a namespace itself (`mech`). A bare name is looked for in `aicad`'s
-own names, then in each namespace of `namespaces()` (every kit's from its help file, `aicad.kit_help`); a name spelt so once in any case is that one (`swing`); a name
+own names, then in each namespace of `namespaces()` (every kit's from its help file, `aicad.help.kit_files`); a name spelt so once in any case is that one (`swing`); a name
 two namespaces export for different things (`hex_key`) prints both pages. A name nothing exports raises
 `UnknownNameError`, naming the close names.
 
@@ -25,13 +25,13 @@ from importlib import import_module
 from typing import NamedTuple
 
 from aicad.errors import AicadError
-from aicad.kit_help import kits as kit_helps
+from aicad.help.kit_files import kits as kit_helps
 
 # The core's namespaces: (the prefix, the module, how a part file imports it), in the order a bare name is looked for
 # (the kits' after them, so a core part, `Foot`, is never read as a kit's): a namespace with an import line is
 # written by its prefix (`mech.Swing`, after `from aicad.kits import mech`); one without, by the name alone
 # (`from aicad.parts import Foot`); "" is aicad's own names (`from aicad import reach`). Every kit's namespace comes
-# from its help file (`aicad.kit_help`): `namespaces()`.
+# from its help file (`aicad.help.kit_files`): `namespaces()`.
 NAMESPACES = (
     ("", "aicad", None),
     ("parts", "aicad.parts", None),
@@ -74,7 +74,7 @@ class HelpEntry(NamedTuple):
 
 def namespaces() -> tuple:
     """Every namespace a name is looked for in, in order: the core's (`NAMESPACES`), then each kit's
-    (`aicad.kit_help.kits`: its prefix, its module, its import line)."""
+    (`aicad.help.kit_files.kits`: its prefix, its module, its import line)."""
     return (*NAMESPACES, *((h.prefix, h.module, h.imports) for h in kit_helps()))
 
 
@@ -159,7 +159,7 @@ def resolve(name: str) -> list[tuple[str, str, object]]:
 
 
 def _unknown(name: str, entries: list[HelpEntry]) -> str:
-    from aicad.help_pages import TOPICS
+    from aicad.help.pages import TOPICS
 
     last = name.strip().split(".")[-1].lower()
     by_name: dict[str, list[str]] = {}

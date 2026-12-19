@@ -10,7 +10,7 @@ from aicad.analysis.facets import FACETS, READERS
 from aicad.analysis.kits import has_analysis, material_properties, tables
 from aicad.analysis.plugin import read_name
 from aicad.kit import kits
-from aicad.kit_help import of as help_of
+from aicad.help.kit_files import of as help_of
 
 
 def _keys(kit) -> list:
@@ -31,7 +31,7 @@ def _plugin_line(p) -> str:
 
 
 def _topic(kit) -> str | None:
-    """The first help topic `kit` ships (`aicad.kit_help`), else None."""
+    """The first help topic `kit` ships (`aicad.help.kit_files`), else None."""
     found = help_of(kit.module)
     return found.topics[0].name if found is not None and found.topics else None
 
@@ -87,7 +87,7 @@ def analyses_text() -> str:
         "Adding a kit (spec §2.8): one package, aicad/kits/<name>/, whose __init__ registers a Kit(name=, "
         "module=__name__, summary=, requires=, facets=, shapes=, entities=, fallbacks=, plugins=, views=, solvers=, "
         "readers=, codes=, properties=, tables=, asking=) with aicad.kit.register, and ships its help beside it "
-        "(help.toml: its names' prefix and its topics, aicad.kit_help); its kernel side under "
+        "(help.toml: its names' prefix and its topics, aicad.help.kit_files); its kernel side under "
         "aicad/kits/<name>/kernel/, named by \"module:function\" strings. A built-in kit adds one file of its own, "
         "aicad/builtin_kits/<name>.kit, naming its module; an installed package names it in the aicad.kits entry-point "
         "group; a project's kit is listed in project.toml's [project] kits. requires= names the kits it builds on, "

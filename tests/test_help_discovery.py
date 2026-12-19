@@ -11,7 +11,7 @@ import pytest
 from aicad import Assembly, any_of, build, mm, reach
 from aicad.analysis.kits import material_properties
 from aicad.cli import _filled, main, parser
-from aicad.help_pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
+from aicad.help.pages import ANY_OF_EXAMPLE, TOPICS, api_text, help_index_text, project_text, topic_text
 from aicad.kits import mech
 from aicad.profile import (_CACHE_KEYS, _CATALOG_KEYS, _DRAWING_KEYS, _EXTENDS, _FITS_ALLOWANCES, _MATERIAL_KEYS,
                            _PROJECT_KEYS, Profile, gear_backlash_for, load_profile, read_value)
@@ -50,7 +50,7 @@ def test_each_topic_prints_its_page(name, capsys):
 def test_the_mcp_serves_the_index_and_every_topic():
     """The reference resources are the topics, made from them (open core O6): one per topic, with its description,
     and none other."""
-    from aicad.help_pages import topic_resources
+    from aicad.help.pages import topic_resources
     from aicad.mcp_server import INSTRUCTIONS, REFERENCE_URI, create_server
 
     server = create_server()
@@ -97,7 +97,7 @@ def _parser_keys() -> dict[str, set[str]]:
 def test_every_other_material_property_is_on_the_materials_page():
     """`[materials.<name>]` takes every declared property: the project page lists `extends`, density and the parsed
     ones, and points to `aicad help materials` for the rest, which lists each with its unit."""
-    from aicad.help_pages import materials_text
+    from aicad.help.pages import materials_text
     from aicad.materials import properties
 
     text = materials_text()
@@ -139,7 +139,7 @@ def test_help_projects_values_load_as_the_defaults(tmp_path):
 def test_help_projects_process_line_lists_every_process_in_registry_order():
     """Review: the `[project] process` line had dropped cut and sewn; it is written from the registry, wrapped as the
     page is."""
-    from aicad.help_pages import PAGE_WIDTH
+    from aicad.help.pages import PAGE_WIDTH
     from aicad.process import processes
 
     text = project_text()
@@ -180,7 +180,7 @@ class _Covered(Assembly):
         self.slide = mech.Slide(self.cover, along="+x", range=(0 * mm, 60 * mm), at=0 * mm)
 
     def checks(self):
-        # the page's own example line, a constant of aicad.help_pages: it builds as printed
+        # the page's own example line, a constant of aicad.help.pages: it builds as printed
         yield eval(ANY_OF_EXAMPLE.removeprefix("yield "), {"reach": reach, "any_of": any_of, "mm": mm},
                    {"self": self})
 

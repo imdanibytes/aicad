@@ -1,4 +1,4 @@
-"""The CNC kit's help pages: `aicad help machine-tools` (building a machine that moves a tool, from
+"""The CNC kit's help pages: `aicad help machine_tools` (building a machine that moves a tool, from
 `machine_tools.md`), `aicad help cutting` (the head, the cutter and the cut: `Spindle`,
 `EndMill`, `cutting_force`) and `aicad help tip` (`tip_ok`, `structure.stiffness_ok` with a tool at its point: the
 tool's springs, the router's report quoted, acting on it, a dial's calibration, the validation machine and a weak
@@ -101,7 +101,7 @@ _CUTTING = (
 
 
 def machine_tools_text() -> str:
-    """`aicad help machine-tools`: building a machine that moves a tool over work (no trailing newline)."""
+    """`aicad help machine_tools`: building a machine that moves a tool over work (no trailing newline)."""
     return (Path(__file__).parent / "machine_tools.md").read_text(encoding="utf-8").rstrip("\n")
 
 

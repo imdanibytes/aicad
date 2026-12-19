@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from aicad.cli import main
-from aicad.help_pages import topic_text
+from aicad.help.pages import topic_text
 
 KIT = Path(__file__).parent / "fixtures" / "f1_kit"  # a small machine: plate, rail, carriage, bracket, cap; build_order
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"

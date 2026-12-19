@@ -20,7 +20,7 @@ Every name in the kit module's `__all__` is then a name page (`aicad help rf.Pat
 the topics follow the core's in `aicad help`'s index, grouped under their kit. The kits are found, not listed: every kit
 under `aicad/kits/` with a help file (by file name, never importing the kit), then every registered kit's
 module (`aicad.kit`, a project's own kit too) that has one. A file with a key this format does not have,
-a core prefix, a topic or prefix a kit before it took, or (by `aicad.help_pages.TOPICS`) a kit topic the core has, is
+a core prefix, a topic or prefix a kit before it took, or (by `aicad.help.pages.TOPICS`) a kit topic the core has, is
 refused: `KitHelpError` for a built-in kit; a project's kit's help is left out and `aicad help` names it (`REFUSED`),
 so one bad file never takes the help of every kit down.
 
@@ -37,7 +37,7 @@ from aicad.kit import kits as registered_kits
 FORMAT = 1
 FILE = "help.toml"  # in a kit package
 SUFFIX = ".help.toml"  # beside a one-file kit: my_kit.py, my_kit.help.toml
-KITS = Path(__file__).parent / "kits"  # the built-in kits
+KITS = Path(__file__).parents[1] / "kits"  # the built-in kits
 _KEYS = {"format", "prefix", "imports", "topic"}
 _TOPIC_KEYS = {"name", "page", "summary", "resource"}
 
@@ -182,7 +182,7 @@ def kits() -> tuple:
     """Every kit's help: the built-in kits by name, then each registered kit (a project's) not among them.
     A help file that does not read, or a kit taking a core prefix, or a prefix or topic a kit before it took, raises
     `KitHelpError` for a built-in kit; a project's kit is left out instead (`REFUSED`). A core topic: see
-    `aicad.help_pages.TOPICS`."""
+    `aicad.help.pages.TOPICS`."""
     modules = list(builtin_modules())
     modules += [k.module for k in registered_kits() if k.module not in modules]
     REFUSED.clear()

@@ -1,7 +1,7 @@
 """The analysis kit contract (analysis layer spec §2.8): a new analysis plugs in as one self-contained kit, with no
 edits to core files. `tests/analysis/toy_kit.py` is such a kit, registered here for a block: a facet with a fallback
 writer and its own backbone view, a plugin a user asks for, a heavy check with its own diagnostic code, a help
-topic (from `toy_kit.help.toml` beside it, `aicad.kit_help`), a material property, an `aicad analyse` table and JSON list, and a solve cached by the facet store. Every one
+topic (from `toy_kit.help.toml` beside it, `aicad.help.kit_files`), a material property, an `aicad analyse` table and JSON list, and a solve cached by the facet store. Every one
 of them reaches the core's commands through the registry alone; nothing in `src/aicad` names it."""
 import json
 from pathlib import Path
@@ -89,7 +89,7 @@ def test_a_kit_that_takes_another_kits_name_is_refused(kit):
 def test_help_pages_come_from_the_registry(kit, capsys):
     from aicad.analysis.help import analyses_text
     from aicad.cli import main
-    from aicad.help_pages import help_index_text, project_text, topic_names, topic_text
+    from aicad.help.pages import help_index_text, project_text, topic_names, topic_text
 
     page = analyses_text()
     assert "loudness[part]  dB  consistent  toy.quiet" in page

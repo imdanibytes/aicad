@@ -1,4 +1,4 @@
-"""The recipe "A router's tool tip" in `aicad help machine-tools` is built. Its code
+"""The recipe "A router's tool tip" in `aicad help machine_tools` is built. Its code
 lines are tests/skills/recipes.py's `ROUTER_TIP` line for line (test_fitting_recipes reads the whole resource), a project
 file on examples/router written into a copy of it and built: both tip_ok checks run, the second with the cutter at
 its cut's peak, and pass (the router's own allow covers their straddles)."""

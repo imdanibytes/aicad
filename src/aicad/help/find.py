@@ -4,7 +4,7 @@ that aicad says about itself, so an agent stops saving every help topic to files
 What it searches, each line by its label and line number:
 - every help topic: `help gears:42` is line 42 of `aicad help gears`;
 - every exported class's and function's page: `help mech.Swing:3` is line 3 of `aicad help mech.Swing`
-  (`aicad.help_names`, the pure modules' names only);
+  (`aicad.help.names`, the pure modules' names only);
 - the parts catalog's part classes and kit rows, and the project's own parts (`aicad.library`): `catalog Knob:1`;
 - every skill and its resources: `skill building-mechanisms:30` is line 30 of `aicad skill building-mechanisms`,
   `skill designing-an-object when-to-build.md:12` of `aicad skill designing-an-object when-to-build.md`;
@@ -28,15 +28,15 @@ from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
-from aicad.help_names import exported, page, value_of
-from aicad.help_pages import TOPICS, topic_text
+from aicad.help.names import exported, page, value_of
+from aicad.help.pages import TOPICS, topic_text
 
 LIMIT = 15  # the hits the text shows
 PER_SOURCE = 3  # the most of one source's hits among them
 SNIPPET = 140  # a hit's text is cut to about this many characters, around its first word
 LINE = 196  # and its whole line, label and all, to this many: a `cut -c1-200` keeps it
 WINDOW = 2  # the lines either side that count as near
-REPO = Path(__file__).resolve().parents[2]  # the repository, when aicad runs from it (src/aicad/..)
+REPO = Path(__file__).resolve().parents[3]  # the repository, when aicad runs from it (src/aicad/help/..)
 _WEIGHT = {"help": 3, "name": 3, "skill": 2, "catalog": 2, "guide": 2, "example": 1}
 
 

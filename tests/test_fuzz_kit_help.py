@@ -12,7 +12,7 @@ from pathlib import Path
 
 from hypothesis import given, strategies as st
 
-from aicad.kit_help import KitHelp, KitHelpError, parse
+from aicad.help.kit_files import KitHelp, KitHelpError, parse
 
 PATH = Path("fz/help.toml")
 _names = st.from_regex(r"[a-z][a-z0-9_]{0,8}", fullmatch=True)

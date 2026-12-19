@@ -5,7 +5,7 @@ them with no edit. These tests fail when a hand-kept list comes back:
 - a diagnostic code the core lists (`aicad.diagnostics`) that only a kit raises: it is the kit's `Kit(warnings=)` or
   `Kit(stops=)`; and each kit's codes are raised in the kit;
 - an MCP reference resource registered by hand: `aicad.mcp_server` serves one per `aicad help` topic, made from
-  `aicad.help_pages.topic_resources()`;
+  `aicad.help.pages.topic_resources()`;
 - a test spelling out the registry's whole list of processes or `project.toml` sections (it goes stale with the next
   kit): read `process_kinds()` and `section_names()`.
 

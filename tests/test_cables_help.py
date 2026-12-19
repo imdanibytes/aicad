@@ -9,7 +9,7 @@ import pytest
 
 from aicad import build
 from aicad.cli import main
-from aicad.help_pages import TOPICS, topic_text
+from aicad.help.pages import TOPICS, topic_text
 from aicad.cables import rules as cr
 from aicad.parts.help import CABLE_EXAMPLE, cables_text
 

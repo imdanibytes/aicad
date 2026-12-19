@@ -11,7 +11,7 @@ import pytest
 from aicad import skills
 from aicad.cli import main
 from aicad.kernel.measure_expr import measure
-from aicad.layout_help import layout_text
+from aicad.help.layouts import layout_text
 from aicad.project import build_file
 from aicad.reference import features_text, frames_text
 from tests.test_meta import _imports, _modules
@@ -139,7 +139,7 @@ def test_the_measure_line_reduces_the_pocket(worked, capsys, monkeypatch):
 
 
 def test_layout_help_is_pure_python():
-    [(module, path)] = [(name, path) for name, path in _modules() if name == "aicad.layout_help"]
+    [(module, path)] = [(name, path) for name, path in _modules() if name == "aicad.help.layouts"]
     imported = _imports(ast.parse(path.read_text()), module)
     assert not {m for m in imported if m == "OCP" or m.startswith(("OCP.", "aicad.kernel"))}, imported
 

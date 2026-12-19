@@ -6,7 +6,7 @@ from pathlib import Path
 
 from aicad.analysis import FACETS, FALLBACKS, READERS
 from aicad.analysis.help import analyses_text
-from aicad.help_pages import TOPICS, topic_text
+from aicad.help.pages import TOPICS, topic_text
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "aicad"
 READS = {"part_temperature", "cable_temperature", "cable_reading", "part_modulus", "service_temp"}

@@ -1,4 +1,4 @@
-"""A router's ball-screw axis: the recipe is in `aicad help machine-tools` (the CNC kit's page), builds clean (its drive's four results and its stroke pass) and each of its code lines
+"""A router's ball-screw axis: the recipe is in `aicad help machine_tools` (the CNC kit's page), builds clean (its drive's four results and its stroke pass) and each of its code lines
 is in tests/skills/recipes.py."""
 import inspect
 import re

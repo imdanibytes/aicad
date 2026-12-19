@@ -13,7 +13,7 @@ import aicad.parts as parts_pkg
 from aicad.core.part import Part
 from aicad.kit import load_builtin
 from aicad.traits import CAPABILITIES, CORE, TRAITS, capable, has, owner
-from aicad.traits_help import traits_text
+from aicad.help.trait_kinds import traits_text
 
 load_builtin()  # the kits' traits registered (the registry loads them on first read too)
 
@@ -96,7 +96,7 @@ def test_every_declared_trait_is_known():
 
 def test_the_help_names_each_traits_catalogue_classes():
     """`aicad help traits` lists the catalogue's classes that declare each trait, read from the classes."""
-    from aicad.traits_help import declared_by
+    from aicad.help.trait_kinds import declared_by
 
     by = declared_by()
     for t in TRAITS.values():
@@ -178,7 +178,7 @@ def test_traits_are_inherited():
 
 
 def test_help_topic():
-    from aicad.help_pages import TOPICS
+    from aicad.help.pages import TOPICS
 
     assert "traits" in {t[0] for t in TOPICS}
     text = traits_text()

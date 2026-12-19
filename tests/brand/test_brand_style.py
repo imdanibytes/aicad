@@ -202,7 +202,7 @@ def test_the_kit_is_built_in_with_its_help_and_codes(capsys):
     from aicad.kit import kits
     from aicad.cli import main
     from aicad.diagnostics import allowable, analysis_codes
-    from aicad.help_pages import help_index_text, topic_names, topic_text
+    from aicad.help.pages import help_index_text, topic_names, topic_text
     from aicad.kits.brand.help import brand_text
 
     assert "brand" in [k.name for k in kits()]

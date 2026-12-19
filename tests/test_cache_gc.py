@@ -443,7 +443,7 @@ def test_aicad_cache_outside_a_project_and_bad_settings(tmp_path, store, capsys,
 
 def test_aicad_cache_is_in_the_command_list_and_the_help():
     from aicad import cli
-    from aicad.help_pages import help_index_text, project_text
+    from aicad.help.pages import help_index_text, project_text
 
     assert "aicad cache" in cli.__doc__ and "aicad cache" in help_index_text()
     assert "[cache]" in project_text() and 'max_size = "2GB"' in project_text()

@@ -7,7 +7,7 @@ import json
 import pytest
 
 from aicad.cli import main
-from aicad.help_pages import addressing_text, api_text, materials_text
+from aicad.help.pages import addressing_text, api_text, materials_text
 
 
 def _cli(*argv) -> tuple[int, str]:

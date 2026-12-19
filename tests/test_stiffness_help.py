@@ -7,8 +7,8 @@ state (its example built on the states' bench); `help lints` the CNC lints with 
 import pytest
 
 from aicad.cli import main
-from aicad.help_find import find
-from aicad.help_pages import STATES_EXAMPLE, TOPICS, addressing_text, topic_text
+from aicad.help.find import find
+from aicad.help.pages import STATES_EXAMPLE, TOPICS, addressing_text, topic_text
 from aicad.skills import resource_text, skill_text
 from aicad.kits.cnc.help import TIP_EXAMPLE, tip_text
 from aicad.structure.stiffness_help import coupon_tip, stiffness_text

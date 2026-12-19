@@ -1,4 +1,4 @@
-"""`aicad help jobs` (spec `2026-11-28-aicad-jobs-design.md` §2): the page, registered in `aicad.help_pages.TOPICS`.
+"""`aicad help jobs` (spec `2026-11-28-aicad-jobs-design.md` §2): the page, registered in `aicad.help.pages.TOPICS`.
 Pure text: imports nothing."""
 
 

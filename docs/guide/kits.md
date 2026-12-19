@@ -341,7 +341,7 @@ def pack(root, bom, out, profile) -> tuple:
     return "\n".join(lines) + "\n", True, []
 ```
 
-`resin_kit/help.toml` (format: `aicad.kit_help`), with `resin_kit/help.py` defining `resin_text()`, which returns the
+`resin_kit/help.toml` (format: `aicad.help.kit_files`), with `resin_kit/help.py` defining `resin_text()`, which returns the
 page:
 
 ```toml

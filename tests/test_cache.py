@@ -617,9 +617,9 @@ def test_the_package_digest_leaves_out_skills_guides_help_text_and_front_ends(tm
     from aicad.cache import UNKEYED, _package_sources
 
     left_out = ["skills/__init__.py", "skills/x/SKILL.md", "skills/x/aicad.toml", "skills/x/resources/numbers.md",
-                "guides/__init__.py", "guides/g.md", "_dirs.py", "help_pages.py", "layout_help.py", "reference.py",
+                "guides/__init__.py", "guides/g.md", "_dirs.py", "help/pages.py", "help/layouts.py", "reference.py",
                 "prompts.py", "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py",
-                "structure/help.py", "render_help.py", "fab_help.py", "drawing/help.py", "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py",
+                "structure/help.py", "help/rendering.py", "help/fab.py", "drawing/help.py", "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py",
                 "store_gc.py"]
     kept = ["skills/x/example/parts/p.py", "skills/x/example/project.toml", "kernel/ops.py", "checks.py", "lints.py",
             "catalog/data.py", "errors.py", "hole/checks.py", "kits/mech/checks.py", "parts/screw_data.py",
@@ -673,8 +673,8 @@ def test_editing_a_skill_a_guide_or_a_help_page_keeps_the_cache_warm(package):
     """No key changes: every part hits and the verdicts do too (no entry is
     added)."""
     edited = ["skills/designing-an-object/SKILL.md", "skills/fitting-parts/resources/numbers.md",
-              "skills/fitting-parts/aicad.toml", "skills/__init__.py", "guides/fdm-enclosures.md", "help_pages.py",
-              "hole/help.py", "layout_help.py", "reference.py", "cli.py", "replies.py", "mcp_server.py"]
+              "skills/fitting-parts/aicad.toml", "skills/__init__.py", "guides/fdm-enclosures.md", "help/pages.py",
+              "hole/help.py", "help/layouts.py", "reference.py", "cli.py", "replies.py", "mcp_server.py"]
     assert _rebuilt_after_editing(package, edited) == ((BASE_PARTS, []), 0)
 
 

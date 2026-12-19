@@ -118,7 +118,7 @@ def test_the_fdm_keys(tmp_path):
 
 
 def test_help_materials_has_the_strength_table():
-    from aicad.help_pages import materials_text
+    from aicad.help.pages import materials_text
 
     text = materials_text()
     assert "  petg  1.27g/cm³" in text.splitlines()  # the density lines unchanged (D1's pin)
@@ -244,7 +244,7 @@ def test_a_metals_allowable_is_its_yield_over_the_safety_factor():
 
 def test_the_help_labels_each_metals_values_by_their_kind():
     """Batch 4 (B3 minor): the metals line opened "assumed:" over EN AW-6063 too, a maker's value."""
-    from aicad.help_pages import materials_text
+    from aicad.help.pages import materials_text
 
     line = next(x for x in materials_text().splitlines() if x.startswith("  metals on a path"))
     assert not line.startswith("  metals on a path (assumed:"), line

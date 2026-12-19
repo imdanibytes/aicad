@@ -516,7 +516,7 @@ def test_render_and_export_part_of_a_motion_port_name_the_part_it_moves(machine)
 
 
 def test_help_addressing_says_an_export_measures_as_its_part():
-    from aicad.help_pages import addressing_text
+    from aicad.help.pages import addressing_text
 
     text = " ".join(line.strip() for line in addressing_text().splitlines())
     assert "aicad measure, inspect, render --part and export --part read a part's export as the part" in text

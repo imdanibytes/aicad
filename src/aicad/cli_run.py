@@ -37,7 +37,7 @@ import tempfile
 from pathlib import Path
 
 from aicad import jobs
-from aicad.cli_help import BRIEF_HELP, NO_SKILLS_HELP
+from aicad.help.commands import BRIEF_HELP, NO_SKILLS_HELP
 from aicad.diagnostics import ERROR, format_result
 from aicad.jobs import Recorder
 from aicad.levels import NAMES as LEVEL_NAMES

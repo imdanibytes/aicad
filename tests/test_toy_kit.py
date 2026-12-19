@@ -194,7 +194,7 @@ def test_its_bom_and_pack(pots, tmp_path):
 def test_its_settings(kit, tmp_path):
     """`[slipcast]` is a section while the kit is registered: read by the core's generic reader, refused naming the
     section and key, shown on `aicad help project`, and gone with the kit."""
-    from aicad.help_pages import project_text
+    from aicad.help.pages import project_text
     from aicad.profile import load_profile
     from aicad.settings import ProfileError, sections
 
@@ -214,7 +214,7 @@ def test_its_settings(kit, tmp_path):
 
 
 def test_its_settings_are_gone_once_its_block_ends(tmp_path):
-    from aicad.help_pages import project_text
+    from aicad.help.pages import project_text
     from aicad.profile import load_profile
     from aicad.settings import ProfileError
 
@@ -338,7 +338,8 @@ def test_its_property(kit, tmp_path):
 def test_its_trait(kit):
     """O5: a `kiln-shelf` trait, declared by its part, listed under the kit, read by the stiffness loop as the rigid
     block its capability says it is, where a cast part of its process alone is a member."""
-    from aicad import traits, traits_help
+    from aicad import traits
+    from aicad.help import trait_kinds as traits_help
     from aicad.structure.kernel.stiffness_loops import _kind
     from tests.kits_toy.pottery.parts import KilnShelfPost
 
@@ -357,7 +358,8 @@ def test_its_trait(kit):
 
 
 def test_its_trait_is_gone_once_its_block_ends():
-    from aicad import traits, traits_help
+    from aicad import traits
+    from aicad.help import trait_kinds as traits_help
 
     with registry.registered(pottery.KIT):
         assert "kiln-shelf" in traits.TRAITS

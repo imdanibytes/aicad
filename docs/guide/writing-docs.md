@@ -52,7 +52,7 @@ Every name a user imports (from `aicad`, `aicad.parts`, a kit's `__all__`) has a
 Each kit ships its help beside its code, as data, so a new kit edits no doc in the core. A kit package has a `help.toml` (a one-file kit has `<module>.help.toml` beside it):
 
 ```toml
-# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "wood"
 
@@ -67,7 +67,7 @@ resource = "a grown wooden part's rules: the declared grain, EN 338 along and ac
 - Each `[[topic]]` is one `aicad help <name>` page. `page` is a `"module:function"` inside the kit that returns the page's text. `summary` is its line in `aicad help`'s index: the subject, a colon, then the names it covers (`"GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts"`). `resource` is the MCP resource's description, usually the summary with a little more, ending `(the text of aicad help <name>)`.
 - A topic page opens with one line saying what it is and the import that gives its names, then the vocabulary with each call's signature and a line on what it does, then the checks and their fixes. `aicad help holes` is a good model.
 
-[Writing a kit](kits.md) has the rest of a kit's declaration, and `aicad.kit_help`'s docstring is the format's contract.
+[Writing a kit](kits.md) has the rest of a kit's declaration, and `aicad.help.kit_files`'s docstring is the format's contract.
 
 ## Example headers
 

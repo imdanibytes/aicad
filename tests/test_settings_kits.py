@@ -9,7 +9,7 @@ import pytest
 
 from aicad import kit as registry
 from aicad.core.units import Quantity, mm
-from aicad.help_pages import project_text
+from aicad.help.pages import project_text
 from aicad.kit import Kit, KitError
 from aicad.process import Process, processes
 from aicad.profile import Profile, field_names, load_profile, not_checked, recording_reads

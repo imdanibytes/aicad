@@ -406,7 +406,7 @@ def test_cast_aluminium_is_built_in_with_its_sources():
 
 
 def test_the_grow_help_tells_stock_and_pin():
-    from aicad.grow_help import grow_text
+    from aicad.help.grown_bodies import grow_text
 
     text = grow_text()
     for said in ("stock=", "Grow.pin(centre, r)", "grow-support-outside", "as built"):

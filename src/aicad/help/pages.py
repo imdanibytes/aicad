@@ -11,7 +11,7 @@ from importlib import import_module
 
 from aicad.analysis.kits import material_properties
 from aicad.kit import kits
-from aicad.kit_help import REFUSED as KIT_REFUSED, KitHelpError, builtin as builtin_kit, kits as kit_helps, of as kit_help_of, topics as kit_topics
+from aicad.help.kit_files import REFUSED as KIT_REFUSED, KitHelpError, builtin as builtin_kit, kits as kit_helps, of as kit_help_of, topics as kit_topics
 
 from aicad.errors import ADDRESSING  # noqa: F401 - the end of every refusal that touches the page's rules
 
@@ -421,7 +421,7 @@ def project_text() -> str:
 
 # The core's `aicad help` topics, in the index's order: (name, "module:function" printing its page, a one-line
 # summary, the MCP resource's description). A kit's topics are not here: each kit ships them in its help file
-# (`aicad.kit_help`), and the index lists them after the core's, grouped under their kit.
+# (`aicad.help.kit_files`), and the index lists them after the core's, grouped under their kit.
 _CORE_TOPICS = (
     ("features", "aicad.reference:features_text",
      "every feature and sketch: arguments, roles, aliases, sketch keys and default-pose frames",
@@ -463,16 +463,16 @@ _CORE_TOPICS = (
      ("build tasks: a project's named builds in project.toml's [tasks] (each a build's flags under a name), aicad run "
       "TASK and its steps, the built-in build, check, verify and fab, up to date, the flags-win rule (the text of "
       "aicad help tasks)")),
-    ("jobs", "aicad.jobs_help:jobs_text",
+    ("jobs", "aicad.help.job_runs:jobs_text",
      "jobs: a run in a process of its own, aicad run TASK --async, aicad jobs show, wait and cancel",
      ("jobs: a run in a process of its own that outlasts the call (aicad run TASK --async), aicad jobs, show, wait, "
       "cancel and clear, the states, the record, the same run twice, the MCP jobs tool (the text of aicad help "
       "jobs)")),
-    ("fab", "aicad.fab_help:fab_text",
+    ("fab", "aicad.help.fab:fab_text",
      "the fab pack: BOM, shop files, hole tables, cut list, build order, gaps",
      ("the fab pack: BOM, a file per made part in its shop frame, hole tables, cut list, build order, buy, "
       "step_note, build_order, GAPS (the text of aicad help fab)")),
-    ("render", "aicad.render_help:render_text",
+    ("render", "aicad.help.rendering:render_text",
      "render's views, highlight, labels, sections, print pose and exploded views (--explode, --steps)",
      ("render: views, highlight, labels, sections, the print pose and exploded views (what they read and move; the "
       "text of aicad help render)")),
@@ -484,7 +484,7 @@ _CORE_TOPICS = (
      "the hole vocabulary: specs, the process rule, checks and refusals",
      ("the hole vocabulary (aicad.hole): the specs, the process rule, the checks and refusals (the text of aicad "
       "help holes)")),
-    ("layout", "aicad.layout_help:layout_text",
+    ("layout", "aicad.help.layouts:layout_text",
      "Stack, xyz, what measures and checks take, and a part's print direction",
      ("layout without hand arithmetic: Stack, xyz, what measures and checks take, a part's print direction (the text "
       "of aicad help layout)")),
@@ -496,25 +496,25 @@ _CORE_TOPICS = (
      "any standard screw, bolt, nut or washer: aicad.fastener's standards, designations, Screw, Nut and Washer",
      ("the fastener generator: every standard screw, bolt, nut and washer aicad makes from its table, the "
       "designations it reads and the parts (the text of aicad help fasteners)")),
-    ("relations", "aicad.relations_help:relations_text",
+    ("relations", "aicad.help.relation_kinds:relations_text",
      "what two parts are to each other: relate(), rests(), the kinds, found threads and bearings, their readers",
      ("relations between parts: relate(a, b, kind, fit=, along=), joint/attach kind=, rests(), the kinds (the core's "
       "and the kits'), the threads and bearings the build finds, and the readers: parts-overlap zones, "
       "thread-engagement, screw_fits, fits_ok, the build order, nested linkages (the text of aicad help relations)")),
-    ("addressing", "aicad.help_pages:addressing_text",
+    ("addressing", "aicad.help.pages:addressing_text",
      "how faces, patterns, points, frames and sub-assemblies' exports are named, and when each is refused",
      "how faces, patterns, points and frames are named and when each is refused (the text of aicad help addressing)"),
     ("catalog", "aicad.library.help:catalog_text",
      "the parts catalog: aicad's rows, its and its kits' part classes and your project's own, searched and used alike",
      ("the parts catalog: aicad's rows, the part classes aicad and its kits export and your project's own, searched "
       "and used alike (aicad help catalog)")),
-    ("api", "aicad.help_pages:api_text",
+    ("api", "aicad.help.pages:api_text",
      "the exported names by area, and the signatures a name alone does not give",
      "aicad's exported names by area (aicad help api)"),
-    ("materials", "aicad.help_pages:materials_text",
+    ("materials", "aicad.help.pages:materials_text",
      "the materials, their densities and printed strengths",
      "the built-in materials and their densities (aicad help materials)"),
-    ("traits", "aicad.traits_help:traits_text",
+    ("traits", "aicad.help.trait_kinds:traits_text",
      "part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own",
      ("part traits: what a part is to the engineering checks (rail, carriage, foot, ...), for parts of your own "
       "(aicad help traits)")),
@@ -526,7 +526,7 @@ _CORE_TOPICS = (
      "stiffness_ok at any point: the loop, springs, joints, plates, sections, bands, the report, the first mode",
      ("a point's stiffness: structure.stiffness_ok: the loop, springs, the joint table, bands, break-evens, play and "
       "the accuracy evidence (the text of aicad help stiffness)")),
-    ("grow", "aicad.grow_help:grow_text",
+    ("grow", "aicad.help.grown_bodies:grow_text",
      "grown bodies: Grow's brief, the layout, forms, flat or flanged, each process's rules, grown_ok's reads",
      ("grown bodies: a part's body grown from its brief (space, keep, avoid, loads, supports), forms, flanged "
       "sections, the process's rules and grown_ok's reads (the text of aicad help grow)")),
@@ -538,11 +538,11 @@ _CORE_TOPICS = (
      "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart",
      ("simulation mode: a part's probes(), aicad sim's sweeps of a pose, load or size, the CSV and chart (the text "
       "of aicad help sim)")),
-    ("kits", "aicad.help_pages:kits_text",
+    ("kits", "aicad.help.pages:kits_text",
      "writing a kit: Kit(...) and its sections, project kits, the lint signature and helpers (docs/guide/kits.md)",
      ("writing a kit: the Kit(...) declaration and what each section adds, project, built-in and installed kits, the "
       "lint signature and the lint helpers (the text of aicad help kits; docs/guide/kits.md walks one through)")),
-    ("project", "aicad.help_pages:project_text",
+    ("project", "aicad.help.pages:project_text",
      "every project.toml key: its default and the lint or check that reads it",
      ("every key project.toml takes: its default and the lint or check that reads it (the text of aicad help "
       "project)")),
@@ -598,11 +598,11 @@ Helpers (aicad.kernel.lint_common): diag(level, code, part, message, source=None
   aicad.kernel.print_lints.thin_walls(shape, limit) -> (t, face_a, face_b, midpoint), ...;
   aicad.kernel.common.findings_lint(findings, code).
 
-A kit's help: help.toml in its package (format, prefix, imports, [[topic]] name, page, summary: aicad.kit_help)."""
+A kit's help: help.toml in its package (format, prefix, imports, [[topic]] name, page, summary: aicad.help.kit_files)."""
 
 
 class _Topics(Sequence):
-    """`TOPICS`: the core's topics, then every kit's (`aicad.kit_help.topics`, kit by kit), read when used (a kit
+    """`TOPICS`: the core's topics, then every kit's (`aicad.help.kit_files.topics`, kit by kit), read when used (a kit
     registered later has its page)."""
 
     def _all(self) -> tuple:
@@ -617,7 +617,7 @@ class _Topics(Sequence):
 
 
 def _kit_topics() -> tuple:
-    """Every kit's topics (`aicad.kit_help.topics`) but one taking a core topic's name: a built-in kit's raises
+    """Every kit's topics (`aicad.help.kit_files.topics`) but one taking a core topic's name: a built-in kit's raises
     `KitHelpError`, a project's kit's is left out and named (`REFUSED`)."""
     core = core_topic_names()
     kept = []
@@ -659,7 +659,7 @@ def topic_text(name: str) -> str:
 
 
 def _kit_groups() -> list:
-    """`(KitHelp, its topics)` for each kit with a topic in the index, in `aicad.kit_help.kits()` order."""
+    """`(KitHelp, its topics)` for each kit with a topic in the index, in `aicad.help.kit_files.kits()` order."""
     helps = kit_helps()  # first: reading them anew clears `REFUSED`, which `_kit_topics` adds to
     kept = _kit_topics()
     return [(h, topics) for h in helps if (topics := [t for t in kept if t.kit == h.module])]

@@ -14,7 +14,7 @@ among them (the mech kit's guides, screws, gears and drives, the cnc kit's T-slo
 core that needs a kit's role asks by capability (`CAPABILITIES`: "any trait declaring `rail-track`"), so a trait a
 kit adds with a capability is read as the catalogue's part of that role is.
 
-`aicad help traits` prints `aicad.traits_help.traits_text()`. Pure Python: never imports OCP or the kernel."""
+`aicad help traits` prints `aicad.help.trait_kinds.traits_text()`. Pure Python: never imports OCP or the kernel."""
 from dataclasses import dataclass, field
 
 from aicad import kit as registry
@@ -25,7 +25,7 @@ class Trait:
     """One trait: its `name` (lower case, words joined by `-`), what the checks do with a part that has it (`means`),
     what the part must provide as the checks read it (`provides`, "" for nothing) and the roles the core's checks read
     it by (`capabilities`, names of `CAPABILITIES`). The catalogue classes that declare it say so themselves
-    (`Part.traits`); `aicad help traits` lists them (`aicad.traits_help.declared_by`)."""
+    (`Part.traits`); `aicad help traits` lists them (`aicad.help.trait_kinds.declared_by`)."""
 
     name: str
     means: str

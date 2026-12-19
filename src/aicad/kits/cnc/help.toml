@@ -1,4 +1,4 @@
-# aicad kit help (aicad.kit_help): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
 format = 1
 prefix = "cnc"
 
@@ -21,7 +21,7 @@ summary = "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a
 resource = "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked (the text of aicad help tip)"
 
 [[topic]]
-name = "machine-tools"
+name = "machine_tools"
 page = "aicad.kits.cnc.help:machine_tools_text"
 summary = "a machine that moves a tool over work (a router, a mill, a plotter): what to check, the steps, recipes"
-resource = "a machine that moves a tool over work: its axes, travel, cut, tip, feet, homing and controller, with recipes (the text of aicad help machine-tools)"
+resource = "a machine that moves a tool over work: its axes, travel, cut, tip, feet, homing and controller, with recipes (the text of aicad help machine_tools)"

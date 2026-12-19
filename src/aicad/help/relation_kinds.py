@@ -1,5 +1,5 @@
 """`aicad help relations` (relations spec `2026-12-03-aicad-relations-design.md`, W1): the page, registered in
-`aicad.help_pages._CORE_TOPICS`. The kits' kinds are read from the registry (`aicad.kit.kits()`), so the core names
+`aicad.help.pages._CORE_TOPICS`. The kits' kinds are read from the registry (`aicad.kit.kits()`), so the core names
 none."""
 from textwrap import wrap
 

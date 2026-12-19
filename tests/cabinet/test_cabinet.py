@@ -74,10 +74,10 @@ def _checks(spec, **kw) -> dict:
 
 def test_the_kit_is_registered_with_its_topic_and_codes():
     kit = next(k for k in registry.kits() if k.name == "cabinet")
-    from aicad.kit_help import of
+    from aicad.help.kit_files import of
 
     assert kit.module == "aicad.kits.cabinet" and not kit.facets
-    assert [t.name for t in of(kit.module).topics] == ["cabinet"]  # its help file, beside it (aicad.kit_help)
+    assert [t.name for t in of(kit.module).topics] == ["cabinet"]  # its help file, beside it (aicad.help.kit_files)
     assert {c.code for c in kit.codes} >= {"cabinet-open", "cabinet-entry", "cabinet-vent"}
     assert all(not c.analysis_only for c in kit.codes)
     from aicad.diagnostics import allowable
@@ -183,7 +183,7 @@ def test_sealed_ok_takes_a_shell():
 
 def test_help_page_and_listing():
     """`aicad help cabinet` and its line in `aicad help`, with no edit to the help modules (the kit's help.toml)."""
-    from aicad.help_pages import help_index_text, topic_names, topic_text
+    from aicad.help.pages import help_index_text, topic_names, topic_text
 
     page = topic_text("cabinet")
     assert "cabinet.sealed_ok(shell)" in page and "EPDM sponge D-profile" in page

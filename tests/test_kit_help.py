@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from aicad import kit_help
-from aicad.kit_help import KitHelpError, parse
+from aicad.help import kit_files as kit_help
+from aicad.help.kit_files import KitHelpError, parse
 
 
 def _kit_modules() -> list:
@@ -49,7 +49,7 @@ def _exports():
 
 
 def test_every_kit_export_has_a_name_page_with_a_docstring():
-    from aicad.help_names import name_text, resolve
+    from aicad.help.names import name_text, resolve
 
     undocumented, unresolved = [], []
     for h, name in _exports():
@@ -85,8 +85,8 @@ def test_help_of_a_kit_name(name, header, capsys):
 def test_find_holds_every_kit_class_and_function():
     """Each kit class and function is a page `--find` searches: its own, or the one of the name that gives the same
     object first (`controller_ok` is aicad's own too; `fluid.xring` is `fluid.x_ring`)."""
-    from aicad.help_find import corpus, find
-    from aicad.help_names import exported, value_of
+    from aicad.help.find import corpus, find
+    from aicad.help.names import exported, value_of
 
     labels = {d.label for d in corpus()}
     covered = {id(value_of(e)) for e in exported(pure=True) if f"help {e.shown}" in labels}
@@ -100,7 +100,8 @@ def test_find_holds_every_kit_class_and_function():
 
 
 def test_the_core_lists_no_kit():
-    from aicad import help_pages, help_names
+    from aicad.help import pages as help_pages
+    from aicad.help import names as help_names
 
     assert not [name for name, page, *_ in help_pages._CORE_TOPICS if page.startswith("aicad.kits.")]
     assert not [m for _, m, _ in help_names.NAMESPACES if m.startswith("aicad.kits")]
@@ -110,7 +111,7 @@ def test_the_core_lists_no_kit():
 
 def test_kit_topics_follow_the_cores_grouped_by_kit():
     """Open core O6 (spec §4.8): `aicad help` lists the core's topics first, then each kit's under the kit."""
-    from aicad.help_pages import core_topic_names, help_index_text, topic_names, topic_text
+    from aicad.help.pages import core_topic_names, help_index_text, topic_names, topic_text
 
     names = topic_names()
     kit_names = [t.name for t in kit_help.topics()]
@@ -133,7 +134,7 @@ def test_kit_topics_follow_the_cores_grouped_by_kit():
 
 
 def test_the_thermal_topic_says_what_an_enclosure_models():
-    from aicad.help_pages import topic_text
+    from aicad.help.pages import topic_text
 
     page = " ".join(topic_text("thermal").split())
     assert "thermal.enclosure(inside, walls=, flow=, convection=, name=)" in page
@@ -144,8 +145,8 @@ def test_the_thermal_topic_says_what_an_enclosure_models():
 def test_a_kit_outside_aicad_ships_its_help_the_same_way(tmp_path, monkeypatch):
     """A project's kit: its module and help file on the path, registered; its names and topic need no core edit."""
     from aicad import kit as registry
-    from aicad.help_names import name_text
-    from aicad.help_pages import help_index_text, topic_text
+    from aicad.help.names import name_text
+    from aicad.help.pages import help_index_text, topic_text
 
     (tmp_path / "sonar_kit.py").write_text(
         '"""A sonar kit."""\n__all__ = ["Ping", "sonar_text"]\n\n\nclass Ping:\n    """One ping."""\n\n\n'
@@ -189,8 +190,8 @@ def test_a_projects_bad_help_is_left_out_and_named(tmp_path, monkeypatch):
     """A project's kit whose help file does not read, or takes a core topic or prefix or another kit's, is left out
     (named under `aicad help`); every other kit's help stays."""
     from aicad import kit as registry
-    from aicad.help_names import name_text
-    from aicad.help_pages import help_index_text, topic_names
+    from aicad.help.names import name_text
+    from aicad.help.pages import help_index_text, topic_names
 
     (tmp_path / "dup_kit.py").write_text('"""x"""\n__all__ = []\n', encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -231,6 +232,6 @@ def test_a_builtin_kits_bad_help_raises(monkeypatch):
     ("Swing", "mech.Swing  (from aicad.kits import mech)"),
 ])
 def test_a_bare_name_reads_the_core_first(name, header):
-    from aicad.help_names import name_text
+    from aicad.help.names import name_text
 
     assert name_text(name).splitlines()[0] == header

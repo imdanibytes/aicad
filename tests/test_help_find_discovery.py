@@ -13,9 +13,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.cli import main
-from aicad.help_find import LIMIT, find, find_text
-from aicad.help_names import name_text
-from aicad.help_pages import TOPICS, topic_text
+from aicad.help.find import LIMIT, find, find_text
+from aicad.help.names import name_text
+from aicad.help.pages import TOPICS, topic_text
 from aicad.skills import resource_text, skill_text
 
 REPO = Path(__file__).parents[1]
@@ -121,13 +121,13 @@ def test_a_topic_and_find_together_are_bad_usage(capsys):
 
 
 def test_the_help_index_says_find_exists():
-    from aicad.help_pages import help_index_text
+    from aicad.help.pages import help_index_text
 
     assert "aicad help --find WORD" in help_index_text()
 
 
 def test_finding_never_loads_the_kernel():
-    code = ("import sys; from aicad.help_find import find, find_text; find_text(find(['swing'])); "
+    code = ("import sys; from aicad.help.find import find, find_text; find_text(find(['swing'])); "
             "print('OCP' in sys.modules, any(m.startswith('aicad.kernel') for m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.split() == ["False", "False"]

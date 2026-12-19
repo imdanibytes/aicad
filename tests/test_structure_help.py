@@ -8,7 +8,7 @@ import pytest
 
 from aicad import build, skills
 from aicad.cli import main
-from aicad.help_pages import api_text, materials_text
+from aicad.help.pages import api_text, materials_text
 from aicad.profile import Profile
 from aicad.structure import structure_text
 from aicad.structure.help import STRUCTURE_EXAMPLE

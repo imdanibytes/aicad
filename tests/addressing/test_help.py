@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from aicad import Box, Holes, Part, build, hole, M3, mm, xyz
-from aicad.help_pages import ADDRESSING, SNIPPETS, addressing_text
+from aicad.help.pages import ADDRESSING, SNIPPETS, addressing_text
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume
 from aicad.profile import Profile

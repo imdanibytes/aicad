@@ -41,11 +41,11 @@ FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sw
 
 def kit_features() -> tuple:
     """`(name, class)` of each feature a kit exports, as a part file writes it (`sheet.Flange`, `mould.Rib`): the
-    kits' in their help's order (`aicad.kit_help.kits()`), each kit's in its `__all__`'s. Its note is the class's
+    kits' in their help's order (`aicad.help.kit_files.kits()`), each kit's in its `__all__`'s. Its note is the class's
     `REFERENCE`, if it has one."""
     from importlib import import_module
 
-    from aicad.kit_help import kits
+    from aicad.help.kit_files import kits
 
     out = []
     for h in kits():

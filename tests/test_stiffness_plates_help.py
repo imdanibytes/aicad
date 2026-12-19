@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad.help_pages import topic_text
+from aicad.help.pages import topic_text
 from aicad.skills import resource_text, skill_text
 from aicad.kits.cnc.help import PLATE_SAMPLE, SAMPLE, tip_text
 from aicad.structure.stiffness_help import FORM_PLATE, stiffness_text
@@ -164,7 +164,7 @@ def test_help_parts_gives_the_solved_j_and_the_brackets_stiffness():
 
 def test_the_skill_and_its_resources_carry_r3():
     """E7: the plate and first-mode limits are building-mechanisms' (stiffness_ok's), the dial and the validation
-    machine `aicad help machine-tools`' (tip_ok's)."""
+    machine `aicad help machine_tools`' (tip_ok's)."""
     from aicad.kits.cnc.help import machine_tools_text
 
     skill = _flat(skill_text("building-mechanisms"))

@@ -5,7 +5,7 @@ Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
 a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
 and `debug`). `find` (`words`: a string or a list) is `aicad help --find`,
 the search over every reference page, exported name, skill, guide and
-example (`aicad.help_find`), run in this process: it is pure. `run` (`task`,
+example (`aicad.help.find`), run in this process: it is pure. `run` (`task`,
 `target`, `root`, `level`, `only`, `skip`, `on`, `fail_fast`, `overrides`) is `aicad run --json`: a project's task
 (`aicad.tasks`) read in this process, each step a `build` (and an `export`) request to the worker under the task's
 timeout; no task lists them. `run` with `async_` (and `new`) is `aicad run --async`: the job started (`aicad.jobs`,
@@ -72,9 +72,9 @@ thread retries until the call is in flight or over. Logs go to stderr;
 stdout carries only the protocol.
 
 The reference resources are made from the help's topics, never listed here: `aicad://reference/<topic>` is the
-text of `aicad help <topic>` for every `aicad.help_pages.TOPICS` entry, the core's (each with the description
-`_CORE_TOPICS` gives it) and each kit's (from the help file the kit ships, `aicad.kit_help`, so the core names no
-kit), read through `aicad.help_pages.topic_text`; `aicad://reference` is the index of `aicad help` alone
+text of `aicad help <topic>` for every `aicad.help.pages.TOPICS` entry, the core's (each with the description
+`_CORE_TOPICS` gives it) and each kit's (from the help file the kit ships, `aicad.help.kit_files`, so the core names no
+kit), read through `aicad.help.pages.topic_text`; `aicad://reference` is the index of `aicad help` alone
 (`help_index_text`); all are `text/plain` (tests/test_help_discovery.py checks one per topic). The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
@@ -134,7 +134,7 @@ from aicad.settings import ProfileError
 from aicad.tasks import (NoTargetError, UnknownTaskError, header, listing, listing_lines, plan, read_tasks, step_exit,
                          step_target, with_flags)
 from aicad.prompts import design_prompt, review_structure_prompt
-from aicad.help_pages import help_index_text, load_project_kits, topic_resources, topic_text
+from aicad.help.pages import help_index_text, load_project_kits, topic_resources, topic_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
 from aicad.replies import (animation_file, animation_text, build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
@@ -930,7 +930,7 @@ class AicadTools:
         F:N` lines of aicad://skills/S and aicad://skills/S/resources/F, a path a file of the aicad repository. At
         most 15 hits, 3 from a source, then the rest counted by source; none says so and lists the topics.
         Structured: `{"words", "all_words", "hits": [{"source", "line", "text", "line_text"}], "total", "more"}`."""
-        from aicad.help_find import find, find_text
+        from aicad.help.find import find, find_text
 
         items = [w for chunk in ([words] if isinstance(words, str) else words) for w in str(chunk).split()]
         if not items:
@@ -1301,7 +1301,7 @@ MATERIALS_URI = "aicad://reference/materials"  # aicad help materials (D1)
 TRAITS_URI = "aicad://reference/traits"  # aicad help traits (part traits)
 CATALOG_URI = "aicad://reference/catalog"  # aicad help catalog: the parts catalog (aicad.library)
 def _topic_page(name: str):
-    """An `aicad help` topic (`aicad.help_pages.TOPICS`) as a resource's function: read on first use."""
+    """An `aicad help` topic (`aicad.help.pages.TOPICS`) as a resource's function: read on first use."""
     def page() -> str:
         return topic_text(name)
 
@@ -1436,7 +1436,7 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                         annotations=WRITES if name in WRITING_TOOLS else READ_ONLY)
     if os.environ.get("AICAD_MCP_DEBUG"):
         server.add_tool(tools.debug_info, name="aicad_debug", annotations=READ_ONLY)
-    for name, description in topic_resources():  # every topic, the core's and each kit's (`aicad.help_pages`)
+    for name, description in topic_resources():  # every topic, the core's and each kit's (`aicad.help.pages`)
         server.resource(f"{REFERENCE_URI}/{name}", name=name, mime_type="text/plain",
                         description=description)(_topic_page(name))
     server.resource(REFERENCE_URI, name="reference", mime_type="text/plain",

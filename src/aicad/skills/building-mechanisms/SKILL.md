@@ -1,6 +1,6 @@
 ---
 name: building-mechanisms
-description: Use when a design moves (a carriage on rods or a rail, a lead or ball screw, a motor driving a shaft, a stage, a slide, a belt drive (GT2 pulleys, a belt clamped at a carriage, a tensioner), a linkage (a folding chair, a lamp's arms, a four-bar), a wheel that turns without end (a fan, an impeller, a disc), gears, springs that balance a load, a servo lift) or takes bought-in motion parts (a stepper, a DC motor, a servo, a coupler, LM8UU bearings, rods, a flange nut, a ball screw and its BK/BF supports, MGN rails, 608s, pulleys, idlers, a drag chain, its cables): place the bought-in parts from the mech kit (aicad.kits.mech), prove every motion over its range with turns_ok, declare a belt with mech.Belt and prove it with belt_ok, size each motor with drives_ok, balance and spring it with balance_ok and springs_ok, check its stiffness with stiffness_ok, route the cables with Cable and cables_ok, and every screw's reach. A machine that moves a tool (a router, a plotter): aicad help machine-tools too.
+description: Use when a design moves (a carriage on rods or a rail, a lead or ball screw, a motor driving a shaft, a stage, a slide, a belt drive (GT2 pulleys, a belt clamped at a carriage, a tensioner), a linkage (a folding chair, a lamp's arms, a four-bar), a wheel that turns without end (a fan, an impeller, a disc), gears, springs that balance a load, a servo lift) or takes bought-in motion parts (a stepper, a DC motor, a servo, a coupler, LM8UU bearings, rods, a flange nut, a ball screw and its BK/BF supports, MGN rails, 608s, pulleys, idlers, a drag chain, its cables): place the bought-in parts from the mech kit (aicad.kits.mech), prove every motion over its range with turns_ok, declare a belt with mech.Belt and prove it with belt_ok, size each motor with drives_ok, balance and spring it with balance_ok and springs_ok, check its stiffness with stiffness_ok, route the cables with Cable and cables_ok, and every screw's reach. A machine that moves a tool (a router, a plotter): aicad help machine_tools too.
 ---
 
 # Building mechanisms
@@ -117,4 +117,4 @@ More in `resources/sounds-like.md`.
 - `aicad help cables`: a cable run: Cable, junctions before the chain, clamps, cables_ok's rules, the cut list and
   the harness (aicad export --format cables); `aicad help clips`: catalogue clips, their mounts, bundles, spans and
   proposals.
-- `aicad help machine-tools`: a machine that moves a tool (a router, a plotter): its travel and area, the cut, the tip.
+- `aicad help machine_tools`: a machine that moves a tool (a router, a plotter): its travel and area, the cut, the tip.

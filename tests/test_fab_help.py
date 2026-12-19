@@ -3,8 +3,8 @@ refusal names its fix; the skills name buy and the pack, not a docstring BOM; th
 import anyio
 
 from aicad.cli import main
-from aicad.fab_help import FAB_EXAMPLE, fab_text
-from aicad.help_pages import api_text
+from aicad.help.fab import FAB_EXAMPLE, fab_text
+from aicad.help.pages import api_text
 
 
 def test_help_fab_covers_the_pack():

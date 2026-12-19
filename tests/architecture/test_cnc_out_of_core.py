@@ -8,7 +8,7 @@
 
 Each count is the one recorded here, exactly: one that rises fails (move the code into the kit, or make it generic);
 one that falls fails too, so the ratchet is lowered with it. `ALLOWED` and `ROUTER` say why each one stays.
-Pure Python but for the help pages, which are read through `aicad.help_pages`."""
+Pure Python but for the help pages, which are read through `aicad.help.pages`."""
 import io
 import re
 import tokenize
@@ -32,19 +32,19 @@ ALLOWED = {
     "aicad.electrics.wiring_ok": (1, "a board pin's firmware name (FluidNC's) in a refusal"),
     "aicad.electrics.elec_help": (15, "the electrics page's sources (grbl's wiring guide and pull-off) and trips_ok's homing=cnc.GRBL"),
     "aicad.electrics.wiring_help": (11, "the wiring page's outputs: FluidNC's pins, a spindle's terminals"),
-    "aicad.fab_help": (10, "the fab pack's listing of the kit's controller/ files"),
+    "aicad.help.fab": (10, "the fab pack's listing of the kit's controller/ files"),
     "aicad.fab.cam": (1, "a machined part's setup: +Z its spindle side"),
     # the seams and the pages that point into the kit
     "aicad.mcp_server": (7, "the server's instructions pointing to the kit's resources"),
-    "aicad.help_pages": (1, "the wiring resource's description (FluidNC's pins), moved from the server in O6"),
+    "aicad.help.pages": (1, "the wiring resource's description (FluidNC's pins), moved from the server in O6"),
     "aicad.parts.help": (10, "the cables page's worked bundle: a spindle's cable beside a motor's"),
     "aicad.kits.mech.trips": (4, "the homing and pull-off refusals' examples (homing=cnc.GRBL, grbl's $27)"),
     "aicad.kits.mech.checks": (1, "turns(allow=)'s refusal names the kit's EndMill as a part with a tip port"),
     "aicad.kits.mech.kernel.tip_calibrate": (8, "tip_ok(measured=)'s calibration, still in the mech kit's kernel: its refusals name tip_ok"),
     "aicad.kits.weld.weld_frame": (1, "a bicycle crank's spindle (the bottom bracket's), not a machine tool's"),
     # tip_ok named where the core's stiffness and frame words point to it (the frame's bands, a bracket's stiffness)
-    "aicad.cli_help": (4, "--only/--skip's help: tip_ok its example of a declaring function"),
-    "aicad.layout_help": (2, "the same --only example"),
+    "aicad.help.commands": (4, "--only/--skip's help: tip_ok its example of a declaring function"),
+    "aicad.help.layouts": (2, "the same --only example"),
     "aicad.kernel.connections": (1, "a bracket's stiffness is tip_ok's, its strength unrated"),
     "aicad.structure.help": (2, "the structure page's plates and ill-conditioned frames, named for tip_ok"),
     "aicad.structure.joints": (1, "a face-to-face joint's slip, read by the stiffness check (named tip_ok)"),
@@ -106,7 +106,7 @@ def test_the_core_holds_no_cnc_code_but_its_recorded_exceptions():
 
 
 def test_the_core_help_topics_do_not_teach_through_the_router():
-    from aicad.help_pages import TOPICS, topic_text
+    from aicad.help.pages import TOPICS, topic_text
 
     core = [name for name, page, _ in TOPICS if not page.startswith(KIT + ".")]
     assert "stiffness" in core and "machines" in core and "tip" not in core and "cutting" not in core

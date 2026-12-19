@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from aicad.cli import main
-from aicad.help_pages import TOPICS, api_text
+from aicad.help.pages import TOPICS, api_text
 
 
 def _help(capsys, *args) -> tuple[int, str, str]:
@@ -119,7 +119,7 @@ def test_help_api_says_names_have_pages():
 
 
 def test_names_pages_never_load_the_kernel():
-    code = ("import sys; from aicad.help_names import name_text; "
+    code = ("import sys; from aicad.help.names import name_text; "
             "[name_text(n) for n in ('mech.Swing', 'BallBearingSpec', 'Source', 'reach', 'mech.NEMA17', 'mech')]; "
             "print('OCP' in sys.modules, any(m.startswith('aicad.kernel') for m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
@@ -128,7 +128,7 @@ def test_names_pages_never_load_the_kernel():
 
 @pytest.mark.parametrize("name", ["features", "api", "project"])
 def test_topics_still_print_their_pages(name, capsys):
-    from aicad.help_pages import topic_text
+    from aicad.help.pages import topic_text
 
     code, out, _ = _help(capsys, name)
     assert code == 0 and out == topic_text(name) + "\n"
@@ -154,12 +154,12 @@ def test_every_name_the_help_offers_as_an_example_resolves():
     import re
     from pathlib import Path
 
-    from aicad.help_names import name_text
-    from aicad.help_pages import api_text, help_index_text
+    from aicad.help.names import name_text
+    from aicad.help.pages import api_text, help_index_text
 
     src = Path(__file__).resolve().parents[1] / "src" / "aicad"
     texts = [api_text(), help_index_text(), (src / "cli.py").read_text(encoding="utf-8"),
-             (src / "help_names.py").read_text(encoding="utf-8")]
+             (src / "help" / "names.py").read_text(encoding="utf-8")]
     named = {n for t in texts for n in re.findall(r"aicad help ([A-Za-z_][\w]*\.[\w.]*\w)", t)}
     named |= {"mech.NEMA17", "mech.NEMA17.torque"}
     assert "mech.NEMA17" in named and not any(n.startswith("parts.") for n in named), named

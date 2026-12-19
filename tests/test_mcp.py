@@ -519,11 +519,11 @@ def test_the_tools_and_their_annotations(monkeypatch):
     server = create_server(AicadTools(WorkerClient()))
     listed = {t.name: t for t in anyio.run(server.list_tools)}
     assert set(listed) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog",
-                           "compare", "find", "drawing", "run", "jobs"}  # compare: M2d Task 7; find: aicad help
+                           "compare", "find", "drawing", "run", "jobs", "feedback"}  # compare: M2d Task 7; find: aicad help
     # --find (quick fix 3); run: build tasks (an export task writes, async_ starts a job); jobs: cancel stops one
     for name, tool in listed.items():
         assert tool.annotations.read_only_hint is (name not in ("render", "export", "drawing", "compare", "run",
-                                                                "jobs")), name
+                                                                "jobs", "feedback")), name
         assert len(tool.description) > 80, name  # written for an AI: what it returns, when to use it
     for name in ("build", "inspect", "measure", "query", "render", "export", "drawing"):
         assert {"file", "overrides", "root", "debug"} <= set(listed[name].input_schema["properties"]), name

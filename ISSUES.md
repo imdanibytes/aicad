@@ -79,8 +79,13 @@ Add `good first issue` when the fix is small and the issue says where it goes.
 
 ## For AI agents
 
-- Open issues with `gh issue create --title ... --body-file ... --label <kind> --label <area>`, the body in the
-  format above. One `gh` call per issue.
+- Working in someone's project with aicad installed, draft the issue with `aicad feedback draft --kind <kind>
+  --title ... --area <area> --body-file <file>` (or the MCP server's `feedback` tool), the body in the format above.
+  The draft is scrubbed of paths, user and machine names, emails, addresses and keys, and saved in the project; tell
+  the person its id. Only they send it: `aicad feedback send ID` shows it and opens GitHub's new-issue page filled in,
+  for them to read and submit.
+- Working on aicad itself, with your own access, open issues with `gh issue create --title ... --body-file ...
+  --label <kind> --label <area>`, the body in the format above. One `gh` call per issue.
 - When a build or a task hits a gap that isn't yours to fix, open an issue for it and carry on; say in your report
   which issues you opened.
 - Name what you measured and how. Don't guess at causes you didn't check: write "not yet profiled" rather than a

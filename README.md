@@ -182,7 +182,7 @@ The design and its history are in [docs/superpowers/](docs/superpowers/): the ma
 
 ## Contributing
 
-Bugs, gaps and slow paths are issues in the format of [ISSUES.md](ISSUES.md); code and docs follow [CONTRIBUTING.md](CONTRIBUTING.md).
+Bugs, gaps and slow paths are issues in the format of [ISSUES.md](ISSUES.md); code and docs follow [CONTRIBUTING.md](CONTRIBUTING.md). From any project, `aicad feedback draft` writes one up with paths, names, emails and keys scrubbed out, so an agent can draft it for you, and `aicad feedback send ID` opens it on GitHub for you to read and submit (`AICAD_FEEDBACK=off` turns it off).
 
 ## License
 

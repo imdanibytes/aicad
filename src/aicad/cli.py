@@ -214,7 +214,7 @@ from aicad.actions import ACTION_CACHE, ACTIONS, run, run_level, runs_checks, va
 from aicad.levels import NAMES as LEVEL_NAMES
 from aicad.cli_help import (BRIEF_HELP, CHECKS_HELP, DEPTH_HELP, FAIL_FAST_HELP, KINDS_HELP, LEVEL_HELP, NO_SKILLS_HELP,
                              NO_SKILLS_NOOP_HELP, ONLY_HELP, ON_HELP, READ_LEVEL_HELP, SKIP_HELP, TEST_ONLY_HELP)
-from aicad import check_index
+from aicad import check_index, cli_feedback
 from aicad.client import WorkerError
 from aicad.diagnostics import format_result
 from aicad.process import EXPORT_FORMATS, export_hooks
@@ -233,8 +233,7 @@ from aicad.cli_run import HELP as RUN_HELP
 from aicad.cli_run import add_arguments as add_run_arguments
 from aicad.cli_run import joined as _prefixes
 from aicad.cli_run import print_json as _print_json
-from aicad.cli_run import project_cache as _cache
-from aicad.cli_run import run_tasks, show_build
+from aicad.cli_run import project_cache as _cache, run_tasks, show_build
 from aicad.cli_jobs import HELP as JOBS_HELP
 from aicad.cli_jobs import add_arguments as add_jobs_arguments
 from aicad.cli_jobs import cmd_jobs
@@ -1412,6 +1411,7 @@ def parser() -> argparse.ArgumentParser:
                         "cold) and remove the finished jobs; the solve store, shared by every project, is kept")
 
     add_jobs_arguments(add("jobs", cmd_jobs, JOBS_HELP, [output]))
+    cli_feedback.add_arguments(add("feedback", cli_feedback.cmd_feedback, cli_feedback.HELP, [output]))
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")

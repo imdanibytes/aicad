@@ -1,7 +1,7 @@
 # Which joint, where
 
 From the construction-conventions research (§1 boxes, §2 carcasses, §3
-frames) and the woodwork-casework guide (M2c), which these rules replace.
+frames) and the woodwork-casework design guide (docs/sources/design-guides/woodwork-casework.md), which these rules replace.
 
 ## Box and drawer corners, by tools and skill
 

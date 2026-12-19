@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-from aicad import guides
 from aicad.cli import main
 
 REPO = Path(__file__).parent.parent
@@ -34,20 +33,16 @@ def _cli(*argv) -> tuple[int, str]:
 
 @pytest.fixture(scope="module")
 def replies(tmp_path_factory) -> dict:
-    """Each existing project's `aicad test --json` reply, built once, with the
-    package's own guides only; `None` for a project that does not exist."""
+    """Each existing project's `aicad test --json` reply, built once; `None` for a project that does not exist."""
     tmp = tmp_path_factory.mktemp("m2_practice")
     out = {}
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv(guides.ENV, str(guides.PACKAGE_DIR))
-        mp.setenv(guides.ENV_ONLY, "1")
-        for slug in SLUGS:
-            if not (PRACTICE / slug / "project.toml").is_file():
-                out[slug] = None
-                continue
-            root = Path(shutil.copytree(PRACTICE / slug, tmp / slug, ignore=IGNORE))
-            code, text = _cli("test", root, "--json")
-            out[slug] = (code, json.loads(text))
+    for slug in SLUGS:
+        if not (PRACTICE / slug / "project.toml").is_file():
+            out[slug] = None
+            continue
+        root = Path(shutil.copytree(PRACTICE / slug, tmp / slug, ignore=IGNORE))
+        code, text = _cli("test", root, "--json")
+        out[slug] = (code, json.loads(text))
     return out
 
 
@@ -100,14 +95,13 @@ def test_the_main_part_has_checks_and_all_pass(replies, slug):
 # --- the assemblies -------------------------------------------------------------------------------
 
 
-def test_the_bookshelf_is_an_assembly_of_its_pieces_with_the_woodwork_guide(replies):
+def test_the_bookshelf_is_an_assembly_of_its_pieces(replies):
     """4 posts or 2 sides, 4 shelves and a back: at least 7 child parts."""
     result = _main(replies, "bookshelf")
     tree = result["tree"]
     assert tree["kind"] == "assembly", tree["kind"]
     parts = [c for c in tree["children"] if c["kind"] == "part"]
     assert len(parts) >= 7, [c["path"] for c in tree["children"]]
-    assert "aicad://guides/woodwork-casework" in result["guides"], result["guides"]
 
 
 def test_the_picture_frame_is_an_assembly_of_four_rails(replies):
@@ -117,7 +111,6 @@ def test_the_picture_frame_is_an_assembly_of_four_rails(replies):
     assert all(c["kind"] == "part" for c in tree["children"]), [c["path"] for c in tree["children"]]
 
 
-def test_the_enclosure_is_an_assembly_matching_the_fdm_guide(replies):
+def test_the_enclosure_is_an_assembly(replies):
     result = _main(replies, "enclosure")
     assert result["tree"]["kind"] == "assembly", result["tree"]["kind"]
-    assert result["guides"] == ["aicad://guides/fdm-enclosures"], result["guides"]

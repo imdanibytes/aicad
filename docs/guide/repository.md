@@ -24,7 +24,6 @@ src/aicad/
   drawing/       shop drawings: views, dimensions, tolerances, the sheet writers
   fab/           the fab pack's records and rows; grow/: grown bodies; sim/: simulation mode
   skills/        the skills (SKILL.md, aicad.toml, resources, an example each) and their loader
-  guides/        the M2c design guides, deprecated
   _build.py      aicad.build(): record, evaluate, lint, check, run the card rules
   project.py     loading part files, overrides
   profile.py     project.toml's core sections; settings.py: the contract of a kit's section

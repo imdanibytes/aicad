@@ -1,11 +1,10 @@
-"""Directory discovery shared by the design guides (`aicad.guides`, M2c)
-and the skills (`aicad.skills`, M2d): where a library's files come from.
+"""Directory discovery for the skills (`aicad.skills`): where a library's files come from.
 
 A library has a base list (the package's own directory, which tests
-replace), an entry-point group (`aicad.guides`, `aicad.skills`), a list of
+replace), an entry-point group (`aicad.skills`), a list of
 directories `register_dir` added in this process, and an environment
-variable (`AICAD_GUIDE_DIRS`, `AICAD_SKILL_DIRS`) with its `_ONLY` switch.
-The order and the faults are the M2c guides' (`aicad.guides`' docstring):
+variable (`AICAD_SKILL_DIRS`) with its `_ONLY` switch.
+The order and the faults are `aicad.skills`' docstring's:
 entry points are found with `importlib.metadata` and the import system's
 finders, so no add-on code runs.
 

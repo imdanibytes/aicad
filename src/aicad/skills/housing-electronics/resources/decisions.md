@@ -1,7 +1,7 @@
 # Housing electronics: decision rules
 
 From the construction-conventions research (§6 enclosures, §7 printed parts)
-and the M2c fdm-enclosures guide (the board enclosure, standoffs, connector
+and the fdm-enclosures design guide (docs/sources/design-guides/fdm-enclosures.md: the board enclosure, standoffs, connector
 reach, vents and the screwed lid), which these rules replace. In the M2
 practice runs the commonest miss was a socket recessed behind the wall so
 the plug could not seat.

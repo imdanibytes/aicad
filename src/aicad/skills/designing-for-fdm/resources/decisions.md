@@ -1,7 +1,8 @@
 # Designing for FDM: decision rules
 
 From the construction-conventions research (cross-cutting finding 1, §7
-functional printed parts) and the M2c fdm-enclosures guide (its structure,
+functional printed parts) and the fdm-enclosures design guide
+(docs/sources/design-guides/fdm-enclosures.md: its structure,
 rules of thumb, "In aicad" notes and its desk holder), which these rules
 replace. The enclosure itself is `housing-electronics`; holes sized from a
 screw, an insert or a bearing are `fitting-parts`.

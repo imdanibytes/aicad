@@ -60,7 +60,6 @@
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
-    aicad guide   [NAME]                      deprecated (removed in M3): the design guides
     aicad cache   [--gc | --clear] [--root DIR]
                                               the build cache, the facet store and the solve store:
                                               entries, size and cap; --gc collects them now, --clear
@@ -156,9 +155,7 @@ comes the cards block (`replies.cards_lines`, M2e): `cards: <name>, ...
 conventions as Check items (`"cards"` in the JSON). `--no-skills` (on
 `build` and `test`, L1) leaves both blocks out of the text (the cards
 block too since D1); the JSON keeps `"skills"` and `"cards"`, and `test`'s
-text never has the blocks. The M2c
-`guides:` line is no longer printed (`"guides"` stays in the JSON,
-deprecated), and `aicad guide` notes its deprecation on stderr.
+text never has the blocks.
 
 `aicad compare` builds each option (a positional FILE, named
 after its stem, or `--option "NAME FILE [-o K=V ...]"`) one after another
@@ -188,12 +185,12 @@ Exit codes: 0 ok; 3 for a partial `build` or `test` (`--only`, `--skip`)
 whose checks that ran passed: not a pass of the design; 1 when the build
 has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
-<message>`), or the build hit its time limit, or `aicad guide` or `aicad
-skill` meets a guide or skill that does not load, or `aicad card NAME` a
+<message>`), or the build hit its time limit, or `aicad
+skill` meets a skill that does not load, or `aicad card NAME` a
 card module that does not import or a card that cannot be described (the
 index lists a broken card module and still exits 0); 2 for a usage error
 (argparse's own, a bad `--timeout` or `AICAD_TIMEOUT`, a missing `mcp`
-extra, `aicad guide` of a name no guide has, `aicad skill` of a skill,
+extra, `aicad skill` of a skill,
 resource or example that does not exist, or `aicad card` of a name no card
 has: `unknown-card`, naming the close matches). A build that crashes natively (a signal) prints a
 `kernel-crash` error, as the MCP server reports its worker's crash, and
@@ -793,33 +790,6 @@ def cmd_help(args) -> int:
     return 0
 
 
-GUIDE_DEPRECATED = "aicad guide is deprecated: use aicad skill (guides are removed in M3)"
-
-
-def cmd_guide(args) -> int:
-    """Reads the guides as a build's pointers do (a broken guide elsewhere is
-    skipped; the index lists it as `skipped:`). An unknown name is bad usage
-    (2); a named guide that does not load is 1. An `AICAD_GUIDE_DIRS` entry
-    that is not a directory is a note on stderr. Deprecated (M2d, spec
-    §3.7): it says so on stderr only, so its output still equals the
-    `aicad://guides*` resources."""
-    from aicad.guides import GuideError, UnknownGuideError, env_notes, guide_text, index_text
-
-    print(GUIDE_DEPRECATED, file=sys.stderr)
-    for note in env_notes():
-        print(f"aicad guide: note: {note}", file=sys.stderr)
-    try:
-        text = guide_text(args.name) if args.name else index_text()
-    except UnknownGuideError as err:
-        print(f"aicad guide: {err}", file=sys.stderr)
-        return 2
-    except GuideError as err:
-        print(f"aicad guide: {err}", file=sys.stderr)
-        return 1
-    print(text)
-    return 0
-
-
 def cmd_skill(args) -> int:
     """The skills (M2d): the index; a skill's `SKILL.md`; one of its
     resources (`aicad skill NAME resources/decisions.md`, or just the file
@@ -1394,10 +1364,6 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("name", nargs="?", help="a skill's name (aicad skill lists them)")
     cmd.add_argument("file", nargs="?", help="one of its resources, e.g. resources/decisions.md")
     cmd.add_argument("--example", action="store_true", help="print its example project, a file at a time")
-
-    cmd = add("guide", cmd_guide, "deprecated (removed in M3; use aicad skill): the design guides' index, or the "
-              "guide NAME", [])
-    cmd.add_argument("name", nargs="?", help="a guide's name (aicad guide lists them)")
 
     cmd = add("cache", cmd_cache, "the project's build cache (<root>/.aicad/cache) and the solve store: entries, "
               "size and cap ([cache] max_size in project.toml, or $AICAD_CACHE_MAX, which wins when set; default 2GB); "

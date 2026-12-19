@@ -192,7 +192,7 @@ def test_several_paths_inspect_from_one_build(scene, capsys):
 
 @pytest.mark.parametrize("argv", [["inspect", "parts/scene.py:Bookshelf", "origin"],
                                   ["measure", "parts/scene.py:Bookshelf", "bookshelf.volume"],
-                                  ["catalog", "608"], ["help"], ["skill"], ["guide"], ["card"]])
+                                  ["catalog", "608"], ["help"], ["skill"], ["card"]])
 def test_every_command_takes_no_skills(scene, capsys, argv):
     """The SCARA added --no-skills to inspect seven times in one loop ("unrecognized arguments: --no-skills"): every
     command takes it, a no-op where it prints no skills."""

@@ -554,10 +554,10 @@ def test_a_port_on_several_dado_floors_does_not_fire(count):
 
 
 def test_the_woodwork_guides_bookcase_does_not_fire(tmp_path):
-    from aicad import build_file, guides
-    from aicad.guides import project_blocks
+    from aicad import build_file
+    from tests.code_blocks import project_blocks
 
-    path = guides.PACKAGE_DIR / "woodwork-casework.md"
+    path = Path(__file__).resolve().parents[2] / "docs" / "sources" / "design-guides" / "woodwork-casework.md"
     [(block, project)] = [(b, p) for b, p in project_blocks(path.read_text(), path=path) if "class Bookcase" in b.code]
     (tmp_path / "parts").mkdir()
     (tmp_path / "project.toml").write_text(project)

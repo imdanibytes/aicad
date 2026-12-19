@@ -35,11 +35,11 @@ distributions (each naming a package whose directory holds skill folders,
 found without importing it), `register_dir(path)` (this process only), and
 each directory in `AICAD_SKILL_DIRS` (`os.pathsep`-separated; with
 `AICAD_SKILL_DIRS_ONLY=1` the only ones). The directory code is
-`aicad._dirs`, shared with the M2c guides. In a directory, every folder
+`aicad._dirs`. In a directory, every folder
 whose name does not start with `_` or `.` is a skill (a folder without a
 `SKILL.md` is a fault); files are ignored.
 
-**Tolerant readers, one strict check** (as `aicad.guides`): every skill a
+**Tolerant readers, one strict check**: every skill a
 build points to is served by `skill(name)`. The readers
 (`load_skills()`, `skill`, `index_text`, `skill_text`, `resource_text`,
 `example_text`, `matching`, `pointers`) skip a skill that does not load and

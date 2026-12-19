@@ -55,12 +55,12 @@ def test_each_printed_piece_lies_on_its_bed_face(built, tmp_path):
         assert min(p[2] for p in stl_points(tmp_path / "print" / f"{name}.stl")) == pytest.approx(0, abs=1e-5)
 
 
-# --- every hole call the docs show builds (M6a Task 9): the README and its guides, the fdm-enclosures guide and the
+# --- every hole call the docs show builds: the README and its guides, the design guides in docs/sources and the
 # skills ----------------------------------------------------------------------------------------------------------
 
 REPO = EXAMPLE.parents[1]
 DOCS = [REPO / "README.md", *sorted((REPO / "docs" / "guide").glob("*.md")),
-        REPO / "src" / "aicad" / "guides" / "fdm-enclosures.md",
+        REPO / "docs" / "sources" / "design-guides" / "fdm-enclosures.md",
         *sorted((REPO / "src" / "aicad" / "skills").rglob("*.md"))]
 PLACEHOLDERS = ("...", "=)", "=,", "self.", "screw", "shaft", "bearing", "depth")  # a signature or a call inside a part
 

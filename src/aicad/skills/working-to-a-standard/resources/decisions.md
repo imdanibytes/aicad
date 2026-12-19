@@ -1,8 +1,8 @@
 # Working to a standard: decision rules
 
 From the construction-conventions research (§9 machined flanges, its "never
-invent dimensions" rule; cross-cutting finding 4), the M2c fdm-enclosures
-guide's "working to a standard" rule, which this replaces, and the M2
+invent dimensions" rule; cross-cutting finding 4), the fdm-enclosures
+design guide's "working to a standard" rule (docs/sources/design-guides/), which this replaces, and the M2
 practice re-run, where a Gridfinity bin with square corners and a flange
 with a straight hub labelled a weld neck both built and neither fitted.
 

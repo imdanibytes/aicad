@@ -2,7 +2,8 @@
 
 From the construction-conventions research (§9 machined flanges, §10
 bearing housings, §11 general CNC design for manufacture, cross-cutting
-finding 4) and the M2c woodwork-casework guide's note on CNC in wood, which
+finding 4) and the woodwork-casework design guide's note on CNC in wood
+(docs/sources/design-guides/), which
 this replaces. Bearing seats and screw clearances are `fitting-parts`; a
 flange's or a motor face's sizes are `working-to-a-standard`.
 

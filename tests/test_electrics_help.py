@@ -13,7 +13,7 @@ import pytest
 from aicad import A, Assembly, Box, Datum, Part, Power, V, W, build, mm, s
 from aicad.cli import main
 from aicad.errors import AicadError
-from aicad.guides import code_blocks
+from tests.code_blocks import code_blocks
 from aicad.help.find import find
 from aicad.help.pages import TOPICS, help_index_text, topic_text
 from aicad.kits import mech

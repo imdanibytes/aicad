@@ -363,9 +363,7 @@ def stopping() -> frozenset:
 # stayed, see `aicad.project.Overrides.keep`) and `override-overwritten` (the
 # part's own build() replaced an override; `Overrides.overwritten`); and the
 # warning `deprecated` (an old spelling that still builds, spec §3.7): act on
-# it, since M3 removes the spelling; and the warning `bad-guide` (a design
-# guide file or directory that could not be read, which the build skipped:
-# `aicad.guides`, M2c); and `bad-skill` (a skill folder or directory that
+# it, since M3 removes the spelling; and `bad-skill` (a skill folder or directory that
 # could not be read, which the build skipped: `aicad.skills`, M2d); and the
 # info `card-available` (a part file names a spec card's keyword and the build
 # follows no spec of that card: `aicad._build`, M2e); and the info
@@ -408,7 +406,7 @@ INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-f
 # (`aicad.drawing.lint`): the warning `drawing-tolerance`, a declared dimension whose measured value lies outside the
 # limits it is drawn with (spec §11); reported with the drawing and in GAPS.md, never by a build, never allowed.
 # the info `undimensioned-body`, a body joined from several solids whose steps no `Dim` gives.
-ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
+ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated",
                       "bad-skill", "card-available", "gears-available", "holes-available",
                       "threads-available", "undimensioned-feature", "undimensioned-body",
                       "drawing-tolerance", "drilled-in-assembly"}) | INFO_NOTES

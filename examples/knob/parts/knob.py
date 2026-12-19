@@ -13,7 +13,7 @@ the round. The bore is a D (`Sketch.d_shape`) cut up into the bottom,
 sized with `fit(self.shaft, "press")` from the project's `[fits]`, and a
 groove across the top marks the pointer. Printed as modelled, bottom on the
 bed, with a 0.5mm chamfer round it; it follows the `designing-for-fdm` skill
-(once the fdm-enclosures guide). Printed face down instead (`[fdm]
+(`aicad skill designing-for-fdm`). Printed face down instead (`[fdm]
 print_direction = [0, 0, -1]`), the bore would need no bridge, but the
 pointer groove would then be one."""
 from aicad import Chamfer, Datum, Extrude, Length, Part, Revolve, Sketch, check, fit, min_wall, mm, polar

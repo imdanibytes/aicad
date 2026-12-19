@@ -611,13 +611,13 @@ def test_the_package_digest_skips_caches_and_dotfiles_inside_it(tmp_path):
     assert _package_sources(tmp_path) == before == [("part.py", b"x = 1\n"), ("skills/x/example/part.py", b"y = 2\n")]
 
 
-def test_the_package_digest_leaves_out_skills_guides_help_text_and_front_ends(tmp_path):
+def test_the_package_digest_leaves_out_skills_help_text_and_front_ends(tmp_path):
     """`UNKEYED` is left out, except a skill's example (a project a build
     runs); every other file is keyed, a new module included."""
     from aicad.cache import UNKEYED, _package_sources
 
     left_out = ["skills/__init__.py", "skills/x/SKILL.md", "skills/x/aicad.toml", "skills/x/resources/numbers.md",
-                "guides/__init__.py", "guides/g.md", "_dirs.py", "help/pages.py", "help/layouts.py", "reference.py",
+                "_dirs.py", "help/pages.py", "help/layouts.py", "reference.py",
                 "prompts.py", "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py",
                 "structure/help.py", "help/rendering.py", "help/fab.py", "drawing/help.py", "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py",
                 "store_gc.py"]
@@ -669,11 +669,11 @@ def _rebuilt_after_editing(package: Path, files: list[str]):
 BASE_PARTS = ["base", "base.board", "base.cap"]
 
 
-def test_editing_a_skill_a_guide_or_a_help_page_keeps_the_cache_warm(package):
+def test_editing_a_skill_or_a_help_page_keeps_the_cache_warm(package):
     """No key changes: every part hits and the verdicts do too (no entry is
     added)."""
     edited = ["skills/designing-an-object/SKILL.md", "skills/fitting-parts/resources/numbers.md",
-              "skills/fitting-parts/aicad.toml", "skills/__init__.py", "guides/fdm-enclosures.md", "help/pages.py",
+              "skills/fitting-parts/aicad.toml", "skills/__init__.py", "help/pages.py",
               "hole/help.py", "help/layouts.py", "reference.py", "cli.py", "replies.py", "mcp_server.py"]
     assert _rebuilt_after_editing(package, edited) == ((BASE_PARTS, []), 0)
 

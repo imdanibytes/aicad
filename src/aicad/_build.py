@@ -50,7 +50,6 @@ from aicad.errors import AicadError, call_args_message, frame_kind as _kind
 from aicad import skills as _skills
 from aicad.colour import check_colours
 from aicad import verdicts
-from aicad.guides import matching, pointers
 from aicad.kernel import overlaps, thread_engagement
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
@@ -87,12 +86,9 @@ class BuildResult:
     recording failed; None only when no part was ever constructed (a
     loading error). `profile` is the profile it was built under (None for
     a result made by hand); `measure`'s `mass()` reads its materials.
-    `guides` is the URIs of the design guides the tree points to, which
-    `build()` sets (with a `bad-guide` warning for each guide that does not
-    load, `_with_guides`); None for a result made by hand, whose `to_dict()`
-    matches its tree then. `skills` (M2d) is the skills the build points
-    to, as `"skills"` entries (`aicad.skills.SkillMatch.to_dict`), set the
-    same way with a `bad-skill` warning for each skill that does not load;
+    `skills` is the skills the build points
+    to, as `"skills"` entries (`aicad.skills.SkillMatch.to_dict`), which `build()` sets
+    (`_with_pointers`) with a `bad-skill` warning for each skill that does not load;
     None for a result made by hand, whose `to_dict()` matches its tree and
     diagnostic codes then. `cards` (M2e) is the spec cards the build
     follows, as `"cards"` entries (`card_entries`); None for a result made
@@ -115,7 +111,6 @@ class BuildResult:
     root: str | os.PathLike | None = None
     tree: dict | None = field(default=None, repr=False)
     profile: Profile | None = field(default=None, repr=False)
-    guides: list[str] | None = field(default=None, repr=False)
     skills: list[dict] | None = field(default=None, repr=False)
     cards: list[dict] | None = field(default=None, repr=False)
     checked: bool = True
@@ -155,17 +150,15 @@ class BuildResult:
     @timed("build.to_dict")
     def to_dict(self) -> dict:
         """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
-        "checks", "cache", "tree", "profile", "guides", "skills", "cards"}`.
+        "checks", "cache", "tree", "profile", "skills", "cards"}`.
         Diagnostics errors first (as in the text form),
         every check result (passed ones too), sources as recorded (absolute
         paths), `cache` the hits and misses, or None for a build without
         a cache, and `profile` the project defaults a part falls back to,
         `{"process", "material"}` (None for a result made by hand), and
-        `guides` the URIs of the design guides the tree points to
-        (`aicad.guides.matching`, M2c; deprecated, kept until the next
-        schema), and `skills` the skills the build points to, sorted by
+        `skills` the skills the build points to, sorted by
         name: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`
-        (`aicad.skills.matching`, M2d), and `cards` the spec cards the build
+        (`aicad.skills.matching`), and `cards` the spec cards the build
         follows, sorted by name: `[{"name", "specs", "why", "checks": [{"id",
         "text", "source"}]}]`, `checks` the followed specs' conventions, each
         once. A build that skipped its checks adds `"checked":
@@ -182,7 +175,6 @@ class BuildResult:
             "tree": self.tree,
             "profile": ({"process": self.profile.process, "material": self.profile.material}
                         if self.profile is not None else None),
-            "guides": list(self.guides) if self.guides is not None else matching(self.tree),
             "skills": (list(self.skills) if self.skills is not None else
                        [m.to_dict() for m in _skills.matching(self.tree, [d.code for d in self.diagnostics])]),
             "cards": (list(self.cards) if self.cards is not None else
@@ -406,7 +398,7 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
             raise
         _uncacheable(stats)
         # what recording registered before the error (`Part._partial`)
-        return _with_guides(BuildResult(None, [diagnostic, *_deprecations(part)], [], stats,
+        return _with_pointers(BuildResult(None, [diagnostic, *_deprecations(part)], [], stats,
                                         tree=part_tree(part, profile), profile=profile, checked=checking), part)
 
     # the lints alone are not kept, nor a partial build's verdicts (the entry holds a whole build's)
@@ -446,7 +438,7 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
         tree = part_tree(part, profile, evaluated_placements(built), removed_volumes(built), meeting_records(built),
                          _load_angles(built))
     check_stats = stats.pop("checks", None) if stats is not None else None
-    return _with_guides(BuildResult(built, apply_allows(part, diagnostics, report_unused=linted and every),
+    return _with_pointers(BuildResult(built, apply_allows(part, diagnostics, report_unused=linted and every),
                                     checks, stats, tree=tree, profile=profile, checked=checked, partial=partial,
                                     check_cache=check_stats, level=str(level) if checked else None,
                                     replayed=stored is not None,
@@ -645,22 +637,19 @@ def _load_angles(built) -> dict | None:
         return None
 
 
-def _with_guides(result: BuildResult, part: Part) -> BuildResult:
-    """Set `result.guides` from its tree (`aicad.guides.pointers`, which
-    never raises) and add a `bad-guide` warning for each guide file or
-    directory that could not be read: its path, and the fault. A broken
-    guide never breaks a build reply. Likewise `result.skills`, from the
-    tree and the build's diagnostic codes (`aicad.skills.pointers`), with a
-    `bad-skill` warning for each skill that does not load (M2d). And
+def _with_pointers(result: BuildResult, part: Part) -> BuildResult:
+    """Set `result.skills` from its tree and the build's diagnostic codes (`aicad.skills.pointers`, which
+    never raises), with a `bad-skill` warning for each skill that does not load: a broken skill never breaks a
+    build reply. And
     `result.cards`, the cards `part`'s tree follows, and, for a build that
     evaluated, the `card-available` hints, before the skills read the codes
    , the `gears-available` hint, the `threads-available` hint and the
     `holes-available` hint."""
-    with span("build.guides"):
-        return _guided(result, part)
+    with span("build.pointers"):
+        return _pointed(result, part)
 
 
-def _guided(result: BuildResult, part: Part) -> BuildResult:
+def _pointed(result: BuildResult, part: Part) -> BuildResult:
     result.cards = card_entries(_followed(part))
     if result.built is not None:
         result.diagnostics += _card_hints(result.tree)
@@ -669,10 +658,8 @@ def _guided(result: BuildResult, part: Part) -> BuildResult:
         result.diagnostics += _hole_hints(part, result.profile)
     result.diagnostics += _drill_hints(part)
     codes = [d.code for d in result.diagnostics]
-    result.guides, problems = pointers(result.tree)
     found, skill_problems = _skills.pointers(result.tree, codes)
     result.skills = [m.to_dict() for m in found]
-    result.diagnostics += [Diagnostic(WARNING, "bad-guide", err.path or "guides", err.message) for err in problems]
     result.diagnostics += [Diagnostic(WARNING, "bad-skill", err.path or "skills", err.message)
                            for err in skill_problems]
     return result

@@ -259,7 +259,6 @@ def test_a_cli_build_json_has_the_skills(project, capsys):
     assert reply["skills"][2] == {"name": "gamma", "uri": "aicad://skills/gamma", "why": ["load on rest.seat"],
                                   "checks": [{"id": "load-path", "text": "Each load runs to a fixing."},
                                              {"id": "clear-face", "text": "Nothing stands on a mating face."}]}
-    assert "guides" in reply  # deprecated, kept
 
 
 def test_a_failed_build_lists_the_skills_of_its_partial_tree(project, capsys):

@@ -129,7 +129,7 @@ def test_build_text_starts_with_a_short_part_tree(enclosure, capsys):
         "  enclosure.lid  thickness=2mm  1 port",
         "  enclosure.pcb  thickness=1.6mm  1 port",
     ]
-    # M2d: the skills block replaces the guides line; L1: the counts line comes before the (deprecated) rows
+    # L1: the counts line comes before the (deprecated) rows
     [status] = [line for line in ends(lines, [*EVERY_BUILD, FDM]) if line.startswith(("ok — ", "FAILED — "))]
     assert status.startswith("ok — ")
 
@@ -164,7 +164,7 @@ def test_build_brief_json_is_unchanged(enclosure, capsys):
 def test_build_json_is_the_build_result(enclosure, capsys):
     code, reply = _json(capsys, "build", "parts/enclosure.py")
     assert code == 0
-    assert set(reply) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills",
+    assert set(reply) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "skills",
                           "cards", "level", "above"}
     assert reply["profile"] == {"process": "fdm", "material": None}  # an [fdm] section: fdm
     assert reply["schema"] == 1 and reply["ok"] is True

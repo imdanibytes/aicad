@@ -5,7 +5,7 @@ racking. A cord hole in the bottom shelf takes a lamp's cable.
 
 Every board is its own part, so each has its own material, mass and cut
 size, and the joints are named with the wood kit (`aicad skill
-making-joints`; it was the woodwork-casework guide's, now deprecated):
+making-joints`):
 - each shelf sits in a dado in each side, a third of the side deep
   (`wood.dado`, `wood.dado_depth`);
 - the top sits in a rebate across each side's top end (`wood.rebate`);

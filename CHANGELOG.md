@@ -8,6 +8,10 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - The `building-a-cnc-machine` skill is now the CNC kit's help page `aicad help machine_tools` (the same checks, steps and recipes); a build of a router or a plotter no longer lists it as a skill.
 
+### Removed
+
+- The design guides, deprecated since the skills replaced them: `aicad guide`, the MCP resources `aicad://guides` and `aicad://guides/<name>`, the build reply's `"guides"` key and the `bad-guide` warning. The two guides' text is kept as a source the skills cite, in `docs/sources/design-guides/`.
+
 ### Fixed
 
 - A wrong argument to aicad (`Holes(..., on=...)`, `hole.tapped(M4, depth=...)`, `no_interference(self)`) is a coded diagnostic at your line, `bad-call-args` (a check's `bad-check-args`), naming what the call takes, not a raw `TypeError`.

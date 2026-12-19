@@ -101,7 +101,7 @@ def test_a_bad_bound_operator_is_an_aicad_error():
 DIAGNOSTIC_KEYS = {"level", "code", "path", "source", "message", "measured", "expected", "location",
                    "suppressed_reason", "subject"}
 CHECK_KEYS = {"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}
-RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills",
+RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "skills",
                "cards",  # cards: M2e Task 4
                "level", "above"}  # check levels: a build that ran its checks
 

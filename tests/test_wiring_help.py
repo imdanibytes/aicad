@@ -12,7 +12,7 @@ import pytest
 from aicad import build
 from aicad.checks import PASS
 from aicad.cli import main
-from aicad.guides import code_blocks
+from tests.code_blocks import code_blocks
 from aicad.help.find import find
 from aicad.help.pages import TOPICS, api_text, help_index_text, topic_text
 from aicad.electrics import wiring_help as wh

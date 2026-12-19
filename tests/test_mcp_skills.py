@@ -1,7 +1,7 @@
 """The MCP resources `aicad://skills`, `aicad://skills/{name}`,
 `aicad://skills/{name}/resources/{file}` and `aicad://skills/{name}/example`,
 the server's `INSTRUCTIONS` and the `design` and `review-structure` prompts
-(M2d Task 4). The server runs in-process, as in `tests/test_mcp_guides.py`."""
+(M2d Task 4). The server runs in-process, as in `tests/test_mcp_prompts.py`."""
 import os
 import subprocess
 import sys
@@ -18,7 +18,7 @@ from aicad import skills  # noqa: E402
 from aicad.cli import main  # noqa: E402
 from aicad.mcp_server import (INSTRUCTIONS, SKILL_EXAMPLE_TEMPLATE, SKILL_RESOURCE_TEMPLATE,  # noqa: E402
                               SKILL_TEMPLATE, SKILLS_URI, create_server)
-from aicad.prompts import DESIGN_M2C, design_prompt, review_structure_prompt  # noqa: E402
+from aicad.prompts import design_prompt, review_structure_prompt  # noqa: E402
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "skills").resolve()
 
@@ -135,14 +135,6 @@ def test_aicad_skill_exit_codes(tmp_path, monkeypatch, capsys):
     assert code == 0 and out.rstrip("\n").split("\n")[-1].startswith(f"skipped: {tmp_path / 'broken'}")
 
 
-def test_aicad_guide_prints_a_deprecation_note_on_stderr_only(capsys):
-    from aicad.guides import index_text
-
-    code, out, err = cli(capsys, "guide")
-    assert code == 0 and out == index_text() + "\n"
-    assert "aicad guide is deprecated: use aicad skill (guides are removed in M3)" in err.split("\n")
-
-
 # --- instructions and prompts -----------------------------------------------------------------------
 
 
@@ -151,7 +143,6 @@ def test_instructions_name_the_designing_an_object_skill():
         "Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the "
         "skills that apply and their Check items: answer each. aicad://reference/frames explains u, v and n; "
         "aicad://reference/lints the lints.")
-    assert "aicad://guides" not in INSTRUCTIONS
 
 
 def prompt_text(server, name: str, arguments: dict) -> str:
@@ -167,18 +158,12 @@ def test_the_design_prompt_names_the_skill_and_fills_the_object(server):
     assert "designing-an-object" in text and "aicad://skills/designing-an-object" in text
     assert "Use process none and material pine." in text
     assert "Choose the process and the material that suit it, and say why." in design_prompt("a hook")
-    assert "aicad://guides" not in text
 
 
 def test_the_review_structure_prompt_reviews_against_check_items(server):
     text = prompt_text(server, "review-structure", {"file": "parts/bookshelf.py"})
     assert text == review_structure_prompt("parts/bookshelf.py")
-    assert "Check item" in text and "parts/bookshelf.py" in text and "aicad://guides" not in text
-
-
-def test_the_m2c_design_prompt_is_frozen():
-    assert DESIGN_M2C.startswith("Design {object} with aicad.\n\n1. Process and material. {process_line}")
-    assert "2. Read the guide. Read aicad://guides" in DESIGN_M2C
+    assert "Check item" in text and "parts/bookshelf.py" in text
 
 
 def test_serving_the_skills_never_loads_the_kernel():

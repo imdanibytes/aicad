@@ -4,7 +4,7 @@ Every value is a rule of thumb (typical) for a 0.4mm nozzle and PLA or PETG,
 from common printing practice, not a standard: a test print on your own
 printer settles it. "Research §N" is
 docs/sources/2026-10-01-construction-conventions.md; "the
-guide" is the M2c fdm-enclosures guide, whose rules these replace.
+guide" is docs/sources/design-guides/fdm-enclosures.md, whose rules these replace.
 
 | rule | value | source |
 |---|---|---|

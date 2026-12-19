@@ -1,8 +1,8 @@
 """The circuit board of the enclosure example: 50 x 30 mm, with an M3 mounting
 hole in each corner and a USB-C socket at its left end. A bought-in part:
 `process = "none"` and its own material, as the housing-electronics skill
-models a board (`aicad skill housing-electronics`; it was the
-fdm-enclosures guide's, now deprecated).
+models a board
+(`aicad skill housing-electronics`).
 
 The socket's front overhangs the board's edge by `overhang`, and the board
 declares where a cable plugs in: the port `usb`, a frame at the middle of the

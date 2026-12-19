@@ -84,10 +84,7 @@ NAME FILE`, `text/markdown`) and `aicad://skills/{name}/example` its example
 project (`aicad skill NAME --example`, `text/plain`), each byte-equal to the
 CLI's output. A skill, resource or example that does not exist is a
 not-found resource error whose message lists what there is; a skill that
-does not load is a resource error naming its folder. Deprecated (spec §3.7,
-removed in M3): `aicad://guides`, the guide index (`aicad guide`,
-`text/plain`), and the template `aicad://guides/{name}` one guide (`aicad
-guide NAME`, `text/markdown`), from `aicad.guides`. The spec cards (M2e,
+does not load is a resource error naming its folder. The spec cards (M2e,
 `aicad.cards`, pure): `aicad://cards` is the index (`aicad card`,
 `text/plain`) and the template `aicad://cards/{name}` one card (`aicad card
 NAME`, `text/plain`: indented text, not Markdown), the same text
@@ -125,7 +122,6 @@ from aicad.cli_jobs import row as job_row
 from aicad.cli_jobs import tail as job_tail
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
-from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
 from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
 from aicad.skills import index_text as skills_index_text
 from aicad.supervise import MAX_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout
@@ -521,7 +517,7 @@ class AicadTools:
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
         `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, `cards`: the spec cards it
         follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
-        each card's conventions to answer too, and `guides`, deprecated; with `only` or `skip`, `partial`: `{"only",
+        each card's conventions to answer too; with `only` or `skip`, `partial`: `{"only",
         "skip", "run", "of", "passed"}`; `level` and `above`: `{"<level>": {"current", "stale", "never",
         "uncached"?}}`, what each heavier level would still check) plus the `build` counts. No images: use `render`."""
         params = {**self._params(file, overrides, root, debug, only=_prefix_list(only), skip=_prefix_list(skip),
@@ -1323,8 +1319,6 @@ PROJECT_URI = "aicad://reference/project"  # aicad help project
 SIM_URI = "aicad://reference/sim"  # aicad help sim: simulation mode
 ANALYSES_URI = "aicad://reference/analyses"  # aicad help analyses: the analysis layer's facets
 REFERENCE_URI = "aicad://reference"  # aicad help alone: the topics' index
-GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
-GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
 SKILL_TEMPLATE = "aicad://skills/{name}"  # `aicad skill NAME`
 SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad skill NAME FILE`
@@ -1335,26 +1329,10 @@ WRITING_TOOLS = frozenset({"render", "export", "drawing", "compare", "run", "job
 # and async_ starts a job; jobs: cancel stops one; feedback: a draft is saved in the project (never sent)
 
 
-class GuideResourceError(GuideError, ResourceError):
-    """A guide that cannot be served, as the SDK's anticipated resource
+class SkillResourceError(SkillError, ResourceError):
+    """A skill that cannot be served, as the SDK's anticipated resource
     error, so the client reads its message (any other exception reaches the
     client as a bare `Error reading resource <uri>`)."""
-
-
-class UnknownGuideResourceError(GuideResourceError, UnknownGuideError, ResourceNotFoundError):
-    """`aicad://guides/<name>` of a name no guide has; its message lists the guides."""
-
-
-def _guide_resource(name: str) -> str:
-    try:
-        return guide_text(name)
-    except GuideError as err:
-        cls = UnknownGuideResourceError if isinstance(err, UnknownGuideError) else GuideResourceError
-        raise cls(err.message, path=err.path, code=err.code) from err
-
-
-class SkillResourceError(SkillError, ResourceError):
-    """A skill that cannot be served, as the SDK's anticipated resource error."""
 
 
 class UnknownSkillResourceError(SkillResourceError, UnknownSkillError, ResourceNotFoundError):
@@ -1460,13 +1438,6 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="one spec card: its specs, their helpers (signatures and what each gives), values "
                                 "with sources, roles, rules and conventions, and the follows() line (aicad card "
                                 "NAME)")(_card)
-    server.resource(GUIDES_URI, name="guides", mime_type="text/plain",
-                    description="the design guides: name, title, processes, materials and summary of each (the "
-                                "text of aicad guide). Deprecated: use aicad://skills")(index_text)
-    server.resource(GUIDE_TEMPLATE, name="guide", mime_type="text/markdown",
-                    description="one design guide: structure, joinery and fasteners, rules of thumb, and the aicad "
-                                "idiom as code that builds (aicad guide NAME). Deprecated: use "
-                                "aicad://skills/{name}")(_guide_resource)
     server.prompt(name="design", description="design an object with aicad: read and follow the designing-an-object "
                                              "skill for it")(design_prompt)
     server.prompt(name="review-structure", description="review a part file against the Check items of the skills "

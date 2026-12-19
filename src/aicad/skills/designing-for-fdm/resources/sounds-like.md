@@ -1,7 +1,7 @@
 # Sounds like
 
 What a user says about a printed part, and the rule it points to (research,
-appendix rows for §5 and §7, and the M2c fdm-enclosures guide).
+appendix rows for §5 and §7, and docs/sources/design-guides/fdm-enclosures.md).
 
 | the user says | the rule to apply |
 |---|---|

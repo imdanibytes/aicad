@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from aicad import build_file, guides
+from aicad import build_file
 from aicad.cli import main
 from aicad.determinism import check_determinism
-from aicad.guides import code_blocks, project_blocks
+from tests.code_blocks import code_blocks, project_blocks
 from aicad.kernel.measure_expr import measure
 from aicad.replies import skills_lines
 
@@ -36,15 +36,6 @@ PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox", "slide", "stage",  # D1
             "plotter",  # A1 Task 10: the plotter
             "router"]  # R1 Task 11: the router
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
-
-
-@pytest.fixture(autouse=True)
-def package_guides(monkeypatch):
-    """The package's own guides only, whatever the environment or an add-on
-    adds: `AICAD_GUIDE_DIRS_ONLY=1` with `AICAD_GUIDE_DIRS` naming the package
-    directory (the environment reaches the script runs' subprocesses too)."""
-    monkeypatch.setenv(guides.ENV, str(guides.PACKAGE_DIR))
-    monkeypatch.setenv(guides.ENV_ONLY, "1")
 
 
 def _cli(*argv) -> tuple[int, str]:
@@ -212,7 +203,7 @@ def test_every_doc_fragment_compiles():
 
 @pytest.mark.parametrize("name", ["fdm-enclosures", "woodwork-casework"])
 def test_every_guide_block_builds_clean(tmp_path, name):
-    path = guides.PACKAGE_DIR / f"{name}.md"
+    path = REPO / "docs" / "sources" / "design-guides" / f"{name}.md"
     assert _build_blocks(path.read_text(encoding="utf-8"), name, tmp_path)
 
 
@@ -227,11 +218,11 @@ def bracket(tmp_path_factory):
     return result
 
 
-def test_the_wall_bracket_text_points_to_the_fdm_guide(tmp_path):
+def test_the_wall_bracket_text_ends_with_its_skills(tmp_path):
     code, out = _cli("build", _bracket(tmp_path))
     assert code == 0, out
     lines = out.splitlines()
-    block = skills_lines(json.loads(_cli("build", _bracket(tmp_path), "--json")[1])["skills"])  # M2d: the guides line
+    block = skills_lines(json.loads(_cli("build", _bracket(tmp_path), "--json")[1])["skills"])
     assert lines[-1 - len(block):] == ["ok — 5 checks passed at fast", *block]  # M2d Task 5 (sanctioned edit 8)
 
 
@@ -350,7 +341,6 @@ def test_the_knob_builds_ok(tmp_path):
     reply = json.loads(out)
     assert code == 0, out
     _clean(reply, "knob")
-    assert reply["guides"] == ["aicad://guides/fdm-enclosures"]
     assert {c["name"] for c in reply["checks"]} == {"min_wall", "the bore stays blind"}
 
 
@@ -397,19 +387,17 @@ def test_the_knob_is_deterministic(knob_root):
     assert check_determinism("parts/knob.py", root=knob_root) == []
 
 
-# --- the enclosure and the bookshelf point to their guides (criterion 1) -----------------------------------
+# --- the enclosure and the bookshelf point to their skills -----------------------------------------------------
 
 
-@pytest.mark.parametrize(("name", "uri"), [("bookshelf", "aicad://guides/woodwork-casework"),
-                                          ("enclosure", "aicad://guides/fdm-enclosures")])
-def test_each_project_points_to_its_guide(tmp_path, name, uri):
+@pytest.mark.parametrize("name", ["bookshelf", "enclosure"])
+def test_each_projects_text_ends_with_its_skills(tmp_path, name):
     root = _copy(name, tmp_path)
     code, out = _cli("build", f"parts/{name}.py", "--root", root)
     assert code == 0, out
     lines = out.splitlines()
     code, out = _cli("build", f"parts/{name}.py", "--root", root, "--json")
-    assert json.loads(out)["guides"] == [uri]
-    block = skills_lines(json.loads(out)["skills"])  # M2d: the skills block replaces the guides line
+    block = skills_lines(json.loads(out)["skills"])
     assert lines[len(lines) - len(block):] == block
     # the counts line, then (check levels) what heavy would still check: the assembly's default build_order, and the
     # command: the project's verify task where it builds this file (its one part file), else aicad build --level heavy
@@ -418,11 +406,11 @@ def test_each_project_points_to_its_guide(tmp_path, name, uri):
     assert lines[-3 - len(block)].startswith("ok — ") and lines[-1 - len(block)] == f"  {command}"
 
 
-def test_the_projects_docstrings_point_to_their_guides():
-    assert "woodwork-casework" in (EXAMPLES / "bookshelf" / "parts" / "bookshelf.py").read_text()
+def test_the_projects_docstrings_point_to_their_skills():
+    assert "aicad skill\nmaking-joints" in (EXAMPLES / "bookshelf" / "parts" / "bookshelf.py").read_text()
     for name in ("enclosure", "pcb"):
-        assert "fdm-enclosures" in (EXAMPLES / "enclosure" / "parts" / f"{name}.py").read_text()
-    assert "fdm-enclosures" in (EXAMPLES / "knob" / "parts" / "knob.py").read_text()
+        assert "housing-electronics" in (EXAMPLES / "enclosure" / "parts" / f"{name}.py").read_text()
+    assert "designing-for-fdm" in (EXAMPLES / "knob" / "parts" / "knob.py").read_text()
     assert "aicad help frames" in (EXAMPLES / "knob" / "parts" / "knob.py").read_text()
 
 
@@ -432,9 +420,8 @@ def test_the_projects_docstrings_point_to_their_guides():
 def test_the_readme_and_its_guides_speak_m2():
     texts = [path.read_text(encoding="utf-8") for path in DOCS]
     text = "\n".join(texts)
-    for needle in ("class Kit(Assembly)", "joint(", "gap(", "fit(", "Datum.axial", "aicad guide", "aicad help frames",
-                   "aicad://guides", "aicad://guides/<name>", "aicad://reference/features",
-                   "aicad://reference/frames", "review-structure", "aicad guide woodwork-casework"):
+    for needle in ("class Kit(Assembly)", "joint(", "gap(", "fit(", "Datum.axial", "aicad help frames",
+                   "aicad://reference/features", "aicad://reference/frames", "review-structure"):
         assert needle in text, needle
     for banned in ("mate(", "mated", "class Kit(Part)"):  # whole words (G2a Task 10: threads_mate( is not mate()
         for path, one in zip(DOCS, texts):

@@ -11,9 +11,7 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
   starts with when the build is not ok; `skills_lines`, the block the
   build's text ends with: the skills it points to and their Check items
   (M2d); `cards_lines`, the block after it: the cards the build follows
-  and their conventions as Check items (M2e); `guides_line`, the line it
-  ended with when it pointed to design guides (M2c, deprecated: no longer
-  printed);
+  and their conventions as Check items (M2e);
 - the spec cards (M2e): `card_index_text` and `card_text`, the text of
   `aicad card [NAME]` and of `aicad://cards[/NAME]`, from the card as data
   (`aicad.cards.card_data`, also `--json`);
@@ -1235,13 +1233,6 @@ def build_status(build_text: str) -> str:
     line) of a build's text form, labelled."""
     lines = build_text.splitlines()
     return f"build {lines[0]}" if lines else "build FAILED"
-
-
-def guides_line(guides: list[str]) -> str | None:
-    """`guides: aicad://guides/a, aicad://guides/b`, or None when no guide
-    matches: the last line of `build`'s text in M2c. Deprecated (M2d): the
-    skills block (`skills_lines`) replaced it, and nothing prints it."""
-    return "guides: " + ", ".join(guides) if guides else None
 
 
 def skills_lines(skills: list[dict]) -> list[str]:

@@ -2,19 +2,9 @@
 by reading and following the `designing-an-object` skill (M2d);
 `review-structure` reviews a part file against the Check items of the
 skills its build lists. The server wraps these functions
-(`aicad.mcp_server.create_server`). `DESIGN_M2C` is the M2c `design`
-prompt (guide first), frozen: the M2c practice brief quotes it.
+(`aicad.mcp_server.create_server`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-
-DESIGN_M2C = """Design {object} with aicad.
-
-1. Process and material. {process_line} The process decides the structure: a printed part, a CNC part and a piece of furniture of the same size are built differently.
-2. Read the guide. Read aicad://guides and the guide for that process and material, then aicad://reference/features and aicad://reference/frames. Follow the guide's structure, joinery and rules of thumb.
-3. Decide the pieces before modelling. One Part per physical piece (a board, a leg, a lid), each with its own process and material; an Assembly places them (.at, .on, joint) and holds the checks between them. Write the piece list with each piece's material and how it joins its neighbours.
-4. Model. A param for every size someone would change; datums for shared levels; patterns for repeats; sketches and operations for shapes. Build after every edit and read the diagnostics.
-5. Check. Add checks(): min_wall for printed parts; fits, no_interference and gap between parts; check() for the design's own rules. Measure the dimensions that matter and render iso and a section.
-6. Iterate until the build is ok and every check passes. Then say where the design departs from the guide's conventions, and why."""  # noqa: E501
 
 _DESIGN = """Design {object} with aicad.
 

@@ -177,13 +177,13 @@ def _version(dist: str) -> str:
 # The aicad package's files whose bytes are not keyed (a name ending in "/" is a directory): none of their code runs
 # while a cached value is computed (a part's recording and body, a cut, the lints, checks and card rules, the keys and
 # the entry format), and none changes state that code reads, so editing one changes no cached result and every key
-# stays warm. The skills and guides a reply points to are matched after the cache, on every build
-# (`_build._with_guides`); the help pages and the MCP prompts are text; the command line, the MCP server, the reply
+# stays warm. The skills a reply points to are matched after the cache, on every build
+# (`_build._with_pointers`); the help pages and the MCP prompts are text; the command line, the MCP server, the reply
 # text, `aicad compare`'s options and sheet and the developer trace only pick a build's inputs, each of which the
 # key holds, or shape its reply. A skill's `example/` is a project a build runs, so it stays keyed (`_Scan` keys no
 # file inside the package). Anything not named here is keyed: a new module is, until it is shown to change no result
 # (`tests/test_cache_unkeyed.py` runs builds and fails on any of these running inside one).
-UNKEYED = ("skills/", "guides/", "_dirs.py",
+UNKEYED = ("skills/", "_dirs.py",
            "help/pages.py", "help/layouts.py", "reference.py", "prompts.py",
            "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
            "help/fab.py", "help/rendering.py", "drawing/help.py",

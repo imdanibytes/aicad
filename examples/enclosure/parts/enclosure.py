@@ -31,8 +31,8 @@ Each part is modelled in the pose it prints in, and the assembly joints
 them together: the board by its hole pattern, the lid by its seat on the
 rim, the knob by its bore's mouth on the shaft's tip. It follows the
 housing-electronics skill (`aicad skill housing-electronics`) and the
-fitting-parts skill's hole vocabulary (`aicad help holes`); it was the
-fdm-enclosures guide's, now deprecated.
+fitting-parts skill's hole vocabulary
+(`aicad help holes`).
 
 Its heights are one `Stack` (floor, standoff, board, headroom), and the
 socket's recess is placed at a point of the case (`xyz`), not converted to

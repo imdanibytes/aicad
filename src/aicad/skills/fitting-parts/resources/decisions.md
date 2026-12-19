@@ -1,8 +1,8 @@
 # Fitting parts: decision rules
 
 From the construction-conventions research (cross-cutting finding 4, §6
-enclosures, §7 printed parts, §10 bearing housings) and the M2c
-fdm-enclosures guide's fasteners and inserts, which these rules replace.
+enclosures, §7 printed parts, §10 bearing housings) and the fdm-enclosures
+design guide's fasteners and inserts (docs/sources/design-guides/), which these rules replace.
 
 ## Screws and bolts
 

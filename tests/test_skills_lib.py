@@ -1,7 +1,7 @@
 """The skills library `aicad.skills` (M2d Task 4): a skill folder's
 `SKILL.md` (front matter, body, the `## Check` list) and `aicad.toml`, the
 loader and its directories, the index, a skill's text, its resources and
-its example. Mirrors `tests/test_guides_lib.py`."""
+its example."""
 import os
 import sys
 from pathlib import Path

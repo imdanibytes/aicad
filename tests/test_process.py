@@ -157,7 +157,7 @@ def test_the_builtin_materials():
                               "copper",
                               # the COPV's wound plies
                               "carbon_epoxy", "glass_epoxy",
-                              "gt2_belt", "rubber", "servo", "servo_mg90s", "servo_ds3218", "servo_ds3225",
+                              "gt2_belt", "rubber", "tpu", "servo", "servo_mg90s", "servo_ds3218", "servo_ds3225",
                               "servo_ds3235", "pcb_assembly", "mdf", "hdf", "hardboard",
                               # R1 Task 4: the spindles' effective densities
                               "spindle_dc52_500w", "spindle_vfd65_1500w", "spindle_vfd80_2200w",

@@ -92,8 +92,7 @@ def hole_text(call, n: int = 1) -> tuple[str, list]:
             head = f"⌀{d} {deep} pilot for {call.item}"
         elif call.purpose == "bore" and call.fit and call.seats and call.seats[0][0] not in ("cone", "hex"):
             # a shouldered bearing bore (`hole.bore(..., shoulder=)`): the fit is the bearing seat's, the lip plain
-            size, gaps = _fit(call.seats[0][1] if getattr(call, "nominal", None) is None else call.nominal, call.fit,
-                              call.grades)
+            size, gaps = _fit(call.seats[0][1] if call.nominal is None else call.nominal, call.fit, call.grades)
             seats[0] = f"⌴ {size} {_deep(call.seats[0][2])}"
             head = f"⌀{d} {deep}"
         elif call.purpose == "bore" and call.fit:

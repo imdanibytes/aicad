@@ -22,6 +22,7 @@ A rack (G2a §3.3) is an assembly of printable pieces, placed by its pair:
 
 A part that needs more (a hub, a flange, spokes) draws `gear_sketch` or
 `ring_sketch` itself. Pure Python: never imports OCP or `aicad.kernel`."""
+import dataclasses
 import math
 from dataclasses import replace
 
@@ -103,6 +104,7 @@ def _bore_sketch(bore: "Quantity | Sketch", face, turned: float = 0.0) -> Sketch
     placed = bore.placement
     if placed is None:
         return bore.on(face, turn=-turned * deg)
+    bore = dataclasses.replace(bore, placement=None)  # its .at() is carried over to the face below: placed once
     if placed.point is not None:
         return bore.on(face, offset=placed.point, turn=(placed.turn - turned) * deg)
     u, v = placed.offset

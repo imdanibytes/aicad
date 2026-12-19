@@ -73,5 +73,5 @@ def test_the_readme_and_the_guide_link_the_pack():
     root = Path(__file__).parents[1]
     assert "](docs/guide/fab.md)" in (root / "README.md").read_text(encoding="utf-8")
     guide = " ".join((root / "docs" / "guide" / "fab.md").read_text(encoding="utf-8").split())
-    for words in ("rule C", "How to read a hole table", "GAPS.md", "`build_order(self, *, order=None, at=None)`"):
+    for words in ("rule C", "How to read a hole table", "GAPS.md", "`build_order(self, *, order=None, at=None, base=None)`"):
         assert words in guide, words

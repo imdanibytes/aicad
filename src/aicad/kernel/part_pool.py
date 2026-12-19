@@ -11,7 +11,7 @@ parent builds itself, as a serial build would.
   bodies, or with one process.
 - `Fetch.wait` and `Fetch.claim`: the parent's side, read in `_cached_body`.
 - `worker_main`: a worker's side: `build_file` with `ORDER` set; `_build` hands the recorded tree to `work`, which
-  builds each task's body (`evaluate._cached_body` stores it) and writes a `Done` for it, then ends.
+  builds each task's body (`evaluate._cached_body` stores it) and writes a `BodyDone` for it, then ends.
 
 What a worker builds is what the parent would: a part's own body reads nothing but the part (`_own_body`), and its
 cache key covers its sources, params, profile and kit sources, so a body loaded from a worker's entry is the one a
@@ -19,8 +19,8 @@ warm build loads. The results' hits and misses are the serial build's (a part a 
 
 A worker is spawned, never forked (`check_pool`'s reasons), and ends when its stdin closes; the spread follows the
 check workers' setting (`AICAD_CHECK_WORKERS`, `auto` up to `check_pool.AUTO_MAX`)."""
-import json
 import os
+import shutil
 import pickle
 import subprocess
 import sys
@@ -30,13 +30,20 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from aicad.cache import BuildCache
+from aicad.core.graph import walk
+from aicad.core.part import Assembly
 from aicad.kernel import check_pool
+from aicad.kernel.evaluate import _cached_body
+from aicad.profile import active_profile
+from aicad.project import build_file
 
 # read as `part_pool.<NAME>` by the build and the workers (`aicad.run_context` says what each holds)
 from aicad.run_context import part_order as ORDER  # noqa: F401
 from aicad.run_context import part_pending as PENDING  # noqa: F401
 from aicad.run_context import part_timed as TIMED  # noqa: F401
 from aicad.run_context import part_work as WORK  # noqa: F401
+from aicad.worker import quiet_fatal_signals
 
 MIN_ENV = "AICAD_PART_MIN_SECONDS"  # MIN_PARALLEL's override (tests set 0)
 MIN_PARALLEL = 30.0  # s: the estimated bodies to build below which a build stays serial
@@ -55,20 +62,13 @@ class PartTask:
 
 
 @dataclass(frozen=True)
-class Done:
+class BodyDone:
     """A task's outcome from a worker: its key and path, stored in the cache (`ok`) or not, and the seconds it took."""
 
     key: str
     path: str
     ok: bool
     seconds: float
-
-
-def minimum() -> float:
-    try:
-        return float(os.environ.get(MIN_ENV, MIN_PARALLEL))
-    except ValueError:
-        return MIN_PARALLEL
 
 
 def estimate(part, times: dict) -> float:
@@ -79,41 +79,8 @@ def estimate(part, times: dict) -> float:
     return max((DEFAULTS.get(type(f).__name__, DEFAULT) for f in part.features), default=DEFAULT)
 
 
-def read_times(root) -> dict:
-    try:
-        got = json.loads((Path(root) / ".aicad" / TIMES).read_text())
-        return got if isinstance(got, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def write_times(root, measured: dict) -> None:
-    """`measured` (path -> seconds) laid over the project's record, written atomically; a failed write is ignored."""
-    if not measured:
-        return
-    path = Path(root) / ".aicad" / TIMES
-    times = read_times(root)
-    times.update({k: round(v, 3) for k, v in measured.items()})
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{TIMES}.", suffix=".tmp")
-        with os.fdopen(fd, "w") as out:
-            json.dump(times, out, sort_keys=True)
-        os.replace(temp, path)
-    except OSError:
-        pass
-
-
-def _walk(part):
-    yield part
-    for child in part.children.values():
-        yield from _walk(child)
-
-
 def _keyed(part, cache, memo: dict) -> str | None:
     """`part`'s cache key as `evaluate._cached_body` reads it, or None where it would not cache the part."""
-    from aicad.profile import active_profile
-
     recorded = part.__dict__.get("_profile")
     if part.inputs_changed() or recorded != active_profile() or cache.unkeyable(part, memo) is not None:
         return None
@@ -123,12 +90,10 @@ def _keyed(part, cache, memo: dict) -> str | None:
 def missing(root_part, cache) -> list:
     """`[(part, key)]`: the bodies of the recorded tree under `root_part` that the cache lacks, one per key, in the
     tree's order (an assembly's own body is its datums alone: never spread)."""
-    from aicad.core.part import Assembly
-
     memo: dict = {}
     seen: set = set()
     out = []
-    for part in _walk(root_part):
+    for part in walk(root_part):
         if isinstance(part, Assembly) or not part.features:
             continue
         key = _keyed(part, cache, memo)
@@ -149,15 +114,15 @@ def start(root_part, cache, recipe) -> "Fetch | None":
     """The workers of this build's cold bodies, started, and then the parent's own share built into the cache,
     heaviest first (None: serial, as for a build with no recipe, one process wanted, or bodies estimated under the
     minimum)."""
-    if recipe is None or cache is None or getattr(cache, "dir", None) is None:
+    if recipe is None or cache is None:  # a recipe is made only for a build with a disk cache
         return None
     processes = check_pool.wanted()
     if processes < 2:
         return None
     todo = missing(root_part, cache)
-    times = read_times(recipe.root_dir)
+    times = check_pool.read_times(recipe.root_dir, TIMES)
     costs = [estimate(part, times) for part, _ in todo]
-    if sum(costs) < minimum():
+    if sum(costs) < check_pool.minimum(MIN_ENV, MIN_PARALLEL):
         return None
     shares = plan(costs, processes)
     tasks = [[PartTask(todo[i][0].path, todo[i][1]) for i in share] for share in shares[1:]]
@@ -170,13 +135,13 @@ def start(root_part, cache, recipe) -> "Fetch | None":
 
 
 class Fetch:
-    """The workers of one build, each spawned with the recipe and its tasks and writing a `Done` per task to a file of
+    """The workers of one build, each spawned with the recipe and its tasks and writing a `BodyDone` per task to a file of
     its own; `wait` reads them as the parent needs them."""
 
     def __init__(self, recipe, shares: list[list[PartTask]]):
         self.workers: list = []  # [process, out file, its keys, the read offset]
         self.owner: dict = {}  # key -> its worker's index
-        self.done: dict = {}  # key -> Done
+        self.done: dict = {}  # key -> BodyDone
         self.own: dict = {}  # key -> True: the parent built it ahead (`build_own`), till `evaluate` `claim`s it
         self._built: list = []  # (path, seconds) of each body the parent built ahead
         self._claimed: set = set()  # the workers' keys `evaluate` has met
@@ -210,8 +175,6 @@ class Fetch:
         """The parent's share (`[(part, key)]`) built into the cache while the workers build theirs, so the parent's
         `evaluate` finds them as it finds the workers'. A body that fails is left to `evaluate`, which builds it again
         and reports it where a serial build would."""
-        from aicad.kernel.evaluate import _cached_body
-
         memo: dict = {}
         for part, _ in todo:
             started = time.process_time()
@@ -267,7 +230,7 @@ class Fetch:
         except OSError:
             pass
 
-    def seconds(self) -> dict:
+    def took(self) -> dict:
         """path -> the seconds each body built ahead took, by a worker or by the parent."""
         return {**{d.path: d.seconds for d in self.done.values() if d.ok}, **dict(self._built)}
 
@@ -276,8 +239,6 @@ class Fetch:
         for proc, *_ in self.workers:
             check_pool._end(proc)
         if self._dir is not None:
-            import shutil
-
             shutil.rmtree(self._dir, ignore_errors=True)
 
 
@@ -286,16 +247,14 @@ class Fetch:
 
 def work(root_part, cache, tasks: list, writer) -> None:
     """A worker's share: each task's part found by its path in the recorded tree, keyed as the parent keyed it (else
-    another tree than the parent's: left to the parent), its body built and stored (`_cached_body`), and a `Done`
+    another tree than the parent's: left to the parent), its body built and stored (`_cached_body`), and a `BodyDone`
     written; then the worker ends."""
-    from aicad.kernel.evaluate import _cached_body
-
-    parts = {p.path: p for p in _walk(root_part)}
+    parts = {p.path: p for p in walk(root_part)}
     memo: dict = {}
     for task in tasks:
         part = parts.get(task.path)
         if part is None or _keyed(part, cache, memo) != task.key:
-            writer.write(Done(task.key, task.path, False, 0.0))
+            writer.write(BodyDone(task.key, task.path, False, 0.0))
             continue
         started = time.process_time()
         try:
@@ -303,7 +262,7 @@ def work(root_part, cache, tasks: list, writer) -> None:
             ok = cache.has(task.key)
         except Exception:  # builtin-ok: a modelling error, or a bug: the parent builds it, and reports it as its own
             ok = False
-        writer.write(Done(task.key, task.path, ok, time.process_time() - started))
+        writer.write(BodyDone(task.key, task.path, ok, time.process_time() - started))
     writer.close()
     os._exit(0)
 
@@ -312,13 +271,9 @@ def worker_main() -> None:
     check_pool._die_with_parent()
     recipe, tasks, out = pickle.load(sys.stdin.buffer)
     threading.Thread(target=check_pool._orphaned, daemon=True).start()
-    from aicad.cache import BuildCache
-    from aicad.project import build_file
-    from aicad.worker import quiet_fatal_signals
-
     quiet_fatal_signals()
     writer = check_pool.Writer(out)
-    token = ORDER.set((tasks, writer, recipe.call_source))
+    ORDER.set((tasks, writer, recipe.call_source))  # this process's alone: it ends with the build
     try:
         cache = BuildCache(recipe.cache_dir, max_size=recipe.max_size)
         result = build_file(recipe.target, overrides=recipe.overrides, profile=recipe.profile, root=recipe.root,

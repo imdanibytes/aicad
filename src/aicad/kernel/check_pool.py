@@ -120,11 +120,13 @@ def cores() -> int:
     return _cores()
 
 
-def minimum() -> float:
+def minimum(env: str = MIN_ENV, default: float = MIN_PARALLEL) -> float:
+    """The seconds of work below which a run stays serial: `$<env>`, else `default` (the checks'; the part bodies
+    pass their own, `part_pool`)."""
     try:
-        return float(os.environ.get(MIN_ENV, MIN_PARALLEL))
+        return float(os.environ.get(env, default))
     except ValueError:
-        return MIN_PARALLEL
+        return default
 
 
 def estimate(label: str, kind: str, times: dict, default: float | None = None) -> float:
@@ -163,25 +165,27 @@ def plan(costs: list[float], processes: int, startup: float | None = None,
     return shares
 
 
-def read_times(root) -> dict:
+def read_times(root, name: str = TIMES) -> dict:
+    """The project's record of seconds by label, `.aicad/<name>` (the checks', else the part bodies', `part_pool`)."""
     try:
-        got = json.loads((Path(root) / ".aicad" / TIMES).read_text())
+        got = json.loads((Path(root) / ".aicad" / name).read_text())
         return got if isinstance(got, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def write_times(root, measured: dict, declared: set) -> None:
-    """`measured` (label -> seconds) laid over the project's record, less the checks (and their pieces) no longer
-    `declared` (labels), written atomically; a failed write is ignored."""
+def write_times(root, measured: dict, declared: set | None, name: str = TIMES) -> None:
+    """`measured` (label -> seconds) laid over the project's record `.aicad/<name>`, less the checks (and their
+    pieces) no longer `declared` (labels; None: every label kept), written atomically; a failed write is ignored."""
     if not measured:
         return
-    path = Path(root) / ".aicad" / TIMES
-    times = {k: v for k, v in read_times(root).items() if k.rsplit(" #", 1)[0] in declared or k in declared}
+    path = Path(root) / ".aicad" / name
+    times = {k: v for k, v in read_times(root, name).items()
+             if declared is None or k.rsplit(" #", 1)[0] in declared or k in declared}
     times.update({k: round(v, 3) for k, v in measured.items()})
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{TIMES}.", suffix=".tmp")
+        fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{name}.", suffix=".tmp")
         with os.fdopen(fd, "w") as out:
             json.dump(times, out, sort_keys=True)
         os.replace(temp, path)

@@ -396,9 +396,9 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
             part_pool.TIMED.reset(tokens[1])
             if fetch is not None:
                 fetch.finish()
-                timed.update(fetch.seconds())
+                timed.update(fetch.took())
             if timed:
-                part_pool.write_times(recipe.root_dir, timed)
+                check_pool.write_times(recipe.root_dir, timed, None, part_pool.TIMES)
         uncacheable = _uncacheable(stats)
     except (Exception, SystemExit) as err:  # SystemExit: user code calling sys.exit(); Ctrl-C still propagates
         diagnostic = _diagnostic(err, part, debug)

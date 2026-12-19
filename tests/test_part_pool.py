@@ -85,7 +85,7 @@ def test_the_next_build_hits_every_body_and_spawns_none(machine, spread, monkeyp
 def test_a_spread_build_records_each_bodys_time(machine, spread):
     got = _build(machine, BuildCache.for_root(machine))
     times = json.loads((machine / ".aicad" / part_pool.TIMES).read_text())
-    assert set(spread[0].seconds()) <= set(times) and all(v >= 0 for v in times.values())
+    assert set(spread[0].took()) <= set(times) and all(v >= 0 for v in times.values())
     assert set(times) <= set(got.cache["misses"])
 
 

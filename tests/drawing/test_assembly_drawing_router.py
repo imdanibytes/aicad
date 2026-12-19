@@ -10,6 +10,7 @@ import pytest
 from aicad.drawing.model import Arc, Seg, Text
 from aicad.drawing.pdf import write_pdf
 from aicad.drawing.png import write_png
+from aicad.fab.bom import none_in_model
 from aicad.drawing.kernel import drawing_assembly as da
 from aicad.project import build_file
 from tests.drawing.test_assembly_drawing import balloon_ids, table_rows
@@ -34,7 +35,10 @@ def router(tmp_path_factory):
 def test_the_router_sheets(router, tmp_path):
     result, bom, (sheets, notes) = router
     assert len(sheets) >= 2 and [s.number for s in sheets] == list(range(1, len(sheets) + 1))
-    assert [r[0] for s in sheets for r in table_rows(s)] == [r.id for r in bom.rows]
+    # every row but a zero "none in the model" one (the router's washers), which bom.md gives as a line under its table
+    zero = [r.id for r in bom.rows if none_in_model(r)]
+    assert zero and all(r.qty == 0 for r in bom.rows if r.id in zero)
+    assert [r[0] for s in sheets for r in table_rows(s)] == [r.id for r in bom.rows if r.id not in zero]
     seen = {da.row_for(bom, n.part.path).id for n, _ in da.view_bodies(result.built)}
     hidden = next((n.removeprefix("not visible: ").split(", ") for n in notes if n.startswith("not visible: ")), [])
     shown = balloon_ids(sheets[0])

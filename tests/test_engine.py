@@ -44,7 +44,7 @@ def _named(result, name):
 
 
 def test_it_builds_with_every_check_passing(result):
-    assert result.built is not None
+    assert result.built is not None, [(d.path, d.code, d.message) for d in result.diagnostics if d.level == "error"]
     bad = [c for c in result.checks if not c.passed]
     assert not bad, [(c.name, c.message) for c in bad]
     errors = [d for d in result.diagnostics if d.level == "error" and d.suppressed_reason is None]

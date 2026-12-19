@@ -299,7 +299,7 @@ def test_the_rate_bound_reads_a_dead_centres_rate_at_the_range_end(hi):
     """The ram's toggle is at 100mm (the eye in line with the rocker): its turn rate climbs toward it, and the sweep's
     bound (`Linkage.rates`) must hold at the range's end, not only on the chord before it (which fell 6x short at
     99.99mm)."""
-    lk, (f, barrel, rod, rocker) = rocker_linkage(range=(-40 * mm, hi * mm))
+    lk, (_, _, _, rocker) = rocker_linkage(range=(-40 * mm, hi * mm))
     w = lk.rates()[id(rocker)][0] / (lk.hi - lk.lo)
     h = 1e-6
     true = math.radians(abs(rocker_turn(hi) - rocker_turn(hi - h))) / h

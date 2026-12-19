@@ -85,9 +85,66 @@ def test_a_port_is_read_where_it_stands():
 
 
 def test_the_margin_is_held():
-    [ok, short] = run(("at 40", "at 70", {"margin": 30 * mm}), ("at 40", "at 70", {"margin": 31 * mm}))
+    [ok, short] = run(("at 40", "at 70", {"margin": 29.999 * mm}), ("at 40", "at 70", {"margin": 31 * mm}))
     assert ok.passed, ok.message
     assert not short.passed and short.message.endswith("30mm apart, under the 31mm margin"), short.message
+
+
+@pytest.mark.parametrize("margin", [30 * mm, 30.00003 * mm])
+def test_a_gap_within_the_bisections_error_of_its_margin_is_too_close_to_tell(margin):
+    """Each event is found to within half the bisection's width (1e-6 of the range, 5e-5mm here): a gap of 30mm is
+    not proved at least 30.00003mm (it passed, read as 30 >= 30.00003 - 1e-4), nor exactly 30mm."""
+    [c] = run(("at 40", "at 70", {"margin": margin}))
+    assert not c.passed and "too close to tell" in c.message and "within the bisection's error (5e-05mm an event)" \
+        in c.message, c.message
+
+
+def test_a_strict_order_is_proved_beyond_the_error_or_too_close_to_tell():
+    """margin=0 is strictly before, beyond both events' errors: two events 3e-5mm apart (inside one bisection cell)
+    are too close to tell, either way round (it said the second came first, though it may not have)."""
+    class Close(Rig):
+        def events(self):
+            e = super().events()
+            e["at 40+"] = mech.event("at 40+", self.slide, self.carriage, along="+x", reaches=40.00003 * mm)
+            return e
+
+    for a, b in (("at 40", "at 40+"), ("at 40+", "at 40")):
+        [c] = build(type("C", (Close,), {"cases": ((a, b, {}),)})()).checks
+        assert not c.passed and "too close to tell" in c.message and "comes first" not in c.message, c.message
+
+
+def test_two_events_of_one_name_are_read_each_its_own():
+    class Twins(Rig):
+        def events(self):
+            return {"a": mech.event("e", self.slide, self.carriage, along="+x", reaches=40 * mm),
+                    "b": mech.event("e", self.slide, self.carriage, along="+x", reaches=70 * mm)}
+
+    [c] = build(type("T", (Twins,), {"cases": (("a", "b", {}),)})()).checks
+    assert c.passed and c.message == "e at carriage 40mm; e at carriage 70mm: 30mm apart", c.message
+
+
+class Planes(Rig):
+    """The rig with a post standing still at x 70 (its nose port's plane at x 75, normal +x): the carriage reaches
+    that plane at 75mm; and its own nose's plane, which it carries, it never reaches."""
+
+    def build(self):
+        super().build()
+        self.post = Block().at(70 * mm, 40 * mm, 0 * mm)
+
+    def events(self):
+        e = super().events()
+        e["post"] = mech.event("post", self.slide, self.carriage, reaches=self.post.nose)
+        e["own nose"] = mech.event("own nose", self.slide, self.carriage, reaches=self.carriage.nose)
+        e["post back"] = mech.event("post back", self.slide, self.carriage.nose, along="+x", reaches=self.post.nose)
+        return e
+
+
+def test_an_event_reaches_a_ports_plane_read_where_the_state_puts_it():
+    [post, own, back] = build(type("P", (Planes,), {"cases": (("at 70", "post", {}), ("at 40", "own nose", {}),
+                                                              ("at 40", "post back", {}))})()).checks
+    assert post.passed and "post at carriage 75mm" in post.message, post.message
+    assert not own.passed and "own nose never happens" in own.message, own.message
+    assert back.passed and "post back at carriage 70mm" in back.message, back.message
 
 
 def test_the_wrong_order_and_a_missing_event_fail():
@@ -123,7 +180,8 @@ def test_a_margin_of_the_wrong_unit_is_refused():
 
 
 @pytest.mark.parametrize("kw, words", [({"along": "up"}, "a direction"), ({"along": (0, 0, 0)}, "a direction"),
-                                       ({"reaches": 3 * deg}, "reaches=: a length")])
+                                       ({"reaches": 3 * deg}, "reaches=: a length"),
+                                       ({"along": None}, "along=: the direction the point reaches a length along")])
 def test_event_refusals(kw, words):
     r = type("Rig", (Rig,), {})().record()
     args = {"along": "+x", "reaches": 1 * mm, **kw}

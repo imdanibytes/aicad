@@ -276,14 +276,16 @@ motions, at=[{self.shoulder: 90*deg, self.elbow: -90*deg}], names=["reach"])` re
 and where each is built), the cheap look where a mixed `turns_ok` sweeps each line continuously. `mech.Space(params=
 {...}, where=filter)` is a discrete product of params, and `mech.every_ok(name, space, test, expect="one", margin=,
 what="key", heavy=)` reads an analytic `test(config)` (a margin, or a bool) over every configuration, the count passing
-held to `expect` ("one", "all", "none" or a number) and each margin clear of 0 by `margin=`, naming the closest
-failing configuration; `heavy=` (a function of a configuration to a part) builds the configurations nearest the
+held to `expect` ("one", "all", "none" or a number), each failing margin past `-margin=` and each passing one past
+`clear=` (in the test's unit), naming the closest failing configuration (`space.scan(test)` reads the same margins); `heavy=` (a function of a configuration to a part) builds the configurations nearest the
 boundary at the heavy level and reads them for overlapping parts. `mech.event(name, motion, part, along=, reaches=)`
-is where along a motion a part's origin (or a port's) first reaches a place, found by bisection, and
-`mech.before_ok(a, b, margin=)` holds one event before another:
+is where along a motion a part's origin (or a port's) first reaches a place (or a frame port's plane: `reaches=
+self.housing.ramp_top`), found by bisection, and `mech.before_ok(a, b, margin=)` holds one event before another,
+beyond the bisection's error:
 
     yield mech.grid_ok(self, [self.shoulder, self.elbow], lines=4)
-    yield mech.every_ok("only the true key opens", KEYS, opens_by, expect="one", margin=0.1 * mm, what="key")
+    yield mech.every_ok("only the true key opens", KEYS, opens_by, expect="one", margin=0.1 * mm, clear=0.05 * mm,
+                        what="key")
     yield mech.before_ok(mech.event("clamp", self.turn, self.inner.clamp_edge, along=n, reaches=0 * mm),
                          mech.event("fence", self.turn, self.inner.fence_edge, along=m, reaches=0 * mm))
 

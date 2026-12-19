@@ -73,7 +73,8 @@ the plug (`plug_turn`, a `mech.Swing`) past its relief's ramp (`mech.event`, `me
 fence's force and its drag; the keyspace (103,462 keys) and a brute-force estimate. Where aicad falls short, worked
 round by hand: the pushers riding the reliefs (a cam cut in a bore, not solved: each pusher, and the clamp and fence
 it drives, placed at two states from the angles `events()` gives, which the events read from the turn agree with,
-issue #95), the tension path (one clearance, issue #84) and the tolerance stack (summed by hand, #85).
+issue #95), the tension path (one clearance, issue #84) and the tolerance stack (summed by hand, #85, and held to
+the margins the code leaves over every key).
 
 What it does not check: the tailpiece's rest stop, the plug's stop and its retainer (drawn as the housing's counterbore
 and the tailpiece's disc only); the springs as bodies; attack by drilling, by the back of the door, or by copying a key;
@@ -177,6 +178,7 @@ TRY_S = 5.0  # seconds a picking rig needs to set six followers and turn once (a
 # ---- tolerances, mm, each +- (assumed: wire EDM and ground pins) -------------------------------------------------
 TOL = {"key land": 0.010, "follower length": 0.005, "beam pins' line": 0.005, "centre pin's slot (z)": 0.005,
        "fence hole": 0.010, "fence in its pocket": POCKET}
+STACK = sum(TOL.values())  # mm: the worst case of them all at once, which every centre pin's margin must cover
 
 
 def land(d):
@@ -237,21 +239,23 @@ def key_cuts(config) -> tuple:
     return tuple(config.values())
 
 
-def opens_margin(config) -> float:
-    return opens_by(key_cuts(config))
+def opens_margin(config):
+    """`opens_by` for a configuration of KEYS, a length: the true key's pins' clearance in their holes, or how far a
+    wrong key's worst pin stands past its hole's edge (negative)."""
+    return opens_by(key_cuts(config)) * mm
 
 
-def pads_margin(config) -> float:
-    """How far inside a follower's pad (mm, from its edge) a beam's end pin's contact stays at this key: the contact
+def pads_margin(config):
+    """How far inside a follower's pad (from its edge) a beam's end pin's contact stays at this key: the contact
     moves in from GAP as its beam tilts."""
     tilt = tilts(key_cuts(config))
-    return FOL_W / 2 - (GAP + HALF * (1 - math.cos(math.radians(tilt))))
+    return (FOL_W / 2 - (GAP + HALF * (1 - math.cos(math.radians(tilt))))) * mm
 
 
-def slots_margin(config) -> float:
-    """How far (mm) a key's centre pins stay inside their slots' run (PIN_LINES, 0.1mm spare each end)."""
+def slots_margin(config):
+    """How far a key's centre pins stay inside their slots' run (PIN_LINES, 0.1mm spare each end)."""
     g = gates(key_cuts(config))
-    return min(min(g) - (PIN_LINES[0] - 0.1), (PIN_LINES[1] + 0.1) - max(g))
+    return min(min(g) - (PIN_LINES[0] - 0.1), (PIN_LINES[1] + 0.1) - max(g)) * mm
 
 
 def forced_plug(config):
@@ -581,8 +585,15 @@ class Housing(Part):
         self.body = Cylinder(17 * mm, 59.5 * mm).at(0 * mm, 0 * mm, -58 * mm)
         self.bore = Extrude(Sketch.circle(R_BORE * mm).at(0 * mm, 0 * mm, 1.5 * mm), 60 * mm, cut=True)
         self.counterbore = Extrude(Sketch.circle(14.1 * mm).at(0 * mm, 0 * mm, 1.5 * mm), 1.5 * mm, cut=True)
-        self.fence_relief = relief(90.0, FENCE_AT, R_BORE + FENCE_RELIEF)
-        self.clamp_relief = relief(-90.0, CLAMP_AT, R_BORE + CLAMP_RELIEF)
+        self.fence_relief, (fence_foot, _) = relief(90.0, FENCE_AT, R_BORE + FENCE_RELIEF)
+        self.clamp_relief, (_, clamp_top) = relief(-90.0, CLAMP_AT, R_BORE + CLAMP_RELIEF)
+        # where the plug's events are read (`Lock.channel_checks`): the half-plane through the axis at the fence
+        # relief's ramp foot (its pusher starts in) and at the clamp relief's ramp top (its pusher is home), each
+        # normal toward +turn
+        self.fence_ramp_foot_at = ramp_datum(fence_foot)
+        self.clamp_ramp_top_at = ramp_datum(clamp_top)
+        self.port("fence_ramp_foot", self.fence_ramp_foot_at)
+        self.port("clamp_ramp_top", self.clamp_ramp_top_at)
         self.allow("turn-off-axis", reason=f"the reliefs in its bore are {EDM}")
         self.axis_at = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         self.port("axis", self.axis_at)
@@ -590,7 +601,8 @@ class Housing(Part):
 
 def relief(at, end, r, back=6.0):
     """A pocket in the housing's bore round a pusher resting at angle `at` (deg): radius r from `back` degrees behind
-    it to `end` past it, then a ramp back to the bore over RAMP degrees; over the pushers' z."""
+    it to `end` past it, then a ramp back to the bore over RAMP degrees; over the pushers' z. `(cut, (foot, top))`:
+    the cut and its ramp's foot and top (deg about the axis)."""
     pts = []
     a0, a1 = at - back - PUSH_HALF, at + end
     n = 12
@@ -603,7 +615,15 @@ def relief(at, end, r, back=6.0):
         a = math.radians(a0 + (a1 + RAMP - a0) * k / n)
         pts.append((12.0 * math.cos(a), 12.0 * math.sin(a)))
     sk = Sketch.polygon(points=ccw(pts)).at(0 * mm, 0 * mm, (PUSH_Z + 2.0) * mm)
-    return Extrude(sk, 4.0 * mm, cut=True)
+    return Extrude(sk, 4.0 * mm, cut=True), (a1, a1 + RAMP)
+
+
+def ramp_datum(angle):
+    """The half-plane through the axis at `angle` (deg) as a frame on the bore at the pushers' z, its normal toward
+    +turn: what a pusher's leading corner reaches as the plug turns it there."""
+    a = math.radians(angle)
+    return Datum.frame(at=(R_BORE * math.cos(a) * mm, R_BORE * math.sin(a) * mm, PUSH_Z * mm),
+                       normal=(-math.sin(a), math.cos(a), 0.0))
 
 
 class Tailpiece(Part):
@@ -656,15 +676,20 @@ class Lock(Assembly):
         BLOCKED (the nearest one's margin named), and at heavy the true key and the nearest wrong ones built with the
         fence pushed home, read for overlap; the tolerance budget against those margins; the beams on their pads and
         in their slots at every key; the keyspace and brute force."""
+        # every wrong key blocked by BLOCKED at least, and the true key's pins clear of their holes' edges by the
+        # whole tolerance stack
         yield mech.every_ok("only the true key opens", KEYS, opens_margin, expect="one", margin=BLOCKED * mm,
-                            what="key", heavy=forced_plug)
-        stack = sum(TOL.values())
-        yield check("tolerance budget: the true key opens", stack <= FIT, measured=stack * mm,
-                    expected=f"<= {FIT:.2f}mm, the pins' clearance in their holes (worst case: "
-                             + ", ".join(f"{k} {v}" for k, v in TOL.items()) + ")")
-        yield check("tolerance budget: one step off is blocked", stack < BLOCKED, measured=stack * mm,
-                    expected=f"< {BLOCKED}mm, the least every wrong key's pin stands past its hole's edge (only the "
-                             f"true key opens)")
+                            clear=STACK * mm, what="key", heavy=forced_plug)
+        # the budget against the margins the code leaves, read over every key: the true key's clearance, and the
+        # nearest wrong key's distance past its hole's edge
+        code = KEYS.scan(opens_margin)
+        fit, nearest = code.least[0][0], -code.closest[0][0]
+        stack = ", ".join(f"{k} {v}" for k, v in TOL.items())
+        yield check("tolerance budget: the true key opens", STACK <= fit, measured=STACK * mm,
+                    expected=f"<= {fit:.3g}mm, the true key's pins' clearance in their holes (worst case: {stack})")
+        yield check("tolerance budget: one step off is blocked", STACK < nearest, measured=STACK * mm,
+                    expected=f"< {nearest:.3g}mm, the nearest wrong key's pin past its hole's edge, over every key "
+                             f"(only the true key opens)")
         margin = LAND - TIP_W / 2 - KEY_PLAY
         yield check("follower tips stay on their lands under the key's play", margin >= 0.1, measured=margin * mm,
                     expected=f">= 0.1mm from a flank's foot with the key {KEY_PLAY}mm off either way")
@@ -687,16 +712,12 @@ class Lock(Assembly):
     def channel_checks(self):
         """The picker's channels: the clamp closes before the fence moves (each pusher's leading corner turned with the
         plug past its relief, `mech.event`); the tension path; the fence's drag."""
-        def across(angle):  # the normal of the half-plane through the axis at `angle` (deg), toward +turn
-            a = math.radians(angle)
-            return (-math.sin(a), math.cos(a), 0.0)
-
         # the clamp is home when its pusher's corner tops its relief's ramp; the fence starts in when its pusher's
-        # corner leaves its relief's floor (each relief cut round its pusher's rest, at -90 and +90deg: `relief`)
-        clamp = mech.event("the clamp closes", self.plug_turn, self.inner.clamp_edge, along=across(-90 + CLAMP_AT + RAMP),
-                           reaches=0 * mm)
-        fence = mech.event("the fence moves", self.plug_turn, self.inner.fence_edge, along=across(90 + FENCE_AT),
-                           reaches=0 * mm)
+        # corner leaves its relief's floor: each where the housing's relief puts it (`relief`, its ports)
+        clamp = mech.event("the clamp closes", self.plug_turn, self.inner.clamp_edge,
+                           reaches=self.housing.clamp_ramp_top)
+        fence = mech.event("the fence moves", self.plug_turn, self.inner.fence_edge,
+                           reaches=self.housing.fence_ramp_foot)
         yield mech.before_ok(clamp, fence, name="the clamp closes before the fence moves")
         x = max(abs(v) for v in LUG_X)
         clear = (CPIN_Y + CLAMP_SHIFT) - math.sqrt(HUB_R ** 2 - x ** 2)

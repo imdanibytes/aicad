@@ -215,7 +215,9 @@ class Configs(Assembly):
 
     expect = "all"
     margin = 0
+    clear = 0
     sign = 1
+    unit = None  # the test's margins as Quantities of this unit (mm), else plain numbers
     heavy = None
     test_kind = "margin"
 
@@ -223,11 +225,12 @@ class Configs(Assembly):
         self.block = Plate()
 
     def checks(self):
+        unit = 1 if self.unit is None else self.unit
         if self.test_kind == "margin":
-            test = (lambda c: c["gap"]) if self.sign > 0 else (lambda c: -c["gap"])
+            test = (lambda c: c["gap"] * unit) if self.sign > 0 else (lambda c: -c["gap"] * unit)
         else:
             test = lambda c: c["gap"] > 0
-        yield mech.every_ok("gaps", GAPS, test, expect=self.expect, margin=self.margin, what="gap",
+        yield mech.every_ok("gaps", GAPS, test, expect=self.expect, margin=self.margin, clear=self.clear, what="gap",
                             heavy=_gaps if self.heavy else None)
 
 
@@ -245,11 +248,35 @@ def test_every_ok_holds_the_count_to_expect(expect, ok):
     assert "the closest failing gap: gap=-1 at -1" in c.message
 
 
-def test_every_ok_holds_each_margin_clear_of_its_band():
-    assert configs(expect=2, margin=1).passed
-    fails = configs(expect=2, margin=1.5)
-    assert not fails.passed and "a passing gap 1 from failing, under the 1.5 margin (gap=1)" in fails.message
-    assert "a failing gap 1 from passing, under the 1.5 margin (gap=-1)" in fails.message
+def test_every_ok_holds_failing_margins_to_margin_and_passing_ones_to_clear():
+    """`margin=` binds the failing configurations alone (each fails by at least it) and `clear=` the passing ones (each
+    passes by at least it): a wrong key blocked by 0.1mm says nothing of how far the true key clears."""
+    assert configs(expect=2, margin=1, clear=1).passed
+    assert configs(expect=2, margin=1.5, clear=0).passed is False
+    assert configs(expect=2, margin=0, clear=1.5).passed is False
+    failing = configs(expect=2, margin=1.5)
+    assert "a failing gap 1 from passing, under the 1.5 margin= (gap=-1)" in failing.message, failing.message
+    assert "a passing gap" not in failing.message, failing.message
+    passing = configs(expect=2, clear=1.5)
+    assert "a passing gap 1 from failing, under the 1.5 clear= (gap=1)" in passing.message, passing.message
+    assert "a failing gap" not in passing.message, passing.message
+    assert configs(expect=2, margin=1, clear=0.5).message.startswith("2 gaps of 4 pass")
+
+
+@pytest.mark.parametrize("unit, margin, clear, ok", [
+    (mm, 1 * mm, 1 * mm, True),  # lengths for a test of lengths
+    (mm, 1, 0, False),  # a number for a test of lengths
+    (None, 1 * mm, 0, False),  # a length for a test of numbers
+    (mm, 0, 1 * deg, False),  # an angle for a test of lengths
+    (mm, 0, 0, True),  # no band: any unit
+])
+def test_every_ok_holds_its_bands_to_the_tests_unit(unit, margin, clear, ok):
+    c = configs(expect=2, unit=unit, margin=margin, clear=clear)
+    assert c.passed is ok, c.message
+    if not ok:
+        assert c.code == "bad-check-args" and "give them in the test's unit" in c.message, (c.code, c.message)
+    if unit is not None:
+        assert "the passing gap of least margin: gap=1 at 1mm" in c.message, c.message
 
 
 def test_a_bool_test_counts_with_no_margins():
@@ -276,8 +303,10 @@ def test_every_ok_without_heavy_has_the_fast_form_alone():
 
 
 @pytest.mark.parametrize("kw, words", [
-    ({"expect": "two"}, "expect=: one of one, all, none"), ({"margin": -1}, "margin=: how far clear"),
-    ({"margin": 3 * mm * mm}, "margin=: a length, an angle"), ({"heavy": 3}, "heavy=: a function"),
+    ({"expect": "two"}, "expect=: one of one, all, none"), ({"margin": -1}, "margin=: how far past 0"),
+    ({"margin": 3 * mm * mm}, "margin=: a length, an angle"), ({"clear": -1}, "clear=: how far past 0"),
+    ({"clear": float("nan")}, "clear=: how far past 0"), ({"margin": 1 * mm, "clear": 1 * deg}, "in one unit"),
+    ({"heavy": 3}, "heavy=: a function"),
     ({"k": 0}, "k=: how many"), ({"what": ""}, "what=: the word")])
 def test_every_ok_refusals(kw, words):
     _refused(lambda: mech.every_ok.__wrapped__("x", GAPS, lambda c: 1, **kw), words)

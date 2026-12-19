@@ -7,7 +7,8 @@ The invariants:
 - the space holds exactly the product's configurations its filter keeps, in order (`len` and iteration);
 - `scan` counts the passing ones as a brute count does, and keeps the `k` passing of least margin and the `k` failing
   of greatest, as sorting every margin does;
-- `every_ok` passes exactly when that count matches `expect` and every margin clears `margin`.
+- `every_ok` passes exactly when that count matches `expect`, every failing margin is at or under `-margin` and
+  every passing one at or over `clear`.
 
 `ci` runs a few examples; the `fuzz` profile runs `FUZZ_EXAMPLES` (`AICAD_FUZZ_W2S_SPACES` overrides it):
 
@@ -82,18 +83,20 @@ def test_scan_is_a_brute_count(case):
         assert all(margin(c) == m and configs[i] == c for m, i, c in (*got.least, *got.closest))
 
 
-@given(case=cases(), expect=st.sampled_from(["one", "all", "none", 0, 1, 2, 5]), band=st.sampled_from([0, 0.5, 1.5]))
+@given(case=cases(), expect=st.sampled_from(["one", "all", "none", 0, 1, 2, 5]), band=st.sampled_from([0, 0.5, 1.5]),
+       clear=st.sampled_from([0, 0.5, 1.5]))
 @examples(60)
-def test_every_ok_passes_as_its_count_and_margins_say(case, expect, band):
+def test_every_ok_passes_as_its_count_and_margins_say(case, expect, band, clear):
     params, mod, keep, weights, threshold, _, k = case
     space, _ = _space(params, mod, keep)
     margin = _margin(weights, threshold)
-    decl = mech.every_ok.__wrapped__("fuzz", space, margin, expect=expect, margin=band, k=k)
+    decl = mech.every_ok.__wrapped__("fuzz", space, margin, expect=expect, margin=band, clear=clear, k=k)
     result = run_every(NODE, decl, SimpleNamespace(level="fast"))
     margins = [margin(c) for c in space]
     passing = sum(m >= 0 for m in margins)
     count_ok = passing == {"one": 1, "all": len(margins), "none": 0}.get(expect, expect)
-    band_ok = all(m >= band - TOL if m >= 0 else m <= -band + TOL for m in margins)
+    # margin= binds the failing configurations alone, clear= the passing ones
+    band_ok = all(m >= clear - TOL if m >= 0 else m <= -band + TOL for m in margins)
     assert result.passed == (bool(margins) and count_ok and band_ok), result.message
     if margins:
         assert result.measured == passing

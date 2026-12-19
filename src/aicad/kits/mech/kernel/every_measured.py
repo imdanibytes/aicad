@@ -1,5 +1,6 @@
 """`mech.every_ok`'s measurer (W2 spec §2.5 "Spaces", #82): its test read over every configuration of its space
-(`spaces.scan`), the count held to what is expected and every margin to its band; at the heavy level (`EveryHeavy`,
+(`spaces.scan`), the count held to what is expected, every failing margin to `margin=` and every passing one to
+`clear=` (in the test's own unit: a band given in another fails, naming it); at the heavy level (`EveryHeavy`,
 `heavy=` given) the passing configurations of least margin and the failing ones of greatest margin built
 (`kernel.evaluate`) and read for overlapping parts as the `parts-overlap` lint reads a tree (`kernel.overlaps.lint`,
 less what an allow, a relation or the lint's own exemptions accept): a passing configuration must build clear and a
@@ -7,9 +8,9 @@ failing one must overlap, or the test and the geometry disagree."""
 from aicad.checks import FAIL, PASS
 from aicad.core.part import Part
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.overlaps import accepted, lint
 from aicad.kernel.measure import _result
-from aicad.kits.mech.spaces import TOL, EveryHeavy, _plural, config_text, scan
+from aicad.kernel.overlaps import accepted, lint
+from aicad.kits.mech.spaces import TOL, EveryHeavy, _plural, config_text
 from aicad.levels import Level, parse
 
 
@@ -18,7 +19,9 @@ def _expected(decl, total: int) -> str:
     what = _plural(decl.what, total)
     count = {"one": f"one {decl.what} of {total}", "all": f"all {total} {what}", "none": f"none of {total} {what}"}
     got = count.get(e, f"{e} of {total} {what}")
-    return got + (f", every margin clear of 0 by {decl.margin:g}{decl.unit}" if decl.margin else "")
+    bands = ([f"every failing margin at or under -{decl.margin:g}{decl.unit}"] if decl.margin else []) + \
+        ([f"every passing margin at or over {decl.clear:g}{decl.unit}"] if decl.clear else [])
+    return ", ".join([got, *bands])
 
 
 def _matches(decl, passing: int, total: int) -> bool:
@@ -26,14 +29,29 @@ def _matches(decl, passing: int, total: int) -> bool:
     return passing == {"one": 1, "all": total, "none": 0}.get(e, e)
 
 
-def _m(decl, m) -> str:
-    return f"{m:.4g}{decl.unit}"
+UNITS = {"length": "mm", "angle": "deg"}
+
+
+def _m(decl, m, dim=None) -> str:
+    """A margin with its unit: the test's (`dim`, a margin it returned), else the bands' (`decl.unit`)."""
+    return f"{m:.4g}{UNITS.get(dim, '') if dim is not None else decl.unit}"
+
+
+def _unit_fault(decl, got) -> str | None:
+    """Where `margin=`/`clear=` (given, non-zero) and the test's margins differ in dimension: the words of a failure,
+    else None (a 0 band reads in any unit)."""
+    if not got.margins or not (decl.margin or decl.clear) or decl.dim == got.dim:
+        return None
+    given = {"length": "a length", "angle": "an angle"}.get(decl.dim, "a plain number")
+    test = f"{got.dim}s" if got.dim else "plain numbers"
+    return (f"margin= and clear= are given as {given}, but the test returns {test}: give them in the test's unit "
+            f"(every_ok compares them with its margins)")
 
 
 def run_every(node, decl, call):
     """`decl.test` over `decl.space`, then (heavy, `EveryHeavy`) the geometry of the configurations nearest the
     boundary."""
-    got = scan(decl.space, decl.test, decl.k)
+    got = decl.space.scan(decl.test, decl.k)
     total, passing = got.total, got.passing
     what, plural = decl.what, _plural(decl.what, total)
     expected = _expected(decl, total)
@@ -47,24 +65,26 @@ def run_every(node, decl, call):
     if got.least:
         m, _, config = got.least[0]
         words.append(f"the passing {what}{'' if passing == 1 else ' of least margin'}: {config_text(config)}"
-                     + (f" at {_m(decl, m)}" if m is not None else ""))
+                     + (f" at {_m(decl, m, got.dim)}" if m is not None else ""))
     if got.closest:
         m, _, config = got.closest[0]
-        words.append(f"the closest failing {what}: {config_text(config)}" + (f" at {_m(decl, m)}" if m is not None
-                                                                               else ""))
+        words.append(f"the closest failing {what}: {config_text(config)}" + (f" at {_m(decl, m, got.dim)}"
+                                                                               if m is not None else ""))
     said = "; ".join(words)
+    unit = _unit_fault(decl, got)
+    if unit is not None:
+        return _result(node, decl, FAIL, f"{said}: {unit}", passing, expected, code="bad-check-args")
     faults = []
     if not _matches(decl, passing, total):
         faults.append(f"expected {expected.split(', every')[0]}")
-    if got.margins and decl.margin:
-        low = got.least[0] if got.least else None
-        if low is not None and low[0] < decl.margin - TOL:
-            faults.append(f"a passing {what} {_m(decl, low[0])} from failing, under the {_m(decl, decl.margin)} margin "
-                          f"({config_text(low[2])})")
-        high = got.closest[0] if got.closest else None
-        if high is not None and high[0] > -decl.margin + TOL:
-            faults.append(f"a failing {what} {_m(decl, -high[0])} from passing, under the {_m(decl, decl.margin)} "
-                          f"margin ({config_text(high[2])})")
+    low = got.least[0] if got.least else None
+    if got.margins and decl.clear and low is not None and low[0] < decl.clear - TOL:
+        faults.append(f"a passing {what} {_m(decl, low[0], got.dim)} from failing, under the {_m(decl, decl.clear)} clear= "
+                      f"({config_text(low[2])})")
+    high = got.closest[0] if got.closest else None
+    if got.margins and decl.margin and high is not None and high[0] > -decl.margin + TOL:
+        faults.append(f"a failing {what} {_m(decl, -high[0], got.dim)} from passing, under the {_m(decl, decl.margin)} "
+                      f"margin= ({config_text(high[2])})")
     if faults:
         return _result(node, decl, FAIL, f"{said}: {'; '.join(faults)}", passing, expected)
     if isinstance(decl, EveryHeavy) and parse(call.level) >= Level.HEAVY:

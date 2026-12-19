@@ -5,7 +5,7 @@ up, the first interval whose end has reached the value bisected to `events.TOL` 
 half that of the crossing)."""
 import math
 
-from OCP.gp import gp_Pnt
+from OCP.gp import gp_Dir, gp_Pnt
 
 from aicad.checks import FAIL, PASS
 from aicad.core.part import Port
@@ -35,17 +35,31 @@ def _point(node, ev):
 
 def reading(node, ev):
     """`f(q)`: how far the event's point stands along its direction past its value at free value `q` (mm; 0 or
-    more: reached), read from the checking assembly's origin in its axes."""
+    more: reached), read from the checking assembly's origin in its axes; or (`ev.plane`) past the port's plane, the
+    port and its normal moved with its own unit at `q` (a still part's: where it is built)."""
     mech = ev.mech
     p0, part = _point(node, ev)
-    n = placed_direction(node, ev.along)
-    o = node.frame_of(node.part.origin).origin if node.placement is not None else (0.0, 0.0, 0.0)
+    if ev.plane is not None:
+        pf = port_frame(node, ev.plane)
+        o0, n0 = pf.origin, (pf.n if ev.along is None else placed_direction(node, ev.along))
+        owner = ev.plane.owner
+    else:
+        o0 = node.frame_of(node.part.origin).origin if node.placement is not None else (0.0, 0.0, 0.0)
+        n0, owner = placed_direction(node, ev.along), None
 
     def f(q: float) -> float:
-        motion = _unit_motion(mech.moves((q,)), part)
+        moved = mech.moves((q,))
+        motion = _unit_motion(moved, part)
         p = gp_Pnt(*p0)
         if motion is not None:
             p = p.Transformed(_motion_trsf(node, motion))
+        o, n = o0, n0
+        carried = None if owner is None else _unit_motion(moved, owner)
+        if carried is not None:  # the plane moves too: read where the state puts it
+            t = _motion_trsf(node, carried)
+            op = gp_Pnt(*o0).Transformed(t)
+            nd = gp_Dir(*n0).Transformed(t)
+            o, n = (op.X(), op.Y(), op.Z()), (nd.X(), nd.Y(), nd.Z())
         return sum((c - oc) * nc for c, oc, nc in zip((p.X(), p.Y(), p.Z()), o, n)) - ev.reaches
 
     return f
@@ -80,15 +94,19 @@ def _q(c, v: float):
     return v * (deg if c.unit == "deg" else mm)
 
 
+def bounds(v: float, start: bool, half: float) -> tuple:
+    """`(lo, hi)` of where an event found at `v` truly happens: within `half` of it (the bisection's half-width), or
+    (`start`: already at the range's low end) anywhere at or before it."""
+    return (-math.inf if start else v - half), v + (0.0 if start else half)
+
+
 def run_before(node, decl, call):
-    """Event `decl.a` before event `decl.b` by `decl.margin`."""
+    """Event `decl.a` before event `decl.b` by `decl.margin`, beyond the bisection's error (`events` docstring)."""
     c = decl.a.coordinate
-    got = {}
-    for ev in (decl.a, decl.b):
-        got[ev.name] = find(node, ev)
-    (va, sa), (vb, sb) = got[decl.a.name], got[decl.b.name]
-    places = max(0, math.floor(-math.log10(TOL * (c.hi - c.lo))))  # the digits the bisection's width leaves sure
-    va, vb = (None if v is None else round(v, places) for v in (va, vb))
+    (va, sa), (vb, sb) = (find(node, ev) for ev in (decl.a, decl.b))  # by identity: two events may share a name
+    span = c.hi - c.lo
+    places = max(0, math.floor(-math.log10(TOL * span)))  # the digits the bisection's width leaves sure
+    shown = [None if v is None else round(v, places) for v in (va, vb)]
     expected = f"{decl.a.name} at least {_q(c, decl.margin)} before {decl.b.name}"
 
     def said(ev, v, start):
@@ -96,11 +114,19 @@ def run_before(node, decl, call):
             return f"{ev.name} never happens over {c.name} {c.lo:g} to {c.hi:g}{c.unit}"
         return f"{ev.name} at {c.name} {_q(c, v)}" + (" (already at the range's start)" if start else "")
 
-    words = f"{said(decl.a, va, sa)}; {said(decl.b, vb, sb)}"
+    words = f"{said(decl.a, shown[0], sa)}; {said(decl.b, shown[1], sb)}"
     if va is None or vb is None:
         return _result(node, decl, FAIL, words, None, expected)
+    half = TOL * span / 2  # each value within this of its event (`find`)
+    (alo, ahi), (blo, bhi) = bounds(va, sa, half), bounds(vb, sb, half)
+    least, most = blo - ahi, bhi - alo  # the true gap lies between these
     gap = round(vb - va, places)
-    ok = gap > 0 and gap >= decl.margin - TOL * (c.hi - c.lo)
-    return _result(node, decl, PASS if ok else FAIL, f"{words}: {_q(c, gap)} apart" + (
-        "" if ok else f", under the {_q(c, decl.margin)} margin" if gap > 0 else f": {decl.b.name} comes first"),
+    if least > decl.margin or (decl.margin > 0 and least >= decl.margin):
+        return _result(node, decl, PASS, f"{words}: {_q(c, gap)} apart", _q(c, gap), expected)
+    if most < decl.margin or (decl.margin == 0 and most <= 0):
+        why = f", under the {_q(c, decl.margin)} margin" if gap > 0 else f": {decl.b.name} comes first"
+        return _result(node, decl, FAIL, f"{words}: {_q(c, gap)} apart{why}", _q(c, gap), expected)
+    err = f"{_q(c, half)} an event" + (", and one already at the range's start only there or before" if sb else "")
+    return _result(node, decl, FAIL, f"{words}: {_q(c, gap)} apart, within the bisection's error ({err}) of the "
+                   f"{_q(c, decl.margin)} margin: too close to tell (widen the gap, or give a margin it clears)",
                    _q(c, gap), expected)

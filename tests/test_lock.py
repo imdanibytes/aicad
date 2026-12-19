@@ -74,7 +74,13 @@ def test_only_the_true_key_opens(result):
     assert "the passing key: cut_1=2, cut_2=6, cut_3=3, cut_4=7, cut_5=4, cut_6=1 at 0.1mm" in opening.message
     assert "the closest failing key: cut_1=2, cut_2=5, cut_3=3, cut_4=6, cut_5=4, cut_6=0 at -0.15mm" in \
         opening.message, opening.message
-    assert found["tolerance budget: one step off is blocked"].passed
+    assert opening.expected == ("one key of 103462, every failing margin at or under -0.1mm, every passing margin "
+                                "at or over 0.055mm"), opening.expected  # clear=: the true key covers the stack
+    # the budget against the margins the code leaves over every key, not two constants
+    budget = found["tolerance budget: one step off is blocked"]
+    assert budget.passed and budget.expected.startswith("< 0.15mm, the nearest wrong key's pin"), budget.expected
+    fits = found["tolerance budget: the true key opens"]
+    assert fits.passed and fits.expected.startswith("<= 0.1mm, the true key's pins' clearance"), fits.expected
 
 
 def test_the_code_is_read_on_the_geometry_at_heavy(root):

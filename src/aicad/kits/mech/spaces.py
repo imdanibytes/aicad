@@ -340,7 +340,20 @@ class Space:
         return got
 
 
+    def scan(self, test, k: int | None = None) -> "SpaceScan":
+        """`test` read over every configuration (`spaces.scan`, as `mech.every_ok` reads it): how many pass, the `k`
+        (3) passing of least margin and the `k` failing of greatest, each `(margin, index, config)`, nearest the
+        boundary first; a check that reads where the boundary lies (a tolerance budget against the nearest wrong
+        key's margin) reads it here. Read once per test (kept beside the space, as `len`)."""
+        k = HEAVY_K if k is None else k
+        memo = _SCANS.setdefault(self, {})
+        if (test, k) not in memo:
+            memo[(test, k)] = scan(self, test, k)
+        return memo[(test, k)]
+
+
 _COUNTS: "weakref.WeakKeyDictionary[Space, int]" = weakref.WeakKeyDictionary()
+_SCANS: "weakref.WeakKeyDictionary[Space, dict]" = weakref.WeakKeyDictionary()
 
 
 def config_text(config: dict) -> str:
@@ -360,15 +373,18 @@ class SpaceScan:
     least: tuple
     closest: tuple
     margins: bool = True
+    dim: str | None = None  # the dimension of the Quantities the test returned (None: plain numbers, or a bool test)
 
 
-def _margin(got, config) -> float | bool:
+def _margin(got, config) -> tuple:
+    """`(margin, dim)`: a test's answer as a float (or a bool) and its Quantity's dimension (None for a number)."""
     if isinstance(got, bool):
-        return got
+        return got, None
+    dim = None
     if isinstance(got, Quantity):
-        got = got.value
+        got, dim = got.value, got.dim
     if isinstance(got, (int, float)) and math.isfinite(got):
-        return float(got)
+        return float(got), dim
     raise _bad(f"every_ok test: returns a margin (a number or a Quantity, at or over 0 passes) or a bool, got "
                f"{value_text(got)} at {config_text(config)}", None)
 
@@ -381,15 +397,22 @@ def scan(space: Space, test, k: int = HEAVY_K) -> SpaceScan:
     least: list = []  # (-margin, -index, config), a min-heap: its root the greatest margin kept, the k least kept
     closest: list = []  # (margin, -index, config), a min-heap: its root the least margin kept, the k greatest kept
     kind = None
+    dim = ...  # the first margin's dimension, every other's held to it
     for i, config in enumerate(space):
         total += 1
-        m = _margin(test(config), config)
+        m, d = _margin(test(config), config)
         here = isinstance(m, bool)
         if kind is None:
             kind = here
         elif kind != here:
             raise _bad(f"every_ok test: returns a bool for some configurations and a margin for others (at "
                        f"{config_text(config)}): return one kind", None)
+        if not here:
+            if dim is ...:
+                dim = d
+            elif d != dim:
+                raise _bad(f"every_ok test: returns {dim or 'a plain number'} margins and {d or 'a plain number'} "
+                           f"ones (at {config_text(config)}): return one kind", None)
         ok = m if here else m >= 0
         passing += ok
         if here:
@@ -410,14 +433,15 @@ def scan(space: Space, test, k: int = HEAVY_K) -> SpaceScan:
         return SpaceScan(total, passing, tuple(least), tuple(closest), margins=False)
     lows = tuple((-a, -b, c) for a, b, c in sorted(least, key=lambda e: (-e[0], -e[1])))
     highs = tuple((a, -b, c) for a, b, c in sorted(closest, key=lambda e: (-e[0], -e[1])))
-    return SpaceScan(total, passing, lows, highs, margins=kind is not None)
+    return SpaceScan(total, passing, lows, highs, margins=kind is not None, dim=None if dim is ... else dim)
 
 
 @dataclass(frozen=True, eq=False)
 class Every(Declaration):
     """`mech.every_ok`'s declaration (no `heavy=`): `test` read over every configuration of `space` (`scan`), the
-    count passing held to `expect` ("one", "all", "none" or a count) and every margin clear of 0 by `margin`; `what`
-    names a configuration ("key"), `unit` its margins' ("mm", or ""). Measured by
+    count passing held to `expect` ("one", "all", "none" or a count), every failing margin at or under `-margin` and
+    every passing one at or over `clear`; `what` names a configuration ("key"), `unit` its margins' ("mm", or ""),
+    `dim` the dimension `margin` and `clear` were given in (held to the test's Quantities). Measured by
     `aicad.kits.mech.kernel.every_measured`: analytic, so fast alone."""
 
     measured_by = Measured("aicad.kits.mech.kernel.every_measured:run_every")
@@ -425,8 +449,10 @@ class Every(Declaration):
     space: Space | None = field(default=None, compare=False)
     test: object = field(default=None, compare=False)
     expect: object = "one"
-    margin: float = 0.0
+    margin: float = 0.0  # a failing configuration's margin at or under -margin
+    clear: float = 0.0  # a passing configuration's margin at or over clear
     unit: str = ""
+    dim: str | None = None  # the dimension margin= and clear= were given in (None: plain numbers, or both 0)
     what: str = "configuration"
     k: int = HEAVY_K
     heavy: object = field(default=None, compare=False)
@@ -452,22 +478,25 @@ def _plural(what: str, n: int) -> str:
 
 
 @declares
-def every_ok(name: str, space: Space, test, *, expect="one", margin=0, heavy=None, k: int = HEAVY_K,
+def every_ok(name: str, space: Space, test, *, expect="one", margin=0, clear=0, heavy=None, k: int = HEAVY_K,
              what: str = "configuration") -> Every:
     """Every configuration of `space` (a `mech.Space`) read by `test(config)`: a margin (a number or a Quantity, in
     the test's own unit, at or over 0 passes) or a bool. Passes when the count passing matches `expect` ("one",
-    "all", "none" or a whole number) and every margin is clear of 0 by `margin` (a passing one at or over it, a
-    failing one at or under its negative: a wrong key blocked by at least that much); reports the count, the passing
-    configurations of least margin and the failing one of greatest (its margin and configuration), `what` naming a
-    configuration ("key"). Fast alone: analytic.
+    "all", "none" or a whole number), every failing configuration fails by at least `margin` (its margin at or under
+    `-margin`: a wrong key blocked by at least that much) and every passing one passes by at least `clear` (its
+    margin at or over it, default 0: the true key's pins clear of their holes' edges by the tolerance stack); both in
+    the test's own unit (a length where it returns lengths; a plain number where it returns numbers: a mismatch
+    fails, naming it); reports the count, the passing configurations of least margin and the failing one of greatest
+    (its margin and configuration), `what` naming a configuration ("key"). Fast alone: analytic.
 
     `heavy=`: a function of a configuration to a part (an assembly) building its geometry in the state the test
     judges (a lock's plug with its fence pushed home): at the heavy level the `k` passing configurations of least
     margin and the `k` failing ones of greatest are built and read for overlapping parts, a passing one required
     clear and a failing one required to overlap; a disagreement fails, naming the configuration.
 
-        yield mech.every_ok("only the true key opens", KEYS, lambda c: FIT - off(c), expect="one",
-                            margin=0.1 * mm, what="key", heavy=lambda c: PlugAssembly(forced=True, **cuts(c)))"""
+        yield mech.every_ok("only the true key opens", KEYS, lambda c: (FIT - off(c)) * mm, expect="one",
+                            margin=0.1 * mm, clear=STACK * mm, what="key",
+                            heavy=lambda c: PlugAssembly(forced=True, **cuts(c)))"""
     source = caller_source()
     if not isinstance(name, str) or not name:
         raise _bad(f"every_ok: its first argument is the check's name, got {value_text(name)}", source)
@@ -480,16 +509,24 @@ def every_ok(name: str, space: Space, test, *, expect="one", margin=0, heavy=Non
     if not (expect in EXPECTS or (isinstance(expect, int) and not isinstance(expect, bool) and expect >= 0)):
         raise _bad(f"every_ok expect=: one of {', '.join(EXPECTS)} or a whole number of configurations, got "
                    f"{value_text(expect)}", source)
-    unit = ""
-    if isinstance(margin, Quantity):
-        unit = "mm" if margin.dim == "length" else ("deg" if margin.dim == "angle" else "")
-        if not unit:
-            raise _bad(f"every_ok margin=: a length, an angle or a number, in the test's unit, got "
-                       f"{value_text(margin)}", source)
-        margin = margin.value
-    if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not math.isfinite(margin) or margin < 0:
-        raise _bad(f"every_ok margin=: how far clear of 0 every margin must be (0 or more), got {value_text(margin)}",
+    bands = {}
+    for word, value, what_for in (("margin", margin, "how far past 0 every failing margin must be"),
+                                  ("clear", clear, "how far past 0 every passing margin must be")):
+        dim = None
+        if isinstance(value, Quantity):
+            if value.dim not in ("length", "angle"):
+                raise _bad(f"every_ok {word}=: a length, an angle or a number, in the test's unit, got "
+                           f"{value_text(value)}", source)
+            value, dim = value.value, value.dim
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise _bad(f"every_ok {word}=: {what_for} (0 or more), got {value_text(value)}", source)
+        bands[word] = (float(value), dim)
+    dims = {d for v, d in bands.values() if d is not None}
+    if len(dims) > 1:
+        raise _bad(f"every_ok: margin= and clear= in one unit, the test's (got a {' and an '.join(sorted(dims))})",
                    source)
+    dim = next(iter(dims), None)
+    unit = {"length": "mm", "angle": "deg"}.get(dim, "")
     if heavy is not None and not callable(heavy):
         raise _bad(f"every_ok heavy=: a function of a configuration to the part it builds, got {value_text(heavy)}",
                    source)
@@ -499,5 +536,5 @@ def every_ok(name: str, space: Space, test, *, expect="one", margin=0, heavy=Non
     if not isinstance(what, str) or not what:
         raise _bad(f"every_ok what=: the word for a configuration (\"key\"), got {value_text(what)}", source)
     kind = Every if heavy is None else EveryHeavy
-    return kind(space=space, test=test, expect=expect, margin=float(margin), unit=unit, what=what, k=k, heavy=heavy,
-                name=name, source=source)
+    return kind(space=space, test=test, expect=expect, margin=bands["margin"][0], clear=bands["clear"][0], unit=unit,
+                dim=dim, what=what, k=k, heavy=heavy, name=name, source=source)

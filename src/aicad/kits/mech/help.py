@@ -348,18 +348,20 @@ _LINES = (
     "line's clear and fix, a linkage's rides= pair forgiven at a pose at its range end",
     "  KEYS = mech.Space(params={\"cut_1\": range(8), ...}, where=lambda c: ...)   a discrete product of params with "
     "a filter; len(KEYS) counts it",
-    "  mech.every_ok(\"only the true key opens\", KEYS, test, expect=\"one\", margin=0.1*mm, what=\"key\")   test(config) "
-    "-> a margin (>= 0 passes) or a bool over every configuration; the count held to expect (one, all, none, a number), "
-    "every margin clear of 0 by margin=, the closest failing configuration named",
+    "  mech.every_ok(\"only the true key opens\", KEYS, test, expect=\"one\", margin=0.1*mm, clear=0.05*mm, what=\"key\")   "
+    "test(config) -> a margin (>= 0 passes) or a bool over every configuration; the count held to expect (one, all, "
+    "none, a number), every failing margin at or under -margin= and every passing one at or over clear= (in the test's "
+    "unit), the closest failing configuration named; KEYS.scan(test) reads the same margins for a check of your own",
     "    heavy=lambda c: Plug(**c)   at --level heavy, the k (3) passing configurations of least margin and the k "
     "failing of greatest built and read for overlapping parts: the geometry must agree with the test",
     "",
     "Events: when along a motion a part gets somewhere (W2, aicad help mech.event)",
     "  e = mech.event(\"clamp closes\", self.turn, self.inner.clamp_edge, along=\"+x\", reaches=0*mm)   the free "
     "coordinate's value (a tied motion's: its root's) where the part's origin (or a frame port's) first reaches the "
-    "value along the direction, found by bisection to 1e-6 of the range",
-    "  yield mech.before_ok(e1, e2, margin=2*deg)   e1 at least margin before e2, both on one coordinate; an event "
-    "that never happens over the range fails, saying so",
+    "value along the direction, found by bisection to 1e-6 of the range; reaches=self.housing.ramp_top (a frame or "
+    "datum port): where it reaches that port's plane, along its normal, the port where the state puts it",
+    "  yield mech.before_ok(e1, e2, margin=2*deg)   e1 at least margin before e2, both on one coordinate, beyond the "
+    "bisection's error (within it: too close to tell); an event that never happens over the range fails, saying so",
     "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",

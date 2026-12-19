@@ -12,6 +12,10 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - The design guides, deprecated since the skills replaced them: `aicad guide`, the MCP resources `aicad://guides` and `aicad://guides/<name>`, the build reply's `"guides"` key and the `bad-guide` warning. The two guides' text is kept as a source the skills cite, in `docs/sources/design-guides/`.
 
+### Security
+
+- Dependencies raised past their published security advisories: Pillow 13.0 (now the floor, `pillow>=13.0`), pypdf 6.21.4 as the dev floor (locked 7.4.2), certifi 2026.11.20 and opentelemetry-api 1.46.2.
+
 ### Fixed
 
 - A wrong argument to aicad (`Holes(..., on=...)`, `hole.tapped(M4, depth=...)`, `no_interference(self)`) is a coded diagnostic at your line, `bad-call-args` (a check's `bad-check-args`), naming what the call takes, not a raw `TypeError`.

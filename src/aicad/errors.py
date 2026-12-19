@@ -5,6 +5,7 @@ carries a kebab-case `code`, the `path` of the thing at fault, and the
 Pure Python: never imports OCP or `aicad.kernel`."""
 import contextlib
 import functools
+import inspect
 import math
 import os
 import sys
@@ -80,6 +81,34 @@ def caller_source(skip: frozenset = frozenset()) -> str | None:
             return f"{filename}:{frame.f_lineno}"
         frame = frame.f_back
     return None
+
+
+_BINDING = ("got an unexpected keyword argument", "required positional argument", "required keyword-only argument",
+            "positional argument but", "positional arguments but", "got multiple values for argument")
+
+
+def call_args_message(err: BaseException, fn, at_call: bool = True) -> str | None:
+    """The plain-language message for `err` when it is Python refusing a call's arguments to aicad's `fn` (an
+    unknown keyword, a missing or extra argument), naming what `fn` takes; else None. `at_call`: `err` was raised by
+    the call itself (its traceback, from the frame that caught it, goes no deeper), not inside `fn`."""
+    if not isinstance(err, TypeError) or not any(b in str(err) for b in _BINDING):
+        return None
+    if at_call and err.__traceback__ is not None and err.__traceback__.tb_next is not None:
+        return None
+    target = fn.__init__ if isinstance(fn, type) else fn
+    name = fn.__name__ if isinstance(fn, type) else fn.__qualname__
+    try:
+        sig = inspect.signature(target)
+    except (TypeError, ValueError):
+        sig = None
+    if sig is not None:
+        params = [p.replace(annotation=inspect.Parameter.empty) for p in sig.parameters.values()]
+        if isinstance(fn, type) and params and params[0].name == "self":
+            params = params[1:]
+        sig = sig.replace(parameters=params, return_annotation=inspect.Signature.empty)
+    said = str(err).split("() ", 1)[-1]
+    takes = "" if sig is None else f" It takes {name}{sig}" if said.endswith("?") else f"; it takes {name}{sig}"
+    return f"{name}() {said}{takes}"
 
 
 def _plain(value):

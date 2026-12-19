@@ -83,6 +83,7 @@ MOVES = 6  # a mark moves out at most this many bands
 PITCH = 4.0  # mm between ordinate values' centres along their edge (their texts 2.5mm across)
 KINK = (1.5, 5.0)  # a jogged ordinate's line bends between these distances past the edge
 SPREAD = 5.0  # an ordinate's value may jog this far past the view's ends
+WIDE_RUN = 1.5  # times its edge an edge's ordinates may run on past the view before the crowded ones are left out
 SHOULDER = 5.0  # a callout's shoulder (spec §9)
 CALLOUT_ROOM = 1.5  # mm a callout's text keeps clear of everything, so it never reads as part of another
 RING = 6.0  # a callout's first ring from the view's box
@@ -463,9 +464,11 @@ def spread(ps, lo: float, hi: float, pitch: float = PITCH) -> list | None:
     return [min(max(v, lo), top) + i * pitch for i, v in enumerate(r)]
 
 
-def _ordinates(marks, B, at, s, space, wide: bool) -> tuple[list, bool]:
+def _ordinates(marks, B, at, s, space, wide: bool, dropped: list | None = None) -> tuple[list, bool]:
     """`(prims, fitted)`: the ordinate marks drawn in their band, jogged apart (the module docstring, step 1);
-    `fitted` False when an edge's values do not fit (then, `wide`, they run on past the view's end)."""
+    `fitted` False when an edge's values do not fit (then, `wide`, they run on past the view's end, as far as
+    `WIDE_RUN` times the edge; past that, each value too near the one before is left out and added to `dropped`: so
+    many values no scale lays them out, a lattice's corners, which only a larger scale or sheet can space)."""
     out, fitted = [], True
     half = TEXT * CAP_HEIGHT / 2
     for edge in ("bottom", "left"):
@@ -482,6 +485,18 @@ def _ordinates(marks, B, at, s, space, wide: bool) -> tuple[list, bool]:
             if not wide:
                 return [], False
             got = spread([pos[k] for k in order], lo, math.inf)
+            if dropped is not None and got and got[-1] > lo + WIDE_RUN * (hi - lo):
+                kept, last = [], -math.inf
+                for k in order:  # the origin's 0 and every value a pitch past the last kept, in order along the edge
+                    if pos[k] >= last + PITCH - 1e-9 and lo - 1e-9 <= pos[k] <= hi + 1e-9:
+                        kept.append(k)
+                        last = pos[k]
+                dropped += [ms[k] for k in order if k not in kept]
+                ms_kept = [ms[k] for k in kept]
+                pos = [pos[k] for k in kept]
+                ms = ms_kept
+                order = list(range(len(ms)))
+                got = spread(pos, lo, hi) or pos
         edge_at = B[1 - i]  # the view's bottom (y) or left (x)
         end = edge_at - REACH
         for k, q in zip(order, got):
@@ -1017,6 +1032,7 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> MarkPlaceme
         return sp
 
     located = {h for m in ords for h in m.holes}
+    crowded_ords: list = []  # ordinates left out: too many values along an edge for any spacing (`_ordinates`)
     table = len(located) > DENSE or (force_table and bool(located))
     space = base_space()
     prims = []
@@ -1026,14 +1042,14 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> MarkPlaceme
             table = True
         elif not fitted:
             space = base_space()
-            prims, _ = _ordinates(ords, B, at, s, space, wide=True)
+            prims, _ = _ordinates(ords, B, at, s, space, wide=True, dropped=crowded_ords)
     if table:
         space = base_space()
         kept = [m for m in ords if not m.holes or m.others]
         for m in ords:
             if m.ref:
                 outcomes[m.ref] = "drawn" if m in kept else "table"
-        prims, _ = _ordinates(kept, B, at, s, space, wide=True)
+        prims, _ = _ordinates(kept, B, at, s, space, wide=True, dropped=crowded_ords)
         for m in hole_calls:
             if m.ref:
                 outcomes[m.ref] = "table"
@@ -1060,6 +1076,11 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> MarkPlaceme
     prims += got
     got, missed_c, crossed, leaders = _callouts(other_calls, B, at, s, space)
     prims += got
+    for m in crowded_ords:
+        notes.append(f"not placed: the ordinate {m.text}{f' on {name}' if name else ''} (its edge's values do not "
+                     "fit at this scale)")
+        if m.ref:
+            outcomes[m.ref] = "not placed"
     for m in missed + missed_a + missed_c:
         notes.append(f"not placed: {m.expr if isinstance(m, DimMark) and m.expr else m.text}"
                      f"{f' on {name}' if name else ''}")
@@ -1072,7 +1093,7 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> MarkPlaceme
     notes += [f"texts overlap: {a!r} and {b!r}{on}" for a, b in clashes]
     rows = _table(labels, ords, hole_calls, 0.0, 0.0, max(B[3] - B[1], 120.0)) if table else []
     return MarkPlacement(tuple(prims), tuple(notes), outcomes, len(dropped) + len(missed) + len(missed_a) +
-                     len(missed_c), table, _extent(prims, B), tuple(rows), crossed, tuple(leaders),
+                     len(missed_c) + len(crowded_ords), table, _extent(prims, B), tuple(rows), crossed, tuple(leaders),
                      len(crowded) + len(clashes) + len(close))
 
 

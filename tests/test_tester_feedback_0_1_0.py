@@ -1,0 +1,122 @@
+"""What a tester of 0.1.0 found: a placed bolt's step in `build-order.md` (its BOM row named, "put through" its
+clearance holes, not "slid along" them), `build_order(base=)` keeping the frame still in an exploded view, and a
+built-in `tpu`."""
+import pytest
+
+from aicad import M4, M4_HEATSET, Assembly, Box, Holes, Part, build, build_order, hole, mm, screw_fits
+from aicad.explode import ExplodeNode, ExplodeStep, level_offsets, offsets
+from aicad.parts import Screw
+
+
+class Base(Part):
+    material = "pla"
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(120 * mm, 40 * mm, 10 * mm)
+        self.taps = Holes(hole.insert(M4_HEATSET), 10 * mm,
+                          at=[(-50 * mm, -10 * mm), (-50 * mm, 10 * mm)]).through(self.body.top)
+
+
+class Block(Part):
+    material = "pla"
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(10 * mm, 40 * mm, 20 * mm)
+        self.holes = Holes(hole.clearance(M4), 20 * mm, at=[(0 * mm, -10 * mm), (0 * mm, 10 * mm)]).through(
+            self.body.top)
+
+
+class Pad(Part):
+    material = "pla"
+    process = "fdm"
+
+    def build(self):
+        self.body = Box(5 * mm, 40 * mm, 15 * mm)
+
+
+class Vise(Assembly):
+    def build(self):
+        self.base = Base()
+        self.thrust_block = Block().at(-50 * mm, 0 * mm, 10 * mm)
+        self.pad = Pad().at(50 * mm, 0 * mm, 10 * mm)
+        self.screw_l = Screw("ISO 4762 M4", 30 * mm).at(-50 * mm, -10 * mm, 30 * mm, axis="-z")
+        self.screw_r = Screw("ISO 4762 M4", 30 * mm).at(-50 * mm, 10 * mm, 30 * mm, axis="-z")
+
+    def checks(self):
+        yield screw_fits(M4, 30 * mm, through=self.thrust_block.holes, into=self.base.taps)
+        yield build_order(self)
+
+
+def test_a_placed_bolts_steps_name_its_row_and_say_it_is_put_through(tmp_path):
+    from aicad.kernel.fab_export import export_fab
+
+    result = build(Vise(), level="heavy")
+    assert result.ok, str(result)
+    export_fab(result, tmp_path)
+    text = (tmp_path / "fab" / "build-order.md").read_text()
+    block = next(x for x in text.splitlines() if " thrust_block (" in x)
+    assert "screws 2 x B" in block and " x ?" not in text, text  # the placed bolts' own row, not an unknown
+    bolts = next(x for x in text.splitlines() if "screw_l" in x)
+    assert "put through thrust_block" in bolts and "slid along" not in bolts, text
+
+
+def test_a_base_that_is_not_a_child_is_refused():
+    class Other(Vise):
+        def checks(self):
+            yield build_order(self, base=Pad())
+
+    result = build(Other(), level="heavy")
+    assert any(not c.passed and "build_order(base=) is one of this assembly's direct children" in c.message
+               for c in result.checks), str(result)
+
+
+def _bench_first(base=None):
+    """A jaw put together on the bench goes on first (step 1); the frame goes on under it, off along -z."""
+    up, down = (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)
+    steps = (ExplodeStep("jaw", direction=up, travel=30.0, supports=(), extent=20.0),
+             ExplodeStep("frame", direction=down, travel=40.0, supports=("jaw",), extent=20.0),
+             ExplodeStep("pad", direction=up, travel=10.0, supports=("frame",), extent=5.0))
+    return ExplodeNode("vise", steps=steps, base=base)
+
+
+def test_build_order_base_keeps_the_frame_still_and_moves_the_rest_back():
+    plain, _ = level_offsets(_bench_first())
+    assert "jaw" not in plain and plain["frame"][2] < 0  # step 1 stays, the frame flies off below it
+    based, skipped = level_offsets(_bench_first("frame"))
+    assert "frame" not in based and skipped == []
+    for name in ("jaw", "pad"):  # the same picture, seen from the frame
+        want = tuple(a - b for a, b in zip(plain.get(name, (0.0, 0.0, 0.0)), plain["frame"]))
+        assert based[name] == pytest.approx(want)
+    world, _ = offsets([_bench_first("frame")])
+    assert world["vise.frame"] == (0.0, 0.0, 0.0)
+
+
+def test_a_base_that_would_not_move_changes_nothing():
+    assert level_offsets(_bench_first("jaw")) == level_offsets(_bench_first())
+
+
+def test_an_unknown_base_is_bad_render_args():
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError) as exc:
+        level_offsets(_bench_first("bench"))
+    assert exc.value.code == "bad-render-args"
+
+
+def test_a_plan_record_keeps_its_base():
+    from aicad.kernel.build_order import Plan, _plain_plan, orders_of
+    from aicad.checks import CheckResult
+
+    plan = Plan("vise", (), True, False, None, 1, base="frame")
+    check = CheckResult("build_order", "vise", "pass", "", measured=_plain_plan(plan))
+    assert orders_of([check])[0].base == "frame"
+    plain = Plan("vise", (), True, False, None, 1)
+    assert _plain_plan(plain) == ("build_order", "vise", True, False, 1, (), ())  # unchanged without a base
+
+
+def test_tpu_is_built_in():
+    from aicad.materials import density, known
+
+    assert known("tpu") and density("tpu") == pytest.approx(1.22)

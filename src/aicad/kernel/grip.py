@@ -162,8 +162,8 @@ def _short(node: Built, path: str) -> str:
     return path[len(root) + 1:] if path.startswith(root + ".") else path
 
 
-def placed_axes(root: Built) -> list[tuple[np.ndarray, np.ndarray, float]]:
-    """`(origin, unit axis, length)` of every placed fastener part below `root` (a bolt with its nut is a placed
+def placed_axes(root: Built) -> list[tuple[np.ndarray, np.ndarray, float, str]]:
+    """`(origin, unit axis, length, path)` of every placed fastener part below `root` (a bolt with its nut is a placed
     part, so the fab pack's screws inferred from holes on its axis are its, not more screws)."""
     from aicad.core.part_fields import optional
 
@@ -172,7 +172,7 @@ def placed_axes(root: Built) -> list[tuple[np.ndarray, np.ndarray, float]]:
     def walk(node):
         if optional(node.part, "hardware_kind") == "fastener" and node.body is not None:
             o, e = axis_of(node)
-            out.append((o, e / np.linalg.norm(e), float(node.part.length.value)))
+            out.append((o, e / np.linalg.norm(e), float(node.part.length.value), node.part.path))
         for child in node.children.values():
             walk(child)
 
@@ -180,14 +180,15 @@ def placed_axes(root: Built) -> list[tuple[np.ndarray, np.ndarray, float]]:
     return out
 
 
-def on_placed(point, axis, placed, tol: float = 0.2) -> bool:
-    """Whether a screw entering at `point` along `axis` (world) lies on a placed fastener's axis, within its length."""
+def on_placed(point, axis, placed, tol: float = 0.2) -> str | None:
+    """The path of the placed fastener (`placed_axes`) a screw entering at `point` along `axis` (world) lies on, within
+    its length; None for none."""
     p, a = np.asarray(point, float), np.asarray(axis, float)
-    for o, e, length in placed:
+    for o, e, length, path in placed:
         if abs(abs(float(a @ e)) / (np.linalg.norm(a) or 1.0)) < 0.999:
             continue
         w = p - o
         t = float(w @ e)
         if np.linalg.norm(w - t * e) <= tol and -tol <= t <= length + tol:
-            return True
-    return False
+            return path
+    return None

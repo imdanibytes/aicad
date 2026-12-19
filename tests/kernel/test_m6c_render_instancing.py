@@ -197,7 +197,7 @@ class Holed(Part):
 
     def build(self):
         self.block = Box(40 * mm, 40 * mm, 6 * mm)
-        self.bore = Extrude(Sketch.circle(3 * mm).at(12 * mm, 0 * mm).on(self.block.top), cut=True)
+        self.bore = Extrude(Sketch.circle(3 * mm).on(self.block.top, offset=(12 * mm, 0 * mm)), cut=True)
 
 
 class Cutter(Part):

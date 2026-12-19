@@ -159,10 +159,16 @@ def _version() -> str:
 
 
 def _screw_ids(bom) -> dict:
-    """`"<through>|<into>|<screw>"` (a build-order step's joint) to the F ids of the fastener rows its screws are."""
+    """`"<through>|<into>|<screw>"` (a build-order step's joint) to the ids of the rows its screws are: the fastener
+    rows' F ids, or a placed bolt's own row (`Bom.placed_on`: the bolt a part of the model, a step of its own)."""
     from aicad.kernel.fab_screws import designation_of
 
     out: dict = {}
+    for key, paths in bom.placed_on.items():
+        for path in paths:
+            row = bom.row_of.get(path)
+            if row is not None and row.id not in out.setdefault(key, []):
+                out[key].append(row.id)
     for r in bom.screws:
         ident = bom.fastener_ids.get(designation_of(r))
         key = f"{r.path_a}|{r.path_b}|{r.screw.name}"

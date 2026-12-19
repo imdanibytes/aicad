@@ -1,5 +1,6 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
+import dataclasses
 import math
 from typing import TYPE_CHECKING
 
@@ -1154,7 +1155,7 @@ class Placed(Extrude, Placeable):
                 ".on() or .at()",
                 path=self.path, code="bad-feature-args", source=p.source,
             )
-        self.sketch = self.sketch._set_placement(p)
+        self.sketch = dataclasses.replace(self.sketch, placement=p)
         return self
 
     def __getattr__(self, name: str):

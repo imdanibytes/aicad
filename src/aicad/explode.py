@@ -35,6 +35,10 @@ travel.
 
 **Companions** (`joint()` alone) move with their step's part, by the same offset.
 
+**The base.** `build_order(base=)` names the child that stays put (the frame, when a part assembled on the bench goes
+on first): every child of that assembly is moved back by the offset the base would have had, so the picture is the
+same, seen from the base; a base that would not have moved changes nothing.
+
 **The factor.** Every offset is multiplied by `factor` (>= 0, finite; else `AicadError` `bad-render-args`). At 0
 nothing moves; offsets scale linearly with it.
 
@@ -104,8 +108,9 @@ class ExplodeStep:
 class ExplodeNode:
     """One assembly: its dotted `path`, its world `rotation` (3x3 rows), its plan's `steps` in fitting order,
     whether the plan `passed` (`steps` is ignored when not, and `has_plan=False` means no plan at all), its
-    `children` names (empty: those the steps and `flexible` name), the `flexible` ones (cables, belts) and its `size`
-    (the largest side of its bounding box, mm; None: unknown, no cap by size)."""
+    `children` names (empty: those the steps and `flexible` name), the `flexible` ones (cables, belts), its `size`
+    (the largest side of its bounding box, mm; None: unknown, no cap by size) and its `base` (`build_order(base=)`:
+    the child that stays put, every other moved by the same amount as it would have; None: step 1)."""
 
     path: str
     rotation: tuple = IDENTITY
@@ -115,6 +120,7 @@ class ExplodeNode:
     children: tuple = ()
     flexible: tuple = ()
     size: float | None = None
+    base: str | None = None
 
     def child_names(self) -> tuple:
         if self.children:
@@ -217,8 +223,12 @@ def _checked(node) -> ExplodeNode:
                 raise _bad(f"{where}: flexible {n!r} is not one of its children")
     if node.size is not None and (not _real(node.size) or node.size < 0):
         raise _bad(f"{where}: size must be a finite number >= 0 (mm) or None, not {node.size!r}")
+    base = node.base
+    if base is not None and (not isinstance(base, str) or base not in (children or {
+            n for st in steps for n in (st.part, *st.companions)})):
+        raise _bad(f"{where}: base {base!r} is not one of its children")
     return ExplodeNode(where, rows, tuple(steps), bool(node.passed), bool(node.has_plan), children, flexible,
-                       None if node.size is None else float(node.size))
+                       None if node.size is None else float(node.size), base)
 
 
 def _same(a: tuple, b: tuple) -> bool:
@@ -290,6 +300,15 @@ def _vectors(steps: tuple, flexible: set, size: float | None) -> tuple[dict, set
     return vec, still
 
 
+def rebase(node: ExplodeNode, local: dict) -> tuple | None:
+    """The offset its `base` (`build_order(base=)`) would have had, which every child of `node` moves back by, so the
+    base stays put; None when it has none or it would not have moved (step 1, a co-base)."""
+    if node.base is None:
+        return None
+    v = local.get(node.base)
+    return None if v is None or not any(abs(c) > 1e-9 for c in v) else v
+
+
 def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
     """One level's offsets at factor 1, in `node`'s own axes: `({child name: vector}, [(child name, why)])`; a child
     absent from the dict stays put (step 1, or one in the list). `node` is validated first (`bad-render-args`)."""
@@ -321,6 +340,11 @@ def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
         for n in (s.part, *s.companions):
             if n not in flexible and n not in base:
                 local.setdefault(n, vec[i])
+    shift = rebase(node, local)
+    if shift is not None:  # the named base stays put: every other child moves back by its offset (left in place too)
+        local = {n: v for n in names if n != node.base and n not in flexible
+                 for v in [tuple(a - b for a, b in zip(local.get(n, ZERO), shift))] if any(abs(c) > 1e-9 for c in v)}
+        out = [(n, why) for n, why in out if why == FLEXIBLE]
     out.extend((n, FLEXIBLE) for n in names if n in flexible)
     out.extend((n, NO_STEP) for n in names if n not in named and n not in flexible)
     return local, sorted(set(out))

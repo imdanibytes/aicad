@@ -300,6 +300,8 @@ _LINES = (
     "    mech.drives_ok(motor, swing, speed=30*rpm, accel=0.5*s, ratio=50)   a Nema, DcMotor or Servo on its turn: the "
     "statics (weight, springs, loads=[Load(...)] at the tip) and the inertia by virtual work (E5)",
     "    mech.balance_ok(self, [swing, ...])   its springs against its weight over the range (E5)",
+    "    mech.Belt(..., tensioner=swing)   a roller turned on its eccentric about a pivot off its axis; belt_ok reads "
+    "the belt across the swing's range (aicad help belts)",
     "  takes no Swing yet (each refuses one, naming what it takes):",
     "    mech.covers_ok(tip, area, by=[...])   Slides only: a tip's reach over a swing's arc is not checked",
     "    turns over two joints   mech.turns_ok(self, [shoulder, elbow]) sweeps each continuously on lines of the "

@@ -6,6 +6,9 @@ reproduce the problem, knows what done looks like, and can find the code without
 
 [Back to the README](README.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · security problems go to [SECURITY.md](SECURITY.md), not an issue.
 
+Issue numbers in `docs/superpowers/` and in commit messages before 2026-12-19 refer to the project's private
+predecessor repository. Its open issues were recreated here, each naming its old number under Related.
+
 ## Before you open one
 
 - **Search first**, open and closed (`gh issue list --search "<words>" --state all`). If one exists, add your case to

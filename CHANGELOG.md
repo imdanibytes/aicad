@@ -2,7 +2,7 @@
 
 All notable changes to aicad are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a minor version may change the modelling language.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-19
 
 The first public release, on PyPI and as a Claude Code plugin. This entry summarises what aicad can do; the design and the history of each piece are in [docs/superpowers/](docs/superpowers/).
 

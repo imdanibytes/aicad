@@ -27,8 +27,9 @@ def test_the_plugin():
     assert plugin["name"] == "aicad" and plugin["description"] and plugin["version"] == version
     assert plugin["skills"].startswith("./")
     assert (ROOT / plugin["skills"]).resolve() == skills.PACKAGE_DIR
-    assert plugin["mcpServers"] == {"aicad": {"command": "uv", "args": [
-        "run", "--project", "${CLAUDE_PLUGIN_ROOT}", "--extra", "mcp", "aicad", "mcp", "serve", "--stdio"]}}
+    # the server is the released package of the plugin's own version, so its skills and its server never drift apart
+    assert plugin["mcpServers"] == {"aicad": {"command": "uvx", "args": [
+        "--from", f"aicad[mcp]=={version}", "aicad", "mcp", "serve", "--stdio"]}}
     args = plugin["mcpServers"]["aicad"]["args"]
     assert args[-4:] == ["aicad", "mcp", "serve", "--stdio"]  # `aicad mcp serve` refuses to start without --stdio
 

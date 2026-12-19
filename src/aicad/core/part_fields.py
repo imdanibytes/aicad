@@ -33,6 +33,13 @@ OPTIONAL: dict[str, OptionalField] = {
     "grain": OptionalField(False, "whether a board part's grain direction matters (a cut along it)"),
     "fdm_split": OptionalField(None, "a printed part's split into pieces that fit the printer (`fdm.split`)"),
     "own_density": OptionalField(None, "a part's own density, overriding its material's"),
+    "reference": OptionalField(False, "a reference part: what the design is built around (a camera, a payload, a wall), "
+                               "not made or bought here: checked like any part, process none, listed apart in the "
+                               "fab pack (`R01`), with no files"),
+    "weighs": OptionalField(None, "a part's given mass (`weighs = 900*g`), read instead of its body's volume times its "
+                            "material's density"),
+    "weighs_at": OptionalField(None, "where a part's given mass is centred, (x, y, z) lengths in its own axes (default: "
+                               "its body's centroid)"),
     "class_ii": OptionalField(False, "an electrical part is double insulated (class II: no earth needed)"),
     "momentary": OptionalField(False, "a switch is momentary (springs back)"),
     "cache_mates": OptionalField(None, "the mates a part's check cache keys on"),

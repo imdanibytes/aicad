@@ -411,6 +411,8 @@ def process_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     """`part`'s effective process under `profile`. With `strict`, an unknown
     kind raises `unknown-process` (the profile's too: one made while the kits
     loaded was let through, `known`); without, it is returned as is."""
+    if optional(part, "reference"):  # built around, not made: no process's rules apply to it
+        return ResolvedValue("none", "reference")
     value, where = _declared(part, "process")
     if where is None:
         if strict and profile.process not in processes():

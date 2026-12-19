@@ -3,7 +3,11 @@
 `own_grams()`: a spring drawn as its coil's envelope weighs its wire, as statics reads it, GitHub #91) weighs that, at
 its body's centre; a `Tool` has none, nor anything under it. A check run keeps a
 `MassReader` of the evaluated tree (`CheckRun.mass`)."""
+from OCP.gp import gp_Pnt
+
 from aicad.core.graph import ModelError
+from aicad.core.part_fields import optional
+from aicad.core.units import require, to_mm
 from aicad.core.part import PartPattern
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import volume_props
@@ -28,6 +32,23 @@ def _density(n: Built, props, profile) -> float:
     return material_of(n.part, profile).density.value
 
 
+def _weighed(n: Built, props, profile) -> tuple[float, tuple]:
+    """`n`'s body's grams and centre of mass (world): its part's given `weighs` at its `weighs_at` (in its own axes;
+    default: the body's centroid) where it has one, else its volume times its density at its centroid."""
+    c = props.CentreOfMass()
+    centre = (c.X(), c.Y(), c.Z())
+    given = optional(n.part, "weighs")
+    if given is None:
+        return props.Mass() / 1000 * _density(n, props, profile), centre  # mm³ -> cm³, times g/cm³
+    at = optional(n.part, "weighs_at")
+    if at is not None:
+        p = gp_Pnt(*(to_mm(v, "weighs_at") for v in at))
+        if n.placement is not None:
+            p = p.Transformed(n.placement)
+        centre = (p.X(), p.Y(), p.Z())
+    return require(given, "mass", "weighs").value, centre
+
+
 def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
     """The grams and the centre of mass (world, or None with no body) of the bodies under `tops` (evaluated nodes)."""
     total, moment = 0.0, [0.0, 0.0, 0.0]
@@ -35,11 +56,9 @@ def mass_and_centre(tops, profile) -> tuple[float, tuple | None]:
         for n in nodes(top, tools=False):
             if n.body is None or n.part.kind == "tool":
                 continue
-            props = volume_props(n.body.shape)
-            c = props.CentreOfMass()
-            grams = props.Mass() / 1000 * _density(n, props, profile)  # mm³ -> cm³, times g/cm³
+            grams, c = _weighed(n, volume_props(n.body.shape), profile)
             total += grams
-            moment = [m + grams * x for m, x in zip(moment, (c.X(), c.Y(), c.Z()))]
+            moment = [m + grams * x for m, x in zip(moment, c)]
     return total, (tuple(m / total for m in moment) if total else None)
 
 
@@ -53,10 +72,11 @@ def mass_inertia(tops, profile) -> tuple[float, tuple | None, tuple | None]:
             if n.body is None or n.part.kind == "tool":
                 continue
             props = volume_props(n.body.shape)
-            c, mat = props.CentreOfMass(), props.MatrixOfInertia()
-            density = _density(n, props, profile) / 1000  # g/cm³ -> g/mm³
+            mat = props.MatrixOfInertia()
+            grams, c = _weighed(n, props, profile)
+            density = grams / props.Mass() if props.Mass() > 0 else 0.0  # g/mm³: a given mass spread over its body
             own = [[mat.Value(i, j) * density for j in (1, 2, 3)] for i in (1, 2, 3)]
-            rows.append((props.Mass() * density, (c.X(), c.Y(), c.Z()), own))
+            rows.append((grams, c, own))
     total = sum(g for g, _, _ in rows)
     if not total:
         return 0.0, None, None

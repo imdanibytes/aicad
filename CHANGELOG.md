@@ -8,12 +8,19 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - A sketch placed twice (`Sketch.rect(...).at(x, y).on(face)`) is `bad-feature-args`: the second placement used to replace the first without a word, dropping the offset. Give it with the frame: `.on(face, offset=(x, y))`.
 - `build-order.md`: the step that fits a part held by placed bolts (`Screw(...)` parts) names their BOM row (`screws 2 x B01`), not `2 x ?`; a placed bolt's own step says it is put through the parts whose clearance holes it passes, not slid along one of them.
+- `bom.md` no longer has an empty fastener row (`F01 | washers: 0, none in the model | 0`): it says what the model has none of in a line under the table (`None in the model: washers.`), and the assembly drawing's BOM leaves it out. Place `Washer(...)` and `Nut(...)` parts, as you place `Screw(...)` ones, to list them.
+- A shouldered bearing bore's fit (`hole.bore(B608, shoulder=True)` with `fit(..., "H7")`) is called on its seat, `⌀20 THRU, ⌴ ⌀22 H7 (+0.021/0) ↧7`, not on the through lip.
+- A bought part's material column is blank where its material is a pseudo-material (`stepper_motor`, `servo`), not the pseudo-material's name.
 
 ### Added
 
 - `aicad feedback`: draft an issue on aicad in ISSUES.md's format, scrubbed of paths, user and machine names, emails, IP addresses, tokens and keys, and saved in the project; `aicad feedback send ID` shows it and opens GitHub's new-issue page filled in, for a person to read and submit. The MCP server's `feedback` tool drafts but can't send. `AICAD_FEEDBACK=off` turns both off on a machine.
 - `build_order(self, base=self.<child>)`: the part exploded views keep still (`render --explode`, `--steps`, the fab pack's pictures), so a part put together on the bench and fitted first no longer sends the frame flying past it.
 - `tpu`, FDM's flexible filament (TPU 95A), as a built-in material: its density, 1.22g/cm³ (Polymaker PolyFlex TPU95's sheet).
+- Reference parts: `reference = True` marks a part the design is built around but does not supply (a camera, a payload). It is checked like any part, its process is `none`, and the fab pack lists it as an `R` row under "Reference parts (not supplied)" with no file of its own.
+- A part's given mass: `weighs = 900*g` (and `weighs_at` for its centre of mass) is read instead of its body's volume times a density, for envelopes like a camera or a motor.
+- `hole.bore("608")` takes a bearing's number, and `BallBearing(B608)` its spec, as each took only the other.
+- `Pose.x` (and `.y`, `.z`) says a Pose is along `u`, `v` and `n`, not a bare `AttributeError`.
 
 ## [0.1.0] - 2026-12-19
 

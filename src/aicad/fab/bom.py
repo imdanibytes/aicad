@@ -5,14 +5,14 @@ import io
 import json
 from dataclasses import asdict, dataclass, replace
 
-PREFIX = {"made": "P", "bought": "B", "fastener": "F", "stock": "C"}
+PREFIX = {"made": "P", "bought": "B", "fastener": "F", "stock": "C", "reference": "R"}
 COLUMNS = ("id", "designation", "qty", "unit", "process", "material", "colour", "stock", "file", "used on", "source",
            "note", "comes with")
 
 
 @dataclass(frozen=True)
 class Row:
-    """One BOM row. `kind` is "made", "bought", "fastener" or "stock" (a length of stock); `qty` in `unit` ("each",
+    """One BOM row. `kind` is "made", "bought", "fastener", "stock" (a length of stock) or "reference" (a part built around, not supplied); `qty` in `unit` ("each",
     "m", "ml"); `stock` a made part's blank in its shop frame, or a length of stock's uncut length; `file` a made part's
     file under the pack; `used_on` the instances or joints; `source` where the row comes from ("model", the spec's
     source, "declared", "derived: ...", "screw_fits"); `comes_with` the row a part or screw comes with ("B07 SFU1204");
@@ -48,8 +48,8 @@ def key(r: Row) -> tuple:
 
 
 def ids(rows) -> list[Row]:
-    """`rows` with ids by kind in the order given: P (made), B (bought), F (fasteners), C (stock by length), numbered
-    from 01, two digits and three past 99."""
+    """`rows` with ids by kind in the order given: P (made), B (bought), F (fasteners), C (stock by length), R
+    (reference parts, not supplied), numbered from 01, two digits and three past 99."""
     count = dict.fromkeys(PREFIX, 0)
     out = []
     for r in rows:
@@ -130,6 +130,8 @@ def bom_md(rows, head: dict) -> str:
         ("Stock by length", [r for r in free if r.kind == "stock"], stock),
         ("Bought, not drawn (buy)", [r for r in free if r.kind == "bought" and r.source == "declared"], plain),
     ]
+    if any(r.kind == "reference" for r in rows):  # what the design is built around: drawn and checked, not supplied
+        sections.append(("Reference parts (not supplied)", [r for r in rows if r.kind == "reference"], plain))
     if wired:  # wiring.md's bridges and twin ferrules, each naming its pins
         sections.append(("Wiring: link wires and twin ferrules (wiring.md)", wired, plain))
     say = [f"build {head.get('sha', 'unknown')}" if head.get("sha") else "",

@@ -3,7 +3,7 @@ clearance holes, not "slid along" them), `build_order(base=)` keeping the frame 
 built-in `tpu`."""
 import pytest
 
-from aicad import M4, M4_HEATSET, Assembly, Box, Holes, Part, build, build_order, hole, mm, screw_fits
+from aicad import M4, M4_HEATSET, Assembly, Box, Holes, Part, build, build_order, g, hole, mm, screw_fits
 from aicad.explode import ExplodeNode, ExplodeStep, level_offsets, offsets
 from aicad.parts import Screw
 
@@ -155,3 +155,52 @@ def test_a_pose_has_u_and_v_and_says_so_for_x():
     with pytest.raises(AttributeError) as exc:
         Pose(1 * mm, 2 * mm).x
     assert "pose.u" in str(exc.value)
+
+
+class Camera(Part):
+    """A payload built around, not supplied."""
+
+    reference = True
+    weighs = 900 * g
+    weighs_at = (10 * mm, 0 * mm, 40 * mm)
+
+    def build(self):
+        self.body = Box(130 * mm, 80 * mm, 100 * mm)
+
+
+class Tray(Part):
+    material = "aluminium_6061"
+    process = "cnc"
+
+    def build(self):
+        self.body = Box(150 * mm, 90 * mm, 6 * mm)
+
+
+class Rig(Assembly):
+    def build(self):
+        self.tray = Tray()
+        self.camera = Camera().at(0 * mm, 0 * mm, 6 * mm)
+
+
+def test_a_reference_part_weighs_what_it_is_given_at_its_given_centre():
+    from aicad.kernel.mass import mass_and_centre
+
+    result = build(Rig())
+    assert result.ok, str(result)
+    grams, centre = mass_and_centre([result.built.children["camera"]], result.profile)
+    assert grams == pytest.approx(900) and centre == pytest.approx((10, 0, 46), abs=1e-6)
+    tray = mass_and_centre([result.built.children["tray"]], result.profile)[0]
+    assert mass_and_centre([result.built], result.profile)[0] == pytest.approx(900 + tray)
+
+
+def test_a_reference_part_is_an_r_row_with_no_process_not_made_or_bought():
+    from aicad.kernel.fab_bom import bom_build
+    from aicad.process import process_of
+
+    result = build(Rig())
+    assert process_of(Camera(), result.profile).value == "none"
+    bom = bom_build(result, result.profile)
+    refs = [r for r in bom.rows if r.kind == "reference"]
+    assert [r.id for r in refs] == ["R01"] and "reference, not supplied" in refs[0].note and "900g" in refs[0].note
+    assert all(r.kind == "reference" or "camera" not in r.used_on for r in bom.rows)
+    assert [p for p, row in bom.row_of.items() if row.id == "R01"] == ["rig.camera"], bom.row_of

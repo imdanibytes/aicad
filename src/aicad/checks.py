@@ -38,7 +38,7 @@ from aicad.core.part import Part, PartPattern, Port
 from aicad.core.relations import below
 from aicad.core.units import Quantity, deg, g, mm, mm2, mm3, record_text, require, value_text
 from aicad.diagnostics import filter_text, partial_text
-from aicad.errors import AicadError, _plain, _text, caller_source
+from aicad.errors import AicadError, _plain, _text, call_args_message, caller_source
 from aicad.levels import check_runs_at
 from aicad.core.motions import (Composed, Moved, Planar, Roll, Rotate, Shift, Spin, combine,  # noqa: F401 (re-exported)
                                 sum_shifts)
@@ -384,7 +384,13 @@ def declares(fn=None, *, many: bool = False):
     def declare(*args, **kwargs):
         try:
             runs_at = check_runs_at(kwargs.pop("runs_at", None))
-            made = fn(*args, **kwargs)
+            try:
+                made = fn(*args, **kwargs)
+            except TypeError as err:  # Python refused the call's arguments (`no_interference(self)`): said as one
+                said = call_args_message(err, fn)
+                if said is None:
+                    raise
+                raise ModelError(said, code="bad-check-args", source=caller_source()) from None
             return tagged(tuple(made) if many and inspect.isgenerator(made) else made, runs_at)
         except AicadError as err:
             if _CHECKING.get() is None or not getattr(err, "code", None):

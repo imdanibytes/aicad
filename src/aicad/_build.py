@@ -28,6 +28,7 @@ propagate instead of becoming `user-code-error`.
 
 This is the orchestration layer, so unlike `aicad.core` it may import the
 kernel. It is `aicad._build` so that `aicad.build` is only the function."""
+import types
 import ast
 import contextlib
 import os
@@ -45,7 +46,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, _overrides, _stage, source_of
 from aicad.allows import allowing, apply_allows, covered, scoped_allows
 from aicad.diagnostics import ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result, sort_diagnostics
-from aicad.errors import AicadError, frame_kind as _kind
+from aicad.errors import AicadError, call_args_message, frame_kind as _kind
 from aicad import skills as _skills
 from aicad.colour import check_colours
 from aicad import verdicts
@@ -1291,6 +1292,27 @@ def _classify(err: Exception) -> tuple[bool, str | None, str | None]:
     return bool(frames) and frames[-1][0] == "user", user_source, part_path
 
 
+def _called_aicad(err: BaseException):
+    """The aicad callable a `TypeError` names (`tapped() got an unexpected keyword argument ...`) when the innermost
+    traceback frame is the user's line that called it: found among that frame's names (`tapped`, or `hole.tapped`
+    through a module), else None."""
+    if not isinstance(err, TypeError):
+        return None
+    head = str(err).split("()", 1)[0]
+    if not head or " " in head:
+        return None
+    name = head.rsplit(".", 1)[-1] if not head.endswith("__init__") else head.split(".")[-2]
+    tb = err.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    if tb is None or _kind(tb.tb_frame.f_code.co_filename) != "user":
+        return None
+    scope = {**tb.tb_frame.f_globals, **tb.tb_frame.f_locals}
+    found = [scope.get(name)] + [getattr(v, name, None) for v in scope.values() if isinstance(v, types.ModuleType)]
+    return next((f for f in found if isinstance(f, (type, types.FunctionType)) and
+                 (f.__module__ or "").startswith("aicad")), None)
+
+
 def _exception_text(err: Exception) -> str:
     text = str(err)
     return f"{type(err).__name__}: {text}" if text else type(err).__name__
@@ -1331,6 +1353,11 @@ def _diagnostic(err: Exception, root: Part, debug: bool = False) -> Diagnostic |
         )
     if not is_user:
         return None
+    called = _called_aicad(err)
+    if called is not None:  # Python refused the arguments of a call into aicad (`hole.tapped(M4, depth=...)`)
+        said = call_args_message(err, called, at_call=False)
+        if said is not None:
+            return Diagnostic(ERROR, "bad-call-args", part_path or root.path, said, source=user_source, detail=detail)
     return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, _exception_text(err), source=user_source,
                       detail=detail)
 

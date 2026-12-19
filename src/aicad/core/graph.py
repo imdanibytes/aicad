@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from aicad.core.pattern import PatternMixin
 from aicad.core.units import value_text
-from aicad.errors import AicadError, UnknownRoleError, caller_source
+from aicad.errors import AicadError, UnknownRoleError, call_args_message, caller_source
 from aicad.measure_parse import PROPERTIES, SOFT_PROPERTIES
 from aicad.refs.tags import Tag, between
 from aicad.run_context import features_made as _made
@@ -40,7 +40,13 @@ def _noting_made(init):
         key = id(self)
         _init_depth[key] = _init_depth.get(key, 0) + 1
         try:
-            init(self, *args, **kwargs)
+            try:
+                init(self, *args, **kwargs)
+            except TypeError as err:  # Python refused the call's arguments: the model's mistake, said as one
+                said = call_args_message(err, type(self))
+                if said is None:
+                    raise
+                raise ModelError(said, code="bad-call-args", source=caller_source()) from None
         except BaseException:
             _init_depth[key] -= 1
             if _init_depth[key] == 0:

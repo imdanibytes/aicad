@@ -3,8 +3,8 @@ clearance holes, not "slid along" them), `build_order(base=)` keeping the frame 
 built-in `tpu`."""
 import pytest
 
-from aicad import (M4, M4_HEATSET, Assembly, Box, Cylinder, Datum, Holes, Part, Revolve, Sketch, build, build_order, g,
-                   hole, mm, screw_fits)
+from aicad import (M4, M4_HEATSET, Assembly, Box, Cylinder, Datum, Extrude, Holes, Part, Revolve, Sketch, build,
+                   build_order, g, hole, mm, screw_fits)
 from aicad.explode import ExplodeNode, ExplodeStep, level_offsets, offsets
 from aicad.parts import Screw
 
@@ -286,3 +286,64 @@ def test_min_wall_fails_a_thin_plate_with_holes_through_its_middle(lens):
     result = build(Mount())
     check = next(c for c in result.checks if c.name == "min_wall")
     assert check.status == "fail" and "0.5mm" in check.message, check
+
+
+def test_a_wrong_argument_to_aicad_is_a_coded_diagnostic_naming_what_it_takes():
+    from aicad import M4
+
+    class OnHoles(Part):
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 10 * mm)
+            self.h = Holes(5 * mm, at=[(0 * mm, 0 * mm)], on=self.body.top)
+
+    class DeepTap(Part):
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 10 * mm)
+            self.h = Holes(hole.tapped(M4, depth=8 * mm), at=[(0 * mm, 0 * mm)]).through(self.body.top)
+
+    for part, said in ((OnHoles(), "Holes() got an unexpected keyword argument 'on'; it takes Holes(diameter, "),
+                       (DeepTap(), "tapped() got an unexpected keyword argument 'depth'; it takes tapped(screw, ")):
+        result = build(part)
+        (d,) = [d for d in result.diagnostics if d.level == "error"]
+        assert d.code == "bad-call-args" and d.message.startswith(said) and "test_tester_feedback" in d.source, d
+
+
+def test_a_check_called_with_too_few_arguments_fails_as_bad_check_args():
+    from aicad import no_interference
+
+    class Pair(Assembly):
+        def build(self):
+            self.a = Pad()
+            self.b = Pad().at(20 * mm, 0 * mm, 0 * mm)
+
+        def checks(self):
+            yield no_interference(self)
+
+    result = build(Pair())
+    (c,) = [c for c in result.checks if c.name == "no_interference"]
+    assert c.status == "fail" and "missing 1 required positional argument: 'b'" in c.message and \
+        "no_interference(a, b, *, allow=None, name=None)" in c.message, c
+
+
+class Lattice(Part):
+    """A plate cut through by 76 triangles: more corner values along each edge than any scale spaces apart."""
+
+    material = "aluminium_6061"
+    process = "cnc"
+
+    def build(self):
+        self.body = Box(249 * mm, 184 * mm, 12 * mm)
+        pts = [((-110 + 22 * i + 3 * (j % 2)) * mm, (-75 + 22 * j + 1.5 * i) * mm) for i in range(11)
+               for j in range(7)][:76]
+        self.cells = Extrude(Sketch.polygon(points=[(-7 * mm, -6 * mm), (7 * mm, -6 * mm), (0 * mm, 7 * mm)])
+                             .on(self.body.top).at_each(pts), 12 * mm, cut=True)
+
+
+def test_a_lattice_too_dense_to_dimension_is_drawn_on_its_sheet_with_the_rest_not_placed():
+    from aicad.drawing.kernel.drawing import part_drawing
+
+    r = build(Lattice(), checks=False)
+    sheet, notes = part_drawing(r, "lattice", r.profile, sheet="A3")  # was refused: not even 1:50 held them
+    assert sheet.size == "A3"
+    notes = [n for n in notes if n.startswith("not placed: the ordinate")]
+    assert notes and all("do not fit at this scale" in n for n in notes)

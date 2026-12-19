@@ -6,6 +6,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- A wrong argument to aicad (`Holes(..., on=...)`, `hole.tapped(M4, depth=...)`, `no_interference(self)`) is a coded diagnostic at your line, `bad-call-args` (a check's `bad-check-args`), naming what the call takes, not a raw `TypeError`.
+- A part whose edges carry more ordinate values than any scale spaces apart (a lattice of 76 cut-outs) is drawn on its sheet with the values that fit, the rest listed `not placed` and its features in `GAPS.md`, instead of the drawing being refused ("the views do not fit A3 even at 1:50").
 - `min_wall` and the `thin-wall` lint read a thin plate with a hole through its middle: the wall was measured only at the centre of the faces' overlap, which the hole left empty, so a 0.5mm plate with a bore passed `min_wall(1*mm)`.
 - A sketch placed twice (`Sketch.rect(...).at(x, y).on(face)`) is `bad-feature-args`: the second placement used to replace the first without a word, dropping the offset. Give it with the frame: `.on(face, offset=(x, y))`.
 - `build-order.md`: the step that fits a part held by placed bolts (`Screw(...)` parts) names their BOM row (`screws 2 x B01`), not `2 x ?`; a placed bolt's own step says it is put through the parts whose clearance holes it passes, not slid along one of them.

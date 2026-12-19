@@ -1,4 +1,4 @@
-"""The grown bodies after-probe's example (`examples/probe_grow`): a cast aluminium bell crank and a three-arm spider,
+"""The grown bodies after-probe's example (`tests/fixtures/grown_parts`): a cast aluminium bell crank and a three-arm spider,
 each grown from a brief by `Grow`. Each builds with every check passing (grown_ok's frame and plane-stress reads,
 its holes' walls and the cast lints), and the spider, whose brief turns onto itself every 120deg, comes out 3-fold
 symmetric (grown_ok's symmetry error 0)."""
@@ -10,7 +10,7 @@ import pytest
 
 from aicad import build_file
 
-PROBE = Path(__file__).parent.parent.parent / "examples" / "probe_grow"
+PROBE = Path(__file__).parent.parent / "fixtures" / "grown_parts"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 pytestmark = pytest.mark.slow

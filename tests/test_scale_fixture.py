@@ -1,4 +1,4 @@
-"""M6c's scale fixture (spec 2026-10-24-aicad-m6c-scale-design.md §1): `examples/machine_scale` has the counts its
+"""M6c's scale fixture (spec 2026-10-24-aicad-m6c-scale-design.md §1): `tests/fixtures/machine_scale` has the counts its
 docstring states and builds with every check passing."""
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import pytest
 from aicad import build_file
 from aicad.core.part import Assembly
 
-ROOT = Path(__file__).resolve().parents[1] / "examples" / "machine_scale"
+ROOT = Path(__file__).resolve().parent / "fixtures" / "machine_scale"
 
 
 def _leaves(built, in_pattern=False):

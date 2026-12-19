@@ -40,7 +40,7 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
   re-measures the check (`tests/mech/test_measured.py`, `tests/parts/test_bracket_stiffness.py`).
 
 **Narrowed** (M6c, spec §5): a check whose reads are exactly its operands holds, in place of `N`'s subtree digest,
-`CheckStore._narrowed`'s reads, so an edit elsewhere in `N`'s tree replays it (on `examples/machine_scale`, a side
+`CheckStore._narrowed`'s reads, so an edit elsewhere in `N`'s tree replays it (on `tests/fixtures/machine_scale`, a side
 panel's edit replays all six interference checks): `no_interference(a, b)` and `fits(x, inside)` their two parts,
 `gap(a, b)` its ends' owners. A face end's owner is the part whose placed body holds its ref (`Built._find_owner`:
 `N`'s own port forwarding a child's face, or a face of `N`'s own `Cut`, is that child's: Task 5 review); a datum or

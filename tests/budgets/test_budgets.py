@@ -1,6 +1,6 @@
 """M6c's scale budgets (spec 2026-10-24-aicad-m6c-scale-design.md §9), measured by `tools/budgets.py`.
 
-The fixture (`examples/machine_scale`): every measurement a fresh `aicad` subprocess on a copy with empty
+The fixture (`tests/fixtures/machine_scale`): every measurement a fresh `aicad` subprocess on a copy with empty
 caches, the median of 3 runs. Its absolute budgets hold on any machine (cold build <= 90s, warm build after a
 one-leaf edit <= 5s, the 3-view render <= 10s, the root inspect <= 9,000 bytes); every measurement fails at 2x
 this machine's baseline in `tests/budgets/baselines.json`, and a machine without baselines skips that check

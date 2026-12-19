@@ -1,7 +1,7 @@
 """M6c's narrower check keys (spec 2026-10-24-aicad-m6c-scale-design.md §5, `aicad.check_cache`'s **Narrowed**):
 `no_interference`, `fits` and `gap` are keyed on their operands' subtrees, not their checking part's whole subtree.
 
-On a copy of the 300-part fixture (`examples/machine_scale`), an edit to one part class re-measures only the
+On a copy of the 300-part fixture (`tests/fixtures/machine_scale`), an edit to one part class re-measures only the
 interference checks over a part it changed, and the rest replay; moving an operand, or an edit inside an
 operand's subtree (a carriage's block), re-measures the checks over it. The property at the end edits random
 leaves of a small pattern assembly (an exported part, a jointed part fitted inside another, a gap between ports) and
@@ -17,7 +17,7 @@ from hypothesis import strategies as st
 from aicad.cache import BuildCache
 from aicad.project import build_file
 
-FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "machine_scale"
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "machine_scale"
 SOURCE = (FIXTURE / "parts" / "machine_scale.py").read_text()
 
 ROOT = "machine_scale: "

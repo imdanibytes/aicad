@@ -23,7 +23,7 @@ from aicad.kernel.export import export
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-MACHINE = EXAMPLES / "machine_scale"
+MACHINE = Path(__file__).resolve().parent / "fixtures" / "machine_scale"
 KIT = Path(__file__).parent / "fixtures" / "f1_kit"
 TARGET = "parts/machine_scale.py"
 

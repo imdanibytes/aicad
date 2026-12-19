@@ -15,7 +15,7 @@ from aicad.replies import KINDS, TREE_BUDGET, class_counts, inspect_text, short_
 
 REPO = Path(__file__).resolve().parents[1]
 GOLDEN = REPO / "tests" / "fixtures" / "golden" / "m6c"
-SCALE = REPO / "examples" / "machine_scale"
+SCALE = REPO / "tests" / "fixtures" / "machine_scale"
 SCALE_FILE = str(SCALE / "parts" / "machine_scale.py")
 
 

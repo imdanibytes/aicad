@@ -1,5 +1,5 @@
 """M6c's scale budgets (spec 2026-10-24-aicad-m6c-scale-design.md §9): measure the scale fixture
-(`examples/machine_scale`) and, on request, the router, and compare against this machine's baselines.
+(`tests/fixtures/machine_scale`) and, on request, the router, and compare against this machine's baselines.
 
     uv run python tools/budgets.py                    # measure the fixture, print against this host's baselines
     uv run python tools/budgets.py --router           # the router too (minutes: a cold build and a render)
@@ -35,7 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINES = ROOT / "tests" / "budgets" / "baselines.json"
-FIXTURE = ROOT / "examples" / "machine_scale"
+FIXTURE = ROOT / "tests" / "fixtures" / "machine_scale"
 ROUTER = ROOT / "examples" / "router"
 FIXTURE_RUNS = 3
 REGRESSION = 2.0

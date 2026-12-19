@@ -125,5 +125,5 @@ def grow_text() -> str:
         "Draw the machined faces as keeps (machined(self.body.keep[i])): they stay square, undrafted, and the cast",
         "lints read the rest as cast, as on any casting: the grown sides come out drafted and filleted.",
         "Worked: examples/engine/model/block/main_cap.py (grey iron) and model/mounts/bracket.py (EN AC-42100 T6,",
-        "the built-in aluminium_a356); examples/probe_grow's bell crank and spider (A356, Grow.hole and Grow.pin).",
+        "the built-in aluminium_a356); tests/fixtures/grown_parts's bell crank and spider (A356, Grow.hole and Grow.pin).",
     ])

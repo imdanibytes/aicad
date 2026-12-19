@@ -66,7 +66,10 @@ def _example(name: str, target: str):
 
 @pytest.fixture(scope="module")
 def machine():
-    return _example("machine_scale", "parts/machine_scale.py")
+    root = Path(__file__).resolve().parents[1] / "fixtures" / "machine_scale"
+    result = build_file(str(root / "parts/machine_scale.py"), root=str(root), cache=BuildCache(None))
+    assert result.ok, str(result)
+    return result
 
 
 @pytest.fixture(scope="module")

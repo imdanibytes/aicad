@@ -14,7 +14,7 @@ from aicad.kernel import boxes as B
 from aicad.kernel import exploded as X
 from aicad.kernel import measure as M
 
-ROOT = Path(__file__).resolve().parents[2] / "examples" / "machine_scale"
+ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "machine_scale"
 
 
 def _bnd(lo, hi, gap=0.0):

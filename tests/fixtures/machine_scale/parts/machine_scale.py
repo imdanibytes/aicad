@@ -8,7 +8,7 @@ the scale budgets (tests/budgets), the after-probe and `aicad inspect`'s paging 
 Counts (tests/test_scale_fixture.py asserts them): 12 part classes, 300 leaf parts, 250 of them in patterns (the
 carriages' blocks and screws count as patterned, being inside a pattern of sub-assemblies), 50 placed singly.
 
-    uv run aicad build parts/machine_scale.py --root examples/machine_scale"""
+    uv run aicad build parts/machine_scale.py --root tests/fixtures/machine_scale"""
 from aicad import Assembly, Box, Cylinder, Holes, Part, buy, check, grid, mm, no_interference
 from aicad.parts import Screw, Washer
 

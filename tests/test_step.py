@@ -35,7 +35,7 @@ from aicad.kernel.faces import volume
 from aicad.kernel.xcaf import plain_step, process_colours, read_back, trsf_err, write_xcaf
 
 REPO = Path(__file__).resolve().parents[1]
-FIXTURE = REPO / "examples" / "machine_scale"
+FIXTURE = REPO / "tests" / "fixtures" / "machine_scale"
 KNOB = REPO / "examples" / "knob"
 # sha256 of `aicad export parts/knob.py --root examples/knob --format step` before M6c Task 4 (5651570): a part's
 # plain STEP is the flat `_step`, unchanged. Refresh only if OCCT itself (uv.lock) changes what `_step` writes.

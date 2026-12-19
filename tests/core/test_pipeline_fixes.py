@@ -314,8 +314,10 @@ def test_one_shape_placed_twice_shares_one_mesh():
 def test_the_isolation_guard_judges_a_checkout_in_the_temp_dir_as_the_checkout(monkeypatch, tmp_path):
     import types
 
+    from aicad import project
     from tests import isolation
 
+    monkeypatch.setattr(project, "_loaded", set())  # a module of that name an earlier test loaded through aicad is not stray
     repo = os.path.join(str(tmp_path / "base"), "")
     monkeypatch.setattr(isolation, "_REPO", repo)
     monkeypatch.setattr(isolation, "_TEMP", os.path.join(str(tmp_path), ""))

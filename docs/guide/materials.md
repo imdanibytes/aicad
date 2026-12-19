@@ -116,7 +116,7 @@ A part whose mass you know but whose body is only its envelope (a camera, a moto
 
 A part the design is built around but that is not made or bought for it (the camera a gimbal carries, a payload, the wall a bracket bolts to) sets `reference = True`. It is checked like any part (clearances, sweeps, fits and the build order see it), its process is `none`, and the fab pack lists it apart, as `R01` under "Reference parts (not supplied)" in `bom.md`, with no part file or drawing of its own:
 
-```python
+```python fragment
 class Camera(Part):
     """The payload's envelope."""
 

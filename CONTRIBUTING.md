@@ -40,7 +40,7 @@ uv run python tools/affected_tests.py --why                 # list the picks and
 uv run python tools/affected_tests.py --files src/aicad/kernel/evaluate.py
 ```
 
-The picks come from the **test map**, `tests/deps.jsonl`. For each test file it records the repository files the tests ran, read and listed, including those run in subprocesses. The map is not committed. It is shared on the `test-map` branch: `uv run python tools/test_map.py fetch` downloads it, and `affected_tests.py` fetches it by itself when you have none. With no map at all it picks every test file. New or changed test files always run, and a change to `pyproject.toml` or `uv.lock` selects everything. The map records what ran, not a proof of what can run, so the full suite still runs before a merge.
+The picks come from the **test map**, `tests/deps.jsonl`. For each test file it records the repository files the tests ran, read and listed, including those run in subprocesses, and which functions of `src/` they ran. A change inside functions picks only the test files that ran one of them: editing one check in `checks.py` picks the tests that ran that check, not every test that imports the module. A change to code that runs at import (a module's or a class's own statements, a decorated function added) picks every test that ran the module. The map is not committed. It is shared on the `test-map` branch: `uv run python tools/test_map.py fetch` downloads it, and `affected_tests.py` fetches it by itself when you have none. With no map at all it picks every test file. New or changed test files always run, and a change to `pyproject.toml` or `uv.lock` selects everything. The map records what ran, not a proof of what can run, so CI runs the whole suite on master.
 
 **Markers.** Every area is a marker named after its folder (`-m kernel`, `occt`, `mech`, `structure`, `parts`, ...). `toplevel` marks the files directly in `tests/`. There are also these:
 
@@ -51,13 +51,15 @@ The picks come from the **test map**, `tests/deps.jsonl`. For each test file it 
 
 Markers combine: `uv run pytest -n auto -m "mech and not slow"`.
 
-**The full suite** runs before every merge, on a machine with many cores:
+**CI** runs the tests on GitHub across 20 runners, time-balanced from the map (`tools/shard_tests.py`). On a pull request it runs the test files the change can affect, slow ones included. On master, nightly and by hand it runs every test with `--record-deps`, and master's runs publish the refreshed map to the `test-map` branch. Open a pull request to get your change tested there.
+
+**The full suite** on your own machine:
 
 ```sh
 uv run pytest -n auto --dist loadfile --record-deps
 ```
 
-`--dist loadfile` keeps each test file on one worker. `--record-deps` refreshes your local map. Under `-n` the test plugin sets `OMP_NUM_THREADS=1` and the other BLAS thread limits, so workers don't oversubscribe the machine. Run one full suite at a time. After a green full suite, a maintainer publishes the map with `uv run python tools/test_map.py publish`. Never commit `tests/deps.jsonl`.
+`--dist loadfile` keeps each test file on one worker. `--record-deps` refreshes your local map. Under `-n` the test plugin sets `OMP_NUM_THREADS=1` and the other BLAS thread limits, so workers don't oversubscribe the machine. Run one full suite at a time. Never commit `tests/deps.jsonl`.
 
 **Budgets.** After the full suite, run the scale budgets on their own:
 

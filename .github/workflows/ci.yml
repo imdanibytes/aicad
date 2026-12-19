@@ -1,4 +1,4 @@
-# Lint, the fast tests, and the built wheel installed and run on every platform aicad supports.
+# Lint, the tests, and the built wheel installed and run on every platform aicad supports.
 name: CI
 
 on:
@@ -52,14 +52,17 @@ jobs:
           "$BIN/aicad" mcp serve --help > /dev/null
 
   tests:
-    # the tests under 10s, time-sharded from tests/deps.jsonl (test-map branch) across 10 runners
-    if: github.event_name != 'push'
+    # a pull request: the test files its change can affect (tools/affected_tests.py, from the test map), slow ones
+    # too; master, nightly and by hand: every test file, recording the test map, which master's runs publish to the
+    # test-map branch. Time-sharded from the map across 20 runners.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 150
+    permissions:
+      contents: write  # master's runs push the map to the test-map branch
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,4 +70,15 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: uv sync
       - run: uv run python tools/test_map.py fetch
-      - run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 10 --fast --run -- -m "not slow and not budget" -q
+      - name: The tests the change can affect
+        if: github.event_name == 'pull_request'
+        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --affected --run -- -m "not budget" -q
+      - name: Every test, recording the map
+        if: github.event_name != 'pull_request'
+        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --run -- -m "not budget" -q --record-deps
+      - name: Publish the map
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && !cancelled()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          uv run python tools/test_map.py publish

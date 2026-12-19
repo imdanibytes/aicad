@@ -63,6 +63,9 @@ def test_the_recorder_attributes_what_runs_is_read_and_listed_to_the_current_tes
     assert ("tests/test_a.py", "list", "examples") in lines
     assert ("tests/test_a.py", "run", "src/aicad/core/pattern.py") in lines  # by the subprocess
     assert ("tests/test_b.py", "run", "src/aicad/core/units.py") in lines
+    assert ("tests/test_a.py", "fn", "src/aicad/core/units.py::to_mm") in lines  # the functions of src/ it ran
+    assert ("tests/test_b.py", "fn", "src/aicad/core/units.py::to_mm") in lines
+    assert not any(kind == "fn" and not path.startswith("src/") for _, kind, path in lines)
     assert not any("__pycache__" in path or path.startswith(".venv/") for _, _, path in lines)
     assert {test for test, _, _ in lines} == {"tests/test_a.py", "tests/test_b.py"}
 
@@ -77,6 +80,7 @@ def test_record_deps_writes_the_map_for_the_files_it_ran(tmp_path, workers):
     recorded = plugin.load_map(tmp_path / "deps.jsonl")
     assert list(recorded) == [target]
     assert "src/aicad/core/units.py" in recorded[target]["run"]
+    assert "to_mm" in recorded[target]["funcs"]["src/aicad/core/units.py"].split()
     assert recorded[target]["seconds"] >= 0
 
 
@@ -219,20 +223,58 @@ def test_a_change_to_bindings_alone_names_what_it_changed():
     """#35: a kit's `__init__.py` exporting one more class changes a binding, not code."""
     old = 'from .slide import Slide\n__all__ = ["Slide"]\nX = 1\n\ndef f():\n    return X\n'
     added = 'from .slide import Slide, LinkSlide\n__all__ = ["Slide", "LinkSlide"]\nX = 1\n\ndef f():\n    return X\n'
-    assert affected_tests.changed_names(old, added) == {"Slide", "LinkSlide", "__all__"}
-    assert affected_tests.changed_names(old, old.replace("X = 1", "X = 2")) == {"X"}
-    assert affected_tests.changed_names(old, old.replace("return X", "return X + 1")) is None  # code changed
-    assert affected_tests.changed_names(None, old) is None  # a new file
-    assert affected_tests.changed_names(old, "def (") is None
+    change = affected_tests.Change
+    assert affected_tests.change_of(old, added) == change(frozenset({"Slide", "LinkSlide", "__all__"}))
+    assert affected_tests.change_of(old, old.replace("X = 1", "X = 2")) == change(frozenset({"X"}))
+    assert affected_tests.change_of(None, old) is None  # a new file
+    assert affected_tests.change_of(old, "def (") is None
 
 
-def test_a_binding_change_picks_only_the_tests_that_name_it(tmp_path, monkeypatch):
+def test_a_change_inside_functions_names_the_functions():
+    old = textwrap.dedent("""
+        import os
+
+        def f():
+            return 1
+
+        class C:
+            size = 2
+
+            def m(self):
+                return 3
+
+            class D:
+                def n(self):
+                    return 4
+    """)
+    change, of = affected_tests.Change, affected_tests.change_of
+    assert of(old, old) == change()
+    assert of(old, old.replace("return 1", "return 10")) == change(funcs=frozenset({"f"}))
+    assert of(old, old.replace("return 3", "return 30")) == change(funcs=frozenset({"C.m"}))
+    assert of(old, old.replace("return 4", "return 40")) == change(funcs=frozenset({"C.D.n"}))
+    assert of(old, old.replace("def f():", "def f(x=1):")) == change(funcs=frozenset({"f"}))  # its signature
+    assert of(old, old.replace("def m(self):\n        return 3", "def m(self):\n        return 30\n\n    def k(self):\n        return 5")) == change(frozenset({"k"}), frozenset({"C.m"}))
+    gone = of(old, old.replace("def f():\n    return 1\n", ""))
+    assert gone == change(frozenset({"f"}), frozenset({"f"}))  # its callers ran it, or name it
+    # code that runs at import: every test that ran the module
+    assert of(old, old.replace("size = 2", "size = 3")) is None  # a class's own statements
+    assert of(old, old.replace("class C:", "class C(dict):")) is None  # its bases
+    assert of(old, old + "\n@register\ndef g():\n    pass\n") is None  # a decorator runs at import
+    assert of(old, old.replace("    def m(self):", "    def __eq__(self, other):\n        return True\n\n    def m(self):")) is None
+    assert of(old, old + "\nprint(1)\n") is None
+
+
+def _no_imports(monkeypatch):
     class NoImports:
         def of(self, rel):
             return set()
 
-    monkeypatch.setattr(affected_tests, "ROOT", tmp_path)
     monkeypatch.setattr(affected_tests, "Imports", NoImports)
+
+
+def test_a_binding_change_picks_only_the_tests_that_name_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(affected_tests, "ROOT", tmp_path)
+    _no_imports(monkeypatch)
     (tmp_path / "tests").mkdir()
     (tmp_path / "src").mkdir()
     (tmp_path / "tests/test_uses.py").write_text("from kit import LinkSlide\n")
@@ -241,11 +283,30 @@ def test_a_binding_change_picks_only_the_tests_that_name_it(tmp_path, monkeypatc
     (tmp_path / "src/kit.py").write_text("__all__ = ['Slide', 'LinkSlide']\n")
     tests = ["tests/test_help.py", "tests/test_other.py", "tests/test_uses.py"]
     recorded = {t: {"run": ["src/kit.py"]} for t in tests}
-    names = {"src/kit.py": {"LinkSlide", "__all__"}}
-    picked, why, _ = affected_tests.select(["src/kit.py"], recorded, tests, names=names)
+    changes = {"src/kit.py": affected_tests.Change(frozenset({"LinkSlide", "__all__"}))}
+    picked, why, _ = affected_tests.select(["src/kit.py"], recorded, tests, changes=changes)
     assert picked == ["tests/test_help.py", "tests/test_uses.py"]  # the one reading __all__, the one naming it
     assert "names LinkSlide" in why["tests/test_uses.py"]
     assert affected_tests.select(["src/kit.py"], recorded, tests)[0] == tests  # unnarrowed: every one
+
+
+def test_a_function_change_picks_only_the_tests_that_ran_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(affected_tests, "ROOT", tmp_path)
+    _no_imports(monkeypatch)
+    for t in ("tests/test_f.py", "tests/test_g.py", "tests/test_old.py", "tests/test_reads.py"):
+        (tmp_path / t).parent.mkdir(exist_ok=True)
+        (tmp_path / t).write_text("")
+    tests = ["tests/test_f.py", "tests/test_g.py", "tests/test_old.py", "tests/test_reads.py"]
+    recorded = {
+        "tests/test_f.py": {"run": ["src/m.py"], "funcs": {"src/m.py": "<module> C.f"}},
+        "tests/test_g.py": {"run": ["src/m.py"], "funcs": {"src/m.py": "<module> g"}},
+        "tests/test_old.py": {"run": ["src/m.py"]},  # recorded before functions were: any of them
+        "tests/test_reads.py": {"read": ["src/m.py"], "funcs": {}},  # it reads the text: any change
+    }
+    changes = {"src/m.py": affected_tests.Change(funcs=frozenset({"C.f"}))}
+    picked, why, _ = affected_tests.select(["src/m.py"], recorded, tests, changes=changes)
+    assert picked == ["tests/test_f.py", "tests/test_old.py", "tests/test_reads.py"]
+    assert "ran C.f" in why["tests/test_f.py"]
 
 
 IDENT = st.from_regex(r"[A-Z][a-z]{2,8}", fullmatch=True)
@@ -258,5 +319,24 @@ def test_a_new_export_is_always_among_the_changed_names(names, new):
     module compared with itself changes nothing."""
     body = "".join(f"from .m import {n}\n" for n in names) + f"__all__ = {names!r}\n"
     more = body + f"from .m import {new}\n"
-    assert affected_tests.changed_names(body, body) == set()
-    assert new in affected_tests.changed_names(body, more)
+    assert affected_tests.change_of(body, body) == affected_tests.Change()
+    assert new in affected_tests.change_of(body, more).names
+
+
+@pytest.mark.fuzz
+@given(st.lists(IDENT, min_size=1, max_size=5, unique=True), st.data())
+def test_a_function_body_changed_is_the_one_function_named(names, data):
+    """Fuzz: in a module of functions and a class of methods, changing one body names that one function (as its
+    `co_qualname`) and nothing else, and no binding."""
+    funcs = "".join(f"def {n.lower()}():\n    return {i}\n\n" for i, n in enumerate(names))
+    methods = "".join(f"    def {n.lower()}(self):\n        return {i}\n\n" for i, n in enumerate(names))
+    old = f"import os\n\n{funcs}class K:\n{methods}"
+    i = data.draw(st.integers(0, len(names) - 1))
+    in_class = data.draw(st.booleans())
+    name = names[i].lower()
+    if in_class:
+        new = old.replace(f"    def {name}(self):\n        return {i}\n", f"    def {name}(self):\n        return -1\n")
+    else:
+        new = old.replace(f"def {name}():\n    return {i}\n", f"def {name}():\n    return -1\n")
+    expected = f"K.{name}" if in_class else name
+    assert affected_tests.change_of(old, new) == affected_tests.Change(funcs=frozenset({expected}))

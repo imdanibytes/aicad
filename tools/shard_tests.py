@@ -3,12 +3,14 @@ Longest-Processing-Time-first (LPT) assignment so CI runners finish together:
 
     uv run python tools/shard_tests.py --shard 1 --total 10 --fast
     uv run python tools/shard_tests.py --shard 1 --total 10 --fast --run -- -m "not slow and not budget" -q
+    uv run python tools/shard_tests.py --shard 1 --total 20 --affected --run -- -m "not budget" -q
 
 Each shard keeps every directory subtree contiguous (so pytest 9.x binds nested
 `conftest.py` fixtures consistently) while ordering roots, directories, and files
 heaviest-first so `pytest -n auto --dist loadfile` starts the longest files first
 and packs small files into the tail.
-When `--fast` is set, files recorded at `SLOW_FILE_SECONDS` (60s) or more are skipped up
+`--affected` shards only the test files `tools/affected_tests.py` picks for the
+change against master (what CI runs on a pull request). When `--fast` is set, files recorded at `SLOW_FILE_SECONDS` (60s) or more are skipped up
 front (every test in them is already marked `slow` by `tools/testing/plugin.py`). Test files
 not yet present in `tests/deps.jsonl` are never dropped: they receive `UNKNOWN_SECONDS`
 so they are distributed evenly across shards.
@@ -139,12 +141,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--shard", type=int, required=True, help="1-indexed shard number to select")
     parser.add_argument("--total", type=int, required=True, help="total number of shards (>= 1)")
     parser.add_argument("--fast", action="store_true", help=f"skip files recorded at >= {SLOW_FILE_SECONDS:g}s")
+    parser.add_argument("--affected", action="store_true", help="only the test files the change against master can "
+                        "affect (tools/affected_tests.py), slow ones too unless --fast")
     parser.add_argument("--run", action="store_true", help="run the selected test files with pytest")
     parser.add_argument("-n", "--workers", default="auto", help="pytest-xdist workers for --run (default auto; 0: in process)")
     args = parser.parse_args(argv)
 
     all_files = test_files()
     map_data = load_map()
+    if args.affected:
+        from tools.affected_tests import changed_files, narrowed, select
+
+        changed = changed_files(None)
+        all_files = select(changed, map_data, all_files, changes=narrowed(changed, None))[0]
     weighted = shard_weights(all_files, map_data, fast=args.fast)
     picked, shard_s, total_s = select_shard(args.shard, args.total, files=all_files, recorded=map_data, fast=args.fast)
     share = shard_s / (total_s or 1.0)

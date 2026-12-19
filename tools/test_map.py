@@ -14,14 +14,16 @@ at all it picks every test file.
 `publish` lays this checkout's entries over origin's (a run narrowed by `-k`
 or a path recorded only the files it ran), drops the test files this
 checkout no longer has, and pushes; when a parallel publish got there first
-it fetches again and retries. Publish after the full suite that comes before
-a merge (CLAUDE.md).
+it fetches again and retries. CI publishes it after every run on master
+(each shard its own files), so the branch follows master.
 """
 import argparse
 import os
+import random
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,7 +64,7 @@ def merged(remote_text: str | None, local: dict[str, dict], root: Path = ROOT) -
     return {t: e for t, e in {**remote, **local}.items() if (root / t).is_file()}
 
 
-def publish(remote: str = "origin", root: Path = ROOT, path: Path = MAP, attempts: int = 3) -> str:
+def publish(remote: str = "origin", root: Path = ROOT, path: Path = MAP, attempts: int = 20) -> str:
     """Push this checkout's map, laid over the remote's, as a new commit on `remote`'s test-map branch; its id."""
     local = load_map(path)
     if not local:
@@ -81,6 +83,7 @@ def publish(remote: str = "origin", root: Path = ROOT, path: Path = MAP, attempt
         if git("push", "--quiet", remote, f"{commit}:refs/heads/{BRANCH}", root=root, check=False).returncode == 0:
             git("update-ref", TRACKING, commit, root=root)
             return commit
+        time.sleep(random.uniform(1, 5))  # CI's shards publish together: let the one that got there first through
     raise SystemExit(f"could not push {remote}'s {BRANCH} branch after {attempts} attempts")
 
 

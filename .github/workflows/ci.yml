@@ -7,7 +7,7 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    - cron: "17 3 * * *"  # the fast tests take over an hour on a runner: nightly, on pull requests and by hand
+    - cron: "17 3 * * *"  # nightly, on pull requests and by hand
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -52,10 +52,14 @@ jobs:
           "$BIN/aicad" mcp serve --help > /dev/null
 
   tests:
-    # the tests under 10s (the `slow` marker comes from the test map on the test-map branch)
+    # the tests under 10s, time-sharded from tests/deps.jsonl (test-map branch) across 10 runners
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,4 +67,4 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: uv sync
       - run: uv run python tools/test_map.py fetch
-      - run: uv run pytest -n auto --dist loadfile -m "not slow and not budget" -q
+      - run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 10 --fast --run -- -m "not slow and not budget" -q

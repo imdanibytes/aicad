@@ -64,6 +64,7 @@ def _within(solid, brief):
 @given(case=cases())
 @example(case=HUGE_ARC_CASES[0])
 @example(case=HUGE_ARC_CASES[1])
+@example(case=HUGE_ARC_CASES[2])
 def test_square_volume_is_area_times_thickness(form, case):
     lay, brief, rules = case
     region = draw(lay, brief, rules, form)
@@ -81,6 +82,7 @@ def test_square_volume_is_area_times_thickness(form, case):
 @given(case=cases(), taper=st.sampled_from([0.5, 1.0, 2.0]))
 @example(case=HUGE_ARC_CASES[0], taper=0.5)
 @example(case=HUGE_ARC_CASES[1], taper=0.5)
+@example(case=HUGE_ARC_CASES[2], taper=0.5)
 def test_tapered_is_one_valid_solid_inside_the_square_one(form, case, taper):
     lay, brief, rules = case
     region = draw(lay, brief, rules, form)

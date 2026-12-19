@@ -1048,6 +1048,16 @@ def _locus(prim, touch):
     return "C", prim[1], touch[1]
 
 
+def _moved_ok(orig, moved, span: float, old: LineString) -> bool:
+    """True when moving a neighbour's end kept a valid, unwrapped curve on `old`."""
+    if math.dist(moved[1], moved[2]) < 1e-6:
+        return False
+    orig_len, moved_len = _length(orig), _length(moved)
+    if moved_len < orig_len / 2 or moved_len > orig_len + span + TOL:
+        return False
+    return shapely.distance(old, shapely.points(segment_points(moved, 0.01))).max() <= TOL / 2
+
+
 def _refillet(before, seg, after):
     """`(before, seg, after)` with the arc `seg` moved (its radius kept) to touch both neighbours' lines or circles,
     the joins at the touching points; None where it cannot (no centre, or one too far)."""
@@ -1068,13 +1078,21 @@ def _refillet(before, seg, after):
         return prim[1] + prim[2] * u / float(np.linalg.norm(u))
 
     p0, p1 = _pt(foot(pa)), _pt(foot(pb))
+    if math.dist(p0, p1) < 1e-6:
+        return None
     made = ("arc", p0, p1, _pt(centre), seg[4])
+    span = sum(_length(x) for x in (before, seg, after))
+    if _length(made) > span + TOL:
+        return None
     # the arc turns about its middle (its centre moves r times the kink) and its ends slide along the neighbours:
     # what may not move is the outline
     old = LineString(np.vstack([segment_points(x, 0.01) for x in (before, seg, after)]))
     if shapely.distance(old, shapely.points(segment_points(made, 0.01))).max() > TOL / 2:
         return None
-    return _moved(before, end=p0), made, _moved(after, start=p1)
+    mb, ma = _moved(before, end=p0), _moved(after, start=p1)
+    if not (_moved_ok(before, mb, span, old) and _moved_ok(after, ma, span, old)):
+        return None
+    return mb, made, ma
 
 
 def _reversed(seg):
@@ -1119,6 +1137,8 @@ def _swung(before, seg, after):
         u = centre - pb[1]
         p1 = pb[1] + pb[2] * u / float(np.linalg.norm(u))
     made = ("arc", seg[1], _pt(p1), _pt(centre), seg[4])
+    if math.dist(made[1], made[2]) < 1e-6:
+        return None
     span = sum(_length(x) for x in (before, seg, after))
     if _length(made) > span + TOL:   # longer than the run it eases: it strays (a near-parallel solve's huge radius)
         return None
@@ -1126,7 +1146,7 @@ def _swung(before, seg, after):
     if shapely.distance(old, shapely.points(segment_points(made, 0.01))).max() > TOL / 2:
         return None
     moved = _moved(after, start=made[2])
-    if _length(moved) < _length(after) / 2:
+    if not _moved_ok(after, moved, span, old):
         return None
     return before, made, moved
 

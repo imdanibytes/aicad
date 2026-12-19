@@ -52,7 +52,7 @@ def shard_weights(
 
 
 def _root_of(path: str) -> str:
-    return "evals/tests" if path.startswith("evals/tests/") else path.split("/", 1)[0]
+    return path.split("/", 1)[0]
 
 
 def assign_shards(weighted: list[tuple[str, float]], total: int) -> list[list[str]]:

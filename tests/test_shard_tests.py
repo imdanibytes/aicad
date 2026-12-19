@@ -73,7 +73,7 @@ def test_assign_shards_balances_loads_and_orders_heaviest_first():
 def test_shard_keeps_conftest_directories_contiguous_for_pytest():
     weights = [
         ("tests/cards/test_nema_wd6.py", 50.0),
-        ("tests/test_m2d_compare_cli.py", 30.0),
+        ("tests/test_compare_cli.py", 30.0),
         ("tests/cards/test_card_reply.py", 1.0),
     ]
     [bucket] = shard_tests.assign_shards(weights, 1)

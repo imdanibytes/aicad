@@ -118,7 +118,7 @@ from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
-from aicad import jobs
+from aicad import feedback, jobs
 from aicad import trace
 from aicad.cli_jobs import TAIL, show_lines
 from aicad.cli_jobs import row as job_row
@@ -1187,6 +1187,44 @@ class AicadTools:
         lines = job_tail(job, tail)
         return self._result(show_lines(job, lines), {**job.record, "log": lines, **extra})
 
+    async def feedback(self, action: Annotated[Literal["list", "draft", "show"], Field(
+            description="list: the project's feedback drafts; draft: write one; show: one draft as it would be "
+                        "sent")] = "list",
+            kind: Annotated[Literal["bug", "gap", "slow", "test"] | None, Field(
+                description="draft: bug (wrong result, crash, misleading message), gap (can't model, check or make "
+                            "it), slow (works but costs too much time), test (fails without a code change)")] = None,
+            title: Annotated[str | None, Field(
+                description="draft: a plain statement of the problem, under about 90 characters, naming the API, "
+                            "command or lint: \"passages_ok reads a sealed gland as a leak on a face seal\"")] = None,
+            body: Annotated[str | None, Field(
+                description="draft: markdown with ISSUES.md's headings, in order: '## Where it was found' (command, "
+                            "version), '## What happens' (the smallest repro, fenced, and its output), '## Expected', "
+                            "'## Why it matters', optional '## Options' and '## Related'. Write a small repro of "
+                            "your own; don't paste the person's part files")] = None,
+            areas: Annotated[list[Literal[feedback.AREAS]] | None, Field(
+                description="draft: the areas it touches")] = None,
+            id: Annotated[int | None, Field(ge=1, description="show: the draft's id")] = None,
+            root: Root = None) -> CallToolResult:
+        """Report a problem with aicad itself (aicad, not the design being built) as a GitHub issue draft in
+        ISSUES.md's format. The draft is scrubbed before it is saved: the home and project directories, the user's
+        and the machine's names, emails, IP addresses, tokens, keys and passwords, and other absolute paths are
+        replaced. It is saved in the project's .aicad/feedback and nothing is sent: this tool can't send. Tell the
+        person the draft's id; they read it and send it themselves with `aicad feedback send ID`, which opens it on
+        GitHub for them to submit.
+
+        Returns the draft's text, what was scrubbed (kinds and counts) and the send command. A bad kind, area or
+        heading, a missing required heading, or what still looks like a secret after scrubbing is a bad-request: fix
+        the text and draft again. Structured: list `{"drafts": [<draft>]}`; draft and show the draft's record
+        (`{"id", "kind", "title", "areas", "fields", "replaced", "created", "opened"}`) with `"url"` (the prefilled
+        page) and `"search_url"` (search for a duplicate first)."""
+        project = Path(root).resolve() if root is not None else find_root(Path.cwd())
+        try:
+            text, out = await anyio.to_thread.run_sync(lambda: feedback.tool_reply(
+                project, action, kind=kind, title=title, body=body, areas=areas, id=id))
+        except feedback.FeedbackError as err:
+            return self._refused(str(err))
+        return self._result(text, out)
+
     async def _plain(self, action: str, params: dict, text) -> CallToolResult:
         """A tool that does not build: `catalog`, `test`."""
         try:
@@ -1250,7 +1288,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
 
 
 TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "drawing", "catalog", "compare",
-         "find", "run", "jobs")
+         "find", "run", "jobs", "feedback")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
@@ -1293,8 +1331,8 @@ SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad ski
 SKILL_EXAMPLE_TEMPLATE = "aicad://skills/{name}/example"  # `aicad skill NAME --example`
 CARDS_URI = "aicad://cards"  # `aicad card`: the index (M2e)
 CARD_TEMPLATE = "aicad://cards/{name}"  # `aicad card NAME`
-WRITING_TOOLS = frozenset({"render", "export", "drawing", "compare", "run", "jobs"})  # run: an export task writes,
-# and async_ starts a job; jobs: cancel stops one
+WRITING_TOOLS = frozenset({"render", "export", "drawing", "compare", "run", "jobs", "feedback"})  # run: an export task writes,
+# and async_ starts a job; jobs: cancel stops one; feedback: a draft is saved in the project (never sent)
 
 
 class GuideResourceError(GuideError, ResourceError):
@@ -1391,8 +1429,9 @@ def _card(name: str) -> str:
 def create_server(tools: AicadTools | None = None) -> MCPServer:
     """An `MCPServer` serving `tools` (default: a new `AicadTools`)."""
     tools = tools if tools is not None else AicadTools()
-    server = MCPServer("aicad", instructions=INSTRUCTIONS, log_level="WARNING")
-    for name in TOOLS:
+    on = feedback.enabled()  # $AICAD_FEEDBACK=off: no feedback tool, and the instructions don't mention it
+    server = MCPServer("aicad", instructions=INSTRUCTIONS + (feedback.MCP_INSTRUCTION if on else ""), log_level="WARNING")
+    for name in (n for n in TOOLS if on or n != "feedback"):
         server.add_tool(getattr(tools, name), name=name,
                         annotations=WRITES if name in WRITING_TOOLS else READ_ONLY)
     if os.environ.get("AICAD_MCP_DEBUG"):

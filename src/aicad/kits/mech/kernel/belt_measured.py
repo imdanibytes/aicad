@@ -13,6 +13,7 @@ from aicad.kernel.belts import solve_belt
 from aicad.kernel.evaluate import Built, placed_direction
 from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech import drive_data as dd
+from aicad.kits.mech.swing import Swing
 
 CLAMP_LINE = dd.CLAMP_LINE.value  # mm: a clamp's line's stray from its span's over its engagement (assumed)
 
@@ -21,8 +22,6 @@ def tensioner_moves(node: Built, belt, position: float) -> dict:
     """The world transforms that put `belt`'s tensioner at `position` (mm along its slide, or deg of its swing: an
     eccentric's roller turned about its hub's bolt), by unit name."""
     from aicad.kernel.measure import _motion_trsf
-    from aicad.kits.mech.swing import Swing
-
     t = belt.tensioner
     move = _motion_trsf(node, t.rotate(position) if isinstance(t, Swing) else t.shift(position))
     return {rel(node, p): move for p in t.moving}
@@ -35,8 +34,6 @@ def _positions(t) -> tuple:
     """Where a tensioner's path is solved: a slide's two range ends (its path's length convex in its travel), a swing's
     range at `SWING_SAMPLES` intervals (an eccentric's path need not be monotonic in its turn: past the line of action
     it gives back what it took up)."""
-    from aicad.kits.mech.swing import Swing
-
     if not isinstance(t, Swing):
         return (t.lo, t.hi)
     return tuple(t.lo + (t.hi - t.lo) * k / SWING_SAMPLES for k in range(SWING_SAMPLES + 1))
@@ -368,8 +365,6 @@ def _range_lengths(node, belt) -> tuple[float, float] | None:
     difference is the belt it takes up. A swing's samples are refined (`_extreme`): its least and greatest each
     searched for between the samples either side of the sample that holds it, so an eccentric's turning point
     between two samples is read, not the samples' nearest. `_Unroutable` where the belt cannot be routed."""
-    from aicad.kits.mech.swing import Swing
-
     t = belt.tensioner
     if t is None:
         return None

@@ -66,6 +66,10 @@ class Rotor(Exported):
     def moving(self) -> tuple:
         return carrying(self.part, self.carried)
 
+    def ports_read(self) -> tuple:
+        """Its axis, `about` (the `unused-port` lint counts it used)."""
+        return (self.about,)
+
     @property
     def period(self) -> float:
         """Its period, deg: 360/symmetry."""

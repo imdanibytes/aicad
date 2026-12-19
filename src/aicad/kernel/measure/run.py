@@ -41,13 +41,17 @@ def _held_flat(declared) -> None:
     flat = memo("flat")
     if flat is not None:
         flat += [part for d in declared if isinstance(d, Declaration) for part in d.held_flat()]
+    ported = memo("ported")  # the ports the checks read, which `unused-port` then counts used
+    if ported is not None:
+        ported += [p for d in declared if isinstance(d, Declaration) for p in d.ports_read()]
 
 
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only,
                select: Callable[[list[str], list], Callable[..., bool]] | None = None, store=None,
                level=DEFAULT, named: Callable[[str], bool] | None = None,
                above: list | None = None, overlap_checks: list | None = None, flat: list | None = None,
-               mates: list | None = None, fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
+               mates: list | None = None, fail_fast: bool = False, stopped: list | None = None,
+               ported: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
     checks of one run share their measured units (`_unit`).
 
@@ -77,7 +81,9 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `overlap_checks` (when given) is where its `no_interference` and `threads_mate` declarations are added, declared
     whether run or not (`parts-overlap` reads its findings again by them, `kernel.overlaps.measured_by_checks`); `mates` (when given) the pairs its `threads_mate` checks measure (their
     `thread-engagement` is theirs), likewise; `flat` (when given) the boards its `wood.movement_ok` checks name (held flat:
-    `aicad.kits.wood.kernel.wood_lints.held_flat`), likewise. The run's memos are one `aicad.check_run.CheckRun`.
+    `aicad.kits.wood.kernel.wood_lints.held_flat`), likewise; `ported` (when given) the ports its checks read
+    (`Declaration.ports_read`: an event's point and plane), which `unused-port` then counts used, likewise. The run's
+    memos are one `aicad.check_run.CheckRun`.
 
     `fail_fast` (`aicad build --fail-fast`, #62): the checks to measure run cheapest first (their last measured
     seconds, `check_pool.estimate`), the short ones in this process one by one, and stop at the first that fails (a
@@ -90,7 +96,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
                                                         functools.partial(type(store.ids), profile=profile))
     level = parse(level)
     check_run = CheckRun(mass=MassReader(built, profile), level=str(level), named=named, above=above,
-                         overlap_checks=overlap_checks, mates=mates, flat=flat, facets=facets)
+                         overlap_checks=overlap_checks, mates=mates, flat=flat, facets=facets, ported=ported)
     run = check_run
     from aicad.kernel import check_pool
 

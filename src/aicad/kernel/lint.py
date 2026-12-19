@@ -245,8 +245,8 @@ def _parts(part: Part):
 
 
 def _belt_ports(part) -> tuple:
-    """The ports a `mech.Belt` child reads (its `ends`, each wrap's `belt` port or a bearing stack's `centre`s), or a
-    `Cable` (W1: its ends and clips, `Cable.stops`), else ()."""
+    """The ports a `mech.Belt` child reads (its `ends`, each wrap's `belt` port or a bearing stack's `centre`s, its
+    tensioner's own: a swing's `about`), or a `Cable` (W1: its ends and clips, `Cable.stops`), else ()."""
 
     if has(part, "cable"):
         return part.stops
@@ -254,7 +254,43 @@ def _belt_ports(part) -> tuple:
         return ()
     wraps = tuple(getattr(p, "belt" if w.spec.kind != "bearing" else "centre", None) for w in part.wraps
                   for p in w.parts)
-    return tuple(p for p in (*(part.ends or ()), *wraps) if isinstance(p, Port))
+    tensioner = _read_by(part.tensioner)
+    return tuple(p for p in (*(part.ends or ()), *wraps, *tensioner) if isinstance(p, Port))
+
+
+def _read_by(value) -> tuple:
+    """The ports `value` reads by its kit's own word (`ports_read()`: a swing's or a spin's `about`, a spring member's
+    ends), or () for anything without one (a part, a port, plain data)."""
+    if value is None or isinstance(value, (Part, Port, type)):
+        return ()
+    try:
+        read = value.ports_read
+    except AttributeError:
+        return ()
+    return tuple(read()) if callable(read) else ()
+
+
+def _motion_ports(part) -> tuple:
+    """The ports `part`'s motions and members read (W2): its own `ports_read()` when it is a member (a
+    `mech.SpringBetween` between its ends), and each motion it holds (an attribute, or one in a list or tuple: a
+    swing's or a spin's `about`)."""
+    try:  # a kit's member says what it reads (`ports_read`); a plain part reads none
+        out = list(part.ports_read())
+    except AttributeError:
+        out = []
+    for value in vars(part).values():
+        for item in (value if isinstance(value, (list, tuple)) else (value,)):
+            out += _read_by(item)
+    return tuple(p for p in out if isinstance(p, Port))
+
+
+def read_by_checks(diagnostics: list, ported: list) -> list:
+    """`diagnostics` less each `unused-port` on a port the run's checks read (`Declaration.ports_read`, the run's
+    `ported`: an event's point and the plane it reaches), as a port a motion reads is (`_unused_ports`)."""
+    if not ported:
+        return diagnostics
+    read = {id(p) for p in ported}
+    return [d for d in diagnostics if not (d.code == "unused-port" and any(id(f) in read for f in d.flags))]
 
 
 def _unused_ports(built: Built) -> list[Diagnostic]:
@@ -272,7 +308,9 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     judged by the class that defines `build()`; `mech.SpurGear`'s `bottom`, `top` and
     `axis` are the kit's interface, offered whether or not this design
     joins by them; G1 Task 7, fix rounds 1 and 2), nor a port a `mech.Belt`
-    reads (its clamps' `ends`, its wraps' ports; G2b) or a `Cable` runs through (its ends and clips; W1).
+    reads (its clamps' `ends`, its wraps' ports; G2b) or a `Cable` runs through (its ends and clips; W1), nor one a
+    motion or a member reads (`ports_read()`: a swing's or a spin's `about`, a spring's ends; W2), nor (after the
+    checks are declared, `read_by_checks`) one a check reads (an event's point and plane).
     A port that is only forwarded is left to the forwarding port's own
     report, so one unused chain yields one diagnostic. A part placed with
     `.on()` hears that `joint()` would place it by the port."""
@@ -290,6 +328,9 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     # a port a mech.Belt reads (G2b Task 6 fix round 1): its clamps' ends and its wraps' belt or centre ports; a
     # Cable's ends and clips (W1)
     mated |= {id(p) for part in parts for p in _belt_ports(part)}
+    # a port a motion or a member reads (W2): a swing's or a spin's axis, a spring's ends (`ports_read`); an event's
+    # are the checks', counted once they are declared (`read_by_checks`)
+    mated |= {id(p) for part in parts for p in _motion_ports(part)}
     forwarded_by: dict[int, list[Port]] = {}
     for part in parts:
         for port in part.ports.values():

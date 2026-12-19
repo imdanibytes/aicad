@@ -19,6 +19,7 @@ from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.flexible import Flexible
+from aicad.kits.mech.swing import Swing
 
 SENSES = {"ccw": 1, "cw": -1}
 
@@ -158,7 +159,6 @@ class Belt(Part):
     def __init__(self, wraps, *, ends=None, closed=False, width=6 * mm, tensioner=None, lockable=True,
                  tension=None, profile="GT2"):
         from aicad.kits.mech.slide import Slide
-        from aicad.kits.mech.swing import Swing
         from aicad.kits.mech.catalogue.drive_data import PITCH, belt_spec
 
         source = caller_source()

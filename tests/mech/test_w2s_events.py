@@ -198,3 +198,44 @@ def test_an_event_is_a_value():
     e = mech.event("e", r.slide, r.carriage, along="-y", reaches=2 * mm)
     assert isinstance(e, Event) and e.along == (0.0, -1.0, 0.0) and e.reaches == 2.0
     assert e.coordinate.name == "carriage"
+
+
+# --- the unused-port lint counts the ports motions, members and events read (fix batch 3) -----------------------------
+
+
+SPRING = mech.CompressionSpring(1.9 * mm, 17 * mm, 6, 46 * mm)
+
+
+class Seat(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+        self.seat_at = Datum.frame(at=(0 * mm, 0 * mm, 5 * mm), normal="+z")
+        self.spare_at = Datum.frame(at=(0 * mm, 0 * mm, -5 * mm), normal="-z")
+        self.port("seat", self.seat_at)
+        self.port("spare", self.spare_at)
+
+
+class Read(Rig):
+    """The rig with a spring from one seat's `seat` to the other's `spare` (a member reading both), an event reaching
+    the post's nose (a check reading it) and the bar's swing about its pivot (a motion reading it): none of those
+    ports is unused; the other two seat ports, and the bar's `tip`, which nothing here reads, still are."""
+
+    def build(self):
+        super().build()
+        self.low = Seat().at(0 * mm, -200 * mm, 0 * mm)
+        self.high = Seat().at(0 * mm, -200 * mm, 30 * mm)
+        self.spring = mech.SpringBetween(SPRING, self.low.seat, self.high.spare)
+        self.post = Block().at(70 * mm, 40 * mm, 0 * mm)
+
+    def events(self):
+        e = super().events()
+        e["post"] = mech.event("post", self.slide, self.carriage, reaches=self.post.nose)
+        return e
+
+
+def test_ports_a_motion_a_member_or_an_event_reads_are_used():
+    found = build(type("R", (Read,), {"cases": (("at 70", "post", {}),)})())
+    unused = {str(next(iter(d.flags))) for d in found.diagnostics if d.code == "unused-port"}
+    assert "r.bar.pivot" not in unused and "r.post.nose" not in unused, unused  # a swing's axis, an event's plane
+    assert "r.low.seat" not in unused and "r.high.spare" not in unused, unused  # a spring's ends
+    assert {"r.low.spare", "r.high.seat", "r.bar.tip"} <= unused, unused

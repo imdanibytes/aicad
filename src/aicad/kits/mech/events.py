@@ -125,6 +125,10 @@ class Before(Declaration):
     def default_name(self) -> str:
         return f"{self.a.name} before {self.b.name}"
 
+    def ports_read(self) -> tuple:
+        """Its events' ports: each point given as a port, and each plane (`unused-port` counts them used)."""
+        return tuple(p for e in (self.a, self.b) for p in (e.point, e.plane) if isinstance(p, Port))
+
 
 @declares
 def before_ok(a: Event, b: Event, margin=0, *, name: str | None = None) -> Before:

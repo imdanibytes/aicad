@@ -82,6 +82,10 @@ class Swing(Exported):
     def moving(self) -> tuple:
         return carrying(self.part, self.carried)
 
+    def ports_read(self) -> tuple:
+        """Its axis, `about` (the `unused-port` lint counts it used)."""
+        return (self.about,)
+
     def kinematics(self):
         """The swing as an `aicad.mechanism.MotionKind` (`kits.mech.kinds.SwingKind`): its coordinates, bodies and
         poses, and its `turns` sweep."""

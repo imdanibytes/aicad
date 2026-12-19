@@ -158,6 +158,7 @@ from aicad.errors import _PACKAGE
 from aicad.levels import DEFAULT, form_at, forms, lowest
 from aicad.process import material_of, print_direction_of, process_of, service_temp_of
 from aicad.profile import Profile
+from aicad.project import _reading_root
 from aicad.core.part_fields import optional
 
 FORMAT = 2  # 2: check levels, a key per form (`_form_key`)
@@ -615,7 +616,7 @@ class _Watch:
 
     def _started(self, code, offset):
         if _kind(code.co_filename) == "user":
-            excused = getattr(self._local, "excused", None)
+            excused = self._local.__dict__.get("excused")
             if excused and excused[-1].covers(code.co_filename):
                 return None  # its file is in the block's reads (`keyed_user_code`)
             ran = getattr(self._local, "ran", None)
@@ -686,14 +687,14 @@ def keyed_user_code(fn):
     (a file outside the root, which no read covers) still marks it. Sound as far as user code is a function of its
     module's sources and the project's files read through `read_project_file` (`Part.checks()`' contract: no clock,
     environment or file opened directly). Without a root (a callable with no code, no project) nothing is excused."""
-    from aicad.project import _reading_root
-
-    code = getattr(fn, "__code__", None)
+    if not isinstance(fn, types.FunctionType):  # a callable with no code of its own: nothing is excused
+        yield
+        return
     try:
-        root = _reading_root(getattr(fn, "__globals__", {}), code.co_filename if code is not None else None)
+        root = _reading_root(fn.__globals__, fn.__code__.co_filename)
     except Exception:  # no project found: nothing can be keyed
         root = None
-    if code is None or root is None:
+    if root is None:
         yield
         return
     excused = _Excused(str(root))
@@ -706,7 +707,7 @@ def keyed_user_code(fn):
         reads = verdicts._reads.get()
         if reads is not None:
             files = {os.path.realpath(path) for module in list(sys.modules.values())
-                     for path in (getattr(module, "__file__", None),)
+                     for path in (vars(module).get("__file__") if isinstance(module, types.ModuleType) else None,)
                      if path and path.endswith(".py") and excused.covers(path, ran=False)}
             for path in sorted(files | excused.ran):
                 try:

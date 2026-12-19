@@ -60,6 +60,11 @@ class Exported:
         """The assembly whose axes the motion's direction is in: its part's."""
         return self.part.owner
 
+    def ports_read(self) -> tuple:
+        """The ports the motion reads, which the `unused-port` lint counts used: none here (a swing's and a spin's
+        axis: theirs)."""
+        return ()
+
     def ported_parts(self) -> tuple:
         """Every part the motion names: what a motion port's assembly must hold as its own children (R1: a slide's
         drag chains too)."""

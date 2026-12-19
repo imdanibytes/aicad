@@ -21,7 +21,7 @@ The plate's front is `outline` (the face you see; a printed plate lies on it), i
 edge that seats on the wall.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/nema_wd6.md`. WD 6 itself is sold, not read: its minimum sizes come from a public
+`docs/sources/cards/nema_wd6.md`. WD 6 itself is sold, not read: its minimum sizes come from a public
 summary (Archtoolbox), a few more from a retailer's reference (Kyle), all named in `PUBLIC_ONLY`; the rest from
 makers' drawings (Leviton, Eaton Arrow Hart, Hubbell), where Decision 4 settles their differences.
 
@@ -68,7 +68,7 @@ register_card(Card(
 # carry the card
 WEAK_KEYWORDS = ("NEMA", "cover plate", "faceplate", "single-gang", "wall plate", "wallplate")
 
-# --- sources (docs/superpowers/research/cards/nema_wd6.md, read 2026-10-06) ----------------------------------------
+# --- sources (docs/sources/cards/nema_wd6.md, read 2026-10-06) ----------------------------------------
 
 _HUB = "https://www.womackelectric.com/wp-content/uploads/2011/05/Hubbell-Wall-Plates-Catalog.pdf"
 _AH = "https://www.elliottelectric.com/Media/68-EWD-1045-1-Other"
@@ -117,7 +117,7 @@ NEC = Source("NFPA 70 (NEC) 404.9(C), as UpCodes publishes it", "faceplates of i
              url="https://up.codes/s/faceplates-of-insulating-material",
              note="the NEC is read free only behind NFPA's sign-in; UpCodes reproduces the section")
 E1 = Source("aicad 1e research, the switch plate reference", "must-haves standard-outline and screw-holes", "typical",
-            note="evals/tasks/fresh/switch_plate/reference.md: WD 6's 2.740in minimum width, screws within 0.2mm")
+            note="docs/sources/references/switch_plate.md: WD 6's 2.740in minimum width, screws within 0.2mm")
 DEPTHS = Source("makers' plate depths", "Leviton Q-1289 (plastic 0.22in, midway and oversize 0.26in), Kyle (5/32in)",
                 "typical", note="the shallowest and deepest single-gang plates the makers above publish")
 HEADROOM = Source("the makers' own spread above WD 6's least opening", "toggle height 0.925 to 0.942in (0.43mm); "

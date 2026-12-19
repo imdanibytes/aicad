@@ -1,5 +1,5 @@
 """M2d Task 8, the discoverability and friction sweep: one test per fixed
-friction item (`docs/superpowers/friction-log.md`), named after it."""
+friction item, named after it."""
 import shutil
 from io import BytesIO
 from pathlib import Path

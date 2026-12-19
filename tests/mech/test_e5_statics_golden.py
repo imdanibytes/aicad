@@ -1,4 +1,4 @@
-"""E5 (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.5, §3, §4 row E5): the
+"""E5 (engine spec §2.5, §3, §4 row E5): the
 identity oracle for generalising `mech.drives_ok` (any coordinate, any motor) and adding the virtual-work statics
 (spec §3: every existing result, value and message unchanged).
 

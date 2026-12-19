@@ -1,3 +1,0 @@
-hole axis at (270.700, 247.000), r 2.100, z -10.00..0.00
-hole axis at (266.000, 250.000), r 2.500, z -12.00..-2.00
-wall = |axis gap| - r1 - r2 = 5.5758 - 2.100 - 2.500 = 0.9758; the holes overlap in z over -10.00..-2.00

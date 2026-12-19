@@ -3,7 +3,7 @@ the body, the nose from the band to the collet nut's face (a parameter where no 
 shaft power, speed range, runout), ER collets and their nuts (REGO-FIX), and hobby end mills (Carbide 3D). The tip
 sits at the nut's face less the cutter's stickout: its overall length less what the collet holds.
 
-The numbers come from docs/superpowers/research/research_notes/Router drive parts and tool tip/spindles_and_tools.md
+The numbers come from docs/sources/research_notes/Router drive parts and tool tip/spindles_and_tools.md
 (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""

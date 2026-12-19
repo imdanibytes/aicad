@@ -1,6 +1,0 @@
-id = "m2-pipe_flange"
-set = "dev"
-title = "Pipe flange, DN25"
-main = "parts/pipe_flange.py"
-processes = ["cnc"]
-origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

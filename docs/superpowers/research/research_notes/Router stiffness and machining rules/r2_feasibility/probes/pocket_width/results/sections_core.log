@@ -1,3 +1,0 @@
-sections._core loops (area, sign): [(391.793, 1.0)]
-region: kind closed core offset area 1240.637 area_eff 966.382
-expected area 1240.637 area_eff with the true core: 421.924

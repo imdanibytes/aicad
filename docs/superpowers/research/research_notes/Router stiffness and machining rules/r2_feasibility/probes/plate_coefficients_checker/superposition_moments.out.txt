@@ -1,8 +1,0 @@
-nu=0.25 N= 20: M_centre 0.11074  M_edge-mid 0.15198
-nu=0.25 N= 80: M_centre 0.11074  M_edge-mid 0.15203
-nu=0.25 N=320: M_centre 0.11074  M_edge-mid 0.15204
-nu=0.3 N= 20: M_centre 0.11171  M_edge-mid 0.15038
-nu=0.3 N= 80: M_centre 0.11171  M_edge-mid 0.15043
-nu=0.3 N=320: M_centre 0.11171  M_edge-mid 0.15044
-Timoshenko Table 48 (nu = 0.25): 0.1109, 0.1527;  text (nu = 0.3, Marcus): 0.1090, 0.1404
-investigator's FE n=128: nu=0.25 0.11075, 0.15206;  nu=0.3 0.11172, 0.15045

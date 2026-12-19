@@ -43,7 +43,7 @@ Every name a user imports (from `aicad`, `aicad.parts`, a kit's `__all__`) has a
 - **Open with the call as it is written**, in backticks, then a colon and what it is: `` `Box(dx, dy, dz)` is `Extrude(Sketch.rect(dx, dy), dz)` ``; `` `mech.Belt(wraps, *, ends=None, ...)`: a GT2 belt ... ``. A class's first line says what one instance is: "Holes drilled into a planar face, at `at` offsets (u, v) from the face centre".
 - **Then each argument**, in backticks, with its unit, its default and what it changes, and the faces or roles the result names (`Faces: top/bottom (end/start) and right, left, back, front`).
 - **Name the failure**: the diagnostic code a misuse gives and where it is reported ("Errors are `bad-belt`, at this line").
-- **Point onward**: the `aicad help` topic for more, the spec section the behaviour comes from (`(G2b spec §2)`), and an example that uses it.
+- **Point onward**: the `aicad help` topic for more, and an example that uses it.
 - **A module's docstring** says what the module is for and its limits, ending with what it may import where that is a rule ("Pure Python: never imports OCP or `aicad.kernel`").
 - Lines wrap at 120 characters, as the code does.
 
@@ -84,17 +84,6 @@ Each file under `examples/` opens with a module docstring that a reader (or an a
   ```
 
 Each class in it has a one-line docstring saying what the piece is and how it meets its neighbours ("The base plate, the rail's two M5 taps on its left."). A new example also gets a line in [The examples](examples.md) and a test that builds it.
-
-## Design specs
-
-A feature of any size starts with a spec in `docs/superpowers/specs/`, named `YYYY-MM-DD-aicad-<subject>-design.md`, and a plan beside it in `docs/superpowers/plans/`. These are the design record: they are kept as written, dated, and not edited to match later code.
-
-- **The title** says what the feature is, then a colon and what it does: `# Relations as data: what two parts are to each other, recorded once and read by every check`.
-- **A header line** gives the date, the status (`in progress`, then `landed YYYY-MM-DD`), the OpenCascade issue IDs reserved for it, and the GitHub issues it closes.
-- **Numbered sections**, starting with `## 1. The problem` (what a user or an agent could not do, with the evidence), then what changes, the design of each piece, how it is proved, the tests, and what is out of scope.
-- **`## Outcome`**, added when the feature lands: what landed, by name; behaviour that changed on purpose; numbers measured; and the carry-overs, each with where it is tracked. A closed spec always ends with it.
-
-Probes and after-probes go in `docs/superpowers/practice/`, research in `docs/superpowers/research/`, and each OpenCascade misbehaviour in `docs/superpowers/occt-issues.md` with a repro test.
 
 ## The changelog
 

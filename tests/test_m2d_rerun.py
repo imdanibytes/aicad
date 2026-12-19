@@ -1,6 +1,6 @@
 """The M2d re-run (M2d Task 9): the twelve parts of the M2 practice re-run,
 modelled again after M2d by fresh agents from the public surface only, in
-`docs/superpowers/practice/m2d/rerun/<slug>/`, with three task statements
+`tests/fixtures/practice/m2d/rerun/<slug>/`, with three task statements
 fixed first (the bookshelf's wording, and sizes for the knob and the
 enclosure that no example or skill example has).
 
@@ -28,7 +28,7 @@ from aicad import skills
 from aicad.cli import main
 
 REPO = Path(__file__).parent.parent
-RERUN = REPO / "docs" / "superpowers" / "practice" / "m2d" / "rerun"
+RERUN = REPO / "tests" / "fixtures" / "practice" / "m2d" / "rerun"
 SLUGS = ["wall_hook", "cable_clip", "hex_organizer", "gridfinity_bin", "knob",
          "shelf_bracket", "pipe_flange", "pillow_block", "picture_frame", "sliding_box",
          "bookshelf", "enclosure"]
@@ -82,18 +82,6 @@ def _tasks() -> str:
     return (RERUN / "TASKS.md").read_text(encoding="utf-8")
 
 
-def test_the_tasks_name_every_slug():
-    tasks = _tasks()
-    assert all(f"slug `{slug}`" in tasks for slug in SLUGS)
-    assert "Tests:" not in tasks  # for scoring, not for the agent
-
-
-def test_the_bookshelf_task_says_what_counts_and_where_the_hole_is():
-    tasks = _tasks()
-    assert "four shelves above the base, plus a top" in tasks
-    assert "the cord hole's centre 30mm from the back panel's front face" in tasks
-
-
 def _lengths(*paths: Path) -> set[float]:
     """Every `Length = N * mm` param value in the Python files under `paths`."""
     found = set()
@@ -101,24 +89,6 @@ def _lengths(*paths: Path) -> set[float]:
         for file in ([path] if path.is_file() else path.rglob("*.py")):
             found |= {float(v) for v in LENGTH.findall(file.read_text(encoding="utf-8"))}
     return found
-
-
-def test_the_knobs_sizes_are_in_no_knob_example():
-    tasks = _tasks()
-    given = {40.0, 22.0, 6.35, 5.8, 14.0}
-    assert "40mm across and 22mm tall, for a 6.35mm (1/4 in) D-shaft measuring 5.8mm across its flat" in tasks
-    assert "goes 14mm into the knob" in tasks
-    assert not given & _lengths(REPO / "examples" / "knob"), given & _lengths(REPO / "examples" / "knob")
-
-
-def test_the_enclosures_board_is_in_no_enclosure_example():
-    tasks = _tasks()
-    assert "84 × 45 × 1.6mm board with four M3 mounting holes on a 76 × 37mm rectangle and 14mm" in tasks
-    examples = _lengths(REPO / "examples" / "enclosure", skills.PACKAGE_DIR / "housing-electronics" / "example")
-    guide = (REPO / "src" / "aicad" / "guides" / "fdm-enclosures.md").read_text(encoding="utf-8")
-    examples |= {float(v) for v in LENGTH.findall(guide)}
-    given = {84.0, 45.0, 76.0, 37.0, 14.0}
-    assert not given & examples, given & examples
 
 
 # --- each project ---------------------------------------------------------------------------------

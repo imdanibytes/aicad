@@ -2,7 +2,7 @@
 natural-convection coefficient of free air and the contact conductance of a joint, each a `ThermalFigure`: its nominal
 value, the low and high ends of its range (the band `thermal.network` solves at, spec §5 item 1), and its `Source`.
 
-Research note: `docs/superpowers/research/2026-11-15-thermal-defaults.md`. The cloud session that gathered these could
+Research note: `docs/sources/2026-11-15-thermal-defaults.md`. The cloud session that gathered these could
 reach PyPI and GitHub only (every handbook and maker host refused the proxy's CONNECT), so the sources are read where
 they could be: DIN EN 12524's conductivities as the `ht` package (1.2.0, PyPI) tabulates them; natural convection
 derived from the Churchill-Chu and McAdams plate correlations (as `ht.conv_free_immersed` gives them) over the sizes and
@@ -26,7 +26,7 @@ from aicad import materials as registry
 from aicad.core.sources import Source
 from aicad.materials import Value, Values
 
-RESEARCH = "docs/superpowers/research/2026-11-15-thermal-defaults.md"
+RESEARCH = "docs/sources/2026-11-15-thermal-defaults.md"
 
 
 @dataclass(frozen=True)

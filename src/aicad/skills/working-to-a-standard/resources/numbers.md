@@ -6,7 +6,7 @@ neither has the value you need, mark it typical with where it came from, and
 say so. Each is labelled typical where it is quoted second-hand; the flange
 tables are "from the standard": widely published standard values, to verify
 against EN 1092-1 / ASME B16.5 before manufacture. "Research §N" is
-docs/superpowers/research/2026-10-01-construction-conventions.md.
+docs/sources/2026-10-01-construction-conventions.md.
 
 Moved to spec cards (M2e), with their sources, helpers and the rules the
 build checks: NEMA 17 and 23 stepper motor faces (`aicad card nema_motor`)

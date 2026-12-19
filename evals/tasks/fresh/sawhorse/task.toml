@@ -1,5 +1,0 @@
-id = "sawhorse"
-set = "fresh"
-title = "A pair of 2x4 sawhorses"
-main = "parts/sawhorse.py"
-processes = ["none"]

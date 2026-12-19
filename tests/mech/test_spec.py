@@ -3,7 +3,7 @@ undercut, tooth thickness and top land, the refusals with their fixes, the
 project's gear backlash read when used, and the spec's own checks. Expected
 values are KHK's worked examples ("Calculation of gear dimensions",
 khkgears.net) or computed here from the formulas in
-docs/superpowers/research/research_notes/Gears in CAD systems/engineering_and_printing.md."""
+docs/sources/research_notes/Gears in CAD systems/engineering_and_printing.md."""
 import math
 
 import pytest

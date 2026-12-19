@@ -28,7 +28,6 @@ from tests.w3_trips_bed import bed
 
 REPO = Path(__file__).parent.parent
 GUIDE = REPO / "docs" / "guide" / "electrics.md"
-SPEC = REPO / "docs" / "superpowers" / "specs" / "2026-09-26-aicad-design.md"
 SKILLS = REPO / "src" / "aicad" / "skills"
 HEADINGS = eh.HEADINGS
 W3_CODES = ("bad-power", "cable-fit", "cable-current", "limit-no", "driver-current")
@@ -326,22 +325,12 @@ def test_a_motor_over_its_drivers_range_warns_driver_current(sources):
 # --- every W3 code, present and described ---------------------------------------------------------------------------
 
 
-def test_every_w3_code_is_in_the_diagnostics_the_spec_the_page_and_the_guide():
-    spec = SPEC.read_text(encoding="utf-8")
+def test_every_w3_code_is_in_the_diagnostics_the_page_and_the_guide():
     page, guide = eh.electrics_text(), GUIDE.read_text(encoding="utf-8")
     source = (REPO / "src" / "aicad" / "diagnostics.py").read_text(encoding="utf-8")
     for code in W3_CODES:
         assert f'"{code}"' in source, code
-        assert re.search(rf"^- `{code}` \((error|warning)", spec, re.M), code
         assert code in page and code in guide, code
-    line = {c: next(x for x in spec.splitlines() if x.startswith(f"- `{c}`")) for c in W3_CODES}
-    for code in W3_CODES:
-        assert "W3" in line[code], code
-    assert "allowable" in line["cable-current"] and "Not allowable" in line["cable-fit"]
-    assert "allowable" in line["limit-no"] and "allowable" in line["driver-current"]
-    # the codes the refusals raise are described too: a W3 case in each of these lines
-    for code in ("bad-cable", "bad-check-args", "bad-part", "bad-port"):
-        assert "W3" in next(x for x in spec.splitlines() if x.startswith(f"- `{code}`")), code
 
 
 def test_the_codes_the_checks_return_are_the_specs(sources):

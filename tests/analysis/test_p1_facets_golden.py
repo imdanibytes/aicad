@@ -1,4 +1,4 @@
-"""P1 (analysis layer spec `docs/superpowers/specs/2026-11-15-aicad-analysis-layer-design.md` §2.6, §3, §4 row P1):
+"""P1 (analysis layer spec §2.6, §3, §4 row P1):
 the identity oracle for rewiring the temperature readers onto the `temperature` facet (spec §3: every example's check
 results, values and messages unchanged when no analysis is requested).
 

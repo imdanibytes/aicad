@@ -1,8 +1,0 @@
-# Furniture, not a print: no process lints. Every part is pine (2x4 timber); a woodwork
-# project drills clearance holes at the screw's own size, no printer allowance.
-[project]
-process = "none"
-material = "pine"
-
-[fits]
-clearance = "0mm"

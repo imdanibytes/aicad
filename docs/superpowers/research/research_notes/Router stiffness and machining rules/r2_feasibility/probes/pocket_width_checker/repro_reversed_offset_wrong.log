@@ -1,4 +1,0 @@
-square 20 with r8 hole, Arc          as built: [(361.0, 'polygon'), (226.98, 'circle r8.5')]   reversed: [(361.0, 'polygon'), (176.715, 'circle r7.5')]   (truth: the hole loop r8.5)
-square 20 with r8 hole, Intersection as built: [(361.0, 'polygon'), (226.98, 'circle r8.5')]   reversed: [(361.0, 'polygon'), (176.715, 'circle r7.5')]   (truth: the hole loop r8.5)
-disc r10 with r8 hole, Arc          as built: NOT DONE   reversed: [(283.529, 'circle r9.5'), (176.715, 'circle r7.5')]   (truth: the hole loop r8.5)
-disc r10 with r8 hole, Intersection as built: NOT DONE   reversed: [(283.529, 'circle r9.5'), (176.715, 'circle r7.5')]   (truth: the hole loop r8.5)

@@ -19,7 +19,7 @@ MMC_STEPPED = Source("Mitsubishi Materials: an end mill's deflection (the R2 fea
                           "4-flute end mill; a dial at the tip settles it")
 FEW_FLUTES = Source("the R2 feasibility study, §2.5", "at an illustrative 0.6·D for a 1-flute gullet, the Onsrud "
                     "63-620's whole-stickout term is 56.9µm at 30N", "typical",
-                    url="docs/superpowers/research/research_notes/Router stiffness and machining rules/"
+                    url="docs/sources/research_notes/Router stiffness and machining rules/"
                         "r2_feasibility.md",
                     note="assumed: Mitsubishi's 0.7·D is a 4-flute end mill's; under 4 flutes the core can be "
                          "thinner, so the soft end takes the study's 0.6·D whatever the count under 4 (a 2- or "

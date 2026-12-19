@@ -26,7 +26,7 @@ from aicad.cards._core import Source
 from aicad.structure.data import Factor, preload
 from aicad.structure.springs import Band, middle
 
-NOTE = "docs/superpowers/research/research_notes/Router stiffness and machining rules/joint_rotational_stiffness.md"
+NOTE = "docs/sources/research_notes/Router stiffness and machining rules/joint_rotational_stiffness.md"
 MACILLO = Source("Macillo 2013 thesis, Tables 3.4 and 3.8 (R2 research)", "a screw in aluminium 8.6 to 12.7 kN/mm a "
                  "two-ended specimen, about 10 to 25 kN/mm an engagement; a T-nut 32 to 37 kN/mm before slip",
                  "public", url="https://www.fedoa.unina.it/9444/7/Macillo_thesis_2013_def.pdf",

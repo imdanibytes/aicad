@@ -1,3 +1,0 @@
-bbox(nut_x) = min (-7.5mm, 209.7mm, -20mm)  max (2.5mm, 215.3mm, -14.2mm)  size (10mm, 5.6mm, 5.8mm)  at (-2.5, 212.5, -17.1)
-bbox(br_x) = min (-12.5mm, 202.5mm, -40mm)  max (7.5mm, 222.5mm, -20mm)  size (20mm, 20mm, 20mm)  at (-2.5, 212.5, -30)
-bbox(beam) = min (-235mm, -20mm, -20mm)  max (230mm, 20mm, 20mm)  size (465mm, 40mm, 40mm)  at (-2.5, 0, 0)

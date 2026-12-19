@@ -2,7 +2,7 @@
 battery contacts, and the clearance / insert-hole / fit helpers that turn
 a catalog item plus a printer `Profile` into a dimension to model.
 
-Pure Python: never imports OCP or `aicad.kernel` (see `.superpowers/sdd/m1b-constraints.md`)."""
+Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 from typing import ClassVar
 

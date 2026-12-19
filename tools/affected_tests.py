@@ -52,7 +52,7 @@ sys.path.insert(0, str(ROOT))
 from tools.testing.plugin import MAP, load_map  # noqa: E402
 
 SRC = ROOT / "src"
-TEST_ROOTS = ("tests/", "evals/tests/")
+TEST_ROOTS = ("tests/",)
 EVERYTHING = ("pyproject.toml", "uv.lock")  # the environment: any test can change with it
 
 
@@ -202,7 +202,7 @@ class Imports:
     def __init__(self):
         self.modules: dict[str, str] = {}  # dotted name -> repo-relative file
         # pytest's `pythonpath = ["."]` makes the repo's top-level packages importable too
-        for base, top in ((SRC, SRC), (ROOT, ROOT / "tests"), (ROOT, ROOT / "evals"), (ROOT, ROOT / "tools")):
+        for base, top in ((SRC, SRC), (ROOT, ROOT / "tests"), (ROOT, ROOT / "tools")):
             for path in top.rglob("*.py"):
                 if "__pycache__" in path.parts:
                     continue

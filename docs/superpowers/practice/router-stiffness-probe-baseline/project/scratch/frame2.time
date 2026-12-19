@@ -1,1 +1,0 @@
-uv run aicad build scratch/frame2.py --only gantry --brief --timeout 1500 >    17.04s user 0.36s system 104% cpu 16.660 total

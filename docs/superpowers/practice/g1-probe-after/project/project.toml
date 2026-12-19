@@ -1,6 +1,0 @@
-[project]
-process = "fdm"
-material = "petg"
-
-[fits]
-gear_backlash = "0.15mm"

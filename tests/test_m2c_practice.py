@@ -1,11 +1,10 @@
-"""The M2 practice re-run (M2c Task 7): twelve practice parts, modelled by
-fresh agents from the public docs only, in `docs/superpowers/practice/m2/<slug>/`.
+"""Twelve practice parts, modelled by fresh agents from the public docs only,
+kept as fixtures in `tests/fixtures/practice/m2/<slug>/`.
 Each project builds with `aicad test --json` ok, with no `error` and no
 `deprecated` row and at least one check, all passing; the assemblies have one
 part per piece.
 
-This module is written before the agents run, so it fails until they are done
-(the projects do not exist yet). Each project is copied to a temporary
+Each project is copied to a temporary
 directory and built once per module, so no build cache lands in the repo."""
 import contextlib
 import io
@@ -17,15 +16,13 @@ import pytest
 
 from aicad import guides
 from aicad.cli import main
-from aicad.prompts import DESIGN_M2C, _process_line
 
 REPO = Path(__file__).parent.parent
-PRACTICE = REPO / "docs" / "superpowers" / "practice" / "m2"
+PRACTICE = REPO / "tests" / "fixtures" / "practice" / "m2"
 SLUGS = ["wall_hook", "cable_clip", "hex_organizer", "gridfinity_bin", "knob",
          "shelf_bracket", "pipe_flange", "pillow_block", "picture_frame", "sliding_box",
          "bookshelf", "enclosure"]
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
-OBJECT = "the object in your task"  # the object BRIEF.md quotes the design prompt for
 
 
 def _cli(*argv) -> tuple[int, str]:
@@ -68,19 +65,6 @@ def _main(replies: dict, slug: str) -> dict:
 
 
 # --- the briefs -----------------------------------------------------------------------------------
-
-
-def test_the_brief_quotes_the_design_prompt_exactly():
-    brief = (PRACTICE / "BRIEF.md").read_text(encoding="utf-8")
-    m2c = DESIGN_M2C.format(object=OBJECT, process_line=_process_line(None, None))  # the frozen M2c prompt (M2d)
-    quoted = "\n".join(("> " + line).rstrip() for line in m2c.splitlines())
-    assert quoted in brief
-
-
-def test_the_tasks_name_every_slug():
-    tasks = (PRACTICE / "TASKS.md").read_text(encoding="utf-8")
-    assert all(f"slug `{slug}`" in tasks for slug in SLUGS)
-    assert "Tests:" not in tasks  # for scoring, not for the agent
 
 
 # --- each project ---------------------------------------------------------------------------------

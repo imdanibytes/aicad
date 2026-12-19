@@ -1,6 +1,6 @@
 """The `nema_wd6` card (M2e Task 6): US single-gang wall plates, toggle, duplex and Decora, standard, midway and jumbo.
 A plate made with the card's helpers passes every rule; a plate that breaks one rule fails that rule alone, citing
-its source; the helpers give the research note's values (docs/superpowers/research/cards/nema_wd6.md); `aicad card
+its source; the helpers give the research note's values (docs/sources/cards/nema_wd6.md); `aicad card
 nema_wd6` shows them."""
 import json
 import math

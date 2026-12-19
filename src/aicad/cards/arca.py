@@ -18,7 +18,7 @@ face the camera or load sits on; `bevel` and `other_bevel` are the two bevels, o
 load face (v=height); extrude it along the plate's length.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/arca.md`. `profile()` draws the makers' common shape: 38mm full width, 45deg bevels
+`docs/sources/cards/arca.md`. `profile()` draws the makers' common shape: 38mm full width, 45deg bevels
 rising inward to a 32.8mm neck at a 5mm edge (2.4mm up from the clamp face), the clamp face's edges rounded R0.063in
 (RRS's). The `width` rule measures across the bevels' line at RRS's gauge line, 0.100in above the base, and passes
 what clamps take: at least the most any listed clamp's jaws close to (34.6mm; the jaws close higher up, so
@@ -61,7 +61,7 @@ register_card(Card(
 # generic words: found by `aicad catalog`, never a `card-available` hint on their own (a woodworker's dovetail)
 WEAK_KEYWORDS = ("dovetail", "quick release plate", "quick-release plate", "QR plate")
 
-# --- sources (docs/superpowers/research/cards/arca.md, read 2026-10-06) --------------------------------------------
+# --- sources (docs/sources/cards/arca.md, read 2026-10-06) --------------------------------------------
 
 _RRS = "https://kb.reallyrightstuff.com/knowledge/what-is-the-rrs-dovetail-standard-1"
 RRS_DRAWING = Source("Really Right Stuff, What is the RRS-Dovetail Standard? (the RRS 1.5in Dovetail Standard "

@@ -63,7 +63,7 @@ build-backend = "hatchling.build"
 packages = ["src/aicad"]
 
 [tool.hatch.build.targets.sdist]
-# the package and what building it needs: the specs, probes, evals and tests stay in the repository
+# the package and what building it needs: the tests and docs stay in the repository
 only-include = ["src/aicad", "README.md", "LICENSE", "pyproject.toml"]
 
 # PyPI shows the README away from the repository, so its relative links and images point at GitHub
@@ -81,8 +81,12 @@ replacement = '\1="https://raw.githubusercontent.com/imdanibytes/aicad/master/\2
 pattern = '\]\((?!https?://|#)([^)]+)\)'
 replacement = '](https://github.com/imdanibytes/aicad/blob/master/\1)'
 
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'href="(?!https?://|#)([^"]+)"'
+replacement = 'href="https://github.com/imdanibytes/aicad/blob/master/\1"'
+
 [tool.pytest.ini_options]
-testpaths = ["tests", "evals/tests"]
+testpaths = ["tests"]
 pythonpath = ["."]
 # `crash` tests deliberately segfault a worker subprocess (a known OCCT
 # crash). The worker exits quietly on a fatal signal (no macOS crash report
@@ -94,7 +98,7 @@ markers = ["crash: runs an input that crashes OpenCascade in a worker subprocess
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-extend-exclude = ["evals/runs", "evals/layouts", "docs"]
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E9", "F"]

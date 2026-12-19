@@ -1,5 +1,0 @@
-id = "spool_holder"
-set = "held-out"
-title = "A wall-mounted filament spool holder"
-main = "parts/spool_holder.py"
-processes = ["fdm"]

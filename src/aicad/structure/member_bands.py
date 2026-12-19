@@ -44,7 +44,7 @@ BASE_FE = Source("R2 feasibility study (the base)", "the router base's plate FE 
                  "rule's x2 end out of its plane", "typical", note="derived; a plate FE, not a test")
 SHORT_SIDE = Source("R2 feasibility study's Ritz, a corner-supported plate under a uniform load",
                     "against aicad's E·I member spanning its short side, at aspects 1 to 5", "typical",
-                    url="docs/superpowers/research/research_notes/Router stiffness and machining rules/r2_feasibility/"
+                    url="docs/sources/research_notes/Router stiffness and machining rules/r2_feasibility/"
                         "probes/plate_coefficients_checker/rect_short_side_ritz.out.txt",
                     note="derived: the research's Legendre Ritz (joints_plates_torsion_plate_ritz.py), N 22 and 30 "
                          "agreeing to 4 digits; its 1.5 and 2.0 rows are rect_corners_ritz.py's; past 5 x r⁴, the "
@@ -58,7 +58,7 @@ IT_FIXTURES = Source("R3 research: item's profiles traced and solved against the
                      "item Profile 5 20x20 (0.0.611.45, It 0.07cm⁴): the kernel's solve 5.2% under (the research's "
                      "5.3%); item Profile 8 40x40 (0.0.026.03, It 1.88cm⁴): 6.8% under (the research's 6.9%)",
                      "typical",
-                     url="docs/superpowers/research/research_notes/Router stiffness R3/extrusion_outlines.md",
+                     url="docs/sources/research_notes/Router stiffness R3/extrusion_outlines.md",
                      note="derived: the 20x20's outline a third-party item-compatible model checked against item's "
                           "groove table, the 40x40's a family fit to its area; neither has a closed joint cell "
                           "(tests/kernel/test_r3_sections.py solves both)")
@@ -66,7 +66,7 @@ VLASOV = Source("R3 feasibility study (the solver), A4: restrained warping", "th
                 "warping is held over St Venant's: 1 − tanh(kL/4)/(kL/4) for a torque at mid-span, "
                 "1 − tanh(kL/2)/(kL/2) for one at an end, k = √(GJ/(E·C_w)); the router's X bed U x0.372 at 500mm, "
                 "mid-span", "typical",
-                url="docs/superpowers/research/research_notes/Router stiffness R3/r3_feasibility_solver.md",
+                url="docs/sources/research_notes/Router stiffness R3/r3_feasibility_solver.md",
                 note="derived: Vlasov's thin-walled beam theory; open thin-walled sections only (an angle's or a "
                      "tee's C_w is a thickness effect, ≈ 0 in thin-wall theory; a solid's is not 1-D theory's)")
 

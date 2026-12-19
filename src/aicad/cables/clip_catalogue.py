@@ -3,7 +3,7 @@ windows (the bundle it holds, the tie it takes, the hole, panel, edge or slot it
 material and temperature window, every value with its source. Makers publish windows, not holding strengths, so a
 clip is chosen and checked by geometry; strength is advice (`cables_ok`'s `hold`).
 
-The numbers come from docs/superpowers/research/reports/Cable clips and their mounts.md and its notes
+The numbers come from docs/sources/reports/Cable clips and their mounts.md and its notes
 (clip_catalogue.md, mount_features.md, support_spacing.md), retrieved and fact-checked 2026-10-14.
 
 Pure Python: never imports OCP or `aicad.kernel`."""

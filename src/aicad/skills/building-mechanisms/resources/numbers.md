@@ -18,7 +18,7 @@ bought-in parts' full tables, with their sources: `aicad catalog <name>` (the me
 | 5 x 8mm helical coupler | Ø19 x 25mm, 2 x M3 set screws an end, typical | https://handsontec.com/index.php/product/shaft-couplings/ |
 | the hand zone | Ø20 x 20mm beyond the key, typical | aicad's rule (reach) |
 | a ball-end key's tilt | up to 25deg | Wera 950 SPKL, https://www.tooled-up.com/wera-950spkl-multicoloured-ball-end-hexagon-allen-key-metric/prod/412142/ |
-| a stepper's case | 55 to 75°C running, typical | forum reports (search summary only), https://forum.v1e.com/t/fans-on-stepper-motors/36132?page=2; docs/superpowers/research/research_notes/Design know-how for printed mechanisms/assembly_rules.md |
+| a stepper's case | 55 to 75°C running, typical | forum reports (search summary only), https://forum.v1e.com/t/fans-on-stepper-motors/36132?page=2; docs/sources/research_notes/Design know-how for printed mechanisms/assembly_rules.md |
 | GT2 20T pulley | pitch diameter 12.73mm (n x 2mm / π), OD 12.22mm over the teeth | Misumi p. 1340, https://mx.misumi-ec.com/en/pdf/fa/2019/2019_MX_1340.pdf |
 | GT2 6mm belt | 1.38mm thick, typical | NopSCADlib belts.scad, https://github.com/nophead/NopSCADlib/blob/master/vitamins/belts.scad |
 | GT2 6mm belt's EA | 16.9kN (3.8 lb for 0.1%) | Gates Table 6 (Light Power & Precision manual), https://www.gates.com/content/dam/documents-library/catalogs/light-power-and-precision-manual.pdf |

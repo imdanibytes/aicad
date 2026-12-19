@@ -9,7 +9,7 @@ Expected: an offset, done or not done, as for any valid face (r 1.001 is done or
 Actual: the process dies with SIGSEGV inside `Perform` for every r ≤ 1.000 tried (0.2, 0.5, 1), at every inward t
 tried (0.01 to 5), with either join, either circle sense, at the origin or (30, -20). The outward offsets are done
 (`Perform(+0.3)` on its own plane, `Perform(-0.5)` turned over); r 1.001 does not crash. Found by the R2 fix C2
-re-review (`.superpowers/sdd/probes/c2rr/turned2.py`): a printed 20 x 20 x 50 bar with a Ø2 bore drilled from its top
+re-review: a printed 20 x 20 x 50 bar with a Ø2 bore drilled from its top
 died in `region` (fix-C2-rereview C1); the own-plane case by the final review's C3 deep-dive.
 
 Pure OCP, no aicad import. The snippet runs in a subprocess so the crash cannot take pytest down; the test passes

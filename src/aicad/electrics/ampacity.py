@@ -4,7 +4,7 @@ temperature, else VDE 0298-4 group 2 (multicore cable, at or under 30°C) at the
 (Kollmorgen), the three multiplied. `rated_amps` returns the rating with the source it came from and the arithmetic
 that gave it, or None where no rating can be stated (no table for the section, or an ambient past Kollmorgen's).
 
-Every figure below is read from the research (docs/superpowers/research/reports/Power and wiring ratings.md,
+Every figure below is read from the research (docs/sources/reports/Power and wiring ratings.md,
 retrieved 2026-10-23) with its URL. No source gives a factor specific to a drag chain: igus folds the chain into its
 own table, so its figure takes the ambient and core-count factors and nothing more (inference).
 

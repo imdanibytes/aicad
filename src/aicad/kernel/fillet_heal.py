@@ -1,4 +1,4 @@
-"""Fillets that heal (W4, spec `docs/superpowers/specs/2026-12-03-fillets-that-heal-design.md`): a constant-radius G1
+"""Fillets that heal: a constant-radius G1
 `Fillet` OCCT fails on is not given up whole. Its edges are grouped into OCCT's contours (chains of tangent edges);
 each contour that rounds is rounded by OCCT, and each inside (concave) edge of a contour that does not is rolled by
 aicad: the material a ball of the radius leaves behind when it rolls along the edge on its two faces' surfaces as

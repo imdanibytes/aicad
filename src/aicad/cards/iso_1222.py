@@ -15,7 +15,7 @@ axis. The optional `screw` is a modelled screw, a part (an assembly binds it: th
 ports); with it the build checks the screw's protrusion. The optional `pin` is the round side of an anti-twist pin
 (ISO 1222's stabilizing lock).
 
-Every value is sourced; where each comes from is in `docs/superpowers/research/cards/iso_1222.md`: ISO 1222:2010's
+Every value is sourced; where each comes from is in `docs/sources/cards/iso_1222.md`: ISO 1222:2010's
 figures and clause 4, as iTeh Standards' free sample shows them (an ISO distributor's; not a third party's copy),
 and Wimberley's plate instructions for the conventions.
 
@@ -56,7 +56,7 @@ register_card(Card(
 # generic words: found by `aicad catalog`, never a `card-available` hint on their own (a 1/4-20 bolt is no camera's)
 WEAK_KEYWORDS = ("1/4-20", "3/8-16", "1/4in-20", "camera mount")
 
-# --- sources (docs/superpowers/research/cards/iso_1222.md, read 2026-10-06) ----------------------------------------
+# --- sources (docs/sources/cards/iso_1222.md, read 2026-10-06) ----------------------------------------
 
 _ISO = "ISO 1222:2010, Photography: Tripod connections (iTeh Standards' free sample, an ISO distributor)"
 _PREVIEW = "https://cdn.standards.iteh.ai/samples/55918/c73a7958dcef45ada49bf2fdcc959786/ISO-1222-2010.pdf"

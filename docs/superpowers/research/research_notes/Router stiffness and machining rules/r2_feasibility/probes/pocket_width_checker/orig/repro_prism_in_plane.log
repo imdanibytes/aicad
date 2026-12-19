@@ -1,4 +1,0 @@
-in plane, y=-7.99              prism done=True type=TopAbs_ShapeEnum.TopAbs_SOLID volume=0.0000 valid=True | Common(box) done=True Common(pocketed) done=False
-in plane, y=-8 (on wall)       prism done=True type=TopAbs_ShapeEnum.TopAbs_SOLID volume=0.0000 valid=True | Common(box) done=True Common(pocketed) done=True
-in plane, y=-10 (in material)  prism done=True type=TopAbs_ShapeEnum.TopAbs_SOLID volume=0.0000 valid=True | Common(box) done=True Common(pocketed) done=True
-tilted 3deg, y=-7.99           prism done=True type=TopAbs_ShapeEnum.TopAbs_SOLID volume=754.6720 valid=True | Common(box) done=True Common(pocketed) done=True

@@ -1,6 +1,0 @@
-id = "m2-sliding_box"
-set = "dev"
-title = "Box with a sliding lid"
-main = "parts/sliding_box.py"
-processes = ["none", "fdm"]
-origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

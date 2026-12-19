@@ -1,9 +1,0 @@
-out/
-.aicad/
-# aicad-written geometry (regenerable with aicad export); kept out of git for size
-fab/assembly/
-fab/step/
-fab/stl/
-__pycache__/
-fab/parts/
-fab/router.step

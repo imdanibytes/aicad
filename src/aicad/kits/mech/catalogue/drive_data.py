@@ -6,7 +6,7 @@ geometry), `maker` (Gates' Light Power & Precision manual, Misumi, TowerPro, NSK
 Scientist) or `typical` (NopSCADlib and MCAD, vendor listings, project docs; and every value no source gives, its note
 beginning "assumed:"). A size the tables lack is `bad-part`, naming the sizes they have.
 
-The numbers come from docs/superpowers/research/research_notes/Belts and the plotter drive/ (belt_drive_practice.md,
+The numbers come from docs/sources/research_notes/Belts and the plotter drive/ (belt_drive_practice.md,
 plotter_parts_data.md, axis_sizing_checks.md) and Gears II and threads in CAD/bevel_and_pulleys.md §2, retrieved
 2026-10-10.
 

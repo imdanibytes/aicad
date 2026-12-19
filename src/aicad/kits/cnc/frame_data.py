@@ -4,7 +4,7 @@ own 40x40s, and a labelled 0.1·I where Misumi publishes none), the T-nuts that 
 with Misumi's allowable loads.
 Every value is a `Sourced` value or a `Factor` on its `Source`.
 
-The numbers come from docs/superpowers/research/research_notes/Router drive parts and tool tip/
+The numbers come from docs/sources/research_notes/Router drive parts and tool tip/
 frame_motors_chains.md (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -53,7 +53,7 @@ OUTLINES_JSON = Path(__file__).with_name("extrusion_outlines.json")  # R3's rese
 TRACED = Source("R3 research: Misumi's profiles traced from their catalogue drawings", "extrusion_outlines.md and "
                 ".json (retrieved 2026-10-23): each dimension stated (read from the drawing or its PDF text) or "
                 "inferred (fitted to Misumi's A, or the simplest closed void matching it)", "typical",
-                url="docs/superpowers/research/research_notes/Router stiffness R3/extrusion_outlines.md",
+                url="docs/sources/research_notes/Router stiffness R3/extrusion_outlines.md",
                 note="derived: built exactly (lines and arcs) from the dimensions and read back from the B-rep; "
                      "areas within 1.5% of Misumi's but HFS5-4040's +5.8% (its interior unknown); the joint voids "
                      "of the multi-module profiles are inferred, never read")

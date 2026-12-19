@@ -9,8 +9,8 @@
 
 ## Options
 
-- sliding_box-1: `docs/superpowers/practice/m2d/round-3/sliding_box-1/parts/sliding_box.py`
-- sliding_box-2: `docs/superpowers/practice/m2d/round-3/sliding_box-2/parts/sliding_box.py`
+- sliding_box-1: `tests/fixtures/practice/m2d/round-3/sliding_box-1/parts/sliding_box.py`
+- sliding_box-2: `tests/fixtures/practice/m2d/round-3/sliding_box-2/parts/sliding_box.py`
 
 ## Differences
 

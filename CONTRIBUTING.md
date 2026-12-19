@@ -1,6 +1,6 @@
 # Contributing to aicad
 
-Thank you for helping. aicad is an AI-native parametric CAD library in Python on build123d and OpenCascade: parts that know how they are made, checked and fabricated. This file covers how to set up, test and send a change. AI agents working on the repository follow the same rules, in [CLAUDE.md](CLAUDE.md).
+Thank you for helping. aicad is an AI-native parametric CAD library in Python on build123d and OpenCascade: parts that know how they are made, checked and fabricated. This file covers how to set up, test and send a change. [CLAUDE.md](CLAUDE.md) sums up the same points for AI agents.
 
 By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) explains, not in a public issue. Every other issue, a bug, a gap, a slow path or a flaky test, follows [ISSUES.md](ISSUES.md).
 
@@ -25,7 +25,7 @@ Run everything through `uv run`, so it uses the project's environment.
 - `examples/`: example projects, from a wall bracket to the router, the engine and the bridge. Many tests build them.
 - `tests/`: one folder per area, plus `tests/occt/` for the OpenCascade repro tests.
 - `tools/`: the developer tools named below.
-- `docs/guide/`: the user guides. `docs/superpowers/`: the design spec, the roadmap, the milestone specs and plans, probes, research and the OpenCascade issue catalog.
+- `docs/guide/`: the user guides. `docs/occt-issues.md`: the OpenCascade issue catalog. `docs/sources/`: the research notes and tables the code cites as its sources.
 
 ## Running the tests
 
@@ -42,7 +42,7 @@ uv run python tools/affected_tests.py --files src/aicad/kernel/evaluate.py
 
 The picks come from the **test map**, `tests/deps.jsonl`. For each test file it records the repository files the tests ran, read and listed, including those run in subprocesses. The map is not committed. It is shared on the `test-map` branch: `uv run python tools/test_map.py fetch` downloads it, and `affected_tests.py` fetches it by itself when you have none. With no map at all it picks every test file. New or changed test files always run, and a change to `pyproject.toml` or `uv.lock` selects everything. The map records what ran, not a proof of what can run, so the full suite still runs before a merge.
 
-**Markers.** Every area is a marker named after its folder (`-m kernel`, `occt`, `mech`, `structure`, `parts`, ...). `toplevel` marks the files directly in `tests/`, and `evals` marks `evals/tests/`. There are also these:
+**Markers.** Every area is a marker named after its folder (`-m kernel`, `occt`, `mech`, `structure`, `parts`, ...). `toplevel` marks the files directly in `tests/`. There are also these:
 
 - `slow`: a test that took 10s or more when the map was last recorded, or any test in a file that took 60s or more. The marker comes from the map, so fetch the map before using `-m "not slow"` in a fresh checkout.
 - `fuzz`: the Hypothesis fuzz tests (`test_fuzz_*` files).
@@ -87,12 +87,11 @@ uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz
 - **A build never raises for a modelling mistake.** A failed op, a bad reference or a broken rule comes back as a diagnostic with its code, its source line and, where one is known, a plain-language cause. Code that finds such a mistake raises aicad's coded errors (`ModelError`, `KernelOpError`), and the build turns them into diagnostics. Only a bug, in aicad or in the user's own Python, surfaces as an exception.
 - **No deprecation shims or aliases when code moves.** aicad is pre-1.0. Move the code, update every caller in the same change (`src/`, `tests/`, `examples/`, `docs/`, help pages and skills), and delete the old name.
 - **Only kernel code imports OpenCascade:** `src/aicad/kernel/` and the `kernel/` folders of a package or kit (`hole/kernel/`, `kits/mech/kernel/`). The core stays free of any domain: a new process, material, trait or relation kind comes from a kit, through the `Kit` contract, with no edit to the core.
-- **Build time is budgeted.** The router's cold build is the yardstick (`tests/budgets/baselines.json`). A milestone may add at most what its plan budgets.
-- **No physics simulation or MuJoCo export.** These are out of scope unless the roadmap takes them up.
+- **Build time is budgeted.** The router's cold build is the yardstick (`tests/budgets/baselines.json`). Say in the pull request if a change adds to it.
 
 ## OpenCascade bugs
 
-OpenCascade (OCCT) crashes, misleads or builds wrong geometry in known ways. [docs/superpowers/occt-issues.md](docs/superpowers/occt-issues.md) catalogs each one. Every misbehaviour you find gets the following, in the same change as the guard or workaround that handles it:
+OpenCascade (OCCT) crashes, misleads or builds wrong geometry in known ways. [docs/occt-issues.md](docs/occt-issues.md) catalogs each one. Every misbehaviour you find gets the following, in the same change as the guard or workaround that handles it:
 
 1. **An entry** in the catalog's section for its operation, with every field filled in (write "not recorded" rather than guess). Use the next free ID: one more than the highest `OCCT-NNN` in the Index at the end of the file. IDs are never reused or renumbered. If two open pull requests take the same number, the later one renumbers.
 2. **A row in the Index.**
@@ -100,18 +99,6 @@ OpenCascade (OCCT) crashes, misleads or builds wrong geometry in known ways. [do
 4. **For a crash or a hang**, the repro runs in a subprocess and carries the `crash` marker (see `tests/occt/test_occt_001.py`). Run native-crash probes with `uv run python tools/quiet.py script.py`.
 
 The catalog's own "How to add an entry" section has the details.
-
-## How larger work runs
-
-A small fix needs only a pull request. A new capability (a feature family, a kit, a change to the model) runs as a milestone:
-
-1. **A spec** in `docs/superpowers/specs/YYYY-MM-DD-aicad-<topic>-design.md`. It says what the work adds, the decisions taken and why, and what it leaves out. When the work closes, the spec ends with an `## Outcome`: what landed, the numbers, and the carry-overs.
-2. **A plan** in `docs/superpowers/plans/`, broken into tasks with a budget for any build time the work adds.
-3. **Tasks**, each reviewed before the next. Then batches of fixes from the reviews, each reviewed again, and a final review. Stop polishing when the reviews turn up only edge cases.
-4. **Hypothesis fuzz tests** for the work's invariants.
-5. **The close-out:** the spec's Outcome, the milestone record in §10 of the main spec (`docs/superpowers/specs/2026-09-26-aicad-design.md`), `docs/superpowers/roadmap.md`, the guides and `CHANGELOG.md`.
-
-The roadmap (`docs/superpowers/roadmap.md`) lists the next milestones in order. Open an issue to talk about a direction before you write a spec for it.
 
 ## Docs
 
@@ -126,14 +113,7 @@ User-facing docs live in `docs/guide/`, and each kit's help ships beside its cod
 
 ## Commit messages
 
-Look at `git log --oneline` to see the style. A subject line:
-
-- says in plain words what the change does or adds, usually as a phrase rather than an imperative: `A compression spring member drawn as the tube its coils fill (#90)`, `mech.tie: one motion state's ties; Mech over them (W2 T1)`;
-- may start with the area or file it touches, followed by a colon: `engine: ...`, `golden: ...`, `spec, plan: ...`, `test_drill: ...`;
-- ends with the issue numbers it closes in parentheses, `(#90)`, and in milestone work with the milestone and task, `(W2 T5)`;
-- uses no conventional-commit prefixes (`feat:`, `fix:`). A review's fixes are `<milestone> fix batch N: the review of T1-T3`. A merge is `Merge <branch or milestone>: <what it adds>`.
-
-Add a body when the reason for the change isn't obvious from the diff.
+A subject line says in plain words what the change does, may start with the area it touches followed by a colon (`engine: ...`), and ends with the issue numbers it closes in parentheses, `(#90)`. Add a body when the reason for the change isn't obvious from the diff.
 
 ## Versioning and releases
 

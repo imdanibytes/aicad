@@ -1,4 +1,4 @@
-"""Design chains (a probe, `aicad.supply`; docs/superpowers/specs/2026-10-30-aicad-design-chains-design.md): a
+"""Design chains (a probe, `aicad.supply`;: a
 machine's offer graded against a part's need; the best maker chosen, every refusal kept; a chain walked from a product
 through the machines that make its parts to their own parts; the lock and its diff; the router's offer read off its
 recorded model, moved by an override; a build's needs."""

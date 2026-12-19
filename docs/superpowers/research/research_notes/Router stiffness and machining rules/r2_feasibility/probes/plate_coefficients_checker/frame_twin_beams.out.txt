@@ -1,8 +1,0 @@
-single 40x40 (tip 150 mm below its axis): tip motion across the beam, um (roll part in brackets)
-   SS, twist free : Unsolved: the frame is a mechanism
-   SS, twist held :    237.1  (230.2 from the roll)
-   fixed          :    231.9  (230.2 from the roll)
-twin 40x40s 100 mm apart (z = +-50): tip motion, um (roll part in brackets)
-   SS, twist free :   34.6 ( 31.1 roll)   members' torsion off:   34.6 ( 31.1 roll)   with aicad's shear area 5/6 A:   35.9 ( 32.3 roll)
-   SS, twist held :   28.0 ( 24.5 roll)   members' torsion off:   34.6 ( 31.1 roll)   with aicad's shear area 5/6 A:   28.8 ( 25.2 roll)
-   fixed          :    8.2 (  7.3 roll)   members' torsion off:    8.7 (  7.8 roll)   with aicad's shear area 5/6 A:    9.3 (  8.3 roll)

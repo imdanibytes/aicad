@@ -1,4 +1,4 @@
-"""Open core O4 T1-T2 (spec §4.5, plan `docs/superpowers/plans/2026-11-20-aicad-open-core-o4-plan.md`): the materials
+"""Open core O4 T1-T2 (spec §4.5, plan: the materials
 registry, `aicad.materials`, and `mechanical_of` built from it.
 
 Values unchanged: `tests/fixtures/materials_o4.json.gz` was recorded before the registry (e474897), from

@@ -1,4 +1,4 @@
-"""The 1:8 wheelset showcase (M2b Task 8, docs/superpowers/practice-parts.md):
+"""The 1:8 wheelset showcase (M2b Task 8):
 two 60E1 rail sections at 179mm gauge, and a wheelset of two revolved
 wheels pressed onto a revolved axle, jointed so each coned tread touches
 its railhead's crown with the flange inside the railhead. Oracles are the

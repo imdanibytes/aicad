@@ -1,6 +1,0 @@
-id = "m2-wall_hook"
-set = "dev"
-title = "Wall hook"
-main = "parts/wall_hook.py"
-processes = ["fdm"]
-origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

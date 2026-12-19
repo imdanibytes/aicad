@@ -67,7 +67,7 @@
                                               empties the project's two
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
-For developers: `AICAD_TRACE=<path>` appends one JSON line per command; see `evals/README.md`.
+For developers: `AICAD_TRACE=<path>` appends one JSON line per command (`aicad.trace`).
 
 The commands that build take `--override k=v` (repeatable, each its own
 word: several in one, `"-o a=1mm -o b=2mm"` as zsh passes an unquoted

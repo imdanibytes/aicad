@@ -1,6 +1,0 @@
-id = "m2-pillow_block"
-set = "dev"
-title = "Pillow-block bearing housing for a 608"
-main = "parts/pillow_block.py"
-processes = ["cnc"]
-origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

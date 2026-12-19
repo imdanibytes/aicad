@@ -1,4 +1,4 @@
-"""The lamp after-probe's sweep (`docs/superpowers/practice/depth-after-findings/FINDINGS.md` items 1 and 2), on its
+"""The lamp after-probe's sweep (items 1 and 2), on its
 model as the probe left it (`tests/fixtures/lamp_after`).
 
 - **Speed** (item 1): `turns_ok(self, [lower, upper])`, two nested linkages, nine shoulder bolts, two springs re-solved

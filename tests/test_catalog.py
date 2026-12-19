@@ -416,7 +416,7 @@ def test_a_custom_bolts_clearances_are_checked():
 
 def test_the_keystone_contacts_are_in_the_catalog(capsys):
     # Keystone's catalog M65: the snap-on contacts (p. 14), the spring and button contacts (p. 18), their layouts
-    # (pp. 36, 37); each reach from the contact's seat (docs/superpowers/research/cards/cells.md)
+    # (pp. 36, 37); each reach from the contact's seat (docs/sources/cards/cells.md)
     import aicad
     from aicad.catalog import (KEYSTONE_204, KEYSTONE_209, KEYSTONE_228, KEYSTONE_238, KEYSTONE_290, KEYSTONE_291,
                                KEYSTONE_5240, KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251, Contact)

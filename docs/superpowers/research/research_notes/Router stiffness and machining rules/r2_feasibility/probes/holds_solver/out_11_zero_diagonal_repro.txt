@@ -1,9 +1,0 @@
-  2 beams,  0 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 0.00e+00, the loose nodes' max 0.00e+00: clean
-  2 beams,  1 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 0.00e+00, the loose nodes' max 0.00e+00: clean
-  2 beams, 11 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 0.00e+00, the loose nodes' max 0.00e+00: clean
- 50 beams,  0 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 5.77e-12, the loose nodes' max 0.00e+00: clean
- 50 beams,  1 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 2.22e-14, the loose nodes' max 0.00e+00: clean
- 50 beams, 11 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 2.22e-14, the loose nodes' max 0.00e+00: clean
-400 beams,  0 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 5.54e-13, the loose nodes' max 0.00e+00: clean
-400 beams,  1 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 9.24e-13, the loose nodes' max 0.00e+00: clean
-400 beams, 11 loose nodes: rod u_x [1. 1.] (root, tip), the rod's other dofs max 1.15e-12, the loose nodes' max 0.00e+00: clean

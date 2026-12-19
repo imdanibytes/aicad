@@ -1,5 +1,0 @@
-Onsrud 63-620 at 0.8 x D: uniform 18.0um, stepped 7.6um at 30N
-Onsrud 63-620 at 0.7 x D: uniform 30.7um, stepped 7.9um at 30N
-Onsrud 63-620 at 0.6 x D: uniform 56.9um, stepped 8.6um at 30N
-#201 at 45.5mm, stepped, 0.8 x D: 21.75um at 30N
-#201 at 45.5mm, stepped, 0.7 x D: 24.24um at 30N

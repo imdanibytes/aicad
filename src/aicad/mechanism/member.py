@@ -1,4 +1,4 @@
-"""Members (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.4, E4): a block
+"""Members: a block
 between two ports of different bodies with a shape and a force but no body of its own to place (a spring hooked
 between two arms, a drag chain between its brackets).
 

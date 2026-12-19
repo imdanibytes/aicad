@@ -207,7 +207,7 @@ def test_a_part_jointed_onto_a_payload_face_but_clear_of_it_fires():
 # --- the practice attempts, the examples and the skills' examples ------------------------------------------
 
 REPO = Path(__file__).parents[2]
-PRACTICE = REPO / "docs" / "superpowers" / "practice" / "m2d"
+PRACTICE = REPO / "tests" / "fixtures" / "practice" / "m2d"
 
 
 def _built(root: Path, overrides=None):

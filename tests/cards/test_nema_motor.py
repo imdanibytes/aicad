@@ -1,6 +1,6 @@
 """The `nema_motor` card (M2e Task 10): NEMA 17 and 23 stepper motor faces. A plate made with the card's helpers
 passes every rule; a plate that breaks one rule fails that rule alone, citing its source; the helpers give the research
-note's values (docs/superpowers/research/cards/nema_motor.md); `aicad card nema_motor` shows them."""
+note's values (docs/sources/cards/nema_motor.md); `aicad card nema_motor` shows them."""
 import json
 import math
 

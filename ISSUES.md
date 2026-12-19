@@ -6,7 +6,7 @@ reproduce the problem, knows what done looks like, and can find the code without
 
 [Back to the README](README.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · security problems go to [SECURITY.md](SECURITY.md), not an issue.
 
-Issue numbers in `docs/superpowers/` and in commit messages before 2026-12-19 refer to the project's private
+Issue numbers in commit messages before 2026-12-19 refer to the project's private
 predecessor repository. Its open issues were recreated here, each naming its old number under Related.
 
 ## Before you open one
@@ -58,7 +58,7 @@ a check that can't be written, minutes on every build.
 Ways to build it that you can see, with what each costs or rules out, and the files and functions it touches.
 
 ## Related (optional)
-Other issues, specs (`docs/superpowers/specs/`), roadmap items, OpenCascade entries (`OCCT-NNN`).
+Other issues or OpenCascade entries (`OCCT-NNN`).
 ```
 
 Write it the way the guide is written ([writing-docs.md](docs/guide/writing-docs.md)): plain sentences, units on
@@ -95,6 +95,6 @@ Add `good first issue` when the fix is small and the issue says where it goes.
 ## Closing an issue
 
 An issue closes with the commit that fixes it: say "Fixes #NN" in the commit or pull request, or comment with the
-commit, the test that now covers it, and, for a gap, the line of the spec's `## Outcome` that records it. A gap
+commit and the test that now covers it. A gap
 closed only in part stays open, with a comment saying what is left. An issue that can't or won't be fixed closes with
 the reason.

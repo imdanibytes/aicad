@@ -1,6 +1,6 @@
 """The `timber` card (M2e Task 9): US dimensional lumber (PS 20), EN 336 sections, plywood and OSB/3. A board drawn from the
 card's sketch passes its rule, turned or with its ends cut at a slant; one drawn at another size, or at its nominal
-size, fails it, citing its source; the specs give the research note's values (docs/superpowers/research/cards/
+size, fails it, citing its source; the specs give the research note's values (docs/sources/cards/
 timber.md); `aicad card timber` shows them."""
 import json
 

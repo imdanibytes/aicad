@@ -880,7 +880,7 @@ def _unread(name: str, source: str | None, walls_t: float, centre, normal) -> Ai
     return AicadError(f"the core under its {walls_t:.3g}mm walls cannot be read at its section through ({at}) square "
                       f"to ({along}): neither OpenCascade's offset of each of its loops nor aicad's erosion of the "
                       f"face (by booleans) passes its checks (OCCT-036, OCCT-048, OCCT-059 to OCCT-061 in "
-                      f"docs/superpowers/occt-issues.md), and an equivalent rectangle's core means nothing for this "
+                      f"docs/occt-issues.md), and an equivalent rectangle's core means nothing for this "
                       f"section; read it solid with the profile's [fdm] infill = 1", path=name or None,
                       source=source, code="feature-failed")
 

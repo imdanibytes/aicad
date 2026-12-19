@@ -1,7 +1,0 @@
-# Joinery, not a print: no process lints. The boards are pine, the bottom plywood (each part says so).
-[project]
-process = "none"
-material = "pine"
-
-[fits]
-clearance = "0mm"   # woodwork: a screw's clearance hole is its ISO 273 size, no printer allowance

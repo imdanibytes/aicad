@@ -24,7 +24,7 @@ the bay's round face (`self.bay.side`) or a `Holes` bore. The optional `panel` i
 over.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/cells.md`. IEC 60086 itself is sold, not read: the cells' sizes come from the makers'
+`docs/sources/cards/cells.md`. IEC 60086 itself is sold, not read: the cells' sizes come from the makers'
 datasheets (Energizer, Duracell, Panasonic), which give the ANSI and IEC limits; where they differ (the AAA's least
 length), the card takes the value most of them give (Decision 4). The contacts are Keystone's (the catalog's `Contact`s,
 from its catalog M65), the conventions Energizer's design guides.
@@ -75,7 +75,7 @@ register_card(Card(
 # spreadsheet, a Keystone bracket)
 WEAK_KEYWORDS = ("R6", "R03", "Keystone", "C cell", "D cell", "LR14", "LR20")
 
-# --- sources (docs/superpowers/research/cards/cells.md, read 2026-10-06) -------------------------------------------
+# --- sources (docs/sources/cards/cells.md, read 2026-10-06) -------------------------------------------
 
 _DIMENSIONS = "industry standard dimensions"
 ENERGIZER_AA = Source("Energizer E91 product datasheet (form E91NA1018)", _DIMENSIONS, "maker",
@@ -105,7 +105,7 @@ PRELOAD_SRC = Source("the makers' spring travel", "Keystone's layouts press the 
                           "under the least of its own layouts' presses, and a bay a printer's 0.2mm long still "
                           "presses its cell")
 E1 = Source("aicad 1e research, the battery box reference", "must-haves cell-bays and wire-exit", "typical",
-            note="evals/tasks/fresh/battery_box/reference.md: a bay 0.2 to 0.5mm over the cell's largest; one "
+            note="docs/sources/references/battery_box.md: a bay 0.2 to 0.5mm over the cell's largest; one "
                  "chamfered hole for the leads, a strain relief inside")
 
 # --- values, one per line ----------------------------------------------------------------------------------------

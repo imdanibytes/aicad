@@ -67,17 +67,6 @@ bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and br
 bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
 ```
 
-Run as a script (`python bracket.py`), the second build's 0.5mm wall fails the part's own check and the printing lints:
-
-```
-ok — 2 checks passed at fast
-FAILED — 1 check passed at fast, 1 failed, 2 warnings
-bracket.py:18  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
-    at (0, -1.25, 0.25)mm
-bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
-bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
-```
-
 The command line does the same without editing the file, and goes on from there:
 
 ```sh
@@ -176,9 +165,9 @@ There are more under [examples/](examples/): a freeform mouse, a moulded junctio
 
 `aicad help` lists the reference topics, `aicad help --find WORD` searches them with the skills and examples, and `aicad skill` lists the design skills.
 
-## How it's designed
+## Changes
 
-The design and its history are in [docs/superpowers/](docs/superpowers/): the main spec is [2026-09-26-aicad-design.md](docs/superpowers/specs/2026-09-26-aicad-design.md), and each feature has its own spec and plan beside it. Changes by release are in [CHANGELOG.md](CHANGELOG.md).
+Changes by release are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

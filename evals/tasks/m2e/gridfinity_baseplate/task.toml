@@ -1,6 +1,0 @@
-id = "gridfinity_baseplate"
-set = "m2e"
-title = "Gridfinity baseplates to fill a desk drawer"
-main = "parts/gridfinity_baseplate.py"
-processes = ["fdm"]
-cards = ["gridfinity"]

@@ -1,7 +1,7 @@
 """Drag chains, bought in (R1 spec §2; the cnc kit's since O5): igus' series 08 drag chain and a generic 10x15 one
 (length from the stroke, L = S/2 + K). Every value is a `Sourced` value on its `Source`.
 
-The numbers come from docs/superpowers/research/research_notes/Router drive parts and tool tip/
+The numbers come from docs/sources/research_notes/Router drive parts and tool tip/
 frame_motors_chains.md (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""

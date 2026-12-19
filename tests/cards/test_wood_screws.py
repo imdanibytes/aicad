@@ -1,6 +1,6 @@
 """The `wood_screws` card (M2e Task 9): #6 to #12 wood screws through a carried piece into a holding piece. A joint made
 with the card's helpers passes every rule; a joint that breaks one rule fails that rule alone, citing its source; the
-helpers give the research note's values (docs/superpowers/research/cards/wood_screws.md); `aicad card wood_screws`
+helpers give the research note's values (docs/sources/cards/wood_screws.md); `aicad card wood_screws`
 shows them."""
 import json
 import math

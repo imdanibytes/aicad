@@ -1,7 +1,7 @@
 """`GearSpec` (G1 spec §2.1): one gear as a value, no geometry. Pure Python.
 
 The formulas are KHK's ("Calculation of gear dimensions", khkgears.net),
-gathered in docs/superpowers/research/research_notes/Gears in CAD systems/
+gathered in docs/sources/research_notes/Gears in CAD systems/
 engineering_and_printing.md. Notation: z teeth, m module (mm), a pressure
 angle, x profile shift (in modules), b backlash (mm, the tooth thinning at
 the reference circle), h_a and h_f the addendum and dedendum (in modules)."""

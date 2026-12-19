@@ -1,5 +1,0 @@
-id = "tool_tote"
-set = "fresh"
-title = "An open pine tool tote with a centre handle"
-main = "parts/tool_tote.py"
-processes = ["none"]

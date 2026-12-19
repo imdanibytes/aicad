@@ -1,6 +1,6 @@
 """The mains side's catalogue (W4): a fused, switched IEC inlet (`InletSpec`), its fuses (`FuseSpec`), panel
 pushbuttons, an emergency stop among them (`ButtonSpec`), and contactors (`ContactorSpec`), with the sockets their
-terminals are (`MAINS_SOCKETS`). Every value is the maker's with its `Source`, from docs/superpowers/research/
+terminals are (`MAINS_SOCKETS`). Every value is the maker's with its `Source`, from docs/sources/
 reports/Mains side and safety.md and its notes (retrieved 2026-10-26); a value no source gives is None or, where a
 part's solid needs it, filled and labelled "assumed:" in its field's `Source` note, or "inferred:" where it was read
 from a drawing's unlabelled numbers.

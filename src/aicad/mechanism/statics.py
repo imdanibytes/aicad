@@ -1,4 +1,4 @@
-"""Statics by virtual work (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.5, E5):
+"""Statics by virtual work:
 the generalised force on each coordinate of a `Mech` at a pose, from gravity on every body's mass, the members'
 forces and stated loads, and each coordinate's generalised inertia. The arithmetic lives here; the kernel reads the
 model into it (`aicad.kits.mech.kernel.virtual_work`: the masses and centres from the `MassReader`'s reckoning, the

@@ -1,3 +1,0 @@
-#!/bin/sh
-# aicad for one eval session (1e spec §3): its arm's checkout, traced
-AICAD_TRACE=/Users/danibytes/workspace/aicad/evals/runs/2026-10-05-web/sessions/battery_box-1/trace.jsonl exec uv run --project /Users/danibytes/workspace/aicad/.worktrees/1e-baseline aicad "$@"

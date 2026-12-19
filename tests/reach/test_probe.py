@@ -9,7 +9,7 @@ import pytest
 
 from aicad.cli import main
 
-PROBE = Path(__file__).parents[2] / "docs" / "superpowers" / "practice" / "d1-probe" / "project"
+PROBE = Path(__file__).parents[2] / "tests" / "fixtures" / "practice" / "d1_probe"
 STAGE = '''"""The D1 probe's stage, its motor screws drilled as a front and a back pair, swept by reach."""
 from aicad import M3, Assembly, Box, Holes, Length, Pose, hole, mm, reach, xyz
 from aicad.kits import mech

@@ -1,14 +1,12 @@
-"""The developer trace (1e spec §2, `docs/superpowers/specs/2026-10-03-aicad-1e-evals-design.md`).
+"""The developer trace.
 
 With `AICAD_TRACE=<path>` in the environment, each traced CLI command and
-MCP call appends one JSON line to <path> as it completes (the format is in
-`evals/README.md`, "The trace"). Without it nothing is read, computed or
+MCP call appends one JSON line to <path> as it completes. Without it nothing is read, computed or
 written, and no output changes. A record that cannot be made or written is
 dropped silently: the trace is never an error of the command. A usage
 error (exit 2: a request refused before it runs) is not traced.
 
-For developers (the eval harness under `evals/`) only: not in the user
-README or the skills.
+For developers only: not in the user README or the skills.
 
 Pure Python: never imports OCP or the kernel."""
 import hashlib

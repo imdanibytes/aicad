@@ -818,7 +818,7 @@ def test_hunted_shells_are_tightened_not_refused(name, monkeypatch):
 def test_a_hunted_shell_does_not_depend_on_where_its_input_lives(name):
     """OCCT's thick solid keys its internal maps by the address of each
     sub-shape, so the same geometry held in other objects can come back
-    different (docs/superpowers/research/2026-10-01-shell-investigation.md:
+    different (docs/sources/2026-10-01-shell-investigation.md:
     seen only between two refusals). These shells' raw results, which the
     hunted regressions assert are loose, are the same on fresh copies of
     their input (new addresses each), so those tests do not hang on what

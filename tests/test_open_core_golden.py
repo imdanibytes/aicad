@@ -1,4 +1,4 @@
-"""Open core O1 (spec `docs/superpowers/specs/2026-11-19-aicad-open-core-design.md` §4.2, §5 row O1; plan T1): the
+"""Open core O1 (spec §4.2, §5 row O1; plan T1): the
 identity oracle for moving modules and the kit registry. Every later O1 task must leave every golden here unchanged.
 
 Recorded on master's code before O1 changes anything. Targets are discovered, so a new example is picked up (and fails

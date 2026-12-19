@@ -1,3 +1,0 @@
-conflicting pairs: [('C', 'j'), ('C', 'k'), ('T1', 'c'), ('T1', 'f'), ('T1', 'j'), ('T1', 'k'), ('T2', 'c'), ('T2', 'f'), ('T2', 'k'), ('c', 'k'), ('j', 'k')]
-fewest layers 3 layers skipped at pins 0 -> {'C': 0, 'j': 1, 'k': 2, 'c': 1, 'T1': 0, 'f': 1, 'T2': 0}
-kin.BODY_DEF has {'C': 0, 'j': 1, 'k': 2, 'c': 1, 'T1': 0, 'f': 1, 'T2': 0}

@@ -1,7 +1,7 @@
 """The warping-function section solve (R3 spec §2, plan Task 5): a slice's J, its warping constant C_w and its shear
 centre by `sectionproperties` (Prandtl-Saint-Venant by finite elements: the research's named, peer-reviewed method,
 JOSS), where `aicad.structure.kernel.sections_solved.region` would otherwise choose J by the slice's class. The feasibility study
-(`docs/superpowers/research/research_notes/Router stiffness R3/r3_feasibility_solver.md` §A) measured why: on
+(`docs/sources/research_notes/Router stiffness R3/r3_feasibility_solver.md` §A) measured why: on
 textbook shapes the class rules land within −6 to +2% of the solve, but on the router's real slices 0.71 to 1.73x,
 the unsafe misses non-rectangular regions read "solid" through Roark's equivalent rectangle (+73% on y.bed) and the
 drawn T-slot's open wall (+10 to 11.5%).

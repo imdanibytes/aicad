@@ -28,8 +28,8 @@ from aicad.cards._core import Source
 # R3 (spec §5): "calibrated" a joint term scaled to a dial test of the machine (`tip_ok(measured=)`)
 KINDS = ("sourced", "given", "calibrated", "derived", "typical", "unverified", "placeholder", "bounded", "omitted")
 
-R2_RESEARCH = "docs/superpowers/research/reports/Router stiffness and machining rules.md"
-STIFFNESS_NOTE = ("docs/superpowers/research/research_notes/Router stiffness and machining rules/"
+R2_RESEARCH = "docs/sources/reports/Router stiffness and machining rules.md"
+STIFFNESS_NOTE = ("docs/sources/research_notes/Router stiffness and machining rules/"
                   "carriage_and_screw_stiffness.md")
 OTHER_MAKERS = Source("NSK, Rexroth and Schneeberger linear-guide catalogues (R2 research)", "lateral and reverse-"
                       "radial rigidity about 0.7 x radial, 0.5 to 1.0; under a moment a block's rows push and pull, "

@@ -1,8 +1,0 @@
-# Furniture, not a print: no process lints. Timber is pine; the 2x4's finished size (38 x 89mm) is in the parts.
-[project]
-process = "none"
-material = "pine"
-
-# Woodwork: holes are drilled to the bolt's own clearance, not a printer's allowance.
-[fits]
-clearance = "0mm"

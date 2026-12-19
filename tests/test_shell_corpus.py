@@ -11,7 +11,7 @@ definition, checked point by point against the unshelled part
 must match it. A part that is refused must say why (`CORPUS_REFUSED`).
 
 The corpus and its refusal rates, before and after the tightening, are in
-`.superpowers/sdd/shell-tight-report.md`."""
+."""
 import math
 from pathlib import Path
 

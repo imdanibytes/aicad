@@ -10,5 +10,5 @@ This skill has few numbers of its own; each object's skill has its own
 | PLA under a lasting load creeps and softens | about 55 to 60°C, typical | research §5 (Qidi, Magigoo) |
 | an inside corner on a load path is rounded | a fillet of 1mm or more, typical (2mm on printed brackets) | research §5, §7 |
 
-Sources: docs/superpowers/research/2026-10-01-construction-conventions.md,
+Sources: docs/sources/2026-10-01-construction-conventions.md,
 sections 5 and 7, and the pages listed there.

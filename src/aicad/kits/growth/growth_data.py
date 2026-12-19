@@ -1,5 +1,5 @@
 """Linear thermal expansion (α, 1/K) by material: the growth kit's figures (`aicad.kits.growth`), each a nominal with a
-band and its source, read in `docs/superpowers/research/2026-11-15-expansion-data.md`: FreeCAD's material library (its
+band and its source, read in `docs/sources/2026-11-15-expansion-data.md`: FreeCAD's material library (its
 cards cite MatWeb, copper.org and a maker's data sheet), Wikipedia's thermal-expansion table, the Simplify3D properties
 table, and the data sheets of Eastman (Eastar 6763, a PETG), INEOS Styrolution (Luran S, an ASA) and Ultimaker (TPU
 95A); a band where they disagree. Wood has two: along its grain and across it.
@@ -18,7 +18,7 @@ from aicad import materials as registry
 from aicad.core.sources import Source
 from aicad.materials import Value, Values
 
-RESEARCH = "docs/superpowers/research/2026-11-15-expansion-data.md"
+RESEARCH = "docs/sources/2026-11-15-expansion-data.md"
 FREECAD = "https://github.com/FreeCAD/FreeCAD/tree/main/src/Mod/Material/Resources/Materials/Standard"
 WIKI_TE = "https://en.wikipedia.org/wiki/Thermal_expansion"
 S3D = "https://github.com/dougbrion/3d-printing-guide/blob/master/material-guide.md"

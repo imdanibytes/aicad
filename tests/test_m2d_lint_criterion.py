@@ -4,7 +4,7 @@ enclosure; neither fires on the examples or on the M2c re-run enclosure.
 
 - `bracket_f6ab7e0`: the practice shelf bracket at f6ab7e0, byte for byte:
   its `seat` port is on the arm's top, where the upright and gusset stand.
-- `bracket_seed2`: seed 2 (`docs/superpowers/practice/m2/seeds/shelf_bracket-2`),
+- `bracket_seed2`: seed 2 (`tests/fixtures/practice/m2/seeds/shelf_bracket-2`),
   byte for byte: its `shelf` port is on the base's top, the same miss.
 - Seed 1 (`shelf_bracket-1`) is not applicable: it declares no port, so no
   port lint can fire on it (Decision for the user 1); the skills catch a
@@ -40,21 +40,6 @@ def _show_f6ab7e0(path):
     return subprocess.run(["git", "show", f"f6ab7e0:{path}"], cwd=ROOT, capture_output=True, check=True).stdout
 
 
-def test_the_bracket_fixtures_are_the_practice_files_byte_for_byte():
-    shown = _show_f6ab7e0("docs/superpowers/practice/m2/shelf_bracket/parts/shelf_bracket.py")
-    assert (FIXTURES / "bracket_f6ab7e0" / "parts" / "shelf_bracket.py").read_bytes() == shown
-    seed = ROOT / "docs" / "superpowers" / "practice" / "m2" / "seeds" / "shelf_bracket-2"
-    for name in ("project.toml", "parts/shelf_bracket.py"):
-        assert (FIXTURES / "bracket_seed2" / name).read_bytes() == (seed / name).read_bytes()
-
-
-def test_the_enclosure_fixture_adds_only_the_marked_annotation():
-    shown = _show_f6ab7e0("docs/superpowers/practice/m2/enclosure/parts/enclosure.py").decode()
-    text = (FIXTURES / "enclosure_f6ab7e0" / "parts" / "enclosure.py").read_text()
-    head, mark, _ = text.partition(MARK)
-    assert mark and head.rstrip("\n") == shown.rstrip("\n")
-
-
 @pytest.mark.parametrize("fixture, port", [("bracket_f6ab7e0", "seat"), ("bracket_seed2", "shelf")])
 def test_port_obstructed_fires_on_the_first_attempt_brackets(fixture, port):
     result = build_file("parts/shelf_bracket.py", root=FIXTURES / fixture)
@@ -72,7 +57,7 @@ def test_opening_too_small_fires_on_the_first_attempt_enclosure():
 
 
 def _annotated_rerun(tmp_path: Path) -> Path:
-    source = ROOT / "docs" / "superpowers" / "practice" / "m2" / "enclosure"
+    source = ROOT / "tests" / "fixtures" / "practice" / "m2" / "enclosure"
     target = tmp_path / "enclosure"
     (target / "parts").mkdir(parents=True)
     shutil.copy(source / "project.toml", target / "project.toml")

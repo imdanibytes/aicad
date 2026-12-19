@@ -1,7 +1,0 @@
-spec's geometry, Z mid: h 143.5mm, T 4.30 N m; beam torsion 207-311um (J 0.15-0.10 x I); brackets in torsion 172um (1.8 kN m/rad), 441um (0.7: 1 x in-plane), 1765um (0.175: 0.25 x, central), pinned: a mechanism
-spec's geometry, Z low: h 183.5mm, T 5.50 N m; beam torsion 339-508um (J 0.15-0.10 x I); brackets in torsion 281um (1.8 kN m/rad), 722um (0.7: 1 x in-plane), 2886um (0.175: 0.25 x, central), pinned: a mechanism
-weak_router.py as built, Z mid: h 199.5mm, T 5.99 N m; beam torsion 400-600um (J 0.15-0.10 x I); brackets in torsion 332um (1.8 kN m/rad), 853um (0.7: 1 x in-plane), 3411um (0.175: 0.25 x, central), pinned: a mechanism
-weak_router.py as built, Z low: h 239.5mm, T 7.18 N m; beam torsion 577-865um (J 0.15-0.10 x I); brackets in torsion 478um (1.8 kN m/rad), 1229um (0.7: 1 x in-plane), 4917um (0.175: 0.25 x, central), pinned: a mechanism
-Z's single rail roll: 25um at 30N (lever 56mm, arm 79mm), two MGN12H
-fallback (milled U beam, J 42 cm^4): beam torsion 6.6um; single brackets as above: 172-441um
-fallback (milled U beam, J 57 cm^4): beam torsion 4.8um; single brackets as above: 172-441um

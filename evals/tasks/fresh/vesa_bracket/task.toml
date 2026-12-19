@@ -1,5 +1,0 @@
-id = "vesa_bracket"
-set = "fresh"
-title = "A bracket to hang a monitor under a shelf"
-main = "parts/vesa_bracket.py"
-processes = ["cnc"]

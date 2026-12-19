@@ -1,6 +1,0 @@
-id = "m2-cable_clip"
-set = "dev"
-title = "Cable clip for a desk edge"
-main = "parts/cable_clip.py"
-processes = ["fdm"]
-origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

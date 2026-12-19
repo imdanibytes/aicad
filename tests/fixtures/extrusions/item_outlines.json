@@ -5,7 +5,7 @@
   "outline": "outer: one closed loop; holes: closed loops (bores and closed voids). Each loop is an ordered list of segments, each {line: [[x0,y0],[x1,y1]]} or {arc: {c: [cx,cy], r, a0, a1 (degrees, atan2 of the start and end points about c), dir: ccw|cw}}. Loops are given in full (not a quarter): extracted from the exact B-rep the parameters build, so they need no mirroring",
   "published": "maker values; It null where the maker publishes none",
   "checks": "sectionproperties FE (warping-function) on the traced loops, two meshes (max triangle area 0.4 and 0.1 mm2); J is St Venant, Cw the warping constant about the shear centre",
-  "copied_from": "docs/superpowers/research/research_notes/Router stiffness R3/extrusion_outlines.json (retrieved 2026-10-23; R3 plan Task 6)"
+  "copied_from": "docs/sources/research_notes/Router stiffness R3/extrusion_outlines.json (retrieved 2026-10-23; R3 plan Task 6)"
  },
  "profiles": [
   {

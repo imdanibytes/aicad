@@ -1,1 +1,0 @@
-Before you finish, read the `reviewing-a-design` skill (`{{aicad}} skill reviewing-a-design`) and apply it to your design, or hand it to a sub-agent with your project path and the user's words. Put its six items in your report's Check items, each with its evidence.

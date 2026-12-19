@@ -15,7 +15,7 @@ from aicad.kernel.export import export
 from aicad.project import build_file
 
 ROUTER = Path(__file__).parent.parent / "examples" / "router"
-PROBE = Path(__file__).parent.parent / "docs" / "superpowers" / "practice" / "fab-probe-baseline" / "project" / "fab"
+PROBE = Path(__file__).parent / "fixtures" / "practice" / "fab_probe_holes"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 HAND = {  # the probe's hand count (fab-probe-baseline/project/fab/bom.csv), by designation: qty

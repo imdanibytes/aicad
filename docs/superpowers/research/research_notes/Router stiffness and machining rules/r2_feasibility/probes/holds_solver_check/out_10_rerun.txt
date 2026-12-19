@@ -1,8 +1,0 @@
-block length 30mm cut into k beams (beam length 30/k mm):
-  k   1 (beams 30.00mm): λmin/λmax 6.51e-05   tip w 16.9448µm
-  k   3 (beams 10.00mm): λmin/λmax 1.88e-05   tip w 16.9448µm
-  k  10 (beams  3.00mm): λmin/λmax 2.05e-06   tip w 16.9448µm
-  k  17 (beams  1.76mm): λmin/λmax 7.18e-07   tip w 16.9448µm
-  k  30 (beams  1.00mm): λmin/λmax 2.32e-07   tip w 16.9448µm
-  k  60 (beams  0.50mm): λmin/λmax 5.80e-08   tip w 16.9448µm
-  the block as a rigid arm instead: λmin/λmax 4.84e-05   tip w 16.8407µm

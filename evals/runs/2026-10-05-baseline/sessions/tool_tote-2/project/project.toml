@@ -1,5 +1,0 @@
-# A wooden tool tote: furniture-style woodwork, not a print, so no process lints.
-# Every part says its own material (pine; the handle and the bottom too).
-[project]
-process = "none"
-material = "pine"

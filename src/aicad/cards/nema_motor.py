@@ -17,7 +17,7 @@ sizes), and the plate that carries it. One spec constructor, `face(size)`:
 recess), `holes` the plate's holes for the motor's screws. The pattern's places are about the pilot's centre.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/nema_motor.md`. NEMA ICS 16 itself is sold, not read: its sizes come from motor
+`docs/sources/cards/nema_motor.md`. NEMA ICS 16 itself is sold, not read: its sizes come from motor
 makers' drawings (Novanta IMS, Applied Motion as Omega sells it, Trinamic), where Decision 4 settles their differences.
 
 How the rules measure: the pilot's diameter is its round wall's span square to its own axis (`Measure.axis`,
@@ -59,7 +59,7 @@ register_card(Card(
 # card's, nema_wd6; a stepper may be no NEMA frame, a 28BYJ-48; a motor mount may be any motor's)
 WEAK_KEYWORDS = ("NEMA", "stepper", "stepper motor", "motor mount", "motor plate")
 
-# --- sources (docs/superpowers/research/cards/nema_motor.md, read 2026-10-06) --------------------------------------
+# --- sources (docs/sources/cards/nema_motor.md, read 2026-10-06) --------------------------------------
 
 _NOT_READ = ("NEMA ICS 16 is sold by NEMA and its resellers; not bought, and no third-party copy read: its flange "
              "sizes come from motor makers' drawings, which follow it")

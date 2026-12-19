@@ -1,4 +1,4 @@
-"""Design chains (a probe, 2026-10-30: docs/superpowers/specs/2026-10-30-aicad-design-chains-design.md): what a
+"""Design chains: what a
 machine can make, what a design's parts need made, and whether a set of designs closes on itself.
 
 - A `Capability` is a machine design's offer: the process it runs, the largest blank it takes (`envelope`, mm, long

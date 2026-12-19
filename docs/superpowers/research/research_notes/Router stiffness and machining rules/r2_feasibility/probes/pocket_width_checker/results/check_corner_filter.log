@@ -1,9 +1,0 @@
-ZPlate__0 (d, floor, open, r no filter, #, r filter, #):
-    ((-1, 0, 0), 15.0, True, 0.0, 2, None, 0)
-    ((0, -1, 0), 22.0, True, 0.0, 2, None, 0)
-    ((0, 1, 0), 22.0, True, 0.0, 2, None, 0)
-    ((1, 0, 0), 15.0, True, 0.0, 2, None, 0)
-FootBracket__0 (d, floor, open, r no filter, #, r filter, #):
-open notch x 10..30, y -5..5, 6 deep (truth for a +z cutter: two sharp back corners, r = 0):
-    ((0, 0, 1), 9.0, True, 0.0, 2, None, 0)
-    ((1, 0, 0), 10.0, True, 0.0, 2, None, 0)

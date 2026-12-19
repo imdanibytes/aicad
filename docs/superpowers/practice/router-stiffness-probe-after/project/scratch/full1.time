@@ -1,1 +1,0 @@
-uv run aicad build parts/router.py --no-skills --timeout 1200 >  2>&1  71.75s user 1.43s system 102% cpu 1:11.51 total

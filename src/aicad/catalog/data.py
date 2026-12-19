@@ -8,11 +8,11 @@ Bearing: standard 608 (8 x 22 x 7 mm), the common skateboard-bearing size.
 Battery contacts: Keystone's, from its catalog M65's drawings
 (the snap-on and the spring and button contacts) and its contact layout
 tables; the derivation of each value is in
-docs/superpowers/research/cards/cells.md.
+docs/sources/cards/cells.md.
 Wood screws: ASME B18.6.1's #6 to #12, countersunk (flat) and
 pan heads, as AFT Fasteners' and Engineers Edge's tables give them, their
 shank and pilot holes from the makers' drill charts; the derivation is in
-docs/superpowers/research/cards/wood_screws.md.
+docs/sources/cards/wood_screws.md.
 Inserts' minimum walls: Ruthex's (3DJake's listing).
 Shafts and panel parts (M6a): their makers' drawings, cited in `source`."""
 from dataclasses import replace
@@ -66,7 +66,7 @@ BEARING_608 = Bearing(name="BEARING_608", bore=8 * mm, od=22 * mm, width=7 * mm)
 
 # USB Type-C, typical values: the receptacle's opening is 8.94 x 3.26mm (the USB Type-C
 # specification's receptacle); a plug's tip about 8.25 x 2.40mm, inserted about 6.65mm; its overmold about 11 to
-# 13 x 6 to 8mm (the M2d research, docs/superpowers/research/2026-10-01-construction-conventions.md §6), taken
+# 13 x 6 to 8mm (the M2d research, docs/sources/2026-10-01-construction-conventions.md §6), taken
 # here as 12.4 x 6.5mm and 20mm long; its mouth within 1mm of the outside (`max_recess`, the default: the research's
 # "socket near flush", "within about 1 mm"). A datasheet's numbers go in a `Connector(...)` of their own.
 USB_C = Connector(name="USB_C", socket_w=8.94 * mm, socket_h=3.26 * mm, tip_w=8.25 * mm, tip_h=2.40 * mm,

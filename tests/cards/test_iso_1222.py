@@ -1,6 +1,6 @@
 """The `iso_1222` card (M2e Task 7): the camera tripod screws, 1/4-20 and 3/8-16. A plate made with the card's helpers
 passes every rule; a plate that breaks one rule fails that rule alone, citing its source; the helpers give the
-research note's values (docs/superpowers/research/cards/iso_1222.md); `aicad card iso_1222` shows them."""
+research note's values (docs/sources/cards/iso_1222.md); `aicad card iso_1222` shows them."""
 import json
 
 import pytest

@@ -13,7 +13,7 @@
 
 ## OpenCascade entries
 
-<!-- Any OCCT misbehaviour met: its OCCT-NNN entry and Index row in docs/superpowers/occt-issues.md and its
+<!-- Any OCCT misbehaviour met: its OCCT-NNN entry and Index row in docs/occt-issues.md and its
      tests/occt/test_occt_NNN.py repro. Or "none". -->
 
 - [ ] The change follows CONTRIBUTING.md (no shims or aliases for moved code, no loosened tests, no destructive booleans on a part's body).

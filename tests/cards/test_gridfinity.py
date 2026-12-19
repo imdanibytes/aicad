@@ -1,6 +1,6 @@
 """The `gridfinity` card (M2e Task 10): Gridfinity bins and baseplates. A bin or a baseplate made with the card's
 helpers passes every rule; one that breaks one rule fails that rule alone, citing its source; the helpers give the
-research note's values (docs/superpowers/research/cards/gridfinity.md); `aicad card gridfinity` shows them."""
+research note's values (docs/sources/cards/gridfinity.md); `aicad card gridfinity` shows them."""
 import json
 
 import pytest

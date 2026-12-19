@@ -27,7 +27,7 @@ take its thread; the optional `seat` is the carried piece's face the head bears 
 the spec, binding the children's ports and the holding piece itself.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/wood_screws.md`. ASME B18.6.1 is sold, not read: the screws' sizes come from AFT
+`docs/sources/cards/wood_screws.md`. ASME B18.6.1 is sold, not read: the screws' sizes come from AFT
 Fasteners' and Engineers Edge's tables of it (the catalog's `WOOD_8` and the rest), the holes from the makers' drill
 charts (Blacksmith Bolt's, Bolt Depot's), the shank diameters, the embedment and the withdrawal load from the USDA
 Wood Handbook (FPL-GTR-282, chapter 8).
@@ -80,7 +80,7 @@ register_card(Card(
 # screw's countersink)
 WEAK_KEYWORDS = ("pilot hole", "lead hole", "countersunk screw", "ST4.2")
 
-# --- sources (docs/superpowers/research/cards/wood_screws.md, read 2026-10-06) -------------------------------------
+# --- sources (docs/sources/cards/wood_screws.md, read 2026-10-06) -------------------------------------
 
 _B1861 = "ASME B18.6.1 is sold, not read: a fastener supplier's table of it (Engineers Edge's the same)"
 AFT = Source("AFT Fasteners, Wood Screw Sizes, Dimensions & Specifications (ASME B18.6.1)", "flat head A (max, edge "
@@ -138,7 +138,7 @@ CSK_RULE = Source("ASME B18.6.3 (Global Fastener's table 1) and ISO 15065:2005 (
 FLUSH = Source("woodworkers' guides on countersinking", "Woodcraft (Sam Allen), Guide to Sizes of Screws; Popular "
                "Woodworking (Shanesy, 2013), pilot holes, clearance holes and countersinks", "typical",
                note="flush or a little below: a cone 1mm over the head sinks an 82deg head 0.58mm, a 90deg one 0.5mm; "
-                    "evals/tasks/fresh/tool_tote/reference.md: a lead hole and countersink at each screw of a tote")
+                    "docs/sources/references/tool_tote.md: a lead hole and countersink at each screw of a tote")
 
 # the values whose only source is a public summary (the meta-test's `PUBLIC_ONLY`): fields, rule and convention ids
 PUBLIC_ONLY = frozenset({"d_given", "root_d"})

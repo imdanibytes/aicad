@@ -34,9 +34,8 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-CORPUS = ("examples/*", "src/aicad/skills/*/example", "docs/superpowers/practice/m2/*",
-          "docs/superpowers/practice/m2d/round-3/*", "docs/superpowers/practice/bed/slat_bed-2",
-          "docs/superpowers/practice/g1-probe-after/project", "docs/superpowers/practice/m6a-probe-after/project")
+CORPUS = ("examples/*", "src/aicad/skills/*/example", "tests/fixtures/practice/m2/*",
+          "tests/fixtures/practice/m2d/round-3/*")
 CHECK_KEYS = ("path", "name", "status", "message", "measured", "expected", "location")
 DIAGNOSTIC_KEYS = ("level", "code", "path", "message", "location", "suppressed_reason")
 

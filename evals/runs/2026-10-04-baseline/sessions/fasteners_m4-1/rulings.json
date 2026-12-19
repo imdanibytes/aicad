@@ -1,8 +1,0 @@
-[
-  {
-    "item": "must/m4-lid",
-    "verdict": "yes",
-    "class": null,
-    "reason": "Controller re-measured on the packet: lid screws 4.8mm (clearance M4), boss holes 5.6mm with bottom at z 20.9 (blind), bosses 9.6mm with 2mm wall, holes 2.5mm from the outside, lid and boss holes coaxial at (-30.45, 29.7). The unreproduced quote is the docstring's 'stand proud' sentence, which wraps across two lines in the file (line 52 holds 'heads stand proud of the 2.5mm lid')."
-  }
-]

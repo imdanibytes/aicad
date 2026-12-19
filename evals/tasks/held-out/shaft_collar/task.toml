@@ -1,5 +1,0 @@
-id = "shaft_collar"
-set = "held-out"
-title = "A clamp collar for a 12mm shaft"
-main = "parts/shaft_collar.py"
-processes = ["cnc"]

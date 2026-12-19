@@ -1,6 +1,0 @@
-id = "m2d-enclosure"
-set = "dev"
-title = "A case for a circuit board (FDM, PETG)"
-main = "parts/enclosure.py"
-processes = ["fdm"]
-origin = "docs/superpowers/practice/m2d/TASKS.md"

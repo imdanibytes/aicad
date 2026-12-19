@@ -1,6 +1,0 @@
-[project]
-process = "fdm"
-material = "petg"
-
-[fdm]
-min_wall = "1.2mm"

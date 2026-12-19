@@ -54,4 +54,4 @@ body:
   id: related
   attributes:
     label: Related
-    description: 'Optional: other issues, specs (`docs/superpowers/specs/`), roadmap items, OpenCascade entries (`OCCT-NNN`).'
+    description: 'Optional: other issues or OpenCascade entries (`OCCT-NNN`).'

@@ -1,5 +1,0 @@
-id = "battery_box"
-set = "fresh"
-title = "A snap-lid box for four AA cells in series"
-main = "parts/battery_box.py"
-processes = ["fdm"]

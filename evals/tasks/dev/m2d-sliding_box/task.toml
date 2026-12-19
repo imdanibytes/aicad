@@ -1,6 +1,0 @@
-id = "m2d-sliding_box"
-set = "dev"
-title = "A pencil box with a sliding lid (plywood)"
-main = "parts/sliding_box.py"
-processes = ["none"]
-origin = "docs/superpowers/practice/m2d/TASKS.md"

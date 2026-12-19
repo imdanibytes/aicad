@@ -1,4 +1,4 @@
-"""E5 (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.5, §4 row E5): statics by
+"""E5 (engine spec §2.5, §4 row E5): statics by
 virtual work.
 
 - **The engine** (`aicad.mechanism.statics`, read on the model by `kits.mech.kernel.virtual_work.Statics`): a swinging

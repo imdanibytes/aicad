@@ -1,4 +1,0 @@
-# Carpentry, not a print: no process lints. Every part is pine (2x4 timber).
-[project]
-process = "none"
-material = "pine"

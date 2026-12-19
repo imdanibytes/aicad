@@ -14,7 +14,7 @@ Cuts cannot add material, so a joint is as deep as the boards overlap:
 size the boards so they overlap by the joint's depth. `rebate_depth`,
 `dado_depth` and `groove_depth` give the typical depths to size them with.
 
-Choosing a joint (rules of thumb, from docs/superpowers/research/
+Choosing a joint (rules of thumb, from docs/sources/
 2026-10-01-construction-conventions.md, labelled typical):
 - a box corner: `finger_joint` (table saw and a jig; the strongest easy
   corner, a large long-grain glue area) or `rebate` (hand tools, or

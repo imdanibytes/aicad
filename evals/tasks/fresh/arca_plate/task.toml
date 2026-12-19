@@ -1,5 +1,0 @@
-id = "arca_plate"
-set = "fresh"
-title = "An Arca-Swiss quick-release plate for a camera"
-main = "parts/arca_plate.py"
-processes = ["cnc"]

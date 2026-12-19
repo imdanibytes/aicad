@@ -4,11 +4,9 @@ __pycache__/
 tests/kernel/fuzz_crashes.jsonl
 .aicad/
 .worktrees/
-evals/runs/*/blind/
-evals/blind/
-evals/runs/*/sessions/*/gates/export/
-# the harness's atomic writes leave `<name>.<pid>.tmp` behind only after a crash; a retried session's STEP files
-evals/**/*.tmp
-evals/runs/*/sessions/*/attempts/*/gates/export/
 # the test map: local, shared through the test-map branch (tools/test_map.py)
 tests/deps.jsonl
+# local working notes (specs, plans, probes, evals): kept out of the repository
+docs/superpowers/
+.superpowers/
+evals/

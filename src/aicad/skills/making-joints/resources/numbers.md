@@ -2,7 +2,7 @@
 
 Every value is a rule of thumb (typical) from common workshop practice, not
 a standard: check it against your timber, loads and tools. "Research §N" is
-docs/superpowers/research/2026-10-01-construction-conventions.md; its
+docs/sources/2026-10-01-construction-conventions.md; its
 sources are listed at the end. The guide is the M2c woodwork-casework guide.
 
 | rule | value | source |

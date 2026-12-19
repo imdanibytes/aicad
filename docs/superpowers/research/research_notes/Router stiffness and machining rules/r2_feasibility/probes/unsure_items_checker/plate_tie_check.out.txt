@@ -1,7 +1,0 @@
-plate solve, tied at strip check: mesh 157 x 15 nodes, 9420 dofs
-  x:  34.80 um at the tip from the base (30N, Z mid); hold reactions [-2.e-06  2.e-06 -0.e+00] N
-  y: 105.60 um at the tip from the base (30N, Z mid); hold reactions [ 0. -0.  0.] N
-  z: 171.87 um at the tip from the base (30N, Z mid); hold reactions [-0. -0. -0.] N
-Y: FE 105.60um, closed form 109.78um (Kirchhoff strip torsion, J = b t^3/3 = 23040mm4)
-X: FE 34.80um, closed form 31.38 (D b) to 35.22um (E b t^3/12)
-Z: FE 171.87um, closed form 154.97 (D b) to 173.91um (E b t^3/12)

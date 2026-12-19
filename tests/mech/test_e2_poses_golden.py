@@ -1,4 +1,4 @@
-"""E2 (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §4): the identity oracle for
+"""E2 (engine spec §4): the identity oracle for
 moving `cables_ok(by=)`, `reach(at=)` and `render --animate` onto the mechanism's poses (spec §3: every result,
 value and message unchanged).
 

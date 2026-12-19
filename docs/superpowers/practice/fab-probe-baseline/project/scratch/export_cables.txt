@@ -1,4 +1,0 @@
-warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
-wrote /home/claude/aicad/docs/superpowers/practice/fab-probe-baseline/project/out/cables/router.cuts.tsv  3749 bytes
-wrote /home/claude/aicad/docs/superpowers/practice/fab-probe-baseline/project/out/cables/router.harness.yml  4542 bytes
-wireviz is not on PATH: pipx install wireviz (GPL-3.0; aicad runs it, never imports it), then wireviz /home/claude/aicad/docs/superpowers/practice/fab-probe-baseline/project/out/cables/router.harness.yml

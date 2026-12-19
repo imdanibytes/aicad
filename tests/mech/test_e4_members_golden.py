@@ -1,4 +1,4 @@
-"""E4 (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.4, §3, §4 row E4): the
+"""E4 (engine spec §2.4, §3, §4 row E4): the
 identity oracle for moving drag chains and `mech.CompressionSpring` onto the member protocol (spec §3: every result,
 value and message unchanged).
 

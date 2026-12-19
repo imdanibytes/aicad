@@ -1,5 +1,5 @@
 """E1 task 1: the golden harness, the identity oracle for the `mech.turns_ok` refactor (plan
-`docs/superpowers/plans/2026-11-14-aicad-mechanism-engine-e1-plan.md` §3 task 1).
+ §3 task 1).
 
 Every `turns_ok` an example (or a probe fixture) declares is collected without building any geometry: each root is
 recorded (`aicad.project.recorded`, its `build()` run, no solids), every part of its tree has its `checks()` called

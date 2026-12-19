@@ -28,7 +28,7 @@ bin of several units has one ruled loft per unit (a `Loft` takes no `.at_each()`
 foot; the feet, like a baseplate's sockets, are probed in the part's whole body instead.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/gridfinity.md`. Gridfinity has no standards body: its values come from the
+`docs/sources/cards/gridfinity.md`. Gridfinity has no standards body: its values come from the
 community's dimensioned drawings of Zack Freedman's original models (Stu142's Gridfinity Documentation, willtree8's
 Design Reference) and the reference generator (gridfinity-rebuilt-openscad), where Decision 4 settles their
 differences.
@@ -73,7 +73,7 @@ register_card(Card(
 # generic words: found by `aicad catalog`, never a `card-available` hint on their own (a baseplate may be any plate)
 WEAK_KEYWORDS = ("baseplate", "42mm grid", "stacking lip")
 
-# --- sources (docs/superpowers/research/cards/gridfinity.md, read 2026-10-06) --------------------------------------
+# --- sources (docs/sources/cards/gridfinity.md, read 2026-10-06) --------------------------------------
 
 _STU = "https://github.com/Stu142/Gridfinity-Documentation"
 _STU_TITLE = "Stu142, Gridfinity Documentation (the specification of Zack Freedman's original models, 2023-11-10)"

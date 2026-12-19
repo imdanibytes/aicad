@@ -583,7 +583,7 @@ def _divided(shape):
     whole, `BRepExtrema_DistShapeShape` takes 1.9s per planet (12/15/42 at
     module 1.5) classifying points against them; in pieces, the pieces
     beside the planet alone are near it, and the distance takes 0.08s
-    (`docs/superpowers/occt-issues.md`, "Quirks that are handled"). A
+    (`docs/occt-issues.md`, "Quirks that are handled"). A
     division that fails leaves `shape` as it was."""
     largest = 0.0
     for face in faces_of(shape):

@@ -1,4 +1,4 @@
-"""The design chain (a probe: docs/superpowers/specs/2026-10-30-aicad-design-chains-design.md): which of the
+"""The design chain: which of the
 products' made parts the machines in the set can make, then which of those machines' own parts they can, and what
 nothing in the set makes.
 

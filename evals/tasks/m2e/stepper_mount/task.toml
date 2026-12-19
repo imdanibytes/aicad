@@ -1,6 +1,0 @@
-id = "stepper_mount"
-set = "m2e"
-title = "A printed bracket holding a NEMA 17 stepper at the end of a 2020 extrusion"
-main = "parts/stepper_mount.py"
-processes = ["fdm"]
-cards = ["nema_motor"]

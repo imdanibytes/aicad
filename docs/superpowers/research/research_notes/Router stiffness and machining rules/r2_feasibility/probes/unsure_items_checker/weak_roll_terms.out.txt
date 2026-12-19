@@ -1,7 +1,0 @@
-X single rail, Z mid: F along y (lever 189.5mm): 200um direct (242um whole); F along z (lever 130mm): 94um direct
-X single rail, Z low: F along y (lever 229.5mm): 293um direct (336um whole); F along z (lever 130mm): 94um direct
-Z single rail: F along y (lever 56mm): 17.4um direct (23.8um whole); F along x (lever 52mm): 15.0um direct (22.1um whole)
-the investigator's reading F*56/k*hypot(56,56): 24.6um
-two X rails (4 x 63 N/um at +-46mm): roll stiffness 533 kN m/rad, F along y at Z mid: 1.2um
-spec geometry: brackets at 0.175 1765um over beam torsion 207-311um: x5.7-8.5
-as built: brackets at 0.175 3411um over beam torsion 400-600um: x5.7-8.5

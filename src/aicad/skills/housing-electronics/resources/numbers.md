@@ -2,7 +2,7 @@
 
 Every value is a rule of thumb (typical) for a 0.4mm nozzle and PLA or PETG,
 not a standard. "Research §N" is
-docs/superpowers/research/2026-10-01-construction-conventions.md; "the
+docs/sources/2026-10-01-construction-conventions.md; "the
 guide" is the M2c fdm-enclosures guide. Fit numbers (screw holes, inserts)
 are in the fitting-parts skill.
 

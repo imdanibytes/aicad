@@ -11,7 +11,7 @@ do. The materials' own values (printed coupons per (material, process), the meta
 object its kit's builder makes (`aicad.materials.Model.build`: the fdm kit's `printed` makes a `Printed`), so the core
 names no kit's model or property.
 
-The numbers come from docs/superpowers/research/research_notes/Frame strength for printed machines/
+The numbers come from docs/sources/research_notes/Frame strength for printed machines/
 (printed_material_properties.md, joints_in_printed_parts.md, stiffness_without_fea.md) and its report, retrieved
 2026-10-11, but for the metals' (textbook values the research neither gives nor fetches: labelled assumed).
 
@@ -34,7 +34,7 @@ KRAWULSKI = Source("Krawulski et al., Sci. J. Gdynia Maritime Univ. 136 (2025)",
                    "E and strength at 20/40/60/80/100%", "public",
                    url="https://sjgmu.umg.edu.pl/index.php/sjgmu/article/download/506/362/1250",
                    note="peer-reviewed; whole specimens (walls and infill), wall count not stated")
-RESEARCH = "docs/superpowers/research/reports/Frame strength for printed machines.md"
+RESEARCH = "docs/sources/reports/Frame strength for printed machines.md"
 PROPOSAL = Source("E1 research: Frame strength for printed machines", "σ_allow = σ_XY × k_orient × k_infill × "
                   "k_temp / SF", "typical", url=RESEARCH,
                   note="assumed: the research's proposal built from the data above; no standards body publishes FDM "

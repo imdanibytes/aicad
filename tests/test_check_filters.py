@@ -466,23 +466,6 @@ def test_the_trace_reads_a_partial_build_as_the_cli_exits(project, tmp_path, mon
     assert trace.exit_code("test", None, {"ok": False, "partial": {"passed": True}}) == 3
 
 
-def test_a_partial_build_counts_only_what_it_ran_as_a_regression():
-    from evals.metrics import regressions
-
-    def rec(digest, ok, partial=None, passed=(), failed=()):
-        return {"command": "build", "target": "parts/kit.py", "source_hash": digest, "ok": ok, "partial": partial,
-                "checks": {"passed": list(passed), "failed": list(failed)}}
-
-    assert regressions([rec("a", True), rec("b", False, {"passed": True})]) == (0, 1)
-    assert regressions([rec("a", True), rec("b", False, {"passed": False})]) == (1, 1)
-    # a partial pass never makes a failing target ok, so the next failure is no regression (review)
-    assert regressions([rec("a", False), rec("b", False, {"passed": True}), rec("c", False)]) == (0, 2)
-    # the checks it left out keep having passed (the target failing on another): one of them failing later regressed
-    assert regressions([rec("a", False, passed=["k: x", "k: y"], failed=["k: z"]),
-                        rec("b", False, {"passed": True}, passed=["k: x"]),
-                        rec("c", False, passed=["k: x"], failed=["k: y", "k: z"])]) == (1, 2)
-
-
 @pytest.fixture(scope="module")
 def tools():
     pytest.importorskip("mcp")

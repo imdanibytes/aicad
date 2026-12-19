@@ -1,3 +1,0 @@
-warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
-wrote /home/claude/aicad/docs/superpowers/practice/fab-probe-baseline/project/out/router.step  6806823 bytes
-checks not run (--no-checks): no check failed because none ran

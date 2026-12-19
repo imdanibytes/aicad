@@ -45,7 +45,7 @@ GAPS = (
     "converter.dc_in: its draw is not published",
     # W3 fix batch 16 (the final review's I3): the draws counted but not read from their makers, by their rows'
     # source kinds: the spindle's 500W (generic listings: typical). The three 23HS22s' 2.8A left the list on
-    # 2026-10-27, read on StepperOnline's drawing (docs/superpowers/practice/2026-10-27-standards-check.md)
+    # 2026-10-27, read on StepperOnline's drawing
     "x.z.spindle.lead: 5A from its draw, typical, not its maker's",
     # W3 fix batch 17 (the re-review's I-a): Geckodrive's 0.67 is its own drivers' rule, applied to StepperOnline's
     # DM556T: a typical figure, not the maker's, so the three drivers' draws are listed too

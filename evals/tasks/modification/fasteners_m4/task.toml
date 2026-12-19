@@ -1,5 +1,0 @@
-id = "fasteners_m4"
-set = "modification"
-title = "Switch a controller box's fasteners from M3 to M4"
-main = "parts/controller_box.py"
-processes = ["fdm"]

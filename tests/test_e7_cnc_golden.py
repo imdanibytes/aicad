@@ -1,4 +1,4 @@
-"""E7 (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.7, §3, §4 row E7): the
+"""E7 (engine spec §2.7, §3, §4 row E7): the
 identity oracle for moving the CNC layer (grbl and FluidNC, spindles, cutters and collets, `tip_ok`, the homing
 defaults) into `aicad.kits.cnc` (spec §3: every existing result, value and message unchanged).
 

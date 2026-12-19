@@ -1,5 +1,5 @@
 """A 1.6 litre inline-4 petrol engine (78.5 x 82mm, 1,587cc), the class of a 2000s family hatchback's, designed here:
-aicad's engine, built once to full depth (engine spec, docs/superpowers/specs/2026-11-22-aicad-engine-design.md).
+aicad's engine, built once to full depth.
 
 This file is the main assembly only: it places the sub-assemblies (each in `model/<name>/`: the block, the crank, four
 pistons on four rods, the head, valvetrain, timing, lubrication, cooling, intake, exhaust, ignition and top cover)

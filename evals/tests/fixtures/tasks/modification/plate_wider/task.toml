@@ -1,6 +1,0 @@
-id = "plate_wider"
-set = "modification"
-title = "Make the plate wider"
-main = "parts/plate.py"
-processes = ["fdm"]
-origin = "evals/tests/fixtures"

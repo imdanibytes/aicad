@@ -5,7 +5,7 @@ standard; a value from a vendor listing or a search summary sits on a `typical` 
 part". The NEMA 17 and 23 faces are the `nema_motor` card's own constants, so the card and `mech.Nema` never disagree.
 A size the tables lack is `bad-part`, naming the sizes they have.
 
-The numbers come from docs/superpowers/research/research_notes/Design know-how for printed mechanisms/
+The numbers come from docs/sources/research_notes/Design know-how for printed mechanisms/
 bought_in_parts.md (retrieved 2026-10-10), each source's URL below.
 
 Pure Python: never imports OCP or `aicad.kernel`."""

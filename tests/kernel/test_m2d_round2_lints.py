@@ -217,7 +217,7 @@ def test_a_datum_seat_is_read_by_the_faces_it_lies_on():
 
 # --- the practice attempts it was written for --------------------------------------------------------------
 
-PRACTICE = Path(__file__).parents[2] / "docs" / "superpowers" / "practice" / "m2d"
+PRACTICE = Path(__file__).parents[2] / "tests" / "fixtures" / "practice" / "m2d"
 
 
 @pytest.mark.parametrize("attempt, fires", [

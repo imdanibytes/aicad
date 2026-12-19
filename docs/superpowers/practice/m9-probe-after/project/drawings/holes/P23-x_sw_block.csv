@@ -1,5 +1,0 @@
-hole,feature,face,x,y,z,kind,size,depth,seat,for
-A1,plate_taps[0],+X (setup 1),37.35,6.5,4.5,tapped,"M3x0.5, tap drill Ø2.5","thread 10, drill 11.5",,F05
-A2,plate_taps[1],+X (setup 1),37.35,28.5,4.5,tapped,"M3x0.5, tap drill Ø2.5","thread 10, drill 11.5",,F05
-B1,screws[0],+Y (setup 2),7,35,8,counterbore,"Ø4.5, normal fit for M4",thru,Ø8 x 4.2 deep,F10
-B2,screws[1],+Y (setup 2),19,35,8,counterbore,"Ø4.5, normal fit for M4",thru,Ø8 x 4.2 deep,F10

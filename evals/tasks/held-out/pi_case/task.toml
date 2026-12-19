@@ -1,5 +1,0 @@
-id = "pi_case"
-set = "held-out"
-title = "A case for a Raspberry Pi 4"
-main = "parts/pi_case.py"
-processes = ["fdm"]

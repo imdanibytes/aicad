@@ -1,9 +1,0 @@
-# Woodwork, not a print: no process lints. Every part names its own material
-# (pine for the boards and the handle, plywood for the bottom).
-[project]
-process = "none"
-material = "pine"
-
-[fits]
-clearance = "0mm"   # woodwork: a screw's clearance hole is the maker's own size, no printer allowance
-close = "0.2mm"     # a glued dowel in its hole: 0.1mm of glue line a side

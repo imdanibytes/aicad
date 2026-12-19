@@ -1,7 +1,7 @@
 # Numbers
 
 Every value is a rule of thumb (typical), not a standard. "Research §N" is
-docs/superpowers/research/2026-10-01-construction-conventions.md; its sources
+docs/sources/2026-10-01-construction-conventions.md; its sources
 are listed at the end.
 
 | rule | value | source |

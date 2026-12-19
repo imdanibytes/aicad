@@ -1,6 +1,0 @@
-id = "vesa_adapter"
-set = "m2e"
-title = "An adapter plate from a monitor's 75mm VESA pattern to an arm's 100mm one"
-main = "parts/vesa_adapter.py"
-processes = ["cnc"]
-cards = ["vesa"]

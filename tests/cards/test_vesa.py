@@ -1,6 +1,6 @@
 """The `vesa` card (M2e Task 5): VESA FDMI's MIS-D, MIS-E and MIS-F mounts. A bracket made with the card's helpers
 passes every rule; a bracket that breaks one rule fails that rule alone, citing its source; the helpers give the
-research note's values (docs/superpowers/research/cards/vesa.md); `aicad card vesa` shows them."""
+research note's values (docs/sources/cards/vesa.md); `aicad card vesa` shows them."""
 import json
 import math
 

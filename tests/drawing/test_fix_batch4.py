@@ -183,13 +183,6 @@ def test_no_made_parts_is_refused(tmp_path):
     assert e.value.code == "bad-drawing-args" and "no made parts to draw" in str(e.value)
 
 
-def test_drawing_is_traced_as_a_building_command():
-    from aicad import trace
-    from evals import probe_runs
-
-    assert "drawing" in trace.TRACED and "drawing" in trace.BUILDING and "drawing" in probe_runs._BUILDING
-
-
 # --- the command line and the fab pack -----------------------------------------------------------------------------
 
 

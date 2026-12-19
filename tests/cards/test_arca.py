@@ -1,6 +1,6 @@
 """The `arca` card (M2e Task 7): the Arca-Swiss dovetail. A plate extruded from the card's `profile()` passes every
 rule; the same profile flipped fails `widest-at-clamp` alone; a plate that breaks one rule fails that rule alone,
-citing its source; the helpers give the research note's values (docs/superpowers/research/cards/arca.md); `aicad
+citing its source; the helpers give the research note's values (docs/sources/cards/arca.md); `aicad
 card arca` shows them."""
 import json
 import math

@@ -11,7 +11,7 @@ from aicad.kits.cnc.board_data import BoardSpec
 # the least pull-up a controller's input carries in the research's survey, 1kΩ at 5V (grbl's wiki gives 1 to 4.7kΩ)
 PULL_UP = Source("grbl wiki, Wiring Limit Switches", "a 1 to 4.7kΩ pull-up on each input: 5V over the least, "
                  "1kΩ, is 5mA", "typical", url="https://github.com/gnea/grbl/wiki/Wiring-Limit-Switches",
-                 note="derived: 5V / 1kΩ (docs/superpowers/research/reports/Limit switches and homing.md)")
+                 note="derived: 5V / 1kΩ (docs/sources/reports/Limit switches and homing.md)")
 SIGNAL_AMPS = 0.005 * A  # a grbl input's pull-up current: fit-checked, not rated
 SIGNAL_RULE = "signal: 5mA (grbl's pull-up)"  # what a cable to a grbl input that states none is held to
 GRBL_INPUT = PullUp(SIGNAL_AMPS, SIGNAL_RULE, PULL_UP)

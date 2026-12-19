@@ -1,8 +1,0 @@
-# Sawhorses: ordinary 2x4 pine timber, cut and bolted with hand tools, no
-# machine process. Wood has no printer allowance on its holes: ISO 273 as is.
-[project]
-process = "none"
-material = "pine"
-
-[fits]
-clearance = "0mm"

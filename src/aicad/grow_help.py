@@ -1,4 +1,4 @@
-"""`aicad help grow` (grown bodies spec `docs/superpowers/specs/2026-11-28-aicad-grown-bodies-design.md`): a part's
+"""`aicad help grow`: a part's
 body grown from what it must do, the text the CLI prints and the MCP resource `aicad://reference/grow` serves. Each
 process's own rules are its kit's page (`aicad help grow_cast`, ...), so a process added later documents its own.
 Pure Python: never imports OCP or `aicad.kernel`."""

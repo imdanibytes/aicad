@@ -399,7 +399,7 @@ def lamp_root(tmp_path_factory):
 
 @pytest.mark.slow
 def test_the_lamps_cable_is_checked_over_both_arms(lamp_root):
-    """The probe's gap (docs/superpowers/practice/depth-lamp-probe/REPORT.md, finding 4): its cable_ok refused a
+    """The probe's gap (finding 4): its cable_ok refused a
     Linkage. Its cable, head to foot, is now checked over both arms, the upper grounded on the lower's elbow block."""
     from aicad.cables.kernel.measured import facts
     from aicad.cables.kernel.solve import cable_plan, solve_cable

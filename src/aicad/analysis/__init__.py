@@ -1,4 +1,4 @@
-"""The analysis layer (spec `docs/superpowers/specs/2026-11-15-aicad-analysis-layer-design.md`): analyses as plugins
+"""The analysis layer: analyses as plugins
 that declare the facets they read and write, run in dependency order on one backbone of the assembly, two-way only
 where a loop is declared `Coupled`. Not a blackboard: the order comes from the declarations, never from what fired
 first, so a result is the same whatever order analyses are listed in.

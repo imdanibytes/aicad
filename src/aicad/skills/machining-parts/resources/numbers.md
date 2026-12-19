@@ -2,7 +2,7 @@
 
 Each value is a typical rule of thumb from service-bureau and machinist
 guides, not a standard, unless a standard is named. "Research §N" is
-docs/superpowers/research/2026-10-01-construction-conventions.md.
+docs/sources/2026-10-01-construction-conventions.md.
 
 | rule | value | source |
 |---|---|---|

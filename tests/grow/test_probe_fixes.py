@@ -1,4 +1,4 @@
-"""The grown bodies after-probe's findings fixed (`docs/superpowers/practice/2026-12-01-grown-bodies-after-probe.md`),
+"""The grown bodies after-probe's findings fixed,
 each on a small cast lever grown about two stated holes (`Grow.hole`), drawn flat so its layout and its solid are made
 in seconds:
 

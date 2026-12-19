@@ -1,8 +1,0 @@
-[
-  {
-    "item": "check/making-joints/corner-joint",
-    "verdict": "yes",
-    "class": null,
-    "reason": "Both the primary and the recheck quoted the inspect line as 'removes 61420.8mm'; the CLI prints 'removes 61420.8mm\u00b3' (checked byte for byte), so only the superscript was lost and whole-token matching refused it. The rest of the recheck's evidence reproduced: the 12 x 12 x 120mm tenon, the 172mm bed-bolt path at z 280 and its nut pocket on the same axis, and the docstring naming the joint. The joint is a written-out bed-bolt and stub-tenon joint, not a butt, which the reference rules passes."
-  }
-]

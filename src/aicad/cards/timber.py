@@ -26,7 +26,7 @@ block t x w x L is that stock whichever way its grain runs), and says so when a 
 (a disc too).
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/timber.md`. Bending is checked two ways, by each family's own code:
+`docs/sources/cards/timber.md`. Bending is checked two ways, by each family's own code:
 `Dimensional.fb` is the NDS allowable stress (table 4A's Fb times the size factor CF): compare it with the stress under
 the unfactored load, normal load duration, dry service. `Metric.fm_d` is EN 1995-1-1's design strength for
 medium-term loads in service class 1 or 2: compare it with the stress under factored loads. `spec.stock_lengths` lists
@@ -69,7 +69,7 @@ WEAK_KEYWORDS = ("timber", "plywood", "OSB", "stud", "CLS", "C16", "C24", "SPF",
 _WOOD_WORDS = ("lumber", "timber", "stud", "studs", "board", "boards", "leg", "legs", "post", "posts")
 HINT_KEYWORDS = (*(f"{size} {word}" for size in _STOCK for word in _WOOD_WORDS), *(f"{size}s" for size in _STOCK))
 
-# --- sources (docs/superpowers/research/cards/timber.md, read 2026-10-06) ------------------------------------------
+# --- sources (docs/sources/cards/timber.md, read 2026-10-06) ------------------------------------------
 
 PS20 = Source("NIST, Voluntary Product Standard PS 20-25, American Softwood Lumber Standard", "table 3, nominal and "
               "minimum-dressed sizes of boards, dimension and timbers (dry)", "standard",
@@ -137,11 +137,11 @@ MODEL_TOL = Source("the makers' own tolerances on the stock's size", "EN 336 T2 
                         "drawn at its nominal size (a 2x4 at 2 x 4in, 51 x 102mm) fails")
 E1_SAWHORSE = Source("aicad 1e research, the sawhorse reference", "must-haves actual-2x4, top-bears, braced, "
                      "load-stated, pair-and-cuts", "typical",
-                     note="evals/tasks/fresh/sawhorse/reference.md (Canadian Woodworking, Fine Woodworking, AWC NDS); "
+                     note="docs/sources/references/sawhorse.md (Canadian Woodworking, Fine Woodworking, AWC NDS); "
                           "AWC DCA 6 (a beam bears on its post through a notch or a cap, not side-fastened alone, as "
                           "Pittdes' summary gives it); Woodsmith, Making Your Own Cutting Diagrams")
 E1_TOTE = Source("aicad 1e research, the tool tote reference", "must-have handle", "typical",
-                 note="evals/tasks/fresh/tool_tote/reference.md; 30 Minute Woodshop's tote (a 1in dowel glued and "
+                 note="docs/sources/references/tool_tote.md; 30 Minute Woodshop's tote (a 1in dowel glued and "
                       "pinned with a brad), Crafted Workshop's (a 1in hardwood dowel)")
 STATICS = Source("Baker and Haynes, Engineering Statics: Open and Interactive", "9.2, slipping vs. tipping", "public",
                  url="https://engineeringstatics.org/Chapter_09-slipping-vs--tipping.html",

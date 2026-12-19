@@ -1,4 +1,0 @@
-hole,feature,face,x,y,z,kind,size,depth,seat,for
-A1,half[0],+Y (setup 2),42,36,0,bore,Ø52,thru,,H7 fit
-B1,screws[0],+Z (setup 1),8,18,31,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F12
-B2,screws[1],+Z (setup 1),76,18,31,counterbore,"Ø5.5, normal fit for M5",thru,Ø10 x 5.2 deep,F12

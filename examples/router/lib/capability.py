@@ -1,4 +1,4 @@
-"""What the router makes (design chains probe, docs/superpowers/specs/2026-10-30-aicad-design-chains-design.md): its
+"""What the router makes: its
 offer as an `aicad.supply.Capability`, read off the recorded router (no geometry, under a second), so an edit to the
 router moves it. `capability()` records parts/router.py with `overrides` (`-o y.stroke=200mm` shrinks the bed).
 

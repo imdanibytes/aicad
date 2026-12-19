@@ -1,6 +1,0 @@
-id = "m2d-storage_box"
-set = "dev"
-title = "A toy box with a hinged lid (plywood)"
-main = "parts/storage_box.py"
-processes = ["none"]
-origin = "docs/superpowers/practice/m2d/TASKS.md"

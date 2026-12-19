@@ -41,7 +41,7 @@ names the kits it builds on (the kits whose packages it imports); the registry l
 one or a cycle by name. A kit is found three ways: built in (one file, `aicad/builtin_kits/<name>.kit`, holding its
 module's name), installed (a package's `aicad.kits` entry point, `<name> = "<module>"`), or a project's own
 (`project.toml`'s `[project] kits = ["my_kit"]`). [Writing a kit](kits.md) walks through one; `aicad help analyses` says what an analysis kit declares; the
-contract is `aicad.kit` (open core spec `docs/superpowers/specs/2026-11-19-aicad-open-core-design.md` §4.2).
+contract is `aicad.kit`.
 
 A kit adds a manufacturing process with `processes=(Process(...),)` (`from aicad.process import Process`): its `kind`
 (what a part's `process = "..."` names; one kit owns it), a description, its `project.toml` section (or None), and the
@@ -66,7 +66,7 @@ docstring is the contract.
 
 ## The shell: zsh on macOS
 
-Claude Code runs commands in zsh, and on a Mac the tools are BSD's. Nine design-agent runs lost about 44 calls to the same few mistakes (`docs/superpowers/practice/probe-metrics/FINDINGS.md`, theme 11):
+Claude Code runs commands in zsh, and on a Mac the tools are BSD's. Agents lose calls to the same few mistakes:
 
 - **Quote globs.** Write `grep -rn Swing docs src --include='*.md'`. Unquoted, zsh expands `--include=*.md` itself and aborts the whole command: "no matches found".
 - **Edit files with the Edit tool, or with Python.** BSD `sed -i` takes a suffix argument, so on macOS write `sed -i '' 's/old/new/' FILE`. GNU's `sed -i 's/old/new/' FILE` fails with "extra characters at the end of p command".

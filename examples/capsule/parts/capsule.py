@@ -57,8 +57,7 @@ What it does not: anything thermal (the doghouses' heat soak that overheated the
 their poppet seals, the cabin, radiators), any seal's compound against the propellants (aicad's O-rings are NBR
 only), launch and landing loads and the vehicle's modes, the junctions' bending between dome, cone and bulkhead,
 the shoulder's and backshell's heating, a trimmed entry's lift (the centre of mass is on the axis: the entry flies a
-fixed lift share), the side hatch, the docking mechanism, the airbags, the thruster pods' plumbing, guidance; see
-docs/superpowers/practice/2026-10-30-capsule-findings.md."""
+fixed lift share), the side hatch, the docking mechanism, the airbags, the thruster pods' plumbing, guidance."""
 import math
 
 from aicad import (M10, Assembly, Box, Cylinder, Datum, Holes, Length, Part, Revolve, Sketch, centre_of_mass, check,

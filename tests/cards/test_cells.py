@@ -1,6 +1,6 @@
 """The `cells` card (M2e Task 8): AA, AAA, C and D cells and the bay between two Keystone contacts. A bay made with the
 card's helpers passes every rule; a bay that breaks one rule fails that rule alone, citing its source; the helpers give
-the research note's values (docs/superpowers/research/cards/cells.md); `aicad card cells` shows them."""
+the research note's values (docs/sources/cards/cells.md); `aicad card cells` shows them."""
 import json
 
 import pytest

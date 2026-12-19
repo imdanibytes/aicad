@@ -1,8 +1,0 @@
-locked load, case 0: UNSOLVED: mode's largest rotation 1 (rod's spin 1), load node's motion in it 8.89e-16
-locked load, case 1: UNSOLVED: mode's largest rotation 1 (rod's spin 1), load node's motion in it 1.90e-15
-locked load, case 2: UNSOLVED: mode's largest rotation 1 (rod's spin 1), load node's motion in it 2.39e-15
-locked load, case 3: UNSOLVED: mode's largest rotation 1 (rod's spin 1), load node's motion in it 1.20e-15
-locked load, case 4: UNSOLVED: mode's largest rotation 1 (rod's spin 1), load node's motion in it 5.00e-15
-locked load, case 5: UNSOLVED: mode's largest rotation 1 (rod's spin 1), load node's motion in it 1.73e-15
-locked load: 20 of 20 random geometries raise Unsolved
-control (load on the live node d): solved; load node |u| 5.68e-01

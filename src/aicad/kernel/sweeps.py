@@ -3,7 +3,7 @@ prism, a revolve and a loft. Each names every face of its solid from the
 OCCT builder's own history and raises `feature-failed` when the history
 leaves a face unnamed, names one twice, or a keyed sketch edge sweeps
 other than the expected number of faces, as `ops._prism` does: there is no
-geometric fallback (the M2b Task 1 spike, `docs/superpowers/practice/milestone-2b-spike.md`).
+geometric fallback.
 
 The routes, and why (the spike):
 - `tapered_prism` sweeps the sketch with `BRepPrimAPI_MakePrism` (named as

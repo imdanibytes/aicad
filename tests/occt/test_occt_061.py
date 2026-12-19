@@ -9,7 +9,7 @@ Expected: the two lobes each shrunk to (15 − 2t) x (16 − 2t): 302.08mm² in 
 as on the plane with normal +z (OCCT-036: the dumbbell never mitres there).
 Actual: done, ONE wire, whose face fails `BRepCheck_Analyzer` (it crosses itself), of 274.24mm² at t 1.6 and 216.0
 at t 2 (-9.2%, -18.2%). The same wire on +z is not done; `GeomAbs_Arc` on the turned plane gives the two lobes, each
-valid (151.26mm², their reflex corners rounded). Found by the R2 fix C2 re-review (`.superpowers/sdd/probes/c2rr/
+valid (151.26mm², their reflex corners rounded). Found by the R2 fix C2 re-review
 turned_db.py`): `_loop_offset` took that loop, checking only that its area fell, so a dumbbell with a hole read its
 core 19.8% soft at t 2 (fix-C2-rereview I1).
 

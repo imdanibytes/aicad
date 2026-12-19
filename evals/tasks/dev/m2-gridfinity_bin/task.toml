@@ -1,6 +1,0 @@
-id = "m2-gridfinity_bin"
-set = "dev"
-title = "Gridfinity bin, 1x2x3u"
-main = "parts/gridfinity_bin.py"
-processes = ["fdm"]
-origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

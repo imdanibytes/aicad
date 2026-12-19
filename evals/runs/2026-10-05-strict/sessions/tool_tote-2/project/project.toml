@@ -1,8 +1,0 @@
-# Furniture, not a print: no process lints. Every part names its own process and material (pine).
-[project]
-process = "none"
-material = "pine"
-
-[fits]
-# woodwork allowances: a glued dowel in a drilled hole takes 0.2mm of clearance on its diameter
-clearance = "0.2mm"

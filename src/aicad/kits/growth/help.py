@@ -30,7 +30,7 @@ def growth_text() -> str:
         "carried), network='name' to pick one of several; else each part's service_temp (25°C where none is).",
         "α (1/K): the part class's expansion = 23e-6 (or (nominal, low, high)), else project.toml's",
         "[materials.<name>] expansion = 23e-6, else the kit's table (aicad.kits.growth.growth_data, each figure",
-        "sourced, with a band; docs/superpowers/research/2026-11-15-expansion-data.md). In 1e-6/K:",
+        "sourced, with a band; docs/sources/2026-11-15-expansion-data.md). In 1e-6/K:",
         f"  aluminium {fig(ALUMINIUM_A)}, steel {fig(STEEL_A)}, stainless {fig(STAINLESS_A)},",
         f"  PLA {fig(PLA_A)}, PETG {fig(PETG_A)}; wood along its grain {fig(WOOD_ALONG_A)},",
         f"  across it {fig(WOOD_ACROSS_A)} (a wood part's levers split along and across its grain).",

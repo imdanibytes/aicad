@@ -6,7 +6,7 @@ efficiencies (Hiwin), critical speed and buckling with their end fixity (THK), t
 error (THK, TBI; C7). Every value is a `Sourced` value or a `Factor` on its `Source`; where the makers disagree the
 conservative one is the value and the other is noted (`*_alt`, `tolerance`).
 
-The numbers come from docs/superpowers/research/research_notes/Router drive parts and tool tip/ball_screws.md and
+The numbers come from docs/sources/research_notes/Router drive parts and tool tip/ball_screws.md and
 the report's defaults table (retrieved 2026-10-12).
 
 Pure Python: never imports OCP or `aicad.kernel`."""

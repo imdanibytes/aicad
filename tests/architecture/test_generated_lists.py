@@ -1,4 +1,4 @@
-"""Open core O6 (spec `docs/superpowers/specs/2026-11-19-aicad-open-core-design.md` §4.8): the lists that used to be
+"""Open core O6 (spec §4.8): the lists that used to be
 kept by hand are made from the registries and the file system, so a kit or an example added later is in every one of
 them with no edit. These tests fail when a hand-kept list comes back:
 

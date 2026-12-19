@@ -2,7 +2,7 @@
 (material, process), not a bulk figure, so each value here is given to the core's plastics (`aicad.materials.core`)
 under `fdm`: E and the in-plane strength (the core's `modulus` and `ultimate_strength`), and the kit's own properties
 along and across the layers, heat and creep. `aicad.structure.data.material` builds a `Printed` from them (the
-`printed` model). The numbers and sources are E1's (spec §1), from docs/superpowers/research/research_notes/Frame
+`printed` model). The numbers and sources are E1's (spec §1), from docs/sources/research_notes/Frame
 strength for printed machines/ (printed_material_properties.md) and its report, retrieved 2026-10-11.
 
 Pure Python: never imports OCP or `aicad.kernel`."""

@@ -1,7 +1,0 @@
-{
- "object": "robot_arm",
- "layout": "B",
- "task": "build",
- "rep": 1,
- "commit": "9f82822d5714d68eff09f1a127535b34510ecb3d"
-}

@@ -1,4 +1,4 @@
-"""Parallel checks (perf track C, `docs/superpowers/specs/2026-10-27-aicad-parallel-checks-design.md`): the checks a
+"""Parallel checks: the checks a
 run measures (those the check cache does not replay) spread over this process and spawned check workers, each of
 which rebuilds the same tree from the build cache and measures its share.
 

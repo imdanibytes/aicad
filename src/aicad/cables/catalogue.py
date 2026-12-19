@@ -3,7 +3,7 @@ range), the stepper motors' stock leads, and the terminals at a cable's ends (cr
 ferrules), each value with its source. A `CableSpec` of your own takes your cable's datasheet; a cable with none is
 `CableSpec(..., flex_rated=False)` at 10·d (aicad's choice: Kabelschlepp's figure for standard continuous-flex cable).
 
-The numbers come from docs/superpowers/research/reports/Cable runs through drag chains.md and its notes
+The numbers come from docs/sources/reports/Cable runs through drag chains.md and its notes
 (cable_data.md, chain_fill_rules.md, harness_length_methods.md), retrieved 2026-10-13.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -580,7 +580,7 @@ class Terminal(_BoughtIn):
         return min(fit, key=lambda c: abs(math.log(mm2 / math.sqrt(c.wire[0] * c.wire[1])))), choices
 
 
-# W4: mains cords and panel wire (docs/superpowers/research/reports/Mains side and safety.md, §7)
+# W4: mains cords and panel wire (docs/sources/reports/Mains side and safety.md, §7)
 MULTICOMP_H05VVF = Source("Multicomp Pro 318-Y H05VV-F datasheet", "0.75mm² 6A, 1.0mm² 10A, 1.5mm² 16A (IEE 17th "
                           "ed. Table 4F3B); 300/500V", "maker", url="https://cdn3.components.ru/pdf/902384.pdf",
                           note="W4 research, 2026-10-26; ambient factors 0.91 at 35°C to 0.41 at 55°C are the "

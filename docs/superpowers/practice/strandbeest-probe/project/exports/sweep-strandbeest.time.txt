@@ -1,1 +1,0 @@
-./sweep.sh parts/strandbeest.py strandbeest 10 "a b" >  2>&1  990.64s user 8.16s system 99% cpu 16:41.40 total

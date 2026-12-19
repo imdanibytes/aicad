@@ -1,4 +1,4 @@
-"""Open core O4 T3 (spec §4.5, plan `docs/superpowers/plans/2026-11-20-aicad-open-core-o4-plan.md`): the other
+"""Open core O4 T3 (spec §4.5, plan: the other
 material data moved into the registry's owners, values unchanged.
 
 `tests/fixtures/materials_o4_t3.json.gz` was recorded at b854c95, before the move, from the tables each reader read

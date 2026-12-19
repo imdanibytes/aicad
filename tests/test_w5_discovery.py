@@ -22,7 +22,6 @@ from aicad.electrics.wiring_ok import RULES, measure
 
 REPO = Path(__file__).parent.parent
 GUIDE = REPO / "docs" / "guide" / "electrics.md"
-SPEC = REPO / "docs" / "superpowers" / "specs" / "2026-09-26-aicad-design.md"
 SKILLS = REPO / "src" / "aicad" / "skills"
 SECTION = "## 7. Wiring to the pin"
 
@@ -234,12 +233,3 @@ def test_the_skills_say_wiring_ok_where_they_cover_cables_and_electrics():
     assert "`wiring_ok`" in (REPO / "README.md").read_text(encoding="utf-8")
 
 
-def test_every_w5_code_is_in_the_diagnostics_and_the_spec():
-    from aicad.diagnostics import allowable, STOPPING
-
-    spec = SPEC.read_text(encoding="utf-8")
-    assert {"bad-pin", "bad-wiring"} <= STOPPING and "winding-reversed" in allowable()
-    for code in ("bad-pin", "bad-wiring", "winding-reversed"):
-        assert re.search(rf"^- `{code}` \((error|warning).*W5", spec, re.M), code
-    line = next(x for x in spec.splitlines() if x.startswith("- `bad-check-args`"))
-    assert "*W5:* a `wiring_ok`" in line

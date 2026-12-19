@@ -1,4 +1,0 @@
-# Furniture, not a print: no process lints. Every part names its own process and material (pine).
-[project]
-process = "none"
-material = "pine"

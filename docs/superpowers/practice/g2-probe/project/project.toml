@@ -1,7 +1,0 @@
-[project]
-process = "fdm"
-material = "petg"
-
-[fdm]
-# assumed (the brief gives no printer): a Prusa MK4-class bed; the rail is 217mm, the rack 214mm
-build_volume = ["250mm", "210mm", "210mm"]

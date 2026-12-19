@@ -1,5 +1,0 @@
-hole,feature,face,x,y,z,kind,size,depth,seat,for
-A1,sw_tap[0],+Z (setup 1),46.7,24.5,22,tapped,"M3x0.5, tap drill Ø2.5","thread 7, drill 8.5",,F04
-B1,post_hole[0],+Z (setup 1),46.7,11.5,22,plain,Ø3,3,,
-C1,screws[0],+X (setup 2),8,8,6,"slot, counterbore","slot 4.5 wide x 7.5 long along Y (3 free), normal fit for M4",thru,slot 8 wide x 11 long x 4.2 deep,F08
-C2,screws[1],+X (setup 2),8,28,6,"slot, counterbore","slot 4.5 wide x 7.5 long along Y (3 free), normal fit for M4",thru,slot 8 wide x 11 long x 4.2 deep,F08

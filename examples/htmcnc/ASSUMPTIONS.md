@@ -3,7 +3,7 @@
 This file fixes every unknown before the model exists (R3 plan, Decision 4). It is committed alone. Once the
 example's first `tip_ok` has run, it is never edited. A mistake found later goes below the last line as a note.
 
-**Sources.** The research is `docs/superpowers/research/research_notes/Router stiffness R3/htmcnc_geometry.md`
+**Sources.** The research is `docs/sources/research_notes/Router stiffness R3/htmcnc_geometry.md`
 (here "the research"), which quotes the author's articles:
 - **ALU:** the aluminium upgrade, https://howtomechatronics.com/cnc/upgrading-my-diy-cnc-machine-from-3d-printed-to-all-aluminum-parts
 - **BUILD:** the printed build, https://howtomechatronics.com/cnc/diy-3d-printed-cnc-machine-can-cut-metal-complete-build-htmcnc/

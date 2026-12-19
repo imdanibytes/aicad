@@ -83,7 +83,6 @@ def test_record_deps_writes_the_map_for_the_files_it_ran(tmp_path, workers):
 def test_groups_come_from_the_directory_and_the_file_name():
     assert plugin._groups_of("tests/kernel/test_fuzz_ops.py") == ["kernel", "fuzz"]
     assert plugin._groups_of("tests/test_cli.py") == ["toplevel"]
-    assert plugin._groups_of("evals/tests/test_gates.py") == ["evals"]
     assert {"kernel", "occt", "mech", "structure"} <= set(plugin.AREAS)
 
 

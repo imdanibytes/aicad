@@ -1,25 +1,19 @@
-"""The M2d proof loop (M2d Task 6): five parts, each modelled twice per round
-by fresh agents from the public surface only (README, examples, CLI help,
-`aicad skill`), in `docs/superpowers/practice/m2d/round-<r>/<slug>-<k>/`.
+"""Five parts, each modelled twice per round by fresh agents from the public
+surface only (README, examples, CLI help, `aicad skill`), kept as fixtures in
+`tests/fixtures/practice/m2d/round-<r>/<slug>-<k>/`.
 
-For the final round recorded in `REPORT.md` (its line `Final round: <r>`),
-each of the ten projects builds with `aicad test --json` ok, with no `error`
+In the final round, each of the ten projects builds with `aicad test --json` ok, with no `error`
 and no `deprecated` row and at least one check, all passing; each build lists
 the `designing-an-object` skill. The structural asserts encode only the
-must-haves of `PARTS.md` that are measurable: the boxes use the wood kit with
+must-haves that are measurable: the boxes use the wood kit with
 no unexplained butt; the shelf bracket has a loaded port and no
 `port-obstructed` or `load-on-brace`; the enclosure cuts its opening with a
-tool and has no `opening-too-small`. The scorer's verdict, not this module,
-is the criterion.
-
-This module is written before round 1, so it fails until the final round's
-directories exist. Each project is copied to a temporary directory and built
+tool and has no `opening-too-small`. Each project is copied to a temporary directory and built
 once per module, with the package's own skills only, so no build cache lands
 in the repo."""
 import contextlib
 import io
 import json
-import re
 import shutil
 from pathlib import Path
 
@@ -29,11 +23,11 @@ from aicad import skills
 from aicad.cli import main
 
 REPO = Path(__file__).parent.parent
-PRACTICE = REPO / "docs" / "superpowers" / "practice" / "m2d"
+PRACTICE = REPO / "tests" / "fixtures" / "practice" / "m2d"
 SLUGS = ["shelf_bracket", "sliding_box", "enclosure", "spice_rack", "storage_box"]
 ATTEMPTS = [1, 2]
 PROJECTS = [f"{slug}-{k}" for slug in SLUGS for k in ATTEMPTS]
-FINAL = re.compile(r"^Final round: (\d+)\s*$", re.MULTILINE)
+FINAL_ROUND = 3
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 
@@ -45,18 +39,9 @@ def _cli(*argv) -> tuple[int, str]:
 
 
 def _final_round() -> tuple[Path | None, str | None]:
-    """The final round's directory, from `REPORT.md`'s line `Final round: <r>`,
-    or the reason there is none (asserted in each test, so it fails there)."""
-    report = PRACTICE / "REPORT.md"
-    if not report.is_file():
-        return None, f"no {report}: the controller records the final round there as 'Final round: <r>'"
-    found = FINAL.findall(report.read_text(encoding="utf-8"))
-    if len(found) != 1:
-        return None, f"{report} must have exactly one line 'Final round: <r>', found {found}"
-    path = PRACTICE / f"round-{found[0]}"
-    if not path.is_dir():
-        return None, f"REPORT.md names round {found[0]}, but {path} does not exist"
-    return path, None
+    """The final round's directory, or the reason there is none."""
+    path = PRACTICE / f"round-{FINAL_ROUND}"
+    return (path, None) if path.is_dir() else (None, f"{path} does not exist")
 
 
 def _slug(project: str) -> str:
@@ -128,28 +113,6 @@ def _projects_of(slug: str) -> list[str]:
     return [p for p in PROJECTS if _slug(p) == slug]
 
 
-# --- the briefs -----------------------------------------------------------------------------------
-
-
-def test_the_tasks_name_every_slug_and_keep_the_designs_out():
-    tasks = (PRACTICE / "TASKS.md").read_text(encoding="utf-8")
-    assert all(f"slug `{slug}`" in tasks for slug in SLUGS)
-    assert "PARTS.md" not in tasks and "Conventional design" not in tasks  # for scoring, not for the agent
-
-
-def test_the_brief_names_the_workflow_skill_and_the_sources():
-    brief = (PRACTICE / "BRIEF.md").read_text(encoding="utf-8")
-    for source in ("uv run aicad skill designing-an-object", "uv run aicad help lints", "uv run aicad skill NAME"):
-        assert source in brief, source
-    assert "aicad guide" not in brief  # the guides are gone from the sources
-    assert "Check item" in brief and "round-<r>/<slug>-<k>/" in brief
-
-
-def test_the_parts_list_every_slug():
-    parts = (PRACTICE / "PARTS.md").read_text(encoding="utf-8")
-    assert all(f"`{slug}`" in parts for slug in SLUGS)
-
-
 # --- each project of the final round ------------------------------------------------------------
 
 
@@ -160,7 +123,6 @@ def test_the_project_exists_with_its_main_part_and_ignores_its_renders(final, pr
     assert (root / "project.toml").is_file(), project
     assert (root / "parts" / f"{_slug(project)}.py").is_file(), project
     assert (root / ".gitignore").read_text() == "out/\n.aicad/\n", project
-    assert (round_dir / f"REPORT-{project}.md").is_file(), project
 
 
 @pytest.mark.parametrize("project", PROJECTS)

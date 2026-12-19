@@ -1,1 +1,0 @@
-Before you finish, run `{{aicad}} test {{project}} --strict`. It rebuilds your project with each length and angle param 10% larger and smaller and warns `check-never-fails` for a check that passed every time. Fix each warning (make the check compare the model with the number that matters), or say in your report why that check has its margin.

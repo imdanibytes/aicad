@@ -1,1 +1,0 @@
-uv run aicad test --no-skills > scratch/test1.txt 2>&1  136.74s user 1.55s system 105% cpu 2:10.79 total

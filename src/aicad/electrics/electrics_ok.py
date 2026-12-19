@@ -68,7 +68,7 @@ MEAN_WELL_70 = Source("Mean Well FAQ Q30", "'Most of the AC/DC power supply are 
 GRBL_WIRING = Source("grbl wiki, Wiring Limit Switches", "'Use NC switches': a broken NC wire is caught, a failed NO "
                      "switch lets 'the machine crash'", "public",
                      url="https://github.com/gnea/grbl/wiki/Wiring-Limit-Switches",
-                     note="docs/superpowers/research/reports/Limit switches and homing.md, NO / NC")
+                     note="docs/sources/reports/Limit switches and homing.md, NO / NC")
 THRESHOLD = Source("assumed: an input's logic-low threshold is half its pull-up level", "a 2-wire sensor's residual "
                    "must read as low", "typical",
                    note="plan Decision 29: no board publishes its threshold; half the pull-up is a CMOS input's middle")

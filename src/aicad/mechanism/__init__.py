@@ -1,4 +1,4 @@
-"""The mechanism (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.1-2.2, E1): an
+"""The mechanism: an
 assembly and the motions it names, as coordinates, bodies and poses, behind one protocol.
 
 Each motion a check takes (`mech.Slide`, `Swing`, `Follower`, `Linkage`, `Train`; a gear pair and a planetary as

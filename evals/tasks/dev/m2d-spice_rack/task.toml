@@ -1,6 +1,0 @@
-id = "m2d-spice_rack"
-set = "dev"
-title = "A wall spice rack for twelve jars (pine)"
-main = "parts/spice_rack.py"
-processes = ["none"]
-origin = "docs/superpowers/practice/m2d/TASKS.md"

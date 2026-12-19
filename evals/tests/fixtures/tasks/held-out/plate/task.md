@@ -1,1 +1,0 @@
-I need a flat plate to print, about 60mm by 40mm, with a screw hole near each corner so I can screw it to a wooden board. Screws are M3. Make it strong enough that it will not snap when I tighten them.

@@ -12,9 +12,9 @@ from elsewhere (a reseller's body height, an IEC bound, a figure inferred from d
 `row.source_of(field)` answers for every number. A value no source gives is None ("not published") or, where it is
 filled, its note begins "assumed:" or "inferred from callouts" or "read by eye".
 
-Also from docs/superpowers/research/reports/Limit switches and homing.md and its notes (switches.md).
+Also from docs/sources/reports/Limit switches and homing.md and its notes (switches.md).
 
-The numbers come from docs/superpowers/research/reports/Power and wiring ratings.md and its notes (power.md),
+The numbers come from docs/sources/reports/Power and wiring ratings.md and its notes (power.md),
 retrieved 2026-10-23, each source's URL below.
 
 Pure Python: never imports OCP or `aicad.kernel`."""

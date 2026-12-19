@@ -1,6 +1,0 @@
-id = "bike_light_mount"
-set = "m2e"
-title = "A printed handlebar clamp for a bike light"
-main = "parts/bike_light_mount.py"
-processes = ["fdm"]
-cards = []

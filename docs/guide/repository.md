@@ -37,9 +37,8 @@ src/aicad/
 examples/        example projects, from a wall bracket and a knob to the router, the engine and the bridge (examples.md)
 tests/           one folder per area (its pytest marker), tests/occt/ for the OpenCascade repro tests
 tools/           affected_tests.py, test_map.py, budgets.py and the other developer tools
-evals/           the evaluation harness and its runs
-docs/            the guides (docs/guide/), the design spec, the roadmap, the milestone specs and plans, the probes,
-                 the OpenCascade issue catalog (docs/superpowers/)
+docs/            the guides (docs/guide/), the OpenCascade issue catalog (occt-issues.md) and the sources the code
+                 cites (sources/)
 ```
 
 Run the tests your change can affect with `uv run python tools/affected_tests.py --run`, and the full suite with `uv run pytest -n auto --dist loadfile --record-deps` before a merge; [CONTRIBUTING.md](../../CONTRIBUTING.md#running-the-tests) covers the markers, the test map and the rules for tests. The `crash` tests deliberately crash OpenCascade in a worker subprocess; the worker exits quietly on a fatal signal, so no macOS crash reporter opens. The long random fuzz run is `uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz`; a native crash there prints its stack and stops the run with the signal's number as exit code (11 for SIGSEGV), again without the crash reporter.

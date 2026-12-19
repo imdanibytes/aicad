@@ -234,7 +234,7 @@ def explain_shell(target, thickness: float, openings=()) -> str | None:
 # An opening reaching no further than this many walls past the faces
 # beside it is "too narrow" (`_narrow_opening`). Every fuzz shell that built
 # reached at least 1.65 walls; it names 36 of the 537 fuzz and hunt refusals
-# (docs/superpowers/research/2026-10-01-shell-investigation.md).
+# (docs/sources/2026-10-01-shell-investigation.md).
 _NARROW = 1.05
 
 # Points sampled per face (a grid of N x N over its UV bounds, those inside

@@ -151,14 +151,6 @@ def test_a_build_the_cli_stopped_is_recorded(project, tmp_path, monkeypatch, cap
     assert [d["code"] for d in record["diagnostics"]] == ["kernel-timeout"]
 
 
-def test_the_trace_is_documented_for_developers_only():
-    assert "AICAD_TRACE" in (REPO / "evals" / "README.md").read_text(encoding="utf-8")
-    for path in (REPO / "README.md", *(REPO / "docs" / "guide").glob("*.md")):  # the user README and its guides
-        assert "AICAD_TRACE" not in path.read_text(encoding="utf-8"), path
-    for path in (REPO / "src" / "aicad" / "skills").rglob("*.md"):
-        assert "AICAD_TRACE" not in path.read_text(encoding="utf-8"), path
-
-
 # --- the pure parts: facts, exit_code, source_hash ---------------------------------------------------------
 
 

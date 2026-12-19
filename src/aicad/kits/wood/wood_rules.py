@@ -111,13 +111,13 @@ TENONS = Source("Popular Woodworking, Tenons rule (and the construction conventi
                 "thickness a third of its rail (up to a half when machine-cut); its length 5 times its thickness or "
                 "more, and at most the leg's width less 6mm", "public",
                 url="https://www.popularwoodworking.com/techniques/tenons-rule-so-here-are-the-rules-on-tenons/",
-                note="docs/superpowers/research/2026-10-01-construction-conventions.md §4")
+                note="docs/sources/2026-10-01-construction-conventions.md §4")
 CROSS_GRAIN = Source("wood movement and cross-grain fixings (the construction conventions research §4)", "a "
                      "solid-wood top has no rigid fixing more than 50mm from its fixed line; the other fixings are "
                      "slotted, buttoned or clipped, the slots running across the grain; breadboard ends are pinned "
                      "only at the centre, their outer holes elongated", "public",
                      url="https://workshopcompanion.com/know-how/design/nature-of-wood/wood-movement.html",
-                     note="docs/superpowers/research/2026-10-01-construction-conventions.md §4; aicad reads a glue "
+                     note="docs/sources/2026-10-01-construction-conventions.md §4; aicad reads a glue "
                           "line as rigid from its middle, so 100mm across the grain")
 BITE = Source("a tabletop button's tongue in its groove", "the tongue keeps at least 3mm in the apron's groove when "
               "the top has shrunk to its driest", "typical", note="aicad's choice: a button whose tongue leaves "

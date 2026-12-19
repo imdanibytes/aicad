@@ -5,7 +5,7 @@ drawing or standard; a value from a vendor listing or a search summary sits on a
 check your part". A size the tables lack is `bad-part`, naming the sizes they have. The kits' catalogues build on it
 (the mech kit's motion parts, `aicad.kits.mech.catalogue.data`; the cnc kit's frame and boards).
 
-The numbers come from docs/superpowers/research/research_notes/Design know-how for printed mechanisms/
+The numbers come from docs/sources/research_notes/Design know-how for printed mechanisms/
 bought_in_parts.md (retrieved 2026-10-10), each source's URL below.
 
 Pure Python: never imports OCP or `aicad.kernel`."""

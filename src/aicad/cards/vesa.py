@@ -25,7 +25,7 @@ A bracket:
     self.follows(spec, pad=self.pad.start, holes=self.holes, screw_seat=self.pad.end)
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/vesa.md`. FDMI itself was not opened (a free VESA download behind a registration
+`docs/sources/cards/vesa.md`. FDMI itself was not opened (a free VESA download behind a registration
 form): its values come from Wikipedia's summary of FDMI v1r1 (2006) and makers' documents, so most rest on a
 `public` source, named in `PUBLIC_ONLY`.
 
@@ -69,7 +69,7 @@ register_card(Card(
 # generic words: found by `aicad catalog`, never a `card-available` hint on their own (a 100 x 100 box is no display)
 WEAK_KEYWORDS = ("75x75", "100x100", "200x100", "200x200", "monitor mount")
 
-# --- sources (docs/superpowers/research/cards/vesa.md, read 2026-10-06) --------------------------------------------
+# --- sources (docs/sources/cards/vesa.md, read 2026-10-06) --------------------------------------------
 
 _WIKI = "https://en.wikipedia.org/wiki/VESA_mount"
 _WIKI_TITLE = "VESA FDMI (2006), per Wikipedia 'VESA mount'"
@@ -90,7 +90,7 @@ DELL = Source("Dell E2214H User's Guide", "Wall Mounting (Optional)", "maker",
               url="https://www.manualslib.com/manual/682909/Dell-E2214h.html?page=27")
 ISO_273 = Source("ISO 273", "medium series (aicad's catalog, normal fit)", "standard")
 E1 = Source("aicad 1e research, the VESA bracket reference", "must-have m4-screws", "typical",
-            note="evals/tasks/fresh/vesa_bracket/reference.md, from FDMI's 7.4mm beyond a 2.6mm bracket")
+            note="docs/sources/references/vesa_bracket.md, from FDMI's 7.4mm beyond a 2.6mm bracket")
 FULLER_TAP = Source("Fuller Fasteners, Recommended Tapping Drill Size", "ISO metric coarse: M4 x 0.7, 3.3mm", "maker",
                     url="https://fullerfasteners.com/tech/recommended-tapping-drill-size/",
                     note="ISO 2306's drill for the coarse M4; Engineers Edge's ISO metric tapping drills (80% "

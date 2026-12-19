@@ -1,4 +1,0 @@
-# Furniture, made in a workshop, not printed: no printing lints. Each board names its own material: pine for the
-# sides, shelves and top, plywood for the back.
-[project]
-process = "none"

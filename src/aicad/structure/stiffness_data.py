@@ -3,7 +3,7 @@ evidence for its accuracy line, the first mode's flag, the dial calibration's ra
 tool's own (its reference classes, its tool's fixes) are the CNC kit's (`aicad.kits.cnc.tip_data`). Pure."""
 from aicad.cards._core import Source
 
-REPORT = "docs/superpowers/research/reports/Router stiffness and machining rules.md"
+REPORT = "docs/sources/reports/Router stiffness and machining rules.md"
 ROSJORDET = Source("Røsjordet & Hovland, MIC 40(1) (2019) 11-25", "an untuned lumped model 11% off with its load "
                    "case matched, about 2x too soft when not", "public",
                    url="https://www.mic-journal.no/PDF/2019/MIC-2019-1-2.pdf")

@@ -4,7 +4,7 @@ groups as markers, and `--record-deps`, which records the map that
 
 Groups. Every test gets a marker for its area, from its directory:
 `kernel`, `occt`, `mech`, `structure`, `parts`, ... for `tests/<area>/`,
-`toplevel` for the files directly in `tests/`, `evals` for `evals/tests/`.
+`toplevel` for the files directly in `tests/`.
 Also `fuzz` (a `test_fuzz_*` file) and `slow` (a test the last recording
 timed at `SLOW_SECONDS` or more, or any test of a file it timed at
 `SLOW_FILE_SECONDS` or more). They compose with `-m`:
@@ -43,12 +43,11 @@ SLOW_FILE_SECONDS = 60.0  # and so is every test of a file this slow: deselectin
                           # the module fixture's setup (a router build, say) onto the next test
 KINDS = ("run", "read", "list")
 BLAS_THREADS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
-TEST_ROOTS = {"tests": "toplevel", "evals/tests": "evals"}
+TEST_ROOTS = {"tests": "toplevel"}
 AREAS = sorted(p.name for p in (ROOT / "tests").iterdir() if p.is_dir() and any(p.glob("test_*.py")))
 GROUPS = {
     **{area: f"tests/{area}/" for area in AREAS},
     "toplevel": "test files directly in tests/",
-    "evals": "evals/tests/",
     "fuzz": "a test_fuzz_* file (Hypothesis fuzz tests)",
     "slow": f"took {SLOW_SECONDS:g}s or more, or its file {SLOW_FILE_SECONDS:g}s, when tests/deps.jsonl was last recorded",
     # set by the tests themselves, not from the path: a measurement in tests/budgets/ (its comparison's own
@@ -82,9 +81,7 @@ def _rel(path) -> str:
 
 def _groups_of(rel: str) -> list[str]:
     parts = rel.split("/")
-    if rel.startswith("evals/tests/"):
-        groups = ["evals"]
-    elif parts[0] == "tests" and len(parts) == 2:
+    if parts[0] == "tests" and len(parts) == 2:
         groups = ["toplevel"]
     elif parts[0] == "tests" and parts[1] in AREAS:
         groups = [parts[1]]

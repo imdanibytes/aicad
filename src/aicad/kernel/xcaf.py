@@ -266,9 +266,9 @@ def build_doc(root, names: dict[str, str] | None, profile):
 
 _FIX_WRITE = ("fix: export each part alone (aicad export FILE --part <path> --format step) to find the part whose "
               "shape the kernel cannot write, and report it as an OCCT issue with this model "
-              "(docs/superpowers/occt-issues.md)")
+              "(docs/occt-issues.md)")
 _FIX_READ = ("fix: open the file in another STEP reader to see whether it or the kernel's reader is wrong, and report "
-             "it as an OCCT issue with this file (docs/superpowers/occt-issues.md)")
+             "it as an OCCT issue with this file (docs/occt-issues.md)")
 
 
 def _write_doc(doc, name: str) -> str:

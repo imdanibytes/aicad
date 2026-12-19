@@ -1,35 +1,23 @@
-# aicad: working rules for AI agents
+# aicad: notes for AI agents
 
-aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything with `uv run` (`uv sync` first on a fresh machine). These are the rules for any AI agent contributing to the repository; people follow the same ones, written out in [CONTRIBUTING.md](CONTRIBUTING.md).
+aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything with `uv run` (`uv sync` first on a fresh machine). [CONTRIBUTING.md](CONTRIBUTING.md) has the full detail; these are the points an agent most needs.
 
 ## Where things are
-- **Main spec:** `docs/superpowers/specs/2026-09-26-aicad-design.md`. §10 is the milestone record: what each milestone added and what it left over.
-- **Roadmap:** `docs/superpowers/roadmap.md`. The north star is general-purpose engineering: any kind of object's geometry, analysis, verification and fabrication, measured on eight reference objects across classes (the router, a printed part, the PC case, the table, the bike, the junction box, the COPV, the gripper), each re-probed after a milestone. §3 is where things stand, §4 the next milestones in order, §5 the carry-overs. `roadmap-backcast-cnc-router.md` is retired, kept as a dated record.
-- **What changed in each release:** `CHANGELOG.md`.
-- **Milestone specs and plans:** `docs/superpowers/specs/`, `docs/superpowers/plans/`. Each closed spec ends with an `## Outcome` that lists its carry-overs.
-- **Probes and after-probes:** `docs/superpowers/practice/`. **Research:** `docs/superpowers/research/`.
-- **OpenCascade issues:** `docs/superpowers/occt-issues.md`.
-- **The source tree's layout:** `docs/guide/repository.md`. **How to write docs:** `docs/guide/writing-docs.md`.
+- **The source tree's layout:** `docs/guide/repository.md`. **User guides:** `docs/guide/`. **How to write docs:** `docs/guide/writing-docs.md`.
+- **What changed in each release:** `CHANGELOG.md`. **Issues:** `ISSUES.md` gives the format.
+- **OpenCascade issues:** `docs/occt-issues.md`. **Sources the code cites:** `docs/sources/`.
 
-## How work runs
-- Drive milestones end to end: spec, plan, then subagent-driven tasks with a review per task. Then fix batches, each re-reviewed; a final review; an after-probe against a fresh baseline; then the close-out docs (the spec's `## Outcome`, the §10 record, the roadmap, `CHANGELOG.md`) and the merge.
-- Favour CAD capability over eval or process work. Cap polish loops: stop re-reviewing when the reviews turn up only edge cases.
+## Tests
+- **Run only what the change affects.** `uv run python tools/affected_tests.py --run` picks the test files your diff against `master` can reach, from the test map `tests/deps.jsonl` (fetched from the `test-map` branch; never committed), and runs them in parallel. `--why` says why each was picked, `-- -m "not slow"` gives a quicker loop.
+- **Markers:** one per area folder (`-m kernel`, `occt`, `mech`, ...), `toplevel` for files directly in `tests/`, plus `fuzz`, `slow`, `crash` and `budget`. They compose: `uv run pytest -n auto -m "mech and not slow"`.
+- **The full suite** is `uv run pytest -n auto --dist loadfile --record-deps`. It takes a long time on a small machine.
+- **Tests are isolated and load-independent.** A test module leaves the process as it found it (no project or test-file module imported outside aicad's loader, no `sys.path`, cwd or env change): `tests/isolation.py` fails the module that does. Import an example's modules with `tests.helpers.example_lib(root)`. Never assert on wall-clock time outside a real timeout test: time work with `time.process_time()` or count steps. A test that passes alone and fails in the full run is a bug to find, not load.
+- **Never loosen a test to pass it.** Fix the regression instead.
 
-## Rules
-- **Branches:** work on a branch, never on `master`. A branch merges to `master` with `--no-ff` only after a green full suite. Outside contributors open a pull request (CONTRIBUTING.md).
-- **Tests while working: run only what the change affects.** `uv run python tools/affected_tests.py --run` picks the test files your diff against `master` can reach and runs them in parallel (pytest-xdist). Add `--why` to see why each file was picked, `-- -m "not slow"` for a quicker loop, `--files <path>...` to ask about specific paths. It reads `tests/deps.jsonl`, a record of which repo files each test file ran, read and listed, the build-worker subprocesses included. The map is not committed: it is local, and shared through the `test-map` branch (`uv run python tools/test_map.py fetch`; `affected_tests.py` fetches it when the checkout has none, and picks every test file when there is none anywhere). The `slow` marker comes from it too, so fetch it before `-m "not slow"` in a fresh checkout. New or changed test files always run; `pyproject.toml` or `uv.lock` changes select everything.
-- **Test groups** are markers: one per area (`-m kernel`, `occt`, `mech`, `structure`, `parts`, ... from `tests/<area>/`; `toplevel`, `evals`), plus `fuzz`, `slow` (a test of 10s or more, or any test of a file of 60s or more, when last recorded) and `crash`. They compose: `uv run pytest -n auto -m "mech and not slow"`.
-- **Full suite: only before a merge, on a machine with many cores** (it takes a long time on a small one). Run it as `uv run pytest -n auto --dist loadfile --record-deps`: that also refreshes the local `tests/deps.jsonl` (a partial run updates only the files it ran). When it is green, a maintainer publishes the map with `uv run python tools/test_map.py publish`, which pushes it to the `test-map` branch, laid over what is there. Never commit the map with code: committed, every two branches that re-recorded it conflicted. Under `-n` the plugin sets `OMP_NUM_THREADS=1` and the other BLAS thread limits (unless set), so workers don't oversubscribe the box. Run one full suite at a time. Kill only processes you started.
-- **Budgets: after the full suite,** run `AICAD_BUDGETS=fixture,router uv run pytest tests/budgets -m budget` on its own (inside `-n` the 2x checks skip). It fails at 2x of this host's entry in `tests/budgets/baselines.json` (a host without one skips the comparison and prints its numbers); re-record with `uv run python tools/budgets.py --record --router` only when the host or a deliberate cost change calls for it, and commit the file.
-- **Tests are isolated and load-independent.** A test module must leave the process as it found it (no project or test-file module imported outside aicad's loader, no `sys.path`, cwd or env change): `tests/isolation.py` fails the module that does. Import an example's modules with `tests.helpers.example_lib(root)`. Never assert on wall-clock time outside a real timeout test (`tests/architecture/test_test_clocks.py`): time work with `time.process_time()` (with `threadpool_limits(1)` around numpy work) or count steps. A test that passes alone and fails in the full run is a bug to find, not load.
+## Code
 - **Pattern instances share shapes** within a build: never run a destructive boolean on a part's body; use `kernel/nondestructive.py` (`nd_cut`, `nd_common`, `nd_fuse`) or copy first (OCCT-082).
 - **A build never raises for a modelling mistake.** A failed op, a bad reference or a broken rule comes back as a diagnostic with its code, the source line and, where one is known, a plain-language cause; code that finds such a mistake raises aicad's coded errors (`ModelError`, `KernelOpError`), which the build turns into diagnostics. Only a bug, in aicad or in the user's own Python, surfaces as an exception.
+- **Only kernel code imports OpenCascade:** `src/aicad/kernel/` and the `kernel/` folders of a package or kit. A new process, material, trait or relation kind comes from a kit, through the `Kit` contract.
 - **No deprecation shims or aliases when code moves.** Move it, update every caller (`src/`, `tests/`, `examples/`, `docs/`, help pages, skills) in the same change and delete the old name.
-- **Never leave code failing.** Fix a regression the change caused; don't loosen a test to pass it.
-- **Fuzz tests:** every milestone commits Hypothesis fuzz tests for its invariants, with `ci` and `fuzz` profiles (`--hypothesis-profile=fuzz` for the long run).
-- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/superpowers/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_0NN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. Take the next free number after the highest in the Index; numbers are never reused or renumbered.
-- **Research and probe agents** use plain HTTP fetches, not browser tools.
-- **Probes report cost:** tool calls, stuck points and wall time, plus tokens by kind and an API-equivalent $ figure with the prices stated (`evals/probe_runs.py`).
-- **Build time:** the router's cold build is the yardstick (`tests/budgets/baselines.json`, per host), and a milestone may add at most what its plan budgets. Speed work in general is deferred.
-- **No physics sim or MuJoCo export** unless the roadmap takes it up.
+- **OpenCascade bugs:** every misbehaviour gets an entry in `docs/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_NNN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. Take the next free number after the highest in the Index; numbers are never reused.
 - **Never type anyone's credentials.**

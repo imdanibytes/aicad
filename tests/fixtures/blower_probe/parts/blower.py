@@ -1,7 +1,7 @@
 """A centrifugal blower for a small fume extractor: a printed impeller in a printed two-piece volute, on a
 bought 24V BLDC motor.
 
-E5 (engine spec §2.5): the depth probe's blower (docs/superpowers/practice/depth-blower-probe) with its motor a
+E5 (engine spec §2.5): the depth probe's blower with its motor a
 catalogue `DcMotor("42BLF01")` (the probe placed a NEMA 17 frame of the 42BLF's length, aicad having no BLDC), the
 impeller a `mech.Spin` about its shaft (E3), and the motor sized by `mech.drives_ok` on the spin: the impeller's
 inertia from the model, a fan's drag by the fan laws from a stated operating point (`FAN`), spun up in 1s.

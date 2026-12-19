@@ -1,6 +1,6 @@
 """R3 (spec §1): a plate as a Ritz superelement, condensed exactly to the frame nodes it is attached at.
 
-The design is the plate feasibility study's (`docs/superpowers/research/research_notes/Router stiffness R3/
+The design is the plate feasibility study's (`docs/sources/research_notes/Router stiffness R3/
 r3_feasibility_plates.md`, its prototype `r3_feasibility/plates/plate_se.py`), built here on plain data: the kernel
  reads the domain, the thickness and the patches from the B-rep and the connection graph and hands them in as
 numpy arrays.

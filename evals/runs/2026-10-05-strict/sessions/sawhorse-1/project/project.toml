@@ -1,8 +1,0 @@
-# Furniture, not a print: no process lints. Every board is pine (each part says so).
-[project]
-process = "none"
-material = "pine"
-
-[fits]
-# woodwork: clearance() is the screw's ISO 273 hole as it is, no printer allowance
-clearance = "0mm"

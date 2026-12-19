@@ -1,4 +1,4 @@
-"""E4 (engine spec `docs/superpowers/specs/2026-11-14-aicad-mechanism-engine-design.md` §2.4, §4 row E4): members.
+"""E4 (engine spec §2.4, §4 row E4): members.
 
 - **The protocol** (`aicad.mechanism.member`): a member solved between two ends gives its shape, the forces on its
   ends (equal and opposite), its length and its limits.

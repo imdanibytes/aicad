@@ -1,9 +1,0 @@
-# Joinery, not a print: no process lints. Each part names its own process and
-# material (pine for the walls, ends and handle; plywood for the bottom).
-# A woodworker's holes: clearance() is the screw's own clearance hole, no printer allowance.
-[project]
-process = "none"
-material = "pine"
-
-[fits]
-clearance = "0mm"

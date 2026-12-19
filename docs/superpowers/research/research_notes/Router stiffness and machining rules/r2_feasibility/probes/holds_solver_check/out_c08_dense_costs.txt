@@ -1,5 +1,0 @@
-size 3203: eigh 1.33s
-null_space(Qᵀ) 0.04s
-Pcᵀ A Pc 0.17s
-cholesky 0.022s
-eigvalsh 0.91s

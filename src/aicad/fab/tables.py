@@ -44,7 +44,8 @@ class HoleCall:
     length, angle)` (`cyl`, `cone`, `hex`), the bore's `fit` class ("H7") or name, a clearance hole's `clear_fit`
     ("normal"; None: a mount's, which names no fit), the `item` it is for ("M5", an insert's name), a slot's
     `(width, free length, shop axis)` (its overall length is the two summed), the `feature` it is of (the
-    `Holes` path, or `<clip path> mount`) and a bore's `nominal` size (its spec's, which a fit is drawn on: M9 fix
+    `Holes` path, or `<clip path> mount`) and a bore's `nominal` size (its spec's, which a fit is drawn on, a shouldered
+    bearing bore's its seat: M9 fix
    ; None for others). `shared`: a split bore's words, "bored with cap bolted on" (`mech.split_bore`, plan
     rev 2 item 10), which its callout carries; None for others."""
 

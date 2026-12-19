@@ -47,6 +47,7 @@ from aicad.explode import (
     _vectors,
     level_offsets,
     offsets,
+    rebase,
 )
 from aicad.kernel.build_order import TAG, _is_last, bought, orders_of
 from aicad.kernel.ops import moved
@@ -184,7 +185,8 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         nodes[at] = ExplodeNode(path, _rotation(b), steps, passed=plan is not None or b.part.path not in failed,
                                 has_plan=plan is not None or bool(steps) or b.part.path in failed,
                                 children=names,
-                                flexible=tuple(k for k in names if k in soft), size=_size(box))
+                                flexible=tuple(k for k in names if k in soft), size=_size(box),
+                                base=None if plan is None or plan.base not in names else plan.base)
         return box
 
     walk(built, built.part.path)
@@ -387,6 +389,11 @@ def step_units(nodes, world: dict, depth=None, numbers=None, ids=None) -> list:
         local, _ = level_offsets(node)
         checked = _checked(node)
         _, still = _vectors(checked.steps, soft, checked.size)
+        shift = rebase(checked, level_offsets(replace(checked, base=None))[0])
+        back = set()  # build_order(base=): step 1 and the co-bases, moved back as the base stays put
+        if shift is not None:
+            back = still - {i for i, s in enumerate(node.steps) if node.base in (s.part, *s.companions)}
+            still = still - back | {i for i, s in enumerate(node.steps) if node.base in (s.part, *s.companions)}
         # step 1's and the co-bases' names stay put: a later step naming one as a companion does not take it
         base = {n for i in still for n in (node.steps[i].part, *node.steps[i].companions)} - soft
         # child -> its step (1-based): the step it is the part of, else the first it is a companion of (step 1's and a
@@ -421,7 +428,11 @@ def step_units(nodes, world: dict, depth=None, numbers=None, ids=None) -> list:
                     continue
                 members.append(n)
             moved_here = any(abs(c) > 1e-9 for c in local.get(s.part, (0.0, 0.0, 0.0))) and s.direction is not None
-            if moved_here:
+            if i - 1 in back:  # it stays where it was fitted: the base is shown moved back from it
+                length = sum(c * c for c in shift) ** 0.5
+                u = tuple(-sum(node.rotation[r][k] * shift[k] for k in range(3)) / length for r in range(3))
+                way = f"along {_way_words(u)}, {_mm(length)} (as {node.base} stays)"
+            elif moved_here:
                 u = tuple(sum(node.rotation[r][k] * s.direction[k] for k in range(3)) for r in range(3))
                 way = f"off along {_way_words(u)}, {_mm(s.travel)}"
             else:

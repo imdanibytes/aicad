@@ -370,12 +370,14 @@ def _length_diag(level: str, s, where: str, message: str, source=None):
                       source=source or getattr(owner, "_source", None))
 
 
-def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow], list[FabGap]]:
+def screw_rows(root, profile, diags: list | None = None,
+               placed_on: dict | None = None) -> tuple[list[ScrewRow], list[FabGap]]:
     """Every graph screw below `root` (a `Built`) with its length (spec §1.3), one `ScrewRow` per joint and size in
     graph order, and a `FabGap` for each joint whose screws no stock length fits. With `diags` (the fab pack's, Decisions
     4 and 5) each finding is a `fab-screw-length` diagnostic appended there instead: a warning where no stock length
     fits (no `FabGap`: the pack lists it in GAPS through the model's allows), an info where the derived length is short
-    or a declared one differs from it."""
+    or a declared one differs from it. A screw on a placed bolt's axis (`grip.placed_axes`) is that bolt, its own BOM
+    row: no `ScrewRow`; with `placed_on` its joint (`"<through>|<into>|<screw>"`) maps there to the bolts' paths."""
     from aicad.diagnostics import INFO, WARNING
     from aicad.kernel.connections import Graph
     from aicad.kernel.states import _empty
@@ -396,7 +398,12 @@ def screw_rows(root, profile, diags: list | None = None) -> tuple[list[ScrewRow]
     for s in Graph(view(root)).all_screws:
         if any(_empty(s, d) for d in empties):
             continue
-        if placed and on_placed(s.point, s.axis, placed):
+        bolt_part = on_placed(s.point, s.axis, placed) if placed else None
+        if bolt_part is not None:
+            if placed_on is not None:  # the build order's step names the placed bolt's row, not a fastener row
+                at = placed_on.setdefault(f"{s.through.owner.path}|{s.into.owner.path}|{_screw_of(s).name}", [])
+                if bolt_part not in at:
+                    at.append(bolt_part)
             continue
         got = _derive(root, s, profile)
         d = declared_for(fits, s)

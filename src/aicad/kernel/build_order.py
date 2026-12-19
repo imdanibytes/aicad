@@ -53,6 +53,7 @@ import time
 from dataclasses import dataclass, field, replace
 
 from aicad.checks import FAIL, PASS, CheckResult, Reach
+from aicad.core.part_fields import optional
 from aicad.kernel import states as S
 from aicad.kernel.access import _cables, _name as _unit_name, _reach
 from aicad.kernel.boxes import bnd_meeting
@@ -248,7 +249,7 @@ class Plan:
     """A build order: `node` the assembly's path, `steps` in the order they go on, `verified` (the whole order
     verified by `states.verify`), `default` (the pack's, on an assembly that declares no build_order), `seconds` and `calls`
     (the steps run) of the plan, `last` the children fitted last (cables, belts), `opened` the sub-assemblies it
-    opened, each in words ("block opened: block.cap goes on after crank"; `plan_order`)."""
+    opened, each in words ("block opened: block.cap goes on after crank"; `plan_order`), `base` below."""
 
     node: str
     steps: tuple
@@ -258,6 +259,7 @@ class Plan:
     calls: int
     last: tuple = ()
     opened: tuple = ()
+    base: str | None = None  # `build_order(base=)`: the child an exploded view keeps still
 
 
 TAG = "build_order"  # the head of the plan's `measured` record
@@ -266,7 +268,7 @@ TAG = "build_order"  # the head of the plan's `measured` record
 def _plain_plan(plan: Plan) -> tuple:
     out = (TAG, plan.node, plan.verified, plan.default, plan.calls, tuple(plan.last),
            tuple(s.plain() for s in plan.steps))
-    return out + (tuple(plan.opened),) if plan.opened else out  # a plan that opened none keeps its record as it was
+    return out + ((tuple(plan.opened), plan.base) if plan.base else (tuple(plan.opened),) if plan.opened else ())  # older
 
 
 def orders_of(result) -> list:
@@ -281,7 +283,7 @@ def orders_of(result) -> list:
             continue
         _, node, verified, default, calls, last, steps, *more = m
         out.append(Plan(node, tuple(_step_of(s) for s in steps), bool(verified), bool(default), c.seconds, int(calls),
-                        tuple(last), tuple(more[0]) if more else ()))
+                        tuple(last), tuple(more[0]) if more else (), more[1] if len(more) > 1 else None))
     return out
 
 
@@ -564,9 +566,10 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
     `said` (its `step_note`'s `how=`) first, else the kit joints onto fitted parts ("nailed to floor"), else the
     joined relations onto fitted parts (W1: "pressed into hub", "glued to base": `_join_verb`), else the guides it
     rides (`kinds`: `(its unit, guide unit, kind)`; "screwed onto body", "slid onto rails[0]": the verb by which of the
-    pair is the male one, `_male`), else, held by no screw (`screwed` False), a bore of a fitted part it touches
-    ("fitted to hub (a rod in its bore)": `relation_ways.touch_of`, a close or press bore: aicad doesn't tell which of the
-    two is the rod); "": nothing said past its way and screws."""
+    pair is the male one, `_male`; a placed bolt "put through" the parts whose clearance holes it slides in), else,
+    held by no screw (`screwed` False), a bore of a fitted part it touches ("fitted to hub (a rod in its bore)":
+    `relation_ways.touch_of`, a close or press bore: aicad doesn't tell which of the two is the rod); "": nothing
+    said past its way and screws."""
     if said:
         return said
     before = [d[0] for d in done]
@@ -587,6 +590,9 @@ def _how(ctx, k, gone, done, kinds, joins, said, screwed=False) -> str:
                     continue
                 for r, flipped in relation_joins(g, a, b):
                     return f"{_join_verb(r, flipped)} {p}"
+    if through := [owner[unit] for mover, unit, kind in kinds if kind == "rod" and unit in owner and mover in g.kids
+                   and optional(g.kids[mover].part, "hardware_kind") == "fastener"]:  # a placed bolt: not slid along
+        return f"put through {', '.join(dict.fromkeys(through))}"
     for mover, unit, kind in kinds:
         if unit in owner:
             male = mover in g.kids and unit in g.kids and _male(g.node, g.kids[mover], g.kids[unit], kind)
@@ -1232,7 +1238,7 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         steps[0] = replace(steps[0], notes=(*steps[0].notes, "a weldment: the order to tack its parts, each to those "
                                             "before it in a jig, then weld it out; it goes on as one unit above"))
     return Plan(node.part.path, tuple(steps), False, bool(getattr(decl, "default", False)), seconds, found.calls,
-                tuple(last))
+                tuple(last), base=None if decl.base is None else decl.base.name)
 
 
 HELD = 1.0  # mm: a part resting on nothing fitted with its bottom this far over the lowest is held up while it waits

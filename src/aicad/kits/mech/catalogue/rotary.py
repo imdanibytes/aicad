@@ -10,7 +10,7 @@ from aicad.parts.data import _maker_holes, _plain, _screw_hardware
 
 
 class BallBearing(Part):
-    """A deep-groove ball bearing (`BallBearing("608")`, `BallBearing("F688")`), its axis along z, z 0 to its width
+    """A deep-groove ball bearing (`BallBearing("608")`, `BallBearing("F688")`, or by its spec, `BallBearing(B608)`), its axis along z, z 0 to its width
     (a flanged one's flange at the bottom, z 0 to flange_w), its bore through. Ports `bottom` (n −z, the flange's
     underside on a flanged one: `hardware` the spec), `top` (n +z), `centre` (a frame on its axis halfway through its
     width, n +z: where a shaft's place along it is read). Its material is `rolling_bearing`, an effective density:
@@ -21,8 +21,8 @@ class BallBearing(Part):
     spec: BallBearingSpec = ball_bearing("608")
 
     def __init__(self, name=None, **params):
-        if name is not None:
-            params["spec"] = ball_bearing(name)
+        if name is not None:  # its number ("608"), or its spec (B608), as hole.bore takes either
+            params["spec"] = name if isinstance(name, BallBearingSpec) else ball_bearing(name)
         super().__init__(**params)
 
     def build(self):

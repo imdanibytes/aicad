@@ -108,7 +108,25 @@ $ aicad measure parts/kit.py "mass(kit)"
 mass(kit) = 13.5936g  at (-37.1822, 0, 0.3)
 ```
 
-The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm³; `pa12` is the same entry; FDM PA6 is about 1.14g/cm³, so define your own), `aluminium_6061`, `steel`, `stainless_316`, `brass` (8.5g/cm³) and `fr4` (1.85g/cm³) (both typical), `pine`, `oak` and `plywood`. A part with no material named anywhere is the project's anonymous material, shown as `default` (`[material] density`, PLA's 1.24g/cm³ unless set). An unknown process or material stops the build (`unknown-process`, `unknown-material`). Checks you ask for, such as `min_wall()`, run whatever the process.
+The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm³; `pa12` is the same entry; FDM PA6 is about 1.14g/cm³, so define your own), `aluminium_6061`, `steel`, `stainless_316`, `brass` (8.5g/cm³) and `fr4` (1.85g/cm³) (both typical), `tpu` (95A, 1.22g/cm³), `pine`, `oak` and `plywood`. A part with no material named anywhere is the project's anonymous material, shown as `default` (`[material] density`, PLA's 1.24g/cm³ unless set). An unknown process or material stops the build (`unknown-process`, `unknown-material`). Checks you ask for, such as `min_wall()`, run whatever the process.
+
+## A part of a given mass, and reference parts
+
+A part whose mass you know but whose body is only its envelope (a camera, a motor, a battery) gives that mass instead of a density: `weighs = 900*g`, and `weighs_at = (10*mm, 0*mm, 40*mm)` for its centre of mass in its own axes (its body's centroid if left out). `mass()`, the centre of mass and the inertia read it whatever the part's material.
+
+A part the design is built around but that is not made or bought for it (the camera a gimbal carries, a payload, the wall a bracket bolts to) sets `reference = True`. It is checked like any part (clearances, sweeps, fits and the build order see it), its process is `none`, and the fab pack lists it apart, as `R01` under "Reference parts (not supplied)" in `bom.md`, with no part file or drawing of its own:
+
+```python
+class Camera(Part):
+    """The payload's envelope."""
+
+    reference = True
+    weighs = 900 * g
+    weighs_at = (10 * mm, 0 * mm, 40 * mm)
+
+    def build(self):
+        self.body = Box(130 * mm, 80 * mm, 100 * mm)
+```
 
 ## The materials registry
 

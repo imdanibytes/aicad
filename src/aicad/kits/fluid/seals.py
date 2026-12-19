@@ -56,6 +56,9 @@ MAX_FACE_COMPRESSION = 0.03  # internal pressure: the ring's outside pressed int
 BACKUP_T = ((3.6, 1.40), (5.4, 1.78), (99.0, 2.41))
 # (bar, the largest radial gap, mm) for a 70 Shore A ring with back-up rings (PTFE): aicad's typical figure, unread
 EXTRUSION_BACKUP = ((138.0, 0.20), (345.0, 0.13), (690.0, 0.08))
+SIZES = Source("ISO 3601-1:2012 and SAE AS568, O-ring sizes", "an O-ring by its inside diameter and section (AS568's "
+               "dash sizes, ISO 3601-1's metric series G, DIN 3771), NBR 70 Shore A: a seal supplier's stock ring",
+               "standard", note="the sizes are the standards'; the ring is bought by its d1 x d2 and compound")
 QUAD = Source("Minnesota Rubber, Quad-Ring groove design", "Quad-Ring (X-ring) glands for AS568's sections: groove "
               "width 1.11 to 1.14 x the section, gland depth 80 to 89.5% of it (squeeze 10.5 to 20%), stretch at most "
               "about 3%, fill under about 90%; a face gland's depth is the gland depth less the faces' gap; a back-up "
@@ -524,6 +527,7 @@ class ORing(Part):
         super().__init__(**params)
         if not isinstance(self.gland, Gland):
             raise SealError(f"ORing takes a fluid.Gland, got {value_text(self.gland)}", source=caller_source())
+        object.__setattr__(self, "bought_source", QUAD if self.gland.ring.profile == "x" else SIZES)
 
     def build(self):
         g = self.gland

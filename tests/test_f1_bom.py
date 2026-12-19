@@ -109,7 +109,8 @@ def test_three_formats_hold_the_same_rows(kit):
     data = json.loads(bom_json(rows, {"sha": "x"}))
     assert [d["id"] for d in data["rows"]] == [r.id for r in rows]
     md = bom_md(rows, {"sha": "x"})
-    assert "| P01 |" in md and "## Fasteners" in md and "washers: 0, none in the model" in md
+    assert "| P01 |" in md and "## Fasteners" in md
+    assert "washers: 0, none in the model" not in md and "None in the model: screws, washers." in md  # a line
 
 
 def test_a_fastener_section_is_never_empty():

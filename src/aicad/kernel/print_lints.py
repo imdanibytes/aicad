@@ -57,8 +57,9 @@ def thin_walls(shape, limit: float):
     Limits (v1): the overlap test uses each face's axis-aligned 2D bounding
     box in the plane's (u, v) frame, not the true face outlines, so an
     L-shaped or holed face can overlap on paper only; a point halfway between
-    the planes at the centre of the overlap must lie inside the solid, which
-    filters most of those. Curved walls (tubes, fillets) are not checked.
+    the planes inside the overlap must lie inside the solid (its centre, else
+    the first of a grid over it that does: a plate with a hole at its centre
+    is still a wall), which filters most of those. Curved walls (tubes, fillets) are not checked.
 
     Cost: faces are grouped by normal and, within an opposite pair of
     groups, matched through a sorted plane offset, so only faces already
@@ -98,13 +99,29 @@ def thin_walls(shape, limit: float):
                 ox0, ox1, oy0, oy1 = max(ax0, bx0), min(ax1, bx1), max(ay0, by0), min(ay1, by1)
                 if ox1 - ox0 <= _EPS or oy1 - oy0 <= _EPS:
                     continue
-                mu, mv, mw = (ox0 + ox1) / 2, (oy0 + oy1) / 2, (w_a + w_b) / 2
-                mid = tuple(mu * a + mv * b + mw * c for a, b, c in zip(u, v, axis))
+                mw = (w_a + w_b) / 2
                 if classifier is None:
                     classifier = _Classifier(shape)
-                if not classifier.inside(mid):
-                    continue
-                yield w_a - w_b, face_a, face_b, mid
+                # the overlap's centre first, then a grid over it: a hole at the centre (a plate with a bore) leaves
+                # the wall round it, which the first point inside the solid finds
+                for mu, mv in _overlap_points(ox0, oy0, ox1, oy1):
+                    mid = tuple(mu * a + mv * b + mw * c for a, b, c in zip(u, v, axis))
+                    if classifier.inside(mid):
+                        yield w_a - w_b, face_a, face_b, mid
+                        break
+
+
+OVERLAP_GRID = 9  # points a side of the grid `thin_walls` tries over two faces' overlap when its centre is a hole
+
+
+def _overlap_points(x0: float, y0: float, x1: float, y1: float):
+    """The overlap box's centre, then an `OVERLAP_GRID`-square grid inside it (each cell's centre), nearest the centre
+    first."""
+    yield (x0 + x1) / 2, (y0 + y1) / 2
+    n = OVERLAP_GRID
+    cells = [((x0 + (x1 - x0) * (i + 0.5) / n), (y0 + (y1 - y0) * (j + 0.5) / n)) for i in range(n) for j in range(n)]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    yield from sorted(cells, key=lambda p: ((p[0] - cx) ** 2 + (p[1] - cy) ** 2, p))
 
 
 def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:

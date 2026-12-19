@@ -256,6 +256,14 @@ class Sketch(Placeable):
     source: str | None = field(default=None, compare=False, repr=False)
 
     def _set_placement(self, p: Placement, again: bool = False) -> "Sketch":
+        # a second .on()/.at() would replace the first without a word (`.at(x, y).on(face)` lost the offset):
+        # a sketch is placed once, its offset given with the frame, `.on(face, offset=(x, y))`
+        if not again and self.placement is not None:
+            raise ModelError(
+                "the sketch is already placed" + (f" (at {self.placement.source})" if self.placement.source else "") + "; place it once: give the offset with "
+                "the frame, as .on(face, offset=(x, y)), or use .at(x, y) alone for the owner's origin",
+                code="bad-feature-args", source=p.source,
+            )
         return dataclasses.replace(self, placement=p)
 
     def span(self, axis: str) -> tuple[float, float]:

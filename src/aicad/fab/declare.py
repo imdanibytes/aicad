@@ -100,6 +100,7 @@ class BuildOrder(Declaration):
     order: tuple = ()
     at: object = None
     default: bool = False
+    base: object = None  # the child its exploded views keep still (a Part); None: step 1
     levels = ("heavy",)  # a class attribute, not a field: run at heavy (the pack's level) or by --only
 
     def default_name(self) -> str:
@@ -112,7 +113,7 @@ class BuildOrder(Declaration):
         return [d for d in declared if isinstance(d, Reach)]
 
 
-def build_order(self, *, order=None, at=None, name: str | None = None, runs_at: str | None = None):
+def build_order(self, *, order=None, at=None, base=None, name: str | None = None, runs_at: str | None = None):
     """The order this assembly's direct children go on, planned and verified (F1 spec §5), in `checks()`:
     `yield build_order(self)`. It plans by greedy disassembly read backwards: each step's own screws reached (each
     with its tool), a straight way on (a carriage along its rail, until clear of the rail's end), the parts held by
@@ -127,7 +128,10 @@ def build_order(self, *, order=None, at=None, name: str | None = None, runs_at: 
     default: the union of this assembly's own `reach(at=)` positions). Heavy alone: `aicad build` at fast or medium
     declares it and does not run it; `aicad build --level heavy`, `aicad export --format fab` and `aicad build --only
     build_order` do, and the check cache keeps its result. A failure: `no-build-order` names each part no order frees and what blocks it;
-    `build-order-broken` the first step of `order=` that cannot be kept."""
+    `build-order-broken` the first step of `order=` that cannot be kept. `base=` (a direct child) is the part an
+    exploded view (`aicad render --explode`, `--steps`, the pack's assembly pictures) keeps still, every other part
+    shown moved from it: the frame, where a part put together on the bench goes on first (default: step 1, the first
+    part fitted). It changes no step."""
     from aicad.checks import _CHECKING
     from aicad.core.part import Part
 
@@ -148,10 +152,13 @@ def build_order(self, *, order=None, at=None, name: str | None = None, runs_at: 
     if len({id(p) for p in items}) != len(items):
         raise ModelError("build_order(order=[...]) lists a child twice: list each once, in the order they go on",
                          code="bad-check-args", source=line)
+    if base is not None and (not isinstance(base, Part) or base.__dict__.get("_owner") is not self):
+        raise ModelError("build_order(base=) is one of this assembly's direct children, the one its exploded views keep "
+                         "still: build_order(self, base=self.<child>)", code="bad-check-args", source=line)
     at = _at(at, line)
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ModelError("build_order(name=) is a non-empty string", code="bad-check-args", source=line)
-    return moved(BuildOrder(order=tuple(items), at=at, name=None if name is None else f"build_order({name.strip()})",
+    return moved(BuildOrder(order=tuple(items), at=at, base=base, name=None if name is None else f"build_order({name.strip()})",
                             source=line, function="build_order"), runs_at)
 
 

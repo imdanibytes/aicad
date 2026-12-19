@@ -18,7 +18,7 @@ from aicad.drawing.pdf import write_pdf
 from aicad.drawing.png import write_png
 from aicad.drawing.svg import write_svg
 from aicad.errors import AicadError
-from aicad.fab.bom import bom_csv
+from aicad.fab.bom import bom_csv, none_in_model
 from aicad.drawing.kernel import drawing_assembly as da
 from aicad.kernel.fab_bom import bom_build
 from aicad.project import build_file
@@ -88,7 +88,7 @@ def test_each_anchor_lies_on_its_own_part(kit):
 def test_the_bom_table_equals_bom_csv(kit):
     bom = bom_build(kit, kit.profile)
     (sh,), _ = da.assembly_drawing(kit, kit.profile, bom=bom)
-    want = list(csv.DictReader(io.StringIO(bom_csv(bom.rows))))
+    want = list(csv.DictReader(io.StringIO(bom_csv([r for r in bom.rows if not none_in_model(r)]))))
     got = table_rows(sh)
     assert [r[0] for r in got] == [r["id"] for r in want]
     assert [r[2] for r in got] == [r["qty"] + ("" if r["unit"] == "each" else f" {r['unit']}") for r in want]
@@ -132,7 +132,8 @@ def test_a_tall_bom_continues_on_another_sheet(many):
     assert [(s.size, s.number, s.of) for s in got] == [("A4", 1, 2), ("A4", 2, 2)]
     assert [v.key for v in got[0].views] == ["iso"] and got[1].views == ()
     ids = [r[0] for s in got for r in table_rows(s)]
-    assert ids == [r.id for r in bom.rows]  # every row once, in the BOM's order
+    # every row once, in the BOM's order, but a zero "none in the model" one (bom.md's line under its table)
+    assert ids == [r.id for r in bom.rows if not none_in_model(r)]
     assert len(table_rows(got[0])) == da.capacity("A4")
     texts = [{t.text for t in s.frame if isinstance(t, Text)} for s in got]
     assert da.CONTINUED in texts[1] and da.CONTINUED not in texts[0]

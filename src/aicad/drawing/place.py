@@ -18,7 +18,8 @@ sheet) and returns a `MarkPlacement`. In order:
    beside the holes tie each hole to its row, its letter to its size.
 3. **Hole ids** (`A1`), `LABEL` high, at the first of the circle's four diagonal spots where the text meets no other
    text, line or hole and reads as its own hole's (`_own`: nearer it than any other callout's hole, by circle or by
-   centre, so `L1` never sits beside `K1`'s hole); in table mode more spots are tried. An id with no free spot is
+   centre, so `L1` never sits beside `K1`'s hole); in table mode more spots are tried. An id with no free spot
+   beside its hole goes up to `FAR` mm out on a thin leader from its circle (`crowded`); one with none there either is
    dropped (`not placed`). Fix: a spot is clean when the id keeps `READ` mm from every other text, is
    nearer its own hole than any other (of its letter too) and sits by a point of its circle within the view's drawn
    lines' box; an id with only a free spot is placed there but `crowded`, as is a pair of holes at least `APART` mm
@@ -517,9 +518,9 @@ def _ordinates(marks, B, at, s, space, wide: bool) -> tuple[list, bool]:
 def _ids(labels, at, s, space, shape=None) -> tuple[list, list, list]:
     """`(prims, dropped, crowded)`: each hole id at its first clean spot (`READ` mm from every other text, and nearer
     its own hole than any other, of its letter or not), else at its first free spot (the module docstring, step 3),
-    which is `crowded`: the scale search treats it as a mark not placed. `shape`: the box of the view's
+    else further out on a leader (`_far_id`); either is `crowded`: the scale search treats it as a mark not placed. `shape`: the box of the view's
     visible lines (sheet mm); a clean spot is beside a point of the circle within it."""
-    out, dropped, crowded = [], [], []
+    out, dropped, crowded, leaders = [], [], [], []
     cap, asc, desc = LABEL * CAP_HEIGHT, LABEL * ASCENT, LABEL * DESCENT
     for m in sorted(labels, key=lambda m: _natural(m.text)):
         C, R = at(m.at), m.r * s
@@ -556,8 +557,17 @@ def _ids(labels, at, s, space, shape=None) -> tuple[list, list, list]:
             got = next((i for i, b in enumerate(boxes) if space.free(b, inside=True) and _own(b, C, R, others)), None)
             if got is not None:
                 crowded.append(m.text)
-        if got is None:
-            dropped.append(m.text)
+        if got is None:  # last: further out on a short leader from its circle, `crowded` (a larger scale is better)
+            far = _far_id(m, C, R, space, others)
+            if far is None:
+                dropped.append(m.text)
+                continue
+            text, leader = far
+            crowded.append(m.text)
+            space.add_text(text_box(text))
+            space.add(leader, "lead")
+            out.append(text)
+            leaders += leader
             continue
         space.add_text(boxes[got])
         out.append(spots[got])
@@ -565,7 +575,30 @@ def _ids(labels, at, s, space, shape=None) -> tuple[list, list, list]:
     for t in out:
         b = text_box(t)
         space.add_room((b[0] - g, b[1] - g, b[2] + g, b[3] + g))
-    return out, dropped, crowded
+    return out + leaders, dropped, crowded
+
+
+FAR = (6.0, 10.0, 15.0, 22.0)  # mm past a hole's circle a crowded id may sit, on a leader, when no spot by it is free
+
+
+def _far_id(m, C, R, space, others):
+    """`(text, [leader])`: hole id `m` (its circle's centre `C`, radius `R` on the sheet) at the first free spot `FAR`
+    mm out in one of eight directions, nearer its own hole than any other callout's (`_own`), on a thin leader from
+    its circle; else None."""
+    cap, asc, desc = LABEL * CAP_HEIGHT, LABEL * ASCENT, LABEL * DESCENT
+    r2 = 1 / math.sqrt(2)
+    for extra in FAR:
+        for u in ((r2, -r2), (r2, r2), (-r2, -r2), (-r2, r2), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+            e = R + extra
+            x, y = C[0] + u[0] * e, C[1] + u[1] * e
+            anchor = "start" if u[0] > 1e-9 else "end" if u[0] < -1e-9 else "middle"
+            base = y - cap / 2 if abs(u[1]) < 1e-9 else (y + desc if u[1] > 0 else y - asc)
+            t = Text((x + 0.5 * u[0], base), m.text, LABEL, anchor, 0.0, "dims")
+            b = text_box(t)
+            if not (space.free(b, inside=True, text_pad=READ) and _own(b, C, R, others)):
+                continue
+            return t, [Seg((C[0] + u[0] * R, C[1] + u[1] * R), (x, y), "dim")]
+    return None
 
 
 def _close_holes(labels, s) -> list:

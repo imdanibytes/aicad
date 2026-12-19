@@ -211,7 +211,8 @@ def _call_of(holes, resolved, spec) -> HoleCall:
     fit = resolved.fit_class or (spec.fit if spec.purpose == "bore" else None)
     return HoleCall(spec.purpose, kind, wall.d, drill, thread, thread_depth, seats, fit,
                     str(spec.fit) if spec.purpose == "clearance" else None, item, feature=holes.path,
-                    nominal=float(spec.bore_d.value) if spec.purpose == "bore" else None)
+                    nominal=float(spec.segments[0].d.value) if spec.purpose == "bore" else None)  # a shouldered
+    # bore's fit is its bearing seat's (the first segment), never the lip's under it
 
 
 def _slot_call(call: HoleCall, resolved, spec, axis: str) -> HoleCall:
@@ -254,7 +255,8 @@ def _cells_of(call: HoleCall) -> tuple:
         else:
             seat.append(f"Ø{_g(sd)} x {_g(length)} deep")
     fit = str(call.fit).partition(":")[0].strip() if call.fit else ""  # `press: give ...`: its name alone
-    return call.kind, size, depth, "; ".join(seat), (f"{fit} fit" if fit else "")
+    on = " on the seat" if fit and call.purpose == "bore" and call.seats else ""  # a shouldered bearing bore's
+    return call.kind, size, depth, "; ".join(seat), (f"{fit} fit{on}" if fit else "")
 
 
 def _measure_path(holes, a) -> str:

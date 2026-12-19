@@ -98,6 +98,10 @@ MATERIALS = (
     dense("carbide", METAL, 14.95),
     # typical: polyurethane and Buna-S bumpers, 1.1 to 1.2 (G2b: aicad.parts.Foot)
     dense("rubber", "elastomer", 1.10),
+    # FDM's flexible filament, TPU 95A: 1.20 to 1.24 at 23°C, ISO 1183 (Polymaker PolyFlex TPU95 technical data sheet,
+    # https://wiki.polymaker.com/polymaker-products/more-about-our-products/documents/technical-data-sheets/tpu/
+    # polyflex-tm-tpu95); its density only: a print's coupons (E 33.6MPa at 95A, no yield) are not the fdm kit's yet
+    dense("tpu", "elastomer", 1.22),
     # the hose valve's spring wire (typical): EN 10270-3 1.4310 (AISI 302) 7.9
     dense("stainless_302", METAL, 7.90),
     # R1: EN AW-6063, the T-slot extrusions' metal (the cnc kit's extrusions extend it: `aicad.kits.cnc.cnc_materials`)

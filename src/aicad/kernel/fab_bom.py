@@ -21,6 +21,7 @@ from aicad.fab.gaps import FabGap
 from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
 from aicad.kernel.shop_frame import file_label
 from aicad.core.part_fields import optional
+from aicad.materials import material
 from aicad.traits import has
 
 NO_SOURCE = "your own (no source given)"
@@ -29,11 +30,37 @@ NO_SPEC = "no spec: the part's own model"
 
 def _leaves(node, parent=None):
     """`(node, its parent)` for every part with a body of its own below `node`, in tree order (a Tool included: a
-    cutter is bought, unless its class says `bought = False`: a weld cope's envelope)."""
+    cutter is bought, unless its class says `bought = False`: a weld cope's envelope); a reference part's subtree is
+    no part of it (`_references`)."""
+    if optional(node.part, "reference"):
+        return
     if node.local_body is not None and optional(node.part, "bought"):
         yield node, parent
     for child in node.children.values():
         yield from _leaves(child, node)
+
+
+def _references(root) -> tuple[list, dict]:
+    """`(rows, {path: row index})`: the reference parts (`reference = True`: what the design is built around, not
+    supplied), one row per designation, `reference, not supplied` in its note and its given mass where it has one."""
+    groups: dict = {}
+
+    def walk(node):
+        if optional(node.part, "reference"):
+            groups.setdefault(_designation(node.part), []).append(node)
+            return
+        for child in node.children.values():
+            walk(child)
+
+    walk(root)
+    rows, at = [], {}
+    for i, (name, got) in enumerate(groups.items()):
+        weighs = optional(got[0].part, "weighs")
+        note = "reference, not supplied" + ("" if weighs is None else f"; {weighs.value:g}g given")
+        rows.append(Row("", "reference", name, len(got), "each", "none", "", "", "",
+                        _joined(_label(root, n) for n in got), "model", note))
+        at.update(dict.fromkeys((n.part.path for n in got), i))
+    return rows, at
 
 
 def _label(root, node) -> str:
@@ -100,11 +127,15 @@ def _colour(part) -> str:
 def _bought_material(part) -> str:
     """A bought part's material where the part itself (its class or its call) names one (a LEGO brick's ABS, which its
     mass is read in); empty where it only inherits one from an owner or the project, which says what the made parts
-    are, not what a bought one is."""
+    are, not what a bought one is, and empty for a pseudo-material (a motor's `stepper_motor`: an effective density its
+    mass is read in, not what it is made of)."""
     from aicad.process import _declared
 
     value, where = _declared(part, "material")
-    return _material(value) if where is part and isinstance(value, str) else ""
+    if where is not part or not isinstance(value, str):
+        return ""
+    found = material(value)
+    return "" if found is not None and found.family == "pseudo" else _material(value)
 
 
 def _blank(node, frame, process: str, material: str, profile=None) -> str:
@@ -339,12 +370,13 @@ def _wiring_rows(root) -> list:
 
 
 def _fastener_rows(root, profile):
-    """`(rows, the part path each comes with, gaps, screws, clips, diagnostics, clip reach)`: `fab_screws`' fasteners as BOM rows,
+    """`(rows, the part path each comes with, gaps, screws, clips, diagnostics, clip reach, placed bolts by joint)`: `fab_screws`' fasteners as BOM rows,
     with a zero row for the screws and the washers a model lacks; `screws` and `clips` the `ScrewRow`s they came from;
     `diagnostics` the screws' `fab-screw-length` findings (a screw no stock length fits is one, not a gap: the pack
     lists it through the model's allows)."""
     diags: list = []
-    screws, gaps = screw_rows(root, profile, diags)
+    placed_on: dict = {}
+    screws, gaps = screw_rows(root, profile, diags, placed_on)
     clips = clip_screws(root)
     specs = {clip.path: clip.spec.name for clip, _ in _clips(root)}  # the gap names the clip's spec
     from aicad.cables.kernel.clip_reach import clip_screw_reach
@@ -393,7 +425,7 @@ def _fastener_rows(root, profile):
         for row in named(hook)(root, profile):  # each process's own rows (`Process.bom`: the shed's timber nails)
             rows.append(row)
             comes.append(None)
-    return rows, comes, gaps, screws, clips, diags, reached
+    return rows, comes, gaps, screws, clips, diags, reached, placed_on
 
 
 def _placed_hardware(root) -> set:
@@ -419,7 +451,8 @@ class Bom:
     the same id), `members` (a made row's id to the paths of the instances it covers, the first the one its file is
     written from), `screws` and `clips` (`fab_screws`' rows the fasteners came from), `fastener_ids` (a fastener
     designation to its F id), `diagnostics` (the screws' `fab-screw-length` findings, which the pack passes through
-    the model's allows) and `clip_reach` (each screwed clip's screw reached in the finished machine)."""
+    the model's allows), `clip_reach` (each screwed clip's screw reached in the finished machine) and `placed_on` (a
+    joint `"<through>|<into>|<screw>"` whose screws are placed bolts, parts with rows of their own: their paths)."""
 
     rows: list
     gaps: list
@@ -430,6 +463,7 @@ class Bom:
     fastener_ids: dict = field(default_factory=dict)
     diagnostics: list = field(default_factory=list)
     clip_reach: dict = field(default_factory=dict)  # a clip's path to its `kernel.clip_reach.ClipReach`
+    placed_on: dict = field(default_factory=dict)  # a joint's screws that are placed bolts: the bolts' paths
 
 
 def bom_build(result, profile) -> Bom:
@@ -439,9 +473,10 @@ def bom_build(result, profile) -> Bom:
     leaves = list(_leaves(root))
     made, exts, member_paths = _made(root, leaves, profile)
     drawn, stock, hosts, at, gaps = _bought(root, leaves, result, profile)
-    fast, comes, fgaps, screws, clips, diags, reached = _fastener_rows(root, profile)
+    fast, comes, fgaps, screws, clips, diags, reached, placed_on = _fastener_rows(root, profile)
     buys = _buys(root, profile)
-    rows = [*made, *drawn, *buys, *fast, *stock, *_wiring_rows(root)]
+    refs, ref_at = _references(root)
+    rows = [*made, *drawn, *buys, *fast, *stock, *_wiring_rows(root), *refs]
     first_fastener = len(made) + len(drawn) + len(buys)
     # ids by kind in this order, then each made part's file and what each row comes with, which name an id
     done = ids(rows)
@@ -480,8 +515,10 @@ def bom_build(result, profile) -> Bom:
         row_of.update(dict.fromkeys(paths, row))
     for path, key in at.items():
         row_of[path] = keyed[key]
+    every_ref = [r for r in final if r.kind == "reference"]
+    row_of.update({path: every_ref[i] for path, i in ref_at.items()})
     fastener_ids = {r.designation: r.id for r in final if r.kind == "fastener"}
-    return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids, diags, reached)
+    return Bom(final, [*gaps, *fgaps], row_of, members, screws, clips, fastener_ids, diags, reached, placed_on)
 
 
 def bom_rows(result, profile) -> tuple[list[Row], list[FabGap]]:

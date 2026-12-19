@@ -387,7 +387,7 @@ def test_an_extrude_on_a_later_face_is_timeline_order():
     class LateOn(Part):
         def build(self):
             self.base = Box(20 * mm, 20 * mm, 10 * mm)
-            self.pocket = Extrude(Sketch.rect(4 * mm, 2 * mm).on(self.base.top), 3 * mm)
+            self.pocket = Extrude(Sketch.rect(4 * mm, 2 * mm), 3 * mm)
             self.cap = Box(2 * mm, 2 * mm, 2 * mm)
             self.pocket.sketch = self.pocket.sketch.on(self.cap.top)
 
@@ -410,6 +410,30 @@ def test_a_second_placement_of_a_feature_is_bad_feature_args():
         Twice().record()
     assert exc.value.code == "bad-feature-args"
     assert "already placed" in str(exc.value)
+
+
+def test_a_second_placement_of_a_sketch_is_bad_feature_args():
+    """`.at(x, y).on(face)` used to keep only the `.on()`, dropping the offset without a word."""
+    class Twice(Part):
+        def __init__(self, first_at: bool):
+            super().__init__()
+            self.first_at = first_at
+
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 10 * mm)
+            sketch = Sketch.rect(4 * mm, 4 * mm)
+            placed = sketch.at(5 * mm, 3 * mm).on(self.base.top) if self.first_at else \
+                sketch.on(self.base.top).at(5 * mm, 3 * mm)
+            self.boss = Extrude(placed, 2 * mm)
+
+    for first_at in (True, False):
+        with pytest.raises(ModelError) as exc:
+            Twice(first_at).record()
+        assert exc.value.code == "bad-feature-args"
+        assert "already placed" in str(exc.value) and "offset=(x, y)" in str(exc.value)
+    unplaced = Sketch.rect(4 * mm, 4 * mm)
+    assert unplaced.at(1 * mm, 1 * mm).placement.offset == (1.0, 1.0)  # a sketch is a value: each placement a copy
+    assert unplaced.at(2 * mm, 2 * mm).placement.offset == (2.0, 2.0)
 
 
 def test_placing_an_extrude_says_to_place_its_sketch():

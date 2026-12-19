@@ -23,7 +23,9 @@ classifiers = [
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.15"
 dependencies = [
-    "build123d>=0.13",
+    # the build123d the suite is run against (uv.lock); 0.15 left OCP (cadquery-ocp), which aicad imports directly
+    "build123d>=0.13,<0.14",
+    "cadquery-ocp-novtk>=8.0,<8.1",
     "numpy>=2",
     "pillow>=10.1",
     "sectionproperties>=3.10",

@@ -12,8 +12,9 @@ from hypothesis import strategies as st
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.gp import gp_Pnt, gp_Vec
+from shapely.geometry import Polygon
 
-from aicad.grow.form import draw, region_polygon
+from aicad.grow.form import TOL, draw, region_polygon
 from aicad.kernel.faces import bounds, faces_of, is_planar, is_valid, surface_props
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.grow.apply import region_face
@@ -41,12 +42,28 @@ def _space_box(brief):
     return BRepPrimAPI_MakeBox(gp_Pnt(min(xs), min(ys), 0), gp_Pnt(max(xs), max(ys), DEPTH)).Shape()
 
 
-def _avoid_prism(loop):
-    poly = BRepBuilderAPI_MakePolygon()
-    for x, y in loop:
-        poly.Add(gp_Pnt(x, y, 0))
-    poly.Close()
-    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(poly.Wire()).Face(), gp_Vec(0, 0, DEPTH)).Shape()
+def _avoid_prisms(loop, inset: float = TOL) -> list:
+    """Prisms for the part of `loop` strictly beyond `TOL` inside the avoid: the 2D contract (`test_grow_form`) lets
+    a fitted arc graze the avoid's polygon within `TOL`."""
+    shrunk = Polygon(loop).buffer(-inset)
+    if shrunk.is_empty:
+        return []
+    polys = [g for g in getattr(shrunk, "geoms", (shrunk,)) if g.geom_type == "Polygon" and not g.is_empty]
+    out = []
+    for p in polys:
+        poly = BRepBuilderAPI_MakePolygon()
+        for x, y in list(p.exterior.coords)[:-1]:
+            poly.Add(gp_Pnt(x, y, 0))
+        poly.Close()
+        face_maker = BRepBuilderAPI_MakeFace(poly.Wire())
+        for interior in p.interiors:
+            hole = BRepBuilderAPI_MakePolygon()
+            for x, y in list(interior.coords)[:-1]:
+                hole.Add(gp_Pnt(x, y, 0))
+            hole.Close()
+            face_maker.Add(hole.Wire())
+        out.append(BRepPrimAPI_MakePrism(face_maker.Face(), gp_Vec(0, 0, DEPTH)).Shape())
+    return out
 
 
 def _within(solid, brief):
@@ -56,8 +73,9 @@ def _within(solid, brief):
     assert min(ys) - slack <= lo[1] and lo[4] <= max(ys) + slack
     assert -slack <= lo[2] and lo[5] <= DEPTH + slack
     assert not faces_of(nd_cut(solid, _space_box(brief)).Shape())
-    for loop in brief.avoid:  # the avoid's polygon: its sides are what the region keeps out of
-        assert all(surface_props(f).Mass() < 1e-3 for f in faces_of(nd_common(solid, _avoid_prism(loop)).Shape()))
+    for loop in brief.avoid:  # the avoid's polygon inset by TOL: what the 2D contract promises the region keeps out of
+        for prism in _avoid_prisms(loop):
+            assert all(surface_props(f).Mass() < 1e-3 for f in faces_of(nd_common(solid, prism).Shape()))
 
 
 @pytest.mark.parametrize("form", ["soft", "boxy", "smooth"])
@@ -65,6 +83,7 @@ def _within(solid, brief):
 @example(case=HUGE_ARC_CASES[0])
 @example(case=HUGE_ARC_CASES[1])
 @example(case=HUGE_ARC_CASES[2])
+@example(case=HUGE_ARC_CASES[3])
 def test_square_volume_is_area_times_thickness(form, case):
     lay, brief, rules = case
     region = draw(lay, brief, rules, form)
@@ -83,6 +102,7 @@ def test_square_volume_is_area_times_thickness(form, case):
 @example(case=HUGE_ARC_CASES[0], taper=0.5)
 @example(case=HUGE_ARC_CASES[1], taper=0.5)
 @example(case=HUGE_ARC_CASES[2], taper=0.5)
+@example(case=HUGE_ARC_CASES[3], taper=0.5)
 def test_tapered_is_one_valid_solid_inside_the_square_one(form, case, taper):
     lay, brief, rules = case
     region = draw(lay, brief, rules, form)

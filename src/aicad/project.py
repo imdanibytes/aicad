@@ -768,7 +768,7 @@ def build_file(
     directory; never for a build inside another's checks.
     The result's `root` is the project root, so its text form (`str()`)
     shows sources relative to it."""
-    from aicad.kernel import check_pool
+    from aicad.kernel import check_pool, part_pool
 
     caller = sys._getframe(1)
     call_source = (
@@ -777,6 +777,10 @@ def build_file(
     order = check_pool.ORDER.get()  # a check worker's build: its tasks, taken here alone (spec §2.1)
     if order is not None:
         check_pool.ORDER.set(None)
+    bodies = part_pool.ORDER.get()  # a part worker's build: its bodies, taken here alone
+    if bodies is not None:
+        part_pool.ORDER.set(None)
+        order = bodies if order is None else order
     given_root = root
     file, name, path, root = _resolve(target, root)
     with _project_imports(root):
@@ -806,11 +810,13 @@ def build_file(
                 str(directory), getattr(cache, "max_size", None), str(level), str(root), only, skip, refuse_unknown,
                 part.__dict__.get("_call_source"), on)
         token = check_pool.RECIPE.set(recipe)
-        work = check_pool.WORK.set(None if order is None else order[:2])
+        work = check_pool.WORK.set(None if order is None or bodies is not None else order[:2])
+        parts = part_pool.WORK.set(None if bodies is None else bodies[:2])
         try:
             result = build(part, profile, overrides=plan, cache=cache, debug=debug, checks=checks, only=only,
                            skip=skip, refuse_unknown=refuse_unknown, level=level, fail_fast=fail_fast, on=on)
         finally:
+            part_pool.WORK.reset(parts)
             check_pool.WORK.reset(work)
             check_pool.RECIPE.reset(token)
         result.root = root

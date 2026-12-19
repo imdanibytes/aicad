@@ -35,6 +35,11 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `hole.bore("608")` takes a bearing's number, and `BallBearing(B608)` its spec, as each took only the other.
 - `Pose.x` (and `.y`, `.z`) says a Pose is along `u`, `v` and `n`, not a bare `AttributeError`.
 
+### Changed
+
+- A cold `aicad build` builds the part bodies its cache lacks in parallel, on the processes the check workers use (`AICAD_CHECK_WORKERS`), once they are estimated at 30s or more: the engine example's cold build on four cores went from 28m47s to 22m57s, its three grown parts no longer built one after another. Each body's last time is kept in `.aicad/part-times.json` for the next plan. Results are a serial build's.
+- `thermal.network`'s band takes one sparse factorisation of the network per point it reads, shared by the temperatures and both slopes, where it took three dense ones: a 464-part network's band went from 74-90s to 5-11s, the same temperatures to 3e-13 K.
+
 ## [0.1.0] - 2026-12-19
 
 The first public release, on PyPI and as a Claude Code plugin. This entry summarises what aicad can do.

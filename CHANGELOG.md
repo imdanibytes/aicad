@@ -45,15 +45,15 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - A part's given mass: `weighs = 900*g` (and `weighs_at` for its centre of mass) is read instead of its body's volume times a density, for envelopes like a camera or a motor.
 - `hole.bore("608")` takes a bearing's number, and `BallBearing(B608)` its spec, as each took only the other.
 - `Pose.x` (and `.y`, `.z`) says a Pose is along `u`, `v` and `n`, not a bare `AttributeError`.
+- `no_interference(a, b, c, ...)`: three or more parts are each pair, yielded as one (the `parts-overlap` lint already warns of any pair in the tree).
+- Foam materials: `eva_foam` (0.050g/cm³), `pe_foam` (0.045) and `pu_foam` (0.030), for case inserts, trays and padding.
+- A part's `grain` set by its call, `Cleat(grain="y")`, as `colour=` is: no subclass for a cleat turned the other way.
+- A frame made inline to place a child, `Lid().on(Datum.frame(at=...))`, is the assembly's own, named `<child>_frame`, instead of `unassigned-feature`.
 
 ### Changed
 
 - A cold `aicad build` builds the part bodies its cache lacks in parallel, on the processes the check workers use (`AICAD_CHECK_WORKERS`), once they are estimated at 30s or more: the engine example's cold build on four cores went from 28m47s to 22m57s, its three grown parts no longer built one after another. Each body's last time is kept in `.aicad/part-times.json` for the next plan. Results are a serial build's.
 - `thermal.network`'s band takes one sparse factorisation of the network per point it reads, shared by the temperatures and both slopes, where it took three dense ones: a 464-part network's band went from 74-90s to 5-11s, the same temperatures to 3e-13 K.
-- `no_interference(a, b, c, ...)`: three or more parts are each pair, yielded as one (the `parts-overlap` lint already warns of any pair in the tree).
-- Foam materials: `eva_foam` (0.050g/cm³), `pe_foam` (0.045) and `pu_foam` (0.030), for case inserts, trays and padding.
-- A part's `grain` set by its call, `Cleat(grain="y")`, as `colour=` is: no subclass for a cleat turned the other way.
-- A frame made inline to place a child, `Lid().on(Datum.frame(at=...))`, is the assembly's own, named `<child>_frame`, instead of `unassigned-feature`.
 
 ## [0.1.0] - 2026-12-19
 

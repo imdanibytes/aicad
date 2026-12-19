@@ -349,21 +349,25 @@ def _record_tree(part: Part) -> None:
 
 def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False,
            checking: bool = True, chosen: CheckFilter | None = None, level=DEFAULT) -> BuildResult:
-    from aicad.kernel import check_pool
+    from aicad.kernel import check_pool, part_pool
 
     # this build's alone: one inside it (a model's import, a lint, a check) has its own, or none
-    recipe, work = check_pool.RECIPE.get(), check_pool.WORK.get()
-    tokens = check_pool.RECIPE.set(None), check_pool.WORK.set(None)
+    recipe, work, bodies = check_pool.RECIPE.get(), check_pool.WORK.get(), part_pool.WORK.get()
+    tokens = (check_pool.RECIPE.set(None), check_pool.WORK.set(None), part_pool.WORK.set(None),
+              part_pool.PENDING.set(None), part_pool.TIMED.set(None))
     try:
-        return _built(part, profile, overrides, cache, debug, checking, chosen, level, recipe, work)
+        return _built(part, profile, overrides, cache, debug, checking, chosen, level, recipe, work, bodies)
     finally:
         check_pool.RECIPE.reset(tokens[0])
         check_pool.WORK.reset(tokens[1])
+        part_pool.WORK.reset(tokens[2])
+        part_pool.PENDING.reset(tokens[3])
+        part_pool.TIMED.reset(tokens[4])
 
 
 def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking: bool, chosen, level,
-           recipe, work) -> BuildResult:
-    from aicad.kernel import check_pool
+           recipe, work, bodies=None) -> BuildResult:
+    from aicad.kernel import check_pool, part_pool
 
     stats = {"hits": [], "misses": []} if cache is not None else None
     kept = getattr(overrides, "kept", None)
@@ -378,8 +382,23 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
             overrides.check_unused(part)
         check_parts(part, profile)  # unknown-process, -material, a bad print_direction: before any geometry
         check_colours(part)  # bad-colour, also before any geometry
-        with span("build.evaluate"):
-            built = evaluate(part, cache, stats=stats)
+        if bodies is not None:  # a part worker: its share of the bodies, then it ends (`kernel.part_pool`)
+            part_pool.work(part, cache, *bodies)
+        with span("build.spread"):
+            fetch = None if recipe is None or work is not None else part_pool.start(part, cache, recipe)
+        timed = {} if recipe is not None else None
+        tokens = part_pool.PENDING.set(fetch), part_pool.TIMED.set(timed)
+        try:
+            with span("build.evaluate"):
+                built = evaluate(part, cache, stats=stats)
+        finally:
+            part_pool.PENDING.reset(tokens[0])
+            part_pool.TIMED.reset(tokens[1])
+            if fetch is not None:
+                fetch.finish()
+                timed.update(fetch.seconds())
+            if timed:
+                part_pool.write_times(recipe.root_dir, timed)
         uncacheable = _uncacheable(stats)
     except (Exception, SystemExit) as err:  # SystemExit: user code calling sys.exit(); Ctrl-C still propagates
         diagnostic = _diagnostic(err, part, debug)

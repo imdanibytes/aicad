@@ -13,6 +13,7 @@ callback (or None): `on_part(part)` is called before each part is evaluated
 `on_feature(feature)` just before each feature is applied. The build worker
 (`aicad.worker`) reports them, so a crash inside OpenCascade can name the
 feature it happened in (spec §5.6)."""
+import time
 from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
@@ -54,7 +55,7 @@ from .feature_apply import (
     _apply, _choose, _flat_frame, _is_draft_tag, _local_frame, _shown, _unplaced, _why_no_face, concrete_ref,
     cut_direction, record_roles,
 )
-from aicad.run_context import on_part, on_feature
+from aicad.run_context import on_part, on_feature, part_pending, part_timed
 
 
 @dataclass
@@ -1049,11 +1050,22 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         hit = local is not None
         if not hit:
             hit, local = cache.load(part, key) if key is not None else (False, None)
-    # Listed before its own body runs, so a part whose body fails is a miss.
+    pending = part_pending.get()
+    # Listed before its own body runs, so a part whose body fails is a miss. A body built ahead for this build
+    # (`kernel.part_pool`) is one of its misses, as a serial build would list it.
+    ahead = pending is not None and key is not None and pending.claim(key)
     if stats is not None:
-        stats["hits" if hit else "misses"].append(part.path)
+        stats["hits" if hit and not ahead else "misses"].append(part.path)
+    if not hit and pending is not None and pending.waits(key):  # a part worker builds it (`kernel.part_pool`)
+        with span("cache.wait"):
+            if pending.wait(key):
+                hit, local = cache.load(part, key)  # still a miss of this build's: it was built for it
     if not hit:
+        started = time.process_time()
         local = _own_body(part)
+        timed = part_timed.get()
+        if timed is not None:
+            timed[part.path] = time.process_time() - started
         if local.body is not None:
             local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools,
                               local.drilled, local.points)

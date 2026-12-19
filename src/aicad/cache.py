@@ -816,6 +816,10 @@ class BuildCache:
     def _file(self, key: str) -> Path:
         return self.dir / f"{key}{SUFFIX}"
 
+    def has(self, key: str) -> bool:
+        """An entry is held under `key`, in memory or on disk (not read: it may still prove unreadable)."""
+        return key in self._memory or (self.dir is not None and self._file(key).is_file())
+
     def get(self, key: str) -> bytes | None:
         """The entry's bytes, from memory or else from disk; None if absent
         or unreadable (an unreadable file is deleted)."""

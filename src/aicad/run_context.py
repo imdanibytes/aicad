@@ -80,6 +80,13 @@ check_parallel: ContextVar = ContextVar("aicad_check_parallel", default=None)
 check_work: ContextVar = ContextVar("aicad_check_work", default=None)
 check_split: ContextVar = ContextVar("aicad_check_split", default=None)
 check_order: ContextVar = ContextVar("aicad_check_order", default=None)
+# Parallel part bodies (`kernel.part_pool`): in a worker `(tasks, out file, root's line)`, taken by the worker's own
+# `build_file` (as `check_order`); that build's `(tasks, out file)`, taken by `_build`; the parent's `Fetch` while it
+# evaluates; and `{path: seconds}` of each body the parent built itself, for the part times.
+part_order: ContextVar = ContextVar("aicad_part_order", default=None)
+part_work: ContextVar = ContextVar("aicad_part_work", default=None)
+part_pending: ContextVar = ContextVar("aicad_part_pending", default=None)
+part_timed: ContextVar[dict | None] = ContextVar("aicad_part_timed", default=None)
 # P4 (analysis layer spec §2.5): while a check measures, the assumptions of the solved facets it read
 # (`analysis.kernel.backbone_reader` appends; `kernel.measure.run._run_declared` adds them to its record's inputs).
 facet_inputs: ContextVar[list | None] = ContextVar("aicad_facet_inputs", default=None)

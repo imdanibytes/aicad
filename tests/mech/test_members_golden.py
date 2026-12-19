@@ -28,7 +28,7 @@ import pytest
 from tests.golden_compare import as_recorded, assert_entries, mismatch, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
-GOLDEN = Path(__file__).resolve().parent / "golden" / "e4_members.json.gz"
+GOLDEN = Path(__file__).resolve().parent / "golden" / "members.json.gz"
 RECORD = os.environ.get("AICAD_RECORD_GOLDEN") == "1"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__", "exports", "renders", "fab")
 

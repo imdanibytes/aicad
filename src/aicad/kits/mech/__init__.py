@@ -208,7 +208,9 @@ frame of the assembly (`train.place(poses)`); and `mech.parallel_key(d)` is DIN 
 
 Planar linkages (the folding chair): `mech.Linkage(ground, pins, drive=, range=, at=, normal=)` joins links (parts
 or sub-assemblies at any depth below the assembly whose build() makes it, built at drive 0 in their own frames; a
-nested one placed by its own sub-assembly where the solve stands it, checked: `linkage-pose`) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
+nested one placed by its own sub-assembly where the solve stands it, from the parent's param (a slider-crank's rod and
+slider by `mech.slider_crank(at, crank=, rod=, along=, throw=, offset=)`, a follower by `lobe.reach(θ, lash=)`),
+checked: `linkage-pose`) by `mech.LinkPin(name, a, pa, b, pb, d=, bolt=)`s (and
 `slides=[mech.LinkSlide(name, a, pa, b, pb, along=)]`: a piston in its bore, a slider-crank) into closed loops
 with one degree of freedom, solves every link's pose at any drive angle (Newton's method, followed from 0 so it keeps
 to its branch; a toggle or a loop that will not close is `bad-linkage` at the angle), places them
@@ -266,6 +268,26 @@ moves the whole family (refused, `bad-tie`: twice, a cycle, after a check read e
 
     mech.tie(self.outer_rotor_turn, to=self.cycle, ratio=8 / 9)
     mech.tie(self.feed, to=self.screw_turn, ratio=5 / 360)              # mm per deg: a slide on a screw
+
+Spaces and events (one motion state, W2 spec §2.5, `aicad.kits.mech.spaces`, `events`): `mech.poses_ok(self,
+motions, at=[{self.shoulder: 90*deg, self.elbow: -90*deg}], names=["reach"])` reads named poses of several motions
+(tied ones through their ties), each a static clash check of every pair `turns_ok` would sweep; `mech.grid_ok(self,
+[self.shoulder, self.elbow], lines=4)` reads every point of a grid of their free coordinates (both ends, 4 intervals
+and where each is built), the cheap look where a mixed `turns_ok` sweeps each line continuously. `mech.Space(params=
+{...}, where=filter)` is a discrete product of params, and `mech.every_ok(name, space, test, expect="one", margin=,
+what="key", heavy=)` reads an analytic `test(config)` (a margin, or a bool) over every configuration, the count passing
+held to `expect` ("one", "all", "none" or a number), each failing margin past `-margin=` and each passing one past
+`clear=` (in the test's unit), naming the closest failing configuration (`space.scan(test)` reads the same margins); `heavy=` (a function of a configuration to a part) builds the configurations nearest the
+boundary at the heavy level and reads them for overlapping parts. `mech.event(name, motion, part, along=, reaches=)`
+is where along a motion a part's origin (or a port's) first reaches a place (or a frame port's plane: `reaches=
+self.housing.ramp_top`), found by bisection, and `mech.before_ok(a, b, margin=)` holds one event before another,
+beyond the bisection's error:
+
+    yield mech.grid_ok(self, [self.shoulder, self.elbow], lines=4)
+    yield mech.every_ok("only the true key opens", KEYS, opens_by, expect="one", margin=0.1 * mm, clear=0.05 * mm,
+                        what="key")
+    yield mech.before_ok(mech.event("clamp", self.turn, self.inner.clamp_edge, along=n, reaches=0 * mm),
+                         mech.event("fence", self.turn, self.inner.fence_edge, along=m, reaches=0 * mm))
 
 A split housing bored together (plan rev 2 item 10): `mech.split_bore(self.base, self.cap, start=, end=, d=, fit=)`
 bores one bar through two parts bolted together, split through its axis, so the two half-bores are one cylinder;
@@ -327,7 +349,10 @@ from aicad.kits.mech.plain_bearing import (OILS, BearingShell, EndFloat, Film, O
 from aicad.kits.mech.extension import ExtensionSpec, ExtensionSpring, SpringBetween, SpringsOk, springs_ok
 from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.slider_crank import SliderCrank, slider_crank
 from aicad.kits.mech.spin import Spin
+from aicad.kits.mech.spaces import Every, EveryHeavy, Poses, Space, every_ok, grid_ok, poses_ok
+from aicad.kits.mech.events import Before, Event, before_ok, event
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tie import MotionTie, TieError, tie
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
@@ -340,11 +365,12 @@ __all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSp
            "GearSpec", "IdlerStack", "Key", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads", "ShaftSteel",
            "key_checks",
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
-           "Rejected", "RingGear", "Sling", "Slide",
+           "Rejected", "RingGear", "Sling", "Slide", "SliderCrank", "slider_crank",
            "SpurGear", "Spin", "Stop", "Swing", "MotionTie", "TieError", "tie", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
            "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "trips_ok", "Trips",
-           "turns_ok", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
+           "turns_ok", "Every", "EveryHeavy", "Poses", "Space", "every_ok", "grid_ok", "poses_ok", "Before", "Event",
+           "before_ok", "event", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
 # the catalogue's (open core O5: was aicad.parts')
 CATALOGUE = ["BallBearing", "BallNut", "BallScrew", "BearingBlock", "Carriage", "Coupler", "DcMotor", "EndSupport",
              "FlangeNut", "Idler", "LeadScrew", "LinearBearing", "Nema", "PillowBlock", "Pulley", "Rail", "Rod",

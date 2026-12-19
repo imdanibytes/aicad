@@ -25,7 +25,10 @@ pins' points the open chair's. The pins must meet there (within `CLOSE`, else `b
 far apart); the solve then corrects any rounding.
 
 **The drive.** `drive` names a pin; its second link turns about it relative to its first by the drive angle, 0 where
-the frames are. `range` (low, high) is how far it goes; `at` where the links are built (default low). A linkage
+the frames are. Or it names a slide (#34.2: a press, a hydraulic cylinder, a lead screw's nut): its link `a`'s point
+runs along the line by the drive's length, 0 where the frames are, and the linkage's coordinate is a length (mm):
+`range`, `at`, `to()`, a catch's `at` and every pose in mm, its poses labelled `rocker at 12.5mm`. `range` (low,
+high) is how far it goes; `at` where the links are built (default low). A linkage
 must move with one degree of freedom: 3 unknowns per link but the ground, 2 equations per pin and per slide and 1
 for the drive, so 3(links - 1) = 2 (pins + slides) + 1 (else `bad-linkage`, saying how many it has); a pose where the
 loops will not close, or lock (two pins lined up: a toggle), is refused at the angle it happens. The range may run
@@ -68,8 +71,19 @@ slider-crank is 4 links, 3 pins and 1 slide:
 
 `a`'s point must lie on the line at drive 0 (within `CLOSE`). `guides`: pairs `(x, y)` (x moving with `a`, y with
 `b`) that run on each other by design (a piston's skirt and its bore), which `turns` never sweeps against each other;
-every other pair of the two links' parts is swept. A slide does not drive (`drive` names a pin), and `stands` reads
-pins only: a linkage with slides is refused there.
+every other pair of the two links' parts is swept. A slide may drive (`drive=` its name: the drive above), its
+coordinate then a length: a rocker worked by a cylinder, its barrel pinned to the frame and its rod to the rocker, is
+4 links, 3 pins and 1 slide:
+
+    lk = mech.Linkage(self.frame, slides=[mech.LinkSlide("ram", self.rod, (0, 0), self.barrel, (0, 0), along=(1, 0))],
+                      pins=[mech.LinkPin("trunnion", self.frame, (0, 0), self.barrel, (0, 0)),
+                            mech.LinkPin("eye", self.rod, (120, 0), self.rocker, (0, -60)),
+                            mech.LinkPin("pivot", self.frame, (120, 60), self.rocker, (0, 0))],
+                      drive="ram", range=(-20 * mm, 30 * mm), guess={...})
+    lk.to(15 * mm)                              # the rod 15mm out of the barrel
+    mech.tie(lk, to=self.screw_turn, ratio=2 / 360)   # a 2mm lead screw's turn drives it (mm per deg)
+
+`stands` reads pins only: a linkage with slides is refused there (#34.1).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -120,6 +134,17 @@ def _point(p, what: str, source) -> tuple:
 
 def _deg(value, what: str, source) -> float:
     return require(value, "angle", what, source).value
+
+
+def _either(value, what: str, source) -> float:
+    """An angle (deg) or a length (mm): a drive coordinate before its linkage says which (a `Catch`'s `at`)."""
+    if isinstance(value, Quantity) and value.dim in ("angle", "length"):
+        return value.value
+    raise _bad(f"{what} is an angle (30 * deg), or a length (12 * mm) on a linkage a slide drives, got "
+               f"{value_text(value)}", source)
+
+
+ENGAGE = {"deg": 3.0, "mm": 1.0}  # a catch's default `engage`, by its linkage's drive unit
 
 
 def _rot(phi: float, p: tuple) -> tuple:
@@ -208,17 +233,19 @@ class LinkSlide:
 
 
 class Catch:
-    """`Catch(name, a, pa, b, *, at, normal=None, parts=(), gap=0.5mm, engage=3deg)`: what holds the linkage at drive
-    `at` (an end of its range, or a detent between): link `a`'s point `pa` (u, v in its own frame) meets link `b`
+    """`Catch(name, a, pa, b, *, at, normal=None, parts=(), gap=0.5mm, engage=None)`: what holds the linkage at drive
+    `at` (an end of its range, or a detent between; with `engage`, in the drive's unit: an angle, or a length for a
+    linkage a slide drives): link `a`'s point `pa` (u, v in its own frame) meets link `b`
     there. With `normal` (a direction in `a`'s own frame, the way `a` pushes `b`) it is a stop, which holds one way
     only: the range must lie on the side it opens toward. Without, a latch (a snap clip, a detent, a hand-set catch),
     which holds both ways by its shape; its detent force is not modelled. `parts` are the pairs `(x, y)` that make it
     (x moving with `a`, y with `b`: a pad and the leg it bears on, a clip and the tube it grips): `mech.catches_ok` checks
     each pair seats at `at` (closer than `gap`, not touching) and sweeps them clear over the rest of the range but
-    within `engage` of `at` (where a stop closes, or a snap's jaws ride over what they grip); `turns` leaves them to
+    within `engage` of `at` (default 3deg, or 1mm on a slide's drive: where a stop closes, or a snap's jaws ride over
+    what they grip); `turns` leaves them to
     it."""
 
-    def __init__(self, name, a, pa, b, *, at, normal=None, parts=(), gap=0.5 * mm, engage=3 * deg):
+    def __init__(self, name, a, pa, b, *, at, normal=None, parts=(), gap=0.5 * mm, engage=None):
         source = caller_source()
         if not isinstance(name, str) or not name:
             raise _bad(f"Catch name is a name (\"open stop\"), got {value_text(name)}", source)
@@ -230,7 +257,9 @@ class Catch:
             raise _bad(f"Catch {name} holds {short_name(a)} on itself: a catch is between two links", source)
         self.name, self.a, self.b, self.source = name, a, b, source
         self.pa = _point(pa, f"Catch {name} pa", source)
-        self.at = _deg(at, f"Catch {name} at", source)
+        # at and engage in the linkage's drive's unit (deg, or mm for a slide's drive): read by the linkage it holds
+        self.at_value, self.engage_value = at, engage
+        self.at = _either(at, f"Catch {name} at", source)
         self.normal = None
         if normal is not None:
             n = _point(normal, f"Catch {name} normal", source)
@@ -249,8 +278,8 @@ class Catch:
                        f"clear", source)
         self.parts = tuple(pairs)
         self.gap = _mm(gap, f"Catch {name} gap", source)
-        self.engage = _deg(engage, f"Catch {name} engage", source)
-        if self.gap <= 0 or self.engage < 0:
+        self.engage = None if engage is None else _either(engage, f"Catch {name} engage", source)
+        if self.gap <= 0 or (self.engage is not None and self.engage < 0):
             raise _bad(f"Catch {name}: gap is positive and engage zero or more, got {value_text(gap)}, "
                        f"{value_text(engage)}", source)
 
@@ -259,7 +288,20 @@ class Catch:
         return "latch" if self.normal is None else "stop"
 
     def __repr__(self) -> str:
-        return f"Catch({self.name}: {self.kind} at {self.at:g}deg)"
+        return f"Catch({self.name}: {self.kind} at {self.at:g}{self.unit})"
+
+    @property
+    def unit(self) -> str:
+        return "mm" if self.at_value.dim == "length" else "deg"
+
+    def resolve(self, lk) -> None:
+        """Read `at` and `engage` in `lk`'s drive's unit (an angle for a pin's turn, a length for a slide's), `engage`
+        defaulting to `ENGAGE` of it: refused where they are the other dimension."""
+        for what, value in (("at", self.at_value), ("engage", self.engage_value)):
+            if value is not None and isinstance(value, Quantity) and value.dim != lk.dim:
+                lk.coordinate(value, f"Catch {self.name} {what}", self.source)  # refused: the drive's unit named
+        if self.engage is None:
+            self.engage = ENGAGE[lk.unit]
 
 
 class Linkage(Exported):
@@ -270,8 +312,6 @@ class Linkage(Exported):
     everywhere but at that pose (where they touch at the range's end, and just before); `catches` the `Catch`es that
     hold it at an end (a stop, a latch), whose parts `mech.catches_ok` checks; `slides` its `LinkSlide`s (a piston in
     its bore). `name` labels its poses ("fold at 40deg")."""
-
-    tie_unit = "deg"  # W2: what its coordinate is in, for `mech.tie`
 
     port_name = "linkage"
     nests = True
@@ -307,25 +347,27 @@ class Linkage(Exported):
             had = f"{len(pins)} pin{'s' * (len(pins) != 1)}" + (
                 f" and {len(slides)} slide{'s' * (len(slides) != 1)}" if slides else "")
             raise _bad(f"Linkage: {n} links, {had} move with {3 * (n - 1) - 2 * p} degrees of freedom; a "
-                       f"linkage driven by one turn has 3(links - 1) = 2 (pins + slides) + 1 (a four-bar: 4 links, 4 "
+                       f"linkage with one drive has 3(links - 1) = 2 (pins + slides) + 1 (a four-bar: 4 links, 4 "
                        f"pins; a slider-crank: 4 links, 3 pins and 1 slide)", source)
-        self.drive = next((q for q in pins if q.name == drive), None) if isinstance(drive, str) else (
-            drive if isinstance(drive, LinkPin) and drive in pins else None)
-        if self.drive is None and any(s is drive or s.name == drive for s in slides):
-            raise _bad(f"Linkage drive {value_text(drive if isinstance(drive, str) else drive.name)} is a slide: a "
-                       f"linkage is driven by a pin's turn (a slider-crank by its crank: drive the crank's pin on the "
-                       f"ground)", source)
+        self.drive = next((q for q in (*pins, *slides) if q is drive or (isinstance(drive, str) and q.name == drive)),
+                          None)
         if self.drive is None:
-            raise _bad(f"Linkage drive names one of its pins ({', '.join(names)}), got {value_text(drive)}", source)
+            raise _bad(f"Linkage drive names one of its pins or slides ({', '.join(joints)}), got {value_text(drive)}",
+                       source)
+        # #34.2: a pin's turn drives in deg, a slide's displacement along its line in mm
+        self.unit, self.dim = ("mm", "length") if isinstance(self.drive, LinkSlide) else ("deg", "angle")
+        self.tie_unit = self.unit  # W2: what its coordinate is in, for `mech.tie`
         if not isinstance(range, (tuple, list)) or len(range) != 2:
-            raise _bad(f"Linkage range is (low, high), two angles, got {value_text(range)}", source)
-        self.lo, self.hi = (_deg(r, "Linkage range", source) for r in range)
+            raise _bad(f"Linkage range is (low, high), two {self.dim}s (its drive {self.drive.name}'s), got "
+                       f"{value_text(range)}", source)
+        self.lo, self.hi = (self.coordinate(r, "Linkage range", source) for r in range)
         if not self.lo < self.hi:
             raise _bad(f"Linkage range is (low, high) with low < high, got {value_text(range)}", source)
-        self.at = self.lo if at is None else _deg(at, "Linkage at", source)
+        self.at = self.lo if at is None else self.coordinate(at, "Linkage at", source)
         self.at_value = at  # a parameter's own value, so a pose is named as its -o override
         if not self.lo - 1e-9 <= self.at <= self.hi + 1e-9:
-            raise _bad(f"Linkage at {self.at:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
+            raise _bad(f"Linkage at {self.text(self.at)} lies outside its range {self.text(self.lo)} to "
+                       f"{self.text(self.hi)}", source)
         axes = axis_frame(normal, source)
         self.normal_value = normal
         self.u, self.v, self.n = axes
@@ -361,9 +403,10 @@ class Linkage(Exported):
             for link in (c.a, c.b):
                 if not any(link is k for k in links):
                     raise _bad(f"Catch {c.name}: {short_name(link)} is no link of this linkage", c.source)
+            c.resolve(self)
             if not self.lo - 1e-9 <= c.at <= self.hi + 1e-9:
-                raise _bad(f"Catch {c.name} at {c.at:g}deg lies outside the range {self.lo:g} to {self.hi:g}deg",
-                           c.source)
+                raise _bad(f"Catch {c.name} at {self.text(c.at)} lies outside the range {self.text(self.lo)} to "
+                           f"{self.text(self.hi)}", c.source)
         if len({c.name for c in self.catches}) != len(self.catches):
             raise _bad("Linkage: two catches share a name", source)
         for c in self.catches:
@@ -382,12 +425,39 @@ class Linkage(Exported):
         zero = self._close_at_zero(source)
         self._cache[0.0] = zero
         if not self.lo - 1e-9 <= 0.0 <= self.hi + 1e-9:
-            raise _bad(f"Linkage range {self.lo:g} to {self.hi:g}deg leaves out 0, where its links stand in their "
-                       f"own frames: a range runs through 0", source)
+            raise _bad(f"Linkage range {self.text(self.lo)} to {self.text(self.hi)} leaves out 0, where its links "
+                       f"stand in their own frames: a range runs through 0", source)
         self.solve(self.at)  # refused now, at the line, if the build pose does not close
 
     def __repr__(self) -> str:
-        return f"Linkage({self.name}: {len(self.links)} links, {self.lo:g} to {self.hi:g}deg)"
+        return f"Linkage({self.name}: {len(self.links)} links, {self.text(self.lo)} to {self.text(self.hi)})"
+
+    def coordinate(self, value, what: str, source) -> float:
+        """A drive value in its unit: an angle (deg) for a pin's turn, a length (mm) for a slide's displacement."""
+        if isinstance(value, Quantity) and value.dim in ("angle", "length") and value.dim != self.dim:
+            how = (f"slide {self.drive.name}'s displacement along its line" if self.unit == "mm" else
+                   f"pin {self.drive.name}'s turn")
+            raise _bad(f"{what} is {value_text(value)}, but {self.name} is driven by {how}: give it as "
+                       f"{'a length (12 * mm)' if self.unit == 'mm' else 'an angle (30 * deg)'}", source)
+        return require(value, self.dim, what, source).value
+
+    def text(self, x: float) -> str:
+        """A drive value with its unit: `40deg`, `12.5mm`."""
+        return f"{x:g}{self.unit}"
+
+    @property
+    def step(self) -> float:
+        """The most one continuation step moves the drive: `STEP` deg, or a slide's displacement turning a link of
+        the linkage's size about as far."""
+        return STEP if self.unit == "deg" else math.radians(STEP) * self._size
+
+    def _reading(self, poses) -> float:
+        """The drive's own reading at `poses`: its pin's turn of b on a (rad), or its slide's travel along its line
+        (mm)."""
+        if isinstance(self.drive, LinkSlide):
+            rel, d, _ = _slide_frame(poses, self.drive)
+            return rel[0] * d[0] + rel[1] * d[1]
+        return poses[id(self.drive.b)][2] - poses[id(self.drive.a)][2]
 
     @staticmethod
     def synthesise(**kw):
@@ -427,9 +497,12 @@ class Linkage(Exported):
             rel, d, turn = _slide_frame(poses, slide)
             # a's point on the line (its offset square to it), and a's turn on b kept (in mm, as the drive's)
             out += [rel[0] * -d[1] + rel[1] * d[0], (turn - kept) * self._size]
-        af, bf = poses[id(self.drive.a)][2], poses[id(self.drive.b)][2]
-        # the drive's turn in mm at the pin's own scale, so its row weighs as the closure rows do
-        out.append((bf - af - offset - math.radians(theta)) * self._size)
+        # the drive: its slide's travel (mm), or its pin's turn in mm at the linkage's own scale (so its row weighs as
+        # the closure rows do), less where it reads at 0
+        if self.unit == "mm":
+            out.append(self._reading(poses) - offset - theta)
+        else:
+            out.append((self._reading(poses) - offset - math.radians(theta)) * self._size)
         return out
 
     def _jacobian(self, q, theta, offset) -> list:
@@ -445,7 +518,7 @@ class Linkage(Exported):
         return rows
 
     def _newton(self, q, theta, offset):
-        """`(q, ok, conditioning)`: Newton's method from `q` at `theta` (deg), each link's turn scaled by the
+        """`(q, ok, conditioning)`: Newton's method from `q` at drive `theta` (deg or mm), each link's turn scaled by the
         linkage's size so the Jacobian's columns weigh alike (its conditioning then reads a toggle, not units)."""
         q = list(q)
         cond = 1.0
@@ -484,7 +557,7 @@ class Linkage(Exported):
                            f"each link's frame there (guess=), or the slide's points in each link's own frame", source)
             kept.append(turn)
         self._kept = tuple(kept)
-        self._offset = poses[id(self.drive.b)][2] - poses[id(self.drive.a)][2]
+        self._offset = self._reading(poses)
         q, ok, cond = self._newton(q0, 0.0, self._offset)
         if not ok or cond < SINGULAR:
             raise _bad("Linkage: its pins lock it where the links stand in their own frames (a toggle: two pins in "
@@ -492,24 +565,24 @@ class Linkage(Exported):
         return q
 
     def solve(self, angle) -> dict:
-        """`{id(link): (u, v, turn rad)}` at drive `angle` (deg, or an angle): followed from 0 in steps of at most
-        `STEP`, so the links keep to the branch they are built on. Refuses an angle outside the range, or one the
-        loops do not reach."""
-        theta = _deg(angle, "Linkage angle", self.source) if isinstance(angle, Quantity) else float(angle)
+        """`{id(link): (u, v, turn rad)}` at drive `angle` (deg or mm, its unit, or a Quantity): followed from 0 in
+        steps of at most `step`, so the links keep to the branch they are built on. Refuses a value outside the
+        range, or one the loops do not reach."""
+        theta = self.coordinate(angle, "Linkage drive", self.source) if isinstance(angle, Quantity) else float(angle)
         if not self.lo - 1e-9 <= theta <= self.hi + 1e-9:
-            raise _bad(f"Linkage {self.name} at {theta:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg",
-                       caller_source())
+            raise _bad(f"Linkage {self.name} at {self.text(theta)} lies outside its range {self.text(self.lo)} to "
+                       f"{self.text(self.hi)}", caller_source())
         return self.closes(theta)
 
     def closes(self, theta: float) -> dict:
-        """`solve` at drive `theta` (deg) whatever its range: `mech.tie` reads the range it would give the linkage
+        """`solve` at drive `theta` (its unit) whatever its range: `mech.tie` reads the range it would give the linkage
         before giving it. Refuses an angle the loops do not reach from 0."""
         key = round(theta, 9) + 0.0
         if key not in self._cache:
             grid = sorted(self._cache)
             near = min(grid, key=lambda g: abs(g - key))
             q = self._cache[near]
-            n = max(1, math.ceil(abs(key - near) / STEP))
+            n = max(1, math.ceil(abs(key - near) / self.step))
             for i in range(1, n + 1):
                 t = near + (key - near) * i / n
                 q = self._follow(q, t, near + (key - near) * (i - 1) / n)
@@ -525,11 +598,11 @@ class Linkage(Exported):
             mid = (theta + was) / 2
             return self._follow(self._follow(q, mid, was, depth + 1), theta, mid, depth + 1)
         what = "lock (a toggle: two pins in line with a third)" if ok else "do not close (a link too short to reach)"
-        raise _bad(f"Linkage {self.name}: its loops {what} at {theta:.3g}deg; end the range before it "
+        raise _bad(f"Linkage {self.name}: its loops {what} at {theta:.3g}{self.unit}; end the range before it "
                    f"(range=), or change the links", self.source)
 
     def pose(self, link, angle=None) -> tuple:
-        """`(u, v, turn deg)` of `link`'s frame in the plane at drive `angle` (default `at`)."""
+        """`(u, v, turn deg)` of `link`'s frame in the plane at drive `angle` (its unit; default `at`)."""
         poses = self.solve(self.at if angle is None else angle)
         u, v, f = poses[id(link)]
         return (u, v, math.degrees(f))
@@ -572,9 +645,14 @@ class Linkage(Exported):
 
     @cached_property
     def _cache(self) -> dict:
-        """`{drive deg: solved state}`, filled as poses are solved (0 at construction). Derived state, so a
+        """`{drive value (deg or mm): solved state}`, filled as poses are solved (0 at construction). Derived state, so a
         `cached_property`: a check's key leaves it out, and solving a pose never changes the key (a check worker that
         measured one line of a mixed sweep keyed the next one differently, and quit)."""
+        return {}
+
+    @cached_property
+    def _rates(self) -> dict:
+        """`{samples: rates}` (`rates`), read once: derived state, as `_cache`."""
         return {}
 
     @cached_property
@@ -717,7 +795,7 @@ class Linkage(Exported):
 
     @property
     def span(self) -> Quantity:
-        return Quantity(self.hi - self.lo, "angle")
+        return Quantity(self.hi - self.lo, self.dim)
 
     @cached_property
     def _placed(self) -> bool:
@@ -756,7 +834,7 @@ class Linkage(Exported):
                              source=self.source)
 
     def planar(self, link, angle) -> Planar:
-        """`link`'s motion from where it is built (`at`) to drive `angle` (deg): a turn about the plane's origin's
+        """`link`'s motion from where it is built (`at`) to drive `angle` (deg or mm): a turn about the plane's origin's
         axis, then a shift, in the assembly's axes."""
         if not still_making(self.frame):
             self._placed  # read once: the nested links checked
@@ -769,10 +847,10 @@ class Linkage(Exported):
         return Planar(round(math.degrees(turn), 12) + 0.0, shift, self.origin, self.n, frame=self.frame)
 
     def label(self, angle: float) -> str:
-        return f"{self.name} at {angle:g}deg"
+        return f"{self.name} at {self.text(angle)}"
 
     def moves(self, angle: float) -> tuple:
-        """`((part, Planar), ...)` of every moving part at drive `angle` (deg)."""
+        """`((part, Planar), ...)` of every moving part at drive `angle` (deg or mm)."""
         out = []
         for link in self._moving():
             motion = self.planar(link, angle)
@@ -783,9 +861,10 @@ class Linkage(Exported):
         """The links at drive `angle`, for `reach(..., at=)` and a picture of the pose; every motion tied to it moved
         there too (`family_to`)."""
         source = caller_source()
-        a = _deg(angle, "Linkage.to angle", source)
+        a = self.coordinate(angle, "Linkage.to", source)
         if not self.lo - 1e-9 <= a <= self.hi + 1e-9:
-            raise _bad(f"Linkage.to {a:g}deg lies outside its range {self.lo:g} to {self.hi:g}deg", source)
+            raise _bad(f"Linkage.to {self.text(a)} lies outside its range {self.text(self.lo)} to "
+                       f"{self.text(self.hi)}", source)
         own = Moved(self.label(a), self.moves(a), (self,))
         return family_to(self, a, own, lambda m: _bad(f"Linkage.to: {m}", source))  # W2: with its ties
 
@@ -798,29 +877,97 @@ class Linkage(Exported):
         read(self)  # W2: a tie made after this is refused (`mech.tie`)
         return LinkageKind(self)
 
+    def _velocity(self, theta: float) -> tuple:
+        """`({id(link): (du, dv, dturn)}, conditioning)`: each moving link's frame's exact rate per unit of the drive
+        (its unit) at `theta`, from the closure's Jacobian (`dq/dθ = -J_q⁻¹ ∂r/∂θ`: only the drive's row reads θ, at
+        -1 per mm, or -size per rad), and the Jacobian's conditioning there (a toggle as it nears 0)."""
+        self.closes(theta)
+        q = self._cache[round(theta, 9) + 0.0]
+        scale = [self._size if j % 3 == 2 else 1.0 for j in range(len(q))]
+        jac = [[x / sc for x, sc in zip(row, scale)] for row in self._jacobian(q, theta, self._offset)]
+        rhs = [0.0] * (len(jac) - 1) + [1.0 if self.unit == "mm" else math.radians(1.0) * self._size]
+        dq, cond = _solve(jac, rhs)
+        if dq is None:
+            return None, 0.0
+        dq = [d / sc for d, sc in zip(dq, scale)]
+        return {id(k): tuple(dq[3 * n:3 * n + 3]) for n, k in enumerate(self._moving())}, cond
+
     def rates(self, samples: int = 64) -> dict:
         """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin
-        point moves (mm), per unit of the range's fraction (t from 0 at low to 1 at high), read from the solve at
-        `samples` steps, with a margin; a sweep's bound between samples (`kernel.measure`)."""
+        point moves (mm), per unit of the range's fraction (t from 0 at low to 1 at high), with a margin; a sweep's
+        bound between samples (`kernel.measure`).
+
+        Read at `samples` steps of the range from the solve's chords and from the exact rates at each step
+        (`_velocity`): an interval whose ends' rates differ from each other or from its chord by more than
+        `RATE_MARGIN` (a dead centre's rate growing fast near it) is halved until they agree (or `RATE_DEPTH` times),
+        so a rate climbing toward a range end is read at the end, not from the chord before it; each interval is then
+        bounded by its chord times `RATE_MARGIN` (between samples a link may turn faster than its chord says), and by
+        its ends' exact rates where they are faster still (an interval that never agreed). Refused: a range that reaches within `TOGGLE_NEAR` of a toggle
+        (the Jacobian's conditioning under it), where the rate runs away and no bound holds."""
+        if samples in self._rates:
+            return self._rates[samples]
         span = self.hi - self.lo
-        ts = [self.lo + span * k / samples for k in range(samples + 1)]
-        poses = [self.solve(t) for t in ts]
+        moving = self._moving()
+        memo: dict = {}
+
+        def at(t):
+            if t not in memo:
+                v, cond = self._velocity(self.lo + span * t)
+                if v is None or cond < TOGGLE_NEAR:
+                    raise _bad(f"Linkage {self.name}: its range reaches {self.text(self.lo + span * t)}, too near a "
+                               f"toggle (two pins nearly in line with a third: conditioning {cond:.2g}, under "
+                               f"{TOGGLE_NEAR:g}), where its links' rates run away and no sweep can bound them; end "
+                               f"the range further from it (range=)", self.source)
+                poses = self.closes(self.lo + span * t)
+                memo[t] = {id(k): (poses[id(k)], v[id(k)]) for k in moving}
+            return memo[t]
+
+        def rate(a, b, dt, key, which) -> tuple:  # one link's turn (which 0) or shift (1) per unit t: (chord, ends)
+            (pa, va), (pb, vb) = a[key], b[key]
+            if which == 0:
+                return abs(pb[2] - pa[2]) / dt, (abs(va[2]) * span, abs(vb[2]) * span)
+            return (math.hypot(pb[0] - pa[0], pb[1] - pa[1]) / dt,
+                    (math.hypot(va[0], va[1]) * span, math.hypot(vb[0], vb[1]) * span))
+
+        whole = [(n / samples, (n + 1) / samples) for n in range(samples)]
+        keys = [id(k) for k in moving]
+        # rates under a thousandth of the linkage's fastest are read as agreeing (a still frame's 1e-13 noise, a
+        # rocker's turn through 0, never split down to nothing)
+        floor = [RATE_FLOOR * max((max(c, *e) for key in keys for a, b in whole
+                                   for c, e in (rate(at(a), at(b), b - a, key, which),)), default=0.0)
+                 for which in (0, 1)]
+        best = {key: [0.0, 0.0] for key in keys}
+        for key in keys:  # each link's turn and shift split on their own: one's dead centre never re-reads another
+            for which in (0, 1):
+                stack = [(a, b, 0) for a, b in whole]
+                while stack:
+                    a, b, depth = stack.pop()
+                    chord, ends = rate(at(a), at(b), b - a, key, which)
+                    got = (chord, *ends)
+                    if depth < RATE_DEPTH and max(got) > RATE_MARGIN * min(got) + floor[which]:
+                        mid = (a + b) / 2
+                        stack += [(a, mid, depth + 1), (mid, b, depth + 1)]
+                        continue
+                    # agreeing, its ends are under the chord's margin (an end over it by less than the floor is the
+                    # Jacobian's noise); one that never agreed is bounded by its ends' exact rates as well
+                    fast = max(ends) if max(ends) > chord * RATE_MARGIN + floor[which] else 0.0
+                    best[key][which] = max(best[key][which], chord * RATE_MARGIN, fast)
         built = self.solve(self.at)
         out = {}
-        for link in self._moving():
-            w = s = 0.0
-            for a, b in zip(poses, poses[1:]):
-                pa, pb = a[id(link)], b[id(link)]
-                w = max(w, abs(pb[2] - pa[2]) * samples)
-                s = max(s, math.hypot(pb[0] - pa[0], pb[1] - pa[1]) * samples)
+        for link in moving:
+            w, s = best[id(link)]
             # a point p of the link moves as O + R(dturn)(p_b - O) + d, d = T - R(dturn)·T_b (`planar`): its speed
             # is at most w·|p_b - O| + |T'| + w·|T_b|; the kernel adds w times the point's reach from the axis
             tb = math.hypot(built[id(link)][0], built[id(link)][1])
-            out[id(link)] = (w * RATE_MARGIN, (s + w * tb) * RATE_MARGIN)
+            out[id(link)] = (w, s + w * tb)
+        self._rates[samples] = out
         return out
 
 
 RATE_MARGIN = 1.25  # a sampled rate's margin: between samples a link may turn faster than the chord says
+RATE_DEPTH = 12  # halvings of one of `rates`' intervals at most (1/64 of the range down to 1/262144)
+RATE_FLOOR = 1e-3  # `rates`: a rate under this fraction of the linkage's fastest agrees with any other
+TOGGLE_NEAR = 1e-3  # the closure Jacobian's conditioning under which `rates` refuses a range: a toggle too near
 
 
 def _solve(a: list, b: list):

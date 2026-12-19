@@ -30,8 +30,10 @@ What a picture shows:
   triad (`N  <path>  triad: u red, v green, n blue`, its marker beside the
   origin), then every other labelled face as `\u2013 <tag> (not visible
   in this view)`.
-- `section`: `{"plane": "xy"|"yz"|"xz", "offset": mm}` cuts every body with
-  a half-space before tessellating. Each view removes the half on its
+- `section`: `{"plane": "xy"|"yz"|"xz", "offset": mm}` cuts every body
+  that crosses the plane with a half-space before tessellating (one wholly
+  on the kept side is drawn whole, one wholly on the removed side not at
+  all). Each view removes the half on its
   camera's side of the plane, so every view looks at the cut face (`front`
   of an `xz` section shows the back half's cut, `back` the front half's); a
   view along the plane (`top` of an `xz` section) removes the side toward
@@ -40,6 +42,12 @@ What a picture shows:
   body is `bad-render-args` naming the bodies' extent along its normal.
   Cut faces are a flat hatch colour with diagonal lines (M2d Task 8:
   friction 45, 46).
+- `ghost` (W2, #51): part paths, full or relative to the root; those parts
+  and everything below them are drawn translucent, their nearest surface
+  laid over what is behind it (`GHOST_ALPHA`), their outlines and edges
+  faint, so the parts a housing hides show through it. A path that names
+  no part, or none with a body drawn, is `bad-render-args`; not with
+  `print_pose`.
 - `print_pose` (L1, `render --print`): `part`'s own body alone, in its
   print pose, as `export --each` writes it (`export.print_trsf`: its
   print direction up, its lowest point on z = 0, its footprint centred).
@@ -95,7 +103,8 @@ carries no timestamp. The build's own shapes are never meshed: a copy is,
 so no triangulation is left on them to change later bounding boxes. Each
 distinct body (a pattern's instances are one: the same `TShape`, or the
 same cache key) is meshed once, in its own frame, and the mesh placed per
-instance (M6c); a section cuts and meshes each body where it stands. A
+instance (M6c); a section cuts and meshes each body that crosses its
+plane where it stands. A
 body is meshed in its own frame even when it is not shared, since OCCT
 triangulates a placed shape differently (OCCT-080), so sharing never
 changes a byte (`SHARE_MESHES = False` meshes every body)."""
@@ -119,7 +128,7 @@ from aicad.timing import timed
 from aicad.kernel.common import np_unit as _unit
 from .render_scene import (
     BAD_ARGS_CODE, HIGHLIGHT, _Scene, _find, _highlight, _locations, _nearest_faces, _print_bodies, _scene,
-    _section_args, _union_bounds,
+    _section_args, _union_bounds, ghost_bodies,
 )
 
 # --- look ---------------------------------------------------------------------------------------
@@ -456,7 +465,9 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     else:
         normals = np.zeros((0, 3))
         facing = np.zeros(0, dtype=bool)
-    front = np.nonzero(facing)[0]
+    see_through = (np.array([f.ghost for f in scene.faces], dtype=bool)[scene.tri_face] if len(tris)
+                   else np.zeros(0, dtype=bool))
+    front = np.nonzero(facing & ~see_through)[0]
     zbuf, tbuf = _rasterise(hx, hy, sz, tris[front], hw, hh)
     covered = tbuf >= 0
     tri = np.where(covered, front[np.maximum(tbuf, 0)] if len(front) else 0, -1)
@@ -552,6 +563,10 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         at = np.unique(rows[visible] * hw + cols[visible])
         image[at] = image[at] * (1 - mix) + np.array(EDGE, dtype=float) * mix
 
+    if see_through.any():
+        _ghost_layer(scene, image, zbuf, np.nonzero(facing & see_through)[0], normals, light,
+                     (hx, hy, sz), (hw, hh), (ox, cx, cy, scale, h, right, up, d))
+
     image = image.reshape(h, k, w, k, 3).mean(axis=(1, 3))
     picture = Image.fromarray(np.clip(np.rint(image), 0, 255).astype(np.uint8), "RGB")
     draw = ImageDraw.Draw(picture)
@@ -598,6 +613,63 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     out = BytesIO()
     picture.save(out, format="PNG")  # PIL writes no timestamp
     return RenderedView(name, out.getvalue(), w, h, camera, markers, legend, ids if debug else None)
+
+
+GHOST_ALPHA = 0.28  # `--ghost`: a ghosted body's nearest surface laid over what is behind it at this share...
+GHOST_EDGE = 0.45  # ...and its outline and edges at this share of EDGE
+
+
+def _ghost_layer(scene: _Scene, image: np.ndarray, zbuf: np.ndarray, front: np.ndarray, normals: np.ndarray, light,
+                 projected: tuple, samples: tuple, camera: tuple) -> None:
+    """`render --ghost`: the ghosted bodies' triangles `front` (facing the camera) drawn translucent over `image` (the
+    supersampled picture of everything else, `zbuf` its depths): each sample where a ghosted surface is nearer than
+    what is drawn there takes `GHOST_ALPHA` of that surface's shade, and the ghosted bodies' outlines and their visible
+    edges are drawn at `GHOST_EDGE`. Only a ghost's nearest surface is drawn, so a housing reads as glass: what it
+    hides shows through its near wall."""
+    hx, hy, sz = projected
+    hw, hh = samples
+    ox, cx, cy, scale, h, right, up, d = camera
+    k = SUPERSAMPLE
+    tris = scene.triangles
+    gz, gt = _rasterise(hx, hy, sz, tris[front], hw, hh)
+    over = (gt >= 0) & (gz < zbuf)
+    if not over.any():
+        return
+    t = front[gt[over]]
+    face = scene.tri_face[t]
+    colours = np.array([f.colour for f in scene.faces], dtype=float)[face]
+    flat = np.array([f.flat for f in scene.faces])[face]
+    shade = AMBIENT + (1 - AMBIENT) * np.clip(normals[t] @ light, 0.0, 1.0)
+    shaded = colours * np.where(flat, 1.0, shade)[:, None]
+    image[over] = image[over] * (1 - GHOST_ALPHA) + shaded * GHOST_ALPHA
+    body = np.full(hh * hw, -1)
+    body[over] = np.array([f.body for f in scene.faces])[face]
+    body2, shown = body.reshape(hh, hw), over.reshape(hh, hw)
+    outline = np.zeros((hh, hw), dtype=bool)
+    for a, b in (((slice(None, -1), slice(None)), (slice(1, None), slice(None))),
+                 ((slice(None), slice(None, -1)), (slice(None), slice(1, None)))):
+        cross = body2[a] != body2[b]
+        outline[a] |= shown[a] & cross
+        outline[b] |= shown[b] & cross
+    at = outline.ravel()
+    image[at] = image[at] * (1 - GHOST_EDGE) + np.array(EDGE, dtype=float) * GHOST_EDGE
+    seg = scene.ghost_segments
+    if seg is None or not len(seg):
+        return
+    near = _neighbour_max(np.where(over, gz, -np.inf).reshape(hh, hw))  # a ghost's edge on its nearest surface
+    s0, s1 = seg[:, 0], seg[:, 1]
+    p0 = np.stack([(ox + (s0 @ right - cx) * scale) * k, (h / 2 - (s0 @ up - cy) * scale) * k, s0 @ d], axis=1)
+    p1 = np.stack([(ox + (s1 @ right - cx) * scale) * k, (h / 2 - (s1 @ up - cy) * scale) * k, s1 @ d], axis=1)
+    steps = np.ceil(np.linalg.norm(p1[:, :2] - p0[:, :2], axis=1) * 1.5).astype(np.int64) + 1
+    owner, n = _expand(steps)
+    f = (n / np.maximum(steps[owner] - 1, 1))[:, None]
+    pts = p0[owner] * (1 - f) + p1[owner] * f
+    cols, rows = np.floor(pts[:, 0]).astype(np.int64), np.floor(pts[:, 1]).astype(np.int64)
+    inside = (cols >= 0) & (cols < hw) & (rows >= 0) & (rows < hh)
+    cols, rows, depth = cols[inside], rows[inside], pts[inside, 2]
+    visible = depth <= near[rows, cols] + 1.5 / scale + 1e-6
+    at = np.unique(rows[visible] * hw + cols[visible])
+    image[at] = image[at] * (1 - GHOST_EDGE) + np.array(EDGE, dtype=float) * GHOST_EDGE
 
 
 FADED = (214, 214, 210)  # `--field`: a part or face with no value is drawn this light grey...
@@ -971,7 +1043,7 @@ def _relative(units: list, root: str) -> list:
 
 def check_args(*, part=None, views=("iso", "front", "top"), size=(800, 600), highlight=None, labels=False,
                section=None, print_pose=False, explode=None, explode_depth=None, show_flexible=False,
-               steps=False, field=None) -> tuple[list, int, int]:
+               steps=False, field=None, ghost=None) -> tuple[list, int, int]:
     """`(view names, width, height)`: `render`'s arguments checked as far as they can be without the build, each
     refusal `bad-render-args` (X1: the render action calls it before it runs the build orders (heavy), so a refused
     request never waits for them)."""
@@ -1001,6 +1073,8 @@ def check_args(*, part=None, views=("iso", "front", "top"), size=(800, 600), hig
         raise AicadError("steps numbers the parts of an exploded view: give explode too", code=BAD_ARGS_CODE)
     if steps and labels:
         raise AicadError("steps and labels don't combine: number the build steps or the faces", code=BAD_ARGS_CODE)
+    if ghost is not None and print_pose:
+        raise AicadError("ghost and print_pose don't combine: the print pose is one part alone", code=BAD_ARGS_CODE)
     if explode is not None and print_pose:
         raise AicadError("explode and print_pose don't combine: the print pose is one part alone", code=BAD_ARGS_CODE)
     if field is not None:
@@ -1047,6 +1121,7 @@ def render(
     step_numbers=None,
     step_ids=None,
     field=None,
+    ghost=None,
 ) -> list[RenderedView]:
     """PNG pictures of a build: one `RenderedView` per name in `views`.
 
@@ -1067,7 +1142,9 @@ def render(
     `step_ids` (the fab pack's: `exploded.step_units`' `numbers` and `ids`)
     number the steps and head them with their BOM ids. `field` (`kernel.fields.NAMES`: `stress`, `deflection`)
     colours the parts that have it by its value, with a colour bar on the right (its range, peak and what it reads
-    are the view's `legend`), every other part faded."""
+    are the view's `legend`), every other part faded. `ghost` (part paths, full or relative to the root; W2 #51)
+    draws those parts and everything below them translucent (`_ghost_layer`), so what a housing hides shows through
+    it."""
     built = result if isinstance(result, Built) else getattr(result, "built", None)
     if built is None:
         raise AicadError("nothing to render: the build failed before any geometry was made", code="needs-body")
@@ -1079,7 +1156,7 @@ def render(
                              code="bad-target")
     names, w, h = check_args(part=part, views=views, size=size, highlight=highlight, labels=labels,
                              section=section, print_pose=print_pose, explode=explode, explode_depth=explode_depth,
-                             show_flexible=show_flexible, steps=steps, field=field)
+                             show_flexible=show_flexible, steps=steps, field=field, ghost=ghost)
 
     bodies = _print_bodies(result, built) if print_pose else _bodies(built)
     not_exploded: tuple = ()
@@ -1107,6 +1184,7 @@ def render(
     if not bodies:
         raise AicadError(f"{built.part.path}: nothing to render: no part in it has a body", code="needs-body")
     maps = _face_maps(bodies)
+    see_through = set() if ghost is None else ghost_bodies(root, bodies, ghost)
     highlighted: set = set()
     markers: list = []
     frames: list = []
@@ -1143,7 +1221,8 @@ def render(
     for name in names:
         side = None if cut is None else _removed_plus(cut[0], name, cut[2])
         if side not in scenes:
-            scene = _scene(bodies, highlighted, None if cut is None else (cut[0], cut[1], side), labels)
+            scene = _scene(bodies, highlighted, None if cut is None else (cut[0], cut[1], side), labels,
+                           ghost=see_through)
             scene.markers = markers
             scene.frames = frames
             scene.labels = labels

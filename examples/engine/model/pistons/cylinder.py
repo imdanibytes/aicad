@@ -4,23 +4,23 @@ engine's `cycle` linkage, nested here: this build places them where the cycle's 
 (the engine's checks the two agree: `linkage-pose`), in the cylinder's plane (its own y and z the engine's), turned
 onto the engine's x.
 
-The pose is the in-line slider-crank's closed form (the crank about +x, its pin `throw` from +z at crank 0): the big
-end on the crank pin at (-R sin a, R cos a), a = crank + throw; the rod from it to the piston, turned asin(u / L) from
-+z; the piston on the bore's line (y 0) at the pin's height plus sqrt(L² - u²), unturned."""
-import math
+The pose is the kit's in-line slider-crank (`mech.slider_crank`, the one copy of its closed form; the crank about +x,
+its pin `throw` from +z at crank 0, the bore along the plane's v: the engine's z): the big end on the crank pin, the
+rod turned from +z toward the piston, the piston on the bore's line (y 0), unturned.
 
+Why here and not by the cycle: the engine makes its `cycle` linkage in its own build(), after this sub-assembly is
+recorded, and a recorded sub-assembly's tree is frozen (its geometry is its params', `throw` and `crank_angle`, as
+the build cache keys it). So the linkage cannot place the rod and the piston itself; this build reads the same pose
+from the engine's param through the kit, and the linkage only checks it.
+
+The rod's own frame has its big end at its origin and its small end along its own +y; the piston's own origin is its
+gudgeon pin's centre. Both lie in the plane x = 0 of this sub-assembly, which the engine places at its cylinder's x
+(`model/dims.py`'s `CYL_X`)."""
 from aicad import Angle, Assembly, deg, mm
+from aicad.kits import mech
 from model.dims import CRANK_R, ROD_LEN
 from model.pistons.assembly import PistonSet
 from model.rods.assembly import RodSet
-
-
-def slider_crank(crank: float, throw: float) -> tuple:
-    """`((u, v, turn), (u, v, turn))`: the rod's and the piston's poses (mm, mm, deg) in the cylinder's plane (u the
-    engine's y, v its z) at crank angle `crank` (deg) for a pin `throw` (deg) from +z at crank 0."""
-    a = math.radians(crank + throw)
-    u, v = -CRANK_R * math.sin(a), CRANK_R * math.cos(a)
-    return (u, v, math.degrees(math.asin(u / ROD_LEN))), (0.0, v + math.sqrt(ROD_LEN ** 2 - u ** 2), 0.0)
 
 
 class PistonAndRod(Assembly):
@@ -30,7 +30,7 @@ class PistonAndRod(Assembly):
     def build(self):
         self.rod = RodSet()
         self.piston = PistonSet()
-        for link, (u, v, turn) in zip((self.rod, self.piston),
-                                      slider_crank(self.crank_angle.value, self.throw.value)):
+        for link, (u, v, turn) in zip((self.rod, self.piston), mech.slider_crank(
+                self.crank_angle, crank=CRANK_R * mm, rod=ROD_LEN * mm, along=(0, 1), throw=self.throw)):
             link.at(0 * mm, u * mm, v * mm, turn=turn * deg, axis="+x")
         self.port("crown", self.piston.crown)

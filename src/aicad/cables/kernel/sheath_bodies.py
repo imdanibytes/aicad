@@ -68,11 +68,11 @@ def same_pieces(mine, theirs) -> bool:
     return along(mine, theirs) or along(mine, [reversed_piece(p) for p in reversed(theirs)])
 
 
-def lay(sheath, solved: dict, node: Built) -> LaidSheath:
+def lay(sheath, solved: dict, node: Built, moves=None) -> LaidSheath:
     """`sheath` on its members' `solved` (id(cable) -> `SolvedCable`, in `node`'s frame): a clip's, the clip's straight on
-    the bundle's axis (each member's own runs to its lane where it breaks out: `kernel.cables.laned`); a span's, its
-    first member's pieces where every member's are those, else no pieces (each member draws its own). Each member's
-    tag of the piece it holds."""
+    the bundle's axis (each member's own runs to its lane where it breaks out: `kernel.cables.laned`), where `moves` (a
+    pose's, as `solve_cable`'s; None: as built) puts the clip; a span's, its first member's pieces where every member's
+    are those, else no pieces (each member draws its own). Each member's tag of the piece it holds."""
     from aicad.cables.kernel.solve import stop_way
     from aicad.cables.path import PathLine
     from aicad.cables.cable import held_ways, stop_port
@@ -86,7 +86,7 @@ def lay(sheath, solved: dict, node: Built) -> LaidSheath:
         return LaidSheath(sheath, members, None, {})
     if not sheath.span:
         clip = sheath.clips[0]
-        entry, leave = held_ways(stop_way(node, stop_port(clip)), 1, clip.width)
+        entry, leave = held_ways(stop_way(node, stop_port(clip), moves), 1, clip.width)
         return LaidSheath(sheath, members, (PathLine(entry.point, leave.point),),
                     {id(m): tag for m, (tag, _) in zip(members, found)})
     first = found[0][1]

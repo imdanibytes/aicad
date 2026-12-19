@@ -1,7 +1,7 @@
 """The timing drive's parts: the two cam pulleys bolted to the camshafts' front ends (turned half the crank from where
 they stand at crank 0, `crank_angle`: the engine's cam drives carry them with their shafts), the back idler on its
 hub, spacer and bolt, the tensioner's spacer, bolt, spring and the spring's post (its roller and eccentric hub are the
-engine's own children: the belt's tensioner slide moves them), and the two covers on their posts. In the engine's
+engine's own children: the belt's tensioner swing turns them), and the two covers on their posts. In the engine's
 axes; the wheels along +x (`axis="+x"`: their own x, y the engine's y, z) from their front faces."""
 from aicad import Angle, Assembly, deg, mm
 from aicad.kits import mech

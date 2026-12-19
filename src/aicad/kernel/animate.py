@@ -9,7 +9,9 @@ is rebuilt and no check runs, so a frame costs its drawing. Each body is meshed 
 Each frame says the pose under the view's name (`fold 43.3deg`). A held body (`aicad.flexible.held`: a belt, a
 cable, a `mech.SpringBetween`) whose holders the frame moves is re-solved there, as a sweep's band solver re-solves
 it (`frame_bodies`, `measure.sweep_bands._Bands`; W2 §2.4): a belt round a pulley a linkage carries, a valve spring
-at each lift's length; one the frame cannot solve is `bad-belt` (or its body's code), naming the pose.
+at each lift's length, a cable's sheath laid again on its members; one the frame cannot solve is `bad-belt` (or its
+body's code), naming the pose. A re-solved body is a new shape at each frame, so the frames' scenes share one map of
+shapes (`render_scene._scene`'s `meshes`): each frame draws its own (issue #97).
 
 **The camera.** Without `camera`, each view in `views` is one animation, its camera still. `camera="orbit"` turns
 each view's camera one full turn about the world's z over the loop (its height kept: an iso orbits at the iso's
@@ -23,7 +25,8 @@ changed), `webp` (Pillow's animated WebP, lossless: about half the GIF, every co
 browsers and phones play it) and `webm` (VP9). MP4 and WebM need `ffmpeg`: `AICAD_FFMPEG` (a path), else `ffmpeg` on
 the PATH, else the `imageio-ffmpeg` package's; with none it is `needs-encoder`, naming the formats that need nothing.
 
-What it leaves as built: a follower (a `Swing`'s) and a rolled body (a drag chain), drawn where they are built. A
+What it leaves as built: a follower (a `Swing`'s), drawn where it is built. A rolled body (a drag chain) is built
+where its roll puts it, as a sweep places it (`_Bands.placed`; issue #97: moved whole, its fixed end left its bracket). A
 pose the model refuses (a slide's drag chain past its stroke) is not drawn: the range is the motion's own, which its
 checks prove."""
 import math
@@ -31,21 +34,28 @@ import os
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 from OCP.TopLoc import TopLoc_Location
+from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from PIL import Image, ImageFont
 
 from aicad import flexible
+from aicad.cables.kernel.sheath_bodies import lay, sheath_shape
+from aicad.cables.kernel.solve import Free
+from aicad.cables.path import moved_piece
+from aicad.cables.sheaths import is_sheath
 from aicad.checks import RigidSweep
 from aicad.errors import AicadError
 from aicad.mechanism import Mech, motion_named
-from aicad.kernel.render import FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, check_args, view_direction
-from aicad.kernel.render_scene import BAD_ARGS_CODE, _scene
+from aicad.kernel.render import (
+    FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, _removed_plus, _require_crossing, check_args, view_direction,
+)
+from aicad.kernel.render_scene import BAD_ARGS_CODE, _scene, _section_args, ghost_bodies
 from aicad.kernel.units import rel, units
 from aicad.timing import timed
 from aicad.kernel.common import np_unit as _unit
@@ -114,7 +124,9 @@ def _frame_moves(built, motions, t: float, stub) -> tuple:
 class _Held:
     """The held bodies below `built` (`aicad.flexible.held`), re-solved at a frame's moves by their re-solvers, as a
     sweep's band solver re-solves them (`sweep_bands._Bands`, a pose's: an open belt's length is not held), each where
-    the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built."""
+    the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built; each rolled body a frame rolls,
+    built where its roll puts it; and each sheath over cables a frame re-solves (`aicad.cables.sheaths`), laid again on them there (issue #97: drawn as built, a moving clip's
+    sheath stood where the clip is built at every frame)."""
 
     def __init__(self, built):
         from aicad.kernel.measure.sweep_bands import _Bands
@@ -125,9 +137,11 @@ class _Held:
         self.bands = _Bands(built, self.decl, hold=False)
         self.holders = {name: {rel(built, h) for h in flexible.body(b).holders(self.bands, b)}
                         for name, b in self.bands.belts.items()}
+        self.sheaths = {rel(built, n.part): n.part for n, _ in built.bodies() if is_sheath(n.part)}
 
     def shapes(self, moves: dict, label: str, t: float) -> dict:
-        """`{path: shape}` of each held body whose holders `moves` moves, re-solved there (in the world)."""
+        """`{path: shape}` of each held body whose holders `moves` moves, re-solved there, of each rolled body it
+        rolls, where its roll puts it, and of each sheath over a re-solved cable, laid on them there (in the world)."""
         from aicad.kernel.measure.sweep_bands import _BandBroken
 
         self.labels[t] = label
@@ -140,7 +154,45 @@ class _Held:
             except _BandBroken as broke:
                 raise AicadError(f"animate: {broke.message}", code=broke.code or BAD_ARGS_CODE) from None
             out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
+        for name in moves.rolls:  # a drag chain its slide rolls, where its roll puts it
+            if name in self.bands.rolled:
+                try:
+                    unit, trsf = self.bands.placed(name, moves, ("t", t))
+                except _BandBroken as broke:
+                    raise AicadError(f"animate: {broke.message}", code=broke.code or BAD_ARGS_CODE) from None
+                out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
+        for name, sheath in self.sheaths.items():
+            members = {rel(self.bands.node, m): m for m in sheath.members}
+            if any(k in out for k in members):
+                out[name] = self._sheath(sheath, members, moves, ("t", t))
         return out
+
+    def _sheath(self, sheath, members: dict, moves: dict, key):
+        """A sheath (`aicad.cables.sheaths`) over cables a frame re-solves, laid again on their solves there as a
+        still lays it (`sheath_bodies.lay`): its clip's straight where the frame puts the clip, a span's its members'
+        span; each member's solve placed as `_Bands.placed` places its unit (one solved before up to a translation,
+        moved by it; one its holders all carry, moved with them)."""
+        solved = {}
+        for name, cable in members.items():
+            if name not in self.bands.belts:
+                continue
+            got = self.bands.solved(name, moves, key)
+            trsf = self.bands.carried(name, moves)
+            if trsf is None and not self.bands.kept(name, moves):
+                shift = self.bands.shift(name, moves)
+                if any(abs(c) > 1e-12 for c in shift):
+                    trsf = gp_Trsf()
+                    trsf.SetTranslation(gp_Vec(*shift))
+            if trsf is not None:
+                def move(p, trsf=trsf):
+                    q = gp_Pnt(*p).Transformed(trsf)
+                    return q.X(), q.Y(), q.Z()
+
+                got = replace(got, parts=tuple(
+                    replace(p, pieces=tuple(moved_piece(x, move) for x in p.pieces)) if isinstance(p, Free) else p
+                    for p in got.parts))
+            solved[id(cable)] = got
+        return sheath_shape(lay(sheath, solved, self.bands.node, moves))[0]
 
 
 def frame_bodies(built, motions, t: float, bodies=None, held: "_Held | None" = None) -> list:
@@ -372,7 +424,7 @@ def check_animate(*, fmt="gif", camera=None, motions=None) -> list | None:
 
 @timed("render.animate")
 def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: int = FRAMES, fmt: str = "gif",
-            camera=None, sweep=None, field=None) -> list[Animation]:
+            camera=None, sweep=None, field=None, section=None, ghost=None) -> list[Animation]:
     """An `Animation` a view of `result` moved through `motions` (motion port paths from the root, or the motions
     themselves; None or empty with a camera path: as built) over `frames` poses, out and back, in `fmt`, the camera
     still or along `camera` (`"orbit"`, or view names to move between).
@@ -380,14 +432,21 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
     `sweep` (a param swept, the render action's `--animate travel=-2.4mm:2.4mm`) is `(name, unit, [(value,
     result)])`: a build a frame, each drawn as built, in place of motions (a flexure bends; nothing rigid moves it).
     `field` (`kernel.fields.NAMES`) colours each frame's parts by it, one scale for every frame (from the largest
-    value of any): with a sweep or a camera alone, not with motions (a rigid move solves no field)."""
+    value of any): with a sweep or a camera alone, not with motions (a rigid move solves no field).
+
+    `section` (as `render`'s, W2 #51) cuts every frame at the one plane, each view removing the half on its side (a
+    camera path: its first view's side, for the whole loop), so a mechanism in a housing is seen working: each body
+    that crosses the plane is cut where the frame puts it, a body no frame moves once for every frame (`_scene`'s
+    `cuts`), one wholly on either side not at all. A plane that misses every body as built is refused. `ghost` (as
+    `render`'s) draws the named parts translucent in every frame."""
     built = getattr(result, "built", result)
     if built is None:
         raise AicadError("nothing to animate: the build failed before any geometry was made", code="needs-body")
     if isinstance(frames, bool) or not isinstance(frames, int) or not 2 <= frames <= MAX_FRAMES:
         raise AicadError(f"frames is a whole number from 2 to {MAX_FRAMES}, got {frames!r}", code=BAD_ARGS_CODE)
     path = check_animate(fmt=fmt, camera=camera, motions=motions or sweep)
-    names, w, h = check_args(views=views if path is None or path == [ORBIT] else path[:1], size=size, field=field)
+    names, w, h = check_args(views=views if path is None or path == [ORBIT] else path[:1], size=size, field=field,
+                             section=section, ghost=ghost)
     items = ([m.strip() for m in motions.split(",") if m.strip()] if isinstance(motions, str) else
              list(motions or ()))
     if items and sweep is not None:
@@ -421,31 +480,48 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
     else:  # a camera path round the build as built: one pose, `frames` camera stops each way
         poses, order = [bodies], [0] * (2 * frames - 2)
         captions = [None] * len(order)
+    cut = None if section is None else _section_args(section)
+    if cut is not None:
+        _require_crossing(bodies, *cut[:2])
+    ghosts = [set()] * len(poses) if ghost is None else (
+        [ghost_bodies(r, p, ghost) for r, p in zip(roots, poses)] if sweep is not None else
+        [ghost_bodies(built, bodies, ghost)] * len(poses))  # a frame lists the build's bodies in one order
     meshes: dict = {}
-    scenes = [_scene(p, set(), None, False, meshes=meshes if sweep is None else None) for p in poses]
-    panel = 0
+    cuts: dict = {}
+    panel, fields = 0, None
     if field is not None:
-        from dataclasses import replace
-
         from aicad.kernel.fields import field_of
         from aicad.kernel.render import FIELD_PANEL
 
         profile = getattr(result, "profile", None)
         fields = [field_of(r, field, profile) for r in roots]
-        top = max(fields, key=lambda f: f.hi)
-        for scene, fld, pose in zip(scenes, fields, poses):
-            fld = replace(fld, hi=top.hi)
-            by_path = {span.path: span for span in fld.spans}
-            scene.colour_field, scene.body_spans = fld, [by_path.get(node.part.path) for node, _ in pose]
         panel = FIELD_PANEL
-    every = np.concatenate([s.vertices for s in scenes])
-    lo, hi = every.min(axis=0), every.max(axis=0)
-    corners = np.array([(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
-    centre = (lo + hi) / 2
+    made: dict = {}
+
+    def scenes_for(side) -> list:
+        """Each pose's scene, cut on `side` (None: uncut), made once a side."""
+        if side not in made:
+            got = [_scene(p, set(), None if cut is None else (cut[0], cut[1], side), False,
+                          meshes=meshes if sweep is None else None, ghost=g, cuts=cuts if sweep is None else None)
+                   for p, g in zip(poses, ghosts)]
+            if fields is not None:
+                top = max(fields, key=lambda f: f.hi)
+                for scene, fld, pose in zip(got, fields, poses):
+                    fld = replace(fld, hi=top.hi)
+                    by_path = {span.path: span for span in fld.spans}
+                    scene.colour_field, scene.body_spans = fld, [by_path.get(node.part.path) for node, _ in pose]
+            made[side] = got
+        return made[side]
+
     font = ImageFont.load_default(size=FONT_SIZE)
     shown = None if path is None else (ORBIT if path == [ORBIT] else ",".join(path))
     out = []
     for name in names:
+        scenes = scenes_for(None if cut is None else _removed_plus(cut[0], name, cut[2]))
+        every = np.concatenate([s.vertices for s in scenes])
+        lo, hi = every.min(axis=0), every.max(axis=0)
+        corners = np.array([(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        centre = (lo + hi) / 2
         cams = _cameras(path, name, len(order))
         scale = _fit(corners, cams, w - panel, h)
         images, first = [], None

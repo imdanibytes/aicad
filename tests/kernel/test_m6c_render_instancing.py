@@ -27,6 +27,7 @@ from aicad import (
     mm,
 )
 from aicad.cache import BuildCache
+from aicad.kernel.op_guards import _box
 from aicad.kernel import render as R
 from aicad.kernel import render_scene
 from aicad.kernel import render_scene as S  # the scene meshes the bodies
@@ -98,11 +99,16 @@ def test_the_fixture_with_highlights_and_labels(machine, monkeypatch):
         assert shared == own, kw
 
 
-def test_the_fixture_section_meshes_each_body_where_it_stands(machine, monkeypatch):
-    calls = _counting(monkeypatch)
+def test_the_fixture_section_cuts_each_body_crossing_it_where_it_stands(machine, monkeypatch):
+    cuts, mesh = [], S._mesh
+    monkeypatch.setattr(S, "_mesh", lambda shape, d, half=None, path="": (cuts.append(path) if half is not None
+                                                                          else None) or mesh(shape, d, half, path))
     shared, own = _both(machine, monkeypatch, section={"plane": "xz", "offset": 0.0}, views=("front",))
     assert shared == own
-    assert len(calls) == 2 * 300  # a section cut is made per body, shared or not
+    # a section cut is made per body that crosses the plane, shared or not (W2: one wholly on a side is not cut)
+    plus = R._removed_plus(1, "front", False)
+    crossing = [n.part.path for n, b in machine.built.bodies() if S._side_of(_box(b.shape), 1, 0.0, plus) == "cut"]
+    assert 0 < len(crossing) < 300 and sorted(cuts) == sorted(crossing * 2)
 
 
 @pytest.mark.parametrize("kw", [{}, {"highlight": "bookshelf.shelves[1]", "labels": True},

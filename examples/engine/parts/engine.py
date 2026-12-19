@@ -1,17 +1,16 @@
 """A 1.6 litre inline-4 petrol engine (78.5 x 82mm, 1,587cc), the class of a 2000s family hatchback's, designed here:
 aicad's engine, built once to full depth (engine spec, docs/superpowers/specs/2026-11-22-aicad-engine-design.md).
 
-This file is the main assembly only: it places the sub-assemblies (each in `model/<name>/`) and joins the moving ones
-into one linkage. Build step 1 of 5, the bottom end: the block (`model/block`), the crank (`model/crank`), and four
-pistons (`model/pistons`) on four connecting rods (`model/rods`). The head, valvetrain, timing, lubrication, cooling,
-intake, exhaust, ignition and top cover come next, each a sub-assembly placed here.
+This file is the main assembly only: it places the sub-assemblies (each in `model/<name>/`: the block, the crank, four
+pistons on four rods, the head, valvetrain, timing, lubrication, cooling, intake, exhaust, ignition and top cover)
+and joins the moving ones into one linkage.
 
 The motion: the block is the ground; the crank turns on it about x; each rod's big end turns on its crank pin and its
 small end on its piston's gudgeon pin; each piston slides in its bore (`mech.LinkSlide`). All four cylinders are one
 `mech.Linkage` of ten links (block, crank, four rods, four pistons; nine pins and four slides: 3 x 9 = 2 x 13 + 1),
 so the one crank angle (`crank`, the linkage's drive, 0 to 720deg: the four strokes) moves every piston, timed by the
-crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. Each cylinder's rod and piston are one
-sub-assembly (`model/pistons/cylinder.py`), which places them where the linkage stands them (links at any depth).
+crank's throws: 1 and 4 at top dead centre at crank 0, 2 and 3 at bottom. Each cylinder's rod and piston (one
+sub-assembly, `model/pistons/cylinder.py`) and the head's trains are placed from the kit's closed forms (#88).
 Everything else that turns is tied to that one coordinate (`mech.tie`, one motion state): both cam drives at half the
 crank (their pulleys and bolts carried with the shafts), the gerotor's outer rotor at 8/9 of it about its own axis,
 and the water pump at 21/24 (the belt's teeth); the cam belt rides its turning wheels and the sixteen valve springs
@@ -57,7 +56,7 @@ from model.oiling import oil_checks
 from model.pistons.cylinder import PistonAndRod
 from model.sparks import spark_checks
 from model.timing.assembly import Timing
-from model.timing.dims import BELT_W, ROLLER_BACK, ROLLER_FACE, TENSIONER, TRAVEL
+from model.timing.dims import BELT_W, ROLLER_BACK, ROLLER_FACE, TENSIONER, TURN
 from model.timing.wheels import Eccentric, Roller
 from model.top.assembly import Top
 from model.top_end import top_end_checks
@@ -65,6 +64,7 @@ from model.valvetrain.assembly import StemSeals
 from model.valvetrain.dims import (
     BUCKET_D,
     CAM_FRONT,
+    CAM_RATIO,
     EXHAUST_TIMING,
     INTAKE_TIMING,
     SPRING,
@@ -119,12 +119,12 @@ class Engine(Assembly):
         self.tensioner = Roller().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm, axis="+x")
         self.tensioner_hub = Eccentric().at(roller, TENSIONER[0] * mm, TENSIONER[1] * mm,
                                                                     axis="+x")
-        self.tensioner_slide = mech.Slide(self.tensioner, "+y", (-TRAVEL * mm, TRAVEL * mm), at=0 * mm,
-                                          carried=[self.tensioner_hub])
+        self.tensioner_turn = mech.Swing(self.tensioner, about=self.tensioner_hub.bolt, range=(-TURN * deg, TURN * deg),
+                                         at=0 * deg, carried=[self.tensioner_hub])  # the eccentric about its stud
         t = self.timing
         self.belt = mech.Belt([(self.crank.sprocket, "ccw"), (self.tensioner, "ccw"), (t.intake_pulley, "ccw"),
                                (t.exhaust_pulley, "ccw"), (self.cooling.pump_pulley, "ccw"), (t.idler, "cw")],
-                              closed=True, width=BELT_W * mm, tensioner=self.tensioner_slide, lockable=False,
+                              closed=True, width=BELT_W * mm, tensioner=self.tensioner_turn, lockable=False,
                               profile="HTD 8M")
         pins = [mech.LinkPin("main", b, (0, 0), self.crank, (0, 0),
                              bolt=[*b.upper_shells, *b.lower_shells, b.thrust_front, b.thrust_rear, lube.housing,
@@ -186,8 +186,8 @@ class Engine(Assembly):
                    "eccentric is the automotive tensioner, on the slack side after the crank")
         self.allow("fixity-decides", reason="the frame closing the belt's loop runs through the tensioner's "
                    "eccentric hub on its one M10 bolt (through its spacer into the block): the hub pivots on it, "
-                   "the automatic tensioner's own motion, held by its spring (belt_ok's tensioner rule), so the "
-                   "pinned bound's free turn is the tensioner's; rigid, the frame gives 0.004mm against its 1.95mm "
+                   "the tensioner's own turn (tensioner_turn, the belt's tensioner=) held by its spring, so the "
+                   "pinned bound's free turn is the tensioner's; rigid, the frame gives 0.004mm against its 1.88mm "
                    "of take-up")
 
     def _drive(self, side, shaft, trains, timing, name):
@@ -209,7 +209,7 @@ class Engine(Assembly):
             for j, train in enumerate(trains)]
         drive = mech.CamDrive(shaft, followers, axis="+x", origin=(CAM_FRONT, cam_y(side), CAM_Z),
                               carried=[pulley, bolt], rides=[head.casting, *head.cam_caps], name=name)
-        mech.tie(drive, to=self.cycle, ratio=0.5, phase=timing * deg)  # the cam turns half the crank, timing on
+        mech.tie(drive, to=self.cycle, ratio=CAM_RATIO, phase=timing * deg)  # the cam turns half the crank, timing on
         # the shaft turned to the crank's angle (its trains are the head's, stood on their lobes there: linkage-pose)
         shaft.at(CAM_FRONT * mm, cam_y(side) * mm, CAM_Z * mm, turn=(drive.at + drive.reference) * deg,
                  axis="+x")

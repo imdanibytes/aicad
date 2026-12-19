@@ -53,7 +53,7 @@ from aicad.guides import matching, pointers
 from aicad.kernel import overlaps, thread_engagement
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
-from aicad.kernel.lint import lint
+from aicad.kernel.lint import lint, read_by_checks
 from aicad.kernel.measure import run_checks
 from aicad.kernel.cards import rule_names, rule_paths, run_follows
 from aicad.levels import DEFAULT, parse as parse_level
@@ -503,11 +503,13 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     try:
         with span("build.checks"):
             naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
-            overlap_checks, mates, flat = [], [], []
+            overlap_checks, mates, flat, ported = [], [], [], []
             checks = run_checks(built, profile, on_error=_check_error, select=select if chosen else None,
                                 store=store, level=level, above=above, overlap_checks=overlap_checks, mates=mates,
-                                flat=flat, fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped, **naming)
+                                flat=flat, fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped,
+                                ported=ported, **naming)
             diagnostics = thread_engagement.measured_by_mates(overlaps.measured_by_checks(built, diagnostics, overlap_checks), mates)
+            diagnostics = read_by_checks(diagnostics, ported)  # an event's ports: read, though no joint names them
             for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
                 diagnostics = after(diagnostics, flat)
     except Exception as err:

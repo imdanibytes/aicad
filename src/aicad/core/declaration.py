@@ -93,6 +93,11 @@ class Declaration:
         board that `wood.movement_ok` names, its `wood-cup` dropped), none by default."""
         return ()
 
+    def ports_read(self) -> tuple:
+        """The ports this check reads that no joint names (an event's point and the plane it reaches), which the run
+        keeps so the `unused-port` lint counts them used (`kernel.lint.read_by_checks`), none by default."""
+        return ()
+
 
 def moved(made, runs_at):
     """`made` (a declaration, or a tuple or list of them) with each declaration moved to `runs_at` (check levels: a

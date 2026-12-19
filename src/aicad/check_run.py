@@ -58,6 +58,7 @@ class CheckRun:
     overlap_checks: list | None = None
     mates: list | None = None
     flat: list | None = None
+    ported: list | None = None  # the ports the declared checks read (`Declaration.ports_read`): `unused-port`'s
 
     def form_of(self, decl):
         """The form this run measures `decl` at: as chosen when it was kept, else its form at the run's level, else

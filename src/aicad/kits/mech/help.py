@@ -300,11 +300,12 @@ _LINES = (
     "    mech.drives_ok(motor, swing, speed=30*rpm, accel=0.5*s, ratio=50)   a Nema, DcMotor or Servo on its turn: the "
     "statics (weight, springs, loads=[Load(...)] at the tip) and the inertia by virtual work (E5)",
     "    mech.balance_ok(self, [swing, ...])   its springs against its weight over the range (E5)",
+    "    mech.Belt(..., tensioner=swing)   a roller turned on its eccentric about a pivot off its axis; belt_ok reads "
+    "the belt across the swing's range (aicad help belts)",
     "  takes no Swing yet (each refuses one, naming what it takes):",
     "    mech.covers_ok(tip, area, by=[...])   Slides only: a tip's reach over a swing's arc is not checked",
-    "    mech.Belt(..., tensioner=)   the Slide that moves one of the belt's idlers",
-    "    turns over two joints   a second Swing, or a Swing with a Slide, in one turns is refused: sweep each swing "
-    "alone, the other placed by an Angle param (-o shoulder=30deg) and built at=it",
+    "    turns over two joints   mech.turns_ok(self, [shoulder, elbow]) sweeps each continuously on lines of the "
+    "other; mech.grid_ok(self, [shoulder, elbow], lines=4) reads a grid of their static poses (aicad help mech.grid_ok)",
     "",
     "Spins: a part that turns without end (aicad help mech.Spin)",
     "  spin = mech.Spin(self.impeller, about=self.motor.shaft, symmetry=14): an impeller, a fan, a pulley or a disc "
@@ -315,6 +316,8 @@ _LINES = (
     "    reach(..., at=spin.to(30*deg))   the rotor turned there",
     "",
     "Linkages: the motions of a mech.Linkage's drive (aicad help mech.Linkage)",
+    "    drive=\"ram\" (a LinkSlide's name)   a cylinder, press or lead screw drives it: its coordinate is a length, "
+    "range=, at=, to(12*mm) and its poses in mm (mech.tie(lk, to=screw_turn, ratio=lead/360): mm per deg)",
     "    cables_ok(self, by=[lower, upper])   each drive sampled over its range; a linkage grounded on another's link "
     "(a lamp's upper arm on the lower's elbow block) is carried by it: list both",
     "    reach(..., at=[lower.to(30*deg), upper.to(-20*deg)])   positions together, in any order: the upper turned on "
@@ -336,6 +339,31 @@ _LINES = (
     "a linkage's or cam drive's place() at another build pose; a Swing or Slide with its own range and no at= (its "
     "part stands at the low end) that the tie builds elsewhere; a Linkage that does not assemble over the mapped range",
     "  turns_ok(self, [swing, follower]) of a tied swing sweeps its family with the follower solved on it",
+    "",
+    "Spaces: checks over a family of poses or configurations (W2, aicad help mech.grid_ok, mech.every_ok)",
+    "  mech.poses_ok(self, [shoulder, elbow], at=[{shoulder: 90*deg, elbow: 150*deg}], names=[\"folded\"])   named "
+    "poses, each a static clash check of every pair turns_ok would sweep (a tied motion's value read through its tie)",
+    "  mech.grid_ok(self, [shoulder, elbow], lines=4)   every point of a grid of their free coordinates (both ends, 4 "
+    "intervals, where built): the cheap look at a space; turns_ok of the list proves each line continuously",
+    "    each reports how many poses are clear and the closest pair with its pose; fast prunes as a sweep's samples "
+    "do, heavy reads every pair at every pose exactly; read as turns_ok reads them: allow= as its (slides), each "
+    "line's clear and fix, a linkage's rides= pair forgiven at a pose at its range end",
+    "  KEYS = mech.Space(params={\"cut_1\": range(8), ...}, where=lambda c: ...)   a discrete product of params with "
+    "a filter; len(KEYS) counts it",
+    "  mech.every_ok(\"only the true key opens\", KEYS, test, expect=\"one\", margin=0.1*mm, clear=0.05*mm, what=\"key\")   "
+    "test(config) -> a margin (>= 0 passes) or a bool over every configuration; the count held to expect (one, all, "
+    "none, a number), every failing margin at or under -margin= and every passing one at or over clear= (in the test's "
+    "unit), the closest failing configuration named; KEYS.scan(test) reads the same margins for a check of your own",
+    "    heavy=lambda c: Plug(**c)   at --level heavy, the k (3) passing configurations of least margin and the k "
+    "failing of greatest built and read for overlapping parts: the geometry must agree with the test",
+    "",
+    "Events: when along a motion a part gets somewhere (W2, aicad help mech.event)",
+    "  e = mech.event(\"clamp closes\", self.turn, self.inner.clamp_edge, along=\"+x\", reaches=0*mm)   the free "
+    "coordinate's value (a tied motion's: its root's) where the part's origin (or a frame port's) first reaches the "
+    "value along the direction, found by bisection to 1e-6 of the range; reaches=self.housing.ramp_top (a frame or "
+    "datum port): where it reaches that port's plane, along its normal, the port where the state puts it",
+    "  yield mech.before_ok(e1, e2, margin=2*deg)   e1 at least margin before e2, both on one coordinate, beyond the "
+    "bisection's error (within it: too close to tell); an event that never happens over the range fails, saying so",
     "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
@@ -443,7 +471,8 @@ _BELT_LINES = (
     "  bad-belt (at your line, with the fix): ends swapped (the belt doubles back on itself), a span that runs through",
     "          an idler, a wrap the belt runs straight past (untouched), an idler behind a clamp (the clamp's u faces",
     "          away), a bearing stack not on one axis, crossing spans, a wrap or a clamp off the plane, a toothed wrap on",
-    "          the belt's back, ends that are not clamp frames, a tensioner that is not a Slide of one of its idlers,",
+    "          the belt's back, ends that are not clamp frames, a tensioner that is not a Slide or Swing of one of",
+    "          its idlers (or a Swing of range=None),",
     "          a span square to the slide (a turn would not move it), a closed loop with ends=",
     "",
     "Clamps: hole.belt_clamp(width=6*mm, teeth=8) is a printed tooth clamp, a slot dropped into a face with ridges on",
@@ -453,10 +482,14 @@ _BELT_LINES = (
     "(half the belt's width + 0.5mm below the face). teeth=False is a plain slot for a screwed plate. A Datum.frame",
     "port at the pitch line, its u along the belt toward the next wrap, is an end too (it holds six teeth, 12mm).",
     "",
-    "Tensioners: tensioner= the mech.Slide that moves an idler (its slider, the idler carried); lockable=False for a",
-    "free spring (a warning that cites Gates p. 68: never sprung on a drive that reverses). belt_ok re-solves the",
-    "belt at its range's two ends. A stroke that moves a tensioner's idler changes the belt's length",
-    "by design, so turns does not hold the length for it.",
+    "Tensioners: tensioner= the mech.Slide that moves an idler (its slider, the idler carried), or the mech.Swing that",
+    "turns one about a pivot off its axis (an automotive tensioner's roller on its eccentric hub, turned about the",
+    "hub's bolt: mech.Swing(self.roller, about=self.hub.bolt, range=(-45*deg, 45*deg), carried=[self.hub]));",
+    "lockable=False for a free spring (a warning that cites Gates p. 68: never sprung on a drive that reverses).",
+    "belt_ok re-solves the belt at a slide's two range ends, or across a swing's range (12 steps: an eccentric past",
+    "its line of action gives back what it took up): its take-up is the change in the belt's path, not the chord the",
+    "roller moves through. A stroke that moves a tensioner's idler changes the belt's length by design, so turns does",
+    "not hold the length for it.",
     "",
     "belt_ok(belt, slide=None) yields one check per rule (Gates LP&P is Gates' Light Power & Precision manual):",
     "  teeth      each loaded pulley's teeth in mesh, floor(arc x n / 360): an error at 2 or fewer, a warning at 5, 4",
@@ -703,6 +736,12 @@ _CAMS = (
     "    a follower's own origin where it meets the base circle, its own +z toward the cam; lift(θ - phase) on the",
     "    first follower's line, θ the shaft's own turn (range=, default 0 to 360deg, at=; tied: the crank's mapped).",
     "    cams.lift(i, θ), travel(i, θ), lobe_angle(i, θ), to(θ*deg); at a crank angle c: θ = cams.tie.value(c).",
+    "  A follower inside a sub-assembly (the valves in a head) is placed by that sub-assembly's build(), from the",
+    "    parent's param, where the drive stands it: lobe.reach(θ, lash=0.2*mm) is its own origin's distance from the",
+    "    shaft's axis (the base circle out by the lift or the lash), the drive's own; place() is then refused, and",
+    "    linkage-pose checks it when the drive is first used. A slider-crank's rod and slider likewise:",
+    "    mech.slider_crank(crank_angle, crank=40*mm, rod=140*mm, along=(0, 1), throw=0*deg, offset=0*mm) gives",
+    "    their (u, v, turn) in the linkage's plane.",
     "",
     "  In checks():",
     "  yield mech.turns_ok(self, self.cycle)               pistons and every drive tied to the crank swept",

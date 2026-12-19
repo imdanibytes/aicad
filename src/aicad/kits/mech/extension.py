@@ -416,6 +416,10 @@ class SpringBetween(Part):
     def ends(self) -> tuple:
         return self._ends
 
+    def ports_read(self) -> tuple:
+        """Its two ends, which the `unused-port` lint counts used."""
+        return self._ends
+
     @property
     def pin(self) -> Quantity:
         return self._pin

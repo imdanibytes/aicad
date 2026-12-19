@@ -25,7 +25,7 @@ flat)`:
 | `inspect` | `path?`, `checks?`, `depth?`, `kinds?` (M6c: the levels of parts below, what each lists) | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}`; a part's carries `depth`/`kinds` when given, and when its text pages its node's parts gain `collapsed` (the range they print as) and `below` (leaf parts) |
 | `measure` | `expr` (a string, or a list of them: M2d Task 8) or `clearances` (a motion port, W2), `all?`, `checks?` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}`; `{"clearances": {...}}` (`kernel.measure.clearances`) |
 | `query` | `selector`, `render?`, `view?`, `size?`, `checks?` | `aicad.kernel.query.query`, `png` base64 |
-| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `animate?`, `frames?` (the folding chair), `format?`, `camera?`, `field?` (viewing round two), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]`; `field` puts its range, peak and note in each view's `legend`; `animate` (or `camera` alone) returns `{"animations": [{"view", "width", "height", "frames", "format", "data", "png", "camera", "motions": [{"motion", "low", "high", "unit"}]}]}` instead (`data` the file's bytes, base64) |
+| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?` (paths, full or relative to the root), `labels?`, `section?`, `ghost?` (part paths drawn translucent, W2), `print_pose?`, `explode?`, `explode_depth?`, `steps?`, `show_flexible?` (X1), `animate?`, `frames?` (the folding chair), `format?`, `camera?`, `field?` (viewing round two; `section` and `ghost` combine with `animate`, W2), `checks?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` (a marker's `number` an int for a face label, a string for a step: `"2.3"`); exploding adds `"not_exploded": [{"path", "why"}]`, for parts drawn overlapping that did not as built `"overlaps": [{"a", "b"}]` (and `"overlaps_unchecked"` for a pair OCCT could not check), and, for a build order that failed, `"build_orders_failed": [{"path", "message"}]`; `field` puts its range, peak and note in each view's `legend`; `animate` (or `camera` alone) returns `{"animations": [{"view", "width", "height", "frames", "format", "data", "png", "camera", "motions": [{"motion", "low", "high", "unit"}]}]}` instead (`data` the file's bytes, base64) |
 | `drawing` | `part?` (full, or relative to the root; default every made part), `sheet?`, `scale?`, `views?`, `sections?` (`[{"label", "plane", "at", "view"?}]`, plane and at in the part's own axes and coordinates),`details?` (`[{"label", "around", "radius", "scale", "view"?}]`), `formats?` (`svg`, `pdf`, `png`, `dxf`; default the profile's `[drawing] formats`, else svg, pdf and png), `out_dir?`, `width?` (the PNG's px), `assembly?` (true, or a node's path: the assembly drawing instead, M9c), `wiring?` (true: the wiring diagram instead, W5: `drawings/wiring.pdf`, `.svg`, `.png`, `wiring-2.svg` for sheet 2), `checks?` (M9) | `{"drawings": [{"id", "part", "designation", "number", "sheet", "scale", "files", "removed", "notes", "diagnostics", "png"?}]}` (`removed`: the stale files of formats not written now) (`diagnostics`: the `undimensioned-feature` infos, M9b, and the `drawing-tolerance` warnings, M9c; the assembly's row has `"id": "ASM"` and `"sheets"`, the wiring diagram's `"id": "WIR"`): files under `<out>/drawings/`, the first drawing's PNG base64 |
 | `export` | `format` (`stl`, `3mf`, `step`, W1's `cables`, or F1's `fab`), `part?`, `out_dir?`, `each?`, `checks?` (W1: false skips them for a geometry format) | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query?`, `root?`, `origin?`, `show?`, `sources?`, `manage?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}], "parts": [entry]}` (`parts`: the parts catalog's entries, `aicad.library.Entry.to_dict`); a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`; no query, `{"query": null, "kinds": [{"kind", "count", "try", "names"}], "sources": [...], ...}`; `show`, `{"entry"}`; `sources`, `{"sources": [{"name", "origin", "summary", "count"}]}`; `manage` (`{"op", ...}`: add_source, remove_source, refresh, install, install_locked, update, uninstall, publish), `{"manage": {"op", "done"}}` |
@@ -489,7 +489,7 @@ def _render(result, params) -> dict:
     check_args(part=part, views=params["views"], size=tuple(params["size"]), highlight=highlight,
                labels=params["labels"], section=params["section"], print_pose=params["print_pose"], explode=explode,
                explode_depth=params.get("explode_depth", None), show_flexible=params.get("show_flexible", False), steps=params.get("steps", False),
-               field=params.get("field"))
+               field=params.get("field"), ghost=params.get("ghost"))
     if explode is not None and explode != 0 and result.built is not None and not _ran_orders(result):
         if params["checks"] is False:
             ran = False
@@ -499,7 +499,7 @@ def _render(result, params) -> dict:
                    highlight=highlight, labels=params["labels"], section=params["section"],
                    print_pose=params["print_pose"], explode=explode, explode_depth=params.get("explode_depth", None),
                    steps=params.get("steps", False), show_flexible=params.get("show_flexible", False),
-                   field=params.get("field"))
+                   field=params.get("field"), ghost=params.get("ghost"))
     out = {"views": [{
         "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),
         "markers": [{"number": m.number, "text": m.text, "x": m.x, "y": m.y, "face": m.face} for m in v.markers],
@@ -525,12 +525,12 @@ def _render(result, params) -> dict:
 
 
 def _animate(result, params) -> dict:
-    """`render(animate=)`: each view's GIF over the named motions' ranges (`kernel.animate`); no other render
-    argument but `views`, `size` and `frames` combines with it."""
+    """`render(animate=)`: each view's GIF over the named motions' ranges (`kernel.animate`); of the other render
+    arguments only `views`, `size`, `frames`, `format`, `camera`, `field`, `section` and `ghost` combine with it."""
     from aicad.kernel.animate import FRAMES, animate
     from aicad.kernel.render_scene import BAD_ARGS_CODE
 
-    for key in ("part", "highlight", "section", "explode"):
+    for key in ("part", "highlight", "explode"):
         if params.get(key) is not None:
             raise AicadError(f"animate and {key} don't combine: an animation draws the whole build moving",
                              code=BAD_ARGS_CODE)
@@ -546,7 +546,7 @@ def _animate(result, params) -> dict:
         sweep, motions = _swept(params, frames), None
     got = animate(result, motions, views=params["views"], size=tuple(params["size"]), frames=frames,
                   fmt=params.get("format") or "gif", camera=params.get("camera"), sweep=sweep,
-                  field=params.get("field"))
+                  field=params.get("field"), section=params.get("section"), ghost=params.get("ghost"))
     return {"animations": [{"view": a.view, "width": a.width, "height": a.height, "frames": a.frames,
                             "format": a.format, "data": _b64(a.data), "png": _b64(a.png), "camera": a.camera,
                             "motions": [{"motion": m, "low": lo, "high": hi, "unit": unit}
@@ -1165,6 +1165,8 @@ ACTIONS: dict[str, ActionSpec] = {
                          "comma-separated, or null"),
         "frames": Param(_optional(_int), "must be a whole number from 2 to 240 or null"),
         "field": Param(_optional(_string), "must be a field's name (stress, deflection) or null"),
+        "ghost": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(_string(x) for x in v)),
+                       "must be a list of part paths or null"),
         "format": Param(_optional(_string), "must be an animation format (gif, webp, mp4, webm) or null"),
         "camera": Param(_optional(_string), "must be \"orbit\", views to move between (iso,front,top), or null"),
         "checks": CHECKS, "level": READ_LEVEL,

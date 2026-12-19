@@ -31,6 +31,7 @@ LOBE_W = 14.0           # each lobe's width along the shaft
 # the drives' timing: the cam turns half the crank's angle (ratio 0.5); each lobe's phase is half its cylinder's
 # firing angle, so `timing` puts cylinder 1's lobes' noses where the peaks say (the intake stroke starts at crank
 # 360 for cylinder 1: its nose at crank 360 + 105, the exhaust's at 360 - 108)
+CAM_RATIO = 0.5  # the cam's turn per crank degree: the drives' ties (`parts/engine.py`), the head's trains' poses
 INTAKE_TIMING = -0.5 * (360.0 + INTAKE_PEAK) + 360.0     # 127.5deg (cam)
 EXHAUST_TIMING = -0.5 * (360.0 - EXHAUST_PEAK)           # -126deg
 

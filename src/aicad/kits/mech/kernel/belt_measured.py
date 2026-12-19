@@ -13,17 +13,34 @@ from aicad.kernel.belts import solve_belt
 from aicad.kernel.evaluate import Built, placed_direction
 from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech import drive_data as dd
+from aicad.kits.mech.swing import Swing
 
 CLAMP_LINE = dd.CLAMP_LINE.value  # mm: a clamp's line's stray from its span's over its engagement (assumed)
 
 
 def tensioner_moves(node: Built, belt, position: float) -> dict:
-    """The world transforms that put `belt`'s tensioner at `position` (mm along its slide), by unit name."""
+    """The world transforms that put `belt`'s tensioner at `position` (mm along its slide, or deg of its swing: an
+    eccentric's roller turned about its hub's bolt), by unit name."""
     from aicad.kernel.measure import _motion_trsf
+    t = belt.tensioner
+    move = _motion_trsf(node, t.rotate(position) if isinstance(t, Swing) else t.shift(position))
+    return {rel(node, p): move for p in t.moving}
 
-    slide = belt.tensioner
-    move = _motion_trsf(node, slide.shift(position))
-    return {rel(node, p): move for p in slide.moving}
+
+SWING_SAMPLES = 12  # a swing tensioner's path is solved at this many intervals of its range (both ends)
+
+
+def _positions(t) -> tuple:
+    """Where a tensioner's path is solved: a slide's two range ends (its path's length convex in its travel), a swing's
+    range at `SWING_SAMPLES` intervals (an eccentric's path need not be monotonic in its turn: past the line of action
+    it gives back what it took up)."""
+    if not isinstance(t, Swing):
+        return (t.lo, t.hi)
+    return tuple(t.lo + (t.hi - t.lo) * k / SWING_SAMPLES for k in range(SWING_SAMPLES + 1))
+
+
+def _unit(t) -> str:
+    return t.tie_unit
 
 
 ON = "<the belt>"  # a warning's allow hint's target where the declaring part is not known
@@ -322,7 +339,8 @@ def _stroke(node: Built, belt, slide, solved) -> tuple[float, float]:
 
 
 class _Unroutable(Exception):
-    """The belt cannot be routed at a slide's or a tensioner's range end `position` (mm): `message` the solver's."""
+    """The belt cannot be routed at a slide's or a tensioner's `position` (mm, or deg of a swing): `message` the
+    solver's."""
 
     def __init__(self, position: float, message: str):
         super().__init__(message)
@@ -339,13 +357,50 @@ def _solved_at(node: Built, belt, moves: dict, position: float):
         raise _Unroutable(position, err.message) from None
 
 
+SWING_TOL = 1e-3  # of a swing tensioner's range: where the search for its path's least and greatest stops
+
+
 def _range_lengths(node, belt) -> tuple[float, float] | None:
-    """The path's length at the tensioner's two range ends (None without one); `_Unroutable` at an end the belt
-    cannot be routed."""
-    if belt.tensioner is None:
-        return None
+    """The path's least and greatest length over the tensioner's range (`_positions`; None without one): their
+    difference is the belt it takes up. A swing's samples are refined (`_extreme`): its least and greatest each
+    searched for between the samples either side of the sample that holds it, so an eccentric's turning point
+    between two samples is read, not the samples' nearest. `_Unroutable` where the belt cannot be routed."""
     t = belt.tensioner
-    return tuple(_solved_at(node, belt, tensioner_moves(node, belt, p), p).length for p in (t.lo, t.hi))
+    if t is None:
+        return None
+    found: dict = {}
+
+    def length(p: float) -> float:
+        if p not in found:
+            found[p] = _solved_at(node, belt, tensioner_moves(node, belt, p), p).length
+        return found[p]
+
+    ps = _positions(t)
+    lengths = [length(p) for p in ps]
+    if not isinstance(t, Swing):
+        return min(lengths), max(lengths)
+    tol = SWING_TOL * (t.hi - t.lo)
+    return _extreme(length, ps, lengths, tol), -_extreme(lambda p: -length(p), ps, [-x for x in lengths], tol)
+
+
+def _extreme(f, ps, values, tol: float) -> float:
+    """The least of `f` over `ps`' range: its least sample's, refined by a golden-section search between the samples
+    either side of it (to `tol`), which finds a turning point there (`f` one-humped between three samples)."""
+    k = min(range(len(values)), key=values.__getitem__)
+    a, b = ps[max(k - 1, 0)], ps[min(k + 1, len(ps) - 1)]
+    best = values[k]
+    c, d = b - GOLDEN * (b - a), a + GOLDEN * (b - a)
+    fc, fd = f(c), f(d)
+    while b - a > tol:
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - GOLDEN * (b - a)
+            fc = f(c)
+        else:
+            a, c, fc = c, d, fd
+            d = a + GOLDEN * (b - a)
+            fd = f(d)
+    return min(best, fc, fd)
 
 
 def _length(solved, belt, node) -> tuple:
@@ -565,8 +620,11 @@ def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None,
                 status, message, warns, inputs = _tensioner(solved, belt, node, decl.slack, on)
                 measured, inputs = None, inputs or ()
         except _Unroutable as end:
-            message = (f"at the tensioner's end {end.position:g}mm, the belt can't be routed: {end.message}: "
-                       f"shorten its range ({belt.tensioner!r}: Slide range=) so the belt runs round its idler there")
+            t = belt.tensioner
+            where = "end " if end.position in (t.lo, t.hi) else ""
+            message = (f"at the tensioner's {where}{end.position:g}{_unit(t)}, the belt can't be routed: "
+                       f"{end.message}: shorten its range ({t!r}: {type(t).__name__} range=) so the belt runs round "
+                       f"its idler there")
             return _result(node, decl, FAIL, message, code="bad-belt")
     else:
         status, message, warns, inputs = _tension(solved, belt)

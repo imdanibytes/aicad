@@ -3,7 +3,8 @@
 
 - `Lobe(curve, *, width, z=0*mm, phase=0*deg, roller=None)` is a lobe as a value: its lift curve, its `width` along
   the shaft from `z`, the `phase` (the cam's turn at which its nose meets its follower: lift(θ - phase)) and, for a
-  roller follower, the roller's radius (None: a flat follower).
+  roller follower, the roller's radius (None: a flat follower). `lobe.reach(θ, lash=)` is where its follower stands
+  from the shaft's axis at the shaft's turn θ, as `CamDrive` stands it (a nested follower placed from it, #88).
 - `Camshaft(lobes, *, d, length, journals=())` is a shaft along its own +z from 0 to `length`, `d` across, with each
   lobe and each journal `(z, d, width)` (a bearing journal) on it, one solid. `Cam(lobe, bore=0*mm)` is one lobe as a
   disc (a pump's cam, keyed to its shaft), its bore cut through when given.
@@ -82,9 +83,28 @@ class Lobe:
     def follower(self) -> str:
         return "flat" if self.roller is None else "roller"
 
+    def nose_angle(self, at, turned=0.0) -> float:
+        """The lift-curve angle (deg from the nose) a follower sees with the shaft at its own turn `at` (θ, deg or an
+        angle), standing `turned` (deg) further round the shaft than the drive's first follower: θ - phase - turned
+        (`CamDrive.lobe_angle`)."""
+        return _deg(at, "Lobe at") - self.phase.value - _deg(turned, "Lobe turned")
+
+    def reach(self, at, *, lash=0.0, turned=0.0) -> float:
+        """Where a follower's own origin stands from the shaft's axis (mm) with the shaft at θ `at`: the base circle,
+        out by the lift or the `lash` (mm), whichever is more. What `CamDrive` stands its followers at, so a
+        sub-assembly holding a follower (an engine's head and its valve trains) places it from here, from the
+        parent's param, before the drive exists (W2, #88; `linkage-pose` checks it)."""
+        lash = require(lash, "length", "Lobe lash", caller_source()).value if isinstance(lash, Quantity) else lash
+        return self.curve.base.value + max(self.curve.lift(self.nose_angle(at, turned)), lash)
+
     def __str__(self) -> str:
         on = "a flat follower" if self.roller is None else f"a {self.roller.value:g}mm roller"
         return f"lobe {self.width.value:g}mm wide at z {self.z.value:g}mm, phase {self.phase.value:g}deg, for {on}"
+
+
+def _deg(x, what: str) -> float:
+    """An angle or a number of degrees, as degrees."""
+    return require(x, "angle", what, caller_source()).value if isinstance(x, Quantity) else x
 
 
 def _pitch(curve: LiftCurve, r: float, x: float) -> tuple:

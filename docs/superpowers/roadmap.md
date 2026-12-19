@@ -77,6 +77,13 @@ where the 333g box cap fails at 2.12) and cast mounts (413g) are grown. `aicad h
 issues already fixed on master (#29, #62, #50) and landed 4.0, the materials reconciliation. W6's first half
 (tolerances as values, spec `2026-12-03-aicad-tolerance-values-design.md`) landed the same day; OCCT 830-839 unused.
 
+2026-12-19: W2, one motion state (spec `2026-12-17-aicad-one-motion-state-design.md`, its Outcome). Ties between
+coordinates (`mech.tie`; `CamDrive(by=)` and `TimedKind` gone), one sweep of a motion's tied family, belts, cables and
+springs re-solved at every pose and frame, `render --animate --section --ghost`, a passing sweep's closest pair,
+`aicad measure --clearances`, spaces of poses and configurations (`grid_ok`, `poses_ok`, `every_ok`) and events
+(`before_ok`). The engine's whole cycle (cams, pulleys, gerotor, pump, belt, valve springs) is one sweep; the lock's
+103,462 keys are one `every_ok`. OCCT 860-869 unused; no re-probe of the reference objects at close-out.
+
 ## 4. Next milestones, in order
 
 Each is its own spec, plan and thread (CLAUDE.md "How work runs"), and ends with a re-probe of the reference objects.
@@ -92,9 +99,9 @@ roadmap resumes:
    2026-12-03), W3 findings and allows round two (merges before W1, whose overlap reader builds on its subjects), W4
    fillets that heal (OCCT 800-809; done 2026-12-03), W6's first half (tolerances as values), W9 the catalogue batch
    (done 2026-12-03), W10 pipeline papercuts.
-3. **Wave 2**: W2 one motion state and W8 seals and passages once W1 lands (W2's coordinate ties may start earlier);
-   W5 process chains once W3 and W4 land (#77's cast style finishes it); W7 contacts under load and play once W1, W2
-   and W6's values land.
+3. **Wave 2** ("one at a time", Daniel, 2026-12-17): W2 one motion state (done 2026-12-19), then W5 process chains
+   (once W3 and W4 land; #77's cast style finishes it), W7 contacts under load and play (W1, W2 and W6's values have
+   landed) and W8 seals and passages.
 4. **Wave 3**: 4.5's stack-ups (W6's second half: a chain of features through W1's relations), pulled forward ahead of
    the rest of the roadmap because it rides on W1; requirements traceability with it. Then the roadmap: 4.2 solid FEA,
    #61 (material-minimising styles), #79 (grown bodies' topology, step C), 4.1 folded packaging, 4.3 STEP import, 4.4
@@ -105,7 +112,7 @@ The workstreams (the plan's sections hold each one's issues):
 | | Workstream | Root cause | Issues |
 |---|---|---|---|
 | W1 | Relations as data: `Joint` gets a kind (rests, turns, slides, press, thread, seal, bonded), `relate(a, b, kind=)`, found thread relations, an any-depth resolver; parts-overlap, `screw_fits`, `fits_ok` and the mechanisms read them (done 2026-12-03) | relations between parts are not data | #38, #40, #44, #53.2, #60.5, #64.1-2, #64.5, #75, #76, #81 |
-| W2 | One motion state: `mech.tie` between coordinates, derived bodies per pose (cam followers, springs at pose length, belts riding sprockets), spaces of poses and params, events, a clearance listing before a sweep | motion is separate kinds, not one state | #30, #52, #53.2, #58.4, #63.2-3, #81, #82, #83 |
+| W2 | One motion state: `mech.tie` between coordinates, derived bodies per pose (cam followers, springs at pose length, belts riding sprockets), spaces of poses and params, events, a clearance listing before a sweep (done 2026-12-19) | motion is separate kinds, not one state | #30, #34.2, #51, #52, #53.1, #58.2, #58.4, #63, #66.2, #82, #83, #88, #90, #91 (#81's rests per pose carried over) |
 | W3 | Findings and allows round two: structured subjects, `allow(on=[...], with_=)`, break-outs by place (done 2026-12-03) | findings have coarse subjects | #42, #47.3, #55, #57.5, #58.3, #60.1, #60.5, #65.2 |
 | W4 | Fillets that heal: unify, merge slivers, round edge by edge; fillet provenance | fillets die on slivers and merged faces | #47.1-2, #56.1-2, #60.2, #65.3, #78 |
 | W5 | Process chains: `then=[machine(), edm(), grind()]`; forge, wire EDM and draw kits; a shared parting surface; the cast style | one process per part | #41, #43, #60.3, #65.1, #77, #80 |
@@ -233,6 +240,13 @@ or by the first one that needs it.
 | Grown bodies' A2: the block's bulkheads and `Grow.space_left(assembly, around=)` | grown bodies, plan | its own plan, next on that thread |
 | Grown bodies in 3D: the solid read (step B), topology and 3D members (step C, #79), flow-shaped passages (step D) | grown bodies, spec §9 | 4.2 (step B); C and D after it |
 | The audit's ceilings over after grown bodies (`kernel_line_share_pct`, `getattr_default_calls`, `lazy_internal_imports`, a `ContextVar` and a copied function in `kernel/grow`) | grown bodies, Outcome | before its merge to master |
+| Slide statics in a linkage (#34.1) and slide transmission (#34.3) | W2, Outcome | W7 (contacts under load), or a linkage round |
+| Rests per pose (part of #81): `rests()` solved at the build pose only | W1, W2 Outcomes | W7 |
+| A nested link of a general linkage has no closed form to be placed from (#92); relations an ancestor records unseen by a sub-assembly (#89) | W2, Outcome | when a reference object needs it |
+| A bore or face cam driving a flat follower through its corner (#95): the lock's pushers placed by hand | W2, Outcome | a cams round |
+| `belt_ok`'s frame rule reads a pivoting tensioner's own pivot as a mechanism (#96); `cables_ok(by=)` refuses a tied motion | W2, Outcome | a belts round; the cables' with milestone B |
+| a warm render re-lints the cached build (#93) | W2, Outcome | before the next render round |
+| The router's reduced-model test over its CPU limit on the cloud box (#94); a check-pool test seen failing under load (#98); `--clearances` 6 minutes warm on the engine (#99) | W2, Outcome | the next test-health pass |
 | Fillets that heal: corner patches where a rolled blend meets an earlier fillet (the engine head's and cam cover's lugs, #65.3); a root ring crossing another's fillet torus (#47.1); convex, G2, variable-radius and freeform heal | W4, Outcome | the cast style (#77), or a fillets round |
 
 ## 6. How this file is kept

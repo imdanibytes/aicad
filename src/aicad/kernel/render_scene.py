@@ -362,6 +362,9 @@ def _mesh(shape, deflection: float, half=None, path: str = "") -> _Mesh:
                  np.concatenate(soft) if soft else np.zeros((0, 2, 3)))
 
 
+_SHAPES = "shapes"  # `_scene`'s `meshes`: the key of its map of unlocated shapes (`_mesh_key`'s `shared`)
+
+
 def _mesh_key(node: Built, local, shared: ShapeMap) -> tuple:
     """Which bodies one mesh draws (M6c spec §3): `local` (a body's shape,
     unlocated) and every other body with the same `TShape`, or else with
@@ -423,10 +426,12 @@ def _scene(bodies, highlighted: set, section, labels: bool, meshes: dict | None 
     cuts = {} if cuts is None else cuts
 
     vertices, triangles, tri_face, faces, segments, normals, soft, ghosts = [], [], [], [], [], [], [], []
-    shared = ShapeMap()  # the unlocated shapes keyed by their TShape (`_mesh_key`)
-    # `_mesh_key` -> its _Mesh, in the body's own frame; an animation passes one dict for all its frames' scenes (its
-    # frames list the same bodies in one order, so an unkeyed body's index in each frame's map names the same body)
+    # `_mesh_key` -> its _Mesh, in the body's own frame; an animation passes one dict for all its frames' scenes. The
+    # unlocated shapes keyed by their TShape (`_mesh_key`) are one map for all of them, kept in that dict: a body a
+    # frame re-solves (a cable, a belt, W2 §2.4) is a new TShape there, and its index in a map of its own frame's
+    # named the same index's mesh in the first frame, another pose's or another body's (issue #97)
     meshes = {} if meshes is None else meshes
+    shared = meshes.setdefault(_SHAPES, ShapeMap())
     base = 0
     for b, (node, body) in enumerate(bodies):
         colour = _body_colour(node, b)

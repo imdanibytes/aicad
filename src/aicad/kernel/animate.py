@@ -9,7 +9,9 @@ is rebuilt and no check runs, so a frame costs its drawing. Each body is meshed 
 Each frame says the pose under the view's name (`fold 43.3deg`). A held body (`aicad.flexible.held`: a belt, a
 cable, a `mech.SpringBetween`) whose holders the frame moves is re-solved there, as a sweep's band solver re-solves
 it (`frame_bodies`, `measure.sweep_bands._Bands`; W2 §2.4): a belt round a pulley a linkage carries, a valve spring
-at each lift's length; one the frame cannot solve is `bad-belt` (or its body's code), naming the pose.
+at each lift's length, a cable's sheath laid again on its members; one the frame cannot solve is `bad-belt` (or its
+body's code), naming the pose. A re-solved body is a new shape at each frame, so the frames' scenes share one map of
+shapes (`render_scene._scene`'s `meshes`): each frame draws its own (issue #97).
 
 **The camera.** Without `camera`, each view in `views` is one animation, its camera still. `camera="orbit"` turns
 each view's camera one full turn about the world's z over the loop (its height kept: an iso orbits at the iso's
@@ -23,7 +25,8 @@ changed), `webp` (Pillow's animated WebP, lossless: about half the GIF, every co
 browsers and phones play it) and `webm` (VP9). MP4 and WebM need `ffmpeg`: `AICAD_FFMPEG` (a path), else `ffmpeg` on
 the PATH, else the `imageio-ffmpeg` package's; with none it is `needs-encoder`, naming the formats that need nothing.
 
-What it leaves as built: a follower (a `Swing`'s) and a rolled body (a drag chain), drawn where they are built. A
+What it leaves as built: a follower (a `Swing`'s), drawn where it is built. A rolled body (a drag chain) is built
+where its roll puts it, as a sweep places it (`_Bands.placed`; issue #97: moved whole, its fixed end left its bracket). A
 pose the model refuses (a slide's drag chain past its stroke) is not drawn: the range is the motion's own, which its
 checks prove."""
 import math
@@ -31,16 +34,21 @@ import os
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 from OCP.TopLoc import TopLoc_Location
+from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from PIL import Image, ImageFont
 
 from aicad import flexible
+from aicad.cables.kernel.sheath_bodies import lay, sheath_shape
+from aicad.cables.kernel.solve import Free
+from aicad.cables.path import moved_piece
+from aicad.cables.sheaths import is_sheath
 from aicad.checks import RigidSweep
 from aicad.errors import AicadError
 from aicad.mechanism import Mech, motion_named
@@ -116,7 +124,9 @@ def _frame_moves(built, motions, t: float, stub) -> tuple:
 class _Held:
     """The held bodies below `built` (`aicad.flexible.held`), re-solved at a frame's moves by their re-solvers, as a
     sweep's band solver re-solves them (`sweep_bands._Bands`, a pose's: an open belt's length is not held), each where
-    the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built."""
+    the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built; each rolled body a frame rolls,
+    built where its roll puts it; and each sheath over cables a frame re-solves (`aicad.cables.sheaths`), laid again on them there (issue #97: drawn as built, a moving clip's
+    sheath stood where the clip is built at every frame)."""
 
     def __init__(self, built):
         from aicad.kernel.measure.sweep_bands import _Bands
@@ -127,9 +137,11 @@ class _Held:
         self.bands = _Bands(built, self.decl, hold=False)
         self.holders = {name: {rel(built, h) for h in flexible.body(b).holders(self.bands, b)}
                         for name, b in self.bands.belts.items()}
+        self.sheaths = {rel(built, n.part): n.part for n, _ in built.bodies() if is_sheath(n.part)}
 
     def shapes(self, moves: dict, label: str, t: float) -> dict:
-        """`{path: shape}` of each held body whose holders `moves` moves, re-solved there (in the world)."""
+        """`{path: shape}` of each held body whose holders `moves` moves, re-solved there, of each rolled body it
+        rolls, where its roll puts it, and of each sheath over a re-solved cable, laid on them there (in the world)."""
         from aicad.kernel.measure.sweep_bands import _BandBroken
 
         self.labels[t] = label
@@ -142,7 +154,45 @@ class _Held:
             except _BandBroken as broke:
                 raise AicadError(f"animate: {broke.message}", code=broke.code or BAD_ARGS_CODE) from None
             out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
+        for name in moves.rolls:  # a drag chain its slide rolls, where its roll puts it
+            if name in self.bands.rolled:
+                try:
+                    unit, trsf = self.bands.placed(name, moves, ("t", t))
+                except _BandBroken as broke:
+                    raise AicadError(f"animate: {broke.message}", code=broke.code or BAD_ARGS_CODE) from None
+                out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
+        for name, sheath in self.sheaths.items():
+            members = {rel(self.bands.node, m): m for m in sheath.members}
+            if any(k in out for k in members):
+                out[name] = self._sheath(sheath, members, moves, ("t", t))
         return out
+
+    def _sheath(self, sheath, members: dict, moves: dict, key):
+        """A sheath (`aicad.cables.sheaths`) over cables a frame re-solves, laid again on their solves there as a
+        still lays it (`sheath_bodies.lay`): its clip's straight where the frame puts the clip, a span's its members'
+        span; each member's solve placed as `_Bands.placed` places its unit (one solved before up to a translation,
+        moved by it; one its holders all carry, moved with them)."""
+        solved = {}
+        for name, cable in members.items():
+            if name not in self.bands.belts:
+                continue
+            got = self.bands.solved(name, moves, key)
+            trsf = self.bands.carried(name, moves)
+            if trsf is None and not self.bands.kept(name, moves):
+                shift = self.bands.shift(name, moves)
+                if any(abs(c) > 1e-12 for c in shift):
+                    trsf = gp_Trsf()
+                    trsf.SetTranslation(gp_Vec(*shift))
+            if trsf is not None:
+                def move(p, trsf=trsf):
+                    q = gp_Pnt(*p).Transformed(trsf)
+                    return q.X(), q.Y(), q.Z()
+
+                got = replace(got, parts=tuple(
+                    replace(p, pieces=tuple(moved_piece(x, move) for x in p.pieces)) if isinstance(p, Free) else p
+                    for p in got.parts))
+            solved[id(cable)] = got
+        return sheath_shape(lay(sheath, solved, self.bands.node, moves))[0]
 
 
 def frame_bodies(built, motions, t: float, bodies=None, held: "_Held | None" = None) -> list:
@@ -455,8 +505,6 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
                           meshes=meshes if sweep is None else None, ghost=g, cuts=cuts if sweep is None else None)
                    for p, g in zip(poses, ghosts)]
             if fields is not None:
-                from dataclasses import replace
-
                 top = max(fields, key=lambda f: f.hi)
                 for scene, fld, pose in zip(got, fields, poses):
                     fld = replace(fld, hi=top.hi)

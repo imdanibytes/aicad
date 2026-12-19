@@ -685,8 +685,8 @@ def turned_faces(node, frame, f):
     """`(k, centre, cylinders, planes, ends)` of the faces `f` made, in the shop frame, when they are all about one
     line along shop axis `k` (each cylinder, cone, sphere or torus on it, each plane square to it): `centre` a point of
     that line, `cylinders` `[(diameter, z0, z1)]` (their extent along `k`), `planes` the positions along `k` of the
-    planes, `ends` `(lo, hi)` the box of all its faces (a dome's or a cone's deepest point, its widest diameter);
-    else None."""
+    planes, `ends` `(lo, hi, tip_lo, tip_hi)` the box of all its faces (its widest diameter) and of its cones',
+    spheres' and tori's (a dome's or a cone's deepest point; infinite where it has none); else None."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
     from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
@@ -697,6 +697,7 @@ def turned_faces(node, frame, f):
     trsf = frame.trsf()
     cylinders, planes, spheres, line = [], [], [], None
     box = [np.full(3, np.inf), np.full(3, -np.inf)]
+    tips = [np.full(3, np.inf), np.full(3, -np.inf)]
     turned = {GeomAbs_Cylinder: "Cylinder", GeomAbs_Cone: "Cone", GeomAbs_Torus: "Torus"}
     for face in _feature_faces(node, f):
         srf = BRepAdaptor_Surface(face)
@@ -706,6 +707,8 @@ def turned_faces(node, frame, f):
         b = tight_bounds(BRepBuilderAPI_Transform(face, trsf, True).Shape())
         lo, hi = np.array(b[:3]), np.array(b[3:])
         box = [np.minimum(box[0], lo), np.maximum(box[1], hi)]
+        if t not in (GeomAbs_Plane, GeomAbs_Cylinder):  # a cone's, a dome's or a torus's own extent: its tips
+            tips = [np.minimum(tips[0], lo), np.maximum(tips[1], hi)]
         if t == GeomAbs_Plane:
             n = srf.Plane().Axis().Direction()
             planes.append((rot @ np.array([n.X(), n.Y(), n.Z()]), lo, hi))
@@ -743,7 +746,7 @@ def turned_faces(node, frame, f):
         if abs(abs(float(n[k])) - 1) > 1e-9:
             return None
         at.append(float(lo[k]))
-    return k, centre, cylinders, sorted(set(round(z, 9) + 0.0 for z in at)), (box[0], box[1])
+    return k, centre, cylinders, sorted(set(round(z, 9) + 0.0 for z in at)), (box[0], box[1], tips[0], tips[1])
 
 
 def _turned(a: _Auto, node) -> None:
@@ -822,8 +825,9 @@ def _turned(a: _Auto, node) -> None:
                 text = tol.fit_text(d, GROOVE_FIT["rod"], strict=False)
             rec["text"], rec["covers"] = text, tuple(sorted(keys))
             a.marks[view][-1] = replace(a.marks[view][-1], text=text)
-        lo, hi = ends
-        for z in sorted({round(float(lo[k]), 9) + 0.0, round(float(hi[k]), 9) + 0.0}):
+        lo, hi, tip_lo, tip_hi = ends
+        tips = {round(float(z), 9) + 0.0 for z in (tip_lo[k], tip_hi[k]) if np.isfinite(z)}
+        for z in sorted(tips):
             # a dome's or a cone's deepest point, which no plane of its own marks: an ordinate along the axis
             if abs(z) <= SOLID_TOL or abs(z - X[k]) <= SOLID_TOL or any(abs(z - w) <= SOLID_TOL for w in planes):
                 continue

@@ -164,20 +164,22 @@ def test_help_parts_gives_the_solved_j_and_the_brackets_stiffness():
 
 def test_the_skill_and_its_resources_carry_r3():
     """E7: the plate and first-mode limits are building-mechanisms' (stiffness_ok's), the dial and the validation
-    machine building-a-cnc-machine's (tip_ok's)."""
+    machine `aicad help machine-tools`' (tip_ok's)."""
+    from aicad.kits.cnc.help import machine_tools_text
+
     skill = _flat(skill_text("building-mechanisms"))
     for words in ("a Ritz superelement, banded by how its screws grip", "its term saying \"not a superelement\"",
                   "Dunkerley's and Rayleigh's bounds on the same model", "a coupon's Bracket(..., stiffness=)"):
         assert words in skill, words
-    cnc = _flat(skill_text("building-a-cnc-machine"))
+    cnc = _flat(machine_tools_text())
     for words in ("a coupon's Bracket(..., stiffness=), a dial's measured=[cnc.Dial(...)]", "examples/htmcnc",
                   "calibration-out-of-range refusal means the model misses a term", "calibrating with a dial"):
         assert words in cnc, words
-    recipe = _flat(resource_text("building-a-cnc-machine", "decisions.md"))
+    recipe = cnc
     assert "`measured=[cnc.Dial(along=\"x\", moved=0.06*mm, force=50*N, resolution=0.01*mm)]`" in recipe
     assert "X brackets its reading, Z centres within 2x, Y and the load-point split miss" in recipe
     said = resource_text("building-mechanisms", "sounds-like.md")
-    assert "I measured it with a dial" in resource_text("building-a-cnc-machine", "sounds-like.md")
+    assert "I measured it with a dial" in machine_tools_text()
     assert "it says not a superelement" in said
 
 

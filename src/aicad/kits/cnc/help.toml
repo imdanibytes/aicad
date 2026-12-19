@@ -19,3 +19,9 @@ name = "tip"
 page = "aicad.kits.cnc.help:tip_text"
 summary = "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked"
 resource = "the CNC kit's tip_ok at a tool tip: the cutter, the spindle's nose, a dial's calibration, the router worked (the text of aicad help tip)"
+
+[[topic]]
+name = "machine-tools"
+page = "aicad.kits.cnc.help:machine_tools_text"
+summary = "a machine that moves a tool over work (a router, a mill, a plotter): what to check, the steps, recipes"
+resource = "a machine that moves a tool over work: its axes, travel, cut, tip, feet, homing and controller, with recipes (the text of aicad help machine-tools)"

@@ -57,8 +57,6 @@ ALLOWED = {
     "aicad.kits.machining.cnc_rules": (2, "the cnc process's hole depth (an end mill's 4 x D), a stepped cavity's "
                                        "collet nut"),
     "aicad.kits.machining.kernel.cnc_lints": (1, "the cnc hole-depth lint's message (an end mill's 4 x D)"),
-    # the CNC skill's own example
-    "aicad.skills.building-a-cnc-machine.example.parts.z_axis": (9, "building-a-cnc-machine's example"),
 }
 
 # a core help topic: (times it says "router", why)

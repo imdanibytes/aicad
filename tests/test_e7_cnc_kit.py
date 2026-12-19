@@ -198,21 +198,19 @@ def _listed(project: str, target: str) -> dict:
     return {m.skill.name: m for m in skills.matching(part_tree(part), [])}
 
 
-@pytest.mark.parametrize("project, target, why", [
-    ("examples/plotter", "parts/plotter.py", "hardware eibotboard on plotter.board"),  # a board's spec, no port's
-    ("examples/router", "parts/router.py", "hardware mks_dlc32 on router.board"),
+@pytest.mark.parametrize("project, target", [
+    ("examples/plotter", "parts/plotter.py"),
+    ("examples/router", "parts/router.py"),
 ])
-def test_a_plotter_and_a_router_list_the_cnc_skill(project, target, why):
+def test_a_plotter_and_a_router_list_the_mechanisms_skill(project, target):
     found = _listed(project, target)
-    assert "building-a-cnc-machine" in found and "building-mechanisms" in found, sorted(found)
-    assert why in found["building-a-cnc-machine"].why
+    assert "building-mechanisms" in found, sorted(found)
 
 
 def test_a_servo_axis_keeps_its_pen_lift_item():
     """plotter_axis: a servo pen lift on one belt axis, no board: building-mechanisms lists it, its pen-lift item
     with it (a servo lift is a mechanism, not a CNC machine's alone)."""
     found = _listed("examples/plotter_axis", "parts/axis.py")
-    assert "building-a-cnc-machine" not in found
     assert "pen-lift" in [c.id for c in found["building-mechanisms"].skill.checks]
 
 

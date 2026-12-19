@@ -211,15 +211,17 @@ def test_the_machining_skill_says_its_rules_are_lints():
 
 
 def test_the_cnc_skill_says_to_state_a_tolerance_and_read_the_top_term():
-    text = _flat(skill_text("building-a-cnc-machine"))  # E7: the router's tip, out of building-mechanisms
+    from aicad.kits.cnc.help import machine_tools_text
+
+    text = _flat(machine_tools_text())
     assert "cnc.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z])" in text
     assert "its top term is read before buying stiffer rails" in text and "aicad help stiffness" in text
-    recipe = _flat(resource_text("building-a-cnc-machine", "decisions.md"))
+    recipe = text
     assert "yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])" in recipe
 
 
 def test_the_tip_recipes_calls_take_the_arguments_they_show():
-    """R2 fix G2: the router's tool tip is its own recipe in decisions.md (its code lines were inside "A router's
+    """R2 fix G2: the router's tool tip is its own recipe (its code lines were inside "A router's
     ball-screw axis", whose lines tests/skills/test_r1_recipes.py builds, and failed there since Task 12); each line
     parses and every keyword it gives tip_ok or cutting_force is one they take."""
     import ast
@@ -228,10 +230,11 @@ def test_the_tip_recipes_calls_take_the_arguments_they_show():
 
     from aicad.kits import cnc, mech
     from aicad.kits.cnc import cutting_force
+    from aicad.kits.cnc.help import machine_tools_text
 
-    text = resource_text("building-a-cnc-machine", "decisions.md")
-    section = text[text.index("## A router's tool tip"):]
-    section = section[:section.index("\n## ", 1)] if "\n## " in section[1:] else section
+    text = machine_tools_text()
+    section = text[text.index("### A router's tool tip"):]
+    section = re.split(r"\n#", section[1:])[0]
     lines = [line.strip() for line in section.splitlines() if re.match(r"\s{4,}\S", line)]
     takes = {"tip_ok": set(inspect.signature(cnc.tip_ok).parameters),
              "cutting_force": set(inspect.signature(cutting_force).parameters)}

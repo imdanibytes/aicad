@@ -1,10 +1,13 @@
-"""The CNC kit's help pages (engine spec §2.7): `aicad help cutting` (the head, the cutter and the cut: `Spindle`,
+"""The CNC kit's help pages: `aicad help machine-tools` (building a machine that moves a tool, from
+`machine_tools.md`), `aicad help cutting` (the head, the cutter and the cut: `Spindle`,
 `EndMill`, `cutting_force`) and `aicad help tip` (`tip_ok`, `structure.stiffness_ok` with a tool at its point: the
 tool's springs, the router's report quoted, acting on it, a dial's calibration, the validation machine and a weak
 router made stiff). `aicad help controller` is `aicad.kits.cnc.controller.controller_text`. The generic pages these
 build on are the core's: `aicad help stiffness` (`aicad.structure.stiffness_help`), `aicad help machines`
 (`aicad.parts.help`). tests/test_r2_weak_router.py holds the worked numbers and the quoted report to the built ones;
 tests/test_r3_htmcnc.py the validation's. Pure Python."""
+from pathlib import Path
+
 from aicad.kits.cnc import tip as _tip
 from aicad.kits.cnc import tip_data as _td
 from aicad.kits.cnc import tool_springs as _ts
@@ -95,6 +98,11 @@ _CUTTING = (
     "    Onsrud at 8.69N and 27.3N; under 20µm of runout the #201's three flutes all cut (27.3N peak), level with",
     "    the Onsrud at the same feed rate, so the choice rests on the runout (the router's docstring, \"The cutter\").",
 )
+
+
+def machine_tools_text() -> str:
+    """`aicad help machine-tools`: building a machine that moves a tool over work (no trailing newline)."""
+    return (Path(__file__).parent / "machine_tools.md").read_text(encoding="utf-8").rstrip("\n")
 
 
 def cutting_text() -> str:

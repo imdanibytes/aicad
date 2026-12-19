@@ -197,7 +197,7 @@ def test_the_api_lists_the_new_names():
 
 
 def test_the_skills_and_the_readme_point_to_them():
-    mech = _cli("skill", "building-a-cnc-machine")  # E7: the router's checklist, out of building-mechanisms
+    mech = _cli("help", "machine-tools")
     for word in ("mech.BallScrewPair", "aicad help cutting", "aicad help screws", "examples/router", "supply=48",
                  "allow=[(cutter, spoilboard, 2*mm)]"):
         assert word in mech, word
@@ -280,7 +280,7 @@ def test_covers_is_taught_with_z_in_by():
     tests Z; each teaches every slide that moves the tip, Z included."""
     import aicad.kits.mech
 
-    texts = {"skill": _cli("skill", "building-a-cnc-machine"), "router guide": (GUIDE / "router.md").read_text(
+    texts = {"machine-tools": _cli("help", "machine-tools"), "router guide": (GUIDE / "router.md").read_text(
         encoding="utf-8"), "kits.mech": aicad.kits.mech.__doc__}
     for where, text in texts.items():
         assert "by=[x, y, z]" in text and "by=[x, y])" not in text, where

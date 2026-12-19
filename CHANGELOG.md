@@ -4,6 +4,10 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- The `building-a-cnc-machine` skill is now the CNC kit's help page `aicad help machine_tools` (the same checks, steps and recipes); a build of a router or a plotter no longer lists it as a skill.
+
 ### Fixed
 
 - A wrong argument to aicad (`Holes(..., on=...)`, `hole.tapped(M4, depth=...)`, `no_interference(self)`) is a coded diagnostic at your line, `bad-call-args` (a check's `bad-check-args`), naming what the call takes, not a raw `TypeError`.
@@ -18,6 +22,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - A dome or cone cavity cut by `Revolve` is dimensioned on its drawing: its mouth's diameter and its deepest point (#45).
 - A hole id with no room beside its hole goes further out on a short leader instead of being left off the drawing (#46).
 - A part whose build fails no longer raises while the part tree is read (a `Revolve` sketch across its axis is `invalid-sketch` again).
+
+- On PyPI, the README's example thumbnails link to GitHub instead of 404ing, and its script output is shown once.
 
 ### Added
 

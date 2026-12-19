@@ -18,7 +18,7 @@ from aicad import skills
 from aicad.cli import main
 
 ROOT = Path(__file__).parents[1]
-NAMES = ["building-a-cnc-machine", "building-mechanisms", "designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics",
+NAMES = ["building-mechanisms", "designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics",
          "machining-parts", "making-joints", "mounting-and-bracing", "working-to-a-standard"]  # D1 Task 9: mechanisms
 # M2d Task 9: read by name for a standard with no card; the skills that point to it. M2e Task 4: also listed when a
 # part follows a spec card or names one (card-available), as its own example (a NEMA 17 plate) does since M2e Task 10
@@ -46,9 +46,6 @@ CHECK_IDS = {
                             "reach", "nut-traps", "load-path",
                             "belt", "drive-sizing", "pen-lift",  # G2b Task 11: the tensioner in belt (at most 12)
                             "cables"],  # W1 Task 11: bearing-retention in guide-rods, the cables their own
-    # E7 (engine spec §2.7): a machine that moves a tool
-    "building-a-cnc-machine": ["axes", "travel", "tool", "cut", "drives", "tip", "pen-lift", "feet", "switches",
-                               "controller"],
     "working-to-a-standard": ["named", "constants", "every-dimension", "type", "mating-side", "pattern", "measured",
                               "thin-feature"],
 }
@@ -75,8 +72,6 @@ MATCHES = {
                                                                   "rod", "rail", "carriage", "shaft_support",
                                                                   "bearing_block", "coupler", "pillow_block",
                                                                   "pulley", "idler", "servo")),  # G2b Task 11
-    # E7: the CNC kit's parts and a plotter's or router's board
-    "building-a-cnc-machine": skills.Match(hardware=("spindle", "end_mill", "collet", "eibotboard", "mks_dlc32")),
     # M2e Task 4; G1 Task 7: gears (kit mech, the gears-available hint)
     "working-to-a-standard": skills.Match(follows=True, kits=("mech",), lints=("card-available", "gears-available")),
 }

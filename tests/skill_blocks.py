@@ -25,9 +25,6 @@ IDS = {
                             "reach", "nut-traps", "load-path",
                             "belt", "drive-sizing", "pen-lift",  # G2b Task 11: the tensioner in belt (at most 12)
                             "cables"],  # W1 Task 11: bearing-retention in guide-rods, the cables their own
-    # E7 (engine spec §2.7): a machine that moves a tool
-    "building-a-cnc-machine": ["axes", "travel", "tool", "cut", "drives", "tip", "pen-lift", "feet", "switches",
-                               "controller"],
 }
 
 FDM = ("designing-for-fdm", "process fdm")  # M2d Task 9: every fdm build

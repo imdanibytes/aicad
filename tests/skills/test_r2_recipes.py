@@ -1,4 +1,4 @@
-"""The R2 recipe: building-a-cnc-machine's "A router's tool tip" (E7: building-mechanisms' before) is built. Its code
+"""The recipe "A router's tool tip" in `aicad help machine-tools` is built. Its code
 lines are tests/skills/recipes.py's `ROUTER_TIP` line for line (test_d1_recipes reads the whole resource), a project
 file on examples/router written into a copy of it and built: both tip_ok checks run, the second with the cutter at
 its cut's peak, and pass (the router's own allow covers their straddles)."""
@@ -8,18 +8,19 @@ from pathlib import Path
 
 import pytest
 
-from aicad import build_file, skills
+from aicad import build_file
+from aicad.kits.cnc.help import machine_tools_text
 from tests.skills import recipes
 
-HEADING = "## A router's tool tip"
+HEADING = "### A router's tool tip"
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 
 def _section() -> str:
-    text = skills.resource_text("building-a-cnc-machine", "decisions.md")
+    text = machine_tools_text()
     text = text[text.index(HEADING):]
-    return text[:text.index("\n## ", 1)] if "\n## " in text[1:] else text
+    return re.split(r"\n#", text[1:])[0]
 
 
 def test_each_code_line_is_the_recipes_line():

@@ -1017,15 +1017,14 @@ def checks(assembly: Assembly) -> tuple:
     along the other's (`aicad.kits.wood.wood_rules.CROSS_GRAIN`); a tenon's grain along the tenon, its length (read as cut where
     `wood.tenons_meet` cut it), and no other tenon in the same leg colliding with it or within 0.5mm of it
     (`wood_rules.TENON_GAP`: the fix is `wood.tenons_meet`); a dovetail's layout, named. In the assembly's `checks()`:
-    `yield from wood.checks(self)`."""
+    `yield from wood.checks(self)`. An assembly with no glued wood joint (a hinged box) declares none."""
     source = caller_source()
     if not isinstance(assembly, Assembly) or isinstance(assembly, PartPattern):
         raise ModelError(f"wood.checks takes the assembly whose build() made the joints (self), got "
                          f"{value_text(assembly)}", code="bad-check-args", source=source)
     found = joints_of(assembly)
-    if not found:
-        raise ModelError(f"wood.checks: {assembly.path} made no glued wood joint (wood.mortise_tenon, finger_joint, "
-                         f"rebate, dado, mitre, dovetail) in its build()", code="bad-check-args", source=source)
+    if not found:  # a box of wooden parts held by hinges and screws: no glue line to check, none declared
+        return ()
     calls = assembly.__dict__.get("_kit_calls", ())
     cut_back = set()
     for call in calls:

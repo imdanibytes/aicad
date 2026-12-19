@@ -184,6 +184,14 @@ class PartPlacement:
         if isinstance(ref, (Datum, DatumRef)):
             datum = ref.datum if isinstance(ref, DatumRef) else ref
             owner = datum._owner
+            if owner is None and datum is ref and _part._recording.get() is self:
+                # a frame made inline to place the child (`P().on(Datum.frame(at=...))`) is this part's, named for
+                # the child: `<child>_frame`
+                name, n = f"{child._name}_frame", 2
+                while name in self.__dict__ or name in self._param_specs:
+                    name, n = f"{child._name}_frame{n}", n + 1
+                setattr(self, name, datum)
+                owner = datum._owner
             if owner is None:
                 raise ModelError(f"{what}: assign that datum to self.<name> first", path=child.path,
                                  code="unassigned-feature", source=source)

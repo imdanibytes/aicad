@@ -2,7 +2,7 @@
 
 An `Assembly`: placing children (`.at()`, `.on()`, `joint()`), the checks between them, ports, sub-assemblies and face frames. [Back to the guide](README.md)
 
-A part has a body; an `Assembly` has child parts and no body of its own. Each child is placed with `.at(x, y, z, turn=)`, `.on(ref)`, or `joint(anchor, moving)`, which brings a child's port onto a port or datum, facing it. The assembly's `checks()` hold the checks between its children: `gap(a, b, at_least=, at_most=)` between two faces, `no_interference(a, b)`, `fits(a, inside=b)`. `.at()` also takes one `Pose(u, v, n, turn)`, on a child, a sketch or a feature alike: `Peg().at(Pose(20*mm, 5*mm, turn=90*deg))`; `turn=` turns a child about +z (`.at(x, y, z, turn=)`), which is how a gear is phased.
+A part has a body; an `Assembly` has child parts and no body of its own. Each child is placed with `.at(x, y, z, turn=)`, `.on(ref)`, or `joint(anchor, moving)`, which brings a child's port onto a port or datum, facing it. The assembly's `checks()` hold the checks between its children: `gap(a, b, at_least=, at_most=)` between two faces, `no_interference(a, b)` (or `no_interference(a, b, c, ...)`, each pair: the `parts-overlap` lint already warns of any pair in the tree), `fits(a, inside=b)`. `.at()` also takes one `Pose(u, v, n, turn)`, on a child, a sketch or a feature alike: `Peg().at(Pose(20*mm, 5*mm, turn=90*deg))`; `turn=` turns a child about +z (`.at(x, y, z, turn=)`), which is how a gear is phased.
 
 ```toml project.toml
 [project]

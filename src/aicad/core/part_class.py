@@ -211,7 +211,9 @@ def _plain_attribute(cls: type, name: str) -> bool:
     return False
 
 
-_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source", "not_checked", "colour")
+# the class attributes a call may set for its one part (`Board(grain="y")`, `Bracket(colour="red")`), the build cache
+# keying it as external state
+_FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source", "not_checked", "colour", "grain")
 
 
 @dataclass(frozen=True, eq=False)

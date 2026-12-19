@@ -322,7 +322,7 @@ def test_a_check_called_with_too_few_arguments_fails_as_bad_check_args():
     result = build(Pair())
     (c,) = [c for c in result.checks if c.name == "no_interference"]
     assert c.status == "fail" and "missing 1 required positional argument: 'b'" in c.message and \
-        "no_interference(a, b, *, allow=None, name=None)" in c.message, c
+        "no_interference(a, b, *more, allow=None, name=None)" in c.message, c
 
 
 class Lattice(Part):
@@ -347,3 +347,89 @@ def test_a_lattice_too_dense_to_dimension_is_drawn_on_its_sheet_with_the_rest_no
     assert sheet.size == "A3"
     notes = [n for n in notes if n.startswith("not placed: the ordinate")]
     assert notes and all("do not fit at this scale" in n for n in notes)
+
+
+def test_no_interference_of_several_parts_checks_each_pair():
+    from aicad import no_interference
+
+    class Row(Assembly):
+        def build(self):
+            self.a = Pad()
+            self.b = Pad().at(20 * mm, 0 * mm, 0 * mm)
+            self.c = Pad().at(2 * mm, 0 * mm, 0 * mm)  # overlaps a
+
+        def checks(self):
+            yield no_interference(self.a, self.b, self.c)
+
+    result = build(Row())
+    got = {c.name: c.status for c in result.checks if c.name.startswith("no_interference")}
+    assert len(got) == 3 and sorted(got.values()) == ["fail", "pass", "pass"], got
+
+
+def test_an_old_design_guides_name_says_which_skills_took_it_over():
+    from aicad.skills import GUIDES, UnknownSkillError, skill
+
+    with pytest.raises(UnknownSkillError, match="'woodwork-casework' was a design guide.*aicad skill making-joints"):
+        skill("woodwork-casework")
+    for names in GUIDES.values():
+        for name in names:
+            assert skill(name).name == name
+
+
+class Cleat(Part):
+    material = "oak"
+    process = "cnc"
+    grain = "x"
+
+    def build(self):
+        self.body = Box(200 * mm, 30 * mm, 15 * mm)
+
+
+def test_a_parts_grain_is_set_by_its_call_and_keys_its_cache():
+    from aicad.cache import part_key
+    from aicad.kits.wood.wood_rules import grain_axis
+    from aicad.profile import Profile
+
+    across = Cleat(grain="y")
+    assert grain_axis(across, (200, 30, 15))[0] == 1 and grain_axis(Cleat(), (200, 30, 15))[0] == 0
+    assert part_key(across, Profile()) != part_key(Cleat(), Profile())
+    assert "grain" not in Cleat(grain="x").__dict__  # the class's own: no external state
+
+
+def test_wood_checks_on_an_assembly_with_no_glued_joint_declares_none():
+    from aicad.kits import wood
+
+    class Hinged(Assembly):
+        def build(self):
+            self.a = Cleat()
+            self.b = Cleat().at(0 * mm, 40 * mm, 0 * mm)
+
+        def checks(self):
+            yield from wood.checks(self)
+
+    result = build(Hinged())
+    assert result.ok and not [c for c in result.checks if c.status == "fail"], str(result)
+
+
+def test_a_frame_made_inline_to_place_a_child_is_the_assemblys_named_for_the_child():
+    from aicad import Datum
+
+    class Two(Assembly):
+        def build(self):
+            self.a = Pad()
+            self.b = Pad().on(Datum.frame(at=(30 * mm, 0 * mm, 0 * mm), normal="+x"))
+            self.c = Pad().on(Datum.frame(at=(60 * mm, 0 * mm, 0 * mm)))
+
+    result = build(Two())
+    assert result.ok, str(result)
+    root = Two()
+    root.record()
+    assert root.b_frame._owner is root and root.c_frame._owner is root
+
+
+def test_a_built_in_kit_named_in_project_kits_is_passed_over(tmp_path):
+    from aicad.settings import import_project_kits
+
+    import_project_kits(["wood", "mech"], tmp_path, "project.toml")
+    with pytest.raises(Exception, match="woood: ModuleNotFoundError.*the built-in kits load by themselves"):
+        import_project_kits(["woood"], tmp_path, "project.toml")

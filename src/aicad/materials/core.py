@@ -102,6 +102,14 @@ MATERIALS = (
     # https://wiki.polymaker.com/polymaker-products/more-about-our-products/documents/technical-data-sheets/tpu/
     # polyflex-tm-tpu95); its density only: a print's coupons (E 33.6MPa at 95A, no yield) are not the fdm kit's yet
     dense("tpu", "elastomer", 1.22),
+    # foams, for case inserts, trays and padding (closed-cell crosslinked foams by BS EN ISO 7214, process skins on:
+    # Zotefoams TIS 01 Product Specification, Table 1, https://zotefoams.com/wp-content/uploads/2016/01/
+    # TIS-01-Product-Specification.pdf): EVA foam, Evazote EV50, 41 to 54kg/m³ (50 nominal); PE foam, Plastazote
+    # LD45, 37 to 47kg/m³ (45 nominal). Open-cell PU foam (a case's pick-and-pluck or a cushion), polyether, 15 to
+    # 60kg/m³ by grade (Foamland's polyether polyurethane foams, knowde.com); 30 typical
+    dense("eva_foam", "foam", 0.050),
+    dense("pe_foam", "foam", 0.045),
+    dense("pu_foam", "foam", 0.030),
     # the hose valve's spring wire (typical): EN 10270-3 1.4310 (AISI 302) 7.9
     dense("stainless_302", METAL, 7.90),
     # R1: EN AW-6063, the T-slot extrusions' metal (the cnc kit's extrusions extend it: `aicad.kits.cnc.cnc_materials`)

@@ -18,6 +18,9 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `wood.checks(self)` on an assembly with no glued wood joint (a hinged box) declares no checks instead of failing.
+- `[project] kits = ["wood"]`, a built-in kit named there, is passed over instead of `ModuleNotFoundError`; an unknown name says the list is for the project's own kits.
+- `aicad skill woodwork-casework` (an old design guide's name) names the skills that took its rules over.
 - A wrong argument to aicad (`Holes(..., on=...)`, `hole.tapped(M4, depth=...)`, `no_interference(self)`) is a coded diagnostic at your line, `bad-call-args` (a check's `bad-check-args`), naming what the call takes, not a raw `TypeError`.
 - A part whose edges carry more ordinate values than any scale spaces apart (a lattice of 76 cut-outs) is drawn on its sheet with the values that fit, the rest listed `not placed` and its features in `GAPS.md`, instead of the drawing being refused ("the views do not fit A3 even at 1:50").
 - `min_wall` and the `thin-wall` lint read a thin plate with a hole through its middle: the wall was measured only at the centre of the faces' overlap, which the hole left empty, so a 0.5mm plate with a bore passed `min_wall(1*mm)`.
@@ -42,6 +45,10 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - A part's given mass: `weighs = 900*g` (and `weighs_at` for its centre of mass) is read instead of its body's volume times a density, for envelopes like a camera or a motor.
 - `hole.bore("608")` takes a bearing's number, and `BallBearing(B608)` its spec, as each took only the other.
 - `Pose.x` (and `.y`, `.z`) says a Pose is along `u`, `v` and `n`, not a bare `AttributeError`.
+- `no_interference(a, b, c, ...)`: three or more parts are each pair, yielded as one (the `parts-overlap` lint already warns of any pair in the tree).
+- Foam materials: `eva_foam` (0.050g/cm³), `pe_foam` (0.045) and `pu_foam` (0.030), for case inserts, trays and padding.
+- A part's `grain` set by its call, `Cleat(grain="y")`, as `colour=` is: no subclass for a cleat turned the other way.
+- A frame made inline to place a child, `Lid().on(Datum.frame(at=...))`, is the assembly's own, named `<child>_frame`, instead of `unassigned-feature`.
 
 ### Changed
 

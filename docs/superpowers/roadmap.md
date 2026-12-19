@@ -245,7 +245,7 @@ or by the first one that needs it.
 | A nested link of a general linkage has no closed form to be placed from (#92); relations an ancestor records unseen by a sub-assembly (#89) | W2, Outcome | when a reference object needs it |
 | A bore or face cam driving a flat follower through its corner (#95): the lock's pushers placed by hand | W2, Outcome | a cams round |
 | `belt_ok`'s frame rule reads a pivoting tensioner's own pivot as a mechanism (#96); `cables_ok(by=)` refuses a tied motion | W2, Outcome | a belts round; the cables' with milestone B |
-| `render --animate x.travel` draws the router's cables through X's ports detached (#97); a warm render re-lints the cached build (#93) | W2, Outcome | before the next render round; #97 first |
+| a warm render re-lints the cached build (#93) | W2, Outcome | before the next render round |
 | The router's reduced-model test over its CPU limit on the cloud box (#94); a check-pool test seen failing under load (#98); `--clearances` 6 minutes warm on the engine (#99) | W2, Outcome | the next test-health pass |
 | Fillets that heal: corner patches where a rolled blend meets an earlier fillet (the engine head's and cam cover's lugs, #65.3); a root ring crossing another's fillet torus (#47.1); convex, G2, variable-radius and freeform heal | W4, Outcome | the cast style (#77), or a fillets round |
 

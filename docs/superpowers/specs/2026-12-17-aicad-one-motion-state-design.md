@@ -288,9 +288,9 @@ Branch `claude/project-thread-37z12x`. The core (T1-T6 and two fix batches) merg
   hand, held to its events by a test.
 - `belt_ok`'s frame rule reads a pivoting tensioner's own pivot as a mechanism in the pinned bound (#96); the engine's
   `fixity-decides` allow stands on it.
-- `render --animate x.travel` on the router draws the cables through X's exported ports detached from the mast, where
-  the still at that pose and master before W2 draw them right (#97): the per-frame re-solve of §2.4, found rendering
-  the close-out's animation.
+- Found in close-out and fixed before the merge (a52d7774, #97): the animation's shared mesh cache keyed a re-solved
+  cable by its index in each frame's shape map, so frames drew another pose's cable; a sheath over re-solved cables and
+  a drag chain are now laid again per frame too.
 - `aicad measure --clearances` on the engine: 6m13s warm against the spec's one minute (#99).
 - `cables_ok(by=)` refuses a tied motion: the cables kernel keeps a grid per listed motion.
 - The check pool's tests (`tests/test_check_pool.py`, `tests/analysis/test_p4_store.py`) were seen failing once

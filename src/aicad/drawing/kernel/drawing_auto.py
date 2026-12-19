@@ -682,52 +682,68 @@ def _feature_faces(node, f) -> list:
 
 
 def turned_faces(node, frame, f):
-    """`(k, centre, cylinders, planes)` of the faces `f` made, in the shop frame, when they are all about one line
-    along shop axis `k` (each cylinder on it, each plane square to it; a cone or a torus is left out): `centre` a
-    point of that line, `cylinders` `[(diameter, z0, z1)]` (their extent along `k`), `planes` the positions along `k`
-    of the planes; else None."""
+    """`(k, centre, cylinders, planes, ends)` of the faces `f` made, in the shop frame, when they are all about one
+    line along shop axis `k` (each cylinder, cone, sphere or torus on it, each plane square to it): `centre` a point of
+    that line, `cylinders` `[(diameter, z0, z1)]` (their extent along `k`), `planes` the positions along `k` of the
+    planes, `ends` `(lo, hi)` the box of all its faces (a dome's or a cone's deepest point, its widest diameter);
+    else None."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 
     from aicad.kernel.lint_common import tight_bounds
 
     rot = np.array(frame.rotation, float)
     trsf = frame.trsf()
-    cylinders, planes, line = [], [], None
+    cylinders, planes, spheres, line = [], [], [], None
+    box = [np.full(3, np.inf), np.full(3, -np.inf)]
+    turned = {GeomAbs_Cylinder: "Cylinder", GeomAbs_Cone: "Cone", GeomAbs_Torus: "Torus"}
     for face in _feature_faces(node, f):
         srf = BRepAdaptor_Surface(face)
         t = srf.GetType()
-        if t not in (GeomAbs_Cylinder, GeomAbs_Plane):
+        if t not in (*turned, GeomAbs_Plane, GeomAbs_Sphere):
             continue
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-
         b = tight_bounds(BRepBuilderAPI_Transform(face, trsf, True).Shape())
         lo, hi = np.array(b[:3]), np.array(b[3:])
-        if t == GeomAbs_Cylinder:
-            cy = srf.Cylinder()
-            d, p = cy.Axis().Direction(), cy.Location()
-            u = rot @ np.array([d.X(), d.Y(), d.Z()])
-            k = int(np.argmax(np.abs(u)))
-            if abs(abs(float(u[k])) - 1) > 1e-9:
-                return None
-            c = np.array(frame.apply((p.X(), p.Y(), p.Z())))
-            if line is None:
-                line = (k, c)
-            elif line[0] != k or any(abs(c[j] - line[1][j]) > 1e-6 for j in range(3) if j != k):
-                return None
-            cylinders.append((2 * float(cy.Radius()), float(lo[k]), float(hi[k])))
-        else:
+        box = [np.minimum(box[0], lo), np.maximum(box[1], hi)]
+        if t == GeomAbs_Plane:
             n = srf.Plane().Axis().Direction()
             planes.append((rot @ np.array([n.X(), n.Y(), n.Z()]), lo, hi))
+            continue
+        if t == GeomAbs_Sphere:  # a sphere has no axis of its own: its centre is on the line (checked below)
+            p = srf.Sphere().Location()
+            spheres.append(np.array(frame.apply((p.X(), p.Y(), p.Z()))))
+            continue
+        ax = getattr(srf, turned[t])().Axis()
+        d, p = ax.Direction(), ax.Location()
+        u = rot @ np.array([d.X(), d.Y(), d.Z()])
+        k = int(np.argmax(np.abs(u)))
+        if abs(abs(float(u[k])) - 1) > 1e-9:
+            return None
+        c = np.array(frame.apply((p.X(), p.Y(), p.Z())))
+        if line is None:
+            line = (k, c)
+        elif line[0] != k or any(abs(c[j] - line[1][j]) > 1e-6 for j in range(3) if j != k):
+            return None
+        if t == GeomAbs_Cylinder:
+            cylinders.append((2 * float(srf.Cylinder().Radius()), float(lo[k]), float(hi[k])))
+    if line is None and spheres:  # a dome alone: its axis is the one along which its faces lie off its centre
+        off = np.abs((box[0] + box[1]) / 2 - spheres[0])
+        k = int(np.argmax(off))
+        if off[k] <= 1e-6 or any(off[j] > 1e-6 for j in range(3) if j != k):
+            return None
+        line = (k, spheres[0])
     if line is None:
         return None
     k, centre = line
+    if any(abs(c[j] - centre[j]) > 1e-6 for c in spheres for j in range(3) if j != k):
+        return None
     at = []
     for n, lo, hi in planes:
         if abs(abs(float(n[k])) - 1) > 1e-9:
             return None
         at.append(float(lo[k]))
-    return k, centre, cylinders, sorted(set(round(z, 9) + 0.0 for z in at))
+    return k, centre, cylinders, sorted(set(round(z, 9) + 0.0 for z in at)), (box[0], box[1])
 
 
 def _turned(a: _Auto, node) -> None:
@@ -749,7 +765,7 @@ def _turned(a: _Auto, node) -> None:
         got = turned_faces(node, a.frame, f)
         if got is None:
             continue
-        k, centre, cylinders, planes = got
+        k, centre, cylinders, planes, ends = got
         plan = [j for j in range(3) if j != k]
         view = a.view_for([v for v in ("front", "top", "right", "back", "bottom", "left")
                            if v in a.views and a.views[v].shows(k)])
@@ -806,6 +822,28 @@ def _turned(a: _Auto, node) -> None:
                 text = tol.fit_text(d, GROOVE_FIT["rod"], strict=False)
             rec["text"], rec["covers"] = text, tuple(sorted(keys))
             a.marks[view][-1] = replace(a.marks[view][-1], text=text)
+        lo, hi = ends
+        for z in sorted({round(float(lo[k]), 9) + 0.0, round(float(hi[k]), 9) + 0.0}):
+            # a dome's or a cone's deepest point, which no plane of its own marks: an ordinate along the axis
+            if abs(z) <= SOLID_TOL or abs(z - X[k]) <= SOLID_TOL or any(abs(z - w) <= SOLID_TOL for w in planes):
+                continue
+            p = np.array(centre, float)
+            p[k] = z
+            p[j] = near
+            a.ordinate(view, p, {"feature": f.path, "corner": _pt(p), "end": "mid"}, axis=k)
+        wide = max(float(hi[i] - lo[i]) for i in plan)
+        if not any(abs(d - wide) <= 1e-6 for d, _, _ in cylinders) and all(X[i] - wide > 1e-3 for i in plan):
+            # its widest diameter is no cylinder's (a cone's or a dome's mouth): drawn where it is widest
+            z = float(lo[k]) if abs(float(lo[k])) <= SOLID_TOL or abs(float(lo[k]) - X[k]) <= SOLID_TOL \
+                else float(hi[k])
+            p, q = np.array(centre, float), np.array(centre, float)
+            p[k] = q[k] = z
+            p[j], q[j] = centre[j] - wide / 2, centre[j] + wide / 2
+            a.linear(view, p, q, j, wide, f"bbox({f.path})", {}, sized=(f.path,), what="diameter")
+            rec = a.records[-1]
+            rec["text"] = f"⌀{a.num(wide)}"
+            rec["covers"] = tuple(sorted({f"sized {f.path}"} | {f"sized {f.path} {AXES[i]}" for i in plan}))
+            a.marks[view][-1] = replace(a.marks[view][-1], text=rec["text"])
         if groove and len(planes) == 2:  # its width, toleranced
             z0, z1 = planes
             p, q = np.array(centre, float), np.array(centre, float)

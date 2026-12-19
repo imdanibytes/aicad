@@ -11,6 +11,10 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `bom.md` no longer has an empty fastener row (`F01 | washers: 0, none in the model | 0`): it says what the model has none of in a line under the table (`None in the model: washers.`), and the assembly drawing's BOM leaves it out. Place `Washer(...)` and `Nut(...)` parts, as you place `Screw(...)` ones, to list them.
 - A shouldered bearing bore's fit (`hole.bore(B608, shoulder=True)` with `fit(..., "H7")`) is called on its seat, `⌀20 THRU, ⌴ ⌀22 H7 (+0.021/0) ↧7`, not on the through lip.
 - A bought part's material column is blank where its material is a pseudo-material (`stepper_motor`, `servo`), not the pseudo-material's name.
+- `fluid.ORing` has a bought-part source (ISO 3601-1 and SAE AS568's sizes; an X-ring the Quad-Ring table), so a sealed fab pack has no O-ring gap (#44).
+- A dome or cone cavity cut by `Revolve` is dimensioned on its drawing: its mouth's diameter and its deepest point (#45).
+- A hole id with no room beside its hole goes further out on a short leader instead of being left off the drawing (#46).
+- A part whose build fails no longer raises while the part tree is read (a `Revolve` sketch across its axis is `invalid-sketch` again).
 
 ### Added
 

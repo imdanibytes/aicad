@@ -3,7 +3,8 @@ clearance holes, not "slid along" them), `build_order(base=)` keeping the frame 
 built-in `tpu`."""
 import pytest
 
-from aicad import M4, M4_HEATSET, Assembly, Box, Holes, Part, build, build_order, g, hole, mm, screw_fits
+from aicad import (M4, M4_HEATSET, Assembly, Box, Cylinder, Datum, Holes, Part, Revolve, Sketch, build, build_order, g,
+                   hole, mm, screw_fits)
 from aicad.explode import ExplodeNode, ExplodeStep, level_offsets, offsets
 from aicad.parts import Screw
 
@@ -204,3 +205,61 @@ def test_a_reference_part_is_an_r_row_with_no_process_not_made_or_bought():
     assert [r.id for r in refs] == ["R01"] and "reference, not supplied" in refs[0].note and "900g" in refs[0].note
     assert all(r.kind == "reference" or "camera" not in r.used_on for r in bom.rows)
     assert [p for p, row in bom.row_of.items() if row.id == "R01"] == ["rig.camera"], bom.row_of
+
+
+def test_a_reference_class_attribute_is_read_without_recording_a_broken_part():
+    class Broken(Part):
+        def build(self):
+            self.body = Cylinder(40 * mm, 30 * mm)
+            self.axial = Datum.axial("+z")
+            self.cut = Revolve(Sketch.rect(25 * mm, 12 * mm).on(self.axial, offset=(0 * mm, 15 * mm)), cut=True)
+
+    result = build(Broken())  # the sketch crosses its axis: a diagnostic, not an exception from the part's tree
+    assert not result.ok and any(d.code == "invalid-sketch" for d in result.diagnostics), str(result)
+
+
+def test_an_o_ring_is_sourced_to_its_size_standard():
+    from aicad.kernel.fab_bom import _spec_source
+    from aicad.kits.fluid.seals import QUAD, SIZES, Gland, ORing, oring, xring
+
+    ring = ORing(Gland(oring(17.4 * mm, 2 * mm), "piston", 20 * mm))
+    assert ring.bought_source is SIZES and "ISO 3601-1" in _spec_source(ring)
+    assert ORing(Gland(xring(20 * mm, 2.62 * mm), "piston", 25 * mm)).bought_source is QUAD
+
+
+class Dome(Part):
+    material = "aluminium_6061"
+    process = "cnc"
+
+    def build(self):
+        self.body = Cylinder(40 * mm, 30 * mm)
+        self.axial = Datum.axial("+z")
+        cap = Sketch.path((0 * mm, 10 * mm)).arc_to((20 * mm, 30 * mm), centre=(0 * mm, 30 * mm)).line_to(
+            (0 * mm, 30 * mm)).close()
+        self.cavity = Revolve(cap.on(self.axial), cut=True)
+
+
+def test_a_dome_cavity_is_located_and_sized_on_its_drawing(tmp_path):
+    from aicad.kernel.fab_export import export_fab
+
+    result = build(Dome(), level="heavy")
+    assert result.ok, str(result)
+    export_fab(result, tmp_path)
+    gaps = (tmp_path / "fab" / "GAPS.md").read_text()
+    assert "dome.cavity" not in gaps, gaps  # its mouth's diameter and its depth by an ordinate
+
+
+def test_a_hole_id_with_no_room_beside_its_hole_goes_out_on_a_leader():
+    from aicad.drawing.dimension import LabelMark
+    from aicad.drawing.model import Seg, Text
+    from aicad.drawing.place import place_marks
+
+    steps = [x * 1.5 for x in range(-6, 7) if abs(x * 1.5) > 2.5]  # lines all round the hole, where its id would go
+    lines = [Seg((41.0, 50.0 + d), (59.0, 50.0 + d)) for d in steps] + [Seg((50.0 + d, 41.0), (50.0 + d, 59.0))
+                                                                         for d in steps]
+    got = place_marks((0.0, 0.0, 100.0, 100.0), [LabelMark((50.0, 50.0), "B1", 2.0)], (0.0, 0.0), 1.0, lines=lines,
+                      name="front")
+    assert not any(n.startswith("not placed") for n in got.notes), got.notes
+    assert any(isinstance(p, Text) and p.text == "B1" for p in got.prims)
+    assert any(isinstance(p, Seg) and p.kind == "dim" and abs(abs(p.a[0] - 50) + abs(p.a[1] - 50) - 2.0) < 1e-6
+               for p in got.prims)  # its leader starts on its circle

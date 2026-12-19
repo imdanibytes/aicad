@@ -2,7 +2,7 @@
 
 Thank you for helping. aicad is an AI-native parametric CAD library in Python on build123d and OpenCascade: parts that know how they are made, checked and fabricated. This file covers how to set up, test and send a change. AI agents working on the repository follow the same rules, in [CLAUDE.md](CLAUDE.md).
 
-By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) explains, not in a public issue.
+By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) explains, not in a public issue. Every other issue, a bug, a gap, a slow path or a flaky test, follows [ISSUES.md](ISSUES.md).
 
 ## Setting up
 

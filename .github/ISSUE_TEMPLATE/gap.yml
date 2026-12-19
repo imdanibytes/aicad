@@ -1,0 +1,49 @@
+name: Gap
+description: Something aicad can't yet model, check or make
+labels:
+- gap
+body:
+- type: markdown
+  attributes:
+    value: |-
+      A gap: something aicad can't yet say or check, found on a real design. Name the object and the place you met it, so the gap can be re-tested there once it is closed.
+
+      The format is in [ISSUES.md](https://github.com/imdanibytes/aicad/blob/master/ISSUES.md). Security problems go to SECURITY.md, not an issue.
+- type: textarea
+  id: found
+  attributes:
+    label: Where it was found
+    description: The object or example, the command, and the commit or version (`examples/engine`, `aicad build parts/engine.py` at 5f00793).
+  validations:
+    required: true
+- type: textarea
+  id: what
+  attributes:
+    label: What happens
+    description: What you tried to write and why it can't be said today, with the code it touches and numbers where you have them.
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: Expected
+    description: What would close it, from the model author's side. A sketch of the call you would like to write is welcome.
+  validations:
+    required: true
+- type: textarea
+  id: why
+  attributes:
+    label: Why it matters
+    description: 'What the problem costs now: a wrong part, a part-wide allow, a hand-written copy of the maths, a check that can''t be written, minutes on every build.'
+  validations:
+    required: true
+- type: textarea
+  id: options
+  attributes:
+    label: Options
+    description: 'Optional: ways to build it that you can see, what each costs or rules out, the files and functions it touches.'
+- type: textarea
+  id: related
+  attributes:
+    label: Related
+    description: 'Optional: other issues, specs (`docs/superpowers/specs/`), roadmap items, OpenCascade entries (`OCCT-NNN`).'

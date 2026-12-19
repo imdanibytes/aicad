@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).parent.parent
-DOCS = [REPO / "README.md", REPO / "CHANGELOG.md", REPO / "CONTRIBUTING.md",
+DOCS = [REPO / "README.md", REPO / "CHANGELOG.md", REPO / "CONTRIBUTING.md", REPO / "ISSUES.md",
         *sorted((REPO / "docs" / "guide").glob("*.md"))]
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[`~]*[ \t]*$", re.M | re.S)

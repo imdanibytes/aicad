@@ -180,6 +180,10 @@ There are more under [examples/](examples/): a freeform mouse, a moulded junctio
 
 The design and its history are in [docs/superpowers/](docs/superpowers/): the main spec is [2026-09-26-aicad-design.md](docs/superpowers/specs/2026-09-26-aicad-design.md), and each feature has its own spec and plan beside it. Changes by release are in [CHANGELOG.md](CHANGELOG.md).
 
+## Contributing
+
+Bugs, gaps and slow paths are issues in the format of [ISSUES.md](ISSUES.md); code and docs follow [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 Apache-2.0 (see [LICENSE](LICENSE)). Third-party engines under the GPL (CalculiX or Gmsh, for example), if aicad uses them later, will run only as separately installed programs, never imported or bundled.

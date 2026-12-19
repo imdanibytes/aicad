@@ -838,24 +838,29 @@ def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOv
 
 
 @declares
-def no_interference(a: Part, b: Part, *, allow: Quantity | None = None, name: str | None = None) -> NoInterference:
+def no_interference(a: Part, b: Part, *more: Part, allow: Quantity | None = None,
+                    name: str | None = None) -> "NoInterference | tuple":
     """Direct children `a` and `b`, as placed, share no volume (touching is fine), or, with `allow` (a volume,
     `8*mm3`), at most that much: an intended overlap, a machined press fit, passes without deleting the check. The
     measured overlap is always reported. Either may be an `Assembly` (all its bodies), a part pattern
     (`self.posts`: every instance against the other side; a pattern against itself checks each pair of its
     instances) or a `Tool`, whose envelope is checked (a lid clear of a plug's: `no_interference(self.lid,
     self.plug)`; round 2 revisions). A printed press bore (`hole.bore(..., fit="press")`) is never smaller than
-    its shaft, so it needs no `allow` (M6a)."""
+    its shaft, so it needs no `allow` (M6a). Three or more parts (`no_interference(*self.panels)`) are each pair of
+    them, a declaration a pair (yielded as one: `yield no_interference(a, b, c)`), `name` suffixed with the pair's.
+    The `parts-overlap` lint already looks at every pair in the tree; this makes a pair a check that fails."""
     source = caller_source()
     if allow is not None:
         allow = require(allow, "volume", "no_interference allow", source)
         if allow.value < 0:
             raise ModelError(f"no_interference allow is an overlap volume, 0mm³ or more, got {allow}",
                              code="bad-check-args", source=source)
-    return NoInterference(
-        check_part(a, "no_interference a", source, tool=True), check_part(b, "no_interference b", source, tool=True),
-        allow, name=name, source=source
-    )
+    parts = [check_part(p, f"no_interference {'ab'[i] if i < 2 else f'part {i + 1}'}", source, tool=True)
+             for i, p in enumerate((a, b, *more))]
+    if not more:
+        return NoInterference(parts[0], parts[1], allow, name=name, source=source)
+    return tuple(NoInterference(x, y, allow, name=None if name is None else f"{name} {x.name}-{y.name}",
+                                source=source) for i, x in enumerate(parts) for y in parts[i + 1:])
 
 
 @declares

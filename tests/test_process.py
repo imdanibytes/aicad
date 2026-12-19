@@ -157,7 +157,7 @@ def test_the_builtin_materials():
                               "copper",
                               # the COPV's wound plies
                               "carbon_epoxy", "glass_epoxy",
-                              "gt2_belt", "rubber", "tpu", "servo", "servo_mg90s", "servo_ds3218", "servo_ds3225",
+                              "gt2_belt", "rubber", "tpu", "eva_foam", "pe_foam", "pu_foam", "servo", "servo_mg90s", "servo_ds3218", "servo_ds3225",
                               "servo_ds3235", "pcb_assembly", "mdf", "hdf", "hardboard",
                               # R1 Task 4: the spindles' effective densities
                               "spindle_dc52_500w", "spindle_vfd65_1500w", "spindle_vfd80_2200w",
@@ -252,7 +252,7 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
     # R1 Task 5: EN AW-6063 and the extrusions' materials join the list
     # the tire example: its compounds (apex_compound ...) too
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, alsn20, aluminium_2219, aluminium_6061, aluminium_6063, aluminium_a356, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, carbon_epoxy, cherry, copper, cupb24sn4, default, douglas_fir, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, glass_epoxy, grey_iron, gt2_belt, hardboard, hdf, htd_belt, liner_compound, maple, mdf, nbr, nylon, oak, ")
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, alsn20, aluminium_2219, aluminium_6061, aluminium_6063, aluminium_a356, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, carbon_epoxy, cherry, copper, cupb24sn4, default, douglas_fir, eva_foam, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, glass_epoxy, grey_iron, gt2_belt, hardboard, hdf, htd_belt, liner_compound, maple, mdf, nbr, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 

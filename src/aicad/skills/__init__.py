@@ -531,6 +531,12 @@ def check_skills() -> dict[str, Skill]:
     return load_skills(strict=True)
 
 
+# the design guides `aicad guide` printed before the skills replaced them, and the skills that took each one's rules
+# (their text kept as a source the skills cite: docs/sources/design-guides/)
+GUIDES = {"woodwork-casework": ("making-joints", "machining-parts"),
+          "fdm-enclosures": ("housing-electronics", "designing-for-fdm", "fitting-parts")}
+
+
 def skill(name: str) -> Skill:
     """The skill `name`, loaded as matching loads it, so it serves every
     skill a build points to. A name that did not load raises: its folder's
@@ -542,6 +548,10 @@ def skill(name: str) -> Skill:
     for entry in _entries(skill_dirs([])):
         if entry.path.name == name and entry.fault is not None:
             raise _fresh(entry.fault)
+    moved = GUIDES.get(name)
+    if moved is not None:
+        raise UnknownSkillError(f"{name!r} was a design guide (aicad guide, now gone): the skills {' and '.join(moved)} "
+                                f"took its rules over; aicad skill {moved[0]}")
     raise UnknownSkillError(f"no skill named {name!r} (skills: {', '.join(loaded) or 'none'})")
 
 

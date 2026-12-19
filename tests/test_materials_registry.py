@@ -68,7 +68,7 @@ def test_every_material_and_its_density_is_unchanged():
     # declared after the recording: the engine's mech rows, the built-in cast aluminium (the grown bodies probe) and
     # the standard servos' effective densities (W9, #31), FDM's TPU (a 0.1.0 tester's)
     added = {"alsn20", "cupb24sn4", "snsb8cu4", "htd_belt", "aluminium_a356", "servo_ds3218", "servo_ds3225",
-             "servo_ds3235", "tpu"}
+             "servo_ds3235", "tpu", "eva_foam", "pe_foam", "pu_foam"}
     assert [n for n in material_names(profile) if n not in added] == recorded["names"]
     assert added <= set(material_names(profile)) and not added & set(recorded["names"])
     for name, want in recorded["density"].items():
@@ -125,7 +125,8 @@ def test_a_model_names_what_a_material_lacks_and_the_lines_that_add_it():
 
 @pytest.mark.parametrize(("name", "owner", "family"), [
     ("pla", "core", "plastic"), ("steel", "core", "metal"), ("carbide", "core", "metal"), ("fr4", "core", "laminate"),
-    ("rubber", "core", "elastomer"), ("tpu", "core", "elastomer"), ("aluminium_6063", "core", "metal"),
+    ("rubber", "core", "elastomer"), ("tpu", "core", "elastomer"), ("eva_foam", "core", "foam"), ("pe_foam", "core", "foam"),
+    ("pu_foam", "core", "foam"), ("aluminium_6063", "core", "metal"),
     ("pcb_assembly", "core", "pseudo"),  # the kits' own pseudo materials are theirs (open core O5)
     ("stepper_motor", "mech", "pseudo"), ("spindle_kress_800", "cnc", "pseudo"), ("extrusion_hfs5_2020", "cnc", "pseudo"),
     ("oak", "wood", "wood"), ("white_pine", "wood", "wood"),

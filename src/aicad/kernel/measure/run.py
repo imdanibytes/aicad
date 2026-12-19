@@ -627,7 +627,7 @@ def _yielded(node: Built) -> tuple[list, AicadError | None]:
             declared_by = node.part.checks()
             if isinstance(declared_by, Declaration):
                 declared_by = [declared_by]
-            for d in () if declared_by is None else declared_by:
+            for d in () if declared_by is None else _flat(declared_by):
                 out.append(d)  # noqa: PERF402 - one by one: what it yielded before a failure is kept
         except AicadError as err:
             if getattr(err, "code", None) == "bad-check-args" and str(err).startswith(("buy", "step_note")):
@@ -637,6 +637,16 @@ def _yielded(node: Built) -> tuple[list, AicadError | None]:
         return out, None
     finally:
         _CHECKING.reset(token)
+
+
+def _flat(declared_by):
+    """What a checks() yields, a tuple of declarations yielded as one (`yield no_interference(a, b, c)`, a declared
+    check of several) taken one by one."""
+    for d in declared_by:
+        if isinstance(d, tuple) and d and all(isinstance(x, Declaration) for x in d):
+            yield from d
+        else:
+            yield d
 
 
 def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple | None]:
@@ -663,7 +673,7 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
         # its threads_mates declare are read without running checks() again (user code, `_Watch`; `_yielded`)
         if store is not None:
             store[id(part)] = (part, items)  # the part kept: its id is not reused while the run lasts
-        for decl in declared_by:
+        for decl in _flat(declared_by):
             items.append(decl)
             if isinstance(decl, Record):
                 continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)

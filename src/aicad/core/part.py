@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from aicad.core.graph import (
     MEASURE_NAMES, PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
+from aicad.core.part_fields import OPTIONAL, optional
 from aicad.core.pins import PinError, check_pins
 from aicad.core.power import Power, PowerError
 from aicad.core.pattern import PatternMixin
@@ -525,7 +526,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
                     )
                 object.__setattr__(self, name, value)
         for name, value in fab.items():
-            if value != getattr(type(self), name):  # external state, as `Carriage(preload=)`: the build cache keys it
+            if value != (optional(type(self), name) if name in OPTIONAL else getattr(type(self), name)):  # external state, as `Carriage(preload=)`: the build cache keys it
                 setattr(self, name, value)
 
     @property

@@ -6,6 +6,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `min_wall` and the `thin-wall` lint read a thin plate with a hole through its middle: the wall was measured only at the centre of the faces' overlap, which the hole left empty, so a 0.5mm plate with a bore passed `min_wall(1*mm)`.
 - A sketch placed twice (`Sketch.rect(...).at(x, y).on(face)`) is `bad-feature-args`: the second placement used to replace the first without a word, dropping the offset. Give it with the frame: `.on(face, offset=(x, y))`.
 - `build-order.md`: the step that fits a part held by placed bolts (`Screw(...)` parts) names their BOM row (`screws 2 x B01`), not `2 x ?`; a placed bolt's own step says it is put through the parts whose clearance holes it passes, not slid along one of them.
 - `bom.md` no longer has an empty fastener row (`F01 | washers: 0, none in the model | 0`): it says what the model has none of in a line under the table (`None in the model: washers.`), and the assembly drawing's BOM leaves it out. Place `Washer(...)` and `Nut(...)` parts, as you place `Screw(...)` ones, to list them.

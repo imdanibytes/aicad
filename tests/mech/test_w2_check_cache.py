@@ -662,3 +662,105 @@ def test_a_sub_assemblys_span_line_never_replays_a_class_count_stale(tmp_path):
     assert len(spans) == 2 and all(not c.passed for c in spans), [c.message for c in spans]
     assert all(c.message.startswith("fix: add a clip on base's +z face: self.sp_c1 = Clip(") for c in spans), \
         [c.message for c in spans]
+
+
+# --- every_ok: its test is user code run by design, keyed by the project's sources (fix batch 3) ----------------------
+
+
+KEYS = """\
+from aicad import Assembly, Box, Part, mm
+from aicad.kits import mech
+
+from lib.code import FIT, GAPS, margin
+
+
+class Plate(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 2 * mm)
+
+
+class Keys(Assembly):
+    def build(self):
+        self.plate = Plate()
+
+    def checks(self):
+        yield mech.every_ok("gaps", GAPS, margin, expect="{expect}", what="gap")
+
+
+__main_part__ = Keys
+"""
+
+CODE = """\
+from aicad.kits import mech
+
+FIT = {fit}
+GAPS = mech.Space(params={{"gap": range(-3, 4)}})
+
+
+def margin(config):
+    return FIT - abs(config["gap"])
+"""
+
+
+def _write_keys(root, fit, expect="all"):
+    (root / "parts").mkdir(parents=True, exist_ok=True)
+    (root / "lib").mkdir(parents=True, exist_ok=True)
+    (root / "parts" / "keys.py").write_text(KEYS.format(expect=expect))
+    (root / "lib" / "__init__.py").write_text("")
+    (root / "lib" / "code.py").write_text(CODE.format(fit=fit))
+    (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+
+
+def test_every_ok_is_stored_keyed_by_the_projects_sources(tmp_path):
+    """Its test runs user code (a function of another project module, reading that module's constant): stored all
+    the same, replayed while every project source reads the same, and measured again when the module the test reads
+    changes, though nothing the declaration holds (the function's place, the space's params) did."""
+    root, cache = tmp_path / "keys", BuildCache(None)
+    _write_keys(root, fit=3)
+    first = build_file("parts/keys.py", root=root, cache=cache)
+    [c] = [c for c in first.checks if c.name == "gaps"]
+    assert c.passed and c.measured == 7, c.message
+    assert "keys: gaps" in _measured(first) and not any(u[0] == "keys: gaps" for u in first.check_cache["uncached"])
+    again = build_file("parts/keys.py", root=root, cache=cache)  # replayed (the whole build's verdicts, here)
+    assert "keys: gaps" not in _measured(again)
+    _write_keys(root, fit=1)  # the test's module's constant: 3 gaps of 7 pass now
+    edited = build_file("parts/keys.py", root=root, cache=cache)
+    [c] = [c for c in edited.checks if c.name == "gaps"]
+    assert "keys: gaps" in _measured(edited) and not c.passed and c.measured == 3, c.message
+
+
+def test_keyed_user_code_excuses_only_the_projects_own_code_and_reads_it(tmp_path):
+    """Inside `keyed_user_code`, user code from a file under the project root is excused and that file listed in the
+    check's reads with its digest (here code compiled from a project file no module holds); a function from a file
+    outside the root (this test file's) still marks the block, as no read covers it."""
+    import functools
+    import hashlib
+    import types
+
+    from aicad import verdicts
+    from aicad.check_cache import _WATCH, keyed_user_code
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    source = root / "code.py"
+    source.write_text("def inside(c):\n    return 1.0\n")
+    space = {"__aicad_root__": str(root)}
+    exec(compile(source.read_text(), str(source), "exec"), space)
+    outside = types.FunctionType(_outside.__code__, {"__aicad_root__": str(root)})
+    for fn, clean in ((space["inside"], True), (outside, False)):
+        reads: list = []
+        token = verdicts._reads.set(reads)
+        try:
+            with keyed_user_code(fn):
+                # the runner a builtin's (a lambda here would be this file's user code)
+                _, got = _WATCH.watch(functools.partial(list, map(fn, [{"gap": g} for g in range(3)])))
+        finally:
+            verdicts._reads.reset(token)
+        assert got is clean, fn
+        if clean:
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            assert [str(root.resolve()), str(source.resolve()), digest] in reads, reads
+
+
+def _outside(config):
+    return 1.0

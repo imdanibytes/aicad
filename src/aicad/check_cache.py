@@ -89,7 +89,9 @@ deque) has no canonical form.
 
 **User code.** Data is keyed by value and code only by name, so no user code may run while a check measures: each
 check is measured under `sys.monitoring` (`_Watch`), and one during which any user code ran (a part's method a kit
-calls, a function a declaration holds) is never stored. aicad's own code is in the key (`_versions`); a library's
+calls, a function a declaration holds) is never stored; except inside a `keyed_user_code` block (`mech.every_ok`'s
+test over its space), where user code from the project's own files is keyed by those files' contents, each listed in
+the check's reads. aicad's own code is in the key (`_versions`); a library's
 is not (its version is fixed, as for the build cache).
 
 **Not cached** (measured every build, as before; `CheckStore.uncached` says why):
@@ -129,17 +131,19 @@ Assumed, as the whole build's verdicts assume: a check is a function of its inpu
 clock, environment or file opened directly), aicad's evaluation is deterministic (the build cache's bodies are), and
 nothing changes aicad's own module state (a registry) behind the key."""
 import collections
+import contextlib
 import dataclasses
 import enum
 import functools
 import hashlib
 import json
+import os
 import sys
 import threading
 import types
 from decimal import Decimal
 from fractions import Fraction
-from pathlib import PurePath
+from pathlib import Path, PurePath
 
 from aicad import check_index, flexible, verdicts
 from aicad.errors import frame_kind as _kind
@@ -611,6 +615,9 @@ class _Watch:
 
     def _started(self, code, offset):
         if _kind(code.co_filename) == "user":
+            excused = getattr(self._local, "excused", None)
+            if excused and excused[-1].covers(code.co_filename):
+                return None  # its file is in the block's reads (`keyed_user_code`)
             ran = getattr(self._local, "ran", None)
             if ran:
                 ran[:] = [True] * len(ran)
@@ -648,6 +655,65 @@ class _Watch:
 
 _TOOL_NAME = "aicad check cache"
 _WATCH = _Watch()
+
+
+class _Excused:
+    """A `keyed_user_code` block's project root and the files it has found under it (memoised: a test over 100,000
+    configurations starts its functions millions of times)."""
+
+    def __init__(self, root):
+        self.root = os.path.realpath(root)
+        self._seen: dict = {}
+        self.ran: set = set()  # the files under the root whose code started in the block
+
+    def covers(self, filename: str, ran: bool = True) -> bool:
+        got = self._seen.get(filename)
+        if got is None:
+            real = os.path.realpath(filename)
+            got = self._seen[filename] = real.startswith(self.root + os.sep)
+            if got and ran:
+                self.ran.add(real)
+        return got
+
+
+@contextlib.contextmanager
+def keyed_user_code(fn):
+    """A block in which a check runs user code by design (`mech.every_ok`'s test over every configuration), keyed by
+    the project's sources: the user code started inside it whose file lies under the project root of `fn` (the
+    function it calls: its module's `__aicad_root__`, else the running load's) does not mark the check's `_Watch`
+    (so its result may be stored), and every project source file loaded from under that root, and every file under it
+    whose code started in the block, is added to the check's reads (`verdicts._reads`: its stored result replays only while each reads the same). Any other user code
+    (a file outside the root, which no read covers) still marks it. Sound as far as user code is a function of its
+    module's sources and the project's files read through `read_project_file` (`Part.checks()`' contract: no clock,
+    environment or file opened directly). Without a root (a callable with no code, no project) nothing is excused."""
+    from aicad.project import _reading_root
+
+    code = getattr(fn, "__code__", None)
+    try:
+        root = _reading_root(getattr(fn, "__globals__", {}), code.co_filename if code is not None else None)
+    except Exception:  # no project found: nothing can be keyed
+        root = None
+    if code is None or root is None:
+        yield
+        return
+    excused = _Excused(str(root))
+    stack = _WATCH._local.__dict__.setdefault("excused", [])
+    stack.append(excused)
+    try:
+        yield
+    finally:
+        stack.pop()
+        reads = verdicts._reads.get()
+        if reads is not None:
+            files = {os.path.realpath(path) for module in list(sys.modules.values())
+                     for path in (getattr(module, "__file__", None),)
+                     if path and path.endswith(".py") and excused.covers(path, ran=False)}
+            for path in sorted(files | excused.ran):
+                try:
+                    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+                except OSError:
+                    digest = None
+                reads.append([excused.root, path, digest])
 
 
 # --- the store -----------------------------------------------------------------------------------------------------

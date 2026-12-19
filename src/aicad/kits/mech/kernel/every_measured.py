@@ -4,7 +4,11 @@
 `heavy=` given) the passing configurations of least margin and the failing ones of greatest margin built
 (`kernel.evaluate`) and read for overlapping parts as the `parts-overlap` lint reads a tree (`kernel.overlaps.lint`,
 less what an allow, a relation or the lint's own exemptions accept): a passing configuration must build clear and a
-failing one must overlap, or the test and the geometry disagree."""
+failing one must overlap, or the test and the geometry disagree.
+
+The test (and `heavy=`) is user code run by design: it runs inside `check_cache.keyed_user_code`, so the result is
+stored keyed by the project's sources (each loaded project file in its reads), not measured every build."""
+from aicad.check_cache import keyed_user_code
 from aicad.checks import FAIL, PASS
 from aicad.core.part import Part
 from aicad.kernel.evaluate import evaluate
@@ -51,7 +55,8 @@ def _unit_fault(decl, got) -> str | None:
 def run_every(node, decl, call):
     """`decl.test` over `decl.space`, then (heavy, `EveryHeavy`) the geometry of the configurations nearest the
     boundary."""
-    got = decl.space.scan(decl.test, decl.k)
+    with keyed_user_code(decl.test):  # the test is user code by design: keyed by the project's sources
+        got = decl.space.scan(decl.test, decl.k)
     total, passing = got.total, got.passing
     what, plural = decl.what, _plural(decl.what, total)
     expected = _expected(decl, total)
@@ -88,7 +93,8 @@ def run_every(node, decl, call):
     if faults:
         return _result(node, decl, FAIL, f"{said}: {'; '.join(faults)}", passing, expected)
     if isinstance(decl, EveryHeavy) and parse(call.level) >= Level.HEAVY:
-        return _heavy(node, decl, got, said, expected)
+        with keyed_user_code(decl.heavy):
+            return _heavy(node, decl, got, said, expected)
     return _result(node, decl, PASS, said, passing, expected)
 
 

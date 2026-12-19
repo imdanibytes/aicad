@@ -233,6 +233,7 @@ def corners(links: dict) -> list:
 SWEEPS = 4  # `extremes`: rounds over the families, each a Newton search along one family's conductance
 NEWTON = 12  # the most Newton steps along one family in a round
 STARTS = 4  # the grid points each node's least and most climb from: its best few
+FACTORS = 64  # `extremes` keeps the LU of this many of the latest points it solved at
 
 
 def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, airs: tuple = ()) -> tuple:
@@ -249,6 +250,9 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
     d²T/dc² = −2·G⁻¹·B·dT/dc, B the family's joints' Laplacian per W/(m²·K)), each step kept within the family's band
     and taken only where it improves the node's extreme. Several starts, as two peaks can share a grid cell: a climb
     finds the one nearest its start."""
+    from scipy.sparse import csc_matrix  # here, not at the top: the kit's import stays light
+    from scipy.sparse.linalg import splu
+
     keys = sorted(nodes) + [air.key for air in airs]
     points = corners(links)
     bands = {lk.family: (lk.conductance[1], lk.conductance[2]) for lk in links.values()}
@@ -262,7 +266,9 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
             lap[lk.family][[i, j], [i, j]] += lk.area
             lap[lk.family][[i, j], [j, i]] -= lk.area
     base: dict = {}  # (h end, emissivity end) -> (G, its conductances, q): G elsewhere is G + Σ Δc·B
+    sparse: dict = {}  # family -> its B as a sparse matrix, the held islands' rows zero
     values: dict = {}
+    factors: dict = {}  # a point's key -> G's sparse LU there, the last `FACTORS`: its ΔT and slopes' solves share it
     slopes: dict = {}
 
     def system(i: int, e: str, c: dict) -> tuple:
@@ -270,27 +276,41 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
             g, rhs, _, _, held = _system(nodes, links, heat, ambient, h[i], e, c, airs, i)
             for f in varied:
                 lap[f][held, :] = 0.0  # an island held at the ambient: its rows stay the identity's
-            base[i, e] = (g, dict(c), rhs)
+                sparse[f] = csc_matrix(lap[f])
+            base[i, e] = (csc_matrix(g), dict(c), rhs)
         g, c0, rhs = base[i, e]
         for f in varied:
             if c[f] != c0[f]:
-                g = g + (c[f] - c0[f]) * lap[f]
+                g = g + (c[f] - c0[f]) * sparse[f]
         return g, rhs
+
+    def factor(i: int, e: str, c: dict, key: tuple):
+        """G's LU at the point. G is sparse (a few links a node) and an M-matrix, so its diagonal pivots are stable:
+        ordered for a symmetric pattern (minimum degree on Gᵀ+G) it fills little, and costs about what its fill does,
+        not n³."""
+        if key not in factors:
+            g, rhs = system(i, e, c)
+            if len(factors) >= FACTORS:  # the oldest out: a climb asks for the slopes where it just solved
+                del factors[next(iter(factors))]
+            factors[key] = splu(csc_matrix(g), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
+                                options={"SymmetricMode": True}), rhs
+        return factors[key]
 
     def rise(i: int, e: str, c: dict) -> np.ndarray:
         key = (i, e, tuple(sorted(c.items())))
         if key not in values:
-            g, rhs = system(i, e, c)
-            values[key] = np.linalg.solve(g, rhs)
+            lu, rhs = factor(i, e, c, key)
+            values[key] = lu.solve(rhs)
         return values[key]
 
     def slope(i: int, e: str, c: dict, f: str) -> tuple:
         """`(dΔT/du, d²ΔT/du²)` along family `f`, u = ln c."""
-        key = (i, e, tuple(sorted(c.items())), f)
+        point = (i, e, tuple(sorted(c.items())))
+        key = (*point, f)
         if key not in slopes:
-            g, _ = system(i, e, c)
-            d = -np.linalg.solve(g, lap[f] @ rise(i, e, c))
-            dd = -2.0 * np.linalg.solve(g, lap[f] @ d)
+            lu, _ = factor(i, e, c, point)
+            d = -lu.solve(sparse[f] @ rise(i, e, c))
+            dd = -2.0 * lu.solve(sparse[f] @ d)
             slopes[key] = (c[f] * d, c[f] * d + c[f] ** 2 * dd)
         return slopes[key]
 
@@ -330,11 +350,12 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
     out = {k: (min(t[k] for t in solved), max(t[k] for t in solved)) for k in keys}
     if not varied:
         return solved, out
+    table = np.array(grid)  # point × node: ΔT
     for r, k in enumerate(keys):
         for sense in (-1.0, 1.0):
             # from the grid's best few points: two peaks can share a grid cell (the fuzz found one along the polymer
             # joints from the best point, the higher one along the unknown joints from the second best)
-            starts = sorted(range(len(points)), key=lambda p: -sense * solved[p][k])[:STARTS]
+            starts = np.argsort(-sense * table[:, r], kind="stable")[:STARTS]
             best = max(climb(r, sense, points[p]) for p in starts)
             lo_t, hi_t = out[k]
             out[k] = (min(lo_t, ambient - best), hi_t) if sense < 0 else (lo_t, max(hi_t, ambient + best))

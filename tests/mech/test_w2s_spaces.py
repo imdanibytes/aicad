@@ -127,12 +127,13 @@ def test_the_declaration_holds_one_pose_per_entry_with_turns_pairs():
         grid = mech.grid_ok(r, [r.shoulder, r.elbow], lines=3)
     finally:
         checking_part.reset(token)
-    assert isinstance(decl, Poses) and [label for label, _ in decl.sweep.steps] == [
+    [sweep] = decl.sweeps  # one set of terms: a swing's lines
+    assert isinstance(decl, Poses) and [label for label, _ in sweep.steps] == [
         "upper at 45deg, fore at 0deg", "upper at 0deg, fore at 0deg"]
-    assert decl.sweep.between is None and decl.levels == ("fast", "heavy")
-    pairs = {frozenset((a.name, b.name)) for a, b in decl.sweep.pairs}
+    assert sweep.between is None and decl.levels == ("fast", "heavy")
+    pairs = {frozenset((a.name, b.name)) for a, b in sweep.pairs}
     assert frozenset(("fore", "post")) in pairs and frozenset(("upper", "post")) in pairs
-    assert len(grid.sweep.steps) == 4 * 4  # 3 intervals, both ends (where built is an end)
+    assert len(grid.sweeps[0].steps) == 4 * 4  # 3 intervals, both ends (where built is an end)
 
 
 def _refused(fn, words):
@@ -282,3 +283,94 @@ def test_every_ok_refusals(kw, words):
     _refused(lambda: mech.every_ok.__wrapped__("x", GAPS, lambda c: 1, **kw), words)
     _refused(lambda: mech.every_ok.__wrapped__("x", [1, 2], lambda c: 1), "a mech.Space")
     _refused(lambda: mech.every_ok.__wrapped__("x", GAPS, 3), "test is a function")
+
+
+# --- what poses read of turns_ok's sweeps (fix batch 3 of W2: bearing pairs, allows, each line's own terms) -----------
+
+
+class Stopped(Assembly):
+    """`tests.mech.test_e1_nested.Bearing`'s lower arm, its stop fixed (no slide) at `height` up +y: at 22mm the bar
+    `la` bears on it at the shoulder's -10deg end only (turns_ok forgives it there); at 30mm it overlaps the stop
+    inside the range too, at -5deg, where no pose forgives it."""
+
+    height = 22 * mm
+
+    def build(self):
+        from tests.mech import test_e1_nested as nested
+
+        self.ground = nested.link((0, -10), (0, 50), 0)
+        self.la = nested.link(nested.G1, nested.E1, 6)
+        self.lb = nested.link(nested.G2, nested.E2, 6)
+        self.elbow_block = nested.link((100, -10), (100, 50), 0)
+        self.stop = nested.Post().at(100 * mm, -45 * mm + self.height, 6.5 * mm)
+        self.lower = mech.Linkage(self.ground, [
+            mech.LinkPin("g1", self.ground, nested.G1, self.la, nested.G1),
+            mech.LinkPin("g2", self.ground, nested.G2, self.lb, nested.G2),
+            mech.LinkPin("e1", self.la, nested.E1, self.elbow_block, nested.E1),
+            mech.LinkPin("e2", self.lb, nested.E2, self.elbow_block, nested.E2),
+        ], drive="g1", range=nested.RANGE, at=0 * deg, name="shoulder", rides=[(self.la, self.stop)])
+
+    def checks(self):
+        yield mech.turns_ok(self, self.lower, name="turns")
+        yield mech.grid_ok(self, [self.lower], lines=2, name="grid")
+        yield mech.poses_ok(self, self.lower, at=[{self.lower: -10 * deg}, {self.lower: 40 * deg}],
+                            names=["low end", "high end"], name="ends")
+        yield mech.poses_ok(self, self.lower, at=[{self.lower: -5 * deg}], name="inside")
+
+
+@pytest.mark.parametrize("level", ["fast", "heavy"])
+def test_a_linkages_bearing_pair_is_forgiven_at_its_range_end_as_turns_forgives_it(level):
+    """Check levels: a grid at the range end may not fail where `turns_ok` passes (a stop the bar bears on there)."""
+    got = checks(type("S", (Stopped,), {})(), level)
+    for name in ("turns", "grid", "ends", "inside"):
+        assert got[name].passed, (name, got[name].message)
+
+
+@pytest.mark.parametrize("level", ["fast", "heavy"])
+def test_a_bearing_pair_is_read_as_any_pair_inside_the_range(level):
+    got = checks(type("S", (Stopped,), {"height": 30 * mm})(), level)
+    inside = got["inside"]
+    assert not inside.passed and "shoulder at -5deg" in inside.message and "la" in inside.message \
+        and "stop" in inside.message, inside.message
+
+
+class Plunge(Assembly):
+    """`tests.mech.test_r1_turns.Mill` with the pin's z slide plunging its tip 1mm into the board at its low end."""
+
+    allow = None
+
+    def build(self):
+        from tests.mech import test_r1_turns as r1
+
+        self.table = r1.Block(size=20 * mm).at(0 * mm, 0 * mm, -20 * mm)
+        self.board = r1.Board()
+        self.head = r1.Block(size=15 * mm).at(0 * mm, 0 * mm, 60 * mm)
+        self.pin = r1.Pin().at(0 * mm, 0 * mm, 50 * mm)
+
+    def checks(self):
+        z = mech.Slide(self.pin, along="+z", range=(-15 * mm, 0 * mm), at=0 * mm)
+        allow = None if self.allow is None else [(self.pin, self.board, self.allow)]
+        yield mech.turns_ok(self, z, allow=allow, name="turns")
+        yield mech.grid_ok(self, [z], lines=1, allow=allow, name="grid")
+        yield mech.poses_ok(self, z, at=[{z: -15 * mm}], allow=allow, name="pose")
+
+
+@pytest.mark.parametrize("allow, passes", [(None, False), (2 * mm, True), (0.5 * mm, False)])
+def test_poses_take_turns_allow(allow, passes):
+    got = checks(type("P", (Plunge,), {"allow": allow})(), "heavy")
+    for name in ("turns", "grid", "pose"):
+        assert got[name].passed is passes, (name, got[name].message)
+
+
+def test_every_field_of_turns_sweeps_is_carried_posed_left_or_refused():
+    """A field added to `RigidSweep` must be placed in one of `spaces`' lists, so a pose family never drops a term of
+    the sweep it reads (a bearing pair, an allow, a line's own clear) without a word."""
+    import dataclasses
+
+    from aicad.checks import RigidSweep
+    from aicad.kits.mech import spaces
+
+    placed = [*spaces.CARRIED, *spaces.POSED, *spaces.LEFT, *spaces.REFUSED, *spaces.DECLARATION]
+    assert len(placed) == len(set(placed))
+    assert set(placed) == {f.name for f in dataclasses.fields(RigidSweep)}
+    assert set(spaces.TERMS) <= set(spaces.CARRIED)

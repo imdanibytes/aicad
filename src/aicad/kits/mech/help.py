@@ -344,7 +344,8 @@ _LINES = (
     "  mech.grid_ok(self, [shoulder, elbow], lines=4)   every point of a grid of their free coordinates (both ends, 4 "
     "intervals, where built): the cheap look at a space; turns_ok of the list proves each line continuously",
     "    each reports how many poses are clear and the closest pair with its pose; fast prunes as a sweep's samples "
-    "do, heavy reads every pair at every pose exactly",
+    "do, heavy reads every pair at every pose exactly; read as turns_ok reads them: allow= as its (slides), each "
+    "line's clear and fix, a linkage's rides= pair forgiven at a pose at its range end",
     "  KEYS = mech.Space(params={\"cut_1\": range(8), ...}, where=lambda c: ...)   a discrete product of params with "
     "a filter; len(KEYS) counts it",
     "  mech.every_ok(\"only the true key opens\", KEYS, test, expect=\"one\", margin=0.1*mm, what=\"key\")   test(config) "

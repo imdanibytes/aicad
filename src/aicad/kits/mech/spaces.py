@@ -29,6 +29,7 @@ lighter form may miss nothing a heavy one finds here that a touch at a pose woul
 `Every` is fast alone (analytic); `EveryHeavy` (`heavy=` given) adds the heavy form, which also builds geometry.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import dataclasses
 import heapq
 import itertools
 import math
@@ -55,15 +56,20 @@ TOL = 1e-9  # a margin this close to its bound counts as on it (a design point r
 
 @dataclass(frozen=True, eq=False)
 class Poses(Declaration):
-    """`mech.poses_ok` and `mech.grid_ok`'s declaration: `sweep`, a `RigidSweep` whose steps are the poses (no
-    `between`: read at its steps alone, never bisected), its pairs every pair the motions move apart (the union of
-    `turns_ok`'s lines'), its held bodies and followers theirs; `what` the words for the family ("pose", "grid
+    """`mech.poses_ok` and `mech.grid_ok`'s declaration: `sweeps`, one `RigidSweep` for each set of terms among
+    `turns_ok`'s lines (its clear, slack, code and fixes: a line read with its own), whose steps are the poses (no
+    `between`: read at its steps alone, never bisected), their pairs every pair the motions move apart (the union of
+    `turns_ok`'s lines', each once), their held bodies and followers theirs; `bears` the pairs that bear by design at
+    a range end (`mech.Linkage(rides=)`, `RigidSweep.bears`), each `(sweep index, pair index, poses)`: the indices of
+    the poses at which the motion it bears for stands at an end of its range, where the pair is forgiven touching or
+    within `sweep_steps.BEAR` (as `turns_ok` forgives it there); `what` the words for the family ("pose", "grid
     point"). Measured by `aicad.kits.mech.kernel.poses_measured`."""
 
     measured_by = Measured("aicad.kits.mech.kernel.poses_measured:run_poses")
     levels = ("fast", "heavy")
 
-    sweep: RigidSweep | None = None
+    sweeps: tuple = ()
+    bears: tuple = ()
     what: str = "pose"
     title: str = "poses"
 
@@ -80,26 +86,53 @@ def _motions(motions, source) -> tuple:
     return tuple(motion_of(m, "poses", source) for m in listed)
 
 
-def _pairs_of(self, motions, source) -> RigidSweep:
-    """The sweep `mech.turns_ok(self, motions)` declares, read for its pairs: one `RigidSweep` holding every pair of
-    its lines (each once), its held bodies, its followers, its clear and slack, and the first line's terms. A limit
-    switch's actuator against what presses it (`RigidSweep.pressed`) is left out: pressed by design at a pose, it is
-    `mech.trips_ok`'s."""
-    decl = turns_ok.__wrapped__(self, list(motions) if len(motions) > 1 else motions[0])
+# How a pose family reads each field of the `RigidSweep`s `turns_ok` declares (`_pairs_of`): every field is one of
+# these, so a field added to `RigidSweep` must be placed here (tests/mech/test_w2s_spaces.py holds it to that).
+CARRIED = ("pairs", "belts", "followers", "clear", "slack", "code", "fix", "apart_code", "apart_fix", "fix_for",
+           "named", "allow", "bears")  # read at every pose as the sweep reads them (`bears` at its range ends)
+TERMS = ("clear", "slack", "code", "fix", "apart_code", "apart_fix", "fix_for", "allow")  # a line's own: one sweep each
+POSED = ("steps", "between", "ts", "stroke", "swing", "grid", "planar", "turning", "straight", "rest_t", "slide",
+         "bent", "tied")  # how the sweep moves between its samples and words for it: the poses make their own steps
+LEFT = ("pressed",)  # a limit switch's actuator against what presses it: pressed by design at a pose, `trips_ok`'s
+REFUSED = ("engaged", "slack_along", "belt_links", "resolve")  # a gear mesh's bounds, a belt's run direction: refused
+DECLARATION = ("name", "source", "function", "runs_at")  # the check's own
+
+
+def _pairs_of(self, motions, allow, source) -> tuple:
+    """The sweep `mech.turns_ok(self, motions, allow=allow)` declares, read for its pairs: one `RigidSweep` for each
+    set of its lines' terms (`TERMS`: clear, slack, code, fixes, allows), holding every pair of those lines (each pair
+    once, in the first line that has it), their held bodies and followers, the parts named; and the bearing pairs,
+    `(sweep index, pair index, kind index)`. A limit switch's actuator against what presses it (`RigidSweep.pressed`)
+    is left out: pressed by design at a pose, it is `mech.trips_ok`'s. A field the poses cannot read (`REFUSED`: a
+    gear's engaged bound, a belt's run direction) is refused, never dropped."""
+    decl = turns_ok.__wrapped__(self, list(motions) if len(motions) > 1 else motions[0], allow=allow)
     sweeps = list(decl.sweeps) if isinstance(decl, Swept) else [decl]
-    pairs, seen, belts, followers = [], set(), [], []
+    groups: dict = {}  # terms -> (pairs, belts, followers, bears as (pair index, a, b))
+    seen = set()
     for s in sweeps:
-        for a, b in s.pairs:  # a switch's pressed pairs (`RigidSweep.pressed`) left to its trips_ok
+        for f in REFUSED:
+            got = getattr(s, f)
+            if got and (not isinstance(got, tuple) or any(v is not None for v in got)):
+                raise _bad(f"poses: {s.label} has a {f.replace('_', ' ')} (a gear's mesh or a belt's run), which a "
+                           f"pose read whole cannot honour: sweep it with mech.turns_ok", source)
+        terms = tuple((f, getattr(s, f)) for f in TERMS)
+        pairs, belts, followers, bears = groups.setdefault(terms, ([], [], [], []))
+        for k, (a, b) in enumerate(s.pairs):  # a switch's pressed pairs (`RigidSweep.pressed`) left to its trips_ok
             key = frozenset((id(a), id(b)))
             if key not in seen:
                 seen.add(key)
+                if k in s.bears:
+                    bears.append((len(pairs), a, b))
                 pairs.append((a, b))
         belts += [b for b in s.belts if b not in belts]
         followers += [f for f in s.followers if f not in followers]
-    first = sweeps[0]
-    return RigidSweep(pairs=tuple(pairs), belts=tuple(belts), followers=tuple(followers), clear=first.clear,
-                      slack=first.slack, code=first.code, fix=first.fix, named=decl.named, source=source,
-                      name=decl.label)
+    named = tuple(dict.fromkeys((*decl.named, *(p for s in sweeps for p in s.named))))
+    out, bearing = [], []
+    for g, (terms, (pairs, belts, followers, bears)) in enumerate(groups.items()):
+        out.append(RigidSweep(**dict(terms), pairs=tuple(pairs), belts=tuple(belts), followers=tuple(followers),
+                              named=named, source=source, name=decl.label))
+        bearing += [(g, i, a, b) for i, a, b in bears]
+    return tuple(out), tuple(bearing)
 
 
 def _mech(self, motions, source) -> Mech:
@@ -161,15 +194,35 @@ def _labelled(mech: Mech, qs, names) -> tuple:
     return tuple(out)
 
 
-def _poses(self, motions, qs, names, what: str, title: str, source) -> Poses:
+def _bearer(mech: Mech, a, b) -> int | None:
+    """The free coordinate of the motion a bearing pair `(a, b)` bears for (its kind's `bearing()`: a linkage's
+    `rides=`), None when no kind of the mechanism declares it."""
+    for i, kind in enumerate(mech.kinds):
+        if any(x is a and y is b for x, y in kind.bearing()):
+            return mech.free_of(i)
+    return None
+
+
+def _ends(mech: Mech, f: int, qs) -> tuple:
+    """The indices of the poses `qs` at which free coordinate `f` stands at an end of its range."""
+    c = mech.coordinates[f]
+    tol = TOL * max(1.0, abs(c.hi - c.lo))
+    return tuple(k for k, q in enumerate(qs) if abs(q[f] - c.lo) <= tol or abs(q[f] - c.hi) <= tol)
+
+
+def _poses(self, motions, qs, names, what: str, title: str, allow, source) -> Poses:
     mech = _mech(self, motions, source)
-    base = _pairs_of(self, motions, source)
+    bases, bearing = _pairs_of(self, motions, allow, source)
     labels = _labelled(mech, qs, names)
     steps = tuple((label, mech.moves(q).moves) for label, q in zip(labels, qs))
-    return Poses(sweep=RigidSweep(**{**{f: getattr(base, f) for f in ("pairs", "belts", "followers", "clear", "slack",
-                                                                    "code", "fix", "named")},
-                                     "steps": steps, "source": source, "name": title}),
-                 what=what, title=title, source=source)
+    bears = []
+    for g, i, a, b in bearing:
+        f = _bearer(mech, a, b)
+        ends = () if f is None else _ends(mech, f, qs)
+        if ends:
+            bears.append((g, i, ends))
+    sweeps = tuple(dataclasses.replace(base, steps=steps, name=title) for base in bases)
+    return Poses(sweeps=sweeps, bears=tuple(bears), what=what, title=title, source=source)
 
 
 def _checking(self, what: str, source) -> None:
@@ -179,14 +232,18 @@ def _checking(self, what: str, source) -> None:
 
 
 @declares
-def poses_ok(self, motions, at, names=None, *, name: str | None = None) -> Poses:
+def poses_ok(self, motions, at, names=None, *, allow=None, name: str | None = None) -> Poses:
     """Named poses of `motions` (a motion or a list: slides, swings, linkages, cam drives, the followers of a swing;
     tied motions as their whole family), each a static clash check of every pair the motions move apart (the pairs
     `mech.turns_ok(self, motions)` sweeps). `at`: a list of poses, each a dict of motion to value (`{self.shoulder:
     90*deg, self.elbow: -90*deg}`; a tied motion's value read back through its tie; a free coordinate not named stands
     where it is built); `names`: a name for each. Passes when every pose is clear, saying how many and the closest pair
     with its pose; fails naming each failing pose's first touching pair. Fast: each pose read as a sweep's samples are
-    (boxes and meshes first, OCCT for a touch and the closest); heavy: every pair at every pose by OCCT."""
+    (boxes and meshes first, OCCT for a touch and the closest); heavy: every pair at every pose by OCCT.
+
+    Read as `turns_ok` reads the same pairs: each line's own clear, slack and fix; `allow=` as `turns_ok`'s (R1: a
+    cutter's pair with the part it may enter, slides only); and a linkage's `rides=` pairs forgiven where they bear,
+    at a pose where the linkage stands at an end of its range (touching, or within 1mm), never elsewhere."""
     source = caller_source()
     _checking(self, "poses_ok", source)
     listed = _motions(motions, source)
@@ -202,16 +259,17 @@ def poses_ok(self, motions, at, names=None, *, name: str | None = None) -> Poses
     except MechanismError as err:
         raise _bad(f"poses_ok: {err}", source) from None
     title = name if name is not None else f"poses({', '.join(c.name for c in mech.coordinates)})"
-    return _poses(self, listed, qs, names, "pose", title, source)
+    return _poses(self, listed, qs, names, "pose", title, allow, source)
 
 
 @declares
-def grid_ok(self, motions, lines: int = GRID_LINES, *, name: str | None = None) -> Poses:
+def grid_ok(self, motions, lines: int = GRID_LINES, *, allow=None, name: str | None = None) -> Poses:
     """A grid over the free coordinates of `motions` (a list, as `poses_ok` takes), each at `lines` intervals of its
     range, both ends, and where it is built (`Mech.grid_values`), every grid point a static pose check as `poses_ok`'s
     (#30: a serial arm's shoulder up with its elbow down, where its links meet). The cheap look at a space: it reads
     the grid's points only. `mech.turns_ok(self, [a, b])` instead sweeps each coordinate continuously on lines of the
-    others (proved along each line, sampled across them), a sweep per line: run it at heavy for the proof."""
+    others (proved along each line, sampled across them), a sweep per line: run it at heavy for the proof. `allow=`
+    and the bearing pairs as `poses_ok`'s."""
     source = caller_source()
     _checking(self, "grid_ok", source)
     listed = _motions(motions, source)
@@ -225,7 +283,7 @@ def grid_ok(self, motions, lines: int = GRID_LINES, *, name: str | None = None) 
                    f"{GRID_POSES}: give fewer lines, or poses_ok the poses that matter", source)
     qs = list(itertools.product(*grids))
     title = name if name is not None else f"grid({', '.join(c.name for c in mech.coordinates)})"
-    return _poses(self, listed, qs, None, "grid point", title, source)
+    return _poses(self, listed, qs, None, "grid point", title, allow, source)
 
 
 # ---- spaces of configurations ----------------------------------------------------------------------------------------

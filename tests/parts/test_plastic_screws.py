@@ -4,7 +4,7 @@ the fab pack finding such a screw and naming it with its stock length, and the `
 import pytest
 
 from aicad import M3, Assembly, Cylinder, Extrude, Holes, Part, Sketch, build, hole, mm, xyz
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.hole import HoleError
 from aicad.hole.checks import fitting_length, min_engagement, stock_lengths
 from aicad.kernel.fab_bom import bom_rows

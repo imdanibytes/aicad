@@ -384,7 +384,7 @@ KIT = register(Kit(
     summary="mechanisms: gears, belts, screws, springs, linkages, slides, fits and the statics of a pose; the motion "
             "parts they are bought as (motors, bearings, rails, pulleys, ball screws)",
     traits=mech_traits.TRAITS,
-    # its catalogue (`aicad.catalog_kits`): its rows and the kinds they are of
+    # its catalogue (`aicad.kit.catalog_section`): its rows and the kinds they are of
     rows=("aicad.kits.mech.catalogue.data:ITEMS", "aicad.kits.mech.catalogue.drive_data:ITEMS",
           "aicad.kits.mech.catalogue.screw_data:ITEMS", "aicad.kits.mech.catalogue.dc_motor_data:ITEMS"),
     kinds=mech_kinds.KINDS,
@@ -393,7 +393,7 @@ KIT = register(Kit(
     # its relation finder (W1, #40): a round in a BearingShell's bore turns in it, judged by its PlainBearing
     relation_finders=("aicad.kits.mech.kernel.shell_relations:find",),
     material_values=mech_materials.VALUES,  # an aluminium head's bare camshaft bores
-    # its checks' warnings (`aicad.process_kits`): Gates' rules for quiet belt running (G2b), a clamp's span off its
+    # its checks' warnings (`aicad.kit.process_section`): Gates' rules for quiet belt running (G2b), a clamp's span off its
     # slide or its tension change under Gates' minimum (G2b round 2); an inertia ratio near or over Oriental's limit,
     # a servo holding a preload, a rod's sag over its judged limit; a screw drive's axis that falls when unpowered, a
     # stalled motor's thrust past its support's or coupler's rating (R1)

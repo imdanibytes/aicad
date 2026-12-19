@@ -178,7 +178,7 @@ def _screw_ids(bom) -> dict:
 
 
 def kit_packs(result) -> list:
-    """The kits' own folders in the pack `result` has (engine spec §2.7; each kit's `packs`, `aicad.process_kits`:
+    """The kits' own folders in the pack `result` has (engine spec §2.7; each kit's `packs`, `aicad.kit.process_section`:
     the CNC kit's controller/, from a passing controller_ok), in the kits' order: each module's `pack_of(result)` that
     is not None, a pack with `settled` (the switches whose settings it writes), `note(note)`, `write(folder, write)`,
     `gaps()` and `row`."""

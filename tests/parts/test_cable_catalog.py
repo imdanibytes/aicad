@@ -7,7 +7,7 @@ import pytest
 
 from aicad.kits.cnc import chain_data
 from aicad import Box, Datum, Part, evaluate, mm
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.kernel.faces import bounds, volume
 from aicad.parts import CABLES, TERMINALS, CableSpec, PartError, Terminal, cable, terminal
 from aicad.kits.mech import Nema, Servo

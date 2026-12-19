@@ -8,7 +8,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import textwrap
 
 from aicad.core.pins import COIL_NETS, ROLES
-from aicad.catalog_search import rows
+from aicad.library.catalogue_search import rows
 from aicad.electrics.wiring_ok import LED_DROP, RULES
 
 WIDTH = 116

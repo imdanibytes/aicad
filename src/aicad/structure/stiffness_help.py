@@ -30,7 +30,7 @@ def coupon_tip(end: str = "centre") -> float:
 
 def stiffness_text() -> str:
     """The page."""
-    from aicad.catalog_search import all_items
+    from aicad.library.catalogue_search import all_items
     from aicad.structure import frame
     from aicad.structure.data import STUBBY, preload
     from aicad.structure.joint_springs import (BRACKET_ROWS, K_SCREW, NUT_FACTOR, OUT_OF_PLANE, PINNED_LIMIT,

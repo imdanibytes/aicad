@@ -18,30 +18,30 @@ A kit's module ends with its declaration, registered on import:
   which `allow()` takes (a weld's acute dihedral); `stops`, the codes its refusals and failed checks stop a build
   with, which `allow()` refuses (a gear refused at its line); `scopable`, those of its `warnings` whose findings flag
   what they are about (a check's `warn_flags()`: a belt rule's belt), so `allow(code, on=)` narrows them; each by
-  its handler, `aicad.process_kits`.
+  its handler, `aicad.kit.process_section`.
 
 - the settings section: `settings`, its `project.toml` sections (`aicad.settings.Settings` classes, one kit per
-  section), merged into the settings registry, by its handler, `aicad.settings_kits`.
+  section), merged into the settings registry, by its handler, `aicad.kit.settings_section`.
 
 - the materials section: `properties`, the material properties it owns (`aicad.materials.Property`); `models`, the
   property sets its checks require (`aicad.materials.Model`); `materials`, the materials it adds
   (`aicad.materials.Material`); `material_values`, values it gives another owner's material (`aicad.materials.Values`:
   the fdm kit's printing data); each owned per name (a value per material, process and property), by its handler,
-  `aicad.material_kits`.
+  `aicad.kit.material_section`.
 
 - the traits section: `traits`, the part traits it adds (`aicad.traits.Trait`, one kit per name, each with the
-  capabilities the core's checks read it by), merged into the trait registry, by its handler, `aicad.trait_kits`.
+  capabilities the core's checks read it by), merged into the trait registry, by its handler, `aicad.kit.trait_section`.
 
 - the catalogue section: `rows`, its catalogue rows (`"module:attr"` names of lists of rows, read on first use after
   the core's), `rank`, where they rank in a search (`"parts"`, a machine's parts, before the core's; `"wiring"`, what
   wires a machine, after the core's cables, clips and sockets), and `kinds`, the kinds of row it adds
-  (`aicad.catalog_kinds.Kind`: a query, how to declare your own), by its handler, `aicad.catalog_kits`.
+  (`aicad.library.lookup_kinds.Kind`: a query, how to declare your own), by its handler, `aicad.kit.catalog_section`.
 
 - the relations section: `relation_kinds`, the relation kinds it adds (`aicad.core.relations.RelationKind`, one kit
   per name: what each leaves free, the overlap it explains, whether it joins), merged into the kinds registry that
   `relate()` and a joint's `kind=` read, and `relation_finders`, its finders of relations on a built tree (each a
   `"module:function"` name or a callable, `finder(built) -> [Relation]`, run by `aicad.kernel.related` after the
-  core's), by its handler, `aicad.relation_kits`.
+  core's), by its handler, `aicad.kit.relation_section`.
 
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
@@ -71,12 +71,12 @@ from aicad.errors import AicadError
 from aicad.run_context import profile_reads
 
 CORE = "aicad.analysis.fallbacks"  # the core's own kit, `declared`: temperature and modulus, the first loaded
-FOLDER = Path(__file__).parent / "builtin_kits"
+FOLDER = Path(__file__).parents[1] / "builtin_kits"
 SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
 # each section's handler module
-SECTIONS = ("aicad.analysis.kits", "aicad.process_kits", "aicad.settings_kits", "aicad.material_kits",
-            "aicad.trait_kits", "aicad.catalog_kits", "aicad.relation_kits")
+SECTIONS = ("aicad.analysis.kits", "aicad.kit.process_section", "aicad.kit.settings_section", "aicad.kit.material_section",
+            "aicad.kit.trait_section", "aicad.kit.catalog_section", "aicad.kit.relation_section")
 
 KITS: dict = {}  # name -> Kit, in load order (by requirement, then by file name, then registered)
 _STATE = {"loaded": False, "loading": False, "pending": [], "found": None, "entries": None, "dists": {},
@@ -115,26 +115,26 @@ class Kit:
     codes: tuple = ()
     tables: tuple = ()
     asking: str = ""
-    # the process section (`aicad.process_kits`)
+    # the process section (`aicad.kit.process_section`)
     processes: tuple = ()
     packs: tuple = ()
     warnings: tuple = ()
     stops: tuple = ()
     scopable: tuple = ()
-    # the settings section (`aicad.settings_kits`)
+    # the settings section (`aicad.kit.settings_section`)
     settings: tuple = ()
-    # the materials section (`aicad.material_kits`)
+    # the materials section (`aicad.kit.material_section`)
     properties: tuple = ()
     models: tuple = ()
     materials: tuple = ()
     material_values: tuple = ()
-    # the traits section (`aicad.trait_kits`)
+    # the traits section (`aicad.kit.trait_section`)
     traits: tuple = ()
-    # the catalogue section (`aicad.catalog_kits`)
+    # the catalogue section (`aicad.kit.catalog_section`)
     rows: tuple = ()
     rank: str = "parts"
     kinds: tuple = ()
-    # the relations section (`aicad.relation_kits`)
+    # the relations section (`aicad.kit.relation_section`)
     relation_kinds: tuple = ()
     relation_finders: tuple = ()
     plugin_names: tuple = field(init=False, default=())
@@ -464,7 +464,7 @@ def loading() -> bool:
 
 def generation() -> int:
     """The registry's generation: a number that changes whenever a kit is registered or taken out (a cache keyed by
-    it, `catalog_search.module_of`'s, is rebuilt then)."""
+    it, `aicad.library.catalogue_search.module_of`'s, is rebuilt then)."""
     return _STATE["generation"]
 
 

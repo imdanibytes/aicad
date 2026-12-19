@@ -9,7 +9,7 @@ core's implementations, a process's kit its own; a meta-test holds this
 registry equal to them and to the lint codes in `aicad.diagnostics.allowable()`.
 The core's lints are declared here (`CORE`); a process's lints are its
 kit's, declared on its `aicad.process.Process(lint_infos=...)` and merged in
-by the kit's section (`aicad.process_kits`), their `origin` the kit's module
+by the kit's section (`aicad.kit.process_section`), their `origin` the kit's module
 (`"kits.machining"`, where the core's is `"core"`). Read the registry, the
 core's lints then each kit's in the kits' order, through `lints()`.
 
@@ -60,7 +60,7 @@ def processes_of(info: LintInfo) -> tuple[str, ...] | None:
 
 
 CORE: dict[str, LintInfo] = {}  # the core's own lints, in the order declared
-LINTS: dict[str, LintInfo] = {}  # every lint: the core's, then each kit's (`aicad.process_kits` keeps it); `lints()`
+LINTS: dict[str, LintInfo] = {}  # every lint: the core's, then each kit's (`aicad.kit.process_section` keeps it); `lints()`
 
 
 def lints() -> dict:

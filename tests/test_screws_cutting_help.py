@@ -266,7 +266,7 @@ def test_the_catalog_lines_name_a_t_nuts_screw_and_a_6_series_brackets_own_page(
 def test_the_catalog_finds_the_specs_own_words(query, finds, not_found):
     """Carry-over 20: the spec's words for the rated mounts, a collet nut and a fixed support found nothing, and
     "er20" found every collet."""
-    from aicad.catalog_search import lookup
+    from aicad.library.catalogue_search import lookup
 
     names = [getattr(i, "name", None) for i in lookup(query)]
     for name in finds:

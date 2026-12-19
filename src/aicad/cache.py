@@ -187,7 +187,7 @@ UNKEYED = ("skills/", "_dirs.py",
            "help/pages.py", "help/layouts.py", "reference.py", "prompts.py",
            "hole/help.py", "thread/help.py", "kits/mech/help.py", "parts/help.py", "structure/help.py",
            "help/fab.py", "help/rendering.py", "drawing/help.py",
-           "cli.py", "mcp_server.py", "replies.py", "compare.py", "trace.py", "store_gc.py")
+           "cli/__init__.py", "mcp_server.py", "replies.py", "compare.py", "trace.py", "store_gc.py")
 
 
 def _keyed(rel: str) -> bool:

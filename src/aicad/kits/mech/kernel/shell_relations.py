@@ -1,7 +1,7 @@
 """The mech kit's relation finder (W1, relations spec §4.3, GitHub #40): a round of another part coaxial in a
 `BearingShell`'s bore, within `COAXIAL`, its radius within `COAXIAL` of the bore's and overlapping its width, turns in
 it: a found `turns` relation with `fit="bearing"`, so `mech.fits_ok` leaves the pair to the `mech.PlainBearing` that
-judges its clearance. Registered as the kit's `relation_finders` (`aicad.relation_kits`)."""
+judges its clearance. Registered as the kit's `relation_finders` (`aicad.kit.relation_section`)."""
 from aicad.core.relations import Relation
 from aicad.core.graph import walk
 from aicad.kernel.connections import PARALLEL, TOUCH, _box, _round_faces

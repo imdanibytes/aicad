@@ -4,7 +4,7 @@ families' seats, a clip or tie of your own (its plain values labelled given, a f
 line), and `aicad catalog clip` and `tie`."""
 import pytest
 
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.core.units import mm
 from aicad.parts import CLIPS, TIES, ClipSpec, PartError, TieSpec, clip, tie
 from aicad.cables import clip_catalogue as cd

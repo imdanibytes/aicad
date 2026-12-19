@@ -26,7 +26,7 @@ A kit's analysis fields (flat on `Kit`):
 - `tables`: how `aicad analyse` prints each of its facets (`Table`), and `asking`: how one asks for its analyses
   (a paragraph of `aicad help analyses`).
 
-The material properties a kit owns are its materials section's (`Kit.properties`, `aicad.material_kits`); those
+The material properties a kit owns are its materials section's (`Kit.properties`, `aicad.kit.material_section`); those
 `project.toml`'s `[materials.<name>]` takes beside `density` (a property with a `parse`) are read here
 (`material_properties`, `material_property`), with the kit's own table as the default.
 

@@ -6,7 +6,7 @@ import pytest
 
 from aicad import build, fastener, g, mm
 from aicad.access import DriverTool, KeyTool, SocketTool, tool_for
-from aicad.catalog_kinds import kinds
+from aicad.library.lookup_kinds import kinds
 from aicad.errors import AicadError
 from aicad.kernel.build_order import _tool_word
 from aicad.kernel.evaluate import evaluate, port_frame

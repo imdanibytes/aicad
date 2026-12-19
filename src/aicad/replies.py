@@ -28,8 +28,8 @@ import re
 import textwrap
 from pathlib import Path
 
-from aicad.catalog_kinds import own_of
-from aicad.catalog_replies import entry_lines, manage_lines, parts_lines, sources_lines
+from aicad.library.lookup_kinds import own_of
+from aicad.library.reply_lines import entry_lines, manage_lines, parts_lines, sources_lines
 from aicad.diagnostics import ERROR, WARNING, display_source, partial_text, range_text
 from aicad.profile import find_root
 from aicad.core.wording import count_text as _count
@@ -914,7 +914,7 @@ def miss_lines(out: dict, carded: bool = False) -> list[str]:
         for kind in found:
             lines += own_lines(kind)
     if not yet and not near["names"] and not near["kinds"] and not carded:
-        from aicad.catalog_kinds import kinds
+        from aicad.library.lookup_kinds import kinds
 
         every = kinds()
         lines.append(f"nothing in the catalogue is near it; aicad catalog alone lists its {len(every)} kinds with a "

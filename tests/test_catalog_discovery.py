@@ -16,8 +16,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.catalog_search import all_items, lookup
-from aicad.catalog_kinds import KIND_QUERIES, KINDS as KIT_KINDS, kinds, nearest, not_yet, query_of
+from aicad.library.catalogue_search import all_items, lookup
+from aicad.library.lookup_kinds import KIND_QUERIES, KINDS as KIT_KINDS, kinds, nearest, not_yet, query_of
 from aicad.cli import main
 from aicad.replies import catalog_text
 
@@ -47,7 +47,7 @@ def test_the_catalogue_alone_lists_every_kind_with_its_count_and_a_query(capsys)
 
 @pytest.mark.parametrize("kind", sorted(KINDS))
 def test_each_kinds_query_finds_that_kind(kind):
-    assert kind in KIND_QUERIES or kind in KIT_KINDS, (f"add a query to try for {kind} to aicad.catalog_kinds."
+    assert kind in KIND_QUERIES or kind in KIT_KINDS, (f"add a query to try for {kind} to aicad.library.lookup_kinds."
                                                         "KIND_QUERIES (a core kind) or its kit's Kit(kinds=...)")
     assert kind in {item.kind for item in lookup(query_of(kind))}
 

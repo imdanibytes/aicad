@@ -6,7 +6,7 @@ import pytest
 
 from aicad import Box, Holes, Part, build, evaluate, mm
 from aicad.catalog import BEARING_608, M2, M2_5, M2_5_HEATSET, M2_HEATSET, M3, M3_HEATSET, M4, M4_HEATSET, M5, M6, M8, M10, M12, UNC1_4_20, UNC3_8_16, UNC6_32, Bolt, CatalogError, Insert, clearance, fit, insert_hole
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.kits.mech import (BF10, BF12, BF15, BK10, BK12, BK15, FF10, FF12, FF15, FK10, FK12, FK15, NUT_1204, NUT_1605,
                              NUT_1610, NUT_2005, SFU1204, SFU1605, SFU1610, SFU2005, T8, TR8X2, TR8X8)
 from aicad.kits.cnc import HNTT5_3, HNTT5_4, HNTT5_5, HNTT6_5, HNTT6_6

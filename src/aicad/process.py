@@ -19,7 +19,7 @@ whose density is `[material] density` (`Profile.density`, default PLA's).
 
 **Processes** are a registry, the one every process is wired through
 (`processes()`, kind -> `Process`): the core has `none`, and each other
-process is a kit's, declared on its `Kit(processes=...)` (`aicad.process_kits`
+process is a kit's, declared on its `Kit(processes=...)` (`aicad.kit.process_section`
 merges them in, one kit per kind; open core spec §4.3). Each entry names its
 settings section in `project.toml` (`aicad.profile` reads it), the body
 lints its parts get and the kernel module that implements them
@@ -134,7 +134,7 @@ class Process:
       part's `hole-edge` findings too, stored with its own: `aicad.hole.kernel.hole_edge.findings`).
     - `lint_infos`: the `aicad.lints.LintInfo` of each lint it brings (its body lints and its tree lints: what each
       measures and its fix, `aicad help lints`), merged into `aicad.lints.lints()` by the kit's section
-      (`aicad.process_kits`); its codes are the kit's (no other kit may take one), and allowable
+      (`aicad.kit.process_section`); its codes are the kit's (no other kit may take one), and allowable
       (`aicad.diagnostics.allowable()`).
     - `machined`: whether its parts are cut on a machine (a STEP in the shop frame, a hole table, a drawing; `machined`
       below); None: only a part whose own `shop = "self"` is (a bought part's process, `none`).
@@ -155,7 +155,7 @@ class Process:
       is drawn).
     - `pack`: the kernel module that writes the fab pack's own folder for its parts (`INDEX`, `README`, `pack`:
       `aicad.kernel.fab_export`), None: none. (A kit's own folder, not a process's, is the kit's `packs`:
-      `aicad.process_kits`.)
+      `aicad.kit.process_section`.)
     - `tolerance`: whether its drawings' title block carries the general tolerance, `[cnc] tolerance`.
     - `colour`: its parts' colour in the assembly STEP (sRGB hex, `aicad.kernel.xcaf`).
     - `scopable`: the codes of `lints` that flag a feature, so `allow(code, on=)` narrows them (`aicad.diagnostics`'
@@ -270,7 +270,7 @@ class Process:
     grow: str | None = None
 
 
-# The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.process_kits`, the
+# The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.kit.process_section`, the
 # registry's process section), in the kits' load order, `none` last. Read it through `processes()`.
 PROCESSES = {
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),

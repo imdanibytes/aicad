@@ -117,9 +117,9 @@ from pydantic import Field
 
 from aicad import feedback, jobs
 from aicad import trace
-from aicad.cli_jobs import TAIL, show_lines
-from aicad.cli_jobs import row as job_row
-from aicad.cli_jobs import tail as job_tail
+from aicad.cli.jobs_command import TAIL, show_lines
+from aicad.cli.jobs_command import row as job_row
+from aicad.cli.jobs_command import tail as job_tail
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text

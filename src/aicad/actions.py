@@ -742,7 +742,7 @@ def catalog_item(item, profile) -> dict:
                                clearance_table, fit, import_name)
 
     if getattr(item, "bought_in", False):  # D1: a bought-in part, its dimensions sourced, the call that places it
-        from aicad.catalog_search import module_of
+        from aicad.library.catalogue_search import module_of
         from aicad.parts.data import check_reply_keys
 
         check_reply_keys(item)  # a dimension named like the reply's own keys would overwrite them
@@ -821,9 +821,9 @@ def catalog_item(item, profile) -> dict:
 def _catalog(params, cache) -> dict:
     """`aicad catalog QUERY`: the items `lookup` finds, the fits their holes include and the cards the query names;
     a miss adds `"nearest"` (the close kinds and names) and `"not_yet"` (a common ask aicad has no part for, or
-    null: `aicad.catalog_kinds`). No query (null or blank): `"kinds"`, each with its count and a query to try."""
-    from aicad.catalog_search import lookup
-    from aicad.catalog_kinds import kinds, nearest, not_yet
+    null: `aicad.library.lookup_kinds`). No query (null or blank): `"kinds"`, each with its count and a query to try."""
+    from aicad.library.catalogue_search import lookup
+    from aicad.library.lookup_kinds import kinds, nearest, not_yet
     from aicad.cards import find_cards
     from aicad import library
     from aicad.library.builtin import is_row

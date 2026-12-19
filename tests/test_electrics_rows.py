@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.cli import main
 from aicad.cards._core import Source
 from aicad.core.units import V, mm

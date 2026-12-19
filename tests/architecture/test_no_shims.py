@@ -76,8 +76,8 @@ def test_the_detectors_catch_a_shim():
                       'sys.modules[__name__] = _moved\n')
     assert _rebinds_sys_modules(alias)
     moved = ast.parse('def __getattr__(name):\n    from importlib import import_module\n\n'
-                      '    return getattr(import_module("aicad.catalog_search"), name)\n')
-    assert _forwards_to("aicad.catalog", moved, True) == {"aicad.catalog_search"}
+                      '    return getattr(import_module("aicad.library.catalogue_search"), name)\n')
+    assert _forwards_to("aicad.catalog", moved, True) == {"aicad.library.catalogue_search"}
     lazy = ast.parse('_NAMES = {"Kit": "aicad.kits.toy.kit"}\n\n\ndef __getattr__(name):\n'
                      '    return getattr(import_module(_NAMES[name]), name)\n')
     assert _forwards_to("aicad.kits.toy", lazy, True) == set()

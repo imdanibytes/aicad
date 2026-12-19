@@ -145,7 +145,7 @@ def test_a_flexible_is_checked_when_declared():
 def test_a_rows_kit_module_is_read_once_per_registry_generation():
     """`module_of`: a kit's row its kit's module, any other row aicad.parts'; the map is rebuilt only when the
     registry changes."""
-    from aicad import catalog_search as cs
+    from aicad.library import catalogue_search as cs
     from aicad.kit import generation
     from aicad.kits.cnc import MKS_DLC32
 

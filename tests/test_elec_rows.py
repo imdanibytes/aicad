@@ -6,8 +6,8 @@ import math
 
 import pytest
 
-from aicad.catalog_search import lookup
-from aicad.catalog_kinds import KINDS as KIT_KINDS, NOT_YET, not_yet
+from aicad.library.catalogue_search import lookup
+from aicad.library.lookup_kinds import KINDS as KIT_KINDS, NOT_YET, not_yet
 from aicad.cli import main
 from aicad.core.units import A, V
 from aicad.parts.data import PartError

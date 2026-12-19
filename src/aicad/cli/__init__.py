@@ -5,7 +5,7 @@
                   [--skip PREFIX,...] [--on PATH,...] [--fail-fast]
                                               the build: a short part tree, then the text form
     aicad run     [TASK [TARGET]] [--dry-run] [build's flags]   a project's task by name, its steps each a build
-                                              (aicad.cli_run; aicad help tasks); no task lists them;
+                                              (aicad.cli.run_command; aicad help tasks); no task lists them;
                                               --async runs it as a job: aicad jobs [show|wait|cancel|clear] [ID]
     aicad inspect TARGET [PATH ...] [--checks] [--depth N] [--kinds part,feature,port,param]
                                               the part tree, or the node at each PATH (one build); a
@@ -211,7 +211,8 @@ from aicad.actions import ACTION_CACHE, ACTIONS, run, run_level, runs_checks, va
 from aicad.levels import NAMES as LEVEL_NAMES
 from aicad.help.commands import (BRIEF_HELP, CHECKS_HELP, DEPTH_HELP, FAIL_FAST_HELP, KINDS_HELP, LEVEL_HELP, NO_SKILLS_HELP,
                              NO_SKILLS_NOOP_HELP, ONLY_HELP, ON_HELP, READ_LEVEL_HELP, SKIP_HELP, TEST_ONLY_HELP)
-from aicad import check_index, cli_feedback
+from aicad import check_index
+from aicad.cli import feedback_command
 from aicad.client import WorkerError
 from aicad.diagnostics import format_result
 from aicad.process import EXPORT_FORMATS, export_hooks
@@ -226,14 +227,14 @@ from aicad.replies import parse_section as _parse_section
 from aicad.replies import KINDS, not_exploded_text, section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
-from aicad.cli_run import HELP as RUN_HELP
-from aicad.cli_run import add_arguments as add_run_arguments
-from aicad.cli_run import joined as _prefixes
-from aicad.cli_run import print_json as _print_json
-from aicad.cli_run import project_cache as _cache, run_tasks, show_build
-from aicad.cli_jobs import HELP as JOBS_HELP
-from aicad.cli_jobs import add_arguments as add_jobs_arguments
-from aicad.cli_jobs import cmd_jobs
+from aicad.cli.run_command import HELP as RUN_HELP
+from aicad.cli.run_command import add_arguments as add_run_arguments
+from aicad.cli.run_command import joined as _prefixes
+from aicad.cli.run_command import print_json as _print_json
+from aicad.cli.run_command import project_cache as _cache, run_tasks, show_build
+from aicad.cli.jobs_command import HELP as JOBS_HELP
+from aicad.cli.jobs_command import add_arguments as add_jobs_arguments
+from aicad.cli.jobs_command import cmd_jobs
 from aicad.jobs import clear as clear_jobs
 
 PARTIAL_EXIT = 3  # a partial build (--only, --skip) whose checks that ran passed: not a pass of the design
@@ -436,7 +437,7 @@ def cmd_build(args) -> int:
 
 
 def cmd_run(args) -> int:
-    """`aicad run` (build tasks): `aicad.cli_run.run_tasks`, through this module's build and its text form."""
+    """`aicad run` (build tasks): `aicad.cli.run_command.run_tasks`, through this module's build and its text form."""
     return run_tasks(args, _build)
 
 
@@ -1377,7 +1378,7 @@ def parser() -> argparse.ArgumentParser:
                         "cold) and remove the finished jobs; the solve store, shared by every project, is kept")
 
     add_jobs_arguments(add("jobs", cmd_jobs, JOBS_HELP, [output]))
-    cli_feedback.add_arguments(add("feedback", cli_feedback.cmd_feedback, cli_feedback.HELP, [output]))
+    feedback_command.add_arguments(add("feedback", feedback_command.cmd_feedback, feedback_command.HELP, [output]))
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")

@@ -6,7 +6,7 @@ import pytest
 from aicad import M3, Assembly, Extrude, Holes, Part, Sketch, build, hole, mm, xyz
 from aicad.kits.sheet import Flange
 from aicad.catalog import CatalogError
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.hole.checks import min_engagement
 from aicad.kernel.fab_bom import bom_rows
 from aicad.parts import CLINCH_NUTS, STANDOFFS, ClinchNut, Standoff, clinch, sheet_findings

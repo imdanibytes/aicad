@@ -1,4 +1,4 @@
-"""The process section of a kit (open core spec §4.3, `aicad.process_kits`): a kit declares its processes on
+"""The process section of a kit (open core spec §4.3, `aicad.kit.process_section`): a kit declares its processes on
 `Kit(processes=...)`, the registry (`aicad.process.processes()`) has them in the kits' order with the core's `none`
 last, and a kind has one owner: a second kit taking one, or a kit taking the core's, is refused naming both."""
 from contextlib import contextmanager

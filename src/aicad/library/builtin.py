@@ -1,7 +1,7 @@
 """The catalog's built-in sources: aicad's catalogue rows (`rows`), and the parametric part classes and rows that aicad
 and every kit export (`parts`).
 
-- `rows`: every row `aicad.catalog_search.all_items` gives (the bolts, bearings, motors, cables, ... aicad has long had).
+- `rows`: every row `aicad.library.catalogue_search.all_items` gives (the bolts, bearings, motors, cables, ... aicad has long had).
 - `parts`: each `Part` class in the `__all__` of `aicad`, `aicad.parts` and every kit module (each module in
   `aicad.kits`, and every registered kit's, wherever it lives: its `Kit.parts` module, else its own), with its params
   and their defaults; and each catalogue row a kit exports that `all_items` does not hold (an UPPERCASE name whose
@@ -17,7 +17,7 @@ from importlib import import_module
 
 import aicad.kits as kits_package
 from aicad.catalog import import_name
-from aicad.catalog_search import all_items, module_of
+from aicad.library.catalogue_search import all_items, module_of
 from aicad.core.part import Assembly, Part
 from aicad.core.units import value_text
 from aicad.kit import kits
@@ -61,7 +61,7 @@ def _row_ids() -> frozenset:
 
 def is_row(e: Entry) -> bool:
     """Whether `e` is one of the catalogue's rows (aicad's, `aicad.parts`' or a kit's `Kit.rows`): found by
-    `catalog_search.lookup`'s rules, not by the parts catalog's word match."""
+    `aicad.library.catalogue_search.lookup`'s rules, not by the parts catalog's word match."""
     return e.origin == "builtin" and e.ref == "row" and e.id in _row_ids()
 
 

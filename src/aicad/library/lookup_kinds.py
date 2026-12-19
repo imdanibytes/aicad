@@ -22,7 +22,7 @@ class Kind:
     own: tuple = ()
 
 
-KINDS: dict = {}  # name -> Kind, each registered kit's (`aicad.catalog_kits`), in load order
+KINDS: dict = {}  # name -> Kind, each registered kit's (`aicad.kit.catalog_section`), in load order
 
 # A query that finds each kind (tests/test_catalog_discovery.py holds every kind to one)
 KIND_QUERIES = {
@@ -82,7 +82,7 @@ def own_of(kind: str) -> list:
 
 
 def _items():
-    from aicad.catalog_search import all_items
+    from aicad.library.catalogue_search import all_items
 
     return all_items()
 

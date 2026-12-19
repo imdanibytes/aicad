@@ -536,7 +536,7 @@ def test_a_screw_the_card_lacks_is_refused(args):
 
 def test_the_catalog_wood_screws(capsys):
     import aicad
-    from aicad.catalog_search import lookup
+    from aicad.library.catalogue_search import lookup
 
     assert all(isinstance(s, WoodScrew) and s.kind == "wood_screw" for s in (WOOD_6, WOOD_8, WOOD_10, WOOD_12))
     assert aicad.WOOD_8 is WOOD_8 and aicad.WoodScrew is WoodScrew

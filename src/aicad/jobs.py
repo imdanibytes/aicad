@@ -1,5 +1,5 @@
 """Jobs (spec `2026-11-28-aicad-jobs-design.md`): an `aicad run` in a process of its own, detached from the terminal,
-its record under the project's cache, read by `aicad jobs` (`aicad.cli_jobs`) and the MCP `jobs` tool.
+its record under the project's cache, read by `aicad jobs` (`aicad.cli.jobs_command`) and the MCP `jobs` tool.
 
 - `jobs_dir(root)`: `<root>/.aicad/jobs/`, a folder per job (`<id>/`) holding `job.json` (`{"id", "task", "target",
   "argv", "key", "pid", "started", "updated", "finished", "state", "exit", "steps", "step", "of"}`, plus `"cancel"`

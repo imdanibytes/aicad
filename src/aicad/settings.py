@@ -1,5 +1,5 @@
 """Settings declared by kits (open core spec §4.4): a kit's `project.toml` section is a `Settings` class of its own,
-declared in `Kit(settings=(...,))` and merged by the settings section's handler (`aicad.settings_kits`), so the core
+declared in `Kit(settings=(...,))` and merged by the settings section's handler (`aicad.kit.settings_section`), so the core
 reads no kit's section by name and `aicad help project` is written from the declarations.
 
 A settings class is a frozen dataclass, one per section, each field declared with `setting(...)`:
@@ -361,7 +361,7 @@ def defaulted(cls) -> bool:
 
 # --- the registry ----------------------------------------------------------------------------------------------------
 
-# section -> its Settings class, every registered kit's, in the kits' load order (merged by `aicad.settings_kits`);
+# section -> its Settings class, every registered kit's, in the kits' load order (merged by `aicad.kit.settings_section`);
 # read it through `sections()`
 SETTINGS: dict = {}
 _DEFAULTS: dict = {}  # class -> its defaults, made once

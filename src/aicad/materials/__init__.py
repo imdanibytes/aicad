@@ -9,7 +9,7 @@
   words)` or None, for materials the registry does not hold: `aicad.analysis.kits.material_property`; without one,
   the registry's value is the default). A property whose readers cite each value's source (`sourced`: the stresses
   and factors `aicad.structure.data` builds, the expansion and conductivity the analysis kits word) takes no value
-  without one: a kit's is refused at registration (`aicad.material_kits`). A value of a property may be given by a
+  without one: a kit's is refused at registration (`aicad.kit.material_section`). A value of a property may be given by a
   kit other than its owner: the growth kit gives the built-in materials their expansion, the thermal kit their
   conductivity.
 - `Value(number, unit, source, band)`: a value, in its property's unit, with its source (a `aicad.core.sources.Source`;
@@ -28,7 +28,7 @@
   read by it (`aicad.structure.data.material`: the fdm kit's builds a `Printed` from a print's coupons), so the core
   names no kit's model or property.
 
-Ownership (as every other kit section, `aicad.material_kits` the handler): a property, a material and a model have one
+Ownership (as every other kit section, `aicad.kit.material_section` the handler): a property, a material and a model have one
 owner, and so has each value, per (material, process, property); registering a kit that takes one the core or another
 kit has is refused naming both (`bad-kit`). The core's own declarations are `aicad.materials.core` (properties, models,
 the materials every process shares: the structural metals, the common plastics, ...) and `aicad.materials.pseudo` (the
@@ -202,7 +202,7 @@ def core_declarations() -> tuple:
 
 def core_index() -> _Index:
     """The core's own declarations, merged once: what is answered without loading the kits, and what a kit's section
-    is checked against (`aicad.material_kits`)."""
+    is checked against (`aicad.kit.material_section`)."""
     if _STATE["core"] is None:
         index = _Index()
         for properties, models, materials, values in core_declarations():
@@ -251,7 +251,7 @@ def _index(project: tuple = ()) -> _Index:
 
 
 def changed() -> None:
-    """The kit registry changed (`aicad.material_kits`): the merged registry is merged again on its next read."""
+    """The kit registry changed (`aicad.kit.material_section`): the merged registry is merged again on its next read."""
     _STATE.update(all=None, layers={}, kinds={})
     _STATE["generation"] += 1
 

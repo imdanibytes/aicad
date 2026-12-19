@@ -17,7 +17,7 @@ from hypothesis import strategies as st
 import aicad
 import aicad.parts
 from aicad import build, mm
-from aicad.catalog_search import all_items, module_of
+from aicad.library.catalogue_search import all_items, module_of
 from aicad.parts.data import PartError
 from aicad.kits.cnc.board_data import MKS_DLC32, BoardSpec
 from aicad.profile import Profile

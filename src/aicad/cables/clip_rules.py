@@ -918,7 +918,7 @@ def split_at(length: float, limit: float) -> list:
 def _tnuts() -> dict:
     """The catalogue's T-nuts by name (its rows of kind "t-nut", a kit's: the cnc kit's frame), each with its `slot`,
     `screw`, core `height` and `free` depth under it."""
-    from aicad.catalog_search import all_items
+    from aicad.library.catalogue_search import all_items
 
     return {t.name: t for t in all_items() if t.kind == "t-nut"}
 

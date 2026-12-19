@@ -29,14 +29,14 @@ another kit or the core already has is refused, naming both.
 
 | field | what it adds | handler |
 |---|---|---|
-| `processes` | manufacturing processes (`aicad.process.Process`), with their lints and hooks | `aicad.process_kits` |
-| `packs` | modules that write the kit's own fab-pack folders (`pack_of(result)`) | `aicad.process_kits` |
-| `warnings` | codes its checks warn with, which `allow()` takes | `aicad.process_kits` |
-| `stops` | codes its refusals and failed checks stop a build with, which `allow()` refuses | `aicad.process_kits` |
-| `settings` | `project.toml` sections (`aicad.settings.Settings` classes) | `aicad.settings_kits` |
-| `properties`, `models`, `materials`, `material_values` | material properties, the property sets its checks need, materials, and values for another owner's material | `aicad.material_kits` |
-| `traits` | part traits (`aicad.traits.Trait`) and the capabilities the core's checks read them by | `aicad.trait_kits` |
-| `rows`, `rank`, `kinds` | catalogue rows (`"module:ITEMS"`), where they rank in a search, and new row kinds | `aicad.catalog_kits` |
+| `processes` | manufacturing processes (`aicad.process.Process`), with their lints and hooks | `aicad.kit.process_section` |
+| `packs` | modules that write the kit's own fab-pack folders (`pack_of(result)`) | `aicad.kit.process_section` |
+| `warnings` | codes its checks warn with, which `allow()` takes | `aicad.kit.process_section` |
+| `stops` | codes its refusals and failed checks stop a build with, which `allow()` refuses | `aicad.kit.process_section` |
+| `settings` | `project.toml` sections (`aicad.settings.Settings` classes) | `aicad.kit.settings_section` |
+| `properties`, `models`, `materials`, `material_values` | material properties, the property sets its checks need, materials, and values for another owner's material | `aicad.kit.material_section` |
+| `traits` | part traits (`aicad.traits.Trait`) and the capabilities the core's checks read them by | `aicad.kit.trait_section` |
+| `rows`, `rank`, `kinds` | catalogue rows (`"module:ITEMS"`), where they rank in a search, and new row kinds | `aicad.kit.catalog_section` |
 | `facets`, `solvers`, `readers`, `codes`, `tables`, ... | analyses (`aicad help analyses`) | `aicad.analysis.kits` |
 
 Keep the declaration and what it imports light: no OCP and no `aicad.kernel`. Name the heavy code (lints, packs,

@@ -353,7 +353,7 @@ def test_a_late_sigterm_never_undoes_the_end_state(project):
 
 
 def test_without_process_groups_async_is_refused_and_nothing_is_signalled(project, capsys, monkeypatch):
-    from aicad import cli_run
+    from aicad.cli import run_command
 
     monkeypatch.setattr(jobs, "SUPPORTED", False)
     assert main(["run", "build", "--async"]) == 2 and "process groups" in capsys.readouterr().err
@@ -372,7 +372,7 @@ def test_without_process_groups_async_is_refused_and_nothing_is_signalled(projec
                         "steps": []})
     assert jobs.cancel(jobs.read(folder)).state == jobs.DIED
     monkeypatch.delattr(os, "killpg")
-    assert cli_run._alive(os.getppid())
+    assert run_command._alive(os.getppid())
 
 
 # --- the MCP run tool's async_ and the jobs tool -------------------------------------------------------------------

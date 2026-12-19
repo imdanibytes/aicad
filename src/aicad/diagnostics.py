@@ -152,7 +152,7 @@ def analysis_codes() -> frozenset:
 def core_codes() -> frozenset:
     """Every code the core itself names (its allowable codes and lints, the pack's, info notes, advisories, internal
     faults, stopping errors): what no kit may take (`aicad.kit.register`). A kit's process lints and warnings are the
-    kit's (`aicad.process_kits`), not the core's: the core's own process, `none`, has only `hole-edge`."""
+    kit's (`aicad.kit.process_section`), not the core's: the core's own process, `none`, has only `hole-edge`."""
     from aicad.lints import CORE as core_lints
 
     return frozenset({*_CORE_ALLOWABLE, *core_lints, *PROCESSES["none"].lints, *PACK_CODES, *STOPPING, *INFO_NOTES,
@@ -350,7 +350,7 @@ STOPPING = frozenset({
 
 
 def stopping() -> frozenset:
-    """Every code that stops the build: the core's (`STOPPING`) and each kit's (`Kit.stops`, `aicad.process_kits`),
+    """Every code that stops the build: the core's (`STOPPING`) and each kit's (`Kit.stops`, `aicad.kit.process_section`),
     read when asked, so a kit registered later is in it."""
     from aicad.kit import kits
 

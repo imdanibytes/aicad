@@ -116,7 +116,7 @@ def _catalog() -> list[Doc]:
     (`project`), each the page `aicad catalog --show NAME` prints. The catalogue rows are `aicad catalog`'s to find; a
     name two entries share is left out (its --show is refused)."""
     from aicad import library
-    from aicad.catalog_replies import entry_lines
+    from aicad.library.reply_lines import entry_lines
     from aicad.library.builtin import is_row
 
     every = library.entries()

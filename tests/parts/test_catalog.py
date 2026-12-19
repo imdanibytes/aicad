@@ -8,7 +8,7 @@ from unittest import mock
 import pytest
 
 from aicad.actions import catalog_item
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.cli import main
 from aicad.core.units import Quantity
 from aicad.parts import PartError
@@ -141,7 +141,7 @@ def test_the_nema_23s_supplies_are_a_method_path():
 def test_every_key_a_bought_in_line_prints_reads_on_the_spec():
     """The line is `key=value` for each key of the spec's `extra()`: a user types the key (`spec.torque.holding`),
     so it is the attribute path (nested as `torque.holding`, a method as `torque.supplies()`), but for the notes."""
-    from aicad.catalog_search import all_items
+    from aicad.library.catalogue_search import all_items
 
     unreadable = {(type(item).__name__, key) for item in all_items() if getattr(item, "bought_in", False)
                   for key in item.extra() if key not in NOTES and not _resolves(item, key)}

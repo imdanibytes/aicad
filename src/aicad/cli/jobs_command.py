@@ -1,5 +1,5 @@
 """`aicad jobs` (spec `2026-11-28-aicad-jobs-design.md` §2): the project's jobs (`aicad run TASK --async`,
-`aicad.cli_run.start_job`) read, waited on, cancelled and cleared (`aicad.jobs`).
+`aicad.cli.run_command.start_job`) read, waited on, cancelled and cleared (`aicad.jobs`).
 
 - `add_arguments(cmd)`, `cmd_jobs(args)`: `aicad jobs [show|wait|cancel|clear] [ID] [--json] [--tail N] [--timeout
   DUR]`. No verb lists the jobs, newest first, a line each: id, task, target, state, how long, then `(step i of n)`
@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from aicad import jobs
-from aicad.cli_run import print_json
+from aicad.cli.run_command import print_json
 from aicad.profile import find_root
 from aicad.supervise import TimeoutSettingError, parse_timeout
 

@@ -158,7 +158,7 @@ def test_every_name_the_help_offers_as_an_example_resolves():
     from aicad.help.pages import api_text, help_index_text
 
     src = Path(__file__).resolve().parents[1] / "src" / "aicad"
-    texts = [api_text(), help_index_text(), (src / "cli.py").read_text(encoding="utf-8"),
+    texts = [api_text(), help_index_text(), (src / "cli" / "__init__.py").read_text(encoding="utf-8"),
              (src / "help" / "names.py").read_text(encoding="utf-8")]
     named = {n for t in texts for n in re.findall(r"aicad help ([A-Za-z_][\w]*\.[\w.]*\w)", t)}
     named |= {"mech.NEMA17", "mech.NEMA17.torque"}

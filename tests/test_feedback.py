@@ -1,4 +1,4 @@
-"""`aicad feedback` (`aicad.feedback`, `aicad.cli_feedback`) and the MCP `feedback` tool: drafts are scrubbed of
+"""`aicad feedback` (`aicad.feedback`, `aicad.cli.feedback_command`) and the MCP `feedback` tool: drafts are scrubbed of
 private details before they are saved, follow ISSUES.md's format, and are never sent without a person."""
 import json
 

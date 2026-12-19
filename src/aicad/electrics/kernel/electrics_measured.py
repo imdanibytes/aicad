@@ -87,7 +87,7 @@ def _window_text(window) -> str:
 def _bigger_supply(volts, used, ambient, margin) -> str:
     """The catalogue supply at `volts` that carries `used` amps at `ambient` within `margin` (the least watts), or a
     second supply."""
-    from aicad.catalog_search import rows
+    from aicad.library.catalogue_search import rows
 
     SUPPLIES = rows("power_supply")  # the catalogue's supplies (the devices kit's)
 
@@ -179,7 +179,7 @@ def _supply_in(window, draw, over: bool, volts, ambient: float, margin: float) -
     """A catalogue supply in `window` (its top rail first, the least watts that carries `draw` at `ambient`, derated
     by its own curve, within `margin`: the declaration's, so the supply named here is one the `supply` rule passes),
     and the converter of your own."""
-    from aicad.catalog_search import rows
+    from aicad.library.catalogue_search import rows
 
     SUPPLIES = rows("power_supply")  # the catalogue's supplies (the devices kit's)
 
@@ -332,7 +332,7 @@ def _driver(node, decl, names, walk):
     inputs = [Input("range", pw.amps, "datasheet", pw.source or ""),
               Input("motor", Quantity(used, "current"), "derived", "the circuit walk: " + loads)]
     if used > top + EPS:
-        from aicad.catalog_search import rows
+        from aicad.library.catalogue_search import rows
 
         DRIVERS = rows("stepper_driver")  # the catalogue's drivers (the devices kit's)
 

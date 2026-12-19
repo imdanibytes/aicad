@@ -9,7 +9,7 @@ A registry kits add to. The core's traits (`CORE`) are the ones its own checks r
 `cable-carrier`, the drag chain's until it moves with its part), what a cable or a wire reads of the part it leaves
 (`lead`, `dc-motor`, `motor`), `seal`, `spring`, `foot` and `section`, and the two ends of a thread relation the
 build finds (`threaded`, `nut`). A kit declares its own as `Kit(traits=...)`
-(the section's handler is `aicad.trait_kits`: one owner per trait name, a clash refused naming both), the machine roles
+(the section's handler is `aicad.kit.trait_section`: one owner per trait name, a clash refused naming both), the machine roles
 among them (the mech kit's guides, screws, gears and drives, the cnc kit's T-slot frame and its head). A check of the
 core that needs a kit's role asks by capability (`CAPABILITIES`: "any trait declaring `rail-track`"), so a trait a
 kit adds with a capability is read as the catalogue's part of that role is.
@@ -106,7 +106,7 @@ CORE = {t.name: t for t in (
           "thread relation (aicad.kernel.related)", "thread_spec(), thread_span(), thread_end()"),
 )}
 
-TRAITS: dict = dict(CORE)  # name -> Trait: the core's, then each registered kit's (`aicad.trait_kits`), in load order
+TRAITS: dict = dict(CORE)  # name -> Trait: the core's, then each registered kit's (`aicad.kit.trait_section`), in load order
 _CAPS: dict = {}  # a part's trait names -> the capabilities they declare (cleared as the registry changes)
 
 

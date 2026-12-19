@@ -231,7 +231,7 @@ def test_a_bonded_part_goes_on_glued():
 
 def test_a_kit_kind_s_verbs_are_checked():
     from aicad.core.relations import RelationKind
-    from aicad.relation_kits import _problem
+    from aicad.kit.relation_section import _problem
 
     good = RelationKind("snap-fit", "none", False, True, False, "clipped", ("snapped into", "snapped onto"))
     assert _problem(good) is None

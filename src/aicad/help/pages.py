@@ -565,7 +565,7 @@ A kit is a package that ends with one declaration, registered on import:
 Its sections (each handler module's docstring is the contract; a name has one owner, a clash is refused):
   processes=(Process(...),)   aicad.process.Process: kind, settings section, lints, lints_module, lint_infos,
                               scopable, pack, plain fields (printed, plate, part_file, colour, ...) and hooks
-                              named by "module:function" (aicad.process_kits)
+                              named by "module:function" (aicad.kit.process_section)
   packs, warnings, stops      its own fab-pack folders; codes allow() takes; codes that stop a build
   settings=(MySettings,)      project.toml sections: aicad.settings.Settings, fields setting(default, shown,
                               help, unit=, check=, read=); read as profile.settings("section")

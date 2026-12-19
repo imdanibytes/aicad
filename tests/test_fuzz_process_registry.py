@@ -1,4 +1,4 @@
-"""Process registry fuzz (open core spec §4.3, `aicad.process_kits`): processes registered by kits, on random kits.
+"""Process registry fuzz (open core spec §4.3, `aicad.kit.process_section`): processes registered by kits, on random kits.
 
 - Order: kits with distinct process kinds (and lints) registered in any order give the same processes and lints,
   each kit's in the order it declares them, the core's `none` last; unregistering them in any order restores the

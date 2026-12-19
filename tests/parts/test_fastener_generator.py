@@ -5,7 +5,7 @@ import pytest
 
 from aicad import M3, M3_FLAT, M8, UNC1_4_20, UNC6_32, build, fastener, mm
 from aicad.catalog import clearance_table, counterbore
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.fastener import FastenerError
 from aicad.parts import Nut, Screw, Washer, key_for, set_screw
 from aicad.parts.data import PartError

@@ -22,7 +22,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from aicad import feedback
-from aicad.cli_run import print_json
+from aicad.cli.run_command import print_json
 from aicad.profile import find_root
 
 HELP = ("draft an issue on aicad (ISSUES.md's format), scrubbed of paths, names, emails and keys; send ID opens it on "

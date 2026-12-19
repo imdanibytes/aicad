@@ -8,12 +8,15 @@ src/aicad/
   refs/          face tags and face sets (pure Python)
   kernel/        evaluation, lints, checks, card rules, measure, query, render, export: the code that imports
                  OpenCascade (a package or kit keeps its own in a kernel/ folder of its own)
+  kit/           the Kit contract and its registry; one *_section.py per section a kit declares (processes,
+                 materials, settings, traits, relations, catalogue)
   kits/          the domain kits (mech, wood, sheet, fluid, flex, weld, mould, composite, cabinet, brand, ...), each
                  registered through the one Kit contract, its help in help.toml beside its code; builtin_kits/ lists them
   analysis/      the analysis layer: analyses as plugins
   materials/     the materials registry; process.py: the processes and their hooks
   catalog/       bolts, heat-set inserts, bearings, shafts, panel parts, connectors; clearance(), insert_hole(), fit()
-  library/       the parts catalog over every source of parts (aicad help catalog)
+  library/       the parts catalog over every source of parts (aicad help catalog); catalogue_search.py: one search over
+                 every catalogue
   fastener/      any standard screw, bolt, nut or washer, made from its standard's table
   parts/         bought-in parts: the joining hardware every process uses
   hole/          the hole vocabulary: hole.clearance, tapped, pilot, insert, bore, panel; their checks
@@ -30,7 +33,7 @@ src/aicad/
   cache.py       the build cache
   worker.py      the build worker process; client.py talks to it
   actions.py     the actions the CLI and the worker serve
-  cli.py         the aicad command
+  cli/           the aicad command; run_command.py, jobs_command.py, feedback_command.py: aicad run, jobs, feedback
   help/          aicad help: the topic pages, the name pages, the kits' help files, --find
   mcp_server.py  aicad mcp serve --stdio; prompts.py: its prompts
 .claude-plugin/  the Claude Code plugin and marketplace

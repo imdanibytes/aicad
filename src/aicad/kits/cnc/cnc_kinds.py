@@ -1,7 +1,7 @@
 """The cnc kit's catalogue kinds (open core spec §4.7; `Kit(kinds=...)`): the kinds of its rows (a machine's frame, head, boards and drag chains), each
 with a query that finds it (`aicad catalog` alone prints it) and how to declare one of your own (shown under any row
 of it). Pure Python."""
-from aicad.catalog_kinds import Kind
+from aicad.library.lookup_kinds import Kind
 
 KINDS = (
     Kind('extrusion', '2020', ('your own: Extrusion(spec=dataclasses.replace(cnc.HFS5_2040, name="MY_2040", mass_per_m=900*g/m, '

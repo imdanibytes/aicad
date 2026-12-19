@@ -4,7 +4,7 @@ the grip rules' messages, and the fab pack's BOM listing the placed hardware onc
 import pytest
 
 from aicad import M8, Assembly, Box, Holes, Part, build, grip_ok, grips_ok, hole, mm, no_interference
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.kernel.fab_bom import bom_rows
 from aicad import fastener
 from aicad.fastener import FastenerError

@@ -17,7 +17,7 @@ _LAZY = {
          "clearance", "fit", "insert_hole"),
         "aicad.catalog",
     ),
-    "lookup": "aicad.catalog_search",  # every catalogue searched, the bought-in parts' too
+    "lookup": "aicad.library.catalogue_search",  # every catalogue searched, the bought-in parts' too
     **dict.fromkeys(("BuildResult", "build"), "aicad._build"),
     **dict.fromkeys(
         ("CheckResult", "apart", "centre_of_mass", "check", "fits", "gap", "mass", "max_overhang", "measure", "min_wall",

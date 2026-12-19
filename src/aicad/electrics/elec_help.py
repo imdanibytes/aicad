@@ -8,7 +8,7 @@ import textwrap
 
 from aicad.electrics import ampacity as amp
 from aicad.electrics import pull_ups
-from aicad.catalog_search import rows
+from aicad.library.catalogue_search import rows
 from aicad.electrics.electrics_ok import GRBL_WIRING, JAMECO, MARGIN, MEAN_WELL_70
 
 SWITCHES = rows("limit_switch")  # the catalogue's switches and drivers (the devices kit's), by name

@@ -2,7 +2,7 @@
 "tool-holder": a `Spindle`) is a cutter held in its collet, its shank drawn inside the spindle's nose (drawn solid) by
 design: a found `collet` relation (the kit's
 kind, `aicad.kits.cnc.KIT`), which explains the pair's whole overlap (`kernel.overlaps`). Registered as the kit's
-`relation_finders` (`aicad.relation_kits`)."""
+`relation_finders` (`aicad.kit.relation_section`)."""
 from aicad.core.graph import walk
 from aicad.core.part import Port, port_origin
 from aicad.core.relations import Relation

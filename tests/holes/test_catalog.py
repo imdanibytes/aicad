@@ -11,7 +11,7 @@ from aicad import (BEARING_608, D_SHAFT_6, JACK_712A, M2_5, M2_5_HEATSET, M3, M3
                    M4_HEATSET, M5, M5_FLAT, M6, M6_FLAT, PANEL_M8, PANEL_M12, SHAFT_1_4, UNC1_4_20, UNC3_8_16,
                    UNC6_32, Bolt, Box, Holes, Insert, Part, PanelPart, Shaft, clearance, deg, inch, mm)
 from aicad.catalog import CatalogError, counterbore
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.catalog.data import WOOD_SCREWS
 from aicad.core.graph import ModelError
 from aicad.core.part_joints import mate

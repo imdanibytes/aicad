@@ -115,7 +115,7 @@ def test_a_size_that_is_not_a_whole_profile_name_is_refused(given):
 
 @pytest.mark.parametrize("size, name", [("2040", "HFS5-2040"), ("3060", "HFS6-3060"), ("2020", "HFS5-2020")])
 def test_the_catalog_finds_one_profile_by_its_size(size, name):
-    from aicad.catalog_search import lookup
+    from aicad.library.catalogue_search import lookup
 
     found = [i for i in lookup(size) if isinstance(i, fd.ExtrusionSpec)]
     assert [i.name for i in found] == [name], [i.name for i in found]

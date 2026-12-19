@@ -1,4 +1,4 @@
-"""The settings section of a kit (open core spec §4.4, `aicad.settings`, `aicad.settings_kits`): a kit declares its
+"""The settings section of a kit (open core spec §4.4, `aicad.settings`, `aicad.kit.settings_section`): a kit declares its
 `project.toml` sections as `Settings` classes on `Kit(settings=...)`; `load_profile` reads each with the one generic
 reader, `Profile.settings(section)` gives it (its defaults where the file has none), `aicad help project` shows it, and a
 section has one owner: a second kit taking one, or a kit taking the core's, is refused naming both."""

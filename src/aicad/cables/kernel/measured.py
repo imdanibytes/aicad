@@ -140,7 +140,7 @@ def _passing_chain(chain, need_r: float | None = None, also=None) -> str:
     `chain`'s R and its stiffest cable's k_moving·d) and holds its cables (`_holds`, a separator `chain`'s given
     thickness) (Decision 22: bend, slot, width and stack name it the same way); `also(spec, items, separator)` a rule
     it must pass too (fill's, narrow's)."""
-    from aicad.catalog_search import all_items
+    from aicad.library.catalogue_search import all_items
 
     items = _items(chain)
     stiff = max((c.spec.radius(True) for c in chain_cables(chain)), default=0.0)

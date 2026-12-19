@@ -46,7 +46,7 @@ KIT = register(Kit(
     name="devices", module=__name__,
     summary="electrical devices: limit switches, supplies, stepper drivers, speed controllers, the mains side and "
             "an appliance's pump, valves, pressurestat, thermostats, element and gauge",
-    # its catalogue (`aicad.catalog_kits`): the devices' rows, then the mains side's, and the kinds they are of
+    # its catalogue (`aicad.kit.catalog_section`): the devices' rows, then the mains side's, and the kinds they are of
     rows=("aicad.kits.devices.device_catalogue:ITEMS", "aicad.kits.devices.mains_catalogue:ITEMS",
           "aicad.kits.devices.appliance_catalogue:ITEMS"), rank="wiring",
     kinds=devices_kinds.KINDS))

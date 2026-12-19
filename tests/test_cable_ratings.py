@@ -90,7 +90,7 @@ def test_a_terminals_wire_is_validated_at_the_users_line():
 
 
 def test_the_socket_kind_is_found():
-    from aicad.catalog_search import lookup
+    from aicad.library.catalogue_search import lookup
     names = {i.name for i in lookup("terminal block")}
     assert {"KF301_508", "PT_25"} <= names
     assert set(SOCKETS) <= {i.name for i in lookup("socket")}
@@ -169,7 +169,7 @@ def test_the_bare_core_refusal_lists_what_the_socket_takes_review_m5():
 
 def test_the_catalogues_import_lines_work_review_i4():
     import importlib
-    from aicad.catalog_search import all_items, module_of
+    from aicad.library.catalogue_search import all_items, module_of
     for item in all_items():
         if getattr(item, "bought_in", False) and item.import_name:  # every module's, not only W3's (fix 5)
             # aicad.parts' rows, or a kit's from the kit (open core O5)

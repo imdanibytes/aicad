@@ -8,7 +8,7 @@
     aicad catalog --sources            # the sources and their counts
 
 The sources (`Source`), in order:
-- `rows` (builtin): aicad's catalogue rows (`aicad.catalog_search.all_items`).
+- `rows` (builtin): aicad's catalogue rows (`aicad.library.catalogue_search.all_items`).
 - `parts` (builtin): the part classes and kit rows that `aicad`, `aicad.parts` and every kit export
   (`aicad.library.builtin`): a new kit is in the catalog by its `__all__` alone.
 - `project` (local): the project's own part classes, read from source, never run (`aicad.library.scan`).
@@ -24,7 +24,7 @@ import difflib
 from importlib import import_module
 from pathlib import Path
 
-from aicad.catalog_search import lookup
+from aicad.library.catalogue_search import lookup
 from aicad.core.part import Part
 from aicad.library import builtin, installs, remote, scan
 from aicad.library.entry import ORIGINS, CatalogEntry, CatalogSource, LibraryError, score

@@ -1,6 +1,6 @@
 # One motion state: ties between coordinates, bodies derived at each pose, and what reads the state (W2)
 
-**Date:** 2026-12-17. **Status:** in progress (W2 of the issue plan, https://claude.ai/artifact/HEdj8ief9a1DHPfa8VScgZ;
+**Date:** 2026-12-17. **Status:** landed 2026-12-19 (W2 of the issue plan, https://claude.ai/artifact/HEdj8ief9a1DHPfa8VScgZ;
 Daniel, 2026-12-17: wave 2 "one at a time", W2 first; "don't need to ask me unless it's destructive").
 **OCCT IDs:** 860-869.
 **Issues:** #30, #34, #51, #52, #53.1, #58.2, #58.4, #63.1-3, #66.2, #82, #83, #88; checks #89 against the state.
@@ -216,3 +216,84 @@ Statics of a linkage slide (#34.1) and slide transmission angle (#34.3); a radia
 flat follower through its corner (#83's first half: events land, the bore cam is a new issue); #89 (relations an
 ancestor records, unseen by a sub-assembly), read by W2's motion readers only where they already look up; W7's
 contacts under load and play.
+
+## Outcome
+
+Branch `claude/project-thread-37z12x`. The core (T1-T6 and two fix batches) merged to master as eaf7e0eb on
+2026-12-18; T7-T11 and fix batch 3 follow on the branch. OCCT 860-869 unused.
+
+**What landed, by section.**
+- §2.1, ties: `mech.tie(driven, to=, ratio=, phase=)` gives a `MotionTie`, recorded as `driver.ties` and
+  `driven.tie` (`Tie` was taken by `structure.frame`), with the `bad-tie` refusals. `CamDrive` lost `by=`, `ratio=` and
+  `timing=`; `TimedKind`, `Linkage.timed`, `CamDrive.timed_kind` and `cam_turn` are deleted. The engine's 514
+  placements and every train's travel were identical before and after.
+- §2.2, the state: `Mech` closes over ties; `Mech.coordinates` holds the free ones; `values(q)`, `free_of`, `family`;
+  the old `values(i, lines)` is `grid_values`.
+- §2.3, the tied sweep: `turns_ok` takes any list of posed motions, cam drives included, and a motion alone sweeps
+  its tied family; `RigidSweep.turning` is the per-body bound, `planar` kept where the family shares a plane (the
+  engine's cycle keeps its layered proof). `render --animate` spans a tied kind through its root (#52.3).
+- §2.4, bodies derived at each pose: every sweep and every animation frame re-solves the held belts, cables and
+  `SpringBetween` members its holders carry (#52.1, #63.2); a band whose wraps only spin is solved once. A compression
+  member is drawn as the tube its coils fill (#90) and `mass()` weighs a member by its wire (#91). `render --animate`
+  takes `--section` and `--ghost` (#51).
+- §2.5, reading the state: a passing sweep's closest pair in `aicad build` and `--json` (#66.2);
+  `aicad measure FILE --clearances MOTION [--all]` (#63.3); `mech.poses_ok`, `grid_ok`, `Space` and `every_ok` (#30,
+  #82); `mech.event` and `before_ok` (#83's second half); `mech.slider_crank` and `Lobe.reach` for nested links (#88).
+- §2.6: `Linkage(drive=<LinkSlide>)` in mm (#34.2); `Belt(tensioner=<Swing>)` (#58.2).
+- §3, the proofs: the engine, the lock and the arm rig as written there.
+
+**Deviations from the spec.**
+- `every_ok`'s band is two arguments, not one: `margin=` binds the failing configurations (each fails by at least it)
+  and `clear=` the passing ones (default 0). The lock passes with `margin=BLOCKED` and `clear=STACK`, and both its
+  tolerance budgets read the scan's margins (the true key's 0.1mm, the nearest wrong key's 0.15mm), not constants.
+- `every_ok` is stored: `check_cache.keyed_user_code` excuses user code from files under the project root and lists
+  every loaded project source in the check's reads, so the lock's three scans replay until a source changes.
+- `poses_ok` and `grid_ok` read what `turns_ok` reads: a linkage's bearing pairs forgiven at its range ends, `allow=`,
+  and one `RigidSweep` per set of line terms. A lighter check no longer invents a clash on a `rides=` stop.
+- `mech.event(reaches=)` also takes a frame or datum port: where the point reaches the port's plane along its normal.
+  The lock's housing carries its reliefs' ramp foot and top as ports, and its events read them. `before_ok` reads its
+  events by identity and fails as too close to tell when the gap is within both events' errors.
+- `Linkage.rates` reads the links' exact rates near a dead centre (`dq/dθ = -J⁻¹ dr/dθ`), and a range within
+  conditioning 1e-3 of a toggle is refused: 64 chords read the rocker's rate 6.3x short at 99.99mm of a 100mm toggle.
+- A swing tensioner's least and greatest path are refined by a golden-section search between its 13 samples (an
+  eccentric's turning point between two read 0.5% short).
+- `unused-port` counts the ports that motions, members and events read (`ports_read()`): 34 infos gone on the engine,
+  3 on the lock.
+- The engine's gerotor, first drawn turning, overlapped (0.66mm³ at crank 20deg, 5.6mm³ at 45deg): its inner rotor's
+  fill and its profile's clearance were redrawn, 0.053 to 0.058mm clear over a mesh period.
+
+**Numbers.** Measured on the 4-CPU, 15GB cloud box, shared with other work.
+- The engine: `turns(cycle)` is one sweep of the whole family (crank, pistons and rods, both camshafts with their
+  pulleys, the outer rotor at 8/9, the pump at 21/24, the belt and 16 springs re-solved at every step), clear at 25
+  steps over 720deg, closest piston 3 to the head gasket at 0.83mm at 180deg: 2,410s (about 40 minutes; 32 minutes at
+  T4, 916s for the crank and cams alone before W2). The engine's 18 tests take 53 minutes alone; its open-core golden
+  1h10m.
+- The lock: each every-key scan of 103,462 keys about 0.5s; the heavy form (the true key and the three nearest wrong
+  keys built with the fence pushed home) 15s. The events: clamp home at 11.411deg, fence moving at 15.411deg.
+- `aicad measure parts/engine.py --clearances cycle` lists 64,290 pairs at the build pose (nearest: pistons 1 and
+  4 to the head gasket, 0.826mm) in 9m55s cold and 6m13s warm, the build included: one listing of every pair against
+  the whole family's 40-minute sweep, and against one 11-minute sweep per fault before W2. The spec's "one minute"
+  was not reached (#99); #63.3's hand batch of `aicad measure` distances (1.5 minutes) read the moving bodies against
+  the statics only.
+- 227 files changed over the milestone; 22 test files named `w2s`, 10 of them Hypothesis fuzz tests.
+
+**Carry-overs.**
+- Rests per pose (W1's carry-over, part of #81): `rests()` solves its pose at the build pose only, not along a motion.
+- Statics of a slide in a linkage (#34.1) and slide transmission (#34.3).
+- Relations an ancestor records are unseen by a sub-assembly (#89).
+- A nested link of a general linkage has no closed form to be placed from (#92): only slider-cranks and followers.
+- A warm render of the engine spends two minutes linting the cached build again (#93).
+- The router's reduced-model solve test reads 35s of CPU against 30 on the cloud box (#94).
+- A cam cut in a bore or a face driving a flat follower through its corner (#95): the lock's pushers are placed by
+  hand, held to its events by a test.
+- `belt_ok`'s frame rule reads a pivoting tensioner's own pivot as a mechanism in the pinned bound (#96); the engine's
+  `fixity-decides` allow stands on it.
+- `render --animate x.travel` on the router draws the cables through X's exported ports detached from the mast, where
+  the still at that pose and master before W2 draw them right (#97): the per-frame re-solve of §2.4, found rendering
+  the close-out's animation.
+- `aicad measure --clearances` on the engine: 6m13s warm against the spec's one minute (#99).
+- `cables_ok(by=)` refuses a tied motion: the cables kernel keeps a grid per listed motion.
+- The check pool's tests (`tests/test_check_pool.py`, `tests/analysis/test_p4_store.py`) were seen failing once
+  under load (#98).
+- On the cloud box a background command is stopped after two hours, and the slow tests need fewer than three xdist
+  workers to stay under 15GB; the engine's sweeps and goldens are run there one at a time.

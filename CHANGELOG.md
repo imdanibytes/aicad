@@ -30,8 +30,10 @@ The first public release, on PyPI and as a Claude Code plugin. This entry summar
 
 ### Mechanisms and analysis
 
-- Gears (planetary, helical, worm and rack, proved to mesh and turn, ISO 6336 ratings, each gear's contact stress read at its inner point of single pair contact), belts, ball-screw axes, cams and cam drives, slider-cranks, planar linkages and Burmester four-bar synthesis, catches and folds.
-- Motion checked over its range: sweeps of a turn or a slide with every pair's clearance, a combined cycle of several drives, and a sweep that stops at its first failing step.
+- Gears (planetary, helical, worm and rack, proved to mesh and turn, ISO 6336 ratings, each gear's contact stress read at its inner point of single pair contact), belts (with a sliding or a pivoting, eccentric tensioner), ball-screw axes, cams and cam drives, slider-cranks, planar linkages driven by a pin or a slide (a hydraulic cylinder, a lead screw) and Burmester four-bar synthesis, catches and folds.
+- One motion state: `mech.tie(driven, to=driver, ratio=, phase=)` ties one motion's coordinate to another's (cams at half a crank's turn, a pump on a belt, a slide on a screw), and every reader moves the whole tied family together.
+- Motion checked over its range: sweeps of a turn or a slide with every pair's clearance, any list of motions (a motion alone sweeps everything tied to it), belts, cables and springs re-solved at every pose, and a sweep that stops at its first failing step. A passing sweep prints its closest pair, and `aicad measure FILE --clearances MOTION` lists every pair a sweep would check at the build pose, before the sweep runs.
+- Checks over families of poses and configurations: `mech.poses_ok` and `mech.grid_ok` (several joints at once), `mech.every_ok` over a `mech.Space` of parameters ("of 103,462 keys, exactly one opens"), and events in order over a motion (`mech.event`, `mech.before_ok`).
 - The flex kit: one-piece compliant mechanisms solved as co-rotational beams, with stress, fatigue, buckling and print checks.
 - Structure: frames of beams (`holds_ok`), plate superelements, a machine's tool-tip stiffness and first mode, DIN 743 shafts (case 2 per DIN 743-1 §4.3: the fatigue limit capped by yield under a high mean stress, a compressive mean by its H rule), welded space frames, statics of a pose with weight and slings.
 - Fluids: O-ring and face glands, sealed passages and walls, leak paths traced, diaphragms and regulators, G, NPT, ISO 7-1 and NH threads.
@@ -47,7 +49,7 @@ The first public release, on PyPI and as a Claude Code plugin. This entry summar
 
 ### Outputs
 
-- `aicad render`: views, sections, highlights, exploded views, stress and deflection fields, and animations of a pose or a param sweep as WebP, MP4 or WebM.
+- `aicad render`: views, sections, highlights, see-through parts (`--ghost`), exploded views, stress and deflection fields, and animations of a pose or a param sweep as GIF, WebP, MP4 or WebM, cut by a section and with belts and springs re-solved in each frame.
 - `aicad export`: STL, 3MF, STEP (a structured assembly STEP) and sheet flat patterns.
 - `aicad drawing`: shop drawings with hidden-line views, sections, dimensions and hole callouts, ISO 2768 and 286 limits, BOM tables and balloons, cosmetic threads, as SVG, PDF, PNG and DXF.
 - The fab pack (`aicad export --format fab`): a bill of materials with every screw's length, a file per made part in its shop frame, hole tables, a cut list, drawings, wiring tables, controller settings, mould pieces, a verified build order and a `GAPS.md` of what the model could not fill.
@@ -65,5 +67,9 @@ The first public release, on PyPI and as a Claude Code plugin. This entry summar
 ### Examples
 
 - Projects from a printed bracket, a knob, an enclosure and a bookshelf to a pen plotter, a desktop CNC router with its electrics and enclosure, a solid-wood table, a folding chair, a sheet-metal PC case, a freeform mouse, a car tire, a moulded junction box, a garden hose regulator, a flexure gripper, a composite pressure vessel, a truss footbridge, a crew capsule, a pick-resistant lock and a 1.6 litre inline-4 engine ([The examples](docs/guide/examples.md)).
+
+### Removed
+
+- `mech.CamDrive(by=, ratio=, timing=)`, and the timed sweep behind it: a cam timed to a crank is a tie, `mech.tie(cams, to=cycle, ratio=0.5, phase=timing)`. A model that passed `by=` to a cam drive must move to the tie.
 
 [0.1.0]: https://github.com/imdanibytes/aicad/commits/master

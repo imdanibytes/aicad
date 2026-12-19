@@ -292,3 +292,21 @@ def test_a_slide_driven_linkage_drives_a_swing():
     assert (turn.lo, turn.hi, turn.at) == pytest.approx((-80.0, 80.0, -80.0))
     moved = dict((id(p), m) for p, m in result.built.part.lk.to(10 * mm).moves)
     assert moved[id(turn.part)].degrees == pytest.approx(100.0)  # from -80deg, where it is built, to 20deg
+
+
+@pytest.mark.parametrize("hi", [90.0, 99.0, 99.9, 99.99])
+def test_the_rate_bound_reads_a_dead_centres_rate_at_the_range_end(hi):
+    """The ram's toggle is at 100mm (the eye in line with the rocker): its turn rate climbs toward it, and the sweep's
+    bound (`Linkage.rates`) must hold at the range's end, not only on the chord before it (which fell 6x short at
+    99.99mm)."""
+    lk, (f, barrel, rod, rocker) = rocker_linkage(range=(-40 * mm, hi * mm))
+    w = lk.rates()[id(rocker)][0] / (lk.hi - lk.lo)
+    h = 1e-6
+    true = math.radians(abs(rocker_turn(hi) - rocker_turn(hi - h))) / h
+    assert true <= w <= 1.5 * true, (true, w)
+
+
+def test_a_range_ending_at_a_dead_centre_is_refused_for_its_rates():
+    lk, _ = rocker_linkage(range=(-40 * mm, 99.999 * mm))
+    with pytest.raises(LinkageError, match="too near a toggle .* end the range further from it"):
+        lk.rates()

@@ -651,6 +651,11 @@ class Linkage(Exported):
         return {}
 
     @cached_property
+    def _rates(self) -> dict:
+        """`{samples: rates}` (`rates`), read once: derived state, as `_cache`."""
+        return {}
+
+    @cached_property
     def carried(self) -> dict:
         """`{id(link): parts}` that move with each link (`carried=`, then each pin's bolts with its link `a`). Derived
         from `_carrying`, which holds the links themselves: a check's key reads the links, never their ids, which
@@ -872,29 +877,97 @@ class Linkage(Exported):
         read(self)  # W2: a tie made after this is refused (`mech.tie`)
         return LinkageKind(self)
 
+    def _velocity(self, theta: float) -> tuple:
+        """`({id(link): (du, dv, dturn)}, conditioning)`: each moving link's frame's exact rate per unit of the drive
+        (its unit) at `theta`, from the closure's Jacobian (`dq/dθ = -J_q⁻¹ ∂r/∂θ`: only the drive's row reads θ, at
+        -1 per mm, or -size per rad), and the Jacobian's conditioning there (a toggle as it nears 0)."""
+        self.closes(theta)
+        q = self._cache[round(theta, 9) + 0.0]
+        scale = [self._size if j % 3 == 2 else 1.0 for j in range(len(q))]
+        jac = [[x / sc for x, sc in zip(row, scale)] for row in self._jacobian(q, theta, self._offset)]
+        rhs = [0.0] * (len(jac) - 1) + [1.0 if self.unit == "mm" else math.radians(1.0) * self._size]
+        dq, cond = _solve(jac, rhs)
+        if dq is None:
+            return None, 0.0
+        dq = [d / sc for d, sc in zip(dq, scale)]
+        return {id(k): tuple(dq[3 * n:3 * n + 3]) for n, k in enumerate(self._moving())}, cond
+
     def rates(self, samples: int = 64) -> dict:
         """`{id(link): (w, s)}`: each moving link's fastest turn (rad) and the fastest its frame's plane origin
-        point moves (mm), per unit of the range's fraction (t from 0 at low to 1 at high), read from the solve at
-        `samples` steps, with a margin; a sweep's bound between samples (`kernel.measure`)."""
+        point moves (mm), per unit of the range's fraction (t from 0 at low to 1 at high), with a margin; a sweep's
+        bound between samples (`kernel.measure`).
+
+        Read at `samples` steps of the range from the solve's chords and from the exact rates at each step
+        (`_velocity`): an interval whose ends' rates differ from each other or from its chord by more than
+        `RATE_MARGIN` (a dead centre's rate growing fast near it) is halved until they agree (or `RATE_DEPTH` times),
+        so a rate climbing toward a range end is read at the end, not from the chord before it; each interval is then
+        bounded by its chord times `RATE_MARGIN` (between samples a link may turn faster than its chord says), and by
+        its ends' exact rates where they are faster still (an interval that never agreed). Refused: a range that reaches within `TOGGLE_NEAR` of a toggle
+        (the Jacobian's conditioning under it), where the rate runs away and no bound holds."""
+        if samples in self._rates:
+            return self._rates[samples]
         span = self.hi - self.lo
-        ts = [self.lo + span * k / samples for k in range(samples + 1)]
-        poses = [self.solve(t) for t in ts]
+        moving = self._moving()
+        memo: dict = {}
+
+        def at(t):
+            if t not in memo:
+                v, cond = self._velocity(self.lo + span * t)
+                if v is None or cond < TOGGLE_NEAR:
+                    raise _bad(f"Linkage {self.name}: its range reaches {self.text(self.lo + span * t)}, too near a "
+                               f"toggle (two pins nearly in line with a third: conditioning {cond:.2g}, under "
+                               f"{TOGGLE_NEAR:g}), where its links' rates run away and no sweep can bound them; end "
+                               f"the range further from it (range=)", self.source)
+                poses = self.closes(self.lo + span * t)
+                memo[t] = {id(k): (poses[id(k)], v[id(k)]) for k in moving}
+            return memo[t]
+
+        def rate(a, b, dt, key, which) -> tuple:  # one link's turn (which 0) or shift (1) per unit t: (chord, ends)
+            (pa, va), (pb, vb) = a[key], b[key]
+            if which == 0:
+                return abs(pb[2] - pa[2]) / dt, (abs(va[2]) * span, abs(vb[2]) * span)
+            return (math.hypot(pb[0] - pa[0], pb[1] - pa[1]) / dt,
+                    (math.hypot(va[0], va[1]) * span, math.hypot(vb[0], vb[1]) * span))
+
+        whole = [(n / samples, (n + 1) / samples) for n in range(samples)]
+        keys = [id(k) for k in moving]
+        # rates under a thousandth of the linkage's fastest are read as agreeing (a still frame's 1e-13 noise, a
+        # rocker's turn through 0, never split down to nothing)
+        floor = [RATE_FLOOR * max((max(c, *e) for key in keys for a, b in whole
+                                   for c, e in (rate(at(a), at(b), b - a, key, which),)), default=0.0)
+                 for which in (0, 1)]
+        best = {key: [0.0, 0.0] for key in keys}
+        for key in keys:  # each link's turn and shift split on their own: one's dead centre never re-reads another
+            for which in (0, 1):
+                stack = [(a, b, 0) for a, b in whole]
+                while stack:
+                    a, b, depth = stack.pop()
+                    chord, ends = rate(at(a), at(b), b - a, key, which)
+                    got = (chord, *ends)
+                    if depth < RATE_DEPTH and max(got) > RATE_MARGIN * min(got) + floor[which]:
+                        mid = (a + b) / 2
+                        stack += [(a, mid, depth + 1), (mid, b, depth + 1)]
+                        continue
+                    # agreeing, its ends are under the chord's margin (an end over it by less than the floor is the
+                    # Jacobian's noise); one that never agreed is bounded by its ends' exact rates as well
+                    fast = max(ends) if max(ends) > chord * RATE_MARGIN + floor[which] else 0.0
+                    best[key][which] = max(best[key][which], chord * RATE_MARGIN, fast)
         built = self.solve(self.at)
         out = {}
-        for link in self._moving():
-            w = s = 0.0
-            for a, b in zip(poses, poses[1:]):
-                pa, pb = a[id(link)], b[id(link)]
-                w = max(w, abs(pb[2] - pa[2]) * samples)
-                s = max(s, math.hypot(pb[0] - pa[0], pb[1] - pa[1]) * samples)
+        for link in moving:
+            w, s = best[id(link)]
             # a point p of the link moves as O + R(dturn)(p_b - O) + d, d = T - R(dturn)·T_b (`planar`): its speed
             # is at most w·|p_b - O| + |T'| + w·|T_b|; the kernel adds w times the point's reach from the axis
             tb = math.hypot(built[id(link)][0], built[id(link)][1])
-            out[id(link)] = (w * RATE_MARGIN, (s + w * tb) * RATE_MARGIN)
+            out[id(link)] = (w, s + w * tb)
+        self._rates[samples] = out
         return out
 
 
 RATE_MARGIN = 1.25  # a sampled rate's margin: between samples a link may turn faster than the chord says
+RATE_DEPTH = 12  # halvings of one of `rates`' intervals at most (1/64 of the range down to 1/262144)
+RATE_FLOOR = 1e-3  # `rates`: a rate under this fraction of the linkage's fastest agrees with any other
+TOGGLE_NEAR = 1e-3  # the closure Jacobian's conditioning under which `rates` refuses a range: a toggle too near
 
 
 def _solve(a: list, b: list):

@@ -8,7 +8,9 @@ The oracles:
 - an analytic one: at drive `s` the rod's point lies on the barrel's line (its offset square to it nil) `d0 + s` from
   the trunnion, the rod keeps its turn on the barrel, the eye stands `a` from the pivot (the rocker's length kept) and
   `d0 + s` from the trunnion, and every row of the solve closes within `TOL`;
-- a metamorphic one: a pose solved straight away and by way of others is the same.
+- a metamorphic one: a pose solved straight away and by way of others is the same;
+- the sweep's rate bound (`Linkage.rates`) at least the rocker's exact turn rate (dψ/dr, from the triangle of the
+  trunnion, pivot and eye) over a range ending a hair short of a toggle, or the range refused as too near it.
 
 `ci` runs a few examples of each; the `fuzz` profile runs `FUZZ_EXAMPLES` (`AICAD_FUZZ_SLIDE_DRIVE` overrides it):
 
@@ -118,3 +120,33 @@ def test_a_pose_is_the_same_however_it_is_reached(rk, x, via):
     for ls, lw in zip(links_s, links_w):
         p, q = straight.pose(ls, s), winding.pose(lw, s)
         assert math.dist(p[:2], q[:2]) < 1e-6 * scale and abs(p[2] - q[2]) < 1e-6
+
+
+def _rocker_rate(d: float, a: float, r: float) -> float:
+    """The rocker's exact turn per mm of ram (rad/mm) with the eye `r` from the trunnion: the angle ψ at the pivot
+    between the trunnion and the eye has cos ψ = (D² + a² - r²) / 2Da, so dψ/dr = r / (D a sin ψ)."""
+    c = (d * d + a * a - r * r) / (2 * d * a)
+    return r / (d * a * math.sqrt(max(0.0, 1 - c * c)))
+
+
+@examples(25)
+@given(rockers(), st.floats(1, 5), st.booleans(), st.lists(st.floats(0, 1), min_size=1, max_size=6))
+def test_the_rate_bound_holds_up_to_a_dead_centre(rk, digits, far, fractions):
+    """`Linkage.rates` (the certified sweep's bisection bound) is at least the rocker's exact turn rate everywhere in a
+    range that ends `10^-digits` of the rocker short of a toggle (the eye in line with the rocker), or refuses the range
+    as too near it: a chord read 64 times across the range alone fell 6x short at 99.99 of a 100mm dead centre."""
+    d, beta, a, gamma = rk
+    lk, (f, barrel, rod, rocker), (c, e, d0) = _build(*rk)
+    lo, hi = _ends(d, a)
+    near = 10 ** -digits * a
+    end = (d + a - near) if far else (abs(d - a) + near)  # the toggle at the far or the near end of the ram
+    rng = ((lo - d0) * mm, (end - d0) * mm) if far else ((end - d0) * mm, (hi - d0) * mm)
+    lk = mech.Linkage(lk.ground, lk.pins, slides=lk.slides, drive="ram", range=rng)
+    try:
+        w = lk.rates()[id(rocker)][0] / (lk.hi - lk.lo)  # rad per mm
+    except mech.LinkageError as err:
+        assert "too near a toggle" in str(err), err
+        return
+    for x in (0.0, 1.0, *fractions):
+        s = lk.lo + (lk.hi - lk.lo) * x
+        assert w >= _rocker_rate(d, a, d0 + s) * (1 - 1e-9), (s, w, _rocker_rate(d, a, d0 + s))

@@ -97,6 +97,13 @@ HUGE_ARC_CASES = [
     (layout_of(member((19.0, 11.0), (10.5, 19.5), 3.1875), member((10.5, 19.5), (25.5, 19.5), 6.0)),
      brief_of(SPACE, [square(19.0, 11.0, 3.6), square(25.5, 19.5, 3.6)]),
      rules_of(min_member=3.0, min_gap=4.0, inside_r=0.0, outside_r=1.0, hollows="free", directions=DIRECTIONS)),
+    # found by CI shard 2: `_swung` slid a neighbour arc's start 1e-12mm past its end, wrapping it around 2pi
+    (layout_of(member((36.6875, 61.453125), (36.6875, 22.28515625), 13.5302734375),
+               member((36.6875, 22.28515625), (22.28515625, 22.28515625), 9.55078125),
+               member((22.28515625, 22.28515625), (38.97950541207614, 38.97950541207614), 12.734375)),
+     brief_of([[(0, 0), (90.0, 0), (90.0, 84.0), (0, 84.0)]],
+              [square(36.6875, 61.453125, 7.640625), square(38.97950541207614, 38.97950541207614, 7.640625)]),
+     rules_of(min_member=6.3671875, min_gap=6.0, inside_r=2.5, outside_r=0.0, hollows="free", directions=DIRECTIONS)),
 ]
 
 
@@ -104,6 +111,7 @@ HUGE_ARC_CASES = [
 @given(case=cases())
 @example(case=HUGE_ARC_CASES[0])
 @example(case=HUGE_ARC_CASES[1])
+@example(case=HUGE_ARC_CASES[2])
 def test_no_inside_corner_under_inside_r(form, case):
     lay, brief, rules = case
     region = draw(lay, brief, rules, form)

@@ -679,7 +679,9 @@ def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> Ho
         try:
             shaft = ball_bearing(shaft)
         except AicadError as err:
-            raise CatalogError(f"hole.bore {shaft!r}: {err.message}", source=source) from None
+            raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608, B608 or LM8UU, "
+                               f"a ball bearing's number like \"608\", or a diameter like 6*mm, got {shaft!r}: "
+                               f"{err.message}", source=source) from None
     bearing = isinstance(shaft, (Bearing, LinearBearingSpec))
     if shoulder is not None and shoulder is not True and not isinstance(shoulder, Quantity):
         raise HoleError(f"hole.bore shoulder= is True or a lip's diameter, got {value_text(shoulder)}", source=source)

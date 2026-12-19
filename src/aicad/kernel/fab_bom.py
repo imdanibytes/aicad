@@ -21,6 +21,7 @@ from aicad.fab.gaps import FabGap
 from aicad.kernel.fab_screws import WASHERS, _clips, _short, clip_screws, fasteners, screw_rows, supplied_rows
 from aicad.kernel.shop_frame import file_label
 from aicad.core.part_fields import optional
+from aicad.materials import material
 from aicad.traits import has
 
 NO_SOURCE = "your own (no source given)"
@@ -128,7 +129,6 @@ def _bought_material(part) -> str:
     mass is read in); empty where it only inherits one from an owner or the project, which says what the made parts
     are, not what a bought one is, and empty for a pseudo-material (a motor's `stepper_motor`: an effective density its
     mass is read in, not what it is made of)."""
-    from aicad.materials import material
     from aicad.process import _declared
 
     value, where = _declared(part, "material")

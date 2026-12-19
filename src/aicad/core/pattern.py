@@ -81,10 +81,10 @@ class Pose:
 
     def __getattr__(self, name: str):
         if name in ("x", "y", "z"):  # a pose is in its placement's frame, whose axes are u, v and n
-            raise AttributeError(f"Pose has no .{name}: it is in the frame of the placement it follows, along u, v "
-                                 f"and n (pose.{dict(x='u', y='v', z='n')[name]}), which are the owner's x, y and z "
-                                 "only on its origin")
-        raise AttributeError(f"'Pose' object has no attribute {name!r}")
+            raise UnknownRoleError(f"Pose has no .{name}: it is in the frame of the placement it follows, along u, v "
+                                   f"and n (pose.{dict(x='u', y='v', z='n')[name]}), which are the owner's x, y and "
+                                   "z only on its origin")
+        raise AttributeError(name)  # builtin-ok: the attribute protocol (copy, pickle, hasattr) expects it
 
 
 def poses(value: object, what: str, source: str | None) -> list[Pose | PartPoint]:

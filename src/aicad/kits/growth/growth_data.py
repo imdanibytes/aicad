@@ -129,6 +129,7 @@ ACROSS = (
     (RUBBER_A, ("rubber", "nbr", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
                 "skim_compound")),
     (STEPPER_A, ("stepper_motor",)),
+    (TPU_A, ("tpu",)),
 )
 VALUES = tuple(Values(name, {"expansion": figure, **({"expansion_along": WOOD_ALONG_A} if name in WOODS else {})})
                for figure, names in ACROSS for name in names)
@@ -145,7 +146,6 @@ LIKE = (
     (lambda n: n == "pa6", "pa"),
     (lambda n: n in ("pc", "polycarbonate"), PC_A),
     (lambda n: n in ("pom", "acetal"), POM_A),
-    (lambda n: n == "tpu", TPU_A),
     (lambda n: n == "pp", PP_A),
     (lambda n: n == "birch_plywood", "plywood"),
     (lambda n: n.endswith("_compound"), "rubber"),

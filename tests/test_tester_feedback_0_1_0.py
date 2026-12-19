@@ -263,3 +263,26 @@ def test_a_hole_id_with_no_room_beside_its_hole_goes_out_on_a_leader():
     assert any(isinstance(p, Text) and p.text == "B1" for p in got.prims)
     assert any(isinstance(p, Seg) and p.kind == "dim" and abs(abs(p.a[0] - 50) + abs(p.a[1] - 50) - 2.0) < 1e-6
                for p in got.prims)  # its leader starts on its circle
+
+
+@pytest.mark.parametrize("lens", [4 * mm, 24 * mm])
+def test_min_wall_fails_a_thin_plate_with_holes_through_its_middle(lens):
+    from aicad import M3, Length, clearance, min_wall
+
+    class Mount(Part):
+        process = "fdm"
+        material = "pla"
+        wall: Length = 0.5 * mm
+
+        def build(self):
+            self.plate = Box(42 * mm, 42 * mm, self.wall)
+            self.lens = Holes(lens, at=[(0 * mm, 0 * mm)]).through(self.plate.top)
+            self.screws = Holes(clearance(M3), at=[(i * 16 * mm, j * 16 * mm) for i in (-1, 1) for j in (-1, 1)]
+                                ).through(self.plate.top)
+
+        def checks(self):
+            yield min_wall(1 * mm)
+
+    result = build(Mount())
+    check = next(c for c in result.checks if c.name == "min_wall")
+    assert check.status == "fail" and "0.5mm" in check.message, check

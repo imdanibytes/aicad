@@ -87,20 +87,37 @@ def evened(x: Polygon, brief: Brief2D, rules: GrowRules, layout: Layout | None =
     p = got.polygon
     if got.kept == 0 or not isinstance(p, Polygon) or not p.is_valid or p.is_empty:
         return x
+    p = _uncrumbed(p)
     if d > 0:
         # mitred, the inverse of the far face's erosion (a round join leaves arcs of radius d the taper closes), and
         # not past a keep's face the body did not run on past (machined square, not drafted)
         p = _out(p, d, allowed, keeps, x)
     if members is not None:   # with the bands of members the space's edge or an avoid clips (`form._bands`)
-        p = unary_union([p, members.intersection(allowed), *(F._bands(layout, allowed) if layout is not None else [])])
+        p = _uncrumbed(unary_union([p, members.intersection(allowed),
+                                    *(F._bands(layout, allowed) if layout is not None else [])]))
     if layout is not None:
         p = _tidy(p, layout, brief, rules, allowed, keeps)
-    p = F._symmetric(p, brief, rules, allowed, layout)
+    p = _uncrumbed(F._symmetric(p, brief, rules, allowed, layout))
     # the evening may narrow an opening or a slot under `min_gap` (or a hollow under its cost): filled as the forms do
     p = F._fill_holes(p, rules, allowed)
     if not isinstance(p, Polygon) or not p.is_valid or len(p.interiors) != len(x.interiors):
         return x
-    return p
+    return _uncrumbed(p)
+
+
+def _uncrumbed(p):
+    """`p` (a Polygon) without its booleans' crumbs (`form._ring`: vertices under `form._CRUMB` apart, in line or a
+    spike), or `p` where dropping them would leave it invalid (or it is not one Polygon). Each union, opening and
+    closing of the evened outline leaves pairs of vertices 1e-9 to 1e-5mm apart, and the edge between such a pair has
+    no direction of its own: the evening's last bits (another machine's BLAS, about 1e-12mm) turn it, and the next
+    mitred offset (`form._open`'s, `_out`'s) swings its corner by up to a millimetre, a round one's input
+    simplification (GEOS's, to a hundredth of its distance) keeps or drops the vertex beside it, and the fit takes
+    other points: the engine's main cap read 8e-5 apart on GitHub's runners (#64). Taken out after each step, the
+    outline drawn moves by the evening's noise only."""
+    if not isinstance(p, Polygon) or p.is_empty:
+        return p
+    q = Polygon(F._ring(p.exterior.coords), [F._ring(r.coords) for r in p.interiors])
+    return q if q.is_valid and len(q.interiors) == len(p.interiors) else p
 
 
 def _out(p, by: float, allowed, keeps, ref=None):
@@ -138,9 +155,9 @@ def _tidy(p, layout: Layout, brief: Brief2D, rules: GrowRules, allowed, keeps):
     close_r = max(2 * rules.inside_r, 0.5 * rules.min_member)
     open_r = min(rules.outside_r, 0.45 * rules.min_member)
     if open_r > 0:
-        p = unary_union([F._open(p, open_r, lines=F._centrelines(layout, allowed)), *keeps])
-    p = F._close(p, 1.1 * close_r).intersection(allowed)
-    return unary_union([p, *keeps])
+        p = _uncrumbed(unary_union([F._open(p, open_r, lines=F._centrelines(layout, allowed)), *keeps]))
+    p = _uncrumbed(F._close(p, 1.1 * close_r).intersection(allowed))
+    return _uncrumbed(unary_union([p, *keeps]))
 
 
 # --- soft --------------------------------------------------------------------------------------------------------

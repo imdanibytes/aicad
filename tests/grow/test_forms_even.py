@@ -8,6 +8,7 @@
   stress concentration at most 1.3 and its solved stress within the margin the brief asks, where the body drawn
   without evening has neither.
 - Soft from the evened outline is tangent-continuous lines and arcs on its free runs."""
+import dataclasses
 import math
 
 import numpy as np
@@ -155,3 +156,32 @@ def test_soft_from_the_evened_outline_is_tangent_continuous(cap):
             if abs(turn) > 1.0:
                 kinks.append((tuple(np.round(p, 2)), round(turn, 2)))
     assert not kinks, kinks
+
+
+def test_the_evened_main_cap_draws_the_same_under_another_machines_last_bits(main_cap, monkeypatch):
+    """#64: the evened outline's last bits move with the platform's BLAS (the solve's), about 1e-12mm; the soft body
+    drawn from it must move by as little, not by a micron (the booleans' crumbs, two vertices 1e-5mm apart whose edge
+    the noise turns, swung the fit's points by 1e-3mm and the cap's read web buckling by 8e-5 on GitHub's runners)."""
+    from aicad.grow import even as grow_even
+
+    brief, lay = main_cap
+    exact = form.draw(lay, brief, GREY, "soft")
+    evening = grow_even.evening
+    rng = np.random.default_rng(64)
+
+    def shaken(*args, **kwargs):
+        got = evening(*args, **kwargs)
+        p = got.polygon
+
+        def jog(ring):
+            pts = np.asarray(ring.coords)
+            moved = pts + rng.uniform(-1e-12, 1e-12, pts.shape)
+            moved[-1] = moved[0]
+            return moved
+
+        return dataclasses.replace(got, polygon=Polygon(jog(p.exterior), [jog(r) for r in p.interiors]))
+
+    monkeypatch.setattr(grow_even, "evening", shaken)
+    moved = form.draw(lay, brief, GREY, "soft")
+    a, b = form.region_polygon(exact, 0.02), form.region_polygon(moved, 0.02)
+    assert a.hausdorff_distance(b) <= 1e-8, a.hausdorff_distance(b)

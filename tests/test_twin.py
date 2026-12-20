@@ -18,11 +18,13 @@ def _build(spec: str):
 
 
 def _key(c) -> tuple[str, str]:
-    """A check by its path below the root and its name, the flat model's `x_carriage` read as `x.carriage`."""
+    """A check by its path below the root and its name (the root's own name left out of it: `min_wall on
+    plotter.x.carriage.servo_pilots`), the flat model's `x_carriage` read as `x.carriage`."""
     def norm(text: str) -> str:
         return re.sub(r"\b([xy])_(?=[a-z])", r"\1.", text)
 
-    return norm(c.path.partition(".")[2]), norm(c.name)
+    root, _, below = c.path.partition(".")
+    return norm(below), norm(re.sub(rf"(?<![\w.]){re.escape(root)}\.", "", c.name))
 
 
 @pytest.fixture(scope="module")
@@ -40,7 +42,7 @@ def _by_key(checks) -> dict:
 def test_the_nested_plotter_reads_as_its_flat_twin(twins):
     flat, nested = twins
     assert flat.ok and nested.ok
-    assert len(flat.checks) == len(nested.checks) == 141
+    assert len(flat.checks) == len(nested.checks) == 142  # the pen carriage's pilots' min_wall among them
     f, n = _by_key(flat.checks), _by_key(nested.checks)
     assert {k: len(v) for k, v in f.items()} == {k: len(v) for k, v in n.items()}
     for key in n:

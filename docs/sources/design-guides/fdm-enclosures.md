@@ -372,7 +372,7 @@ __main_part__ = Holder
 ## Checks
 
 - `min_wall()`: every wall at least the project's `[fdm] min_wall`
-  (heuristic: opposite flat faces, as the `thin-wall` lint).
+  (flat, curved and slanted walls, as the `thin-wall` lint reads them).
 - `fits(self.pcb, inside=self.case, margin=0.3*mm)`: the board lies inside
   the case, 0.3mm clear of every face (its socket stands in the opening);
   the standoff tops it is jointed to are left out.

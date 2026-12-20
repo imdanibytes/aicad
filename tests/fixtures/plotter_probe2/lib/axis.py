@@ -319,6 +319,15 @@ class PenCarriage(Carriage):
         self.servo_pocket = Extrude(mouth, 17.5 * mm, cut=True)  # the body, 0.3mm clear all round
         tabs = [xyz(y=mid - 13.55 * mm, z=sz), xyz(y=mid + 13.55 * mm, z=sz)]  # the tab holes, 27.1mm apart
         self.servo_pilots = Holes(hole.pilot(M2, kind="forming"), 6 * mm, at=tabs).through(self.servo_block.right)
+        self.allow("thin-wall", on=self.servo_pilots, with_=self.servo_pocket, reason=_PILOTS)
+
+    def checks(self):
+        yield from super().checks()
+        yield min_wall(1 * mm, on=[self.servo_pilots, self.servo_pocket])  # _PILOTS
+
+
+# the tab's M2 pilots sit 1.1mm from the servo pocket's ends, as the plotter example's do (examples/plotter/lib/axis.py)
+_PILOTS = "the servo tab's pilots 1.1mm from the pocket: the M2 forming screw's 1mm pilot wall (EJOT)"
 
 
 class PenSleeve(Axis, Part):

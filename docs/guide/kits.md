@@ -136,7 +136,8 @@ The helpers a kit's lints need are public, in `aicad.kernel.lint_common`:
 - `mm_text(x)`: a length for a message ("0.4mm").
 
 Two more are elsewhere. `aicad.kernel.print_lints.thin_walls(shape, limit)` yields `(thickness, face_a, face_b,
-midpoint)` for each wall between opposite flat faces under `limit` mm. `aicad.kernel.common.findings_lint(findings,
+midpoint)` for each wall under `limit` mm: between opposite flat faces, and between any two faces facing away from
+each other read by rays (a pin, a tube's wall, a hole's sliver to an edge). `aicad.kernel.common.findings_lint(findings,
 code)` makes the lint for one code when one pass over the part finds every code.
 
 ## A worked example: resin printing

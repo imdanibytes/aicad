@@ -326,11 +326,14 @@ class MinWall(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_min_wall")
 
     t: Quantity | None = None  # None: the profile's min_wall
-    # a feature, pattern instance or face ref of the part: only walls both of whose faces are its
+    # a feature, pattern instance or face ref of the part, or a tuple of them: only walls both of whose faces are
+    # theirs
     on: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
-        return "min_wall" if self.on is None else f"min_wall on {self.on}"
+        if self.on is None:
+            return "min_wall"
+        return f"min_wall on {', '.join(map(str, self.on)) if isinstance(self.on, tuple) else self.on}"
 
     def depends_on(self, declared: list) -> list:
         """The narrowed `min_wall`s (`on=`) of the same checks(): a wall one of them claims is theirs."""
@@ -801,11 +804,15 @@ class Reach(Declaration):
 @declares
 def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None = None) -> MinWall:
     """Every wall of this part (and its children) is at least `t` thick;
-    `None` uses the profile's `min_wall`. Heuristic: opposite flat faces, as
-    the `thin-wall` lint.
+    `None` uses the profile's `min_wall`. Walls are read as the `thin-wall`
+    lint reads them: opposite flat faces, and any two faces facing away from
+    each other across material (outward normals within 30deg of opposite),
+    read by rays from every face: a pin, a tube's wall, a hole's sliver to an
+    edge, a knife edge.
 
     `on` (friction 42) narrows it to the walls both of whose
-    faces are one feature's, pattern instance's or face ref's of this part
+    faces are one feature's, pattern instance's or face ref's of this part, or, given a list, each face one of
+    theirs (the wall between a pocket and a screw's pilot beside it: `on=[self.pilots, self.pocket]`)
     (each face read by the feature latest in the timeline among its tags):
     a standard's deliberately thin lip, `min_wall(0.7*mm, on=self.lip)`.
     A plain `min_wall()` of the same part then leaves those walls to it. A
@@ -820,9 +827,12 @@ def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None =
     if t is not None:
         require(t, "length", "min_wall t", source)
     if on is not None:
-        if not isinstance(on, (Feature, FeatureInstance, Ref)) or isinstance(on, Port):
-            raise ModelError(f"min_wall(on=...) takes a feature, a pattern instance or a face ref of this part, "
-                             f"got {value_text(on)}", code="bad-check-args", source=source)
+        targets = tuple(on) if isinstance(on, (list, tuple)) else (on,)
+        if not targets or any(not isinstance(x, (Feature, FeatureInstance, Ref)) or isinstance(x, Port)
+                              for x in targets):
+            raise ModelError(f"min_wall(on=...) takes a feature, a pattern instance or a face ref of this part, or a "
+                             f"list of them, got {value_text(on)}", code="bad-check-args", source=source)
+        on = targets if isinstance(on, (list, tuple)) else on
     return MinWall(t, on=on, name=name, source=source)
 
 

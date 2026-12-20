@@ -995,10 +995,9 @@ def make(part: Part, mechanism: Mechanism, *, pose=None, travel=None) -> FlexDes
             nodes = None if state is None else [tuple(n) for n in state.leaves[x.name].nodes]
             feature = Extrude(leaf_sketch(x, moves[x.a], moves[x.b], nodes), depth)
             setattr(part, x.name, feature)
-            if nodes is None:  # as printed: the thin-wall lint reads its sides (a bent leaf's are B-splines)
-                part.allow("thin-wall", on=feature, reason=f"flexure {'notch' if x.notch else 'leaf'} {x.name}, "
-                                                           f"{x.thinnest:g}mm thick by design: flex.checks reads its "
-                                                           f"stress, fatigue, buckling and print")
+            part.allow("thin-wall", on=feature, reason=f"flexure {'notch' if x.notch else 'leaf'} {x.name}, "
+                                                       f"{x.thinnest:g}mm thick by design: flex.checks reads its "
+                                                       f"stress, fatigue, buckling and print")
     for b in design.bodies:
         for k, s in enumerate(b.cuts):
             setattr(part, f"{b.name}_cut_{k}", Extrude(_moved(s, moves[b.name], design.depth), cut=True))

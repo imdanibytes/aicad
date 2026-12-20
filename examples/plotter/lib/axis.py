@@ -414,6 +414,16 @@ class PenCarriage(Carriage):
                    reason="the lead slot's roof as printed (on the carriage's -x end): a 5mm bridge")
         self.servo_join_frame = Datum.frame(at=(LEAD_X, back + 2 * mm, sz), normal="+y")
         self.port("servo_join", self.servo_join_frame, hardware=HARWIN_254)
+        self.allow("thin-wall", on=self.servo_pilots, with_=self.servo_pocket, reason=_PILOTS)
+
+    def checks(self):
+        yield from super().checks()
+        yield min_wall(1 * mm, on=[self.servo_pilots, self.servo_pocket])  # _PILOTS
+
+
+# the tab's M2 pilots sit 1.1mm from the servo pocket's ends (the SG90's 27.1mm tab holes against its 22.7mm body
+# in a 0.3mm-clear pocket): held to the forming screw's own pilot wall, 1mm (EJOT), not the 1.2mm print wall
+_PILOTS = "the servo tab's pilots 1.1mm from the pocket: the M2 forming screw's 1mm pilot wall (EJOT)"
 
 
 class PenSleeve(Part):

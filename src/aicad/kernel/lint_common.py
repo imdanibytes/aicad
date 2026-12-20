@@ -4,7 +4,7 @@ flags, bases and frames, and the walk over the built tree.
 A kit's body lints (`Process.lints_module`, docs/guide/kits.md) use the public names: `diag` (a finding at a part),
 `face_diag` (one read off faces: its source line and flags from them), `flags_of` (the flags `allow(on=)` matches a
 finding by), `tight_bounds` (a shape's exact bounds) and `mm_text` (a length in a message); with
-`aicad.kernel.print_lints.thin_walls` (the walls between opposite flat faces) and `aicad.kernel.common.findings_lint`.
+`aicad.kernel.print_lints.thin_walls` (the walls between faces facing away from each other) and `aicad.kernel.common.findings_lint`.
 
 All lengths are in mm."""
 from OCP.BRepBndLib import BRepBndLib

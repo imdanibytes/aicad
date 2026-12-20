@@ -3,7 +3,9 @@ dimension record, automatic and declared, re-derived from `measure` alone (its e
 within 1e-6mm, the few with no `measure` path (a clip's mount) counted; and a sweep of
 `Upright.height` (two overrides) keeps every dimension attached (the same records, by what they measure), their
 values following the model. One router build per height per module (minutes cold), so `slow`. The M9b exit PNGs
-are written by a script, not here."""
+are written by a script, not here. An oracle of the drawings over the router's parts, not a unit test: on the test
+map's function records it reaches one function of `drawing/` the drawing tests' small views do not (place_marks'
+table-on-cross test), so it runs with the examples."""
 import re
 import shutil
 from pathlib import Path

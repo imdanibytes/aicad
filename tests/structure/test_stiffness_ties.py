@@ -2,7 +2,8 @@
 9f82822d and 584106ac: the same build listed a gantry's mirror poses, joints and terms in another order, its solve's
 last digits moving with the platform's BLAS):
 
-- `band_of`: the worst pose, of poses tied to `settled` digits the first (weak_router's y.plate -150mm and 150mm);
+- `band_of`: the worst pose, of poses within `TIED` of it the first (weak_router's y.plate -150mm and 150mm: tied
+  to `settled` digits, they once straddled a rounding boundary on GitHub's runners and the report named the other);
 - `_closing_order`: the stays-closed joints, tied ones by name (HTMCNC's ynut_bracket_l and _r);
 - `_ranked`: the terms by their share of the work, a share under `TERM_NOISE` of the whole as 0 (a term that carries
   nothing reads 1e-14µm of noise: the router's x.z.cap_a and cap_b, HTMCNC's xnut_bracket and xscrew's drive)."""
@@ -28,6 +29,13 @@ def test_the_worst_pose_of_tied_poses_is_the_first(a, b, c):
     value, pose = band_of(readings, 0, "soft")
     assert pose == 2
     assert settled(value) == settled(0.977)
+
+
+def test_tied_poses_across_a_rounding_boundary_are_still_tied():
+    """Two poses 1e-8 apart either side of the sixth digit's boundary (`settled` rounds them apart): the first."""
+    assert band_of([_reading(1.66959499, 6), _reading(1.66959501, 8)], 0, "soft")[1] == 6
+    # the weak router's soft end along x, as read on a 4-CPU box, its two poses 2.6e-6 apart
+    assert band_of([_reading(1.6696019517103813, 6), _reading(1.6695975742162268, 8)], 0, "soft")[1] == 6
 
 
 def test_a_worse_pose_past_noise_still_wins():

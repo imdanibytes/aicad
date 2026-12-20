@@ -131,19 +131,23 @@ def _crossings(pa, pb) -> list:
     if pa[0] == "L":
         (_, c, dirn), (_, o, r) = pa, pb
         foot = c + ((o - c) @ dirn) * dirn
-        h2 = r * r - float((foot - o) @ (foot - o))
-        return [] if h2 < 0 else [foot + math.sqrt(h2) * dirn, foot - math.sqrt(h2) * dirn]
+        miss = float(np.linalg.norm(foot - o)) - r
+        if miss > TANGENT:
+            return []
+        h = math.sqrt(max(r * r - float((foot - o) @ (foot - o)), 0.0))  # a line made to touch: 0, or a hair under
+        return [foot + h * dirn, foot - h * dirn]
     (_, o1, r1), (_, o2, r2) = pa, pb
     span = float(np.linalg.norm(o2 - o1))
     if span < 1e-12:
         return []
     u = (o2 - o1) / span
-    a = (span ** 2 + r1 ** 2 - r2 ** 2) / (2 * span)
-    h2 = r1 * r1 - a * a
-    if h2 < 0:
+    if span - (r1 + r2) > TANGENT or abs(r1 - r2) - span > TANGENT:
         return []
+    # circles made to touch (`_centres`) cross at h 0, or miss by a rounding's hair on another machine: their touch
+    a = (span ** 2 + r1 ** 2 - r2 ** 2) / (2 * span)
+    h = math.sqrt(max(r1 * r1 - a * a, 0.0))
     base, n = o1 + a * u, np.array([-u[1], u[0]])
-    return [base + math.sqrt(h2) * n, base - math.sqrt(h2) * n]
+    return [base + h * n, base - h * n]
 
 
 def _joins(segments, ds: list, centres: dict) -> list:

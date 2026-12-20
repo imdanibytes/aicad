@@ -8,9 +8,9 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 - **OpenCascade issues:** `docs/occt-issues.md`. **Sources the code cites:** `docs/sources/`.
 
 ## Tests
-- **Run only what the change affects.** `uv run python tools/affected_tests.py --run` picks the test files your diff against `master` can reach, from the test map `tests/deps.jsonl` (fetched from the `test-map` branch; never committed), and runs them in parallel. `--why` says why each was picked, `-- -m "not slow"` gives a quicker loop.
+- **Run only what the change affects.** `uv run python tools/affected_tests.py --run` picks the test files your diff against `master` can reach (down to the functions it changed), from the test map `tests/deps.jsonl` (fetched from the `test-map` branch; never committed), and runs them in parallel. `--why` says why each was picked, `-- -m "not slow"` gives a quicker loop.
 - **Markers:** one per area folder (`-m kernel`, `occt`, `mech`, ...), `toplevel` for files directly in `tests/`, plus `fuzz`, `slow`, `crash` and `budget`. They compose: `uv run pytest -n auto -m "mech and not slow"`.
-- **The full suite** is `uv run pytest -n auto --dist loadfile --record-deps`. It takes a long time on a small machine.
+- **The full suite runs on GitHub CI**, across 20 runners: a pull request runs the tests its change can affect, slow ones included; master and the nightly run run everything and publish the map. To get a change tested beyond the affected run, open a pull request. Locally it is `uv run pytest -n auto --dist loadfile --record-deps`, which takes hours on a small machine.
 - **Tests are isolated and load-independent.** A test module leaves the process as it found it (no project or test-file module imported outside aicad's loader, no `sys.path`, cwd or env change): `tests/isolation.py` fails the module that does. Import an example's modules with `tests.helpers.example_lib(root)`. Never assert on wall-clock time outside a real timeout test: time work with `time.process_time()` or count steps. A test that passes alone and fails in the full run is a bug to find, not load.
 - **Never loosen a test to pass it.** Fix the regression instead.
 

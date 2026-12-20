@@ -25,16 +25,24 @@ affected when:
   `conftest.py` files;
 - a file changed (was added, removed or edited) in a directory it listed.
 
-A changed module whose change only adds, removes or edits top-level
-bindings (a kit's `__init__.py` exporting one more class) affects a test
-that depends on it only where the test, or a file it ran or read, names a
-binding that changed, or `__all__` (#35; `--whole` turns this off).
+A changed module whose change touches only top-level bindings and the
+code of functions and methods (`change_of`) affects a test that depends on
+it only where the test ran one of the functions that changed (the map
+records, per test file, the functions of `src/` it ran), or the test, or a
+file it ran or read, names a binding that changed (a kit's `__init__.py`
+exporting one more class, a function added or removed), or `__all__`, or
+the test read the module's text (#35; `--whole` turns this off). A change
+to code that runs at import (a module's or a class's own statements, a
+class's bases or decorators, a decorated function added, a dunder method)
+affects every test that depends on the module, as does any change to a
+module whose map entry predates function records.
 
 `pyproject.toml` and `uv.lock` select everything. A changed file no test
 depends on (a doc, a plan) is listed, so a surprise stands out.
 
 The map is a record of what ran, not a proof: a change can send a test down
-a path it never took when recorded. So it is for the loop while working; the
+a path it never took when recorded, and a function whose result an earlier
+test file left in a cache ran for that file, not the later one. So it is for the loop while working; the
 full suite still runs before every merge, with `--record-deps`, which
 refreshes the map, and then `tools/test_map.py publish` (CLAUDE.md).
 """
@@ -45,6 +53,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,40 +123,91 @@ def _words(node) -> set[str]:
     return out
 
 
-def changed_names(old: str | None, new: str | None) -> set[str] | None:
-    """#35: the names a change to a Python module touches, when it only adds, removes or edits top-level bindings
-    (an `__init__.py` exporting a new class: `from .slide import LinkSlide`, `__all__` gaining "LinkSlide"), else
-    None (its code changed, or it is new, gone or does not parse: every test that depends on it is affected). The
-    names are those the changed bindings bind and the names and identifier strings that differ between them."""
+@dataclass(frozen=True)
+class Change:
+    """What a change to a Python module touched, when it touched no code that runs at import (#35 and functions):
+    `names`, the top-level bindings it added, removed or edited (and the names and identifier strings that differ
+    between them), and `funcs`, the qualified names of the functions whose code changed or went (`C.m`, `f`, as
+    `co_qualname` gives them and the map's `funcs` records them)."""
+
+    names: frozenset = frozenset()
+    funcs: frozenset = frozenset()
+
+
+_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _kind(stmt, top: bool) -> str:
+    if isinstance(stmt, _DEFS):
+        return "def"
+    if isinstance(stmt, ast.ClassDef):
+        return "class"
+    return "bind" if top and _binds(stmt) is not None else "code"
+
+
+def _header(node) -> str:
+    """A class as it is before its body runs: its decorators, bases and keywords."""
+    return ast.dump(ast.ClassDef(node.name, node.bases, node.keywords, [], node.decorator_list, []))
+
+
+def _scope(before: list, after: list, qual: str, top: bool, names: set, funcs: set) -> bool:
+    """Collect what changed between two bodies (a module's at `top`, else a class's under `qual`) into `names` and
+    `funcs`; False where code that runs when the scope does changed (a module's or a class's own statements, a class's
+    header, a decorated function added): then every test that ran the module is affected."""
+    a = [(_kind(x, top), ast.dump(x)) for x in before]
+    b = [(_kind(x, top), ast.dump(x)) for x in after]
+    gone, came = [], []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal":
+            gone += before[i1:i2]
+            came += after[j1:j2]
+    if any(_kind(x, top) == "code" for x in (*gone, *came)):
+        return False
+    old_defs = {(_kind(x, top), x.name): x for x in gone if _kind(x, top) in ("def", "class")}
+    new_defs = {(_kind(x, top), x.name): x for x in came if _kind(x, top) in ("def", "class")}
+    for key in old_defs.keys() | new_defs.keys():
+        kind, name = key
+        old, new = old_defs.get(key), new_defs.get(key)
+        if old is not None and new is not None:
+            if kind == "def":
+                funcs.add(qual + name)  # its body, its signature or its decorators: a test that called it ran it
+            elif _header(old) != _header(new) or not _scope(old.body, new.body, f"{qual}{name}.", False, names, funcs):
+                return False
+            continue
+        if (new is not None and new.decorator_list) or name.startswith("__"):
+            return False  # a decorator runs (registers) at import; a dunder changes what Python does with the class
+        if old is not None and kind == "def":
+            funcs.add(qual + name)
+        names.add(name)  # added or gone: a test that names it (a caller) is affected
+    if top:
+        bound = [x for x in (*gone, *came) if _kind(x, top) == "bind"]
+        old_words = set().union(*(_words(x) for x in gone if _kind(x, top) == "bind"))
+        new_words = set().union(*(_words(x) for x in came if _kind(x, top) == "bind"))
+        for stmt in bound:
+            names |= set(_binds(stmt))
+        names |= old_words ^ new_words
+    return True
+
+
+def change_of(old: str | None, new: str | None) -> Change | None:
+    """What a change to a Python module touched (`Change`), or None where it changed code that runs at import, or the
+    module is new, gone or does not parse: then every test that depends on it is affected."""
     if old is None or new is None:
         return None
     try:
         before, after = ast.parse(old), ast.parse(new)
     except (SyntaxError, ValueError):
         return None
-
-    def keyed(tree):
-        return [(("bind" if _binds(stmt) is not None else "code"), ast.dump(stmt)) for stmt in tree.body]
-
-    a, b = keyed(before), keyed(after)
-    gone, came = [], []
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if op == "equal":
-            continue
-        if any(kind == "code" for kind, _ in (*a[i1:i2], *b[j1:j2])):  # code changed, or bindings moved past it
-            return None
-        gone += before.body[i1:i2]
-        came += after.body[j1:j2]
     names: set[str] = set()
-    for stmt in (*gone, *came):
-        names |= set(_binds(stmt))
-    old_words = set().union(*(_words(s) for s in gone)) if gone else set()
-    new_words = set().union(*(_words(s) for s in came)) if came else set()
-    return names | (old_words ^ new_words)
+    funcs: set[str] = set()
+    if not _scope(before.body, after.body, "", True, names, funcs):
+        return None
+    return Change(frozenset(names), frozenset(funcs))
 
 
-def narrowed(changed: list[str], base: str | None) -> dict[str, set[str]]:
-    """`changed_names` of each changed Python file whose change only touches bindings, against the merge base."""
+def narrowed(changed: list[str], base: str | None) -> dict[str, Change]:
+    """`change_of` each changed Python file whose change touches only bindings and functions, against the merge
+    base."""
     at = merge_base(base)
     out = {}
     for rel in changed:
@@ -157,7 +217,7 @@ def narrowed(changed: list[str], base: str | None) -> dict[str, set[str]]:
             old = git("show", f"{at}:{rel}")
         except subprocess.CalledProcessError:
             continue
-        got = changed_names(old, (ROOT / rel).read_text(encoding="utf-8"))
+        got = change_of(old, (ROOT / rel).read_text(encoding="utf-8"))
         if got is not None:
             out[rel] = got
     return out
@@ -277,13 +337,16 @@ def conftests(test: str) -> list[str]:
 
 
 def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: list[str] | None = None,
-           names: dict[str, set[str]] | None = None):
+           changes: dict[str, Change] | None = None):
     """(the affected test files, why each one was picked, the changed files
-    no test depends on), among `tests` (default: every test file). `names`
-    (#35, `narrowed`): a changed file that only re-binds these names affects
-    a test that depends on it only where the test file, or a file it ran or
-    read, names one of them (or `__all__`, which lists them)."""
-    names = names or {}
+    no test depends on), among `tests` (default: every test file). `changes`
+    (`narrowed`): a changed file whose change touched only bindings and
+    functions affects a test that depends on it only where the test ran one
+    of the functions that changed (its map entry's `funcs`; an entry recorded
+    without them counts as running every one), or the test file, or a file
+    it ran or read, names a binding that changed (or `__all__`, which lists
+    them), or the test read the file itself."""
+    changes = changes or {}
     texts = _Texts()
     recorded = load_map() if recorded is None else recorded
     tests = test_files() if tests is None else tests
@@ -320,16 +383,25 @@ def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: l
         for directory in entry.get("list", ()):
             for path in changed_dirs.get(directory, ()):
                 reasons.setdefault(path, f"listed {directory}/, where {path} changed")
-        if reasons.keys() & names.keys():
-            own = [test, *entry.get("run", ()), *entry.get("read", ())]
-            for dep in reasons.keys() & names.keys():
-                wanted = names[dep] | {"__all__"}
+        own = None
+        for dep in sorted(reasons.keys() & changes.keys()):
+            if dep in entry.get("read", ()):
+                continue  # it read the file's text: any change to it counts
+            change = changes[dep]
+            if change.funcs and "funcs" not in entry:
+                continue  # recorded before functions were: it may have run any of them
+            ran = change.funcs & set(entry.get("funcs", {}).get(dep, "").split())
+            if ran:
+                reasons[dep] = f"{reasons[dep]} (ran {sorted(ran)[0]})"
+                continue
+            if change.names:
+                own = own or [test, *entry.get("run", ()), *entry.get("read", ())]
+                wanted = change.names | {"__all__"}
                 hit = next((f for f in own if f != dep and f.endswith(".py") and texts.of(f) & wanted), None)
-                if hit is None:
-                    del reasons[dep]
-                else:
-                    word = sorted(texts.of(hit) & wanted)[0]
-                    reasons[dep] = f"{reasons[dep]} ({hit} names {word})"
+                if hit is not None:
+                    reasons[dep] = f"{reasons[dep]} ({hit} names {sorted(texts.of(hit) & wanted)[0]})"
+                    continue
+            del reasons[dep]
         if reasons:
             used |= reasons.keys()
             why[test] = "; ".join(reasons[k] for k in sorted(reasons))
@@ -348,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", help="compare with the merge base with this ref (default: the newer of master's "
                         "and origin/master's)")
     parser.add_argument("--whole", action="store_true", help="a changed file affects every test depending on it, "
-                        "even where only its bindings changed (no narrowing by name)")
+                        "even where only its bindings or functions changed (no narrowing)")
     parser.add_argument("--files", nargs="+", help="these changed paths instead of git's")
     parser.add_argument("--why", action="store_true", help="print why each test file is picked")
     parser.add_argument("--run", action="store_true", help="run the picked test files with pytest")
@@ -364,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
     recorded = load_map()
     picked, why, unused = select(changed, recorded,
-                                 names=None if args.whole or args.files else narrowed(changed, args.base))
+                                 changes=None if args.whole or args.files else narrowed(changed, args.base))
     # a share, not minutes: the recorded times are as slow as the box that recorded them was busy
     seconds = sum(recorded.get(t, {}).get("seconds", 0.0) for t in picked)
     share = seconds / (sum(e.get("seconds", 0.0) for e in recorded.values()) or 1)

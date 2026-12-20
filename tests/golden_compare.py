@@ -2,8 +2,8 @@
 `mech/test_members_golden`, `mech/test_tip_golden`, `analysis/test_facets_golden`): strict, but for float
 noise.
 
-A golden recorded on one machine was read on another (theaiserver, 48 cores, against the 4-CPU cloud box that
-recorded it) with the same code: its frame solves' and plate superelements' last digits moved with the platform's
+A golden recorded on one machine was read on another (theaiserver, 48 cores, and GitHub's CI runners, against the 4-CPU
+cloud box that recorded it) with the same code: its frame solves' and plate superelements' last digits moved with the platform's
 BLAS/LAPACK and OCCT (a belt's stretch 0.3427791791 against 0.3427792419; a tip band's printed 3-figure bounds a last
 digit apart). So, and only so:
 
@@ -21,7 +21,8 @@ import math
 import re
 
 REL = 1e-5  # the frame solves move up to 1.8e-6 relative with the BLAS thread count (P1's note)
-ABS = 1e-7  # mm (or the unit): a near-zero residual's noise (P1's 4e-9)
+ABS = 1e-6  # mm (or the unit): a near-zero residual's noise (P1's 4e-9; a plotter seam couple that cancels to zero read
+# 2.2e-7N on the cloud box and 5.5e-7N on GitHub's runners, of a 1.85N load)
 # a printed figure's: a near-zero value left by cancellation carries the noise of the large ones it came from (1e-7 of
 # a 20N closure; a closure under 1e-4 of the largest is no longer printed, as weak_router's y.bed–base read 0.000414N,
 # 0.000412N and 0.000573N on three machines)

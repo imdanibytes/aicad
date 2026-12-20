@@ -173,3 +173,25 @@ def test_cli_lists_valid_shard_and_handles_empty_shard_run(tmp_path):
     )
     assert empty_run.returncode == 0, empty_run.stdout + empty_run.stderr
     assert "nothing to run" in empty_run.stderr
+
+
+def test_affected_shards_only_the_test_files_the_change_reaches(monkeypatch, capsys):
+    """What CI runs on a pull request: the files `tools/affected_tests.py` picks, slow ones too, spread over shards."""
+    from tools import affected_tests
+
+    # files that do not exist: no static imports between them
+    files = ["tests/zz/test_a.py", "tests/zz/test_b.py", "tests/zz/test_slow.py"]
+    recorded = {
+        "tests/zz/test_a.py": {"run": ["src/zz/a.py"], "seconds": 1.0},
+        "tests/zz/test_b.py": {"run": ["src/zz/b.py"], "seconds": 2.0},
+        "tests/zz/test_slow.py": {"run": ["src/zz/a.py"], "seconds": plugin.SLOW_FILE_SECONDS},
+    }
+    monkeypatch.setattr(shard_tests, "test_files", lambda: files)
+    monkeypatch.setattr(shard_tests, "load_map", lambda: recorded)
+    monkeypatch.setattr(affected_tests, "changed_files", lambda base: ["src/zz/a.py"])
+    monkeypatch.setattr(affected_tests, "narrowed", lambda changed, base: {})
+    picked = []
+    for shard in (1, 2):
+        assert shard_tests.main(["--shard", str(shard), "--total", "2", "--affected"]) == 0
+        picked += capsys.readouterr().out.split()
+    assert sorted(picked) == ["tests/zz/test_a.py", "tests/zz/test_slow.py"]

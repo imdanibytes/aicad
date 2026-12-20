@@ -14,7 +14,8 @@ timed at `SLOW_SECONDS` or more, or any test of a file it timed at
 
 Recording. `--record-deps` writes, for each test file it runs, which
 repository files its tests (and the subprocesses they start) ran, read and
-listed, and how long it took, into `tests/deps.jsonl`
+listed, which functions of `src/` they ran (kept only for a test file that
+had its process to itself: `tools/record_map.py`), and how long it took, into `tests/deps.jsonl`
 (`tools/testing/deps_recorder.py`). Files the run did not touch keep their
 entries; a run narrowed by `-k`, `-m` or a test id adds to the entries of
 the files it ran instead of replacing them. Works with `-n` (pytest-xdist).
@@ -58,7 +59,8 @@ GROUPS = {
 
 
 def load_map(path: Path = MAP) -> dict[str, dict]:
-    """{test file: {"run"/"read"/"list": [paths], "seconds": float, "slow": [node ids]}}; no map: {}."""
+    """{test file: {"run"/"read"/"list": [paths], "funcs": {path: "qualified names"}, "seconds": float,
+    "slow": [node ids]}}; no map: {}."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
@@ -72,6 +74,18 @@ def map_line(test: str, entry: dict) -> str:
 
 def save_map(tests: dict[str, dict], path: Path = MAP):
     path.write_text("".join(map_line(t, tests[t]) + "\n" for t in sorted(tests)), encoding="utf-8")
+
+
+def _funcs(facts, old: dict) -> dict[str, str]:
+    """`fn` facts (`<path>::<qualified name>`), over a narrowed run's `old` ones, as the map keeps them: {path: the
+    qualified names that ran there, space-separated and sorted}."""
+    out: dict[str, set] = defaultdict(set)
+    for path, names in old.items():
+        out[path] |= set(names.split())
+    for fact in facts:
+        path, _, name = fact.partition("::")
+        out[path].add(name)
+    return {path: " ".join(sorted(out[path])) for path in sorted(out)}
 
 
 def _rel(path) -> str:
@@ -169,13 +183,23 @@ def pytest_sessionfinish(session):
         return
     directory = os.environ.pop("AICAD_TESTDEPS_DIR")
     seen: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
+    firsts, later = set(), set()
     for name in os.listdir(directory):
+        order: dict[str, None] = {}
         with open(os.path.join(directory, name), encoding="utf-8", errors="replace") as f:
             for line in f:
                 test, _, rest = line.rstrip("\n").partition("\t")
                 kind, _, path = rest.partition("\t")
                 if path:
                     seen[test][kind].add(path)
+                    order.setdefault(test)
+        if name.startswith("main-") and order:  # a test process: the test files it collected and ran, in order
+            first, *rest = order
+            firsts.add(first)
+            later.update(rest)
+    # a test file's functions are its own only where its process started with it: after another file, what that
+    # file imported or cached (a catalogue built once, a kit registry loaded once) never runs again for it
+    alone = firsts - later
     shutil.rmtree(directory, ignore_errors=True)
     narrowed = bool(config.option.keyword or config.option.markexpr
                     or any("::" in str(a) for a in config.args))
@@ -192,12 +216,14 @@ def pytest_sessionfinish(session):
             continue
         old = tests.get(test, {}) if narrowed else {}
         entry = {kind: sorted(set(old.get(kind, ())) | {p for p in kinds.get(kind, ()) if p != test}) for kind in KINDS}
+        entry["funcs"] = _funcs(kinds.get("fn", ()), old.get("funcs", {})) if test in alone else {}
         entry["seconds"] = round(file_times.get(test, old.get("seconds", 0.0)), 2)
         entry["slow"] = sorted(set(old.get("slow", ())) | set(slow.get(test, ()))) if narrowed else sorted(slow.get(test, ()))
         tests[test] = {k: v for k, v in entry.items() if v or k == "seconds"}
     exists = {p for e in tests.values() for kind in KINDS for p in e.get(kind, ())}
     exists = {p for p in exists if (ROOT / p).exists()}
-    tests = {t: {k: [p for p in v if p in exists] if k in KINDS else v for k, v in e.items()}
+    tests = {t: {k: [p for p in v if p in exists] if k in KINDS
+                 else {p: q for p, q in v.items() if p in exists} if k == "funcs" else v for k, v in e.items()}
              for t, e in tests.items() if (ROOT / t).is_file()}
     save_map(tests)
     config.get_terminal_writer().line(f"recorded the dependencies of {len(seen)} test files in {_rel(MAP)}")

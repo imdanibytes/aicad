@@ -9,11 +9,14 @@ named in `AICAD_TESTDEPS_TEST` when it started.
 
 It records, per test file, each repository file whose code runs (one
 `sys.monitoring` PY_START event per code object, then disabled until the
-next test file), each repository file opened, and each repository directory
-listed. Each fact is one line, appended at once, so a process that crashes
-or is killed keeps what it saw:
+next test file), each function of `src/` that runs (`fn`, as
+`<path>::<qualified name>`: `<module>` for a module's body, `C` for a class
+body, `C.m` for a method, `f.<locals>.g` for a nested function), each
+repository file opened, and each repository directory listed. Each fact is
+one line, appended at once, so a process that crashes or is killed keeps
+what it saw:
 
-    <test file>\\t<run|read|list>\\t<repo-relative path>
+    <test file>\\t<run|fn|read|list>\\t<repo-relative path>[::<qualified name>]
 """
 import os
 import sys
@@ -29,6 +32,7 @@ class Recorder:
     def __init__(self, out_path: str, tool_id: int = TOOL_ID):
         self._fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         self._prefix = ROOT + os.sep
+        self._src = os.path.join(ROOT, "src") + os.sep
         self._skip = tuple(os.path.join(ROOT, d) + os.sep for d in (".venv", ".git", ".hypothesis"))  # not sources
         self.test: str | None = None
         self._seen: set[tuple[str, str]] = set()
@@ -57,7 +61,10 @@ class Recorder:
             os.write(self._fd, f"{test}\t{kind}\t{path[len(self._prefix):]}\n".encode())
 
     def _started(self, code, offset, _disable=sys.monitoring.DISABLE):  # bound early, as `_audit`'s
-        self.note("run", code.co_filename)
+        path = code.co_filename
+        self.note("run", path)
+        if path.startswith(self._src):
+            self.note("fn", f"{path}::{code.co_qualname}")
         return _disable
 
     def _audit(self, event, args, _kinds=_AUDITED):  # bound early: hooks still fire after shutdown clears globals

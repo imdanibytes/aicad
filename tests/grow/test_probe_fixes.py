@@ -471,3 +471,28 @@ def test_a_jog_in_a_fit_is_opened_over_its_two_arcs():
     out = opened.outer[0].segments
     assert not forms_even.tight(opened, brief, rules) and len(out) == len(segs) - 1
     assert all(np.allclose(p[2], q[1]) for p, q in zip(out, out[1:] + out[:1]))
+
+
+@pytest.mark.parametrize("miss", [-1e-9, 0.0, 1e-12, 1e-9])
+def test_circles_made_to_touch_meet_when_rounding_leaves_them_a_hair_apart(miss):
+    # the engine's front cam cap on GitHub's runners: its fillet's far circle, made to touch the bore's (`_centres`),
+    # missed it by a rounding there and the drafted sides "did not meet"
+    from aicad.grow.draft_outline import _crossings
+
+    big = ("C", np.array([0.0, 0.0]), 12.831646233636132)
+    centre = np.array([13.95116302, 1.16835377])
+    r = float(np.linalg.norm(centre)) - big[2] + miss  # miss > 0 overlaps; < 0 stands off
+    found = _crossings(big, ("C", centre, r))
+    touch = centre / np.linalg.norm(centre) * big[2]
+    assert found and all(np.linalg.norm(p - touch) < 1e-3 for p in found)
+    line = ("L", np.array([0.0, big[2] - miss]), np.array([1.0, 0.0]))  # a line grazing the circle's top
+    found = _crossings(line, big)
+    assert found and all(np.linalg.norm(p - [0.0, big[2]]) < 1e-3 for p in found)
+
+
+def test_circles_or_a_line_clear_of_a_circle_do_not_meet():
+    from aicad.grow.draft_outline import _crossings
+
+    big = ("C", np.array([0.0, 0.0]), 10.0)
+    assert _crossings(big, ("C", np.array([12.0, 0.0]), 1.0)) == []
+    assert _crossings(("L", np.array([0.0, 10.001]), np.array([1.0, 0.0])), big) == []

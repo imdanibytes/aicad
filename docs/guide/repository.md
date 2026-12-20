@@ -38,7 +38,8 @@ src/aicad/
   mcp_server.py  aicad mcp serve --stdio; prompts.py: its prompts
 .claude-plugin/  the Claude Code plugin and marketplace
 examples/        example projects, from a wall bracket and a knob to the router, the engine and the bridge (examples.md)
-tests/           one folder per area (its pytest marker), tests/occt/ for the OpenCascade repro tests
+tests/           one folder per area (its pytest marker), tests/occt/ for the OpenCascade repro tests,
+                 tests/examples/ for each example's end-to-end test and golden, and the tests that read a whole example
 tools/           affected_tests.py, test_map.py, budgets.py and the other developer tools
 docs/            the guides (docs/guide/), the OpenCascade issue catalog (occt-issues.md) and the sources the code
                  cites (sources/)

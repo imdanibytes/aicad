@@ -8,7 +8,7 @@ Recorded on the code before E4 changes anything:
   exported slide, a train-driven slide, its tray, its mounts), each built and every check result and diagnostic kept
   as its JSON reply gives it;
 - **router**: the router's `turns` checks (its drag chains in the sweep), built with only those (`build_file(...,
-  only=)`), a source as a path relative to the example;
+  only=)`), a source as a path relative to the example: `tests/examples/test_router_turns_golden.py`;
 - **springs**: the valve's and the diaphragm valve's `mech.CompressionSpring` values and their checks, read without
   building (pure Python).
 
@@ -20,6 +20,7 @@ import gzip
 import json
 import math
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -60,7 +61,6 @@ RIGS = [
     ("looped", "tests.mech.test_chain_mounts", "Looped", {}, {}),
 ]
 
-CHECKS = [("router_turns", "examples/router", "parts/router.py", ("turns",))]
 
 # (key, example module path, the spring's name there, the ranges its checks read: (shortest, longest) mm)
 SPRINGS = [
@@ -88,6 +88,7 @@ def _rel(obj, root: Path | None = None):
     """`obj` with every string holding `root` or the repo made relative (a checkout's place is no part of it)."""
     if isinstance(obj, str):
         out = obj.replace(str(REPO) + os.sep, "")
+        out = re.sub(r"(tests/mech/test_members_golden\.py):\d+", r"\1", out)  # this file's own lines move
         return out.replace(str(root) + os.sep, "") if root is not None else out
     if isinstance(obj, list):
         return [_rel(x, root) for x in obj]
@@ -128,17 +129,6 @@ def test_chain_rig_results_unchanged(key, module, cls, params, attrs):
     got = _reply(as_recorded(build)(rig))  # the sweeps in full, as recorded
     assert got["checks"], f"{key}: no check ran"
     _compare(f"rig:{key}", got)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("key,example,target,only", CHECKS, ids=[c[0] for c in CHECKS])
-def test_router_turns_unchanged(key, example, target, only, tmp_path):
-    from aicad import build_file
-
-    root = Path(shutil.copytree(REPO / example, tmp_path / Path(example).name, ignore=IGNORE))
-    got = _reply(build_file(target, root=root, only=list(only), level="heavy"), root)  # swept in full, as recorded
-    assert got["checks"], f"{key}: no check ran"
-    _compare(f"checks:{key}", got)
 
 
 def _num(x):

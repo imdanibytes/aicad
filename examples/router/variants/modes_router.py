@@ -4,7 +4,7 @@ mode as a facet, `first_mode[structure]`, read from the wood cut's `tip_ok` loop
     aicad analyse variants/modes_router.py
 
 f1 is the lowest of that `tip_ok`'s "first mode" lines (each load direction at its worst pose), the same model and
-the same numbers (`tests/analysis/test_vibration_router_golden.py` holds them identical), with its band from
+the same numbers (`tests/examples/test_router_vibration_golden.py` holds them identical), with its band from
 Dunkerley's and Rayleigh's bounds. The loop's members read their modulus by facet name: an analysis that writes
 `modulus` in these checks() would be read here.
 

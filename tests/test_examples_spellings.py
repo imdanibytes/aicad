@@ -31,10 +31,10 @@ README = REPO / "README.md"
 GUIDE = REPO / "docs" / "guide"  # the README's topics, a file each
 DOCS = [README, *sorted(GUIDE.glob("*.md"))]
 QUIET = REPO / "tools" / "quiet.py"
-PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox", "slide", "stage",  # D1 Task 9: the stage
-            "plotter_axis",  # G2b Task 11: the plotter axis
-            "plotter",  # A1 Task 10: the plotter
-            "router"]  # R1 Task 11: the router
+# `aicad test` on each, clean: the small projects. The plotter axis, the plotter and the router (G2b, A1 and R1) were
+# here too, each a whole build of minutes; their goldens (tests/examples/) hold every diagnostic of theirs exactly, a
+# `deprecated` one among them, so they are not built again here
+PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox", "slide", "stage"]  # D1 Task 9: the stage
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 
@@ -98,7 +98,7 @@ def test_the_examples_are_projects_each_with_a_test():
     scripts = sorted(t for t in tops if (EXAMPLES / t).is_dir() and t not in projects)
     loose = sorted(t for t in tops if not (EXAMPLES / t).is_dir())
     assert all(t.endswith(".py") for t in loose), loose
-    assert set(PROJECTS) <= set(projects)
+    assert set(PROJECTS) | {"plotter_axis", "plotter", "router"} <= set(projects)
     for name in projects:
         assert (EXAMPLES / name / ".gitignore").is_file(), name
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n", name

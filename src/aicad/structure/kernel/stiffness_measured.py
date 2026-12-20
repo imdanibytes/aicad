@@ -379,15 +379,23 @@ def settled(x: float) -> float:
 SETTLED = 6
 
 
+TIED = 1e-5  # relative: poses whose motions are this close to the largest are tied (`band_of`)
+
+
 def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | None:
-    """The worst (largest) tip motion along `direction` at `end` over the poses, and the pose (of poses tied to
-    `settled` digits, the first: a gantry's mirror poses read the same on every machine); None when any pose is
+    """The worst (largest) tip motion along `direction` at `end` over the poses, and the pose (of poses within
+    `TIED` of the largest, the first: a gantry's mirror poses read the same on every machine); None when any pose is
     a mechanism there (`free_at` names it): a mechanism pose is never dropped from the band (a loop
-    free at some poses was judged on the others, and its soft end could pass)."""
+    free at some poses was judged on the others, and its soft end could pass). A band, not `settled` digits: two
+    poses 3e-6 apart straddle a rounding boundary or not as the platform's last digits fall, and the report then
+    named one pose on one machine and its mirror on another."""
     got = [(r.delta, r.pose) for r in readings if r.direction == direction and r.end == end]
     if not got or free_at(readings, direction, end) is not None:
         return None
-    return max(got, key=lambda dp: (settled(dp[0]), -dp[1]))
+    top = max(d for d, _ in got)
+    if not math.isfinite(top):
+        return max(got, key=lambda dp: (dp[0], -dp[1]))
+    return min(((d, p) for d, p in got if d >= top - TIED * abs(top)), key=lambda dp: dp[1])
 
 
 def free_at(readings: list, direction: int, end: str) -> Reading | None:

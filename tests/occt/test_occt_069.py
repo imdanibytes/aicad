@@ -14,7 +14,7 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 
 ENTRY = "OCCT-069"
-GUARD = "tests/test_router_fab_pack.py `_box` reads CornerMin and CornerMax; nothing under src/aicad calls Get()"
+GUARD = "tests/examples/test_router.py `_box` reads CornerMin and CornerMax; nothing under src/aicad calls Get()"
 
 
 def occt_version() -> str:

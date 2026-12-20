@@ -6,7 +6,7 @@ the validation machine (examples/htmcnc) told without its figures; `help structu
 solve beside the slicer's classes, and "too soft to read"; `help cutting`'s frame (Extrusion and Bracket); the
 building-mechanisms skill and the guide pages. The kernel's constants the page states (the pure page can't import
 them) are held to the kernel here; the page's quoted plate term is one of `SAMPLE`'s lines, which
-tests/test_weak_router.py holds to the router's build."""
+tests/examples/test_weak_router.py holds to the router's build."""
 import re
 from pathlib import Path
 
@@ -71,7 +71,7 @@ def _section(text: str, head: str) -> str:
     "Validation: a measured machine (examples/htmcnc)", "examples/htmcnc/ASSUMPTIONS.md",
     "committed before its first tip_ok ran", "X's band brackets its reading", "Z's centre is within 2x of its reading",
     "Y's centre misses by more than 2x, and so does the load-point split", "pinned as the recorded result, not loosened",
-    "tests/test_htmcnc.py", "examples/htmcnc/SENSITIVITY.md",
+    "tests/examples/test_htmcnc.py", "examples/htmcnc/SENSITIVITY.md",
 ])
 def test_the_stiffness_page_covers_r3(words):
     assert words in _flat(_pages()), words
@@ -87,7 +87,7 @@ def test_the_stale_readings_are_gone():
 
 
 def test_the_validation_quotes_no_htmcnc_figure():
-    """HTMCNC's figures live in tests/test_htmcnc.py and its ASSUMPTIONS.md (its bench is being refined): the page
+    """HTMCNC's figures live in tests/examples/test_htmcnc.py and its ASSUMPTIONS.md (its bench is being refined): the page
     tells its result in words, its only figure the research's 2x criterion."""
     section = _section(tip_text(), "Validation: a measured machine (examples/htmcnc)")
     figures = re.findall(r"\d+(?:\.\d+)?\s*(?:µm|mm|N/µm|N|Hz|%)", section)
@@ -96,7 +96,7 @@ def test_the_validation_quotes_no_htmcnc_figure():
 
 
 def test_the_quoted_plate_term_is_the_builds():
-    """The plate term the page reads is `SAMPLE`'s (tests/test_weak_router.py holds each SAMPLE line to the
+    """The plate term the page reads is `SAMPLE`'s (tests/examples/test_weak_router.py holds each SAMPLE line to the
     router's built report), and its words are the kernel's term's (`tip.py`'s short form)."""
     assert PLATE_SAMPLE in SAMPLE
     source = (ROOT / "src" / "aicad" / "structure" / "kernel" / "stiffness_loops.py").read_text(encoding="utf-8")

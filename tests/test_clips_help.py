@@ -323,7 +323,7 @@ def test_the_router_numbers_in_the_skill_and_the_guides_are_the_examples():
     1170, the fan's feed and the neutral),
     said in `aicad help machine_tools`, the examples guide and the router guide (fix T9 m9: a router change would stale them silently). The source
     of each is the router's own test and docstring."""
-    tests = (REPO / "tests" / "test_router.py").read_text(encoding="utf-8")
+    tests = (REPO / "tests" / "examples" / "test_router.py").read_text(encoding="utf-8")
     docstring = (REPO / "examples" / "router" / "parts" / "router.py").read_text(encoding="utf-8")
     assert 'startswith("55.3kg on 6 feet")' in tests and "What it passes (1170 checks;" in docstring
     assert "held by twenty-seven catalogue clips" in " ".join(docstring.split())

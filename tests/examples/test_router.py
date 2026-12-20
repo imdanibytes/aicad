@@ -1,8 +1,12 @@
 """examples/router (R1 spec §5): one ball-screw Stage class placed three times, Z nested in X, built once for every
 check of this file (a cold build: about 117s on theaiserver at the W3 close; 77s on the Mac at R2 fix G1). It builds clean and passes
 each kind of check: the three axes' sweep with the cutter allowed into the spoilboard, the working area, the drives
-at their stated cut and supply with Z held by its counterbalance, every bought part's screws, the feet."""
+at their stated cut and supply with Z held by its counterbalance, every bought part's screws, the feet. The same build
+is read below switched on (W3: its supplies, cables and switches) and as its fab pack (F1), and by its golden."""
 import ast
+import csv
+import itertools
+import json
 import math
 import re
 import shutil
@@ -11,17 +15,21 @@ from pathlib import Path
 import pytest
 
 from aicad import build_file
-from tests.examples.golden import golden_test
+from aicad.kernel.export import export
+from tests.examples.golden import build, golden_test
 
+TARGET = "router/parts/router.py"
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
+PROBE = Path(__file__).parents[1] / "fixtures" / "practice" / "fab_probe_holes"
 STAGES = ("router.y", "router.x", "router.x.z")
 
 
 @pytest.fixture(scope="module")
 def router(tmp_path_factory):
-    root = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("r") / "router", ignore=IGNORE))
-    return build_file("parts/router.py", root=root, level="heavy")  # the sweeps and reaches in full (check levels)
+    """The router as its golden builds it (heavy: the sweeps and reaches in full), read by every test here: the
+    checks, the electrics (W3) and the fab pack (F1)."""
+    return build(TARGET, tmp_path_factory.mktemp("r"))
 
 
 def _checks(result, start):
@@ -837,5 +845,487 @@ def test_the_x_beds_open_u_takes_vlasovs_warping_at_its_stiff_end(router):
     assert "Vlasov" not in y_bed.value and "its shear centre 25mm off its centroid" in y_bed.value, y_bed.value
 
 
-# the example's golden (tests/examples/golden.py)
-test_unchanged = golden_test("router/parts/router.py")
+# --- switched on (W3 Task 11) --------------------------------------------------------------------------------
+# W3 Task 11 (spec §8; Decisions 12, 15, 23, 25, 29, 30, 35): the router, switched on. The bay on the base (an
+# LRS-350-48 for the three DM556T drivers, an LRS-50-24 for the DLC32 and the router's PWM-to-0-10V converter, the
+# spindle's KIT_GOVERNOR_500W under two straps), every motor's cable to its driver, the supplies' feeds, the step and
+# limit cables, three limit switches each tripped by `mech.trips_ok`, and `electrics_ok(self, rated="list", margin=0.1)`.
+# One checked build for the module (a cold build: about 3 to 5 minutes).
+
+def _check(router, name):
+    [c] = [c for c in router.checks if c.name == name]
+    return c
+
+
+# what the router's parts do not publish (rated="list"): each named, none fitted away (the model's comment)
+GAPS = (
+    "z_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
+    "x_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
+    "y_lead: conductor LEAD_23HS22: rated 3.91A, not by its maker",
+    # fab gaps 2026-11-07: the governor's and converter's blocks take ferrules (DEVICE_BLOCK, unrated; the spindle
+    # output's rated at its port), the board's barrel jack a 5.5 x 2.1mm plug (5A, typical)
+    "y_feed: socket BLOCK_508_DEVICE at drv_y.dc_in: not rated (no rating for the block or the port)",
+    "z_feed: socket BLOCK_508_DEVICE at drv_z.dc_in: not rated (no rating for the block or the port)",
+    "x_feed: socket BLOCK_508_DEVICE at drv_x.dc_in: not rated (no rating for the block or the port)",
+    "board_feed: socket DC_JACK_55_21 at board.dc_in: not rated (no rating for the block or the port)",
+    "board_feed: terminal DC_PLUG_55_21: rated 5A, not by its maker",
+    "conv_feed: socket DEVICE_BLOCK at converter.dc_in: not rated (no rating for the block or the port)",
+    "governor.spindle: its derating is not read (no supply row)",
+    "board.dc_in: its draw is not published",
+    "converter.dc_in: its draw is not published",
+    # W3 fix batch 16 (the final review's I3): the draws counted but not read from their makers, by their rows'
+    # source kinds: the spindle's 500W (generic listings: typical). The three 23HS22s' 2.8A left the list on
+    # 2026-10-27, read on StepperOnline's drawing
+    "x.z.spindle.lead: 5A from its draw, typical, not its maker's",
+    # W3 fix batch 17 (the re-review's I-a): Geckodrive's 0.67 is its own drivers' rule, applied to StepperOnline's
+    # DM556T: a typical figure, not the maker's, so the three drivers' draws are listed too
+    "drv_x.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
+    "drv_y.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
+    "drv_z.dc_in: 1.88A from its share of its feeds, typical, not its maker's",
+    # W4 (the mains side): the box's eight H07V-K wires rated from VDE 0298-4, not their maker's; the Finder's screw
+    # terminals unrated and the Harmony blocks' 10A a reseller's copy; the supplies' mains barriers unrated, the
+    # governor's mains terminal not drawn; the inlet's derating unread; the contacts' and the coil's draws declared
+)
+GAPS += tuple(f"mains.{w}: conductor H07V_K_1: rated 13A, not by its maker" for w in (
+    "w_in", "w_stop", "w_l2", "w_start", "w_hold", "w_coil", "w_coil2", "w_n", "w_a2")) + tuple(
+    f"socket FINDER_TERMINAL at mains.k.{t}: not rated" for t in ("l1", "l2", "l3", "a1")) + tuple(
+    f"socket XB5_TERMINAL at mains.{t}: rated 10A, not by its maker" for t in ("stop.line", "stop.load", "start.line",
+                                                                           "start.load")) + (
+    "c_psu: socket MW_BARRIER at psu.ac_in: not rated",
+    "c_psu24: socket MW_BARRIER_5 at psu24.ac_in: not rated",
+    "c_gov: socket DEVICE_BLOCK at governor.ac_in: not rated",
+    "mains.inlet.line: its derating is not read (no supply row)",
+    "governor.ac_in: 4.25A from its efficiency, typical, not its maker's",
+    "mains.k.a1: 0.0087A from its draw, typical, not its maker's") + tuple(
+    f"mains.{t}: " for t in ("stop.line", "start.line", "k.l1", "k.l2", "k.l3")) + (
+    # fab gaps 2026-11-07: the neutral's splice (the 221-413's ratings, typical) and the bay fan (a typical 4010's
+    # draw, its leads soldered: no terminal)
+    "mains.w_n: socket WAGO_221_415 at mains.nbar.n: rated 32A, not by its maker",
+    "mains.w_a2: socket WAGO_221_415 at mains.nbar.n: rated 32A, not by its maker",
+    "fan_feed: socket DEVICE_BLOCK at converter.dc_in: not rated (no rating for the block or the port)",
+    "fan_feed: terminal at fan.lead: no terminal, not checked",
+    "fan.lead: 0.1A from its draw, typical, not its maker's")
+
+
+def test_the_router_builds_clean_with_every_link_rated(router):
+    """Every check passes; every link is rated or listed: `rated="all"` cannot pass honestly, so the router runs
+    `rated="list"` (the docstring's recorded decision) and the record names each of these sixteen gaps and no other
+    (9 links, 1 derating, 2 draws unpublished, and since W3 fix batch 16 a draw not its maker's: the spindle's watts,
+    from a typical row (the motors' windings until 2026-10-27, now read on their drawing), and since batch 17 the 3 drivers' shares, Gecko's rule, typical), for three reasons (W3 fix batch 14, the Task 11 review: not all are unpublished):
+    rated by VDE's table, not the maker, the three motors' stock leads (their AWG 22 read on the drawing, 2026-10-27); unpublished, the drivers' DC blocks
+    (Leadshine rates no block), the board's and the converter's draws; not modelled, the governor's spindle terminal
+    and the board's and the converter's input terminals (no drawing names them; the converter's is a GAPS.md line of
+    its own, `not_checked`), and the governor's derating (no supply row to read)."""
+    assert router.ok and all(c.passed for c in router.checks), [c.message for c in router.checks if not c.passed]
+    assert 'electrics_ok(self, rated="list", margin=0.1)' in SOURCE
+    rated = _check(router, "electrics_ok(rated, router)")
+    # W4: 31, 2, 2 and 14 with the mains side (GAPS' W4 rows); 11 since the motors' drawing was read (2026-10-27);
+    # fab gaps 2026-11-07: 38 and 12, the fan's feed and draw and the neutral's two wires
+    assert rated.message.startswith("38 links not rated, 2 sources' deratings not read, 2 loads' draws not "
+                                    "published, 12 loads' draws not their makers' (listed; rated=\"all\" fails "
+                                    "while any remains)"), rated.message
+    for gap in GAPS:
+        assert gap in rated.message, gap
+
+
+def test_the_supplies_draws_and_margins(router):
+    """The LRS-350-48 gives 3 x 0.67 x 2.8A (each DM556T's share of its motor's current, Gecko's ceiling) = 5.63A of
+    its 7.3A at 40°C, 77%; the governor its spindle's 500W / 100V = 5A of its 6A, 83% (the maker's own pairing, its
+    derating not read); the LRS-50-24 counts nothing (the DLC32's and the converter's draws are unpublished: the rated
+    rule lists both)."""
+    psu = _check(router, "electrics_ok(supply, psu.dc_out)")
+    assert psu.passed and psu.message.startswith("psu.dc_out gives 5.63A of its 7.3A (77%; derating curve at 40C"), \
+        psu.message
+    assert psu.message.count("draws 0.67 x drv_") == 3 and "margin of 10%" in psu.message, psu.message
+    gov = _check(router, "electrics_ok(supply, governor.spindle)")
+    assert gov.passed and gov.message.startswith("governor.spindle gives 5A of its 6A (83%; derating not read"), \
+        gov.message
+    assert "x.z.spindle.lead draws 500W / 100V = 5A" in gov.message
+    small = _check(router, "electrics_ok(supply, psu24.dc_out)")
+    assert small.passed and small.message.startswith("psu24.dc_out gives 0.1A of its 2.2A"), small.message
+    assert "fan.lead draws 0.1A (its power=)" in small.message  # fab gaps 2026-11-07: the bay fan, typical
+    assert "board.dc_in's draw is not found" in small.message and "converter.dc_in's draw is not found" in small.message
+    for drv in ("drv_x", "drv_y", "drv_z"):  # the DM556T's window (20 to 50V) takes the 48V; the DM556's 45V did not
+        volts = _check(router, f"electrics_ok(volts, {drv}.dc_in)")
+        assert volts.passed and volts.message == f"{drv}.dc_in takes 20 to 50V, and psu.dc_out gives 48V", volts.message
+
+
+TRIPS = {  # switch: (trip mm, t, d, room before the hard stop, its stop, pressed, limit)
+    "x_switch": ("-151mm", "+/-0.5mm", "0.03mm", "1.6mm", "-153.51mm (x.nut against x.bf)", "1.82mm", "2.51mm"),
+    "y_switch": ("151.5mm", "+/-0.5mm", "0.03mm", "0.1mm", "152.5mm (y.carriages[1] against y.mplate)", "1.82mm",
+                 "2.51mm"),
+    "x.z.switch": ("48.4mm", "+/-0.8mm", "0.4mm", "0.9mm", "50.5mm (x.z.nut against x.z.bk)", "3.4mm", "3.65mm"),
+}
+
+
+def test_each_switch_trips_with_room(router):
+    """Each switch trips past its travel's end and stops before its hard stop, pressed within its limit. X and Y
+    (D2HW_ROLLER on dogs) trip at the homing seek only (seek_only=True: at their rapid, 100mm/s at 1000mm/s², d is
+    5mm and runs past the hard stop, so soft limits keep rapids off them); Z (D2HW_LONG_HINGE head-on, on a plate in
+    a step of its motor plate) at its rapid. All three are adjusted=True: set at assembly, each on a plate or a post
+    whose screws pass 3mm slots along its travel (W3 fix batch 14: trips reads them; the figures are unchanged)."""
+    for sw, (at, t, d, room, stop, pressed, limit) in TRIPS.items():
+        c = _check(router, f"trips({sw})")
+        assert c.passed, c.message
+        assert c.message.startswith(f"trips({sw}): trips at {at} (") and f"t {t})" in c.message, c.message
+        assert f"stops within d {d} by " in c.message and f", {room} before the hard stop at {stop}" in c.message, \
+            c.message
+        assert f"pressed {pressed} of its {limit} limit" in c.message, c.message
+        assert ("seek_only: only the homing seek reaches it" in c.message) == (sw != "x.z.switch"), c.message
+    for sw in ("self.x_switch", "self.y_switch", "self.switch"):
+        assert re.search(rf'{re.escape(sw)} = LimitSwitch\("D2HW_[A-Z_]+", adjusted=True\)', SOURCE), sw
+    # W3 fix batch 14: adjusted=True is read: each mount is slotted along its travel, 1.5mm free each way
+    for sw, words in (("x_switch", "its host x_sw_plate is set on slots along the travel (router.x_sw_plate.screws"),
+                      ("y_switch", "its host y_sw_post is set on slots along the travel (router.y_sw_post.screws"),
+                      ("x.z.switch", "its host x.z.sw_plate is set on slots along the travel "
+                                     "(router.x.z.sw_plate.screws")):
+        mount = next(i for i in _check(router, f"trips({sw})").inputs if i.name == "mount tolerance")
+        assert mount.value.value == 0 and words in mount.source, mount.source
+        assert "each screw 1.5mm free each way at least" in mount.source, mount.source
+
+
+def test_the_spindle_current_is_the_circuits(router):
+    """Decision 12: the spindle cable's `current=10.4*A` is gone; the circuit gives it, the governor's 100V output into
+    the DC52's 500W: 5A."""
+    c = _check(router, "cables_ok(sp_cable): current")
+    assert c.passed and c.message.startswith("5A (the circuit from governor.spindle: x.z.spindle.lead draws "
+                                             "500W / 100V = 5A): CF10_4G15C rated 14.6A at 40°C"), c.message
+    [call] = re.findall(r"self\.sp_cable = Cable\(.*?\)\)", SOURCE, flags=re.DOTALL)
+    assert "current=" not in call and "governor.spindle" in call, call
+
+
+BAY = ("psu", "panel", "psu24", "drv_x", "drv_y", "drv_z", "governor", "strap_a", "strap_b", "converter", "x_switch",
+       "x_sw_block", "x_sw_plate", "y_switch", "y_sw_post")
+
+
+def test_no_part_left_the_base_footprint(router):
+    """The bay and the switches' parts inside the base's 585 x 544mm, in the root's x and y: the base not widened, no
+    fifth foot (feet_ok on five; W4's mains box, over the base's edge, took a sixth)."""
+    from aicad.kernel.faces import bounds
+
+    kids = router.built.children
+    x0, y0, _, x1, y1, _ = bounds(kids["base"].shape)
+    for name in BAY:
+        a, b, _, c, d, _ = bounds(kids[name].shape)
+        assert x0 - 1e-6 <= a and c <= x1 + 1e-6 and y0 - 1e-6 <= b and d <= y1 + 1e-6, (name, (a, b, c, d))
+    feet = _check(router, "feet_ok")
+    assert feet.passed and " on 6 feet" in feet.message, feet.message
+
+
+def test_turns_names_each_switch_pressed_by_design(router):
+    """Decision 24: turns over the three axes leaves each switch's actuator to its trips: each is pressed by its
+    striker (the X and Y dogs, Z's plate) only along its own slide, past its travel's end, and turns names it pressed
+    by design, the trips it owns; the switch's case is swept as any part (turns passes)."""
+    [box] = [c for c in router.checks if c.name == "turns(x.plate, y.plate, x.z.plate)"]
+    assert box.passed, box.message
+    for sw in TRIPS:
+        assert f"{sw}'s actuator pressed by design (trips({sw}))" in box.message, (sw, box.message[-600:])
+        assert "past the travel's end at" in _check(router, f"trips({sw})").message
+    assert "striker=self.x.dog" in SOURCE and "striker=self.y.dog" in SOURCE
+
+
+# --- the fab pack (F1 Task 11) --------------------------------------------------------------------------------
+# F1 Task 11 (spec §8, §10.3): the router's whole pack against the baseline probe's hand work: the fasteners its
+# hand count gives, the hole tables its hand CSVs give (after the frame), the XCAF tree the feasibility study read,
+# and a build order that verifies with X's carriages on before either upright. One pack per module (about 6 minutes
+# on the Mac, 7 on a 4-CPU cloud box: a heavy build and the pack).
+
+HAND = {  # the probe's hand count (fab-probe-baseline/project/fab/bom.csv), by designation: qty
+    "ISO 4762 M3x10": 96, "ISO 4762 M3x12": 48, "ISO 4762 M3x8": 4, "ISO 4762 M4x10": 4, "ISO 4762 M4x16": 14,
+    "ISO 4762 M4x20": 20, "ISO 4762 M5x12": 8, "ISO 4762 M5x16": 20, "ISO 4762 M5x20": 16, "ISO 10642 M5x20": 4,
+    "ISO 4762 M5x40": 4, "ISO 4762 M6x40": 18,
+}
+W3 = {  # W3 Task 11's screws over the probe's count (the bay, the switches and their dogs): designation: qty
+    "ISO 4762 M3x8": 4,     # the two dogs, two each into their plates
+    "ISO 4762 M3x10": 14,   # the three DM556T, four each into the base; the LRS-50-24's two from under the base (W3
+    #                         fix batch 14: M3x12 before, its maker's 3mm thread with the length tolerance kept)
+    "ISO 4762 M3x12": 5,    # each switch's one, Z's switch plate's two (W3 fix batch 14)
+    "ISO 4762 M3x16": 2,    # X's switch plate's two through its slots into the block (W3 fix batch 14)
+    "ISO 4762 M4x10": 4,    # the LRS-350-48's four through its panel (Mean Well's 3mm thread)
+    "ISO 4762 M4x16": 6,    # Y's switch post's two, the governor's straps' two each (sheaths: Z's cable bridge's two
+    #                         more, gone with it in crossings)
+    "ISO 4762 M4x40": 2,    # X's switch block into the left upright
+    "ISO 4762 M5x20": 2,    # the LRS-350's panel from under the base
+}
+W4 = {  # W4's screws over W3's (the mains box): designation: qty
+    "ISO 4762 M3x10": 6,    # the inlet's two into the case's rear wall, the cover's four into its rim
+    "ISO 4762 M5x16": 4,    # the case's four into the panel (fab gaps 2026-11-07: a reach(empty=) hid them)
+}
+SHEET2 = {  # sheet metal round two's over W4's (the bay's cover and Z's sheet motor bracket): designation: qty
+    "ISO 4762 M4x10": 8,    # the cover's four into its posts; Z's motor's four into the bracket's clinch nuts
+    "ISO 4762 M4x16": 0,    # the posts' four up through the base, Z's motor's four (M4x16 into the 12mm plate) gone
+    "ISO 4762 M5x20": -4,   # Z's bracket's four into the bed's end: M5x16 now (the 2mm bracket for the 12mm plate)
+    "ISO 4762 M5x16": 4,
+    "ISO 4762 M3x12": -2,   # Z's switch plate's two: M3x8 into the shelf's clinch nuts
+    "ISO 4762 M3x8": 2,
+}
+DECLARED = {  # the docstring's bought-not-modelled lines, now buy(...) in the checks: designation -> (qty, used on)
+    "Stabilus LIFT-O-MAT 6449IM (4915DY), 50N, 80mm stroke, 235.5mm, M8 ends": (1, "x.z"), "igus 08.30.048 chain's mounting bracket": (2, "x"),
+    "edge grommet strip, for 1mm sheet": (0.1, ""),  # sheet metal round two: the bay cover's notch, in metres
+}  # W3 Task 11: the "48V stepper driver" buy is gone: the three DM556T are modelled (bought rows)
+TOL = 0.01  # mm: spec §8's "same positions to 0.01mm"
+
+
+@pytest.fixture(scope="module")
+def pack(router, tmp_path_factory):
+    assert router.ok, [c.message for c in router.checks if not c.passed]
+    out = tmp_path_factory.mktemp("pack")
+    reply = export(router, "fab", out_dir=out)
+    assert "error" not in reply, reply
+    return out / "fab", reply, router
+
+
+def _rows(pack):
+    return json.loads((pack[0] / "bom.json").read_text())["rows"]
+
+
+def test_the_fasteners_match_the_probes_hand_count(pack):
+    """The probe's hand count, plus W3 Task 11's screws (each named in `W3`), W4's (`W4`) and sheet metal round
+    two's (`SHEET2`)."""
+    got = {r["designation"]: r["qty"] for r in _rows(pack) if r["kind"] == "fastener" and not r.get("comes_with")}
+    want = {k: HAND.get(k, 0) + W3.get(k, 0) + W4.get(k, 0) + SHEET2.get(k, 0) for k in {*HAND, *W3, *W4, *SHEET2}}
+    assert {k: got.get(k) for k in want} == want, {k: (got.get(k), v) for k, v in want.items() if got.get(k) != v}
+
+
+def test_the_screws_the_graph_cannot_see_come_with_their_parts_or_are_gaps(pack):
+    rows = _rows(pack)
+    comes = [r for r in rows if r.get("comes_with")]
+    assert sum(r["qty"] for r in comes if "M3" in r["designation"]) == 6  # the couplers' clamp screws
+    assert sum(r["qty"] for r in comes if "M6" in r["designation"]) == 6  # the feet's studs (W4: six feet)
+    gaps = (pack[0] / "GAPS.md").read_text()
+    # Decision 8; hardware-fits spec §6: HT_MB4A's base is in its row, so its screws have a length (no "to suit")
+    # and only their reach is by hand
+    assert "length to suit" not in gaps and "ClipSpec(base=" not in gaps
+    assert "reach and build_order do not see clip screws yet" not in gaps  # fab gaps 2026-11-07: each reached
+    order = (pack[0] / "build-order.md").read_text()
+    assert "its clips' M3 screws" in order and "at the bench, before the machine stands on its feet" in order
+    assert [r["qty"] for r in rows if r["designation"] == "ISO 4762 M3x6"] == [21], rows
+    assert not [r for r in rows if r["designation"].startswith("ISO 4762 M6x20")]  # the clamp grid: not screws
+
+
+def test_the_docstrings_bought_lines_are_buy_rows(pack):
+    """Spec §1.2, §8: each docstring BOM line the model draws no body for is a buy(...), its row `source: declared`,
+    summed over the three stages where each stage declares its own."""
+    got = {r["designation"]: (r["qty"], r["used_on"]) for r in _rows(pack) if r["source"] == "declared"}
+    assert got == DECLARED, got
+    assert all(r["note"] for r in _rows(pack) if r["source"] == "declared")  # each says what it is for
+    doc = " ".join((ROUTER / "parts" / "router.py").read_text().split())
+    assert "Bought: 3 SFU1204" not in doc and "Bought: the fab pack's BOM" in doc
+
+
+def test_alike_parts_share_a_row(pack):
+    made = {r["used_on"]: r["qty"] for r in _rows(pack) if r["kind"] == "made"}
+    assert any("cap_a" in k and "cap_b" in k for k in made), made
+    assert any("brackets_l" in k and "brackets_r" in k and v == 4 for k, v in made.items()), made
+
+
+def test_the_machined_parts_are_thirty_one_with_their_files(pack):
+    """F1's twenty, and W3 Task 11's seven: the LRS-350's panel, the governor's two straps, X's switch block, Y's
+    switch post and the two dogs; W3 fix batch 14's two, the X and Z switches' slotted plates; and W4's two, the mains
+    box's case and cover. Sheet metal round two: the bay cover's four posts, and Z's motor plate gone (a sheet
+    bracket now, `sheet/`)."""
+    made = [r for r in _rows(pack) if r["kind"] == "made" and r["process"] in ("cnc", "self")]
+    assert sum(r["qty"] for r in made) == 34  # sheaths: 30, Z's cable bridge; crossings: 29, the bridge gone; W4: 31;
+    # sheet metal round two: 34
+    assert all((pack[0] / r["file"]).is_file() for r in made)
+
+
+def _table_of(pack, path: str) -> Path:
+    """The pack's hole table for the instance (or pattern) `path`: alike instances share their row's one table."""
+    [row] = [r for r in _rows(pack) if r["kind"] == "made" and path in r["used_on"].split(", ")]
+    return pack[0] / "holes" / f"{Path(row['file']).stem}.csv"
+
+
+# W3 Task 11's changes to the probe's plates: part -> (the probe rows W3 moved or removed, the pack's rows it added)
+W3_HOLES = {
+    # H1 the foot clip's tap (y 140 to 170: the west lane's room), H2 x_left's (an adhesive HT_MB3A now, no tap), H4
+    # and H5 x_corner's and x_drop's (X's cable along the front edge to its driver), H6 to H9 the tray's (12mm to the
+    # front, for the governor behind it), H28 the back middle foot's (x 0 to 160: the bay's mass); added: the bay's
+    # taps and holes, the switch post's, the new clips' and the moved ones
+    # sheaths: H3 x_cable_c1's tap (an adhesive HT_MB3A now, 5mm further out); added: the bridge's two taps, less zc's
+    # (35); crossings: 34, the bridge's two gone, zc's back (a screwed HT_MB4A on the base again); W4: 44, the sixth
+    # foot's tap and the nine taps of the cords' clips under the base (the cords' three slots are cut-outs, no holes);
+    # sheet metal round two: 48, the bay cover's four posts' holes
+    "base": ({"H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H28"}, 48),
+    "left": (set(), 3),        # X's switch block's two M4 taps, the zv clip's
+    "x.plate": (set(), 2),     # X's dog's two M3 taps
+    "y.plate": (set(), 2),     # Y's dog's two M3 taps
+    "x.z.bed": (set(), 2),     # sheet metal round two: the pockets for Z's bracket's two lower clinch nuts' heads
+}
+
+
+def test_every_probe_hole_table_lines_up(pack):
+    """Each of the probe's hand tables (router.<path>.holes.csv: u, v from the part's min corner, on its axis) is
+    the pack's table for that part under one of the 48 signed axis permutations, every hole within 0.01mm and of the
+    same diameter, on the same axis, but for W3 Task 11's changes (`W3_HOLES`: the rows it moved, the count it added).
+    Two probe tables (cap_b, brackets_r) are instances whose alike twin's table the pack shares: each lines up with
+    that one table."""
+    tables = sorted((PROBE / "holes").glob("router.*.holes.csv"))
+    assert len(tables) == 18, tables
+    # sheet metal round two: Z's motor plate is a sheet bracket now, its holes on its flat (`sheet/`), no table
+    tables = [p for p in tables if p.name != "router.x.z.mplate.holes.csv"]
+    got = {}
+    for probe in tables:
+        path = probe.name[len("router."):-len(".holes.csv")]
+        mine = _table_of(pack, path)
+        theirs = list(csv.DictReader(probe.open()))
+        ours = list(csv.DictReader(mine.open()))
+        missing, extra = _aligned(theirs, ours, _box(pack[0] / "parts" / f"{mine.stem}.step"))
+        if missing or extra:
+            got[path] = (set(missing), len(extra))
+    assert got == W3_HOLES, got
+    assert len({_table_of(pack, p.name[len("router."):-len(".holes.csv")]) for p in tables}) == 15
+
+
+def test_the_assembly_step_reads_back_as_the_study_found(pack):
+    """The study's 47 products (43 parts, 4 assemblies) and 85 instances, and W3 Task 11's: 78 products (the bay's
+    parts, the dogs, the switches' blocks, three LimitSwitch assemblies of a case and its actuator, the thirteen new
+    cables, the new clips) and 129 instances. Products are counted in the file: two products may share a BOM name
+    (X's and Y's CF9_4X05 cables are one stock row, two bodies; the three motor leads likewise), so the read-back
+    names alone count 63 (44 before W3)."""
+    from aicad.kernel.xcaf import read_back
+    text = (pack[0] / "router.step").read_text(encoding="latin-1")
+    products = re.findall(r"[=,(]\s*PRODUCT\s*\(\s*'([^']*)'", text)
+    # W3 fix batch 14: 80 products and 131 instances, 65 names: the two switch plates
+    # sheaths: 100, the 19 sheaths and Z's cable bridge; crossings: 99, the bridge gone
+    # W4: 123, the mains box (its case, cover, inlet, buttons and their heads, contactor, rail, stud, glands and
+    # nuts, its wires) and the three cords; sheet metal round two: 128, the bay's cover, its posts and fan, Z's six
+    # clinch nuts (one product each kind) and Z's sheet bracket for its plate
+    # fab gaps 2026-11-07: 132, the fan's feed, the neutral's splice and its two wires
+    assert len(products) == 132 and sum(n.startswith(("Router", "YStage", "XStage", "ZStage")) for n in products) == 4
+    assert sum(n.startswith("LimitSwitch ") for n in products) == 3  # W3 Task 11
+    tree = read_back(pack[0] / "router.step")
+    nodes = list(tree.walk())
+    got = (len(nodes) - 1, len({n.product for n in nodes}))
+    assert got == (205, 104), got  # fab gaps 2026-11-07: four more instances (the fan's feed, the splice and its
+    # two wires), the splice a new product. Sheaths: 21 more instances (the 19 sheaths, the bridge, Y's panel
+    # clip); crossings: the bridge gone; W4: the mains box's parts and wires, the three cords, their nine clips and the sixth foot;
+    # sheet metal round two: the cover, its four posts and fan, Z's six clinch nuts
+    assert len([n for n in nodes if n.product.endswith(" MGN12H")]) == 12
+
+
+def _steps(text: str) -> list[tuple[str, str]]:
+    """`(full path below the root, line)` for each numbered step of `build-order.md`: a step's part is named under
+    its section (`## x.z (18 steps)`), after its BOM id where it has one (`41. B02 carriages[0] (...)`)."""
+    out, node = [], ""
+    text = re.split(r"^## \S+: cables \(", text, flags=re.MULTILINE)[0]  # the cable steps after: routed, not states
+    for line in text.splitlines():
+        head = re.match(r"## (\S+) \(\d+ steps?\)", line)
+        if head:
+            node = "" if head.group(1) == "router" else head.group(1) + "."
+            continue
+        if re.match(r"\d+\. ", line):  # a numbered step (not the head's "68 steps in 4 assemblies")
+            words = line.split()
+            name = words[2] if re.fullmatch(r"[PBFC]\d+", words[1]) else words[1]
+            out.append((node + name, line))
+    return out
+
+
+def test_the_build_order_verifies_with_xs_carriages_before_the_uprights(pack):
+    text = (pack[0] / "build-order.md").read_text()
+    steps = _steps(text)
+    assert steps and all(x.rstrip().endswith("verified") for _, x in steps)
+    # the four are declared: the root's and each Stage's. W3 Task 11: the three switches are the library's
+    # LimitSwitch assemblies (its case, then its actuator's envelope, which comes with it), which declare none
+    heads = [h for h in re.findall(r"^## (\S+)", text, re.MULTILINE) if not h.endswith(":")]  # not the cables'
+    assert re.findall(r"^## (\S+): cables", text, re.MULTILINE) == ["mains", "router"], text
+    # W4: the mains box, whose wires and screws follow it (its own, a Default order like the switches')
+    assert heads == ["y", "x.z.switch", "x.z", "x", "x_switch", "y_switch", "mains", "router"], text
+    sections = re.split(r"^## ", text, flags=re.MULTILINE)[1:]
+    assert sorted(x.split()[0] for x in sections if "Default order" in x) == ["mains", "x.z.switch", "x_switch", "y_switch"]
+    names = [n for n, _ in steps]
+    first_car = min(i for i, n in enumerate(names) if n.startswith("x.carriages"))
+    assert first_car < names.index("x.mplate") and first_car < names.index("left"), names
+    assert names.index("y.bed") < names.index("y.rails[0]") and names.index("base") < names.index("y"), names
+    for note in ("heat-set inserts", "on its square", "first job"):
+        assert note in text, note
+    notes = {n: [x for x in text.split(line, 1)[1].split("\n")[1:3] if x.strip().startswith("- note:")]
+             for n, line in steps}
+    assert "heat-set inserts" in " ".join(notes["tray"]) and "first job" in " ".join(notes["y.spoil"])
+    assert all("on its square" in " ".join(notes[f"{s}motor"]) for s in ("y.", "x.", "x.z.")), notes
+
+
+def test_no_unlisted_hole_and_every_hole_listed(pack):
+    """The probe's 417 rows by hand cover one of each pair of brackets and each cap: per instance, 425 holes, the
+    B-rep's 425 (Measured 5: 417 from features and the 8 clip taps). W3 Task 11: 481 per instance in 464 rows on 22
+    plates (the bay's taps and holes in the base, the panel's, the straps', the switches' block and post, the dogs
+    and their taps, Z's switch's tap and post hole, the new clips' taps; the clips W3 moved off the base, gone)."""
+    out, reply, _ = pack
+    assert reply["warnings"] == 0, reply["warnings"]  # an unlisted-hole would be a warning, and a GAPS line
+    assert not [g for g in reply["gaps"] if "is in no Holes feature" in g["what"]]
+    assert "unlisted-hole" not in (out / "GAPS.md").read_text()
+    # W3 fix batch 14: 489 in 472 rows on 24 plates, the two switch plates' four each (two slots, a tap, a post's);
+    # sheaths: 475 on 25, Z's cable bridge (its two M4, and the base's two taps for them), Y's clip's tap in the
+    # supply's panel, less zc's tap in the base (on the bridge now) and x_cable_c1's (adhesive now); crossings: 472 on
+    # 24, the bridge's two M4 and the base's two taps gone, zc's tap back in the base; W4: 508 on 26, the mains case's
+    # 18 and its cover's 4, the panel's four taps for the case, the base's ten (`W3_HOLES`); sheet metal round two:
+    # 504 on 26, Z's motor plate's gone (a sheet bracket), the posts' two taps, the base's four holes for them and
+    # Z's bed's two pockets
+    assert (reply["counts"]["holes"], reply["counts"]["plates"]) == (504, 26), reply["counts"]
+    per_instance = 0
+    for r in _rows(pack):
+        table = out / "holes" / f"{Path(r['file']).stem}.csv"
+        if r["kind"] == "made" and table.is_file():
+            per_instance += len(list(csv.DictReader(table.open()))) * r["qty"]
+    assert per_instance == 527  # sheet metal round two: the four posts' two each; sheaths: 492, the three more (above); crossings: 489; W4: the 36 more
+    assert sum(len(list(csv.DictReader(p.open()))) for p in (out / "holes").glob("*.csv")) == 504  # 26 tables (sheaths: 25, the bridge's; crossings: gone; W4: the case's, the cover's)
+    assert not [p.name for p in out.rglob("*") if "[" in p.name or "]" in p.name]  # the after-probe's stuck point 6
+
+
+def _box(step: Path) -> tuple[float, float, float]:
+    """The shop-frame part's extent (its least corner is the origin, Decision 14), read from its own STEP."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.STEPControl import STEPControl_Reader
+
+    reader = STEPControl_Reader()
+    assert reader.ReadFile(str(step)) == IFSelect_RetDone, step
+    reader.TransferRoots()
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(reader.OneShape(), box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()  # Get() is unbound in OCP 8.0.1 (OCCT-069)
+    assert max(abs(lo.X()), abs(lo.Y()), abs(lo.Z())) < 1e-6, (step, lo.X(), lo.Y(), lo.Z())
+    return hi.X(), hi.Y(), hi.Z()
+
+
+def _dia(text: str) -> float:
+    """A drill Ø: the probe's leading number ("2.5 tap drill", "5.5 thru + cbore ..."), the pack's `Ø` figure
+    ("M3x0.5, tap drill Ø2.5", "Ø5.5, normal fit for M5")."""
+    m = re.search(r"Ø([\d.]+)", text) or re.match(r"\s*([\d.]+)", text)
+    return float(m.group(1))
+
+
+def _aligned(theirs, ours, size) -> tuple:
+    """`(missing, extra)` for the signed axis permutation of the pack's table that matches the most probe rows (axis,
+    u, v from the min corner, Ø) one to one onto pack rows (face axis, mouth, drill Ø) within 0.01mm: the probe rows
+    it leaves unmatched, by id, and the pack rows left over, by hole; `([], [])` when it maps every row both ways."""
+    axes = "xyz"
+    best = None
+    for perm in itertools.permutations(range(3)):
+        for signs in itertools.product((1, -1), repeat=3):
+            def mapped(row, k, perm=perm, signs=signs):  # the probe frame's axis k from the pack's shop frame
+                v = float(row["xyz"[perm[k]]])
+                return v if signs[k] > 0 else size[perm[k]] - v
+            free = list(ours)
+            missing = []
+            for t in theirs:
+                a, u, v = axes.index(t["axis"]), axes.index(t["u_name"]), axes.index(t["v_name"])
+                want = (float(t["u_rel_min_corner"]), float(t["v_rel_min_corner"]), _dia(t["dia_mm"]))
+                hit = next((o for o in free if "XYZ".index(o["face"][1]) == perm[a]
+                            and abs(mapped(o, u) - want[0]) <= TOL and abs(mapped(o, v) - want[1]) <= TOL
+                            and abs(_dia(o["size"]) - want[2]) <= TOL), None)
+                if hit is None:
+                    missing.append(t["id"])
+                else:
+                    free.remove(hit)
+            found = (missing, [o["hole"] for o in free])
+            if not missing and not free:
+                return found
+            if best is None or (len(missing), len(free)) < (len(best[0]), len(best[1])):
+                best = found
+    return best
+
+
+# the example's golden (tests/examples/golden.py), read off the same build
+test_unchanged = golden_test(TARGET, built="router")

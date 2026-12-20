@@ -1212,7 +1212,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Operation / API:** OCP's binding of `Bnd_Box::Get()`, which in OCCT 8 returns a `Bnd_Box::Limits` struct.
 - **Class:** misleading error (`TypeError`).
 - **Symptom:** `box.Get()` raises `TypeError: Unable to convert function return value to a Python type! The signature was (self: OCP.OCP.Bnd.Bnd_Box) -> Bnd_Box::Limits` on any box, here a 1 x 2 x 3 `BRepPrimAPI_MakeBox` read by `BRepBndLib.AddOptimal_s`. `CornerMin()` and `CornerMax()` read the same limits.
-- **Trigger:** F1 Task 11: `tests/examples/test_router_fab_pack.py` reading a shop-frame part's extent from its STEP.
+- **Trigger:** F1 Task 11: `tests/examples/test_router.py` reading a shop-frame part's extent from its STEP.
 - **aicad's handling:** none needed: every box read under `src/aicad` already uses `CornerMin()` and `CornerMax()` (`kernel/states.py`, `kernel/lint.py`, `kernel/access.py`), and so does the test.
 - **Status:** handled (avoided).
 - **Found:** F1 Task 11 (2026-10-23).

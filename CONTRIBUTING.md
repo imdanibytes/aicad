@@ -51,7 +51,7 @@ The picks come from the **test map**, `tests/deps.jsonl`. For each test file it 
 
 Markers combine: `uv run pytest -n auto -m "mech and not slow"`.
 
-**CI** runs the tests on GitHub across 20 runners, time-balanced from the map (`tools/shard_tests.py`). On a pull request it runs the test files the change can affect, slow ones included. On master, nightly and by hand it runs every test with `--record-deps`, and master's runs publish the refreshed map to the `test-map` branch. Open a pull request to get your change tested there.
+**CI** runs the tests on GitHub across 20 runners, time-balanced from the map (`tools/shard_tests.py`). On a pull request it runs the test files the change can affect, slow ones included. On master, nightly and by hand it runs every test, each file in a process of its own (`tools/record_map.py`), and master's runs publish the refreshed map to the `test-map` branch. Open a pull request to get your change tested there.
 
 **The full suite** on your own machine:
 
@@ -59,7 +59,7 @@ Markers combine: `uv run pytest -n auto -m "mech and not slow"`.
 uv run pytest -n auto --dist loadfile --record-deps
 ```
 
-`--dist loadfile` keeps each test file on one worker. `--record-deps` refreshes your local map. Under `-n` the test plugin sets `OMP_NUM_THREADS=1` and the other BLAS thread limits, so workers don't oversubscribe the machine. Run one full suite at a time. Never commit `tests/deps.jsonl`.
+`--dist loadfile` keeps each test file on one worker. `--record-deps` refreshes your local map, but keeps a test file's functions only where the file had its process to itself: a file that runs after another never re-runs what the earlier one imported or cached. To record the functions too, run each file in its own process with `uv run python tools/record_map.py` (what CI does on master). Under `-n` the test plugin sets `OMP_NUM_THREADS=1` and the other BLAS thread limits, so workers don't oversubscribe the machine. Run one full suite at a time. Never commit `tests/deps.jsonl`.
 
 **Budgets.** After the full suite, run the scale budgets on their own:
 

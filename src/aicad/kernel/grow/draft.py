@@ -211,7 +211,15 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
             else:
                 p0, p1 = joins[k], joins[(k + 1) % len(segments)]
                 if p0 is None or p1 is None:
-                    raise KernelOpError(feature, f"{head}: the drafted sides at side[{key}]'s end do not meet")
+                    j = k if p0 is None else (k + 1) % len(segments)
+                    before, after = segments[j - 1], segments[j]
+                    t0, t1 = _ends(before)[3], _ends(after)[2]
+                    turn = math.degrees(math.atan2(t0[0] * t1[1] - t0[1] * t1[0], float(t0 @ t1)))
+                    where = np.round(_ends(after)[0], 3)
+                    raise KernelOpError(feature, f"{head}: the drafted sides at side[{key}]'s end do not meet: at "
+                                                 f"({where[0]:g}, {where[1]:g}) a {before[0]} turns {turn:.3g}deg into "
+                                                 f"a {after[0]}, drafted {ds[j - 1]:.4g}mm and {ds[j]:.4g}mm "
+                                                 f"({before!r} then {after!r})")
                 if isinstance(p0, tuple):  # the machined step: a triangle up from the base's vertex, the square side's
                     step_key = base + (k - 1) % len(segments) if ds[k - 1] == 0 else key
                     sides[FaceKey(_step(feature, head, frame, lift, _ends(seg)[0], p0, maker, step_key))] = step_key

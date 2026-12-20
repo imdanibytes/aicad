@@ -84,6 +84,26 @@ def test_record_deps_writes_the_map_for_the_files_it_ran(tmp_path, workers):
     assert recorded[target]["seconds"] >= 0
 
 
+def test_a_file_after_another_in_its_process_keeps_no_functions(tmp_path):
+    """What an earlier file imported or cached never runs again for the next one, so only a file that had its process
+    to itself keeps its functions; `tools/record_map.py` gives every file a process of its own."""
+    files = ["tests/core/test_units.py", "tests/core/test_patterns.py"]
+    env = _clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "shared.jsonl"))
+    run = subprocess.run([sys.executable, "-m", "pytest", *files, "-q", "-p", "no:randomly", "-p", "no:xdist",
+                          "--record-deps"], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    shared = plugin.load_map(tmp_path / "shared.jsonl")
+    assert "funcs" in shared[files[0]] and "funcs" not in shared[files[1]]
+    assert "src/aicad/core/pattern.py" in shared[files[1]]["run"]  # its files still: picked file by file
+    env = _clean_env(AICAD_TESTDEPS_MAP=str(tmp_path / "alone.jsonl"))
+    run = subprocess.run([sys.executable, "tools/record_map.py", *files, "-j", "2", "--", "-q"],
+                         cwd=ROOT, env=env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    alone = plugin.load_map(tmp_path / "alone.jsonl")
+    assert all("funcs" in alone[f] for f in files)
+    assert len(alone[files[1]]["funcs"]) >= len(shared[files[1]]["run"]) / 2
+
+
 def test_groups_come_from_the_directory_and_the_file_name():
     assert plugin._groups_of("tests/kernel/test_fuzz_ops.py") == ["kernel", "fuzz"]
     assert plugin._groups_of("tests/test_cli.py") == ["toplevel"]

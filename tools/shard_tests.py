@@ -16,6 +16,7 @@ not yet present in `tests/deps.jsonl` are never dropped: they receive `UNKNOWN_S
 so they are distributed evenly across shards.
 """
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -144,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--affected", action="store_true", help="only the test files the change against master can "
                         "affect (tools/affected_tests.py), slow ones too unless --fast")
     parser.add_argument("--run", action="store_true", help="run the selected test files with pytest")
+    parser.add_argument("--record", action="store_true", help="with --run: each file in a process of its own with "
+                        "--record-deps, the map recorded (tools/record_map.py)")
     parser.add_argument("-n", "--workers", default="auto", help="pytest-xdist workers for --run (default auto; 0: in process)")
     args = parser.parse_args(argv)
 
@@ -170,6 +173,10 @@ def main(argv: list[str] | None = None) -> int:
     if not picked:
         print("nothing to run", file=sys.stderr)
         return 0
+    if args.record:
+        from tools.record_map import record
+
+        return record(picked, extra, os.cpu_count() or 1 if args.workers in ("auto", "0") else int(args.workers))
     command = [sys.executable, "-m", "pytest", *picked, *extra]
     if args.workers != "0":
         command[3:3] = ["-n", args.workers, "--dist", "loadfile"]

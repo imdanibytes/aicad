@@ -73,9 +73,9 @@ jobs:
       - name: The tests the change can affect
         if: github.event_name == 'pull_request'
         run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --affected --run -- -m "not budget" -q
-      - name: Every test, recording the map
+      - name: Every test, each file in a process of its own, recording the map
         if: github.event_name != 'pull_request'
-        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --run -- -m "not budget" -q --record-deps
+        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --run --record -- -m "not budget" -q
       - name: Publish the map
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && !cancelled()
         run: |

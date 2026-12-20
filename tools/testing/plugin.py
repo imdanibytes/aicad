@@ -14,7 +14,8 @@ timed at `SLOW_SECONDS` or more, or any test of a file it timed at
 
 Recording. `--record-deps` writes, for each test file it runs, which
 repository files its tests (and the subprocesses they start) ran, read and
-listed, which functions of `src/` they ran, and how long it took, into `tests/deps.jsonl`
+listed, which functions of `src/` they ran (kept only for a test file that
+had its process to itself: `tools/record_map.py`), and how long it took, into `tests/deps.jsonl`
 (`tools/testing/deps_recorder.py`). Files the run did not touch keep their
 entries; a run narrowed by `-k`, `-m` or a test id adds to the entries of
 the files it ran instead of replacing them. Works with `-n` (pytest-xdist).
@@ -182,13 +183,23 @@ def pytest_sessionfinish(session):
         return
     directory = os.environ.pop("AICAD_TESTDEPS_DIR")
     seen: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
+    firsts, later = set(), set()
     for name in os.listdir(directory):
+        order: dict[str, None] = {}
         with open(os.path.join(directory, name), encoding="utf-8", errors="replace") as f:
             for line in f:
                 test, _, rest = line.rstrip("\n").partition("\t")
                 kind, _, path = rest.partition("\t")
                 if path:
                     seen[test][kind].add(path)
+                    order.setdefault(test)
+        if name.startswith("main-") and order:  # a test process: the test files it collected and ran, in order
+            first, *rest = order
+            firsts.add(first)
+            later.update(rest)
+    # a test file's functions are its own only where its process started with it: after another file, what that
+    # file imported or cached (a catalogue built once, a kit registry loaded once) never runs again for it
+    alone = firsts - later
     shutil.rmtree(directory, ignore_errors=True)
     narrowed = bool(config.option.keyword or config.option.markexpr
                     or any("::" in str(a) for a in config.args))
@@ -205,7 +216,7 @@ def pytest_sessionfinish(session):
             continue
         old = tests.get(test, {}) if narrowed else {}
         entry = {kind: sorted(set(old.get(kind, ())) | {p for p in kinds.get(kind, ()) if p != test}) for kind in KINDS}
-        entry["funcs"] = _funcs(kinds.get("fn", ()), old.get("funcs", {}))
+        entry["funcs"] = _funcs(kinds.get("fn", ()), old.get("funcs", {})) if test in alone else {}
         entry["seconds"] = round(file_times.get(test, old.get("seconds", 0.0)), 2)
         entry["slow"] = sorted(set(old.get("slow", ())) | set(slow.get(test, ()))) if narrowed else sorted(slow.get(test, ()))
         tests[test] = {k: v for k, v in entry.items() if v or k == "seconds"}

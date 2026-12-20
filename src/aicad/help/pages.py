@@ -595,7 +595,7 @@ A process's lints module: CODES (its codes) and lint(code), each lint called on 
 Helpers (aicad.kernel.lint_common): diag(level, code, part, message, source=None, **fields),
   face_diag(level, code, part, message, sources, faces, **fields) (source and flags from the faces),
   flags_of(sources, *faces), tight_bounds(shape) -> (xmin, ymin, zmin, xmax, ymax, zmax), mm_text(x);
-  aicad.kernel.print_lints.thin_walls(shape, limit) -> (t, face_a, face_b, midpoint), ...;
+  aicad.kernel.print_lints.thin_walls(shape, limit) -> (t, face_a, face_b, midpoint), ... (flat and curved walls);
   aicad.kernel.common.findings_lint(findings, code).
 
 A kit's help: help.toml in its package (format, prefix, imports, [[topic]] name, page, summary: aicad.help.kit_files)."""

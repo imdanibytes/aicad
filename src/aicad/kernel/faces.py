@@ -307,7 +307,7 @@ def pierced_at(face: TopoDS_Face, walls, point, radius: float, tol: float = 1e-6
 
 class SafeIntersector:
     """`IntCurvesFace_ShapeIntersector`'s interface (`Load`, `Perform`, `IsDone`, `NbPnt`, `WParameter`, `State`,
-    `Face`, `Pnt`) over one shape, with a fallback: where OCCT's intersector throws on a face (Standard_NullObject on a
+    `Face`, `Pnt`, `UParameter`, `VParameter`) over one shape, with a fallback: where OCCT's intersector throws on a face (Standard_NullObject on a
     skin trimmed by a boolean, the freeform mouse's inner wall, OCCT-472), the line is intersected face by face by
     `BRepIntCurveSurface_Inter`, which classifies its hits in the faces another way."""
 
@@ -335,7 +335,7 @@ class SafeIntersector:
             inter.Init(self._shape, line, self._tol)
             while inter.More():
                 if lo <= inter.W() <= hi:
-                    hits.append((inter.W(), inter.State(), inter.Face(), inter.Pnt()))
+                    hits.append((inter.W(), inter.State(), inter.Face(), inter.Pnt(), inter.U(), inter.V()))
                 inter.Next()
             self._hits = sorted(hits, key=lambda h: h[0])
 
@@ -356,6 +356,12 @@ class SafeIntersector:
 
     def Pnt(self, i: int):  # noqa: N802
         return self._hits[i - 1][3] if self._hits is not None else self._fast.Pnt(i)
+
+    def UParameter(self, i: int) -> float:  # noqa: N802
+        return self._hits[i - 1][4] if self._hits is not None else self._fast.UParameter(i)
+
+    def VParameter(self, i: int) -> float:  # noqa: N802
+        return self._hits[i - 1][5] if self._hits is not None else self._fast.VParameter(i)
 
 
 # the rays `ray_inside` counts crossings along: three directions off every axis, so no two meet a face of a part

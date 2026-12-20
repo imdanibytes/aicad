@@ -108,7 +108,11 @@ def _covered(flags, faces, on) -> bool:
     from aicad.core.part_joints import allow_covers
 
     found = flags(*faces)
-    return bool(found) and all(allow_covers(on, tag) for tag in found)
+    targets = on if isinstance(on, tuple) else (on,)
+    return bool(found) and all(any(allow_covers(x, tag) for x in targets) for tag in found)
+
+
+_RAY_REACH = 2.0  # a plain min_wall's rays read curved and slanted walls up to this many times its limit
 
 
 def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None = None) -> CheckResult:
@@ -122,10 +126,13 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
     expected = Bound(">=", limit)
     thinnest: tuple[float, Built, tuple] | None = None
     others = [] if decl.on is not None else [d.on for d in narrow or ()]
+    # a narrowed check reads its feature's walls at any thickness (a round boss across its diameter); the plain
+    # check's rays reach `_RAY_REACH` x its limit, the flat pairs any distance
+    reach = math.inf if decl.on is not None else _RAY_REACH * limit.value
     for built, shape in _local_bodies(node):
         source = _face_sources(built)
         flags = source.flags
-        for thickness, a, b, mid in thin_walls(shape, math.inf):
+        for thickness, a, b, mid in thin_walls(shape, math.inf, reach=reach):
             if _is_bridge_layer(source, a, b) or _is_clamp_tooth(source, a, b):
                 continue  # D1: a nut trap's sacrificial bridge is one layer on purpose; G2b: a belt clamp's ridge
             if decl.on is not None and not _covered(flags, (a, b), decl.on):
@@ -136,11 +143,13 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
                 thinnest = (thickness, built, mid)
     if thinnest is None:
         if decl.on is not None:  # a check that measured nothing proves nothing (final review B-M3)
+            on = ", ".join(map(str, decl.on)) if isinstance(decl.on, tuple) else decl.on
             return _result(node, decl, FAIL,
-                           f"nothing was measured on {decl.on}: no wall of its own between opposite flat faces "
-                           f"(both faces must be {decl.on}'s; a wall it only stands on is its base's); name the "
+                           f"nothing was measured on {on}: no wall of its own between faces facing away from each other "
+                           f"(both faces must be {on}'s; a wall it only stands on is its base's); name the "
                            f"feature that makes the wall", None, expected)
-        return _result(node, decl, PASS, "no opposite flat faces to measure a wall between", None, expected)
+        return _result(node, decl, PASS, "no wall: no two faces face away from each other across material", None,
+                       expected)
     thickness, built, mid = thinnest
     measured, location = thickness * mm, built.to_world(mid)
     if thickness < limit.value - _EPS:

@@ -393,8 +393,30 @@ def test_an_allow_on_either_direct_child_covers_load_unstated(child):
 
 
 class Bossed(Part):
-    """A 40 x 40 x 5mm plate with an r=4mm boss 6mm tall on top: the boss has no two opposite flat faces of
-    its own (its top's opposite is the plate's bottom)."""
+    """A 40 x 40 x 5mm plate with an r=4mm boss 6mm tall on top and a 3mm hole through both: the hole has no wall
+    of its own (every wall round it runs from its bore to the plate's or the boss's faces)."""
+
+    process = "fdm"
+
+    def build(self):
+        self.plate = Box(40 * mm, 40 * mm, 5 * mm)
+        self.boss = Cylinder(4 * mm, 6 * mm).on(self.plate.top)
+        self.hole = Holes(3 * mm, at=[(0 * mm, 0 * mm)]).through(self.boss.top)
+
+    def checks(self):
+        yield min_wall(2 * mm, on=self.hole)
+
+
+def test_min_wall_on_a_feature_with_no_wall_of_its_own_fails():
+    (check,) = build(Bossed()).checks
+    assert check.status == "fail"
+    assert check.measured is None
+    assert check.message.startswith("nothing was measured on bossed.hole"), check.message
+
+
+class Pin(Part):
+    """A plain r=4mm boss on a plate: no two flat faces of its own face away from each other, but its round side
+    does, across its diameter."""
 
     process = "fdm"
 
@@ -406,8 +428,6 @@ class Bossed(Part):
         yield min_wall(2 * mm, on=self.boss)
 
 
-def test_min_wall_on_a_feature_with_no_wall_of_its_own_fails():
-    (check,) = build(Bossed()).checks
-    assert check.status == "fail"
-    assert check.measured is None
-    assert check.message.startswith("nothing was measured on bossed.boss"), check.message
+def test_min_wall_on_a_round_boss_reads_its_diameter():
+    (check,) = build(Pin()).checks
+    assert check.status == "pass" and check.measured == pytest.approx(8 * mm), check.message

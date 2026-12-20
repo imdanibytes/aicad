@@ -2,6 +2,8 @@
 `exceeds-build-volume`, run on each FDM part's body as modelled.
 
 All lengths are in mm, all reported points in world coordinates."""
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
@@ -13,8 +15,14 @@ from OCP.GeomAbs import GeomAbs_Sphere
 from OCP.GeomAbs import GeomAbs_SurfaceOfExtrusion
 from OCP.GeomAbs import GeomAbs_Torus
 from OCP.IntTools import IntTools_FClass2d
+from OCP.ShapeAnalysis import ShapeAnalysis_Surface
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS
+from OCP.TopAbs import TopAbs_EDGE
 from OCP.TopAbs import TopAbs_OUT
 from OCP.TopAbs import TopAbs_REVERSED
+from OCP.gp import gp_Dir
+from OCP.gp import gp_Lin
 from OCP.gp import gp_Pnt
 from OCP.gp import gp_Pnt2d
 from OCP.gp import gp_Vec
@@ -32,6 +40,8 @@ from aicad.kernel.faces import centroid
 from aicad.kernel.faces import faces_of
 from aicad.kernel.faces import is_planar
 from aicad.kernel.faces import plane_normal
+from aicad.kernel.faces import SafeIntersector
+from aicad.kernel.faces import ShapeMap
 from aicad.kernel.lint_common import (Vec, _EPS, _OPPOSITE_BINS, _basis, diag, flags_of, _is_bridge_layer,
                                       _is_clamp_tooth, _is_clip_face, _mount_cut_of, _roof_span, tight_bounds,
                                       _to_local, _unit, _wide_roof_text)
@@ -44,22 +54,27 @@ from dataclasses import dataclass
 from typing import NamedTuple
 import math
 
+import numpy as np
 
-def thin_walls(shape, limit: float):
+
+def thin_walls(shape, limit: float, reach: float | None = None):
     """Yield `(thickness_mm, face_a, face_b, midpoint)` for every wall of
-    `shape` thinner than `limit` mm (`math.inf` finds every wall).
+    `shape` thinner than `limit` mm (`math.inf` finds every flat one; the
+    rays read walls thinner than `reach`, `limit` when not given).
 
     Heuristic: two planar faces with opposite outward normals that face
     *away* from each other (so the material lies between them), closer than
     `limit` along the normal, whose projections onto the shared plane
     overlap. Faces facing each other across a gap are a slot, not a wall.
 
-    Limits (v1): the overlap test uses each face's axis-aligned 2D bounding
-    box in the plane's (u, v) frame, not the true face outlines, so an
-    L-shaped or holed face can overlap on paper only; a point halfway between
-    the planes inside the overlap must lie inside the solid (its centre, else
-    the first of a grid over it that does: a plate with a hole at its centre
-    is still a wall), which filters most of those. Curved walls (tubes, fillets) are not checked.
+    The overlap test uses each face's axis-aligned 2D bounding box in the
+    plane's (u, v) frame, not the true face outlines, so an L-shaped or
+    holed face can overlap on paper only; a point halfway between the planes
+    inside the overlap must lie inside the solid (its centre, else the first
+    of a grid over it that does: a plate with a hole at its centre is still a
+    wall), which filters most of those. Every other wall is read by rays
+    from every face (`ray_walls`): a pin, a tube's wall, a hole's sliver to
+    an edge, a knife edge, a plate whose holes hide every grid point.
 
     Cost: faces are grouped by normal and, within an opposite pair of
     groups, matched through a sorted plane offset, so only faces already
@@ -67,6 +82,7 @@ def thin_walls(shape, limit: float):
     classifier is loaded for every midpoint (loading one per wall cost 12s
     over a 12 x 12 grid of pockets measured with `math.inf`)."""
     classifier = None
+    found: dict[frozenset, float] = {}  # each flat pair read -> its thickness
     groups: dict[tuple, list] = {}
     for face in faces_of(shape):
         if not is_planar(face) or area(face) <= _EPS:
@@ -107,8 +123,10 @@ def thin_walls(shape, limit: float):
                 for mu, mv in _overlap_points(ox0, oy0, ox1, oy1):
                     mid = tuple(mu * a + mv * b + mw * c for a, b, c in zip(u, v, axis))
                     if classifier.inside(mid):
+                        found[frozenset((FaceKey(face_a), FaceKey(face_b)))] = w_a - w_b
                         yield w_a - w_b, face_a, face_b, mid
                         break
+    yield from ray_walls(shape, limit if reach is None else min(limit, reach), skip=found)
 
 
 OVERLAP_GRID = 9  # points a side of the grid `thin_walls` tries over two faces' overlap when its centre is a hole
@@ -124,6 +142,244 @@ def _overlap_points(x0: float, y0: float, x1: float, y1: float):
     yield from sorted(cells, key=lambda p: ((p[0] - cx) ** 2 + (p[1] - cy) ** 2, p))
 
 
+# Walls the flat-face pairing cannot see (a pin, a tube's wall, a hole's sliver to the edge, a knife edge, a plate
+# whose holes hide the pair's one sample point), read by rays: each face is sampled on a grid of `RAY_GRID` x
+# `RAY_GRID` points over its own (u, v) bounds, inset from them, and a ray from each point inward along its normal
+# meets the face where it leaves the material. The two faces make a wall when their outward normals there are within
+# `WALL_ANGLE` of opposite (material between faces that face away from each other): a sharp edge's two faces meet at
+# more than that (a 60deg thread flank, a chamfer, a box's square corner), a wedge narrower than it is a knife edge
+# and reads thin. A face's thinnest sample is then refined by `RAY_REFINE` halvings of the grid's step about it, so a
+# hole's thinnest point between two samples is found to within about 1% of the hole's circumference.
+RAY_GRID = 5
+RAY_REFINE = 6
+WALL_ANGLE = 30.0  # deg
+
+
+def ray_walls(shape, limit: float, skip=None):
+    """Yield `(thickness_mm, face_a, face_b, midpoint)` for each pair of faces with a wall between them thinner than
+    `limit` mm read by rays (see `RAY_GRID`), the thinnest point found on each pair, leaving out the pairs in `skip`
+    (frozensets of two `FaceKey`s, each to its thickness: the flat-face pairs `thin_walls` measured exactly) and a
+    wall that only carries one on past an edge (`_continues`: a fillet's face at the base's thickness)."""
+    skip = skip or {}
+    rays = None
+    cos_wall = math.cos(math.radians(WALL_ANGLE))
+    reach = limit if math.isfinite(limit) else 1e9
+    best: dict[frozenset, tuple] = {}
+    surfaces: dict = {}  # FaceKey -> its BRepAdaptor_Surface, made once
+
+    def outward(face, surface, u, v):
+        props = BRepLProp_SLProps(surface, u, v, 1, 1e-9)
+        if not props.IsNormalDefined():
+            return None, None
+        n, p = props.Normal(), props.Value()
+        sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+        return (sign * n.X(), sign * n.Y(), sign * n.Z()), (p.X(), p.Y(), p.Z())
+
+    def wall_at(face, surface, inside, u, v):
+        """The wall under (u, v) of `face`: `(thickness, other face, midpoint)`, or None."""
+        if inside.Perform(gp_Pnt2d(u, v)) == TopAbs_OUT:
+            return None
+        n, p = outward(face, surface, u, v)
+        if n is None:
+            return None
+        rays.Perform(gp_Lin(gp_Pnt(*p), gp_Dir(-n[0], -n[1], -n[2])), _RAY_START, reach)
+        if not rays.IsDone() or rays.NbPnt() == 0:
+            return None
+        i = min(range(1, rays.NbPnt() + 1), key=rays.WParameter)
+        w, other = rays.WParameter(i), rays.Face(i)
+        key = FaceKey(other)
+        if key not in surfaces:
+            surfaces[key] = BRepAdaptor_Surface(other)
+        m, _ = outward(other, surfaces[key], rays.UParameter(i), rays.VParameter(i))
+        if m is None or _dot(n, m) > -cos_wall:
+            return None  # the faces meet at an edge, or the ray left by a side: no wall
+        return w, other, tuple(p[k] - n[k] * w / 2 for k in range(3))
+
+    faces = [f for f in faces_of(shape) if area(f) > _EPS]
+    edges = _face_edges(shape)
+    for face in _ray_faces(faces, reach, cos_wall, skip):
+        if rays is None:
+            rays = SafeIntersector()
+            rays.Load(shape, 1e-7)
+        surface = BRepAdaptor_Surface(face)
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+        inside = IntTools_FClass2d(face, 1e-7)
+        du, dv = (u1 - u0) / RAY_GRID, (v1 - v0) / RAY_GRID
+        found: dict = {}  # the face each sample's ray leaves by -> the thinnest (thickness, other, mid, u, v) there
+        for i in range(RAY_GRID):
+            for j in range(RAY_GRID):
+                u, v = u0 + (i + 0.5) * du, v0 + (j + 0.5) * dv
+                wall = wall_at(face, surface, inside, u, v)
+                if wall is None:
+                    continue
+                to = FaceKey(wall[1])
+                if to != FaceKey(face) and _cusp(edges, face, wall[1], cos_wall):
+                    continue  # faces meeting at a sharp edge: how thin the material gets toward it is the edge's angle
+                if to not in found or wall[0] < found[to][0]:
+                    found[to] = (*wall, u, v)
+        for to, start in found.items():
+            key = frozenset((FaceKey(face), to))
+            if key in skip or start[0] >= limit + _REFINE_SLACK * math.hypot(*_steps(surface, du, dv)):
+                continue  # a wall the samples read well over the limit is not refined
+            thickness, other, mid = _refined(start, lambda u, v: wall_at(face, surface, inside, u, v), to,
+                                             (u0, u1, v0, v1), (du / 2, dv / 2))
+            if thickness >= limit - _EPS:
+                continue  # a wall at the limit is not under it (as the flat pairs read it)
+            if key not in best or thickness < best[key][0]:
+                best[key] = (thickness, face, other, mid)
+    by_key = {FaceKey(f): f for f in faces_of(shape)}
+    walls = dict(skip)  # the walls yielded so far, and the flat pairs, each to its thickness
+    for key in sorted(best, key=lambda k: best[k][0]):
+        if not _continues(key, best[key][0], walls, edges, by_key):
+            walls[key] = best[key][0]
+            yield best[key]
+
+
+_RAY_START = 1e-5  # mm: a ray starts this far along itself, past its own face
+
+
+def _continues(key, thickness: float, walls: dict, edges, by_key: dict) -> bool:
+    """Whether the wall between the two faces of `key` is one of `walls` carried on past an edge: the two walls share
+    a face, their other faces share an edge and it is no thinner (a fillet's face running on from a base's top reads
+    the base's thickness at their edge, and thicker past it)."""
+    for other, t in walls.items():
+        common = key & other
+        if len(common) != 1 or thickness < t - _EPS:
+            continue
+        (mine,), (theirs,) = key - common, other - common
+        a, b = by_key.get(mine), by_key.get(theirs)
+        if a is not None and b is not None and edges(a).keys() & edges(b).keys():
+            return True
+    return False
+
+
+def _face_edges(shape):
+    """`edges(face)`: `{index: edge}` of `face`'s edges, by their index among `shape`'s, made once a face."""
+    index = ShapeMap()
+    TopExp.MapShapes_s(shape, TopAbs_EDGE, index)
+    made: dict = {}
+
+    def edges(face) -> dict:
+        key = FaceKey(face)
+        if key not in made:
+            own = ShapeMap()
+            TopExp.MapShapes_s(face, TopAbs_EDGE, own)
+            made[key] = {index.FindIndex(own.FindKey(i)): TopoDS.Edge(own.FindKey(i)) for i in range(1, own.Extent() + 1)}
+        return made[key]
+
+    return edges
+
+
+def _cusp(edges, face_a, face_b, cos_wall: float) -> bool:
+    """Whether `face_a` and `face_b` share an edge along which they meet at a sharp edge or a cusp (their outward
+    normals at its middle within the wall angle of opposite: a slot's round end tangent to a side, a knife edge with
+    no face of its own), not where one runs on smoothly into the other (a pin's two halves)."""
+    shared = edges(face_a).keys() & edges(face_b).keys()
+    for i in shared:
+        curve = BRepAdaptor_Curve(edges(face_a)[i])
+        p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+        normals = []
+        for face in (face_a, face_b):
+            uv = ShapeAnalysis_Surface(BRep_Tool.Surface_s(face)).ValueOfUV(p, 1e-7)
+            props = BRepLProp_SLProps(BRepAdaptor_Surface(face), uv.X(), uv.Y(), 1, 1e-9)
+            if not props.IsNormalDefined():
+                break
+            d, sign = props.Normal(), (-1.0 if face.Orientation() == TopAbs_REVERSED else 1.0)
+            normals.append((sign * d.X(), sign * d.Y(), sign * d.Z()))
+        if len(normals) == 2 and _dot(*normals) <= -cos_wall:
+            return True
+    return False
+
+
+def _ray_faces(faces: list, reach: float, cos_wall: float, skip) -> list:
+    """The faces of `faces` a wall thinner than `reach` could start from: those with another face whose box lies
+    within `reach` of theirs (or itself, a curved face less than `reach` across) and that faces away from them somewhere (two outward normals within the wall angle of
+    opposite: a flat face's one normal, a curved face's normals sampled on a `_CONE_GRID` grid, with `_CONE_SLACK`
+    for the angle between its samples), unless `skip` holds the pair (two flat faces measured exactly). A plate
+    thicker than `reach`, a box or a hole square to a plate casts no ray."""
+    n = len(faces)
+    if n < 2:
+        return []
+    lo, hi = np.empty((n, 3)), np.empty((n, 3))
+    normals, flat = [], np.zeros(n, dtype=bool)
+    for i, f in enumerate(faces):
+        x0, y0, z0, x1, y1, z1 = tight_bounds(f)
+        lo[i], hi[i] = (x0, y0, z0), (x1, y1, z1)
+        flat[i] = is_planar(f)
+        normals.append(np.array([plane_normal(f)]) if flat[i] else _normal_samples(f))
+    gap = np.sqrt((np.maximum(0.0, np.maximum(lo[:, None, :] - hi[None, :, :], lo[None, :, :] - hi[:, None, :])) ** 2)
+                  .sum(axis=2))
+    keys = [FaceKey(f) for f in faces]
+    starts = np.zeros(n, dtype=bool)
+    for i, j in zip(*np.nonzero(np.triu(gap < reach, 1))):
+        if starts[i] and starts[j]:
+            continue
+        if flat[i] and flat[j] and frozenset((keys[i], keys[j])) in skip:
+            continue
+        slack = 0.0 if flat[i] and flat[j] else _CONE_SLACK
+        if len(normals[i]) and len(normals[j]) and \
+                (normals[i] @ normals[j].T).min() <= -math.cos(math.radians(min(90.0, WALL_ANGLE + slack))) + 1e-9:
+            starts[i] = starts[j] = True
+    for i in np.flatnonzero(~flat & ~starts):  # a curved face round a thin core: a pin, a ball, a rod's side
+        if (hi[i] - lo[i]).min() < reach and len(normals[i]) and \
+                (normals[i] @ normals[i].T).min() <= -math.cos(math.radians(WALL_ANGLE + _CONE_SLACK)):
+            starts[i] = True
+    return [faces[i] for i in np.flatnonzero(starts)]
+
+
+_CONE_GRID = 9  # a curved face's normals are sampled on this many points along u and along v
+_CONE_SLACK = 25.0  # deg: added to the wall angle for a curved face, for the angle between its sampled normals
+
+
+def _normal_samples(face) -> np.ndarray:
+    """Outward unit normals of `face` on a `_CONE_GRID` grid over its (u, v) bounds (trimmed or not: a superset)."""
+    surface = BRepAdaptor_Surface(face)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+    out = []
+    for i in range(_CONE_GRID):
+        for j in range(_CONE_GRID):
+            u = u0 + (u1 - u0) * i / (_CONE_GRID - 1)
+            v = v0 + (v1 - v0) * j / (_CONE_GRID - 1)
+            props = BRepLProp_SLProps(surface, u, v, 1, 1e-9)
+            if props.IsNormalDefined():
+                d = props.Normal()
+                out.append((sign * d.X(), sign * d.Y(), sign * d.Z()))
+    return np.array(out).reshape(-1, 3)
+_REFINE_SLACK = 1.0  # a sampled wall is refined when under the limit plus this many sample spacings (in mm)
+
+
+def _steps(surface, du: float, dv: float) -> tuple[float, float]:
+    """The grid's step in mm along u and v at the surface's middle: (du, dv) in mm, from its first derivatives."""
+    u = (surface.FirstUParameter() + surface.LastUParameter()) / 2
+    v = (surface.FirstVParameter() + surface.LastVParameter()) / 2
+    if not all(map(math.isfinite, (u, v))):
+        return du, dv
+    p, d1u, d1v = gp_Pnt(), gp_Vec(), gp_Vec()
+    surface.D1(u, v, p, d1u, d1v)
+    return d1u.Magnitude() * du, d1v.Magnitude() * dv
+
+
+def _refined(start: tuple, wall_at, to: FaceKey, bounds: tuple, steps: tuple) -> tuple:
+    """`(thickness, other, mid)`: the thinnest wall to the face `to` found from the sample `start`, `(thickness,
+    other, mid, u, v)`, by `RAY_REFINE` halvings of `steps` about it in (u, v), within `bounds` (u0, u1, v0, v1)."""
+    u0, u1, v0, v1 = bounds
+    best, (step_u, step_v) = start, steps
+    for _ in range(RAY_REFINE):
+        moved = True
+        while moved:
+            moved = False
+            for su, sv in ((step_u, 0), (-step_u, 0), (0, step_v), (0, -step_v)):
+                u, v = best[3] + su, best[4] + sv
+                if not (u0 <= u <= u1 and v0 <= v <= v1):
+                    continue
+                wall = wall_at(u, v)
+                if wall is not None and FaceKey(wall[1]) == to and wall[0] < best[0] - _EPS:
+                    best, moved = (*wall, u, v), True
+        step_u, step_v = step_u / 2, step_v / 2
+    return best[:3]
+
+
 def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`, but a nut trap's sacrificial bridge
     (D1) and a belt clamp's ridge (G2b)."""
@@ -135,11 +391,16 @@ def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagno
         diags.append(diag(
             WARNING, "thin-wall", part,
             f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
-            f"(min {profile.settings("fdm").min_wall}; heuristic: opposite flat faces)",
+            f"(min {profile.settings("fdm").min_wall}; {_wall_reading(face_a, face_b)})",
             source(face_a, face_b), measured=sep, expected=Bound(">=", profile.settings("fdm").min_wall), location=mid,
             flags=flags_of(source, face_a, face_b),
         ))
     return diags
+
+
+def _wall_reading(face_a, face_b) -> str:
+    """How a wall was read, for its message: two flat faces paired exactly, else rays across it."""
+    return "heuristic: opposite flat faces" if is_planar(face_a) and is_planar(face_b) else "read by rays across it"
 
 
 # deg: a face overhangs only where it is steeper than max_overhang by more than this. The lint and the

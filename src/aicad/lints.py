@@ -80,7 +80,8 @@ def _core(info: LintInfo) -> None:
 for _info in (
     LintInfo(
         "thin-wall", "warning", (),  # the body lints of the processes that list them (`processes_of`): FDM's
-        "two flat faces with opposite normals, material between them, closer than [fdm] min_wall",
+        "two faces facing away from each other (outward normals within 30deg of opposite), material between them, closer "
+        "than [fdm] min_wall: opposite flat faces, a pin, a tube's wall, a hole's sliver to an edge, a knife edge",
         "thicken the wall to at least min_wall, or allow it on the feature that makes it",
     ),
     LintInfo(

@@ -208,6 +208,8 @@ class Bracket(Part):
         mid = sy - (L / 2 - end)
         self.tab_screws = Holes(pilot(M2, "forming"), at=[xyz(x=sx * mm, y=(mid - half) * mm),
                                                           xyz(x=sx * mm, y=(mid + half) * mm)]).through(self.plate.top)
+        self.allow("thin-wall", on=self.tab_screws, with_=self.window,
+                   reason="the tab screws' pilots 1.05mm from the window: the M2 forming screw's 1mm pilot wall (EJOT)")
         # the base's two M3 thread-forming screws come up through the fingers' base into blind pilots in the post's
         # foot (the fab pack finds them, either way up, and sizes them by rule C)
         self.base_screws = Holes(pilot(M3, "forming"), 10 * mm, at=[xyz(x=x * mm, y=-11 * mm) for x in BRACKET_SCREWS]

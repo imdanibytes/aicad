@@ -14,7 +14,7 @@ of their last digit (`tests.golden_compare`, shared by every golden).
 
 Re-record (only on purpose):
 
-    AICAD_RECORD_GOLDEN=1 uv run pytest tests/analysis/test_facets_golden.py
+    AICAD_RECORD_GOLDEN=1 uv run pytest tests/examples/test_facets_golden.py
 """
 import gzip
 import json
@@ -27,7 +27,7 @@ import pytest
 from tests.golden_compare import assert_entries, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
-GOLDEN = Path(__file__).resolve().parent / "golden" / "p1_facets.json.gz"
+GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden" / "p1_facets.json.gz"
 RECORD = os.environ.get("AICAD_RECORD_GOLDEN") == "1"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__", "exports", "renders", "fab")
 

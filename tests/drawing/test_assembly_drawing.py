@@ -1,7 +1,7 @@
 """M9 Task 12 (spec §12): the assembly drawing. The f1_kit's sheet balloons every row with a visible part and its BOM
 table equals `bom.csv`'s ids and quantities; the sheets are byte-stable; a BOM too tall for its sheet goes on to
 another; the balloons' ring keeps its order and spacing and its leaders do not cross (Hypothesis). The router's
-sheets are in `test_assembly_drawing_router.py` (slow)."""
+sheets are in `tests/examples/test_router_assembly_drawing.py`."""
 import csv
 import io
 import math

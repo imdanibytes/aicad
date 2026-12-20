@@ -1,6 +1,6 @@
 """E6 (engine spec §2.6, §4 row E6): `structure.stiffness_ok(point, ground, load=, within=)`, the deflection at any point
 of a solved structure under a stated load, on the loop `cnc.tip_ok` built for a tool tip (frames, plates, joints,
-guides, screws, play, bands, the first mode). `tip_ok` is its machine-tool case (tests/mech/test_tip_golden.py holds
+guides, screws, play, bands, the first mode). `tip_ok` is its machine-tool case (tests/examples/test_tip_golden.py holds
 its every result to master's).
 
 - A cantilever bar bonded to a block reads beam theory: δ = F L³ / (3 E I) across it, F L / (E A) along it.

@@ -8,7 +8,7 @@ reply gives it, sources relative to the example.
 
 Re-record (only on purpose):
 
-    AICAD_RECORD_GOLDEN=1 uv run pytest tests/mech/test_statics_golden.py
+    AICAD_RECORD_GOLDEN=1 uv run pytest tests/examples/test_statics_golden.py
 """
 import gzip
 import json
@@ -21,7 +21,7 @@ import pytest
 from tests.golden_compare import unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
-GOLDEN = Path(__file__).resolve().parent / "golden" / "e5_statics.json.gz"
+GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden" / "e5_statics.json.gz"
 RECORD = os.environ.get("AICAD_RECORD_GOLDEN") == "1"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__", "exports", "renders", "fab")
 

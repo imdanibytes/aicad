@@ -10,7 +10,7 @@ and the driver bay's temperatures `variants/thermal_router.py` solves, each agai
 
 Re-record (only on purpose):
 
-    AICAD_RECORD_GOLDEN=1 uv run pytest tests/analysis/test_router_golden.py
+    AICAD_RECORD_GOLDEN=1 uv run pytest tests/examples/test_router_heat_golden.py
 """
 import json
 import math
@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-GOLDEN = Path(__file__).resolve().parent / "golden" / "p2_p3_router.json"
+GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden" / "p2_p3_router.json"
 RECORD = os.environ.get("AICAD_RECORD_GOLDEN") == "1"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__", "exports", "renders", "fab")
 BAY = ("drv_x", "drv_y", "drv_z", "psu", "psu24", "board", "converter", "governor")

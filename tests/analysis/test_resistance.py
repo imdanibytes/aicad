@@ -106,3 +106,22 @@ def test_a_forced_runaway_fails_every_reader_unconverged(monkeypatch):
     for name in ("thermal.network", "electrics.resistance", "thermal.temps_ok(a)"):
         assert lines[name].status == "fail" and lines[name].code == "analysis-unconverged", lines[name].message
         assert "diverging" in lines[name].message
+
+
+def test_a_section_between_the_tables_reads_the_nearest_scaled_by_section(monkeypatch):
+    """A core between IEC 60228's sections (AWG 22's 0.326mm², the router's stepper leads) reads the nearest section's
+    loop resistance scaled by section, and says it derived it."""
+    from types import SimpleNamespace
+
+    from aicad.cables import rules as cr
+    from aicad.kits.electrics_facets.kernel import heat_reader as hr
+    from aicad.core.units import mm, mm2
+
+    monkeypatch.setattr(hr, "given_length", lambda c: 500 * mm)
+    lead = SimpleNamespace(path="rig.lead", spec=SimpleNamespace(name="AWG22", mm2=0.326 * mm2))
+    values, _ = hr.resistances(SimpleNamespace(cables=[lead], by_path={}))
+    ohm, how = values[CableKey("rig.lead")]
+    assert 0.326 not in cr.RESISTANCE
+    assert ohm == pytest.approx(cr.loop_resistance(0.34, 500.0) * 0.34 / 0.326)
+    assert how == ("0.326mm² out and back over 500mm (the length it comes in), derived: IEC 60228 class 5's 0.34mm² "
+                   "at 20°C, scaled by section")

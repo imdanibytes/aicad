@@ -5,7 +5,7 @@ golden (to 1e-6 relative: the loop's masses are OCCT's mass properties).
 
 Re-record (only on purpose):
 
-    AICAD_RECORD_GOLDEN=1 uv run pytest tests/analysis/test_vibration_router_golden.py
+    AICAD_RECORD_GOLDEN=1 uv run pytest tests/examples/test_router_vibration_golden.py
 """
 import json
 import os
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-GOLDEN = Path(__file__).resolve().parent / "golden" / "p8_router_modes.json"
+GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden" / "p8_router_modes.json"
 RECORD = os.environ.get("AICAD_RECORD_GOLDEN") == "1"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__", "exports", "renders", "fab")
 LINE = re.compile(r"first mode ([0-9.e+]+)Hz \(lumped; Dunkerley ([0-9.e+]+) ≤ f ≤ Rayleigh ([0-9.e+]+)\)")

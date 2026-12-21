@@ -181,3 +181,91 @@ def test_aicad_feedback_off_turns_it_off(tmp_path, capsys, monkeypatch, value):
     monkeypatch.delenv(feedback.ENV)
     on = create_server(AicadTools(WorkerClient()))
     assert "feedback" in {t.name for t in anyio.run(on.list_tools)} and "aicad feedback send" in on.instructions
+
+
+@pytest.mark.parametrize("text, gone, kept", [
+    ("DB_PASSWORD=hunter2", "hunter2", "DB_PASSWORD=<secret>"),
+    ("GH_TOKEN=supersecretvalue", "supersecretvalue", "GH_TOKEN=<secret>"),
+    ('password = "my secret phrase"', "my secret phrase", "password = <secret>"),
+    ("Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz", "Authorization: <token>"),
+    ("Authorization: Bearer abcdef123456", "abcdef123456", "Authorization: <token>"),
+    ("bearer abcdef123456", "abcdef123456", "<token>"),
+    ("https://tok123@git.example.com/x", "tok123", "https://<secret>@git.example.com/x"),
+    ("addr 2001:db8::1 up", "2001:db8::1", "<ip>"),
+    ("addr ::1 up", "::1", "<ip>"),
+    ("addr fe80::1%eth0 up", "fe80::1", "<ip>"),
+    ("addr ::ffff:192.0.2.1 up", "192.0.2.1", "<ip>"),
+    ("open file:///opt/secret/a.py", "secret", "<path>"),
+    ("on dana_workstation", "dana", "<user>_workstation"),
+])
+def test_scrub_catches_extra_secrets_and_addresses(text, gone, kept):
+    out = scrub(text, SCRUBBER).text
+    assert gone not in out
+    assert kept in out
+    assert scrub(out, SCRUBBER).text == out
+
+
+@pytest.mark.parametrize("text", ["basic configuration", "token representation", "at 12:34:56"])
+def test_scrub_preserves_plain_words_and_timestamps(text):
+    done = scrub(text, Scrubber(root=None, home="/home/user", names={"user": "user", "localhost": "host"}))
+    assert done.text == text and done.replaced == {}
+
+
+def test_scrub_here_handles_symlinked_root(tmp_path):
+    real = tmp_path / "real_proj"
+    real.mkdir()
+    link = tmp_path / "link_proj"
+    link.symlink_to(real)
+    scrubber = Scrubber.here(link)
+    assert scrub(f"in {link}/a.py and {real}/b.py", scrubber).text == "in <project>/a.py and <project>/b.py"
+
+
+def test_load_delete_and_url_validate_draft_data(tmp_path):
+    draft = feedback.make(tmp_path, kind="bug", title="Box fails", body=BODY, areas=["core"], scrubber=SCRUBBER)
+    assert feedback.load(tmp_path, "../1") is None
+    assert feedback.load(tmp_path, -1) is None
+    assert feedback.load(tmp_path, True) is None
+    assert feedback.delete(tmp_path, "../1") is False
+    assert feedback.delete(tmp_path, -1) is False
+    assert feedback.delete(tmp_path, True) is False
+
+    injected = feedback.FeedbackDraft(
+        id=draft.id, kind="bug", title="Box fails", areas=["core"],
+        fields={**draft.fields, "labels": "security", "template": "evil.yml", "title": "bad"},
+        replaced={}, created=draft.created,
+    )
+    url = injected.url()
+    assert "labels=" not in url and "evil.yml" not in url and "title=bad" not in url
+
+    path = feedback.store(tmp_path) / f"{draft.id}.json"
+    path.write_text("{not json")
+    assert feedback.load(tmp_path, draft.id) is None
+    path.write_text(json.dumps({"id": draft.id, "kind": "bug", "extra": 1}))
+    assert feedback.load(tmp_path, draft.id) is None
+    assert feedback.listing(tmp_path) == []
+
+
+def test_cli_binary_body_eoferror_and_json_send(tmp_path, capsys, monkeypatch):
+    bad = tmp_path / "bad.bin"
+    bad.write_bytes(b"\xff\xfe\x00\x01")
+    assert main(["feedback", "draft", "--root", str(tmp_path), "--kind", "bug", "--title", "x",
+                 "--body-file", str(bad)]) == 2
+    assert "not a text file" in capsys.readouterr().err
+
+    feedback.make(tmp_path, kind="bug", title="Box fails", body=BODY, scrubber=SCRUBBER)
+    monkeypatch.setattr("webbrowser.open", lambda url: True)
+    monkeypatch.setattr(feedback, "at_terminal", lambda: True)
+
+    def raise_eof(prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", raise_eof)
+    assert main(["feedback", "send", "1", "--root", str(tmp_path)]) == 1
+    assert "not opened" in capsys.readouterr().out
+
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    assert main(["feedback", "send", "1", "--root", str(tmp_path), "--json"]) == 0
+    captured = capsys.readouterr()
+    parsed = json.loads(captured.out)
+    assert parsed["id"] == 1 and parsed["browser"] is True
+    assert "Open this on GitHub" in captured.err

@@ -133,6 +133,8 @@ from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.help.pages import help_index_text, load_project_kits, topic_resources, topic_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
+from aicad.library.entry import LibraryError
+from aicad.library.installs import check_mcp_manage
 from aicad.replies import (animation_file, animation_text, build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
                            compare_files, drawing_text, error_text, export_text, inspect_text, legend_text, measure_text,
                            not_exploded_text, parse_section, part_path, query_text, render_file, section_error,
@@ -282,6 +284,7 @@ class CompareOption(TypedDict):
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+OPEN_WORLD_WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
 
 
 class _Request:
@@ -447,11 +450,12 @@ class AicadTools:
         return {**params, **{k: v for k, v in extra.items() if v is not None}}
 
     @staticmethod
-    def _out_dir(out: str | None, root: str | None, project: Path | None) -> Path:
-        if out:
-            base = Path(root) if root is not None else Path.cwd()
-            return (base / out).resolve()
-        return (project or Path.cwd()) / "out"
+    def _out_dir(out: str | None, root: str | None, project: Path | None, *, confine: Path | None = None) -> Path:
+        base = Path(root) if root is not None else Path.cwd()
+        target = (base / out).resolve() if out else ((project or Path.cwd()) / "out").resolve()
+        if confine is not None and not target.is_relative_to(confine.resolve()):
+            raise WorkerError(f"out path {out!r} is outside {confine.resolve()}")
+        return target
 
     async def _building(self, action: str, file: str, root: str | None, params: dict, text, *, images=None,
                         out_arg: str | None = None):
@@ -623,12 +627,19 @@ class AicadTools:
         `{"selector", "faces", "note"?, "path"?}`."""
         params = self._params(file, overrides, root, debug, selector=selector, render=render, view=view, size=size,
                               checks=checks)
+        if out:
+            bound = project_root(root, file) or (Path(root) if root is not None else Path(file).parent)
+            try:
+                self._out_dir(out, root, bound, confine=bound)
+            except WorkerError as err:
+                return self._refused(str(err))
 
         def images(output, tree, project):
             if "png" not in output:
                 return [], None
             png = output.pop("png")
-            path = self._out_dir(out, root, project) / f"{part_path(tree, None)}-query-{view}.png"
+            bound = project or (Path(root) if root is not None else Path(file).parent)
+            path = self._out_dir(out, root, bound, confine=bound) / f"{part_path(tree, None)}-query-{view}.png"
             failed = write_png(png, path)
             output["path"] = str(path)
             return [png], failed
@@ -893,13 +904,6 @@ class AicadTools:
                       show: Annotated[str | None, Field(
                           description="one parts catalog entry by name or id: its params, file and use line")] = None,
                       sources: Annotated[bool, Field(description="the parts catalog's sources and counts")] = False,
-                      manage: Annotated[dict | None, Field(
-                          description="a change to the project's remote catalogs: {\"op\": \"add_source\", "
-                                      "\"name\", \"url\", \"token_env\"?, \"publish_token_env\"?}, {\"op\": "
-                                      "\"refresh\", \"name\"?}, {\"op\": \"install\", \"spec\": "
-                                      "\"acme/brackets@1.2.0\"}, {\"op\": \"install_locked\"}, {\"op\": \"update\", "
-                                      "\"spec\"?}, {\"op\": \"uninstall\", \"spec\"}, {\"op\": \"publish\", "
-                                      "\"dir\", \"to\"}, {\"op\": \"remove_source\", \"name\"}")] = None,
                       ) -> CallToolResult:
         """Hardware dimensions and hole sizes: bolts (with clearance holes per fit), nuts, heat-set inserts,
         bearings (with housing fits). Use it before sizing a hole or pocket. Then the parts catalog (aicad help
@@ -909,10 +913,23 @@ class AicadTools:
         (aicad card vesa)`). A miss names the nearest kinds and names, or a part aicad has none of yet and how to
         write your own. Structured: `{"query", "items": [...], "fits", "cards": [{"name", "title"}], "parts":
         [entry]}`, dimensions as `{"value", "unit"}`; a miss adds `"nearest": {"kinds", "names"}` and `"not_yet"`;
-        no query, `"kinds": [{"kind", "count", "try", "names"}]`; `show`, `{"entry"}`; `sources`, `{"sources"}`;
-        `manage`, `{"manage": {"op", "done"}}`. A remote part is used pinned: library.get(id, version=...)."""
+        no query, `"kinds": [{"kind", "count", "try", "names"}]`; `show`, `{"entry"}`; `sources`, `{"sources"}`.
+        A remote part is used pinned: library.get(id, version=...)."""
         return await self._plain("catalog", {"query": query, "root": root, "origin": origin, "show": show,
-                                             "sources": sources, "manage": manage}, catalog_text)
+                                             "sources": sources}, catalog_text)
+
+    async def catalog_manage(self, manage: Annotated[dict, Field(
+            description="change the project's remote catalogs: add_source, remove_source, refresh, install, "
+                        "install_locked, update, uninstall, publish")], root: Root = None) -> CallToolResult:
+        """Change a project's remote parts catalogs (`catalog.toml`, `catalog.lock`, `.aicad/catalog/`).
+        Separate from read-only `catalog` because it writes local files and contacts configured remote indexes.
+        Over MCP, token env var names must match `AICAD_CATALOG_*` or `*_CATALOG_[PUBLISH_]TOKEN`, and local
+        `publish` paths must stay inside the project root."""
+        try:
+            safe = check_mcp_manage(Path(root or os.getcwd()), manage)
+        except LibraryError as err:
+            return self._refused(str(err))
+        return await self._plain("catalog", {"query": None, "root": root, "manage": safe}, catalog_text)
 
     async def find(self, words: Annotated[str | list[str], Field(
             description="the words to look for, e.g. \"nut trap\" or [\"nut\", \"trap\"] (any case, part of a "
@@ -1283,8 +1300,8 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     return False
 
 
-TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "drawing", "catalog", "compare",
-         "find", "run", "jobs", "feedback")
+TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "drawing", "catalog", "catalog_manage",
+         "compare", "find", "run", "jobs", "feedback")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
@@ -1325,8 +1342,11 @@ SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad ski
 SKILL_EXAMPLE_TEMPLATE = "aicad://skills/{name}/example"  # `aicad skill NAME --example`
 CARDS_URI = "aicad://cards"  # `aicad card`: the index (M2e)
 CARD_TEMPLATE = "aicad://cards/{name}"  # `aicad card NAME`
-WRITING_TOOLS = frozenset({"render", "export", "drawing", "compare", "run", "jobs", "feedback"})  # run: an export task writes,
-# and async_ starts a job; jobs: cancel stops one; feedback: a draft is saved in the project (never sent)
+TOOL_ANNOTATIONS = {
+    "build": READ_ONLY, "test": READ_ONLY, "inspect": READ_ONLY, "measure": READ_ONLY, "query": READ_ONLY,
+    "catalog": READ_ONLY, "find": READ_ONLY, "render": WRITES, "export": WRITES, "drawing": WRITES,
+    "compare": WRITES, "run": WRITES, "jobs": WRITES, "feedback": WRITES, "catalog_manage": OPEN_WORLD_WRITES,
+}
 
 
 class SkillResourceError(SkillError, ResourceError):
@@ -1410,8 +1430,7 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     on = feedback.enabled()  # $AICAD_FEEDBACK=off: no feedback tool, and the instructions don't mention it
     server = MCPServer("aicad", instructions=INSTRUCTIONS + (feedback.MCP_INSTRUCTION if on else ""), log_level="WARNING")
     for name in (n for n in TOOLS if on or n != "feedback"):
-        server.add_tool(getattr(tools, name), name=name,
-                        annotations=WRITES if name in WRITING_TOOLS else READ_ONLY)
+        server.add_tool(getattr(tools, name), name=name, annotations=TOOL_ANNOTATIONS[name])
     if os.environ.get("AICAD_MCP_DEBUG"):
         server.add_tool(tools.debug_info, name="aicad_debug", annotations=READ_ONLY)
     for name, description in topic_resources():  # every topic, the core's and each kit's (`aicad.help.pages`)

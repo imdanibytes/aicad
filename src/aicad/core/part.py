@@ -3,6 +3,7 @@ annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
 import dataclasses
 import functools
+import re
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -33,6 +34,17 @@ from .part_class import (
 
 if TYPE_CHECKING:
     pass
+
+
+_LISTED_NAME = re.compile(r"^([^\[\]]+)\[\d+\](?:_([^\[\]]+))?$")
+
+
+def _valid_attr_name(name: str) -> bool:
+    """True for a Python identifier or a listed-node name (`items[0]`, `items[0]_role`)."""
+    if name.isidentifier():
+        return True
+    m = _LISTED_NAME.fullmatch(name)
+    return m is not None and m.group(1).isidentifier() and (m.group(2) is None or ("_" + m.group(2)).isidentifier())
 
 
 class ParamError(ModelError):
@@ -793,6 +805,11 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
                 return
             if overrides is not None:
                 overrides.overwritten(self, name, value, caller_source())
+        if not name.startswith("_") and not _valid_attr_name(name):
+            raise ModelError(
+                f"'{name}' is not a valid Python identifier; part and feature names must be valid identifiers",
+                path=self.path, code="bad-name", source=caller_source(),
+            )
         if not name.startswith("_") and isinstance(value, (list, tuple)) and _listed_nodes(value):
             self._assign_list(name, value)
             return

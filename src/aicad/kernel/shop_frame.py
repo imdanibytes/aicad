@@ -133,7 +133,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
     (`Process.own_axes`: a moulded part), in its own axes; each printed part's (an `"stl"` file: fdm, sls) `.stl` and
     `.3mf` (`_stl`, `_3mf`, print pose as `--each`). The short path is the path below the root
     (`y.bed`). Tree order."""
-    from aicad.kernel.export import _3mf, _stl, _step, _with_bodies, _write, print_pose
+    from aicad.kernel.export import _3mf, _stl, _step, _with_bodies, _write, print_pose, safe_path
     from aicad.process import part_file_of, print_direction_of, process_of, processes
 
     out = Path(out)
@@ -154,7 +154,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
             name = f"{ident} {getattr(node.part, 'designation', None) or short}"
             data = _step([(SimpleNamespace(part=SimpleNamespace(path=name)), SimpleNamespace(shape=moved))],
                          stem)
-            file = out / f"{stem}.step"
+            file = safe_path(out, f"{stem}.step")
             _write(file, data)
             written.append((ident, path, file))
         elif ext == "stl":
@@ -162,7 +162,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
             bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=posed))]
             for ext, writer in (("stl", _stl), ("3mf", _3mf)):
                 data, _ = writer(bodies, profile)
-                file = out / f"{stem}.{ext}"
+                file = safe_path(out, f"{stem}.{ext}")
                 _write(file, data)
                 written.append((ident, path, file))
     return written

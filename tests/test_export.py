@@ -446,3 +446,76 @@ def test_a_lead_with_a_published_tolerance_reaches_with_it_off(written):
     [reaches] = [c for c in result.checks if c.name == "cables_ok(lead): reaches"]
     assert reaches.passed and "of LEAD_17HS19's 1000mm less its 15mm tolerance (StepperOnline" in reaches.message, \
         reaches.message
+
+
+def test_part_rejects_non_identifier_public_names():
+    from aicad.core.graph import ModelError
+    from aicad.core.part import Part
+
+    class Box(Part):
+        def build(self):
+            pass
+
+    part = Box()
+    setattr(part, "items[0]", 1)
+    for bad in ("../escape", "../escape[0]"):
+        with pytest.raises(ModelError) as exc:
+            setattr(part, bad, 1)
+        assert exc.value.code == "bad-name"
+
+
+def test_safe_path_confines_segments_and_symlinks(tmp_path):
+    from aicad.kernel.export import ExportFailed, safe_path
+
+    base = tmp_path / "out"
+    base.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    assert safe_path(base, "box.step") == base.resolve() / "box.step"
+    assert safe_path(base, "print", "kit.posts[0].stl") == base.resolve() / "print" / "kit.posts[0].stl"
+    for bad in (("",), ("..",), (".",), ("a/b.step",), (r"a\b.step",), ("a\x00.step",)):
+        with pytest.raises(ExportFailed):
+            safe_path(base, *bad)
+    (base / "link").symlink_to(outside)
+    with pytest.raises(ExportFailed):
+        safe_path(base, "link", "escape.step")
+
+
+def test_export_rejects_traversal_path_and_fab_handles_unwritable_dir(tmp_path):
+    from types import SimpleNamespace
+
+    from aicad import Box, Part, build, mm
+    from aicad.kernel.export import export
+    from aicad.kernel.fab_export import export_fab
+
+    class TinyBox(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+    result = build(TinyBox(), level="heavy")
+    fake_part = SimpleNamespace(path="../escape", kind="part")
+    fake_node = SimpleNamespace(
+        part=fake_part,
+        children={},
+        bodies=lambda: result.built.bodies(),
+    )
+    fake_result = SimpleNamespace(
+        built=fake_node,
+        diagnostics=[],
+        checks=[],
+        root=tmp_path,
+        profile=result.profile,
+        checked=True,
+    )
+    out = export(fake_result, "step", out_dir=tmp_path / "out")
+    assert out["error"]["code"] == "export-failed"
+    assert not (tmp_path / "escape.step").exists()
+
+    blocker = tmp_path / "file"
+    blocker.write_text("not a dir")
+    fab_out = export(result, "fab", out_dir=blocker / "sub")
+    assert fab_out["error"]["code"] == "export-failed"
+    assert export_fab.__name__ == "export_fab"

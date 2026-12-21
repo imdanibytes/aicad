@@ -228,12 +228,28 @@ def _write_format(name: str, bodies, profile: Profile, path_name: str) -> tuple[
         raise ExportFailed(f"{path_name}: the kernel failed to write {name} ({err})") from None
 
 
+def safe_path(base: Path, *parts: str) -> Path:
+    """Join `parts` under `base` as single path segments, refusing separators, null bytes or escapes."""
+    if not parts:
+        raise ExportFailed("empty export path")
+    root = base.resolve()
+    target = root
+    for seg in parts:
+        if not seg or "/" in seg or "\\" in seg or "\x00" in seg or seg in (".", ".."):
+            raise ExportFailed(f"unsafe export path segment {seg!r}: path must stay inside {root}")
+        target = target / seg
+    resolved = target.resolve()
+    if not resolved.is_relative_to(root):
+        raise ExportFailed(f"export path {resolved} escapes output directory {root}")
+    return target
+
+
 def _export(result, fmt, part, out_dir, profile) -> dict:
     name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
     bodies = node.bodies()
     if not bodies:
         raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
-    path = out_dir / f"{node.part.path}.{name}"
+    path = safe_path(out_dir, f"{node.part.path}.{name}")
     structure = {}
     if name == "step" and _structured(node):
         from aicad.kernel.xcaf import plain_step
@@ -394,7 +410,7 @@ def _machined(path: str, count: int, built, kind: str, profile, out_dir: Path) -
     machinist sets the work's zero), at `<out_dir>/machine/<path>.step`."""
     bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=built.local_body.shape))]
     data, _ = _write_format("step", bodies, profile, path)
-    target = out_dir / MACHINE_DIR / f"{path}.step"
+    target = safe_path(out_dir, MACHINE_DIR, f"{path}.step")
     _write(target, data)
     return {"path": str(target), "bytes": len(data), "format": "step", "part": path, "count": count,
             "process": kind}
@@ -421,7 +437,7 @@ def _export_each(result, fmt, part, out_dir, profile) -> dict:
         # the writers read `node.part.path` and `body.shape`: this piece, named by its path, as posed
         bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=posed))]
         data, triangles = _write_format(name, bodies, profile, path)
-        target = out_dir / PRINT_DIR / f"{path}.{name}"
+        target = safe_path(out_dir, PRINT_DIR, f"{path}.{name}")
         _write(target, data)
         entry = {"path": str(target), "bytes": len(data), "format": name, "part": path, "count": count}
         if triangles is not None:

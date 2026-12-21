@@ -39,7 +39,7 @@ from aicad.fab.gaps import FabGap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
 from aicad.cables.kernel.harness import _power, wiring_text
 from aicad.electrics.wiring_tables import FILE as WIRING_FILE
-from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root
+from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root, safe_path
 from aicad.electrics.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 from aicad.core.graph import walk as _walk
 from aicad.core.part import _stage
@@ -638,8 +638,11 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
     made = [r for r in bom.rows if r.kind == "made"]
     reps = {bom.members[r.id][0]: r.id for r in made}  # one file and one hole table per row, from its first instance
     final = out_root(result, out_dir) / FAB_DIR
-    final.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix=".fab-", dir=final.parent))
+    try:
+        final.parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(prefix=".fab-", dir=final.parent))
+    except OSError as err:
+        raise ExportFailed(f"cannot create output directory {final}: {err.strerror or err}") from None
     try:
         step("part files")
         write_parts(root, reps, tmp / "parts", profile)
@@ -649,7 +652,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                                f"aicad bug, report it")
         names = {path: f"{row.id} {row.designation}" for path, row in bom.row_of.items()}
         step("assembly STEP")
-        write_xcaf(root, names, tmp / f"{root_path}.step", profile)
+        write_xcaf(root, names, safe_path(tmp, f"{root_path}.step"), profile)
 
         screw_ids = _joined_screw_ids(bom, made, screw_hole_ids(bom.screws, bom.clips, bom.fastener_ids))
         step("hole tables")
@@ -660,7 +663,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             if rows is None:  # a printed part has no hole table
                 continue
             stem = Path(r.file).stem
-            _write(tmp / "holes" / f"{stem}.csv", holes_csv(rows).encode())
+            _write(safe_path(tmp, "holes", f"{stem}.csv"), holes_csv(rows).encode())
             alike = bom.members[r.id]
             covers = f" (one table for {len(alike)} alike parts: {', '.join(p[len(root_path) + 1:] for p in alike)})" \
                 if len(alike) > 1 else ""
@@ -770,15 +773,21 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                                           assembly_files, process_rows, [p.row for p in packs],
                                           bool(wiring)).encode())
         aside = None
-        if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
-            aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")
-            os.replace(final, aside)
         try:
-            os.replace(tmp, final)
-        except BaseException:
-            if aside is not None:
-                os.replace(aside, final)
-            raise
+            if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
+                aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")
+                os.replace(final, aside)
+            try:
+                os.replace(tmp, final)
+            except BaseException:
+                if aside is not None:
+                    try:
+                        os.replace(aside, final)
+                    except OSError:
+                        pass
+                raise
+        except OSError as err:
+            raise ExportFailed(f"cannot write {final}: {err.strerror or err}") from None
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
     except BaseException:

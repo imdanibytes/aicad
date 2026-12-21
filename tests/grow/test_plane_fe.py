@@ -231,3 +231,50 @@ def test_the_same_region_gives_the_same_solution():
     a, b = (fe.solve(body, brief, STEEL, h=1.0) for _ in range(2))
     assert np.array_equal(a.mesh.nodes, b.mesh.nodes) and np.array_equal(a.mesh.elements, b.mesh.elements)
     assert np.array_equal(a.cases[0].displacement, b.cases[0].displacement)
+
+
+def test_the_mesh_is_invariant_to_ring_start_ulps_and_last_bits():
+    """#64: vertical-walled stepped outlines (with a 90deg step shorter than `CLUSTER * h`, as the engine's middle
+    main caps have) and cornerless pocket loops must give the same mesh regardless of GEOS's ring starting vertex,
+    +/-1 ULP shifts in `h`, or 1e-12mm vertex noise."""
+    step = 0.349  # < CLUSTER * h (= 0.25 * 1.45 = 0.3625)
+    # finely sampled vertical walls matching a polygonized CAD section
+    ext = [(-48.0, -50.0), (-28.5, -50.0), (-28.5, -50.0 + step), (28.5, -50.0 + step), (28.5, -50.0),
+           (48.0, -50.0), (48.0, -25.0), (48.0, 0.0), (-48.0, 0.0), (-48.0, -25.0)]
+    region = Polygon(ext)
+    pocket = Point(0.0, -25.0).buffer(8.0, quad_segs=32)
+    h = 1.45
+    keeps = (rect(28.5, -50.0, 48.0, 0.0), rect(-48.0, -50.0, -28.5, 0.0))
+    brief = Brief2D(space=(rect(-48.0, -50.0, 48.0, 0.0),), keep=keeps, avoid=(),
+                    cases=((((0.0, -10.0), (0.0, -1000.0)),),),
+                    supports=(((38.0, -50.0), "uv"), ((-38.0, -50.0), "v")), thickness=20.0, margin=3.0)
+
+    base = fe.mesh(region, h, keeps=[Polygon(k) for k in keeps], lines=[pocket])
+    base_sol = fe.solve(region, brief, STEEL, h=h, web=(pocket, 8.0))
+
+    # Rolling starting vertices of both outer region and pocket loop gives bit-for-bit identical meshes
+    ext_rolled = Polygon(ext[5:] + ext[:5])
+    p_coords = list(pocket.exterior.coords)[:-1]
+    pocket_rolled = Polygon(p_coords[20:] + p_coords[:20])
+    rolled = fe.mesh(ext_rolled, h, keeps=[Polygon(k) for k in keeps], lines=[pocket_rolled])
+    assert np.array_equal(base.nodes, rolled.nodes)
+    assert np.array_equal(base.elements, rolled.elements)
+
+    # +/- 1 ULP in h keeps the same topology and nodes within 1e-12
+    for direction in (-math.inf, math.inf):
+        m_ulp = fe.mesh(region, math.nextafter(h, direction), keeps=[Polygon(k) for k in keeps], lines=[pocket])
+        assert m_ulp.elements.shape == base.elements.shape
+        assert np.array_equal(m_ulp.elements, base.elements)
+        assert np.hypot(*(m_ulp.nodes - base.nodes).T).max() <= 1e-12
+
+    # 1e-12mm vertex noise keeps identical elements and solution peak within 1e-9 relative
+    base_peak = base_sol.peak()
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        pts = np.asarray(region.exterior.coords)
+        moved = pts + rng.uniform(-1e-12, 1e-12, pts.shape)
+        moved[-1] = moved[0]
+        s_jit = fe.solve(Polygon(moved), brief, STEEL, h=h, web=(pocket, 8.0))
+        assert np.array_equal(s_jit.mesh.elements, base_sol.mesh.elements)
+        assert s_jit.peak() == pytest.approx(base_peak, rel=1e-9)
+

@@ -185,3 +185,58 @@ def test_the_evened_main_cap_draws_the_same_under_another_machines_last_bits(mai
     moved = form.draw(lay, brief, GREY, "soft")
     a, b = form.region_polygon(exact, 0.02), form.region_polygon(moved, 0.02)
     assert a.hausdorff_distance(b) <= 1e-8, a.hausdorff_distance(b)
+
+
+def test_ring_collapses_tied_crumb_clusters_symmetrically():
+    """#64: equal-bend crumb clusters (mirror seams from `_symmetric`, `_HAIR` steps, or corners with crumbs beside
+    them) must collapse continuously by bend weight rather than breaking ties on float noise."""
+    poly = np.array([
+        [10.0, 0.0],
+        [10.0, -38.0],
+        [0.044679560494, -38.607977363896],
+        [0.000004779100, -38.608642795275],
+        [0.000000000000, -38.608642724091],
+        [-0.000004779100, -38.608642795275],
+        [-0.044679560494, -38.607977363896],
+        [-10.0, -38.0],
+        [-10.0, 0.0],
+        [10.0, 0.0],
+    ])
+    r = form._ring(poly)
+    mid = r[np.argmin(r[:, 1])]
+    assert abs(mid[0]) < 1e-12
+
+    mirrored = poly.copy()
+    mirrored[:, 0] = -mirrored[:, 0]
+    mirrored = np.vstack([mirrored[:-1][::-1], mirrored[:-1][-1:]])
+    rm = form._ring(mirrored)
+    assert np.linalg.norm(mid - rm[np.argmin(rm[:, 1])]) < 1e-12
+
+    rolled = np.roll(poly[:-1], -4, axis=0)
+    rolled = np.vstack([rolled, rolled[:1]])
+    rr = form._ring(rolled)
+    assert np.linalg.norm(mid - rr[np.argmin(rr[:, 1])]) < 1e-12
+
+    z0 = np.array([[0.0, 0.0], [5.0, 0.0], [5.0, 1e-5], [10.0, 1e-5], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]])
+    z1 = z0.copy()
+    z1[1, 1] += 1e-12
+    z1[2, 1] -= 1e-12
+    rz0, rz1 = form._ring(z0), form._ring(z1)
+    assert np.max(np.abs(rz0 - rz1)) < 1e-10
+
+    for c in (
+        np.array([[0.0, 0.0], [10.0, 0.0], [10.0, 1e-5], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]]),
+        np.array([[0.0, 0.0], [9.99999, 0.0], [10.0, 0.0], [10.0, 1e-5], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]]),
+    ):
+        rc = form._ring(c)
+        assert [tuple(pt) for pt in rc] == [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+
+    pad = np.array([
+        [205.0, -58.0], [205.0, -70.0], [180.52564427499442, -70.0],
+        [180.52564430496372, -70.00000969074442], [180.500804513692, -70.00016332982776],
+        [175.0, -75.0], [175.0, -58.0], [205.0, -58.0],
+    ])
+    rp = form._ring(pad)
+    pad_pt = [pt for pt in rp if 180.51 < pt[0] < 180.54][0]
+    assert pad_pt[1] == -70.0
+

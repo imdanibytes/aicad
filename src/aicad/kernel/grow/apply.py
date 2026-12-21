@@ -27,7 +27,6 @@ import math
 from pathlib import Path
 
 import numpy as np
-import shapely
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
@@ -59,6 +58,7 @@ from aicad.grow import check_plane
 from aicad.grow import flange as grow_flange
 from aicad.grow import form as grow_form
 from aicad.grow import layout as grow_layout
+from aicad.grow import plane_fe as grow_plane_fe
 from aicad.grow.draft_outline import (
     keeps_of_segments,
     run_on_keeps,
@@ -685,7 +685,7 @@ def _pocketed(feature: Grow, g: Grown, body: TaggedShape, head: str) -> TaggedSh
     back = Frame(g.plane.point(0.0, 0.0, t), g.plane.u, tuple(-x for x in g.plane.v), tuple(-x for x in g.plane.n))
     tools = []
     for pocket, frame, flip in ((near, g.plane, False), (far, back, True)):
-        for piece in (p for p in shapely.get_parts(pocket) if not p.is_empty):
+        for piece in grow_plane_fe._sorted_polys(pocket):
             if flip:
                 piece = Polygon([(u, -v) for u, v in piece.exterior.coords],
                                 [[(u, -v) for u, v in r.coords] for r in piece.interiors])
@@ -711,7 +711,7 @@ def _pocket_region(piece: Polygon) -> Region:
     piece = orient(piece, 1.0)
 
     def loop(ring):
-        pts = grow_form._resample(np.asarray(ring.coords)[:-1], POCKET_STEP, True)
+        pts = grow_form._resample(grow_plane_fe.canonical_ring(grow_plane_fe._ring_xy(ring)), POCKET_STEP, True)
         return GrownLoop((("spline", tuple(map(tuple, pts)), True),))
 
     return Region((loop(piece.exterior),), tuple(loop(r) for r in piece.interiors))

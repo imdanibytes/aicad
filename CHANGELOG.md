@@ -18,6 +18,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- A grown body (`Grow`) comes out the same on every machine: its evened outline's booleans left pairs of vertices 1e-5mm apart whose edge only float noise pointed, so another machine's BLAS moved the drawn outline by a micron and the engine's main bearing cap read a web buckling margin 8e-5 apart on GitHub's runners (#64). The main caps' margins move by 0.01 (3.13 to 3.12, still over 3).
 - `tip_ok` and `stiffness_ok` name the same worst pose on every machine: poses within 1e-5 of the largest motion are tied and the first is named. Two poses a few parts per million apart could round apart on one platform and together on another, and the report then named a mirror pose.
 - `wood.checks(self)` on an assembly with no glued wood joint (a hinged box) declares no checks instead of failing.
 - `[project] kits = ["wood"]`, a built-in kit named there, is passed over instead of `ModuleNotFoundError`; an unknown name says the list is for the project's own kits.

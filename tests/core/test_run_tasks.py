@@ -379,3 +379,62 @@ def test_a_forked_step_s_record_file_lives_in_the_project_and_a_dead_run_s_is_cl
     proc = _script(project, "build", "--json")
     assert proc.returncode == 0, proc.stderr
     assert list(folder.glob("*")) == []  # the dead run's cleared, the step's own removed
+
+
+def test_records_dir_outside_project_uses_private_tempdir(tmp_path):
+    from aicad.cli.run_command import _record_dir, clear_stale, records_dir
+
+    assert records_dir(tmp_path) is None
+    with _record_dir(tmp_path) as folder:
+        assert folder.is_dir()
+        if os.name == "posix":
+            assert (folder.stat().st_mode & 0o777) == 0o700
+    assert not folder.exists()
+
+    target = tmp_path / "outside.json"
+    target.write_text("{}")
+    link_dir = tmp_path / "linked-run"
+    link_dir.symlink_to(tmp_path)
+    clear_stale(link_dir)
+    assert target.exists()
+
+
+def test_clear_stale_ignores_symlinks_and_unrelated_files(tmp_path):
+    from aicad.cli.run_command import clear_stale
+
+    folder = tmp_path / "run"
+    folder.mkdir()
+    outside = tmp_path / "victim.json"
+    outside.write_text("{}")
+    symlink = folder / "999999999-abc.json"
+    symlink.symlink_to(outside)
+    unrelated = folder / "notes.json"
+    unrelated.write_text("{}")
+    non_hex = folder / "999999999-not_hex!.json"
+    non_hex.write_text("{}")
+    dead = folder / "999999999-deadbeef.json"
+    dead.write_text("{}")
+
+    clear_stale(folder)
+    assert symlink.is_symlink() and outside.exists()
+    assert unrelated.exists() and non_hex.exists()
+    assert not dead.exists()
+
+
+def test_supervised_step_handles_corrupt_report_json(project, monkeypatch):
+    import argparse
+
+    import aicad.cli.run_command
+    from aicad.cli.run_command import _supervised_step
+    from aicad.tasks import plan, read_tasks
+
+    def crash_with_garbage(child, **kwargs):
+        print("not json at all")
+        return 1
+
+    args = argparse.Namespace(json=True, debug=False, checks=False, brief=False, no_skills=True)
+    task = plan(read_tasks(project), "walls")[-1]
+    monkeypatch.setattr(aicad.cli.run_command, "supervised", crash_with_garbage)
+    code, record = _supervised_step(args, task, "parts/kit.py", project, 60.0, lambda *a, **kw: (0, {}))
+    assert code == 1 and record["build"] is None and "error" not in record
+    assert list((project / ".aicad" / "run").glob("*.json")) == []

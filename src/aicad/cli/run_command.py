@@ -32,6 +32,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import secrets
 import sys
 import tempfile
 from pathlib import Path
@@ -183,26 +185,25 @@ def run_tasks(args, build) -> int:
         return 0
     records, code, not_run, failed = [], 0, [], None
     forked = getattr(args, "supervise", False)
-    if forked:
-        clear_stale(records_dir(root))  # a run killed by a signal leaves its step's record file behind
     job = Recorder(args.job) if args.job else None
     if job:
         job.begin(len(steps))
-    for i, (task, step_on, limit) in enumerate(zip(steps, targets, limits)):
-        if job:
-            job.step(i)
-        if not args.json:
-            print(header(task, step_on), flush=True)
-        if forked:
-            code, record = _supervised_step(args, task, step_on, root, limit, build)
-        else:
-            code, record = _run_step(args, task, step_on, root, build)
-        records.append(record)
-        if job:
-            job.steps(records)
-        if code not in (0, PARTIAL_EXIT):
-            not_run, failed = [t.name for t in steps[i + 1:]], task.name
-            break
+    with _record_dir(root) if forked else contextlib.nullcontext(None) as run_dir:
+        for i, (task, step_on, limit) in enumerate(zip(steps, targets, limits)):
+            if job:
+                job.step(i)
+            if not args.json:
+                print(header(task, step_on), flush=True)
+            if forked:
+                code, record = _supervised_step(args, task, step_on, root, limit, build, folder=run_dir)
+            else:
+                code, record = _run_step(args, task, step_on, root, build)
+            records.append(record)
+            if job:
+                job.steps(records)
+            if code not in (0, PARTIAL_EXIT):
+                not_run, failed = [t.name for t in steps[i + 1:]], task.name
+                break
     if args.json:
         print_json({"task": args.task, "target": target, "steps": records, "not_run": not_run,
                      "ok": code == 0 and not not_run})
@@ -324,24 +325,46 @@ def _refused(task, target: str, step) -> dict:
     return _record(task, target, error={"code": REFUSED, "message": message})
 
 
-def records_dir(root: Path) -> Path:
-    """Where a forked step's child hands its record back: `<root>/.aicad/run/` in a project (the build cache's
-    folder), else `aicad-run/` in the system temp folder. Each file is `<run's pid>-<random>.json`."""
+_RECORD_FILE = re.compile(r"^\d+-[0-9a-f]+\.json$")
+
+
+def records_dir(root: Path) -> Path | None:
+    """Where a forked step's child hands its record back inside a project: `<root>/.aicad/run/` (the build cache's
+    folder), else None (a private temporary directory is created per run). Each file is `<run's pid>-<hex>.json`."""
     if (root / PROJECT_FILE).is_file():
         return root / ".aicad" / "run"
-    return Path(tempfile.gettempdir()) / "aicad-run"
+    return None
 
 
-def clear_stale(folder: Path) -> None:
-    """Remove the records left in `folder` by a run that died (by a signal, before its `finally`): each file whose
-    run's process is gone. Never raises."""
+@contextlib.contextmanager
+def _record_dir(root: Path):
+    """Yield `<root>/.aicad/run/` (cleared of dead runs) inside a project unless it is a symlink; otherwise yield a
+    private `0700` temporary directory removed on exit."""
+    folder = records_dir(root)
+    if folder is not None:
+        clear_stale(folder)
+        if not folder.is_symlink():
+            folder.mkdir(parents=True, exist_ok=True)
+            yield folder
+            return
+    with tempfile.TemporaryDirectory(prefix="aicad-run-") as tmp:
+        yield Path(tmp)
+
+
+def clear_stale(folder: Path | None) -> None:
+    """Remove the records left in `folder` by a run that died (by a signal, before its `finally`): each non-symlink
+    `<pid>-<hex>.json` file whose run's process is gone. Never raises."""
+    if folder is None or folder.is_symlink() or not folder.is_dir():
+        return
     try:
-        files = list(folder.glob("*.json"))
+        entries = list(folder.iterdir())
     except OSError:
         return
-    for file in files:
-        pid = file.name.partition("-")[0]
-        if pid.isdigit() and _alive(int(pid)):
+    for file in entries:
+        if file.is_symlink() or not _RECORD_FILE.fullmatch(file.name) or not file.is_file():
+            continue
+        pid = int(file.name.partition("-")[0])
+        if _alive(pid):
             continue
         with contextlib.suppress(OSError):
             file.unlink()
@@ -361,36 +384,60 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def _supervised_step(args, task, target: str, root: Path, limit: float | None, build) -> tuple[int, dict]:
+def _supervised_step(args, task, target: str, root: Path, limit: float | None, build,
+                     *, folder: Path | None = None) -> tuple[int, dict]:
     """`_run_step` in a child of its own under `limit` (`supervise.supervised`; None: no limit, still forked, so the
     kernel never loads in this process and every later step forks too). The child hands its record back through a
-    file in `records_dir(root)`; a step the parent stopped (`kernel-timeout`) or saw crash is a record made from the
-    parent's report, its text form printed as `aicad build`'s (with `--json`, read back from its JSON)."""
-    folder = records_dir(root)
-    folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=folder, prefix=f"{os.getpid()}-", suffix=".json", delete=False) as handle:
-        path = Path(handle.name)
+    file in `folder` (or `_record_dir(root)`); a step the parent stopped (`kernel-timeout`) or saw crash is a record
+    made from the parent's report, its text form printed as `aicad build`'s (with `--json`, read back from its JSON)."""
+    with _record_dir(root) if folder is None else contextlib.nullcontext(folder) as run_dir:
+        path = run_dir / f"{os.getpid()}-{secrets.token_hex(6)}.json"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | (os.O_NOFOLLOW if hasattr(os, "O_NOFOLLOW") else 0)
+        fd = os.open(path, flags, 0o600)
+        os.close(fd)
 
-    def child() -> int:
-        code, record = _run_step(args, task, target, root, build)
-        path.write_text(json.dumps(record), encoding="utf-8")
-        return code
+        def child() -> int:
+            code, record = _run_step(args, task, target, root, build)
+            with tempfile.NamedTemporaryFile(dir=run_dir, prefix=f".{os.getpid()}-", suffix=".tmp",
+                                             delete=False, mode="w", encoding="utf-8") as tmp:
+                tmp_name = tmp.name
+                try:
+                    tmp.write(json.dumps(record))
+                except BaseException:
+                    Path(tmp_name).unlink(missing_ok=True)
+                    raise
+            try:
+                os.replace(tmp_name, path)
+            except BaseException:
+                Path(tmp_name).unlink(missing_ok=True)
+                raise
+            return code
 
-    report = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(report) if args.json else contextlib.nullcontext():
-            code = supervised(child, timeout=MAX_TIMEOUT if limit is None else limit, command="run", target=target,
-                              root=str(root), json_out=args.json, debug=args.debug)
-        written = path.read_text(encoding="utf-8")
-    finally:
-        path.unlink(missing_ok=True)
+        report = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(report) if args.json else contextlib.nullcontext():
+                code = supervised(child, timeout=MAX_TIMEOUT if limit is None else limit, command="run", target=target,
+                                  root=str(root), json_out=args.json, debug=args.debug)
+            try:
+                written = path.read_text(encoding="utf-8")
+            except OSError:
+                written = ""
+        finally:
+            path.unlink(missing_ok=True)
     if written:
-        return code, json.loads(written)
+        try:
+            return code, json.loads(written)
+        except ValueError:
+            pass
     record = _record(task, target)
     lines = report.getvalue().strip().splitlines()
     if lines:  # --json: the parent's report, `{"schema", "error", "build"}`
-        reply = json.loads(lines[-1])
-        record["build"], record["error"] = reply.get("build"), reply.get("error")
+        try:
+            reply = json.loads(lines[-1])
+        except ValueError:
+            reply = None
+        if isinstance(reply, dict):
+            record["build"], record["error"] = reply.get("build"), reply.get("error")
     return code, record
 
 

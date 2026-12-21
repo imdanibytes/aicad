@@ -64,11 +64,21 @@ def merged(remote_text: str | None, local: dict[str, dict], root: Path = ROOT) -
     return {t: e for t, e in {**remote, **local}.items() if (root / t).is_file()}
 
 
-def publish(remote: str = "origin", root: Path = ROOT, path: Path = MAP, attempts: int = 20) -> str:
-    """Push this checkout's map, laid over the remote's, as a new commit on `remote`'s test-map branch; its id."""
-    local = load_map(path)
-    if not local:
-        raise SystemExit(f"no map at {path}: record one with `pytest --record-deps` first")
+def publish(remote: str = "origin", root: Path = ROOT, path: Path = MAP, attempts: int = 20,
+            paths: list[Path] | None = None) -> str:
+    """Push this checkout's map (or the merge of `paths`), laid over the remote's, as a new commit on `remote`'s
+    test-map branch; its id."""
+    if paths is not None:
+        local: dict[str, dict] = {}
+        for item in paths:
+            local.update(load_map(item))
+        if not local:
+            listed = ", ".join(str(p) for p in paths)
+            raise SystemExit(f"no map entries in {listed}: record one with `pytest --record-deps` first")
+    else:
+        local = load_map(path)
+        if not local:
+            raise SystemExit(f"no map at {path}: record one with `pytest --record-deps` first")
     head = git("rev-parse", "--short", "HEAD", root=root).stdout.strip()
     branch = git("rev-parse", "--abbrev-ref", "HEAD", root=root).stdout.strip()
     for _ in range(attempts):
@@ -91,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                      epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("fetch", "publish"))
+    parser.add_argument("maps", nargs="*", help="publish: optional shard map files to merge before publishing")
     parser.add_argument("--remote", default="origin")
     args = parser.parse_args(argv)
     if args.action == "fetch":
@@ -99,8 +110,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"{os.path.relpath(MAP, ROOT)}: {len(load_map())} test files, from {args.remote}'s {BRANCH} branch")
         return 0
-    commit = publish(args.remote)
-    print(f"published {os.path.relpath(MAP, ROOT)} to {args.remote}'s {BRANCH} branch as {commit[:7]}")
+    paths = [Path(m) for m in args.maps] or None
+    commit = publish(args.remote, paths=paths)
+    label = f"{len(paths)} shard maps" if paths is not None else os.path.relpath(MAP, ROOT)
+    print(f"published {label} to {args.remote}'s {BRANCH} branch as {commit[:7]}")
     return 0
 
 

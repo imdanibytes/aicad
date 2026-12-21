@@ -147,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", action="store_true", help="run the selected test files with pytest")
     parser.add_argument("--record", action="store_true", help="with --run: each file in a process of its own with "
                         "--record-deps, the map recorded (tools/record_map.py)")
+    parser.add_argument("--record-out", default=None, metavar="PATH",
+                        help="with --record: write only this shard's recorded entries to PATH instead of tests/deps.jsonl")
     parser.add_argument("-n", "--workers", default="auto", help="pytest-xdist workers for --run (default auto; 0: in process)")
     args = parser.parse_args(argv)
 
@@ -176,7 +178,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.record:
         from tools.record_map import record
 
-        return record(picked, extra, os.cpu_count() or 1 if args.workers in ("auto", "0") else int(args.workers))
+        workers = os.cpu_count() or 1 if args.workers in ("auto", "0") else int(args.workers)
+        if args.record_out:
+            return record(picked, extra, workers, path=Path(args.record_out))
+        return record(picked, extra, workers)
     command = [sys.executable, "-m", "pytest", *picked, *extra]
     if args.workers != "0":
         command[3:3] = ["-n", args.workers, "--dist", "loadfile"]

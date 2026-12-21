@@ -25,12 +25,14 @@ from pathlib import Path
 from aicad.library import remote
 from aicad.library.entry import CatalogEntry, LibraryError
 from aicad.library.remote import CatalogPinError
+from aicad.library.scan import project_root
 
 CONFIG = "catalog.toml"
 LOCK = "catalog.lock"
 CACHE = Path(".aicad") / "catalog"
 _KEYS = ("type", "url", "token_env", "publish_token_env")
 _ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
+_MCP_TOKEN_ENV = re.compile(r"^(?:AICAD_CATALOG_[A-Z0-9_]+|[A-Z0-9_]+_CATALOG_(?:PUBLISH_)?TOKEN)$")
 
 
 # --- catalog.toml --------------------------------------------------------------------------------------------------
@@ -386,3 +388,41 @@ def manage(root: Path | None, request: dict) -> dict:
     else:
         done = publish(root, Path(arg("dir")), arg("to"))
     return {"op": op, "done": done}
+
+
+def check_mcp_manage(start: Path, request: dict) -> dict:
+    """Validate an MCP `catalog_manage` request and return a safe copy: restricts token env var names to catalog-scoped
+    patterns and confines local `publish` source/target folders inside the project root."""
+    if not isinstance(request, dict) or request.get("op") not in OPS:
+        raise LibraryError(f"manage: op is one of {', '.join(OPS)}, got {request.get('op') if isinstance(request, dict) else request!r}")
+    op = request["op"]
+    out = dict(request)
+    if op == "add_source":
+        for key in ("token_env", "publish_token_env"):
+            env = out.get(key)
+            if env is not None and (not isinstance(env, str) or not _MCP_TOKEN_ENV.fullmatch(env)):
+                raise LibraryError(f"add_source: {key} {env!r} must match AICAD_CATALOG_* or *_CATALOG_[PUBLISH_]TOKEN "
+                                   "over MCP")
+    elif op == "publish":
+        proj = project_root(start)
+        if proj is None:
+            raise LibraryError("publish: requires a project (no project.toml here; give root)")
+        proj_resolved = proj.resolve()
+        raw_dir = out.get("dir")
+        if not isinstance(raw_dir, str) or not raw_dir:
+            raise LibraryError("publish: dir is a non-empty string")
+        pkg = Path(raw_dir)
+        pkg = (pkg if pkg.is_absolute() else proj_resolved / pkg).resolve()
+        if not pkg.is_relative_to(proj_resolved):
+            raise LibraryError(f"publish: dir {raw_dir!r} is outside project root {proj_resolved}")
+        out["dir"] = str(pkg)
+        to = out.get("to")
+        if isinstance(to, str) and to and to not in config(proj):
+            local = remote._local(to)
+            if local is not None:
+                dest = (local if local.is_absolute() else proj_resolved / local).resolve()
+                if not dest.is_relative_to(proj_resolved):
+                    raise LibraryError(f"publish: target {to!r} is outside project root {proj_resolved}")
+                out["to"] = str(dest)
+    return out
+

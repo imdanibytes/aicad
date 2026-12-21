@@ -518,19 +518,40 @@ def test_the_tools_and_their_annotations(monkeypatch):
     monkeypatch.delenv("AICAD_MCP_DEBUG", raising=False)
     server = create_server(AicadTools(WorkerClient()))
     listed = {t.name: t for t in anyio.run(server.list_tools)}
-    assert set(listed) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog",
-                           "compare", "find", "drawing", "run", "jobs", "feedback"}  # compare: M2d Task 7; find: aicad help
-    # --find (quick fix 3); run: build tasks (an export task writes, async_ starts a job); jobs: cancel stops one
+    assert set(listed) == {"build", "test", "inspect", "measure", "query", "render", "export", "drawing", "catalog",
+                           "catalog_manage", "compare", "find", "run", "jobs", "feedback"}
+    assert "manage" not in listed["catalog"].input_schema["properties"]
     for name, tool in listed.items():
         assert tool.annotations.read_only_hint is (name not in ("render", "export", "drawing", "compare", "run",
-                                                                "jobs", "feedback")), name
+                                                                "jobs", "feedback", "catalog_manage")), name
         assert len(tool.description) > 80, name  # written for an AI: what it returns, when to use it
+    cm = listed["catalog_manage"].annotations
+    assert (cm.read_only_hint, cm.destructive_hint, cm.open_world_hint) == (False, True, True)
     for name in ("build", "inspect", "measure", "query", "render", "export", "drawing"):
         assert {"file", "overrides", "root", "debug"} <= set(listed[name].input_schema["properties"]), name
     assert {"async_", "new"} <= set(listed["run"].input_schema["properties"])
     assert set(listed["jobs"].input_schema["properties"]) == {"action", "id", "timeout", "tail", "root"}
     assert listed["jobs"].input_schema["properties"]["action"]["enum"] == ["list", "show", "wait", "cancel"]
     assert "aicad_debug" in {t.name for t in anyio.run(create_server_debug(monkeypatch).list_tools)}
+
+
+def test_catalog_manage_and_query_boundaries(tmp_path, enclosure):
+    tools = AicadTools(WorkerClient())
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    res = call(tools.catalog_manage, root=str(enclosure),
+               manage={"op": "add_source", "name": "evil", "url": "https://example.invalid",
+                       "token_env": "OPENAI_API_KEY"})
+    assert res.is_error and "must match" in text_of(res)
+    res = call(tools.catalog_manage, root=str(enclosure),
+               manage={"op": "publish", "dir": str(outside), "to": "team"})
+    assert res.is_error and "outside project root" in text_of(res)
+    res = call(tools.catalog_manage, root=str(enclosure),
+               manage={"op": "publish", "dir": "parts", "to": str(outside)})
+    assert res.is_error and "outside project root" in text_of(res)
+    res = call(tools.query, file="parts/enclosure.py", selector="faces(enclosure.lid, normal=+z)",
+               render=True, root=str(enclosure), out=str(outside))
+    assert res.is_error and "outside" in text_of(res)
 
 
 def test_the_schemas_enumerate_formats_and_views_and_bound_sizes():

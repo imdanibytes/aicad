@@ -14,6 +14,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Security
 
+- The MCP server splits remote catalog mutations out of read-only `catalog` into `catalog_manage` (annotated destructive and open-world), replaces `WRITING_TOOLS` with an exhaustive `TOOL_ANNOTATIONS` map, restricts MCP catalog `token_env`/`publish_token_env` names to `AICAD_CATALOG_*` or `*_CATALOG_[PUBLISH_]TOKEN`, confines MCP `publish` folders and `query(out=...)` preview writes to the project root.
 - Dependencies raised past their published security advisories: Pillow 13.0 (now the floor, `pillow>=13.0`), pypdf 6.21.4 as the dev floor (locked 7.4.2), certifi 2026.11.20 and opentelemetry-api 1.46.2.
 
 ### Fixed

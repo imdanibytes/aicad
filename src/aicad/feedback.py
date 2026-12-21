@@ -18,12 +18,14 @@ has no `feedback` tool and says nothing of it.
 Pure Python: never imports OCP or `aicad.kernel`."""
 import getpass
 import importlib.metadata
+import ipaddress
 import json
 import os
 import platform
 import re
 import socket
 import sys
+import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -73,14 +75,21 @@ _SECRETS = [  # (kind, pattern, replacement): checked in order, before the paths
     ("token", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "<token>"),
     ("token", re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"), "<token>"),
     ("token", re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"), "<token>"),
-    ("token", re.compile(r"(?i)\b(?:bearer|token)\s+[A-Za-z0-9_\-\.=]{20,}"), "<token>"),
-    ("password", re.compile(r"(?i)\b((?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token)"
-                            r"[\"']?\s*[:=]\s*)[\"']?[^\s\"',;]+[\"']?"), r"\1<secret>"),
+    ("token", re.compile(r"(?i)\bauthorization\s*:\s*(?:bearer|basic|token)\s+[A-Za-z0-9_\-\.=+/]{8,}"),
+     "Authorization: <token>"),
+    ("token", re.compile(r"(?i)\b(?:bearer|token)\s+(?:(?=[A-Za-z0-9_\-\.=+/]*[\d_\-.+/=])"
+                         r"[A-Za-z0-9_\-\.=+/]{12,}|[A-Za-z0-9_\-\.=+/]{20,})"), "<token>"),
+    ("password", re.compile(
+        r"(?i)(?<![A-Za-z0-9])((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|auth[_-]?token)"
+        r"[\"']?\s*[:=]\s*)(?!<(?:secret|token)>)(?:\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s\"',;]+)"), r"\1<secret>"),
     ("password", re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+@"), "<user>:<secret>@"),
+    ("password", re.compile(r"(?<=://)(?!<user>:<secret>@)(?!<secret>@)[^/\s@]+@"), "<secret>@"),
     ("email", re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"), "<email>"),
-    ("IP address", re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)"
-                              r"(?![\w.])"), "<ip>"),
 ]
+_IPV6 = re.compile(r"(?<![A-Za-z0-9:.])(?:[0-9a-fA-F]{0,4}:){2,7}"
+                   r"(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-fA-F]{0,4})(?:%[A-Za-z0-9._-]+)?(?![A-Za-z0-9:.])")
+_IPV4 = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])")
+_FILE_URI = re.compile(r"file://(?:(?:<project>|~)[^\s\"'<>)\]]*|[^\s\"'<>)\]]+)")
 # an absolute path: POSIX (/home/..., /Users/..., /opt/x/y) or Windows (C:\Users\...), at the start of a word
 _POSIX_PATH = re.compile(r"(?<![\w.:/<>~-])/(?:[\w.@+\-]+/)+[\w.@+\-]*")
 _WINDOWS_PATH = re.compile(r"\b[A-Za-z]:\\(?:[^\\\s\"'<>|]+\\)*[^\\\s\"'<>|]*")
@@ -100,6 +109,7 @@ class Scrubber:
     root: str | None = None
     home: str | None = None
     names: dict[str, str] = field(default_factory=dict)  # a name -> its kind ("user", "host")
+    extra_paths: tuple[tuple[str, str, str], ...] = ()  # (raw or resolved alias, mark, kind)
 
     @classmethod
     def here(cls, root: str | os.PathLike | None) -> "Scrubber":
@@ -111,13 +121,52 @@ class Scrubber:
         host = socket.gethostname()
         names[host] = "host"
         names[host.split(".")[0]] = "host"
-        return cls(root=str(Path(root).resolve()) if root is not None else None, home=str(Path.home()), names=names)
+        extra: list[tuple[str, str, str]] = []
+        root_str = None
+        if root is not None:
+            raw_root = str(Path(root))
+            root_str = str(Path(root).resolve())
+            if raw_root != root_str:
+                extra.append((raw_root, "<project>", "project path"))
+        home_path = Path.home()
+        home_str = str(home_path)
+        resolved_home = str(home_path.resolve())
+        if resolved_home != home_str:
+            extra.append((resolved_home, "~", "home path"))
+        return cls(root=root_str, home=home_str, names=names, extra_paths=tuple(extra))
 
 
 @dataclass
 class Scrubbed:
     text: str
     replaced: dict[str, int]  # kind -> how many
+
+
+def _scrub_ipv6(text: str, counts: dict[str, int]) -> str:
+    def one(match: re.Match) -> str:
+        raw = match.group(0)
+        if raw == "::":
+            return raw
+        addr = raw.split("%", 1)[0]
+        try:
+            ipaddress.IPv6Address(addr)
+        except ValueError:
+            return raw
+        counts["IP address"] = counts.get("IP address", 0) + 1
+        return "<ip>"
+
+    return _IPV6.sub(one, text)
+
+
+def _scrub_file_uris(text: str, counts: dict[str, int]) -> str:
+    def one(match: re.Match) -> str:
+        uri = match.group(0)
+        if uri.startswith(("file://<project>", "file://~")):
+            return uri
+        counts["path"] = counts.get("path", 0) + 1
+        return "<path>"
+
+    return _FILE_URI.sub(one, text)
 
 
 def _paths(text: str, scrubber: Scrubber, counts: dict[str, int]) -> str:
@@ -147,14 +196,26 @@ def scrub(text: str, scrubber: Scrubber) -> Scrubbed:
 
     for kind, pattern, replacement in _SECRETS:
         text = sub(kind, pattern, replacement, text)
-    for directory, mark, kind in ((scrubber.root, "<project>", "project path"), (scrubber.home, "~", "home path")):
-        if directory and len(directory) > 1:
-            for spelling in {directory, directory.replace("\\", "/")}:
-                text = sub(kind, re.compile(re.escape(spelling) + r"(?=[/\\\s\"'`),:;]|$)", re.M), mark, text)
+    text = _scrub_ipv6(text, counts)
+    text = sub("IP address", _IPV4, "<ip>", text)
+    prefixes = [
+        (spelling, mark, kind)
+        for directory, mark, kind in (
+            (scrubber.root, "<project>", "project path"),
+            (scrubber.home, "~", "home path"),
+            *scrubber.extra_paths,
+        )
+        if directory and len(directory) > 1
+        for spelling in {directory, directory.replace("\\", "/")}
+    ]
+    for spelling, mark, kind in sorted(prefixes, key=lambda item: -len(item[0])):
+        text = sub(kind, re.compile(re.escape(spelling) + r"(?=[/\\\s\"'`),:;]|$)", re.M), mark, text)
+    text = _scrub_file_uris(text, counts)
     text = _paths(text, scrubber, counts)
     for name, kind in sorted(scrubber.names.items(), key=lambda item: -len(item[0])):
         if len(name) >= 3 and name.lower() not in _COMMON:
-            text = sub(kind + " name", re.compile(rf"(?<![\w<]){re.escape(name)}(?![\w>])", re.I), f"<{kind}>", text)
+            text = sub(kind + " name", re.compile(rf"(?<![A-Za-z0-9<]){re.escape(name)}(?![A-Za-z0-9>])", re.I),
+                       f"<{kind}>", text)
     return Scrubbed(text, counts)
 
 
@@ -235,8 +296,37 @@ class FeedbackDraft:
 
     def url(self) -> str:
         """GitHub's new-issue page for the kind's issue form, every field filled in."""
-        query = {"template": f"{self.kind}.yml", "title": self.title, **self.fields}
+        allowed = {k: v for k, v in self.fields.items() if k in FORM_FIELDS.get(self.kind, ())}
+        query = {"template": f"{self.kind}.yml", "title": self.title, **allowed}
         return f"https://github.com/{REPO}/issues/new?" + urlencode(query, quote_via=quote)
+
+    @classmethod
+    def from_dict(cls, data: object) -> "FeedbackDraft | None":
+        """Build a `FeedbackDraft` from parsed JSON, or return None if its schema or field types are invalid."""
+        required = {"id", "kind", "title", "areas", "fields", "replaced", "created"}
+        if not isinstance(data, dict) or not (required <= data.keys() <= required | {"opened"}):
+            return None
+        draft_id = _valid_id(data["id"])
+        kind, title, areas, fields = data["kind"], data["title"], data["areas"], data["fields"]
+        replaced, created, opened = data["replaced"], data["created"], data.get("opened")
+        if draft_id is None or kind not in KINDS or not isinstance(title, str):
+            return None
+        if not isinstance(areas, list) or not all(isinstance(a, str) for a in areas):
+            return None
+        if not isinstance(fields, dict) or not all(
+            isinstance(k, str) and k in FORM_FIELDS[kind] and isinstance(v, str) for k, v in fields.items()
+        ):
+            return None
+        if not isinstance(replaced, dict) or not all(
+            isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) for k, v in replaced.items()
+        ):
+            return None
+        if isinstance(created, bool) or not isinstance(created, (int, float)):
+            return None
+        if opened is not None and (isinstance(opened, bool) or not isinstance(opened, (int, float))):
+            return None
+        return cls(id=draft_id, kind=kind, title=title, areas=areas, fields=fields,
+                   replaced=replaced, created=created, opened=opened)
 
     def search_url(self) -> str:
         """GitHub's issue search for the title's words, to look for a duplicate first (ISSUES.md: search first)."""
@@ -246,6 +336,11 @@ class FeedbackDraft:
     def line(self) -> str:
         state = "opened " + time.strftime("%Y-%m-%d %H:%M", time.localtime(self.opened)) if self.opened else "draft"
         return f"{self.id:>3}  {self.kind:<4}  {state:<22}  {self.title}"
+
+
+def _valid_id(id: object) -> int | None:
+    """Return `id` if it is a positive int (not a bool), else None."""
+    return id if isinstance(id, int) and not isinstance(id, bool) and id > 0 else None
 
 
 def store(root: str | os.PathLike) -> Path:
@@ -313,10 +408,16 @@ def _next_id(directory: Path) -> int:
 
 
 def _write(directory: Path, draft: FeedbackDraft) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{draft.id}.json"
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(draft), indent=1))
-    tmp.replace(path)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{draft.id}-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(asdict(draft), indent=1))
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
 
 
 def listing(root: str | os.PathLike) -> list[FeedbackDraft]:
@@ -327,10 +428,18 @@ def listing(root: str | os.PathLike) -> list[FeedbackDraft]:
 
 
 def load(root: str | os.PathLike, id: int) -> FeedbackDraft | None:
-    path = store(root) / f"{id}.json"
+    draft_id = _valid_id(id)
+    if draft_id is None:
+        return None
+    path = store(root) / f"{draft_id}.json"
     if not path.is_file():
         return None
-    return FeedbackDraft(**json.loads(path.read_text()))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    draft = FeedbackDraft.from_dict(data)
+    return draft if draft is not None and draft.id == draft_id else None
 
 
 def mark_opened(root: str | os.PathLike, draft: FeedbackDraft) -> FeedbackDraft:
@@ -340,7 +449,10 @@ def mark_opened(root: str | os.PathLike, draft: FeedbackDraft) -> FeedbackDraft:
 
 
 def delete(root: str | os.PathLike, id: int) -> bool:
-    path = store(root) / f"{id}.json"
+    draft_id = _valid_id(id)
+    if draft_id is None:
+        return False
+    path = store(root) / f"{draft_id}.json"
     if not path.is_file():
         return False
     path.unlink()

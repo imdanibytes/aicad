@@ -100,6 +100,8 @@ def _draft(args, root: Path) -> int:
         body = sys.stdin.read() if args.body_file in (None, "-") else Path(args.body_file).read_text()
     except OSError as err:
         return _fail("draft", f"can't read the body: {err.strerror}: {args.body_file}")
+    except UnicodeDecodeError:
+        return _fail("draft", f"can't read the body: not a text file: {args.body_file or 'stdin'}")
     includes = []
     for name in args.include:
         try:
@@ -125,13 +127,23 @@ def _send(args, root: Path, draft: feedback.FeedbackDraft) -> int:
     if not feedback.at_terminal():
         return _fail("send", f"a person sends feedback, at a terminal: ask them to read draft {draft.id} "
                      f"(aicad feedback show {draft.id}) and run aicad feedback send {draft.id} themselves")
-    print(draft.text())
-    print(f"\n{feedback.replaced_line(draft)}")
-    print(f"\nLook for the same issue first: {draft.search_url()}")
-    answer = input("\nOpen this on GitHub, for you to read and submit? Nothing is sent until you press Submit "
-                   "there. [y/N] ")
+    stream = sys.stderr if args.json else sys.stdout
+    print(draft.text(), file=stream)
+    print(f"\n{feedback.replaced_line(draft)}", file=stream)
+    print(f"\nLook for the same issue first: {draft.search_url()}", file=stream)
+    prompt = ("\nOpen this on GitHub, for you to read and submit? Nothing is sent until you press Submit "
+              "there. [y/N] ")
+    try:
+        if args.json:
+            print(prompt, end="", file=sys.stderr, flush=True)
+            answer = input("")
+        else:
+            answer = input(prompt)
+    except (EOFError, KeyboardInterrupt):
+        print("not opened", file=stream)
+        return 1
     if answer.strip().lower() not in ("y", "yes"):
-        print("not opened")
+        print("not opened", file=stream)
         return 1
     url = draft.url()
     opened = webbrowser.open(url)

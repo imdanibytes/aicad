@@ -52,6 +52,7 @@ shared to), the distance to the nearest (`case_radii`): the tents then overlap i
 point loads with free edge between them bent the edge between the points, an artefact (the main cap's bore read twice
 the stress it carries). Supports holding one motion twice (three seats on one keep's rigid body) are regularised
 (`REGULAR`), not singular. A loop's corners nearer than `CLUSTER` x h along it are one (a booleans' crumb)."""
+import functools
 import itertools
 import math
 from dataclasses import dataclass
@@ -74,6 +75,7 @@ COARSE = 4.0        # the default largest size inside: this x h
 GRADE = 1.3         # each ring of inner points this much coarser than the last
 CLUSTER = 0.25      # x h: corners this near along a loop are one
 CORNER_DEG = 25.0   # a loop's vertex turning more than this is a corner, kept as a node
+TURN_TIE = 1e-4     # rad: corners within this of the sharpest in a cluster tie, picked in canonical order
 NEAR = 0.6          # an inner point nearer than this x its spacing to a placed one is dropped
 RELAX = 3           # Laplacian passes over the inner nodes
 SPLITS = 12         # rounds of splitting missed segments before the mesh is given up
@@ -129,6 +131,40 @@ def _ring_xy(ring) -> np.ndarray:
     return xy
 
 
+def canonical_ring(xy: np.ndarray) -> np.ndarray:
+    """A closed loop's points (no closing repeat) rolled to start at its bottom-most leftmost vertex."""
+    if len(xy) < 2:
+        return xy
+    span = max(float(xy[:, 0].max() - xy[:, 0].min()), float(xy[:, 1].max() - xy[:, 1].min()), 1.0)
+    band = np.flatnonzero(xy[:, 0] <= xy[:, 0].min() + 1e-8 * span)
+    start = int(band[int(np.argmin(xy[band, 1]))])
+    return np.roll(xy, -start, axis=0)
+
+
+def _centroid_key(items: list, points: list) -> list:
+    if len(items) < 2:
+        return items
+    xs = [c[0] for c in points]
+    ys = [c[1] for c in points]
+    tol = 1e-7 * max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
+
+    def cmp(i: int, j: int) -> int:
+        dx = points[i][0] - points[j][0]
+        if abs(dx) > tol:
+            return -1 if dx < 0 else 1
+        dy = points[i][1] - points[j][1]
+        return -1 if dy < 0 else (1 if dy > 0 else 0)
+
+    order = sorted(range(len(items)), key=functools.cmp_to_key(cmp))
+    return [items[i] for i in order]
+
+
+def _sorted_polys(geom) -> list:
+    """Non-empty Polygon parts of `geom`, sorted deterministically by centroid (x, y)."""
+    polys = [p for p in shapely.get_parts(geom) if isinstance(p, Polygon) and not p.is_empty]
+    return _centroid_key(polys, [(float(p.centroid.x), float(p.centroid.y)) for p in polys])
+
+
 def _turns(xy) -> np.ndarray:
     a = xy - np.roll(xy, 1, axis=0)
     b = np.roll(xy, -1, axis=0) - xy
@@ -138,20 +174,23 @@ def _turns(xy) -> np.ndarray:
 def resample(xy, h: float, corner_deg: float = CORNER_DEG) -> np.ndarray:
     """A closed loop's vertices `xy` (k, 2) resampled by arc length at about `h`, its corners (turning over
     `corner_deg`) kept: each run between two corners divided evenly. A loop with no corner is divided evenly from its
-    first vertex."""
-    xy = np.asarray(xy, float)
+    canonical start."""
+    xy = canonical_ring(np.asarray(xy, float))
     turns = _turns(xy)
     corners = np.flatnonzero(turns > math.radians(corner_deg))
     if len(corners) > 1:
         # corners nearer than `CLUSTER` x h along the loop (a booleans' crumb: two turns micrometres apart) are one,
-        # the sharpest: a run between them would put nodes on top of each other, which no element can reach
+        # the sharpest (ties within `TURN_TIE` broken in canonical order): a run between them would put nodes on top
+        # of each other, which no element can reach
         s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(np.vstack([xy, xy[:1]]), axis=0).T))])
         total = s[-1]
-        order = corners[np.argsort(-turns[corners], kind="stable")]
+        rem = list(corners)
         kept = []
-        for c in order:
-            if all(min(abs(s[c] - s[k]), total - abs(s[c] - s[k])) >= CLUSTER * h for k in kept):
-                kept.append(c)
+        while rem:
+            best_t = max(float(turns[c]) for c in rem)
+            pick = next(c for c in rem if turns[c] >= best_t - TURN_TIE)
+            kept.append(pick)
+            rem = [c for c in rem if min(abs(s[c] - s[pick]), total - abs(s[c] - s[pick])) >= CLUSTER * h]
         corners = np.sort(np.array(kept))
     if not len(corners):
         corners = np.array([0])
@@ -173,7 +212,7 @@ def resample(xy, h: float, corner_deg: float = CORNER_DEG) -> np.ndarray:
 
 
 def _ring_samples(ring_coords, spacing: float) -> np.ndarray:
-    xy = _ring_xy(ring_coords)
+    xy = canonical_ring(_ring_xy(ring_coords))
     if len(xy) < 3:
         return np.zeros((0, 2))
     closed = np.vstack([xy, xy[:1]])
@@ -184,10 +223,12 @@ def _ring_samples(ring_coords, spacing: float) -> np.ndarray:
 
 
 def _rings_of(geom):
-    for p in shapely.get_parts(geom):
-        if isinstance(p, Polygon) and not p.is_empty:
-            yield p.exterior
-            yield from p.interiors
+    for p in _sorted_polys(geom):
+        yield p.exterior
+        holes = list(p.interiors)
+        if len(holes) > 1:
+            holes = _centroid_key(holes, [(float(Polygon(r).centroid.x), float(Polygon(r).centroid.y)) for r in holes])
+        yield from holes
 
 
 def _edge_keys(tris: np.ndarray, n: int) -> np.ndarray:
@@ -284,13 +325,16 @@ def mesh(region, h: float, *, h_max: float | None = None, keeps=(), grade: float
 
 
 def _inner_points(region, fixed, h, h_max, grade) -> np.ndarray:
+    base = region.simplify(1e-7, preserve_topology=True)
+    if not isinstance(base, Polygon) or base.is_empty or not base.is_valid:
+        base = region
     placed = [fixed]
     tree = cKDTree(fixed)
     depth, spacing = 0.0, h
     while True:
         depth += spacing * math.sqrt(3) / 2
         spacing = min(h_max, spacing * grade)
-        off = region.buffer(-depth, quad_segs=16)
+        off = base.buffer(-depth, quad_segs=16)
         if off.is_empty:
             break
         cand = [_ring_samples(r, spacing) for r in _rings_of(off)]
@@ -373,7 +417,13 @@ def _inside(P, tris, region, h) -> np.ndarray:
     ar = np.abs(ar)
     c = P[tris].mean(axis=1)
     keep = shapely.contains_xy(region, c[:, 0], c[:, 1]) & (ar > 1e-10 * h * h)
-    return tris[keep]
+    tris = tris[keep]
+    if len(tris):
+        m = np.argmin(tris, axis=1)
+        i = np.arange(len(tris))
+        tris = np.column_stack([tris[i, m], tris[i, (m + 1) % 3], tris[i, (m + 2) % 3]])
+        tris = tris[np.lexsort((tris[:, 2], tris[:, 1], tris[:, 0]))]
+    return tris
 
 
 def _relax(P, tris, on_line) -> np.ndarray:
@@ -685,11 +735,11 @@ def solve(region, brief: Brief2D, rules: GrowRules, *, h: float | None = None, h
     keeps = []
     if brief.keep:
         merged = unary_union([Polygon(k).buffer(0) for k in brief.keep]).intersection(region)
-        keeps = [p for p in shapely.get_parts(merged) if isinstance(p, Polygon) and p.area > 1e-9 * region.area]
+        keeps = [p for p in _sorted_polys(merged) if p.area > 1e-9 * region.area]
     pockets = []
     if web is not None:
         inside = web[0].intersection(region) if not web[0].is_empty else web[0]
-        pockets = [p for p in shapely.get_parts(inside) if isinstance(p, Polygon) and p.area > 1e-9 * region.area]
+        pockets = [p for p in _sorted_polys(inside) if p.area > 1e-9 * region.area]
     m = mesh(region, h, h_max=h_max, keeps=keeps, lines=pockets)
     D = material(rules, nu)
     t = float(brief.thickness)
@@ -802,9 +852,23 @@ def _solve_active(Kr, C, f, cons, scale, big):
             if na else Kr
         rhs = np.concatenate([f, np.zeros(na)])
         try:
-            x = sp.linalg.splu(M).solve(rhs)
+            lu = sp.linalg.splu(M)
+            if float(np.abs(lu.U.diagonal()).min()) < 1e-12 * scale:
+                raise RuntimeError("singular")
+            x = lu.solve(rhs)
         except RuntimeError as err:
-            raise GrowError("plane_fe: the body is not held by its supports (a mechanism)") from err
+            # a self-equilibrated load on an unconstrained rigid-body mode (e.g. a symmetric lift hanging from a
+            # single pin after its seat contacts release) leaves M singular so splu adds an arbitrary rigid motion;
+            # a hair on Kr's diagonal selects the minimum-norm motion, while a real mechanism still fails the
+            # unregularised residual check below
+            Kr_reg = Kr + 1e-12 * scale * sp.identity(Kr.shape[0], format="csc")
+            M_reg = sp.bmat([[Kr_reg, scale * sp.csr_matrix(A_.T)],
+                             [scale * sp.csr_matrix(A_), -REGULAR * scale * sp.identity(na, format="csr")]],
+                            format="csc") if na else Kr_reg
+            try:
+                x = sp.linalg.splu(M_reg).solve(rhs)
+            except RuntimeError:
+                raise GrowError("plane_fe: the body is not held by its supports (a mechanism)") from err
         if not np.isfinite(x).all() or np.abs(M @ x - rhs).max() > 1e-6 * max(np.abs(rhs).max(), 1e-30):
             raise GrowError("plane_fe: the body is not held by its supports (a mechanism)")
         q = x[:Kr.shape[0]]

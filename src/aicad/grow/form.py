@@ -58,6 +58,7 @@ QUAD = 64       # polygon segments per quarter circle in the booleans
 BLEND_QUAD = 12  # and in smooth's joint blends (the splines smooth them after)
 _HAIR = 1e-5    # mm: pieces made to touch are grown this much, so the booleans fuse them
 _CRUMB = 2e-3   # mm: an outline's vertices nearer than this are one
+_BEND_TIE = 2e-3  # rad (~0.11deg): bends within this of the sharpest in a crumb cluster are blended smoothly
 _ON = 1e-4      # mm: a vertex this near the space, avoid or a keep's outline lies on it (a forced edge)
 SHORT = 0.1     # mm: a fitted segment shorter than this between two lines or arcs is a crumb, dropped (`_tidy`)
 FILLET_CRUMB = 1.0  # mm: a fitted arc shorter than this between two lines or arcs is re-fitted tangent to both
@@ -682,14 +683,31 @@ def _bend(p, k) -> float:
 
 
 def _ring(coords) -> np.ndarray:
-    """A ring's vertices, without the closing repeat, the booleans' crumbs (of two vertices under `_CRUMB` apart,
-    the one the ring bends less at) or spikes (a vertex the ring turns straight back at: a zero-width sliver)."""
+    """A ring's vertices, without the closing repeat, the booleans' crumbs (consecutive vertices under `_CRUMB` apart,
+    merged continuously by bend weight so equal-bend clusters such as mirror seams from `_symmetric` or `_HAIR` steps
+    from `_open` do not break ties on float noise) or spikes (a vertex the ring turns straight back at: a zero-width
+    sliver)."""
     p = list(np.asarray(coords, float)[:-1])
+    n = len(p)
+    start = next((i for i in range(n) if math.dist(p[i - 1], p[i]) >= _CRUMB), 0)
+    if start:
+        p = p[start:] + p[:start]
     k = 0
     while len(p) > 3 and k < len(p):
         n = len(p)
         if math.dist(p[k], p[(k + 1) % n]) < _CRUMB:
-            del p[k if _bend(p, k) < _bend(p, (k + 1) % n) else (k + 1) % n]
+            end = k + 2
+            while (end - k < n and n - (end - k) >= 3
+                   and math.dist(p[(end - 1) % n], p[end % n]) < _CRUMB
+                   and math.dist(p[k], p[end % n]) < _CRUMB):
+                end += 1
+            idxs = [i % n for i in range(k, end)]
+            bends = [_bend(p, i) for i in idxs]
+            bmax = max(bends)
+            w = [max(0.0, b - (bmax - _BEND_TIE)) for b in bends]
+            p[idxs[0]] = sum(wi * p[i] for wi, i in zip(w, idxs)) / sum(w)
+            for i in sorted(idxs[1:], reverse=True):
+                del p[i]
             k = max(k - 1, 0)
         elif _bend(p, k) > math.pi - 0.05 or _between(p, k):
             del p[k]

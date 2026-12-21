@@ -113,6 +113,14 @@ def inside_round(rules: GrowRules) -> float:
     return max(rules.outside_r, 0.5)
 
 
+def _clean(geom):
+    """`geom` with collinear vertices and sub-nanometre crumbs dropped (`simplify(1e-7)`), or `geom` if invalid."""
+    if geom.is_empty:
+        return geom
+    q = geom.simplify(1e-7, preserve_topology=True)
+    return q if not q.is_empty and q.is_valid else geom
+
+
 def pockets(region, brief: Brief2D, rules: GrowRules, flanged: Flanged):
     """The web's area of `region` (a shapely Polygon) as a flanged section `flanged` (see the module): a shapely
     geometry, empty where no pocket is worth making."""
@@ -126,11 +134,12 @@ def pockets(region, brief: Brief2D, rules: GrowRules, flanged: Flanged):
         inner = inner.difference(kept.buffer(2 * c, quad_segs=QUAD))
     if inner.is_empty:
         return inner
-    opened = inner.buffer(-r, quad_segs=QUAD).buffer(r, quad_segs=QUAD)
+    eroded = _clean(_clean(inner).buffer(-r, quad_segs=QUAD))
+    opened = eroded.buffer(r, quad_segs=QUAD)
     # each piece closed on its own: closed together, two pieces the opening parted at a neck would be joined again
-    pieces = [q for p in shapely.get_parts(opened) if isinstance(p, Polygon) and not p.is_empty
-              for q in shapely.get_parts(p.buffer(c, quad_segs=QUAD).buffer(-c, quad_segs=QUAD))
-              if isinstance(q, Polygon) and not q.is_empty]
+    pieces = [q for p in plane_fe._sorted_polys(opened)
+              for q in plane_fe._sorted_polys(_clean(_clean(p).buffer(c, quad_segs=QUAD)).buffer(-c, quad_segs=QUAD))]
+    pieces = [_clean(p) for p in pieces]
     least = LEAST_POCKET * math.pi * r * r
     keep = [p.area >= least for p in pieces]
     if any(abs(p.area / least - 1) < NEAR_LEAST for p in pieces):

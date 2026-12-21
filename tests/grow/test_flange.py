@@ -227,3 +227,22 @@ def test_a_web_too_thin_fails_naming_the_web(caps):
     assert reading.flange.volume < reading.flange.flat_volume
     fails = check_plane.failures(reading, g.brief, g.rules)
     assert any(f"the web ({thin.web:g}mm) is at a margin" in f for f in fails), fails
+
+
+def test_pockets_do_not_amplify_last_bits_on_collinear_edges():
+    """#64: finely sampled collinear edges (0.05mm apart) jittered by 1e-12mm must not be simplified differently by
+    GEOS between the opening's erosion and dilation."""
+    import shapely
+
+    brief = cantilever()
+    region = shapely.segmentize(box(0, -H / 2, L, H / 2), 0.05)
+    f = Flanged(4.0, 3.0)
+    base = flange.pockets(region, brief, STEEL, f)
+    assert not base.is_empty
+    rng = np.random.default_rng(64)
+    pts = np.asarray(region.exterior.coords)
+    moved = pts + rng.uniform(-1e-12, 1e-12, pts.shape)
+    moved[-1] = moved[0]
+    jittered = flange.pockets(Polygon(moved), brief, STEEL, f)
+    assert base.hausdorff_distance(jittered) < 1e-9
+

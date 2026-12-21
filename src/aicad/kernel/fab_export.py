@@ -773,21 +773,15 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                                           assembly_files, process_rows, [p.row for p in packs],
                                           bool(wiring)).encode())
         aside = None
+        if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
+            aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")
+            os.replace(final, aside)
         try:
-            if final.exists():  # the old pack is renamed aside, not deleted, until the new one is in place
-                aside = final.with_name(f".fab-old-{os.getpid()}-{time.monotonic_ns()}")
-                os.replace(final, aside)
-            try:
-                os.replace(tmp, final)
-            except BaseException:
-                if aside is not None:
-                    try:
-                        os.replace(aside, final)
-                    except OSError:
-                        pass
-                raise
-        except OSError as err:
-            raise ExportFailed(f"cannot write {final}: {err.strerror or err}") from None
+            os.replace(tmp, final)
+        except BaseException:
+            if aside is not None:
+                os.replace(aside, final)
+            raise
         if aside is not None:
             shutil.rmtree(aside, ignore_errors=True)
     except BaseException:

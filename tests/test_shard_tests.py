@@ -195,3 +195,55 @@ def test_affected_shards_only_the_test_files_the_change_reaches(monkeypatch, cap
         assert shard_tests.main(["--shard", str(shard), "--total", "2", "--affected"]) == 0
         picked += capsys.readouterr().out.split()
     assert sorted(picked) == ["tests/zz/test_a.py", "tests/zz/test_slow.py"]
+
+
+def test_record_out_forwards_custom_output_path(monkeypatch, tmp_path):
+    from tools import record_map
+
+    recorded_calls = []
+
+    def fake_record(files, extra, jobs, path=None):
+        recorded_calls.append((files, extra, jobs, path))
+        return 0
+
+    out_file = tmp_path / "shard-map-1.jsonl"
+    monkeypatch.setattr(shard_tests, "test_files", lambda: ["tests/zz/test_a.py"])
+    monkeypatch.setattr(shard_tests, "load_map", lambda: {"tests/zz/test_a.py": {"seconds": 1.0}})
+    monkeypatch.setattr(record_map, "record", fake_record)
+
+    assert shard_tests.main(["--shard", "1", "--total", "1", "--run", "--record", "--record-out", str(out_file)]) == 0
+    assert recorded_calls == [(["tests/zz/test_a.py"], [], os.cpu_count() or 1, out_file)]
+
+
+def test_test_map_publish_merges_multiple_shards(tmp_path):
+    from tools import test_map
+
+    bare = tmp_path / "remote.git"
+    work = tmp_path / "work"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+    subprocess.run(["git", "init", str(work)], check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=work, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=work, check=True)
+    subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=work, check=True)
+    (work / "tests").mkdir()
+    (work / "tests" / "test_a.py").write_text("")
+    (work / "tests" / "test_b.py").write_text("")
+    subprocess.run(["git", "add", "."], cwd=work, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=work, check=True, capture_output=True)
+
+    shard1 = tmp_path / "shard-map-1.jsonl"
+    shard2 = tmp_path / "shard-map-2.jsonl"
+    plugin.save_map({"tests/test_a.py": {"seconds": 1.0}}, shard1)
+    plugin.save_map({"tests/test_b.py": {"seconds": 2.0}}, shard2)
+
+    test_map.publish(remote="origin", root=work, paths=[shard1, shard2], attempts=1)
+    shown = subprocess.run(
+        ["git", "show", f"refs/heads/{test_map.BRANCH}:{test_map.NAME}"],
+        cwd=bare,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    parsed = tmp_path / "merged.jsonl"
+    parsed.write_text(shown, encoding="utf-8")
+    assert sorted(plugin.load_map(parsed)) == ["tests/test_a.py", "tests/test_b.py"]

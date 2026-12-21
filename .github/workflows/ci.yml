@@ -13,12 +13,15 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: uvx ruff check src
 
   wheel:
@@ -30,8 +33,8 @@ jobs:
         python: ["3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: uv build --wheel --out-dir dist
       - name: Install the wheel into a clean environment
         shell: bash
@@ -53,21 +56,19 @@ jobs:
 
   tests:
     # a pull request: the test files its change can affect (tools/affected_tests.py, from the test map), slow ones
-    # too; master, nightly and by hand: every test file, recording the test map, which master's runs publish to the
-    # test-map branch. Time-sharded from the map across 20 runners.
+    # too; master, nightly and by hand: every test file, recording each shard's map as an artifact that publish-map
+    # merges and pushes to the test-map branch after master passes. Time-sharded from the map across 20 runners.
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    permissions:
-      contents: write  # master's runs push the map to the test-map branch
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: uv sync
       - run: uv run python tools/test_map.py fetch
       - name: The tests the change can affect
@@ -75,10 +76,38 @@ jobs:
         run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --affected --run -- -m "not budget" -q
       - name: Every test, each file in a process of its own, recording the map
         if: github.event_name != 'pull_request'
-        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --run --record -- -m "not budget" -q
-      - name: Publish the map
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && !cancelled()
+        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --run --record --record-out "shard-map-${{ matrix.shard }}.jsonl" -- -m "not budget" -q
+      - name: Upload shard test map
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-map-${{ matrix.shard }}
+          path: shard-map-${{ matrix.shard }}.jsonl
+          if-no-files-found: ignore
+
+  publish-map:
+    needs: tests
+    if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - run: uv sync
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: test-map-*
+          merge-multiple: true
+          path: shard-maps
+      - name: Publish merged test map
         run: |
+          shopt -s nullglob
+          maps=(shard-maps/*.jsonl)
+          if [ "${#maps[@]}" -eq 0 ]; then
+            echo "no shard maps uploaded"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          uv run python tools/test_map.py publish
+          uv run python tools/test_map.py publish "${maps[@]}"

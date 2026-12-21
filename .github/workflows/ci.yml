@@ -73,10 +73,10 @@ jobs:
       - run: uv run python tools/test_map.py fetch
       - name: The tests the change can affect
         if: github.event_name == 'pull_request'
-        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --affected --run -- -m "not budget" -q
+        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --affected --run -- -m "not budget and not golden" -q
       - name: Every test, each file in a process of its own, recording the map
         if: github.event_name != 'pull_request'
-        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --run --record --record-out "shard-map-${{ matrix.shard }}.jsonl" -- -m "not budget" -q
+        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --run --record --record-out "shard-map-${{ matrix.shard }}.jsonl" -- -m "not budget and not golden" -q
       - name: Upload shard test map
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

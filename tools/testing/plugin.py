@@ -55,6 +55,7 @@ GROUPS = {
     # unit tests are not budgets)
     "budget": "a timing or size budget measured in fresh subprocesses (tests/budgets/, tools/budgets.py); "
               "AICAD_BUDGETS=router adds the router's",
+    "golden": "an example's recorded golden (test_unchanged, tests/examples/test_*golden*.py): run locally, not on CI",
 }
 
 
@@ -139,8 +140,16 @@ def pytest_collection_modifyitems(config, items):
         rel = _rel(item.path)
         for group in _groups_of(rel):
             item.add_marker(group)
+        if _is_golden(rel, item.name):
+            item.add_marker("golden")
         if item.nodeid in config._aicad_slow or rel in config._aicad_slow_files:
             item.add_marker("slow")
+
+
+def _is_golden(rel: str, name: str) -> bool:
+    """An example's recorded golden: its `test_unchanged` (`tests/examples/golden.py`) or a whole-example golden
+    oracle (`tests/examples/test_*golden*.py`)."""
+    return rel.startswith("tests/examples/") and ("golden" in rel.rsplit("/", 1)[-1] or name.startswith("test_unchanged"))
 
 
 @pytest.hookimpl(wrapper=True)

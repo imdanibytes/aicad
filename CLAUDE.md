@@ -1,6 +1,6 @@
 # aicad: notes for AI agents
 
-aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything with `uv run` (`uv sync` first on a fresh machine). [CONTRIBUTING.md](CONTRIBUTING.md) has the full detail; these are the points an agent most needs.
+aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything with `uv run` (`uv sync` first on a fresh machine). [CONTRIBUTING.md](CONTRIBUTING.md) has the full detail; these are the points an agent most needs. Keep [AGENTS.md](AGENTS.md) in sync with this file (Antigravity and other `AGENTS.md`-compatible agents auto-load `AGENTS.md`).
 
 ## Where things are
 - **The source tree's layout:** `docs/guide/repository.md`. **User guides:** `docs/guide/`. **How to write docs:** `docs/guide/writing-docs.md`.
@@ -22,3 +22,24 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 - **No deprecation shims or aliases when code moves.** Move it, update every caller (`src/`, `tests/`, `examples/`, `docs/`, help pages, skills) in the same change and delete the old name.
 - **OpenCascade bugs:** every misbehaviour gets an entry in `docs/occt-issues.md` with an Index row, plus a pure-OCP repro test, `tests/occt/test_occt_NNN.py`, asserting the current bug. Crash repros run in a subprocess with the `crash` marker. Take the next free number after the highest in the Index; numbers are never reused.
 - **Never type anyone's credentials.**
+
+## Issue triage & fix protocol
+
+Never fix issues one-by-one with localised patches. The maintainer does not review code line-by-line, so architectural cleanliness is your primary responsibility.
+
+1. **Cluster before coding**
+   - Before writing any code, group open issues by underlying subsystem and root cause (not surface symptoms).
+   - Tackle an entire cluster together with one unified design fix rather than separate per-issue workarounds.
+2. **Zero special-case patches**
+   - Forbidden: branching on specific shapes, magic tolerances, example names, or issue-specific edge cases (such as `if isinstance(...) and radius == ...`).
+   - Generalise every fix into the owning core abstraction (geometry kernel helper, placement solver, constraint engine, or diagnostic emitter). Documented OpenCascade workarounds (`OCCT-NNN` in `docs/occt-issues.md`) live strictly in shared kernel primitives, never scattered at call sites.
+   - If a fix requires adding a new special case, stop and redesign the underlying helper instead.
+3. **Net-simplicity budget**
+   - Track net lines of code (`git diff --stat src/aicad`) for every PR or commit batch.
+   - Aim for negative or near-zero net LOC when resolving bug clusters. If fixing a cluster adds significant code, justify why a general abstraction required it and look for dead workarounds to delete.
+   - Stay within `tests/architecture/ceilings.json` and the 1,500-line module ceiling (`uv run pytest tests/architecture/test_audit.py`).
+4. **Mandatory refactor pass**
+   - After closing every ~15 issues (measured from the last `refactor: cleanup pass` commit in `git log`), run a dedicated cleanup pass with no new features:
+     - Consolidate duplicate OpenCascade error-handling and boolean/fillet workarounds into shared primitives.
+     - Delete obsolete fallback paths made redundant by newer fixes.
+     - Verify `uv run ruff check src`, `uv run pytest tests/architecture/test_audit.py`, and `uv run python tools/affected_tests.py --run` locally, and open a PR so CI verifies the full suite and all examples.

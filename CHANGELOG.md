@@ -8,6 +8,9 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - The `building-a-cnc-machine` skill is now the CNC kit's help page `aicad help machine_tools` (the same checks, steps and recipes); a build of a router or a plotter no longer lists it as a skill.
 
+- A pull request's tests are picked by a safe rule (`tools/affected_tests.py`): a changed module narrows to the tests that ran the changed functions only where nothing else changed but names it gained or lost. A constant, a call at import, a decorator, a signature, a public docstring, a derived class's methods and any file outside `src/` pick every test that depends on the file; a new directory counts as a change to the directory above it, and imports are followed as far as importing runs them (#145, #146, #147, #148).
+- Speed tests count the steps the work takes instead of CPU seconds, which differ over twofold between CI's machines.
+
 ### Removed
 
 - The design guides, deprecated since the skills replaced them: `aicad guide`, the MCP resources `aicad://guides` and `aicad://guides/<name>`, the build reply's `"guides"` key and the `bad-guide` warning. The two guides' text is kept as a source the skills cite, in `docs/sources/design-guides/`.
@@ -29,6 +32,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- CI fails when a signal kills a test process (out of memory, a crash) instead of passing (#144); a shard whose every test is deselected passes; a fork with no `test-map` branch runs every test, and a pull request is compared with its own base branch (#149).
 - `fit()` accepts a `Shaft` and bores to its nominal diameter `d`, as `hole.bore()` does, instead of raising `CatalogError` (#265).
 - `arca`: a bevel bound parallel to the base face now reports `a bevel is parallel to the base face: no dovetail` instead of raising `ZeroDivisionError` while measuring the section (#234).
 - A grown body (`Grow`) comes out the same on every machine: its evened outline's booleans left pairs of vertices 1e-5mm apart whose edge only float noise pointed, so another machine's BLAS moved the drawn outline by a micron and the engine's main bearing cap read a web buckling margin 8e-5 apart on GitHub's runners (#64). A cluster of such vertices whose bends tie within 2e-3rad is now merged to their bend-weighted middle, so a mirror-symmetric outline stays symmetric to the last bit. The plane solve no longer follows the last bit either: each ring starts at a canonical vertex, tied corners are told apart within a tolerance, collinear vertices 1e-7mm off line are dropped before meshing, and polygons, holes, pockets and triangles go in a fixed order; a contact mode that leaves the body free to turn is solved with a 1e-12 stiffness floor instead of an arbitrary rotation. The 20mm main caps read 3.13 (was 3.12 here and 3.13 on the runners), the 26mm caps 3.49, the same on every machine.

@@ -59,6 +59,17 @@ GROUPS = {
 }
 
 
+NO_TESTS = 5  # pytest's exit code when it ran nothing (a `-m` that deselects every test of a shard or a file)
+
+
+def exit_code(returncode: int) -> int:
+    """A pytest process's exit code as a tool that chose its files reports it: nothing left to run is no failure, and a
+    process a signal killed (a negative `returncode`: out of memory, a crash) failed, as a shell says it (128 + n)."""
+    if returncode == NO_TESTS:
+        return 0
+    return 128 - returncode if returncode < 0 else returncode
+
+
 def load_map(path: Path = MAP) -> dict[str, dict]:
     """{test file: {"run"/"read"/"list": [paths], "funcs": {path: "qualified names"}, "seconds": float,
     "slow": [node ids]}}; no map: {}."""

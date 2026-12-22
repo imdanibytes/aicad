@@ -80,7 +80,7 @@ uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz
 ## Rules for tests
 
 - **Tests are isolated and don't depend on load.** A test module must leave the process as it found it. That means no module imported from a project or a test file outside aicad's loader, and no change to `sys.path`, the working directory or the environment. `tests/isolation.py` fails the module that leaks. Import an example's modules with `tests.helpers.example_lib(root)`, and use `monkeypatch` for paths and the environment.
-- **No wall-clock asserts** outside a real timeout test (`tests/architecture/test_test_clocks.py` enforces this). To time work, use `time.process_time()`, with `threadpool_limits(1)` around numpy work, or count steps.
+- **No wall-clock asserts** outside a real timeout test (`tests/architecture/test_test_clocks.py` enforces this). To hold a speed claim, count the steps the work takes (booleans, solves, samples: `counted` in `tests/helpers.py`), which no machine changes: CI's machines differ over twofold in CPU seconds for the same work. `time.process_time()` serves only for a bound far from the time it takes, or a ratio of two timings in one test.
 - A test that passes alone and fails in the full run is a bug to find. Don't blame load.
 - **Never loosen a test to make it pass.** Fix the regression your change caused. Never leave code failing.
 - **Fuzz the invariants.** New invariants get Hypothesis fuzz tests that run under both the `ci` and `fuzz` profiles.

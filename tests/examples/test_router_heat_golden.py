@@ -6,7 +6,7 @@ and the driver bay's temperatures `variants/thermal_router.py` solves, each agai
   (P7): the drivers, motors, spindle, governor, contactor and bay fan have the electrics kit's loss figures, so
   `variants/thermal_router.py` no longer states them (the bay runs warmer: the governor's 56W against the 10W stated).
 - The driver bay: the drivers, the supplies, the board, the converter and the governor, nominal and band (to 0.05K);
-  the analysis (the build's own time left out) within the spec's 10s budget.
+  the band solved in the sparse steps that keep it within the spec's 10s.
 
 Re-record (only on purpose):
 
@@ -16,9 +16,12 @@ import json
 import math
 import os
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import pytest
+
+from tests.helpers import counted
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden" / "p2_p3_router.json"
@@ -85,14 +88,23 @@ def test_router_heat_table(project):
         assert math.isclose(got["heat"][k], v, rel_tol=1e-6, abs_tol=1e-9), (k, got["heat"][k], v)
 
 
-def test_driver_bay_temperatures(project):
-    from threadpoolctl import threadpool_limits
+def test_driver_bay_temperatures(project, monkeypatch):
+    from scipy.sparse import linalg
 
-    with threadpool_limits(1):  # one BLAS thread, as under -n: its CPU seconds are seconds of work on any machine
-        out = _analyse(project, "variants/thermal_router.py")
+    from aicad.kits.thermal import thermal_network
+
+    steps, fill = Counter(), []
+    counted(monkeypatch, steps, linalg, "splu")
+    counted(monkeypatch, steps, thermal_network, "_system")
+    factor = linalg.splu
+    monkeypatch.setattr(linalg, "splu", lambda g, **how: fill.append((lu := factor(g, **how)).L.nnz) or lu)
+
+    out = _analyse(project, "variants/thermal_router.py")
     assert not out.errors, out.errors
-    # CPU, not wall time: waiting for a busy machine's CPU is not counted (the full parallel run failed it)
-    assert out.cpu <= 10.0, f"aicad analyse took {out.cpu:.1f}s of CPU on the router (budget 10s)"
+    # what keeps it within 10s (4.8s of CPU here; 10.5s on a slower CI machine doing the same steps, so counted, not
+    # timed): the network assembled once a band end and once nominal, each point one sparse factorisation (1,780) that
+    # fills little (531 of the 21,736 a dense one of its 208 nodes would)
+    assert steps["_system"] <= 5 and steps["splu"] <= 2000 and max(fill) <= 1000, (steps, max(fill))
     assert [r.status for r in out.results] == ["pass"] * 4, [(r.name, r.message) for r in out.results]
     [(scope, temps)] = out.of("temperature")
     got = {}

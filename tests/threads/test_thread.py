@@ -1,7 +1,7 @@
 """The Thread feature (G2a Task 4, spec §2.2): a core at the minor diameter and the tooth swept 0.01mm inside it,
-the analytic guard, the faces, the bevel, the FDM floor and the M5 warning, 20 turns under 2s."""
+the analytic guard, the faces, the bevel, the FDM floor and the M5 warning, 20 turns in one sweep."""
 import math
-import time
+from collections import Counter
 
 import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -9,13 +9,15 @@ from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-from aicad import Thread, build, mm
+from aicad import Part, Thread, build, mm
+from aicad.kernel import helix, op_guards
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, solids_of, volume
 from aicad.profile import Profile
 from aicad.refs.faceset import UnknownReferenceError
 from aicad.refs.tags import Tag
 from aicad.thread import ThreadError
+from tests.helpers import counted
 from tests.threads.parts import M10, Aside, AtHead, Beveled, BeveledScrew, Five, Rod, Screw, Small
 
 FDM = Profile(process="fdm")
@@ -62,19 +64,27 @@ def test_a_machined_thread_is_the_basic_profile():
     assert radii and all(r == pytest.approx(8.376202 / 2, abs=1e-6) for r in radii)
 
 
-def test_twenty_turns_build_in_under_2s():
-    """Spec §7.2: a 20-turn thread (M10, 30mm) builds in under 2s (about 1.3s idle), the best of two runs, so a
-    CPU busy for one run does not fail it."""
-    evaluate(Screw(length=3 * mm))  # warm the kernel's imports
-    times = []
-    for _ in range(2):
-        start = time.process_time()
-        built = evaluate(Rod())
-        times.append(time.process_time() - start)
-        assert is_valid(built.body.shape)
-        if times[-1] < 2.0:
-            break
-    assert min(times) < 2.0, times
+def test_twenty_turns_are_swept_once_and_guarded_as_a_few_are(monkeypatch):
+    """Spec §7.2, a long thread builds fast: its tooth is swept once (no retry), a helix a turn, and its guard reads
+    as many volumes at 20 turns as at 4 (the analytic guard: none a turn). Counted, not timed: "under 2s" of CPU
+    (1.3s here) failed on a slower CI machine doing the same steps."""
+    class Four(Part):
+        process = "cnc"
+
+        def build(self):
+            self.thread = Thread(M10, 6 * mm)
+
+    def steps(part) -> Counter:
+        out = Counter()
+        with monkeypatch.context() as patch:
+            counted(patch, out, helix, "swept_tool", "helix_wire")
+            counted(patch, out, op_guards, "_guard_volume")
+            assert is_valid(evaluate(part).body.shape)
+        return out
+
+    few, many = steps(Four()), steps(Rod())
+    assert few == {"swept_tool": 1, "helix_wire": 4, "_guard_volume": 3}
+    assert many == {**few, "helix_wire": 20}
 
 
 def _beyond(shape, z: float, r: float, dz: float = 0.002) -> float:

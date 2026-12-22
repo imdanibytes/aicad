@@ -4,8 +4,8 @@ centroid frame: here a blind hole's bottom) reads that frame once, on the
 body as it is before the feature, for every instance, and is joined in one
 boolean. Instances no longer drift with the centroid of a face their own
 earlier instances cut; a 10 x 10 grid builds about as fast as on a nominal
-face (within 3x, plus 0.5s: a load-proof bound), and in under 2s (the
-absolute claim, marked `slow`, for the quiet full-suite box)."""
+face (within 3x, plus 0.5s: a load-proof bound), in the booleans a smaller
+grid takes."""
 import math
 import time
 
@@ -16,6 +16,7 @@ from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import centroid, volume
 from aicad.kernel.fingerprint import describe
+from tests.kernel.grid_steps import assert_grid_steps
 
 GRID = grid(10, 10, 6 * mm, 6 * mm)
 
@@ -28,10 +29,12 @@ class Pit(Part):
         self.pit = Holes(90 * mm, 6 * mm).through(self.base.top)
 
 
-def _grid(cut: bool, nominal: bool = False):
-    """A 10 x 10 grid of 3mm cut boxes 2mm deep, or of 3mm cylinders 2mm tall (as `test_pattern_batching`'s
+def _grid(cut: bool, nominal: bool = False, n: int = 10):
+    """An `n` x `n` (10 x 10) grid of 3mm cut boxes 2mm deep, or of 3mm cylinders 2mm tall (as `test_pattern_batching`'s
     grid: 100 boxes cost the kernel about 1.8s on any face, nominal or derived), on the pit's bottom; with
     `nominal`, on the top of the same block without the pit (a nominal frame: batched before M6c too)."""
+
+    at = GRID if n == 10 else grid(n, n, 6 * mm, 6 * mm)
 
     class GridOnPit(Pit):
         def build(self):
@@ -42,9 +45,9 @@ def _grid(cut: bool, nominal: bool = False):
                 super().build()
                 face = self.pit.bottom
             if cut:
-                self.f = Extrude(Sketch.rect(3 * mm, 3 * mm).on(face).at_each(GRID), 2 * mm, cut=True)
+                self.f = Extrude(Sketch.rect(3 * mm, 3 * mm).on(face).at_each(at), 2 * mm, cut=True)
             else:
-                self.f = Cylinder(1.5 * mm, 2 * mm).on(face).at_each(GRID)
+                self.f = Cylinder(1.5 * mm, 2 * mm).on(face).at_each(at)
 
     return GridOnPit()
 
@@ -95,13 +98,11 @@ def test_a_10_by_10_grid_on_a_derived_face_is_fast_and_lands_on_the_frame_before
     assert elapsed < 3 * nominal + 0.5, f"{elapsed:.2f}s on the derived face, {nominal:.2f}s on a nominal one"
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("cut", [False, True], ids=["add", "cut"])
-def test_a_10_by_10_grid_on_a_derived_face_builds_in_under_2s(cut):
-    """The spec's absolute claim (§7, §13), for an unloaded box: the full suite's."""
-    evaluate(Pit())
-    _, elapsed = _timed(_grid(cut))
-    assert elapsed < 2.0, f"{elapsed:.2f}s"
+def test_a_grid_on_a_derived_face_costs_the_booleans_of_one_a_quarter_its_size(cut, monkeypatch):
+    """The spec's claim that 100 instances build fast (§7, §13): the booleans are the same however many there are, and
+    each instance reads its frame once. Counted, not timed: "under 2s" of CPU failed on a slower CI machine."""
+    assert_grid_steps(monkeypatch, lambda n: _grid(cut, n=n))
 
 
 def test_a_pattern_on_a_derived_face_is_batched(monkeypatch):

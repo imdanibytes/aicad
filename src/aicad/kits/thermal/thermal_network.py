@@ -256,6 +256,7 @@ def corners(links: dict) -> list:
 
 SWEEPS = 4  # `extremes`: rounds over the families, each a Newton search along one family's conductance
 NEWTON = 12  # the most Newton steps along one family in a round
+GAIN = 1e-9  # a Newton step that would gain less than this share of a temperature rise is not taken: under a µK
 STARTS = 4  # the grid points each node's least and most climb from: its best few
 FACTORS = 64  # `extremes` keeps the LU of this many of the latest points it solved at
 
@@ -353,7 +354,7 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
                     u = math.log(c[f])
                     step = -g1 / g2 if g2 < 0 else (hi - u if g1 > 0 else lo - u)
                     step = min(hi, max(lo, u + step)) - u
-                    if g1 * step <= 1e-12 * max(1.0, abs(best)):  # at the band's end, or the gain in rounding
+                    if g1 * step <= GAIN * max(1.0, abs(best)):  # at the band's end, or nothing left to gain
                         break
                     moved = False
                     for _ in range(30):  # halve a step that does not improve

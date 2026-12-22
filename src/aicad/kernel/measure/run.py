@@ -858,7 +858,8 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
-        return _result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})")
+        return dataclasses.replace(
+            _result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})"), broke=True)
 
 
 # --- the measurers of `aicad.checks`' own declarations (`Measured`) ---------------------------------------------

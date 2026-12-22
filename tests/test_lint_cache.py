@@ -20,12 +20,12 @@ from hypothesis import strategies as st
 
 from aicad.materials import dense
 from aicad import M3, M4, Assembly, Box, Cut, Cylinder, Extrude, Holes, Part, Sketch, Tool, build, hole, mm
-from aicad.cache import BuildCache
 from aicad.core.part_class import FlagSets
 from aicad.core.units import Quantity
 from aicad.diagnostics import Diagnostic
 from aicad.kits.machining.kernel import cnc_lints
 from aicad.profile import Profile, recording_reads
+from tests.helpers import FindingsOnly
 
 CNC = Profile(process="cnc", material="aluminium_6061")
 
@@ -114,7 +114,7 @@ def counted(monkeypatch):
 
 def _three(part_class, profile=CNC):
     """`(uncached, cold, warm)` builds of fresh instances, the last two through one cache."""
-    cache = BuildCache()
+    cache = FindingsOnly()
     return (build(part_class(), profile, checks=False), build(part_class(), profile, cache=cache, checks=False),
             build(part_class(), profile, cache=cache, checks=False))
 
@@ -130,7 +130,7 @@ def test_a_warm_build_replays_the_findings_identical_to_a_cold_one(counted):
 
 
 def test_the_same_instance_rebuilt_replays_flags_equal_by_identity(counted):
-    cache, part = BuildCache(), Plate()
+    cache, part = FindingsOnly(), Plate()
     cold = build(part, CNC, cache=cache, checks=False)
     warm = build(part, CNC, cache=cache, checks=False)
     assert counted == ["plate"]
@@ -158,7 +158,7 @@ def test_a_cut_part_and_a_patterns_instances_replay_theirs(counted):
     Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"shop": "self"}}),
     Profile(process="cnc", material="aluminium_6061", sections={"cnc": {"cutter": 6 * mm}})])
 def test_a_change_to_a_field_the_lints_read_misses(counted, changed):
-    cache = BuildCache()
+    cache = FindingsOnly()
     build(Plate(), CNC, cache=cache, checks=False)
     again = build(Plate(), changed, cache=cache, checks=False)
     assert len(counted) == 2, counted
@@ -171,8 +171,8 @@ def test_a_change_to_a_field_the_lints_read_misses(counted, changed):
 
 
 def test_the_findings_are_kept_on_disk(counted, tmp_path):
-    cold = build(Plate(), CNC, cache=BuildCache(tmp_path), checks=False)
-    warm = build(Plate(), CNC, cache=BuildCache(tmp_path), checks=False)  # a fresh cache: nothing in memory
+    cold = build(Plate(), CNC, cache=FindingsOnly(tmp_path), checks=False)
+    warm = build(Plate(), CNC, cache=FindingsOnly(tmp_path), checks=False)  # a fresh cache: nothing in memory
     assert warm.cache["hits"] == ["plate"] and counted == ["plate"], counted
     assert _seen(warm.diagnostics) == _seen(cold.diagnostics)
 
@@ -187,7 +187,7 @@ class Anonymous(Plate):
     (Anonymous, Profile(process="cnc"), Profile(process="cnc", density=Quantity(1.5, "density"))),
 ])
 def test_a_material_or_density_change_misses(counted, kind, before, after):
-    cache = BuildCache()
+    cache = FindingsOnly()
     first = build(kind(), before, cache=cache, checks=False)
     again = build(kind(), after, cache=cache, checks=False)
     assert len(counted) == 2, counted
@@ -200,7 +200,7 @@ def test_a_material_or_density_change_misses(counted, kind, before, after):
 
 
 def test_a_body_its_owner_solves_is_never_stored():
-    node = build(Plate(), CNC, cache=BuildCache(), checks=False).built
+    node = build(Plate(), CNC, cache=FindingsOnly(), checks=False).built
     assert cnc_lints.findings_key(node, CNC) is not None
     owned = type("Owned", (Plate,), {"solved_by_owner": True})
     node.part.__class__ = owned
@@ -208,7 +208,7 @@ def test_a_body_its_owner_solves_is_never_stored():
 
 
 def test_an_ancestors_shop_misses(counted):
-    cache = BuildCache()
+    cache = FindingsOnly()
     send_out = build(_holder(None)(), CNC, cache=cache, checks=False)
     shop = build(_holder("self")(), CNC, cache=cache, checks=False)
     assert shop.cache["hits"] == ["holder.plate"] and counted == ["holder.plate"] * 2, counted
@@ -228,7 +228,7 @@ def test_the_findings_read_only_the_keyed_fields():
 
 
 def test_a_corrupt_entry_is_a_miss_and_is_made_again(counted):
-    cache = BuildCache()
+    cache = FindingsOnly()
     cold = build(Plate(), CNC, cache=cache, checks=False)
     key = cnc_lints.findings_key(cold.built, CNC)
     assert key is not None and cache.get(key) is not None
@@ -265,7 +265,7 @@ def _plate(layout):
 @given(st.lists(HOLE, min_size=1, max_size=5))
 def test_fuzz_hole_layouts_replay_as_they_were_made(layout):
     kind = _plate(layout)
-    cache = BuildCache()
+    cache = FindingsOnly()
     plain = build(kind(), CNC, checks=False)
     cold = build(kind(), CNC, cache=cache, checks=False)
     key = cnc_lints.findings_key(cold.built, CNC)

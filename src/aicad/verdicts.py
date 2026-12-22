@@ -92,6 +92,8 @@ _CHECK = ("name", "path", "status", "message", "measured", "expected", "source",
 
 
 def _check_entry(c: CheckResult) -> dict:
+    if c.broke:
+        raise _Unstorable(f"{c.name} was not measured")
     return {**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports],
             "inputs": [[i.name, _value(i.value), i.provenance, i.source] for i in c.inputs]}
 

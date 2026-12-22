@@ -43,7 +43,7 @@ from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames
 from aicad.errors import AicadError
-from aicad.profile import active_profile
+from aicad.profile import active_profile, recording_reads
 from aicad.refs.faceset import (
     FaceSet, ReferenceDiagnostic, resolve,
 )
@@ -1040,7 +1040,8 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         reason = unkeyable(part, memo) if unkeyable is not None else None
         if reason is not None:
             if stats is not None:
-                stats.setdefault("uncacheable", []).append((part, reason))
+                stats.setdefault("uncacheable", []).append(
+                    (part, f"{reason}; pass values to a part as params (or plain data)"))
         else:
             with span("cache.key"):
                 key = cache.key(part, recorded, memo)
@@ -1062,7 +1063,15 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
                 hit, local = cache.load(part, key)  # still a miss of this build's: it was built for it
     if not hit:
         started = time.process_time()
-        local = _own_body(part)
+        with recording_reads() as reads:
+            local = _own_body(part)
+        from aicad.cache import profile_reads  # when called: aicad.cache imports this package
+
+        if key is not None and (unkeyed := reads - profile_reads(part, recorded)):  # stored, it would outlive them
+            key = shared = None
+            if stats is not None:
+                stats.setdefault("uncacheable", []).append((part, f"its features read {', '.join(sorted(unkeyed))}, "
+                                                                  f"which its key does not hold"))
         timed = part_timed.get()
         if timed is not None:
             timed[part.path] = time.process_time() - started

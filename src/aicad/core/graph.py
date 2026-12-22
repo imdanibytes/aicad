@@ -347,6 +347,11 @@ class Feature(Node, PatternMixin):
     # assignment raises `frozen-feature`. `Part._reset()` clears it.
     _frozen: bool = False
 
+    def read_profile(self, profile) -> None:
+        """Read what the kernel will read of `profile`, and of what the feature's part inherits, when it evaluates
+        this feature, beyond what recording it read: the part's cache key holds them (`aicad.cache.profile_reads`).
+        Most features' evaluation reads nothing more."""
+
     def _check_mutable(self) -> None:
         if self._frozen:
             raise ModelError(

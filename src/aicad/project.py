@@ -44,9 +44,10 @@ import re
 import site
 import sys
 import sysconfig
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
+from aicad import kit
 from aicad._build import BuildResult, _classify, _exception_text, build, detail_of, exit_text
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, ParamError, Part, _recording
@@ -258,11 +259,43 @@ def _evict_shadows(root: Path) -> None:
 
 
 @contextmanager
+def _outer_kept():
+    """A load inside another one's (a project file that builds another, a sweep in a helper): what the outer load
+    has imported, noted and registered is put back on exit, so its classes stay their modules' own and what it imports
+    next is what it would have been. Of the inner load only its target modules stay (`_module_name`: no import names
+    them), so the classes it returns are live, as a load's are."""
+    modules, loaded, registry = dict(sys.modules), set(_loaded), dict(kit.KITS)
+    data, reads = dict(_file_data), dict(_import_reads)
+    try:
+        yield
+    finally:
+        targets = {n: sys.modules[n] for n in _loaded if n.startswith(_TARGETS) and n in sys.modules}
+        files = {os.path.realpath(m.__file__) for m in targets.values()}
+        data = {**{f: d for f, d in _file_data.items() if f in files}, **data}
+        reads = {**{f: r for f, r in _import_reads.items() if f in files}, **reads}
+        _purge()
+        for name, module in {**targets, **modules}.items():
+            sys.modules.setdefault(name, module)
+        _loaded.update(loaded, targets)
+        _file_data.update(data)
+        _import_reads.update(reads)
+        kit.restore(registry)
+
+
+@contextmanager
 def _project_imports(root: Path):
     """While active, `root` is importable (first on `sys.path`) and its
     modules are loaded fresh. On entry, every module an earlier load
     imported is purged, and so is any module that would shadow one of
-    `root`'s (`_evict_shadows`)."""
+    `root`'s (`_evict_shadows`); a load inside another one's puts them back
+    (`_outer_kept`)."""
+    with nullcontext() if _project_root.get() is None else _outer_kept():
+        with _fresh_imports(root):
+            yield
+
+
+@contextmanager
+def _fresh_imports(root: Path):
     _purge()
     _evict_shadows(root)
     importlib.invalidate_caches()
@@ -280,13 +313,16 @@ def _project_imports(root: Path):
             sys.path.remove(str(root))
 
 
+_TARGETS = "aicad_project_"  # a target file's module: named by its root and path
+
+
 def _module_name(path: Path, root: Path) -> str:
     try:
         rel = path.relative_to(root).with_suffix("")
     except ValueError:
         rel = Path(path.stem)
     digest = hashlib.sha1(str(root).encode()).hexdigest()[:10]
-    return f"aicad_project_{digest}." + ".".join(rel.parts)
+    return f"{_TARGETS}{digest}." + ".".join(rel.parts)
 
 
 def _import_error(err: BaseException, file: str, root: Path | None = None) -> ProjectError:

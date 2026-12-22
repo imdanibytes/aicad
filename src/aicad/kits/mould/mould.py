@@ -35,7 +35,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import AicadError, caller_source
 
-from aicad.process import ResolvedValue, _origin, _setter_source
+from aicad.process import ResolvedValue, _declared, _origin, _setter_source
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 
@@ -345,14 +345,7 @@ def mould_of(part, profile) -> ResolvedValue:
     mould drawn along the profile's `[mould] pull_direction`. Anything but a `Mould` is `bad-profile` at the class line
     that set it. Read only for a `mould` part (`check_parts`), so a casting assembly's child named `mould` is no
     concern."""
-    value, where = None, None
-    node = part
-    while node is not None:  # the class's own (a child or feature named `mould`, an instance's, is not a mould)
-        found = getattr(type(node), "mould", None)
-        if found is not None:
-            value, where = found, node
-            break
-        node = node.__dict__.get("_owner")
+    value, where = _declared(part, "mould")
     if where is None:
         return ResolvedValue(Mould("two_plate", pull=_unit(profile.settings("mould").pull_direction)), "project")
     problem = mould_problem(value)

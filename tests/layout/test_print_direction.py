@@ -203,8 +203,8 @@ def test_the_effective_direction_is_in_the_cache_key():
 
     down = dict(key_material(Down().record().p, Profile())["profile"])
     up = dict(key_material(Up().record().p, Profile())["profile"])
-    assert down["fdm.print_direction"] == "(0.0, 0.0, -1.0)" and up["fdm.print_direction"] == "(0.0, 0.0, 1.0)"
-    assert down["project_print_direction"] == up["project_print_direction"]
+    assert down["part.print_direction"] != up["part.print_direction"]  # the assembly's, and none
+    assert down["fdm.print_direction"] == up["fdm.print_direction"] == "(0, 0, 1)"  # the project's
 
 
 def test_the_hole_checks_read_the_parts_direction(monkeypatch):

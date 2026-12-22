@@ -400,13 +400,14 @@ def _tool_volumes(tools: list[TaggedShape]) -> list[float]:
     return out
 
 
-def _instance_effects(before, tools: list[TaggedShape], what: str, volumes: list[float] | None = None) -> list[float]:
+def _instance_effects(before, tools: list[TaggedShape], what: str, volumes: list[float] | None = None,
+                      alone: bool = False) -> list[float]:
     """`_instance_effect` of every instance of `tools`. The instances whose bounds meet no earlier one's are read
     together, in one multi-argument boolean (each tool an argument, `before` the tool: a fuse's Tn − B, a cut's
     Tn ∩ B, every argument apart): its history gives each instance's own pieces, summed. The rest are read one by one,
     as before. A thousand studs on a baseplate (the Lego example) were a thousand booleans. `volumes` are
     `_tool_volumes(tools)`, where the caller has them: an instance the boolean left whole adds or removes all of
-    itself."""
+    itself. `alone`: each one's as if it were the only one, whatever those before it took."""
     earlier = _earlier_meeting(tools)
     volumes = _tool_volumes(tools) if volumes is None else volumes
     effects: list[float | None] = [None] * len(tools)
@@ -419,32 +420,33 @@ def _instance_effects(before, tools: list[TaggedShape], what: str, volumes: list
         else:
             for n in apart:
                 shape = tools[n].shape
-                if op.IsDeleted(shape):
-                    effects[n] = 0.0
-                    continue
-                images = shapes_of(op.Modified(shape))
-                effects[n] = sum(_guard_volume(i) for i in images) if images else volumes[n]
+                effects[n] = volumes[n] if op.left_whole(shape) else sum(
+                    _guard_volume(i) for i in shapes_of(op.Modified(shape)))
+    if alone:
+        earlier = [[]] * len(tools)
     return [e if e is not None else _instance_effect(before, tools, n, what, earlier)
             for n, e in enumerate(effects)]
 
 
 def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], feature: Hashable, what: str,
                          names: list[str] | None = None) -> None:
-    """After one boolean of several tools, each a pattern's instance (tagged
-    with its own `index`) or one hole of a `Holes` (`names` says which),
-    raise `no-effect` for the first with no effect, as that one alone would
+    """After one boolean of several pattern instances (`tools`, each tagged
+    with its own `index`), raise `no-effect` for the first with no effect, as that one alone would
     have (`_require_sound`): one none of whose faces is left in `result`,
     or, as a face coincident with the body's survives, one whose own effect
     (`_instance_effect`) is within its tool's noise. Its path names an
     instance (`feature[i]`), and its cause says where its tool lies
     relative to the body `before` (a fuse's "lies inside the body", a cut's
-    "does not reach the body"), or that the tools before it did it all."""
+    "does not reach the body"), or that the tools before it did it all.
+    With `names`, the tools are the holes of a `Holes`, which may merge
+    (one drilled from both faces): each only has to reach the body, and one
+    that does not is called by its name."""
     present = {t.index for tags in result.table.faces.values() for t in tags if t.feature == feature}
     volumes = _tool_volumes(tools)
-    effects = _instance_effects(before, tools, what, volumes)
+    effects = _instance_effects(before, tools, what, volumes, alone=names is not None)
     for n, tool in enumerate(tools):
         indices = {t.index for tags in tool.table.faces.values() for t in tags if t.index is not None}
-        missing = sorted(indices - present)
+        missing = sorted(indices - present) if names is None else []
         if not missing and not _no_effect(what, effects[n], volumes[n], before):
             continue
         i = missing[0] if missing else min(indices, default=None)

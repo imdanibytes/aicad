@@ -7,12 +7,14 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 ### Fixed
 
 - A check whose boolean OpenCascade could not finish fails and says so. It read as "nothing in the way", so an oil hole, a trip pin, a wood joint or a cable clip could pass unchecked (#204, #130). A fluid opening set away from its part is closed off within the air the check reads (#117).
-- `Holes` reports each hole that cuts nothing, by its number and place, though the others cut (`no-effect`, #67). **A model with a hole off the part, or one wholly inside another, built before and is refused now.**
+- `Holes` reports each hole that cuts nothing, by its number and place, though the others cut (`no-effect`, #67). **A model with a hole off the part built before and is refused now.**
 - A `Sweep`'s `end` stands where the sweep ends, so what is placed on it does too. It had the start's frame (#154).
 - `drill()` drills the same wall wherever the assembly stands (#155).
 - A shaft is not taken for half of a split bore, and a short face inside a bore doesn't end it (#164). Parts nested with `nest_gap = "0mm"` no longer lie over each other (#166). A tapered pipe thread sweeps as its cone, not a cylinder (#168). A healed fillet's cone stops at its apex (#165).
 - A feature that works on a body and comes before one is `needs-body`, for every such feature (#157). An exception of OpenCascade's own is the feature's `feature-failed`, at its line, not a crash (#161).
 - `Fillet` and `Chamfer` with `edges_between=` leave out the edges where the faces meet smoothly, as `edges_of=` does (#167). `rests()` takes a feature as a support (#174).
+- A grown body's drafted side meets the machined side it runs into at the same place on every machine, and never cuts into it. Their outlines cross twice, as far before the join as after, and rounding picked one: the test main cap came out at 33.6 or 34.2cm³ depending on the CPU.
+- `grown_ok` and `inspect` report a grown body's exact volume (`volume_props`) instead of OCCT's default-accuracy integral, which read several grams off and swung across machines on flanged B-spline pockets (OCCT-029).
 
 ## [0.1.1] - 2026-12-22
 

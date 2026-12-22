@@ -1,19 +1,26 @@
-"""Every boolean aicad runs: `nd_common`, `nd_cut`, `nd_fuse`, `nd_split`, `nd_section`. Each leaves its arguments as they were
+"""Every boolean aicad runs: `nd_common`, `nd_cut`, `nd_fuse`, `nd_split`, `section_of`. Each leaves its arguments as they were
 and either gives a finished result or raises `BooleanFailed`.
 
-- Non-destructive (OCCT-082): by default OCCT's booleans store in their arguments' edges the pcurves they computed on
-  the other argument's faces. A pattern's instances share one `TShape` within a build, and a feature's body before it
-  is held by its cached step, so what one boolean adds every holder of the shape would have.
+- Non-destructive (OCCT-082): OCCT's booleans store in their arguments' edges the pcurves they computed on the other
+  argument's faces. A pattern's instances share one `TShape` within a build, and a feature's body before it is held by
+  its cached step, so what one boolean adds every holder of the shape would have. So they run on copies of the
+  arguments' topology, not in OCCT's own non-destructive mode, which can miss an intersection and report success (a
+  bevel that takes nothing off a thread: OCCT-900).
 - Checked: a boolean that did not finish says nothing about its arguments. Read as an empty result it is a false pass
   (no overlap, an open oil hole: #204), so no caller sees one: `BooleanFailed` fails the check or the feature it is
   raised in, by its own message. A caller that can go on without the result catches it and says what it means there.
 
-Each returns the finished builder (`Shape`, `Modified`, `IsDeleted`). Nothing else in aicad makes a boolean
+Each returns the finished `Boolean` (`Shape`, `Modified`, `IsDeleted`). Nothing else in aicad makes a boolean
 (`tests/architecture/test_booleans.py`)."""
+from dataclasses import dataclass
+
 from OCP.BOPAlgo import BOPAlgo_PaveFiller
+from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import (BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse, BRepAlgoAPI_Section,
                                BRepAlgoAPI_Splitter)
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.collections import List_TopoDS_Shape
+from OCP.TopoDS import TopoDS_Compound
 
 from aicad.errors import AicadError
 from aicad.kernel.faces import volume_props
@@ -35,76 +42,128 @@ def _shapes(shapes) -> List_TopoDS_Shape:
     return out
 
 
-def _run(kind, what: str, arguments, tools, pave=None, fuzzy: float | None = None, parallel: bool = False):
+class _Copies:
+    """`shapes`' topology copied (their geometry shared), all in one, so what they share their copies share too."""
+
+    def __init__(self, shapes):
+        whole, builder = TopoDS_Compound(), BRep_Builder()
+        builder.MakeCompound(whole)
+        for shape in shapes:
+            free = shape.Free()
+            builder.Add(whole, shape)
+            shape.Free(free)  # `Add` marks what it is given as held by another shape
+        self._copier = BRepBuilderAPI_Copy(whole, False, False)
+
+    def of(self, shape):
+        """The copy of `shape`, one of the shapes copied or a face or edge of one."""
+        return self._copier.ModifiedShape(shape)
+
+    def all_of(self, shapes) -> List_TopoDS_Shape:
+        return _shapes(self.of(shape) for shape in shapes)
+
+
+class Boolean:
+    """A finished boolean: its `Shape()`, and its history asked by the shapes the caller gave. OCCT ran on copies of
+    them, so a face it left whole is in the result as its copy, which `Modified` gives."""
+
+    def __init__(self, op, copies: _Copies):
+        self._op, self._copies = op, copies
+
+    def Shape(self):
+        return self._op.Shape()
+
+    def left_whole(self, shape) -> bool:
+        """Whether the result holds `shape` as it was."""
+        copy = self._copies.of(shape)
+        return not self._op.IsDeleted(copy) and not self._op.Modified(copy).Size()
+
+    def IsDeleted(self, shape) -> bool:
+        return self._op.IsDeleted(self._copies.of(shape))
+
+    def Modified(self, shape) -> List_TopoDS_Shape:
+        copy = self._copies.of(shape)
+        return _shapes([copy]) if self.left_whole(shape) else self._op.Modified(copy)
+
+    def Generated(self, shape) -> List_TopoDS_Shape:
+        return self._op.Generated(self._copies.of(shape))
+
+
+@dataclass
+class Intersection:
+    """Two shapes' intersection already made, and the copies it was made on (`intersected`)."""
+
+    filler: BOPAlgo_PaveFiller
+    copies: _Copies
+
+
+def _run(kind, what: str, arguments, tools, pave: Intersection | None = None, fuzzy: float | None = None,
+         parallel: bool = False) -> Boolean:
     """The boolean `kind` of `arguments` and `tools` (shapes), finished. `pave` (`intersected`) is the two's
     intersection, already made."""
-    def made():
-        op = kind() if pave is None else kind(pave)
-        op.SetArguments(_shapes(arguments))
-        op.SetTools(_shapes(tools))
+    try:
+        copies = _Copies((*arguments, *tools)) if pave is None else pave.copies
+        op = kind() if pave is None else kind(pave.filler)
+        op.SetArguments(copies.all_of(arguments))
+        op.SetTools(copies.all_of(tools))
         if fuzzy is not None:
             op.SetFuzzyValue(fuzzy)
         op.SetRunParallel(parallel)
-        return op
-
-    return _finished(made, what)
-
-
-def _finished(made, what: str):
-    """The boolean `made()` sets up, run non-destructive to its end."""
-    try:
-        op = made()
-        op.SetNonDestructive(True)
         op.Build()
     except Exception as err:  # OCCT's own exceptions, whatever class the platform gives them (OCCT-064)
         raise BooleanFailed(what) from err
+    return Boolean(_finished(op, what), copies)
+
+
+def _finished(op, what: str):
     if not op.IsDone():
         raise BooleanFailed(what)
     return op
 
 
-def intersected(a, b):
+def intersected(a, b) -> Intersection | None:
     """The intersection of `a` and `b`, for several booleans of the two to share (`pave=`): each would redo it (1.5s
     of a gear ring's cut) for the same result, bit for bit. None when it fails: each then intersects on its own."""
-    pave = BOPAlgo_PaveFiller()
-    pave.SetArguments(_shapes((a, b)))
-    pave.SetNonDestructive(True)
-    pave.Perform()
-    return None if pave.HasErrors() else pave
+    copies, filler = _Copies((a, b)), BOPAlgo_PaveFiller()
+    filler.SetArguments(copies.all_of((a, b)))
+    filler.Perform()
+    return None if filler.HasErrors() else Intersection(filler, copies)
 
 
-def nd_common(a, *tools, **how) -> BRepAlgoAPI_Common:
+def nd_common(a, *tools, **how) -> Boolean:
     """What `a` shares with `tools`."""
     return _run(BRepAlgoAPI_Common, "find what two shapes share", (a,), tools, **how)
 
 
-def nd_cut(a, *tools, **how) -> BRepAlgoAPI_Cut:
+def nd_cut(a, *tools, **how) -> Boolean:
     """`a` less every one of `tools`."""
     return _run(BRepAlgoAPI_Cut, "cut one shape by another", (a,), tools, **how)
 
 
-def nd_fuse(a, *tools, **how) -> BRepAlgoAPI_Fuse:
+def nd_fuse(a, *tools, **how) -> Boolean:
     """`a` joined with every one of `tools`."""
     return _run(BRepAlgoAPI_Fuse, "join two shapes", (a,), tools, **how)
 
 
-def nd_split(a, *tools, **how) -> BRepAlgoAPI_Splitter:
+def nd_split(a, *tools, **how) -> Boolean:
     """`a` in the pieces the faces or solids `tools` split it into."""
     return _run(BRepAlgoAPI_Splitter, "split a shape", (a,), tools, **how)
 
 
-def nd_section(a, plane) -> BRepAlgoAPI_Section:
-    """The edges the `gp_Pln` `plane` crosses `a` in, with their curves on `a`'s faces."""
-    def made():
-        op = BRepAlgoAPI_Section(a, plane, False)
+def section_of(own, plane) -> BRepAlgoAPI_Section:
+    """The edges the `gp_Pln` `plane` crosses `own` in, with their curves on its faces, to split those faces along:
+    `own` is the caller's own copy, as its edges are fitted to the section's ends."""
+    what = "cut a plane through a shape"
+    try:
+        op = BRepAlgoAPI_Section(own, plane, False)
         op.Approximation(True)
         op.ComputePCurveOn1(True)
-        return op
+        op.Build()
+    except Exception as err:  # as `_run`'s
+        raise BooleanFailed(what) from err
+    return _finished(op, what)
 
-    return _finished(made, "cut a plane through a shape")
 
-
-def nd_each(kind: str, shapes, other):
+def nd_each(kind: str, shapes, other) -> Boolean:
     """`"cut"`: each of `shapes` less `other`; `"common"`: what each shares with it; in one boolean, whose history
     (`Modified`, `IsDeleted`) gives each one's own pieces."""
     op = {"cut": BRepAlgoAPI_Cut, "common": BRepAlgoAPI_Common}[kind]

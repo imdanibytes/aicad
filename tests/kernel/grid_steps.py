@@ -12,7 +12,7 @@ def assert_grid_steps(monkeypatch, make):
     def built(n):
         part, steps = make(n), Counter()
         with monkeypatch.context() as patch:
-            counted(patch, steps, nondestructive, "_finished", "intersected")
+            counted(patch, steps, nondestructive, "_run", "intersected")
             counted(patch, steps, op_guards, "_require_sound", "_guard_volume")
             counted(patch, steps, feature_apply, "_instance_frame", "fuse", "extrude_cut")
             return part, evaluate(part), steps

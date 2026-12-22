@@ -67,6 +67,8 @@ from model.block.dims import (
     RISER_PLUG,
     RISER_Z,
     RISERS,
+    PUMP_LUG,
+    PUMP_LUG_L,
     SWITCH_FACE,
     SWITCH_THREAD,
     SWITCH_X,
@@ -155,6 +157,8 @@ class BlockCasting(Part):
         self.gallery_boss = Extrude(Sketch.polygon(points=[(y * mm, z * mm) for y, z in GALLERY_BOSS]).on(self.front_at),
                                     LENGTH * mm)
         self.boss_root = Fillet(FILLET * mm, edges_between=(self.gallery_boss.side[GALLERY_BOSS_TOP], self.body.side[5]))
+        self.pump_lug = Extrude(Sketch.polygon(points=[(y * mm, z * mm) for y, z in PUMP_LUG]).on(self.front_at),
+                                PUMP_LUG_L * mm)
         # the engine mounts' bosses on the skirt, each side at main 2 (model/mounts): drawn down from the crank's axis
         # with the skirt's half of the mould, drafted; each face milled flat and tapped for its bracket's two M10s
         mounts = []

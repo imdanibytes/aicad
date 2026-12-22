@@ -212,14 +212,13 @@ def test_a_hole_that_misses_the_part_is_named_though_another_cuts(spec, at, miss
     assert "does not reach the body" in error.message
 
 
-def test_a_hole_inside_another_says_so():
+def test_holes_that_merge_are_each_drilled():
     class Plate(Part):
         def build(self):
             self.base = Box(42 * mm, 42 * mm, 3 * mm)
-            self.h = Holes(4 * mm, at=[(0 * mm, 0 * mm), (0 * mm, 0 * mm)]).through(self.base.top)
+            self.h = Holes(4 * mm).through([self.base.top, self.base.bottom])
 
-    [error] = [d for d in build(Plate()).diagnostics if d.level == "error"]
-    assert error.code == "no-effect" and "hole 1" in error.message and "already took" in error.message
+    assert volume(evaluate(Plate()).body.shape) == pytest.approx(42 * 42 * 3 - math.pi * 4 * 3)
 
 
 # --- a body asked for before it is made (#157) ---------------------------------------------------------------------

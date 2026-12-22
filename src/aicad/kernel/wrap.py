@@ -336,7 +336,7 @@ def joined(body: TaggedShape, tool: TaggedShape, cut: bool, feature: Hashable, h
         op_guards._require_within(before, tool_shape, after, feature_, what)
 
     result = op_guards.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
-    material = _material(body, tool, cut, feature)
+    material = _material(body, tool, cut)
     vt = volume_props(tool.shape, exact=True).Mass()
     change = volume_props(result.shape, exact=True).Mass() - volume_props(body.shape, exact=True).Mass()
     change = -change if cut else change

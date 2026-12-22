@@ -186,7 +186,7 @@ def test_a_seat_that_breaks_into_a_pocket_fails_though_its_sibling_measures():
     assert c.location is not None and c.location[0] < 0
 
 
-def test_a_hole_with_no_material_round_it_fails_though_its_sibling_measures():
+def test_a_hole_with_no_material_round_it_is_refused_though_its_sibling_cuts():
     class OffPlate(Part):
         process = "fdm"
 
@@ -195,11 +195,9 @@ def test_a_hole_with_no_material_round_it_fails_though_its_sibling_measures():
             self.pilots = Holes(hole.pilot(M3, kind="forming"),
                                 at=[(0 * mm, 0 * mm), (25 * mm, 0 * mm)]).through(self.plate.top)
 
-    [c] = checks(build(OffPlate()), "pilot wall")
-    assert not c.passed and c.measured.value == 0
-    assert c.message == ("pilot wall 0mm < 1.5mm (EJOT: a boss about 2·d) (in off_plate.pilots hole 1 at (25mm, 0mm)): "
-                         "no material round the hole: move it onto the part, or add material round it")
-    assert c.location is not None
+    [error] = [d for d in build(OffPlate()).diagnostics if d.level == "error"]  # #67: before any wall is measured
+    assert (error.code, error.path) == ("no-effect", "off_plate.pilots")
+    assert error.message.startswith("hole 1 at (25, 0)mm had no effect: the tool ")
 
 
 def test_a_hole_that_breaks_out_of_the_side_fails_naming_where_to_move_it():

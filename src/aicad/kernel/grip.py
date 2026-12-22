@@ -100,7 +100,7 @@ def spans(node: Built, fastener: Built, r_in: float, r_out: float, reach: float)
         if _volume(common) < LEAST:
             continue
         cb = _box(common)
-        out.append((leaf, cb[2], cb[5]))
+        out.append((leaf, round(cb[2], 9), round(cb[5], 9)))  # the placing's own noise off: 25.625 reads one way
     out.sort(key=lambda s: (s[1], s[2]))
     return out
 

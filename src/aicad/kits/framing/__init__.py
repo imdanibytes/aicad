@@ -1209,6 +1209,8 @@ class Uplift(Declaration):
     dead: Quantity | None = None
     spacing: Quantity | None = None
     path: tuple = ()
+    duration: str = "instantaneous"
+    service: int = 2
 
     def default_name(self) -> str:
         return f"framing uplift: {self.member.name} on {', '.join(s.name for s in self.supports)}"
@@ -1216,7 +1218,7 @@ class Uplift(Declaration):
 
 @declares
 def uplift_ok(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing: Quantity, path=(),
-           name: str | None = None) -> Uplift:
+              duration: str = "instantaneous", service: int = 2, name: str | None = None) -> Uplift:
     """Check that the wind can't lift `member` (placed by `framing.member`, a rafter) off `supports` (the members it
     bears on): `wind` the net uplift pressure on the roof (kPa, outside less inside, square to the member: the
     characteristic EN 1991-1-4 value; from ASCE 7's strength-level pressure give 0.6W), `dead` the roof's dead load
@@ -1227,7 +1229,9 @@ def uplift_ok(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing
     characteristic capacity against 1.5W - 0.9G (`framing_rules.WIND_UPLIFT`). `path`: `[(plate, stud),
     (stud, sole)]`, the members it is carried down through, each pair's anchors resisting the same lift (no more
     dead load counted). A link of `path` with no anchor but nailed counts its nails' withdrawal
-    (`framing_rules.EC5_WITHDRAWAL`: none in end grain) against 1.5W - 0.9G; a support's nails are not counted."""
+    (`framing_rules.EC5_WITHDRAWAL`: none in end grain) against 1.5W - 0.9G; a support's nails are not counted. A
+    characteristic capacity, an anchor's or a nail's, takes k_mod for the wind's `duration` in service class
+    `service` (3: timber out in the weather)."""
     from aicad.core.part import export_target
 
     source = caller_source()
@@ -1248,7 +1252,8 @@ def uplift_ok(member: Part, *, supports, wind: Quantity, dead: Quantity, spacing
     for what, q in (("wind", wind), ("dead", dead)):
         require(q, "stress", f"framing.uplift_ok {what}", source)
     require(spacing, "length", "framing.uplift_ok spacing", source)
-    return Uplift(member, sups, wind, dead, spacing, links, name=name, source=source)
+    _duration(duration, service, "framing.uplift_ok", source)
+    return Uplift(member, sups, wind, dead, spacing, links, duration, service, name=name, source=source)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1361,7 +1366,8 @@ def racking_ok(wall, *, wind: Quantity, face, shared: int = 2, duration: str = "
     spacing of its nail rows where its edges land on the wall's members, b its width over the wall, c = b / (h/2)
     under half the height; a sheet short of the wall's height or narrower than h/4 is not counted; each sheet's clear
     span between studs at most 100 times its thickness. A wall with no sheathing fails: nailed studs carry no racking.
-    Each run of sheets' ends must be held down to the sole against F_v h / b."""
+    Each run of sheets' ends must be held down to the sole against F_v h / b, by anchors or nails (a characteristic
+    capacity takes the same k_mod)."""
     from aicad.core.part import export_target
 
     source = caller_source()

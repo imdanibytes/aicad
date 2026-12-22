@@ -607,15 +607,15 @@ def _ties(assembly, a, b) -> list:
     return out
 
 
-def _held(anchors: list, wind: float, dead: float) -> tuple[float, float, str] | None:
+def _held(anchors: list, wind: float, dead: float, duration: str, service: int) -> tuple[float, float, str] | None:
     """`(load, resists, words)` of anchors holding down `wind` and `dead` (N): the load for their basis and what they
-    resist; None when they are of two bases."""
+    resist under a load of `duration` in `service` class; None when they are of two bases."""
     bases = {x.basis for x in anchors}
     if len(bases) != 1:
         return None
     basis = bases.pop()
     load = rules.uplift_load(wind, dead, basis)
-    resists = sum(rules.anchor_resists(x) for x in anchors)
+    resists = sum(rules.anchor_resists(x, duration, service) for x in anchors)
     names: dict = {}
     for x in anchors:
         names[x.name] = names.get(x.name, 0) + 1
@@ -623,11 +623,13 @@ def _held(anchors: list, wind: float, dead: float) -> tuple[float, float, str] |
 
 
 def uplift_facts(m_built, sup_builts: list, part, sup_parts: list, assembly, wind: float, dead: float,
-                 spacing: float, path: list, density: float | None, nails_of=None) -> dict:
+                 spacing: float, path: list, density: float | None, duration: str, service: int,
+                 nails_of=None) -> dict:
     """What an uplift check reads (`wind`, `dead` MPa, `spacing` mm, `density` g/cm3): `problems`, `links` (each a
     `(from, to, load N, resists N, anchors words)`), `wind_n` and `dead_n` (N on the tied supports), `worst` (the
-    largest load over resistance). `nails_of(upper, lower)`: `(resists N, words)` of the nails' withdrawal where a
-    link of `path` is nailed and not tied (None where it is not nailed), against 1.5W - 0.9G."""
+    largest load over resistance), each resistance under the wind's `duration` in `service` class. `nails_of(upper,
+    lower)`: `(resists N, words)` of the nails' withdrawal where a link of `path` is nailed and not tied (None where it
+    is not nailed), against 1.5W - 0.9G."""
     found, problems = bearings_of(m_built, sup_builts, part)
     tied = [(p, b) for p, b in zip(sup_parts, found) if b is not None and _ties(assembly, part, p)]
     if not tied:
@@ -643,7 +645,7 @@ def uplift_facts(m_built, sup_builts: list, part, sup_parts: list, assembly, win
     for (p, _), share in zip(tied, shares):
         w, g = wind * spacing * share, (dead * spacing + own) * cos * share
         reactions[id(p)] = (w, g)
-        got = _held(_ties(assembly, part, p), w, g)
+        got = _held(_ties(assembly, part, p), w, g, duration, service)
         if got is None:
             problems.append(f"the anchors tying {part.name} to {p.name} are of two kinds of rating: one kind")
             continue
@@ -658,7 +660,7 @@ def uplift_facts(m_built, sup_builts: list, part, sup_parts: list, assembly, win
                 continue
             links.append((upper.name, lower.name, rules.uplift_load(w0, g0, "characteristic"), *nailed))
             continue
-        got = _held(anchors, w0, g0)
+        got = _held(anchors, w0, g0, duration, service)
         if got is None:
             problems.append(f"the anchors tying {upper.name} to {lower.name} are of two kinds of rating: one kind")
             continue
@@ -682,9 +684,14 @@ def run_uplift(node, decl, call) -> CheckResult:
     sups = [_child(node, s, decl) for s in decl.supports]
     name = getattr(decl.member, "material", None)
     density = density_of(name)
+
+    def nails_of(upper, lower):
+        got = nails_withdraw(node.part, [(_child(node, upper, decl), _child(node, lower, decl))], decl.duration,
+                             decl.service)
+        return got and (got[0], got[1] + " (EN 1995-1-1 8.3.2, against 1.5W - 0.9G)")
+
     f = uplift_facts(m, sups, decl.member, list(decl.supports), node.part, decl.wind.value, decl.dead.value,
-                     decl.spacing.value, list(decl.path), density,
-                     nails_of=lambda upper, lower: nails_withdraw(node, decl, upper, lower))
+                     decl.spacing.value, list(decl.path), density, decl.duration, decl.service, nails_of)
     if "links" not in f:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
     text = (f"wind {decl.wind.value * 1000:g}kPa over {decl.spacing.value:g}mm x {f['length']:.0f}mm lifts "
@@ -762,6 +769,14 @@ def combos(shear, withdrawal, duration: str, node, decl) -> list:
     return out
 
 
+def withdrawal_rd(cap: dict, nails: int, duration: str, service: int) -> float:
+    """`nails` nails' design withdrawal capacity (N) from one's characteristic (`nail_capacity`) under a load of
+    `duration` in `service` class: a smooth nail resists no permanent or long-term withdrawal (`EC5_WITHDRAWAL`)."""
+    if duration in ("permanent", "long"):
+        return 0.0
+    return rules.k_mod(duration, service) * nails * cap["fax"] / rules.GAMMA_M_CONN
+
+
 def hold_facts(cap: dict, nails: int, cases: list, service: int) -> dict:
     """Each design case of a nail joint against its capacity (`nail_capacity`): `cases` `[(name, duration, V_d,
     X_d, F_v,Rd, F_ax,Rd, k_mod, use)]` and `worst`. EN 1995-1-1 8.3.3: a smooth nail's V/F_v,Rd + X/F_ax,Rd <= 1;
@@ -770,7 +785,7 @@ def hold_facts(cap: dict, nails: int, cases: list, service: int) -> dict:
     for name, duration, v, x in cases:
         km = rules.k_mod(duration, service)
         v_rd = km * cap["n_ef"] * cap["fv"] / rules.GAMMA_M_CONN
-        x_rd = 0.0 if duration in ("permanent", "long") else km * nails * cap["fax"] / rules.GAMMA_M_CONN
+        x_rd = withdrawal_rd(cap, nails, duration, service)
         use = 0.0
         for load, rd in ((v, v_rd), (x, x_rd)):
             if load > 1e-9:
@@ -794,26 +809,24 @@ def _nail_joints(assembly, a, b) -> list:
     return out
 
 
-def nails_withdraw(node, decl, upper, lower) -> tuple | None:
-    """`(resists N, words)`: the design withdrawal capacity, under the wind (k_mod instantaneous, gamma_M 1.3), of
-    the nails between `upper` and `lower` (an uplift path's link with no anchor); None where they are not nailed."""
-    from aicad.kernel.measure import _child
-
-    found = _nail_joints(node.part, upper, lower)
-    if not found:
-        return None
+def nails_withdraw(assembly, pairs: list, duration: str, service: int) -> tuple | None:
+    """`(resists N, words)`: the design withdrawal capacity, under a load of `duration` in `service` class, of the
+    nails `assembly` (or one below it) drives between the two built members of each of `pairs` (a link with no
+    anchor); None where none are nailed."""
     total, words = 0.0, []
-    for p, q, args in found:
-        f = nail_facts(_child(node, p, decl), _child(node, q, decl), p, q, args["nails"], args["size"],
-                       args["skew"], args.get("predrill", False))
-        if f["problems"] or "d" not in f:
-            words.append(f"{args['nails']} x {args['size']} nails that fail as built")
-            continue
-        cap = nail_capacity(f, p, q, args["nails"])
-        total += args["nails"] * cap["fax"] * rules.K_MOD_WIND / rules.GAMMA_M_CONN
-        words.append(f"{args['nails']} x {args['size']} {'skew ' if args['skew'] else ''}nails' withdrawal"
-                     + (" (end grain: none)" if f["end_grain"] else ""))
-    return total, " + ".join(words) + " (EN 1995-1-1 8.3.2, against 1.5W - 0.9G)"
+    for upper, lower in pairs:
+        builts = {id(upper.part): upper, id(lower.part): lower}
+        for p, q, args in _nail_joints(assembly, upper.part, lower.part):
+            nails = args["nails"]
+            f = nail_facts(builts[id(p)], builts[id(q)], p, q, nails, args["size"], args["skew"],
+                           args.get("predrill", False))
+            if f["problems"] or "d" not in f:
+                words.append(f"{nails} x {args['size']} nails that fail as built")
+                continue
+            total += withdrawal_rd(nail_capacity(f, p, q, nails), nails, duration, service)
+            words.append(f"{nails} x {args['size']} {'skew ' if args['skew'] else ''}nails' withdrawal"
+                         + (" (end grain: none)" if f["end_grain"] else ""))
+    return (total, " + ".join(words)) if words else None
 
 
 def run_nails_hold(node, decl, call) -> CheckResult:
@@ -1029,7 +1042,8 @@ def wall_sheets(node, wall) -> list:
     """Every sheet (`framing.sheet`) nailed to a member of the wall panel `wall` (built) by `node`'s assembly or one
     below it, for `racking_facts`: `(built, kind, t, size, spacing, plates)`, its nails' widest spacing along its
     edges read from each joint's row (`board_rules.nail_row`, where the kit placed both: the row's usable length over
-    its nails' gaps)."""
+    its nails' gaps; infinite, so the sheet carries nothing, where an edge row has no room for a nail or none is
+    read)."""
     from aicad.kits.framing.board_rules import nail_row
     from aicad.cards.timber import OSB, Plywood
     from aicad.kits.framing import SheetPanel, Member, contact, joints_of, outline_of
@@ -1063,7 +1077,7 @@ def wall_sheets(node, wall) -> list:
             row = nail_row(got[0], got[1], outline_of(board), rules.nail(args["size"])[0])
             if row.edge:
                 n = args["nails"]
-                widest = max(widest, row.usable / (n - 1) if n > 1 else row.usable)
+                widest = max(widest, math.inf if row.room == 0 else row.usable / (n - 1) if n > 1 else row.usable)
         plates = low is not None and id(low.part) in into and id(high.part) in into
         out.append((built, kind, board.thickness.value, size, widest or math.inf, plates))
     return out
@@ -1078,22 +1092,11 @@ def run_racking(node, decl, call) -> CheckResult:
         """What ties `studs` (built) down to `sole`: their anchors, or else their nails' withdrawal."""
         anchors = [a for st in studs for a in _ties(node.part, st.part, sole.part)]
         if anchors:
-            return _held(anchors, t_k, 0.0)
-        total, words = 0.0, []
-        for st in studs:
-            builts = {id(st.part): st, id(sole.part): sole}
-            for p, q, args in _nail_joints(node.part, st.part, sole.part):
-                f = nail_facts(builts[id(p)], builts[id(q)], p, q, args["nails"], args["size"], args["skew"],
-                               args.get("predrill", False))
-                if f["problems"] or "d" not in f:
-                    continue
-                total += args["nails"] * nail_capacity(f, p, q, args["nails"])["fax"] * rules.K_MOD_WIND / \
-                    rules.GAMMA_M_CONN
-                words.append(f"{args['nails']} x {args['size']} nails' withdrawal"
-                             + (" (end grain: none)" if f["end_grain"] else ""))
-        if total <= 0:
+            return _held(anchors, t_k, 0.0, decl.duration, decl.service)
+        got = nails_withdraw(node.part, [(st, sole) for st in studs], decl.duration, decl.service)
+        if got is None or got[0] <= 0:
             return None
-        return rules.uplift_load(t_k, 0.0, "characteristic"), total, " + ".join(words)
+        return rules.uplift_load(t_k, 0.0, "characteristic"), *got
 
     f = racking_facts(wall, faces, decl.wind.value, decl.shared, decl.duration, decl.service, hold_of,
                       wall_sheets(node, wall))

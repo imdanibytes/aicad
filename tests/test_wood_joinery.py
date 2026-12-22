@@ -254,8 +254,8 @@ def test_a_routed_drawbored_joints_drawings_read_its_slot_its_peg_holes_and_roun
     texts = {r["text"] for r in leg.auto if r.get("placed") == "drawn"}
     assert {"slot 8 × 75 ↧42", "⌀10 THRU"} <= {t.strip() for t in texts}, texts
     rail = part_drawing(result, "joined.rail", OAK)[0]
-    rounds = [n for n in rail.notes if "rounded R4" in n]
-    assert len(rounds) == 4 and not [n for n in rail.notes if "slant" in n], rail.notes
+    rounds = [r for r in rail.auto if r["text"] == "4× R4" and r.get("placed") == "drawn"]
+    assert len(rounds) == 1 and not rail.notes, rail.notes
 
 
 def test_drawbore_refusals():

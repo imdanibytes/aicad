@@ -182,11 +182,9 @@ def outline(faces, vertices, k: int, lo, hi) -> dict | None:
         run = c1 - c0
         if all(abs(float(np.dot(n, run))) <= TOL and abs(abs(float(np.dot(n, p - c0))) - r) <= TOL for n, p in flats):
             return {"shape": "slot", "slot": (c0, c1, 2 * r)}
-    if not found:
-        verts = _distinct(vertices, k)
-        square = all(min(abs(p[j] - lo[j]), abs(p[j] - hi[j])) <= TOL for p in verts for j in plan)
-        return {"shape": "box"} if square else {"shape": "prism", "verts": verts}
     sides = all(any(_along(n, j) and min(abs(p[j] - lo[j]), abs(p[j] - hi[j])) <= TOL for j in plan) for n, p in flats)
+    if not found:
+        return {"shape": "box"} if sides else {"shape": "prism", "verts": _distinct(vertices, k)}
     corners = []
     for c, r in found:
         out = np.zeros(3)
@@ -200,15 +198,19 @@ def outline(faces, vertices, k: int, lo, hi) -> dict | None:
 
 
 def wall_outline(node, frame, feature, index, k: int, lo, hi) -> dict:
-    """`outline` of the walls instance `index` of the cut `feature` left on `node`'s body, in the shop frame; leaning or
-    curved walls, and a cut that left none, are `{"shape": "other"}`."""
+    """`outline` of the walls instance `index` of the cut `feature` left on `node`'s body, in the shop frame, with the
+    `lo` and `hi` of its plan: the given box (its floor's) out to its walls, which stand clear of a floor whose edges
+    are filleted. Leaning or curved walls, and a cut that left none, are `"shape": "other"`."""
     faces, vertices = [], []
     for key, tags in node.local_body.table.faces.items():
         if any(t.feature is feature and t.index == index and t.role not in ("start", "end") for t in tags):
             face = to_shop_shape(getattr(key, "face", key), node, frame, placed=False)
             faces += _faces(face)
             vertices += _vertices(face)
-    return (outline(faces, vertices, k, lo, hi) if faces else None) or {"shape": "other"}
+    lo, hi = np.array(lo, float), np.array(hi, float)
+    for j in (j for j in range(3) if j != k and vertices):
+        lo[j], hi[j] = min(lo[j], *(p[j] for p in vertices)), max(hi[j], *(p[j] for p in vertices))
+    return {"lo": lo, "hi": hi, **((outline(faces, vertices, k, lo, hi) if faces else None) or {"shape": "other"})}
 
 
 def read_region(solid, size) -> dict:

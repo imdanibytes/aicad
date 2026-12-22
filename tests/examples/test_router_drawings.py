@@ -23,7 +23,7 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 TOL = 1e-6
 HEIGHTS = ("330mm", "360mm")  # the upright is 342.5 tall
 MEASURED = ("size", "ordinate", "distance", "diameter", "angle")  # callouts (holes, edges) print text
-UNMEASURED = 35  # ordinates no measure path re-derives: the 12 screwed clip mounts' (an edge each way), less 2 shared
+UNMEASURED = 33  # ordinates no measure path re-derives: the 12 screwed clip mounts' (an edge each way), less 4 shared
 # (n1 and n2 on the base, drop and zv on the left upright); the sheaths change moved zc onto the cable bridge with
 # adhesive, made x_cable_c1 adhesive, and added y_c3 on the panel (P21); crossings put zc back on the base, screwed
 
@@ -111,6 +111,9 @@ def rederive(result, node, frame, rec: dict) -> float | None:
         pockets = [f for f in rec["located"] if not any(h["feature"] == f for h in rec["holes"])]
         if not pockets:
             return None
+        if any(key.startswith("corner ") and key.endswith(" centre") for key in rec["covers"]):  # a slot's round ends
+            centres = [c for item in pockets for c, _ in _round_ends(result, shop, item, k)]
+            return min(centres, key=lambda v: abs(v - rec["value"]))
         walls = _walls(result, shop, pockets[0], k)
         for item in pockets:  # a step ordinate locates each solid whose face lies there (one's face may be consumed)
             walls += _ends(result, shop, item, k) + (_walls(result, shop, item, k) if item != pockets[0] else [])
@@ -136,6 +139,20 @@ def _ends(result, shop, item: str, k: int) -> list:
     return out
 
 
+def _round_ends(result, shop, item: str, k: int) -> list:
+    """`(position along shop axis k, radius)` of each round side of a pocket instance about an axis square to `k`."""
+    from aicad.kernel.measure_expr import measure
+
+    out = []
+    for key in ("+u", "-u", "+v", "-v"):
+        got = measure(result, f"{item}.side[{key}].diameter")
+        if "error" not in got:
+            axis = _measure(result, f"{item}.side[{key}].axis")["value"]
+            if abs(float(shop.direction(axis["direction"])[k])) < 1e-9:
+                out.append((float(shop.point(_vec(axis["point"]))[k]), float(got["value"]["value"]) / 2))
+    return out
+
+
 def _walls(result, shop, item: str, k: int) -> list:
     """A pocket instance's walls along shop axis `k`, from its side faces' own replies, not its floor's `bbox` (the
     drawing's path): each planar side square to `k` at its `.normal` reply's point (a side the part's edge cut away
@@ -149,13 +166,7 @@ def _walls(result, shop, item: str, k: int) -> list:
         if "error" not in got and abs(abs(float(shop.direction(got["value"])[k])) - 1) < 1e-9:
             out.append(float(shop.point(got["location"])[k]))
     if planar and len(out) < 2:  # W4: a slot's round ends along k (the base's cord ways): each end's axis ± radius
-        for key in ("+u", "-u", "+v", "-v"):
-            got = measure(result, f"{item}.side[{key}].diameter")
-            if "error" not in got:
-                axis = _measure(result, f"{item}.side[{key}].axis")["value"]
-                if abs(float(shop.direction(axis["direction"])[k])) < 1e-9:
-                    c, r = float(shop.point(_vec(axis["point"]))[k]), float(got["value"]["value"]) / 2
-                    out += [c - r, c + r]
+        out += [c + side * r for c, r in _round_ends(result, shop, item, k) for side in (-1, 1)]
     if not planar:  # W4: a path sketch's pocket (the mains case's rounded one): its sides by number, the fillets apart
         i = 0
         while "error" not in (got := measure(result, f"{item}.side[{i}].normal")):
@@ -312,7 +323,7 @@ def test_every_callout_reads_as_its_hole_table_rows(drawn):
         parent = next(p for p in _parents(result.built) if node.part.path in {c.part.path for c in p.children.values()})
         rows = {r.hole: r for r in hole_rows(node, frame, result.profile, {}, assembly=parent)[0]}
         for rec in sheet.auto:
-            if rec["kind"] != "callout":
+            if rec["kind"] != "callout" or not rec.get("holes"):  # a cut-out's (a slot's, its corners') has no row
                 continue
             mine = [rows[h] for h in rec["holes"]]
             text = re.sub(r" [A-Za-z]{1,2}\d{1,2} \([^)]*\)", "", rec["text"].split(", from ")[0])  # a fit's class

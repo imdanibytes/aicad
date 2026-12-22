@@ -291,6 +291,34 @@ def test_a_ceiling_held_on_both_sides_is_held_to_the_bridge_and_one_held_on_one_
     assert math.isinf(arm.span) and arm.reach == pytest.approx(12, abs=0.3)
 
 
+class Roofed(Part):
+    """A tunnel `wide` across along y through a 40mm block, `gap` (u, v) cut through its roof, `round` or square."""
+
+    wide, gap, round = 12 * mm, None, True
+
+    def build(self):
+        self.block = Box(40 * mm, 40 * mm, 30 * mm)
+        self.tunnel = Extrude(Sketch.rect(self.wide, 12 * mm).on(self.block.front), cut=True)
+        if self.gap is not None:
+            shape = Sketch.circle(self.gap[0] / 2) if self.round else Sketch.rect(*self.gap)
+            self.through = Extrude(shape.on(self.block.top), 12 * mm, cut=True)
+
+
+@pytest.mark.parametrize(("wide", "hole"), [(12, 3.4), (20, 3.4), (20, 5)])
+def test_a_hole_through_a_ceiling_that_spans_is_held_by_the_ceiling_round_it(wide, hole):
+    holed = type("Holed", (Roofed,), {"wide": wide * mm, "gap": (hole * mm, hole * mm)})
+    assert "sla-supports-inside" not in _codes(build(holed(), PRINTER))
+
+
+def test_a_slot_along_a_ceiling_leaves_two_ledges_and_a_hole_does_not_hide_too_wide_a_span():
+    slotted = type("SlottedRoof", (Roofed,), {"wide": 20 * mm, "gap": (3 * mm, 34 * mm), "round": False})
+    (d,) = _of(build(slotted(), PRINTER), "sla-supports-inside")
+    assert d.measured.value == pytest.approx(8.5, abs=0.3) and "[sla] max_ledge" in d.message
+    wide = type("WideRoof", (Roofed,), {"wide": 26 * mm, "gap": (3.4 * mm, 3.4 * mm)})
+    (d,) = _of(build(wide(), PRINTER), "sla-supports-inside")
+    assert d.measured.value == pytest.approx(26, abs=0.4) and "[sla] max_bridge" in d.message
+
+
 def test_a_slope_past_19deg_from_level_needs_no_support():
     class Leaning(Part):
         """A bar leaning `up` from level, on a block."""

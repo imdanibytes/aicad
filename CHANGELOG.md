@@ -39,6 +39,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The time limit of a command counts from when OpenCascade has loaded, as documented: on a busy machine a short `--timeout` could run out while it loaded, and a part that would have crashed or built was reported as `kernel-timeout`.
 - Drawings keep a shallow depth in wood (1.5mm was written 2) and give a pocket's real outline: round, slotted, with rounded corners or three-cornered (#58). A thread cut short is dimensioned at the length left (#233).
 - Balloons on an assembly drawing keep their spacing all the way round (#228), holes too close together are found whatever lies between them (#229), and the sheet keeps the better of the two layouts it tries (#230).
 - A motion trail is dashed where a part hides it, and only there (#179).

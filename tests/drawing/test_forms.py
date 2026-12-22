@@ -3,7 +3,7 @@ draft by its angle and neutral plane, a face split by its plane; and pockets by 
 out, a round, slotted, rounded or three-cornered outline, many of them in a table)."""
 import pytest
 
-from aicad import Box, Cylinder, Draft, Extrude, Part, Sketch, Split, Sweep, Thread, build, deg, mm, thread
+from aicad import Box, Cylinder, Draft, Extrude, Fillet, Part, Sketch, Split, Sweep, Thread, build, deg, mm, thread
 from aicad.core.spine import Spine
 from aicad.drawing.kernel.drawing import part_drawing
 from aicad.drawing.lint import BODY_CODE, CODE
@@ -113,6 +113,23 @@ def test_shallow_pockets_keep_their_depth_and_their_outline():
     assert not lost(sheet)
     assert {"1.5", "2.5", "⌀30 ↧2", "8× R3"} <= set(texts)
     assert any(t.startswith("slot 10 × ") and t.endswith("↧0.6") for t in texts)
+
+
+class Blended(Made):
+    """A pocket with its uprights and its floor filleted: its floor is 34 x 24, it is 40 x 30."""
+
+    def build(self):
+        self.block = Box(100 * mm, 60 * mm, 30 * mm)
+        self.pocket = Extrude(Sketch.rect(40 * mm, 30 * mm).on(self.block.top), 12 * mm, cut=True)
+        self.floor = Fillet(3 * mm, edges_of=self.pocket.end)
+
+
+def test_a_pocket_is_sized_by_its_walls_not_its_blended_floor():
+    sheet, _ = drawn(Blended)
+    assert not lost(sheet)
+    at = {(r["edge"], r["value"]) for r in sheet.auto if r["kind"] == "ordinate" and "blended.pocket" in r["sized"]}
+    assert {round(v, 3) for e, v in at if e == "bottom"} == {30.0, 70.0}
+    assert {round(v, 3) for e, v in at if e == "left"} == {15.0, 45.0}
 
 
 class Lattice(Made):

@@ -95,7 +95,7 @@ def test_each_pivot_bolt_fits_its_grip(result):
     # washer, read between the legs along the bolt
     assert "its plain shank (58mm) runs past the last layer that turns on it (to 55.5mm)" in a
     d = grips["grip(bolt_d_l.bolt)"].message
-    assert "ISO 4014 M8 x 125" in d and "bolt_d_l.sleeve_1 25.62 to 82.02" in d
+    assert "ISO 4014 M8 x 125" in d and "bolt_d_l.sleeve_1 25.62 to 82.03" in d
 
 
 def test_the_bom_lists_the_pivot_hardware(result):

@@ -220,7 +220,7 @@ def _combine(body: TaggedShape | None, tool: TaggedShape, feature, cut: bool, ex
     if body is None:
         return tool, vt
 
-    def sound(before, tool_shape, after, feature_, what, pave=None):
+    def sound(before, tool_shape, after, feature_, what):
         op_guards._require_within(before, tool_shape, after, feature_, what)
 
     result = op_guards.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)

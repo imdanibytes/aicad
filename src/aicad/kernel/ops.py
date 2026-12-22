@@ -7,7 +7,7 @@ import dataclasses
 import math
 from collections.abc import Hashable
 from contextlib import contextmanager
-from functools import lru_cache
+from functools import lru_cache, partial
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
@@ -916,7 +916,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
     `b` may be a list of shapes (an add pattern's instances, spec §3.5):
     all join `a` in one multi-argument boolean and one history pass, so
     the cost stays linear in their number. `sound(before, tool, after,
-    feature, what, pave=None)`, when given, guards the result in place of
+    feature, what)`, when given, guards the result in place of
     `_require_sound` (the helical guard's, G2a)."""
     tools = b if isinstance(b, list) else [b]
     with _kernel_errors(feature, "boolean fuse failed"):
@@ -946,11 +946,12 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         tool_shape = compound(tools).shape if len(tools) > 1 else tools[0].shape
         apart = tool_shape if len(tools) == 1 else compound(
             [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]).shape
+        guard = sound or partial(_require_sound, pave=pave, taken=op.taken(apart))
 
         def require_sound(result):
             with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, tool_shape,
                             "fuse"):
-                (sound or _require_sound)(a.shape, apart, result, feature, "fuse", pave)
+                guard(a.shape, apart, result, feature, "fuse")
 
         # The shape returned is the one guarded: a merge that changed the solid is refused
         # like an invalid one, keeping the un-merged union (M2 decision, 2026-09-30).
@@ -1118,7 +1119,7 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
         _require_within(before, tool.shape, shape, feature, "cut")
         removed = nd_common(before, tool.shape).Shape()
         material = _guard_volume(removed)
-        defect = _common_volume(shape, tool.shape)
+        defect = _common_volume(shape, op.taken(tool.shape))
         if defect > _noise(material):
             raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tools "
                                          f"({defect:.3g}mm3 of {material:.3g}mm3)")

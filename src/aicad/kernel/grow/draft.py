@@ -42,7 +42,7 @@ from aicad.grow.draft_outline import (
     _joins,
     _turned_back,
 )
-from aicad.kernel.faces import FaceKey, faces_of, is_planar, is_valid, shells_of, volume
+from aicad.kernel.faces import FaceKey, faces_of, is_planar, shells_of, sound_solid
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
@@ -183,7 +183,7 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
     `side[k]`."""
     d_taper = depth * math.tan(math.radians(taper))
     lift = Frame(frame.point(0.0, 0.0, depth), frame.u, frame.v, frame.n)
-    sides, wires, key = {}, [], 0
+    sides, steps, wires, key = {}, [], [], 0
     for loop in (*region.outer, *region.holes):
         segments = loop.segments
         base = key
@@ -222,7 +222,8 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
                                                  f"({before!r} then {after!r})")
                 if isinstance(p0, tuple):  # the machined step: a triangle up from the base's vertex, the square side's
                     step_key = base + (k - 1) % len(segments) if ds[k - 1] == 0 else key
-                    sides[FaceKey(_step(feature, head, frame, lift, _ends(seg)[0], p0, maker, step_key))] = step_key
+                    steps.append(_step(feature, head, frame, lift, _ends(seg)[0], p0, maker, step_key))
+                    sides[FaceKey(steps[-1])] = step_key
                     p0 = p0[1]
                 if isinstance(p1, tuple):
                     p1 = p1[0]
@@ -259,7 +260,7 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
         raise KernelOpError(feature, f"{head}: the drafted sides did not close into a solid ({sewing.NbFreeEdges()} "
                                      "free edges)")
     solid = ShapeFix_Solid().SolidFromShell(shells[0])
-    if not is_valid(solid) or volume(solid) <= 0:
+    if not sound_solid(solid):
         raise KernelOpError(feature, f"{head}: the drafted region is not one valid solid", code="invalid-solid")
 
     def sewn(face):
@@ -272,6 +273,7 @@ def drafted(feature, region: Region, frame: Frame, edges: dict, start_face, dept
     if len(solid_faces) != len(roles) or any(FaceKey(f) not in roles for f in solid_faces):
         raise KernelOpError(feature, f"{head}: the drafted solid's faces are not the faces it was sewn from")
     table = TagTable({FaceKey(f): frozenset({roles[FaceKey(f)]}) for f in solid_faces})
-    frames = {roles[FaceKey(f)]: face_frame(f) for f in solid_faces if is_planar(f)}
+    beside = {FaceKey(sewn(step)) for step in steps}  # a step's triangle is its side's face too, not its plane
+    frames = {roles[FaceKey(f)]: face_frame(f) for f in solid_faces if is_planar(f) and FaceKey(f) not in beside}
     return TaggedShape(solid, table, frames)
 

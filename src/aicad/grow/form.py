@@ -460,7 +460,7 @@ def _symmetric(x, brief, rules, allowed, layout=None):
     maps = [m for m in brief_symmetry(brief, rules).maps if m.mirror or abs(m.angle) >= 1e-12]
     if layout is not None:
         maps = [m for m in maps if _keeps_layout(m, layout)]
-    if not maps:
+    if not maps or x.is_empty:
         return x
     if len(maps) == 1 and maps[0].mirror:
         # one side and its image: a union of the two would interleave each arc's polyline with its mirror's, which
@@ -986,8 +986,9 @@ def _tidy(segs: list) -> list:
     where they meet near it (`_join`), and each line or arc under `TOL` beside a spline dropped, the spline run on to
     its far end: a fit's crumb (a 0.04mm arc at a keep's corner) is no face the body needs, and a draft or a fillet
     trips on it. A run of short segments as long as `SHORT` is no crumb (`_cluster`). An open spline under `SHORT` is
-    a crumb too: a spline beside it run on to its far end, else made its chord (and then tidied as a line)."""
-    segs = list(segs)
+    a crumb too: a spline beside it run on to its far end, else made its chord (and then tidied as a line). A line of
+    no length has no direction to join by, and is left out first."""
+    segs = [s for s in segs if s[0] != "line" or _primitive(s) is not None]
     k = 0
     while len(segs) > 3 and k < len(segs):
         seg = segs[k]
@@ -1005,9 +1006,9 @@ def _tidy(segs: list) -> list:
                 segs[k] = ("line", seg[1][0], seg[1][-1])
             continue
         pa, pb = _primitive(before), _primitive(after)
-        if seg[0] != "spline" and (pa is None or pb is None) and _length(seg) < TOL:
+        if seg[0] != "spline" and "spline" in (before[0], after[0]) and _length(seg) < TOL:
             # beside a spline, a crumb under TOL: the spline's end moved onto its far end (the outline moves under TOL)
-            if pa is None:
+            if before[0] == "spline":
                 segs[k - 1] = ("spline", (*before[1][:-1], seg[2]), before[2])
             else:
                 segs[(k + 1) % len(segs)] = ("spline", (seg[1], *after[1][1:]), after[2])

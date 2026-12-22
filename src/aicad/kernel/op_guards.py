@@ -3,6 +3,7 @@ changed by each tool, else it raises a KernelOpError that explains why. Split ou
 names."""
 from collections.abc import Hashable
 from contextlib import contextmanager
+from functools import partial
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
@@ -272,7 +273,7 @@ def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
 
 
 @timed("guard.sound")
-def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None) -> float:
+def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None, taken=None) -> float:
     """`feature-failed` when the boolean `what` ("fuse" or "cut") of `tool`
     into `before` did not do it to `after` (a result reaching outside them,
     a fuse that lost part of the tool, a cut that left material inside
@@ -280,18 +281,20 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None)
     must not overlap itself (a compound of apart solids). `pave` is the
     boolean's own intersection of `before` and `tool` (`intersected`), which
     the material boolean reuses; the defect boolean, which checks the
-    boolean's result, always intersects afresh. Returns the material,
+    boolean's result, always intersects afresh, `taken` (the tool as the
+    boolean took it, `Boolean.taken`) with the result. Returns the material,
     vol(tool − before) for a fuse, vol(before ∩ tool) for a cut: the helical
     guard compares the body's change with it (G2a)."""
     _require_within(before, tool, after, feature, what)
     tool_volume = _guard_volume(tool)
+    taken = tool if taken is None else taken
     # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-042)
     if what == "fuse":
         material = _cut_volume(tool, before, pave)
-        defect = _cut_volume(tool, after)
+        defect = _cut_volume(taken, after)
     else:
         material = _common_volume(before, tool, pave)
-        defect = _common_volume(after, tool)
+        defect = _common_volume(after, taken)
     tool_noise = _noise(tool_volume)
     noise = _noise(material) if material > tool_noise else tool_noise
     if what == "fuse" and defect > noise:
@@ -499,7 +502,7 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
 
 
 def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable, *, sound=None) -> TaggedShape:
-    """`target` less `tool`, guarded (`_require_sound`, or `sound(before, tool, after, feature, what, pave=None)`
+    """`target` less `tool`, guarded (`_require_sound`, or `sound(before, tool, after, feature, what)`
     in its place: the helical guard's, G2a)."""
     with _kernel_errors(feature, "boolean cut failed"):
         pave = intersected(target.shape, tool.shape)
@@ -507,6 +510,7 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable, *, sound=None
         shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
         with _explained("cut had no effect", ("no-effect",), explain.explain_no_effect,
                         target.shape, tool.shape, "cut"):
-            (sound or _require_sound)(target.shape, tool.shape, shape, feature, "cut", pave)
+            guard = sound or partial(_require_sound, pave=pave, taken=op.taken(tool.shape))
+            guard(target.shape, tool.shape, shape, feature, "cut")
         table = propagate(target.table.union(tool.table), op, shape, feature)
         return TaggedShape(shape, table, {**target.frames, **tool.frames})

@@ -1205,7 +1205,7 @@ def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: 
         if plane is None:
             raise
     faces = _labelled_faces(feature, body, feature.face_refs, roles)
-    body, faces = _split_merged(body, faces, plane, feature)
+    body, faces = _split_merged(body, faces, plane, feature, roles)
     reduced: list = []
     out = faceops.draft(body, faces, feature.angle, plane, feature, neutral_label=str(feature.neutral),
                         drafted_before=_is_draft_tag, notes=reduced)
@@ -1227,31 +1227,30 @@ def _made_plane(body: TaggedShape, ref, feature: Draft, roles: dict) -> Frame | 
     return body.frames.get(tag)
 
 
-def _split_merged(body: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Frame,
-                  feature: Draft) -> tuple[TaggedShape, list[tuple[str, FaceSet]]]:
+def _split_merged(body: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Frame, feature: Draft,
+                  roles: dict) -> tuple[TaggedShape, list[tuple[str, FaceSet]]]:
     """`faces` (a Draft's), with each planar face the neutral `plane` crosses that has merged with another
     feature's face in its plane (a boss's side flush with its base's) split along the plane and only the piece on
     its own feature's side kept: the side its ref's nominal frame lies on (W4, #60.2). A face of one feature's that
     the plane crosses stays as it is, for `faceops.draft` to refuse as before (the author splits it)."""
-    out: list[tuple[str, FaceSet]] = []
-    for label, found in faces:
+    other: dict = {}  # each split face's ref -> its piece's tag on the side not its own
+    for _, found in faces:
         key = found.keys[0] if len(found.keys) == 1 else None
         frame = body.frames.get(found.ref) if key is not None else None
         if key is None or frame is None or not is_planar(key.face):
-            out.append((label, found))
             continue
         tags = body.table.faces.get(key, frozenset())
         merged = any(t.source is None and t.feature is not found.ref.feature for t in tags)
         lo, hi = extent_along(key.face, plane.origin, plane.n)
         side = sum((a - b) * n for a, b, n in zip(frame.origin, plane.origin, plane.n))
-        if not merged or lo >= -faceops.DRAFT_TOL or hi <= faceops.DRAFT_TOL or abs(side) <= faceops.DRAFT_TOL:
-            out.append((label, found))
-            continue
-        body = faceops.split_faces(body, [(label, found)], plane, feature, at_label=str(feature.neutral))
-        want = Tag(feature, "above" if side > 0 else "below")
-        pieces = tuple(k for k, t in body.table.faces.items() if want in t and found.ref in t)
-        out.append((label, FaceSet(found.ref, pieces, found.cause, found.history)))
-    return body, out
+        if merged and lo < -faceops.DRAFT_TOL and hi > faceops.DRAFT_TOL and abs(side) > faceops.DRAFT_TOL:
+            other[found.ref] = Tag(feature, "below" if side > 0 else "above")
+    if not other:
+        return body, faces
+    body = faceops.split_faces(body, [f for f in faces if f[1].ref in other], plane, feature,
+                               at_label=str(feature.neutral))
+    return body, [(label, found) for label, found in _labelled_faces(feature, body, feature.face_refs, roles)
+                  if other.get(found.ref) not in body.table.faces[found.keys[0]]]
 
 
 def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: list | None = None) -> TaggedShape:

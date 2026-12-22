@@ -564,6 +564,13 @@ def _onto(p, c, r) -> tuple:
     return biarc._pt(c + r * d / max(float(np.hypot(*d)), 1e-300))
 
 
+def _end_of(seg, end: bool) -> tuple:
+    """`seg`'s end (or start), whatever its kind."""
+    if seg[0] == "spline":
+        return seg[1][-1 if end and not seg[2] else 0]  # a closed one ends where it starts
+    return seg[2 if end else 1]
+
+
 def _moved_end(seg, at, end: bool):
     """`seg` with its end (or start) moved to `at`."""
     if seg[0] == "spline":
@@ -573,25 +580,25 @@ def _moved_end(seg, at, end: bool):
     return F._moved(seg, end=at) if end else F._moved(seg, start=at)
 
 
-def _whole(c, r, ccw: bool) -> tuple:
-    a = biarc._pt(c + np.array([r, 0.0]))
-    b = biarc._pt(c - np.array([r, 0.0]))
-    cc = biarc._pt(c)
+def _whole(c, r, ccw: bool, at=(1.0, 0.0)) -> tuple:
+    """The whole circle, from its point toward `at` (from its centre) round to it."""
+    d = r * np.asarray(at, float) / math.hypot(*at)
+    a, b, cc = biarc._pt(c + d), biarc._pt(c - d), biarc._pt(c)
     return (("arc", a, b, cc, ccw), ("arc", b, a, cc, ccw))
 
 
-def _turns_ccw(run, c) -> bool:
-    """Whether a run of segments on a circle about `c` goes round it counter-clockwise: the sign of the angle its
-    samples sweep, summed step by step (a run's middle point alone misreads a run over half a turn)."""
+def _sweep(run, c) -> float:
+    """The angle (radians, counter-clockwise positive) a run of segments on a circle about `c` goes round it: its
+    samples', summed step by step (a run's middle point alone misreads a run over half a turn)."""
     q = np.vstack([F.segment_points(s, 0.1) for s in run]) - np.asarray(c, float)
     a = np.unwrap(np.arctan2(q[:, 1], q[:, 0]))
-    sweep = float(a[-1] - a[0])
-    if abs(sweep) > 1e-9:
-        return sweep > 0
-    return bool(run[0][4]) if run[0][0] == "arc" else True
+    return float(a[-1] - a[0])
 
 
 def _snap_loop(loop: GrownLoop, circles) -> GrownLoop:
+    """`loop` with each run of segments on one of `circles` (`(centre, radius)`) drawn as its arc, the neighbours' ends
+    moved onto it. A run that goes no way round (a stub across the circle's line) is no arc: its neighbours meet
+    where it stood."""
     segs = list(loop.segments)
     n = len(segs)
     for c, r in circles:
@@ -617,9 +624,12 @@ def _snap_loop(loop: GrownLoop, circles) -> GrownLoop:
             while j < n and on[order[j]]:
                 j += 1
             run = [segs[order[m]] for m in range(k, j)]
-            p0, p1 = _onto(run[0][1], c, r), _onto(run[-1][2], c, r)
-            ccw = _turns_ccw(run, c)
-            out.append(("arc", p0, p1, biarc._pt(c), ccw))
+            p0, p1 = _onto(_end_of(run[0], False), c, r), _onto(_end_of(run[-1], True), c, r)
+            sweep = _sweep(run, c)
+            if abs(sweep) > math.pi and math.dist(p0, p1) < F.TOL:
+                out += _whole(c, r, sweep > 0, np.subtract(p0, c))
+            else:
+                out.append(("arc", p0, p1 if abs(sweep) * r >= F.TOL else p0, biarc._pt(c), sweep > 0))
             k = j
         # the neighbours' ends onto the arcs
         m = len(out)
@@ -629,7 +639,8 @@ def _snap_loop(loop: GrownLoop, circles) -> GrownLoop:
                 prev, nxt = out[idx - 1], out[(idx + 1) % m]
                 out[idx - 1] = _moved_end(prev, s[1], True)
                 out[(idx + 1) % m] = _moved_end(nxt, s[2], False)
-        segs, n = out, len(out)
+        segs = [s for s in out if s[0] != "arc" or s[1] != s[2]]
+        n = len(segs)
     return GrownLoop(tuple(segs))
 
 

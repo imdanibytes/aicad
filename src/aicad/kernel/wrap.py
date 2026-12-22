@@ -332,7 +332,7 @@ def joined(body: TaggedShape, tool: TaggedShape, cut: bool, feature: Hashable, h
     from aicad.kernel import op_guards
     from aicad.kernel.helix import _material  # noqa: PLC0415
 
-    def sound(before, tool_shape, after, feature_, what, pave=None):
+    def sound(before, tool_shape, after, feature_, what):
         op_guards._require_within(before, tool_shape, after, feature_, what)
 
     result = op_guards.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)

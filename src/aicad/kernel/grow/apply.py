@@ -66,10 +66,9 @@ from aicad.grow.draft_outline import (
 )
 from aicad.kernel import ops as ops_module
 from aicad.kernel import solve_store
-from aicad.kernel.faces import is_valid
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow.draft import drafted, edge_of
-from aicad.kernel.op_guards import _kernel_errors
+from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
 from aicad.kernel.ops import cut_body, extrude
 from aicad.kernel.serialize import SerializeError, dump_tagged, load_tagged
 from aicad.kernel.sketch import SketchFace, sketch_face
@@ -84,12 +83,15 @@ GRID = 24            # a circle's grid of angles is a multiple of this many step
 DEFAULT_FORM = "soft"  # until a process names its own (plan T4): the casting's
 STORE_KIND = "grown"
 PIN_CONTACTS = (((1.0, 0.0), "u+"), ((0.0, 1.0), "v+"), ((-1.0, 0.0), "u-"), ((0.0, -1.0), "v-"))  # Grow.pin
-_SOURCES = (Path(grow_layout.__file__), Path(grow_form.__file__), Path(grow_types.__file__), Path(__file__),
-            Path(__file__).with_name("draft.py"),
-            *(Path(grow_form.__file__).with_name(f"{m}.py")
-              for m in ("forms_even", "even", "plane_fe", "biarc", "symmetry", "draft_outline", "flange",
-                        "check_plane")))
-VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOURCES)).hexdigest()[:16]
+
+
+def _version(*files: Path) -> str:
+    return hashlib.sha256(b"".join(p.read_bytes() for p in files)).hexdigest()[:16]
+
+
+# the solver's own sources: every module that lays out and draws a grown body, and this folder's
+VERSION = _version(Path(grow_types.__file__), *sorted(Path(grow_form.__file__).parent.glob("*.py")),
+                   *sorted(Path(__file__).parent.glob("*.py")))
 _memo: dict = {}  # digest -> (Layout, Region): this process's solves
 
 
@@ -630,8 +632,8 @@ def _bored_on(feature: Grow, brief: Brief2D, region: Region, on: dict) -> dict:
 
 
 SOLID_KIND = "grown"  # the drawn solid's store kind: the solve store's own, under a key of its own (`solid_key`)
-_SOLID_SOURCES = (Path(ops_module.__file__),)  # the kernel's booleans and sweeps the solid is made by
-SOLID_VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in _SOLID_SOURCES)).hexdigest()[:16]
+# the kernel the solid is made by: whole, as `ops` alone draws on a dozen of its modules
+SOLID_VERSION = _version(*sorted(Path(ops_module.__file__).parent.glob("*.py")))
 
 
 def solid_key(g: Grown, machined: set) -> str:
@@ -719,22 +721,25 @@ def _pocket_region(piece: Polygon) -> Region:
 
 def _floor_filleted(feature: Grow, tool: TaggedShape, r: float, head: str):
     """The pocket's tool with its floor's edges (its `end` face's) rounded to `r`: a concave fillet in the body. A
-    fillet OCCT makes invalid (OCCT-783) is made again at the next of `FILLET_STEPS` x it, never under it."""
+    fillet OCCT fails or makes invalid (OCCT-783) is made again at the next of `FILLET_STEPS` x it, never under it."""
     if r <= 0:
         return tool.shape
     floors = [k.face for k, tags in tool.table.faces.items() if any(x.role == "end" for x in tags)]
     if len(floors) != 1:
         raise KernelOpError(feature, f"{head}: a pocket's tool has {len(floors)} floors")
+    message = f"{head}: a pocket's floor fillet ({r:g}mm) failed"
     for k in FILLET_STEPS:
-        maker = BRepFilletAPI_MakeFillet(tool.shape)
-        explorer = TopExp_Explorer(floors[0], TopAbs_EDGE)
-        while explorer.More():
-            maker.Add(k * r, TopoDS.Edge(explorer.Current()))
-            explorer.Next()
-        maker.Build()
-        if maker.IsDone() and is_valid(maker.Shape()):
-            return maker.Shape()
-    raise KernelOpError(feature, f"{head}: a pocket's floor fillet ({r:g}mm) failed")
+        try:
+            with _kernel_errors(feature, message):
+                maker = BRepFilletAPI_MakeFillet(tool.shape)
+                explorer = TopExp_Explorer(floors[0], TopAbs_EDGE)
+                while explorer.More():
+                    maker.Add(k * r, TopoDS.Edge(explorer.Current()))
+                    explorer.Next()
+            return _shape_or_raise(maker, feature, message)
+        except KernelOpError as err:
+            failed = err
+    raise failed
 
 
 def volumes(g: Grown) -> tuple[float, float]:

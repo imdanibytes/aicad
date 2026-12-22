@@ -20,7 +20,8 @@ from OCP.BRepAlgoAPI import (BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fu
                                BRepAlgoAPI_Splitter)
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.collections import List_TopoDS_Shape
-from OCP.TopoDS import TopoDS_Compound
+from OCP.TopAbs import TopAbs_COMPOUND
+from OCP.TopoDS import TopoDS_Compound, TopoDS_Iterator
 
 from aicad.errors import AicadError
 from aicad.kernel.faces import volume_props
@@ -58,13 +59,21 @@ class _Copies:
         """The copy of `shape`, one of the shapes copied or a face or edge of one."""
         return self._copier.ModifiedShape(shape)
 
+    def known(self, shape):
+        """The copy of `shape`, None for a shape that is no part of those copied."""
+        try:
+            return self.of(shape)
+        except Exception:  # Standard_NoSuchObject, whatever class the platform gives it (OCCT-064)
+            return None
+
     def all_of(self, shapes) -> List_TopoDS_Shape:
         return _shapes(self.of(shape) for shape in shapes)
 
 
 class Boolean:
     """A finished boolean: its `Shape()`, and its history asked by the shapes the caller gave. OCCT ran on copies of
-    them, so a face it left whole is in the result as its copy, which `Modified` gives."""
+    them, so a face it left whole is in the result as its copy, which `Modified` gives. As in OCCT, a shape that was
+    never in the boolean has no history: nothing made of it, and not deleted."""
 
     def __init__(self, op, copies: _Copies):
         self._op, self._copies = op, copies
@@ -72,20 +81,37 @@ class Boolean:
     def Shape(self):
         return self._op.Shape()
 
+    def taken(self, shape):
+        """`shape` as the boolean took it: its copy, or of a compound of the shapes given, their copies. A boolean of
+        that and the result knows the faces they share; of `shape` itself it finds coincident ones, less surely."""
+        copy = self._copies.known(shape)
+        if copy is None and shape.ShapeType() == TopAbs_COMPOUND:
+            copy = TopoDS_Compound()
+            BRep_Builder().MakeCompound(copy)
+            children = TopoDS_Iterator(shape)
+            while children.More():
+                BRep_Builder().Add(copy, self.taken(children.Value()))
+                children.Next()
+        return shape if copy is None else copy
+
     def left_whole(self, shape) -> bool:
         """Whether the result holds `shape` as it was."""
-        copy = self._copies.of(shape)
-        return not self._op.IsDeleted(copy) and not self._op.Modified(copy).Size()
+        copy = self._copies.known(shape)
+        return copy is not None and not self._op.IsDeleted(copy) and not self._op.Modified(copy).Size()
 
     def IsDeleted(self, shape) -> bool:
-        return self._op.IsDeleted(self._copies.of(shape))
+        copy = self._copies.known(shape)
+        return copy is not None and self._op.IsDeleted(copy)
 
     def Modified(self, shape) -> List_TopoDS_Shape:
-        copy = self._copies.of(shape)
+        copy = self._copies.known(shape)
+        if copy is None:
+            return _shapes(())
         return _shapes([copy]) if self.left_whole(shape) else self._op.Modified(copy)
 
     def Generated(self, shape) -> List_TopoDS_Shape:
-        return self._op.Generated(self._copies.of(shape))
+        copy = self._copies.known(shape)
+        return _shapes(()) if copy is None else self._op.Generated(copy)
 
 
 @dataclass

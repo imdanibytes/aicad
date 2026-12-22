@@ -26,7 +26,7 @@ from OCP.GProp import GProp_GProps
 from OCP.TopLoc import TopLoc_Location
 
 ENTRY = "OCCT-082"
-GUARD = ("kernel/nondestructive.py (every boolean runs non-destructive; "
+GUARD = ("kernel/nondestructive.py (every boolean runs on copies of its arguments; "
          "tests/test_build_instancing.py `test_nothing_changes_a_shared_shape_in_place`)")
 
 

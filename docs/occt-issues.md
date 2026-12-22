@@ -922,7 +922,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** the boolean stores in each argument's edges the pcurves it computed of them on the other argument's faces (each at that face's location), so the arguments' BRep changes: an M5 cap screw whose head sits on a washer, after their `Common` (no overlap: they touch), has 14 2D curves for 13 and different bytes. Nothing else of the argument moves: its vertices, tolerances, 3D curves, surfaces and pcurves on its own faces read the same. With `SetNonDestructive(True)` the arguments are left as they were and the result is the same. On `tests/fixtures/machine_scale` the build's `no_interference` and `fits` checks change the screws' and washers' shapes this way, whether or not they share one `TShape`.
 - **Trigger:** M6c Task 3b (instancing in the build): a part pattern's instances share one `TShape`, so whatever a boolean adds to one instance's edges every instance holds; a test that compared each shared shape's BRep before and after the checks found it.
 - **Cause:** documented OCCT behaviour (the Boolean Operations user guide's "safe input shapes" mode is off by default); the pcurves are those of the argument's edges on the faces it meets, keyed by surface and location, so each is the one a later boolean of the same pair at the same relative placement would compute.
-- **aicad's handling:** every boolean aicad runs is made in `kernel/nondestructive.py`, non-destructive, and raises `BooleanFailed` when OCCT did not finish it, so a failed one is never read as an empty result (#156, #204); `tests/architecture/test_booleans.py` holds the rest of `src/` to it. Features cut and fuse non-destructive too: the results are the same bytes as the default mode's. Until 0.1.1 only the booleans that read built bodies were, and some checks still called OCCT's own. Before that, a shared shape gathered the pcurves of every instance's contacts (the scale fixture's shared screw: 120 locations in its BRep). `tests/test_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place` asserts that each shared shape's BRep is unchanged after the checks, renders, a section and the exports.
+- **aicad's handling:** every boolean aicad runs is made in `kernel/nondestructive.py`, on copies of its arguments' topology (not in OCCT's non-destructive mode, which can miss a cut: OCCT-900), and raises `BooleanFailed` when OCCT did not finish it, so a failed one is never read as an empty result (#156, #204); `tests/architecture/test_booleans.py` holds the rest of `src/` to it. Features cut and fuse through it too. Until 0.1.1 only the booleans that read built bodies were, and some checks still called OCCT's own. Before that, a shared shape gathered the pcurves of every instance's contacts (the scale fixture's shared screw: 120 locations in its BRep). `tests/test_build_instancing.py` `test_nothing_changes_a_shared_shape_in_place` asserts that each shared shape's BRep is unchanged after the checks, renders, a section and the exports.
 - **Status:** handled.
 - **Found:** M6c Task 3b (2026-10-25).
 - **Upstream:** no (documented behaviour).
@@ -1326,6 +1326,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate (a minimal pure-OCP repro exists).
 - **Repro test:** `tests/occt/test_occt_800.py`: 0.1 to 5mm short not done, 6mm done and valid, the roots along y alone done.
 
+### OCCT-900: a non-destructive cut misses most of what it should remove from a helical thread
+
+- **Operation / API:** `BRepAlgoAPI_Cut` and `BRepAlgoAPI_Common` (and `BOPAlgo_PaveFiller`) with `SetNonDestructive(True)`.
+- **Class:** wrong geometry (silent).
+- **Symptom:** a ring that bevels the end of a threaded rod is cut from it. The default mode removes 0.230mm³; the non-destructive mode is done, without an error, and removes 0.032mm³. On an M10 x 15 thread's second bevel it removes nothing. The `Common` of the same two shapes in that mode misses the same material, so a check that reads one with the other passes.
+- **Trigger:** moving every boolean to the non-destructive mode (OCCT-082): `tests/threads` lost its bevels. Rods of the same tooth 4, 6, 8, 10 and 15mm long cut rightly, and another tooth fails at 8 and 15mm.
+- **Cause:** not traced. The two modes differ in where the pave filler puts the vertices' and edges' new tolerances and pcurves (copies, or the arguments themselves).
+- **aicad's handling:** no boolean uses the mode. `kernel/nondestructive.py` runs OCCT's default mode on copies of the arguments' topology and maps the history back, so the arguments stay as they were (OCCT-082) and the result is the default mode's.
+- **Status:** handled (avoided).
+- **Found:** the kernel primitives fixes (2026-12-22).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_900.py`: a 5mm rod with a 1.5mm-pitch tooth and its bevel ring, in both modes.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1432,3 +1445,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-782 | `MakeFillet` of a drafted boss's root ending on a crease of the face it stands on is done but invalid (40 wide) or not done (50 wide) (the engine block's mount bosses) | wrong geometry (detected) | worked around | `test_occt_782.py` (aicad's way round: the bosses run 6mm past the crease, `examples/engine/model/block/block_casting.py`) |
 | OCCT-783 | `MakeFillet` of a drafted pocket tool's floor edges at 3mm is done but invalid though the floor's corners are r3.27 (a flanged grown body's pocket) | wrong geometry (detected) | worked around | `test_occt_783.py` (aicad's way round: `grow/flange.py` `radius`, `kernel/grow/apply.py` `_pocket_region` and `_floor_filleted`) |
 | OCCT-800 | `MakeFillet` of a root edge ending less than the radius from a step (a block nearly flush with its flange's side) is not done | misleading error | worked around | `test_occt_800.py` (aicad's way round: `kernel/fillet_heal.py`, rolled with a `fillet-rolled` note) |
+| OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |

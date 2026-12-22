@@ -50,6 +50,7 @@ from aicad.core.freeform import Skin
 from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
 from aicad.core.grow import Grow
 from aicad.core.part import Part, PartPattern, Port
+from aicad.step_file import StepFile
 from aicad.errors import AicadError
 from aicad.tree import part_state
 
@@ -285,6 +286,10 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         return getattr(feature, name) if isinstance(feature, Split) else Ref(feature, name, index=index)
     if isinstance(feature, Grow) and name in ("keep", "side"):
         return _grow_role(feature, name, bracket, index, owner)
+    if isinstance(feature, StepFile) and name == "faces":
+        if bracket not in feature.points:
+            raise _NotThere(f"{owner}.faces has no {bracket!r} (named faces: {', '.join(feature.points) or 'none'})")
+        return feature.faces[bracket]
     if name != "side" or not isinstance(feature, (Extrude, Revolve, Loft, Sweep)):
         raise _NotThere(f"{owner}.{name} takes no [...]: a key names one face of an Extrude's, Revolve's, Loft's or "
                         f"Sweep's side (side[+u]), or a Grow's keep[i] or side[k]; {owner}.{name} names all its "

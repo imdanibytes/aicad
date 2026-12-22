@@ -4,6 +4,10 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `StepFile("vendor/bracket.step")` uses a STEP file as a part's body: assign it in `build()`, then cut, drill, round and port it like any other. It converts the file's unit to mm, takes one solid of several or joins touching ones (`solid=`), gives the outermost flat faces a `Box`'s names (`top`, `front`, ...) and names any other face by a point (`faces={"pad": (x, y, z)}`). The part rebuilds when the file changes. An info, `step-file`, says which checks cannot read an imported shape; a file with no usable solid is `bad-step-file`.
+
 ### Changed
 
 - The `building-a-cnc-machine` skill is now the CNC kit's help page `aicad help machine_tools` (the same checks, steps and recipes); a build of a router or a plotter no longer lists it as a skill.
@@ -29,6 +33,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- An `Assembly` that records any body feature is `assembly-feature`: a `Thread`, `Grow`, `Wrap`, `WrenchFlats` or a kit's feature used to be taken without a word and left out of the model.
+- OpenCascade's own messages no longer reach stdout while a STEP file is read or written, where they would break a `--json` reply.
 - `fit()` accepts a `Shaft` and bores to its nominal diameter `d`, as `hole.bore()` does, instead of raising `CatalogError` (#265).
 - `arca`: a bevel bound parallel to the base face now reports `a bevel is parallel to the base face: no dovetail` instead of raising `ZeroDivisionError` while measuring the section (#234).
 - A grown body (`Grow`) comes out the same on every machine: its evened outline's booleans left pairs of vertices 1e-5mm apart whose edge only float noise pointed, so another machine's BLAS moved the drawn outline by a micron and the engine's main bearing cap read a web buckling margin 8e-5 apart on GitHub's runners (#64). A cluster of such vertices whose bends tie within 2e-3rad is now merged to their bend-weighted middle, so a mirror-symmetric outline stays symmetric to the last bit. The plane solve no longer follows the last bit either: each ring starts at a canonical vertex, tied corners are told apart within a tolerance, collinear vertices 1e-7mm off line are dropped before meshing, and polygons, holes, pockets and triangles go in a fixed order; a contact mode that leaves the body free to turn is solved with a 1e-12 stiffness floor instead of an arbitrary rotation. The 20mm main caps read 3.13 (was 3.12 here and 3.13 on the runners), the 26mm caps 3.49, the same on every machine.

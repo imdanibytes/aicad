@@ -670,7 +670,7 @@ def _face_lines(node: dict) -> list[str]:
 
 
 # The tree keys of the arguments that shape a feature (`aicad.tree.feature_args`), in order.
-_ARGS = ("taper", "axis", "offset", "angle", "sections", "ruled", "at", "neutral")
+_ARGS = ("file", "solid", "taper", "axis", "offset", "angle", "sections", "ruled", "at", "neutral")
 
 
 def _args_lines(feature: dict) -> list[str]:

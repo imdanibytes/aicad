@@ -198,3 +198,20 @@ def test_checks_of_one_model_share_it_and_report_its_leak_once():
     assert second.trail == first.trail and second.location == first.location
     declared = list(result.built.part.checks())
     assert len({d.shares() for d in declared}) == 1  # the walls too: measured in one process, the model made once
+
+
+def test_an_opening_away_from_the_bodies_is_closed_within_the_air():
+    """#117: the air box holds the caps too, so one past the bodies does not stand out of it and leave a way round."""
+    from aicad import Box
+    from aicad.kits.fluid.kernel.fluid_checks import MARGIN, Chambers
+    from aicad.kits.fluid.passages import CAP, opening
+
+    class Away(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.far = Datum.frame(at=(50 * mm, 0 * mm, 0 * mm), normal="+x")
+            self.port("mouth", self.far)
+
+    built = build(Away()).built
+    chambers = Chambers(built, [opening(built.part.ports["mouth"], 8 * mm)], ())
+    assert chambers.box[1][0] == pytest.approx(50 + CAP + MARGIN, abs=1e-3)

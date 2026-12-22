@@ -392,15 +392,87 @@ def test_a_check_of_a_belt_or_below_one_is_not_keyed():
     assert check_cache._belted(Pulley(None)) is None
 
 
-def test_a_part_outside_the_tree_is_not_keyed(machine):
-    """A declaration naming a part above the checking part: the key would not hold it."""
+def test_a_part_above_the_checking_part_keys_the_tree_that_holds_both(machine):
+    """A declaration naming a part above the checking part: keyed on their common owner's subtree, so an edit to what
+    it names misses; with no tree to look the owner up in, not keyed."""
     root, cache, _ = machine
     result = _build(root, cache)
     x = result.built.children["x"]
-    store = CheckStore(cache, result.profile)
     decl = MinWall(on=result.built.part.base)  # the machine's base, named from inside x
-    assert store.key(x, decl, [decl]) is None
-    assert store.uncached == [("machine.x: min_wall on machine.base", "it names a part outside the checking part's tree")]
+    key = CheckStore(cache, result.profile, result.built).key(x, decl, [decl])
+    assert key is not None and key == CheckStore(cache, result.profile, result.built).key(x, decl, [decl])
+    inside = MinWall(on=x.part)
+    own = CheckStore(cache, result.profile, result.built).key(x, inside, [inside])
+    machine[2](plate=5)
+    edited = _build(root, cache)
+    x = edited.built.children["x"]
+    store = CheckStore(cache, edited.profile, edited.built)
+    decl, inside = MinWall(on=edited.built.part.base), MinWall(on=x.part)
+    assert store.key(x, decl, [decl]) not in (None, key) and store.key(x, inside, [inside]) == own
+    alone = CheckStore(cache, edited.profile)
+    assert alone.key(x, decl, [decl]) is None
+    assert alone.uncached == [("machine.x: min_wall on machine.base", "it names a part outside the tree being checked")]
+
+
+NAMED_ABOVE = """\
+from aicad import Assembly, Box, Part, mm, no_interference
+from aicad.kits import mech
+
+
+class Block(Part):
+    side = 10
+
+    def build(self):
+        self.body = Box(self.side * mm, 10 * mm, 10 * mm)
+
+
+class Pulley(Block):
+    side = {side}
+
+
+class Pump(Assembly):
+    def build(self):
+        self.foot = Block()
+        self.lid = Block().at(0 * mm, 0 * mm, 20 * mm)
+        self.stroke = mech.Slide(self.lid, along="+z", range=(0 * mm, 5 * mm))
+
+    def checks(self):
+        yield no_interference(self.foot, self.lid)
+
+
+class Bay(Assembly):
+    def build(self):
+        self.pump = Pump()
+
+
+class Engine(Assembly):
+    def build(self):
+        self.bay = Bay().at(60 * mm, 0 * mm, 0 * mm)
+        self.pulley = Pulley().at(0 * mm, 60 * mm, 0 * mm)
+        self.cycle = mech.Slide(self.pulley, along="+x", range=(0 * mm, 5 * mm))
+        mech.tie(self.bay.pump.stroke, to=self.cycle, ratio=1)
+
+
+__main_part__ = Engine
+"""
+
+
+def test_an_assembly_naming_a_part_two_owners_up_replays_until_that_part_changes(tmp_path):
+    """#19: the engine's cooling circuit has a pump tied to the engine's cycle, and an export's build order was
+    measured again by every later `--only build_order`."""
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "project.toml").write_text("[project]\n")
+
+    def stats(side, only):  # a cache of its own each time, as a process has: what replays is on disk
+        (tmp_path / "parts" / "engine.py").write_text(NAMED_ABOVE.format(side=side))
+        result = build_file("parts/engine.py", root=tmp_path, cache=BuildCache(tmp_path / "cache"), only=only)
+        assert result.checks and all(c.passed for c in result.checks), str(result)
+        return result.check_cache
+
+    check = "engine.bay.pump: no_interference(foot, lid)"
+    assert check in stats(10, None)["misses"]
+    assert stats(10, ("no_interference",))["hits"] == [check]
+    assert stats(12, ("no_interference",))["misses"] == [check]
 
 
 def test_no_check_reads_an_assemblys_meetings():

@@ -40,7 +40,6 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from aicad import check_index
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, _overrides, _stage, source_of
@@ -513,7 +512,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         chose["names"], chose["functions"], chose["paths"] = every, made, where
         return chosen.wants
 
-    store = _check_store(cache, profile, part)
+    store = _check_store(cache, profile, built)
     with _caught(diagnostics, part, debug, "checks()"):
         with span("build.checks"):
             naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
@@ -562,14 +561,14 @@ def _build_hooks() -> list:
     return list(dict.fromkeys(p.build for p in processes().values() if p.build is not None))
 
 
-def _check_store(cache, profile: Profile, part: Part | None = None):
+def _check_store(cache, profile: Profile, built):
     """The check cache's store for one run (`aicad.check_cache.CheckStore`), for a cache that keys verdicts
-    (`BuildCache`); None for none. `part`: the build's root, which its last-result index keys under."""
+    (`BuildCache`); None for none. `built`: the build's evaluated root."""
     if getattr(cache, "verdict_key", None) is None:
         return None
     from aicad.check_cache import CheckStore
 
-    return CheckStore(cache, profile, None if part is None else check_index.root_of(part))
+    return CheckStore(cache, profile, built)
 
 
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:

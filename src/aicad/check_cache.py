@@ -80,9 +80,11 @@ not stored (`kernel.cables.cable_step` keeps the empty part's key): its own stat
 its assembly, so in any subtree that holds it) and these mates' declarations are what the key sees of it. So an edit to one part class in a shared file re-runs
 only the checks over a part it changed (a part re-evaluated to the same bytes keeps its identity), and an edit
 inside a `checks()` re-runs only the checks it declares differently. Another part,
-feature or port a node names is named by its path from that node (`["up", k, path]`); a check is keyed only when
-nothing in `N`'s subtree names anything above `N` (`_Subtree.reach`: a drag chain naming its tray, a sibling, is
-keyed for its owner's checks, not its own).
+feature or port a node names is named by its path from that node (`["up", k, path]`). When something in `N`'s
+subtree or in the declaration names a part above `N` (`_Subtree.reach`: a drag chain naming its tray, a sibling; a
+pump whose swing names the engine's pulley), what is named may shape what the check reads, so its key also holds the
+subtree digest of `N`'s nearest owner that nothing named from inside is outside of (`CheckStore._above`): any edit
+there re-measures it, and an unchanged model replays it (#19).
 
 **Values** (`_canon`) are keyed by value and type, all the way down: a builtin subclass with its content (a
 dict's items, a str's value), an enum member with its value, an object by every attribute (a dataclass' fields
@@ -104,19 +106,20 @@ is not (its version is fixed, as for the build cache).
   cache, state that is not plain data, inputs changed in place, a dynamic import), or whose class is defined
   inside a function;
 - a check of a belt or below one (`solved_by_owner`): its band is solved by its assembly, outside `N`;
-- a check whose subtree or declaration holds a value with no canonical form (a shape), or names a part outside
-  `N`'s subtree. A cable in `N`'s tree that shares a catalogue clip or a drag chain with a cable declared above
-  `N`, or is joined to one at a junction, names it (`Cable.cache_mates`): the outer cable shapes its body, so every
-  check over `N`'s tree is measured every build (`no_interference`, `turns`, `reach`, `holds`, the clip and cable
-  rules: any of them may read that body), not only `cables_ok`. A check that reads a cable outside `N`'s tree
-  names it in its declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`;
-  W3: its `current` and `resistance` rules also the cables on its circuit and across a pass-through, a driver's
-  motor cable for its feed, `circuit_cables`, and its `ambient`),
-  a clip's and a chain's rules the cables through them, and an `electrics_ok` rule (`ElectricsRule.reads`) every
-  cable declared outside the machine's tree that its circuits reach (`parts.electrics.outside_cables`: from its
-  powered ports, through each cable found and across each pass-through's feeds);
+- a check whose subtree or declaration holds a value with no canonical form (a shape);
 - a check during which user code ran, or whose result has no exact JSON form (`verdicts.dump_check`);
 - the card rules (`run_follows`: milliseconds).
+
+A cable in `N`'s tree that shares a catalogue clip or a drag chain with a cable declared above `N`, or is joined to
+one at a junction, names it (`Cable.cache_mates`): the outer cable shapes its body, so every check over `N`'s tree is
+keyed on the owner that holds both (`no_interference`, `turns`, `reach`, `holds`, the clip and cable rules: any of
+them may read that body), not only `cables_ok`. A check that reads a cable outside `N`'s tree names it in its
+declaration: a `cables_ok` rule names every cable its rules read (`parts.cable_checks.alongside`; W3: its `current`
+and `resistance` rules also the cables on its circuit and across a pass-through, a driver's motor cable for its feed,
+`circuit_cables`, and its `ambient`), a clip's and a chain's rules the cables through them, and an `electrics_ok`
+rule (`ElectricsRule.reads`) every cable declared outside the machine's tree that its circuits reach
+(`parts.electrics.outside_cables`: from its powered ports, through each cable found and across each pass-through's
+feeds).
 
 A tree with no cable of its own reads no cable body, so a clip or a chain in it that an outer cable passes leaves its
 checks keyed (the router's `x`: its clips and chain carry the root's cables, its own checks never read them). The one
@@ -193,6 +196,22 @@ def _chain(part) -> list:
     while part is not None:
         out.append(part)
         part = part.__dict__.get("_owner")
+    return out
+
+
+def _line(tree, node) -> list | None:
+    """`node` and its owners' nodes, up to the evaluated `tree`; None when it is not in it."""
+    if tree is None:
+        return None
+    parts = _chain(node.part)
+    if parts.pop() is not tree.part:
+        return None
+    out = [tree]
+    for part in reversed(parts):
+        below = next((c for c in out[0].children.values() if c.part is part), None)
+        if below is None:
+            return None
+        out.insert(0, below)
     return out
 
 
@@ -841,8 +860,9 @@ class CheckStore:
     `uncached` the checks measured but not stored, with why, and `unkeyed` those measured that are never keyed (a
     plain check, an analysis kit's declarations): with `uncached`, what a build measured beside its misses."""
 
-    def __init__(self, cache, profile: Profile, root: str | None = None):
+    def __init__(self, cache, profile: Profile, tree=None):
         self.cache = cache
+        self.tree = tree  # the build's root (a `Built`), which `_above` looks up a node's owners in
         self.ids = _Identities(cache, profile)
         self.hits: list[str] = []
         self.misses: list[str] = []
@@ -865,7 +885,7 @@ class CheckStore:
         self._forms: dict[str, tuple] = {}
         self._label_forms: dict[str, str] = {}  # each check's form as `key` was last asked it (`record`)
         # the last-result index (`aicad.check_index`): the root it keys under, and the forms measured this run
-        self.root = root
+        self.root = None if tree is None else check_index.root_of(tree.part)
         self.measured: list[tuple] = []
 
     def key(self, node, decl: Declaration, declared: list, form=None, *, note: bool = True) -> str | None:
@@ -920,8 +940,6 @@ class CheckStore:
         subtree = self.ids.subtree(node) if why is None else why
         if isinstance(subtree, str):
             why = subtree
-        elif subtree.reach > 0:
-            why = "a part in its tree names a part above it"
         if why is not None:
             return None, why
         part = node.part
@@ -940,11 +958,27 @@ class CheckStore:
             records = _records(node, decl)
             if records:  # F1: build_order's step notes (no other check reads a record: their keys are unchanged)
                 material.append([_canon(r, ctx) for r in records])
-            if ctx.reach > 0:
-                raise CheckUnkeyable("it names a part outside the checking part's tree")
+            reach = max(subtree.reach, ctx.reach)
+            if reach > 0:
+                material.append(["above", *self._above(node, reach)])
             return _digest(["check", material]), None
         except (CheckUnkeyable, RecursionError) as err:
             return None, str(err) if isinstance(err, CheckUnkeyable) else "it is nested too deeply to key"
+
+    def _above(self, node, reach: int) -> list:
+        """What a check of `node` reads above it, when its tree or its declaration names a part `reach` owners up:
+        `[k, digest]` of the subtree of its nearest owner, `k` up, that nothing named from inside is outside of."""
+        line = _line(self.tree, node)
+        if line is None:
+            raise CheckUnkeyable("it names a part outside the tree being checked")
+        up = 0
+        while reach > 0:
+            up += reach
+            subtree = self.ids.subtree(line[up])
+            if isinstance(subtree, str):
+                raise CheckUnkeyable(subtree)
+            reach = subtree.reach
+        return [up, subtree.digest]
 
     def heavier(self, key: str) -> list[str]:
         """The keys of the same check at its forms heavier than `key`'s, lightest first (`load`'s stand-ins)."""

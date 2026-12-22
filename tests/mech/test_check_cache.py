@@ -193,14 +193,14 @@ def _uncached(result) -> dict:
 def test_a_root_cables_spec_through_a_sub_assemblys_clips_never_replays_stale(tmp_path):
     """Task 5's probe: the root's Z through the sub-assembly's clips sets their bundle's D, so the span the sub's
     cable shares with it turns at R53 (7mm) or R54 (9mm) and its cut carries its lane. Swapping Z's cable re-measures
-    the sub's cable rules (they read a cable declared above their node: measured, not stored)."""
+    the sub's cable rules (they read a cable declared above their node: keyed on the tree that holds both)."""
     edit = _nested(tmp_path)
     result = edit(spec="CF10_4G15C")
     checks = {c.name: c for c in result.checks}
     assert "R54" in checks["cables_ok(sp): turn"].message, checks["cables_ok(sp): turn"].message
     assert "cut 510mm" in checks["cables_ok(sp): length"].message, checks["cables_ok(sp): length"].message
-    why = _uncached(result)  # fix batch B2: sp's identity names z (`Cable.cache_mates`): the sub's tree is uncached
-    assert why.get("top.sub: cables_ok(sp): length") == "a part in its tree names a part above it", why
+    # fix batch B2: sp's identity names z (`Cable.cache_mates`), so the sub's checks are keyed on the top's tree
+    assert "top.sub: cables_ok(sp): length" in result.check_cache["misses"], result.check_cache
     edit(spec="CF10_4X05C")  # and back
 
 
@@ -306,11 +306,10 @@ def _sequence(tmp_path, template, z, state, edits):
 def test_a_clip_rule_beside_an_outer_cables_clip_never_replays_stale(tmp_path):
     """fix-B-rereview I1: z (the root's) passes only the sub's b, so a's rules list sp alone, but hold(a) solves sp's
     spans either side of a, and the span to b ends at b's bundle's height, which z's od sets: its load moves with z's
-    spec. The sub's whole tree is measured every build, saying why."""
+    spec. The sub's checks are keyed on the tree that holds z too: a new spec measures them again."""
     first, _ = _sequence(tmp_path, ONE_CLIP, Z_B, {"spec": "CF10_4X05C"},
                          [{"spec": "CF10_4G15C"}, {"spec": "CF10_4X05C"}])
-    why = _uncached(first)
-    assert why.get("top.sub: cables_ok(a): hold") == "a part in its tree names a part above it", why
+    assert "top.sub: cables_ok(a): hold" in first.check_cache["misses"], first.check_cache
 
 
 def test_a_check_over_a_cable_an_outer_cable_lifts_never_replays_stale(tmp_path):
@@ -319,7 +318,7 @@ def test_a_check_over_a_cable_an_outer_cable_lifts_never_replays_stale(tmp_path)
     [last] = _sequence(tmp_path, ONE_CLIP, Z_B, {"spec": "CF10_4X05C"}, [{"spec": "CF10_4G15C"}])
     check = {c.name: c for c in last.checks}["no_interference(sp, blk)"]
     assert not check.passed and "overlap" in check.message, check.message
-    assert _uncached(last).get("top.sub: no_interference(sp, blk)") == "a part in its tree names a part above it"
+    assert "top.sub: no_interference(sp, blk)" in last.check_cache["misses"], last.check_cache
 
 
 CHAINED = """\
@@ -375,7 +374,7 @@ def test_a_check_over_a_cable_an_outer_chain_mate_moves_never_replays_stale(tmp_
     joined, *_ = _sequence(tmp_path, CHAINED, z, {"z": False}, [{"z": True}, {"z": False}, {"z": True}])
     check = {c.name: c for c in joined.checks}["no_interference(c0, blk)"]
     assert check.passed, check.message
-    assert _uncached(joined).get("top.sub: no_interference(c0, blk)") == "a part in its tree names a part above it"
+    assert "top.sub: no_interference(c0, blk)" in joined.check_cache["misses"], joined.check_cache
 
 
 JOINED = """\
@@ -436,7 +435,7 @@ def test_a_check_over_a_cable_an_outer_junction_mate_turns_never_replays_stale(t
     joined, *_ = _sequence(tmp_path, JOINED, z, {"z": False}, [{"z": True}, {"z": False}, {"z": True}])
     check = {c.name: c for c in joined.checks}["no_interference(lead, blk)"]
     assert check.passed, check.message
-    assert _uncached(joined).get("top.sub: no_interference(lead, blk)") == "a part in its tree names a part above it"
+    assert "top.sub: no_interference(lead, blk)" in joined.check_cache["misses"], joined.check_cache
 
 
 CLIPS_ONLY = ONE_CLIP.replace(

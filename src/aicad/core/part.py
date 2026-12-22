@@ -493,8 +493,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         cls._signed = frozenset(name for name, a in params.items() if a is SignedLength)
         if "traits" in vars(cls):
             if isinstance(cls.traits, str):
-                raise ModelError(f"{cls.__name__}.traits is a set of trait names, as in frozenset({{{cls.traits!r}}}), "
-                                 "not one name", code="bad-feature-args", source=cls._source)
+                raise ModelError(f"{cls.__name__}.traits is a set of trait names, as in traits = frozenset({{...}}), "
+                                 f"not one name, got {value_text(cls.traits)}", code="bad-feature-args", source=cls._source)
             cls.traits = frozenset(cls.traits)
 
     def __init__(self, **overrides):

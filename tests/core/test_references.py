@@ -92,7 +92,7 @@ def test_a_port_reads_the_same_from_any_file():
 def test_what_is_not_a_face_is_refused_where_it_is_given(make):
     def build(self):
         self.b = Box(20 * mm, 20 * mm, 10 * mm)
-        make(self.b)
+        self.made = make(self.b)
 
     err = refused(build)
     assert err.code == "bad-feature-args"

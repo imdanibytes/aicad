@@ -6,6 +6,7 @@ import math
 import pytest
 
 from aicad import Angle, Assembly, Datum, Sketch, build, deg, mm, no_interference
+from aicad.core.units import UnitError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.explain import bounds
 from aicad.kernel.faces import is_valid, solids_of
@@ -233,8 +234,8 @@ def test_the_project_backlash_can_point_the_thread():
 
 @pytest.mark.parametrize("kwargs", [dict(worm_d=float("inf") * mm), dict(worm_d=float("nan") * mm),
                                     dict(lead_angle=float("nan") * deg)])
-def test_a_non_finite_size_is_bad_gear(kwargs):
-    with pytest.raises(GearError) as exc:
+def test_a_non_finite_size_is_refused(kwargs):
+    with pytest.raises(UnitError) as exc:
         mech.WormPair(1.5 * mm, 1, 30, **kwargs)
     assert "a finite" in exc.value.message, exc.value.message
 

@@ -4,8 +4,9 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Length, Part, build, deg, evaluate, mm
+from aicad import Assembly, Box, Length, Part, SignedLength, build, deg, evaluate, mm
 from aicad.checks import Roll, Shift
+from aicad.core.part import ParamError
 from aicad.kernel.faces import bounds, volume
 from aicad.kits import cnc, mech
 from aicad.parts import PartError
@@ -75,9 +76,8 @@ def test_a_chains_ports_are_its_ends():
 
 
 @pytest.mark.parametrize("make, words", [
-    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=-5 * mm), "stroke is its moving end's travel, a length over 0: "
-                                                            "stroke=300*mm, got -5mm"),
-    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=0 * mm), "a length over 0"),
+    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=-5 * mm), "DragChain.stroke: must be > 0, got -5mm"),
+    (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=0 * mm), "DragChain.stroke: must be > 0, got 0mm"),
     (lambda: cnc.DragChain("IGUS_08_20_R38", stroke=300 * mm, position=200 * mm),
      "position is its moving end's place from mid-stroke (its fixed end), within ±150mm for its stroke 300mm, got "
      "200mm: a longer stroke=, or a place within it"),
@@ -89,7 +89,7 @@ def test_a_chains_ports_are_its_ends():
 ])
 def test_a_chain_refuses_what_it_cannot_be(make, words):
     """m10: a stroke of 0 or under was accepted; m15: bend(-400) on a 600mm stroke read -29.7mm."""
-    with pytest.raises(PartError) as exc:
+    with pytest.raises((PartError, ParamError)) as exc:
         make()
     assert words in exc.value.message, exc.value.message
 
@@ -186,7 +186,7 @@ class Grid(Run):
     """Run with a table sliding along y carrying a block (a Post at `block_x`, 100mm off across y as built: it meets
     the loop's width with the table at -55.9mm or under) and, `three`, a head sliding along z clear of both."""
 
-    block_x: Length = 400 * mm
+    block_x: SignedLength = 400 * mm
     three = False
 
     def build(self):
@@ -231,7 +231,7 @@ class Carried(Run):
     toward it at half the carriage's speed and meets the inside of the bend at the carriage at 142mm (a loop left
     still would meet it at 71mm; one moving with the carriage never)."""
 
-    fin_x: Length = 50 * mm
+    fin_x: SignedLength = 50 * mm
     grid = False
 
     def build(self):
@@ -541,7 +541,7 @@ class Tray(Run):
 
     tray = True
     top: Length = 0 * mm
-    block_x: Length = -300 * mm
+    block_x: SignedLength = -300 * mm
     over = None
 
     def build(self):
@@ -847,7 +847,7 @@ class Flipped(Assembly):
     "reverse" (position=self.pos, reverse=True), "negated" (position=-self.pos: the probe's workaround), "plain"
     (position=self.pos: the probe's first build) or "unturned" (reverse=True on a chain not turned)."""
 
-    pos: Length = 150 * mm
+    pos: SignedLength = 150 * mm
     how = "reverse"
 
     def build(self):

@@ -486,18 +486,14 @@ def test_drives_of_a_train_whose_first_link_is_a_gear_stage_is_refused():
 
 @pytest.mark.parametrize("over, words", [
     ({"speed": -200 * mm / s_}, "drives speed is the slide's top speed, a finite size of 0 or more"),
-    ({"speed": math.nan * mm / s_}, "drives speed is"),
     ({"accel": -2000 * mm / s_ ** 2}, "drives accel is the slide's peak acceleration, a finite size of 0 or more"),
     ({"accel": -0.001 * mm / s_ ** 2}, "drives accel is"),
-    ({"accel": math.inf * mm / s_ ** 2}, "drives accel is"),
-    ({"friction": -5 * N}, "drives friction is the guides' drag, a finite force of 0N or more"),
-    ({"friction": math.nan * N}, "drives friction is"),
     ({"force": math.nan * N}, "drives force is a finite force along the slide"),
-    ({"counter": math.inf * N}, "drives counter is"),
+    ({"friction": -5 * N}, "drives friction is the guides' drag, a finite force of 0N or more"),
 ])
-def test_drives_refuses_a_negative_or_non_finite_value(over, words):
+def test_drives_refuses_a_negative_value(over, words):
     """R1 batch 10 B3: speed=-200mm/s passed all four results where +200 fails the torque ('at -3000rpm'); a negative
-    accel or friction passed with 'nothing asked'; a NaN passed 'at nanrpm'. Each is refused at the line."""
+    accel or friction passed with 'nothing asked'. Each is refused at the line."""
     from aicad.errors import AicadError
 
     kw = {"accel": 2000 * mm / s_ ** 2, "speed": 200 * mm / s_, **over}
@@ -506,6 +502,18 @@ def test_drives_refuses_a_negative_or_non_finite_value(over, words):
         mech.drives_ok(a.motor, a.train(), **kw)
     assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
     assert "*" in exc.value.message, exc.value.message  # names a value that works
+
+
+@pytest.mark.parametrize("over", [{"speed": math.nan * mm / s_}, {"accel": math.inf * mm / s_ ** 2},
+                                  {"friction": math.nan * N}, {"counter": math.inf * N},
+                                  {"counter": (10 * N, math.inf * N)}])
+def test_drives_refuses_a_non_finite_value(over):
+    """R1 batch 10 B3: a NaN passed 'at nanrpm'."""
+    from aicad.core.units import UnitError
+
+    a = Axis().record()
+    with pytest.raises(UnitError, match=f"drives {next(iter(over))}: must be a finite"):
+        mech.drives_ok(a.motor, a.train(), **{"accel": 2000 * mm / s_ ** 2, "speed": 200 * mm / s_, **over})
 
 
 def test_the_pull_out_is_never_read_at_a_negative_or_nan_speed():

@@ -6,6 +6,7 @@ import pytest
 
 from aicad import M5, M6, M8, Assembly, N, build, deg, evaluate, joint, mm, no_interference, reach, screw_fits
 from aicad.catalog import clearance_table
+from aicad.core.part import ParamError
 from aicad.kernel.faces import bounds, volume_props
 from aicad.kits.cnc import Bracket, Extrusion, TNut
 from aicad.kits.cnc import frame_data as fd
@@ -279,11 +280,10 @@ def test_the_end_tap_and_its_m5_say_they_are_assumed():
 @pytest.mark.parametrize("length", [-5 * mm, 0 * mm])
 def test_an_extrusion_with_no_length_is_refused_naming_the_field(length):
     """Audit m10: Extrusion(length=-5*mm) was refused as the kernel's "Box dz"."""
-    result = build(Extrusion("HFS5-2040", length=length))
-    assert not result.ok
-    [message] = [d.message for d in result.diagnostics if d.level == "error"]
-    assert "Extrusion(\"HFS5-2040\", length=" in message and "length= is its cut length" in message \
-        and "Extrusion(\"HFS5-2040\", length=400*mm)" in message and "Box" not in message, message
+    with pytest.raises(ParamError) as exc:
+        Extrusion("HFS5-2040", length=length)
+    message = exc.value.message
+    assert message.startswith(f"Extrusion.length: must be > 0, got {length}"), message
 
 
 @pytest.mark.parametrize("length", [10 * mm, 15 * mm])

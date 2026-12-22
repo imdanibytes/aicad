@@ -223,7 +223,8 @@ def test_every_model_error_raise_names_its_code():
     bare = [f"{path.relative_to(SRC)}:{node.lineno}" for path, node in calls
             if not any(k.arg == "code" for k in node.keywords)]
     assert bare == [], "pass code= explicitly: model-error is only the base default"
-    codes = {k.value.value for _, node in calls for k in node.keywords if k.arg == "code"}
+    codes = {c.value for _, node in calls for k in node.keywords if k.arg == "code"
+             for c in ast.walk(k.value) if isinstance(c, ast.Constant)}
     assert "model-error" not in codes
 
 

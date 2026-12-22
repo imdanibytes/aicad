@@ -1163,7 +1163,6 @@ class _EdgeFeature(Feature):
                              f"(self.base.top, self.base.right), got {value_text(edges_between)}",
                              code="bad-feature-args", source=self._source)
         self.edges_of, self.edges_between = edges_of, edges_between
-        self.inputs()  # each a face, or refused here
 
     def between(self, a: Ref, b: Ref) -> Ref:
         return Ref(self, "face", (_face_ref(self, a), _face_ref(self, b)))
@@ -1272,7 +1271,6 @@ class Shell(Feature):
         super().__init__()
         self.openings = openings
         self.thickness = positive(thickness, "Shell thickness", self._source)
-        self.inputs()  # its openings are faces, or refused here
 
     def inner(self, ref: Ref) -> Ref:
         return Ref(self, "inner", _face_ref(self, ref))

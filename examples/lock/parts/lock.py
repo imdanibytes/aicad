@@ -94,9 +94,8 @@ from aicad import (
     Cylinder,
     Datum,
     Extrude,
-    Length,
     Part,
-    Sketch,
+    SignedLength, Sketch,
     buy,
     check,
     deg,
@@ -354,12 +353,12 @@ class Key(Part):
     bow) to `cut_6` deep, and a round bow with a ring hole."""
 
     material = "stainless_316"
-    cut_1: Length = KEY[0] * STEP * mm
-    cut_2: Length = KEY[1] * STEP * mm
-    cut_3: Length = KEY[2] * STEP * mm
-    cut_4: Length = KEY[3] * STEP * mm
-    cut_5: Length = KEY[4] * STEP * mm
-    cut_6: Length = KEY[5] * STEP * mm
+    cut_1: SignedLength = KEY[0] * STEP * mm
+    cut_2: SignedLength = KEY[1] * STEP * mm
+    cut_3: SignedLength = KEY[2] * STEP * mm
+    cut_4: SignedLength = KEY[3] * STEP * mm
+    cut_5: SignedLength = KEY[4] * STEP * mm
+    cut_6: SignedLength = KEY[5] * STEP * mm
 
     def build(self):
         self.blank_at = frame = Datum.frame(at=(0 * mm, -KEY_T / 2 * mm, 0 * mm), normal="+y")  # u = -x, v = +z
@@ -478,12 +477,12 @@ class PlugAssembly(Assembly):
     dropped into its gates if they all line up, else stopped on the centre pins."""
 
     turn: Angle = 0 * deg
-    cut_1: Length = KEY[0] * STEP * mm
-    cut_2: Length = KEY[1] * STEP * mm
-    cut_3: Length = KEY[2] * STEP * mm
-    cut_4: Length = KEY[3] * STEP * mm
-    cut_5: Length = KEY[4] * STEP * mm
-    cut_6: Length = KEY[5] * STEP * mm
+    cut_1: SignedLength = KEY[0] * STEP * mm
+    cut_2: SignedLength = KEY[1] * STEP * mm
+    cut_3: SignedLength = KEY[2] * STEP * mm
+    cut_4: SignedLength = KEY[3] * STEP * mm
+    cut_5: SignedLength = KEY[4] * STEP * mm
+    cut_6: SignedLength = KEY[5] * STEP * mm
     forced = False  # the fence pushed home into its gates whatever the key (`ForcedPlug`: the code's heavy proof)
 
     def build(self):
@@ -645,12 +644,12 @@ class Lock(Assembly):
     in it (the true key by default), and the tailpiece, driven by the plug only once the fence has dropped."""
 
     turn: Angle = 0 * deg
-    cut_1: Length = KEY[0] * STEP * mm
-    cut_2: Length = KEY[1] * STEP * mm
-    cut_3: Length = KEY[2] * STEP * mm
-    cut_4: Length = KEY[3] * STEP * mm
-    cut_5: Length = KEY[4] * STEP * mm
-    cut_6: Length = KEY[5] * STEP * mm
+    cut_1: SignedLength = KEY[0] * STEP * mm
+    cut_2: SignedLength = KEY[1] * STEP * mm
+    cut_3: SignedLength = KEY[2] * STEP * mm
+    cut_4: SignedLength = KEY[3] * STEP * mm
+    cut_5: SignedLength = KEY[4] * STEP * mm
+    cut_6: SignedLength = KEY[5] * STEP * mm
 
     def build(self):
         t = self.turn.value

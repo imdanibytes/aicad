@@ -5,7 +5,7 @@ import pytest
 
 from aicad import N, mm, rpm
 from aicad.core.graph import ModelError
-from aicad.core.units import Quantity, force_text
+from aicad.core.units import Quantity, UnitError, force_text
 from aicad.kits.cnc import EndMill
 from aicad.kits.cnc import cutting_force
 from aicad.kits.cnc import cutting, tool_data as td
@@ -187,15 +187,15 @@ def test_a_width_too_thin_to_engage_the_cutter_is_refused():
 
 
 @pytest.mark.parametrize("kw, words", [
-    ({"fz": float("inf") * mm}, "fz and ap over 0 and finite"),
-    ({"kc": Quantity(float("inf"), "stress")}, "kc is a specific cutting force over 0 and finite (kc=300*N/mm**2)"),
+    ({"fz": float("inf") * mm}, "cutting_force fz: must be a finite length, got infmm"),
+    ({"kc": Quantity(float("inf"), "stress")}, "cutting_force kc: must be a finite stress"),
 ])
 def test_an_infinite_feed_or_coefficient_is_refused(kw, words):
     """Batch 10 (fuzz B15): an infinite fz= or kc= passed `> 0` and returned F̄t infN."""
     args = {"fz": 0.1 * mm, "ap": 2 * mm, "ae": 3 * mm, **kw}
-    with pytest.raises(ModelError) as exc:
+    with pytest.raises(UnitError) as exc:
         cutting_force("hardwood", td.C3D_201, **args)
-    assert exc.value.code == "bad-check-args" and words in exc.value.message, exc.value.message
+    assert exc.value.code == "invalid-size" and words in exc.value.message, exc.value.message
 
 
 @pytest.mark.parametrize("field, value, words", [

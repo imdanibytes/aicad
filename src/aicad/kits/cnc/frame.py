@@ -91,9 +91,6 @@ class Extrusion(Part):
 
     def build(self):
         s = self.spec
-        if not self.length.value > 0:  # audit m10: else the kernel's "Box dz" refuses it
-            raise PartError(f"Extrusion(\"{s.name}\", length={self.length}): length= is its cut length, above zero: "
-                            f"Extrusion(\"{s.name}\", length=400*mm)", source=caller_source())
         check_size(self.length, f"Extrusion(\"{s.name}\") length", caller_source())  # (fuzz B21)
         if not self.length.value > TAP_DEPTH.value:  # (fuzz B20): its second end tap cut nothing
             raise PartError(f"Extrusion(\"{s.name}\", length={self.length}): a cut length over {TAP_DEPTH}, its end "

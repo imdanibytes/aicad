@@ -45,7 +45,7 @@ from aicad.core.features import Extrude
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, mm, value_text
+from aicad.core.units import Length, Quantity, SignedLength, mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits import check_call
@@ -71,7 +71,7 @@ class Panel(Part):
     length: Length = 400 * mm
     width: Length = 400 * mm
     thickness: Length = 1 * mm
-    hem: Length = 12 * mm
+    hem: SignedLength = 12 * mm
     allowance: Length = 12 * mm
     sleeves: tuple = ()
 

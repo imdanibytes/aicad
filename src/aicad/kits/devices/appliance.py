@@ -109,7 +109,7 @@ class ReliefValve(Part):
 
 class Pressurestat(Part):
     """A pressurestat (`Pressurestat("XP110_1_2.5")`; `aicad catalog pressurestat`): origin at its port's face on its
-    axis, +z up through its body. Ports `port` (n -z, its row's `thread`, onto the boiler's steam side) and its
+    axis, +z up through its body. Ports `inlet` (n -z, its row's `thread`, onto the boiler's steam side) and its
     contact `line` to `load` (a pass-through rated its row's amps: it switches the element's line), on its top."""
 
     process = "none"
@@ -124,8 +124,8 @@ class Pressurestat(Part):
     def build(self):
         s = self.spec
         self.body = Cylinder(s.body_d / 2 * mm, s.height * mm)
-        self.port_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
-        self.port("port", self.port_frame)
+        self.inlet_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.port("inlet", self.inlet_frame)
         q = s.body_d / 4
         _switch(self, s, (-q * mm, 0 * mm, s.height * mm), (q * mm, 0 * mm, s.height * mm), "+z")
 
@@ -199,7 +199,7 @@ class PressureGauge(Part):
         s = self.spec
         self.case = Cylinder(s.body_d / 2 * mm, s.depth * mm).at(0 * mm, 0 * mm, -s.depth * mm)
         self.rim = Cylinder(s.rim_d / 2 * mm, 3 * mm)
-        self.port_frame = Datum.frame(at=(0 * mm, 0 * mm, -s.depth * mm), normal="-z")
+        self.inlet_frame = Datum.frame(at=(0 * mm, 0 * mm, -s.depth * mm), normal="-z")
         self.face_frame = Datum.frame(at=(0 * mm, 0 * mm, 3 * mm), normal="+z")
-        self.port("port", self.port_frame)
+        self.port("inlet", self.inlet_frame)
         self.port("face", self.face_frame)

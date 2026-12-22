@@ -71,19 +71,19 @@ class Bed(Part):
     process = "cnc"
     material = "aluminium_6061"
     x0: Length = -250 * mm
-    x1: Length = 254 * mm
+    x1: SignedLength = 254 * mm
     rail_len: Length = 500 * mm
-    rail_y: Length = 46 * mm
-    bk_x: Length = 185 * mm
+    rail_y: SignedLength = 46 * mm
+    bk_x: SignedLength = 185 * mm
     bf_x: Length = -188.5 * mm
-    bolt_ya: Length = 46 * mm
-    bolt_yb: Length = 46 * mm
+    bolt_ya: SignedLength = 46 * mm
+    bolt_yb: SignedLength = 46 * mm
     bolt_za: Length = -10 * mm
     bolt_zb: Length = -30 * mm
     with_left: Length = 0 * mm      # > 0: tapped holes in the -x end too (a beam between two uprights)
     mount_x: Length = 0 * mm        # > 0: M5 floor holes at x = ±mount_x (the bed bolts down to what carries it)
     mount_x2: Length = 0 * mm
-    mount_y: Length = 24 * mm
+    mount_y: SignedLength = 24 * mm
 
     def build(self):
         length = self.x1 - self.x0
@@ -129,7 +129,7 @@ class Plate(Part):
     length: Length = 175 * mm
     width: Length = 145 * mm
     cs: Length = 100 * mm
-    rail_y: Length = 46 * mm
+    rail_y: SignedLength = 46 * mm
     access: Length = 0 * mm
     ACCESS_XS = (12.5 * mm,)   # local x of the access holes over the rail screws, ± each
 
@@ -158,14 +158,14 @@ class MotorPlate(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    x1: Length = 254 * mm
+    x1: SignedLength = 254 * mm
     t: Length = 10 * mm
     y_lo: Length = -60 * mm
-    y_hi: Length = 60 * mm
+    y_hi: SignedLength = 60 * mm
     z_lo: Length = -50 * mm
-    z_hi: Length = 16 * mm
-    bolt_ya: Length = 46 * mm
-    bolt_yb: Length = 46 * mm
+    z_hi: SignedLength = 16 * mm
+    bolt_ya: SignedLength = 46 * mm
+    bolt_yb: SignedLength = 46 * mm
     bolt_za: Length = -10 * mm
     bolt_zb: Length = -30 * mm
     tap_y: Length = 0 * mm      # != 0: two pairs of M5 taps on the outer face for foot brackets (an upright)
@@ -216,7 +216,7 @@ class Stage(Assembly):
     pos: Length = 0 * mm        # where the plate is built along the stroke
     cs: Length = 100 * mm       # the carriages' spacing along a rail
     rail_len: Length = 450 * mm
-    rail_y: Length = 46 * mm
+    rail_y: SignedLength = 46 * mm
     screw_len: Length = 410 * mm
     plate_len: Length = 150 * mm
     plate_width: Length = 145 * mm

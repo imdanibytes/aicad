@@ -19,7 +19,8 @@ wall at its top (not modelled).
     uv run aicad build parts/bookshelf.py --root examples/bookshelf"""
 from itertools import product
 
-from aicad import Assembly, Box, Datum, Extrude, Length, Part, Sketch, check, deg, joint, mm, no_interference
+from aicad import (Assembly, Box, Datum, Extrude, Length, Part, SignedLength, Sketch, check, deg, joint, mm,
+                   no_interference)
 from aicad.kits import wood
 
 
@@ -41,7 +42,7 @@ class Shelf(Part):
     depth: Length = 294 * mm
     thickness: Length = 18 * mm
     cord_hole: Length = 0 * mm  # 0: no cord hole
-    cord_inset: Length = 30 * mm  # back edge to the hole's centre
+    cord_inset: SignedLength = 30 * mm  # back edge to the hole's centre
 
     def build(self):
         self.board = Box(self.width, self.depth, self.thickness)  # the grain runs along x, the long way

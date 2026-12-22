@@ -466,14 +466,16 @@ def test_a_drag_chain_of_an_infinite_stroke_is_refused(kw):
 
 @pytest.mark.parametrize("bad", [NAN, INF])
 def test_a_non_finite_corner_is_refused_or_fails_with_a_code(bad):
-    area = (xyz(x=bad * mm, y=-20 * mm, z=15 * mm), xyz(x=20 * mm, y=20 * mm, z=15 * mm))
-    if robust(lambda: mech.covers_ok(MILL.pin.tip, area, by=[X, Y, Z], on=MILL.table)) is None:
+    def area():
+        return xyz(x=bad * mm, y=-20 * mm, z=15 * mm), xyz(x=20 * mm, y=20 * mm, z=15 * mm)
+
+    if robust(lambda: mech.covers_ok(MILL.pin.tip, area(), by=[X, Y, Z], on=MILL.table)) is None:
         return
 
     class M(Mill):
         def checks(self):
             x, y, z = self.slides()
-            yield mech.covers_ok(self.pin.tip, area, by=[x, y, z], on=self.table, name="c")
+            yield mech.covers_ok(self.pin.tip, area(), by=[x, y, z], on=self.table, name="c")
 
     c = next(c for c in build(M()).checks if c.name == "c")
     assert not c.passed and c.code is not None, (c.status, c.code, c.message)

@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from aicad import Angle, Assembly, Box, Length, N, Part, build, deg, mm
+from aicad import Angle, Assembly, Box, Length, N, Part, SignedLength, build, deg, mm
 from aicad.kits import mech
 from aicad.kits.mech import LinkageError
 from tests.helpers import swept_in_full
@@ -118,7 +118,7 @@ class Link(Part):
 
     x0: Length = 0 * mm
     y0: Length = 0 * mm
-    x1: Length = 100 * mm
+    x1: SignedLength = 100 * mm
     y1: Length = 0 * mm
     z0: Length = 0 * mm
 
@@ -305,14 +305,14 @@ def test_stands_refuses_bad_arguments(kw, message):
 
 
 TOY = '''import math
-from aicad import Angle, Assembly, Box, Length, Part, deg, mm
+from aicad import Angle, Assembly, Box, Length, Part, SignedLength, deg, mm
 from aicad.kits import mech
 
 
 class Bar(Part):
     x0: Length = 0 * mm
     y0: Length = 0 * mm
-    x1: Length = 100 * mm
+    x1: SignedLength = 100 * mm
     y1: Length = 0 * mm
     z0: Length = 0 * mm
 

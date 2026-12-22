@@ -77,7 +77,7 @@ sole plate (to the floor and the base), the roof as a diaphragm, the sheets' spa
     uv run aicad export parts/shed.py --root examples/shed --format fab"""
 import math
 
-from aicad import Angle, Assembly, Length, build_order, deg, kPa, m, mm, step_note
+from aicad import Angle, Assembly, Length, SignedLength, build_order, deg, kPa, m, mm, step_note
 from aicad.cards import timber
 from aicad.kits import framing
 from aicad.kits.framing import framing_rules
@@ -319,7 +319,7 @@ class Shed(Assembly):
     width: Length = 2.4 * m  # across, y
     wall: Length = 1.9 * m  # the walls' height, sole plate's underside to top plate's top
     door: Length = 0.8 * m  # the door opening's width, in the front gable
-    eaves: Length = 150 * mm  # the rafters' tails past the walls, on plan
+    eaves: SignedLength = 150 * mm  # the rafters' tails past the walls, on plan
     pitch: Angle = 25 * deg
 
     def _xs(self) -> list:

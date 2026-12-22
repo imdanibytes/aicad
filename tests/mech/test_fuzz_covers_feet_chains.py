@@ -31,6 +31,8 @@ from hypothesis import assume, event, given, settings
 from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Cylinder, Datum, Part, Pose, build, deg, evaluate, feet_ok, mm, xyz
+from aicad.core.part import ParamError
+from aicad.core.units import UnitError
 from aicad.kernel.faces import bounds, volume
 from aicad.structure.kernel.feet_measured import _inside, shares
 from aicad.kits import mech
@@ -633,7 +635,7 @@ pitches = st.one_of(st.just(0.0), st.floats(1e-320, 1e4), st.floats(-1e4, -1e-30
 @given(chain_specs(), st.floats(-100, 2000), st.floats(-3, 3), pitches, st.floats(-3, 3))
 @settings(max_examples=budget(4))
 def test_a_chain_refuses_with_a_part_error_never_a_built_in_exception(spec, stroke, fraction, pitch, other):
-    """A stroke at or under 0, a place past ±stroke/2, a pitch under 0, runs too short: PartError, never another
+    """A stroke at or under 0, a place past ±stroke/2, a pitch under 0, runs too short: a coded refusal, never another
     exception; a chain it makes has a finite length in whole links, and a finite bend and runs in range."""
     try:
         chain = DragChain(spec=spec, stroke=stroke * mm, position=fraction * stroke / 2 * mm, pitch=pitch * mm)
@@ -641,7 +643,7 @@ def test_a_chain_refuses_with_a_part_error_never_a_built_in_exception(spec, stro
         assert math.isfinite(length) and links >= 1 and length > 0
         q = other * stroke / 2
         bend, (lower, upper) = chain.bend(q * mm).value, (v.value for v in chain.runs(q * mm))
-    except PartError:
+    except (PartError, ParamError):
         return
     half = stroke / 2 + 1e-9  # its range, to 1e-9mm
     assert abs(fraction * stroke / 2) <= half and abs(q) <= half and stroke > 0 and pitch >= 0
@@ -655,13 +657,13 @@ def test_a_chain_refuses_with_a_part_error_never_a_built_in_exception(spec, stro
                          ids=["stroke-inf", "pitch-subnormal"])
 def test_a_subnormal_pitch_or_an_infinite_stroke_is_refused(params):
     """Batch 10 (B17, fixed): ChainSpec.length's math.ceil((S/2 + K)/pitch) overflowed to a bare OverflowError."""
-    with pytest.raises(PartError):
+    with pytest.raises((PartError, UnitError)):
         assert DragChain("IGUS_08_20_R38", **params).length.value > 0
 
 
 def test_a_nan_position_is_refused():
     """Batch 10 (B18, fixed): DragChain(position=nan*mm) was accepted (abs(p) > half is False for nan)."""
-    with pytest.raises(PartError):
+    with pytest.raises(UnitError, match="must be a finite length"):
         DragChain("IGUS_08_20_R38", stroke=300 * mm, position=math.nan * mm)
 
 

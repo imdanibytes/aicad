@@ -4,7 +4,7 @@ joins the inlet and the side port and is sealed; without the O-rings it leaks th
 plug moved down until its rings straddle the side port shuts it off; a thin tube fails `walls`."""
 import pytest
 
-from aicad import Assembly, Datum, Holes, Length, Part, Revolve, Sketch, build, mm
+from aicad import Assembly, Datum, Holes, Length, Part, Revolve, SignedLength, Sketch, build, mm
 from aicad.core.graph import ModelError
 from aicad.kits import fluid
 from aicad.profile import Profile
@@ -52,7 +52,7 @@ class Plug(Part):
 
 class Pipe(Assembly):
     wall: Length = 5 * mm
-    ring: Length = 1 * mm  # 0: no O-ring
+    ring: SignedLength = 1 * mm  # 0: no O-ring
     shift: Length = 0 * mm  # the plug moved down in passages' second check
     pressure: Length = 15 * mm  # bar, as a length for a parameter
 

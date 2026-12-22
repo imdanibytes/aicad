@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from aicad import Angle, Assembly, Box, Length, N, Part, build, deg, mm
+from aicad import Angle, Assembly, Box, Length, N, Part, SignedLength, build, deg, mm
 from aicad.kits import mech
 from aicad.kits.mech import LinkageError
 
@@ -143,7 +143,7 @@ class Bar(Part):
 
 
 class Piston(Part):
-    z0: Length = 12 * mm
+    z0: SignedLength = 12 * mm
 
     def build(self):
         self.body = Box(24 * mm, 20 * mm, 5 * mm).at(0 * mm, 0 * mm, self.z0)

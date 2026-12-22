@@ -13,7 +13,7 @@ from aicad.core.features import Box, Shell
 from aicad.core.graph import EncapsulationError
 from aicad.core.part import Part
 from aicad.core.part_joints import mate
-from aicad.core.units import Length, Quantity, deg, mm
+from aicad.core.units import Length, Quantity, SignedLength, deg, mm
 from aicad.errors import AicadError
 from aicad.kernel import measure
 from aicad.kernel.evaluate import evaluate
@@ -265,7 +265,7 @@ class Device(Part):
 
     width: Length = 20 * mm
     depth: Length = 14 * mm
-    margin: Length = 2 * mm
+    margin: SignedLength = 2 * mm
 
     def build(self):
         self.shell = Enclosure()
@@ -314,7 +314,7 @@ def test_fits_fails_when_board_pokes_through_the_walls():
 class Tray(Part):
     """A tray whose own body is the enclosure: `fits(x, inside=self)`."""
 
-    margin: Length = 2 * mm
+    margin: SignedLength = 2 * mm
 
     def build(self):
         self.body = Box(40 * mm, 30 * mm, 20 * mm)

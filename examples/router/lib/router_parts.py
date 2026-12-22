@@ -272,7 +272,7 @@ class Upright(Part):
     process = "cnc"
     material = "aluminium_6061"
     x: Length = -250 * mm
-    axis_z: Length = 272.5 * mm
+    axis_z: SignedLength = 272.5 * mm
     height: Length = 342.5 * mm
 
     def build(self):
@@ -469,9 +469,9 @@ class SwitchPlate(Part):
     process = "cnc"
     material = "aluminium_6061"
     x0: Length = -10 * mm
-    x1: Length = 10 * mm
+    x1: SignedLength = 10 * mm
     y0: Length = -10 * mm
-    y1: Length = 10 * mm
+    y1: SignedLength = 10 * mm
     t: Length = SW_PLATE_T
     thread: Length = 7 * mm
     tap_at = (D2HW_HOLE, 0 * mm)
@@ -501,9 +501,9 @@ class XSwitchPlate(SwitchPlate):
     its origin at `X_SW`."""
 
     x0: Length = -18.1 * mm
-    x1: Length = 16.9 * mm
+    x1: SignedLength = 16.9 * mm
     y0: Length = -12.3 * mm
-    y1: Length = 3.7 * mm
+    y1: SignedLength = 3.7 * mm
     screws_at = ((-11.6 * mm, -7.8 * mm), (10.4 * mm, -7.8 * mm))
 
 
@@ -517,9 +517,9 @@ class ZSwitchPlate(SwitchPlate):
 
     STEP = (-15 * mm, 3 * mm)  # the step's far end along x and its thickness
     x0: Length = -6.25 * mm
-    x1: Length = 5.75 * mm
+    x1: SignedLength = 5.75 * mm
     y0: Length = -16.25 * mm
-    y1: Length = 16.25 * mm
+    y1: SignedLength = 16.25 * mm
     t: Length = 8 * mm
     thread: Length = 8 * mm
     tap_at = (0 * mm, -D2HW_HOLE)
@@ -548,7 +548,7 @@ class XSwitchBlock(Part):
     process = "cnc"
     material = "aluminium_6061"
     sw_x: Length = -216.9 * mm
-    sw_y: Length = 140.3 * mm
+    sw_y: SignedLength = 140.3 * mm
 
     def build(self):
         x0, x1, y0, y1, z0, z1 = XSW_BLOCK
@@ -574,7 +574,7 @@ class YSwitchPost(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    sw_z: Length = 46.7 * mm
+    sw_z: SignedLength = 46.7 * mm
 
     def build(self):
         self.column = Box(10 * mm, 26 * mm, 55 * mm).at(5 * mm, 0 * mm, 0 * mm)

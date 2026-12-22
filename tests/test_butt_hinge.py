@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import Assembly, Box, Length, Part, build, deg, mm, no_interference
+from aicad import Assembly, Box, Length, Part, SignedLength, build, deg, mm, no_interference
 from aicad.errors import AicadError
 from aicad.kernel.measure_expr import measure
 from aicad.kits import wood
@@ -46,7 +46,7 @@ class Lid(Part):
 class ToyBox(Assembly):
     turn = 180.0  # the back's turn: either way, the lid decides which face is outside
     lid_y: Length = 0 * mm  # the lid's centre, y
-    lid_z: Length = 388 * mm
+    lid_z: SignedLength = 388 * mm
     lid_depth: Length = 400 * mm
     leaf: Length = 12 * mm
     count = 2

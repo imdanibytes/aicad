@@ -84,7 +84,7 @@ from aicad import (
     Length,
     N,
     Part,
-    Sketch,
+    SignedLength, Sketch,
     Tool,
     check,
     deg,
@@ -233,12 +233,12 @@ class Tab(Part):
     process = "cut"
     x0: Length = 0 * mm
     y0: Length = 0 * mm
-    x1: Length = 30 * mm
+    x1: SignedLength = 30 * mm
     y1: Length = 0 * mm
     z: Length = 0 * mm
     width: Length = 24 * mm
     eye_d: Length = 0 * mm  # 0: the bar's width
-    start: Length = 10.5 * mm  # from the tube's axis: inside its wall, so the cut leaves it on the tube's round
+    start: SignedLength = 10.5 * mm  # from the tube's axis: inside its wall, so the cut leaves it on the tube's round
     # (10.5 for a 7/8 x .083 tube's wall, 9.0 to 11.1; TAB_START for the legs')
 
     def build(self):
@@ -263,7 +263,7 @@ class PinRoom(Tool):
     x: Length = 0 * mm
     y: Length = 0 * mm
     z0: Length = -10 * mm
-    z1: Length = 10 * mm
+    z1: SignedLength = 10 * mm
 
     def build(self):
         self.body = Cylinder(HOLE / 2 * mm, self.z1 - self.z0).at(self.x, self.y, self.z0)

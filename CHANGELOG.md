@@ -10,12 +10,21 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
+- `Power.out(ratings=)` gives a pole's rated amps at each voltage, and the electrical checks read the one at its circuit's volts; a circuit over the highest rated voltage fails (#129).
 - `aicad sim` and `aicad analyse` run under the time limit their `--timeout` names (600s by default; a sweep has that long for each step). They took the option and ignored it (#110).
 - `render`'s `frames` is a whole number from 2 to 240 in the CLI, the worker and the MCP server alike; a wrong one is refused before anything is built, where 0 meant the default (#111).
 - An animation holds one frame's scene and picture at a time instead of every frame's, and a still camera draws each pose once: half the memory and about a quarter less time on the folding chair, the same bytes (#191).
 
 ### Fixed
 
+- `electrics_ok` and `wiring_ok` fail a supply rail or the mains wired onto a signal input (#217), and `wiring_ok` conductors of unequal section in one twin ferrule (#222).
+- `estop_ok` settles the contacts from rest, so a hold-in contact alone never counts as starting the machine (#218).
+- An uncabled feed no longer zeroes its circuit's current (#219), and an uncabled mains supply still gives off its loss (#221). AC mains is told from DC (#220), and parallel contacts share by the feeds they have (#235).
+- `wiring_ok` follows an isolated input's own return (#236) and reads a sub-assembly's own pins (#237); a bridge over three or more pins is drawn as a daisy chain (#238).
+- A cable's I²R counts the cores that carry its current (#239). Thermal links in parallel are all kept (#223), the Biot number reads the air a part sheds to (#224), and a wall shared by two enclosures sheds to both; `thermal.convection` refuses an infinite coefficient (#240).
+- `rf.pattern` finds a linear array's beam where squint or its elements' shifts took it (#225), and its bands hold every pairing of frequency and shift (#226). A grating lobe is read with the beam squinted, and a substrate too thick for its patch is refused (#241).
+- A cabinet's earth stud is held clear of openings (#75), and a bundle too thin for its sleeve is not clamped (#139).
+- The desk no longer counts among the parts in a clip screw's way (#227), and a clip's edge is measured along its own axes where its host's face lies askew (#242).
 - A build worker is stopped with everything it started, and its process id is never signalled once it has been reaped, so stopping one can't reach another program that got the number (#107).
 - A job's cancel holds: it is `cancelled` only once its process has ended, whenever in its life the cancel comes; two starts, a start and a clean-up, or a cancel and a finish no longer race for its record (#108).
 - The MCP `jobs` and `run` tools no longer hold up the server's other calls, a cancelled `wait` stops waiting, and a log's tail is read from its end (#109).

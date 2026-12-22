@@ -40,7 +40,6 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from aicad import check_index
 from aicad.checks import CheckFilter, CheckResult, Partial, slowest_of
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, _overrides, _stage, source_of
@@ -406,7 +405,9 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
                                         tree=part_tree(part, profile), profile=profile, checked=checking), part)
 
     # a read's (`render`, `measure`: the lints alone) are kept apart from a build's; a partial build's are not kept
-    key = _verdict_key(cache, built, stats, profile, debug, level if checking else None) if chosen is None else None
+    # nor does a check worker read them: it has checks to measure, whoever stored their verdicts meanwhile
+    key = None if chosen is not None or work is not None else _verdict_key(
+        cache, built, stats, profile, debug, level if checking else None)
     with span("build.verdicts"):
         stored = _stored_verdicts(cache, key)
     outer = verdicts._reads.get()  # this build runs inside another's checks, whose verdicts depend on its reads too
@@ -420,7 +421,7 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
         token = verdicts._reads.set(reads)
         # track C: checks spread over workers only where each rebuilds warm (every part cached)
         spread = check_pool.PARALLEL.set(recipe if recipe is not None and not uncacheable else None)
-        worker = check_pool.WORK.set(work)  # a check worker's own build (`check_pool.worker_main`)
+        worker = check_pool.WORK.set(work)  # a check worker's own build (`workers.serve`)
         try:
             diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen, cache,
                                                              stats, level, above)
@@ -513,7 +514,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         chose["names"], chose["functions"], chose["paths"] = every, made, where
         return chosen.wants
 
-    store = _check_store(cache, profile, part)
+    store = _check_store(cache, profile, built)
     with _caught(diagnostics, part, debug, "checks()"):
         with span("build.checks"):
             naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
@@ -562,14 +563,14 @@ def _build_hooks() -> list:
     return list(dict.fromkeys(p.build for p in processes().values() if p.build is not None))
 
 
-def _check_store(cache, profile: Profile, part: Part | None = None):
+def _check_store(cache, profile: Profile, built):
     """The check cache's store for one run (`aicad.check_cache.CheckStore`), for a cache that keys verdicts
-    (`BuildCache`); None for none. `part`: the build's root, which its last-result index keys under."""
+    (`BuildCache`); None for none. `built`: the build's evaluated root."""
     if getattr(cache, "verdict_key", None) is None:
         return None
     from aicad.check_cache import CheckStore
 
-    return CheckStore(cache, profile, None if part is None else check_index.root_of(part))
+    return CheckStore(cache, profile, built)
 
 
 def _check_warnings(checks: list[CheckResult]) -> list[Diagnostic]:

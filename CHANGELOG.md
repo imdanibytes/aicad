@@ -6,6 +6,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Added
 
+- `examples/floor_fan/`: a 16in (Ø392mm) oscillating standing floor fan mixing moulded ABS, cast grey iron, CNC 6061 aluminium, steel tubing and bought-in hardware, with a four-bar oscillation linkage, manual tilt, telescoping pole, IEC 60335-2-80 10deg tip-stability check and unweighted-stand comparison variant.
 - `StepFile("vendor/bracket.step")` uses a STEP file as a part's body: assign it in `build()`, then cut, drill, round and port it like any other. It converts the file's unit to mm, takes one solid of several or joins touching ones (`solid=`), gives the outermost flat faces a `Box`'s names (`top`, `front`, ...) and names any other face by a point (`faces={"pad": (x, y, z)}`). The part rebuilds when the file changes. An info, `step-file`, says which checks cannot read an imported shape; a file with no usable solid is `bad-step-file`.
 
 ### Changed
@@ -27,6 +28,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- A check or part worker that fails or is killed loses only what it had not finished, not all it had done, and the build says on stderr how it ended with its last words; `AICAD_CHECK_WORKER_LOG` is gone. A worker no longer fails because another build of the same tree stored its verdicts first, or because it ended before it was handed its work (#38, #59).
 - A size or a measured value that is NaN or infinite is refused (`invalid-size`), and a check that measured NaN fails; `gap`, `distance` and `check(measured=)` used to pass one (#69). `+(2*mm)` and `1/(2*s)` work; a number over a length says why it is refused (#93).
 - `Holes(at=[])` is refused instead of building nothing (#66).
 - `format_result` says `FAILED`, not `partial`, when a check above the build's level failed (#99).
@@ -91,6 +93,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `aicad render`, `measure` and `query` lint an unchanged model once: a build that runs no checks now stores its lints and replays them, where only a build that ran its checks did, so a warm render of the engine no longer spends two minutes linting (#34).
 - `aicad cache --clear` removes the last-result index, `checks-last.json`, too (#113).
 - Large and close-fitting assemblies no longer fall into checks that run for 10 to 25 minutes. A motion or a straight pull between two finely curved or many-faced parts was given up past a fixed number of triangle pairs and measured exactly instead, over a hundred times slower. There is one search with no such step now: it takes boxes as well as spheres round the triangles, cuts long wires across instead of into slivers, and meshes the few close faces finer where the fit is tighter than the mesh can tell (#253, #254, #255, #256). The standing fan's heavy check takes 85 seconds from nothing instead of 159.
+- A check whose assembly names a part above it (a pump tied to the engine's cycle) is stored too, and measured again when the tree that holds both changes, so `--only build_order` after an export replays every order (#19).
 - A machine posed another way (`-o crank=90deg`) replays what its sub-assemblies' checks read of themselves: interference, fits, gaps, walls, sweeps, screw fits and `build_order`. Each part's place in the world was in every check's key, so tilting the fan's head measured its guards against its rotor again. A check that reads gravity, the desk or the world's axes (`tip_ok`, `holds`, `reach`) is measured for each pose, as before (#262).
 - An unchanged build replays its results where a check's figure came straight from an array (`mech.turns_ok` of a rotor): that check and the whole build's verdicts were measured again every time. The fan's unchanged heavy build takes 3 seconds instead of 54.
 - `build_order` gives the same order however the assembly is tilted: it read which parts stand on the ground off boxes in the world's axes, where a wide tilted part seems to reach far below a narrow one.

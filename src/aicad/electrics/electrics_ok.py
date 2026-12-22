@@ -92,8 +92,7 @@ def margin_text(margin: float | None) -> tuple:
 class ElectricsRule(Declaration):
     """One of `electrics_ok`'s rules (`RULES`) for `subject` (a port below `machine`; `machine` itself for `rated`), at
     `ambient` °C, with `margin` (None: 0.2) and `rated` ("list" or "all"). `reads`: the cables declared outside
-    `machine`'s tree that its circuits reach, so the check cache never stores a result they could change (a part
-    outside the checking part's tree is unkeyable)."""
+    `machine`'s tree that its circuits reach, so the check cache keys the result on them too (`CheckStore._above`)."""
 
     measured_by = Measured("aicad.electrics.kernel.electrics_measured:run_electrics")
 

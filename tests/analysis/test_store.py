@@ -332,13 +332,13 @@ def test_under_the_check_pool_workers_never_solve(tmp_path, monkeypatch):
 
     def collect(self):
         done, left = real(self)
-        pools.append((len(done), len(left)))
+        pools.append((len(done), len(left), self.workers.failed))
         return done, left
 
     monkeypatch.setattr(check_pool.Pool, "collect", collect)
     result = build_file("parts/bay.py", root=root, cache=BuildCache.for_root(root), only=["thermal"], spread=True)
     assert result.passed, str(result)
-    assert pools and pools[0][0] > 0 and pools[0][1] == 0, pools  # the workers measured their shares
+    assert pools and pools[0][0] > 0 and pools[0][1:] == (0, []), pools  # the workers measured their shares
     pids = {line.split()[0] for line in log.read_text().splitlines()}
     import os
 

@@ -6,20 +6,12 @@ which rebuilds the same tree from the build cache and measures its share.
   `_build` takes it, for its own run alone, when every part was cached).
 - `units`: the tasks in the order they are taken, longest first, those that share a reading as one; `plan`: shares
   fixed ahead, the part bodies' (`part_pool`).
-- `Pool`: the workers (`python -m aicad.kernel.check_pool`), their results read back from a file each.
-  Each process, the parent among them, takes the next unit no other has (`aicad.board.WorkBoard`).
-- `worker_main`: a worker's side: it builds with `WORK` set, so `kernel.measure.run_checks` declares every check as
-  the parent did and measures the tasks it takes alone (`measure._work`), writing each result as it is made.
-
-A worker is spawned, never forked: OCCT's native state does not survive a fork on macOS (`supervise.fork_hazard`).
-It ends when its stdin closes, so a parent killed by a timeout takes its workers with it."""
+- `Pool`: the workers (`kernel.workers`) and their results. Each process, the parent among them, takes the next unit
+  no other has (`aicad.board.WorkBoard`). A worker builds with `WORK` set, so `kernel.measure.run_checks` declares
+  every check as the parent did and measures the tasks it takes alone (`measure._work`)."""
 import json
 import os
-import pickle
-import subprocess
-import sys
 import tempfile
-import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,11 +22,9 @@ from aicad.run_context import check_parallel as PARALLEL  # noqa: F401
 from aicad.run_context import check_recipe as RECIPE  # noqa: F401
 from aicad.run_context import check_split as SPLIT  # noqa: F401
 from aicad.run_context import check_work as WORK  # noqa: F401
+from aicad.kernel.workers import ENV, Workers, serve
 
-ENV = "AICAD_CHECK_WORKERS"  # an integer (1: serial), else `auto`
 MIN_ENV = "AICAD_CHECK_MIN_SECONDS"  # MIN_PARALLEL's override (tests set 0)
-PARENT_ENV = "AICAD_CHECK_PARENT"  # a worker's parent's pid, set by `Pool`
-LOG_ENV = "AICAD_CHECK_WORKER_LOG"  # a path: each worker's stderr to <path>.<k> (else discarded), for debugging
 AUTO_MAX = 4  # `auto`'s most processes: each holds its own tree
 MIN_PARALLEL = 20.0  # s: the estimated checks to measure below which a run stays serial
 STARTUP = 5.0  # s: a worker's planned start (Python, aicad, the warm rebuild), on another core
@@ -207,167 +197,31 @@ def write_times(root, measured: dict, declared: set | None, name: str = TIMES) -
 
 
 class Pool:
-    """The workers of one run: each spawned with the recipe, the run's tasks and its `board`, writing its `Done`s to
-    a file of its own (never a pipe the parent would have to drain while it measures too)."""
+    """The workers of one run (`workers.Workers`), each given the run's tasks and its `board`."""
 
     def __init__(self, recipe: Recipe, tasks: list[CheckTask], order: list[list[int]], workers: int):
-        self.workers: list[tuple[subprocess.Popen, Path]] = []
         self.tasks = tasks
-        try:
-            self._dir = tempfile.mkdtemp(prefix="aicad-checks-")
-        except OSError:  # no temporary directory (full, unwritable): no board to take from, all left to the parent
-            self._dir, workers = None, 0
-        self.board = WorkBoard(self._dir, order if self._dir is not None else [], [t.label for t in tasks])
-        env = dict(os.environ)  # BLAS as this process runs it: a reading's rounding is a serial run's
-        env[ENV] = "1"  # a worker never spreads again
-        env[PARENT_ENV] = str(os.getpid())
-        for k in range(workers):
-            out = Path(self._dir) / f"worker-{k}.pickle"
-            log = os.environ.get(LOG_ENV)
-            proc = None
-            try:
-                with open(f"{log}.{k}", "wb") if log else open(os.devnull, "wb") as err:
-                    proc = subprocess.Popen([sys.executable, "-m", "aicad.kernel.check_pool"], stdin=subprocess.PIPE,
-                                            stdout=subprocess.DEVNULL, stderr=err, env=env, cwd=recipe.cwd)
-                pickle.dump((recipe, tasks, self.board, str(out)), proc.stdin)
-                proc.stdin.flush()  # kept open: the worker ends when it closes
-            except Exception:  # builtin-ok: no worker (no process, a recipe that does not pickle): the others' work
-                if proc is not None:
-                    _end(proc)
-                continue
-            self.workers.append((proc, out))
+        self.workers = Workers("check")
+        folder = self.workers.folder  # None: no board to take from, so every task is left to the parent
+        self.board = WorkBoard(folder, order if folder is not None else [], [t.label for t in tasks])
+        for _ in range(workers):
+            self.workers.start("aicad.kernel.check_pool", recipe, (tasks, self.board))
 
     def collect(self) -> tuple[dict[CheckTask, Done], list[CheckTask]]:
-        """`(done, left)`: each worker waited for, its file read; the tasks neither it nor the parent finished."""
+        """`(done, left)`: each worker waited for (it ends itself once no unit is left), its results read; the tasks
+        neither it nor the parent finished."""
         done: dict[CheckTask, Done] = {}
-        for proc, out in self.workers:
-            proc.wait()  # it ends itself once no unit is left; its stdin stays open till then
-            try:
-                proc.stdin.close()
-            except OSError:
-                pass
-            if proc.returncode == 0:
-                done.update({self.tasks[k]: d for k, d in _read(out).items()})
-        _remove(self._dir)
+        for worker in self.workers.running:
+            worker.proc.wait()
+            done.update({self.tasks[d.task]: d for d in worker.results()})
+        self.workers.close()
         return done, [t for k, t in enumerate(self.tasks) if t not in done and k not in self.board.taken]
 
     def kill(self) -> None:
-        for proc, _ in self.workers:
-            _end(proc)
-        _remove(self._dir)
-
-
-def _end(proc: subprocess.Popen) -> None:
-    if proc.poll() is None:
-        proc.kill()
-        proc.wait()
-    try:
-        proc.stdin.close()
-    except (OSError, AttributeError):
-        pass
-
-
-def _read(out: Path) -> dict[int, Done]:
-    """A worker's `Done`s by task (its file: one pickle each, appended as made; a truncated tail is dropped)."""
-    got: dict[int, Done] = {}
-    try:
-        with open(out, "rb") as f:
-            while True:
-                try:
-                    d = pickle.load(f)
-                except EOFError:
-                    break
-                got[d.task] = d
-    except Exception:  # builtin-ok: a truncated or corrupt tail: the tasks after it are the parent's
-        pass
-    return got
-
-
-def _remove(path: str | None) -> None:
-    import shutil
-
-    if path is not None:
-        shutil.rmtree(path, ignore_errors=True)
-
-
-# --- the worker's side ----------------------------------------------------------------------------------------------
-
-
-@dataclass
-class Writer:
-    """A worker's out file: each `Done` appended and flushed as it is made."""
-
-    path: str
-    _f: object = field(default=None, repr=False)
-
-    def write(self, done: Done) -> None:
-        if self._f is None:
-            self._f = open(self.path, "wb")
-        pickle.dump(done, self._f)
-        self._f.flush()
-
-    def close(self) -> None:
-        if self._f is not None:
-            self._f.close()
-
-
-def _die_with_parent() -> None:
-    """On Linux the kernel kills the worker as its parent dies (PR_SET_PDEATHSIG), even while it spins in native code
-    holding the GIL, where `_orphaned`'s thread cannot run; elsewhere `_orphaned` alone ends it."""
-    if not sys.platform.startswith("linux"):
-        return
-    import ctypes
-    import signal
-
-    try:
-        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
-    except (OSError, AttributeError):
-        return
-    if str(os.getppid()) != os.environ.get(PARENT_ENV):  # it died before that: no one will read the results
-        os._exit(3)
-
-
-def _orphaned() -> None:
-    """Ends the worker once its stdin closes (the parent finished, or died)."""
-    try:
-        while sys.stdin.buffer.read(65536):
-            pass
-    finally:
-        os._exit(3)
-
-
-def worker_main() -> None:
-    _die_with_parent()
-    recipe, tasks, board, out = pickle.load(sys.stdin.buffer)
-    threading.Thread(target=_orphaned, daemon=True).start()
-    from aicad.cache import BuildCache
-    from aicad.project import build_file
-    from aicad.worker import quiet_fatal_signals
-
-    quiet_fatal_signals()
-    writer = Writer(out)
-    token = ORDER.set(((tasks, board), writer, recipe.call_source))
-    try:
-        cache = BuildCache(recipe.cache_dir, max_size=recipe.max_size)
-        result = build_file(recipe.target, overrides=recipe.overrides, profile=recipe.profile, root=recipe.root,
-                            cache=cache, level=recipe.level, only=recipe.only, skip=recipe.skip,
-                            refuse_unknown=recipe.refuse_unknown, on=recipe.on)
-        if result.built is None:
-            print(result, file=sys.stderr, flush=True)
-            os._exit(4)
-    except BaseException:  # noqa: BLE001 - any fault of the worker's: the parent measures its share
-        import traceback
-
-        traceback.print_exc()
-        sys.stderr.flush()
-        os._exit(5)
-    finally:
-        ORDER.reset(token)
-    print(result, file=sys.stderr, flush=True)
-    os._exit(7)  # the build never reached its checks (`measure._work` ends the worker there)
+        self.workers.close()
 
 
 if __name__ == "__main__":  # run as `-m`: this file is `__main__`, so the module the kernel reads is imported anew
-    from aicad.kernel.check_pool import worker_main as _main
+    from aicad.kernel import check_pool
 
-    _main()
+    serve(check_pool.ORDER)

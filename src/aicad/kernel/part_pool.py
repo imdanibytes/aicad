@@ -10,40 +10,28 @@ parent builds itself, as a serial build would.
   into the cache while they build theirs (`Fetch.build_own`). None (serial) under `MIN_PARALLEL` seconds of
   bodies, or with one process.
 - `Fetch.wait` and `Fetch.claim`: the parent's side, read in `_cached_body`.
-- `worker_main`: a worker's side: `build_file` with `ORDER` set; `_build` hands the recorded tree to `work`, which
-  builds each task's body (`evaluate._cached_body` stores it) and writes a `BodyDone` for it, then ends.
+- `work`: a worker's side (`workers.serve`): `_build` hands it the recorded tree; it builds each task's body (`evaluate._cached_body` stores it) and writes a `BodyDone` for it, then ends.
 
 What a worker builds is what the parent would: a part's own body reads nothing but the part (`_own_body`), and its
 cache key covers its sources, params, profile and kit sources, so a body loaded from a worker's entry is the one a
 warm build loads. The results' hits and misses are the serial build's (a part a worker built is still a miss).
 
-A worker is spawned, never forked (`check_pool`'s reasons), and ends when its stdin closes; the spread follows the
-check workers' setting (`AICAD_CHECK_WORKERS`, `auto` up to `check_pool.AUTO_MAX`)."""
-import os
-import shutil
-import pickle
-import subprocess
-import sys
-import tempfile
-import threading
+The spread follows the check workers' setting (`AICAD_CHECK_WORKERS`, `auto` up to `check_pool.AUTO_MAX`)."""
 import time
 from dataclasses import dataclass
-from pathlib import Path
 
-from aicad.cache import BuildCache
 from aicad.core.graph import walk
 from aicad.core.part import Assembly
 from aicad.kernel import check_pool
 from aicad.kernel.evaluate import _cached_body
+from aicad.kernel.workers import Workers, leave, serve
 from aicad.profile import active_profile
-from aicad.project import build_file
 
 # read as `part_pool.<NAME>` by the build and the workers (`aicad.run_context` says what each holds)
 from aicad.run_context import part_order as ORDER  # noqa: F401
 from aicad.run_context import part_pending as PENDING  # noqa: F401
 from aicad.run_context import part_timed as TIMED  # noqa: F401
 from aicad.run_context import part_work as WORK  # noqa: F401
-from aicad.worker import quiet_fatal_signals
 
 MIN_ENV = "AICAD_PART_MIN_SECONDS"  # MIN_PARALLEL's override (tests set 0)
 MIN_PARALLEL = 30.0  # s: the estimated bodies to build below which a build stays serial
@@ -135,41 +123,20 @@ def start(root_part, cache, recipe) -> "Fetch | None":
 
 
 class Fetch:
-    """The workers of one build, each spawned with the recipe and its tasks and writing a `BodyDone` per task to a file of
-    its own; `wait` reads them as the parent needs them."""
+    """The workers of one build (`workers.Workers`), each given its share of the bodies and writing a `BodyDone` for
+    each; `wait` reads them as the parent needs them."""
 
     def __init__(self, recipe, shares: list[list[PartTask]]):
-        self.workers: list = []  # [process, out file, its keys, the read offset]
-        self.owner: dict = {}  # key -> its worker's index
+        self.workers = Workers("part")
+        self.owner: dict = {}  # key -> its worker
         self.done: dict = {}  # key -> BodyDone
         self.own: dict = {}  # key -> True: the parent built it ahead (`build_own`), till `evaluate` `claim`s it
         self._built: list = []  # (path, seconds) of each body the parent built ahead
         self._claimed: set = set()  # the workers' keys `evaluate` has met
-        self._dir = None
-        try:
-            self._dir = tempfile.mkdtemp(prefix="aicad-parts-")
-        except OSError:
-            return
-        env = dict(os.environ)
-        env[check_pool.ENV] = "1"  # a worker never spreads again
-        env[check_pool.PARENT_ENV] = str(os.getpid())
-        for k, tasks in enumerate(shares):
-            out = Path(self._dir) / f"worker-{k}.pickle"
-            log = os.environ.get(check_pool.LOG_ENV)
-            proc = None
-            try:
-                with open(f"{log}.parts.{k}", "wb") if log else open(os.devnull, "wb") as err:
-                    proc = subprocess.Popen([sys.executable, "-m", "aicad.kernel.part_pool"], stdin=subprocess.PIPE,
-                                            stdout=subprocess.DEVNULL, stderr=err, env=env, cwd=recipe.cwd)
-                pickle.dump((recipe, tasks, str(out)), proc.stdin)
-                proc.stdin.flush()  # kept open: the worker ends when it closes
-            except Exception:  # builtin-ok: no worker (no process, a recipe that does not pickle): the parent's
-                if proc is not None:
-                    check_pool._end(proc)
-                continue
-            index = len(self.workers)
-            self.workers.append([proc, out, {t.key for t in tasks}, 0])
-            self.owner.update({t.key: index for t in tasks})
+        for tasks in shares:
+            worker = self.workers.start("aicad.kernel.part_pool", recipe, tasks)
+            if worker is not None:
+                self.owner.update({t.key: worker for t in tasks})
 
     def build_own(self, todo: list, cache) -> None:
         """The parent's share (`[(part, key)]`) built into the cache while the workers build theirs, so the parent's
@@ -204,9 +171,9 @@ class Fetch:
         """Wait for the worker that took `key` to finish it: whether it stored it (False: the parent builds it)."""
         if key in self.done:
             return self.done[key].ok
-        worker = self.workers[self.owner[key]]
+        worker = self.owner[key]
         while True:
-            ended = worker[0].poll() is not None  # read after: a worker that ended has written all it will
+            ended = worker.ended()  # asked before: a worker that ended has written all it will
             self._read(worker)
             if key in self.done:
                 return self.done[key].ok
@@ -214,21 +181,8 @@ class Fetch:
                 return False
             time.sleep(POLL)
 
-    def _read(self, worker: list) -> None:
-        try:
-            with open(worker[1], "rb") as f:
-                f.seek(worker[3])
-                while True:
-                    at = f.tell()
-                    try:
-                        d = pickle.load(f)
-                    except (EOFError, pickle.UnpicklingError, ValueError):  # the end, or a record half written
-                        f.seek(at)
-                        break
-                    self.done[d.key] = d
-                worker[3] = f.tell()
-        except OSError:
-            pass
+    def _read(self, worker) -> None:
+        self.done.update({d.key: d for d in worker.results()})
 
     def took(self) -> dict:
         """path -> the seconds each body built ahead took, by a worker or by the parent."""
@@ -236,10 +190,9 @@ class Fetch:
 
     def finish(self) -> None:
         """End every worker (one still building a body the parent no longer needs: it stopped at an error)."""
-        for proc, *_ in self.workers:
-            check_pool._end(proc)
-        if self._dir is not None:
-            shutil.rmtree(self._dir, ignore_errors=True)
+        for worker in self.workers.running:
+            self._read(worker)
+        self.workers.close()
 
 
 # --- the worker's side ----------------------------------------------------------------------------------------------
@@ -263,33 +216,10 @@ def work(root_part, cache, tasks: list, writer) -> None:
         except Exception:  # builtin-ok: a modelling error, or a bug: the parent builds it, and reports it as its own
             ok = False
         writer.write(BodyDone(task.key, task.path, ok, time.process_time() - started))
-    writer.close()
-    os._exit(0)
-
-
-def worker_main() -> None:
-    check_pool._die_with_parent()
-    recipe, tasks, out = pickle.load(sys.stdin.buffer)
-    threading.Thread(target=check_pool._orphaned, daemon=True).start()
-    quiet_fatal_signals()
-    writer = check_pool.Writer(out)
-    ORDER.set((tasks, writer, recipe.call_source))  # this process's alone: it ends with the build
-    try:
-        cache = BuildCache(recipe.cache_dir, max_size=recipe.max_size)
-        result = build_file(recipe.target, overrides=recipe.overrides, profile=recipe.profile, root=recipe.root,
-                            cache=cache, level=recipe.level, only=recipe.only, skip=recipe.skip,
-                            refuse_unknown=recipe.refuse_unknown, on=recipe.on)
-        print(result, file=sys.stderr, flush=True)
-    except BaseException:  # noqa: BLE001 - any fault of the worker's: the parent builds its share
-        import traceback
-
-        traceback.print_exc()
-        sys.stderr.flush()
-        os._exit(5)
-    os._exit(7)  # the build never reached its bodies (`work` ends the worker there)
+    leave(0)
 
 
 if __name__ == "__main__":  # run as `-m`: this file is `__main__`, so the module the build reads is imported anew
-    from aicad.kernel.part_pool import worker_main as _main
+    from aicad.kernel import part_pool
 
-    _main()
+    serve(part_pool.ORDER)

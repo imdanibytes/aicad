@@ -26,7 +26,7 @@ SHEATH_RULES = ("clear", "members")  # sheaths spec §2: per sheath
 class CableRule(Declaration):
     """One of `cables_ok`'s per-cable rules (`RULES`) for `cable` (a `Cable` below `machine`), sampled over
     `motions` (`by=`). `alongside`: the other cables its rules read (`alongside`), wherever each is declared, so the
-    check cache keys them (`aicad.check_cache`: by its path below `machine`; one declared above it is never stored)."""
+    check cache keys them (`aicad.check_cache`: by its path from `machine`, and one declared above it by the tree that holds both)."""
 
     measured_by = Measured("aicad.cables.kernel.measured:run_cable_rule")
 

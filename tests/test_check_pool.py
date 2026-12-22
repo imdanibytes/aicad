@@ -16,7 +16,7 @@ from hypothesis import strategies as st
 
 from aicad.board import WorkBoard, running, words
 from aicad.cache import BuildCache
-from aicad.kernel import check_pool
+from aicad.kernel import check_pool, workers
 from aicad.project import build_file
 from tests.test_check_cache import EDITS, START, _budget, _results, _write
 from tests.helpers import leave_checks_to_workers
@@ -28,7 +28,8 @@ def _build(root: Path, cache=None):
 
 @pytest.fixture
 def spread(monkeypatch):
-    """Workers on (three processes, no minimum), and the pools a build made, each with what its workers finished."""
+    """Workers on (three processes, no minimum), and the pools a build made, each with what its workers finished,
+    what they left and how any failed."""
     monkeypatch.setenv(check_pool.ENV, "3")
     monkeypatch.setenv(check_pool.MIN_ENV, "0")
     leave_checks_to_workers(monkeypatch)
@@ -37,7 +38,7 @@ def spread(monkeypatch):
 
     def collect(self):
         done, left = real(self)
-        pools.append((len(done), len(left)))
+        pools.append((len(done), len(left), self.workers.failed))
         return done, left
 
     monkeypatch.setattr(check_pool.Pool, "collect", collect)
@@ -144,7 +145,7 @@ def machine(tmp_path):
 def test_a_spread_build_gives_the_serial_results(machine, spread):
     got = _build(machine, BuildCache.for_root(machine))
     assert got.ok, str(got)
-    assert spread and spread[0][0] > 0 and spread[0][1] == 0  # the workers measured their shares
+    assert spread and spread[0][0] > 0 and spread[0][1:] == (0, [])  # the workers measured their shares
     assert _results(got) == _serial(machine)
 
 
@@ -169,6 +170,48 @@ def test_a_failed_worker_leaves_its_share_to_the_parent(machine, spread, monkeyp
     monkeypatch.setattr(sys, "executable", "/bin/false")  # every worker exits at once, having measured nothing
     got = _build(machine, BuildCache.for_root(machine))
     assert spread and spread[0][0] == 0 and spread[0][1] > 0
+    assert spread[0][2] == ["ended with exit code 1"] * 2
+    assert _results(got) == _serial(machine)
+
+
+def test_a_worker_killed_part_way_loses_only_the_check_it_was_on(machine, spread, monkeypatch, capfd):
+    """#38: what it had finished is kept, and the build says how it ended, with its last words."""
+    monkeypatch.setenv("DIES", "1")
+    _edit(machine, "from aicad import", """import os
+import signal
+import sys
+
+import aicad.kernel.workers as _w
+
+if os.environ.get("DIES") and os.environ.get(_w.PARENT_ENV):
+    _write = _w.Writer.write
+
+    def _once(self, result):
+        _write(self, result)
+        print("out of memory, say", file=sys.stderr, flush=True)
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    _w.Writer.write = _once
+
+from aicad import""")
+    got = _build(machine, BuildCache.for_root(machine))
+    [(done, _, failed)] = spread
+    assert done == 2 and failed == ["ended with SIGKILL:\nout of memory, say"] * 2
+    assert "aicad: a check worker ended with SIGKILL:\nout of memory, say\n(the build did that work itself)" in capfd.readouterr().err
+    assert _results(got) == _serial(machine)
+
+
+def test_a_worker_measures_though_the_verdicts_were_stored_meanwhile(machine, spread, monkeypatch):
+    """#38: another build of the same tree may store its verdicts before a worker reads them; replaying them, the
+    worker measured nothing and failed."""
+    from aicad import _build as B
+
+    assert _build(machine, BuildCache.for_root(machine)).ok
+    monkeypatch.setattr(B, "_stored_verdicts", lambda cache, key: None)  # the parent alone finds none
+    monkeypatch.setattr("aicad.check_cache.CheckStore.load", lambda self, key, label: None)
+    spread.clear()
+    got = _build(machine, BuildCache.for_root(machine))
+    assert spread and spread[0][0] > 0 and spread[0][1:] == (0, [])
     assert _results(got) == _serial(machine)
 
 
@@ -213,7 +256,7 @@ def test_a_worker_that_declares_otherwise_leaves_its_share_to_the_parent(machine
     """Spec §2.3: user code that declares differently in a worker (here: reading the worker's environment) gives
     another label at a task's index; the worker measures nothing, and the parent measures its share."""
     _edit(machine, "from aicad import", "import os\n\nfrom aicad import")
-    _edit(machine, "        yield no_interference(", f"        if os.environ.get({check_pool.PARENT_ENV!r}):\n"
+    _edit(machine, "        yield no_interference(", f"        if os.environ.get({workers.PARENT_ENV!r}):\n"
                                                     "            yield gap(self.y.car.top, self.base.top)\n"
                                                     "        yield no_interference(")
     got = _build(machine, BuildCache.for_root(machine))
@@ -227,7 +270,7 @@ def test_only_and_skip_spread_as_the_parent_declares(machine, spread):
         return build_file("parts/machine.py", root=machine, cache=BuildCache.for_root(machine), spread=True, **kw)
 
     got = build(only=["turns"])
-    assert spread and spread[-1][0] > 0 and spread[-1][1] == 0
+    assert spread and spread[-1][0] > 0 and spread[-1][1:] == (0, [])
     assert {c.name.split("(")[0] for c in got.checks} == {"turns"}
     assert _results(got) == _results(build_file("parts/machine.py", root=machine, only=["turns"]))
     got = build(skip=["turns"])

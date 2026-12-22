@@ -455,6 +455,6 @@ def _drawing(result, node, parent, row, bom, profile, frame, decls, sections, de
         raise err
     lint = undimensioned(where, feats, sheet_out.auto, sheet_out.dims)
     lint += undimensioned_body(where, solids(node), sheet_out.dims, node.part._source, sheet_out.auto,
-                               body_needs(bodies[0]))
+                               body_needs(bodies[0], node))
     return replace(sheet_out, findings=tuple(lint)), list(sheet_out.notes)
 

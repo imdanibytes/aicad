@@ -97,13 +97,16 @@ class Dim:
     @classmethod
     def diameter(cls, ref, *, view: str | None = None, fit: str | None = None, tol=None, nominal=None) -> "Dim":
         """The diameter of `ref` (a hole, a cylinder's faces, a disc), `measure`'s `<ref>.diameter`, with an ISO 286
-        `fit` (`"H7"`) or a `tol`, drawn on `nominal` (the intended size, `8*mm`) where given, else on the modelled
+        `fit` (`"H7"`) or a `tol` (not both), drawn on `nominal` (the intended size, `8*mm`) where given, else on the modelled
         size to 0.001mm: a bore modelled at 8.05 with `nominal=8*mm, fit="H7"` reads `⌀8 H7` and is out of its
         limits (`drawing-tolerance`)."""
         source = caller_source()
         if fit is not None and not isinstance(fit, (str, Tolerance)):
             raise refused(f"Dim.diameter(fit=) is an ISO 286 class such as \"H7\", or a Tolerance, got {fit!r}",
                           source=source)
+        if fit is not None and tol is not None:
+            raise refused(f"Dim.diameter takes fit= or tol=, not both: fit={fit} already gives its limits, so "
+                          f"tol={tol!r} would be left out", source=source)
         return cls("diameter", ref, None, _view(view, source), None, _tol(tol, source), fit, source=source,
                    nominal=_nominal(nominal, source))
 

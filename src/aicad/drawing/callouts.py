@@ -30,8 +30,14 @@ def _n(x: float) -> str:
     return tolerance.num(x, 3)
 
 
-def _count(n: int) -> str:
+def count_text(n: int) -> str:
     return f"{n}{TIMES} " if n > 1 else ""
+
+
+def run_text(numbers) -> str:
+    """The sorted whole `numbers` as `1-4` where three or more run on, else listed."""
+    whole = len(numbers) > 2 and list(numbers) == list(range(numbers[0], numbers[0] + len(numbers)))
+    return f"{numbers[0]}-{numbers[-1]}" if whole else ", ".join(map(str, numbers))
 
 
 def _deep(depth) -> str:
@@ -103,7 +109,7 @@ def hole_text(call, n: int = 1) -> tuple[str, list]:
             head = f"⌀{d} {deep}"
         if getattr(call, "shared", None):  # a split bore (`mech.split_bore`): machined with its other half on
             head = f"{head}, {call.shared}"
-    return _count(n) + ", ".join([head] + seats), gaps
+    return count_text(n) + ", ".join([head] + seats), gaps
 
 
 @dataclass(frozen=True)
@@ -148,4 +154,4 @@ def far_text(face: str) -> str:
 
 def edge_text(kind: str, size: float, n: int = 1) -> str:
     """A fillet's (`kind` `fillet`) `4× R3` or a chamfer's `C1`, `n` edges."""
-    return _count(n) + ("R" if kind == "fillet" else "C") + _n(size)
+    return count_text(n) + ("R" if kind == "fillet" else "C") + _n(size)

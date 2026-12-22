@@ -133,14 +133,17 @@ def _cone_ring(base: Frame, at: float, direction: float, r_in: float, r_out: flo
     return nd_cut(cylinder, cone).Shape()
 
 
+LEAD_FOOT = 0.05  # mm: a lead-in's cone starts this far under the core's radius, so it takes as much off the core's end
+
+
 def bevel(body: TaggedShape, feature, frame: Frame, form: ThreadForm, *, on_body: bool = False) -> TaggedShape:
-    """A `Thread`'s 45deg lead-ins: at each end, everything outside the cone from 0.05mm under the core's radius
+    """A `Thread`'s 45deg lead-ins: at each end, everything outside the cone from `LEAD_FOOT` under the core's radius
     at the face to the crest, `bevel`. The cutter stands 0.5mm proud of a free end; at a start with the body's
     material under it (`on_body`: a head the thread stands on, `.on()` or `.at()`) it starts at the face, so it
     never grooves the body under the thread."""
-    depth = form.crest_r - form.root_r + 0.05
+    depth = form.crest_r - form.root_r + LEAD_FOOT
     for at, direction, proud in ((0.0, 1.0, 0.0 if on_body else 0.5), (feature.length, -1.0, 0.5)):
-        ring = _cone_ring(frame, at, direction, form.root_r - 0.05, form.crest_r, depth, proud)
+        ring = _cone_ring(frame, at, direction, form.root_r - LEAD_FOOT, form.crest_r, depth, proud)
         body = op_guards.cut(body, _tagged(ring, Tag(feature, "bevel")), feature)
     return body
 

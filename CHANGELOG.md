@@ -4,16 +4,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-### Changed
-
-- The `building-a-cnc-machine` skill is now the CNC kit's help page `aicad help machine_tools` (the same checks, steps and recipes); a build of a router or a plotter no longer lists it as a skill.
-
-- A pull request's tests are picked by a safe rule (`tools/affected_tests.py`): a changed module narrows to the tests that ran the changed functions only where nothing else changed but names it gained or lost. A constant, a call at import, a decorator, a signature, a public docstring, a derived class's methods and any file outside `src/` pick every test that depends on the file; a new directory counts as a change to the directory above it, and imports are followed as far as importing runs them (#145, #146, #147, #148).
-- Speed tests count the steps the work takes instead of CPU seconds, which differ over twofold between CI's machines.
-
-### Removed
-
-- The design guides, deprecated since the skills replaced them: `aicad guide`, the MCP resources `aicad://guides` and `aicad://guides/<name>`, the build reply's `"guides"` key and the `bad-guide` warning. The two guides' text is kept as a source the skills cite, in `docs/sources/design-guides/`.
+## [0.1.1] - 2026-12-22
 
 ### Security
 
@@ -29,6 +20,31 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - Export writers confine generated file paths to the target directory through `kernel.export.safe_path()` (covering `_export`, `_machined`, `_export_each`, `fab_export` and `shop_frame.write_parts`), `fab_export.export_fab()` converts output directory creation `OSError` failures into `export-failed`, and `Part.__setattr__` rejects non-identifier public attribute names with `bad-name` (#246).
 - GitHub Actions workflows enforce top-level `permissions: contents: read`, pin all actions to full commit SHAs, isolate `contents: write` to a dedicated `publish-map` job that merges shard test maps atomically on green `master` runs (#143), and run lint, plugin and architecture checks before building release artefacts (#247).
 - Dependencies raised past their published security advisories: Pillow 13.0 (now the floor, `pillow>=13.0`), pypdf 6.21.4 as the dev floor (locked 7.4.2), certifi 2026.11.20 and opentelemetry-api 1.46.2.
+
+### Added
+
+- `min_wall(t, on=[...])` takes a list, as `allow(on=)` does: a wall between two features (a pocket and the pilot beside it) is held to its own limit.
+- `tests/test_fuzz_bad_designs.py`: bad designs on purpose, random parts each built to break one check in a way known by construction (a plate with holes anywhere, a hole's sliver to an edge, a tube, a pin, a knife edge, two blocks overlapping by a thousandth of a millimetre along any axis), which the check must reject, with the family's good designs, which it must pass. What the checks still miss is kept there as strict xfails: `fits()` against a container's bounding box only (#49), `gap(at_most=)` on the smallest distance (#50), the insert and pilot wall checks between their rays (#51).
+- `aicad feedback`: draft an issue on aicad in ISSUES.md's format, scrubbed of paths, user and machine names, emails, IP addresses, tokens and keys, and saved in the project; `aicad feedback send ID` shows it and opens GitHub's new-issue page filled in, for a person to read and submit. The MCP server's `feedback` tool drafts but can't send. `AICAD_FEEDBACK=off` turns both off on a machine.
+- `build_order(self, base=self.<child>)`: the part exploded views keep still (`render --explode`, `--steps`, the fab pack's pictures), so a part put together on the bench and fitted first no longer sends the frame flying past it.
+- `tpu`, FDM's flexible filament (TPU 95A), as a built-in material: its density, 1.22g/cm³ (Polymaker PolyFlex TPU95's sheet).
+- Reference parts: `reference = True` marks a part the design is built around but does not supply (a camera, a payload). It is checked like any part, its process is `none`, and the fab pack lists it as an `R` row under "Reference parts (not supplied)" with no file of its own.
+- A part's given mass: `weighs = 900*g` (and `weighs_at` for its centre of mass) is read instead of its body's volume times a density, for envelopes like a camera or a motor.
+- `hole.bore("608")` takes a bearing's number, and `BallBearing(B608)` its spec, as each took only the other.
+- `Pose.x` (and `.y`, `.z`) says a Pose is along `u`, `v` and `n`, not a bare `AttributeError`.
+- `no_interference(a, b, c, ...)`: three or more parts are each pair, yielded as one (the `parts-overlap` lint already warns of any pair in the tree).
+- Foam materials: `eva_foam` (0.050g/cm³), `pe_foam` (0.045) and `pu_foam` (0.030), for case inserts, trays and padding.
+- A part's `grain` set by its call, `Cleat(grain="y")`, as `colour=` is: no subclass for a cleat turned the other way.
+- A frame made inline to place a child, `Lid().on(Datum.frame(at=...))`, is the assembly's own, named `<child>_frame`, instead of `unassigned-feature`.
+
+### Changed
+
+- The `building-a-cnc-machine` skill is now the CNC kit's help page `aicad help machine_tools` (the same checks, steps and recipes); a build of a router or a plotter no longer lists it as a skill.
+
+- A pull request's tests are picked by a safe rule (`tools/affected_tests.py`): a changed module narrows to the tests that ran the changed functions only where nothing else changed but names it gained or lost. A constant, a call at import, a decorator, a signature, a public docstring, a derived class's methods and any file outside `src/` pick every test that depends on the file; a new directory counts as a change to the directory above it, and imports are followed as far as importing runs them (#145, #146, #147, #148).
+- Speed tests count the steps the work takes instead of CPU seconds, which differ over twofold between CI's machines.
+- A cold `aicad build` builds the part bodies its cache lacks in parallel, on the processes the check workers use (`AICAD_CHECK_WORKERS`), once they are estimated at 30s or more: the engine example's cold build on four cores went from 28m47s to 22m57s, its three grown parts no longer built one after another. Each body's last time is kept in `.aicad/part-times.json` for the next plan. Results are a serial build's.
+- `thermal.network`'s band takes one sparse factorisation of the network per point it reads, shared by the temperatures and both slopes, where it took three dense ones: a 464-part network's band went from 74-90s to 5-11s, the same temperatures to 3e-13 K.
 
 ### Fixed
 
@@ -58,26 +74,9 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - On PyPI, the README's example thumbnails link to GitHub instead of 404ing, and its script output is shown once.
 
-### Added
+### Removed
 
-- `min_wall(t, on=[...])` takes a list, as `allow(on=)` does: a wall between two features (a pocket and the pilot beside it) is held to its own limit.
-- `tests/test_fuzz_bad_designs.py`: bad designs on purpose, random parts each built to break one check in a way known by construction (a plate with holes anywhere, a hole's sliver to an edge, a tube, a pin, a knife edge, two blocks overlapping by a thousandth of a millimetre along any axis), which the check must reject, with the family's good designs, which it must pass. What the checks still miss is kept there as strict xfails: `fits()` against a container's bounding box only (#49), `gap(at_most=)` on the smallest distance (#50), the insert and pilot wall checks between their rays (#51).
-- `aicad feedback`: draft an issue on aicad in ISSUES.md's format, scrubbed of paths, user and machine names, emails, IP addresses, tokens and keys, and saved in the project; `aicad feedback send ID` shows it and opens GitHub's new-issue page filled in, for a person to read and submit. The MCP server's `feedback` tool drafts but can't send. `AICAD_FEEDBACK=off` turns both off on a machine.
-- `build_order(self, base=self.<child>)`: the part exploded views keep still (`render --explode`, `--steps`, the fab pack's pictures), so a part put together on the bench and fitted first no longer sends the frame flying past it.
-- `tpu`, FDM's flexible filament (TPU 95A), as a built-in material: its density, 1.22g/cm³ (Polymaker PolyFlex TPU95's sheet).
-- Reference parts: `reference = True` marks a part the design is built around but does not supply (a camera, a payload). It is checked like any part, its process is `none`, and the fab pack lists it as an `R` row under "Reference parts (not supplied)" with no file of its own.
-- A part's given mass: `weighs = 900*g` (and `weighs_at` for its centre of mass) is read instead of its body's volume times a density, for envelopes like a camera or a motor.
-- `hole.bore("608")` takes a bearing's number, and `BallBearing(B608)` its spec, as each took only the other.
-- `Pose.x` (and `.y`, `.z`) says a Pose is along `u`, `v` and `n`, not a bare `AttributeError`.
-- `no_interference(a, b, c, ...)`: three or more parts are each pair, yielded as one (the `parts-overlap` lint already warns of any pair in the tree).
-- Foam materials: `eva_foam` (0.050g/cm³), `pe_foam` (0.045) and `pu_foam` (0.030), for case inserts, trays and padding.
-- A part's `grain` set by its call, `Cleat(grain="y")`, as `colour=` is: no subclass for a cleat turned the other way.
-- A frame made inline to place a child, `Lid().on(Datum.frame(at=...))`, is the assembly's own, named `<child>_frame`, instead of `unassigned-feature`.
-
-### Changed
-
-- A cold `aicad build` builds the part bodies its cache lacks in parallel, on the processes the check workers use (`AICAD_CHECK_WORKERS`), once they are estimated at 30s or more: the engine example's cold build on four cores went from 28m47s to 22m57s, its three grown parts no longer built one after another. Each body's last time is kept in `.aicad/part-times.json` for the next plan. Results are a serial build's.
-- `thermal.network`'s band takes one sparse factorisation of the network per point it reads, shared by the temperatures and both slopes, where it took three dense ones: a 464-part network's band went from 74-90s to 5-11s, the same temperatures to 3e-13 K.
+- The design guides, deprecated since the skills replaced them: `aicad guide`, the MCP resources `aicad://guides` and `aicad://guides/<name>`, the build reply's `"guides"` key and the `bad-guide` warning. The two guides' text is kept as a source the skills cite, in `docs/sources/design-guides/`.
 
 ## [0.1.0] - 2026-12-19
 
@@ -149,4 +148,6 @@ The first public release, on PyPI and as a Claude Code plugin. This entry summar
 
 - `mech.CamDrive(by=, ratio=, timing=)`, and the timed sweep behind it: a cam timed to a crank is a tie, `mech.tie(cams, to=cycle, ratio=0.5, phase=timing)`. A model that passed `by=` to a cam drive must move to the tie.
 
-[0.1.0]: https://github.com/imdanibytes/aicad/commits/master
+[Unreleased]: https://github.com/imdanibytes/aicad/compare/v0.1.1...master
+[0.1.1]: https://github.com/imdanibytes/aicad/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/imdanibytes/aicad/commits/v0.1.0

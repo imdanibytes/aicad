@@ -14,6 +14,9 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `aicad sim` and `aicad analyse` run under the time limit their `--timeout` names (600s by default; a sweep has that long for each step). They took the option and ignored it (#110).
 - `render`'s `frames` is a whole number from 2 to 240 in the CLI, the worker and the MCP server alike; a wrong one is refused before anything is built, where 0 meant the default (#111).
 - An animation holds one frame's scene and picture at a time instead of every frame's, and a still camera draws each pose once: half the memory and about a quarter less time on the folding chair, the same bytes (#191).
+- A passing `no_interference` has no `location`: where two parts do not overlap there is no overlap to point at. It used to give the closest points of the two, which took far longer to find than the overlap itself (14 to 30 seconds a pair on a wire guard). `gap` measures how near two parts come.
+- A long run says which checks are being measured now and for how long (`measuring fan: turns(oscillate) (9:36), fan.head: build_order (0:40)`), in its progress lines and in a `kernel-timeout`, instead of the last part whose checks began (#259).
+- Checks in parallel are taken from one shared list, the longest first, by whichever process is free, instead of being shared out beforehand by estimate: one worker no longer runs on while the others stand idle (#263). The recorded times serve a sub-assembly built alone and its whole machine alike.
 
 ### Fixed
 
@@ -67,6 +70,11 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - A project file that builds another (`build_file` in a helper) keeps the modules and kits it had loaded, so it stays cached and what it imports next is its own project's (#112).
 - `aicad render`, `measure` and `query` lint an unchanged model once: a build that runs no checks now stores its lints and replays them, where only a build that ran its checks did, so a warm render of the engine no longer spends two minutes linting (#34).
 - `aicad cache --clear` removes the last-result index, `checks-last.json`, too (#113).
+- Large and close-fitting assemblies no longer fall into checks that run for 10 to 25 minutes. A motion or a straight pull between two finely curved or many-faced parts was given up past a fixed number of triangle pairs and measured exactly instead, over a hundred times slower. There is one search with no such step now: it takes boxes as well as spheres round the triangles, cuts long wires across instead of into slivers, and meshes the few close faces finer where the fit is tighter than the mesh can tell (#253, #254, #255, #256). The standing fan's heavy check takes 85 seconds from nothing instead of 159.
+- A machine posed another way (`-o crank=90deg`) replays what its sub-assemblies' checks read of themselves: interference, fits, gaps, walls, sweeps, screw fits and `build_order`. Each part's place in the world was in every check's key, so tilting the fan's head measured its guards against its rotor again. A check that reads gravity, the desk or the world's axes (`tip_ok`, `holds`, `reach`) is measured for each pose, as before (#262).
+- An unchanged build replays its results where a check's figure came straight from an array (`mech.turns_ok` of a rotor): that check and the whole build's verdicts were measured again every time. The fan's unchanged heavy build takes 3 seconds instead of 54.
+- `build_order` gives the same order however the assembly is tilted: it read which parts stand on the ground off boxes in the world's axes, where a wide tilted part seems to reach far below a narrow one.
+- A mesh reading no longer takes a sound part for one many times its size: OpenCascade cuts some faces into pieces it then meshes wrongly (OCCT-870).
 
 ## [0.1.1] - 2026-12-22
 

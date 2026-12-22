@@ -246,3 +246,58 @@ def test_pockets_do_not_amplify_last_bits_on_collinear_edges():
     jittered = flange.pockets(Polygon(moved), brief, STEEL, f)
     assert base.hausdorff_distance(jittered) < 1e-9
 
+
+def test_flanged_grown_ok_reads_exact_volume_and_leaves_shared_body_unchanged(caps, monkeypatch):
+    """Two instances of the flanged cast cap share one TShape: `grown_ok` and `no_interference` leave it
+    byte-identical and unmeshed, and both `grown_ok` and `inspect` report its exact volume (`volume_props`,
+    OCCT-029)."""
+    import re
+
+    from OCP.BRep import BRep_Tool
+    from OCP.TopLoc import TopLoc_Location
+
+    from aicad import Assembly, build, no_interference
+    from aicad import _build as B
+    from aicad.cache import BuildCache
+    from aicad.kernel import serialize as S
+    from aicad.kernel.faces import faces_of, volume_props
+    from aicad.kernel.grow.check import density_of, how_of
+
+    class Pair(Assembly):
+        def build(self):
+            self.caps = [Columns().at(0 * mm, 0 * mm, 0 * mm), Columns().at(0 * mm, 120 * mm, 0 * mm)]
+
+        def checks(self):
+            yield no_interference(self.caps[0], self.caps[1])
+
+    snapshots: list = []
+    real_eval = B.evaluate
+
+    def snapshot(*a, **k):
+        built = real_eval(*a, **k)
+        seen = []
+        for name in ("caps[0]", "caps[1]"):
+            bare = built.children[name].local_body.shape.Located(TopLoc_Location())
+            if not any(bare.IsSame(o) for o, _, _ in seen):
+                seen.append((bare, bare.Free(), S._write_brep(bare)))
+        snapshots[:] = seen
+        return built
+
+    monkeypatch.setattr(B, "evaluate", snapshot)
+    result = build(Pair(), cache=BuildCache(None))
+    assert result.ok, str(result)
+    nodes = [result.built.children["caps[0]"], result.built.children["caps[1]"]]
+    assert nodes[0].local_body.shape.IsPartner(nodes[1].local_body.shape)
+    assert len(snapshots) == 1
+    for shape, free, brep in snapshots:
+        assert all(BRep_Tool.Triangulation_s(f, TopLoc_Location()) is None for f in faces_of(shape))
+        shape.Free(free)
+        assert S._write_brep(shape) == brep
+    exact_mass = volume_props(nodes[0].local_body.shape).Mass() * density_of(nodes[0], Profile()) / 1000
+    grown_checks = [c for c in result.checks if c.name.startswith("grown_ok")]
+    assert len(grown_checks) == 2 and all(c.status == "pass" for c in grown_checks)
+    for c, node in zip(grown_checks, nodes):
+        shown = float(re.search(r"mass ([\d.]+)g as built", c.message).group(1))
+        assert shown == pytest.approx(exact_mass, rel=1e-3)
+        inspected = float(how_of(node, node.part.g)["mass"].rstrip("g"))
+        assert inspected == pytest.approx(exact_mass, rel=1e-3)

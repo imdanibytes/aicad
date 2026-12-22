@@ -8,6 +8,11 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - `examples/floor_fan/`: a 16in (Ø392mm) oscillating standing floor fan mixing moulded ABS, cast grey iron, CNC 6061 aluminium, steel tubing and bought-in hardware, with a four-bar oscillation linkage, manual tilt, telescoping pole, IEC 60335-2-80 10deg tip-stability check and unweighted-stand comparison variant.
 
+### Fixed
+
+- A grown body's drafted side meets the machined side it runs into at the same place on every machine, and never cuts into it. Their outlines cross twice, as far before the join as after, and rounding picked one: the test main cap came out at 33.6 or 34.2cm³ depending on the CPU.
+- `grown_ok` and `inspect` report a grown body's exact volume (`volume_props`) instead of OCCT's default-accuracy integral, which read several grams off and swung across machines on flanged B-spline pockets (OCCT-029).
+
 ## [0.1.1] - 2026-12-22
 
 ### Security

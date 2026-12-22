@@ -33,7 +33,7 @@ from aicad.grow import form as grow_form
 from aicad.grow.draft_outline import _corners, split_at_keeps
 from aicad.grow.forms_even import _turns_ccw
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import volume
+from aicad.kernel.faces import volume, volume_props
 from aicad.kernel.feature_apply import local_frame
 from aicad.kernel.grow import apply
 from aicad.kernel.measure_expr import measure
@@ -251,13 +251,13 @@ def test_inspect_reads_a_project_material_and_the_mass_as_built():
     got = run(ACTIONS["inspect"], out, {"path": "own.body"})
     assert "error" not in got, got
     mass = float(got["node"]["grown"]["mass"].rstrip("g"))
-    assert mass == pytest.approx(volume(out.built.local_body.shape) * 7.0 / 1000, rel=1e-3)
+    assert mass == pytest.approx(volume_props(out.built.local_body.shape).Mass() * 7.0 / 1000, rel=1e-3)
 
 
 def test_grown_ok_gives_the_mass_as_built(lever):
     [check] = [c for c in lever.checks if c.name.startswith("grown_ok")]
     mass = float(re.search(r"mass ([\d.]+)g as built", check.message).group(1))
-    assert mass == pytest.approx(volume(lever.built.local_body.shape) * 7.20 / 1000, rel=1e-3)
+    assert mass == pytest.approx(volume_props(lever.built.local_body.shape).Mass() * 7.20 / 1000, rel=1e-3)
 
 
 # --- 4, 6: the rings' walls at the taper's thinnest; stock and a later bore --------------------------------------------
@@ -496,3 +496,36 @@ def test_circles_or_a_line_clear_of_a_circle_do_not_meet():
     big = ("C", np.array([0.0, 0.0]), 10.0)
     assert _crossings(big, ("C", np.array([12.0, 0.0]), 1.0)) == []
     assert _crossings(("L", np.array([0.0, 10.001]), np.array([1.0, 0.0])), big) == []
+
+
+@pytest.mark.parametrize("nudge", [-1e-12, 0.0, 1e-12])
+@pytest.mark.parametrize("mirrored", [False, True])
+@pytest.mark.parametrize("line", [False, True])
+def test_a_drafted_fillet_gives_way_to_the_machined_side_it_runs_into(nudge, mirrored, line):
+    """A fillet's far circle overlaps the machined side it touches, crossing it as far before the join as after: the
+    far outline takes the crossing on the fillet, so the machined side stays whole. Taking the nearer of the two was a
+    tie the last bit decided: the main cap drew one of two outlines, by machine (its machined ring and fillet)."""
+    from aicad.grow.draft_outline import _joins
+
+    big, r, d = 32.0, 6.0, 0.35
+    if line:   # the machined side is the x axis, its body below
+        square, centre = ("line", (0.0, 0.0), (-20.0, 0.0)), (nudge, r)
+        sweep = (r * math.sin(1.2), r - r * math.cos(1.2))
+    else:      # the machined side is a ring's circle about the origin
+        square = ("arc", (0.0, big), (-big, 0.0), (0.0, 0.0), True)
+        centre = (nudge, big + r)
+        sweep = (r * math.sin(1.2), big + r - r * math.cos(1.2))
+    fillet = ("arc", sweep, square[1], centre, False)
+    if mirrored:   # the same corner walked the other way: the machined side first
+        def flip(p):
+            return (-p[0], p[1])
+
+        square = (square[0], flip(square[2]), flip(square[1]), *((flip(square[3]), True) if not line else ()))
+        fillet = ("arc", flip(fillet[2]), flip(fillet[1]), flip(centre), False)
+        join = _joins([square, fillet], [0.0, d], {})[1]
+        assert join[0] < -1
+    else:
+        join = _joins([fillet, square], [d, 0.0], {})[1]
+        assert join[0] > 1
+    assert math.dist(join, fillet[3]) == pytest.approx(r + d, abs=1e-9)
+    assert (abs(join[1]) if line else abs(math.hypot(*join) - big)) < 1e-9

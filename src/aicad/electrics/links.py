@@ -344,8 +344,9 @@ def links_of(spec, ends, *, amps, ambient=40, grouped=1.0, riding=0, needs=None,
 
 
 def is_dc(circ) -> bool:
-    """Whether circuit `circ` (a `circuits.Circuit`, or None) is DC: a power circuit with rail volts (Decision 7)."""
-    return circ is not None and circ.kind == "power" and circ.volts is not None
+    """Whether circuit `circ` (a `circuits.Circuit`, or None) is DC: a power circuit with rail volts, not a mains one
+    (Decision 7)."""
+    return circ is not None and circ.kind == "power" and circ.volts is not None and not circ.ac
 
 
 def lands(spec, dc: bool) -> int:

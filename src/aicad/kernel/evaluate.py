@@ -14,7 +14,7 @@ callback (or None): `on_part(part)` is called before each part is evaluated
 (`aicad.worker`) reports them, so a crash inside OpenCascade can name the
 feature it happened in (spec §5.6)."""
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
@@ -114,6 +114,9 @@ class Built:
     # W1: each `rests()` relation this assembly solved, its contacts in this part's own frame
     # (`kernel.rests.Contacts`, by the relation; `Related.contacts` reads them placed)
     rested: dict = field(default_factory=dict)
+    # where its assembly put it, in the assembly's own frame (None: where it was modelled): what `placement` was before
+    # the assembly was placed in turn, so the same to the last bit wherever that stands (`aicad.check_cache`)
+    within: gp_Trsf | None = None
 
     def __post_init__(self):
         if self.local_body is None:
@@ -250,11 +253,15 @@ class Built:
         return relations(self)
 
     def moved(self, trsf) -> "Built":
-        """This subtree moved by `trsf`; every `local_body` stays as modelled."""
+        """This subtree moved by `trsf` in its assembly's frame; every `local_body` stays as modelled."""
+        return replace(self._carried(trsf), within=trsf if self.within is None else trsf.Multiplied(self.within))
+
+    def _carried(self, trsf) -> "Built":
+        """This subtree as its assembly carries it along: moved by `trsf`, in the same place `within` it."""
         return Built(
             self.part,
             moved(self.body, trsf) if self.body is not None else None,
-            {name: child.moved(trsf) for name, child in self.children.items()},
+            {name: child._carried(trsf) for name, child in self.children.items()},
             self.local_body,
             trsf if self.placement is None else trsf.Multiplied(self.placement),
             {key: frame.transformed(trsf) for key, frame in self.datums.items()},
@@ -271,6 +278,7 @@ class Built:
             self.unit,
             None if self.whole is None else self.whole.moved(trsf),  # A1: a view's tree moves with it
             self.rested,  # W1: kept in this part's own frame, read through `placement`
+            self.within,
         )
 
     def placement_of(self, child_name: str) -> dict:

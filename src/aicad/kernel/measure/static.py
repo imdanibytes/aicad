@@ -6,7 +6,6 @@ import math
 from dataclasses import dataclass
 from typing import NamedTuple
 
-import numpy as np
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
@@ -35,7 +34,7 @@ from aicad.profile import Profile
 from aicad.refs.tags import face_label, most_specific
 from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _local_bodies, _local_text,
                                        _measured, _mm_text, _placed_bodies, _result, _shape, _units)
-from aicad.kernel.measure.distance import _closest, _common, _compound, _loose_box, _pairs, _solutions
+from aicad.kernel.measure.distance import _common, _compound, _loose_box, _pairs, _solutions
 
 
 def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
@@ -458,8 +457,9 @@ def _volume(v: float) -> Quantity:
 def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> CheckResult:
     """Every unit of `a` against every unit of `b` (`_units`: a pattern's
     instances; the pairs of one pattern against itself). The measured
-    volume is the total overlap, the location the first overlap's centroid,
-    else the closest point. Each clash names its overlap's box, centre and
+    volume is the total overlap, the location the first overlap's centroid
+    (none when nothing overlaps: how near two clear parts come is `gap`'s to
+    measure, and took far longer than finding them clear). Each clash names its overlap's box, centre and
     bounding faces (`_overlap`, L1); a failure marks the first's faces. A drag chain and a cable it carries (W1) pass
     unmeasured: the cable's body is idealised on the neutral line, and their fit is `cables_ok`'s slot and width."""
     for chain, cable in ((a.part, b.part), (b.part, a.part)):
@@ -478,53 +478,23 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         pairs = [(x, y) for i, x in enumerate(ua) for y in ua[i + 1:]]
     shapes = {id(u): _shape(u) if u.children or u.body is None else u.body.shape for u in ua + ub}
     boxes = {key: _loose_box(shape) for key, shape in shapes.items()}
-    meets, lower = _pair_boxes(a.part is b.part, [boxes[id(u)] for u in ua], [boxes[id(u)] for u in ub])
+    meets = _meeting(a.part is b.part, [boxes[id(u)] for u in ua], [boxes[id(u)] for u in ub])
     clear = PlacedPairs()  # pairs found clear, by shape and relative place: a pattern's like pairs measured once
-    total, clashes, where, closest, first_marks = 0.0, [], None, None, ()
-    # M6c §6: the pairs visited are those the old loop over every pair did work on, in its order: each pair whose
-    # boxes meet (`meets`: the sweep's, exactly `not IsOut`) gets its boolean; until a clash, each pair whose box
-    # distance may be under the closest gap yet gets that test (`lower`, the numpy box distance, picks them with a
-    # slack over its float error from `Bnd_Box.Distance`, which still decides). A pair passed over did nothing.
-    nxt_meet, meet_at, queue, queued_for, k = (meets[0] if meets else len(pairs)), 0, None, None, 0
-    while True:
-        nxt = nxt_meet
-        if not clashes:
-            bound = math.inf if closest is None else closest[0]
-            if bound != queued_for:
-                queue, queued_for = (np.flatnonzero(lower[k:] < bound + _BOX_SLACK) + k).tolist(), bound
-                at = 0
-            while at < len(queue) and queue[at] < k:
-                at += 1
-            if at < len(queue):
-                nxt = min(nxt, queue[at])
-        if nxt >= len(pairs):
-            break
-        k = nxt + 1
-        x, y = pairs[nxt]
+    total, clashes, where, first_marks = 0.0, [], None, ()
+    for x, y in (pairs[k] for k in meets):  # boxes that do not meet: no overlap, no boolean (the slat bed's 173 checks)
         sx, sy = shapes[id(x)], shapes[id(y)]
-        bx, by = boxes[id(x)], boxes[id(y)]
-        # boxes that hold the shapes and do not meet: no overlap, no boolean (the slat bed's 173 checks)
-        if nxt == nxt_meet:
-            key = clear.key(sx, sy)
-            if key is not None and key in clear.values:
-                overlap, centre, box, marks = 0.0, None, "", ()
-            else:
-                overlap, centre, box, marks, _ = _overlap(node, x, y, sx, sy)
-                if key is not None and overlap <= _EPS:
-                    clear.values[key] = overlap
-            meet_at += 1
-            nxt_meet = meets[meet_at] if meet_at < len(meets) else len(pairs)
-        else:
-            overlap, centre, box, marks = 0.0, None, "", ()
-        if overlap > _EPS:
-            total += overlap
-            clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}{box}")
-            if where is None:  # the first overlap locates the failure; its faces are the ones marked
-                where, first_marks = centre, marks
-        elif not clashes and (closest is None or bx.Distance(by) < closest[0]):
-            # a pair whose boxes are no nearer than the closest gap yet cannot be strictly closer
-            gap = _closest(sx, sy)
-            closest = gap if closest is None or gap[0] < closest[0] else closest
+        key = clear.key(sx, sy)
+        if key is not None and key in clear.values:
+            continue
+        overlap, centre, box, marks, _ = _overlap(node, x, y, sx, sy)
+        if overlap <= _EPS:
+            if key is not None:
+                clear.values[key] = overlap
+            continue
+        total += overlap
+        clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}{box}")
+        if where is None:  # the first overlap locates the failure; its faces are the ones marked
+            where, first_marks = centre, marks
     measured = _volume(total)
     if decl.allow is not None:  # M6a: a declared overlap
         expected = Bound("<=", decl.allow)
@@ -536,50 +506,23 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         message = (f"{pair} overlap by {measured}, within the allowed {decl.allow}" if clashes
                    else f"{pair} do not overlap (allowed {decl.allow})")
         return _result(node, decl, PASS, message, measured, expected,
-                       location=where or (closest[1] if closest is not None else None))
+                       location=where)
     expected = Quantity(0.0, "volume")
     if clashes:
         message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
         return _result(node, decl, FAIL, message, measured, expected, location=where, marks=first_marks)
-    return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected,
-                   location=closest[1] if closest is not None else None)
+    return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected)
 
 
-_BOX_SLACK = 1e-6  # mm: the numpy box distance's margin over `Bnd_Box.Distance`'s float error (far more than it)
-
-
-def _pair_boxes(same: bool, xs: list, ys: list) -> tuple[list[int], np.ndarray]:
+def _meeting(same: bool, xs: list, ys: list) -> list[int]:
     """For `_pairs`' list over units with boxes `xs` and `ys` (`same`: one pattern against itself, `i < j`): the
-    indices into it of the pairs whose boxes meet (`not IsOut`, by `kernel.boxes`' sweep), ascending, and each
-    pair's box distance as `Bnd_Box.Distance` reads it (the boxes with their gaps), by numpy."""
+    indices into it of the pairs whose boxes meet (`not IsOut`, by `kernel.boxes`' sweep), ascending."""
     from aicad.kernel.boxes import bnd_meeting
 
-    n, m = len(xs), len(ys)
     if same:
-        meeting = bnd_meeting(xs)
-        meets = [i * (2 * n - i - 1) // 2 + (j - i - 1) for i, j in meeting]
-        ii, jj = np.triu_indices(n, 1)
-    else:
-        meeting = bnd_meeting(xs, ys)
-        meets = [i * m + j for i, j in meeting]
-        ii, jj = np.repeat(np.arange(n), m), np.tile(np.arange(m), n)
-
-    def corners(boxes):
-        out = np.empty((len(boxes), 6))
-        for r, box in enumerate(boxes):
-            if box.IsVoid():
-                out[r] = np.nan
-                continue
-            lo, hi = box.CornerMin(), box.CornerMax()
-            out[r] = (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
-        return out
-
-    cx = corners(xs)
-    cy = cx if same else corners(ys)
-    a, b = cx[ii], cy[jj]
-    apart = np.maximum(np.maximum(a[:, :3] - b[:, 3:], b[:, :3] - a[:, 3:]), 0.0)
-    lower = np.sqrt((apart * apart).sum(axis=1))
-    return meets, np.where(np.isnan(lower), -np.inf, lower)  # a box OCCT cannot place: always tested, as before
+        n = len(xs)
+        return [i * (2 * n - i - 1) // 2 + (j - i - 1) for i, j in bnd_meeting(xs)]
+    return [i * len(ys) + j for i, j in bnd_meeting(xs, ys)]
 
 
 def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:

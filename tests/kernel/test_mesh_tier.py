@@ -22,11 +22,11 @@ class Unit:
 
     def __init__(self, shape, inside=False):
         self.shape, self.inside = shape, inside
-        self.faces = []
-        for face in faces_of(shape):
+        self.whole, self.pieces = faces_of(shape), []
+        for face in self.whole:
             box = Bnd_Box()
             BRepBndLib.Add_s(face, box, False)
-            self.faces.append((face, box))
+            self.pieces.append([(face, box)])
         self.points = [gp_Pnt(0, 0, 0)]
 
     def holds(self, points, trsf=None) -> bool:
@@ -75,13 +75,13 @@ def test_a_units_triangles_lie_on_its_faces_and_keep_their_faces():
     tree = triangles.mesh_of(unit)
     assert tree is triangles.mesh_of(unit)  # made once
     real = tree.tris[:tree.count]
-    assert set(np.unique(tree.face)) == set(range(len(unit.faces)))
+    assert set(np.unique(tree.face)) == set(range(len(unit.whole)))
     assert np.abs(real[..., 2]).max() <= 10 + 1e-9 and np.abs(real[..., :2]).max() <= 20 + 1e-9
     wall = real[np.isclose(np.hypot(real[..., 0], real[..., 1]), 6, atol=0.05).all(axis=1)]
     assert len(wall) > 8  # the bore's wall, its vertices on the cylinder (a halved strip's within its chord)
-    # no strip left as long as the bore is deep and a few hundredths wide
+    # none longer than `BIG`: a flat face is cut up, not left as two triangles
     edges = np.linalg.norm(np.roll(real, -1, axis=1) - real, axis=2)
-    assert (edges.max(axis=1) <= np.maximum(triangles.LONG * edges.min(axis=1), triangles.SHORT) + 1e-9).all()
+    assert (edges.max(axis=1) <= triangles.BIG + 1e-9).all()
 
 
 def test_the_shape_itself_is_left_with_no_triangles():
@@ -155,8 +155,9 @@ def test_a_unit_too_big_or_with_no_faces_has_no_mesh(monkeypatch):
     assert triangles.apart(Unit(_pin()), Unit(_holed()), None, None, 0.0) is None
 
 
-def test_a_pair_close_over_a_wide_area_is_left_to_the_exact_reading():
-    """The pin 1mm round in its bore, all the way round and along: the walk runs out (`WALK`), and says so."""
+def test_a_pair_close_over_a_wide_area_is_left_to_the_exact_reading(monkeypatch):
+    """The pin 1mm round in its bore, all the way round and along: a walk too short for it runs out, and says so."""
+    monkeypatch.setattr(triangles, "WALK", 10_000)
     pin, plate = Unit(_pin()), Unit(_holed())
     spent: list = []
     assert triangles.apart(pin, plate, None, None, 0.0, spent=spent) is None and spent == [True]

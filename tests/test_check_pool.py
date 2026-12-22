@@ -14,10 +14,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from aicad.board import WorkBoard, running, words
 from aicad.cache import BuildCache
 from aicad.kernel import check_pool
 from aicad.project import build_file
 from tests.test_check_cache import EDITS, START, _budget, _results, _write
+from tests.helpers import leave_checks_to_workers
 
 
 def _build(root: Path, cache=None):
@@ -29,7 +31,7 @@ def spread(monkeypatch):
     """Workers on (three processes, no minimum), and the pools a build made, each with what its workers finished."""
     monkeypatch.setenv(check_pool.ENV, "3")
     monkeypatch.setenv(check_pool.MIN_ENV, "0")
-    monkeypatch.setattr(check_pool, "STARTUP", 0.0)  # the small machine's checks are quicker than a worker's start
+    leave_checks_to_workers(monkeypatch)
     pools = []
     real = check_pool.Pool.collect
 
@@ -84,6 +86,32 @@ def test_the_plan_takes_each_task_once_and_balances_within_the_longest(costs, pr
     ends = [sum(costs[i] for i in s) + (startup if p else 0.0) for p, s in enumerate(shares) if s]
     total = sum(costs) + startup * (processes - 1)
     assert max(ends, default=0.0) <= total / processes + max(costs, default=0.0) + 1e-6
+
+
+def test_tasks_that_share_a_reading_are_one_unit():
+    assert check_pool.units([1.0, 5.0, 2.0, 4.5], [None, None, "chambers", "chambers"]) == [[2, 3], [1], [0]]
+
+
+def test_each_unit_is_taken_once_and_the_board_says_what_runs(tmp_path):
+    """Two processes' views of one board: neither takes what the other has, and from outside it says what each is
+    measuring and since when (#259), nothing once all is done."""
+    mine, theirs = (WorkBoard(str(tmp_path), [[1], [0, 2]], ["a: x", "b: y", "c: z"]) for _ in range(2))
+    first, second = mine.tasks(), theirs.tasks()
+    assert next(first) == 1 and next(second) == 0
+    assert {label for label, _ in running(str(tmp_path))} == {"a: x", "b: y"}
+    assert "b: y (0:0" in words(str(tmp_path))
+    assert next(second) == 2 and list(first) == [] and list(second) == []
+    assert running(str(tmp_path)) == [] and mine.taken == {1} and theirs.taken == {0, 2}
+
+
+def test_a_checks_time_is_kept_by_its_parts_name_and_another_targets_is_kept(tmp_path):
+    """#263: a sub-assembly's checks timed inside its machine plan its own build too, and a build of one target does
+    not drop another's; a check its part no longer declares goes."""
+    key = check_pool.time_key
+    assert key("fan.head.unit: turns(rotor)") == key("unit: turns(rotor)") == "unit: turns(rotor)"
+    check_pool.write_times(tmp_path, {"unit: a": 1.0, "unit: b": 2.0, "stand: a": 3.0}, {"unit: a", "unit: b", "stand: a"})
+    check_pool.write_times(tmp_path, {"unit: a": 4.0}, {"unit: a"})
+    assert check_pool.read_times(tmp_path) == {"unit: a": 4.0, "stand: a": 3.0}
 
 
 def test_an_estimate_is_the_last_measured_time_else_the_types_default():
@@ -156,9 +184,9 @@ def _sent(monkeypatch) -> list:
     sent = []
     real = check_pool.Pool.__init__
 
-    def init(self, recipe, shares):
-        sent.extend((t.label, t.part) for share in shares for t in share)
-        real(self, recipe, shares)
+    def init(self, recipe, tasks, *rest):
+        sent.extend((t.label, t.part) for t in tasks)
+        real(self, recipe, tasks, *rest)
 
     monkeypatch.setattr(check_pool.Pool, "__init__", init)
     return sent
@@ -264,29 +292,26 @@ def test_a_build_under_the_minimum_stays_serial(machine, spread, monkeypatch):
 @settings(max_examples=_budget(4), deadline=None)
 @given(edits=st.lists(EDITS, max_size=2), data=st.data())
 def test_any_partition_gives_the_serial_results(edits, data):
-    """The machine, edited at random (so some checks fail), its checks spread by a random partition over up to four
+    """The machine, edited at random (so some checks fail), its checks spread at random over up to four
     processes: the results are the serial build's, field by field."""
     import os
 
     old = {k: os.environ.get(k) for k in (check_pool.ENV, check_pool.MIN_ENV)}
-    real, collect = check_pool.plan, check_pool.Pool.collect
-    sent, finished = [], []
+    take, collect = WorkBoard._take, check_pool.Pool.collect
+    whole = []
 
     def counted(self):
         done, left = collect(self)
-        finished.append(len(done))
+        whole.append(len(done) + len(self.board.taken) == len(self.tasks) and not left)
         return done, left
 
-    def random_plan(costs, processes, startup=None, together=None):
-        owner = data.draw(st.lists(st.integers(0, processes - 1), min_size=len(costs), max_size=len(costs)))
-        shares = [[i for i in range(len(costs)) if owner[i] == p] for p in range(processes)]
-        sent.append(sum(len(s) for s in shares[1:]))
-        return shares
+    def some(self, u):  # the parent's own: the workers, other processes, take the rest
+        return data.draw(st.booleans()) and take(self, u)
 
     try:
         os.environ[check_pool.ENV] = str(data.draw(st.integers(2, 4)))
         os.environ[check_pool.MIN_ENV] = "0"
-        check_pool.plan, check_pool.Pool.collect = random_plan, counted
+        WorkBoard._take, check_pool.Pool.collect = some, counted
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "machine"
             state = dict(START)
@@ -294,9 +319,9 @@ def test_any_partition_gives_the_serial_results(edits, data):
             _write(root, state)
             got = _results(_build(root, BuildCache.for_root(root)))
             assert got == _serial(root), edits
-            assert sum(finished) == sum(sent)  # every task sent to a worker came back from it
+            assert whole and all(whole)  # every task was measured by the one process that took it
     finally:
-        check_pool.plan, check_pool.Pool.collect = real, collect
+        WorkBoard._take, check_pool.Pool.collect = take, collect
         for k, v in old.items():
             if v is None:
                 os.environ.pop(k, None)

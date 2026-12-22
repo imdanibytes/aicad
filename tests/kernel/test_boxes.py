@@ -1,6 +1,6 @@
-"""M6c's box culling (spec 2026-10-24-aicad-m6c-scale-design.md §6): `kernel.boxes`' sort-and-sweep finds the pairs
-the Python double loops did, in their order, and `no_interference` does the same work in the same order as its
-loop over every pair did, so its results are unchanged (the fixture's checks, a pattern that clashes, two
+"""Box culling: `kernel.boxes`' sort-and-sweep finds the pairs the Python double loops did, in their order, and
+`no_interference` does the same booleans in the same order as a loop over every pair, and measures nothing else, so its
+results are that loop's (the fixture's checks, a pattern that clashes, two
 patterns, boxes that touch). The Hypothesis equivalences are in `test_fuzz_boxes.py`."""
 from pathlib import Path
 
@@ -93,33 +93,27 @@ def test_exploded_meeting_is_the_meet_double_loop():
 
 
 def _calls(monkeypatch):
-    """Record each boolean and each exact distance `_no_interference` does, in order, with what it got."""
+    """Record each boolean `_no_interference` does, in order, with what it got; an exact distance fails the test."""
     seen = []
-    overlap, closest = M._overlap, M._closest
+    overlap = M._overlap
 
     def rec_overlap(node, x, y, sx, sy):
         out = overlap(node, x, y, sx, sy)
-        seen.append(("overlap", x.part.path, y.part.path, out[0]))
-        return out
-
-    def rec_closest(a, b):
-        out = closest(a, b)
-        seen.append(("distance", out))
+        seen.append((x.part.path, y.part.path, out[0]))
         return out
 
     monkeypatch.setattr(M.static, "_overlap", rec_overlap)
-    monkeypatch.setattr(M.static, "_closest", rec_closest)
+    monkeypatch.setattr(M.distance, "_extrema", lambda a, b: pytest.fail("a distance measured to say parts are clear"))
     return seen
 
 
-def _as_before(monkeypatch):
-    """The loop over every pair as it was: `IsOut` pair by pair, and every pair's `Bnd_Box.Distance` tested."""
-    def pair_boxes(same, xs, ys):
-        ys = xs if same else ys
-        pairs = [(x, y) for i, x in enumerate(xs) for j, y in enumerate(ys) if not same or i < j]
-        return [k for k, (x, y) in enumerate(pairs) if not x.IsOut(y)], np.full(len(pairs), -np.inf)
+def _every_pair(monkeypatch):
+    """The loop over every pair: `IsOut` pair by pair."""
+    def meeting(same, xs, ys):
+        pairs = [(x, y) for i, x in enumerate(xs) for j, y in enumerate(xs if same else ys) if not same or i < j]
+        return [k for k, (x, y) in enumerate(pairs) if not x.IsOut(y)]
 
-    monkeypatch.setattr(M.static, "_pair_boxes", pair_boxes)
+    monkeypatch.setattr(M.static, "_meeting", meeting)
 
 
 def _key(result):
@@ -132,7 +126,7 @@ def _both(monkeypatch, run):
         seen = _calls(m)
         now = _key(run())
     with monkeypatch.context() as m:
-        _as_before(m)
+        _every_pair(m)
         seen_before = _calls(m)
         before = _key(run())
     assert seen and seen == seen_before
@@ -145,8 +139,6 @@ def test_the_fixtures_checks_are_unchanged(monkeypatch):
     interference = [row for row in now if row[0].startswith("no_interference")]
     assert len(interference) == 6 and all(row[1] == "pass" for row in now)
     assert interference[0][2] == "machine_scale.base_screws and machine_scale.base_screws do not overlap"
-    # the same distances as before (`_both`): 151 in the probe, 119 since parts-overlap moved its overlapping parts apart
-    assert sum(s[0] == "distance" for s in seen) == 119
 
 
 class Pin(Part):
@@ -182,4 +174,4 @@ def test_clashes_touches_and_two_patterns_are_unchanged(monkeypatch):
     assert status == {"no_interference(pins, pins)": "fail", "no_interference(blocks, blocks)": "pass",
                       "no_interference(blocks, clear)": "fail", "no_interference(pins, blocks)": "pass",
                       "allowed": "pass"}
-    assert any(s[0] == "overlap" for s in seen) and any(s[0] == "distance" for s in seen)
+    assert any(got > 0 for *_, got in seen) and any(got == 0 for *_, got in seen)

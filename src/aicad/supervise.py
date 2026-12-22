@@ -356,8 +356,9 @@ def _install_hooks(fd: int, timeout: float) -> None:
         except OSError:  # the parent is gone; the backstop still holds
             pass
 
-    def progress(stage: str, part, feature=None) -> None:
+    def progress(stage: str, part, feature=None, check=None, board=None) -> None:
         message = {"stage": stage, "part": part.path}
+        message.update({k: v for k, v in (("check", check), ("board", board)) if v is not None})
         if feature is not None:
             message["feature"] = feature.path
         message["source"] = feature._source if feature is not None else source_of(part)

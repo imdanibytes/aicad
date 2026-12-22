@@ -48,14 +48,8 @@ def facet_store_for(cache, versions, identities) -> FacetStore | None:
 
     ids = identities(ByKey(cache))
 
-    def subtree(node) -> str | None:
-        sub = ids.subtree(node)
-        if isinstance(sub, str) or sub.reach > 0:
-            return None
-        return sub.digest
-
     # one cap with the build cache (`BuildCache.gc_scope`): a run's facet writes count against `[cache] max_size`
-    return FacetStore(directory, base, cap=cache.cap, identity=subtree, shared=cache.gc_scope())
+    return FacetStore(directory, base, cap=cache.cap, identity=ids.standing, shared=cache.gc_scope())
 
 
 def identity(node) -> str | None:

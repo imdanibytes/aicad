@@ -90,7 +90,7 @@ from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _rou
 from aicad.kernel.faces import faces_of, plane_normal
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
 from aicad.kernel.measure import pulled as _pulled
-from aicad.kernel.measure.triangles import SLACK as _SLACK, matrix as _matrix
+from aicad.kernel.measure.triangles import matrix as _matrix
 from aicad.kernel.units import rel, resolve, units as _units_of, view
 from aicad.traits import capable, has
 from aicad.kernel.common import bnd_box as _box
@@ -388,9 +388,6 @@ class _Travel:
             self.pending = True
 
 
-PULL_NEED = TOUCH + 2 * _SLACK  # mm: two facing sets of triangles this far apart are more than `TOUCH` apart in truth
-
-
 def _pulled_apart(mover: _Body, other: _Body, d, t0: float, t1: float) -> bool:
     """Whether `mover`'s faces facing along `d` (`_facing`), moved by every t in [t0, t1] along `d`, stay more than
     `TOUCH` from `other`'s facing back, proved on their meshes (`measure.pulled.clear`, GitHub #69). Then every gap
@@ -399,7 +396,7 @@ def _pulled_apart(mover: _Body, other: _Body, d, t0: float, t1: float) -> bool:
     front, back = mover.facing_tree(d, 1), other.facing_tree(d, -1)
     if front is None or back is None:
         return False
-    return _pulled.clear(front[0], front[1], back[0], back[1], d, t0, t1, PULL_NEED)
+    return _pulled.clear(front[0], front[1], back[0], back[1], d, t0, t1, TOUCH)
 
 
 @dataclass(frozen=True)

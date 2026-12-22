@@ -74,10 +74,15 @@ class DuplicateNameError(ModelError):
     code = "duplicate-name"
 
 
-def _stage(stage: str, part: "Part") -> None:
+def _stage(stage: str, part: "Part", check: str | None = None, board: str | None = None) -> None:
+    """Tell the progress hook (`run_context.on_stage`) what starts; a hook that takes no check is told the part."""
     hook = on_stage.get()
-    if hook is not None:
+    if hook is None:
+        return
+    if check is None:
         hook(stage, part)
+    else:
+        hook(stage, part, check=check, board=board)
 
 
 @dataclass(frozen=True, eq=False)

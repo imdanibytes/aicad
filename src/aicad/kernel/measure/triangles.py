@@ -5,20 +5,24 @@ A unit's faces are triangulated once (`mesh_of`: `kernel.triangulate`'s `DEFLECT
 own shapes carry no triangulation of ours) and its triangles put in a tree of spheres (`_Tree`: a sphere holds a
 rigid motion's image of itself, so the tree is built once and read at any pose). `closest` walks two trees at once, a pair of nodes dropped
 when its spheres lie farther apart than the nearest pair of points found so far, and reads the triangles left
-exactly (`tri_distance`). What it gives is a **lower bound** on the two units' distance: the triangles' distance less `SLACK` for each mesh (a triangle lies
+exactly (`tri_distance`). What it gives is a **lower bound** on the two units' distance: the triangles' distance less each mesh's `slack` (a triangle lies
 within its chord error of its face, and the face within as much of its triangles). Past `clear`, the pair is apart
 and OCCT is never asked (`apart`: a sweep's probes between its steps, and its steps' own readings of a pair that is
 not its closest).
 
-A unit with a face OCCT cannot triangulate, or with more triangles than `MOST`, has no mesh (None): its pairs are
-read as before."""
+A mesh's error is its own (`_Tree.slack`), so its resolution follows the question asked: a unit too large for one at
+the usual chord error is meshed coarser (`_meshed`), and faces that run closer than the usual slack can tell apart are
+meshed finer (`finer`). A unit with a face OCCT cannot triangulate has no mesh (None): its pairs are read
+without one."""
 import numpy as np
 
-from aicad.kernel.triangulate import face_triangles
+from aicad.kernel.triangulate import DEFLECTION, face_triangles
 
-SLACK = 0.1  # mm: taken off a mesh's distances for its own error, five times the chord error asked (OCCT samples a
-# surface's deviation, never bounds it)
-MOST = 600_000  # triangles: a unit with more has no mesh
+TRUST = 5.0  # a mesh's `slack` over the chord error asked of it (OCCT samples a surface's deviation, never bounds it)
+SLACK = TRUST * DEFLECTION  # mm: a unit's own mesh's (`mesh_of`), unless it was too large for one
+MOST = 600_000  # triangles: a unit with more is meshed coarser (`_meshed`)
+STEP = 5.0  # a mesh's chord error over the next finer one's (`_meshed`, `finer`)
+COARSEST, FINEST = DEFLECTION * STEP, DEFLECTION / STEP**3  # mm: the chord errors a unit is meshed at
 FRONTIER = 3_000_000  # node pairs at one level of `closest`'s walk: past it the walk gives up (None)
 LEAF = 4  # triangles a leaf of the tree holds at most
 
@@ -28,11 +32,12 @@ class _Tree:
     vertex from its centroid) under a binary tree of spheres, as a heap: node 1 the root, a node's children 2n and
     2n + 1, the leaves the last `width`, each `LEAF` triangles of the triangles halved at their median, level by level
     (`_split_order`: so a node's triangles lie together). `centre`, `radius`: each node's sphere, which holds its
-    triangles; `point`: a vertex of one of them (on the unit: its distance to another unit's is an upper bound on the
-    pair's)."""
+    triangles, `half`: its box's half sides about that same centre; `point`: a vertex of one of them (on the unit: its distance to another unit's is an upper bound on the
+    pair's). `slack` (mm): how far the unit's faces may lie from its triangles, taken off every distance read."""
 
-    def __init__(self, tris: np.ndarray, face: np.ndarray):
+    def __init__(self, tris: np.ndarray, face: np.ndarray, slack: float = TRUST * DEFLECTION):
         n = len(tris)
+        self.slack = slack
         width = 1
         while width * LEAF < n:
             width *= 2
@@ -56,6 +61,7 @@ class _Tree:
             n //= 2
         lo[0], hi[0] = lo[1], hi[1]
         self.centre = (lo + hi) / 2
+        self.half = (hi - lo) / 2 + 1e-9  # a hair over: a move's rounding must not take a box off its triangles
         self.radius = np.linalg.norm(hi - lo, axis=1) / 2
         # a leaf's own sphere is tighter than its box's: its vertices' farthest from the centre
         mid = self.centre[width:]
@@ -104,48 +110,84 @@ def _halved(columns: np.ndarray, rows: np.ndarray, half: int) -> np.ndarray:
 
 def mesh_of(unit) -> _Tree | None:
     """`unit`'s tree of triangles (a `distance._Unit`: its faces as it measures them, so a triangle's face index is its
-    place in `unit.faces`), made once; None when it has none (the module docstring)."""
+    place in `unit.whole`: never its pieces, which OCCT triangulates wrongly now and then, OCCT-870), made once; None
+    when it has none (the module docstring)."""
     if not hasattr(unit, "_mesh"):
-        unit._mesh = _meshed([f for f, _ in unit.faces])
+        unit._mesh = _meshed(unit.whole)
     return unit._mesh
 
 
-def _meshed(faces: list) -> _Tree | None:
-    tris = face_triangles(faces, MOST)  # `kernel.triangulate`: each face's triangles, outward
-    if tris is None:
-        return None
-    index = [np.full(len(t), i, dtype=np.int64) for i, t in enumerate(tris)]
-    return _Tree(*_squarer(np.concatenate(tris), np.concatenate(index)))
+def _meshed(faces: list, deflection: float = DEFLECTION) -> _Tree | None:
+    """The tree of `faces`' triangles at `deflection`, or coarser where they come to more than `MOST` (its `slack` says
+    how coarse); None when OCCT cannot mesh them."""
+    while deflection <= COARSEST:
+        tris = face_triangles(faces, MOST, deflection)  # `kernel.triangulate`: each face's triangles, outward
+        if tris is not None:
+            index = [np.full(len(t), i, dtype=np.int64) for i, t in enumerate(tris)]
+            return _Tree(*_squarer(np.concatenate(tris), np.concatenate(index)), TRUST * deflection)
+        deflection *= STEP
+    return None
 
 
-LONG = 4.0  # a triangle's longest edge over its shortest past which it is halved (and over `SHORT` mm long)
-SHORT = 2.0  # mm
-BIG = 8.0  # mm: a triangle's longest edge past which it is halved whatever its shape (a flat face's two triangles)
+def finer(unit, flags: np.ndarray, tree: _Tree, slack: float) -> _Tree | None:
+    """`unit`'s faces that hold a triangle of `tree` in `flags`, meshed again so that the tree's slack is at most
+    `slack`: what tells a journal from its bearing, a few hundredths apart. Only the faces two units run close at are
+    ever asked for, so they stay few. None past `FINEST`, or where they do not mesh."""
+    deflection = DEFLECTION
+    while TRUST * deflection > slack:
+        deflection /= STEP
+        if deflection < FINEST * (1 - 1e-9):
+            return None
+    index = np.unique(tree.face[flags])
+    key = (deflection, index.tobytes())
+    made = unit.__dict__.setdefault("_finer", {})
+    if key not in made:
+        found = _meshed([unit.whole[i] for i in index], deflection)
+        made[key] = found if found is not None and found.slack <= slack else None
+    return made[key]
+
+
+BIG = 8.0  # mm: a triangle's longest edge past which it is cut
+LONG = 4.0  # that edge over its shortest past which it is sliced across, not halved
 
 
 def _squarer(tris: np.ndarray, face: np.ndarray) -> tuple:
-    """`(tris, face)` with each long thin triangle (a cylinder's strips, each as long as the cylinder) halved across
-    its longest edge until it is no longer than `LONG` times its shortest, and each large one (a flat face's two,
-    each as wide as the face) until its longest is no more than `BIG`: a sphere round a strip or a face's half holds
-    half the part, so the tree's spheres would prove nothing of it. The same surface, the same error."""
+    """`(tris, face)` with each triangle longer than `BIG` cut until none is: a long thin one (a cylinder's strips,
+    each as long as the cylinder) sliced across, any other (a flat face's two, each as wide as the face) halved
+    across its longest edge: a sphere round a strip or a face's
+    half holds half the part, so the tree's spheres would prove nothing of it. The same surface, the same error."""
     done_t, done_f = [], []
     for _ in range(24):
         edges = np.linalg.norm(np.roll(tris, -1, axis=1) - tris, axis=2)  # edge i: vertex i to i + 1
-        longest = edges.argmax(axis=1)
-        split = (edges.max(axis=1) > np.maximum(LONG * edges.min(axis=1), SHORT)) | (edges.max(axis=1) > BIG)
-        done_t.append(tris[~split])
-        done_f.append(face[~split])
-        tris, face, longest = tris[split], face[split], longest[split]
-        if not len(tris):
-            break
-        rows = np.arange(len(tris))
-        a, b, c = tris[rows, longest], tris[rows, (longest + 1) % 3], tris[rows, (longest + 2) % 3]
+        least, most = edges.min(axis=1), edges.max(axis=1)
+        large = most > BIG
+        done_t.append(tris[~large])
+        done_f.append(face[~large])
+        if not large.any():
+            return np.concatenate(done_t), np.concatenate(done_f)
+        thin = large & (most > LONG * least)
+        large &= ~thin
+        strips, of = _sliced(tris[thin], edges[thin].argmin(axis=1), np.ceil(most[thin] / BIG).astype(np.int64))
+        wide, longest = tris[large], edges[large].argmax(axis=1)
+        rows = np.arange(len(wide))
+        a, b, c = (wide[rows, (longest + k) % 3] for k in range(3))
         m = (a + b) / 2
-        tris = np.concatenate([np.stack([a, m, c], axis=1), np.stack([m, b, c], axis=1)])
-        face = np.concatenate([face, face])
-    done_t.append(tris)
-    done_f.append(face)
-    return np.concatenate(done_t), np.concatenate(done_f)
+        tris = np.concatenate([strips, np.stack([a, m, c], axis=1), np.stack([m, b, c], axis=1)])
+        face = np.concatenate([face[thin][of], face[large], face[large]])
+    return np.concatenate([*done_t, tris]), np.concatenate([*done_f, face])
+
+
+def _sliced(tris: np.ndarray, shortest: np.ndarray, count: np.ndarray) -> tuple:
+    """Each triangle cut into `count` slices along its two long edges, parallel to its `shortest` (halving its longest
+    edge instead leaves slivers thinner each time: a wire's strips came to seven times as many), and the row of
+    `tris` each piece is of."""
+    of = np.repeat(np.arange(len(tris)), count)
+    k = np.arange(len(of)) - np.repeat(np.cumsum(count) - count, count)
+    tip, b, c = (tris[of, (shortest[of] + i) % 3] for i in (2, 0, 1))
+    near, far = (k / count[of])[:, None], ((k + 1) / count[of])[:, None]
+    p, q, r, s = tip + near * (b - tip), tip + far * (b - tip), tip + far * (c - tip), tip + near * (c - tip)
+    rest = k > 0  # the slice at the tip is a triangle, the others two each
+    return np.concatenate([np.stack([p, q, r], axis=1), np.stack([p, r, s], axis=1)[rest]]), np.concatenate([of, of[rest]])
 
 
 def matrix(trsf) -> tuple:
@@ -207,6 +249,10 @@ def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band:
             if stop is not None and best <= stop:
                 return best, None, None, None
             keep &= lower <= best + band
+        # a sphere about a long or flat run of triangles reaches far past it, and its box does not
+        held = np.flatnonzero(keep)
+        lower[held] = np.maximum(lower[held], _box_gap(tx, ty, nx[held], ny[held], rotation, shift))
+        keep &= lower <= best + band
         if np.isfinite(enough):
             far = keep & (lower > enough)
             capped = capped or bool(far.any())
@@ -275,6 +321,52 @@ def closest(tx: _Tree, ty: _Tree, rotation: np.ndarray, shift: np.ndarray, band:
     ix, iy, d = np.concatenate(found_x), np.concatenate(found_y), np.concatenate(found_d)
     keep = d <= best + band
     return best, ix[keep], iy[keep], d[keep]
+
+
+WORK = 20_000_000  # pairs of nodes and triangles `none_meet` reads at most
+CHUNK = 20_000  # pairs of nodes it reads at once
+LEAVES = 2_000  # pairs of leaves whose triangles it reads at once
+
+
+def none_meet(tx: _Tree, ty: _Tree, near, meets, work: int = WORK) -> bool:
+    """Whether no triangle of `tx` meets one of `ty`, walking the two trees: `near(nx, ny)` flags the pairs of nodes
+    that may hold two that do (None: it knows of two, and the walk is over), and `meets(ix, iy)` says whether any of
+    the pairs of triangles (indices into each tree's `tris`) cannot be told apart. Depth first, a chunk at a time: a
+    pair that runs close over a wide area is read to its end in little memory, and one that meets is done at the
+    first two found. False too when it has read `work` pairs: not proved."""
+    slots = np.arange(LEAF)
+    left = [(np.array([1], dtype=np.int64), np.array([1], dtype=np.int64))]
+    while left:
+        nx, ny = left.pop()
+        if len(nx) > CHUNK:
+            left.append((nx[CHUNK:], ny[CHUNK:]))
+            nx, ny = nx[:CHUNK], ny[:CHUNK]
+        work -= len(nx)
+        keep = near(nx, ny)
+        if keep is None or work < 0:
+            return False
+        nx, ny = nx[keep], ny[keep]
+        ends_x, ends_y = nx >= tx.width, ny >= ty.width
+        done = ends_x & ends_y
+        lx, ly = (nx[done] - tx.width) * LEAF, (ny[done] - ty.width) * LEAF
+        for k in range(0, len(lx), LEAVES):
+            ix, iy = np.broadcast_arrays(lx[k:k + LEAVES, None, None] + slots[:, None],
+                                         ly[k:k + LEAVES, None, None] + slots)
+            work -= ix.size
+            if work < 0 or meets(ix.ravel(), iy.ravel()):
+                return False
+        nx, ny, ends_x, ends_y = (a[~done] for a in (nx, ny, ends_x, ends_y))
+        split_x = ~ends_x & (ends_y | (tx.radius[nx] >= ty.radius[ny]))  # the larger sphere of the two is split
+        if len(nx):
+            left.append((np.concatenate([2 * nx[split_x], 2 * nx[split_x] + 1, nx[~split_x], nx[~split_x]]),
+                         np.concatenate([ny[split_x], ny[split_x], 2 * ny[~split_x], 2 * ny[~split_x] + 1])))
+    return True
+
+
+def _box_gap(tx: _Tree, ty: _Tree, nx: np.ndarray, ny: np.ndarray, rotation: np.ndarray, shift: np.ndarray):
+    """The gap between each node `nx`'s box, moved, and its node `ny`'s: a lower bound of their triangles' distance."""
+    apart = np.abs(tx.centre[nx] @ rotation.T + shift - ty.centre[ny])
+    return _norm(np.maximum(apart - tx.half[nx] @ np.abs(rotation).T - ty.half[ny], 0.0))
 
 
 def _centroids(tris: np.ndarray) -> np.ndarray:
@@ -399,20 +491,21 @@ def worth(ux, uy) -> bool:
 def apart(ux, uy, tx, ty, clear: float, whole: bool = False, spent: list | None = None) -> float | None:
     """A lower bound on two units' distance, each moved (`tx`, `ty`: `gp_Trsf`s, None: as placed), when it is past
     `clear`: their triangles' distance (or `ENOUGH` past what proves them apart, when they are farther; with `whole`,
-    their distance however far) less each mesh's `SLACK`, and neither with a point inside the other
+    their distance however far) less each mesh's `slack`, and neither with a point inside the other
     (`_Unit.holds`: one wholly inside the other has faces apart). None when the meshes cannot say: one has none, or
     the bound is not past `clear` (the pair is then read exactly), or the walk ran out of `WALK` (`spent`, when
     given, then gains a True: the pair runs close over a wide area, and will at its next pose too)."""
     mx, my = mesh_of(ux), mesh_of(uy)
     if mx is None or my is None:
         return None
-    stop = clear + 2 * SLACK
+    slack = mx.slack + my.slack
+    stop = clear + slack
     found = closest(mx, my, *_relative(tx, ty), stop=stop, enough=np.inf if whole else stop + ENOUGH, budget=WALK)
     if found is None and spent is not None:
         spent.append(True)
     if found is None or found[0] <= stop:
         return None
-    bound = found[0] - 2 * SLACK
+    bound = found[0] - slack
     px = ux.points if tx is None else [p.Transformed(tx) for p in ux.points]
     py = uy.points if ty is None else [p.Transformed(ty) for p in uy.points]
     if uy.holds(px, ty) or ux.holds(py, tx):

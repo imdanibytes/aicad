@@ -4,10 +4,12 @@ which rebuilds the same tree from the build cache and measures its share.
 
 - `Recipe`: how to build the tree again in another process (`project.build_file` sets `RECIPE` around its build;
   `_build` takes it, for its own run alone, when every part was cached).
-- `plan`: the shares, longest first onto the least loaded process (LPT), the parent first.
+- `units`: the tasks in the order they are taken, longest first, those that share a reading as one; `plan`: shares
+  fixed ahead, the part bodies' (`part_pool`).
 - `Pool`: the workers (`python -m aicad.kernel.check_pool`), their results read back from a file each.
+  Each process, the parent among them, takes the next unit no other has (`aicad.board.WorkBoard`).
 - `worker_main`: a worker's side: it builds with `WORK` set, so `kernel.measure.run_checks` declares every check as
-  the parent did and measures its tasks alone (`measure._work`), writing each result as it is made.
+  the parent did and measures the tasks it takes alone (`measure._work`), writing each result as it is made.
 
 A worker is spawned, never forked: OCCT's native state does not survive a fork on macOS (`supervise.fork_hazard`).
 It ends when its stdin closes, so a parent killed by a timeout takes its workers with it."""
@@ -21,6 +23,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aicad.board import WorkBoard
 # read as `check_pool.<NAME>` by the build and the workers (`aicad.run_context` says what each holds)
 from aicad.run_context import check_order as ORDER  # noqa: F401
 from aicad.run_context import check_parallel as PARALLEL  # noqa: F401
@@ -142,26 +145,27 @@ def piece_label(label: str, k: int) -> str:
     return f"{label} #{k}"
 
 
-def plan(costs: list[float], processes: int, startup: float | None = None,
-         together: list | None = None) -> list[list[int]]:
+def units(costs: list[float], together: list) -> list[list[int]]:
+    """The tasks (indices into `costs`) in the order a run's processes take them: longest first, ties in their order.
+    `together` (one per task, a key or None): the tasks of one key are one unit, their costs summed, one after
+    another in their order (#62: the fluid kit's checks that read one chambers model, made once there)."""
+    found: dict = {}
+    for i, key in enumerate(together):
+        found.setdefault(("task", i) if key is None else ("key", key), []).append(i)
+    return sorted(found.values(), key=lambda unit: (-sum(costs[i] for i in unit), unit[0]))
+
+
+def plan(costs: list[float], processes: int, startup: float | None = None) -> list[list[int]]:
     """The tasks (indices into `costs`) of each process, the parent's first: longest first onto the least loaded,
     each worker loaded with `startup` before its first task (the parent with none); within a share, longest first.
-    Ties go to the lower process. `startup` defaults to `STARTUP`. `together` (one per task, a key or None): the
-    tasks of one key go to one process as one, their costs summed, one after another in their order (#62: the fluid
-    kit's checks that read one chambers model, made once there)."""
+    Ties go to the lower process. `startup` defaults to `STARTUP`."""
     startup = STARTUP if startup is None else startup
-    units: dict = {}
-    for i in range(len(costs)):
-        key = None if together is None else together[i]
-        units.setdefault(("task", i) if key is None else ("key", key), []).append(i)
-    members = list(units.values())
-    cost = [sum(costs[i] for i in m) for m in members]
     loads = [0.0] + [startup] * (processes - 1)
     shares: list[list[int]] = [[] for _ in range(processes)]
-    for u in sorted(range(len(members)), key=lambda u: (-cost[u], members[u][0])):
+    for (i,) in units(costs, [None] * len(costs)):
         p = min(range(processes), key=lambda p: (loads[p], p))
-        shares[p].extend(members[u])
-        loads[p] += cost[u]
+        shares[p].append(i)
+        loads[p] += costs[i]
     return shares
 
 
@@ -174,14 +178,23 @@ def read_times(root, name: str = TIMES) -> dict:
         return {}
 
 
+def time_key(label: str) -> str:
+    """A check's key in the times: its label with its part's own name for the path (`fan.head.fan_unit: turns(rotor)`
+    is `fan_unit: turns(rotor)`), so a sub-assembly built alone plans by what its whole machine measured, and back."""
+    path, sep, name = label.partition(": ")
+    return f"{path.rsplit('.', 1)[-1]}{sep}{name}"
+
+
 def write_times(root, measured: dict, declared: set | None, name: str = TIMES) -> None:
-    """`measured` (label -> seconds) laid over the project's record `.aicad/<name>`, less the checks (and their
-    pieces) no longer `declared` (labels; None: every label kept), written atomically; a failed write is ignored."""
+    """`measured` (key -> seconds) laid over the project's record `.aicad/<name>`, less the checks (and their pieces)
+    no longer `declared` (keys; None: every one kept) by a part that declares any, another target's kept; written
+    atomically; a failed write is ignored."""
     if not measured:
         return
     path = Path(root) / ".aicad" / name
-    times = {k: v for k, v in read_times(root, name).items()
-             if declared is None or k.rsplit(" #", 1)[0] in declared or k in declared}
+    parts = {k.partition(": ")[0] for k in declared or ()}
+    times = {k: v for k, v in read_times(root, name).items() if declared is None
+             or k.partition(": ")[0] not in parts or k.rsplit(" #", 1)[0] in declared or k in declared}
     times.update({k: round(v, 3) for k, v in measured.items()})
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -194,22 +207,21 @@ def write_times(root, measured: dict, declared: set | None, name: str = TIMES) -
 
 
 class Pool:
-    """The workers of one run: each spawned with the recipe and its tasks, writing its `Done`s to a file of its own
-    (never a pipe the parent would have to drain while it measures its own share)."""
+    """The workers of one run: each spawned with the recipe, the run's tasks and its `board`, writing its `Done`s to
+    a file of its own (never a pipe the parent would have to drain while it measures too)."""
 
-    def __init__(self, recipe: Recipe, shares: list[list[CheckTask]]):
-        self.workers: list[tuple[subprocess.Popen, Path, list[CheckTask]]] = []
-        self.failed: list[CheckTask] = []  # the tasks of workers that never started: the parent's
+    def __init__(self, recipe: Recipe, tasks: list[CheckTask], order: list[list[int]], workers: int):
+        self.workers: list[tuple[subprocess.Popen, Path]] = []
+        self.tasks = tasks
         try:
             self._dir = tempfile.mkdtemp(prefix="aicad-checks-")
-        except OSError:  # no temporary directory (full, unwritable): every share the parent's
-            self._dir = None
-            self.failed = [t for share in shares for t in share]
-            return
+        except OSError:  # no temporary directory (full, unwritable): no board to take from, all left to the parent
+            self._dir, workers = None, 0
+        self.board = WorkBoard(self._dir, order if self._dir is not None else [], [t.label for t in tasks])
         env = dict(os.environ)  # BLAS as this process runs it: a reading's rounding is a serial run's
         env[ENV] = "1"  # a worker never spreads again
         env[PARENT_ENV] = str(os.getpid())
-        for k, tasks in enumerate(shares):
+        for k in range(workers):
             out = Path(self._dir) / f"worker-{k}.pickle"
             log = os.environ.get(LOG_ENV)
             proc = None
@@ -217,37 +229,30 @@ class Pool:
                 with open(f"{log}.{k}", "wb") if log else open(os.devnull, "wb") as err:
                     proc = subprocess.Popen([sys.executable, "-m", "aicad.kernel.check_pool"], stdin=subprocess.PIPE,
                                             stdout=subprocess.DEVNULL, stderr=err, env=env, cwd=recipe.cwd)
-                pickle.dump((recipe, tasks, str(out)), proc.stdin)
+                pickle.dump((recipe, tasks, self.board, str(out)), proc.stdin)
                 proc.stdin.flush()  # kept open: the worker ends when it closes
-            except Exception:  # builtin-ok: no worker (no process, a recipe that does not pickle): the parent's share
+            except Exception:  # builtin-ok: no worker (no process, a recipe that does not pickle): the others' work
                 if proc is not None:
                     _end(proc)
-                self.failed += tasks
                 continue
-            self.workers.append((proc, out, tasks))
+            self.workers.append((proc, out))
 
     def collect(self) -> tuple[dict[CheckTask, Done], list[CheckTask]]:
-        """`(done, left)`: each worker waited for, its file read; the tasks no worker finished."""
+        """`(done, left)`: each worker waited for, its file read; the tasks neither it nor the parent finished."""
         done: dict[CheckTask, Done] = {}
-        left: list[CheckTask] = list(self.failed)
-        for proc, out, tasks in self.workers:
-            proc.wait()  # it ends itself once its share is written; its stdin stays open till then
+        for proc, out in self.workers:
+            proc.wait()  # it ends itself once no unit is left; its stdin stays open till then
             try:
                 proc.stdin.close()
             except OSError:
                 pass
-            got = _read(out)
-            ok = proc.returncode == 0
-            for k, task in enumerate(tasks):
-                if ok and k in got:
-                    done[task] = got[k]
-                else:
-                    left.append(task)
+            if proc.returncode == 0:
+                done.update({self.tasks[k]: d for k, d in _read(out).items()})
         _remove(self._dir)
-        return done, left
+        return done, [t for k, t in enumerate(self.tasks) if t not in done and k not in self.board.taken]
 
     def kill(self) -> None:
-        for proc, _, _ in self.workers:
+        for proc, _ in self.workers:
             _end(proc)
         _remove(self._dir)
 
@@ -333,7 +338,7 @@ def _orphaned() -> None:
 
 def worker_main() -> None:
     _die_with_parent()
-    recipe, tasks, out = pickle.load(sys.stdin.buffer)
+    recipe, tasks, board, out = pickle.load(sys.stdin.buffer)
     threading.Thread(target=_orphaned, daemon=True).start()
     from aicad.cache import BuildCache
     from aicad.project import build_file
@@ -341,7 +346,7 @@ def worker_main() -> None:
 
     quiet_fatal_signals()
     writer = Writer(out)
-    token = ORDER.set((tasks, writer, recipe.call_source))
+    token = ORDER.set(((tasks, board), writer, recipe.call_source))
     try:
         cache = BuildCache(recipe.cache_dir, max_size=recipe.max_size)
         result = build_file(recipe.target, overrides=recipe.overrides, profile=recipe.profile, root=recipe.root,

@@ -46,6 +46,10 @@ class Declaration:
     analysis: ClassVar[bool] = False
     # whether the check cache keys it (an analysis that reads records of any part below: never kept)
     keyed: ClassVar[bool] = True
+    # whether its result depends on where the checking part stands: gravity, the desk, words in the world's axes. A type
+    # that reads only its own assembly says False, and the check cache replays it wherever a pose of the machine above
+    # puts that assembly (#262)
+    reads_world: ClassVar[bool] = True
     # s: its cost before it has been measured once (`check_pool.estimate`: the parallel plan, `--fail-fast`'s
     # cheapest first); None: its type's default there
     typical_seconds: ClassVar[float | None] = None

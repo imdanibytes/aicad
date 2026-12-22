@@ -313,8 +313,8 @@ def _moved_apart(decl: RigidSweep, ux: _Unit, uy: _Unit, pose, older):
     between leaves neither inside the other (`_swept_gap`'s argument). Made on first use: a pair the walk's own
     bound proves never asks."""
     clear = decl.clear.value
-    made: list = []
-    proved: dict = {}  # an interval's answer by the relative poses at its ends and three between: a crank's second
+    made: list = []  # the pair's `Kept` (True: it moves as one; None: no saying), then the last finer one asked for
+    proved: dict = {}  # a `Kept`'s answers, an interval's by the relative poses at its ends and three between: a crank's second
     # turn is its first
 
     def seen(found, t: float) -> bytes:
@@ -334,8 +334,27 @@ def _moved_apart(decl: RigidSweep, ux: _Unit, uy: _Unit, pose, older):
             elif mx is None or my is None:
                 made.append(None)
             else:
-                made.append(Kept(mx, my, relative, clear + 2 * triangles.SLACK))
-        return made[0]
+                made.append(Kept(mx, my, relative, clear))
+        return made[-1]
+
+    def closer(gap: float):
+        """The pair's `Kept` on meshes that can tell `gap` (mm past `clear`) from none, where its last cannot: a
+        journal a few hundredths from its bearing, by the faces its first leaves open alone. None when it can, or
+        no mesh is fine enough."""
+        first, last = made[0], made[-1]
+        if last is None or max(last.tx.slack, last.ty.slack) <= gap / 4:
+            return None
+        fx = triangles.finer(ux, first.open_x, first.tx, gap / 4)
+        fy = triangles.finer(uy, first.open_y, first.ty, gap / 4)
+        made[1:] = [None if fx is None or fy is None else Kept(fx, fy, first.relative, clear)]
+        proved.clear()
+        return made[-1]
+
+    def apart(found, t0: float, t1: float) -> bool:
+        key = tuple(seen(found, t0 + (t1 - t0) * k / 4) for k in range(5))
+        if key not in proved:
+            proved[key] = apart_over(found, t0, t1)
+        return proved[key]
 
     def swept(t0: float, t1: float, d0: float, d1: float):
         least = None if older is None else older(t0, t1, d0, d1)
@@ -345,14 +364,12 @@ def _moved_apart(decl: RigidSweep, ux: _Unit, uy: _Unit, pose, older):
         try:
             if found is True:
                 return math.inf
-            if found is not None:
-                key = tuple(seen(found, t0 + (t1 - t0) * k / 4) for k in range(5))
-                if key not in proved:
-                    proved[key] = apart_over(found, t0, t1)
-                if proved[key]:
+            while found is not None:
+                if apart(found, t0, t1):
                     return math.inf
+                found = closer(min(d0, d1) - clear)
         except _Resolved:
-            made[0] = None
+            made[:] = [None]
         return least
 
     return swept

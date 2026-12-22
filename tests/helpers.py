@@ -81,3 +81,12 @@ class FindingsOnly(BuildCache):
     replays is what each part keeps (its body's notes, the CNC findings' own store), as where another part changed."""
 
     verdict_key = None
+
+
+def leave_checks_to_workers(monkeypatch):
+    """The parent of a run's check workers takes every other unit alone, so they measure some: a small model's checks
+    are done before a worker has started."""
+    from aicad.board import WorkBoard
+
+    take = WorkBoard._take
+    monkeypatch.setattr(WorkBoard, "_take", lambda self, u: u % 2 == 0 and take(self, u))

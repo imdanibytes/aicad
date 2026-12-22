@@ -47,6 +47,7 @@ import threading
 import time
 from pathlib import Path
 
+from aicad import board
 from aicad.diagnostics import ERROR, SCHEMA, Diagnostic, format_result
 from aicad.errors import AicadError
 from aicad.profile import find_root
@@ -487,7 +488,8 @@ def _where(progress: dict | None, target: str) -> str:
 def _activity(progress: dict | None, target: str) -> tuple[str, str]:
     """`(stage, what the worker was doing)` from its last progress line:
     `("evaluate", "evaluating box.round")`, `("checks", "running checks() of
-    box")`, `("cards", "running the card rules of box")` (its `follows()`
+    box")` as they are declared, then `"measuring box: min_wall"`, or with checks in parallel each one running now and
+    for how long (`aicad.board`); `("cards", "running the card rules of box")` (its `follows()`
     rules, M2e); `("load", "loading <target>")` before any progress. Progress
     without a stage (older workers) reads as evaluating."""
     if not progress:
@@ -499,7 +501,8 @@ def _activity(progress: dict | None, target: str) -> tuple[str, str]:
     if stage == "lint":
         return stage, f"linting {part}"
     if stage == "checks":
-        return stage, f"running checks() of {part}"
+        now = board.words(progress["board"]) if progress.get("board") else progress.get("check")
+        return stage, f"measuring {now}" if now else f"running checks() of {part}"
     if stage == "cards":
         return stage, f"running the card rules of {part}"
     if stage == "act":

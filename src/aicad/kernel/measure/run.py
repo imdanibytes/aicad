@@ -281,10 +281,11 @@ def _measure_piece(node: Built, decl: Declaration, profile: Profile, on_error: O
     return result, reads, clean, time.perf_counter() - started
 
 
-def _work(declared: list, profile: Profile, on_error: OnError, store, tasks: list, writer) -> None:
-    """A check worker's share (`check_pool`): each task's declaration found as the parent found it (the same label
+def _work(declared: list, profile: Profile, on_error: OnError, store, shared: tuple, writer) -> None:
+    """A check worker's part of the run (`check_pool`; `shared`: its tasks and the board it takes them from): each
+    task's declaration found as the parent found it (the same label
     at the same place and, keyed, the same check-cache key: the same tree, declaration and siblings; else the worker
-    ends and the parent measures its share), measured (a piece of it, for a task that names one), and written as a
+    ends and the parent measures what it took), measured (a piece of it, for a task that names one), and written as a
     `check_pool.Done`; then the worker ends (nothing after the checks is its to do)."""
     import os
     import pickle
@@ -293,7 +294,9 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, tasks: lis
     from aicad.kernel.check_pool import Done
 
     mates: dict = {}
-    for k, task in enumerate(tasks):
+    tasks, board = shared
+    for k in board.tasks():
+        task = tasks[k]
         node, (found, _), _ = declared[task.node] if task.node < len(declared) else (None, ([], None), [])
         if node is None or task.index >= len(found) or _label(node, found[task.index]) != task.label:
             writer.close()
@@ -320,9 +323,9 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, tasks: lis
 def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe,
             fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
     """`run_checks` over this process and check workers (`check_pool`, spec §2): every check kept as `_run_part_checks`
-    keeps it, replayed where `store` holds it, and the rest planned longest first over the processes, a long `Swept`
-    as one task per sweep (`check_pool.SplitCheck`, spec §7); this process measures its share while the workers measure
-    theirs, then takes their results (stored as `store.measure` stores them), measures what no worker finished, and
+    keeps it, replayed where `store` holds it, and the rest taken longest first by whichever process is free, a long
+    `Swept` as one task per sweep (`check_pool.SplitCheck`, spec §7); this process measures beside the workers, then
+    takes their results (stored as `store.measure` stores them), measures what no worker finished, and
     measures each split check whole over its pieces. The results in `_run_part_checks`' order. Serial (each node's
     checks measured in turn) when the checks left are estimated under `check_pool.minimum()`, or with no `recipe` (no
     workers: `fail_fast` in a serial run). `fail_fast`: see `run_checks`."""
@@ -368,7 +371,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         return declared[n][1][0][i]
 
     times = check_pool.read_times(recipe.root_dir) if recipe is not None else {}
-    costs = [check_pool.estimate(label, type(decl_of(n, i)).__name__, times, type(decl_of(n, i)).typical_seconds)
+    costs = [check_pool.estimate(check_pool.time_key(label), type(decl_of(n, i)).__name__, times, type(decl_of(n, i)).typical_seconds)
              for n, i, label in todo]
     measured: dict[tuple[int, int], CheckResult] = {}
     seconds: dict[str, float] = {}
@@ -380,10 +383,10 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     def narrow(n: int) -> list:
         return [d for d in declared[n][1][0] if isinstance(d, MinWall) and d.on is not None]
 
-    def whole(n: int, i: int, label: str) -> None:
+    def whole(n: int, i: int, label: str, board: str | None = None) -> None:
         node, (found, _), _ = declared[n]
         decl = found[i]
-        _stage("checks", node.part)
+        _stage("checks", node.part, label, board)
         if store is None:
             result, reads, _ = _watched(node, lambda: _run_declared(node, decl, profile, on_error, narrow(n),
                                                                     mates(n), found))
@@ -398,7 +401,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
             finally:
                 _CHECKING.reset(token)
         measured[n, i] = result
-        seconds[label] = result.seconds or 0.0
+        seconds[check_pool.time_key(label)] = result.seconds or 0.0
 
     serial = recipe is None or check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum()
     if fail_fast:  # cheapest first, one by one here, to the first failure (a replayed one stops them at once)
@@ -442,7 +445,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         if count > 1 and cost >= check_pool.SPLIT_MIN:
             for k in range(count):
                 tasks.append(check_pool.CheckTask(n, i, label, k, keys.get((n, i))))
-                task_costs.append(check_pool.estimate(check_pool.piece_label(label, k), "", times, cost / count))
+                task_costs.append(check_pool.estimate(check_pool.piece_label(check_pool.time_key(label), k), "", times, cost / count))
                 together.append(None)
         else:
             tasks.append(check_pool.CheckTask(n, i, label, None, keys.get((n, i))))
@@ -451,20 +454,19 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     processes = min(check_pool.wanted(), len({k if k is not None else ("task", t) for t, k in enumerate(together)}))
     pieces: dict[tuple[int, int], dict] = {}  # (node, index) -> {piece: (result, reads, clean, seconds)}
 
-    def own(task) -> None:
+    def own(task, board: str | None = None) -> None:
         if task.part is None:
-            whole(task.node, task.index, task.label)
+            whole(task.node, task.index, task.label, board)
             return
         node, (found, _), _ = declared[task.node]
-        _stage("checks", node.part)
+        _stage("checks", node.part, task.label, board)
         pieces.setdefault((task.node, task.index), {})[task.part] = _measure_piece(
             node, found[task.index], profile, on_error, found, mates(task.node), task.part)
 
-    shares = check_pool.plan(task_costs, processes, together=together)
-    pool = check_pool.Pool(recipe, [[tasks[k] for k in share] for share in shares[1:] if share])
+    pool = check_pool.Pool(recipe, tasks, check_pool.units(task_costs, together), processes - 1)
     try:
-        for k in shares[0]:
-            own(tasks[k])
+        for k in pool.board.tasks():
+            own(tasks[k], pool.board.path)
         done, left = pool.collect()
     except BaseException:
         pool.kill()
@@ -491,14 +493,14 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         if store is not None:
             store.record(keys.get((task.node, task.index)), task.label, result, d.reads, d.clean)
         measured[task.node, task.index] = result
-        seconds[task.label] = d.seconds
-    for task in left:  # a worker that failed: its share measured here
+        seconds[check_pool.time_key(task.label)] = d.seconds
+    for task in left:  # a worker that failed: what it took measured here
         own(task)
     for (n, i), got in pieces.items():  # each split check whole, over its pieces
         node, (found, _), _ = declared[n]
         decl, label = found[i], _label(node, found[i])
         split = check_pool.SplitCheck(_label(node, decl, own=True), None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
-        _stage("checks", node.part)
+        _stage("checks", node.part, label)
         started = time.perf_counter()
         result, reads, clean = _watched(node, lambda: _measure_split(node, decl, profile, on_error, found, mates(n),
                                                                      split))
@@ -511,9 +513,9 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         if store is not None:
             store.record(keys.get((n, i)), label, result, reads, clean)
         measured[n, i] = result
-        seconds[label] = spent
-        seconds.update({check_pool.piece_label(label, k): s for k, (_, _, _, s) in got.items()})
-    check_pool.write_times(recipe.root_dir, seconds, {_label(declared[n][0], declared[n][1][0][i])
+        seconds[check_pool.time_key(label)] = spent
+        seconds.update({check_pool.piece_label(check_pool.time_key(label), k): s for k, (_, _, _, s) in got.items()})
+    check_pool.write_times(recipe.root_dir, seconds, {check_pool.time_key(_label(declared[n][0], declared[n][1][0][i]))
                                                       for n, row in enumerate(slots) for i, _ in row})
     return _assembled(declared, slots, errors, measured)
 
@@ -741,11 +743,12 @@ def _run_cached(node: Built, decl: Declaration, profile: Profile, on_error: OnEr
                 mates: dict, declared: list, store) -> CheckResult:
     """`decl`'s result: replayed from `store` (the check cache) when it holds its key, else measured
     (`_run_declared`) and stored."""
-    if store is None:
-        return _run_declared(node, decl, profile, on_error, narrow, mates, declared)
     from aicad.check_cache import label_of
 
     label = label_of(node, decl)
+    if store is None:
+        _stage("checks", node.part, label)
+        return _run_declared(node, decl, profile, on_error, narrow, mates, declared)
     with span("check.key"):
         key = store.key(node, decl, declared)
     if key is not None:
@@ -753,6 +756,7 @@ def _run_cached(node: Built, decl: Declaration, profile: Profile, on_error: OnEr
             hit = store.load(key, label)
         if hit is not None:
             return hit
+    _stage("checks", node.part, label)
     return store.measure(key, label, lambda: _run_declared(node, decl, profile, on_error, narrow, mates, declared))
 
 

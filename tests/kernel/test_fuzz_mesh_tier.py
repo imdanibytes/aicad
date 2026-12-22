@@ -73,8 +73,8 @@ def moves(draw):
 
 def _exact(ux, uy, tx, ty) -> float:
     """OCCT's distance between the two units' faces, each moved."""
-    a = compound([f for f, _ in ux.faces]).Moved(TopLoc_Location(tx))
-    b = compound([f for f, _ in uy.faces]).Moved(TopLoc_Location(ty))
+    a = compound(ux.whole).Moved(TopLoc_Location(tx))
+    b = compound(uy.whole).Moved(TopLoc_Location(ty))
     dist = BRepExtrema_DistShapeShape(a, b)
     assert dist.IsDone()
     return dist.Value()
@@ -133,7 +133,7 @@ def test_a_pair_proved_apart_over_an_interval_is_apart_at_every_pose_in_it(a, b,
     ux, uy = Unit(a), Unit(b)
     relative = Relative(pose, TS)
     assert relative.kind == {"turn": "turn", "slide": "slide", "both": "free"}[kind]
-    envelope = Kept(triangles.mesh_of(ux), triangles.mesh_of(uy), relative, 2 * triangles.SLACK)
+    envelope = Kept(triangles.mesh_of(ux), triangles.mesh_of(uy), relative, 0.0)
     t1 = min(1.0, t0 + width)
     spans = [(t0, t1), (0.0, 1.0)] if envelope.clear else [(t0, t1)]
     for lo, hi in spans:

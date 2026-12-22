@@ -111,8 +111,9 @@ class DimMark:
 class OrdinateMark:
     """An ordinate on the view's `edge` (`bottom`: a value along the view's x; `left`: along its y) at `at` along it
     (model mm, the view's 2D coordinates), its line from `start` (the hole nearest the edge, `clear` mm of the model
-    left round it; None: from the edge) and its `text`; the table ids of the `holes` it locates, `others` when it
-    locates something else as well (a pocket's corner), the shop `axis` it measures and its record's `ref`."""
+    left round it; None: from the edge) and its `text`; the table ids of the `holes` and the `cuts` (`CutOutMark`) it
+    locates, `others` when it must stay with those in a table (a step's face, the origin's 0), the shop `axis` it
+    measures and its record's `ref`."""
 
     edge: str
     at: float
@@ -123,6 +124,7 @@ class OrdinateMark:
     others: bool = False
     axis: str = ""
     ref: tuple = ()
+    cuts: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -130,7 +132,7 @@ class CalloutMark:
     """A callout's leader from the circle of radius `r` about `at` (model mm; `r` 0: from the point) and its
     `text`; a hole callout's table ids (`holes`) and `face`, which a hole table (`drawing.place`) prints it by, its
     record's `ref`, and `far` when its view sees those holes from the far side (the table then has a `Face`
-    column)."""
+    column); the `cuts` (`CutOutMark`) whose size it gives, which their table gives instead."""
 
     at: tuple
     text: str
@@ -139,6 +141,30 @@ class CalloutMark:
     face: str = ""
     ref: tuple = ()
     far: bool = False
+    cuts: tuple = ()
+
+
+@dataclass(frozen=True)
+class CutOutMark:
+    """A cut-out or pocket as its view's table gives it (`drawing.place`, a dense view; else nothing is drawn): its
+    table id `text` at `at` (model mm, the view's 2D coordinates), its reference `point` (`(axis, value)` along the
+    view's two shop axes, as printed), its `size` from that point and its record's `ref`."""
+
+    at: tuple
+    text: str
+    point: tuple
+    size: str
+    ref: tuple = ()
+
+
+@dataclass(frozen=True)
+class TableMark:
+    """Rows a view's table always gives (a sweep's path, point by point): their `header`, the `rows` of cells and their
+    record's `ref`."""
+
+    header: tuple
+    rows: tuple
+    ref: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -314,7 +340,7 @@ def _angle(mark, at, s, extra: float = 0.0) -> list:
     return out
 
 
-MARKS = (DimMark, OrdinateMark, CalloutMark, LabelMark)
+MARKS = (DimMark, OrdinateMark, CalloutMark, LabelMark, CutOutMark, TableMark)
 
 
 def dim_prims(mark, box, origin, s) -> list:
@@ -329,6 +355,8 @@ def dim_prims(mark, box, origin, s) -> list:
         return _diameter(DimMark("diameter", mark.text, mark.at, r=mark.r), at, s)
     if isinstance(mark, LabelMark):
         return _label(mark, at, s)
+    if isinstance(mark, (CutOutMark, TableMark)):  # only a table's
+        return []
     if mark.kind == "linear":
         return _linear(mark, box, at)
     if mark.kind == "diameter":

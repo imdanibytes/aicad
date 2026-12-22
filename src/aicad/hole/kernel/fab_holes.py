@@ -135,7 +135,7 @@ def _along(g, h) -> tuple[float, float]:
 # --- one part's rows --------------------------------------------------------------------------------------------
 
 
-def _letters(i: int) -> str:
+def letters(i: int) -> str:
     """A, B, ... Z, AA, AB, ... for feature number `i` from 0."""
     out = ""
     i += 1
@@ -339,7 +339,7 @@ def _numbered(rows_by_feature) -> list:
     """Letters per feature in order, numbers by (face, x, y) within it."""
     out = []
     for i, rows in enumerate(rows_by_feature):
-        letter = _letters(i)
+        letter = letters(i)
         ordered = sorted(rows, key=lambda r: (FACE_ORDER.index(r.face), round(r.x, 3), round(r.y, 3), round(r.z, 3)))
         out += [HoleRow(f"{letter}{k + 1}", *_rest(r)) for k, r in enumerate(ordered)]
     return out

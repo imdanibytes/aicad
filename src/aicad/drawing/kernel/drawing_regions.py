@@ -15,8 +15,9 @@ its box the part's body does not fill, so a round or stadium tool is never read 
 - **a prism** along a shop axis `j` (every face a plane or a cylinder along `j`, or a plane square to `j` at its
   ends): a birdsmouth, a plumb or angled trim, a round peg hole. A straight-sided one is given by its corners
   (`verts`, the distinct points of its section square to `j`), a round one (one cylinder) by its centre and
-  diameter (`round`), a slot (two round ends of one radius) by its ends' centres and width (`slot`); its depth
-  along `j` where it stops short of the blank's far face;
+  diameter (`round`), a slot (two round ends of one radius) by its ends' centres and width (`slot`), a rectangle with
+  its corners rounded as a box with their radii (`corners`); its depth along `j` where it stops short of the
+  blank's far face (`outline`, which reads a measured pocket's walls too: `wall_outline`);
 - **anything else**: its box (`lo`, `hi`) only, seen along its thinnest axis, with a note that its shape is not
   dimensioned (and its diameter, `bore`, when its one curved face is a cylinder: a vent drilled at a slant).
 
@@ -154,6 +155,64 @@ def _distinct(points, j: int) -> list:
     return out
 
 
+def outline(faces, vertices, k: int, lo, hi) -> dict | None:
+    """What the walls of a cut along shop axis `k` make in plan, from their `faces` (`_faces`) and `vertices`, `lo` and
+    `hi` their box: `{"shape": "round", "round"}`, `{"shape": "slot", "slot"}`, `{"shape": "box"}` (with `corners`, each
+    rounded corner's `(point on it, radius)`, where it has them) or `{"shape": "prism", "verts"}`; `{"shape": "other"}`
+    for rounds of any other kind, and None when a wall leans or is neither flat nor round, so no plan of it says it
+    all."""
+    plan = [j for j in range(3) if j != k]
+    flats, rounds = [], {}
+    for kind, data in faces:
+        if kind == "plane" and _along(data[0], k):
+            continue
+        if kind == "plane" and _square(data[0], k):
+            flats.append(data)
+        elif kind == "cylinder" and _along(data[0], k):
+            c = np.array(data[1], float)
+            c[k] = lo[k]
+            rounds[tuple(round(float(x), 6) + 0.0 for x in (*c, data[2]))] = (c, float(data[2]))
+        else:
+            return None
+    found = [rounds[key] for key in sorted(rounds)]
+    if len(found) == 1 and not flats:
+        return {"shape": "round", "round": (found[0][0], 2 * found[0][1])}
+    if len(found) == 2 and abs(found[0][1] - found[1][1]) <= TOL:
+        (c0, r), (c1, _) = found
+        run = c1 - c0
+        if all(abs(float(np.dot(n, run))) <= TOL and abs(abs(float(np.dot(n, p - c0))) - r) <= TOL for n, p in flats):
+            return {"shape": "slot", "slot": (c0, c1, 2 * r)}
+    sides = all(any(_along(n, j) and min(abs(p[j] - lo[j]), abs(p[j] - hi[j])) <= TOL for j in plan) for n, p in flats)
+    if not found:
+        return {"shape": "box"} if sides else {"shape": "prism", "verts": _distinct(vertices, k)}
+    corners = []
+    for c, r in found:
+        out = np.zeros(3)
+        for j in plan:
+            out[j] = -1.0 if abs(c[j] - lo[j] - r) <= TOL else 1.0 if abs(hi[j] - c[j] - r) <= TOL else 0.0
+        if np.count_nonzero(out) == 2:
+            corners.append((c + r * out / np.sqrt(2.0), r))
+    if sides and len(corners) == len(found):
+        return {"shape": "box", "corners": corners}
+    return {"shape": "other"}
+
+
+def wall_outline(node, frame, feature, index, k: int, lo, hi) -> dict:
+    """`outline` of the walls instance `index` of the cut `feature` left on `node`'s body, in the shop frame, with the
+    `lo` and `hi` of its plan: the given box (its floor's) out to its walls, which stand clear of a floor whose edges
+    are filleted. Leaning or curved walls, and a cut that left none, are `"shape": "other"`."""
+    faces, vertices = [], []
+    for key, tags in node.local_body.table.faces.items():
+        if any(t.feature is feature and t.index == index and t.role not in ("start", "end") for t in tags):
+            face = to_shop_shape(getattr(key, "face", key), node, frame, placed=False)
+            faces += _faces(face)
+            vertices += _vertices(face)
+    lo, hi = np.array(lo, float), np.array(hi, float)
+    for j in (j for j in range(3) if j != k and vertices):
+        lo[j], hi[j] = min(lo[j], *(p[j] for p in vertices)), max(hi[j], *(p[j] for p in vertices))
+    return {"lo": lo, "hi": hi, **((outline(faces, vertices, k, lo, hi) if faces else None) or {"shape": "other"})}
+
+
 def read_region(solid, size) -> dict:
     """What one region (a solid in the shop frame) is: the module docstring's `{"shape": "box" | "prism" | "round" |
     "other", "k", "normal", "depth", "floor_pt", "lo", "hi", "verts", "round"}`."""
@@ -205,17 +264,8 @@ def read_region(solid, size) -> dict:
         rec.update(k=k, normal=u, depth=d, floor_pt=floor)
         return rec
     for j in range(3):  # a prism along j: its sides along j, its ends square to it
-        ok = True
-        cylinders = []
-        for kind, data in faces:
-            if kind == "plane" and (_square(data[0], j) or _along(data[0], j)):
-                continue
-            if kind == "cylinder" and _along(data[0], j):
-                cylinders.append(data)
-                continue
-            ok = False
-            break
-        if not ok:
+        plan = outline(faces, _vertices(solid), j, lo, hi)
+        if plan is None:
             continue
         rec["k"] = j
         got = depth_along(j)
@@ -227,26 +277,9 @@ def read_region(solid, size) -> dict:
             rec["normal"] = np.eye(3)[j]
         else:
             rec["normal"], rec["depth"], rec["floor_pt"] = closed_along(j)
-        if len(cylinders) == 1 and all(kind != "plane" or _along(d[0], j) for kind, d in faces):
-            axis, p, r = cylinders[0]
-            centre = np.array(p, float)
-            centre[j] = lo[j]
-            rec.update(shape="round", round=(centre, 2 * float(r)))
-            return rec
-        radii = {round(float(c[2]), 6) for c in cylinders}
-        if len(cylinders) == 2 and len(radii) == 1:  # a slot: two ends of one radius, its sides tangent planes
-            ends = []
-            for axis, p, r in cylinders:
-                c = np.array(p, float)
-                c[j] = lo[j]
-                ends.append(c)
-            ends.sort(key=lambda q: tuple(np.round(q, 6)))
-            rec.update(shape="slot", slot=(ends[0], ends[1], 2 * float(cylinders[0][2])))
-            return rec
-        if cylinders:  # rounds along j with flats (a routed tenon's rounded edges): a box, its round edges noted
-            rec["rounded"] = (j, min(float(c[2]) for c in cylinders))
-            return _other(rec, faces)
-        rec.update(shape="prism", verts=_distinct([v for v in _vertices(solid)], j))
+        if plan["shape"] == "other":  # rounds along j with flats that are no corners of a box: their radius noted
+            rec["rounded"] = (j, min(float(d[2]) for kind, d in faces if kind == "cylinder"))
+        rec.update(plan)
         return rec
     return _other(rec, faces)
 
@@ -254,15 +287,12 @@ def read_region(solid, size) -> dict:
 def _other(rec: dict, faces) -> dict:
     """A region of no shape read here (an oblique drill, a socket's bore): given by its box, seen along its thinnest
     axis; its smallest cylinder's diameter as `bore` when under half the next (a vent drilled at a slant through a
-    tube's wall). A region whose rounds all lie along one shop axis among flats (a rounded edge) carries
-    `rounded`, (that axis, the least radius), and no `bore`."""
+    tube's wall)."""
     lo, hi = rec["lo"], rec["hi"]
     k = int(np.argmin(hi - lo))
     radii = sorted({round(float(d[2]), 6) for kind, d in faces if kind == "cylinder"})
     # a drill through a tube's wall: its cylinder, well under the tube's own (the blank's round faces)
     bore = 2 * radii[0] if radii and (len(radii) == 1 or radii[0] < radii[1] / 2) else None
-    if rec.get("rounded"):  # its rounds lie along a shop axis: no slant bore
-        bore = None
     rec.update(shape="other", k=k, normal=np.eye(3)[k], depth=None, floor_pt=None, bore=bore)
     return rec
 

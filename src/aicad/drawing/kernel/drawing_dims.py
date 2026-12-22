@@ -221,6 +221,10 @@ def _text_length(value: float, d: Dim) -> str:
     return tolerance.tol_text(value, d.tol) if d.tol is not None else tolerance.num(value, 3)
 
 
+NO_DISTANCE = {"planes": "they lie in one plane", "plane-axis": "the axis lies in the plane",
+               "axes": "the axes are 0 apart", "nearest": "they touch"}  # by `_distance`'s case
+
+
 def _distance(result, node, d: Dim, a: str, b: str, shop: _Shop, basis: dict) -> dict:
     expr = f"distance({a}, {b})"
     got = _measured(result, expr)
@@ -236,9 +240,6 @@ def _distance(result, node, d: Dim, a: str, b: str, shop: _Shop, basis: dict) ->
     if ka == kb == "plane" and _parallel(ua, ub):
         case, n = "planes", ua
         s = float(np.dot(q - p, n))
-        if abs(s) < 1e-9:
-            raise refused(f"Dim.distance({a}, {b}): they lie in one plane, so there is no distance to dimension",
-                          node.part.path)
         value, a_pt, b_pt = abs(s), p, q
         direction = n if s >= 0 else -n
     elif {ka, kb} == {"plane", "axis"} and _square(ua if ka == "axis" else ub, ub if ka == "axis" else ua):
@@ -260,23 +261,18 @@ def _distance(result, node, d: Dim, a: str, b: str, shop: _Shop, basis: dict) ->
                               f"frame, not square to along {named}, so they have no distance along it",
                               node.part.path)
             s = float(np.dot(perp, k))
-            if abs(s) < 1e-9:
-                raise refused(f"Dim.distance({a}, {b}, along={d.along!r}): the axes are 0 apart along {named}, so "
-                              f"they have no distance along it (they are apart across it: drop along= or give the "
-                              f"other axis)", node.part.path)
             value, direction = abs(s), (k if s >= 0 else -k)
             a_pt, b_pt = pa, pa + perp
         else:
             value = float(np.linalg.norm(perp))
-            if value < 1e-9:
-                raise refused(f"Dim.distance({a}, {b}): the two axes are one line, so there is no distance between "
-                              f"them", node.part.path)
-            direction, a_pt, b_pt = perp / value, pa, pa + perp
+            direction, a_pt, b_pt = _unit(perp), pa, pa + perp
     else:
-        if value < 1e-9:
-            raise refused(f"Dim.distance({a}, {b}): they touch (distance 0), so there is nothing to dimension",
-                          node.part.path)
         a_pt, b_pt, direction = p, q, _unit(q - p)
+    if value < 1e-9:
+        along = f", along={d.along!r}" if d.along is not None else ""
+        raise refused(f"Dim.distance({a}, {b}{along}): {NO_DISTANCE[case]}" +
+                      (f" along {named} (apart across it, if at all: drop along= or give the other axis)"
+                       if along else "") + ", so there is no distance to dimension", node.part.path)
     return {"expr": expr, "value": value, "kind": "distance", "case": case, "a_pt": a_pt, "b_pt": b_pt,
             "direction": direction, "text": _text_length(value, d)}
 

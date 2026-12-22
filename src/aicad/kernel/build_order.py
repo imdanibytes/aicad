@@ -59,6 +59,7 @@ from aicad.kernel.access import _cables, _name as _unit_name, _reach
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import graph
 from aicad.kernel.measure import _BandBroken, _result
+from aicad.kernel.measure.base import _in_frame_of
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.press import pressed
 from aicad.kernel.related import screwed
@@ -325,6 +326,7 @@ class _Ctx:
         self.node, self.profile, self.decl = node, profile, decl
         self.flat = view(node)
         self.g = graph(self.flat)
+        self.boxes = _Boxes(node, self.flat.children)
         self.positions = S._positions(decl)
         self.cables = _cables(node, decl) | S._belts(node)
         self.compound = False  # two-leg ways out tried (`states._two_legs`): only once no straight order is found
@@ -683,20 +685,9 @@ def _screwed(g, keys: dict, decl) -> dict:
     return out
 
 
-def _bottoms(node, g, keys: dict) -> dict:
-    """Each child's lowest point along `node`'s z (its units' boxes' corners, in mm)."""
-    place = node.placement
-    up = S._turn((0.0, 0.0, 1.0), place)
-    out: dict = {}
-    for k, us in keys.items():
-        for u in us:
-            if u not in g.boxes:
-                continue
-            a, b = g.boxes[u].CornerMin(), g.boxes[u].CornerMax()
-            low = min(x * up[0] + y * up[1] + z * up[2] for x in (a.X(), b.X()) for y in (a.Y(), b.Y())
-                      for z in (a.Z(), b.Z()))
-            out[k] = min(out.get(k, low), low)
-    return out
+def _bottoms(boxes: "_Boxes", keys: dict) -> dict:
+    """Each child's lowest point along the checking node's z (mm)."""
+    return {k: box[0][2] for k, us in keys.items() if (box := boxes(us)) is not None}
 
 
 GROUND = 1.0  # mm: a child whose bottom is this close to the lowest child's stands on the ground
@@ -924,7 +915,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     def standing():
         under.clear()
         ks = {k: keys[k] for k in atomic()}
-        for s, t in _holds_up(_stands_on(node, ctx.g, ks), _screwed(ctx.g, ks, ctx.decl), _bottoms(node, ctx.g, ks)):
+        for s, t in _holds_up(_stands_on(node, ctx.g, ks), _screwed(ctx.g, ks, ctx.decl), _bottoms(ctx.boxes, ks)):
             under.setdefault(t, []).append(s)
         for k in composite:  # a composite stands under what stands under one of its parts, but its own
             mine = set(_atoms(composite, k))
@@ -1196,7 +1187,7 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
     notes, hows, joins = _notes(node), _hows(node), _joins(node)
     steps, fitted = [], []
     done = []  # (part, its units) of the steps fitted so far
-    boxes = _Boxes(ctx)
+    boxes = ctx.boxes
     for k, r, comps in reversed(found.off):
         o = r.data
         words, joints, tools = _screws_text(node, k, o.screws if o is not None else ())
@@ -1225,14 +1216,14 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         ups = _supports(ctx, r.gone, done, u)
         if u is not None:  # then the guide it slides along, and the parts it stands in the way of
             ups += tuple(k2 for k2, units, *_ in done if units & rides and k2 not in ups)
-            ups += tuple(k2 for k2 in _in_the_way(boxes, r.gone, done, u) if k2 not in ups)
-        ext = None if u is None else _extent(boxes, r.gone, u)
-        by = () if u is None else _passes(boxes, r.gone, [d for d in done if not d[1] & rides], u, travel)
+            ups += tuple(k2 for k2 in _in_the_way(boxes, r.gone, done, off) if k2 not in ups)
+        ext = None if off is None else _extent(boxes, r.gone, off)
+        by = () if off is None else _passes(boxes, r.gone, [d for d in done if not d[1] & rides], off, travel)
         steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(said), tuple(comps), way, words,
                           at, off, travel, ups, ext, by, how))
         fitted += [k, *comps]
-        done.append((k, r.gone, u, o.travel if u is not None else 0.0))
-    steps = _held(ctx, boxes, steps, done)
+        done.append((k, r.gone, off, travel))
+    steps = _held(boxes, steps, done)
     if steps and weldment(node):  # the order to tack it: one unit from here up
         steps = [replace(st, how=st.how.replace("welded to", "tacked to")) for st in steps]
         steps[0] = replace(steps[0], notes=(*steps[0].notes, "a weldment: the order to tack its parts, each to those "
@@ -1244,12 +1235,11 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
 HELD = 1.0  # mm: a part resting on nothing fitted with its bottom this far over the lowest is held up while it waits
 
 
-def _held(ctx, boxes, steps, done) -> list:
+def _held(boxes, steps, done) -> list:
     """`steps` with a note on each that rests on nothing fitted (`supports` `()`, past the first) and is clear of the
     ground (its bottom over the lowest part's by `HELD`): the later step that joins it holds it up (a ridge board on
     its gable posts' tops, propped until the rafters are nailed to it), or nothing does."""
-    up = S._turn((0.0, 0.0, 1.0), ctx.node.placement)
-    lows = [(_span(b, up)[0] if (b := boxes(units)) is not None else None) for _, units, *_ in done]
+    lows = [(b[0][2] if (b := boxes(units)) is not None else None) for _, units, *_ in done]
     known = [x for x in lows if x is not None]
     if not known:
         return steps
@@ -1279,7 +1269,7 @@ def _off_way(node, o) -> tuple:
 
 
 def _supports(ctx, gone, done, way) -> tuple:
-    """X1: the parts of the steps in `done` (`(part, units, way, travel)`, fitted before this one) that one of `gone`
+    """X1: the parts of the steps in `done` (`(part, units, its way, travel)`, fitted before this one) that one of `gone`
     (this step's units: its part's and its companions') rests on as it leaves along the world `way`, in `ctx.g`, in
     fitting order: a screw either way (a clamp grid's empty holes not counted), a touch (a rod in its bore), a slide,
     a `joint()`, or a contact whose normal points into the mover along `way` (the part is behind it) or up (it stands
@@ -1314,10 +1304,12 @@ def _rests(g, a, b, decl, way, up) -> bool:
 
 
 class _Boxes:
-    """X1: each unit's world bounding box, `(lo, hi)` corners as plain floats, read once (None: no solid)."""
+    """Each unit's bounding box in the checking node's own axes, `(lo, hi)` corners as plain floats, read once (None: no
+    solid): an assembly goes together the same way however the machine it is in is posed, and a tilted one's box in
+    the world's axes is larger than it is."""
 
-    def __init__(self, ctx):
-        self.kids, self._got = ctx.flat.children, {}
+    def __init__(self, node, kids: dict):
+        self.node, self.kids, self._got = node, kids, {}
 
     def __call__(self, units) -> tuple | None:
         lo, hi = None, None
@@ -1339,7 +1331,7 @@ class _Boxes:
         if u is None or not u.solids():
             return None
         box = Bnd_Box()
-        BRepBndLib.Add_s(u.shape, box, False)
+        BRepBndLib.Add_s(_in_frame_of(self.node, u.shape), box, False)
         if box.IsVoid():
             return None
         a, b = box.CornerMin(), box.CornerMax()
@@ -1355,7 +1347,7 @@ def _span(box, way) -> tuple:
 
 
 def _extent(boxes, gone, way) -> float:
-    """X1: the size (mm) of the units `gone` along the world `way`: their bounding box's width that way."""
+    """X1: the size (mm) of the units `gone` along `way` (the node's axes): their bounding box's width that way."""
     box = boxes(gone)
     if box is None:
         return 0.0
@@ -1368,7 +1360,7 @@ PASS_COVER = 0.5  # of a part's outline across the way off: the share a mover's 
 
 
 def _in_the_way(boxes, gone, done, way) -> tuple:
-    """X1: the steps in `done` going the same world `way` whose box, swept their own travel that way, meets the box of
+    """X1: the steps in `done` going the same `way` (the node's axes) whose box, swept their own travel that way, meets the box of
     `gone` (by more than `PASS_SLACK` every way): this part stands in their way (it came off before them), so an
     exploded view keeps it ahead of them, a support it rides (`Step.supports`): a bearing block at the end of a screw
     stays beyond the nut that slides off along it, a carriage beyond the one behind it on its rail."""
@@ -1400,7 +1392,7 @@ def _covers(mine, theirs, across) -> bool:
 
 def _passes(boxes, gone, done, way, travel) -> tuple:
     """X1: `(part, clear)` for each step in `done` whose units' box the box of `gone` meets when swept `travel` along
-    the world `way` (overlapping by more than `PASS_SLACK` every way) and covers across `way` (its outline over at
+    `way` (in the node's axes; overlapping by more than `PASS_SLACK` every way) and covers across `way` (its outline over at
     least `PASS_COVER` of that box's, on the two axes least along `way`), `clear` the distance along `way` that takes
     the mover's box past that box as placed (mm): a cover over a board, both on the base, passes the board; a lead
     screw down the middle of its bed's box does not pass the bed (it covers little of it: it slides out along the

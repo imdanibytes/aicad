@@ -217,12 +217,13 @@ def test_a_shape_in_both_axes_reruns_everything_over_them(machine):
 
 
 def test_a_placement_reruns_the_checks_over_it(machine):
-    """The x axis lifted: every check over a part it moved re-runs (the machine's, the x axis', the x car's
-    min_wall: a result's location is a world point); the y axis' replay."""
+    """The x axis lifted: every check that reads where it stands re-runs (the machine's; the x car's pilot wall, named
+    in the world's axes). What the x axis and its car read of themselves replays (#262), as the y axis' does."""
     _, _, edit = machine
     replayed, measured = _ran(edit(lift=1))
-    assert measured == ALL | X | {"machine.x.car: min_wall", "machine.x.car: holes: pilot wall"}
-    assert replayed == Y | {"machine.y.car: min_wall", "machine.y.car: holes: pilot wall"} | BASE
+    assert measured == ALL | {"machine.x.car: holes: pilot wall"}
+    assert replayed == X | Y | {"machine.x.car: min_wall", "machine.y.car: min_wall",
+                                "machine.y.car: holes: pilot wall"} | BASE
 
 
 def test_a_motion_reruns_the_sweeps_over_it(machine):

@@ -17,14 +17,15 @@ DEFLECTION = 0.02  # mm: a triangle's chord error asked of OCCT
 ANGLE = 0.35  # rad: the most a curve turns between two of its mesh points
 
 
-def face_triangles(faces: list, most: int | None = None) -> list | None:
+def face_triangles(faces: list, most: int | None = None, deflection: float = DEFLECTION) -> list | None:
     """Each of `faces`' triangles (a list of `(m, 3, 3)` arrays, in `faces`' order); None where OCCT cannot mesh
-    them, a face has no triangle, or (with `most`) they come to more than `most` triangles."""
+    them, a face has no triangle, or (with `most`) they come to more than `most` triangles. `deflection`: the chord
+    error asked."""
     if not faces:
         return None
     try:
         copy = BRepBuilderAPI_Copy(compound(list(faces)), False, False).Shape()
-        BRepMesh_IncrementalMesh(copy, DEFLECTION, False, ANGLE, True)
+        BRepMesh_IncrementalMesh(copy, deflection, False, ANGLE, True)
         copies = faces_of(copy)
     except Exception:  # builtin-ok: OCCT could not mesh them; the reader goes on without a mesh
         return None

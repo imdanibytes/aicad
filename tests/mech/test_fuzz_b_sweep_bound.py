@@ -17,7 +17,6 @@ import os
 
 from hypothesis import Phase, example, given, settings
 from hypothesis import strategies as st
-from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.Bnd import Bnd_Box
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
@@ -184,11 +183,7 @@ def _unit(parts):
 
     u = _Unit.__new__(_Unit)
     u.shape = _compound(_box(c, s) for c, s in parts)
-    u.faces = []
-    for face in faces_of(u.shape):
-        b = Bnd_Box()
-        BRepBndLib.Add_s(face, b, False)
-        u.faces.append((face, b))
+    u.whole, u._divide, u._faces = faces_of(u.shape), False, None
     return u
 
 
@@ -227,6 +222,6 @@ def test_a_face_with_no_box_leaves_the_motions_bound():
     from aicad.kernel.measure import SWEPT_MARGIN, _swept_gap
 
     ux, uy = _unit((((0, 0, 0), (1, 1, 1)),)), _unit((((5, 0, 0), (1, 1, 1)),))
-    ux.faces.append((ux.faces[0][0], Bnd_Box()))
+    ux.faces.append((ux.whole[0], Bnd_Box()))
     least = _swept_gap(ux, uy, _shift((0, 0, 0)), None, _shift((1, 0, 0)), None, 4.0, 3.0)
     assert least == (4.0 + 3.0 - 1.0) / 2 - SWEPT_MARGIN

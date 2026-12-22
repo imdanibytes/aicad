@@ -111,12 +111,6 @@ def solution_pairs(dist, inverse: gp_Trsf | None = None) -> list[tuple[tuple, tu
     return _canonical(pairs)
 
 
-def _closest(a, b) -> tuple[float, tuple]:
-    """`(distance, point on b closest to a)`."""
-    value, pairs = _solutions(a, b)
-    return value, pairs[0][1]
-
-
 # --- the measuring units and the part-distance check (G1): what the rigid sweep reads its distances through ----
 
 
@@ -262,17 +256,25 @@ class _Unit:
 
     def __init__(self, built: Built, divide: bool = True):
         self.built, self.shape = built, _outward(_shape(built))
-        self.faces = []
-        for face in faces_of(_divided(self.shape) if divide else self.shape):
-            box = Bnd_Box()
-            BRepBndLib.Add_s(face, box, False)
-            self.faces.append((face, box))
+        self.whole = faces_of(self.shape)  # its faces themselves, which its mesh is of (`triangles.mesh_of`)
+        self._divide, self._faces = divide, None
         self.solids = solids_of(self.shape)
         self.points = [BRep_Tool.Pnt_s(vertices_of(solid)[0]) for solid in self.solids]
         self.origin = gp_Pnt(*built.to_world((0.0, 0.0, 0.0)))
         self._classifiers = None  # one per solid as placed, loaded on first use (`holds`)
         self._prisms: dict = {}
         self._box = None  # the faces' boxes' union, made on first use (`box_at`)
+
+    @property
+    def faces(self) -> list:
+        """`(piece, box)` of its faces, the larger ones in pieces (`_divided`), made on first use."""
+        if self._faces is None:
+            self._faces = []
+            for face in faces_of(_divided(self.shape)) if self._divide else self.whole:
+                box = Bnd_Box()
+                BRepBndLib.Add_s(face, box, False)
+                self._faces.append((face, box))
+        return self._faces
 
     def holds(self, points, trsf: gp_Trsf | None = None) -> bool:
         """Whether any of `points` (world) lies inside one of the unit's
@@ -415,7 +417,8 @@ class _Pieces(_Unit):
         self.parts = parts
         self.keys = keys  # per piece, its points (start, end, an arc's middle) and the pipe's radius, as solved
         self.spans = spans  # per piece, its free span's index (None: not known, `kernel.cable_common._pipes`')
-        self.faces = [fb for u in self.parts for fb in u.faces]
+        self.whole = [face for u in self.parts for face in u.whole]
+        self._faces = [fb for u in self.parts for fb in u.faces]
         self.solids = [s for u in self.parts for s in u.solids]
         self.points = [p for u in self.parts for p in u.points]
         self.origin = gp_Pnt(*built.to_world((0.0, 0.0, 0.0)))
@@ -581,7 +584,8 @@ def _divided(shape):
     module 1.5) classifying points against them; in pieces, the pieces
     beside the planet alone are near it, and the distance takes 0.08s
     (`docs/occt-issues.md`, "Quirks that are handled"). A
-    division that fails leaves `shape` as it was."""
+    division that fails leaves `shape` as it was. The pieces are for exact distances only: OCCT-870 triangulates
+    some of them wrongly."""
     largest = 0.0
     for face in faces_of(shape):
         props = GProp_GProps()

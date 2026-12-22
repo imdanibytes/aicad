@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import unlevelled
+from tests.golden_compare import assert_entries, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden" / "e5_statics.json.gz"
@@ -76,10 +76,8 @@ def _run(key, project, target, only, tmp_path):
         return
     want = _golden().get(key)
     assert want is not None, f"no golden for {key}: record it (AICAD_RECORD_GOLDEN=1)"
-    for part in ("checks", "diagnostics"):
-        for i, (a, b) in enumerate(zip(got[part], want[part])):
-            assert a == b, f"{key} {part}[{i}] differs:\n got  {json.dumps(a)[:3000]}\n want {json.dumps(b)[:3000]}"
-        assert len(got[part]) == len(want[part]), f"{key} {part}: {len(got[part])} entries, golden {len(want[part])}"
+    for part in ("checks", "diagnostics"):  # float noise apart (`tests.golden_compare`)
+        assert_entries(key, part, got[part], want[part])
 
 
 @pytest.mark.parametrize("key,project,target,only", QUICK, ids=[c[0] for c in QUICK])

@@ -33,7 +33,10 @@ check read, for a build whose whole verdicts miss.
 Pure Python: never imports OCP or the kernel."""
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
+
+import numpy as np
 
 from aicad.checks import CheckResult, Input
 from aicad.core.units import Bound, Quantity
@@ -60,6 +63,8 @@ class _Unstorable(Exception):
 
 
 def _value(v):
+    if isinstance(v, np.generic):  # a reading straight from an array: the plain number it is, exactly
+        v = v.item()
     kind = type(v)
     if v is None or kind in (bool, int, float, str):
         return v
@@ -155,14 +160,17 @@ def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool, list] 
 
 # --- one check's result (`aicad.check_cache`) ------------------------------------------------------------------------
 
-CHECK_FORMAT = 4  # 2: a check's trail; 3: its level; 4: a passing sweep's closest pair (W2)
+# 2: a check's trail; 3: its level; 4: a passing sweep's closest pair (W2); 5: where the checking part stood (#262)
+CHECK_FORMAT = 5
 
 
-def dump_check(check: CheckResult, reads: list[list[str | None]]) -> bytes | None:
+def dump_check(check: CheckResult, reads: list[list[str | None]], stood: list | None = None) -> bytes | None:
     """The check cache's entry for one result (`aicad.check_cache`), with the project files the check read
-    (`_reads`); None when a value cannot be stored exactly."""
+    (`_reads`) and where the checking part `stood` (its placement's 3 x 4 matrix; None: not moved), which the
+    result's world points go with; None when a value cannot be stored exactly."""
     try:
         return json.dumps({
+            "stood": stood,
             "check_format": CHECK_FORMAT,
             "reads": [list(r) for r in dict.fromkeys(tuple(r) for r in reads)],
             "check": _check_entry(check),
@@ -171,13 +179,31 @@ def dump_check(check: CheckResult, reads: list[list[str | None]]) -> bytes | Non
         return None
 
 
-def load_check(data: bytes) -> tuple[CheckResult, list] | None:
+_UNMOVED = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+
+
+def _moved(check: CheckResult, stood: list | None, stands: list | None) -> CheckResult:
+    """`check` with its world points carried from the placement `stood` to `stands` (as they are for the same one)."""
+    if stood == stands:
+        return check
+    old, new = np.array(stood or _UNMOVED), np.array(stands or _UNMOVED)
+
+    def carried(point) -> tuple:
+        own = old[:, :3].T @ (np.array(point) - old[:, 3])
+        return tuple((new[:, :3] @ own + new[:, 3]).tolist())
+
+    return replace(check, location=None if check.location is None else carried(check.location),
+                   marks=tuple(map(carried, check.marks)), trail=tuple(map(carried, check.trail)))
+
+
+def load_check(data: bytes, stands: list | None = None) -> tuple[CheckResult, list] | None:
     """`(result, reads)` of a check cache entry; None for one that does not read (another format, corrupt, not a
-    check's) or whose check read a project file that has changed since."""
+    check's) or whose check read a project file that has changed since. `stands`: where the checking part stands now;
+    the result's world points move with it from where it stood."""
     try:
         entry = json.loads(data)
         if entry["check_format"] != CHECK_FORMAT or not _unchanged(entry["reads"]):
             return None
-        return _check_back(entry["check"]), entry["reads"]
+        return _moved(_check_back(entry["check"]), entry["stood"], stands), entry["reads"]
     except Exception:  # builtin-ok: an entry that does not read is a miss
         return None

@@ -784,9 +784,9 @@ def test_max_overhang_location_is_on_the_overhanging_face():
     assert r.location[2] == pytest.approx(10.0)
 
 
-def test_no_interference_location_is_the_overlap_centroid_or_the_closest_point():
+def test_no_interference_location_is_the_overlap_centroid_and_none_when_clear():
     assert only(run(Clash()), "no_interference(a, b)").location == pytest.approx((0.0, 0.0, 5.0))
-    assert only(run(Stack()), "no_interference(a, b)").location[2] == pytest.approx(10.0)
+    assert only(run(Stack()), "no_interference(a, b)").location is None
 
 
 def test_a_check_failed_by_an_aicad_error_carries_its_code():

@@ -59,8 +59,8 @@ class CheckResult:
     strings. `code` is set when the check failed because of an error (the
     error's code, e.g. `encapsulation`); `location` is a world-space
     (x, y, z) point in mm for highlighting: the thinnest wall's midpoint,
-    the steepest overhang's face, the closest point for `fits` and
-    `no_interference`, or the centroid of an overlap. The text form shows
+    the steepest overhang's face, the closest point for `fits`, or the
+    centroid of an overlap (none where nothing overlaps). The text form shows
     it in the checking part's own frame (`local_location`, L1) unless the
     message already says it."""
 
@@ -327,6 +327,7 @@ class Partial:
 @dataclass(frozen=True)
 class MinWall(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_min_wall")
+    reads_world = False
 
     t: Quantity | None = None  # None: the profile's min_wall
     # a feature, pattern instance or face ref of the part, or a tuple of them: only walls both of whose faces are
@@ -413,6 +414,7 @@ def declares(fn=None, *, many: bool = False):
 @dataclass(frozen=True, eq=False)
 class NoInterference(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_no_interference", names="aicad.kernel.measure:name_pair")
+    reads_world = False
 
     a: Part = None
     b: Part = None
@@ -432,6 +434,7 @@ class Apart(Declaration):
     parts' bodies (`kernel.measure.run_apart`)."""
 
     measured_by = Measured("aicad.kernel.measure:run_apart", names="aicad.kernel.measure:name_pair")
+    reads_world = False
 
     a: Part = None
     b: Part = None
@@ -444,6 +447,7 @@ class Apart(Declaration):
 @dataclass(frozen=True, eq=False)
 class Fits(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_fits", names="aicad.kernel.measure:name_fits")
+    reads_world = False
 
     x: Part = None
     inside: Part = None
@@ -468,6 +472,7 @@ def _face_name(face: "Port | Ref") -> str:
 @dataclass(frozen=True, eq=False)
 class Gap(Declaration):
     measured_by = Measured("aicad.kernel.measure:run_gap")
+    reads_world = False
 
     a: "Port | Ref" = None
     b: "Port | Ref" = None
@@ -509,6 +514,7 @@ class PartDistance(Declaration):
     pinion's origin and a rack's runs mostly along the rack."""
 
     measured_by = Measured("aicad.kernel.measure:run_part_distance", names="aicad.kernel.measure:name_pair")
+    reads_world = False
 
     a: object = None
     b: object = None
@@ -658,6 +664,11 @@ class RigidSweep(Declaration):
     # ends; None when the builder does not say (a gear's samples start at it: fast reads the first)
     rest_t: float | None = None
 
+    @property
+    def reads_world(self) -> bool:
+        """A follower rises against gravity (`kernel.measure.sweep`); any other sweep stays in its own assembly."""
+        return bool(self.followers)
+
     def default_name(self) -> str:
         return "sweep"
 
@@ -722,6 +733,10 @@ class Swept(Declaration):
         object.__setattr__(self, "lead", lead)
         return self
 
+    @property
+    def reads_world(self) -> bool:
+        return any(s.reads_world for s in self.sweeps)
+
     def default_name(self) -> str:
         return "sweep"
 
@@ -738,6 +753,7 @@ class ThreadsMate(Declaration):
     child and a tapped `Holes` of another, measured on the placed assembly (`kernel.thread_checks`)."""
 
     measured_by = Measured("aicad.kernel.measure:run_threads_mate")
+    reads_world = False
 
     screw: object = None
     nut: object = None

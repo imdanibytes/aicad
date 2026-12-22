@@ -1258,6 +1258,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Repro test:** `tests/occt/test_occt_080.py`: the holed box meshed unlocated and under 10 placements (5 shifts, 5 turns and shifts): some faces' triangulations differ (other triangles or other counts; where the counts agree the nodes are within 1e-9mm). It does not require equal counts: the wheel's faces show they can differ.
 
 
+### OCCT-870: `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor, and it meshes to many times its area
+
+- **Operation / API:** `ShapeUpgrade_ShapeDivideArea` (`MaxArea`, `Perform`), then `BRepMesh_IncrementalMesh` on its pieces.
+- **Class:** wrong geometry (silent): `Perform` returns true.
+- **Symptom:** the pieces' areas (`BRepGProp`) add up to the face's and `BRepExtrema_DistShapeShape` measures them right (300 points tried), but one piece fails `BRepCheck_Analyzer` and its triangles, made on a copy of it (`BRepBuilderAPI_Copy`, as `face_triangles` makes them; in place they came out right), cover ground far outside it: 3137mm² meshed as 32,108mm². A mesh reading then finds the part where it is not.
+- **Trigger:** a cylinder r200, 10 high, with a 3mm wide notch in its end whose floor is tilted 20deg, its side divided in four, a split falling through the notch. Found on the standing fan's front guard (16 spokes met by a rim ring): 5 of its 704 pieces, one of 66.6mm² meshed as 48,819mm².
+- **Cause:** unknown; the split crosses the edge the floor leaves on the side, an arc of an ellipse.
+- **aicad's handling:** `kernel/measure/triangles.py` `mesh_of` meshes a unit's whole faces (`_Unit.whole`); the pieces (`kernel/measure/distance.py` `_divided`) serve exact distances alone.
+- **Status:** handled (avoided).
+- **Found:** the fan's slow checks (#256, 2026-12-22).
+- **Upstream:** candidate: the repro is a cylinder, a box and two calls.
+- **Repro test:** `tests/occt/test_occt_870.py`: the notched side is valid, its pieces' areas add up, one piece is invalid and the worst mesh is over twice its piece's area.
+
 ## L. Fillets (BRepFilletAPI_MakeFillet)
 
 ### OCCT-140: `BRepFilletAPI_MakeFillet` of a concave edge that ends on a sharp concave vertical corner is done but not a valid solid
@@ -1445,4 +1458,5 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-782 | `MakeFillet` of a drafted boss's root ending on a crease of the face it stands on is done but invalid (40 wide) or not done (50 wide) (the engine block's mount bosses) | wrong geometry (detected) | worked around | `test_occt_782.py` (aicad's way round: the bosses run 6mm past the crease, `examples/engine/model/block/block_casting.py`) |
 | OCCT-783 | `MakeFillet` of a drafted pocket tool's floor edges at 3mm is done but invalid though the floor's corners are r3.27 (a flanged grown body's pocket) | wrong geometry (detected) | worked around | `test_occt_783.py` (aicad's way round: `grow/flange.py` `radius`, `kernel/grow/apply.py` `_pocket_region` and `_floor_filleted`) |
 | OCCT-800 | `MakeFillet` of a root edge ending less than the radius from a step (a block nearly flush with its flange's side) is not done | misleading error | worked around | `test_occt_800.py` (aicad's way round: `kernel/fillet_heal.py`, rolled with a `fillet-rolled` note) |
+| OCCT-870 | `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor; `BRepMesh_IncrementalMesh` covers it ten times over | wrong geometry (silent) | handled (avoided) | `test_occt_870.py` (aicad's guard: `kernel/measure/triangles.py` `mesh_of` meshes whole faces) |
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |

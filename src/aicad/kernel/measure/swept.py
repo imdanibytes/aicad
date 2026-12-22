@@ -24,15 +24,11 @@ import math
 import numpy as np
 
 from aicad.kernel.measure import triangles
-from aicad.kernel.measure.triangles import LEAF, _Tree, tri_distance
+from aicad.kernel.measure.triangles import LEAF, _Tree, none_meet, tri_distance
 
 FINE = 16  # poses read between two steps of a sweep for a pair's relative motion
 MARGIN = 1.25  # a path read as chords between poses is taken this many times over (`mech.linkage.RATE_MARGIN`)
 SAME = 1e-7  # mm, and rad: two poses this close are one; an axis or a line this true is one
-FRONTIER = 60_000  # node pairs at one level past which `apart_over` gives up (not proved: the pair is bisected)
-EXACT = 400_000  # triangle pairs past which it gives up
-CROSSING = 5_000_000  # pairs of nodes and triangles `Kept._crossing` reads at most
-BATCH = 1024  # pairs of leaves `Kept._crossing` reads at once
 
 
 def _turn(rotation: np.ndarray) -> float:
@@ -171,7 +167,8 @@ class Kept:
     the other's (`_swept_open`). The first unit's are read at one pose (any: the motion keeps them), in the second's
     frame."""
 
-    def __init__(self, tx: _Tree, ty: _Tree, relative: Relative, need: float):
+    def __init__(self, tx: _Tree, ty: _Tree, relative: Relative, clear: float):
+        need = clear + tx.slack + ty.slack  # what two triangles must be apart for their faces to be `clear`
         self.tx, self.ty, self.relative, self.need = tx, ty, relative, need
         self.kind = relative.kind if relative.kind in ("turn", "slide") else None
         if self.kind is None:
@@ -219,39 +216,21 @@ class Kept:
             o, a = self.relative.origin, self.relative.axis
             cx = np.stack(_round(tx.centre @ rotation.T + shift, o, a)[:2], axis=1)
             cy = np.stack(_round(ty.centre, o, a)[:2], axis=1)
-        nx, ny = np.array([1], dtype=np.int64), np.array([1], dtype=np.int64)
         open_x, open_y = np.zeros_like(self.open_x), np.zeros_like(self.open_y)
-        slots = np.arange(LEAF)
-        spent = 0
-        while len(nx):
-            spent += len(nx)
-            if spent > CROSSING:  # two plates face to face: all of both open, and the boxes' answer stands
-                return self.open_x, self.open_y
-            rx, ry = tx.radius[nx], ty.radius[ny]
-            keep = (np.linalg.norm(cx[nx] - cy[ny], axis=1) - rx - ry <= self.need) & some_x[nx] & some_y[ny]
-            nx, ny, rx, ry = nx[keep], ny[keep], rx[keep], ry[keep]
-            ends_x, ends_y = nx >= tx.width, ny >= ty.width
-            done = ends_x & ends_y
-            if done.any():
-                spent += int(done.sum()) * LEAF * LEAF
-                if spent > CROSSING:
-                    return self.open_x, self.open_y
-                lx, ly = nx[done], ny[done]
-                for start in range(0, len(lx), BATCH):  # in batches: a pair whose two are both open by now is skipped
-                    ix = ((lx[start:start + BATCH] - tx.width) * LEAF)[:, None, None] + slots[None, :, None]
-                    iy = ((ly[start:start + BATCH] - ty.width) * LEAF)[:, None, None] + slots[None, None, :]
-                    ix, iy = (a.ravel() for a in np.broadcast_arrays(ix, iy))
-                    both = self.open_x[ix] & self.open_y[iy] & ~(open_x[ix] & open_y[iy])
-                    both[both] = _boxes_apart(self.box_x[ix[both]], self.box_y[iy[both]]) <= self.need
-                    if self.kind == "slide":
-                        both[both] = _flat_within(self._shadows[0][ix[both]], self._shadows[1][iy[both]], self.need)
-                    open_x[ix[both]] = True
-                    open_y[iy[both]] = True
-                nx, ny, rx, ry, ends_x, ends_y = (a[~done] for a in (nx, ny, rx, ry, ends_x, ends_y))
-            split_x = ~ends_x & (ends_y | (rx >= ry))
-            nx = np.concatenate([2 * nx[split_x], 2 * nx[split_x] + 1, nx[~split_x], nx[~split_x]])
-            ny = np.concatenate([ny[split_x], ny[split_x], 2 * ny[~split_x], 2 * ny[~split_x] + 1])
-        return open_x, open_y
+
+        def near(nx, ny):
+            apart = np.linalg.norm(cx[nx] - cy[ny], axis=1) - tx.radius[nx] - ty.radius[ny]
+            return (apart <= self.need) & some_x[nx] & some_y[ny]
+
+        def mark(ix, iy) -> bool:  # those open by now both are skipped, and the walk goes on
+            fresh = ~(open_x[ix] & open_y[iy])
+            ix, iy = ix[fresh], iy[fresh]
+            both = self.triangles(ix, iy)
+            open_x[ix[both]] = open_y[iy[both]] = True
+            return False
+
+        # two plates face to face outgrow the walk: all of both open, and the boxes' answer stands
+        return (open_x, open_y) if none_meet(tx, ty, near, mark) else (self.open_x, self.open_y)
 
 
 def _flat_within(a: np.ndarray, b: np.ndarray, need: float) -> np.ndarray:
@@ -508,40 +487,22 @@ def apart_over(envelope: Kept, t0: float, t1: float) -> bool:
         return True
     tx, ty, relative, need = envelope.tx, envelope.ty, envelope.relative, envelope.need
     rotation, shift = relative.at((t0 + t1) / 2)
-    nx, ny = np.array([1], dtype=np.int64), np.array([1], dtype=np.int64)
-    leaf_x, leaf_y, leaf_m = [], [], []
-    while len(nx):
-        rx, ry = tx.radius[nx], ty.radius[ny]
-        cx = tx.centre[nx] @ rotation.T + shift
-        moved = relative.reach(t0, t1, cx, rx)
-        keep = np.linalg.norm(cx - ty.centre[ny], axis=1) - rx - ry - moved <= need
-        nx, ny, rx, ry, moved = nx[keep], ny[keep], rx[keep], ry[keep], moved[keep]
-        ends_x, ends_y = nx >= tx.width, ny >= ty.width
-        done = ends_x & ends_y
-        if done.any():
-            leaf_x.append(nx[done])
-            leaf_y.append(ny[done])
-            leaf_m.append(moved[done])
-            nx, ny, rx, ry, ends_x, ends_y = (a[~done] for a in (nx, ny, rx, ry, ends_x, ends_y))
-        split_x = ~ends_x & (ends_y | (rx >= ry))
-        nx = np.concatenate([2 * nx[split_x], 2 * nx[split_x] + 1, nx[~split_x], nx[~split_x]])
-        ny = np.concatenate([ny[split_x], ny[split_x], 2 * ny[~split_x], 2 * ny[~split_x] + 1])
-        live = envelope.some_x[nx] & envelope.some_y[ny]
-        nx, ny = nx[live], ny[live]
-        if len(nx) > FRONTIER:
+
+    def near(nx, ny):
+        keep = envelope.some_x[nx] & envelope.some_y[ny]
+        mx, my = nx[keep], ny[keep]
+        centre, rx = tx.centre[mx] @ rotation.T + shift, tx.radius[mx]
+        apart = np.linalg.norm(centre - ty.centre[my], axis=1) - rx - ty.radius[my]
+        keep[keep] = apart - relative.reach(t0, t1, centre, rx) <= need
+        return keep
+
+    def meets(ix, iy) -> bool:
+        live = envelope.triangles(ix, iy)
+        ix, iy = ix[live], iy[live]
+        if not len(ix):
             return False
-    if not leaf_x:
-        return True
-    lx, ly, moved = np.concatenate(leaf_x), np.concatenate(leaf_y), np.concatenate(leaf_m)
-    if len(lx) * LEAF * LEAF > EXACT:
-        return False
-    slots = np.arange(LEAF)
-    ix = ((lx - tx.width) * LEAF)[:, None, None] + slots[None, :, None]
-    iy = ((ly - ty.width) * LEAF)[:, None, None] + slots[None, None, :]
-    reach = np.broadcast_to(moved[:, None, None], (len(lx), LEAF, LEAF)).ravel()
-    ix, iy = (a.ravel() for a in np.broadcast_arrays(ix, iy))
-    live = envelope.triangles(ix, iy)
-    ix, iy, reach = ix[live], iy[live], reach[live]
-    if not len(ix):
-        return True
-    return bool((tri_distance(tx.tris[ix] @ rotation.T + shift, ty.tris[iy]) - reach > need).all())
+        leaf = tx.width + ix // LEAF
+        moved = relative.reach(t0, t1, tx.centre[leaf] @ rotation.T + shift, tx.radius[leaf])
+        return bool((tri_distance(tx.tris[ix] @ rotation.T + shift, ty.tris[iy]) - moved <= need).any())
+
+    return none_meet(tx, ty, near, meets)

@@ -3,7 +3,7 @@ keeps an agent's order= or says where it breaks, names what blocks a part no ord
 one unit, and is heavy alone (check levels): a fast or medium build declares it and does not run it, and says so above
 its level."""
 
-from aicad import M3, Assembly, Box, Datum, Holes, Part, build, build_order, hole, joint, mm, step_note, xyz
+from aicad import M3, Assembly, Box, Datum, Holes, Part, build, build_order, deg, hole, joint, mm, step_note, xyz
 from tests.reach.test_states import Base, Bracket, Lid, Knob, Shelf
 from tests.test_states import Slide
 
@@ -47,6 +47,47 @@ def test_support_first_breaks_the_tie():
     first."""
     r, c = _order(Bench)
     assert c.message.index(" base") < c.message.index(" bracket"), c.message
+
+
+class Block(Part):
+    SIZE = (40, 40, 40)
+
+    def build(self):
+        self.body = Box(*(x * mm for x in self.SIZE))
+
+
+class Slab(Block):
+    SIZE = (200, 200, 5)
+
+
+class Post(Block):
+    SIZE = (10, 10, 30)
+
+
+class Yard(Assembly):
+    """A slab and, beside it on the same ground, a post with a block on it."""
+
+    def build(self):
+        self.slab = Slab()
+        self.post = Post().at(150 * mm, 0 * mm, 0 * mm)
+        self.block = Block().at(150 * mm, 0 * mm, 30 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+def test_an_assembly_goes_together_the_same_way_however_it_is_tilted():
+    """The ground was read off each part's box in the world's axes, so a wide part tilted with the rest seemed to
+    reach far below a narrow one: the standing fan's motor shell went on fourth, not first, once its head was tilted."""
+    class Tilted(Assembly):
+        def build(self):
+            self.pivot = Datum.frame(at=(5 * mm, 0 * mm, 60 * mm), normal=(0.6, 0.0, 0.8))
+            self.yard = Yard().on(self.pivot, turn=35 * deg)
+
+    level, tilted = (next(c for c in build(m(), level="heavy").checks if c.name == "build_order" and "yard" in c.path)
+                     for m in (Yard, Tilted))
+    assert level.passed and level.message.index(" post ") < level.message.index(" block "), level.message
+    assert tilted.message.replace("tilted.", "") == level.message
 
 
 def test_an_order_the_plan_cannot_keep_is_broken_at_its_first_step():

@@ -1,5 +1,6 @@
 """The golden tests' comparison (the identity oracles: the examples' goldens, `tests/examples/golden.py`, `test_cnc_golden`,
-`mech/test_members_golden`, `examples/test_tip_golden`, `examples/test_facets_golden`): strict, but for float
+`mech/test_members_golden`, `examples/test_tip_golden`, `examples/test_facets_golden`, `examples/test_poses_golden`,
+`examples/test_statics_golden`): strict, but for float
 noise.
 
 A golden recorded on one machine was read on another (theaiserver, 48 cores, and GitHub's CI runners, against the 4-CPU

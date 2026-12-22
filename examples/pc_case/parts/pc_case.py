@@ -49,7 +49,7 @@ the figures were wrong):
     uv run aicad build parts/pc_case.py --root examples/pc_case
     uv run aicad export parts/pc_case.py --root examples/pc_case --format flat
 """
-from aicad import M3, Assembly, Box, Extrude, Holes, Length, Part, Sketch, gap, hole, mm, no_interference, xyz
+from aicad import M3, Assembly, Box, Extrude, Holes, Part, SignedLength, Sketch, gap, hole, mm, no_interference, xyz
 from aicad.kits import sheet
 from aicad.parts import ClinchNut, Standoff
 
@@ -196,7 +196,7 @@ class PcCase(Assembly):
     """The case: the chassis, the cover on it, the board on its standoffs and the supply on the base; the clinch nuts
     in the side lips (their heads inside) and the standoffs in the base."""
 
-    gap: Length = GAP * mm
+    gap: SignedLength = GAP * mm
 
     def build(self):
         self.chassis = Chassis()

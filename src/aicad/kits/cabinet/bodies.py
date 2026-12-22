@@ -16,7 +16,7 @@ from aicad.core.features import Box, Cylinder, Extrude
 from aicad.core.part import Assembly, Part
 from aicad.kits.sheet.features import Corner, Flange
 from aicad.core.sketch import Sketch
-from aicad.core.units import Angle, Length, Quantity, deg, mm
+from aicad.core.units import Angle, Length, Quantity, SignedLength, deg, mm
 from aicad.kits.cabinet.rows import DOOR_GASKET, BrushRow, GasketRow, GlandRow
 from aicad.kits.cabinet.spec import (
     AXIS,
@@ -198,9 +198,9 @@ class Gasket(Part):
     traits = frozenset({"seal"})
     row: GasketRow = DOOR_GASKET
     x0: Length = -100 * mm
-    x1: Length = 100 * mm
+    x1: SignedLength = 100 * mm
     z0: Length = -100 * mm
-    z1: Length = 100 * mm
+    z1: SignedLength = 100 * mm
     plane: Length = 0 * mm
     height: Length = 6 * mm
 

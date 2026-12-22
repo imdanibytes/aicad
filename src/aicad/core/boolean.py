@@ -138,8 +138,8 @@ class Cut(Feature):
     faces one tool made (`key` the tool's name: `front`, `posts[2]`)."""
 
     ROLES = ("faces",)
-    ALIASES = {"faces": ("cut_by", None)}
     _makes_body = False
+    ALIASES = {"faces": ("cut_by", None)}
 
     def __init__(self, target: Part, *, by: object, clearance: Quantity = 0 * mm):
         super().__init__()
@@ -395,7 +395,6 @@ class Meeting(Feature):
     contact cannot be cut by or sliced."""
     ROLES = ()
     _makes_body = False
-    ROLES = ()
 
     def __init__(self, a: Part, b: Part, *, rule: Callable | None = None):
         super().__init__()

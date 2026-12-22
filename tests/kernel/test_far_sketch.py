@@ -6,6 +6,7 @@ import math
 import pytest
 
 from aicad import Datum, Extrude, Part, Sketch, build, mm
+from aicad.core.units import UnitError
 from aicad.kits.mech import BallScrew
 from aicad.parts import PartError
 from aicad.kits.cnc import DragChain, Extrusion
@@ -41,20 +42,20 @@ def test_a_sketch_within_a_kilometre_builds():
     (lambda: DragChain("IGUS_08_10_R25", stroke=2.0000000000000005e+291 * mm, pitch=1681218273811815.0 * mm),
      'DragChain("IGUS_08_10_R25") stroke is 2e+291mm: aicad takes a part\'s sizes up to 1e+06mm (a kilometre'),
     (lambda: DragChain("IGUS_08_20_R38", stroke=math.inf * mm),
-     'DragChain("IGUS_08_20_R38") stroke is infmm, not a size: give a finite length'),
+     'DragChain.stroke: must be a finite length, got infmm'),
     (lambda: DragChain("IGUS_08_20_R38", stroke=300 * mm, pitch=math.nan * mm),
-     'DragChain("IGUS_08_20_R38") pitch is nanmm, not a size'),
+     'DragChain.pitch: must be a finite length, got nanmm'),
     (lambda: DragChain("IGUS_08_20_R38", stroke=300 * mm, pitch=1e-308 * mm),
      'DragChain("IGUS_08_20_R38") pitch is a link\'s length, 1mm or more (0: the spec\'s'),
     (lambda: DragChain("IGUS_08_20_R38", stroke=300 * mm, position=math.nan * mm),
-     'DragChain("IGUS_08_20_R38") position is nanmm, not a size'),
+     'DragChain.position: must be a finite length, got nanmm'),
     (lambda: DragChain("IGUS_08_20_R38", stroke=300 * mm).bend(math.nan * mm),
-     "bend position is its moving end's place from mid-stroke"),
+     "DragChain.bend position: must be a finite length, got nanmm"),
 ])
 def test_a_drag_chain_refuses_an_absurd_or_non_finite_size(make, words):
     """Fuzz B17, B18, B21: an infinite stroke or a 1e-308mm pitch raised a bare OverflowError, pitch=nan was replaced
     by the spec's, position=nan built NaN runs, and a 2e291mm stroke segfaulted OpenCascade."""
-    with pytest.raises(PartError) as exc:
+    with pytest.raises((PartError, UnitError)) as exc:
         make()
     assert words in exc.value.message, exc.value.message
 

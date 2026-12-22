@@ -208,6 +208,30 @@ def _offset(offset: object, source: str | None) -> tuple[float, float]:
     return (to_mm(offset[0], "offset u", source), to_mm(offset[1], "offset v", source))
 
 
+class SelfPlaced:
+    """A feature its own inputs place (an Extrude's sketch, a Sweep's spine): `.on()`, `.at()` and `.at_each()` are
+    refused, `_place_instead` saying how it is placed."""
+
+    _place_instead: str = ""
+
+    def _misplaced(self, method: str):
+        kind = type(self).__name__
+        raise ModelError(f"a{'n' if kind[0] in 'AEIOU' else ''} {kind} has no .{method}(): {self._place_instead}",
+                         path=self.path, code="bad-feature-args", source=caller_source())
+
+    def on(self, *args, **kwargs):
+        """Refused: its own inputs place it."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Refused: its own inputs place it."""
+        self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Refused: its own inputs place it, or a pattern of a part holding it."""
+        self._misplaced("at_each")
+
+
 class Placeable:
     """`.on()`, `.at()` and `.at_each()` for anything placed in a frame. A
     subclass implements `_set_placement(p, again=False)`: a feature records

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from aicad.catalog import M3, Bolt
 from aicad.core.features import Box
 from aicad.core.part import Part
 from aicad.core.units import Angle, Length, deg, mm
@@ -21,9 +22,20 @@ class Hinge(Part):
 
 
 class Tagged(Part):
-    """One annotation cannot be evaluated, so parameters fall back to names."""
+    """One annotation cannot be evaluated."""
 
     width: Length = 40 * mm
+    note: Decimal = None
+
+    def build(self):
+        self.leaf = Box(self.width, 10 * mm, 2 * mm)
+
+
+class OneNameMissing(Part):
+    """A hardware param beside an annotation that cannot be evaluated."""
+
+    width: Length = 10 * mm
+    bolt: Bolt = M3
     note: Decimal = None
 
     def build(self):

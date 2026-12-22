@@ -23,7 +23,7 @@ from aicad import (
 )
 from aicad.core.features import Box, Fillet
 from aicad.core.part import Part
-from aicad.core.units import Length, mm
+from aicad.core.units import Length, SignedLength, mm
 from aicad.errors import AicadError
 from aicad.kernel import lint as lint_module
 from aicad.kernel import measure as measure_module
@@ -217,7 +217,7 @@ def test_an_assembly_against_itself_checks_each_pair_of_its_parts():
     from aicad import Assembly
 
     class Row(Assembly):
-        gap: Length = 5 * mm
+        gap: SignedLength = 5 * mm
 
         def build(self):
             self.a = Block()
@@ -225,7 +225,7 @@ def test_an_assembly_against_itself_checks_each_pair_of_its_parts():
             self.blocks = Block().at_each([(0 * mm, 40 * mm), (self.gap + 20 * mm, 40 * mm)])
 
     class Outer(Assembly):
-        gap: Length = 5 * mm
+        gap: SignedLength = 5 * mm
 
         def build(self):
             self.row = Row(gap=self.gap)

@@ -176,21 +176,72 @@ def inradius_of(kind: str, dims) -> float | None:
     return None
 
 
+def _on_arc(a: Point, b: Point, centre: Point, ccw: bool, angle: float) -> bool:
+    """Whether the arc from `a` to `b` about `centre` (counterclockwise when `ccw`) passes the direction `angle`."""
+    start = math.atan2(a[1] - centre[1], a[0] - centre[0])
+    end = math.atan2(b[1] - centre[1], b[0] - centre[0])
+    sweep, travel = ((x - start if ccw else start - x) % math.tau for x in (end, angle))
+    return travel <= sweep
+
+
 def _arc_span(a: Point, b: Point, centre: Point, radius: float, ccw: bool, k: int) -> tuple[float, float]:
     """The least and greatest coordinate `k` of the arc from `a` to `b`
     about `centre` (counterclockwise when `ccw`): its ends, and the
     circle's extremes along `k` that the arc passes."""
     lo, hi = min(a[k], b[k]), max(a[k], b[k])
-    start = math.atan2(a[1] - centre[1], a[0] - centre[0])
-    end = math.atan2(b[1] - centre[1], b[0] - centre[0])
-    sweep = (end - start) % math.tau if ccw else (start - end) % math.tau
     extremes = ((0.0, 1), (math.pi, -1)) if k == 0 else ((math.pi / 2, 1), (-math.pi / 2, -1))
     for angle, extreme in extremes:
-        travel = (angle - start) % math.tau if ccw else (start - angle) % math.tau
-        if travel <= sweep:
+        if _on_arc(a, b, centre, ccw, angle):
             value = centre[k] + extreme * radius
             lo, hi = min(lo, value), max(hi, value)
     return lo, hi
+
+
+def _arc_reach(a: Point, b: Point, centre: Point, radius: float, ccw: bool, p: Point) -> float:
+    """The greatest distance from `p` to the arc from `a` to `b`: to an end, or to the point across `centre` from `p`
+    where the arc passes it."""
+    across = math.atan2(centre[1] - p[1], centre[0] - p[0])
+    far = math.dist(p, centre) + radius if _on_arc(a, b, centre, ccw, across) else 0.0
+    return max(far, math.dist(p, a), math.dist(p, b))
+
+
+def _ellipse_reach(a: float, b: float, p: Point) -> float:
+    """The greatest distance from `p` to the ellipse of half-axes `a` and `b`: from each corner's direction, the
+    ellipse's point farthest that way, again from there until it stays."""
+    best = 0.0
+    for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        was, now = -1.0, 0.0
+        while now > was + 1e-12:
+            n = math.hypot(a * dx, b * dy)
+            dx, dy = a * a * dx / n - p[0], b * b * dy / n - p[1]
+            was, now = now, math.hypot(dx, dy)
+        best = max(best, now)
+    return best
+
+
+def _reach_of(kind: str, dims, p: Point) -> float:
+    """`Sketch.reach` of a `kind` sketch with sizes `dims` from the point `p` of its plane."""
+    if kind == "circle":
+        return math.hypot(*p) + dims["r"]
+    if kind == "ellipse":
+        return _ellipse_reach(dims["du"] / 2, dims["dv"] / 2, p)
+    if kind == "slot":
+        h, r = (dims["length"] - dims["width"]) / 2, dims["width"] / 2
+        ends = ((0.0, h), (0.0, -h)) if dims.get("along") == "v" else ((h, 0.0), (-h, 0.0))
+        return max(math.dist(p, c) for c in ends) + r
+    if kind == "d_shape":
+        r = dims["d"] / 2
+        flat = dims["across_flat"] - r
+        half = math.sqrt(max(r * r - flat * flat, 0.0))
+        return _arc_reach((-half, flat), (half, flat), (0.0, 0.0), r, True, p)
+    if kind == "path":
+        return max(_arc_reach(s[2][0], s[2][2], *s[3:6], p) if s[1] == "arc" else max(math.dist(p, q) for q in s[2])
+                   for s in dims["segments"])
+    if kind == "rect":
+        points = [(x * dims["du"] / 2, y * dims["dv"] / 2) for x in (-1, 1) for y in (-1, 1)]
+    else:  # a polygon, a stroke or a spline (the curve between its points may bulge a little past them)
+        points = dims["points"]
+    return max(math.dist(p, q) for q in points)
 
 
 def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
@@ -275,6 +326,15 @@ class Sketch(Placeable):
             raise ModelError(f"span axis must be 'u' or 'v', got {value_text(axis)}", code="bad-feature-args")
         k = 0 if axis == "v" else 1  # the coordinate measured across the line
         return _span_of(self.kind, self.dims, k)
+
+    def reach(self) -> float:
+        """How far the sketch, as its placement moves and turns it in its plane, reaches from that plane's origin (mm):
+        a sweep's profile from its spine."""
+        if self.placement is None:
+            return _reach_of(self.kind, self.dims, (0.0, 0.0))
+        (du, dv), a = self.placement.offset, math.radians(self.placement.turn)
+        c, s = math.cos(a), math.sin(a)  # the origin as the unplaced sketch sees it
+        return _reach_of(self.kind, self.dims, (-c * du - s * dv, s * du - c * dv))
 
     def inradius(self) -> float | None:
         """The half-width at which an inward taper closes this section, in

@@ -16,7 +16,7 @@ room the lid leaves round the shaft. The pot's body and shaft length are
 assumed (typical of a PTV09-class pot). Its mounting holes are
 `hole.clearance(M3, "close")`: drilled in FR4 (`process = "none"`), so bare
 ISO 273, 3.2mm."""
-from aicad import D_SHAFT_6, M3, USB_C, Bolt, Box, Datum, Extrude, Holes, Length, Part, Sketch, hole, mm
+from aicad import D_SHAFT_6, M3, USB_C, Bolt, Box, Datum, Extrude, Holes, Length, Part, SignedLength, Sketch, hole, mm
 
 
 def corners(dx, dy, x=0 * mm):
@@ -33,11 +33,11 @@ class Pcb(Part):
     hole_dx: Length = 43 * mm  # hole centre to hole centre
     hole_dy: Length = 23 * mm
     bolt: Bolt = M3
-    overhang: Length = 1.3 * mm  # the socket's mouth past the board's left edge
+    overhang: SignedLength = 1.3 * mm  # the socket's mouth past the board's left edge
     socket_w: Length = USB_C.socket_w  # the USB-C receptacle's shell, across the board's edge (8.94mm)
     socket_h: Length = USB_C.socket_h  # and its height above the board (3.26mm)
     socket_l: Length = 7.4 * mm  # into the board
-    pot_x: Length = 12 * mm  # the pot's centre along the board, from its centre (clear of the right-hand holes)
+    pot_x: SignedLength = 12 * mm  # the pot's centre along the board, from its centre (clear of the right-hand holes)
     pot_h: Length = 7 * mm  # its body above the board (assumed: a PTV09-class pot)
     shaft_l: Length = 20 * mm  # its shaft above the body (assumed)
 

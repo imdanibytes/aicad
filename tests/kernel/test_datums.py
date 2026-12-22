@@ -6,8 +6,9 @@ import random
 
 import pytest
 
-from aicad import Box, Chamfer, Cylinder, Datum, Fillet, Holes, Length, Part, Shell, build, deg, mate, mm
+from aicad import Box, Chamfer, Cylinder, Datum, Fillet, Holes, Length, Part, Shell, SignedLength, build, deg, mate, mm
 from aicad.cache import BuildCache
+from aicad.core.graph import ModelError
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.frames import WORLD, Frame, frame_from_normal
 from aicad.kernel.serialize import _unpack, dump_tagged, graph_paths, load_local, load_tagged
@@ -202,7 +203,7 @@ def test_a_datum_on_a_derived_face_is_frozen_at_its_point_in_the_timeline():
 
 
 class Swept(Part):
-    h: Length = 5 * mm
+    h: SignedLength = 5 * mm
     width: Length = 30 * mm
     depth: Length = 20 * mm
     height: Length = 10 * mm
@@ -344,3 +345,25 @@ def test_frame_of_a_foreign_datum_is_an_error():
     with pytest.raises(Exception) as info:
         built.frame_of(Plate().level)
     assert getattr(info.value, "code", None) == "foreign-reference"
+
+
+@pytest.mark.parametrize("pitch", [22, 24, 26, 28])
+def test_up_holds_a_tilted_frame_where_the_rule_turns_it(pitch):
+    """#258: with no `up`, u and v turn by 180deg as the normal crosses |n_z| = 0.9 (25.8deg off z)."""
+    a = math.radians(pitch)
+
+    class Blade(Part):
+        def build(self):
+            self.held = Datum.frame(normal=(0, math.sin(a), math.cos(a)), up="+y")
+            self.free = Datum.frame(normal=(0, math.sin(a), math.cos(a)))
+
+    part = Blade()
+    built = evaluate(part)
+    held, free = built.frame_of(part.held), built.frame_of(part.free)
+    assert held.u == pytest.approx((1, 0, 0)) and held.v == pytest.approx((0, math.cos(a), -math.sin(a)))
+    assert free.u == pytest.approx((1 if math.cos(a) > 0.9 else -1, 0, 0))
+
+
+def test_up_along_the_normal_is_refused():
+    with pytest.raises(ModelError, match="runs along the normal"):
+        Datum.frame(normal="+z", up=(0, 0, -2))

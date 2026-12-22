@@ -41,7 +41,7 @@ the wall's (u, v).
     uv run aicad build parts/enclosure.py --root examples/enclosure"""
 from aicad import (
     D_SHAFT_6, M3_FLAT, M3_HEATSET, USB_C, Assembly, Bolt, Box, Cut, Cylinder, Datum, Extrude, Holes, Insert, Length,
-    Part, Shell, Sketch, Stack, Tool, check, deg, gap, hole, joint, min_wall, mm, no_interference, screw_fits, xyz,
+    Part, Shell, SignedLength, Sketch, Stack, Tool, check, deg, gap, hole, joint, min_wall, mm, no_interference, screw_fits, xyz,
 )
 from aicad.kits.electronics import Plug
 from parts.pcb import Pcb, corners
@@ -73,7 +73,7 @@ class Case(Part):
     hole_dx: Length = 43 * mm
     hole_dy: Length = 23 * mm
     board_x: Length = 0 * mm  # the board's centre along x
-    socket_at: Length = 11 * mm  # the socket's middle above the bed
+    socket_at: SignedLength = 11 * mm  # the socket's middle above the bed
     insert: Insert = M3_HEATSET
 
     def build(self):
@@ -108,7 +108,7 @@ class Lid(Part):
     depth: Length = 40 * mm
     thickness: Length = 3.2 * mm  # 1.34mm left under each countersink: the project's 1.2mm min_wall and more
     wall: Length = 2 * mm  # the case wall the lip sits inside
-    gap: Length = 0.3 * mm  # lip to wall, each side
+    gap: SignedLength = 0.3 * mm  # lip to wall, each side
     lip_height: Length = 3 * mm
     boss_d: Length = 8 * mm  # the case's corner bosses
     screw: Bolt = M3_FLAT
@@ -149,7 +149,7 @@ class ShaftRoom(Tool):
     """The room the pot's shaft needs through the lid: a cylinder `clear` round the D_SHAFT_6, on its axis, from
     the pot's top to the shaft's tip."""
 
-    clear: Length = 0.5 * mm  # round the shaft, each side: it turns free of the lid (typical)
+    clear: SignedLength = 0.5 * mm  # round the shaft, each side: it turns free of the lid (typical)
     length: Length = 20 * mm  # the shaft's length above the pot
 
     def build(self):
@@ -162,9 +162,9 @@ class Enclosure(Assembly):
 
     wall: Length = 2 * mm
     web: Length = 1.2 * mm  # the wall left in front of the socket: three perimeters, the project's min_wall
-    usb_gap: Length = 0.5 * mm  # the board's socket end to the inner wall
-    end_gap: Length = 3 * mm  # its other end to the inner wall
-    side_gap: Length = 8 * mm  # its long edges to the inner wall: room for the corner bosses
+    usb_gap: SignedLength = 0.5 * mm  # the board's socket end to the inner wall
+    end_gap: SignedLength = 3 * mm  # its other end to the inner wall
+    side_gap: SignedLength = 8 * mm  # its long edges to the inner wall: room for the corner bosses
     standoff: Length = 6 * mm
     headroom: Length = 15 * mm  # above the board, for its components and the pot
     engage: Length = 7.5 * mm  # how far the shaft goes into the knob's 10mm bore

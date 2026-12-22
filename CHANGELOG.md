@@ -14,12 +14,31 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `aicad sim` and `aicad analyse` run under the time limit their `--timeout` names (600s by default; a sweep has that long for each step). They took the option and ignored it (#110).
 - `render`'s `frames` is a whole number from 2 to 240 in the CLI, the worker and the MCP server alike; a wrong one is refused before anything is built, where 0 meant the default (#111).
 - An animation holds one frame's scene and picture at a time instead of every frame's, and a still camera draws each pose once: half the memory and about a quarter less time on the folding chair, the same bytes (#191).
+- A `Length` param is above 0, on every path a value takes (the constructor, an override, an assignment); a param that may be 0 or below (a position, an offset) is annotated `SignedLength`. A `Length` whose own default is 0 or below still takes any length.
+- The ports of `Pressurestat` and `PressureGauge` onto the boiler are named `inlet`, not `port`, which hid the part's own `port()` (#98).
+- `part.port(...)` is called in the part's own `build()` (or by the assembly whose `drill()` made the holes); on a finished part it is `frozen-part`.
 - A passing `no_interference` has no `location`: where two parts do not overlap there is no overlap to point at. It used to give the closest points of the two, which took far longer to find than the overlap itself (14 to 30 seconds a pair on a wire guard). `gap` measures how near two parts come.
 - A long run says which checks are being measured now and for how long (`measuring fan: turns(oscillate) (9:36), fan.head: build_order (0:40)`), in its progress lines and in a `kernel-timeout`, instead of the last part whose checks began (#259).
 - Checks in parallel are taken from one shared list, the longest first, by whichever process is free, instead of being shared out beforehand by estimate: one worker no longer runs on while the others stand idle (#263). The recorded times serve a sub-assembly built alone and its whole machine alike.
 
+### Removed
+
+- `aicad.core.graph.BODY_FEATURES`: a feature class says itself whether it makes a body.
+
 ### Fixed
 
+- A size or a measured value that is NaN or infinite is refused (`invalid-size`), and a check that measured NaN fails; `gap`, `distance` and `check(measured=)` used to pass one (#69). `+(2*mm)` and `1/(2*s)` work; a number over a length says why it is refused (#93).
+- `Holes(at=[])` is refused instead of building nothing (#66).
+- `format_result` says `FAILED`, not `partial`, when a check above the build's level failed (#99).
+- A sweep's bend rule reads the section's turn and offset, so a turned section can no longer pass a bend it would fold in, and an offset circle isn't refused for its box's corner (#104).
+- `Skin(wall=)` with rings packed near its ends, `Skin.network` of only tips, and `Layup` over uneven stations in a line or a folded line build or are refused with a code, not a raw Python error (#84, #85, #89).
+- A face named by two others matches in either order (#81); a role a feature does not have (a full `Revolve`'s start) is refused with the reason wherever it is named (#103).
+- Params are read the same with postponed annotations and through several base classes, and one annotation that can't be read no longer hides the others (#97); `traits` given as a list works, as a bare string is refused (#90).
+- Names given to `port`, `drill`, `add` and assigned lists are checked by one rule, so none can hide a method or another member (#98); a port seen from outside its part is a view, so the part's own record is the same whoever reads it (#101), and a pattern's port takes a slice (#86).
+- `edges_between`, `Shell` and `fit(needs=)` refuse a wrong argument at your line (#87, #88); `machined`, `fit`, `cored`, `allow` and the mass checks take an exported part or port as they take a face (#94).
+- `ride()` refuses a circle that closes through a part one of them holds (#100).
+- `Datum.frame(up=)` sets which way v points: without it, u and v turn by 180deg as a tilting normal passes 26deg off z (#258). `rest_points(frame=self)` reads the contacts in a part's own axes, as `centre_of_mass` does (#266).
+- A `measure` expression or a path nested more than 64 brackets deep is refused, not a `RecursionError` (#183).
 - `holds_ok` no longer passes a design it should fail: a belt with one pulley on the path is held to `deflection=` (its closing, always 0mm there, was compared instead, #194), and a printed part at its HDT - 5°C, where no strength is left, fails naming the material to change instead of failing to measure (#192).
 - A solved temperature reaches every check that reads a part's: `holds_ok`, `belt_ok`'s frame and the cable clips read the declared `service_temp` in a run whose `thermal.network` had solved a hotter one (#82). A facet of a port or of a kit's own kind of entity falls back as a part's does (#96), and a coupled solve in which a value comes or goes between sweeps has not converged (#83).
 - `framing.uplift_ok` and `racking_ok` take the wind's `duration=` and `service=` class for every characteristic capacity (1.1 was fixed, 22% too much in service class 3) (#203); a notch under uplift is checked by the size of its shear, and a sheet edge with no room for a nail carries nothing (#216).

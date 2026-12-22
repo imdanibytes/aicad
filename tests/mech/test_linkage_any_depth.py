@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Length, Part, build, deg, mm
+from aicad import Assembly, Box, Length, Part, SignedLength, build, deg, mm
 from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.kits.mech import CamError, LinkageError
@@ -54,7 +54,7 @@ class PistonSet(Assembly):
     along its bore, a mis-placed link)."""
 
     off: Length = 0 * mm
-    piston_z: Length = 18 * mm
+    piston_z: SignedLength = 18 * mm
     lift: Length = 0 * mm  # the piston stood this far along the plane's normal from its rod (`SplitLift`)
 
     def build(self):

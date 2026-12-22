@@ -46,7 +46,7 @@ from the O-rings' friction, the lift the full flow needs and the droop at the ho
 ports and the piston's tube summed (`fluid.Line`). Its probes (simulation mode) read the outlet over the tap's
 pressure: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`. What it does not: CFD, cavitation and noise, water
 hammer, the rubber's ageing, and the threads' sealing (the hose washers do it)."""
-from aicad import (Assembly, Datum, Holes, Length, N, Part, Pressure, Revolve, Sketch, Thread, WrenchFlats, build_order,
+from aicad import (Assembly, Datum, Holes, N, Part, Pressure, Revolve, SignedLength, Sketch, Thread, WrenchFlats, build_order,
                    deg, hole, mm, no_interference, polar, sim, spanner_fits, thread, threads_mate)
 from aicad.kits import fluid, mech
 
@@ -198,7 +198,7 @@ class Regulator(Assembly):
     """The regulator, its piston lifted `lift` off the seat, fed at the tap's pressure `inlet` (which only its
     probes read: `aicad sim parts/valve.py --sweep inlet=1bar..8bar`)."""
 
-    lift: Length = LIFT * mm
+    lift: SignedLength = LIFT * mm
     inlet: Pressure = 3 * bar
 
     def build(self):

@@ -134,7 +134,7 @@ def has(part, *names: str) -> bool:
 def capabilities_of(part) -> frozenset:
     """The capabilities `part`'s traits declare (a trait it declares that no kit registers declares none)."""
     own = getattr(part, "traits", None)
-    return _capabilities(own) if own else frozenset()
+    return _capabilities(frozenset(own)) if own else frozenset()
 
 
 @registry.per_registry

@@ -71,7 +71,7 @@ Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.f
 |---|
 | `Datum.offset(plane, h)` |
 | `Datum.offsets(plane, hs)` |
-| `Datum.frame(ref=None, at=(0*mm, 0*mm, 0*mm), normal="+z", turn=0*deg)` |
+| `Datum.frame(ref=None, at=(0*mm, 0*mm, 0*mm), normal="+z", turn=0*deg, *, up=None)` |
 | `Datum.axial(axis="+z", *, at=(0*mm, 0*mm, 0*mm), turn=0*deg)` |
 
 | sketch | keys (`side[key]`) |

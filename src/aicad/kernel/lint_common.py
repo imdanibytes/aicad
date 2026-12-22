@@ -36,7 +36,7 @@ from aicad.refs.tags import face_label
 from aicad.traits import capable
 from dataclasses import replace
 import math
-from aicad.kernel.frames import _axes as _basis
+from aicad.core.vec import face_axes as _basis
 
 
 Vec = tuple[float, float, float]

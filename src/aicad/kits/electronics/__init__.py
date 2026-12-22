@@ -37,7 +37,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import Extrude
 from aicad.core.graph import ModelError
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, mm
+from aicad.core.units import Length, SignedLength, mm
 from aicad.kit import Kit, register
 
 __all__ = ["Plug"]
@@ -51,7 +51,7 @@ class Plug(Tool):
     lid room for it."""
 
     connector: Connector = USB_C
-    clearance: Length = 0.3 * mm  # per side, on the tip and the overmold
+    clearance: SignedLength = 0.3 * mm  # per side, on the tip and the overmold
     point: Length = 0 * mm  # the height of a 45deg roof on each box's top; 0: none
     counterbore: Length = 0 * mm  # how far the overmold's box runs on over the tip; its tip_length: to the mouth
     approach = "-z"

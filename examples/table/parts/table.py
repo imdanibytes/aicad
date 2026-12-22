@@ -31,8 +31,8 @@ quartersawn top is the choice those checks drove: flatsawn, it moves twice as fa
 their grooves at the driest (see the findings doc).
 
     uv run aicad build parts/table.py --root examples/table"""
-from aicad import (WOOD_8_PAN, Assembly, Box, Cut, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, attach,
-                   check, deg, hole, mm, xyz)
+from aicad import (WOOD_8_PAN, Assembly, Box, Cut, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, SignedLength,
+                   Sketch, attach, check, deg, hole, mm, xyz)
 from aicad.cards._core import Source
 from aicad.kits import wood
 
@@ -85,8 +85,8 @@ class Top(Part):
     grain, sawn, boards = "x", "quarter", 5
     length: Length = 1650 * mm  # shoulder to shoulder, between the breadboards
     width: Length = 900 * mm
-    peg_x: Length = 13 * mm  # the pegs' centres in from the shoulder
-    peg_y: Length = 330 * mm  # the outer pegs, either side of the middle
+    peg_x: SignedLength = 13 * mm  # the pegs' centres in from the shoulder
+    peg_y: SignedLength = 330 * mm  # the outer pegs, either side of the middle
     button_y: Length = 0 * mm  # the side buttons' screws off the centre line (0: no pilots)
     button_x: Length = 0 * mm  # the end buttons' screws off the middle
 
@@ -150,9 +150,9 @@ class Table(Assembly):
     width: Length = 900 * mm
     height: Length = 750 * mm
     leg: Length = 68 * mm
-    end_overhang: Length = 150 * mm  # the top's end past the legs' outside faces
-    side_overhang: Length = 50 * mm
-    reveal: Length = 6 * mm  # the aprons set back from the legs' faces
+    end_overhang: SignedLength = 150 * mm  # the top's end past the legs' outside faces
+    side_overhang: SignedLength = 50 * mm
+    reveal: SignedLength = 6 * mm  # the aprons set back from the legs' faces
     breadboard: Length = 75 * mm
 
     def build(self):

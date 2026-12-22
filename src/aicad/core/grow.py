@@ -37,6 +37,7 @@ from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.graph import bad_feature_args as _args
 from aicad.core.grow_types import SECTIONS
 from aicad.core.part import Port
+from aicad.core.placement import SelfPlaced
 from aicad.core.sketch import Sketch
 from aicad.core.sketch_path import SketchPath
 from aicad.core.units import Quantity, require, to_mm, value_text
@@ -167,7 +168,7 @@ class KeepRef(Ref):
         return Ref(self.node, "keep", key=i, index=self.index)
 
 
-class Grow(Feature):
+class Grow(SelfPlaced, Feature):
     """A body grown in a plane from a brief (the module): `plane` (a datum, an origin or a flat face ref) whose (u,
     v) the brief is drawn in; `thickness` swept along its normal; `space` the closed sketch it may fill (hard);
     `keep` regions kept solid (`Grow.boss`, `Grow.ring`, `Grow.hole`, or a placed sketch); `avoid` sketches kept empty; `loads`
@@ -180,6 +181,7 @@ class Grow(Feature):
     faces the mould draws, else flat). Faces: `start`, `end`, `side`, `keep[i]`, and a flanged body's `pocket` (each
     pocket's walls and floor). Never a pattern: pattern a part holding it."""
 
+    _place_instead = 'its plane places it; to repeat one, pattern a part holding it'
     ROLES = ("start", "end", "side", "keep", "pocket")
 
     def __init__(self, plane, *, thickness: Quantity, space: Sketch, keep: list = (), avoid: list = (),
@@ -404,22 +406,6 @@ class Grow(Feature):
         for ref in refs:
             out.extend(_face_refs(self, ref) if isinstance(ref, Ref) else [ref])
         return out
-
-    def _misplaced(self, method: str):
-        raise ModelError(f"a Grow has no .{method}(): its plane places it; to repeat one, pattern a part holding it",
-                         path=self.path, code="bad-feature-args", source=caller_source())
-
-    def on(self, *args, **kwargs):
-        """Not for a Grow: its plane places it."""
-        self._misplaced("on")
-
-    def at(self, *args, **kwargs):
-        """Not for a Grow: its plane places it."""
-        self._misplaced("at")
-
-    def at_each(self, *args, **kwargs):
-        """Not for a Grow: pattern a part holding it."""
-        self._misplaced("at_each")
 
 
 def _cases(loads, src) -> tuple:

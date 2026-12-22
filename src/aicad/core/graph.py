@@ -418,15 +418,21 @@ class Feature(Node, PatternMixin):
         method, so `face` stays free as a derived role (`round.face[a, b]`)."""
         return _selector(self, direction, None)
 
+    def absent(self) -> dict[str, str]:
+        """The roles of `ROLES` this one has no face for, each with why (a full Revolve's `start`, a plain hole's
+        `seat`): the one place a feature says so, which its listings and a path read."""
+        return {}
+
     def declared_roles(self) -> list[str]:
-        """The roles this feature declares (`ROLES`; a `Holes` without a seat leaves `seat` out), as `inspect`
-        and an unknown-role message list them first."""
-        return list(type(self).ROLES)
+        """The roles of `ROLES` this feature has (not `absent()`), as `inspect` and an unknown-role message list
+        them first."""
+        absent = self.absent()
+        return [role for role in type(self).ROLES if role not in absent]
 
     def role_names(self) -> list[str]:
         """Every face role of this feature by name, keyed sides spelled out
-        (`side[+u]`): `ROLES` unless a feature knows more."""
-        return list(type(self).ROLES)
+        (`side[+u]`): the declared ones unless a feature knows more."""
+        return self.declared_roles()
 
     def aliases(self) -> dict[str, str]:
         """Alternative role names, alias -> canonical (none yet)."""

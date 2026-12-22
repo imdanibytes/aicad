@@ -1,7 +1,7 @@
 """The timing drive's wheels: the camshafts' 42-tooth pulleys and the two smooth rollers (the tensioner's, the back
 idler's) and their hubs, each built along its own z from its front face (z 0) back toward the block; placed with
 `axis="+x"` (their own x, y the engine's y, z)."""
-from aicad import M6, M10, Box, Cylinder, Holes, Length, Part, hole, mm
+from aicad import M6, M10, Box, Cylinder, Holes, Length, Part, SignedLength, hole, mm
 from aicad.kits import mech
 from aicad.kits.mech.catalogue.drive_data import IdlerSpec, PulleySpec
 from aicad.thread import thread_of
@@ -108,7 +108,7 @@ class Eccentric(Hub):
     """The tensioner's hub: eccentric by ECCENTRIC, with its arm and the spring's lug."""
 
     arm = True
-    offset: Length = ECCENTRIC * mm
+    offset: SignedLength = ECCENTRIC * mm
 
 
 class CoverPost(Part):

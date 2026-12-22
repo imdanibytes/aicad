@@ -70,7 +70,7 @@ from aicad import materials as registry
 from aicad.materials import Material, Value
 from aicad.core.graph import Node
 from aicad.core.units import Quantity
-from aicad.core.vec import cross as _cross, dot as _dot, unit as _unit
+from aicad.core.vec import cross as _cross, dot as _dot, face_axes, unit as _unit
 from aicad.errors import AicadError, _plain
 from aicad.kit import KitError, load_builtin, loading
 from aicad.run_context import note_inherited
@@ -704,10 +704,7 @@ def grow_plane(plane_normal, plane_u=None, thickness: float | None = None) -> Gr
                          f"own axes, got {_shown_direction(plane_normal)}", code="bad-feature-args")
     n = _unit(plane_normal)
     if plane_u is None:
-        z = (0.0, 0.0, 1.0)
-        v = tuple(a - _dot(z, n) * b for a, b in zip(z, n))
-        v = (0.0, 1.0, 0.0) if math.sqrt(_dot(v, v)) < 1e-9 else _unit(v)
-        u = _cross(v, n)
+        u, v = face_axes(n)
     else:
         given = _unit(plane_u)
         u = tuple(a - _dot(given, n) * b for a, b in zip(given, n))

@@ -30,6 +30,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.core.graph import Feature, ModelError
+from aicad.core.placement import SelfPlaced
 from aicad.core.spine import Spine
 from aicad.core.units import Quantity, mm, to_mm, value_text
 from aicad.errors import caller_source
@@ -119,7 +120,7 @@ def stations(n: int) -> list[float]:
     return [(1 - math.cos(math.pi * j / n)) / 2 for j in range(n + 1)]
 
 
-class Skin(Feature):
+class Skin(SelfPlaced, Feature):
     """A solid skinned through closed rings of points, in order: a smooth freeform body from numbers (see the
     module). `rings`: two or more, each a list of at least 3 points (x, y, z) in the owner's axes, a closed
     `Spine.spline`, or, first or last only, one point (or a ring of one repeated point): a tip, where the skin
@@ -133,6 +134,7 @@ class Skin(Feature):
     hollow, `inner` (the inside, its caps too) and, open, `rim`.
     Never a pattern: pattern a part holding it."""
 
+    _place_instead = "its rings' points are in the owner's axes; to repeat a skin, pattern a part holding it"
     ROLES = ("start", "end", "side", "inner", "rim")
 
     def __init__(self, rings: list, *, wall: Quantity | None = None, open: str | None = None, cut: bool = False,
@@ -193,36 +195,19 @@ class Skin(Feature):
         """Whether the first and the last ring are tips."""
         return len(self.rings[0]) == 1, len(self.rings[-1]) == 1
 
-    def role_names(self) -> list[str]:
-        start, end = self.tips
-        caps = [role for role, tip in (("start", start), ("end", end)) if not tip and role != self.open]
+    def absent(self) -> dict[str, str]:
+        """A tip's or an open end's cap, and `inner` and `rim` unless it is hollow (open)."""
+        out = {role: "that end of the Skin is a tip (a point)" for role, tip in zip(("start", "end"), self.tips) if tip}
+        if self.open:
+            out[self.open] = "the Skin is open there (its rim is rim)"
+        else:
+            out["rim"] = "only a hollow Skin (wall=) has it, open at an end (open=)"
         if self.wall is None:
-            return caps + ["side"]
-        return caps + ["side", "inner"] + (["rim"] if self.open else [])
-
-    def absent(self) -> set[str]:
-        """Its roles with no face: a tip's or an open end's cap, and `inner` and `rim` unless it is hollow (open)."""
-        return set(self.ROLES) - set(self.role_names())
+            out["inner"] = "only a hollow Skin (wall=) has it"
+        return out
 
     def inputs(self) -> list:
         return []
-
-    def _misplaced(self, method: str):
-        raise ModelError(f"a Skin has no .{method}(): its rings' points are in the owner's axes; to repeat a skin, "
-                         f"pattern a part holding it", path=self.path, code="bad-feature-args",
-                         source=caller_source())
-
-    def on(self, *args, **kwargs):
-        """Not for a Skin: its rings' points place it."""
-        self._misplaced("on")
-
-    def at(self, *args, **kwargs):
-        """Not for a Skin: its rings' points place it."""
-        self._misplaced("at")
-
-    def at_each(self, *args, **kwargs):
-        """Not for a Skin: pattern a part holding it."""
-        self._misplaced("at_each")
 
     # --- constructors ------------------------------------------------------------------------------------------
 

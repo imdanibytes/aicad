@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from aicad import Extrude, Loft, Part, Sketch, Spine, Sweep, mm
+from aicad import Extrude, Loft, Part, Sketch, Spine, Sweep, deg, mm
 from aicad.core.graph import ModelError
 from aicad.core.sketch import InvalidSketchError
 from aicad.core.spine import transport
@@ -293,3 +293,20 @@ def test_an_ellipse_is_either_way_round():
     assert volume(b.body.shape) == pytest.approx(2 * math.pi * 15 * 5 * 10, rel=1e-9)
     assert Sketch.ellipse(10 * mm, 30 * mm).span("u") == (-15, 15)  # across a line along u: its v extent
     assert Sketch.ellipse(10 * mm, 30 * mm).inradius() == 5
+
+
+@pytest.mark.parametrize("du, dv, turn", [(0, 0, 0), (10, 0, 90), (10, 10, 45), (-3, 1, 200)])
+def test_a_sections_reach_counts_its_offset_and_its_turn(du, dv, turn):
+    """#104: against the farthest of many points on the placed outline."""
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    round_ = [2 * math.pi * i / 20000 for i in range(20000)]
+    outlines = [
+        (Sketch.rect(20 * mm, 2 * mm), [(x, y) for x in (-10, 10) for y in (-1, 1)]),
+        (Sketch.ellipse(20 * mm, 6 * mm), [(10 * math.cos(t), 3 * math.sin(t)) for t in round_]),
+        (Sketch.slot(16 * mm, 4 * mm), [(math.copysign(6, math.cos(t)) + 2 * math.cos(t), 2 * math.sin(t))
+                                        for t in round_]),
+        (Sketch.circle(5 * mm), [(5 * math.cos(t), 5 * math.sin(t)) for t in round_]),
+    ]
+    for sketch, points in outlines:
+        far = max(math.hypot(x * c - y * s + du, x * s + y * c + dv) for x, y in points)
+        assert sketch.at(du * mm, dv * mm, turn=turn * deg).reach() == pytest.approx(far, abs=2e-3), sketch.kind

@@ -10,7 +10,7 @@ from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.datums import Datum
 from aicad.core.features import Cylinder, Holes
 from aicad.core.part import Assembly, Part
-from aicad.core.units import Length, Quantity, mm, value_text
+from aicad.core.units import Length, Quantity, SignedLength, mm, value_text
 from aicad.core.graph import ModelError
 from aicad.errors import caller_source
 from aicad.parts import grip_rules as gr
@@ -208,7 +208,7 @@ class Pivot(Assembly):
     (gaps counted from 1). Place it like a part, its z along the pivot's axis (`.at(x, y, z, axis="+y")`); put it in
     a `mech.LinkPin`'s `bolt=` to move it with its link. `grips_ok(self)` checks it as built."""
 
-    play: Length = 0.1 * mm
+    play: SignedLength = 0.1 * mm
 
     def __init__(self, fastener="ISO 4014 M8", *, layers, length=None, nut="ISO 7040", washer="auto", sleeves=(),
                  sleeve=None, nut_washers="auto", head_washer=True, **params):

@@ -48,7 +48,7 @@ Declaring one, in an assembly's build()
     clear of its supports moves along along= until it touches the faces on= (refs, features or parts at any depth);
     with tilt= (an axis through its origin) it is a rocker on two groups, on=[[left], [right]], moved and turned until
     it touches both. Solved on the meshes, refined on the exact geometry to 1e-4mm, supports first (a cycle is
-    bad-relation); it records a rests relation per support with its contact points. rest_points(part, on=) reads
+    bad-relation); it records a rests relation per support with its contact points. rest_points(part, on=, frame=) reads
     them in checks(). Nothing touched within travel: rests-no-contact.
   Refused (bad-relation): an unknown kind (the registered ones named); both ends on one part; an end not below the
   assembly; fit= on rests, seal or bonded; along= on a kind that does not lift off; a pair related twice.

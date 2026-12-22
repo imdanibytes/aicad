@@ -38,6 +38,16 @@ def _plane_normal(ring) -> Vec:
     return _unit(n)
 
 
+def _into_body(full: list, k: int) -> Vec:
+    """The unit normal of end ring `k`'s plane, pointing into the body (toward the ring next to it)."""
+    n = _plane_normal(full[k])
+    if n is None:
+        raise ValueError(f"end ring {k}'s points lie on one line, so it has no plane to cap")  # builtin-ok: Skin rewords it
+    if _dot(n, _sub(_centroid(full[1 if k == 0 else k - 1]), _centroid(full[k]))) < 0:
+        n = (-n[0], -n[1], -n[2])
+    return n
+
+
 def inset(rings: tuple, wall: float, open: str | None) -> list:
     """The cavity's rings (points, mm; a tip one point), as `Skin` takes them. ValueError where a normal is not
     defined (two rings meeting) or the wall folds a ring over (an inner point crossing to the far side of its
@@ -80,11 +90,7 @@ def inset(rings: tuple, wall: float, open: str | None) -> list:
         if end is None:
             result.append(moved[k])
             continue
-        n = _plane_normal(ring)
-        inner = _centroid(full[1] if k == 0 else full[-2])
-        if _dot(n, _sub(inner, _centroid(ring))) < 0:  # make n point into the body
-            n = (-n[0], -n[1], -n[2])
-        c = _centroid(ring)
+        n, c = _into_body(full, k), _centroid(ring)
         if open == end:  # slid along the skin into the cap's plane, where the rim joins the two rings
             near = grid[1] if k == 0 else grid[-2]
             ring_in = []
@@ -101,24 +107,23 @@ def inset(rings: tuple, wall: float, open: str | None) -> list:
             result.append([_add(q, n, -_dot(_sub(q, c), n) + wall) for q in near])
     # an inner ring that would lie behind a capped end's inner ring (rings packed close at the ends) is left out; so
     # is one that crosses an open end's plane (a flaring rim moves its inset up past the rim: the vase's by 0.4mm)
-    for k, step in ((0, 1), (last, -1)):
-        ring = full[k]
-        if len(ring) == 1:
+    kept = list(range(1, last))
+    for k in (0, last):
+        if len(full[k]) == 1:
             continue
-        n = _plane_normal(ring)
-        c = _centroid(ring)
-        if _dot(n, _sub(_centroid(full[k + step]), c)) < 0:
-            n = (-n[0], -n[1], -n[2])
-        j = k + step
-        if open == ("start" if k == 0 else "end"):
-            while 0 < j < last and min(_dot(_sub(q, c), n) for q in result[j]) < 0.5 * wall:
-                result[j] = None
-                j += step
-            continue
-        while 0 < j < last and _dot(_sub(_centroid(result[j]), c), n) < 1.5 * wall:
-            result[j] = None
-            j += step
-    out = [r for r in result if r is not None]
-    if len(out) < 2:
-        raise ValueError(f"a {wall:g}mm wall leaves no room inside")  # builtin-ok: Skin rewords it
-    return out
+        n, c = _into_body(full, k), _centroid(full[k])
+        opened = open == ("start" if k == 0 else "end")
+
+        def behind(j: int) -> bool:
+            if opened:
+                return min(_dot(_sub(q, c), n) for q in result[j]) < 0.5 * wall
+            return _dot(_sub(_centroid(result[j]), c), n) < 1.5 * wall
+
+        while kept and behind(kept[0 if k == 0 else -1]):
+            kept.pop(0 if k == 0 else -1)
+        # with nothing between the two end rings, each lies on the other's body side, or the caps' walls have met
+        far = result[last - k]
+        far = far if len(full[last - k]) == 1 else _centroid(far)
+        if not kept and _dot(_sub(far, _centroid(result[k])), n) <= 0:
+            raise ValueError(f"a {wall:g}mm wall leaves no room inside")  # builtin-ok: Skin rewords it
+    return [result[j] for j in (0, *kept, last)]

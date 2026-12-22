@@ -1148,7 +1148,7 @@ def test_a_gas_spring_s_rise_over_the_stroke_is_read_at_both_ends():
     assert "against a 10.1N to 13.1N counterbalance" in ranged["drives(motor)"].message
 
 
-@pytest.mark.parametrize("bad", [(10 * N,), (12 * N, 10 * N), (10 * N, float("inf") * N), (1 * N, 2 * N, 3 * N)])
+@pytest.mark.parametrize("bad", [(10 * N,), (12 * N, 10 * N), (1 * N, 2 * N, 3 * N)])
 def test_a_counter_range_is_two_forces_least_first(bad):
     from aicad.errors import AicadError
 

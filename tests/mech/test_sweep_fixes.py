@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm, no_interference
+from aicad import Assembly, Box, Datum, Length, Part, SignedLength, build, deg, mm, no_interference
 from aicad.kits import mech
 from aicad.parts import Cable
 from aicad.kits.cnc import DragChain
@@ -183,7 +183,7 @@ class Dipped(Assembly):
     """Soundness review 3 (r3a): a bar dipping `dip` into the open top of a chain's upper run, between its side
     plates, at x = `bar_x`; R1's envelope met it over the stroke."""
 
-    dip: Length = 3 * mm
+    dip: SignedLength = 3 * mm
     bar_x: Length = 60 * mm
 
     def build(self):
@@ -222,7 +222,7 @@ class Axis(Assembly):
 
 
 class Held(Assembly):
-    dip: Length = 3 * mm
+    dip: SignedLength = 3 * mm
 
     def build(self):
         self.axis = Axis()

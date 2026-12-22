@@ -136,7 +136,8 @@ def test_a_supply_with_no_mains_cable_still_loses_its_share():
 
 def test_a_cables_heat_counts_the_cores_that_carry_its_current():
     """#239: a pair heats in 2 cores, a stepper's lead in 4 (both phases on), one pole's wire in 1, cores in parallel
-    share; a cable no pin of is known takes every core but its earth."""
+    share; a switch's two are in series, and a return alone brings its signals' current back; a cable no pin of is
+    known takes every core but its earth."""
     from types import SimpleNamespace as NS
 
     from aicad.analysis.entity_keys import CableKey
@@ -158,6 +159,18 @@ def test_a_cables_heat_counts_the_cores_that_carry_its_current():
             1: ("+V", "+V"), 2: ("+V", "+V"), 3: ("GND", "GND"), 4: ("GND", "GND")}))))
     (n, which), = of(doubled, doubled.w)
     assert n == 1 and "parallel" in which
+    from aicad import Pin, Power
+
+    switched = bed._machine(lambda self: (
+        setattr(self, "board", bed.board()),
+        setattr(self, "sw", bed.device("Switch", [("contacts", Power.signal("out", form="contact"), (
+            Pin("C", "com", net="limit"), Pin("NC", "nc", net="limit")), False)], 300, wiring="nc")),
+        setattr(self, "w", Cable("CF9_3X014", ends=(self.sw.contacts, self.board.limit)))))
+    (n, which), = of(switched, switched.w)
+    assert n == 2 and "parallel" not in which
+    stepped = bed.step()
+    (n, which), = of(stepped, stepped.x_step)
+    assert n == 1.5 and "its signals" in which  # step and direction out, one return
     bare = bed._machine(lambda self: (
         setattr(self, "a", bed.device("Vfd", [("out", None, None, False)])),
         setattr(self, "b", bed.device("Spindle", [("lead", None, None, False)], 100)),

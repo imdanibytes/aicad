@@ -31,6 +31,7 @@ from aicad.cables import rules as cr
 from aicad.cables.kernel.cable_lengths import cable_current, given_length
 from aicad.cables.kernel.solve import solve_cable
 from aicad.core.part import PartPattern, port_origin
+from aicad.core.pins import SIGNALS
 from aicad.kits.devices.devices import PowerSupply
 from aicad.errors import AicadError
 from aicad.electrics.landing import RAILS
@@ -120,18 +121,25 @@ CARRY = ("+", "-", "L", "N", "coil", "com", "no", "nc")
 def carriers(sub) -> tuple:
     """`cable_carriers`: each cable's `(n, which)`: its I²R is n times one core's at the cable's whole current. Each
     pole or winding end its cores land on carries that current once (a pair 2, one pole's wire 1, a stepper's four
-    coil ends 4: both phases on, as `loss_data` takes its windings); k cores in parallel on one share it, 1/k of a
-    core's loss. A cable with no core landed on such a pin: every core but its earth, assumed."""
+    coil ends 4: both phases on, as `loss_data` takes its windings; a switch's common and its contact 2, in series); k
+    cores in parallel on one share it, 1/k of a core's loss. A return with no pole beside it brings back what the
+    cable's signals take out: they are its other pole. A cable with no core landed on such a pin: every core but its
+    earth, assumed."""
     root = landings_for(sub.root_part)
     values = {}
     for c in sub.cables:
-        landing, poles = root.of(c), {}
+        landing, poles, signals = root.of(c), {}, []
         for core in () if landing is None else landing.cores:
             pin = next((t.pin for t in (*core.a, *core.b) if t.pin.role in CARRY), None)
             if pin is not None:
-                poles.setdefault(pin.role if pin.net is None or pin.role in RAILS else pin.net, []).append(core)
+                poles.setdefault(pin.role if pin.net is None or pin.role in RAILS else
+                                 pin.net if pin.role == "coil" else f"{pin.net} {pin.role}", []).append(core)
             elif core.how == "unmodelled":  # a cord's blue: the line's current comes back in it
                 poles.setdefault("N", []).append(core)
+            elif any(t.pin.role in SIGNALS for t in (*core.a, *core.b)):
+                signals.append(core)
+        if signals and set(poles) == {"-"}:
+            poles["its signals"] = signals
         if poles:
             n, how = sum(1.0 / len(cores) for cores in poles.values()), f"cores carrying it, on {', '.join(poles)}"
             if any(len(cores) > 1 for cores in poles.values()):

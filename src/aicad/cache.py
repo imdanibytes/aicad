@@ -38,11 +38,14 @@ mates are re-applied on every build, which is cheap. Entries are
 - `profile`: a canonical dump of the profile fields the part read while
   it recorded (`Part.record()` collects them with
   `aicad.profile.recording_reads()`: e.g. `fits` for a part calling
-  `clearance()`), under the profile it was recorded under; its `process`
-  is the part's effective one (its own, an ancestor's or the project's),
-  so a spec hole, which resolves for it, misses when an ancestor's process
-  changes (M6a), and the project's own `process` is kept beside it as
-  `project_process`, for code that reads `profile.process` itself;
+  `clearance()`) and those its features' evaluation will read
+  (`Feature.read_profile`: a `Grow`'s process rules), under the profile it
+  was recorded under; and, as `part.<attr>`, what the part inherits that
+  they read (`aicad.process._declared`: `part.process`, `part.material`, a
+  kit's `part.mould`): its own value or its nearest ancestor's, so a spec
+  hole, which resolves for its part's process, misses when an ancestor's
+  changes (M6a). The evaluation is held to it: a body whose features read
+  anything more is not stored (`kernel.evaluate._cached_body`);
 - `import_profile`: `[name, canonical value]` of the profile fields its
   source modules' top levels read while they were imported (`build_file`
   imports under the project's profile: a module-level
@@ -52,9 +55,7 @@ mates are re-applied on every build, which is cheap. Entries are
   the lints read (`fdm.min_wall`, `fdm.max_round_top`, `fdm.layer_height`,
   `fdm.build_volume`) is not keyed, so changing it misses nothing; `fdm.max_overhang`
   and `fdm.print_direction` are also read by a spec hole (`note_profile_reads`),
-  so a part with a `Holes(HoleSpec)` keys them (under `profile`: its
-  `print_direction` the part's effective one, L1, with the project's as
-  `project_print_direction`) and no other part does; a child's reads are in its own key;
+  so a part with a `Holes(HoleSpec)` keys them and no other part does; a child's reads are in its own key;
 - `versions`: aicad's version and a digest of the source bytes of the aicad
   package files that can change a result (the engine, the checks and the
   catalog: every file but `UNKEYED`'s, the skills, guides, help text and
@@ -91,10 +92,10 @@ listed in the entry and read again before it replays.
 Beside each cnc part's body, a build that lints (with or without its
 checks) stores its CNC lints' findings (`kernel.cnc_lints`, X1 §5), the
 feature and the B-rep ones, under `cnc_lints.findings_key`: the node's
-effective key (its part key, or its last cut's), its path, its effective
-shop and material, and a canonical dump of the profile fields those lints
-read (`cnc_lints.LINT_FIELDS`: `cnc.shop`, `cnc.cutter`, `material`,
-`materials`, `density`; lint-only fields, so no part key holds them). The
+effective key (its part key, or its last cut's), its path, and a canonical
+dump of the profile fields and inherited values those lints read
+(`cnc_lints.LINT_FIELDS`: `cnc.shop`, `cnc.cutter`, `part.material`, ...;
+lint-only fields, so no part key holds them). The
 entry is JSON: each diagnostic's fields but its path, source and flags,
 which a replay rebuilds from the 1-based indices of its faces in the body's
 face map, the order this entry format stores tags in. A warm render at a
@@ -139,7 +140,7 @@ from functools import lru_cache
 from importlib import metadata
 from pathlib import Path, PurePath
 
-from aicad import store_gc
+from aicad import check_index, store_gc
 from aicad.core.graph import Node
 from aicad.core.part import Part
 from aicad.core.part_class import class_state
@@ -149,10 +150,11 @@ from aicad.errors import _PACKAGE, AicadError
 from aicad.kit import kits, per_registry
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
-from aicad.process import print_direction_of, process_of
-from aicad.profile import Profile, field_names, not_checked, read_value
+from aicad.process import _declared, check_part
+from aicad.profile import Profile, field_names, not_checked, read_value, recording_reads
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 from aicad.verdicts import FORMAT as _VERDICT_FORMAT
+from aicad.run_context import INHERITED
 
 SUFFIX = ".aicb"
 FACETS = "facets"  # the facet store's directory beside the cache's (`aicad.analysis.store`, P4)
@@ -397,10 +399,6 @@ def _canonical(value) -> object:
     return repr(value)
 
 
-# the profile field `print_direction_of` falls back to: a part's key holds the part's own direction in its place (L1)
-PRINT_DIRECTION = "fdm.print_direction"
-
-
 def check_dump(profile: Profile, materials: bool = True) -> list[list[object]]:
     """`_profile_dump` of every field a check or lint may read: all but those only the fab pack and the drawings read
     (`aicad.profile.not_checked()`: `[drawing]`, `[cnc] tolerance`), so a new drawing projection replays every check;
@@ -412,27 +410,38 @@ def check_dump(profile: Profile, materials: bool = True) -> list[list[object]]:
 
 def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
     """`[name, canonical value]` of the profile fields in `read` (every
-    field when None: `aicad.profile.field_names()`, a kit section's as `section.key`), sorted by name. With `part`, its `process` is the
-    part's effective one (its own, an ancestor's or the project's), so a
-    spec hole, which resolves for it, misses when an ancestor's process
-    changes (M6a); the project's own value, which code reading
-    `profile.process` sees (`fit()`, the mech kit), stays keyed as
-    `project_process`. Likewise its `print_direction` (L1) is the part's
-    effective one, so a part read along it (a spec hole's teardrop) misses
-    when an ancestor's direction changes, with the project's beside it as
-    `project_print_direction`."""
-    names = sorted(n for n in field_names() if read is None or n in read)
-    out = [[name, _canonical(read_value(profile, name))] for name in names]
-    if part is not None and "process" in names:
-        out = [[name, _canonical(process_of(part, profile, strict=False).value) if name == "process" else value]
-               for name, value in out]
-        out = sorted([*out, ["project_process", _canonical(profile.process)]])
-    if part is not None and PRINT_DIRECTION in names:  # L1: the part's own, an ancestor's or the project's
-        out = [[name, _canonical(print_direction_of(part, profile).value) if name == PRINT_DIRECTION else value]
-               for name, value in out]
-        project = read_value(profile, PRINT_DIRECTION)
-        out = sorted([*out, ["project_print_direction", _canonical(tuple(project))]])
-    return out
+    field when None: `aicad.profile.field_names()`, a kit section's as `section.key`), sorted by name. With `part`,
+    also what it inherits of `read`'s `part.<attr>` names (`aicad.run_context.INHERITED`): its own value, else its nearest
+    ancestor's, None where none declares it (`Unkeyable` when it is not plain data). A field and what is laid over it
+    are two entries (`process`, the project's, and `part.process`), so a part misses when either changes."""
+    out = [[name, _canonical(read_value(profile, name))] for name in field_names() if read is None or name in read]
+    if part is not None:
+        for name in read or ():
+            if name.startswith(INHERITED):
+                attr = name.removeprefix(INHERITED)
+                out.append([name, plain_key(_declared(part, attr)[0], f"the {attr} it inherits")])
+    return sorted(out, key=lambda row: row[0])
+
+
+def profile_reads(part: Part, profile: Profile) -> frozenset[str]:
+    """What `part`'s body may read of `profile` and of what it inherits (`aicad.profile.recording_reads`): what its
+    recording read, and what each of its features' evaluation will (`Feature.read_profile`)."""
+    with recording_reads() as reads:
+        for feature in part.features:
+            feature.read_profile(profile)
+    return part.__dict__["_profile_reads"] | reads
+
+
+def inherited(part: Part, profile: Profile) -> list[list[object]]:
+    """`_profile_dump` of all `part` may inherit: what `aicad.process.check_part` reads (its process's own hook among
+    it: a wood part's `grain`) and its features' evaluation does."""
+    with recording_reads() as reads:
+        try:
+            check_part(part, profile)
+        except AicadError:  # a refused value: the build says so; what was read is keyed
+            pass
+    reads |= profile_reads(part, profile)
+    return _profile_dump(profile, {name for name in reads if name.startswith(INHERITED)}, part)
 
 
 def _defining_module(cls: type):
@@ -591,6 +600,7 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
     data = {**data, **dict(part.__dict__.get("_data_deps", ()))}
     try:
         classes, params, external = _state(part, memo)
+        read = _profile_dump(profile, profile_reads(part, profile), part)
     except Unkeyable:
         return None
     children = []
@@ -608,8 +618,8 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         "params": params,
         "external": external,
         "data": sorted([path, digest] for path, digest in data.items()),
-        # only the fields its recording read (all of them if unknown)
-        "profile": _profile_dump(profile, part.__dict__.get("_profile_reads"), part),
+        # only what its recording read and its evaluation will
+        "profile": read,
         # and those its source modules' top levels read at import, at the values they saw
         "import_profile": import_reads,
         "versions": _versions(),
@@ -930,7 +940,8 @@ class BuildCache:
         return done
 
     def clear(self) -> "store_gc.Collected | None":
-        """Empty the disk store and the memory store. None without a disk store."""
+        """Empty the disk store, with what is kept of its entries (the collector's sentinel, the last-result index:
+        `aicad.check_index`), and the memory store. None without a disk store."""
         self._memory.clear()
         self._memory_bytes = 0
         self._touched.clear()
@@ -938,7 +949,8 @@ class BuildCache:
         if self.dir is None:
             return None
         done = store_gc.clear([self.dir], SUFFIX)
-        store_gc._unlink(store_gc.sentinel_of(self.dir))
+        for kept_beside in (store_gc.sentinel_of(self.dir), check_index.index_path(self)):
+            store_gc._unlink(kept_beside)
         return done
 
     def discard(self, key: str) -> None:

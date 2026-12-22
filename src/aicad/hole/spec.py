@@ -12,6 +12,7 @@ from aicad.core.hole_base import HoleError, HoleSpecBase  # noqa: F401  (HoleErr
 from aicad.errors import caller_source
 from aicad.process import HoleRules, processes
 from aicad.profile import Profile, active_profile
+from aicad.run_context import note_inherited
 
 
 # What FDM adds to a segment, by its `allowance`: "hole" the profile's `[fits] hole`; "none" nothing (an as-printed
@@ -331,6 +332,8 @@ def note_profile_reads(profile: Profile | None = None, *, thread: bool = False, 
     p = profile if profile is not None else active_profile()
     fdm = p.settings("fdm")
     p.hole_allowance, fdm.max_overhang, fdm.print_direction, p.process  # noqa: B018 (the reads are the point)
+    note_inherited("process")
+    note_inherited("print_direction")
     if thread:
         p.thread_clearance  # noqa: B018
     if nut:

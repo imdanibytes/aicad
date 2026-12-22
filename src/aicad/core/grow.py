@@ -41,6 +41,8 @@ from aicad.core.sketch import Sketch
 from aicad.core.sketch_path import SketchPath
 from aicad.core.units import Quantity, require, to_mm, value_text
 from aicad.errors import UnknownRoleError, caller_source
+from aicad.process import grow_rules_of, process_of, processes
+from aicad.settings import keys, unchecked
 
 OBJECTIVES = ("mass", "cost")
 BEARING_NODES = 9  # the least nodes a bearing's load is spread over (cosine over its loaded half)
@@ -228,6 +230,21 @@ class Grow(Feature):
             raise _args(f"Grow section is \"flat\", \"flanged\" or None (the process's), got {value_text(section)}",
                         src)
         self.section = section
+
+    def read_profile(self, profile) -> None:
+        """The process's rules, which the layout is solved under: every setting of its own section (which of them its
+        hook reads turns on the plane, not known before the evaluation), and what else the hook reads, asked for the
+        rules in a plane of no matter."""
+        process = processes().get(process_of(self.owner, profile, strict=False).value)
+        if process is not None and process.settings is not None:
+            settings = profile.settings(process.settings)
+            for key in keys(type(settings)):
+                if f"{process.settings}.{key}" not in unchecked(type(settings)):
+                    getattr(settings, key)
+        try:
+            grow_rules_of(self.owner, profile, (0.0, 0.0, 1.0), thickness=self.thickness)
+        except Exception:  # builtin-ok: the evaluation meets the same refusal, and says so at its place
+            pass
 
     # --- the brief's helpers ---------------------------------------------------------------------------------
 

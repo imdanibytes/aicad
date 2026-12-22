@@ -22,9 +22,8 @@ an error finding fails the build until allowed (`aicad.diagnostics.allowable_err
 feature and the B-rep ones alike, beside its body under `findings_key` and replays them on a hit: the router paid
 about 3.6s of `cnc-hole-depth` on every warm build for findings that could not have changed. The key is the node's
 effective key (`Built.key`: its part key, or its last cut's), its path (the messages name it; a pattern's instances
-share one part key), its effective shop and material (an ancestor's: no profile field holds them) and a canonical
-dump of `LINT_FIELDS`, the profile fields the lints read that no part key holds (`aicad.cache`: lint-only fields are
-not in it). A cold run records its reads (`recording_reads`), and one that read a field outside `LINT_FIELDS` is not
+share one part key) and a canonical dump of `LINT_FIELDS`, the profile fields and inherited values (its shop, its
+material) the lints read that no part key holds (`aicad.cache`: lint-only fields are not in it). A cold run records its reads (`recording_reads`), and one that read a field outside `LINT_FIELDS` is not
 stored, so a lint that starts reading another field degrades to unstored, never stale. An entry holds each
 diagnostic's fields but its path, source and flags, and the 1-based indices of its faces and its place's in the body's face map (the
 order `kernel.serialize` stores tags in, which a cached body reads back the same); a replay rebuilds the path, source
@@ -60,7 +59,9 @@ FORMAT = 6  # the stored findings' entry (`_dump`); 2: the hole-edge findings am
 # read as through (#42); 6: a drilling's entry read on its entry face only (a hole cutting into a pocket open at its
 # mouth breaks out into it)
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
-LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials"})
+# (`part.<attr>`: what the part inherits, `aicad.run_context.INHERITED`)
+LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials", "process", "part.material",
+                         "part.process", "part.shop"})
 # What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
 _STORED = ("level", "code", "message", "measured", "expected", "location", "suppressed_reason", "cause", "detail")
 
@@ -124,25 +125,21 @@ def _made(node, profile, store, key) -> list[Diagnostic]:
 
 
 def findings_key(node, profile) -> str | None:
-    """The key `node`'s findings are stored under (the module's docstring): a sha256 over its effective key, path,
-    effective shop and material and `LINT_FIELDS` as the profile has them; None for a node with no key, one whose
+    """The key `node`'s findings are stored under (the module's docstring): a sha256 over its effective key, path
+    and `LINT_FIELDS` as the profile and the part's owners have them; None for a node with no key, one whose
     body its owner solves (`solved_by_owner`: a belt's band, a cable, which keep the empty part's key while the body
-    follows the pose), or whose shop or material does not resolve (the lints say so, uncached)."""
+    follows the pose), or whose shop or material is not plain data (the lints say so, uncached)."""
     import hashlib
 
-    from aicad.cache import _canonical, _profile_dump
-    from aicad.process import material_of, shop_of
+    from aicad.cache import Unkeyable, _profile_dump
 
     if node.key is None or node.local_body is None or getattr(type(node.part), "solved_by_owner", False):
         return None
     try:
-        part = node.part
-        material = material_of(part, profile, strict=False)
-        material_text = [_canonical(material.value), _canonical(material.density)]
-        shop = _canonical(shop_of(part, profile).value)
-    except Exception:  # builtin-ok: a key that cannot be made is no key; the lints run and raise as they would
+        read = _profile_dump(profile, LINT_FIELDS, node.part)
+    except Unkeyable:
         return None
-    stuff = ["cnc-findings", FORMAT, node.key, part.path, shop, material_text, _profile_dump(profile, LINT_FIELDS)]
+    stuff = ["cnc-findings", FORMAT, node.key, node.part.path, read]
     return hashlib.sha256(json.dumps(stuff, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

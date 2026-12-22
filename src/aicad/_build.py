@@ -1267,8 +1267,7 @@ def _uncacheable(stats: dict | None) -> list[Diagnostic]:
             INFO, "uncacheable-part", p.path,
             (f"{p.path} was not cached: its inputs changed after it was built (e.g. a list set on it was modified "
              "in place); set its values before it is used") if reason is None else
-            (f"{p.path} was not cached, nor its ancestors: {reason}; pass values to a part as params (or plain "
-             "data)"),
+            f"{p.path} was not cached, nor its ancestors: {reason}",
             source=p.__dict__.get("_recorded_at") or source_of(p),
         )
         for p, reason in parts

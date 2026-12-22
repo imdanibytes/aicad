@@ -362,6 +362,13 @@ def registered(kit: Kit):
             unregister(kit.name)
 
 
+def restore(every: dict) -> None:
+    """Make `every` (an earlier copy of `KITS`) the registry again, where it is no longer: what a load nested in
+    another one registered goes with its modules (`aicad.project`)."""
+    if len(every) != len(KITS) or any(KITS.get(name) is not kit for name, kit in every.items()):
+        _commit(every)
+
+
 def _ordered(every: dict) -> list:
     """The kits of `every` in load order whatever order they were imported in: each after what it requires, else by
     rank (the core's, the built-in files', the entry points'), else in registration order."""

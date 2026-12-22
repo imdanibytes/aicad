@@ -49,6 +49,10 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - A kit registered, reloaded or taken out changes every registry whole or not at all: a reload that fails leaves the kit registry and each section's as they were, one that drops a thing its own or another kit's declaration still names is refused, and nothing keeps a replaced kit's settings (#95). Whatever aicad keeps of the registry (the parts catalog, `aicad help --find`, a kit's help, hooks named `"module:function"`) is read again after a change (#131).
 - Upgrading an installed kit or editing a project's re-runs what it can change: every kit's source is in the key of each cached part, check and analysis, and a kit edited since it was loaded keys nothing until it is loaded again. A relative import (`from .sub.mod import X`) keys each `__init__.py` it runs (#106).
 - `aicad help`: a project kit's `help.toml` that is not UTF-8 text is named and left out instead of stopping the command, a topic refused for a core topic's name is always named, `--find` measures nearness in the file's own lines, and an installed aicad shows its files by their path in the package (#152).
+- A grown body is laid out again when what its process's rules read changes: the process, the material, a `[cnc] cutter`, a `grain` or `pull_direction` an assembly above it declares. Its cache key held none of them, so a warm build kept a body laid out for another material (#105). A check is keyed by everything its part inherits too (a wood part's `grain`), and a body whose evaluation read something its key lacks is not stored, and says so.
+- A check whose measurement broke (a bug, memory run out) fails that build alone: it is no longer stored and replayed until the cache is cleared (#260).
+- A project file that builds another (`build_file` in a helper) keeps the modules and kits it had loaded, so it stays cached and what it imports next is its own project's (#112).
+- `aicad cache --clear` removes the last-result index, `checks-last.json`, too (#113).
 
 ## [0.1.1] - 2026-12-22
 

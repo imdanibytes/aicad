@@ -14,6 +14,7 @@ from aicad import (
     M8,
     M10,
     Datum,
+    Draft,
     Extrude,
     Fillet,
     Holes,
@@ -64,6 +65,8 @@ from model.block.dims import (
     MOUNT_X,
     OUTLINE,
     PUMP_LUG,
+    PUMP_LUG_DRAFT,
+    PUMP_LUG_FILLET,
     PUMP_LUG_L,
     RISER_D,
     RISER_PLUG,
@@ -159,6 +162,12 @@ class BlockCasting(Part):
         self.boss_root = Fillet(FILLET * mm, edges_between=(self.gallery_boss.side[GALLERY_BOSS_TOP], self.body.side[5]))
         self.pump_lug = Extrude(Sketch.polygon(points=[(y * mm, z * mm) for y, z in PUMP_LUG]).on(self.front_at),
                                 PUMP_LUG_L * mm)
+        self.pump_lug_foot = Datum.frame(at=(BLOCK_FRONT * mm, 0 * mm, PUMP_LUG[0][1] * mm), normal="+z")
+        self.pump_lug_draft = Draft(self.pump_lug.end, PUMP_LUG_DRAFT * deg, neutral=self.pump_lug_foot)
+        self.pump_lug_root = Fillet(FILLET * mm, edges_between=(self.pump_lug.side[1], self.body.side[5]))
+        # behind the lug, down in the boss's own root (boss_root): the smaller radius lies inside that one
+        self.pump_lug_heel = Fillet(PUMP_LUG_FILLET * mm,
+                                    edges_between=(self.pump_lug.end, self.gallery_boss.side[GALLERY_BOSS_TOP]))
         # the engine mounts' bosses on the skirt, each side at main 2 (model/mounts): drawn down from the crank's axis
         # with the skirt's half of the mould, drafted; each face milled flat and tapped for its bracket's two M10s
         mounts = []

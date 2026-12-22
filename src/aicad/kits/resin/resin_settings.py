@@ -1,9 +1,9 @@
 """The resin kit's settings: `[sla]`, the resin printer, its layers and the limits its lints hold a part to, read
 through `Profile.settings("sla")`. The defaults are a mid-size desktop printer's, no one machine's.
 
-**The limits are provisional.** Two rest on a maker's published figure (`max_ledge`, and the drain hole the fixes
-name: Formlabs' design specifications for the Form 2). The rest are aicad's choices, not yet held against test
-prints (`PROVISIONAL`). Set your printer's own as its prints show them; a resin that differs gives its own in
+**Some limits are provisional.** `max_overhang`, `max_ledge`, `max_bridge` and the drain hole the fixes name are
+Formlabs' figures for the Form 2 (`FORM_2`: Clear resin at 0.1mm layers). The rest are aicad's choices, not yet held
+against test prints (`PROVISIONAL`). Set your printer's own as its prints show them; a resin that differs gives its own in
 `[materials.<name>]` (`resin_materials.LIMITS`), and `for_part` is what one part is held to.
 
 Light: imports `aicad.settings`, `aicad.process`, the sources and the units alone."""
@@ -17,9 +17,10 @@ from aicad.settings import (Settings, bad_length, bad_length_or_zero, declared, 
                             setting)
 
 FORM_2 = Source("Formlabs, Design specifications for 3D models (Form 2)", "Clear resin, 100 micron layers: supported "
-                "wall 0.4mm, unsupported overhang 3mm, drain hole 3.5mm", "maker",
+                "wall 0.4mm, unsupported overhang 3mm and 19deg from level, span held at both ends 21mm (a beam 5mm wide "
+                "and 3mm thick), drain hole 3.5mm", "maker",
                 url="https://formlabs.com/global/support/Design-Specs/")
-PROVISIONAL = ("max_overhang", "max_cup_area", "max_layer_area", "first_layer_bevel", "tilt")
+PROVISIONAL = ("max_cup_area", "max_layer_area", "first_layer_bevel", "tilt")
 DRAIN = 3.5 * mm  # a drain hole's least diameter (`FORM_2`)
 
 
@@ -50,7 +51,7 @@ class SlaSettings(Settings):
     """`[sla]`: the resin printer, its layers and its lints' limits (the module docstring says which are provisional)."""
 
     section: ClassVar[str] = "sla"
-    help: ClassVar[str] = ("resin printing (SLA, MSLA, DLP), read on sla parts (aicad help resin); the limits are "
+    help: ClassVar[str] = ("resin printing (SLA, MSLA, DLP), read on sla parts (aicad help resin); some limits are "
                            "provisional:\nset your printer's own as its prints show them; a resin gives its own in "
                            "[materials.<name>]")
 
@@ -68,11 +69,14 @@ class SlaSettings(Settings):
         0.8 * mm, '"0.8mm"', "thin-wall, and min_wall() with no argument on an sla part (Formlabs prints 0.4mm;\n"
         "thicker survives washing and handling)", unit="length", check=bad_length)
     max_overhang: Quantity = setting(
-        45 * deg, '"45deg"', "from vertical: a flatter face is a ledge (sla-supports-inside), and max_overhang()\n"
-        "with no argument on an sla part (provisional)", unit="angle", check=_bad_overhang)
+        71 * deg, '"71deg"', "from vertical: a flatter face is a ledge (sla-supports-inside), and max_overhang()\n"
+        "with no argument on an sla part (Formlabs: 19deg from level)", unit="angle", check=_bad_overhang)
     max_ledge: Quantity = setting(
-        3 * mm, '"3mm"', "sla-supports-inside: how far a ledge reaches from what holds it with no support, so\n"
-        "a ceiling held on both sides spans twice it (Formlabs' 3mm overhang)", unit="length", check=bad_length_or_zero)
+        3 * mm, '"3mm"', "sla-supports-inside: how far a ledge held on one side reaches with no support\n"
+        "(Formlabs)", unit="length", check=bad_length_or_zero)
+    max_bridge: Quantity = setting(
+        21 * mm, '"21mm"', "sla-supports-inside: how far a ceiling held on both sides spans with no support (Formlabs,\n"
+        "on a beam 5mm wide: a wide ceiling may want less)", unit="length", check=bad_length_or_zero)
     max_cup_area: Quantity = setting(
         150 * mm2, '"150mm2"', "sla-suction-cup: a sealed hollow open to the film over more than this (provisional)",
         unit="area", check=_bad_area)

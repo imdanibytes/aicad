@@ -19,6 +19,7 @@ LIMITS = {
     "min_wall": "the thinnest wall this resin prints and keeps through washing",
     "max_overhang": "the flattest face, from vertical, this resin prints with no support",
     "max_ledge": "how far a ledge of this resin reaches with no support",
+    "max_bridge": "how far a ceiling of this resin spans, held on both sides, with no support",
     "max_cup_area": "the largest sealed hollow this resin lifts off the film",
     "max_layer_area": "the largest layer this resin lifts off the film",
     "bottom_layers": "how many first layers this resin gets at the long exposure",

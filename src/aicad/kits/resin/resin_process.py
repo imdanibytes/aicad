@@ -9,10 +9,10 @@ RESIN_LINTS = (
     LintInfo(
         "sla-supports-inside", "warning", ("sla",),
         "a ceiling or ledge flatter than [sla] max_overhang that reaches further than [sla] max_ledge from what holds "
-        "it, where its supports would stand on the part itself or in a hole or hollow the part closes round: a slicer "
+        "it or, held on both sides, spans more than [sla] max_bridge, where its supports would stand on the part itself or in a hole or hollow the part closes round: a slicer "
         "fills the hole with them, and they are hard to clear",
         "print it another way up (print_direction on its class), give the hole a pointed or 45deg top, narrow it to "
-        "twice max_ledge, or allow('sla-supports-inside', on=..., reason=...) where a tool can reach the supports",
+        "max_bridge, or allow('sla-supports-inside', on=..., reason=...) where a tool can reach the supports",
     ),
     LintInfo(
         "sla-suction-cup", "warning", ("sla",),

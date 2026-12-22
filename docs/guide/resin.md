@@ -25,15 +25,15 @@ first_layer_bevel = "0.4mm"
 max_layer_area = "6000mm2"
 ```
 
-A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_cup_area`, `max_layer_area`, `bottom_layers` and `first_layer_bevel`. A resin that `extends` another takes the limits it does not give. Each part is held to its own resin's, so one assembly may mix resins, and a finding names the line its limit came from: `[materials.blu] max_layer_area`, or `[sla] max_cup_area, aicad's provisional default`.
+A resin may give `min_wall`, `max_overhang`, `max_ledge`, `max_bridge`, `max_cup_area`, `max_layer_area`, `bottom_layers` and `first_layer_bevel`. A resin that `extends` another takes the limits it does not give. Each part is held to its own resin's, so one assembly may mix resins, and a finding names the line its limit came from: `[materials.blu] max_layer_area`, or `[sla] max_cup_area, aicad's provisional default`.
 
-**The defaults are provisional.** `max_ledge` is Formlabs' figure for the Form 2 (3mm). `max_overhang`, `max_cup_area`, `max_layer_area`, `first_layer_bevel` and `tilt` are aicad's own choices, not yet held against test prints. Print a small part first, then set yours from what it shows. `uv run aicad help project` lists every key with its default.
+**Where the defaults come from.** `max_overhang` (71deg from vertical, 19deg from level), `max_ledge` (3mm) and `max_bridge` (21mm) are [Formlabs' figures for the Form 2](https://formlabs.com/global/support/Design-Specs/), printing Clear resin in 0.1mm layers. The 21mm span was a beam 5mm wide, so a wide ceiling may want less. `max_cup_area`, `max_layer_area`, `first_layer_bevel` and `tilt` are provisional: aicad's own choices, not yet held against test prints. Print a small part first, then set yours from what it shows. `uv run aicad help project` lists every key with its default.
 
 ## What it checks
 
 | lint | what it finds | what to change |
 |---|---|---|
-| `sla-supports-inside` | a ceiling in a hole, slot or hollow that needs supports standing inside the part | a pointed or 45deg top, a slot no wider than twice `max_ledge`, or another way up |
+| `sla-supports-inside` | a ceiling in a hole, slot or hollow that needs supports standing inside the part | a pointed or 45deg top, a slot no wider than `max_bridge`, or another way up |
 | `sla-suction-cup` | a hollow sealed behind while its mouth is on the film, or closed for good | a slot or a 3.5mm drain hole where the hollow starts |
 | `sla-large-layer` | one layer that cures more than `max_layer_area` | a tilt, slots that break the area up, or a slow lift and an `allow` |
 | `sla-first-layers` | an edge on the build plate with no bevel, which the long first exposures swell | `Chamfer(0.5 * mm, edges_of=...)`, and a tapered lead on each hole there |

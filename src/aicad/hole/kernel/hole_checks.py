@@ -30,7 +30,7 @@ from aicad.kernel.frames import Frame
 from aicad.hole.kernel.holes import HoleOutline, hole_outline
 from aicad.kernel.points import hole_offsets
 from aicad.kernel.units import resolve
-from aicad.process import print_direction_of, process_of, processes
+from aicad.process import print_direction_of, print_limit, process_of, processes
 from aicad.core.wording import count_text as _count
 from aicad.core.part_fields import optional
 
@@ -430,14 +430,14 @@ def _smaller_insert(item, worst: HoleReading, r: float, process: str, profile) -
 
 
 def _under_seat_outcome(node, profile, seat, worst: HoleReading, holes, several, process: str) -> HoleOutcome:
-    """`under seat` against the profile's `[fdm] min_wall`, aicad's one wall setting, whatever the part's process
-    (Minor 2: a machined part is held to it too, and the message says so)."""
-    minimum = profile.settings("fdm").min_wall
+    """`under seat` against the part's printer's `min_wall` (`aicad.process.print_limit`): `[fdm]`'s for a part that no
+    process prints (Minor 2: a machined part is held to it too, and the message says so)."""
+    minimum, given = print_limit(node.part, profile, "min_wall")
     expected = Bound(">=", minimum)
     where = _where(worst.axis, holes, several)
     measured = round(worst.value, 6) * mm
-    own = processes()[process].extruded  # an extruded print's own wall setting
-    whose = "the profile's [fdm] min_wall" + ("" if own else f", which a {process} part is held to too")
+    own = processes()[process].extruded or not given.startswith("[fdm]")  # its own printer's wall setting
+    whose = f"the profile's {given}" + ("" if own else f", which a {process} part is held to too")
     thicken = f"thicken the part to ≥ {round(seat + minimum.value, 2):g}mm at the hole"
     if worst.why is not None:
         return HoleOutcome(FAIL, f"under seat {measured} < {minimum} ({whose}){where}: {worst.why}: move the hole, or "

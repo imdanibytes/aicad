@@ -266,6 +266,8 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              # plan rev 2 item 10: the cutting lints flag the face or hole they read (not the plate's
                              # thickness and stock)
                              "cut-profile", "cut-small-hole",
+                             # the resin lints flag the hole, hollow or plate edge they read (not a layer or the size)
+                             "sla-supports-inside", "sla-suction-cup", "sla-first-layers",
                              # R2 fix F (T10 I1): screw_fits' short-engagement flags its into= holes
                              "short-engagement",
                              # W3 fix batch 7: cables_ok's cable-current flags its cable

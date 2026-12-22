@@ -1,10 +1,13 @@
 """The resin lints (`aicad.kits.resin`), each on the smallest part that shows it, and the limits a part is held to: its
 resin's own in `[materials.<name>]`, else the printer's `[sla]`."""
+import math
+
 import pytest
 
-from aicad import Assembly, Box, Chamfer, Extrude, Part, Sketch, build, deg, max_overhang, min_wall, mm
+from aicad import M3, Assembly, Box, Chamfer, Extrude, Holes, Part, Sketch, build, deg, hole, max_overhang, min_wall, mm
 from aicad.core.units import Quantity, mm2
 from aicad.kernel.fab_export import export_fab
+from aicad.kits.resin.kernel.resin_layers import read
 from aicad.kits.resin.resin_settings import SlaSettings, for_part
 from aicad.materials import properties
 from aicad.process import print_setting, processes
@@ -33,7 +36,7 @@ PRINTER = Profile(process="sla")
 class Tunnel(Part):
     """A 30mm block with a square tunnel through it along y, `wide` across, its ceiling level."""
 
-    wide = 16 * mm
+    wide = 24 * mm
     allowed = False
 
     def build(self):
@@ -46,9 +49,9 @@ class Tunnel(Part):
 
 def test_a_level_ceiling_in_a_hole_wants_supports_inside_it_and_a_narrow_one_does_not():
     (d,) = _of(build(Tunnel(), PRINTER), "sla-supports-inside")
-    assert "tunnel" in d.message and "[sla] max_ledge" in d.message
-    assert d.measured.value == pytest.approx(8, abs=0.3)  # half the ceiling's span
-    narrow = type("Narrow", (Tunnel,), {"wide": 5 * mm})
+    assert "tunnel" in d.message and "[sla] max_bridge" in d.message
+    assert d.measured.value == pytest.approx(24, abs=0.3)  # the ceiling's span
+    narrow = type("Narrow", (Tunnel,), {"wide": 16 * mm})
     assert _codes(build(narrow(), PRINTER)) == set()
 
 
@@ -215,7 +218,7 @@ def test_the_overhang_and_wall_checks_with_no_argument_read_the_resins(tmp_path)
     result = build(Checked(), load_profile(tmp_path / "project.toml"))
     wall, overhang = result.checks
     assert wall.expected.value == 1.5 * mm and wall.status == "fail"
-    assert overhang.expected.value == 45 * deg
+    assert overhang.expected.value == 71 * deg
 
 
 def test_the_fab_packs_page_says_how_each_part_stands(tmp_path):
@@ -224,3 +227,117 @@ def test_the_fab_packs_page_says_how_each_part_stands(tmp_path):
     row = next(line for line in page.read_text().splitlines() if "tunnel" in line)
     assert "flat on the plate" in row and "| 600 |" in row  # 30mm in 0.05mm layers
     assert "resin.md" in (page.parent / "README.md").read_text()
+
+
+# --- what opens, what bridges, and the walls the holes' checks read --------------------------------------------------
+
+
+def test_a_blind_hole_onto_the_plate_is_not_closed_and_is_held_to_the_cup_area():
+    class Piloted(Part):
+        r = 1.5 * mm
+
+        def build(self):
+            self.block = Box(40 * mm, 40 * mm, 12 * mm)
+            self.pilot = Extrude(Sketch.circle(self.r).on(self.block.bottom), 6 * mm, cut=True)
+
+    assert "sla-suction-cup" not in _codes(build(Piloted(), PRINTER))
+    wide = type("Wide", (Piloted,), {"r": 8 * mm})  # 201mm²
+    (d,) = _of(build(wide(), PRINTER), "sla-suction-cup")
+    assert "closed all round" not in d.message and "[sla] max_cup_area" in d.message
+    assert d.measured.value == pytest.approx(201, rel=0.05)
+
+
+@pytest.mark.parametrize("floor", [4, 44])
+def test_a_vented_cups_depth_is_what_was_sealed_however_far_up_the_part_it_starts(floor):
+    class Drained(Part):
+        """A Ø20 bore over a `floor`, a Ø3.5 drain into it 2mm above that floor."""
+
+        def build(self):
+            tall = (floor + 16) * mm
+            self.block = Box(30 * mm, 30 * mm, tall)
+            self.bore = Extrude(Sketch.circle(10 * mm).on(self.block.top), 16 * mm, cut=True)
+            self.drain = Extrude(Sketch.circle(1.75 * mm).on(
+                self.block.front, offset=(0 * mm, (floor + 2 + 1.75) * mm - tall / 2)), 10 * mm, cut=True)
+
+    shape = build(Drained(), PRINTER).built.local_body.shape
+    (cup,) = read(shape, (0, 0, 1), max_overhang=71, max_ledge=3, max_bridge=21).cups
+    assert cup.depth == pytest.approx(2, abs=0.25) and not cup.closed  # a cell is at most 0.19mm
+
+
+def _ledges(shape, **limits) -> tuple:
+    return read(shape, (0, 0, 1), **{"max_overhang": 71, "max_ledge": 3, "max_bridge": 21, **limits}).ledges
+
+
+def test_a_ceiling_held_on_both_sides_is_held_to_the_bridge_and_one_held_on_one_to_the_ledge():
+    class Slotted(Part):
+        """A 40mm block with a level-topped slot along y, `wide` across, open on the right where `free`."""
+
+        wide, free, turned = 16 * mm, False, 0 * deg
+
+        def build(self):
+            self.block = Box(40 * mm, 40 * mm, 30 * mm)
+            if self.free:
+                self.slot = Extrude(Sketch.rect(12 * mm, 10 * mm).on(self.block.front, offset=(14 * mm, 0 * mm)), cut=True)
+            else:
+                self.slot = Extrude(Sketch.rect(self.wide, 10 * mm).on(self.block.front), cut=True)
+
+    def ledges(**attrs):
+        return _ledges(build(type("S", (Slotted,), attrs)(), PRINTER).built.local_body.shape)
+
+    assert not ledges() and not ledges(wide=20 * mm)
+    (long,) = ledges(wide=26 * mm)
+    assert long.span == pytest.approx(26, abs=0.4)
+    (arm,) = ledges(free=True)
+    assert math.isinf(arm.span) and arm.reach == pytest.approx(12, abs=0.3)
+
+
+def test_a_slope_past_19deg_from_level_needs_no_support():
+    class Leaning(Part):
+        """A bar leaning `up` from level, on a block."""
+
+        slope = 25 * deg
+
+        def build(self):
+            x, z = 30, 30 * math.tan(math.radians(self.slope.value))
+            points = [(0, 0), (10, 0), (10, 10), (10 + x, 10 + z), (10 + x, 16 + z), (0, 16)]
+            self.body = Extrude(Sketch.polygon(points=[(a * mm, b * mm) for a, b in points]).on(self.origin), 10 * mm)
+
+    def ledges(slope):
+        shape = build(type("L", (Leaning,), {"slope": slope})(), PRINTER).built.local_body.shape
+        return read(shape, (0, 1, 0), max_overhang=71, max_ledge=3, max_bridge=21).ledges
+
+    assert not ledges(25 * deg) and ledges(12 * deg)
+
+
+class Counterbored(Part):
+    """A 4.4mm plate with M3 screws' heads sunk 3.2mm: 1.2mm is left under each seat."""
+
+    def build(self):
+        self.plate = Box(20 * mm, 20 * mm, 4.4 * mm)
+        self.screws = Holes(hole.clearance(M3, seat="counterbore"), at=[(0 * mm, 0 * mm)]).through(self.plate.top)
+
+
+def test_the_wall_under_a_screws_head_is_held_to_the_resin(tmp_path):
+    def seat(text):
+        return next(c for c in build(Counterbored(), _profile(tmp_path, text)).checks if "under seat" in c.name)
+
+    assert seat('[sla]\nmin_wall = "0.5mm"\n').status == "pass"
+    failed = seat('[sla]\nmin_wall = "3mm"\n')
+    assert failed.status == "fail" and "[sla] min_wall)" in failed.message
+    own = seat('[materials.resin_tough]\nmin_wall = "3mm"\n')
+    assert own.status == "fail" and "[materials.resin_tough] min_wall)" in own.message
+
+
+def test_a_ring_gears_rim_is_held_to_the_printers_wall(tmp_path):
+    from aicad.kits import mech
+
+    class Ringed(Assembly):
+        def build(self):
+            ring = mech.GearSpec(42, 1 * mm, internal=True)
+            self.ring = mech.RingGear(ring, 3 * mm, rim_d=ring.root_d + 4 * mm)
+
+    def rim(text):
+        return next(c for c in build(Ringed(), _profile(tmp_path, text)).checks if c.name.endswith("rim wall"))
+
+    assert rim("").passed and not rim('[sla]\nmin_wall = "3mm"\n').passed
+    assert not rim('[materials.resin_tough]\nmin_wall = "3mm"\n').passed

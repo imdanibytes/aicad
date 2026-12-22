@@ -892,6 +892,14 @@ def test_a_web_at_the_printers_min_wall_is_close_enough(gap, fires):
     assert "within about 1.20mm of the outside (box.wall's min_wall, the thinnest wall it prints)" in d.message
 
 
+@pytest.mark.parametrize(("gap", "fires"), [(-0.8, False), (-0.7, True)])
+def test_a_resin_walls_recess_reads_its_own_printers_min_wall(gap, fires, monkeypatch):
+    monkeypatch.setattr(Wall, "process", "sla")
+    profile = Profile(process="sla", sections={"sla": {"min_wall": 1.2 * mm}, "fdm": {"min_wall": 3 * mm}})
+    diags = of(build(box(gap=gap, opening=False, cut=True), profile), "opening-too-small")
+    assert [("within about 1.20mm" in d.message) for d in diags] == ([True] if fires else [])
+
+
 def test_a_counterbored_plug_seats_a_mouth_deep_in_the_wall():
     # the mouth 2.5mm inside a 2mm wall, as a board flush with its edge sits 0.5mm from the inner wall: the
     # counterbore cuts the overmold's outline in to the mouth, so nothing is left in front of the socket

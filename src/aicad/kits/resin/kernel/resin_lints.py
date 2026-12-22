@@ -42,7 +42,8 @@ def way_up(node, profile) -> tuple:
 
 
 def _read(shape, up, sla, **cells) -> LayerReading:
-    return read(shape, up, max_overhang=sla.max_overhang.value, max_ledge=sla.max_ledge.value, **cells)
+    return read(shape, up, max_overhang=sla.max_overhang.value, max_ledge=sla.max_ledge.value,
+                max_bridge=sla.max_bridge.value, **cells)
 
 
 def over_volume(reading: LayerReading, limit) -> list[str]:
@@ -123,11 +124,15 @@ def _made(node, profile) -> list:
             out.append(face_diag("warning", code, part, text, source, faces, location=point, **fields))
 
     def ledge(x, where, count) -> tuple:
-        reach = "starts in mid-air" if math.isinf(x.reach) else f"reaches {mm_text(x.reach)} past what holds it"
+        bridge = not math.isinf(x.span)
+        key, size = ("max_bridge", x.span) if bridge else ("max_ledge", x.reach)
+        limit = getattr(sla, key)
+        reach = (f"spans {mm_text(size)} between what holds it" if bridge else "starts in mid-air" if math.isinf(size)
+                 else f"reaches {mm_text(size)} past what holds it")
         return (f"a ceiling or ledge{where} {reach}, so it prints on supports standing inside the part{count}; fix: "
-                f"print the part another way up, give it a pointed or 45deg top, or narrow it to "
-                f"{mm_text(2 * sla.max_ledge.value)} (limit: {said['max_ledge']})",
-                dict(measured=None if math.isinf(x.reach) else x.reach * mm, expected=Bound("<=", sla.max_ledge)))
+                f"print the part another way up, give it a pointed or 45deg top, or shorten it to {limit} "
+                f"(limit: {said[key]})",
+                dict(measured=None if math.isinf(size) else size * mm, expected=Bound("<=", limit)))
 
     def cup(c, where, count) -> tuple:
         if c.closed:

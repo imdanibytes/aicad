@@ -183,7 +183,7 @@ def _unit(parts):
 
     u = _Unit.__new__(_Unit)
     u.shape = _compound(_box(c, s) for c, s in parts)
-    u.whole, u._divide, u._cut = faces_of(u.shape), False, None
+    u.whole, u._divide, u._faces = faces_of(u.shape), False, None
     return u
 
 
@@ -222,6 +222,6 @@ def test_a_face_with_no_box_leaves_the_motions_bound():
     from aicad.kernel.measure import SWEPT_MARGIN, _swept_gap
 
     ux, uy = _unit((((0, 0, 0), (1, 1, 1)),)), _unit((((5, 0, 0), (1, 1, 1)),))
-    ux.pieces.append([(ux.whole[0], Bnd_Box())])
+    ux.faces.append((ux.whole[0], Bnd_Box()))
     least = _swept_gap(ux, uy, _shift((0, 0, 0)), None, _shift((1, 0, 0)), None, 4.0, 3.0)
     assert least == (4.0 + 3.0 - 1.0) / 2 - SWEPT_MARGIN

@@ -1,6 +1,6 @@
 """Fail fast (#62): `aicad build --fail-fast` (`build(fail_fast=True)`) runs the checks cheapest first, by their last
 measured seconds, and stops at the first that fails; the build is partial, its counts line naming where it stopped.
-And the parallel plan keeps the checks that share a reading (`Declaration.shares`: the fluid kit's chambers) in one
+And checks in parallel keep those that share a reading (`Declaration.shares`: the fluid kit's chambers) in one
 process, one after another, so it is made once."""
 from hypothesis import given
 from hypothesis import strategies as st
@@ -83,20 +83,16 @@ def test_the_cli_flag(tmp_path, capsys):
     assert "2 of 4 checks run (--fail-fast: stopped at its first failure, kit: second)" in out
 
 
-def test_the_plan_keeps_a_shared_reading_in_one_process():
-    shares = check_pool.plan([5.0, 30.0, 6.0, 7.0, 1.0], 3, startup=0.0, together=[None, None, "x", "x", "x"])
-    owner = {i: p for p, share in enumerate(shares) for i in share}
-    assert owner[2] == owner[3] == owner[4]
-    share = shares[owner[2]]
-    k = share.index(2)
-    assert share[k:k + 3] == [2, 3, 4]  # one after another, in their order
+def test_checks_that_share_a_reading_are_taken_as_one():
+    order = check_pool.units([5.0, 30.0, 6.0, 7.0, 1.0], [None, None, "x", "x", "x"])
+    assert order == [[1], [2, 3, 4], [0]]  # one process takes the three, one after another, in their order
 
 
-@given(st.lists(st.floats(0.0, 100.0), min_size=1, max_size=12), st.integers(1, 4),
+@given(st.lists(st.floats(0.0, 100.0), min_size=1, max_size=12),
        st.lists(st.sampled_from([None, "a", "b"]), min_size=12, max_size=12))
-def test_the_plan_takes_each_task_once_and_keeps_each_key_together(costs, processes, keys):
+def test_each_task_is_in_one_unit_and_each_key_together(costs, keys):
     together = keys[:len(costs)]
-    shares = check_pool.plan(costs, processes, together=together)
-    assert sorted(i for share in shares for i in share) == list(range(len(costs)))
+    order = check_pool.units(costs, together)
+    assert sorted(i for unit in order for i in unit) == list(range(len(costs)))
     for key in ("a", "b"):
-        assert len({p for p, share in enumerate(shares) for i in share if together[i] == key}) <= 1
+        assert len([unit for unit in order if any(together[i] == key for i in unit)]) <= 1

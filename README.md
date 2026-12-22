@@ -149,7 +149,7 @@ Each example is an aicad project that builds clean in CI. [The examples](docs/gu
 - [examples/pc_case/](examples/pc_case/): a mini-ITX case in 1mm steel sheet, its flat patterns and bend order.
 - [examples/engine/](examples/engine/): a 1.6 litre inline-4 engine, 464 parts, its crank, pistons and cams swept through a full cycle.
 
-There are more under [examples/](examples/): a freeform mouse, a moulded junction box, a car tire, a garden hose regulator, a filament-wound pressure vessel, a truss footbridge and others.
+There are more under [examples/](examples/): a freeform mouse, a moulded junction box, a car tire, a garden hose regulator, a filament-wound pressure vessel, a truss footbridge, a 16in oscillating standing floor fan and others.
 
 ## The guide
 

@@ -1,0 +1,11 @@
+# An oscillating standing floor fan: a 16in (Ø392mm) five-blade rotor on a 24V BLDC motor, swung through about
+# 81deg by a 5rpm gearmotor and a four-bar, on a telescoping steel pole and a cast-iron weighted base.
+[project]
+process = "mould"
+material = "abs"
+
+[tasks]
+target = "parts/fan.py"
+
+[tasks.verify]
+timeout = "30min"

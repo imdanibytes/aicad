@@ -59,6 +59,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - Foam materials: `eva_foam` (0.050g/cm³), `pe_foam` (0.045) and `pu_foam` (0.030), for case inserts, trays and padding.
 - A part's `grain` set by its call, `Cleat(grain="y")`, as `colour=` is: no subclass for a cleat turned the other way.
 - A frame made inline to place a child, `Lid().on(Datum.frame(at=...))`, is the assembly's own, named `<child>_frame`, instead of `unassigned-feature`.
+- `examples/floor_fan/`: a 16in (Ø392mm) oscillating standing floor fan mixing moulded ABS, cast grey iron, CNC 6061 aluminium, steel tubing and bought-in hardware, with a four-bar oscillation linkage, manual tilt, telescoping pole, IEC 60335-2-80 10deg tip-stability check and unweighted-stand comparison variant.
 
 ### Changed
 

@@ -210,6 +210,20 @@ def _outline(a: HoleAxis, holes, resolved, direction) -> HoleOutline:
 NO_MATERIAL = "no material round the hole: move it onto the part, or add material round it"
 
 
+def _walled(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline) -> float:
+    """How far down hole `a` its wall goes: `depth`, or less where it comes out into a void on every side (another
+    bore across it, the part's far face), its open end."""
+    ends = []
+    for k in range(ACROSS):
+        angle = 2 * math.pi * k / ACROSS
+        start = a.at(depth - STEP, outline.extent(angle) + OFF, angle)
+        if rays.inside(start):
+            return depth
+        back = rays.params(start, tuple(-c for c in a.direction))
+        ends.append(depth - back[0] if back else 0.0)
+    return max(ends)
+
+
 def _aims(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, reach: float) -> dict[float, list[float]]:
     """`{depth: angles}` of the rays aimed at what the even ones could pass by, within `reach` of hole `a`'s axis over
     `AIM_DEPTHS`: each face's and edge's nearest point to the axis (a slot's end, a groove's floor); and, where that
@@ -239,7 +253,8 @@ def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, ro
                  least: float = 0.0) -> HoleReading:
     """The thinnest material run outward from hole `a` over `RAY_ANGLES` × `RAY_DEPTHS` and, within `least` (the wall
     asked for) of the hole, over the rays `_aims` adds. A slice whose every ray
-    leaves the body without a crossing is past the material (a hole drilled beyond the part) and is skipped. In a
+    leaves the body without a crossing is past the material and is skipped, as is one past the hole's open end
+    (`_walled`). In a
     slice that meets material, a ray that leaves the body with no crossing is an opening (the hole breaks out
     there, 0mm). A ray whose first side lies past the hole's outline is judged by its slice: where most rays do,
     the whole section is wider there (a lead-in chamfer, a flare at the mouth) and those rays are not read; where
@@ -247,9 +262,11 @@ def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, ro
     instead of the hole's side: the hole as it would be round (D1: a teardrop's point is material in a round
     hole), the rays judged by the outline as cut."""
     even = [2 * math.pi * k / RAY_ANGLES for k in range(RAY_ANGLES)]
-    aimed = _aims(rays, a, depth, outline, outline.widest + least)
+    walled = _walled(rays, a, depth, outline)
+    aimed = _aims(rays, a, walled, outline, outline.widest + least)
+    deepest = depth if walled >= depth else AIM_DEPTHS[1] * walled
     best = None
-    for z in dict.fromkeys((*(depth * share for share in RAY_DEPTHS), *sorted(aimed))):
+    for z in dict.fromkeys((*(z for z in (depth * share for share in RAY_DEPTHS) if z <= deepest), *sorted(aimed))):
         angles = even + aimed.get(z, [])
         extents = [outline.extent(t) + OFF for t in angles]
         centre = a.at(z)

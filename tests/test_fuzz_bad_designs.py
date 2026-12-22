@@ -16,7 +16,7 @@ from hypothesis import strategies as st
 
 from aicad import Box, Chamfer, Cylinder, Datum, Extrude, Holes, Part, Revolve, Sketch, apart, build, fits, gap, hole
 from aicad import min_wall, mm, no_interference
-from aicad.catalog import M3_HEATSET
+from aicad.catalog import M3, M3_HEATSET
 
 LIMIT = 1.0  # mm: every min_wall family's limit
 BAND = 0.03  # mm: a wall this near the limit is neither (the rays' refinement reads a curved wall to about 0.01mm)
@@ -290,6 +290,22 @@ def test_insert_wall_passes_a_boss_with_a_wall_to_spare(wall):
     [insert] = [c for c in build(Boss()).checks if c.name == "holes: insert wall"]
     assert insert.status == "pass", insert.message
     assert insert.measured.value == pytest.approx(wall, abs=0.02), insert.message
+
+
+@given(st.floats(0.3, 1.1))
+def test_a_hole_that_comes_out_into_another_has_its_wall(share):
+    """A pilot set for a grub screw that meets a cross bore at `share` of its depth: the bore is its open end, no thin
+    wall (the plotter's pen clamp)."""
+    class Clamp(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(30 * mm, 30 * mm, 30 * mm)
+            self.pilot = Holes(hole.pilot(M3, kind="forming"), 10 * mm).through(self.body.right)
+            self.cross = Holes(12 * mm, at=[(15 * mm - (10 * share + 6) * mm, 0 * mm)]).through(self.body.top)
+
+    [wall] = [c for c in build(Clamp()).checks if c.name == "pilot: pilot wall"]
+    assert wall.status == "pass", wall.message
 
 
 # --- what the checks still miss (strict xfails: each turns into a pass when its issue is fixed) -------------------

@@ -127,6 +127,11 @@ class Printed:
     mu: Factor | None
 
     @property
+    def tensile(self) -> Sourced:
+        """The strength a mean stress is read against (Goodman's line)."""
+        return self.s_xy
+
+    @property
     def s_z(self) -> Quantity:
         """The across-layer strength: σ_XY × the lower of `k_across` and the datasheets' `z_ratio` (spec §1: the
         lower governs)."""
@@ -158,6 +163,11 @@ class Metal:
     e: Sourced
     yield_: Sourced
     g: Sourced | None = None
+
+    @property
+    def tensile(self) -> Sourced:
+        """The strength a mean stress is read against (Goodman's line): its yield, Soderberg's safe side of it."""
+        return self.yield_
 
 
 EXTRUSION_PREFIX = "extrusion_"  # an cnc.Extrusion's effective-density material: `extrusion_<profile>`
@@ -350,6 +360,18 @@ class Allowable:
     along: bool
     metal: str = ""  # a metal's name: its allowable its typical yield / SF
 
+    @property
+    def melted(self) -> bool:
+        """Whether heat leaves it no strength at all (`k_temp` 0): no section of it holds."""
+        return self.k_temp.value <= 0
+
+    def use(self, sigma: float) -> float:
+        """`sigma` (MPa) as a share of the allowable: infinite for any stress where nothing is allowed (a print at its
+        HDT - 5°C or over holds no load), 0 for none."""
+        if self.value.value > 0:
+            return sigma / self.value.value
+        return math.inf if sigma > 0 else 0.0
+
     def text(self) -> str:
         """`5.88MPa: σ_XY 47MPa (Prusament PETG ..., maker) x k_orient 0.5 across the layers (E1 research ..., typical,
         assumed) x k_infill 1 (...) x k_temp 1 (...) / SF 4 (..., design choice)`; a metal's `62.5MPa: yield 250MPa
@@ -378,6 +400,9 @@ class Allowable:
                     f"{': ' + cite(source) if source is not None else ''})")
         where = "along" if self.along else "across"
         of = f"{source.title}'s " if source is not None else ""
+        if self.melted:
+            return (f"0MPa {where} the layers ({of}{self.strength.value:g}MPa, all of it lost by its HDT - "
+                    f"{TEMP_NONE:g}°C)")
         return (f"{self.value.value:.3g}MPa {where} the layers ({of}{self.strength.value:g}MPa / {sf}: the record "
                 f"names each term's source)")
 

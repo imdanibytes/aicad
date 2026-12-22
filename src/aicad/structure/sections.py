@@ -280,12 +280,14 @@ def effective(S, area: float, core: list, phi: float, centre) -> tuple[float, np
 
 def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple | None = None,
             enclosed: float = 0.0, median: float = 0.0, round_d: tuple | None = None, circuit: float | None = None,
-            hole_polar: float = 0.0, outer_j: float | None = None, wall: tuple | None = None) -> float:
+            holes_j: float = 0.0, outer_j: float | None = None, wall: tuple | None = None) -> float:
     """J by the slice's class (spec §3): "round" πd⁴/32 (`round_d` = (D, d), concentric); "solid" Roark's rectangle
     of the equivalent rectangle (the region's area and smaller I); "open" Σbt³/3 (`wall` = (ds, t) read round its
-    loop, else one mean wall); "closed" Bredt's (with the wall's ∮ds/t, `circuit`, when read), at most the solid J of
-    its outline (`outer_j`, else Roark's of `outer` = (area, smaller I)) less what its holes take (`hole_polar`: each
-    hole's own J and its area's parallel-axis term): a thick wall round a small hole is near solid."""
+    loop, else one mean wall); "closed" Bredt's (with the wall's ∮ds/t, `circuit`, when read) between two bounds that
+    hold for any section with holes, wherever they stand. At most the solid J of its outline (`outer_j`, else Roark's
+    of `outer` = (area, smaller I)) less its holes' own (`holes_j`): J is the greatest a stress function that is
+    constant over each hole reaches, and each hole's own function can be added to it in the solid (a thick wall round
+    a small hole is near solid; no parallel-axis term, which only a polar moment has). At least its walls' slit open."""
     def rect(a, i_small):
         h = math.sqrt(12 * i_small / a)
         return roark_rectangle(a / h, h)
@@ -296,8 +298,8 @@ def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple
         return open_wall(*wall) if wall is not None else open_thin(perimeter, area)
     if kind == "solid":
         return rect(area, i2)
-    cap = (outer_j if outer_j is not None else rect(*outer)) - hole_polar
-    return min(bredt(area, enclosed, median, circuit), cap)
+    cap = (outer_j if outer_j is not None else rect(*outer)) - holes_j
+    return max(min(bredt(area, enclosed, median, circuit), cap), open_thin(2 * median, area))
 
 
 def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S_eff, edge_points, holes: int,

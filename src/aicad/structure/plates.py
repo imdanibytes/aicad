@@ -393,6 +393,8 @@ def _condense(plate: Plate, patches: list, coupling: str, degree: int) -> dict:
     else:
         t = t_at[owner]
     keep = t > 1e-9
+    if not keep.any():
+        raise PlateError("the plate has no thickness anywhere on its outline")
     x, wt, t = x[keep], wt[keep], t[keep]
     cap = CAP * plate.thickness
     capped = float(wt[t > cap].sum() / wt.sum())
@@ -444,8 +446,8 @@ def _condense(plate: Plate, patches: list, coupling: str, degree: int) -> dict:
             rigid.append(k)
             bk, ak = disp, arm
         else:
-            ww = np.repeat(w, 3)
-            fit = np.linalg.solve(arm.T @ (ww[:, None] * arm), arm.T * ww[None, :])  # the weighted rigid fit
+            ww = np.sqrt(np.repeat(w, 3))
+            fit = np.linalg.pinv(ww[:, None] * arm) * ww[None, :]  # the weighted least-squares rigid fit
             bk, ak = fit @ disp, np.eye(6)
         tk = np.zeros((len(bk), 6 * len(patches)))
         tk[:, 6 * k:6 * k + 6] = ak

@@ -3,7 +3,8 @@ stubby block outside the beam model, a tab across its layers failing where the s
 mechanism named, the deflection limit, the bounds; a changed service_temp measured again, not replayed."""
 import pytest
 
-from aicad import M3, M3_HEATSET, M5, Assembly, Box, Datum, Holes, N, Part, build, hole, mm, xyz
+from aicad import M3, M3_HEATSET, M5, Assembly, Box, Datum, Holes, N, Part, build, hole, joint, mm, xyz
+from aicad.kits import mech
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds_ok
 
@@ -487,3 +488,49 @@ def test_a_modelled_thread_on_the_path_does_not_crash_holds():
     'purpose')": a Thread feature has a spec, but it is no hole spec."""
     c = _check(Threaded(), Profile(process="fdm", material="petg"))
     assert "failed to measure" not in c.message and "purpose" not in c.message, c.message
+
+
+# --- false passes and crashes (#192, #194) ------------------------------------------------------------------------
+
+
+class HotCantilever(Cantilever):
+    """`Cantilever` in PLA at its HDT - 5°C, where no strength is left."""
+
+    def build(self):
+        self.bar = type("Hot", (Bar,), {"material": "pla", "service_temp": 50})()
+
+
+def test_a_part_with_no_strength_left_at_its_temperature_fails_saying_so():
+    c = _check(HotCantilever(), Profile(process="fdm", material="pla", sections={"fdm": {"infill": 1.0}}))
+    assert not c.passed and "failed to measure" not in c.message, c.message
+    assert "a higher HDT" in c.message and "HDT - 5°C" in c.message, c.message
+
+
+class Seated(Bar):
+    """`Bar` with a pulley's seat on top, 10mm in from its tip."""
+
+    def build(self):
+        super().build()
+        self.seat_frame = Datum.frame(at=(40 * mm, 0 * mm, 10 * mm), normal="+z")
+        self.port("seat", self.seat_frame)
+
+
+class HalfBelt(Assembly):
+    """One of a belt's two pulleys on the path, the other's stand off it: the belt pulls the bar and closes no loop."""
+
+    def build(self):
+        self.bar = Seated()
+        self.stand = Seated().at(0 * mm, 80 * mm, 0 * mm)
+        self.pa, self.pb = mech.Pulley(20), mech.Pulley(20)
+        for bar, pulley in ((self.bar, self.pa), (self.stand, self.pb)):
+            joint(bar.seat, pulley.bore)
+        self.belt = mech.Belt([(self.pa, "ccw"), (self.pb, "ccw")], closed=True, tension=1 * N)
+
+    def checks(self):
+        yield holds_ok(self.bar, loads=self.belt, supports=Support(self.bar.root, "fixed"), deflection=0.001 * mm)
+
+
+def test_a_belt_with_one_pulley_on_the_path_is_held_to_the_deflection_limit():
+    c = _check(HalfBelt())
+    assert not c.passed and "over 0.001mm" in c.message, c.message
+    assert c.measured.value > c.expected.value

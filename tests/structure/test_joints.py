@@ -303,3 +303,12 @@ def test_the_shank_bearing_line_names_the_weaker_plys_strength():
     assert "σ_XY for σ_c: none sourced" in bears and "Amza" not in bears
     line = next(x for x in _rate(jt.Share(0.0, 400.0)).lines if "shank bears" in x)
     assert "σ_c, Amza 2021" in line.split("the shank bears")[1]
+
+
+def test_a_brackets_guessed_stiffness_is_a_placeholder_whatever_its_count():
+    """No coupon test behind a bracket's stiffness makes the joint a placeholder, one bracket or two, one of them
+    given (#208)."""
+    from aicad.structure.joint_springs import bracket
+
+    kinds = {bracket(size=20.0, count=n, given=given).kind for n, given in ((1, ()), (2, ()), (2, (1e6, None)))}
+    assert kinds == {"placeholder"}

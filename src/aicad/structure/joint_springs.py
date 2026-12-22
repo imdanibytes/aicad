@@ -208,11 +208,10 @@ def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: in
     a coupon's) or None, one a bracket (empty: none given). A given one replaces the table's row for that bracket,
     its share of the corner's row (the row over `count`): the corner's in plane is the brackets' sum, in parallel, at
     every end. Its out of plane and torsion stay the placeholder's 0.25x of it, pinned to 1x (a coupon loads its
-    plane only). Its kind is its weakest row's (`springs.KINDS`): every bracket given, its in-plane row is given but its
-    out of plane and torsion stay the placeholder (kind `placeholder`, those rows calibratable by a
-    dial, `kernel.tip_calibrate`); some given, the table's."""
+    plane only). Its kind is its weakest row's (`springs.KINDS`), so always `placeholder`, whatever its in-plane row
+    is: its out of plane and torsion are (those rows calibratable by a dial, `kernel.tip_calibrate`)."""
     series = series_of(size, series)
-    c, lo, hi, kind = BRACKET_ROWS[series]
+    c, lo, hi, _ = BRACKET_ROWS[series]
     if count >= 2:
         c, lo, hi = c * TWO_BRACKETS[0], lo * TWO_BRACKETS[1], hi * TWO_BRACKETS[2]
     stated = [k for k in given if k is not None]
@@ -240,10 +239,8 @@ def bracket(size: float, count: int = 1, *, in_torsion: bool = False, series: in
     if in_torsion and count == 1:
         words += ("; in its member's torsion a friction pivot about its leg's screw: 0.25x in plane (placeholder), "
                   "pinned at the soft end")
-    every = bool(stated) and len(stated) == count
-    kind = "placeholder" if every or count == 1 else kind  # every one given: its out-of-plane rows' placeholder
     # a given figure is the user's (as `springs.nose`'s): no source of aicad's for it
-    return Band(stiff, centre, soft, kind, words, () if every else (GULER, JOINT_TABLE))
+    return Band(stiff, centre, soft, "placeholder", words, () if len(stated) == count else (GULER, JOINT_TABLE))
 
 
 def joining_plate(radii: list) -> float:

@@ -12,8 +12,9 @@ core are no uniform plate), each keeping R2's band with its reason.
 **The domain** (the plate feasibility study's `from_solid`): the mid-plane between those two faces, the solid
 triangulated (`BRepMesh_IncrementalMesh` at `DEFLECTION`, on a copy: the part's own mesh stays as it is) and its
 boundary triangles facing away from the largest face projected onto it (a pocket's floor and a boss's top are the
-domain there, through-holes are its holes). The thickness at a point is the solid's chord along the normal, Σ sign ·
-height over the facing triangles its line crosses (pockets and bosses; `structure.plates` caps it at 2·t).
+domain there, through-holes are its holes), each column once (`_domain`: over a void inside the plate, a hole drilled in
+from its edge, two such layers lie one over the other). The thickness at a point is the solid's chord along the normal,
+the lengths its line runs inside (pockets, bosses and inner voids; `structure.plates` caps it at 2·t).
 
 **The patches** (spec §1 "Its attachments"), one a distinct attach point, by what attaches there (`PlateAttachment`):
 - a screw group's joint: its screws (kind "screws": rigid at its screw centres at the stiff end when three or more
@@ -48,24 +49,19 @@ ANTI = 0.999  # two faces face away from each other when their normals' dot is u
 FOOTPRINT = 8.0  # mm: a point's footprint radius on the plate (assumed: the study's disc of 8mm round a node's foot)
 RAIL_NEAR = 45.0  # mm: a rail's screws this near a carriage's place in the plate's plane hold it there (the study's)
 RAIL_MIN = 4  # at least this many of the rail's screws, the nearest (the study's)
+OVERLAP = 1e-6  # triangles sharing more than this of their area lie one over the other (less: the mesh's rounding)
 SAME = 1e-6  # mm: attach points this near are one point (the members' rule)
 SPREAD = 0.01  # the couplings' Ks differing by over this (relative, Jacobi-scaled) make the term uncertain (spec)
 
 
 def _version() -> str:
-    """The store's version: a hash of every constant of this module and `structure.plates` (DEGREE, CAP, RING,
-    COLLINEAR, IN_PLANE, CONSISTENT, NULL_CUT, ... and the gate's and patches' own) and of the source of
-    `structure.plates`' Gauss-order rule and condensation (`_gauss`, `condense`), so a change to any reads none of
-    the old Ks back."""
+    """The store's version: a hash of this module's source and `structure.plates`', whole, so a change to anything a K
+    is made by reads none of the old ones back (a list of the functions that count goes stale)."""
     import hashlib
-    import inspect
+    from pathlib import Path
 
-    def constants(ns):
-        return repr(sorted((k, v) for k, v in ns.items()
-                           if k.isupper() and isinstance(v, (int, float, str, tuple)) and not isinstance(v, bool)))
-
-    text = constants(vars(sp)) + constants(globals()) + inspect.getsource(sp._gauss) + inspect.getsource(sp.condense)
-    return "aicad.structure.kernel.plate_measured 2: " + hashlib.sha256(text.encode()).hexdigest()[:20]
+    text = b"".join(Path(f).read_bytes() for f in (sp.__file__, __file__))
+    return "aicad.structure.kernel.plate_measured 3: " + hashlib.sha256(text).hexdigest()[:20]
 
 
 VERSION = _version()
@@ -115,10 +111,12 @@ class PlateGeometry:
         return np.array([self.e1, self.e2, self.normal]) @ (np.asarray(p, float) - self.origin)
 
     def chord(self, x, y) -> np.ndarray:
-        """The solid's thickness along the normal at plate coordinates (x, y): Σ sign · height of the facing
-        triangles each point's line crosses (an exit +, an entry −)."""
+        """The solid's thickness along the normal at plate coordinates (x, y): the lengths each point's line runs
+        inside it, between the facing triangles it crosses (`signs`: an exit +, an entry −). Between two crossings in
+        a row the line is outside only from an exit to an entry, so a line through an edge two triangles share, or
+        down a pocket's wall, which crosses one surface twice, reads what the lines beside it do."""
         x, y = np.asarray(x, float).ravel(), np.asarray(y, float).ravel()
-        out = np.zeros(x.size)
+        at, heights, ways = [np.zeros(0, int)], [np.zeros(0)], [np.zeros(0)]
         order = np.argsort(x)
         xs = x[order]
         for T, sg in zip(self.facing, self.signs):
@@ -139,8 +137,14 @@ class PlateGeometry:
             l2 = ((c[1] - a[1]) * (X - c[0]) + (a[0] - c[0]) * (Y - c[1])) / d
             l3 = 1 - l1 - l2
             hit = (l1 > -1e-12) & (l2 > -1e-12) & (l3 > -1e-12)
-            out[idx[hit]] += sg * (l1 * a[2] + l2 * b[2] + l3 * c[2])[hit]
-        return out
+            at.append(idx[hit])
+            heights.append((l1 * a[2] + l2 * b[2] + l3 * c[2])[hit])
+            ways.append(np.full(int(hit.sum()), sg))
+        at, z, way = np.concatenate(at), np.concatenate(heights), np.concatenate(ways)
+        order = np.lexsort((z, at))
+        at, z, way = at[order], z[order], way[order]
+        inside = (at[1:] == at[:-1]) & ~((way[:-1] > 0) & (way[1:] < 0))
+        return np.bincount(at[1:][inside], weights=(z[1:] - z[:-1])[inside], minlength=x.size)
 
     def plate(self, e: float, nu: float) -> sp.Plate:
         return sp.Plate(self.origin, self.e1, self.e2, self.up, self.t, e, nu, thickness_at=self.chord)
@@ -246,6 +250,41 @@ def faces(b) -> tuple:
     return n, t, cover, (f1, o1, o2)
 
 
+def _domain(tris: np.ndarray) -> np.ndarray:
+    """The plate's domain (k, 3, 2) from its triangles facing the far side (`tris`, plate coordinates): each column
+    once. As they are where none lies over another; else, over a void inside the plate, the layer nearest the largest
+    face, whose triangles follow the void's shape, and the layers under it only where it isn't."""
+    import shapely
+
+    flat = tris[:, :, :2]
+    polys = shapely.polygons(flat)
+    total = float(shapely.area(polys).sum())
+    if total - shapely.union_all(polys).area <= OVERLAP * total:
+        return flat
+    i, j = shapely.STRtree(polys).query(polys, predicate="intersects")
+    i, j = i[i < j], j[i < j]
+    shared = shapely.intersection(polys[i], polys[j])
+    over = shapely.area(shared) > OVERLAP * np.minimum(shapely.area(polys[i]), shapely.area(polys[j]))
+    i, j = i[over], j[over]
+    mid = shapely.get_coordinates(shapely.point_on_surface(shared[over]))
+
+    def height(k):
+        """Triangles k's heights over the points `mid` they each cover."""
+        a, e1, e2 = tris[k, 0], tris[k, 1] - tris[k, 0], tris[k, 2] - tris[k, 0]
+        n = np.cross(e1, e2)
+        return a[:, 2] - ((mid - a[:, :2]) * n[:, :2]).sum(axis=1) / n[:, 2]
+
+    first = height(i) >= height(j)
+    upper, lower = np.where(first, i, j), np.where(first, j, i)
+    kept = [flat[np.setdiff1d(np.arange(len(tris)), lower)]]
+    for k in np.unique(lower):
+        left = shapely.difference(polys[k], shapely.union_all(polys[upper[lower == k]]))
+        areas = [p for p in shapely.get_parts(left) if p.geom_type == "Polygon"]
+        cut = shapely.get_parts(shapely.constrained_delaunay_triangles(areas))
+        kept.append(shapely.get_coordinates(shapely.get_parts(cut)).reshape(-1, 4, 2)[:, :3])
+    return np.concatenate(kept)
+
+
 def gate(b) -> PlateGeometry:
     """A placed child read as a plate (the module's docstring), or `KernelPlateError` saying why it is none."""
     from aicad.kernel.faces import volume
@@ -270,10 +309,11 @@ def gate(b) -> PlateGeometry:
     origin = c + (mid - float(c @ n)) * n
     local = (tris - origin) @ frame.T
     cos = normals @ n
-    up = local[cos < -1e-6][:, :, :2]
+    far = cos < -1e-6
     facing = np.abs(cos) > 1e-6
-    if not len(up):
+    if not far.any():
         raise KernelPlateError("its mesh has no face toward the plate's far side")
+    up = _domain(local[far])
     e = up[:, 1] - up[:, 0], up[:, 2] - up[:, 0]
     area = float(np.abs(e[0][:, 0] * e[1][:, 1] - e[0][:, 1] * e[1][:, 0]).sum() / 2)
     vol = volume(shape)

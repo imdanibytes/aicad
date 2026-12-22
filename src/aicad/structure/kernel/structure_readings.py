@@ -79,6 +79,17 @@ class _Reading:
     springs: list = field(default_factory=list)  # R2: (Placed, its force and moment in its rows) per guide and drive
     unheld: str = ""  # R2: load-not-carried: why the case's load has nowhere to go
 
+    @property
+    def closes(self) -> bool:
+        """Whether its give is a belt's wraps closing on each other: a belt whose pulls balance on the path."""
+        return self.case.belt is not None and self.case.balance
+
+    @property
+    def give(self) -> float:
+        """What a `deflection=` limits and the check measures (mm): how far a balanced belt's wraps close, else how far
+        its loads move (a belt with a wrap off the path is a load like any other)."""
+        return abs(self.closing) if self.closes else self.deflection
+
 
 @dataclass(eq=False)
 class JointReading:
@@ -95,8 +106,12 @@ class JointReading:
 
     @property
     def use(self) -> float:
-        tab = self.tab[0] / self.tab[1].value.value if self.tab else 0.0
-        return max(self.rating.use, tab)
+        return max(self.rating.use, self.tab_use)
+
+    @property
+    def tab_use(self) -> float:
+        """Its tab's bending as a share of the tab's allowable (0 without a tab)."""
+        return self.tab[1].use(self.tab[0]) if self.tab else 0.0
 
 
 def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[Case]:
@@ -355,7 +370,7 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> _Read
                 # M·c/I on the gross section at its node or face (fuzz B2: skipped, nothing rated a cantilever's root
                 # or a short stub)
                 zone = next((why for h, why in zones if why not in READ and abs(h - at) < max(depth, 1e-6)), "")
-                st = Station(name, at, sigma, allow, sigma / allow.value.value, forces, kt, zone, depth, g.section)
+                st = Station(name, at, sigma, allow, allow.use(sigma), forces, kt, zone, depth, g.section)
                 if not zone and (worst is None or _more(st.use, worst.use)):
                     worst = st
                 if peak is None or _more(st.use, peak.use):
@@ -553,7 +568,7 @@ def _tab(model, j, points, load, path, case, profile):
             along = _along_layers(model.members[name].built, along_dir, profile)
             allow = d.allowable(data, along, case.kind, temp=temp, profile=profile) if isinstance(data, d.Printed) \
                 else _metal_allowable(data, case.kind, profile)
-            if worst is None or sigma / allow.value.value > worst[0] / worst[1].value.value:
+            if worst is None or allow.use(sigma) > worst[1].use(worst[0]):
                 worst = (sigma, allow, name, e, width, t)
         if worst is not None:
             return worst

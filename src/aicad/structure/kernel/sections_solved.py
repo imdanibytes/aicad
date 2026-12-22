@@ -797,22 +797,20 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
         kind = "closed"
 
         def rule_j():
-            oa, oc, oS = props(BRepBuilderAPI_MakeFace(outer, True).Face())
+            oa, _, oS = props(BRepBuilderAPI_MakeFace(outer, True).Face())
             _, oi2, _, _ = principal(oS, normal)
             median = (perimeter + sum(_length(w) for w in inner)) / 2
-            polar = 0.0  # what the holes take from the outline's solid J: each hole's own J (its circle's, else its
-            # equivalent rectangle's: a square tube's square hole) and its area moved to the outline's centroid
+            own = 0.0  # each hole's own J (its circle's, else its equivalent rectangle's: a square tube's square hole)
             for w, ci in zip(inner, circles_in):
-                ha, hc, hS = props(BRepBuilderAPI_MakeFace(w, True).Face())
+                ha, _, hS = props(BRepBuilderAPI_MakeFace(w, True).Face())
                 _, hi2, _, _ = principal(hS, normal)
-                own = torsion("round", ha, 0.0, hi2, round_d=(ci[0], 0.0)) if ci is not None else torsion(
+                own += torsion("round", ha, 0.0, hi2, round_d=(ci[0], 0.0)) if ci is not None else torsion(
                     "solid", ha, 0.0, hi2)
-                polar += own + ha * float(np.sum((hc - oc) ** 2))
             return torsion("closed", area, perimeter, i2, outer=(oa, oi2), enclosed=(2 * oa - area) / 2,
-                           median=median, circuit=_circuit(wires), hole_polar=polar,
+                           median=median, circuit=_circuit(wires), holes_j=own,
                            outer_j=None if circle_out is None else torsion("round", oa, perimeter, oi2,
                                                                            round_d=(circle_out[0], 0.0)))
-        rule = "the closed cell's Bredt (at most its outline's solid J)"
+        rule = "the closed cell's Bredt (at most its outline's solid J less its holes')"
     else:
         kind = "open" if perimeter ** 2 / area > THIN and not _convex(face, area, normal) else "solid"
         rule_j = lambda: torsion(kind, area, perimeter, i2,  # noqa: E731

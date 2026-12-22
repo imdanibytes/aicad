@@ -45,8 +45,10 @@ A kit's module ends with its declaration, registered on import:
 
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
-name the core has), `refs(kit, every)` (its names of other kits' things), `added`, `dropped`, `ordered(kits)`,
-`changed()` and `loaded()`; `error`, the error class it refuses with.
+name the core has), `refs(kit, every)` (its names of other kits' things, among the core's and those of `every`, the
+kits registered with it) and `merged(kits)` (its registries made whole from the core's and the kits', in load order);
+`error`, the error class it refuses with. A change of the registry is checked first and then merged whole
+(`_commit`): it takes, or every registry stays as it was. What code keeps of a registry it keeps by `per_registry`.
 
 Discovery: the built-in kits are found, not listed: `CORE` (the core's own facets, the `declared` kit) first, then one
 file per kit, `aicad/builtin_kits/<name>.kit`, holding its module's name on one line; then every installed
@@ -64,6 +66,7 @@ import sys
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import wraps
 from importlib import import_module
 from pathlib import Path
 
@@ -326,14 +329,7 @@ def register(kit: Kit) -> Kit:
         raise section.error(f"kit {kit.name!r} ({kit.module}): {why}; a name has one kit")
     if not early:
         _requirements(kit)
-        _refs(kit, {**KITS, kit.name: kit})
-    if old is not None:
-        for section in _sections():
-            section.dropped(old)
-    for section in _sections():
-        section.added(kit)
-    KITS[kit.name] = kit
-    _order()
+    _commit({**KITS, kit.name: kit})
     return kit
 
 
@@ -347,14 +343,7 @@ def unregister(*names: str) -> None:
         if needs:
             raise KitError(f"kit {needs[0]!r} cannot be unregistered: the kit {other.name!r} ({other.module}) "
                            f"requires it (unregister them together)")
-    for name in names:
-        kit = KITS.pop(name, None)
-        if kit is not None:
-            for section in _sections():
-                section.dropped(kit)
-    _STATE["generation"] += 1
-    for section in _sections():
-        section.changed()
+    _commit({name: kit for name, kit in KITS.items() if name not in gone})
 
 
 @contextmanager
@@ -373,22 +362,43 @@ def registered(kit: Kit):
             unregister(kit.name)
 
 
-def _order() -> None:
-    """Keep `KITS` in load order whatever order the kits were imported in: each after what it requires, else by rank
-    (the core's, the built-in files', the entry points'), else in registration order."""
-    waiting = sorted(KITS.values(), key=_rank)  # stable: registration order among equals
+def _ordered(every: dict) -> list:
+    """The kits of `every` in load order whatever order they were imported in: each after what it requires, else by
+    rank (the core's, the built-in files', the entry points'), else in registration order."""
+    waiting = sorted(every.values(), key=_rank)  # stable: registration order among equals
     done, ranked = set(), []
     while waiting:
-        i = next((i for i, k in enumerate(waiting) if all(r in done or r not in KITS for r in k.requires)), 0)
+        i = next((i for i, k in enumerate(waiting) if all(r in done or r not in every for r in k.requires)), 0)
         kit = waiting.pop(i)
         ranked.append(kit)
         done.add(kit.name)
+    return ranked
+
+
+def _commit(every: dict) -> None:
+    """Make `every` (name -> kit) the registry: refused, changing nothing, where a kit new to it, or any kit once one
+    was replaced or taken out, names a thing the core and `every` do not give (not asked before the built-in kits have
+    all loaded: `load_builtin` asks it of every one then). A section that fails to merge leaves the registry, and
+    every section's, as they were."""
+    before = list(KITS.values())
+    if _STATE["loaded"]:
+        kept = all(every.get(k.name) is k for k in before)
+        for kit in every.values():
+            if not kept or KITS.get(kit.name) is not kit:
+                _refs(kit, every)
+    try:
+        _merge(_ordered(every))
+    except BaseException:
+        _merge(before)
+        raise
+
+
+def _merge(ranked: list) -> None:
     KITS.clear()
     KITS.update((k.name, k) for k in ranked)
     _STATE["generation"] += 1
     for section in _sections():
-        section.ordered(ranked)
-        section.changed()
+        section.merged(ranked)
 
 
 def _imported(name: str, module: str, where: str) -> None:
@@ -446,12 +456,10 @@ def load_builtin() -> None:
         found = cycle({k.name: k.requires for k in KITS.values()})
         if found is not None:
             raise KitError(f"kit {found[0]!r}: its requirements make a cycle ({' -> '.join(found)})")
-        _order()
-        for kit in list(KITS.values()):
+        for kit in KITS.values():
             _refs(kit, KITS)
+        _commit(dict(KITS))  # merged once more, whole: what was kept of a registry half loaded is let go
         _STATE["loaded"] = True
-        for section in _sections():
-            section.loaded()
     finally:
         _STATE["loading"] = False
         profile_reads.reset(reads)
@@ -463,9 +471,28 @@ def loading() -> bool:
 
 
 def generation() -> int:
-    """The registry's generation: a number that changes whenever a kit is registered or taken out (a cache keyed by
-    it, `aicad.library.catalogue_search.module_of`'s, is rebuilt then)."""
+    """The registry's generation: a number that changes whenever a kit is registered or taken out."""
     return _STATE["generation"]
+
+
+def per_registry(fn: Callable) -> Callable:
+    """`fn`, its value for each arguments kept while the registry stands (`generation`), the built-in kits loaded
+    first: how anything read off the kits is kept, so a kit registered, reloaded or taken out is never missed."""
+    held: dict = {}  # the generation -> arguments -> value
+
+    @wraps(fn)
+    def read(*args):
+        load_builtin()
+        now = generation()
+        memo = held.get(now)
+        if memo is None:
+            held.clear()
+            memo = held[now] = {}
+        if args not in memo:
+            memo[args] = fn(*args)
+        return memo[args]
+
+    return read
 
 
 def kits() -> tuple:

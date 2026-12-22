@@ -734,3 +734,63 @@ def test_a_quiet_exit_code_reads_as_its_signal():
     assert worker_returncode(int(signal.SIGBUS)) == -signal.SIGBUS
     assert worker_returncode(3) == 3 and worker_returncode(0) == 0 and worker_returncode(None) is None
     assert worker_returncode(-signal.SIGKILL) == -signal.SIGKILL
+
+
+def test_sys_exit_outside_a_build_is_answered_and_the_worker_carries_on(monkeypatch):
+    """#114: an action that builds nothing itself (`test`, `compare`) may still run user code."""
+    import io
+
+    from aicad.actions import ACTIONS, ActionSpec
+    from aicad.worker import Worker
+
+    def leave(params, cache):
+        raise SystemExit(9)
+
+    monkeypatch.setitem(ACTIONS, "leave", ActionSpec(leave, {}, needs_build=False))
+    worker = Worker(io.StringIO())
+    worker.handle(json.dumps({"id": 1, "action": "leave"}))
+    worker.handle(json.dumps({"id": 2, "action": "ping"}))
+    error, pong = [json.loads(line) for line in worker.out.getvalue().splitlines()]
+    assert error["id"] == 1 and "SystemExit(9)" in error["error"]["message"] and pong["pong"]
+
+
+@pytest.mark.parametrize("stage, kept", [("lint", "checks"), ("run_checks", "lints"), ("run_follows", "checks")])
+def test_sys_exit_in_any_stage_of_the_verdicts_is_a_user_code_error(monkeypatch, stage, kept):
+    from aicad import Box, Part, _build, build, mm
+
+    class Plain(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    def leave(*args, **kwargs):
+        raise SystemExit(7)
+
+    monkeypatch.setattr(_build, stage, leave)
+    result = build(Plain())
+    assert not result.ok and result.built is not None
+    [error] = [d for d in result.diagnostics if d.level == "error"]
+    assert error.code == "user-code-error" and error.message.startswith("SystemExit(7): ")
+
+
+@pytest.mark.parametrize("fault", [RuntimeError("no params"), SystemExit(3)])
+def test_a_part_that_cannot_be_copied_for_a_second_build_is_a_diagnostic(fault):
+    from aicad import Box, Part, build, mm
+    from aicad.project import Overrides
+
+    armed = []
+
+    class Once(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+        def params(self):
+            if armed:
+                raise fault
+            return super().params()
+
+    part = Once()
+    part.record()
+    armed.append(True)
+    result = build(part, overrides=Overrides({}, "once"))
+    assert not result.ok and result.built is None
+    assert [d.code for d in result.diagnostics if d.level == "error"] == ["user-code-error"]

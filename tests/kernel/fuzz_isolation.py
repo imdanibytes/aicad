@@ -246,14 +246,13 @@ class _Worker:
                 return "ok", _unpack(message["ok"])
             else:
                 return "raised", _unpack(message["raised"])
-        returncode = worker_returncode(self.proc.wait())
+        kill_tree(self.proc, after=10)  # it is ending by itself; whatever it started goes with it
+        returncode = worker_returncode(self.proc.returncode)
         try:
             text = self.stderr_path.read_text(errors="replace")
         except OSError:
             text = ""
         watchdog = returncode == 1 and any(line.startswith("Timeout (") for line in text.splitlines())
-        if watchdog:
-            kill_tree(self.proc)  # whatever it started
         kind = "hang" if killed or watchdog else "crash"
         how = ("the worker did not answer and was killed" if killed else
                "the worker's watchdog ended it" if watchdog else None)

@@ -7,11 +7,12 @@ the CLI's choices and its index (`aicad help` alone) are made from it, and the M
 (aicad://reference/<topic>) and the index (aicad://reference). Pure Python."""
 import textwrap
 from collections.abc import Sequence
+from dataclasses import replace
 from importlib import import_module
 
 from aicad.analysis.kits import material_properties
 from aicad.kit import kits
-from aicad.help.kit_files import REFUSED as KIT_REFUSED, KitHelpError, builtin as builtin_kit, kits as kit_helps, of as kit_help_of, topics as kit_topics
+from aicad.help.kit_files import gathered, kits as kit_helps, of as kit_help_of, refuse
 
 from aicad.errors import ADDRESSING  # noqa: F401 - the end of every refusal that touches the page's rules
 
@@ -607,7 +608,7 @@ class _Topics(Sequence):
 
     def _all(self) -> tuple:
         return (*((name, page, summary) for name, page, summary, _ in _CORE_TOPICS),
-                *((k.name, k.page, k.summary) for k in _kit_topics()))
+                *((k.name, k.page, k.summary) for h in _kit_topics()[0] for k in h.topics))
 
     def __getitem__(self, i):
         return self._all()[i]
@@ -617,18 +618,17 @@ class _Topics(Sequence):
 
 
 def _kit_topics() -> tuple:
-    """Every kit's topics (`aicad.help.kit_files.topics`) but one taking a core topic's name: a built-in kit's raises
-    `KitHelpError`, a project's kit's is left out and named (`REFUSED`)."""
+    """`(helps, refused)`: `aicad.help.kit_files.gathered`'s, each kit's help without the topics that take a core
+    topic's name: a built-in kit's raises `KitHelpError`, a project's kit's is named in `refused`."""
     core = core_topic_names()
+    helps, refused = gathered()
     kept = []
-    for t in kit_topics():
-        if t.name not in core:
-            kept.append(t)
-        elif builtin_kit(t.kit):
-            raise KitHelpError(f"{t.kit}'s help file: topic {t.name!r} is the core's (aicad help {t.name})")
-        else:
-            KIT_REFUSED[t.kit] = f"{t.kit}'s help file: topic {t.name!r} is the core's (aicad help {t.name})"
-    return tuple(kept)
+    for h in helps:
+        for t in h.topics:
+            if t.name in core:
+                refuse(refused, t.kit, f"{t.kit}'s help file: topic {t.name!r} is the core's (aicad help {t.name})")
+        kept.append(replace(h, topics=tuple(t for t in h.topics if t.name not in core)))
+    return tuple(kept), refused
 
 
 TOPICS = _Topics()
@@ -643,7 +643,7 @@ def topic_resources() -> tuple:
     """`(name, description)` of every topic's MCP resource (aicad://reference/<name>), in `TOPICS`' order: the core's
     as `_CORE_TOPICS` gives them, each kit's from its help file (`resource`, else its summary)."""
     return (*((name, resource) for name, _, _, resource in _CORE_TOPICS),
-            *((t.name, t.resource) for t in _kit_topics()))
+            *((t.name, t.resource) for h in _kit_topics()[0] for t in h.topics))
 
 
 def topic_names() -> tuple:
@@ -656,13 +656,6 @@ def topic_text(name: str) -> str:
     [where] = [where for topic, where, _ in TOPICS if topic == name]
     module, function = where.split(":")
     return getattr(import_module(module), function)()
-
-
-def _kit_groups() -> list:
-    """`(KitHelp, its topics)` for each kit with a topic in the index, in `aicad.help.kit_files.kits()` order."""
-    helps = kit_helps()  # first: reading them anew clears `REFUSED`, which `_kit_topics` adds to
-    kept = _kit_topics()
-    return [(h, topics) for h in helps if (topics := [t for t in kept if t.kit == h.module])]
 
 
 def _kit_names() -> dict:
@@ -699,7 +692,8 @@ def load_project_kits(root=None) -> int | None:
 def help_index_text() -> str:
     """`aicad help` alone: the core's topics, then each kit's under the kit (its name and import), and what each
     topic's page has."""
-    kits = _kit_groups()
+    helps, refused = _kit_topics()
+    kits = [(h, h.topics) for h in helps if h.topics]
     names = _kit_names()
     width = max([len(name) for name, *_ in _CORE_TOPICS] + [len(t.name) + 2 for _, topics in kits for t in topics])
     lines = [f"  {name:<{width}}  {summary}" for name, _, summary, _ in _CORE_TOPICS]
@@ -711,7 +705,7 @@ def help_index_text() -> str:
     return "\n".join([
         "aicad help: the reference pages; aicad help <topic> prints one (the MCP server's aicad://reference/<topic>)",
         "", *lines, "",
-        *(f"A kit's help left out: {why}" for why in KIT_REFUSED.values()),
+        *(f"A kit's help left out: {why}" for why in refused.values()),
         "aicad help <name>: an exported name's signature, docstring and fields (aicad help mech.Swing, aicad help",
         "  BallBearingSpec, aicad help mech.NEMA17).",
         "aicad help --find WORD [WORD ...]: one search over every topic, name, guide, skill and example, best first",

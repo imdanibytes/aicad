@@ -228,3 +228,48 @@ def test_the_files_say_section_and_ghost():
     assert animation_file("rig", "iso", "gif", "iso,top") == "rig-animate-iso-top.gif"
     assert render_file("rig", "front", None, ghost=True) == "rig-front-ghost.png"
     assert render_file("rig", "front", SECTION, ghost=True) == "rig-front-section-xz-ghost.png"
+
+
+def test_a_still_camera_draws_each_pose_once_and_keeps_no_scene(rig, monkeypatch):
+    """#191: the way back shows the pictures drawn on the way out, and one pose's scene is held at a time."""
+    import weakref
+
+    from aicad.kernel import animate as A
+
+    drawn, alive, most = [], [], []
+    make, draw = A._scene, A._draw_view
+
+    def scene(*args, **kwargs):
+        made = make(*args, **kwargs)
+        alive.append(weakref.ref(made))
+        most.append(sum(ref() is not None for ref in alive))
+        return made
+
+    monkeypatch.setattr(A, "_scene", scene)
+    monkeypatch.setattr(A, "_draw_view", lambda s, *a, **k: drawn.append(s.caption) or draw(s, *a, **k))
+    (out,) = animate(rig, "travel", views=("iso",), size=(120, 90), frames=5, fmt="webp")
+    assert out.frames == 8 and len(drawn) == 5 and max(most) <= 2
+    frames = _frames(out)
+    assert all((frames[k] == frames[8 - k]).all() for k in range(1, 4)) and (frames[0] != frames[4]).any()
+
+
+def test_a_ghost_or_highlight_below_the_part_shown_needs_no_full_path():
+    """#267: `--part machine --ghost rig.housing`: from the root first, else from the part rendered."""
+
+    class Machine(Assembly):
+        def build(self):
+            self.rig = Rig()
+
+    class Hall(Assembly):
+        def build(self):
+            self.machine = Machine()
+
+    hall = build(Hall())
+    for given in ({"ghost": ["{}housing"]}, {"highlight": ["{}block.body.top"]}):
+        def view(prefix, given=given):
+            asked = {k: [p.format(prefix) for p in v] for k, v in given.items()}
+            return render(hall, part="hall.machine", views=("top",), size=(120, 90), **asked)[0].png
+
+        assert view("rig.") == view("machine.rig.") == view("hall.machine.rig.")
+    with pytest.raises(AicadError, match="ghost 'rig.nope'"):
+        render(hall, part="hall.machine", views=("top",), size=(80, 60), ghost=["rig.nope"])

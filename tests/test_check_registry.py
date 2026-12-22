@@ -16,7 +16,8 @@ from aicad.check_cache import CheckStore
 from aicad.check_run import CheckRun, current, memo, running
 from aicad.checks import Declaration, MaxOverhang, MinWall, NoInterference, ThreadsMate
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.measure import _resolved, run_checks
+from aicad.kernel.measure import run_checks
+from aicad.kit import function
 from aicad.profile import Profile
 
 FUZZ = settings.default.max_examples >= 1000
@@ -46,7 +47,7 @@ def test_every_declaration_type_names_a_measurer_that_imports(kind):
     assert how is not None, f"{kind.__module__}.{kind.__name__} has no measured_by"
     for where in (how.measure, how.names):
         if where is not None:
-            assert callable(_resolved(where)), where
+            assert callable(function(where)), where
 
 
 class Slab(Part):

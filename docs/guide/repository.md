@@ -32,6 +32,7 @@ src/aicad/
   profile.py     project.toml's core sections; settings.py: the contract of a kit's section
   cache.py       the build cache
   worker.py      the build worker process; client.py talks to it
+  jobs.py        runs in the background (aicad run --async); whole.py: files several processes write, whole and in turn
   actions.py     the actions the CLI and the worker serve
   cli/           the aicad command; run_command.py, jobs_command.py, feedback_command.py: aicad run, jobs, feedback
   help/          aicad help: the topic pages, the name pages, the kits' help files, --find

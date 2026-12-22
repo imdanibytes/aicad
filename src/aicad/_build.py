@@ -275,7 +275,11 @@ def build(
     chosen = CheckFilter.of(only, skip, refuse_unknown=refuse_unknown, fail_fast=fail_fast, on=on) if checks else None
     with using(profile):
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
-            part = _fresh_copy(part, overrides)
+            try:
+                part = _fresh_copy(part, overrides)
+            except (Exception, SystemExit) as err:  # the part's params() or its constructor: no copy, so no tree
+                return _with_pointers(BuildResult(None, [_diagnostic_or_raise(err, part, debug)], [],
+                                                  profile=profile, checked=checks), part)
         if overrides is None:
             result = _build(part, profile, cache=cache, debug=debug, checking=checks, chosen=chosen, level=level)
         else:
@@ -464,11 +468,11 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     to the last-result index (`aicad.check_index`)."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
-    linted = True
+    linted = False
     afters = []  # what the processes' build hooks yielded: each called on the diagnostics after the checks
     from aicad.kernel import check_pool
 
-    try:
+    with _caught(diagnostics, part, debug, "a lint"):
         if check_pool.WORK.get() is None:  # a check worker measures its checks alone (`check_pool`): no lints
             _stage("lint", part)
             # each process's build hook round the lints (`Process.build`: X1 §5, each cnc part's findings beside its
@@ -479,17 +483,15 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
                 for hook in _build_hooks():
                     try:
                         after = hooks.enter_context(named(hook)(cache))
-                    except Exception as err:  # raised again below, once every other hook is entered
+                    except (Exception, SystemExit) as err:  # raised again below, once every other hook is entered
                         failed = failed or err
                         continue
                     if after is not None:
                         afters.append(after)
                 if failed is not None:
                     raise failed
-                diagnostics = lint(built, profile)
-    except Exception as err:
-        linted = False
-        diagnostics.append(_diagnostic_or_raise(err, part, debug))
+                diagnostics += lint(built, profile)
+        linted = True
     if not checking:
         return diagnostics, checks, linted, None
     chose: dict[str, list[str]] = {}  # "names": every check's and card rule's name, once `select` has chosen
@@ -512,7 +514,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         return chosen.wants
 
     store = _check_store(cache, profile, part)
-    try:
+    with _caught(diagnostics, part, debug, "checks()"):
         with span("build.checks"):
             naming = {"named": chosen.names} if chosen is not None else {}  # `--only` naming a heavier check runs it
             overlap_checks, mates, flat, ported = [], [], [], []
@@ -520,23 +522,20 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
                                 store=store, level=level, above=above, overlap_checks=overlap_checks, mates=mates,
                                 flat=flat, fail_fast=bool(chosen and chosen.fail_fast), stopped=stopped,
                                 ported=ported, **naming)
-            diagnostics = thread_engagement.measured_by_mates(overlaps.measured_by_checks(built, diagnostics, overlap_checks), mates)
-            diagnostics = read_by_checks(diagnostics, ported)  # an event's ports: read, though no joint names them
+            found = thread_engagement.measured_by_mates(overlaps.measured_by_checks(built, diagnostics, overlap_checks), mates)
+            found = read_by_checks(found, ported)  # an event's ports: read, though no joint names them
             for after in afters:  # a build hook's after the checks (the wood process's: a board held flat keeps no cup)
-                diagnostics = after(diagnostics, flat)
-    except Exception as err:
-        diagnostics.append(_diagnostic_or_raise(err, part, debug))
+                found = after(found, flat)
+            diagnostics[:] = found
     if store is not None:
         store.write_index()  # check levels: the forms measured, for a lighter build's line above its level
     if store is not None and stats is not None:
         stats["checks"] = {name: getattr(store, name) for name in ("hits", "misses", "uncached", "unkeyed")}
     if chosen is not None and "names" not in chose:  # refused, or failed before choosing: nothing chosen runs
         return diagnostics, checks, linted, None
-    try:  # the card rules (M2e): a fault here never loses the checks above
+    with _caught(diagnostics, part, debug, "a card rule"):  # M2e: a fault here never loses the checks above
         with span("build.follows"):
             checks += run_follows(built, profile, on_error=_check_error, wants=chosen.wants if chosen else None)
-    except Exception as err:
-        diagnostics.append(_diagnostic_or_raise(err, part, debug))
     diagnostics += _check_warnings(checks)
     if chosen is None:
         return diagnostics, checks, linted, None
@@ -546,6 +545,16 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
     return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped + left,
                                                 tuple(chose["names"]), tuple(chose["functions"]),
                                                 stopped[0][0] if stopped else None)
+
+
+@contextlib.contextmanager
+def _caught(diagnostics: list, part: Part, debug: bool, what: str):
+    """A stage of the verdicts that runs user or kit code (`what`, as its `sys.exit()` is told): what it raises is an
+    error added to `diagnostics`, the stages after it still run, and an aicad bug (or Ctrl-C) propagates."""
+    try:
+        yield
+    except (Exception, SystemExit) as err:
+        diagnostics.append(_diagnostic_or_raise(err, part, debug, what))
 
 
 def _build_hooks() -> list:
@@ -1266,8 +1275,8 @@ def _uncacheable(stats: dict | None) -> list[Diagnostic]:
     ]
 
 
-def _diagnostic_or_raise(err: Exception, root: Part, debug: bool = False) -> Diagnostic:
-    diagnostic = _diagnostic(err, root, debug)
+def _diagnostic_or_raise(err: BaseException, root: Part, debug: bool = False, what: str = "build()") -> Diagnostic:
+    diagnostic = _diagnostic(err, root, debug, what)
     if diagnostic is None:
         raise err
     return diagnostic
@@ -1342,13 +1351,13 @@ def detail_of(err: BaseException, debug: bool) -> str | None:
     return f"OCCT: {status}\n{chain}" if status else chain
 
 
-def _diagnostic(err: Exception, root: Part, debug: bool = False) -> Diagnostic | None:
-    """The error diagnostic for `err`, or None if it is an aicad bug. With
+def _diagnostic(err: BaseException, root: Part, debug: bool = False, what: str = "build()") -> Diagnostic | None:
+    """The error diagnostic for `err`, raised by `what`, or None if it is an aicad bug. With
     `debug` it carries `detail` (`detail_of`)."""
     is_user, user_source, part_path = _classify(err)
     detail = detail_of(err, debug)
     if isinstance(err, SystemExit):  # user code ending the process: always the user's
-        return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, exit_text(err), source=user_source,
+        return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, exit_text(err, what), source=user_source,
                           detail=detail)
     if isinstance(err, AicadError):
         d = err.to_dict()

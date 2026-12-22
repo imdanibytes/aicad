@@ -134,7 +134,7 @@ from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.help.pages import help_index_text, load_project_kits, topic_resources, topic_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
-from aicad.replies import (animation_file, animation_text, build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
+from aicad.replies import (FRAMES, MAX_FRAMES, MIN_FRAMES, animation_file, animation_text, build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
                            compare_files, drawing_text, error_text, export_text, inspect_text, legend_text, measure_text,
                            not_exploded_text, parse_section, part_path, query_text, render_file, section_error,
                            short_tree, skills_lines, test_dir, test_text, write_png)
@@ -666,7 +666,7 @@ class AicadTools:
                                                     "outside of the half nearer it")] = False,
             ghost: Annotated[list[str] | None, Field(
                 description="parts to draw translucent (and all below them), so what they hide shows through: "
-                            "part or sub-assembly paths, full or relative to the root part; written as "
+                            "part or sub-assembly paths, full, or relative to the root part or to `part`; written as "
                             "<part>-<view>-ghost.png (an animation's -ghost too); not with print_pose")] = None,
             print_pose: Annotated[bool, Field(description="render part's own body in its print pose, as export "
                                                           "each= writes it (its print_direction up, on z = 0), "
@@ -697,7 +697,7 @@ class AicadTools:
                             "parts see-through, so a mechanism in a housing is seen working. Only views, size, "
                             "frames, format, camera, field, section, flip and ghost combine with it")] = None,
             frames: Annotated[int | None, Field(
-                description="with animate, the poses one way (2 to 240, default 24)")] = None,
+                ge=MIN_FRAMES, le=MAX_FRAMES, description=f"with animate, the poses one way ({MIN_FRAMES} to {MAX_FRAMES}, default {FRAMES})")] = None,
             format: Annotated[Literal["gif", "webp", "mp4", "webm"] | None, Field(
                 description="with animate or camera, the file: gif (default), webp (smaller), mp4 (H.264) or webm "
                             "(VP9); mp4 and webm need ffmpeg")] = None,
@@ -1063,8 +1063,9 @@ class AicadTools:
         if new and not async_:
             return self._refused("new goes with async_: it starts a new job even when the same run is running")
         if async_:
-            return self._start_job(project, task, target, steps, targets, level=level, only=only, skip=skip, on=on,
-                                   fail_fast=fail_fast, overrides=overrides, debug=debug, new=new)
+            return await anyio.to_thread.run_sync(partial(
+                self._start_job, project, task, target, steps, targets, level=level, only=only, skip=skip, on=on,
+                fail_fast=fail_fast, overrides=overrides, debug=debug, new=new))
         lines, records, not_run, code, flagged = [], [], [], 0, False
         for i, (step, step_on) in enumerate(zip(steps, targets)):
             lines.append(header(step, step_on))
@@ -1171,6 +1172,16 @@ class AicadTools:
         and wait the job's record (`{"id", "task", "target", "argv", "pid", "started", "updated", "finished",
         "state", "exit", "steps": [<a step's record as run gives it>], "step", "of"}`) with `"log"`, its last lines,
         and wait's `"waited_out"` (true when it still runs); cancel the record. An unknown id is a bad-request."""
+        stop = threading.Event()  # set when the call is cancelled, so its wait ends with it
+        try:
+            return await anyio.to_thread.run_sync(partial(self._jobs, action, id, timeout, tail, root, stop),
+                                                  abandon_on_cancel=True)
+        finally:
+            stop.set()
+
+    def _jobs(self, action: str, id: int | None, timeout, tail: int, root: str | None,
+              stop: threading.Event) -> CallToolResult:
+        """`jobs`, on a thread of its own: it reads files and processes, and may wait."""
         project = Path(root).resolve() if root is not None else find_root(Path.cwd())  # as run's and aicad jobs'
         try:
             jobs.jobs_dir(project)
@@ -1187,7 +1198,7 @@ class AicadTools:
             return self._refused(f"jobs {action}: no job {id} in {project} (action=\"list\" lists them)")
         if action == "cancel":
             was = job.state
-            job = await anyio.to_thread.run_sync(jobs.cancel, job)
+            job = jobs.cancel(job)
             said = f"job {job.id} cancelled" if was == jobs.RUNNING else f"job {job.id} had already ended: {job.state}"
             return self._result([said], job.record)
         extra = {}
@@ -1197,7 +1208,7 @@ class AicadTools:
                 limit = self.client.timeout if not given else min(given, self.client.timeout)  # 0: no limit of its own
             except TimeoutSettingError as err:
                 return self._refused(str(err))
-            job = await anyio.to_thread.run_sync(jobs.wait, job, limit, abandon_on_cancel=True)
+            job = jobs.wait(job, limit, stop=stop)
             extra = {"waited_out": job.state == jobs.RUNNING}
         lines = job_tail(job, tail)
         return self._result(show_lines(job, lines), {**job.record, "log": lines, **extra})

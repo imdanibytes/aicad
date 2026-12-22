@@ -13,7 +13,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
 from aicad.kit import KitError
-from aicad.traits import CAPABILITIES, CORE, TRAITS, Trait, changed as _changed
+from aicad.traits import CAPABILITIES, CORE, TRAITS, Trait
 
 error = KitError
 
@@ -68,30 +68,8 @@ def refs(kit, every: dict) -> str | None:
     return None
 
 
-def added(kit) -> None:
-    """`kit`'s traits into the registry (put in order by `ordered`)."""
-    for t in kit.traits:
-        TRAITS[t.name] = t
-
-
-def dropped(kit) -> None:
-    """`kit`'s traits out of the registry again."""
-    for t in kit.traits:
-        if TRAITS.get(t.name) is t:
-            del TRAITS[t.name]
-
-
-def ordered(every) -> None:
-    """Keep the registry in order: the core's, then each kit's (`every`) as it declares them."""
-    kept = {t.name: t for k in every for t in k.traits if TRAITS.get(t.name) is t}
+def merged(every) -> None:
+    """The registry as the core's traits, then each kit's (`every`, in load order) as it declares them."""
     TRAITS.clear()
     TRAITS.update(CORE)
-    TRAITS.update(kept)
-
-
-def changed() -> None:
-    _changed()
-
-
-def loaded() -> None:
-    return None
+    TRAITS.update((t.name, t) for k in every for t in k.traits)

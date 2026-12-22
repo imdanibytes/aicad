@@ -272,11 +272,11 @@ class Process:
 
 # The core's own process, `none`; every other is a kit's (`Kit(processes=...)`, merged in by `aicad.kit.process_section`, the
 # registry's process section), in the kits' load order, `none` last. Read it through `processes()`.
-PROCESSES = {
+CORE = {  # the core's processes: a kit's kind is none of them
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None, scopable=("hole-edge",)),
 }
-CORE = ("none",)  # the core's processes: a kit's kind is none of them
+PROCESSES: dict = dict(CORE)
 # the core's `aicad export --format` formats: a kit's (`Process.exports`) is none of them (refused at registration)
 EXPORT_FORMATS = ("stl", "3mf", "step", "cables", "fab")
 

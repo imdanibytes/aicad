@@ -195,43 +195,13 @@ def _origin(kit) -> str:
     return kit.module.removeprefix("aicad.")
 
 
-def added(kit) -> None:
-    """`kit`'s processes and their lints into the registries (put in order by `ordered`)."""
-    for p in kit.processes:
-        PROCESSES[p.kind] = p
-        for info in p.lint_infos:
-            _lints.LINTS[info.code] = replace(info, origin=_origin(kit))
-
-
-def dropped(kit) -> None:
-    """`kit`'s processes and their lints out of the registries again."""
-    for p in kit.processes:
-        if PROCESSES.get(p.kind) is p:
-            del PROCESSES[p.kind]
-        for info in p.lint_infos:
-            got = _lints.LINTS.get(info.code)
-            if got is not None and got.origin == _origin(kit) and info.code not in _lints.CORE:
-                del _lints.LINTS[info.code]
-
-
-def ordered(every) -> None:
-    """Keep the registries in the kits' order (`every`, the registry's), each kit's entries as it declares them: the
-    processes then the core's (`none`); the lints the core's then the kits'."""
-    core = {k: PROCESSES[k] for k in CORE if k in PROCESSES}
-    kits = {p.kind: p for k in every for p in k.processes if PROCESSES.get(p.kind) is p}
+def merged(every) -> None:
+    """The registries as the kits' (`every`, in load order), each kit's entries as it declares them: the processes
+    then the core's (`none`); the lints the core's then the kits'."""
     PROCESSES.clear()
-    PROCESSES.update(kits)
-    PROCESSES.update(core)
-    infos = {i.code: _lints.LINTS[i.code] for k in every for p in k.processes for i in p.lint_infos
-             if PROCESSES.get(p.kind) is p and i.code in _lints.LINTS}
+    PROCESSES.update((p.kind, p) for k in every for p in k.processes)
+    PROCESSES.update(CORE)
     _lints.LINTS.clear()
     _lints.LINTS.update(_lints.CORE)
-    _lints.LINTS.update(infos)
-
-
-def changed() -> None:
-    return None
-
-
-def loaded() -> None:
-    return None
+    _lints.LINTS.update((i.code, replace(i, origin=_origin(k))) for k in every for p in k.processes
+                        for i in p.lint_infos)

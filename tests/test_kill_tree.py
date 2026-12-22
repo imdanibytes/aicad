@@ -13,6 +13,8 @@ posix = pytest.mark.skipif(sys.platform == "win32", reason="process groups")
 
 class _Proc:
     pid = 424242
+    returncode = None
+    stdin = None
 
     def __init__(self, calls):
         self.calls = calls
@@ -57,3 +59,32 @@ def test_a_real_child_is_killed_and_reaped():
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+@posix
+def test_a_reaped_child_s_pid_is_not_signalled_and_its_stdin_is_closed(monkeypatch):
+    """Its number may be another process's by then (#107)."""
+    proc = subprocess.Popen(["true"], stdin=subprocess.PIPE, start_new_session=True)
+    proc.wait()
+    monkeypatch.setattr(os, "killpg", lambda *a: pytest.fail("signalled a reaped pid"))
+    client.kill_tree(proc)
+    assert proc.stdin.closed
+
+
+@posix
+def test_a_worker_that_ended_by_itself_takes_what_it_started_with_it():
+    """The client learns that its worker ended without reaping it, so the group is still the worker's to kill."""
+    code = "import subprocess; print(subprocess.Popen(['sleep', '60']).pid, flush=True)"
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            start_new_session=True)
+    proc.stdout.readline()
+    worker = client.WorkerClient()
+    worker._proc = proc
+    try:
+        while not client._ended(proc):
+            pass
+        assert proc.returncode is None and worker.pid is None
+        assert worker._stop(kill=False) == 0  # its own exit, not the kill's
+        assert proc.stdout.read() == b""  # its end is the last holder's: the sleep it started is gone too
+    finally:
+        proc.stdout.close()

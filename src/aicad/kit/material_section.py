@@ -131,22 +131,6 @@ def refs(kit, every: dict) -> str | None:
     return None
 
 
-def added(kit) -> None:
-    return None
-
-
-def dropped(kit) -> None:
-    return None
-
-
-def ordered(every) -> None:
-    return None
-
-
-def changed() -> None:
+def merged(every) -> None:
     """The registry changed: `aicad.materials` merges it again on its next read."""
-    registry.changed()
-
-
-def loaded() -> None:
     registry.changed()

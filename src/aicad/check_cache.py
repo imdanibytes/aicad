@@ -18,7 +18,8 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
 
 **The key** (`CheckStore.key`) is a sha256 over:
 
-- `FORMAT`, the entry format, the aicad versions and source digest (`cache._versions`), where the aicad package is
+- `FORMAT`, the entry format, the aicad versions and source digest (`cache._versions`), the source of every kit
+  outside aicad (`cache.kit_sources`), where the aicad package is
   (a result's source may point into it), and the whole profile (checks read fields no part key holds) less the
   fields only drawings and the fab pack read (`profile.not_checked()`: `[drawing]`, `[cnc] tolerance`);
 - `N`'s path, the lines that made it (`source_of`, where it was constructed and first recorded), its placement
@@ -147,7 +148,7 @@ from pathlib import Path, PurePath
 
 from aicad import check_index, flexible, verdicts
 from aicad.errors import frame_kind as _kind
-from aicad.cache import _canonical, _versions, check_dump
+from aicad.cache import _canonical, _versions, check_dump, kit_sources
 from aicad.check_run import covering, solved_near, solved_scope
 from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
 from aicad.core.datums import Datum, DatumRef, Origin
@@ -847,11 +848,14 @@ class CheckStore:
         self.uncached: list[tuple[str, str]] = []
         self.unkeyed: list[str] = []
         self._noted: set[str] = set()  # the labels `key` added to `uncached` (`record` leaves them out of `unkeyed`)
-        self._base = [FORMAT, verdicts.CHECK_FORMAT, _versions(), str(_PACKAGE), check_dump(profile, materials=False)]
+        kits = kit_sources()  # None: a kit's source cannot be keyed, so nothing its code may have measured is stored
+        self._base = None if kits is None else [FORMAT, verdicts.CHECK_FORMAT, _versions(), kits, str(_PACKAGE),
+                                                check_dump(profile, materials=False)]
         # the facet store's (`analysis.kernel.stored.facet_store_for`): the kits' material properties too, which the
         # analyses read
         self.profile_props = profile.material_props
-        self.facet_base = [*self._base, ["material_props", _canonical(profile.material_props)]]
+        self.facet_base = None if kits is None else [*self._base, ["material_props",
+                                                                   _canonical(profile.material_props)]]
         # check levels: each declaration's key without its form, `(node, decl, declared, base or None, why)` by their
         # ids (the objects kept, so no id is reused while the run lasts)
         # (`key`), and what each form key is (`(decl, base, form)`, for a heavier form standing in: `load`)
@@ -896,6 +900,8 @@ class CheckStore:
             # this key does not see; their solve replays from the facet store (`aicad.analysis.store`), so they
             # re-measure fast
             return None, None
+        if self._base is None:
+            return None, "a kit's source changed since it was loaded, or imports dynamically"
         for facet, part in decl.facet_reads():
             found = solved_near(node.part.path, facet) if part is None else covering(part.path, facet)
             if found is not None and (part is None or solved_scope(part, facet) is not None):

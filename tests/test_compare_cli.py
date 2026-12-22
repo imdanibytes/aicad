@@ -15,7 +15,7 @@ import pytest
 from PIL import Image
 
 from aicad import actions
-from aicad.cli import BUILDING, cmd_compare, main
+from aicad.cli import main, parser
 
 SCENE = Path(__file__).parent / "fixtures" / "projects" / "m2d_wood"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -254,7 +254,7 @@ def test_compare_runs_under_the_time_limit_a_file_at_a_time(tmp_path):
     """The CLI supervises `compare` as it does `test`: the clock restarts as
     each option starts its build, and again its render
     (`actions.on_test_file`)."""
-    assert cmd_compare in BUILDING
+    assert parser().parse_args(["compare", "a.py", "b.py"]).limited
     root = project(tmp_path)
     started = []
     token = actions.on_test_file.set(started.append)

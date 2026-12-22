@@ -475,3 +475,16 @@ def test_an_unknown_child_status_is_a_failure():
     parent = _Parent(os.getpid(), -1, 1.0, command="build", target="x.py", root=None, json_out=False, debug=False)
     parent._reap(os.WNOHANG)  # not our child: ECHILD
     assert parent.status == 1
+
+
+def test_every_command_that_takes_a_time_limit_runs_under_it():
+    """#110: read off the parser, so a new command cannot take --timeout and ignore it."""
+    import argparse
+
+    from aicad.cli import parser
+
+    [sub] = [a for a in parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    takes = {name for name, cmd in sub.choices.items() if "--timeout" in cmd._option_string_actions}
+    limited = {name for name, cmd in sub.choices.items() if cmd.get_default("limited")}
+    assert {"build", "sim", "analyse", "compare", "test"} <= limited
+    assert takes - limited == {"run", "jobs"}  # run gives it to each step; jobs wait's bounds the wait itself

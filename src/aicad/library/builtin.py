@@ -8,11 +8,10 @@ and every kit export (`parts`).
   value is a frozen dataclass with a `name`: the cabinet kit's `GLAND_M16`). A kit under `aicad.kits` is found here
   by its exports alone; any other by its registered `Kit`.
 
-Both are read once a process (`cached`). Pure Python: never imports OCP or `aicad.kernel`."""
+Both are read once while the kit registry stands (`aicad.kit.per_registry`). Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
 import pkgutil
 import re
-from functools import cache
 from importlib import import_module
 
 import aicad.kits as kits_package
@@ -20,7 +19,7 @@ from aicad.catalog import import_name
 from aicad.library.catalogue_search import all_items, module_of
 from aicad.core.part import Assembly, Part
 from aicad.core.units import value_text
-from aicad.kit import kits
+from aicad.kit import kits, per_registry
 from aicad.library.entry import CatalogEntry, first_line
 
 Entry = CatalogEntry
@@ -45,7 +44,7 @@ def _row_entry(item) -> Entry:
                  ref="row")
 
 
-@cache
+@per_registry
 def _rows() -> tuple:
     return tuple((_row_entry(item), item) for item in all_items())
 
@@ -54,7 +53,7 @@ def rows(root=None) -> list[Entry]:
     return [e for e, _ in _rows()]
 
 
-@cache
+@per_registry
 def _row_ids() -> frozenset:
     return frozenset(e.id for e, _ in _rows())
 
@@ -94,7 +93,7 @@ def class_entry(cls, module: str, attr: str, origin: str = "builtin", source: st
                  params=params, words=(attr,) if prefix else (), ref=f"{module}:{attr}")
 
 
-@cache
+@per_registry
 def _parts() -> tuple:
     held = {id(item) for _, item in _rows()}
     out, seen = [], set()

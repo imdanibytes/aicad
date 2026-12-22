@@ -32,7 +32,7 @@ def test_fit_of_a_length_matches_fit_of_a_bearing_of_that_od():
 
 
 def test_fit_of_a_shaft_matches_fit_of_its_nominal_diameter():
-    shaft = Shaft(6 * mm, 20 * mm, source="test")
+    shaft = Shaft(name="TEST_SHAFT", d=6 * mm, source="test")
     profile = Profile(fits=FITS)
     for mode in ("clearance", "close", "press"):
         assert fit(shaft, mode, profile) == fit(shaft.d, mode, profile)

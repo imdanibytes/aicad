@@ -8,7 +8,8 @@ it do not exist yet. From that come:
 - **ledges** (`LayerReading.ledges`): material whose underside is flatter than `max_overhang` and starts over nothing,
   measured by how far it reaches from the material beside it that holds it (half a ceiling's span; a cantilever's
   whole length; without end for an island) and, where material holds it on both sides, by its span between them.
-  Past `max_ledge` and, held on both sides, past `max_bridge`, it needs a support. The support is `inside` where it would
+  Material that spans no more than `max_bridge` holds what lies beside it, as the walls do (the rim of a hole through
+  a ceiling). Further than `max_ledge` from all that holds it, it needs a support. The support is `inside` where it would
   stand on the part, or where the layer below closes round it;
 - **cups** (`LayerReading.cups`): resin with no way out while a layer cures: a hollow the part (or the build plate) closes
   behind and all round, its mouth on the film. Each is followed up the layers and joined to what it opens into, so a
@@ -50,7 +51,7 @@ ALL_ROUND = np.ones((3, 3, 3), dtype=bool)
 @dataclass(frozen=True)
 class Ledge:
     """Material that needs supports: `area` (mm², seen from below) of it past `max_ledge`, its furthest `reach` (mm,
-    inf for an island), the longest `span` (mm) of it held on both sides (inf where one side is free), whether its supports would stand `inside` the part, and its `point` (the part's own axes)."""
+    inf for an island), the `span` (mm) of most of it, held on both sides (inf where most is not), whether its supports would stand `inside` the part, and its `point` (the part's own axes)."""
 
     area: float
     reach: float
@@ -223,7 +224,7 @@ class Layers:
             far = over & (reach > max_ledge + self.cell / 2)
             if far.any():
                 span = self._span(over, level, (js, is_))
-                far &= span > max_bridge + self.cell
+                far &= ~self._beside(over & (span <= max_bridge + self.cell), over, max_ledge)
             if far.sum() * self.cell ** 2 < LEAST:
                 continue
             below = np.maximum(level - 1, 0)
@@ -235,7 +236,7 @@ class Layers:
                 if area < LEAST:
                     continue
                 a, b = np.unravel_index(np.argmax(np.where(cells, reach, -1.0)), over.shape)
-                out.append(Ledge(area, float(reach[cells].max()), float(span[cells].max()), within,
+                out.append(Ledge(area, float(reach[cells].max()), float(np.median(span[cells])), within,
                                  self.point(int(level[a, b]), js.start + int(a), is_.start + int(b))))
         return tuple(out)
 
@@ -254,6 +255,12 @@ class Layers:
         if not held.any():
             return np.where(over, math.inf, 0.0)
         return ndimage.distance_transform_edt(~held) * self.cell
+
+    def _beside(self, held: np.ndarray, over: np.ndarray, far: float) -> np.ndarray:
+        """The cells of a ledge within `far` (mm) of those `held`, measured through the ledge: not across a gap."""
+        for step in range(round(far / self.cell)):  # square and cross by turns: near enough a circle
+            held = ndimage.binary_dilation(held, ALL_ROUND[0] if step % 2 else None, mask=over)
+        return held
 
     def _span(self, over: np.ndarray, level: np.ndarray, window: tuple) -> np.ndarray:
         """The shortest straight line (mm) over a ledge through each of its cells that ends on material there a layer

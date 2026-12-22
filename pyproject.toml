@@ -1,11 +1,11 @@
 [project]
 name = "aicad"
 version = "0.1.1"
-description = "AI-native parametric CAD in Python, on OpenCascade: parts that know how they are made, checked and fabricated"
+description = "Engineering as code: parts, machines, their checks and their fab files in Python, extended by kits, written by AI agents and people"
 dynamic = ["readme"]
 license = "Apache-2.0"
 authors = [{ name = "DaniBytes" }]
-keywords = ["cad", "parametric", "opencascade", "build123d", "mcp", "ai", "fabrication", "step"]
+keywords = ["engineering-as-code", "cad", "cad-as-code", "parametric", "opencascade", "build123d", "mcp", "ai", "fabrication", "step"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

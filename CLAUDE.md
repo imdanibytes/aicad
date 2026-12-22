@@ -1,6 +1,6 @@
 # aicad: notes for AI agents
 
-aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything with `uv run` (`uv sync` first on a fresh machine). [CONTRIBUTING.md](CONTRIBUTING.md) has the full detail; these are the points an agent most needs. Keep [AGENTS.md](AGENTS.md) in sync with this file (Antigravity and other `AGENTS.md`-compatible agents auto-load `AGENTS.md`).
+aicad is engineering as code: an AI-native Python DSL on build123d/OpenCascade, extended by kits. Run everything with `uv run` (`uv sync` first on a fresh machine). [CONTRIBUTING.md](CONTRIBUTING.md) has the full detail; these are the points an agent most needs. Keep [AGENTS.md](AGENTS.md) in sync with this file (Antigravity and other `AGENTS.md`-compatible agents auto-load `AGENTS.md`).
 
 ## Where things are
 - **The source tree's layout:** `docs/guide/repository.md`. **User guides:** `docs/guide/`. **How to write docs:** `docs/guide/writing-docs.md`.

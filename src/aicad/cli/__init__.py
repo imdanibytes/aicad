@@ -225,7 +225,7 @@ from aicad.replies import (animation_file, animation_text, build_summary, card_i
                            drawing_text, error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
                            render_file, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
-from aicad.replies import KINDS, not_exploded_text, section_error
+from aicad.replies import FRAMES, KINDS, MAX_FRAMES, MIN_FRAMES, not_exploded_text, section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
 from aicad.cli.run_command import HELP as RUN_HELP
@@ -321,7 +321,8 @@ def _views(text: str) -> list[str]:
 
 
 def _print(lines) -> None:
-    for line in lines:
+    """Each of `lines` on a line of its own (a string: one line)."""
+    for line in [lines] if isinstance(lines, str) else lines:
         print(line)
 
 
@@ -507,9 +508,9 @@ def cmd_render(args) -> int:
         extra["ghost"] = [p.strip() for given in args.ghost for p in given.split(",") if p.strip()]
     if args.animate or args.camera:  # the folding chair: a motion's range as an animation
         extra.update({k: v for k, v in (("animate", args.animate), ("frames", args.frames), ("format", args.format),
-                                        ("camera", args.camera)) if v})
+                                        ("camera", args.camera)) if v is not None})
     else:
-        extra.update({k: v for k, v in (("frames", args.frames), ("format", args.format)) if v})  # refused
+        extra.update({k: v for k, v in (("frames", args.frames), ("format", args.format)) if v is not None})  # refused
     if args.explode is not None:  # X1
         extra.update(explode=args.explode, explode_depth=args.explode_depth, steps=args.steps,
                      show_flexible=args.show_flexible)
@@ -1087,7 +1088,8 @@ def parser() -> argparse.ArgumentParser:
 
     def add(name, handler, help, parents):
         cmd = sub.add_parser(name, help=help, description=help, parents=parents, formatter_class=_Help)
-        cmd.set_defaults(handler=handler)
+        # a command that takes --timeout runs under it (`aicad run` gives it to each of its steps itself)
+        cmd.set_defaults(handler=handler, limited=limit in parents and handler is not cmd_run)
         return cmd
 
     cmd = add("build", cmd_build, "build a part file: a short part tree, then the counts line, the failures and "
@@ -1152,13 +1154,13 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--labels", action="store_true", help="number the faces and print the legend")
     cmd.add_argument("--section", type=parse_section, metavar="PLANE[:OFFSET]",
                      help="cut with a plane at OFFSET mm along its normal (default 0): xy (normal z, a "
-                     "horizontal cut), yz (normal x), xz (normal y), e.g. xz:5; each view removes the half on "
+                     "horizontal cut), yz (normal x), xz (normal y), e.g. xz:5 (or xz=5); each view removes the half on "
                      "its side, so the cut face faces the camera (a view along the plane, top of an xz section, "
                      "keeps the - side); a plane that misses every body is refused")
     cmd.add_argument("--flip", action="store_true", help="with --section, remove the other half: the camera sees "
                      "the outside of the half nearer it")
     cmd.add_argument("--ghost", action="append", metavar="PATH,...", help="draw these parts (paths from the root, "
-                     "comma-separated; repeatable) see-through, as <part>-<view>-ghost.png; not with --print")
+                     "or below --part, comma-separated; repeatable) see-through, as <part>-<view>-ghost.png; not with --print")
     cmd.add_argument("--print", dest="print_pose", action="store_true",
                      help="render --part's own body in its print pose, as export --each writes it (its "
                      "print_direction up, on z = 0), as <part>-print-<view>.png; a machined (cnc) part has none")
@@ -1183,7 +1185,8 @@ def parser() -> argparse.ArgumentParser:
                      "move together), each frame the solids moved, nothing rebuilt or checked, the pose written in "
                      "the frame; belts, cables and springs its holders move re-solved there; --section cuts each "
                      "frame. Only with --views, --size, --frames, --format, --camera, --field, --section, --ghost")
-    cmd.add_argument("--frames", type=int, metavar="N", help="with --animate, the poses one way (default 24)")
+    cmd.add_argument("--frames", type=int, metavar="N", help=f"with --animate, the poses one way ({MIN_FRAMES} to "
+                     f"{MAX_FRAMES}, default {FRAMES})")
     cmd.add_argument("--format", choices=("gif", "webp", "mp4", "webm"),
                      help="with --animate or --camera, the file: gif (default), webp (smaller), mp4 (H.264) or webm "
                      "(VP9); mp4 and webm need ffmpeg (AICAD_FFMPEG, the PATH, or imageio-ffmpeg)")
@@ -1393,7 +1396,7 @@ def parser() -> argparse.ArgumentParser:
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")
     serve = mcp_sub.add_parser("serve", help="serve MCP (needs the mcp extra)", description="serve MCP")
     serve.add_argument("--stdio", action="store_true", required=True, help="over stdin/stdout (the only transport)")
-    serve.set_defaults(handler=cmd_mcp_serve)
+    serve.set_defaults(handler=cmd_mcp_serve, limited=False)
     # probe FINDINGS quick fix 13: every command takes --no-skills, a no-op where it prints no skills block, so one
     # habit fits every command line (the SCARA added it to inspect seven times: "unrecognized arguments")
     for cmd in [*sub.choices.values(), serve]:
@@ -1402,10 +1405,6 @@ def parser() -> argparse.ArgumentParser:
         except argparse.ArgumentError:  # build and test take it for real
             pass
     return top
-
-
-BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_drawing, cmd_test,
-            cmd_compare}
 
 
 def _compare_override_hint(argv: list[str]) -> str | None:
@@ -1423,6 +1422,15 @@ def _compare_override_hint(argv: list[str]) -> str | None:
             return ("aicad compare: -o goes inside an option, in one quoted string: --option \"NAME FILE -o K=V\" "
                     "(e.g. --option \"thick parts/box.py -o wall=3mm\"); a positional FILE takes no overrides")
     return None
+
+
+def _build_part_hint(argv: list[str]) -> str | None:
+    """For `aicad build parts/guards.py --part rear_guard`: `--part` scopes what the reading commands show, and a
+    build has no such view. The usage error naming what does each thing it could mean, or None."""
+    if not argv or argv[0] != "build" or not any(a == "--part" or a.startswith("--part=") for a in argv):
+        return None
+    return ("aicad build: takes no --part (render, export and drawing do): build one class of the file with "
+            "parts/file.py:ClassName, or run one part's checks alone with --on PATH")
 
 
 def _help_topic_hint(argv: list[str]) -> str | None:
@@ -1447,7 +1455,7 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
     in-process, unforked and unlimited. A bad `AICAD_TIMEOUT` is a usage
     error (2) either way."""
     given = sys.argv[1:] if argv is None else argv
-    hint = _compare_override_hint(given) or _help_topic_hint(given)
+    hint = _compare_override_hint(given) or _build_part_hint(given) or _help_topic_hint(given)
     if hint:
         print(hint, file=sys.stderr)
         return 2
@@ -1455,7 +1463,7 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
     args.trace = _trace_call(args)
     # `aicad run` supervises each step itself, under its own limit (`_supervised_step`), never the run as a whole
     args.supervise = argv is None if supervise is None else supervise
-    if args.handler not in BUILDING:
+    if not args.limited:
         return _traced(args)
     if args.handler is cmd_test:
         target, root = args.dir or ".", args.dir

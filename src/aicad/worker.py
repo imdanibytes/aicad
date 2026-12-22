@@ -154,7 +154,7 @@ class Worker:
                     self.send({"id": request_id, "action": out})
         except WorkerError as err:  # a malformed request: answered plainly
             self.send({"id": request_id, "error": _error(err, None)})
-        except Exception as err:  # an aicad bug: answered with its traceback, and the worker carries on
+        except (Exception, SystemExit) as err:  # an aicad bug, or user code ending the process: answered, and carry on
             self.send({"id": request_id, "error": _error(err, traceback.format_exc())})
 
     def _use_cache_of(self, root: Path) -> None:
@@ -243,12 +243,17 @@ class Worker:
         self.send(reply)
 
 
-def _error(err: Exception, trace: str | None) -> dict:
+def _error(err: BaseException, trace: str | None) -> dict:
     """An `error` reply's body: always a `worker-error` (for the client,
     a `WorkerError`); `type` is the exception's class (`WorkerError` for a
     malformed request, e.g. `RuntimeError` for an aicad bug), `traceback`
     None for a malformed request."""
-    return {"type": type(err).__name__, "code": WorkerError.code, "message": str(err), "traceback": trace}
+    message = str(err)
+    if isinstance(err, SystemExit):
+        from aicad._build import exit_text
+
+        message = exit_text(err, "user code")
+    return {"type": type(err).__name__, "code": WorkerError.code, "message": message, "traceback": trace}
 
 
 def _cwd(request: dict) -> str | None:

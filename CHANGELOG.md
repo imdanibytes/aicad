@@ -4,6 +4,23 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- `aicad sim` and `aicad analyse` run under the time limit their `--timeout` names (600s by default; a sweep has that long for each step). They took the option and ignored it (#110).
+- `render`'s `frames` is a whole number from 2 to 240 in the CLI, the worker and the MCP server alike, and its depths are whole numbers; a wrong one is refused before anything is built, where 0 meant the default (#111).
+- An animation holds one frame's scene and picture at a time instead of every frame's, and a still camera draws each pose once: half the memory and about a quarter less time on the folding chair, the same bytes (#191).
+
+### Fixed
+
+- A build worker is stopped with everything it started, and its process id is never signalled once it has been reaped, so stopping one can't reach another program that got the number (#107).
+- A job's cancel holds: it is `cancelled` only once its process has ended, whenever in its life the cancel comes; two starts, a start and a clean-up, or a cancel and a finish no longer race for its record (#108).
+- The MCP `jobs` and `run` tools no longer hold up the server's other calls, a cancelled `wait` stops waiting, and a log's tail is read from its end (#109).
+- `sys.exit()` in a model's checks, lints, card rules or parameters is a `user-code-error` with its place, as in `build()`, and never ends the worker (#114).
+- `aicad catalog --serve` prints its address on one line (#115).
+- Releases published to one catalog folder at the same time are all in its index, whichever process publishes them (#132).
+- A sweep's chart leaves a gap where a reading is infinite or not a number, instead of failing (#210).
+- `--section yz=0` reads as `yz:0`; `--ghost` and `--highlight` take paths below `--part`'s part; `aicad build --part` says how to build one part (#267).
+
 ## [0.1.1] - 2026-12-22
 
 ### Security

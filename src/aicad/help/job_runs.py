@@ -21,7 +21,7 @@ Commands
   aicad jobs show ID [--tail N]     its state, its steps' results so far and its log's last N lines (20)
   aicad jobs wait ID [--timeout D]  block until it ends (or D: 90s, 20min, 2h; 0 for no limit), then print what
                                     show prints
-  aicad jobs cancel ID              stop it (its process group: SIGTERM, then SIGKILL), state cancelled
+  aicad jobs cancel ID              stop it (its process group: SIGTERM, then SIGKILL), state cancelled once it has
   aicad jobs clear                  remove the finished jobs' records (never a running one's)
   --json                            the records: {"jobs": [...]}, a job's record (with "log" for show and wait)
 

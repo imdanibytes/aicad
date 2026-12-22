@@ -68,7 +68,7 @@ from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
 from aicad.errors import AicadError, _plain
 from aicad.profile import PROJECT_FILE, Profile, cache_max_size, find_profile, find_root, using
 from aicad.replies import KINDS as INSPECT_KINDS  # what an inspected part lists (M6c §2), the `kinds` param
-from aicad.replies import annotate_tree
+from aicad.replies import FRAMES, MAX_FRAMES, MIN_FRAMES, annotate_tree
 from aicad.timing import span
 from aicad.run_context import action_cache as ACTION_CACHE, on_test_file
 from aicad.fastener import designation as screw_designation
@@ -102,6 +102,13 @@ def _bool(value) -> bool:
 
 def _int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _whole(low: int, high: int | None = None) -> Param:
+    """A whole number from `low` (to `high`), or null: the bounds checked are the bounds said."""
+    said = f">= {low}" if high is None else f"from {low} to {high}"
+    return Param(_optional(lambda v: _int(v) and low <= v and (high is None or v <= high)),
+                 f"must be a whole number {said} or null")
 
 
 def _size(value) -> bool:
@@ -527,7 +534,7 @@ def _render(result, params) -> dict:
 def _animate(result, params) -> dict:
     """`render(animate=)`: each view's GIF over the named motions' ranges (`kernel.animate`); of the other render
     arguments only `views`, `size`, `frames`, `format`, `camera`, `field`, `section` and `ghost` combine with it."""
-    from aicad.kernel.animate import FRAMES, animate
+    from aicad.kernel.animate import animate, check_animate
     from aicad.kernel.render_scene import BAD_ARGS_CODE
 
     for key in ("part", "highlight", "explode"):
@@ -540,8 +547,10 @@ def _animate(result, params) -> dict:
                              code=BAD_ARGS_CODE)
     if result.built is None:
         raise AicadError("nothing to animate: the build failed before any geometry was made", code="needs-body")
-    frames = params.get("frames") or FRAMES
+    frames = FRAMES if params.get("frames") is None else params["frames"]
     motions, sweep = params["animate"], None
+    check_animate(fmt=params.get("format") or "gif", camera=params.get("camera"), motions=motions,
+                  size=params["size"], frames=frames)  # before a sweep's builds
     if motions and "=" in motions:  # a param swept (`travel=-2.4mm:2.4mm`): a build a frame, each as built
         sweep, motions = _swept(params, frames), None
     got = animate(result, motions, views=params["views"], size=tuple(params["size"]), frames=frames,
@@ -1128,7 +1137,7 @@ ACTIONS: dict[str, ActionSpec] = {
         _optional(lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(p, str) for p in v))),
         "must be a string, a non-empty list of strings or null"), "checks": CHECKS, "level": READ_LEVEL,
         # M6c §2: the levels of parts below the path (0: the node alone), and what each part lists
-        "depth": Param(_optional(lambda v: _int(v) and v >= 0), "must be a whole number >= 0 or null"),
+        "depth": _whole(0),
         "kinds": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(k in INSPECT_KINDS for k in v)),
                        "must be a non-empty list of part, feature, port, param, or null")}, needs_build=True),
     "measure": ActionSpec(_measure, {**BUILD_PARAMS, "expr": Param(
@@ -1158,12 +1167,12 @@ ACTIONS: dict[str, ActionSpec] = {
         "print_pose": BOOL,
         "explode": Param(_optional(lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)),
                          "must be a number >= 0 (the factor) or null"),
-        "explode_depth": Param(_optional(_int), "must be a whole number >= 1 or null"),
+        "explode_depth": _whole(1),
         "steps": BOOL,
         "show_flexible": BOOL,
         "animate": Param(_optional(_string), "must be a motion port's path (fold, x.travel), several "
                          "comma-separated, or null"),
-        "frames": Param(_optional(_int), "must be a whole number from 2 to 240 or null"),
+        "frames": _whole(MIN_FRAMES, MAX_FRAMES),
         "field": Param(_optional(_string), "must be a field's name (stress, deflection) or null"),
         "ghost": Param(_optional(lambda v: isinstance(v, list) and bool(v) and all(_string(x) for x in v)),
                        "must be a list of part paths or null"),

@@ -143,7 +143,7 @@ class WorkerClient:
     def pid(self) -> int | None:
         """The running worker's pid, or None when none is running."""
         proc = self._proc
-        return proc.pid if proc is not None and proc.poll() is None else None
+        return proc.pid if proc is not None and not _ended(proc) else None
 
     def _start(self) -> None:
         env = dict(os.environ)
@@ -168,30 +168,28 @@ class WorkerClient:
             raise WorkerError(f"the build worker {what}; see its stderr")
 
     def _ensure(self) -> None:
-        # A worker `cancel()` killed is never reused, even before `poll()`
+        # A worker `cancel()` killed is never reused, even before `_ended`
         # sees it die.
-        if self._proc is None or self._proc is self._killed or self._proc.poll() is not None:
+        if self._proc is None or self._proc is self._killed or _ended(self._proc):
             self._stop(kill=True)
             self._start()
 
     def _stop(self, kill: bool) -> int | None:
-        """Stop the worker (if any): kill it, or close its stdin and wait."""
-        proc, self._proc, self._lines = self._proc, None, None
-        self._killed = None  # whatever `cancel()` killed is gone now
+        """Stop the worker (if any), and return its exit status: killed, or first given 10s to end by itself (its
+        stdin closed). Either way what it started goes with it (`kill_tree`). Only the thread serving a request
+        stops, so only it reaps the worker."""
+        with self._cancel_lock:  # `cancel()` signals a worker that is still ours, or none
+            proc, self._proc, self._lines = self._proc, None, None
+            self._killed = None  # whatever `cancel()` killed is gone now
         if proc is None:
             return None
-        if kill:
-            kill_tree(proc)
-        else:
-            try:
-                proc.stdin.close()
-            except OSError:
-                pass
-            try:
-                return worker_returncode(proc.wait(timeout=10))
-            except subprocess.TimeoutExpired:
-                kill_tree(proc)
-        return worker_returncode(proc.wait())
+        if not kill:
+            _close(proc.stdin)
+            give_up = time.monotonic() + 10
+            while not _ended(proc) and time.monotonic() < give_up:
+                time.sleep(0.005)
+        kill_tree(proc)
+        return worker_returncode(proc.returncode)
 
     def close(self) -> None:
         """Stop the worker. The client may still be used: the next request
@@ -213,7 +211,7 @@ class WorkerClient:
                 return False
             self._cancelled = self._inflight  # first, so the EOF the kill causes reads as cancelled
             self._killed = proc
-            kill_tree(proc)
+            _signal_tree(proc)  # the request's own thread reads the EOF, then reaps it (`_stop`)
             return True
 
     def __enter__(self) -> "WorkerClient":
@@ -418,15 +416,29 @@ _TIMEOUT = object()
 _CANCELLED = object()
 
 
-def kill_tree(proc: subprocess.Popen) -> None:
-    """Kill `proc` and every process it started: `proc` leads its own
-    process group (`start_new_session=True`), so the group is killed,
-    stragglers too, and then `proc` is reaped. The group is signalled
-    **before** the reap: while `proc` is unreaped its pid, and so its group
-    id, cannot have been reused by another process (this holds only for a
-    caller that has not reaped `proc` already). A group already gone, or one
-    we may not signal, is fine. The reap waits at most 10s: a child stuck in
-    uninterruptible sleep is left to the OS rather than hanging the caller."""
+def _ended(proc: subprocess.Popen) -> bool:
+    """Whether `proc` has ended, without reaping it where the system allows (so its group may still be signalled)."""
+    if proc.returncode is None and hasattr(os, "waitid"):
+        try:
+            return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        except ChildProcessError:  # reaped elsewhere: `poll` says so
+            pass
+    return proc.poll() is not None
+
+
+def _close(pipe) -> None:
+    if pipe is not None:
+        try:
+            pipe.close()
+        except OSError:  # unwritten bytes for a reader that is gone
+            pass
+
+
+def _signal_tree(proc: subprocess.Popen) -> None:
+    """SIGKILL `proc`'s process group, which it leads (`start_new_session=True`). Nothing once `proc` is reaped: its
+    pid, and so its group's id, may be another's by now. A group already gone, or one we may not signal, is fine."""
+    if proc.returncode is not None:
+        return
     if sys.platform != "win32":
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -436,10 +448,18 @@ def kill_tree(proc: subprocess.Popen) -> None:
         proc.kill()
     except OSError:
         pass
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Kill `proc` and every process it started (`_signal_tree`), then reap it and close its stdin. The group is
+    signalled **before** the reap: while `proc` is unreaped its pid cannot have been reused. The reap waits at most
+    10s: a child stuck in uninterruptible sleep is left to the OS rather than hanging the caller."""
+    _signal_tree(proc)
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         pass
+    _close(proc.stdin)
 
 
 def _read_lines(stream, lines: queue.Queue) -> None:
@@ -455,6 +475,7 @@ def _read_lines(stream, lines: queue.Queue) -> None:
         pass
     finally:
         lines.put(None)
+        stream.close()
 
 
 def _where(progress: dict | None, target: str) -> str:

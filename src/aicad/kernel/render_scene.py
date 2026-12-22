@@ -1,5 +1,6 @@
 """A render's scene: the bodies meshed (shared between pattern instances), coloured, cut by a section and
 highlighted. Split out of `render`, which re-exports these names and draws the views."""
+import contextlib
 import math
 from dataclasses import dataclass, field
 
@@ -35,6 +36,7 @@ from aicad.kernel.op_guards import _box, _shape_or_raise
 from aicad.kernel.query import part_nodes
 from aicad.paths import UnknownPathError
 from aicad.refs.faceset import FaceSet
+from aicad.replies import SECTION_PLANES as PLANES
 from aicad.refs.tags import face_label
 from aicad.timing import timed
 
@@ -79,7 +81,6 @@ DEFLECTION = 1e-3
 ANGULAR = 0.35
 
 
-PLANES = {"xy": 2, "yz": 0, "xz": 1}  # section plane -> the axis it is normal to
 
 
 BAD_ARGS_CODE = "bad-render-args"
@@ -508,6 +509,24 @@ def ghost_bodies(root: Built, bodies, paths) -> set:
                              f"rendered)", code=BAD_ARGS_CODE)
         out |= got
     return out
+
+
+def paths_below(root: Built, part: Built, paths):
+    """The paths a view of `part` is given (`--ghost`, `--highlight`), each that names nothing from the root but
+    something below `part` written in full; any other as it is (one that names nothing is refused as written)."""
+    from aicad.paths import resolve_from_root
+
+    def full(path):
+        for start in (root, part):
+            if isinstance(path, str):
+                with contextlib.suppress(AicadError):
+                    return resolve_from_root(start.part, path)[0]
+        return path
+
+    if paths is None or part is root or paths == "diagnostics":
+        return paths
+    return full(paths) if isinstance(paths, str) else [full(p) for p in paths] if isinstance(paths, (list, tuple)) \
+        else paths
 
 
 def _resolve_path(root: Built, path: str):

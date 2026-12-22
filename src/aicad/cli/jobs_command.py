@@ -10,6 +10,7 @@
 
 Exit codes: 0; `wait` the job's own exit (1 for one cancelled or died), 4 when `--timeout` (0: no limit) ran out with it running; 2
 for bad usage (no ID where one is needed, no such job, a bad `--timeout`)."""
+import os
 import sys
 import time
 from pathlib import Path
@@ -24,6 +25,7 @@ HELP = ("the project's jobs (aicad run TASK --async): a line each, newest first;
         "clear the finished ones (aicad help jobs)")
 VERBS = ("show", "wait", "cancel", "clear")
 TAIL = 20  # the log lines `show` and `wait` print by default
+BLOCK = 1 << 16  # bytes of a log read at a time
 WAITED_OUT = 4  # `jobs wait`'s exit when its --timeout ran out with the job still running
 
 
@@ -126,12 +128,17 @@ def tail(job: jobs.Job, lines: int) -> list[str]:
     """The last `lines` lines of `job`'s log ([] for 0 or none)."""
     if lines <= 0:
         return []
+    end = b""
     try:
-        with open(job.dir / jobs.LOG, encoding="utf-8", errors="replace", opener=opener) as f:
-            text = f.read()
+        with open(job.dir / jobs.LOG, "rb", opener=opener) as f:
+            at = f.seek(0, os.SEEK_END)
+            while at > 0 and end.count(b"\n") <= lines:  # from the end, a block at a time: a log may be large
+                size = min(at, BLOCK)
+                at = f.seek(at - size)
+                end = f.read(size) + end
     except OSError:
         return []
-    return text.splitlines()[-lines:]
+    return end.decode("utf-8", errors="replace").splitlines()[-lines:]
 
 
 def _step_line(step: dict) -> str:

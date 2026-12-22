@@ -445,20 +445,11 @@ def _reading_root(caller_globals: dict, caller_file: str | None) -> Path:
     return find_root(caller_file if caller_file and not caller_file.startswith("<") else Path.cwd())
 
 
-def read_project_file(path: str | os.PathLike, mode: str = "text") -> str | bytes:
-    """The contents of the project file `path` (relative to the project
-    root), as text (`mode="text"`, UTF-8) or bytes (`mode="bytes"`).
-
-    The read is a dependency of the part whose `build()` is running (or,
-    outside one, of the module reading it), so the build cache rebuilds
-    when the file changes. Read project data only this way: a plain
-    `open()` is invisible to the cache (spec §5.4). A path outside the
-    root, or an unreadable file, is a `bad-project-path` error."""
-    caller = sys._getframe(1)
+def _read(path: str | os.PathLike, caller) -> tuple[Path, bytes, str, str]:
+    """`(file, bytes, sha256, source)` of the project file `path`, read by the frame `caller` and recorded as a
+    dependency (`read_project_file`)."""
     caller_file = caller.f_code.co_filename
     source = f"{caller_file}:{caller.f_lineno}"
-    if mode not in ("text", "bytes"):
-        raise ProjectPathError(f"mode must be 'text' or 'bytes', got {mode!r}", path=str(path), source=source)
     root = _reading_root(caller.f_globals, caller_file)
     given = root / path
     full = given.resolve()
@@ -485,12 +476,39 @@ def read_project_file(path: str | os.PathLike, mode: str = "text") -> str | byte
         part._data_deps.append((rel, digest))
     elif caller_file and not caller_file.startswith("<"):
         _file_data.setdefault(os.path.realpath(caller_file), {})[rel] = digest
+    return full, data, digest, source
+
+
+def read_project_file(path: str | os.PathLike, mode: str = "text") -> str | bytes:
+    """The contents of the project file `path` (relative to the project
+    root), as text (`mode="text"`, UTF-8) or bytes (`mode="bytes"`).
+
+    The read is a dependency of the part whose `build()` is running (or,
+    outside one, of the module reading it), so the build cache rebuilds
+    when the file changes. Read project data only this way: a plain
+    `open()` is invisible to the cache (spec §5.4). A path outside the
+    root, or an unreadable file, is a `bad-project-path` error."""
+    caller = sys._getframe(1)
+    if mode not in ("text", "bytes"):
+        raise ProjectPathError(f"mode must be 'text' or 'bytes', got {mode!r}", path=str(path),
+                               source=f"{caller.f_code.co_filename}:{caller.f_lineno}")
+    _, data, _, source = _read(path, caller)
     if mode == "bytes":
         return data
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
         raise ProjectPathError("is not UTF-8 text; use mode='bytes'", path=str(path), source=source) from None
+
+
+def project_file(path: str) -> tuple[str, str]:
+    """`(file, sha256)` of the project file `path`, for a feature that names one (`StepFile`): found, confined and
+    recorded as `read_project_file` does for the innermost caller outside aicad."""
+    caller = sys._getframe(1)
+    while caller.f_back is not None and frame_kind(caller.f_code.co_filename) != "user":
+        caller = caller.f_back
+    full, _, digest, _ = _read(path, caller)
+    return str(full), digest
 
 
 # --- overrides -----------------------------------------------------------------------------------

@@ -339,6 +339,7 @@ class Feature(Node, PatternMixin):
     (its `count` is 1)."""
 
     _subject_below = True  # `Diagnostic.subject` names it below its part (`bosses`), as after `self.`
+    _makes_body = True  # it makes or changes its part's body, so an `Assembly` refuses it (`part_class.makes_body`)
 
     ROLES: tuple[str, ...] = ()
     # Set once the owning part's `record()` completes: from then on the

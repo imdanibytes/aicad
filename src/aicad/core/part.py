@@ -28,7 +28,7 @@ from aicad.core.part_tree import PartTree
 from aicad.run_context import part_recording as _recording, build_overrides as _overrides, on_stage
 from .part_class import (
     CONTAINER_HINT, MATE_DEPRECATED, NodeList, _CONTAINERS, _FAB_ATTRIBUTES, _PART_CHILDREN_REMOVED, _annotations,
-    _body_features, _class_source, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
+    _class_source, makes_body, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
     _method_of, _plain_attribute, _snake, build_name, class_state, export_hint,
 )
 
@@ -713,7 +713,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         out = []
         if not isinstance(self, Assembly) and self._children:
             name, cls = self.path, type(self).__name__
-            if any(isinstance(f, _body_features()) for f in self._features):
+            if any(makes_body(f) for f in self._features):
                 message = (f"{name} has a body and child parts: move the body into its own Part and make {name} "
                            "an Assembly")
             else:
@@ -858,7 +858,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
 
                 tool = value.prototype if isinstance(value, PartPattern) else value
                 _check_tool_class(type(tool), f"{self.path}.{name}")
-            if isinstance(self, Assembly) and isinstance(value, _body_features()):
+            if isinstance(self, Assembly) and makes_body(value):
                 raise ModelError(
                     f"an Assembly has no body, so it cannot record the {type(value).__name__} '{name}'; put it in a "
                     "Part and add that part here",
@@ -1289,7 +1289,7 @@ class Assembly(Part):
     its own datums or a child's port), ports, checks and allows. From M2d
     it may also record cuts between its direct children (`Cut`, recorded
     in its graph, never in the target's own) and hold `Tool` children.
-    Recording a body feature (`BODY_FEATURES`) is `assembly-feature`. A
+    Recording a body feature (`makes_body`) is `assembly-feature`. A
     subclass of `Part`, so everything that takes a part takes an assembly."""
 
     @property
@@ -1378,13 +1378,6 @@ def _attribute_error(err: AttributeError, part: "Part") -> Exception:
     if is_user:
         return ModelError(text, path=part.path, code="user-code-error", source=source)
     return RuntimeError(f"{part.path}: {text} while recording build()")
-
-
-def __getattr__(name: str):
-    # `BODY_FEATURES`, resolved on first use: `aicad.core.features` imports this module.
-    if name == "BODY_FEATURES":
-        return _body_features()
-    raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError
 
 
 def riders_on(parts) -> tuple:

@@ -14,7 +14,7 @@ of the core's (`aicad.core.relations.CORE`). What it leaves free is one of `aica
 Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
-from aicad.core.relations import CORE, FREE, RelationKind, register_kind, reorder_kinds, unregister_kind
+from aicad.core.relations import CORE, FREE, KINDS, RelationKind
 from aicad.kit import KitError
 
 error = KitError
@@ -78,26 +78,8 @@ def refs(kit, every: dict) -> str | None:
     return None
 
 
-def added(kit) -> None:
-    """`kit`'s relation kinds into the registry (put in order by `ordered`)."""
-    for k in kit.relation_kinds:
-        register_kind(k)
-
-
-def dropped(kit) -> None:
-    """`kit`'s relation kinds out of the registry again."""
-    for k in kit.relation_kinds:
-        unregister_kind(k)
-
-
-def ordered(every) -> None:
-    """Keep the registry in order: the core's, then each kit's (`every`) as it declares them."""
-    reorder_kinds([k for kit in every for k in kit.relation_kinds])
-
-
-def changed() -> None:
-    return None
-
-
-def loaded() -> None:
-    return None
+def merged(every) -> None:
+    """The registry as the core's kinds, then each kit's (`every`, in load order) as it declares them."""
+    KINDS.clear()
+    KINDS.update(CORE)
+    KINDS.update((k.name, k) for kit in every for k in kit.relation_kinds)

@@ -393,7 +393,6 @@ class Meeting(Feature):
     Regions, lazy, for `Cut(..., by=)`: the meeting itself (the whole
     overlap), `slabs(...)[i]` or `[a:b:c]`, and `half(toward=part)`. A
     contact cannot be cut by or sliced."""
-
     ROLES = ()
     _makes_body = False
 

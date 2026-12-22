@@ -7,7 +7,7 @@ from aicad.catalog import FLAT_WORDS, ITEMS, Bolt, import_name
 from aicad.cables.catalogue import ITEMS as CABLES_AND_TERMINALS
 from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
 from aicad.electrics.device_sockets import ITEMS as SOCKETS
-from aicad.kit import function, generation, kits
+from aicad.kit import function, kits, per_registry
 from aicad.parts.clinch_data import ITEMS as CLINCH
 from aicad.parts.data import HAND_SOCKETS, RATCHETS
 from aicad.parts.data import ITEMS as TOOLS
@@ -40,17 +40,15 @@ def all_items() -> list[object]:
             *GEARBOX, *HAND_SOCKETS.values(), *RATCHETS.values()]
 
 
-_MODULES: dict = {}  # "generation" -> the registry's when built; "of" -> id(row) -> (row, its kit's module)
+@per_registry
+def _row_modules() -> dict:
+    """id(row) -> (row, its kit's module), for every kit's row (the first kit's wins)."""
+    return {id(row): (row, module) for module, row in reversed(kit_rows())}
 
 
 def module_of(item) -> str:
-    """The module a bought-in row is imported from: its kit's (`Kit.rows`), else `aicad.parts`. The rows' modules are
-    read once per registry generation (`aicad.kit.generation`)."""
-    kits()  # the built-in kits loaded first: loading them changes the generation
-    if _MODULES.get("generation") != generation():
-        _MODULES["of"] = {id(row): (row, module) for module, row in reversed(kit_rows())}  # the first kit's wins
-        _MODULES["generation"] = generation()
-    found = _MODULES["of"].get(id(item))
+    """The module a bought-in row is imported from: its kit's (`Kit.rows`), else `aicad.parts`."""
+    found = _row_modules().get(id(item))
     return found[1] if found is not None and found[0] is item else "aicad.parts"
 
 

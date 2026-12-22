@@ -5,7 +5,7 @@ every check that needs it, so none guesses again from geometry.
   feature, a face ref or a port), an optional `fit`, `along` (a `rests` relation's settling direction), the reserved
   `play` and `keep` (W7), and `found` (found by the build, not declared).
 - `RelationKind` and the registry `KINDS`: the core's seven (`CORE`), then each kit's (`Kit(relation_kinds=...)`, the
-  section's handler `aicad.kit.relation_section`, through `register_kind`), in load order.
+  section's handler `aicad.kit.relation_section`), in load order.
 - The any-depth resolver: `below(assembly, part)` and `holder_child(assembly, part)`, the walk up a part's owners that
   every reader of "a part of this assembly, at any depth" shares.
 - `end_part(end)`: the part a relation's end belongs to, whatever the end is.
@@ -63,25 +63,6 @@ CORE = {k.name: k for k in (
 )}
 
 KINDS: dict = dict(CORE)  # name -> RelationKind: the core's, then each registered kit's, in load order
-
-
-def register_kind(kind: RelationKind) -> None:
-    """Add a kit's `kind` to `KINDS` (`aicad.kit.relation_section`, the kits' section handler, checks it first)."""
-    KINDS[kind.name] = kind
-
-
-def unregister_kind(kind: RelationKind) -> None:
-    """Take a kit's `kind` out of `KINDS` again (the same object only: a later owner's is kept)."""
-    if KINDS.get(kind.name) is kind:
-        del KINDS[kind.name]
-
-
-def reorder_kinds(kinds) -> None:
-    """`KINDS` as the core's, then `kinds` (each kit's, in load order) that are registered now."""
-    kept = {k.name: k for k in kinds if KINDS.get(k.name) is k}
-    KINDS.clear()
-    KINDS.update(CORE)
-    KINDS.update(kept)
 
 
 @dataclass(frozen=True, eq=False)

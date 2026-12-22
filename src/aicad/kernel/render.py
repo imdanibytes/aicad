@@ -128,7 +128,7 @@ from aicad.timing import timed
 from aicad.kernel.common import np_unit as _unit
 from .render_scene import (
     BAD_ARGS_CODE, HIGHLIGHT, _Scene, _find, _highlight, _locations, _nearest_faces, _print_bodies, _scene,
-    _section_args, _union_bounds, ghost_bodies,
+    _section_args, _union_bounds, ghost_bodies, paths_below,
 )
 
 # --- look ---------------------------------------------------------------------------------------
@@ -1172,6 +1172,7 @@ def render(
                              section=section, print_pose=print_pose, explode=explode, explode_depth=explode_depth,
                              show_flexible=show_flexible, steps=steps, field=field, ghost=ghost)
 
+    highlight, ghost = paths_below(root, built, highlight), paths_below(root, built, ghost)
     bodies = _print_bodies(result, built) if print_pose else _bodies(built)
     not_exploded: tuple = ()
     crossed: tuple = ()

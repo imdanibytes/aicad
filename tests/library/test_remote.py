@@ -404,3 +404,26 @@ def test_the_server_refuses_a_body_it_will_not_hold(server, monkeypatch):
         conn.endheaders()
         assert conn.getresponse().status == code
         conn.close()
+
+
+def test_releases_published_at_once_are_all_in_the_index(tmp_path):
+    """#132: each publication reads the index, adds to it and writes it with no other in between, whoever publishes
+    (the folder is the lock's, not a server's)."""
+    folder, versions = tmp_path / "index", [f"1.0.{i}" for i in range(8)]
+    archives = {version: remote.archive(_package(tmp_path, version)) for version in versions}
+    start, failed = threading.Barrier(len(versions)), []
+
+    def push(version):
+        start.wait()
+        try:
+            remote.add_release(folder, "brackets", version, archives[version])
+        except Exception as err:  # noqa: BLE001 - shown by the assert
+            failed.append(repr(err))
+
+    threads = [threading.Thread(target=push, args=(version,)) for version in versions]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert failed == [] and sorted(remote.read_index(folder)["packages"]["brackets"]["versions"]) == versions
+    assert not list(folder.glob("**/*.tmp"))

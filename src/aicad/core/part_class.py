@@ -386,3 +386,9 @@ def _is_kit_joint(value: object) -> bool:
     """A kit call's result (`aicad.kits.KitJoint`, which sets the marker:
     `aicad.kits` imports this module)."""
     return getattr(type(value), "_aicad_kit_joint", False) is True
+
+
+def makes_body(node: object) -> bool:
+    """Whether `node` is a feature that makes or changes a body (spec §3.1), which an `Assembly` refuses: every
+    feature, a kit's too, but the ones an assembly records itself (a datum, a cut between children, a meeting)."""
+    return isinstance(node, Feature) and node._makes_body

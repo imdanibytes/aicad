@@ -24,19 +24,20 @@ import textwrap
 import ast
 import re
 from collections import Counter
-from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
 from aicad.help.names import exported, page, value_of
 from aicad.help.pages import TOPICS, topic_text
+from aicad.kit import per_registry
 
 LIMIT = 15  # the hits the text shows
 PER_SOURCE = 3  # the most of one source's hits among them
 SNIPPET = 140  # a hit's text is cut to about this many characters, around its first word
 LINE = 196  # and its whole line, label and all, to this many: a `cut -c1-200` keeps it
 WINDOW = 2  # the lines either side that count as near
-REPO = Path(__file__).resolve().parents[3]  # the repository, when aicad runs from it (src/aicad/help/..)
+PACKAGE = Path(__file__).resolve().parents[1]
+REPO = PACKAGE.parents[1]  # the repository, when aicad runs from it (src/aicad)
 _WEIGHT = {"help": 3, "name": 3, "skill": 2, "catalog": 2, "guide": 2, "example": 1}
 
 
@@ -52,10 +53,11 @@ def _numbered(text: str) -> tuple:
 
 
 def _path_label(path: Path) -> str:
-    try:
-        return path.resolve().relative_to(REPO).as_posix()
-    except ValueError:
-        return str(path)
+    """`path` from the repository, else (aicad installed as a package) from the folder that holds `aicad`: never where
+    the machine keeps it."""
+    base = REPO if (REPO / "docs" / "guide").is_dir() else PACKAGE.parent
+    path = path.resolve()
+    return path.relative_to(base).as_posix() if path.is_relative_to(base) else path.name
 
 
 def _docstrings(path: Path) -> tuple:
@@ -136,9 +138,9 @@ def _repository() -> list[Doc]:
     return docs
 
 
-@lru_cache(maxsize=1)
+@per_registry
 def corpus() -> tuple:
-    """Every document `find` searches, built once a process."""
+    """Every document `find` searches, built once while the kit registry stands."""
     return tuple(d for d in (*_topics(), *_names(), *_skills(), *_catalog(), *_repository()) if d.lines)
 
 
@@ -176,7 +178,8 @@ def _ranked(words: list[str]) -> tuple[list[dict], bool]:
         for i, found in enumerate(holds):
             if not found:
                 continue
-            near = set().union(*holds[max(0, i - WINDOW):i + WINDOW + 1])
+            near = set().union(*(holds[j] for j in range(max(0, i - WINDOW), min(len(holds), i + WINDOW + 1))
+                                 if abs(doc.lines[j][0] - doc.lines[i][0]) <= WINDOW))
             named = i == 0 and (doc.kind == "name" and doc.name in words  # a name page's header: its name
                                 or doc.kind == "help" and doc.label.removeprefix("help ") in words)  # a topic's
             score = (len(near), len(found), sum(_whole(w, lowered[i]) for w in found), named,
@@ -188,10 +191,10 @@ def _ranked(words: list[str]) -> tuple[list[dict], bool]:
     scored.sort(key=lambda s: (tuple(-v for v in s[0]), s[1], s[2]))
     kept, taken = [], {}
     for score, order, i, doc in scored:
-        if any(abs(i - j) <= WINDOW for j in taken.get(order, ())):
-            continue  # the same passage as a better hit
-        taken.setdefault(order, []).append(i)
         number, text = doc.lines[i]
+        if any(abs(number - other) <= WINDOW for other in taken.get(order, ())):
+            continue  # the same passage as a better hit
+        taken.setdefault(order, []).append(number)
         width = max(60, min(SNIPPET, LINE - len(f"{doc.label}:{number}  ")))
         kept.append({"source": doc.label, "line": number, "text": _snippet(text, words, width), "line_text": text})
     return kept, every

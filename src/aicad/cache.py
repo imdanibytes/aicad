@@ -60,13 +60,14 @@ mates are re-applied on every build, which is cheap. Entries are
   catalog: every file but `UNKEYED`'s, the skills, guides, help text and
   front ends), build123d's and OCP's versions, and the entry format;
 - `kits`: `[path, sha256]` of the source of every registered kit that is not
-  aicad's or an installed package's (a project's `[project] kits`, a test's
-  own): each file of its package (`__pycache__` and names starting with `.`
-  left out), or its one module file, and every project file its imported
-  modules import, transitively (as `sources`), so editing a project kit's
-  lint or process hook misses every key (`kit_sources`). A kit module that
-  changed on disk since it was executed, or imports dynamically, makes the
-  part uncacheable, as a part's own source does;
+  aicad's (`kit_sources`; the check cache and the facet store key on it too):
+  each file of its package (`__pycache__` and names starting with `.`
+  left out), or its one module file, so editing or upgrading a kit misses
+  every key. An installed kit's is its whole top-level package; a project's
+  (`[project] kits`) adds every project file its imported modules import,
+  transitively (as `sources`). A kit whose source changed on disk since it
+  was loaded, or a project's that imports dynamically, makes the part
+  uncacheable, as a part's own source does;
 - `children`: `[name, key]` of each child part, sorted by name.
 
 A part has no key (`None`, never cached, nor is any ancestor of it) when
@@ -145,6 +146,7 @@ from aicad.core.part_class import class_state
 from aicad.core.stack import Stack
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
+from aicad.kit import kits, per_registry
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
 from aicad.process import print_direction_of, process_of
@@ -335,31 +337,25 @@ class _Scan:
                 for alias in node.names:
                     names = alias.name.split(".")
                     for i in range(1, len(names) + 1):
-                        found += self.lookup(".".join(names[:i]), names[:i], top, True, here)
+                        found += self.lookup(".".join(names[:i]), names[:i], top, i == len(names), here)
             elif isinstance(node, ast.ImportFrom):
                 wanted = node.module.split(".") if node.module else []
                 aliases = [a.name for a in node.names if a.name != "*"]
-                if node.level == 0:
-                    for i in range(1, len(wanted) + 1):
-                        found += self.lookup(".".join(wanted[:i]), wanted[:i], top, True, here)
-                    for alias in aliases:
-                        found += self.lookup(".".join(wanted + [alias]), wanted + [alias], top, False, here)
-                    continue
-                base = here
-                for _ in range(node.level - 1):
-                    base = base.parent
-                absolute = None
-                package = getattr(module, "__package__", None) if module is not None else None
-                if package:
+                dirs, above = top, []  # where the first name is looked for, and the package it is in (None: unknown)
+                if node.level:
+                    dirs = [here if node.level == 1 else here.parents[node.level - 2]]
                     try:
-                        absolute = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
-                    except ImportError:
-                        absolute = None
-                if wanted:
-                    found += self.lookup(absolute, wanted, [base], True, here)
+                        above = [importlib.util.resolve_name("." * node.level, getattr(module, "__package__", None))]
+                    except ImportError:  # no module, or in no package that deep
+                        above = None
+
+                def named(parts: list[str]) -> str | None:
+                    return None if above is None else ".".join(above + parts)
+
+                for i in range(1, len(wanted) + 1):  # importing a.b.c runs a and a.b first (a folder alone has no code)
+                    found += self.lookup(named(wanted[:i]), wanted[:i], dirs, i == len(wanted), here)
                 for alias in aliases:
-                    name = f"{absolute}.{alias}" if absolute else None
-                    found += self.lookup(name, wanted + [alias], [base], False, here)
+                    found += self.lookup(named(wanted + [alias]), wanted + [alias], dirs, False, here)
         return found
 
     def sources(self, module) -> tuple[list[list[str]], dict[str, str], list[list[object]]]:
@@ -623,9 +619,9 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
 
 
 def kit_sources(memo: dict | None = None) -> list[list[str]] | None:
-    """`[path, sha256]` of the source of every registered kit outside aicad and the installed packages (the module
-    docstring's `kits`), sorted; None when one cannot be keyed (a kit module changed on disk since it was executed,
-    or one imports dynamically). Once per build (`memo`)."""
+    """`[path, sha256]` of the source of every registered kit outside aicad (the module docstring's `kits`), sorted;
+    None when one cannot be keyed (its source changed on disk since it was loaded, or a project's imports
+    dynamically). Once per build (`memo`)."""
     memo = {} if memo is None else memo
     slot = ("kits",)
     if slot not in memo:
@@ -637,18 +633,34 @@ def kit_sources(memo: dict | None = None) -> list[list[str]] | None:
 
 
 def _kit_sources() -> list[list[str]]:
-    from aicad.kit import kits
+    now, loaded = _read_kits(), _kits_as_loaded()
+    if any(loaded.get(path, digest) != digest for path, digest in now.items()):
+        raise _Uncacheable("a kit's source changed on disk since it was loaded")
+    return sorted([path, digest] for path, digest in {(path, digest) for (_, path), digest in now.items()})
 
+
+@per_registry
+def _kits_as_loaded() -> dict[tuple, str]:
+    """`_read_kits()` as first read since a kit was last registered: what the running code was made from."""
+    return _read_kits()
+
+
+def _read_kits() -> dict[tuple, str]:
+    """(its kit's module, path) -> sha256 of every kit's source outside aicad, as it is on disk now."""
     protected = _protected()
-    digests: dict[str, str] = {}
+    digests: dict[tuple, str] = {}
     for kit in kits():
         module = sys.modules.get(kit.module)
         file = vars(module).get("__file__") if module is not None else None
-        if not file or _under(file, protected):
+        if not file or _under(file, (_PACKAGE,)):  # aicad's own: in `_versions`
             continue
+        installed = _under(file, protected)
+        if installed:  # an installed kit: its whole top-level package, whatever it imports of itself
+            module = sys.modules.get(kit.module.partition(".")[0], module)
+            file = vars(module).get("__file__") or file
         file = Path(file).resolve()
         package = vars(module).get("__path__")
-        base = file.parent.parent if package else file.parent  # the folder the kit is imported from
+        base = file.parents[vars(module)["__name__"].count(".") + bool(package)]  # the folder it is imported from
         if package:
             top = file.parent
             files = [p for p in top.rglob("*") if p.is_file()
@@ -657,16 +669,18 @@ def _kit_sources() -> list[list[str]]:
             files = [file]
         for path in files:
             try:
-                digests[_display(path, base)] = hashlib.sha256(path.read_bytes()).hexdigest()
+                digests[kit.module, _display(path, base)] = hashlib.sha256(path.read_bytes()).hexdigest()
             except OSError as err:
                 raise _Uncacheable(f"cannot read {path}") from err
+        if installed:
+            continue
         scan = _Scan(base)
         prefix = kit.module + "."
         for name, mod in list(sys.modules.items()):
             if mod is not None and (name == kit.module or name.startswith(prefix)) and vars(mod).get("__file__"):
                 listed, _, _ = scan.sources(mod)
-                digests.update((path, digest) for path, digest in listed)
-    return sorted([path, digest] for path, digest in digests.items())
+                digests.update(((kit.module, path), digest) for path, digest in listed)
+    return digests
 
 
 def _sources(root: Path, file: Path, module, memo: dict):

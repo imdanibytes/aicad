@@ -31,12 +31,14 @@ from aicad.core.placement import AXIS_NAMES, Placeable, axis_frame
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm
 from aicad.paths import _derived_roles
+from aicad.step_file import StepFile
 from aicad.thread.feature import Thread
 
 # The core's public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here); a kit's follow (`kit_features`).
 FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
-                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Wrap, WrenchFlats, Grow)
+                                        Holes, Fillet, Chamfer, Shell, Split, Draft, Wrap, WrenchFlats, Grow,
+                                        StepFile)
 
 
 def kit_features() -> tuple:
@@ -71,6 +73,14 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 
 # Other methods a feature has, as the reference lists them.
 METHODS = {
+    StepFile: ("the solid of a STEP file in the project (its path from the root), first in build(): then cut, drill and "
+               "round it, port its faces; in mm whatever the file's unit, on the file's own axes unless placed "
+               ".at(x, y, z, turn=, axis=) or .on(ref) (once, never a pattern); solid=0 takes one of a file's several, "
+               "solid=[0, 1] joins touching ones; top, bottom, front, back, left and right are the flat faces at its "
+               "extent that way in the part's own axes, once placed; faces={\"pad\": (x, y, z)} names any other, "
+               "faces[\"pad\"], by its centre as aicad query FILE \"faces(bracket)\" prints it or a point on it; "
+               "shape only: checks that read features (hole depth and thread, screw_fits, drawing dimensions) see only "
+               "what is added after it (info step-file); a file with no usable solid is bad-step-file"),
     Grow: ("a body grown from its brief in a plane (Datum.frame or a face): space a Sketch placed .at(u, v) it may "
            "fill; keep=[Grow.boss((u, v), sketch), Grow.ring((u, v), inner=, wall=, span=(a0, a1))] regions it must "
            "hold; avoid=[sketches] it stays out of; loads=[Grow.force(at, (fu, fv)), Grow.bearing(centre, r, total, "

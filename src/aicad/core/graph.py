@@ -339,11 +339,9 @@ class Feature(Node, PatternMixin):
     (its `count` is 1)."""
 
     _subject_below = True  # `Diagnostic.subject` names it below its part (`bosses`), as after `self.`
+    _makes_body = True  # it makes or changes its part's body, so an `Assembly` refuses it (`part_class.makes_body`)
 
     ROLES: tuple[str, ...] = ()
-    # Whether it makes or changes a body, so an `Assembly`, which has none, refuses it: every feature, a kit's too, but
-    # a datum and the features between parts (`Cut`, `Meeting`)
-    _makes_body: bool = True
     # Set once the owning part's `record()` completes: from then on the
     # feature graph is fixed, and `.on()`, `.through()` or any attribute
     # assignment raises `frozen-feature`. `Part._reset()` clears it.

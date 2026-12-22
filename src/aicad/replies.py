@@ -670,7 +670,7 @@ def _face_lines(node: dict) -> list[str]:
 
 
 # The tree keys of the arguments that shape a feature (`aicad.tree.feature_args`), in order.
-_ARGS = ("taper", "axis", "offset", "angle", "sections", "ruled", "at", "neutral")
+_ARGS = ("file", "solid", "taper", "axis", "offset", "angle", "sections", "ruled", "at", "neutral")
 
 
 def _args_lines(feature: dict) -> list[str]:
@@ -1344,10 +1344,16 @@ def test_dir(directory: str | os.PathLike | None) -> Path:
 test_dir.__test__ = False  # not a pytest test
 
 
+FRAMES, MIN_FRAMES, MAX_FRAMES = 24, 2, 240  # an animation's poses one way: by default, the fewest and the most
+SECTION_PLANES = {"xy": 2, "yz": 0, "xz": 1}  # section plane -> the axis it is normal to
+
+
 def parse_section(text: str) -> dict | None:
-    """`"xz"` or `"xz:1.5"` / `"xz:1.5mm"` -> `{"plane", "offset"}` (mm); None
-    when the offset is malformed (`section_error(text)` says so)."""
-    plane, _, offset = text.partition(":")
+    """`"xz"`, `"xz:1.5"`, `"xz:1.5mm"` or `"xz=1.5"` (as `drawing --section` and `-o` write it) -> `{"plane",
+    "offset"}` (mm); None when the plane or the offset is malformed (`section_error(text)` says so)."""
+    plane, _, offset = text.replace("=", ":", 1).partition(":")
+    if plane.strip() not in SECTION_PLANES:
+        return None
     offset = offset.strip().removesuffix("mm").strip()
     try:
         value = float(offset) if offset else 0.0
@@ -1408,4 +1414,4 @@ def not_exploded_text(out: dict) -> list[str]:
 
 
 def section_error(text: str) -> str:
-    return f"expected PLANE[:OFFSET] (e.g. xz or xz:5mm), got {text!r}"
+    return f"expected PLANE[:OFFSET], the plane xy, yz or xz (e.g. xz or xz:5mm), got {text!r}"

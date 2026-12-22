@@ -81,6 +81,7 @@ from aicad.drawing.kernel.drawing_views import (
     view_annotations,
     view_axes,
 )
+from aicad.step_file import StepFile
 from aicad.traits import capable
 
 DEFAULT_VIEWS = ("front", "top", "right", "iso")
@@ -222,7 +223,7 @@ def solids(node) -> list:
 
     out = []
     for f in node.part.features:
-        if isinstance(f, (Extrude, Revolve, Loft, Sweep, Skin)) and not isinstance(f, Holes) and not getattr(f, "cut", False):
+        if isinstance(f, (Extrude, Revolve, Loft, Sweep, Skin, StepFile)) and not isinstance(f, Holes) and not getattr(f, "cut", False):
             out.append((f.path, getattr(f, "pattern_count", None) or 1))
     return out
 

@@ -53,8 +53,8 @@ checking_part: ContextVar = ContextVar("aicad_checking", default=None)
 on_stage: ContextVar[Callable[[str, object], None] | None] = ContextVar("on_stage", default=None)
 on_part: ContextVar[Callable[[object], None] | None] = ContextVar("on_part", default=None)
 on_feature: ContextVar[Callable[[object], None] | None] = ContextVar("on_feature", default=None)
-# `on_test_file(target)` as `actions.run_tests` starts each part file (and as `compare` starts each option's build
-# and its render), so the CLI's time limit can bound each file (`aicad.supervise`).
+# `on_test_file(target)` as `actions.run_tests` starts each part file (as `compare` starts each option's build
+# and its render, and `sim` each step), so the CLI's time limit can bound each build (`aicad.supervise`).
 on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_file", default=None)
 
 # --- evaluating a part (the kernel) ---------------------------------------------------------------------------------

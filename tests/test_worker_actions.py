@@ -993,3 +993,24 @@ def test_a_missing_relative_target_keeps_its_root_relative_path(worker, enclosur
     reply = _handle(worker, {"id": 1, "action": "build", "target": "nope.py", "cwd": str(enclosure / "parts")})
     (diagnostic,) = reply["result"]["diagnostics"]
     assert diagnostic["code"] == "bad-target" and diagnostic["path"] == "parts/nope.py"
+
+
+@pytest.mark.parametrize("frames", [-5, 0, 1, 241, 2.0, True])
+def test_a_frame_count_out_of_range_is_refused_before_anything_is_built(worker, enclosure, frames):
+    from aicad.actions import ACTIONS, validate
+    from aicad.client import WorkerError
+
+    with pytest.raises(WorkerError, match="frames must be a whole number from 2 to 240 or null"):
+        validate("render", ACTIONS["render"], {"target": str(enclosure), "frames": frames})
+
+
+def test_a_param_sweep_too_large_to_draw_builds_no_frame(enclosure, monkeypatch):
+    from aicad import actions
+    from aicad.errors import AicadError
+
+    params = actions.validate("render", actions.ACTIONS["render"], {
+        "target": str(enclosure / "parts/enclosure.py"), "animate": "wall=2mm:3mm", "frames": 240, "size": [3840, 2160]})
+    result = build_file(params["target"], checks=False)
+    monkeypatch.setattr("aicad.project.build_file", lambda *a, **k: pytest.fail("built a frame"))
+    with pytest.raises(AicadError, match="megapixels: an animation is at most"):
+        actions._animate(result, params)

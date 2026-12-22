@@ -28,7 +28,7 @@ from aicad.core.part_tree import PartTree
 from aicad.run_context import part_recording as _recording, build_overrides as _overrides, on_stage
 from .part_class import (
     CONTAINER_HINT, MATE_DEPRECATED, NodeList, _CONTAINERS, _FAB_ATTRIBUTES, _PART_CHILDREN_REMOVED, _annotations,
-    _class_source, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
+    _class_source, makes_body, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
     _plain_attribute, _snake, build_name, class_state, export_hint,
 )
 
@@ -756,7 +756,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         out = []
         if not isinstance(self, Assembly) and self._children:
             name, cls = self.path, type(self).__name__
-            if any(f._makes_body for f in self._features):
+            if any(makes_body(f) for f in self._features):
                 message = (f"{name} has a body and child parts: move the body into its own Part and make {name} "
                            "an Assembly")
             else:
@@ -887,7 +887,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
 
                 tool = value.prototype if isinstance(value, PartPattern) else value
                 _check_tool_class(type(tool), f"{self.path}.{name}")
-            if isinstance(self, Assembly) and isinstance(value, Feature) and value._makes_body:
+            if isinstance(self, Assembly) and makes_body(value):
                 raise ModelError(
                     f"an Assembly has no body, so it cannot record the {type(value).__name__} '{name}'; put it in a "
                     "Part and add that part here",
@@ -1294,7 +1294,7 @@ class Assembly(Part):
     its own datums or a child's port), ports, checks and allows. From M2d
     it may also record cuts between its direct children (`Cut`, recorded
     in its graph, never in the target's own) and hold `Tool` children.
-    Recording any other feature (`Feature._makes_body`) is `assembly-feature`. A
+    Recording a body feature (`makes_body`) is `assembly-feature`. A
     subclass of `Part`, so everything that takes a part takes an assembly."""
 
     @property

@@ -292,7 +292,7 @@ def publish(root: Path | None, folder: Path, to: str, confined: bool = False) ->
     target = _target(root, to, base)
     local = remote._local(target["url"])
     if confined and local is not None:
-        for path in (local, local / f".{remote.INDEX}.tmp", local / "files", *(local / "files").glob("*")):
+        for path in (local, local / remote.LOCK, local / "files", *(local / "files").glob("*")):
             _confine(root, path, "target")
     kind = remote.TYPES[target["type"]]
     if kind.write is None:

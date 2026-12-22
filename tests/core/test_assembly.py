@@ -7,6 +7,7 @@ import aicad
 from aicad import Box, Datum, Part, fits, mm
 from aicad.core.graph import EncapsulationError, ModelError, ReservedNameError
 from aicad.core.part import Assembly
+from aicad.core.part_class import makes_body
 from aicad.diagnostics import ADVISORY, allowable, STOPPING, WARNING
 from aicad.project import load_part_class
 
@@ -55,6 +56,17 @@ def test_kind_is_reserved():
 
     with pytest.raises(ReservedNameError):
         Bad().record()
+
+
+def test_every_feature_but_an_assemblys_own_makes_a_body():
+    from aicad import Skin, StepFile, Thread, WrenchFlats, Wrap
+    from aicad.core.boolean import Cut, Meeting
+    from aicad.core.features import Chamfer, Cylinder, Extrude, Fillet, Holes, Shell
+
+    for cls in (Box, Cylinder, Extrude, Holes, Fillet, Chamfer, Shell, Skin, StepFile, Thread, WrenchFlats, Wrap):
+        assert makes_body(object.__new__(cls)), cls
+    for cls in (Datum, Cut, Meeting, Part):
+        assert not makes_body(object.__new__(cls)), cls
 
 
 def test_an_assembly_recording_a_box_is_assembly_feature():

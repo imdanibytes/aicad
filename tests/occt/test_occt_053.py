@@ -55,7 +55,7 @@ def test_occt_053_an_inward_offset_returns_one_wrong_loop():
         walk.Next()
     assert len(areas) == 1 and abs(areas[0] - 391.79) < 0.5, FIXED + f": {areas}"
     # the wrong loop crosses itself: its face is invalid (what aicad's guard reads first)
-    assert valid == [False], FIXED + f" (the wrong loop's face now checks valid: re-check _core's guard)"
+    assert valid == [False], FIXED + " (the wrong loop's face now checks valid: re-check _core's guard)"
 
 
 def _eccentric():

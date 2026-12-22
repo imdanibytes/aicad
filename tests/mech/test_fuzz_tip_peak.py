@@ -34,7 +34,7 @@ def _tool():
        st.sampled_from(["hardwood", "mdf", "aluminium_6061"]), st.floats(1.0, 200.0))
 def test_the_loop_carries_the_larger_of_the_load_and_the_mean_and_the_cutter_the_peak(name, fz, depth, runout,
                                                                                       material, load):
-    from aicad.kits import cnc, mech
+    from aicad.kits import cnc
 
     spec = END_MILLS[name]
     tool = _tool()

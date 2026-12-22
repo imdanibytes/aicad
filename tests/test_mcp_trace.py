@@ -1,7 +1,6 @@
 """The trace on the MCP surface (1e Task 1; 1e spec §2): each worker call and skill read appends the
 record the same CLI call does (the same keys and values but `surface`, `time` and `duration_ms`); a
 request refused before the call is not traced; unset, nothing is written."""
-import json
 from functools import partial
 from pathlib import Path
 

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import Box, Part, build, check, mm, deg
+from aicad import Box, Part, build, mm, deg
 from aicad.cache import BuildCache
 from aicad.checks import CheckResult
 from aicad.core.units import Bound, Quantity, UnitError

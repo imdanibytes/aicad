@@ -42,4 +42,4 @@ Never fix issues one-by-one with localised patches. The maintainer does not revi
    - After closing every ~15 issues (measured from the last `refactor: cleanup pass` commit in `git log`), run a dedicated cleanup pass with no new features:
      - Consolidate duplicate OpenCascade error-handling and boolean/fillet workarounds into shared primitives.
      - Delete obsolete fallback paths made redundant by newer fixes.
-     - Verify `uv run ruff check src`, `uv run pytest tests/architecture/test_audit.py`, and `uv run python tools/affected_tests.py --run` locally, and open a PR so CI verifies the full suite and all examples.
+     - Verify `uvx ruff check src tools tests`, `uv run pytest tests/architecture/test_audit.py`, and `uv run python tools/affected_tests.py --run` locally, and open a PR so CI verifies the full suite and all examples.

@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from aicad import Extrude, Loft, Part, Sketch, Spine, Sweep, deg, mm
+from aicad import Extrude, Loft, Part, Sketch, Spine, Sweep, mm
 from aicad.core.graph import ModelError
 from aicad.core.sketch import InvalidSketchError
 from aicad.core.spine import transport

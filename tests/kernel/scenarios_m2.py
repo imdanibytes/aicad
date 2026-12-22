@@ -16,7 +16,7 @@ import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cylinder
 
-from aicad.kernel.faces import area, centroid, edges_of_keys, is_planar, is_valid, plane_normal, solids_of, volume
+from aicad.kernel.faces import area, centroid, edges_of_keys, is_planar, is_valid, plane_normal, solids_of
 from aicad.kernel.frames import Frame
 from aicad.kernel.ops import cylinder, extrude, fuse
 from aicad.kernel.blend_ops import fillet, shell

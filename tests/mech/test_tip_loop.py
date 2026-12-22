@@ -39,7 +39,7 @@ def test_the_loop_is_the_blocks_between_the_tip_and_the_work():
 
 
 def test_a_missing_target_is_refused_naming_the_derived_cases():
-    from aicad.kits import cnc, mech
+    from aicad.kits import cnc
     from aicad.kits.mech import Carriage
 
     block = Carriage("MGN12H")

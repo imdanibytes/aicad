@@ -14,7 +14,6 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from aicad.kits.framing import framing_rules as rules
-from aicad.kits.framing.kernel import framing_measured as kf
 from aicad.kits.framing.kernel import framing_spans
 
 diameters = st.sampled_from([2.65, 2.8, 3.1, 3.35, 3.75, 4.0, 4.5])

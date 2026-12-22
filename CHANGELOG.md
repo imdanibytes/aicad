@@ -32,6 +32,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- aicad declares every package it imports: `scipy` and `shapely`, and `anyio` and `pydantic` in the `mcp` extra, came only through other dependencies (#150). CI builds the wheel from the sdist, so both are tested.
+- The architecture audit counts import cycles between all 25 subpackages, not the 17 it named: 153, not 45 (#151). CI lints `tools/` and `tests/` too (#153).
 - CI fails when a signal kills a test process (out of memory, a crash) instead of passing (#144); a shard whose every test is deselected passes; a fork with no `test-map` branch runs every test, and a pull request is compared with its own base branch (#149).
 - `fit()` accepts a `Shaft` and bores to its nominal diameter `d`, as `hole.bore()` does, instead of raising `CatalogError` (#265).
 - `arca`: a bevel bound parallel to the base face now reports `a bevel is parallel to the base face: no dovetail` instead of raising `ZeroDivisionError` while measuring the section (#234).

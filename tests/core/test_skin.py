@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import Extrude, Fillet, Part, Shell, Sketch, Skin, Spine, mm
+from aicad import Extrude, Part, Shell, Sketch, Skin, Spine, mm
 from aicad.core.blob import field
 from aicad.core.graph import ModelError
 from aicad.core.sketch import InvalidSketchError

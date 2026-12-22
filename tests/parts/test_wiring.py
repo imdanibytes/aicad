@@ -322,7 +322,6 @@ def _example(monkeypatch, name, cls, file):
     import importlib.util
     from pathlib import Path
 
-    import sys
 
     from tests.helpers import example_lib
 

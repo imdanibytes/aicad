@@ -9,7 +9,7 @@ from pathlib import Path
 import ezdxf
 import pytest
 
-from aicad import Assembly, Box, Dim, Holes, Part, build, hole, mm, xyz
+from aicad import Assembly, Box, Dim, Holes, Part, build, mm, xyz
 from aicad.cli import main
 from aicad.core import iso286 as tolerance
 from aicad.drawing.lint import out_of_tolerance

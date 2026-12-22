@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
-      - run: uvx ruff check src
+      - run: uvx ruff check src tools tests
 
   wheel:
     # the package as a user gets it: built, installed into a clean environment with no checkout on the path, and run
@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
-      - run: uv build --wheel --out-dir dist
+      - run: uv build --out-dir dist  # the sdist, and the wheel built from it: both are what PyPI gets
       - name: Install the wheel into a clean environment
         shell: bash
         run: |

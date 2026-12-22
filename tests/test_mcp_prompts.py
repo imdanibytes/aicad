@@ -137,15 +137,15 @@ def test_no_old_spellings():
 
 
 def test_serving_the_new_resources_and_prompts_never_loads_the_kernel():
-    code = f"""
+    code = """
 import sys, anyio
 from aicad.mcp_server import create_server
 server = create_server()
 async def go():
     for uri in ("aicad://reference/features", "aicad://reference/frames"):
         list(await server.read_resource(uri))
-    await server.get_prompt("design", {{"object": "a shelf"}})
-    await server.get_prompt("review-structure", {{"file": "parts/a.py"}})
+    await server.get_prompt("design", {"object": "a shelf"})
+    await server.get_prompt("review-structure", {"file": "parts/a.py"})
 anyio.run(go)
 assert 'OCP' not in sys.modules and 'aicad.kernel' not in sys.modules, sorted(sys.modules)
 """

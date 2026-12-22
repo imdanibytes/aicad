@@ -19,7 +19,6 @@ import pytest
 from hypothesis import assume, event, given, settings
 from hypothesis import strategies as st
 
-from aicad.kits.cnc import chain_data
 from aicad import M4, N, build, feet_ok, mm, s, xyz
 from aicad.core.units import _DIMS, Quantity
 from aicad.errors import AicadError

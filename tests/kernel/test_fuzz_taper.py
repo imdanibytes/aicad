@@ -92,7 +92,7 @@ def _volume(kind, a, b, depth, taper):
         return straight * (width * h - t * h * h) + math.pi * squared(width / 2)
     if kind == "hexagon":
         return 6 * math.tan(math.pi / 6) * squared(a / 2)
-    d, flat = max(hi, lo + 0.1), lo
+    d = max(hi, lo + 0.1)
     radius, level = d / 2, lo - d / 2  # the flat's v, material below it
 
     def area(z):

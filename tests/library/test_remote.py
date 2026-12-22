@@ -3,7 +3,6 @@ parts, published frozen, installed and locked, and pinned in an assembly so it b
 import http.client
 import io
 import json
-import os
 import textwrap
 import threading
 import urllib.request

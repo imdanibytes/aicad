@@ -4,7 +4,7 @@ hex head's socket and the DIN 911 keys 10mm and up, and the espresso machine's p
 thermostats, element and gauge."""
 import pytest
 
-from aicad import build, fastener, g, mm
+from aicad import build, fastener, mm
 from aicad.access import DriverTool, KeyTool, SocketTool, tool_for
 from aicad.library.lookup_kinds import kinds
 from aicad.errors import AicadError

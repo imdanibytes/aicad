@@ -2,7 +2,7 @@
 message; a seated spec hole does (M6a Task 4 fix round 1): `paths` and `role_listing` agree with the tree."""
 import pytest
 
-from aicad import M3, Box, Holes, Part, build, hole, mm
+from aicad import M3, Box, Holes, Part, hole, mm
 from aicad.core.graph import role_listing
 from aicad.paths import valid_paths
 from aicad.tree import part_tree

@@ -9,7 +9,6 @@ import pytest
 from aicad import (D_SHAFT_6, M3_FLAT, Assembly, Box, Cut, Cylinder, Datum, Draft, Extrude, Holes, Part, Sketch, Split,
                    build, deg, gap, hole, meeting, mm)
 from aicad.kernel.measure_expr import measure
-from aicad.refs.faceset import ReferenceCardinalityError
 
 
 class Plate(Part):

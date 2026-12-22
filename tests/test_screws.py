@@ -245,8 +245,6 @@ def test_a_clip_with_a_base_gets_a_stock_length_and_one_without_stays_to_suit():
 
 
 def test_a_couplers_clamp_screws_and_a_foots_stud_come_with_them():
-    from aicad.kits.mech import Coupler
-    from aicad.parts import Foot
 
     class Two(Assembly):
         def build(self):

@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 
 from aicad import N, m, mm, um
 from aicad.errors import AicadError
-from aicad.kits import cnc, mech
+from aicad.kits import cnc
 from aicad.kits.mech import Carriage
 
 BLOCK = Carriage("MGN12H")

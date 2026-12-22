@@ -2,7 +2,6 @@
 controller rows, each value against the research and every number with a source and a URL, the derating, the
 spindle's volts, the kinds found by their names."""
 import json
-import math
 
 import pytest
 

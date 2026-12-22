@@ -5,10 +5,9 @@ import pytest
 
 from aicad.kits.cnc import chain_data
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm
-from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.parts import Cable, CableSpec, cables_ok
-from aicad.kits.cnc import DragChain, chain_data
+from aicad.kits.cnc import DragChain
 
 
 class Base(Part):
@@ -263,7 +262,6 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
 
     from aicad.cables.path import _place
 
-    from aicad.cables.kernel import cable_lengths
 
     for module in (kc, cable_lengths):  # the clearance reads its grid in one, the room in the other
         monkeypatch.setattr(module, "_place", place)

@@ -263,7 +263,7 @@ def test_the_notch_at_each_support_by_hand():
     # (sqrt(0.8 x 0.2) + 0.8 x 0.235 x sqrt(1.25 - 0.64))) = 0.914
     kv = rules.k_v(100, 80, 23.5)
     assert kv == pytest.approx(0.914, abs=1e-3)
-    assert c.message.count(f"(h_ef 80.0 of 100mm, its corner 24mm from the reaction)") == 2, c.message
+    assert c.message.count("(h_ef 80.0 of 100mm, its corner 24mm from the reaction)") == 2, c.message
     # the reaction: (1.35 (0.3e-3 x 600 + own) + 1.5 x 1.5e-3 x 600) x 800 / 2 (its ends overhang the plates by 50)
     own = 47 * 100 * 370e-9 * 9.81
     v = (1.35 * (0.3e-3 * 600 + own) + 1.5 * 1.5e-3 * 600) * 800 / 2

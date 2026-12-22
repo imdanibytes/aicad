@@ -46,7 +46,7 @@ from aicad.kernel.lint_common import (Vec, _EPS, _OPPOSITE_BINS, _basis, diag, f
                                       _is_clamp_tooth, _is_clip_face, _mount_cut_of, _roof_span, tight_bounds,
                                       _to_local, _unit, _wide_roof_text)
 from aicad.kernel.port_lints import _Classifier
-from aicad.process import print_direction_of
+from aicad.process import print_direction_of, print_setting
 from aicad.profile import Profile
 from bisect import bisect_left
 from bisect import bisect_right
@@ -383,16 +383,16 @@ def _refined(start: tuple, wall_at, to: FaceKey, bounds: tuple, steps: tuple) ->
 def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`, but a nut trap's sacrificial bridge
     (D1) and a belt clamp's ridge (G2b)."""
-    diags = []
-    for thickness, face_a, face_b, mid in thin_walls(shape, profile.settings("fdm").min_wall.value):
+    diags, limit = [], print_setting(part, profile, "min_wall")
+    for thickness, face_a, face_b, mid in thin_walls(shape, limit.value):
         if _is_bridge_layer(source, face_a, face_b) or _is_clamp_tooth(source, face_a, face_b):
             continue  # D1: a nut trap's sacrificial bridge is one layer on purpose; G2b: a clamp's ridge a tooth's size
         sep = thickness * mm
         diags.append(diag(
             WARNING, "thin-wall", part,
             f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
-            f"(min {profile.settings("fdm").min_wall}; {_wall_reading(face_a, face_b)})",
-            source(face_a, face_b), measured=sep, expected=Bound(">=", profile.settings("fdm").min_wall), location=mid,
+            f"(min {limit}; {_wall_reading(face_a, face_b)})",
+            source(face_a, face_b), measured=sep, expected=Bound(">=", limit), location=mid,
             flags=flags_of(source, face_a, face_b),
         ))
     return diags

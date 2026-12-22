@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "resin"
+
+[[topic]]
+name = "resin"
+page = "aicad.kits.resin.help:resin_text"
+summary = "resin printing (process = \"sla\"): which way up, supports in holes, suction cups, large layers, first layers"
+resource = "resin printing (process = \"sla\"): which way up, supports in holes, suction cups, large layers, first layers (the text of aicad help resin)"

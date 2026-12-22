@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "aicad",
-      "description": "AI-native parametric CAD: the aicad MCP server and its design skills",
+      "description": "Engineering as code, for AI agents: the aicad MCP server and its design skills",
       "source": "./"
     }
   ]

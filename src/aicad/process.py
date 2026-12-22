@@ -41,7 +41,8 @@ the attribute.
 **Print direction** (L1 spec §7). A part class may also set
 `print_direction = (0, 0, -1)`, the direction its layers stack in, in its
 own axes: its own, else the nearest ancestor's, else the profile's
-`[fdm] print_direction` (`print_direction_of`). An ancestor's value, like
+`[fdm] print_direction`, or that of its own printing process's section
+(`print_direction_of`). An ancestor's value, like
 the profile's, is read in each part's own axes, not turned through its
 placement. The print lints,
 `max_overhang()`, the hole teardrop rule, the hole checks and
@@ -151,6 +152,8 @@ class Process:
       slicing note, `aicad.fab.cam`).
     - `plate`: whether the `hole-edge` lint reads its parts as plates: a round hole cut through a plate that no `Holes`
       feature lists is read against the plate's outline (`aicad.hole.kernel.hole_edge`).
+    - `material_limits`: the settings of its section that a material may give its own of, each a material property of
+      that name in the setting's unit (a resin's `max_ledge`; `print_limit` reads them).
     - `part_file`: the fab pack's `parts/` file for a part not machined: `"stl"` (printed, in its print pose, with a
       3MF), `"step"`, None (no file and no made row: `part_file_of`).
     - `own_axes`: its parts have no shop frame: a STEP and a blank in the part's own axes (a moulded part, as its mould
@@ -242,6 +245,7 @@ class Process:
     machined: bool | None = False
     in_house: bool = False
     printed: bool = False
+    material_limits: tuple = ()
     plate: bool = False
     part_file: str | None = None
     own_axes: bool = False
@@ -532,14 +536,54 @@ def _shown_direction(value) -> str:
     return f"(expected three numbers, got {type(value).__name__})"
 
 
+def print_setting(part, profile, key: str):
+    """The printer's setting `key` (`min_wall`, `max_overhang`, `print_direction`) that `part` is read with: its own
+    process's section's where that process prints and its section declares `key` (a resin part's `[sla] min_wall`),
+    or its material's own where the process lets one give it (`Process.material_limits`), else `[fdm]`'s, whatever the
+    process."""
+    return print_limit(part, profile, key)[0]
+
+
+def print_limit(part, profile, key: str) -> tuple:
+    """`(value, where project.toml gives it)` of `print_setting`: `"[sla] max_ledge"`, `"[materials.blu] max_ledge"`."""
+    process = processes().get(process_of(part, profile, strict=False).value)
+    if process not in _printers(key):
+        return getattr(profile.settings("fdm"), key), f"[fdm] {key}"
+    own = getattr(profile.settings(process.settings), key)
+    if key in process.material_limits:
+        project = project_materials(profile)
+        name = material_of(part, profile, strict=False).value
+        given = registry.where(name, key, process.kind, project)
+        if given is not None:
+            number = registry.value(name, key, process.kind, project).number
+            return (Quantity(number, own.dim) if isinstance(own, Quantity) else type(own)(number),
+                    f"[materials.{given[0]}] {key}")
+    return own, f"[{process.settings}] {key}"
+
+
+def _printers(key: str) -> list:
+    """The printing processes whose own section declares the setting `key`."""
+    from aicad.settings import declared, settings_class
+
+    return [p for p in processes().values() if p.printed and p.settings is not None
+            and key in declared(settings_class(p.settings))]
+
+
+def note_print_directions(profile) -> None:
+    """Read each printer's `print_direction`, so a part recording what its body is made from holds them all in its cache
+    key: which one it is read with is its process's (`print_setting`), noted beside them."""
+    for process in _printers("print_direction"):
+        profile.settings(process.settings).print_direction  # noqa: B018 (the read is the point)
+
+
 def print_direction_of(part, profile) -> ResolvedValue:
     """`part`'s effective print direction (L1 spec §7): its class's `print_direction`, else its nearest ancestor's,
-    else the profile's `[fdm] print_direction`, as a tuple of three floats in the part's own axes: an ancestor's is
+    else its printer's (`print_setting`: `[fdm] print_direction`, or its own process's section's), as a tuple of three floats in the part's own axes: an ancestor's is
     read in each part's own axes, as the profile's is, not turned through its placement. A value that is not three
     numbers, not all zero, is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "print_direction")
     if where is None:
-        return ResolvedValue(tuple(float(c) for c in profile.settings("fdm").print_direction), "project")
+        return ResolvedValue(tuple(float(c) for c in print_setting(part, profile, "print_direction")), "project")
     if not _direction_ok(value):
         raise AicadError(f"print_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, -1), got {_shown_direction(value)}", path=where.path,

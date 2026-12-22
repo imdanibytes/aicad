@@ -462,6 +462,9 @@ def test_each_registered_lint_matches_its_implementation():
             "cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
             # plan rev 2 item 10: the sewn lints
             "sewn-stock", "sewn-width",
+            # the resin kit's, over the body read layer by layer
+            "sla-supports-inside", "sla-suction-cup", "sla-large-layer", "sla-first-layers", "sla-orientation",
+            "sla-build-volume",
             # hardware spec §5: PEM clinch hardware in a sheet, a thread-forming screw's boss in a moulding
             "sheet-clinch", "mould-boss-sink"} == set(lints())
     for code, info in lints().items():
@@ -887,6 +890,14 @@ def test_a_web_at_the_printers_min_wall_is_close_enough(gap, fires):
     [d] = diags
     assert d.message.startswith("box.plug (USB_C plug) seats 1.30mm inside box.wall's outer face")
     assert "within about 1.20mm of the outside (box.wall's min_wall, the thinnest wall it prints)" in d.message
+
+
+@pytest.mark.parametrize(("gap", "fires"), [(-0.8, False), (-0.7, True)])
+def test_a_resin_walls_recess_reads_its_own_printers_min_wall(gap, fires, monkeypatch):
+    monkeypatch.setattr(Wall, "process", "sla")
+    profile = Profile(process="sla", sections={"sla": {"min_wall": 1.2 * mm}, "fdm": {"min_wall": 3 * mm}})
+    diags = of(build(box(gap=gap, opening=False, cut=True), profile), "opening-too-small")
+    assert [("within about 1.20mm" in d.message) for d in diags] == ([True] if fires else [])
 
 
 def test_a_counterbored_plug_seats_a_mouth_deep_in_the_wall():

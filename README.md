@@ -5,7 +5,73 @@
   </picture>
 </h1>
 
-aicad is parametric CAD in Python, built on OpenCascade, for designs an AI agent writes and a person builds. A part is a Python class that says what it is made of and how it is made: 3D printed, machined, cut from sheet, moulded, wound, or joined from wood. aicad builds it, checks it against the rules of that process and against the part's own stated checks, and writes what a workshop needs: STEP and STL files, drawings, a bill of materials with every screw's length, hole tables, a cut list and a build order. A build never raises for a modelling mistake; it returns diagnostics that name the face, the rule and the fix, as text for a person and as JSON for an agent. The same tools are a command line and an MCP server, so Claude or another agent can design, check and revise a part in a loop.
+aicad is engineering as code. A design is a Python project: its parts, the machine they make up, the loads and heat they see, the rules of how each is made and the checks it must pass are all source, kept in git and built by one command. The build gives geometry, a verdict on every check and the files a workshop makes it from.
+
+It is built to be extended. The core knows geometry, units, checks and assemblies, and everything else is a **kit**: 3D printing, machining, gears, wood joints, welding, heat, antennas. A project or an installed package adds its own kit without touching aicad. Kits meet through **facets**, engineering values that one analysis writes and any check reads, and published standards are **cards**, rules with their sources that a part follows and the build checks.
+
+It is AI native. An AI agent writes the source, reads the build's findings as data and revises, with the same tools a person has. aicad has no model inside it and calls none: it is the language, the checks and the reference an agent works with, not a prompt box that returns a shape.
+
+<table>
+<tr>
+<td align="center"><a href="examples/engine/"><img src="docs/images/readme/engine-section.png" width="270" alt="a 1.6 litre four-cylinder engine cut through a cylinder"></a><br>a 1.6 litre engine, in section</td>
+<td align="center"><a href="examples/router/"><img src="docs/images/readme/router.png" width="270" alt="a desktop CNC router with its cables and electrics"></a><br>a CNC router, with its wiring</td>
+<td align="center"><a href="examples/chair/"><img src="docs/images/readme/chair.png" width="270" alt="a folding camp chair of welded steel tube"></a><br>a folding chair, welded</td>
+</tr>
+</table>
+
+## Engineering as code
+
+- **The design is the source.** Parts and assemblies are classes with typed, unit-carrying parameters (`wall: Length = 3 * mm`). A change is a diff, a variant is a subclass or an override (`-o wall=4mm`), and there is no binary model to keep in step.
+- **Requirements are checks.** A part states what must hold: a wall's thickness, a clearance through a whole motion, a frame's strength under its load, a cable's current, a screw's reach. Every build runs the quick ones, as a unit test suite does, and `--level heavy` runs the exact sweeps and analyses. `aicad test` runs the project's, and [`[tasks]`](docs/guide/cli.md) in `project.toml` names the runs that matter, so CI can gate a design.
+- **How a part is made is part of the design.** Each part names its process and material, and is checked against that process's rules: overhangs where it is printed, inside corners where it is milled, bends where it is folded.
+- **Exceptions are written down.** A warning is fixed, or allowed in the source with a reason, and the reason is carried into the outputs.
+- **The outputs are built, never edited.** `aicad export --format fab` writes the bill of materials, STEP, STL and DXF files, drawings, hole tables, cut lists and a checked build order from the same source, with the commit it came from and a `GAPS.md` of what it could not fill ([The fab pack](docs/guide/fab.md)).
+
+## Kits, facets and cards
+
+[Kits, facets and cards](docs/guide/extending.md) shows each at work, with code to copy.
+
+| | what it is | how you add one |
+|---|---|---|
+| **Kit** | A field of engineering as a package: processes and their design rules, materials, parts, checks, analyses, `project.toml` settings and its own help pages. | A package in your project, or one installed with pip ([Writing a kit](docs/guide/kits.md)) |
+| **Facet** | A named engineering value with a unit, held per part, cable, port or assembly: `temperature`, `heat`, `current`, `modulus`, `first_mode`. One analysis writes it, and any check reads it. | Declared by a kit |
+| **Card** | A published standard as sourced values, rules and conventions: VESA mounts, NEMA motor faces, Gridfinity, ISO 1222 tripod screws. A part says `self.follows(...)`, and the build checks it. | A `Spec` class in your project, for your own standard |
+| **Skill** | How a kind of object is conventionally made, as steps and a checklist an agent follows. A build lists the ones that apply. | A folder, or an installed package ([Skills](docs/guide/skills.md)) |
+| **Catalog** | Bolts, bearings, motors and other parts, with your project's parts and versioned packages from an index beside them. | A part class, or `aicad catalog --publish` |
+
+The kits that come with aicad cover:
+
+- **Making:** FDM, SLS and resin printing, CNC machining, sheet metal, laser and plate cutting, casting, injection moulding, welding, wood, timber framing, sewn goods and filament winding.
+- **Machines:** gears, belts, ball screws, bearings, cams and linkages, flexures, sealed fluid passages, machine tools, cabinets and electronics.
+- **Analysis:** heat, thermal growth, vibration, antennas and the electrical circuits.
+
+A facet is what lets kits work together without knowing of each other. The electrics write each cable's `heat`, the thermal kit reads it and writes `temperature`, and the strength, cable and thermal growth checks then read that temperature in place of the one the part declared:
+
+```python fragment
+def checks(self):
+    yield thermal.source(self.board, 1 * W)              # a heat the circuits do not give
+    yield thermal.network(ambient=30)                    # reads every part's heat, writes its temperature
+    yield thermal.temps_ok(self.board, below=60)         # reads it
+    yield growth.free(anchor=self.frame)                 # reads it too, writes how far each port moves
+```
+
+A kit is declared in one call, and `kits = ["clay_kit"]` in `project.toml` turns it on:
+
+```python fragment
+KIT = register(Kit(
+    name="clay", module=__name__, summary="fired clay: the fired process, its lints and a stoneware",
+    processes=PROCESSES, settings=SETTINGS, materials=MATERIALS))
+```
+
+From then on `process = "fired"` is a process like any other: its lints run, its settings are read and validated, and `aicad help clay` prints its page.
+
+## AI native
+
+- **Findings an agent can act on.** A modelling mistake never raises. It comes back as a diagnostic with its code, source line, place, measured and expected values and, where one is known, the fix, as text or as JSON (`--json`).
+- **Names, not coordinates.** Every feature, face and port has a stable dotted path (`bracket.base.top`), and parts are placed by what they attach to, so an agent says what it means.
+- **Reference built in.** `aicad help --find` searches every topic, name, skill and example, and a kit's help comes with the kit. An agent looks things up instead of guessing.
+- **Skills carry the craft.** They say which way up to print a bracket or how a drawer is joined, and each build ends with the checklist items that apply to it.
+- **One set of tools.** The MCP server gives an agent the command line's build, inspect, measure, render, export and drawing tools, with the same replies, so Claude Code or any other MCP client can design, check, render and revise in a loop ([Use with Claude Code](docs/guide/claude-code.md)).
 
 ## Install
 
@@ -76,11 +142,11 @@ aicad measure bracket.py "mass(bracket)"      # 7.40258g at the default 1.24g/cm
 aicad export bracket.py --format stl          # out/bracket.stl, ready to slice
 ```
 
-Every feature, face and port has a stable dotted path (`bracket.base.top`, `bracket.mount`), so an agent names what it means without inventing IDs. [Getting started](docs/guide/getting-started.md) carries this bracket on to an assembly and a fab pack, and [A part](docs/guide/parts.md) explains each line.
+[Getting started](docs/guide/getting-started.md) carries this bracket on to an assembly and a fab pack, and [A part](docs/guide/parts.md) explains each line.
 
 ## An assembly
 
-An assembly is a class too: its `build()` makes child parts and places them. Each part keeps its own process and material, so one assembly can mix printed, milled and wooden parts.
+An assembly is a class too: its `build()` makes child parts and places them. (This one is a set of three panels called `Kit`, not a kit in the sense above.) Each part keeps its own process and material, so one assembly can mix printed, milled and wooden parts.
 
 ```toml project.toml
 [project]
@@ -121,35 +187,41 @@ A milled, a printed and an oak panel side by side: each is linted for its own pr
 
 ## The examples
 
-Each example is an aicad project that builds clean in CI. [The examples](docs/guide/examples.md) describes each in full, with the skills it follows.
+Each example is an aicad project that builds clean in CI. [The examples](docs/guide/examples.md) describes them in full, with the skills each follows.
+
+Whole machines and products:
+
+- [examples/engine/](examples/engine/): a 1.6 litre inline-4 engine, 464 parts, its crank, pistons and cams swept through a full cycle.
+- [examples/router/](examples/router/): a machined desktop CNC router with three ball-screw axes, its cables, its electrics checked by `electrics_ok` and `wiring_ok`, and its fab pack.
+- [examples/floor_fan/](examples/floor_fan/): a 16in oscillating floor fan in moulded plastic, cast iron, machined aluminium and steel tube.
+- [examples/plotter/](examples/plotter/): an A6 pen plotter, one belt-driven axis sub-assembly placed twice.
+- [examples/pc_case/](examples/pc_case/): a mini-ITX case in 1mm steel sheet, its flat patterns and bend order.
+- [examples/chair/](examples/chair/): a folding camp chair of welded steel frames, a four-bar linkage swept through its fold.
+- [examples/table/](examples/table/): an oak dining table for six, mortise and tenon joints, its seasonal movement allowed for.
+
+Smaller ones to start from:
 
 <table>
 <tr>
-<td align="center"><a href="examples/wall_bracket.py"><img src="docs/images/m2d/examples/wall-bracket-iso.png" width="250" alt="a printed shelf bracket"></a><br>a printed shelf bracket</td>
-<td align="center"><a href="examples/enclosure/"><img src="docs/images/m2d/examples/enclosure-iso.png" width="250" alt="a printed case for a PCB"></a><br>a printed case for a PCB</td>
-<td align="center"><a href="examples/bookshelf/"><img src="docs/images/m2d/examples/bookshelf-iso.png" width="250" alt="a pine bookshelf"></a><br>a pine bookshelf</td>
-</tr>
-<tr>
-<td align="center"><a href="examples/knob/"><img src="docs/images/m2c/knob-iso.png" width="250" alt="a knob on a D-shaft"></a><br>a knob on a D-shaft</td>
-<td align="center"><a href="examples/gearbox/"><img src="docs/images/g1/gearbox-iso.png" width="250" alt="a planetary gearbox"></a><br>a planetary gearbox</td>
-<td align="center"><a href="docs/images/m2d/examples/bookshelf-section-front.png"><img src="docs/images/m2d/examples/bookshelf-section-front.png" width="250" alt="the bookshelf in section"></a><br>the bookshelf's dados, in section</td>
+<td align="center"><a href="examples/wall_bracket.py"><img src="docs/images/m2d/examples/wall-bracket-iso.png" width="200" alt="a printed shelf bracket"></a><br>a printed shelf bracket</td>
+<td align="center"><a href="examples/enclosure/"><img src="docs/images/m2d/examples/enclosure-iso.png" width="200" alt="a printed case for a PCB"></a><br>a printed case for a PCB</td>
+<td align="center"><a href="examples/bookshelf/"><img src="docs/images/m2d/examples/bookshelf-iso.png" width="200" alt="a pine bookshelf"></a><br>a pine bookshelf</td>
+<td align="center"><a href="examples/gearbox/"><img src="docs/images/g1/gearbox-iso.png" width="200" alt="a planetary gearbox"></a><br>a planetary gearbox</td>
 </tr>
 </table>
 
 - [examples/wall_bracket.py](examples/wall_bracket.py): a printed shelf bracket, one profile modelled on its side as it prints.
-- [examples/monitor_stand.py](examples/monitor_stand.py): a VESA 100 monitor stand written as the steps a person would say.
+- [examples/monitor_stand.py](examples/monitor_stand.py): a VESA 100 monitor stand written as the steps a person would say, its head following the `vesa` card.
 - [examples/enclosure/](examples/enclosure/): a printed case for a bought-in PCB, with heat-set inserts, countersunk lid screws and a USB-C opening.
 - [examples/bookshelf/](examples/bookshelf/): a 1.6m pine bookshelf whose dados and rebates the wood kit cuts.
 - [examples/knob/](examples/knob/): a revolved knob with grip ribs, pressed on a 6mm D-shaft.
 - [examples/gearbox/](examples/gearbox/): a printed planetary gearbox, proved to mesh and turn.
-- [examples/plotter/](examples/plotter/): an A6 pen plotter, one belt-driven axis sub-assembly placed twice.
-- [examples/router/](examples/router/): a machined desktop CNC router with three ball-screw axes, its cables, its electrics checked by `electrics_ok` and `wiring_ok`, and its fab pack.
-- [examples/table/](examples/table/): an oak dining table for six, mortise and tenon joints, its seasonal movement allowed for.
-- [examples/chair/](examples/chair/): a folding camp chair of welded steel frames, a four-bar linkage swept through its fold.
-- [examples/pc_case/](examples/pc_case/): a mini-ITX case in 1mm steel sheet, its flat patterns and bend order.
-- [examples/engine/](examples/engine/): a 1.6 litre inline-4 engine, 464 parts, its crank, pistons and cams swept through a full cycle.
 
-There are more under [examples/](examples/): a freeform mouse, a moulded junction box, a car tire, a garden hose regulator, a filament-wound pressure vessel, a truss footbridge, a 16in oscillating standing floor fan and others.
+There are more under [examples/](examples/): a crew capsule, a freeform mouse, a car tire, a garden hose regulator, a filament-wound pressure vessel, a truss footbridge and others.
+
+## What it does not do
+
+aicad is alpha software, and before 1.0 a minor version may change the modelling language. Its strength, stiffness, heat and vibration checks are hand-calculation, beam-frame and lumped models with stated bounds, not finite element analysis or CFD. It writes no toolpaths or G-code: the fab pack holds the files a CAM program takes. A passing build means the stated checks hold, and a person still reviews a design before it is made or relied on.
 
 ## The guide
 
@@ -161,7 +233,7 @@ There are more under [examples/](examples/): a freeform mouse, a moulded junctio
 - [Ball screws and a router](docs/guide/router.md), [Cable runs](docs/guide/cables.md) and [Electrics](docs/guide/electrics.md): a whole machine, down to its wiring.
 - [The fab pack](docs/guide/fab.md): what a builder gets from `aicad export --format fab`.
 - [The CLI](docs/guide/cli.md) and [Use with Claude Code](docs/guide/claude-code.md): every command, and the MCP server's tools.
-- [Writing a kit](docs/guide/kits.md): add a process, materials or checks of your own without editing aicad.
+- [Kits, facets and cards](docs/guide/extending.md) and [Writing a kit](docs/guide/kits.md): add a process, materials, checks, an analysis or a standard of your own without editing aicad.
 
 `aicad help` lists the reference topics, `aicad help --find WORD` searches them with the skills and examples, and `aicad skill` lists the design skills.
 

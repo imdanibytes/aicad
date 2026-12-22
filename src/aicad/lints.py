@@ -81,7 +81,7 @@ for _info in (
     LintInfo(
         "thin-wall", "warning", (),  # the body lints of the processes that list them (`processes_of`): FDM's
         "two faces facing away from each other (outward normals within 30deg of opposite), material between them, closer "
-        "than [fdm] min_wall: opposite flat faces, a pin, a tube's wall, a hole's sliver to an edge, a knife edge",
+        "than [fdm] min_wall (a resin part's [sla] min_wall): opposite flat faces, a pin, a tube's wall, a hole's sliver to an edge, a knife edge",
         "thicken the wall to at least min_wall, or allow it on the feature that makes it",
     ),
     LintInfo(
@@ -287,10 +287,10 @@ def lints_text() -> str:
              "something in each and nothing else; on=self.plug, with_=self.host: that overlap only); a "
              "diagnostic's subject (in --json) names what it flags, as on= names it; a "
              "diagnostic's measured is the figure its decision used, and expected the limit it was held to",
-             "Processes: fdm parts get the printing lints; cnc parts the CNC lints (Hubs' recommended line warns, "
+             "Processes: fdm parts get the printing lints; sla parts thin-wall and the resin lints; cnc parts the CNC lints (Hubs' recommended line warns, "
              "its feasible line errs; [cnc] shop = \"self\", or a part's shop = \"self\", makes the recommended "
              "line the error line); cast parts the casting lints on the faces they cast (not machined() nor drilled); mould parts the moulding lints, each face against the piece of its mould that draws it (not cored() nor drilled); sls and none parts get only the lints for every process; min_wall() and "
-             "max_overhang() with no argument read [fdm] min_wall and max_overhang whatever the process, so for an "
+             "max_overhang() with no argument read [fdm] min_wall and max_overhang whatever the process (an sla part's read [sla]'s), so for an "
              "sls part give the service's minimum wall: min_wall(t) in checks()", ""]
     for info in lints().values():
         kinds = processes_of(info)

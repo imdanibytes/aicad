@@ -39,6 +39,7 @@ The guide's pages in reading order: the first part, the two classes everything i
 
 ## Extending and contributing
 
+- [Kits, facets and cards](extending.md): how aicad's engineering knowledge is packaged, how analyses share values, and a standard of your own.
 - [Writing a kit](kits.md): a kit's `Kit(...)` declaration, its processes, settings, materials and checks, with a fired-clay kit worked through.
 - [Writing docs](writing-docs.md): the documentation standards for guide pages, docstrings, kit help, example headers and specs.
 - [This repository](repository.md): the source tree and running the tests.

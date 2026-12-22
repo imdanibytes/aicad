@@ -4,7 +4,7 @@ import dataclasses
 
 import pytest
 
-from aicad import M3, M4, M5, M6, N, g, m, mm
+from aicad import M3, M4, M5, M6, N, m, mm
 from aicad.kits.mech import Carriage, Rail
 from aicad.parts import PartError
 from aicad.kits.mech.catalogue import data

@@ -1,6 +1,6 @@
 # Modelling
 
-Sketches, operations, datums, patterns, catalog sizes, joints between parts, loads, measuring, a body from a STEP file, and a stepped Gridfinity foot as a ruled loft. [Back to the guide](README.md)
+Sketches, operations, datums, patterns, catalog sizes, joints between parts, loads, measuring, and a stepped Gridfinity foot as a ruled loft. [Back to the guide](README.md)
 
 A shape is a **sketch** placed on a face or a datum, then an operation on it:
 
@@ -64,29 +64,3 @@ __main_part__ = Foot
 ```
 
 For a bin of several cells, build the body that joins the feet first (a loft that touches nothing yet is refused, `invalid-solid`), then one loft per cell, its sections `.on(self.levels[i], offset=(x, y))`, each assigned to `self` in a loop (`setattr(self, f"foot_{k}", Loft(...))`); a `Loft` takes no `.at_each()`, though a part holding one does. `aicad measure parts/foot.py "foot.foot.start"` gives the bottom's area, 1266.81mm², a 35.6mm square with 0.8mm corners. [iso](../images/m2c/foot-iso.png) The `gridfinity` spec card has these sections with their sources (`gridfinity.bin(2, 1, 3).foot_profile()`, and `lip_profile()` and a baseplate's `socket_profile()`), and a bin that follows it has its outline, feet and height checked (`aicad card gridfinity`).
-
-## A body from a STEP file
-
-`StepFile("vendor/bracket.step")` is the solid in a STEP file, as a feature: a maker's model, or a part drawn in another CAD system. The path is from the project's root, and the part rebuilds when the file changes. Assign it first, then cut, drill, round and port it like any body:
-
-```python fragment
-from aicad import Chamfer, Holes, M4, Part, StepFile, hole, mm
-
-
-class Bracket(Part):
-    process = "cnc"
-    material = "aluminium_6061"
-
-    def build(self):
-        self.body = StepFile("vendor/bracket.step", faces={"pad": (0*mm, 0*mm, 12*mm)})
-        self.mounts = Holes(hole.clearance(M4), at=[(0*mm, 15*mm)]).through(self.body.faces["pad"])
-        self.edge = Chamfer(1*mm, edges_of=self.body.top)
-        self.port("seat", self.body.bottom)
-```
-
-- **Faces.** `top`, `bottom`, `front`, `back`, `left` and `right` are the flat faces at the body's outermost extent, in the part's own axes. Any other face is named by a point: run `aicad query parts/bracket.py "faces(bracket)"`, which prints every face with its centre, and give that centre in `faces=`.
-- **Axes and units.** Lengths are converted to mm from the file's unit. The body keeps the file's axes; `.at(x, y, z, turn=, axis=)` or `.on(ref)` moves it.
-- **Several solids.** A part is one solid, so a file holding more is refused with a list of them. Take one with `solid=0`, join touching ones with `solid=[0, 1]` (a motor's case and its shaft), or write one part for each: they share the file's axes, so they line up unplaced.
-- **A bought part.** Give the class `process = "none"` and its given mass, `weighs = 340*g`; a thing the design is only built around also takes `reference = True`.
-
-A STEP file holds shape only. Checks that measure the body (walls, overhangs, pockets, overlaps, mass) read it as any other. Checks that read features see only what the part adds: an imported hole has no depth or thread to `screw_fits` and the hole lints, the fab pack lists it in `GAPS.md` as in no `Holes` feature, and an imported edge has no dimension on the drawing. The info `step-file` says this on each build.

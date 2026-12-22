@@ -14,7 +14,6 @@ from aicad import build
 from aicad.kernel import surfaces
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import faces_of, is_valid, volume
-from aicad.profile import Profile
 from tests.kernel.test_mould_lints import Leaning, plastic
 from tests.kernel.test_shell_smooth import Dome, _area, _on_floor
 from tests.kernel.test_surfaces import Rounded

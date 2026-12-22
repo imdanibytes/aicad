@@ -2,7 +2,6 @@
 
 Imports OCP and numpy, nothing of aicad's own beyond them."""
 import math
-from contextlib import contextmanager
 
 import numpy as np
 from OCP.Bnd import Bnd_Box
@@ -10,26 +9,10 @@ from OCP.BRep import BRep_Builder
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
-from OCP.Message import Message
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Dir, gp_Pnt
-
-@contextmanager
-def quiet():
-    """OCCT's default messenger prints transfer statistics and parse errors to stdout, where a `--json` reply goes:
-    take its printers off for the block. A failure is raised by the caller, from the status OCCT returns."""
-    messenger = Message.DefaultMessenger_s()
-    printers = list(messenger.Printers())
-    for p in printers:
-        messenger.RemovePrinter(p)
-    try:
-        yield
-    finally:
-        for p in printers:
-            messenger.AddPrinter(p)
-
 
 def bnd_box(shape) -> Bnd_Box:
     """The shape's bounding box, loose (OCCT's own, triangulation not used)."""

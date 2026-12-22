@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aicad.core.directions import DIRECTIONS, direction, direction_name
+from aicad.core.freeform import Skin
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.units import QUANTITY_PARAMS, Quantity, value_text
 
@@ -390,10 +391,11 @@ def _is_kit_joint(value: object) -> bool:
     return getattr(type(value), "_aicad_kit_joint", False) is True
 
 
-def makes_body(node: object) -> bool:
-    """Whether `node` is a feature that makes or changes a body (spec §3.1), which an `Assembly` refuses: every
-    feature, a kit's too, but the ones an assembly records itself (a datum, a cut between children, a meeting)."""
-    from aicad.core.boolean import Cut, Meeting  # both import this module
-    from aicad.core.datums import Datum
-
-    return isinstance(node, Feature) and not isinstance(node, (Datum, Cut, Meeting))
+def _body_features() -> tuple[type, ...]:
+    """The feature types that make or change a body (spec §3.1): an
+    `Assembly` records none of them. M2b adds `Revolve`, `Loft`, `Split`
+    and `Draft`; G2a `HelicalSweep`; path sweeps `Sweep`; organic shapes `Skin`."""
+    from aicad.core.features import (  # features imports this module
+        Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep,
+    )
+    return (Extrude, Revolve, Loft, HelicalSweep, Sweep, Skin, Holes, Fillet, Chamfer, Shell, Split, Draft)  # Box and Cylinder are Extrudes

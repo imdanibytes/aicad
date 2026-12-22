@@ -10,7 +10,7 @@ from aicad.kits.cnc import chain_data
 from aicad import A, Assembly, Box, Datum, Length, Part, build, mm
 from aicad.kits import mech
 from aicad.parts import FERRULE_05, JST_PH, JST_VH, JST_XH, Cable, cables_ok
-from aicad.kits.cnc import DragChain, chain_data
+from aicad.kits.cnc import DragChain
 from aicad.kits.mech import Nema
 
 SPEC = chain_data.drag_chain("IGUS_08_30_R48")

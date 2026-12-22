@@ -14,6 +14,7 @@ from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Shell, Sketc
 from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.fingerprint import describe
+from tests.kernel.grid_steps import assert_grid_steps
 
 CORNERS = [(-20 * mm, -12 * mm), (20 * mm, -12 * mm), (20 * mm, 12 * mm), (-20 * mm, 12 * mm)]
 
@@ -248,28 +249,25 @@ def test_a_pattern_on_nominal_frames_is_batched(monkeypatch):
     assert batches == ["extrude_cut", "fuse"]
 
 
-def _grid_part(cut: bool):
+def _grid_part(cut: bool, n: int = 10):
+    at = grid(n, n, 8 * mm, 8 * mm)
+
     class G(Part):
         def build(self):
             self.base = Box(100 * mm, 100 * mm, 5 * mm)
             if cut:
-                self.f = Extrude(Sketch.circle(1 * mm).on(self.base.top).at_each(grid(10, 10, 8 * mm, 8 * mm)),
-                                 2 * mm, cut=True)
+                self.f = Extrude(Sketch.circle(1 * mm).on(self.base.top).at_each(at), 2 * mm, cut=True)
             else:
-                self.f = Cylinder(1 * mm, 3 * mm).on(self.base.top).at_each(grid(10, 10, 8 * mm, 8 * mm))
+                self.f = Cylinder(1 * mm, 3 * mm).on(self.base.top).at_each(at)
 
     return G()
 
 
 @pytest.mark.parametrize("cut", [False, True], ids=["add", "cut"])
-def test_a_10_by_10_grid_is_fast(cut):
-    p = _grid_part(cut)
-    start = time.process_time()
-    built = evaluate(p)
-    elapsed = time.process_time() - start
+def test_a_10_by_10_grid_costs_the_booleans_of_one_a_quarter_its_size(cut, monkeypatch):
+    p, built = assert_grid_steps(monkeypatch, lambda n: _grid_part(cut, n))
     assert p.f.count == 100
     assert all(len(built.faces(p.f[i].side)) == 1 for i in range(100))
-    assert elapsed < 2.0, f"{elapsed:.2f}s"
 
 
 def test_shapes_of_reads_an_occt_list_without_the_slow_python_iterator():

@@ -16,6 +16,10 @@ Daniel's pick.
 import ast
 import importlib
 import json
+import re
+import sys
+import tomllib
+from importlib.metadata import packages_distributions
 from pathlib import Path
 
 import pytest
@@ -35,6 +39,24 @@ RED = {
 def _fail(what: str, items) -> None:
     items = sorted(items)
     assert not items, f"{what} ({len(items)}):\n  " + "\n  ".join(map(str, items[:40]))
+
+
+def test_every_package_the_source_imports_is_declared():
+    """A package another dependency happens to bring in goes when that one drops it (#150): what `src/aicad` imports is
+    in `pyproject.toml`, the MCP server's in its extra."""
+    project = tomllib.loads((s.SRC.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+    def plain(name: str) -> str:
+        return re.match(r"[\w.-]+", name)[0].lower().replace("-", "_")
+
+    asked = {plain(d) for d in (*project["dependencies"], *project["optional-dependencies"]["mcp"])}
+    known = {top for top, dists in packages_distributions().items() if asked & set(map(plain, dists))}
+    known |= {*sys.stdlib_module_names, "aicad", ""}
+    known |= {"annotationlib",  # the standard library's from Python 3.14, imported only there
+              "imageio_ffmpeg"}  # tried where the machine has no ffmpeg: its absence is said, with what to install
+    loose = {f"{top} (imported by {m.name})" for m in s.modules().values()
+             for top in {name.partition(".")[0] for name in m.top | m.lazy} - known}
+    _fail("packages imported and not declared in pyproject.toml", loose)
 
 
 # --- ceilings ---------------------------------------------------------------------------------------------------

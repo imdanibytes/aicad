@@ -2,7 +2,7 @@
 feet, boards, NEMA 17 torque; every value sourced or labelled; unknown sizes are bad-part naming what exists."""
 import pytest
 
-from aicad import N, deg, g, kg, m, mm, rpm, s
+from aicad import N, deg, g, m, mm, rpm
 from aicad.cards import Sourced
 from aicad.kits.mech.catalogue import data
 from aicad.kits.mech import drive_data as dd

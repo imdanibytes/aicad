@@ -3,7 +3,6 @@ its path, or whose members share no joint it can read, fails naming why and the 
 frame whose members touch and one whose members are apart. a: `holds_ok(x.bed, loads=Load(cutter.tip, 30N))` passed
 "no load reaches the path: nothing to hold"; b and c: an extrusion frame passed "4 parts, 0 joints" while a's like
 frame was refused "the path is not connected"."""
-import pytest
 
 from aicad import M3, M5, Assembly, Box, Datum, Holes, N, Part, build, deg, hole, joint, mm, xyz
 from aicad.kits.cnc import Extrusion, TNut

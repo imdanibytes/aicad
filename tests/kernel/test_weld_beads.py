@@ -233,7 +233,6 @@ def test_the_welds_pack_lists_each_beads_metal_and_each_bends_springback(tmp_pat
 def test_a_bead_is_its_branchs_material_and_weighed_by_the_projects_density(tmp_path):
     """Review: a bead took the assembly's material, and the welds pack weighed it by the built-in table only (a
     project's [materials] entry gave no grams). A titanium branch's bead is titanium, weighed at its density."""
-    from aicad.core.units import Quantity
     from aicad.kernel.fab_bom import bom_build
     from aicad.kits.weld.kernel.fab_welds import write_welds
 

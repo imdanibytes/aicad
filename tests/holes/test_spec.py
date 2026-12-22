@@ -3,8 +3,8 @@ segments, their resolution for FDM and for any other process, the checks they ca
 at the caller's line. Pure: no geometry here (tests/holes/test_kernel.py builds them)."""
 import pytest
 
-from aicad import (BEARING_608, D_SHAFT_6, M3, M3_FLAT, M3_HEATSET, M4_FLAT, M4_HEATSET, PANEL_M8, PANEL_M12,
-                   SHAFT_1_4, UNC1_4_20, UNC6_32, Bolt, Insert, deg, hole, inch, mm)
+from aicad import (BEARING_608, D_SHAFT_6, M3, M3_FLAT, M3_HEATSET, M4_FLAT, PANEL_M8, PANEL_M12,
+                   SHAFT_1_4, UNC1_4_20, UNC6_32, Bolt, Insert, hole, inch, mm)
 from aicad.catalog import CatalogError
 from aicad.hole import CheckSpec, HoleError, HoleSpec
 from aicad.process import process_kinds

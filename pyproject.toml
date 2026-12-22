@@ -28,7 +28,9 @@ dependencies = [
     "cadquery-ocp-novtk>=8.0,<8.1",
     "numpy>=2",
     "pillow>=13.0",
+    "scipy>=1.15",
     "sectionproperties>=3.10",
+    "shapely>=2.1",
     "threadpoolctl>=3.7.0",
 ]
 
@@ -43,7 +45,9 @@ aicad = "aicad.cli:main"
 
 [project.optional-dependencies]
 mcp = [
+    "anyio>=4",
     "mcp>=2.2.0",
+    "pydantic>=2",
 ]
 
 [dependency-groups]
@@ -98,7 +102,7 @@ markers = ["crash: runs an input that crashes OpenCascade in a worker subprocess
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-extend-exclude = ["docs"]
+extend-exclude = ["docs", "tests/fixtures"]  # the fixtures are inputs, built as they stand (goldens name their lines)
 
 [tool.ruff.lint]
 select = ["E9", "F"]

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import Box, BuildResult, CheckResult, Diagnostic, Part, build, check, format_result, mm
+from aicad import BuildResult, CheckResult, Diagnostic, format_result, mm
 from aicad.cli import main
 from aicad.replies import build_status, test_text
 

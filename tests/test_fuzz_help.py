@@ -10,7 +10,7 @@ from aicad import N, deg, mm
 from aicad.core.graph import ModelError
 from aicad.core.units import UnitError
 from aicad.errors import AicadError
-from aicad.kits import cnc, mech
+from aicad.kits import cnc
 from aicad.kits.cnc import Bracket
 from aicad.kits.mech import Carriage
 

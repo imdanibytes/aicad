@@ -159,7 +159,7 @@ def test_retries_stop_at_a_time_budget_too(monkeypatch):
 
 
 def test_an_invalid_result_keeps_its_reason(monkeypatch):
-    from aicad.kernel import blend_ops, op_guards, ops
+    from aicad.kernel import blend_ops, op_guards
     from aicad.kernel.tagged import KernelOpError
 
     plate, edges = plate_top()
@@ -173,7 +173,7 @@ def test_an_invalid_result_keeps_its_reason(monkeypatch):
 
 
 def test_a_failure_after_the_build_does_not_blame_the_edges(monkeypatch):
-    from aicad.kernel import blend_ops, ops
+    from aicad.kernel import blend_ops
     from aicad.kernel.tagged import KernelOpError
 
     def broken(*args):

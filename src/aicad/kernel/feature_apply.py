@@ -39,9 +39,7 @@ from aicad.thread.feature import Thread
 from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
 from aicad.core.grow import Grow
-from aicad.step_file import StepFile
 from aicad.kernel.grow.apply import grown_solid, recording
-from aicad.kernel.step_import import step_solid
 from aicad.core.wording import and_list as _listed
 
 
@@ -82,9 +80,6 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
         if isinstance(feature, Split) and ref.source is not None:
             return (f"never produced ({feature} splits {_listed(str(r) for r in feature.faces)}; {ref.source} is not "
                     "among them)")
-        if isinstance(feature, StepFile):
-            return (f"never produced ({feature.file} has no flat face at its {ref.role}; name the face you mean, "
-                    'faces={"pad": (x, y, z)})')
         return f"never produced ({feature} made no {ref.role} face)"
     cause = faces.cause
     if (cause is feature and isinstance(feature, Revolve) and role == "side" and ref.key is not None
@@ -136,12 +131,7 @@ def _concrete(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict)
 
 
 def _face(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict):
-    ref = _concrete(body, ref, feature, roles)
-    try:
-        return resolve(body.table, ref.tag)
-    except UnknownReferenceError as err:
-        why = _why_no_face(lambda r: resolve(body.table, r.tag), ref).removeprefix("never produced ")
-        raise UnknownReferenceError(err.ref, why) from None
+    return resolve(body.table, _concrete(body, ref, feature, roles).tag)
 
 
 def _flat_frame_on(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict) -> Frame:
@@ -1075,15 +1065,6 @@ def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
     return new if body is None else fuse(body, new, feature)
 
 
-def _apply_step_file(feature: StepFile, body: TaggedShape | None, datums: dict, roles: dict,
-                     notes: list | None) -> TaggedShape:
-    """A `StepFile` (`aicad.step_file`): its solid read, placed (`step_import.step_solid`) and fused to the body."""
-    new = step_solid(feature, placement_frame(body, datums, feature.placement, feature, roles), notes)
-    _note_tool(feature, None, new.shape, curved=True)
-    record_roles(roles, new, feature)
-    return new if body is None else fuse(body, new, feature)
-
-
 def _apply_grow(feature: Grow, body: TaggedShape | None, datums: dict, roles: dict,
                 drilled: dict | None) -> TaggedShape:
     """A `Grow` (`aicad.core.grow`): its brief laid out and drawn in its plane, swept into a solid
@@ -1371,8 +1352,6 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_sweep(feature, body, datums, roles)
     if isinstance(feature, Skin):
         return _apply_skin(feature, body)
-    if isinstance(feature, StepFile):
-        return _apply_step_file(feature, body, datums, roles, notes)
     if isinstance(feature, Grow):
         return _apply_grow(feature, body, datums, roles, drilled)
     if isinstance(feature, Thread):

@@ -9,15 +9,15 @@ import math
 
 import pytest
 
-from aicad import A, Assembly, Box, Datum, Length, Part, build, deg, evaluate, mm, reach
+from aicad import A, Assembly, Box, Datum, Length, Part, build, deg, evaluate, mm
 from aicad.checks import combine
 from aicad.core.part import port_origin
-from aicad.cables.kernel.solve import solve_cable, stop_way
+from aicad.cables.kernel.solve import solve_cable
 from aicad.kernel.measure import _step_moves
 from aicad.kernel.units import rel
 from aicad.kits import mech
 from aicad.kits.mech.checks import _grid_step
-from aicad.parts import Cable, CableError
+from aicad.parts import Cable
 from aicad.kits.cnc import DragChain
 from tests.helpers import swept_in_full
 

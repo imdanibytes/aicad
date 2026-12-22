@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import A, Assembly, Box, Datum, Part, Power, V, W, build, mm, s
+from aicad import A, Assembly, Box, Part, Power, V, W, build, mm, s
 from aicad.cli import main
 from aicad.errors import AicadError
 from tests.code_blocks import code_blocks
@@ -23,7 +23,7 @@ from aicad.electrics import elec_help as eh
 from aicad.electrics.circuits import circuits
 from aicad.kits.devices.device_catalogue import SWITCHES
 from aicad.parts.help import cables_text
-from tests.w3_fixtures import FIXTURE, Junction, Load, Src
+from tests.w3_fixtures import Junction, Load, Src
 from tests.w3_trips_bed import bed
 
 REPO = Path(__file__).parent.parent

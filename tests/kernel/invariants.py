@@ -658,7 +658,7 @@ def assert_tight(before, after, what: str):
     than anything in `before`) by its tolerance flag, and none that really
     stands further off its vertices or faces (measured, `tighten.edge_gap`,
     so a flag too small is caught too)."""
-    from aicad.kernel import ops, tighten
+    from aicad.kernel import tighten
     from aicad.kernel import blend_ops
     from aicad.kernel.faces import edges_of
 

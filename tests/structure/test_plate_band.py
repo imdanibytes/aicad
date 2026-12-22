@@ -158,8 +158,8 @@ def test_a_wrong_offset_loop_is_refused_and_the_core_read_loop_by_loop():
 
 
 
-@pytest.mark.parametrize("t, occt", [(2.6, 376.3), (3.0, 282.9)])
-def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt):
+@pytest.mark.parametrize("t, occt, under", [(2.6, 376.3, 0.17), (3.0, 282.9, 0.27)])
+def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt, under):
     """R2 fix C, T5 I1: a disc r20 with an r10 hole 5mm off centre, past its pinch (t over 2.5): OCCT's one loop
     (376.3, 282.9mm² net) was accepted under the old 0.2·t·P + 8t² band, 17% and 27% under the true crescent. The
     band on a holed face is now the face less t·P plus its corners' exact t² term, within 0.03·t·P + t²: refused,
@@ -170,6 +170,7 @@ def test_occt_053s_second_case_is_refused_past_the_pinch(t, occt):
     made.Add(_disc(10, 5, 0, hole=True))
     face = made.Face()
     truth = sum(s * a for a, _, _, s in _loops_core(face, t))
+    assert 1 - occt / truth == pytest.approx(under, abs=0.005)
     expected, band = np.pi * (400 - 100) - t * 2 * np.pi * 30, 0.03 * t * 2 * np.pi * 30 + t * t
     assert abs(occt - expected) > band  # OCCT's loop is outside it
     assert _offset_area(face, t) == pytest.approx(np.pi * (400 - 100) - t * 2 * np.pi * 30)  # the corner terms cancel

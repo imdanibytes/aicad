@@ -52,7 +52,7 @@ def test_the_shell_is_the_size_given_and_its_rim_sits_on_the_floor(result):
     shell = result.built.children["shell"]
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shell.local_body.shape, box, False, False)
-    x0, y0, z0 = box.CornerMin().X(), box.CornerMin().Y(), box.CornerMin().Z()
+    y0, z0 = box.CornerMin().Y(), box.CornerMin().Z()
     x1, y1, z1 = box.CornerMax().X(), box.CornerMax().Y(), box.CornerMax().Z()
     assert z0 == pytest.approx(0.0, abs=1e-3)  # the smooth offset's rim cut to the floor's plane
     assert x1 == pytest.approx(118.0, abs=0.5)  # the tail's foot (the nose's foot is cut away under the buttons)

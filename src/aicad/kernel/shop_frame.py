@@ -129,7 +129,7 @@ def file_label(short: str) -> str:
 def write_parts(root, ids, out: Path, profile) -> list:
     """Each part whose pack file is a STEP (`process.part_file_of`: a machined part, or a sheet part, its formed
     shape; its flat is the pack's `sheet/`): its local body turned by its frame to `<id>-<short path>.step` (`_step`
-    under `quiet` and `_step_settings`, named `<id> <designation>`), or, for a process with no shop frame
+    under `_quiet` and `_step_settings`, named `<id> <designation>`), or, for a process with no shop frame
     (`Process.own_axes`: a moulded part), in its own axes; each printed part's (an `"stl"` file: fdm, sls) `.stl` and
     `.3mf` (`_stl`, `_3mf`, print pose as `--each`). The short path is the path below the root
     (`y.bed`). Tree order."""

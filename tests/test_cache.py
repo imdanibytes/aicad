@@ -3,7 +3,6 @@ transitive project imports, params, profile, versions and child keys; each
 part's local body cached as JSON plus BRep, in memory and on disk; and
 `build()` recording into a fresh copy of the tree when the profile changes."""
 import json
-import os
 import shutil
 import subprocess
 import sys

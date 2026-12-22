@@ -39,8 +39,6 @@ class Stage(Assembly):
 
 [examples/stage/](../../examples/stage/) is a whole focus stage: a NEMA 17 on a plate made to the `nema_motor` card, a helical coupler, a Tr8x2 screw, its T8 nut under a carriage on two rods and four LM8UU, the frame screwed down to a base plate's nut traps, its 70mm stroke and the reach of every screw driven in place proved.
 
-A part no kit sells, but whose maker gives a STEP model, is a part whose body is that file: [a body from a STEP file](modelling.md#a-body-from-a-step-file).
-
 ## Pivot hardware and the grip
 
 The catalogue holds ISO hardware from M3 to M10, each with its source:

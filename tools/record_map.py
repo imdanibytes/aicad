@@ -27,14 +27,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.affected_tests import test_files  # noqa: E402
-from tools.testing.plugin import BLAS_THREADS, MAP, load_map, save_map  # noqa: E402
-
-NO_TESTS = 5  # pytest's exit code when it collected nothing (a -m that deselects a whole file)
-
+from tools.testing.plugin import BLAS_THREADS, MAP, exit_code, load_map, save_map  # noqa: E402
 
 def record(files: list[str], extra: list[str], jobs: int, path: Path = MAP) -> int:
     """Run each test file in its own `pytest --record-deps` process, `jobs` at a time, and lay the entries they
-    recorded over the map at `path`; pytest's worst exit code (0 when every file passed or had nothing to run)."""
+    recorded over the map at `path` (not a killed process's: it is cut short); the worst exit code (`exit_code`: 0
+    when every file passed or had nothing to run)."""
     with tempfile.TemporaryDirectory(prefix="aicad-record-") as directory:
         def one(i_file):
             i, file = i_file
@@ -47,10 +45,13 @@ def record(files: list[str], extra: list[str], jobs: int, path: Path = MAP) -> i
         failed = 0
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             for file, run in pool.map(one, enumerate(files)):
-                if run.returncode in (0, NO_TESTS):
+                code = exit_code(run.returncode)
+                if code == 0:
                     print(f"{file}: {_last(run.stdout)}", flush=True)
                     continue
-                failed = max(failed, run.returncode)
+                failed = max(failed, code)
+                if run.returncode < 0:
+                    Path(directory, f"{files.index(file)}.jsonl").unlink(missing_ok=True)
                 print(f"{file}: FAILED (exit {run.returncode})\n{_tail(run.stdout + run.stderr)}", flush=True)
         tests = load_map(path)
         for name in sorted(os.listdir(directory)):

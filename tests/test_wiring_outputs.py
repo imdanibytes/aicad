@@ -218,7 +218,6 @@ def test_fluidnc_text_writes_the_stepping_block_and_the_readme_its_bonding_and_m
 def recorded_router():
     """The router recorded from its source (no OCCT build)."""
     import importlib.util
-    import sys
 
     from tests.helpers import example_lib
 

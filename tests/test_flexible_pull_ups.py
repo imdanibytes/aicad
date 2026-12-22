@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad import A, Assembly, Datum, Part, Power, mm
+from aicad import Assembly, Datum, Part, Power, mm
 
 
 class _Input(Part):

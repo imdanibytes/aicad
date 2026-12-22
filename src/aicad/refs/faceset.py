@@ -27,10 +27,9 @@ class ReferenceDiagnostic(AicadError):
 class UnknownReferenceError(ReferenceDiagnostic):
     code = "unknown-reference"
 
-    def __init__(self, ref: Tag, why: str = ""):
-        """`why`: a bracketed reason its feature made no such face (`feature_apply._why_no_face`), when known."""
+    def __init__(self, ref: Tag):
         self.ref = ref
-        super().__init__(f"{ref}: no feature ever produced this reference{why and ' ' + why}")
+        super().__init__(f"{ref}: no feature ever produced this reference")
 
 
 class ReferenceCardinalityError(ReferenceDiagnostic):

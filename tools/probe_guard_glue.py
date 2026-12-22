@@ -41,10 +41,8 @@ import time
 from collections import defaultdict
 from contextlib import nullcontext
 
-from OCP.Bnd import Bnd_Box
 from OCP.BOPAlgo import BOPAlgo_GlueEnum
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
-from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
@@ -55,7 +53,6 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_IN
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from aicad.kernel import ops
 from aicad.kernel import op_guards
 
 V = op_guards._guard_volume

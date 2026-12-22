@@ -90,8 +90,9 @@ def _version(*files: Path) -> str:
 
 
 # the solver's own sources: every module that lays out and draws a grown body, and this folder's
-VERSION = _version(Path(grow_types.__file__), *sorted(Path(grow_form.__file__).parent.glob("*.py")),
-                   *sorted(Path(__file__).parent.glob("*.py")))
+_SOURCES = (Path(grow_types.__file__), *sorted(Path(grow_form.__file__).parent.glob("*.py")),
+            *sorted(Path(__file__).parent.glob("*.py")))
+VERSION = _version(*_SOURCES)
 _memo: dict = {}  # digest -> (Layout, Region): this process's solves
 
 
@@ -633,7 +634,8 @@ def _bored_on(feature: Grow, brief: Brief2D, region: Region, on: dict) -> dict:
 
 SOLID_KIND = "grown"  # the drawn solid's store kind: the solve store's own, under a key of its own (`solid_key`)
 # the kernel the solid is made by: whole, as `ops` alone draws on a dozen of its modules
-SOLID_VERSION = _version(*sorted(Path(ops_module.__file__).parent.glob("*.py")))
+_SOLID_SOURCES = tuple(sorted(Path(ops_module.__file__).parent.glob("*.py")))
+SOLID_VERSION = _version(*_SOLID_SOURCES)
 
 
 def solid_key(g: Grown, machined: set) -> str:

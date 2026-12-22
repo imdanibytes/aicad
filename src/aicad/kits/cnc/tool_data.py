@@ -477,6 +477,10 @@ class ToolSpec(_BoughtIn):
             raise PartError(f"ToolSpec {self.name}: volts is the winding's supply voltage, a positive voltage "
                             f"(volts=48*V), or None: not published; got {value_text(self.volts)}",
                             source=caller_source())
+        if not 0 <= self.rpm_min.value <= self.rpm_max.value or not 0 < self.rpm_max.value < math.inf:
+            raise PartError(f"ToolSpec {self.name}: it runs from rpm_min to rpm_max, a top speed over 0 at least the "
+                            f"lowest (rpm_min=3000*rpm, rpm_max=12000*rpm); got {self.rpm_min} to {self.rpm_max}",
+                            source=caller_source())
 
     @property
     def part(self) -> str:

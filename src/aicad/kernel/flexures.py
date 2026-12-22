@@ -188,16 +188,8 @@ def _where(at: float) -> str:
     return "at its root" if at in (0.0, 1.0) else f"{at:.0%} along it"
 
 
-def _no_data(run: _Run):
-    if run.data is None:
-        return run.result(FAIL, f"aicad has no stiffness or strength for {run.material!r}: give the part a printed "
-                                f"material it has (aicad help materials) to solve its leaves")
-    return None
-
 
 def _stress(run: _Run) -> CheckResult:
-    if (bad := _no_data(run)) is not None:
-        return bad
     lines, worst, problems, sharp = [], (0.0, None, ""), [], []
     for x in run.design.leaves:
         kt = x.kts()
@@ -241,8 +233,6 @@ def _stress(run: _Run) -> CheckResult:
 
 
 def _fatigue(run: _Run) -> CheckResult:
-    if (bad := _no_data(run)) is not None:
-        return bad
     found = rules.fatigue_strength(run.material, run.decl.cycles)
     d = run.design.drive
     pairs = []
@@ -260,7 +250,7 @@ def _fatigue(run: _Run) -> CheckResult:
     worst = (0.0, "", "")
     for x in run.design.leaves:
         kt = x.kts()
-        su = rules.FATIGUE[run.material][1] if run.material in rules.FATIGUE else run.data.s_xy.value
+        su = rules.FATIGUE[run.material][1] if run.material in rules.FATIGUE else run.data.tensile.value
         for label, s1, s2 in pairs:
             zero = [(0.0, 0.0)] * (fx.ELEMENTS + 1)
             f1 = zero if s1 is None else _fibres(s1.leaves[x.name], kt)
@@ -273,7 +263,7 @@ def _fatigue(run: _Run) -> CheckResult:
     shown = f"{worst[0]:.3g}MPa ({worst[1]}, {worst[2]})"
     if found is None:
         return run.result(PASS, f"its largest fully reversed amplitude is {shown}; aicad has no fatigue data for "
-                                f"printed {run.material} (only {', '.join(rules.FATIGUE)}): its life is not checked; "
+                                f"{run.material} (only {', '.join(rules.FATIGUE)}): its life is not checked; "
                                 f"test it, or allow('flex-fatigue', reason=...)", shown, None, warns="flex-fatigue")
     strength, extrapolated = found
     limit = strength / rules.FATIGUE_SAFETY
@@ -292,8 +282,6 @@ def _fatigue(run: _Run) -> CheckResult:
 
 
 def _buckling(run: _Run) -> CheckResult:
-    if (bad := _no_data(run)) is not None:
-        return bad
     lines, problems, worst = [], [], (0.0, None)
     for x in run.design.leaves:
         leaf = run.model.leaves[[m.name for m in run.model.leaves].index(x.name)]
@@ -455,8 +443,6 @@ def _clearance(run: _Run) -> CheckResult:
 
 
 def _drive(run: _Run) -> CheckResult:
-    if (bad := _no_data(run)) is not None:
-        return bad
     d = run.design.drive
     word = {"travel": "the drive", "turn": "the crank", "load": "the load"}[d.kind]
     need, guides, stops = (0.0, ""), {}, {}
@@ -530,10 +516,14 @@ def _drive(run: _Run) -> CheckResult:
 
 RUNNERS = {"stress": _stress, "fatigue": _fatigue, "buckling": _buckling, "print": _print, "clearance": _clearance,
            "drive": _drive}
+AT_REST = ("print",)  # the checks that read the mechanism as drawn; every other solves it, so needs its material's data
 
 
 def run(node, decl, call) -> CheckResult:
     r = _Run(node, decl, call)
+    if r.data is None and decl.kind not in AT_REST:
+        return r.result(FAIL, f"aicad has no stiffness or strength for {r.material!r}: give the part a printed "
+                              f"material it has (aicad help materials) to solve its leaves")
     try:
         return RUNNERS[decl.kind](r)
     except fx.SolveError as err:

@@ -128,7 +128,7 @@ def test_sealed_and_vents_do_not_depend_on_the_openings_order(order, unfiltered)
 @given(st.lists(st.floats(min_value=0.5, max_value=12.0, allow_nan=False), min_size=1, max_size=8))
 def test_a_sleeved_gland_holds_a_bundle_exactly_when_sleeve_and_gland_both_do(ods):
     """A gland on a sleeved bundle (the enclosure review, 2026-11-16): it holds the bundle exactly when the bundle's
-    diameter is within its sleeve's top and the sleeve's outside (at least its relaxed diameter, plus its wall twice)
+    diameter is within its sleeve's range and the sleeve's outside (at least its relaxed diameter, plus its wall twice)
     within the gland's range; the sleeve's outside never under the bundle's."""
     g, sl = cabinet.GLAND_M16, cabinet.SLEEVE_PET_10
     d = bundle(ods)
@@ -136,4 +136,4 @@ def test_a_sleeved_gland_holds_a_bundle_exactly_when_sleeve_and_gland_both_do(od
     assert od >= d + 2 * sl.wall - 1e-9 and od >= sl.fits[0]
     ok, why = clamps(g, ods, sl)
     lo, hi = g.clamp
-    assert ok == (d <= sl.fits[1] + 1e-9 and lo - 1e-9 <= od <= hi + 1e-9), (ods, d, od, why)
+    assert ok == (sl.fits[0] - 1e-9 <= d <= sl.fits[1] + 1e-9 and lo - 1e-9 <= od <= hi + 1e-9), (ods, d, od, why)

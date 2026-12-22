@@ -6,9 +6,11 @@ subtree (`aicad.analysis.kernel.subtree.Subtree`), each a `KitView` of the kit, 
 - `cable_resistance`: each cable's `(Ω or None, how or why none)`: `cables.rules.loop_resistance` at 20°C over its
   length (the length it comes in, else its drawn length as built: its cut length, `cables_ok`'s, adds its slack and
   its ends).
-- `losses`: each part on a power circuit as a load, `((η, output W) or None, origin or why)`: a pass-through with
-  an efficiency (its `Power.into(efficiency=)`, or a supply's catalogue `efficiency`) by its feeds' draw; a load with
-  no loss figure None, its why naming the `thermal.source` line that states it.
+- `cable_carriers`: each cable's `(how many of its cores carry its current, which)`, from its cores' landing.
+- `losses`: `((η, output W) or None, origin or why)` for each part that passes power through at an efficiency (its
+  `Power.into(efficiency=)`, or a supply's catalogue `efficiency`), by its feeds' draw, whether a cable feeds it or
+  not (a supply's mains lead is often left out); and for each load on a power circuit with no loss figure, None, its
+  why naming the `thermal.source` line that states it.
 - `rule_losses` (heat round two): each part on a power circuit as a load with no efficiency that a loss rule of the
   kit covers (`aicad.kits.electrics_facets.loss_data`: a stepper's windings, a driver, a governor, a contactor, a
   spindle's body, a part with `heat_share`), `(W, how)` summed over its loads; such a part is in `losses` only where
@@ -29,9 +31,12 @@ from aicad.cables import rules as cr
 from aicad.cables.kernel.cable_lengths import cable_current, given_length
 from aicad.cables.kernel.solve import solve_cable
 from aicad.core.part import PartPattern, port_origin
+from aicad.core.pins import SIGNALS
 from aicad.kits.devices.devices import PowerSupply
 from aicad.errors import AicadError
+from aicad.electrics.landing import RAILS
 from aicad.kernel.measure import circuits_for, records_of
+from aicad.kernel.measure.base import landings_for
 from aicad.kits.electrics_facets.loss_data import rule_loss
 
 
@@ -109,6 +114,42 @@ def resistances(sub) -> tuple:
     return values, {}
 
 
+# The pins whose cores carry a power circuit's current: its poles, a winding's ends and a contact it is switched by.
+CARRY = ("+", "-", "L", "N", "coil", "com", "no", "nc")
+
+
+def carriers(sub) -> tuple:
+    """`cable_carriers`: each cable's `(n, which)`: its I²R is n times one core's at the cable's whole current. Each
+    pole or winding end its cores land on carries that current once (a pair 2, one pole's wire 1, a stepper's four
+    coil ends 4: both phases on, as `loss_data` takes its windings; a switch's common and its contact 2, in series); k
+    cores in parallel on one share it, 1/k of a core's loss. A return with no pole beside it brings back what the
+    cable's signals take out: they are its other pole. A cable with no core landed on such a pin: every core but its
+    earth, assumed."""
+    root = landings_for(sub.root_part)
+    values = {}
+    for c in sub.cables:
+        landing, poles, signals = root.of(c), {}, []
+        for core in () if landing is None else landing.cores:
+            pin = next((t.pin for t in (*core.a, *core.b) if t.pin.role in CARRY), None)
+            if pin is not None:
+                poles.setdefault(pin.role if pin.net is None or pin.role in RAILS else
+                                 pin.net if pin.role == "coil" else f"{pin.net} {pin.role}", []).append(core)
+            elif core.how == "unmodelled":  # a cord's blue: the line's current comes back in it
+                poles.setdefault("N", []).append(core)
+            elif any(t.pin.role in SIGNALS for t in (*core.a, *core.b)):
+                signals.append(core)
+        if signals and set(poles) == {"-"}:
+            poles["its signals"] = signals
+        if poles:
+            n, how = sum(1.0 / len(cores) for cores in poles.values()), f"cores carrying it, on {', '.join(poles)}"
+            if any(len(cores) > 1 for cores in poles.values()):
+                how += " (parallel cores share it)"
+        else:
+            n, how = float(c.spec.loaded_cores()), "cores carrying it: every core but an earth, assumed"
+        values[CableKey(c.path)] = (n, how)
+    return values, {}
+
+
 def _watts_out(walk, owner, feeds) -> tuple:
     """`(watts, None)`: what `owner`'s feed ports give (their circuits' draw, every load's), or `(None, why)` where
     any is not known: a feed with no draw or no volts, or a load on it with no figure (the draw counts only the loads
@@ -117,8 +158,10 @@ def _watts_out(walk, owner, feeds) -> tuple:
     for f in feeds:
         port = owner.ports.get(f)
         draw = None if port is None else walk.draw(port)
+        if draw is not None and not draw.loads:  # nothing on it
+            continue
         if draw is None or draw.watts is None:
-            return None, f"its {f} has no draw in watts (no circuit from it, or no volts)"
+            return None, f"its {f} has no draw in watts (its circuit is refused, or no volts)"
         unknown = [ld for ld in draw.loads if ld.amps is None]
         if unknown:
             ld = unknown[0]
@@ -130,7 +173,8 @@ def _watts_out(walk, owner, feeds) -> tuple:
 
 
 def losses(sub) -> tuple:
-    """`losses`: each part on a power circuit as a load, `((η, output W) or None, origin or why)`."""
+    """`losses`: each pass-through with an efficiency and each load on a power circuit with no loss figure, `((η,
+    output W) or None, origin or why)`."""
     return _losses(sub)[0]
 
 
@@ -145,12 +189,39 @@ def _losses(sub) -> tuple:
     return sub.kept["losses"]
 
 
+def _efficiency(owner, name: str, pw) -> tuple | None:
+    """`(η, its words)` of `owner`'s input `name` (its Power `pw`) that passes power on to its `feeds`; None: no such
+    input, or no efficiency known."""
+    if pw is None or not pw.feeds:
+        return None
+    if pw.efficiency is not None:
+        return float(pw.efficiency), f"its {name}'s efficiency={pw.efficiency:g}"
+    spec = owner.spec if isinstance(owner, PowerSupply) else None
+    if spec is not None and spec.efficiency is not None:
+        return float(spec.efficiency), f"{spec.name}'s efficiency {spec.efficiency:g} (its catalogue row)"
+    return None
+
+
 def _read_losses(sub) -> tuple:
     root_part, leaves = sub.root_part, sub.leaves
     walk = circuits_for(root_part)
     found: dict = {}  # key -> [(eta, out, origin)] or a why
     unknown: dict = {}
     ruled: dict = {}  # key -> [(W, how)]
+    # what a part passes on is lost by what is drawn from it, whether or not a cable brings its input
+    for key in sorted(leaves):
+        owner = sub.by_path[key.path].part
+        for name, port in owner.ports.items():
+            passed = _efficiency(owner, name, port.power)
+            if passed is None:
+                continue
+            out, why = _watts_out(walk, owner, port.power.feeds)
+            if out is None:
+                unknown[key] = (f"{_below_root(owner)}: its output's watts are not known ({why}), so its loss is not "
+                                f"either: give that load's draw, or state the loss in {type(root_part).__name__}"
+                                f".checks(): yield thermal.source(self.{_below_root(owner)}, <W>)")
+                continue
+            found.setdefault(key, []).append((passed[0], out, passed[1]))
     for circuit in walk:
         if circuit.kind != "power":
             continue
@@ -158,24 +229,7 @@ def _read_losses(sub) -> tuple:
             origin = port_origin(ld.port)
             owner = origin.owner
             key = PartKey(owner.path)
-            if key not in leaves:
-                continue
-            pw = ld.port.power if ld.port.power is not None else origin.power
-            spec = owner.spec if isinstance(owner, PowerSupply) else None
-            eta, said = None, ""
-            if pw is not None and pw.efficiency is not None and pw.feeds:
-                eta, said = float(pw.efficiency), f"its {origin.name}'s efficiency={pw.efficiency:g}"
-            elif spec is not None and spec.efficiency is not None and pw is not None and pw.feeds:
-                eta, said = float(spec.efficiency), f"{spec.name}'s efficiency {spec.efficiency:g} (its catalogue row)"
-            if eta is not None:
-                out, why = _watts_out(walk, owner, pw.feeds)
-                if out is None:
-                    unknown[key] = (f"{_below_root(owner)}: its output's watts are not known ({why}), so its loss is "
-                                    f"not either: give that load's draw, or state the loss in "
-                                    f"{type(root_part).__name__}.checks(): yield "
-                                    f"thermal.source(self.{_below_root(owner)}, <W>)")
-                    continue
-                found.setdefault(key, []).append((eta, out, said))
+            if key not in leaves or _efficiency(owner, origin.name, origin.power) is not None:
                 continue
             if ld.amps is not None and ld.amps.value == 0:
                 continue

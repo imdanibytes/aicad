@@ -226,6 +226,8 @@ def clamps(row, ods, sleeve=None) -> tuple[bool, str]:
         d = bundle(ods)
         lo, hi = row.clamp
         s0, s1 = sleeve.fits
+        if d < s0 - 1e-9:
+            return False, f"the bundle is Ø{d:.1f}mm, under its sleeve's {s0:g}mm: loose in it, so nothing holds it"
         if d > s1 + 1e-9:
             return False, f"the bundle is Ø{d:.1f}mm (at {FILL:.0%} fill), over its sleeve's {s1:g}mm"
         od = sleeve.over(d)

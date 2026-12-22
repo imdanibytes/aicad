@@ -1,44 +1,44 @@
 {
  "driver_bay": {
   "board": [
-   34.766,
+   34.773,
    32.827,
-   40.746
+   40.805
   ],
   "converter": [
-   38.64,
-   33.899,
-   48.365
+   38.681,
+   33.915,
+   48.475
   ],
   "drv_x": [
-   38.733,
-   33.903,
-   49.667
+   38.777,
+   33.918,
+   49.821
   ],
   "drv_y": [
-   38.733,
-   33.903,
-   49.663
+   38.777,
+   33.918,
+   49.835
   ],
   "drv_z": [
-   38.736,
-   33.903,
-   49.704
+   38.782,
+   33.919,
+   49.917
   ],
   "governor": [
-   50.615,
-   38.294,
-   78.521
+   50.654,
+   38.306,
+   78.642
   ],
   "psu": [
-   43.344,
-   36.209,
-   57.887
+   43.366,
+   36.215,
+   57.959
   ],
   "psu24": [
-   38.386,
-   34.167,
-   47.018
+   38.426,
+   34.178,
+   47.147
   ]
  },
  "router_heat": {
@@ -56,15 +56,15 @@
    "mains.k": 1.084548808,
    "mains.start": 5.7e-08,
    "mains.stop": 2.27e-07,
-   "mains.w_a2": 2.09e-07,
-   "mains.w_coil": 2.32e-07,
-   "mains.w_coil2": 1.23e-07,
-   "mains.w_hold": 5.5e-08,
-   "mains.w_in": 0.321512531,
-   "mains.w_l2": 0.051523791,
-   "mains.w_n": 0.074575602,
-   "mains.w_start": 7.7e-08,
-   "mains.w_stop": 0.048220255,
+   "mains.w_a2": 1.05e-07,
+   "mains.w_coil": 1.16e-07,
+   "mains.w_coil2": 6.2e-08,
+   "mains.w_hold": 2.7e-08,
+   "mains.w_in": 0.160756266,
+   "mains.w_l2": 0.025761896,
+   "mains.w_n": 0.037287801,
+   "mains.w_start": 3.8e-08,
+   "mains.w_stop": 0.024110128,
    "psu": 33.38858427,
    "pwm": 2.538e-06,
    "sp_cable": 0.941996814,
@@ -72,22 +72,22 @@
    "x.motor": 14.112,
    "x.z.motor": 14.112,
    "x.z.spindle": 16.35,
-   "x_cable": 0.091979462,
+   "x_cable": 0.183958924,
    "x_feed": 0.04883683,
-   "x_lead": 0.466738428,
+   "x_lead": 0.933476856,
    "x_limit": 2.639e-06,
-   "x_step": 5.781e-06,
+   "x_step": 4.336e-06,
    "y.motor": 14.112,
-   "y_cable": 0.318179186,
+   "y_cable": 0.636358372,
    "y_feed": 0.039459832,
-   "y_lead": 0.466738428,
+   "y_lead": 0.933476856,
    "y_limit": 2.616e-06,
-   "y_step": 4.083e-06,
-   "z_cable": 1.246878363,
+   "y_step": 3.062e-06,
+   "z_cable": 2.493756725,
    "z_feed": 0.023536028,
-   "z_lead": 0.466738428,
+   "z_lead": 0.933476856,
    "z_limit": 1.0553e-05,
-   "z_step": 5.112e-06
+   "z_step": 3.834e-06
   },
   "missing": {
    "board": "board draws no figure on dc_in and aicad has no loss figure for it (no efficiency= on its Power, none in its catalogue entry): state its heat in Router.checks(): yield thermal.source(self.board, <W>)",

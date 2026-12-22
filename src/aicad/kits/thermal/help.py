@@ -18,7 +18,7 @@ def thermal_text() -> str:
         "        yield thermal.network(ambient=30)                # the leaf parts as nodes in still room air",
         "        yield thermal.temps_ok(self.drv_x, below=70)     # °C over its band: pass / too-hot / warn",
         "",
-        "heat[part] (W) comes from the circuits (electrics.losses): each cable's I²R at 20°C (one loop, out and back,",
+        "heat[part] (W) comes from the circuits (electrics.losses): each cable's I²R at 20°C (over the cores that carry its current,",
         "IEC 60228 class 5 over its length: the length it comes in, else as drawn), each pass-through's (1 - η)/η x its",
         "output (a supply's catalogue efficiency, or Power.into(efficiency=)), plus thermal.source(part, W). A part that",
         "draws power with no loss figure (a motor, a driver set by share=) has none: missing-input names it and the",

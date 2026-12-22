@@ -78,7 +78,7 @@ def boxes(draw):
     for i in range(n):
         for j in range(i + 1, n):
             if draw(st.booleans()):
-                links[(keys[i], keys[j])] = ThermalLink(draw(st.floats(1e-5, 1e-2)), (2000.0, 1000.0, 5000.0))
+                links[(keys[i], keys[j], "metal")] = ThermalLink(draw(st.floats(1e-5, 1e-2)), (2000.0, 1000.0, 5000.0))
     heat = {k: draw(st.floats(0.0, 20.0)) for k in keys}
     h_in = draw(st.floats(2.0, 50.0))
     air = ThermalAir(EntityKey("air", "m#air0"), members, walls, flow, (h_in, h_in, h_in))
@@ -113,9 +113,9 @@ def _cable(n, hot_end_heat, own=0.5):
     nodes = {hot: _node(0.005), cold: _node(0.05)}
     nodes.update({s: _node(0.004 / n, cable=True, of=cable, share=1 / n) for s in segs})
     g = 385 * 2e-6 / (1.0 / n)
-    links = {(segs[i], segs[i + 1]): ThermalLink(g, WIRE, "conductor") for i in range(n - 1)}
-    links[(segs[0], hot)] = ThermalLink(2 * g, WIRE, "conductor")
-    links[(segs[-1], cold)] = ThermalLink(2 * g, WIRE, "conductor")
+    links = {(segs[i], segs[i + 1], "conductor"): ThermalLink(g, WIRE, "conductor") for i in range(n - 1)}
+    links[(segs[0], hot, "conductor")] = ThermalLink(2 * g, WIRE, "conductor")
+    links[(segs[-1], cold, "conductor")] = ThermalLink(2 * g, WIRE, "conductor")
     heat = {hot: hot_end_heat, **{s: own / n for s in segs}}
     return nodes, links, heat, segs, hot, cold
 
@@ -245,9 +245,102 @@ def test_cables_touching_or_landing_on_each_other_link_segment_to_segment():
     }
     raw = {n: (NS(part=NS(path=n)),) for n in ("m.a", "m.b", "m.c", "m.x")}
     unit_of = {n: n for n in raw}
-    links = {(a, b): (ThermalLink(6.0, WIRE), "contact"), (c, a): (ThermalLink(4.0, WIRE), "contact")}
+    links = {(a, b, "metal"): (ThermalLink(6.0, WIRE), "contact"), (c, a, "metal"): (ThermalLink(4.0, WIRE), "contact")}
     _relink(splits, links, raw, unit_of)
-    assert links[(seg[a][1], seg[b][0])][0].area == pytest.approx(6.0)  # the contact both sides placed
-    assert links[(c, seg[a][0])][0].area == pytest.approx(2.0) and links[(c, seg[a][1])][0].area == pytest.approx(2.0)
-    assert (seg[b][0], seg[a][1]) not in links  # b's end lands where it touches a: that contact stands for it
+    assert links[(seg[a][1], seg[b][0], "metal")][0].area == pytest.approx(6.0)  # the contact both sides placed
+    assert links[(c, seg[a][0], "metal")][0].area == pytest.approx(2.0) and links[(c, seg[a][1], "metal")][0].area == pytest.approx(2.0)
+    # b's end lands where its jacket touches a: its conductors carry heat into it beside that contact
+    assert links[(seg[b][0], seg[a][1], "conductor")][0].area == pytest.approx(1.0)
     assert not any(k in (a, b) for pair in links for k in pair)  # no link names a split cable's own key
+
+
+# ---- the 2026-12 review --------------------------------------------------------------------------------------------
+
+def _shared_wall(flow=1e-4):
+    """Two bays behind one bulkhead, 10W in the first: `(nodes, the airs)`."""
+    wall, one, two = PartKey("m.wall"), PartKey("m.one"), PartKey("m.two")
+    nodes = {wall: _node(2.0, e=1e-9), one: _node(0.1, e=1e-9), two: _node(0.1, e=1e-9)}
+    airs = tuple(ThermalAir(EntityKey("air", f"m#{k.path}"), (k,), (wall,), f, (10.0,) * 3)
+                 for k, f in ((one, flow), (two, flow / 2)))
+    return nodes, {wall: 0.0, one: 10.0, two: 0.0}, airs
+
+
+def test_a_wall_between_two_enclosures_sheds_half_to_each_in_either_order():
+    """#240: the second enclosure listed took the wall from the first (80°C apart by their order)."""
+    nodes, heat, airs = _shared_wall()
+    temps = solve_network(nodes, {}, heat, 20.0, 5.0, airs=airs)
+    assert temps == pytest.approx(solve_network(nodes, {}, heat, 20.0, 5.0, airs=airs[::-1]), rel=1e-12)
+    g = AIR_RHO_CP * 1e-4  # W/K: the first air's flow; the second's is half; the wall couples them at 5 W/K
+    a1, a2 = airs[0].key, airs[1].key
+    assert temps[PartKey("m.wall")] == pytest.approx((temps[a1] + temps[a2]) / 2)
+    assert g * (temps[a1] - 20) + g / 2 * (temps[a2] - 20) == pytest.approx(10.0)
+    assert flows(nodes, temps, 20.0, 5.0, airs=airs) == pytest.approx(10.0)
+
+
+def test_an_inner_boxs_wall_stands_in_the_outer_boxs_air():
+    wall = PartKey("m.wall")
+    nodes = {wall: _node(1.0)}
+    inner = ThermalAir(EntityKey("air", "m#in"), (), (wall,), 1e-3, (10.0,) * 3)
+    outer = ThermalAir(EntityKey("air", "m#out"), (wall,), (), 1e-3, (10.0,) * 3)
+    temps = solve_network(nodes, {}, {wall: 5.0}, 20.0, 5.0, airs=(inner, outer))
+    assert temps[inner.key] == pytest.approx(temps[outer.key]) and temps[inner.key] > 20
+
+
+@pytest.mark.parametrize("role, n", [("walls", 3), ("members", 2)])
+def test_a_part_in_more_enclosures_than_it_has_faces_is_refused(role, n):
+    part = PartKey("m.p")
+    held = {"walls": (), "members": (), role: (part,)}
+    airs = tuple(ThermalAir(EntityKey("air", f"m#{i}"), flow=1e-3, h=(5.0,) * 3, **held) for i in range(n))
+    with pytest.raises(AicadError, match="several enclosures") as err:
+        solve_network({part: _node(0.01)}, {}, {part: 1.0}, 20.0, 5.0, airs=airs)
+    assert err.value.code == "bad-check-args"
+
+
+@pytest.mark.parametrize("bad", [(math.inf,), (25.0, 10.0, math.inf), (math.nan,)])
+def test_a_convection_is_finite(bad):
+    with pytest.raises(AicadError, match="finite") as err:
+        thermal.convection(*bad)
+    assert err.value.code == "bad-check-args"
+
+
+def test_a_parts_biot_number_reads_the_air_it_sheds_to():
+    """#224: in a fan's draught (50 W/m²K) a 1 W/mK block is not isothermal; in the room's still air it is."""
+    from aicad.analysis.plugin import FacetValue as Value
+    from aicad.kits.thermal.thermal_network import Air
+
+    part = PartKey("m.block")
+    node = ThermalNode(0.01, 0.01, (0.05,) * 3, 1.0, 0.008)
+
+    class View:
+        def attribute(self, name):
+            return {part: (node, "")} if "nodes" in name else {}
+
+        def read(self, name):
+            return Value({part: 2.0}, "test")
+
+    fan = Air(("m.block",), (), 0.02, (50.0, 40.0, 60.0), "fan")
+    for airs, said in (((), []), ((fan,), ["block (Bi 0.4)"])):
+        temps = ThermalNetwork("m", 25.0, (5.0, 2.5, 10.0), airs=airs).solve(View())["temperature"]
+        assert [i.value for i in temps.assumed if i.name == "not isothermal"] == said
+
+
+def test_a_jacket_touching_the_part_its_cable_ends_in_only_adds_a_path():
+    """#223: a grazing contact (0.1mW/K) replaced the conductors' path (50mW/K); the two are in parallel, and a short
+    cable with both ends in one part has two conductor paths into it."""
+    from types import SimpleNamespace as NS
+
+    from aicad.kits.thermal.kernel.thermal_reader import _relink, _Split
+
+    cable, dev = PartKey("m.c"), PartKey("m.dev")
+    seg = EntityKey("segment", "m.c#0")
+    split = _Split(cable, (seg,), (0.0, 0, 0), (100.0, 0, 0), {dev: [(0, 1.0)]}, ((0, "m.dev"), (0, "m.dev")), 0.05, "c's")
+    raw = {n: (NS(part=NS(path=n)),) for n in ("m.c", "m.dev")}
+    links = {(cable, dev, "polymer"): (ThermalLink(1e-6, (100.0, 50.0, 200.0), "polymer"), "1mm²")}
+    _relink({cable: split}, links, raw, {n: n for n in raw})
+    assert {k: lk.area for k, (lk, _) in links.items()} == {
+        (seg, dev, "polymer"): 1e-6, (seg, dev, "conductor"): pytest.approx(0.1)}
+    nodes = {seg: _node(0.004), dev: _node(0.01)}
+    both = {k: lk for k, (lk, _) in links.items()}
+    wires = {k: lk for k, lk in both.items() if k[2] == "conductor"}
+    hot = [solve_network(nodes, x, {dev: 10.0}, 25.0, 5.0)[dev] for x in (both, wires)]
+    assert hot[0] <= hot[1]

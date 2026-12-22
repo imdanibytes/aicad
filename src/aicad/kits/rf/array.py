@@ -345,9 +345,18 @@ def beam(arr: Array, freq: float | None = None) -> BeamFigures:
     total = float(np.sum(pw * w))
     t0, p0 = (math.radians(x) for x in arr.steer)
     guess = direction(t0, p0)
-    near = d[int(np.argmax(pw))]
-    linear = arr.nx == 1 or arr.ny == 1
-    start = guess if linear or guess[2] > 0 and float(arr.power(freq, guess[None, :])[0]) >= float(pw.max()) * 0.5 else near
+    if (arr.nx == 1) != (arr.ny == 1):  # a linear array's beam is looked for along its line, in its steer's plane
+        axis = 0 if arr.ny == 1 else 1
+        uv = np.tile(guess[:2], (2 * math.ceil(1 / step) + 1, 1))
+        uv[:, axis] = np.linspace(-1.0, 1.0, len(uv))
+        seen = _at(uv[np.sum(uv * uv, axis=1) < 1.0])
+        found = arr.power(freq, seen)
+    else:
+        seen, found = d, pw
+    # where it is steered, unless squint or its elements' shifts took the main lobe away: a search from there would
+    # climb a sidelobe
+    steered = guess[2] > 0 and float(arr.power(freq, guess[None, :])[0]) >= float(found.max()) * 0.5
+    start = guess if steered else seen[int(np.argmax(found))]
     peak, top = _peak(arr, freq, start, step)
     widths, nulls, lobe = [], [], 0.0
     for axis in (0, 1):
@@ -378,7 +387,9 @@ def ruze(rms_mm: float, freq: float) -> float:
     return math.exp(-(2 * math.pi * rms_mm / wavelength(freq)) ** 2)
 
 
-def grating_free(spacing_mm: float, freq: float, scan_deg: float) -> bool:
-    """Whether a lattice at `spacing_mm` keeps every grating lobe out of visible space when scanned to `scan_deg`:
-    d/λ < 1/(1 + |sin θ₀|)."""
-    return spacing_mm / wavelength(freq) < 1 / (1 + abs(math.sin(math.radians(scan_deg))))
+def grating_limit(freq: float, along: float, across: float = 0.0) -> float:
+    """The spacing (mm) a rectangular lattice stays under along one axis to keep every grating lobe out of visible
+    space, its beam at direction cosines `along` that axis and `across` it: the nearest lobe, at |along| − λ/d, clears
+    the unit circle where it passes `across`, so d < λ/(√(1 − across²) + |along|) (λ/(1 + |sin θ₀|) in the axis's own
+    plane). Both axes under theirs, a lobe off both is out too: it lies further out than one of them."""
+    return wavelength(freq) / (math.sqrt(max(0.0, 1.0 - across * across)) + abs(along))

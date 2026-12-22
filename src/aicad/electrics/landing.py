@@ -108,6 +108,11 @@ class Core:
     def at(self, end: int) -> tuple:
         return self.a if end == 0 else self.b
 
+    def links(self, end: int) -> tuple:
+        """The link wires of its bridge at `end`, each `(LandedPin, LandedPin)`: a daisy chain from the pin the core
+        lands on, pin to pin, so no terminal holds more than two conductors for it (none where it lands on one)."""
+        return tuple(zip(self.at(end), self.at(end)[1:]))
+
     @property
     def name(self) -> str:
         return f"core {self.number}" + (f" {self.color}" if self.color else "")
@@ -837,6 +842,7 @@ class Landings:
     def __init__(self, root):
         from aicad.cables.cable import is_socket
 
+        self.root = root
         self.cables = cables_below(root)
         self._order = {id(c): n for n, c in enumerate(self.cables)}
         self._of: dict = {}

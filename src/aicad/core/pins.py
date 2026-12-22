@@ -549,6 +549,21 @@ def wired_pins(port) -> tuple:
     return tuple(p for p in pins_of(port) if needed(port, p))
 
 
+def takes(pin, volts: Quantity) -> bool:
+    """Whether a signal input `pin`'s published level takes `volts`: inside an `in`'s window, at most an `in+`'s rated
+    volts; False where it publishes none."""
+    if pin.level is None:
+        return False
+    low, high = pin.level if pin.role == "in" else (Quantity(0.0, "voltage"), pin.level[0])
+    return low.value - 1e-9 <= volts.value <= high.value + 1e-9
+
+
+def joins_common(port) -> bool:
+    """Whether `port`'s `-` pins are its part's common (its 0V): not an `isolated=True` port's, nor a `common=False`
+    one's (a low-side switched output)."""
+    return not getattr(port, "isolated", False) and getattr(port, "common", True) is not False
+
+
 def commons(part) -> tuple:
     """The nodes inside `part` (W5 spec §1, Internal commons): groups of `(port, pin)`, each of two or more, disjoint:
     its non-isolated ports' `-` pins; each `isolated=True` (or `common=False`: a low-side switched output) port's own
@@ -565,10 +580,10 @@ def commons(part) -> tuple:
     for port in ports:
         pins = pins_of(port)
         minus = [(port, p) for p in pins if p.role == "-"]
-        if getattr(port, "isolated", False) or getattr(port, "common", True) is False:
-            groups.append(minus)
-        else:
+        if joins_common(port):
             ground.extend(minus)
+        else:
+            groups.append(minus)
         earth.extend((port, p) for p in pins if p.role == "PE")
         for role in ("+", "L", "N"):
             groups.append([(port, p) for p in pins if p.role == role])

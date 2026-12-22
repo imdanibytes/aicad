@@ -13,6 +13,8 @@ the kit knows. Pure Python.
   how εr changes with strain. A strain's shift is banded from 0.73/0.92 of the prediction to all of it."""
 import math
 
+from aicad.core.graph import ModelError
+
 C_MM = 299_792_458_000.0  # mm/s
 
 MEASURED_RATIO = (0.73 / 0.92, 1.0)  # a strain's measured shift over the prediction, Yi 2011's least to the model's
@@ -30,9 +32,13 @@ def fringe(er: float, h: float, w: float) -> float:
 
 
 def design(freq: float, er: float, h: float) -> tuple:
-    """`(L, W)` in mm of a patch resonant at `freq` Hz on a substrate of εr `er`, `h` mm thick."""
+    """`(L, W)` in mm of a patch resonant at `freq` Hz on a substrate of εr `er`, `h` mm thick; refused where the
+    substrate is so thick that its fringes alone are half a wave."""
     w = C_MM / (2 * freq) * math.sqrt(2 / (er + 1))
     length = C_MM / (2 * freq * math.sqrt(effective(er, h, w))) - 2 * fringe(er, h, w)
+    if length <= 0:
+        raise ModelError(f"no patch resonates at {freq / 1e9:g} GHz on {h:g} mm of εr {er:g}: its fringing fields alone "
+                         f"are over half a wave long: a thinner substrate", code="bad-part")
     return length, w
 
 

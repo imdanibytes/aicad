@@ -269,8 +269,8 @@ def test_sleeved_clamping_reads_the_bundle_then_the_sleeve():
 
     ok, why = rows.clamps(cabinet.GLAND_M16, [2.9] * 4 + [3.9], cabinet.SLEEVE_PET_10)
     assert ok and "Ø8.4mm (at 70% fill)" in why and "Ø9.4mm sleeved, within 4 to 10mm" in why, why
-    ok, why = rows.clamps(cabinet.GLAND_M16, [2.9], cabinet.SLEEVE_PET_10)  # one core: the sleeve at its 6mm
-    assert ok and "Ø7.0mm sleeved" in why, why
+    ok, why = rows.clamps(cabinet.GLAND_M16, [2.9], cabinet.SLEEVE_PET_10)  # one core, loose in it (#139)
+    assert not ok and "under its sleeve's 6mm" in why, why
     ok, why = rows.clamps(cabinet.GLAND_M16, [2.9] * 4)  # unsleeved, the gland takes one cable
     assert not ok and "a gland clamps one cable, 4 pass it" in why
 
@@ -282,7 +282,9 @@ def test_sleeved_clamping_reads_the_bundle_then_the_sleeve():
                            plugged=True), "holds its bundle"),
     (lambda: cabinet.entry("back", (0 * mm, 0 * mm), cabinet.GLAND_M16, name="x", sleeve=cabinet.GLAND_M16),
      "catalogue row"),
-    (lambda: _spec(earth=(500 * mm, 0 * mm)), "earth stud .* off its flat field"),
+    (lambda: _spec(earth=(500 * mm, 0 * mm)), "earth stud .* runs off the panel's flat field"),
+    (lambda: _spec(earth=(0 * mm, 0 * mm), openings=[
+        cabinet.entry("bottom", (10 * mm, 0 * mm), cabinet.GLAND_M16, name="feed")]), "earth stud overlaps feed"),  # 75
 ])
 def test_sleeve_and_earth_specs_are_refused_at_the_line(call, words):
     with pytest.raises(cabinet.CabinetError, match=words) as err:

@@ -185,10 +185,7 @@ class WorkerClient:
             return None
         if not kill:
             _close(proc.stdin)
-            give_up = time.monotonic() + 10
-            while not _ended(proc) and time.monotonic() < give_up:
-                time.sleep(0.005)
-        kill_tree(proc)
+        kill_tree(proc, after=0 if kill else 10)
         return worker_returncode(proc.returncode)
 
     def close(self) -> None:
@@ -450,10 +447,13 @@ def _signal_tree(proc: subprocess.Popen) -> None:
         pass
 
 
-def kill_tree(proc: subprocess.Popen) -> None:
-    """Kill `proc` and every process it started (`_signal_tree`), then reap it and close its stdin. The group is
-    signalled **before** the reap: while `proc` is unreaped its pid cannot have been reused. The reap waits at most
+def kill_tree(proc: subprocess.Popen, after: float = 0) -> None:
+    """Kill `proc` and every process it started (`_signal_tree`), then reap it and close its stdin; `proc` first has
+    `after` seconds to end by itself, and keeps its own exit status if it does. The group is signalled **before** the reap: while `proc` is unreaped its pid cannot have been reused. The reap waits at most
     10s: a child stuck in uninterruptible sleep is left to the OS rather than hanging the caller."""
+    give_up = time.monotonic() + after
+    while time.monotonic() < give_up and not _ended(proc):
+        time.sleep(0.005)
     _signal_tree(proc)
     try:
         proc.wait(timeout=10)

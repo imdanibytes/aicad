@@ -1167,7 +1167,7 @@ ACTIONS: dict[str, ActionSpec] = {
         "print_pose": BOOL,
         "explode": Param(_optional(lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)),
                          "must be a number >= 0 (the factor) or null"),
-        "explode_depth": _whole(1),
+        "explode_depth": Param(_optional(_int), "must be a whole number >= 1 or null"),
         "steps": BOOL,
         "show_flexible": BOOL,
         "animate": Param(_optional(_string), "must be a motion port's path (fold, x.travel), several "

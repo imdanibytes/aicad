@@ -7,7 +7,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 ### Changed
 
 - `aicad sim` and `aicad analyse` run under the time limit their `--timeout` names (600s by default; a sweep has that long for each step). They took the option and ignored it (#110).
-- `render`'s `frames` is a whole number from 2 to 240 in the CLI, the worker and the MCP server alike, and its depths are whole numbers; a wrong one is refused before anything is built, where 0 meant the default (#111).
+- `render`'s `frames` is a whole number from 2 to 240 in the CLI, the worker and the MCP server alike; a wrong one is refused before anything is built, where 0 meant the default (#111).
 - An animation holds one frame's scene and picture at a time instead of every frame's, and a still camera draws each pose once: half the memory and about a quarter less time on the folding chair, the same bytes (#191).
 
 ### Fixed
@@ -20,6 +20,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - Releases published to one catalog folder at the same time are all in its index, whichever process publishes them (#132).
 - A sweep's chart leaves a gap where a reading is infinite or not a number, instead of failing (#210).
 - `--section yz=0` reads as `yz:0`; `--ghost` and `--highlight` take paths below `--part`'s part; `aicad build --part` says how to build one part (#267).
+- A grown body's drafted side meets the machined side it runs into at the same place on every machine, and never cuts into it. Their outlines cross twice, as far before the join as after, and rounding picked one: the test main cap came out at 33.6 or 34.2cm³ depending on the CPU.
+- `grown_ok` and `inspect` report a grown body's exact volume (`volume_props`) instead of OCCT's default-accuracy integral, which read several grams off and swung across machines on flanged B-spline pockets (OCCT-029).
 
 ## [0.1.1] - 2026-12-22
 

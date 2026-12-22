@@ -7,6 +7,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 ### Changed
 
 - A `Length` param is above 0, on every path a value takes (the constructor, an override, an assignment); a param that may be 0 or below (a position, an offset) is annotated `SignedLength`. A `Length` whose own default is 0 or below still takes any length.
+- The ports of `Pressurestat` and `PressureGauge` onto the boiler are named `inlet`, not `port`, which hid the part's own `port()` (#98).
 - `part.port(...)` is called in the part's own `build()` (or by the assembly whose `drill()` made the holes); on a finished part it is `frozen-part`.
 
 ### Removed

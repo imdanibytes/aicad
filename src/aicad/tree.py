@@ -19,6 +19,7 @@ from aicad.core.placement import Placement
 from aicad.errors import AicadError, _plain
 from aicad.process import material_of, process_of
 from aicad.profile import Profile
+from aicad.step_file import StepFile
 from aicad.thread.feature import Thread
 
 
@@ -160,6 +161,8 @@ def feature_args(feature: Feature) -> dict:
         return _with_kit(out, feature.sketch)
     if isinstance(feature, Loft):
         return {"sections": len(feature.sections), "ruled": feature.ruled or len(feature.sections) == 2}
+    if isinstance(feature, StepFile):
+        return {"file": feature.file, **({"solid": list(feature.solids)} if feature.solids else {})}
     if isinstance(feature, Skin):
         return {"rings": feature.how, **({"cut": True} if feature.cut else {})}
     if isinstance(feature, Sweep):

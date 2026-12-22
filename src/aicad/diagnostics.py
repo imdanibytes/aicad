@@ -207,6 +207,8 @@ STOPPING = frozenset({
     "grow-load-outside", "grow-support-outside",
     # a Wrap's sketch or anchor that runs off the face it is laid on (freeform round two, `kernel.wrap`)
     "off-face",
+    # a STEP file that gives a part no body (`aicad.kernel.step_import`): not STEP, no solid, several, a face not found
+    "bad-step-file",
     # a part's `colour` that is none of `aicad.colour`'s forms (the small gaps, 2026-10-27)
     "bad-colour",
     "user-code-error", "allow-needs-reason", "cannot-allow", "bad-arithmetic",
@@ -397,7 +399,8 @@ def stopping() -> frozenset:
 # developable, its lengths stretched away from the anchor by the amount it says.
 # Fillets that heal (2026-12-03, `kernel.fillet_heal`): `fillet-rolled`, the inside edges OCCT could not round that
 # aicad rolled the ball over (trimmed where the faces beside them end).
-INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
+# A STEP file's body (`kernel.step_import`): `step-file`, what it holds and which checks cannot read it.
+INFO_NOTES = frozenset({"step-file", "hole-stops-at-wall", "hole-through-everything", "hole-flat-turned", "shell-smooth-offset",
                         "batch-fallback", "cut-stops-at-wall", "wrap-stretch", "fillet-rolled"})
 # Matched holes (2026-10-29, `aicad._build`): the info `drilled-in-assembly`, a part an assembly of its file drills
 # (`drill()`), built without that assembly, so without those holes.

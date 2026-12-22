@@ -46,6 +46,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.fab.gaps import FabGap
+from aicad.kernel.common import quiet
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut, nd_fuse
 from aicad.core.graph import walk as _nodes
@@ -625,9 +626,9 @@ def surface_step(shape, name: str) -> bytes:
     from OCP.StepBasic import StepBasic_Product
     from OCP.TCollection import TCollection_HAsciiString
 
-    from aicad.kernel.export import STEP_TIME_STAMP, ExportFailed, _quiet, _scratch, _step_settings
+    from aicad.kernel.export import STEP_TIME_STAMP, ExportFailed, _scratch, _step_settings
 
-    with _quiet(), _step_settings():
+    with quiet(), _step_settings():
         writer = STEPControl_Writer()
         if writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone:
             raise ExportFailed(f"{name}: STEP transfer failed")

@@ -228,7 +228,7 @@ def test_step_reads_back_with_the_same_volume(rig, tmp_path):
 
 def test_step_export_restores_the_global_step_settings(rig, tmp_path):
     """`Interface_Static` is process-wide: a STEP export sets AP214 and mm
-    for itself and puts back what was there, as `_quiet` does for the
+    for itself and puts back what was there, as `quiet` does for the
     messenger."""
     from OCP.Interface import Interface_Static
     from OCP.STEPControl import STEPControl_Controller

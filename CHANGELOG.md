@@ -4,6 +4,10 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `StepFile("vendor/bracket.step")` uses a STEP file as a part's body: assign it in `build()`, then cut, drill, round and port it like any other. It converts the file's unit to mm, takes one solid of several or joins touching ones (`solid=`), gives the outermost flat faces a `Box`'s names (`top`, `front`, ...) and names any other face by a point (`faces={"pad": (x, y, z)}`). The part rebuilds when the file changes. An info, `step-file`, says which checks cannot read an imported shape; a file with no usable solid is `bad-step-file`.
+
 ### Fixed
 
 - A check whose boolean OpenCascade could not finish fails and says so. It read as "nothing in the way", so an oil hole, a trip pin, a wood joint or a cable clip could pass unchecked (#204, #130). A fluid opening set away from its part is closed off within the air the check reads (#117).
@@ -15,6 +19,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - A grown body whose outline has a crumb at a bore, or a spline on it, is drawn rightly. The crumb became a whole circle, or raised a `TypeError` (#159, #160). A flanged one's floor fillet that OpenCascade throws on is tried at the next radius, and a side beside a machined step keeps its own plane (#171). A change to any of the kernel's sources redraws a stored grown body (#170).
 - A cut or a check on a helical thread no longer misses material: OpenCascade's non-destructive mode, which the checks used, can (OCCT-900).
 - `Fillet` and `Chamfer` with `edges_between=` leave out the edges where the faces meet smoothly, as `edges_of=` does (#167). `rests()` takes a feature as a support (#174).
+- An `Assembly` that records any body feature is `assembly-feature`: a `Thread`, `Grow`, `Wrap`, `WrenchFlats` or a kit's feature used to be taken without a word and left out of the model.
+- OpenCascade's own messages no longer reach stdout while a STEP file is read or written, where they would break a `--json` reply.
 - A grown body's drafted side meets the machined side it runs into at the same place on every machine, and never cuts into it. Their outlines cross twice, as far before the join as after, and rounding picked one: the test main cap came out at 33.6 or 34.2cm³ depending on the CPU.
 - `grown_ok` and `inspect` report a grown body's exact volume (`volume_props`) instead of OCCT's default-accuracy integral, which read several grams off and swung across machines on flanged B-spline pockets (OCCT-029).
 

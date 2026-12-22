@@ -37,6 +37,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `Holes` reports each hole that cuts nothing, by its number and place, though the others cut (`no-effect`, #67). **A model with a hole off the part built before and is refused now.**
 - A `Sweep`'s `end` stands where the sweep ends, so what is placed on it does too. It had the start's frame (#154).
 - `drill()` drills the same wall wherever the assembly stands (#155).
+- A distance or a rest read from a part's triangles is the same wherever the part stands: each face is meshed where its shape was made, then placed (#163).
 - A shaft is not taken for half of a split bore, and a short face inside a bore doesn't end it (#164). Parts nested with `nest_gap = "0mm"` no longer lie over each other (#166). A tapered pipe thread sweeps as its cone, not a cylinder (#168). A healed fillet's cone stops at its apex (#165).
 - A feature that works on a body and comes before one is `needs-body`, for every such feature (#157). An exception of OpenCascade's own is the feature's `feature-failed`, at its line, not a crash (#161).
 - A grown body whose outline has a crumb at a bore, or a spline on it, is drawn rightly. The crumb became a whole circle, or raised a `TypeError` (#159, #160). A flanged one's floor fillet that OpenCascade throws on is tried at the next radius, and a side beside a machined step keeps its own plane (#171). A change to any of the kernel's sources redraws a stored grown body (#170).

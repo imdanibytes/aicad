@@ -19,7 +19,7 @@ import math
 from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError
-from aicad.core.units import Quantity, to_mm, value_text
+from aicad.core.units import Quantity, is_number, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import bad_feature_args as _args
 from aicad.core.vec import cross
@@ -84,8 +84,7 @@ def _point(p, what: str, source: str | None) -> Vec:
 def _direction(d, what: str, source: str | None) -> Vec | None:
     if d is None:
         return None
-    if not (isinstance(d, (tuple, list)) and len(d) == 3 and all(
-            isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in d)):
+    if not (isinstance(d, (tuple, list)) and len(d) == 3 and all(is_number(c) for c in d)):
         raise _args(f"{what} is a direction (x, y, z) of plain numbers, like (0, 0, 1), got {value_text(d)}", source)
     if norm(tuple(float(c) for c in d)) < 1e-12:
         raise _args(f"{what} {value_text(d)} has no direction: give x, y and z, not all zero", source)

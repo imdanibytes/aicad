@@ -22,6 +22,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.cards._core import Source
+from aicad.core.units import is_quantity
 from aicad.errors import AicadError
 from aicad.core.part_fields import optional
 from aicad.process import _declared
@@ -108,8 +109,7 @@ def hob_d_of(part) -> float | None:
     value, where = _declared(part, "hob_d")
     if where is None:
         return None
-    if not (isinstance(value, Quantity) and value.dim == "length" and math.isfinite(value.value)
-            and value.value > 0):
+    if not (is_quantity(value, "length") and value.value > 0):
         shown = str(value) if isinstance(value, Quantity) else f"(a {type(value).__name__})"
         raise _bad(where, "hob_d", f"hob_d is the hob's outside diameter, a length like 63*mm, got {shown}")
     return float(value.value)

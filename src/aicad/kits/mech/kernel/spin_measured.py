@@ -43,22 +43,21 @@ import numpy as np
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
-from OCP.TopAbs import TopAbs_IN, TopAbs_ON, TopAbs_REVERSED
+from OCP.TopAbs import TopAbs_IN, TopAbs_ON
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import FAIL, PASS
 from aicad.core.units import mm
 from aicad.kernel.evaluate import port_frame
-from aicad.kernel.faces import faces_of, solids_of, vertices_of, volume
+from aicad.kernel.faces import solids_of, vertices_of, volume
 from aicad.kernel.measure.base import _result, _unit_of, _units
 from aicad.kernel.measure.distance import _Unit, _midpoint, _unit
 from aicad.kernel.nondestructive import BooleanFailed, nd_cut
+from aicad.kernel.triangulate import body_mesh
 
 DEFLECTION = 0.01  # mm: the meshes' chord sag
 ANGULAR = 0.2  # rad
@@ -150,36 +149,9 @@ def _rectangle_gap(box, rectangle) -> np.ndarray:
     return np.hypot(np.maximum(0.0, np.maximum(rmin - r1, r0 - rmax)), np.maximum(0.0, np.maximum(lo - z1, z0 - hi)))
 
 
-def mesh(shape) -> tuple[np.ndarray, np.ndarray]:
-    """`(nodes (n, 3), triangles (m, 3))` of a copy of `shape` meshed to `DEFLECTION`, where it is placed."""
-    nodes, tris, _ = meshed(shape)
-    return nodes, tris
-
-
 def meshed(shape) -> tuple[np.ndarray, np.ndarray, bool]:
-    """`mesh`, and whether every face meshed (a face OCCT leaves without triangles is missing from it)."""
-    whole = True
-    copied = BRepBuilderAPI_Copy(shape, True, False).Shape()
-    BRepMesh_IncrementalMesh(copied, DEFLECTION, False, ANGULAR, False)
-    nodes, tris, n = [], [], 0
-    for face in faces_of(copied):
-        loc = TopLoc_Location()
-        tri = BRep_Tool.Triangulation_s(face, loc)
-        if tri is None or tri.NbTriangles() == 0:
-            whole = False
-            continue
-        t = loc.Transformation()
-        m = np.array([[t.Value(i, j) for j in range(1, 5)] for i in range(1, 4)])
-        pts = np.array([(p.X(), p.Y(), p.Z()) for p in (tri.Node(i) for i in range(1, tri.NbNodes() + 1))])
-        idx = np.array([tri.Triangle(i).Get() for i in range(1, tri.NbTriangles() + 1)], dtype=np.int64) - 1
-        if face.Orientation() == TopAbs_REVERSED:
-            idx = idx[:, [0, 2, 1]]
-        nodes.append(pts @ m[:, :3].T + m[:, 3])
-        tris.append(idx + n)
-        n += len(pts)
-    if not nodes:
-        return np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), False
-    return np.concatenate(nodes), np.concatenate(tris), whole
+    """`shape`'s nodes, triangles and whether every face meshed (`body_mesh`), to `DEFLECTION`."""
+    return body_mesh(shape, DEFLECTION, ANGULAR)
 
 
 def _segment_gap(p: np.ndarray, q: np.ndarray) -> np.ndarray:

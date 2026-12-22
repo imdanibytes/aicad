@@ -264,11 +264,6 @@ class Tolerance:
         return limits_text(self.upper, self.lower)
 
 
-def is_fit(fit) -> bool:
-    """Whether `fit` is a fit's tolerance: an ISO 286 class text or a `Tolerance`."""
-    return isinstance(fit, (str, Tolerance))
-
-
 def is_shaft(fit) -> bool:
     """Whether `fit` is a shaft's: a lower-case class (`"g6"`) or a `Tolerance.shaft`."""
     if isinstance(fit, Tolerance):

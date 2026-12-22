@@ -9,12 +9,11 @@ box's proxy refuses the makers' hosts to a download: the makers' sheets were rea
 pages stand where no maker figure was found, each one "typical").
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source
-from aicad.core.units import value_text
+from aicad.core.units import is_number, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError
 from aicad.kits.devices.device_catalogue import _ElecSpec
@@ -115,7 +114,7 @@ TAB_63 = Source("a 6.3 x 0.8mm quick-connect tab (IEC 61210)", "the pump's, the 
 
 
 def _positive(owner: str, name: str, what: str, v, example: str, source) -> None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0:
+    if not is_number(v) or v <= 0:
         raise PartError(f"{owner} {name}: {what} is a number over 0 ({example}), got {value_text(v)}", source=source)
 
 

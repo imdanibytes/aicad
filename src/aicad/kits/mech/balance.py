@@ -10,7 +10,6 @@ the members' forces and stated loads (`structure.Load`s), and each coordinate's 
                          drag=mech.FanLaw(0.023 * N * m, at=4000 * rpm))
 
 Pure Python: the kernel's half is `aicad.kits.mech.kernel.balance_measured`."""
-import math
 from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, check_part, declares, short_name
@@ -45,7 +44,7 @@ class FanLaw:
         src = caller_source()
         self.torque = require(torque, "torque", "FanLaw torque", src)
         self.at = require(at, "angular speed", "FanLaw at", src)
-        if not (math.isfinite(self.torque.value) and self.torque.value >= 0 and self.at.value > 0):
+        if self.torque.value < 0 or self.at.value <= 0:
             raise _bad(f"FanLaw takes a torque of 0 or more at a speed over 0 (FanLaw(0.02*N*m, at=4000*rpm)), got "
                        f"{self.torque} at {self.at}", src)
         self.source = source
@@ -216,7 +215,7 @@ def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None,
             raise _bad("drives friction= is a linear coordinate's guides' drag (a force); on a rotary one give a "
                        "drag= (mech.FanLaw) or loads=", source)
         friction = require(friction, "force", "drives friction", source)
-        if not (math.isfinite(friction.value) and friction.value >= 0):
+        if friction.value < 0:
             raise _bad(f"drives friction is the guides' drag, a finite force of 0N or more, got {friction}", source)
         drag_force = friction.value
     if isinstance(force, Load):
@@ -226,10 +225,8 @@ def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None,
             raise _bad("drives force= on a rotary coordinate: give it where it acts, loads=[Load(port, (fx, fy, fz))]",
                        source)
         force = require(force, "force", "drives force", source)
-        if not math.isfinite(force.value):
-            raise _bad(f"drives force is a finite force along the slide, got {force}", source)
         push = abs(force.value)
-    if not (math.isfinite(speed.value) and speed.value > 0 and math.isfinite(accel.value) and accel.value > 0):
+    if speed.value <= 0 or accel.value <= 0:
         raise _bad(f"drives speed and accel are finite and over 0, got {speed} and {accel}", source)
     if ratio is None:
         ratio = 1.0

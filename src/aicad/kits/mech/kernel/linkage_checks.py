@@ -6,38 +6,14 @@ length, the extent along the normal its width. The built pose is measured beside
 import math
 
 import numpy as np
-from OCP.BRep import BRep_Tool
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
-from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.TopAbs import TopAbs_FACE
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS
 
 from aicad.checks import FAIL, PASS, RigidSweep
 from aicad.kernel.measure import _result, _step_moves
+from aicad.kernel.triangulate import body_mesh
 from aicad.kernel.units import rel
 
 DEFLECTION = 0.5  # mm: the mesh's chord sag (a tube's outline read within it)
 ANGULAR = 0.5  # rad
-
-
-def _nodes(shape) -> np.ndarray:
-    """A copy of `shape` meshed, its nodes (n, 3) where it is placed."""
-    copied = BRepBuilderAPI_Copy(shape, True, False).Shape()
-    BRepMesh_IncrementalMesh(copied, DEFLECTION, False, ANGULAR, False)
-    out = []
-    exp = TopExp_Explorer(copied, TopAbs_FACE)
-    while exp.More():
-        loc = TopLoc_Location()
-        tri = BRep_Tool.Triangulation_s(TopoDS.Face(exp.Current()), loc)
-        if tri is not None:
-            t = loc.Transformation()
-            m = np.array([[t.Value(i, j) for j in range(1, 5)] for i in range(1, 4)])
-            pts = np.array([(p.X(), p.Y(), p.Z()) for p in (tri.Node(i) for i in range(1, tri.NbNodes() + 1))])
-            out.append(pts @ m[:, :3].T + m[:, 3])
-        exp.Next()
-    return np.concatenate(out) if out else np.zeros((0, 3))
 
 
 def _matrix(trsf) -> np.ndarray:
@@ -96,7 +72,7 @@ def _size(node, decl, moves: dict) -> tuple:
         key = rel(node, child.part)
         pts = cache.get(id(body))
         if pts is None:
-            pts = cache[id(body)] = _nodes(body.shape)
+            pts = cache[id(body)] = body_mesh(body.shape, DEFLECTION, ANGULAR)[0]
         trsf, k = moves.get(key), key
         while trsf is None and "." in k:  # a body below a moved unit moves with it
             k = k.rsplit(".", 1)[0]

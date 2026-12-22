@@ -45,14 +45,13 @@ mains". Two more rules:
 Pure Python: never imports OCP or `aicad.kernel`.
 
     yield from electrics_ok(self, ambient=40)"""
-import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source
 from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, port_origin
-from aicad.core.units import value_text
+from aicad.core.units import is_number, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import is_below as _below
 
@@ -256,11 +255,10 @@ def electrics_ok(machine, *, ambient=40, margin=None, rated="list") -> tuple:
     if not isinstance(machine, Assembly):
         raise ModelError(f"electrics_ok takes the machine whose electrics it checks, electrics_ok(self) in its "
                          f"checks(), got {value_text(machine)}", code="bad-check-args", source=source)
-    if isinstance(ambient, bool) or not isinstance(ambient, (int, float)) or not math.isfinite(ambient):
+    if not is_number(ambient):
         raise ModelError(f"electrics_ok ambient is the bay's air in °C, a plain number (ambient=40), got "
                          f"{value_text(ambient)}", code="bad-check-args", source=source)
-    if margin is not None and (isinstance(margin, bool) or not isinstance(margin, (int, float))
-                               or not math.isfinite(margin) or not 0 <= margin < 0.9):
+    if margin is not None and (not is_number(margin) or not 0 <= margin < 0.9):
         raise ModelError(f"electrics_ok margin is the headroom each source keeps, a fraction from 0 up to 0.9 "
                          f"(margin=0.2, Jameco's; margin=0.3, Mean Well's 70% load), or None for 0.2; got "
                          f"{value_text(margin)}", code="bad-check-args", source=source)

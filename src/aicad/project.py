@@ -633,9 +633,6 @@ class Overrides:
             self.used.add(key)
         return out
 
-    def values_for(self, part_path: str, cls: type[Part]) -> dict[str, object]:
-        return {param: value for param, _, value in self._matches(part_path, cls)}
-
     def construct(self, cls: type[Part]) -> Part:
         matches = self._matches(self.root_path, cls)
         part = cls(**{param: value for param, _, value in matches})

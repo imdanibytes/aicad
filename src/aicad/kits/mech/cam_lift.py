@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.core.sources import Source
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.core.units import Quantity, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 
 LAW = Source("Norton, R. L., Cam Design and Manufacturing Handbook, 2nd ed. (Industrial Press, 2009), ch. 3 and 9",
@@ -54,7 +54,7 @@ class CamError(AicadError):
 def _deg(theta) -> float:
     if isinstance(theta, Quantity):
         return require(theta, "angle", "the cam angle", caller_source()).value
-    if isinstance(theta, (int, float)) and not isinstance(theta, bool) and math.isfinite(theta):
+    if is_number(theta):
         return float(theta)
     raise CamError(f"a cam angle is an angle (30*deg) or degrees as a number, got {value_text(theta)}",
                    source=caller_source())

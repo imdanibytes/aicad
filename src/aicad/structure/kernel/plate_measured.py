@@ -10,7 +10,7 @@ is at most `RATIO`. The foot brackets (angles: the study's 1.72) fail it, and so
 core are no uniform plate), each keeping R2's band with its reason.
 
 **The domain** (the plate feasibility study's `from_solid`): the mid-plane between those two faces, the solid
-triangulated (`BRepMesh_IncrementalMesh` at `DEFLECTION`, on a copy: the part's own mesh stays as it is) and its
+triangulated (`kernel.triangulate.body_mesh` at `DEFLECTION`) and its
 boundary triangles facing away from the largest face projected onto it (a pocket's floor and a boss's top are the
 domain there, through-holes are its holes), each column once (`_domain`: over a void inside the plate, a hole drilled in
 from its edge, two such layers lie one over the other). The thickness at a point is the solid's chord along the normal,
@@ -175,34 +175,6 @@ def _planes(shape) -> list:
     return out
 
 
-def _triangles(shape) -> np.ndarray:
-    """Every boundary triangle of the solid (k, 3, 3), world, outward (a copy meshed at `DEFLECTION`)."""
-    from OCP.BRep import BRep_Tool
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
-    from OCP.BRepMesh import BRepMesh_IncrementalMesh
-    from OCP.TopAbs import TopAbs_REVERSED
-    from OCP.TopLoc import TopLoc_Location
-
-    from aicad.kernel.faces import faces_of
-
-    shape = BRepBuilderAPI_Copy(shape, True, False).Shape()
-    BRepMesh_IncrementalMesh(shape, DEFLECTION, False, ANGULAR, True)
-    out = []
-    for f in faces_of(shape):
-        loc = TopLoc_Location()
-        tri = BRep_Tool.Triangulation_s(f, loc)
-        if tri is None:
-            continue
-        tr = loc.Transformation()
-        nodes = np.array([(p.X(), p.Y(), p.Z()) for p in (tri.Node(i).Transformed(tr)
-                                                          for i in range(1, tri.NbNodes() + 1))])
-        idx = np.array([tri.Triangle(i).Get() for i in range(1, tri.NbTriangles() + 1)]) - 1
-        if f.Orientation() == TopAbs_REVERSED:
-            idx = idx[:, [0, 2, 1]]
-        out.append(nodes[idx])
-    return np.concatenate(out) if out else np.zeros((0, 3, 3))
-
-
 def _through(face, geom_up, frame, origin) -> int:
     """The inner wires of `face` (the largest) whose middle the domain doesn't cover: its through-holes."""
     from OCP.Bnd import Bnd_Box
@@ -288,10 +260,12 @@ def _domain(tris: np.ndarray) -> np.ndarray:
 def gate(b) -> PlateGeometry:
     """A placed child read as a plate (the module's docstring), or `KernelPlateError` saying why it is none."""
     from aicad.kernel.faces import volume
+    from aicad.kernel.triangulate import body_mesh
 
     shape = b.shape
     n, t, cover, (f1, o1, o2) = faces(b)
-    tris = _triangles(shape)
+    nodes, corners, _ = body_mesh(shape, DEFLECTION, ANGULAR)
+    tris = nodes[corners]
     normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     size2 = np.linalg.norm(normals, axis=1)
     ok = size2 > 1e-12

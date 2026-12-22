@@ -94,7 +94,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, moved_child
 from aicad.core.relations import below, holder_child
 from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
-from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.tie_state import family_to, read, stood
 from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, stands, still_making
@@ -121,7 +121,7 @@ def _bad(message: str, source) -> LinkageError:
 def _mm(value, what: str, source) -> float:
     if isinstance(value, Quantity):
         return require(value, "length", what, source).value
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+    if is_number(value):
         return float(value)
     raise _bad(f"{what} is a length (or mm as a number), got {value_text(value)}", source)
 
@@ -211,8 +211,7 @@ class LinkSlide:
                        f"block it runs in)", source)
         self.name, self.a, self.b, self.source = name, a, b, source
         self.pa, self.pb = _point(pa, f"Slide {name} pa", source), _point(pb, f"Slide {name} pb", source)
-        if not isinstance(along, (tuple, list)) or len(along) != 2 or not all(
-                isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in along):
+        if not isinstance(along, (tuple, list)) or len(along) != 2 or not all(is_number(c) for c in along):
             raise _bad(f"Slide {name} along is a direction (u, v) in {short_name(b)}'s own frame, two numbers "
                        f"((1, 0): along its own x), got {value_text(along)}", source)
         size = math.hypot(*along)

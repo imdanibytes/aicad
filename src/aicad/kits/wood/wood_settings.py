@@ -11,11 +11,10 @@ material name) it is sold in, else any; unset (None), 150, 200 and 250mm wide by
 
 Light: imports `aicad.settings` and the units alone; the quarters sold are `wood_rules.QUARTERS`, read on first
 use."""
-import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity
+from aicad.core.units import is_number, is_quantity
 from aicad.settings import Settings, read_number, read_quantity, refused, setting
 
 
@@ -43,23 +42,20 @@ def _read_made(raw, filename: str, key: str):
 
 def _bad_rh(value) -> str | None:
     """Why a `[wood] rh` is not one: two percentages from 0 to 95, the drier first or equal."""
-    if not isinstance(value, tuple) or len(value) != 2 or any(
-            isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v <= 95
+    if not isinstance(value, tuple) or len(value) != 2 or any(not is_number(v) or not 0 <= v <= 95
             for v in value) or value[0] > value[1]:
         return "expected two relative humidities from 0% to 95%, the drier first, like [\"30%\", \"65%\"]"
     return None
 
 
 def _bad_temperature(value) -> str | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
-            not -10 <= value <= 50:
+    if not is_number(value) or not -10 <= value <= 50:
         return "expected a temperature in °C from -10 to 50, like 21"
     return None
 
 
 def _bad_made(value) -> str | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
-            not 4 <= value <= 20:
+    if not is_number(value) or not 4 <= value <= 20:
         return "expected a moisture content from 4% to 20%, like \"8%\" (kiln-dried furniture stock)"
     return None
 
@@ -76,8 +72,7 @@ def _bad_stock(value) -> str | None:
     from aicad.kits.wood.wood_rules import QUARTERS
 
     def bad_length(q, most):
-        return not isinstance(q, Quantity) or q.dim != "length" or not math.isfinite(q.value) or \
-            not 0 < q.value <= most
+        return not is_quantity(q, "length") or not 0 < q.value <= most
 
     if not isinstance(value, tuple) or not value or any(
             not isinstance(b, tuple) or len(b) != 4 or b[0] not in [q[0] for q in QUARTERS]

@@ -47,6 +47,7 @@ def test_heat_sums_to_the_circuits_losses_and_the_stated(case):
     volts, parent, eta, load, ohms, stated, unknown, ruled = case
     kids, out, inp = _walk(volts, parent, eta, load)
     n = len(parent)
+    cores = [k % 4 + 1 for k in range(n)]
     nodes = [PartKey(f"m.n{k}") for k in range(n)]
     cables = [CableKey(f"m.c{k}") for k in range(n)]
     leaves = {*nodes, *(PartKey(c.path) for c in cables)}
@@ -62,10 +63,11 @@ def test_heat_sums_to_the_circuits_losses_and_the_stated(case):
     rules = {nodes[k]: (ruled[k], "rule") for k in range(n) if ruled[k] is not None}
     bb = Backbone({"part": [*leaves, PartKey("m")], "cable": cables},
                   {"leaf": lambda: ({k: (True, "") for k in leaves}, {}), "cable_current": lambda: (current, {}),
+                   "cable_carriers": lambda: ({c: (float(k), "cores") for c, k in zip(cables, cores)}, {}),
                    "cable_resistance": lambda: (resistance, {}), "losses": lambda: (losses, {}),
                    "rule_losses": lambda: (rules, {}), "stated_heat": lambda: (said, {})})
     heat = bb.solve(("heat",), fallbacks=electrics_fallbacks())["heat"]
-    i2r = sum((inp[k] / volts) ** 2 * ohms[k] for k in range(n))
+    i2r = sum((inp[k] / volts) ** 2 * ohms[k] / 2 * cores[k] for k in range(n))
     passed = sum(through_loss(eta[k], out[k]) for k in range(n) if kids[k] and not unknown[k])
     total_stated = sum(s for s in stated if s is not None)
     total_ruled = sum(ruled[k] for k in range(n) if ruled[k] is not None and stated[k] is None)
@@ -87,7 +89,7 @@ def test_an_unknown_load_unstated_is_missing_input_naming_its_line(n):
     losses = {k: (None, f"{k.path[2:]}: no loss figure: yield thermal.source(self.{k.path[2:]}, <W>)") for k in nodes}
     bb = Backbone({"part": nodes, "cable": []},
                   {"leaf": lambda: ({k: (True, "") for k in nodes}, {}), "cable_current": lambda: ({}, {}),
-                   "cable_resistance": lambda: ({}, {}), "losses": lambda: (losses, {}),
+                   "cable_carriers": lambda: ({}, {}), "cable_resistance": lambda: ({}, {}), "losses": lambda: (losses, {}),
                    "rule_losses": lambda: ({}, {}), "stated_heat": lambda: ({}, {})})
     heat = bb.solve(("heat",), fallbacks=electrics_fallbacks())["heat"]
     assert set(heat.missing) == set(nodes) and not heat.values

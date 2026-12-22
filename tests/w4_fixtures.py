@@ -126,11 +126,13 @@ EARTH = "CF10_4G15C"  # an earth run: 4G1.5
 
 class Mains(Assembly):
     """inlet -> stop -> (start | hold-in) -> coil; inlet -> contactor pole -> supply -> motor; the supply's FG and the
-    inlet's PE on a stud. `latch=False` feeds the coil through the stop alone (no start, no hold-in); `stop_on_coil=
+    inlet's PE on a stud. `latch=False` feeds the coil through the stop alone (no start, no hold-in); `button=
+    False` leaves the start button out, the hold-in alone on the coil; `stop_on_coil=
     False` feeds the coil from the inlet, the stop nowhere on it; `earth` the earth cables' spec; `fg=False` the
     supply unbonded; `volts` the inlet's; `fuse` its fuse."""
 
     latch = True
+    button = True
     stop_on_coil = True
     earth = EARTH
     fg = True
@@ -146,10 +148,11 @@ class Mains(Assembly):
         self.stud = Stud().at(0 * mm, 100 * mm, 0 * mm)
         self.w_stop = Cable(MAINS, ends=(self.inlet.line, self.stop.line))
         if self.latch:
-            self.start = Start().at(150 * mm, 100 * mm, 0 * mm)
-            self.w_start = Cable(MAINS, ends=(self.stop.load, self.start.line))
+            if self.button:
+                self.start = Start().at(150 * mm, 100 * mm, 0 * mm)
+                self.w_start = Cable(MAINS, ends=(self.stop.load, self.start.line))
+                self.w_coil = Cable(MAINS, ends=(self.start.load, self.k.a1))
             self.w_hold = Cable(MAINS, ends=(self.stop.load, self.k.n13))
-            self.w_coil = Cable(MAINS, ends=(self.start.load, self.k.a1))
             self.w_coil2 = Cable(MAINS, ends=(self.k.n14, self.k.a1))
         elif self.stop_on_coil:
             self.w_coil = Cable(MAINS, ends=(self.stop.load, self.k.a1))

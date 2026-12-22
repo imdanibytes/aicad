@@ -57,7 +57,7 @@ def device(name, ports, x=0, **attrs):
         for i, (pname, power, pins, isolated) in enumerate(ports):
             frame = Datum.frame(at=(10 * mm, (i - 2) * 2 * mm, 2.5 * mm), normal="+x")
             setattr(self, f"{pname}_frame", frame)
-            self.port(pname, frame, power=power, pins=pins or (), hardware=BLOCK, isolated=isolated)
+            self.port(pname, frame, power=power, hardware=BLOCK, isolated=isolated, **({"pins": pins} if pins else {}))
 
     return type(name, (Part,), {"build": build, "process": "none", "material": "aluminium_6061", **attrs})().at(
         x * mm, 0 * mm, 0 * mm)

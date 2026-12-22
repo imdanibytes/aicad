@@ -5,6 +5,7 @@ inputs)`: the code a failure's or a passing rule's warning (`limit-no`, `driver-
 with its source; every message names its fix."""
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
+from aicad.core.pins import pins_of, takes
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
 from aicad.kernel.units import rel
@@ -73,6 +74,38 @@ def _supply_spec(port):
     return spec if callable(getattr(spec, "derate", None)) else None
 
 
+def _misfed(circuit, names) -> list:
+    """What a supply `circuit` does to each signal input wired straight onto it: mains, or a rail over what the input
+    publishes that it takes (its header's feed, its pull-up level, a pin's level), destroys it (`wiring_ok`'s `levels`
+    rule holds the same by the pin)."""
+    if circuit is None or circuit.kind != "power":
+        return []
+    source, volts, out = names(circuit.source), circuit.volts, []
+    for ld in circuit.loads:
+        pw = power_of(ld.port)
+        if pw.role != "signal_in":
+            continue
+        given = "no rail volts" if volts is None else _volts_text(volts)
+        if circuit.ac:
+            why, unless = f"mains ({given})", ""
+        elif volts is not None and (any(takes(p, volts) for p in pins_of(ld.port) if p.role in ("in", "in+"))
+                                    or _supplied(pw, volts)):
+            continue
+        else:
+            why = f"its {given}, which the input's published levels don't take"
+            unless = ", or, where its sheet lets it take the rail, give its pin's level (Pin(..., level=))"
+        out.append(f"{source} is wired straight into {names(ld.port)}, a signal input: {why}: land it on its signal's "
+                   f"output{unless}")
+    return out
+
+
+def _supplied(pw, volts) -> bool:
+    """Whether `volts` is within a signal input's own feed (`supply=`), or at most its pull-up level (`volts=`)."""
+    low, high = pw.supply if isinstance(pw.supply, tuple) else (pw.supply, pw.supply)
+    return (low is not None and low.value - EPS <= volts.value <= high.value + EPS) or (
+        pw.volts is not None and volts.value <= pw.window[1].value + EPS)
+
+
 def _volts_text(q) -> str:
     return f"{q.value:g}V"
 
@@ -109,10 +142,11 @@ def _bigger_supply(volts, used, ambient, margin) -> str:
 def _supply(node, decl):
     port, names, walk = decl.subject, _Names(node, decl.machine), _walk(decl)
     pw, name = power_of(port), names(port)
-    _, _, refused = _at(walk, port)
+    _, circuit, refused = _at(walk, port)
     draw = walk.draw(port)
     if refused is not None or draw is None:
         return FAIL, f"{name}: on a circuit aicad can't walk: {refused}", None, ()
+    misfed = _misfed(circuit, names)
     margin = MARGIN if decl.margin is None else decl.margin
     m_text, m_src = margin_text(decl.margin)
     if pw.margin is not None and pw.margin > margin + EPS:  # W4: a source's own, a fuse's 25%, where it is more
@@ -132,13 +166,14 @@ def _supply(node, decl):
     else:  # no supply row: nobody published an ambient this rating holds at, so claim none
         frac, basis = 1.0, "derating not read (no supply row): its rating taken at any ambient"
         d_src = "no supply row: the port's own figure (the rated rule lists it)"
-    rating = pw.amps.value
-    used = draw.amps.value
+    volts = None if circuit is None else circuit.volts
+    rated = pw.amps_at(volts)
+    rating, used = rated.value, draw.amps.value
     known = [ld for ld in draw.loads if ld.amps is not None]
     unknown = [ld for ld in draw.loads if ld.amps is None]
     inputs = [Input("draw", draw.amps, "derived", "the circuit walk: " + ("; ".join(ld.rule for ld in known)
                                                                          or "no load")),
-              Input("rating", pw.amps, "datasheet" if spec is not None else "declared", pw.source or ""),
+              Input("rating", rated, "datasheet" if spec is not None else "declared", pw.source or ""),
               Input("derating", basis if frac is None else f"{frac:.3g} ({basis})",
                     "datasheet" if spec is not None and spec.curve is not None else "typical", d_src),
               # the margin and the ambient as the numbers the verdict used,
@@ -146,6 +181,12 @@ def _supply(node, decl):
               Input("margin", float(margin), "typical" if m_src is not None else "declared",
                     f"{m_text}: {_src(m_src) or 'electrics_ok(margin=)'}"),
               Input("ambient", float(decl.ambient), "declared", "electrics_ok(ambient=), in °C")]
+    if misfed:
+        return FAIL, "; ".join(misfed), None, inputs
+    if rating <= 0:
+        return FAIL, (f"{name} is on a {_volts_text(volts)} circuit, over the {_volts_text(pw.ratings[-1][1])} its "
+                      f"contact is rated for ({pw.source or 'its ratings='}): a part rated at {_volts_text(volts)} or "
+                      f"more"), None, inputs
     if frac is None:
         return FAIL, (f"{name} is not rated at {decl.ambient:g}°C: {basis} ({d_src}): a cooler bay (ambient=), or a "
                       f"supply rated there"), None, inputs
@@ -318,10 +359,13 @@ def _rails(lo: float, hi: float) -> str:
 def _driver(node, decl, names, walk):
     port = decl.subject
     pw, name = power_of(port), names(port)
-    _, _, refused = _at(walk, port)
+    _, circuit, refused = _at(walk, port)
     draw = walk.draw(port)
     if refused is not None or draw is None:
         return FAIL, f"{name}: its circuit can't be walked: {refused}", None, ()
+    misfed = _misfed(circuit, names)
+    if misfed:
+        return FAIL, "; ".join(misfed), None, ()
     top = pw.amps.value
     # the walk holds a load over the top at the top (every check reads that one figure); what the
     # motor asks is its own, `Load.asked`
@@ -784,52 +828,76 @@ def _earthed(node, decl):
 
 # --- estop (W4) -------------------------------------------------------------------------------------------------------
 
-class _Live:
-    """Whether a port has power with `stop`'s contacts `open` and every momentary contact `pressed` or not, reading
-    a contact's own hold-in loop as `held` (False: after a power cut nothing holds; True: once running)."""
+class _Contacts:
+    """The outputs with power, as the stop and the starts are worked: `settle(live, open_, pressed)` is where they come
+    to rest from `live` (the outputs with power before) with the stop's contacts `open_` and every momentary contact
+    `pressed` or not. A contactor's pole closes only once its coil has power, so a hold-in contact holds what already
+    runs and never starts it. Each step changes one thing (the stop, or the starts), so the outputs only gain power or
+    only lose it, and settle."""
 
-    def __init__(self, walk, stop, open_, pressed, held):
-        self.walk, self.stop, self.open, self.pressed, self.held = walk, stop, open_, pressed, held
-        self.memo, self.active = {}, set()
-        self.met = []  # the coil-switched poles met
+    def __init__(self, walk, stop):
+        self.walk, self.stop = walk, stop
+        self.outs = [port_origin(p) for p in powered_ports(walk.root) if _role(p) == "out"]
+        self.sources = {}  # id(input's origin) -> the outputs on its circuit
 
-    def circuit_of(self, port):
-        return _at(self.walk, port)[1]
-
-    def out(self, port) -> bool:
+    def feeders(self, port) -> tuple:
+        """The outputs that feed the input `port` (none: no source reaches it)."""
         o = port_origin(port)
-        key = ("out", id(o))
-        if key in self.memo:
-            return self.memo[key]
-        if key in self.active:
-            return self.held
-        self.active.add(key)
+        if id(o) not in self.sources:
+            circuit = _at(self.walk, o)[1]
+            self.sources[id(o)] = () if circuit is None or circuit.kind != "power" else tuple(
+                port_origin(s) for s in circuit.sources)
+        return self.sources[id(o)]
+
+    def live(self, port, live, open_, pressed) -> bool:
+        """Whether `port` has power while the outputs `live` do."""
+        o = port_origin(port)
         pw, owner = o.power, o.owner
-        if self.open and _below_part(owner, self.stop) and pw.passes is not None:
-            live = False
-        elif pw.passes is not None:
-            feed = owner.ports.get(pw.passes)
-            live = feed is not None and self.into(feed)
-            if live and optional(owner, "momentary") and not self.pressed:
-                live = False
-            if pw.coil is not None:
-                if o not in self.met:
-                    self.met.append(o)
-                coil = owner.ports.get(pw.coil)
-                live = live and coil is not None and self.into(coil)
-        else:
+
+        def fed(p) -> bool:
+            return p is not None and any(f in live for f in self.feeders(p))
+
+        if pw.role == "into":
+            return fed(o)
+        if pw.passes is None:
             ins = [p for p in owner.ports.values() if _role(p) == "into"]
             feeding = [p for p in ins if o.name in power_of(p).feeds] or ins
-            live = not feeding or any(self.into(p) for p in feeding)
-        self.active.discard(key)
-        self.memo[key] = live
-        return live
-
-    def into(self, port) -> bool:
-        circuit = self.circuit_of(port)
-        if circuit is None or circuit.kind != "power":
+            return not feeding or any(fed(p) for p in feeding)
+        if (open_ and _below_part(owner, self.stop)) or (optional(owner, "momentary") and not pressed):
             return False
-        return any(self.out(src) for src in (circuit.sources or (circuit.source,)))
+        return fed(owner.ports.get(pw.passes)) and (pw.coil is None or fed(owner.ports.get(pw.coil)))
+
+    def settle(self, live, *, open_, pressed) -> frozenset:
+        while True:
+            now = frozenset(o for o in self.outs if self.live(o, live, open_, pressed))
+            if now == live:
+                return now
+            live = now
+
+    def poles(self, port) -> list:
+        """The coil-switched poles `port`'s power comes through, its own supply's before its coil's."""
+        met, seen = [], set()
+
+        def up(o):
+            if id(o) in seen:
+                return
+            seen.add(id(o))
+            pw, ports = o.power, o.owner.ports
+            if pw.role == "into":
+                for f in self.feeders(o):
+                    up(f)
+                return
+            for name in ((pw.passes,) if pw.passes is not None else
+                         [p.name for p in ports.values() if _role(p) == "into"]):
+                if name in ports:
+                    up(port_origin(ports[name]))
+            if pw.coil is not None:
+                met.append(o)
+                if pw.coil in ports:
+                    up(port_origin(ports[pw.coil]))
+
+        up(port_origin(port))
+        return met
 
 
 def _estop(node, decl):
@@ -841,28 +909,37 @@ def _estop(node, decl):
     inputs.append(Input("positive opening", "yes" if positive else "not published", "datasheet" if positive else
                         "derived", getattr(stop, "row_source", "") or ""))
     problems, lines = [], []
+    contacts = _Contacts(walk, stop)
+    settle, dead = contacts.settle, frozenset()
+    started = settle(dead, open_=False, pressed=True)  # from rest, every start held in
+    running = settle(started, open_=False, pressed=False)
+    stopped = settle(started, open_=True, pressed=True)
+    released = settle(settle(stopped, open_=True, pressed=False), open_=False, pressed=False)
+    restored = settle(dead, open_=False, pressed=False)  # after a power cut
     for cut in decl.cuts:
         cn = names(cut)
-        running = _Live(walk, stop, False, True, True)
-        if not running.out(cut):
-            problems.append(f"{cn} has no power with {sname} closed and started: the walk from it reaches no "
-                            f"source (the fed rule names why)")
+        if not contacts.live(cut, started, False, True):
+            if contacts.live(cut, settle(frozenset(contacts.outs), open_=False, pressed=True), False, True):
+                problems.append(f"{cn} can never start: with {sname} closed and every start held in, only a "
+                                f"contactor's own hold-in contact feeds its coil: a momentary start (momentary = "
+                                f"True) in parallel with the hold-in contact")
+            else:
+                problems.append(f"{cn} has no power with {sname} closed and started: the walk from it reaches no "
+                                f"source (the fed rule names why)")
             continue
-        stopped = _Live(walk, stop, True, True, True)
-        if stopped.out(cut):
+        if contacts.live(cut, stopped, True, True):
             problems.append(f"{cn} keeps its power with {sname} pressed (start held in): no NC contact of "
                             f"{sname} on its supply or its contactor's coil: wire its contact in series with them")
             continue
-        restart = _Live(walk, stop, False, False, False)
-        if restart.out(cut):
+        if contacts.live(cut, released, False, False) or contacts.live(cut, restored, False, False):
             problems.append(f"{cn} comes back on its own once power returns or {sname} is released: no contactor "
                             f"on its supply drops out and holds in through a start button (IEC 60204-1 7.5): a "
                             f"contactor whose coil a momentary start (momentary = True) and its own hold-in "
                             f"contact feed, through {sname}")
             continue
-        held = _Live(walk, stop, False, False, True)
-        poles = ", ".join(names(p) for p in running.met) or "no contactor"
-        lines.append(f"{cn}: cut by {sname} (through {poles}){'' if held.out(cut) else '; does not hold in once started'}")
+        poles = ", ".join(names(p) for p in contacts.poles(cut)) or "no contactor"
+        holds = "" if contacts.live(cut, running, False, False) else "; does not hold in once started"
+        lines.append(f"{cn}: cut by {sname} (through {poles}){holds}")
     if not positive:
         problems.append(f"{sname}'s positive opening is not published (IEC 60947-5-1 Annex K): an e-stop whose NC "
                         f"contacts open positively, its row's positive_opening=True from its maker")

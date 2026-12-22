@@ -5,7 +5,8 @@ circuit walk (`aicad.electrics.circuits`, once per run) and the links (`aicad.el
 - `supply`, per source (a `Power.out` port whose current is not its load's): the draw of every load at once
   (Decision 2) against its rating derated at `ambient` by its curve (a `SupplySpec`'s `derate`), with `margin`
   headroom (default 0.2, Jameco's "at least 10% to 20%"; Mean Well's 70% load is `margin=0.3`). Over: the catalogue
-  supply at the same volts that carries it, or a second supply;
+  supply at the same volts that carries it, or a second supply. A supply wired straight onto a signal input that does
+  not publish that it takes it (mains never) fails;
 - `volts`, per load (`Power.into`): its circuit's volts inside its window; off it, a supply in it or a converter;
 - `fed`, per load: a source reaches it (a motor's lead on a signal header, a spindle with no controller fail);
 - `wired`, per signal output (a switch's or sensor's contacts, and any other signal output with a cable) and per
@@ -34,12 +35,12 @@ mains". Two more rules:
   (IEC 60204-1 Table 1 to 16mm²) and, a single core run on its own, at least 2.5mm² (IEC 60204-1 8.2.2: protected
   against damage, inside the enclosure); a mains input's part has an earth bond of its own, unless it is double
   insulated (`class_ii = True` on the part: a plastic-cased switch or contactor);
-- `estop_ok(self, stop, cuts=[...])` (its own declaration): each port in `cuts` (a driver's motor output, a
-  spindle's) loses its power when `stop` is pressed, through electromechanical contacts (IEC 60204-1 stop category
-  0): walking up from it through each pass-through's input and each contactor pole's coil, `stop`'s NC contact is
-  met; and nothing restarts on its own (IEC 60204-1 7.5): each contactor met holds in through a contact of its own in
-  parallel with a momentary start (`momentary=True` on the button part), so it drops out on a power cut and stays
-  out until restarted.
+- `estop_ok(self, stop, cuts=[...])` (its own declaration): each port in `cuts` (a driver's motor output, a spindle's)
+  loses its power when `stop` is pressed, through electromechanical contacts (IEC 60204-1 stop category 0): walking up
+  from it through each pass-through's input and each contactor pole's coil, `stop`'s NC contact is met; it can start
+  from rest (a hold-in contact alone holds what runs, never starts it); and nothing restarts on its own (IEC 60204-1
+  7.5): each contactor met holds in through a contact of its own in parallel with a momentary start (`momentary=True` on
+  the button part), so it drops out on a power cut and stays out until restarted.
 
 Pure Python: never imports OCP or `aicad.kernel`.
 

@@ -6,16 +6,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from aicad import A, V, mm
+from aicad import A, Assembly, V, mm
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.core.power import Power, PowerError
 from aicad.electrics.kernel.electrics_measured import measure_rule
-from aicad.parts import electrics_ok
+from aicad.parts import Cable, electrics_ok
 from aicad.electrics.circuits import circuits
 from aicad.electrics.electrics_ok import estop_ok
 
-from tests.w4_fixtures import Mains
+from tests.w4_fixtures import MAINS, Inlet, Mains, Stop, _Box
 
 
 def _run(cls=Mains, **kw):
@@ -120,6 +120,37 @@ def test_estop_not_on_the_coil_fails():
 def test_estop_without_a_latch_restarts_on_its_own():
     status, message = _estop(_run(latch=False))
     assert status == FAIL and "comes back on its own" in message
+
+
+def test_estop_with_only_its_own_hold_in_can_never_start():
+    """#218: a hold-in contact holds what already runs; read as closed from rest it passed a panel no one can start."""
+
+    status, message = _estop(_run(button=False))
+    assert status == FAIL and "psu.dc_out can never start" in message and "momentary" in message, message
+
+
+def test_estop_reads_each_input_of_a_part_on_its_own():
+    """#218: a part with an input before the stop and one behind it: only the one behind is cut."""
+
+    class Two(Stop):
+        def build(self):
+            _Box.build(self)
+            self._port("logic", -20, Power.into(230 * V, amps=0.1 * A, ac=True, source="fixture"))
+            self._port("motor", 20, Power.into(230 * V, amps=1 * A, ac=True, source="fixture"))
+
+    class Rig(Mains):
+        def build(self):
+            super().build()
+            self.two = Two().at(500 * mm, 0 * mm, 0 * mm)
+            self.w_logic = Cable(MAINS, ends=(self.inlet.line, self.two.logic))
+            self.w_motor = Cable(MAINS, ends=(self.k.t1, self.two.motor))
+
+    a = _run(Rig)
+    found = {}
+    for cut in (a.two.logic, a.two.motor):
+        found[cut.name] = measure_rule(SimpleNamespace(part=a), estop_ok(a, a.stop, cuts=[cut]))[:2]
+    assert found["logic"][0] == FAIL and "keeps its power" in found["logic"][1], found["logic"][1]
+    assert found["motor"][0] == PASS, found["motor"][1]
 
 
 def test_an_unwired_pass_through_input_is_said_not_checked_not_a_crash():
@@ -270,3 +301,137 @@ def test_the_fab_pack_lists_a_cabled_mains_side_once_not_each_input(tmp_path):
     gaps = electrics_gaps(build_file("parts/panel.py", root=root))
     assert not [g for g in gaps if "not checked: mains" in g.what], gaps
     assert [g.what for g in gaps].count(MAINS_CABLED[0]) == 1, gaps
+
+
+class TwoOut(_Box):
+    """A supply with two outputs, its mains draw published at rated load (3.4A at 230V)."""
+
+    def build(self):
+        super().build()
+        self._port("ac_in", -20, Power.into((90 * V, 264 * V), ac=True, feeds=("dc_out", "dc_aux"),
+                                            ac_amps=((115 * V, 6.8 * A), (230 * V, 3.4 * A)), source="fixture"))
+        self._port("dc_out", 20, Power.out(24 * V, 10 * A, source="fixture"))
+        self._port("dc_aux", 10, Power.out(24 * V, 4 * A, source="fixture"))
+
+
+def test_a_supply_with_an_uncabled_output_draws_its_rated_current():
+    """#219: an output with no cable is not known to draw nothing: the input reads its maker's rated draw, never 0A."""
+
+    class Rig(Assembly):
+        def build(self):
+            self.inlet = Inlet().at(0 * mm, 0 * mm, 0 * mm)
+            self.psu = TwoOut().at(100 * mm, 0 * mm, 0 * mm)
+            self.w = Cable(MAINS, ends=(self.inlet.line, self.psu.ac_in))
+
+    a = _run(Rig)
+    assert circuits(a).draw(a.inlet.line).amps.value == pytest.approx(3.4)
+
+
+class Hub(_Box):
+    """A mains hub whose `f1` is a contact in parallel with another part's, its `f2` its own: `kw` how it draws."""
+
+    def __init__(self, kw, **params):
+        super().__init__(**params)
+        self.kw = kw
+
+    def build(self):
+        super().build()
+        self._port("line", -20, Power.into(230 * V, ac=True, feeds=("f1", "f2"), source="fixture", **self.kw))
+        self._port("f1", 20, Power.out(None, 10 * A, ac=True, passes="line", source="fixture"))
+        self._port("f2", 10, Power.out(230 * V, 10 * A, ac=True, source="fixture"))
+
+
+class AcLoad(_Box):
+    def __init__(self, amps, **params):
+        super().__init__(**params)
+        self.amps = amps
+
+    def build(self):
+        super().build()
+        self._port("line", -20, Power.into(230 * V, amps=self.amps, ac=True, source="fixture"))
+
+
+@pytest.mark.parametrize("kw", [{"share": 1.0}, {"share": {"f1": 1.0, "f2": 1.0}}, {"efficiency": 1.0}])
+def test_each_feed_is_shared_by_its_own_parallel_contacts_only(kw):
+    """#235: two contacts share one 1A load; the hub's other output's 5A is its own, however its draw is given."""
+
+    class Rig(Assembly):
+        def build(self):
+            self.inlet = Inlet().at(0 * mm, 0 * mm, 0 * mm)
+            self.hub = Hub(kw).at(100 * mm, 0 * mm, 0 * mm)
+            self.peer = Stop().at(100 * mm, 100 * mm, 0 * mm)
+            self.shared = AcLoad(1 * A).at(200 * mm, 0 * mm, 0 * mm)
+            self.own = AcLoad(5 * A).at(200 * mm, 100 * mm, 0 * mm)
+            self.w_hub = Cable(MAINS, ends=(self.inlet.line, self.hub.line))
+            self.w_peer = Cable(MAINS, ends=(self.inlet.line, self.peer.line))
+            self.w_1 = Cable(MAINS, ends=(self.hub.f1, self.shared.line))
+            self.w_2 = Cable(MAINS, ends=(self.peer.load, self.shared.line))
+            self.w_own = Cable(MAINS, ends=(self.hub.f2, self.own.line))
+
+    a = _run(Rig)
+    walk = circuits(a)
+    assert walk.current(a.w_hub).amps.value == pytest.approx(0.5 + 5)
+    assert walk.current(a.w_peer).amps.value == pytest.approx(0.5)
+
+
+def test_a_mains_circuit_is_no_dc_pair():
+    """#220: a mains cord's every loaded core lands; only a DC pair leaves the rest cut back."""
+    from aicad.electrics.links import is_dc
+
+    walk = circuits(a := _run())
+    assert walk.of(a.w_psu).ac and not is_dc(walk.of(a.w_psu))
+    assert not walk.of(a.w_dc).ac and is_dc(walk.of(a.w_dc))
+
+
+@pytest.mark.parametrize("source, said", [("line", "mains (230V)"), ("dc", "its 24V")])
+def test_a_supply_wired_onto_a_signal_input_fails(source, said):
+    """#217: a rail or the mains straight on a logic input destroys it: it was read as a load of a few mA."""
+
+    class Logic(_Box):
+        def build(self):
+            super().build()
+            self._port("sig", -20, Power.signal("in", volts=5 * V, source="fixture"))
+
+    class Dc(_Box):
+        def build(self):
+            super().build()
+            self._port("dc", 20, Power.out(24 * V, 5 * A, source="fixture"))
+
+    class Rig(Assembly):
+        def build(self):
+            self.src = (Inlet() if source == "line" else Dc()).at(0 * mm, 0 * mm, 0 * mm)
+            self.logic = Logic().at(100 * mm, 0 * mm, 0 * mm)
+            self.w = Cable(MAINS if source == "line" else "CF9_4X05",
+                           ends=(getattr(self.src, source), self.logic.sig))
+
+    status, message = _rule(_run(Rig), f"electrics_ok(supply, src.{source})")
+    assert status == FAIL and "logic.sig, a signal input" in message and said in message, message
+
+
+def test_a_contact_is_rated_at_its_circuits_volts():
+    """#129: a 240V button on a 480V line kept its 3A; over its rated volts a contact is rated nothing."""
+    from aicad.errors import AicadError
+    from aicad.kits.devices import MainsButton
+    from aicad.kits.devices.mains_catalogue import button
+
+    row = button("XB5AS8444")
+    assert row.rating_at(240) == 3 and row.rating_at(241) == 0
+    with pytest.raises(AicadError, match="480V is over its contacts' 240V rating"):
+        MainsButton("XB5AS8444", mains=480 * V).record()
+
+    class Rig(Assembly):
+        volts = 480 * V
+
+        def build(self):
+            self.inlet = Inlet(volts=self.volts).at(0 * mm, 0 * mm, 0 * mm)
+            self.stop = MainsButton("XB5AS8444").at(100 * mm, 0 * mm, 0 * mm)  # its mains= left at 230V
+            self.load = AcLoad(1 * A).at(200 * mm, 0 * mm, 0 * mm)
+            self.w_in = Cable(MAINS, ends=(self.inlet.line, self.stop.line))
+            self.w_out = Cable(MAINS, ends=(self.stop.load, self.load.line))
+
+    status, message = _rule(_run(Rig), "electrics_ok(supply, stop.load)")
+    assert status == FAIL and "on a 480V circuit, over the 240V its contact is rated for" in message, message
+    status, message = _rule(_run(Rig, volts=230 * V), "electrics_ok(supply, stop.load)")
+    assert status == PASS and "of its 3A" in message, message
+    with pytest.raises(PowerError, match="passes="):
+        Power.out(230 * V, 3 * A, ac=True, ratings=((3 * A, 240 * V),))

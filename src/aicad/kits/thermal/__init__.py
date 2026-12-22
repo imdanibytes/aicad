@@ -25,6 +25,7 @@
 Temperatures are plain °C floats (spec §5 item 3); a rise is in K. The kit's kernel side is
 `aicad.kits.thermal.kernel.thermal_reader` (the network's geometry, its lines), its page `aicad.kits.thermal.help`.
 Pure Python."""
+import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -61,9 +62,9 @@ def convection(h: float, low: float | None = None, high: float | None = None, *,
     """Your own convection coefficient (a fan's draught): `h` W/(m²·K), its band `low` to `high` (default: h alone)."""
     line = caller_source()
     lo, hi = (h if low is None else low), (h if high is None else high)
-    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 for x in (h, lo, hi)) \
+    if not all(isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < math.inf for x in (h, lo, hi)) \
             or not lo <= h <= hi:
-        raise ModelError(f"thermal.convection(h, low, high) takes W/(m²·K) as plain numbers over 0, low <= h <= high "
+        raise ModelError(f"thermal.convection(h, low, high) takes W/(m²·K) as finite numbers over 0, low <= h <= high "
                          f"(thermal.convection(25, 15, 40)), got {h!r}, {low!r}, {high!r}", code="bad-check-args",
                          source=line)
     return Convection(ThermalFigure(float(h), float(lo), float(hi), Source(why, "thermal.convection(...)", "typical",

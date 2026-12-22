@@ -146,14 +146,19 @@ def twin_ferrule(nets, key) -> str | None:
     from aicad.cables.catalogue import TWIN_FERRULES
     from aicad.electrics.wiring_ok import analysis
 
-    note = _twin(nets, key)
-    if not note or "twin ferrule" not in note or "conductors, and" in note:  # (the fail names its fix, not a twin)
+    twin = analysis(nets).twins.get(key)
+    if twin is None or twin.problem is not None:
         return None
-    secs = analysis(nets).sections.get(key, [])
-    if secs and all(x is not None for x in secs) and len(set(secs)) == 1:
-        found = next((name for mm, (name, _, _) in TWIN_FERRULES.items() if abs(mm - secs[0]) < 1e-9), None)
-        return found or f"a twin ferrule for 2 x {secs[0]:g}mm²"
-    return "a twin ferrule for its two conductors (a section unpublished)"
+    if None in twin.sections:
+        return "a twin ferrule for its two conductors (a section unpublished)"
+    mm2 = twin.sections[0]
+    found = next((name for mm, (name, _, _) in TWIN_FERRULES.items() if abs(mm - mm2) < 1e-9), None)
+    return found or f"a twin ferrule for 2 x {mm2:g}mm²"
+
+
+def _links_text(core, end) -> str:
+    """A bridge's link wires as the daisy chain they are: `P1 to P2, P2 to P3`."""
+    return ", ".join(f"{a.pin.name} to {b.pin.name}" for a, b in core.links(end))
 
 
 LINK = 30  # mm: a bridge's link wire, cut to join adjacent terminals (typical)
@@ -173,17 +178,16 @@ def sundries(nets) -> list:
         for c, end in ld.bridges:
             terms = c.at(end)
             got = links.setdefault(sec, [0, [], []])
-            got[0] += len(terms) - 1
-            got[1].append(f"{port_label(terms[0].port)} {terms[0].pin.name} to "
-                          f"{', '.join(t.pin.name for t in terms[1:])}")
+            got[0] += len(c.links(end))
+            got[1].append(f"{port_label(terms[0].port)} {_links_text(c, end)}")
             if ld.cable.spec.name not in got[2]:
                 got[2].append(ld.cable.spec.name)
     out = []
     for sec, (n, where, specs) in links.items():
         out.append(("stock", f"link wire {sec}, {LINK}mm", n, ", ".join(where),
                     f"derived: the landings' bridges (wiring.md); the core section of {', '.join(specs)}",
-                    f"{LINK}mm cut to join adjacent terminals (typical), stripped both ends; where its first pin's "
-                    f"terminal takes ferrules, crimped with the core in one twin ferrule"))
+                    f"{LINK}mm cut to join adjacent terminals (typical), stripped both ends; where a "
+                    f"terminal holding two conductors takes ferrules, both crimped in one twin ferrule"))
     twins: dict = {}  # designation -> [qty, [where]]
     seen = set()
     for ld in nets.landings:
@@ -272,13 +276,15 @@ def _bridge_text(ld, c, end, index) -> str:
     port = port_label(terms[0].port)
     names = [t.pin.name for t in terms]
     pins = " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + f" and {names[-1]}"
-    link = "a link wire" if len(names) == 2 else f"{len(names) - 1} link wires"
-    said = f"{pins} bridged at {port} ({_core_name(ld, c)} on {names[0]}): {link} from {names[0]} to " + \
-        ", ".join(names[1:])
-    twin = _twin(index.nets, terms[0].key) or (
-        f"{names[0]} holds 2 conductors, the core and the link: {port}'s terminal is not modelled (no Socket), so "
-        f"crimp both in one twin ferrule where it takes ferrules")
-    return said + f"; {twin}"
+    link = "a link wire from" if len(names) == 2 else f"{len(names) - 1} link wires,"
+    said = f"{pins} bridged at {port} ({_core_name(ld, c)} on {names[0]}): {link} {_links_text(c, end)}"
+    twins = [_twin(index.nets, a.key) for a, _ in c.links(end)]
+    if None in twins:
+        rest = "" if len(names) == 2 else f"; {' and '.join(names[1:-1])} {'holds' if len(names) == 3 else 'hold'} 2, " \
+                                          f"both links"
+        twins = [f"{names[0]} holds 2 conductors, the core and the link{rest}: {port}'s terminal is not modelled (no "
+                 f"Socket), so crimp both in one twin ferrule where it takes ferrules"]
+    return "; ".join((said, *twins))
 
 
 def _terminal_cell(index, terms, named: str, unread: bool) -> str:

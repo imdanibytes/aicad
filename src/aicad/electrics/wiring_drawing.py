@@ -7,8 +7,8 @@ destination addressing (as a control panel is documented), laid out with no grap
   its port's terminal hardware, else its class), listing its landed ports in the order the part declares them and
   each port's pins in the order it prints them (`pins_of`; a junction's pins `1` to `n` as landed; `unused` pins left
   out). Each pin is labelled with each core's destination: `→ drv_x.control PUL+ (x_step 1 BK)`, the far end's port
-  and pin (two or more: a bridge there, `PUL-/DIR-`) and the cable, core number and colour; a core landing on two pins
-  at this end says `bridged to` the others on the pin it sits on, and `link from` that pin on the others. A pin no
+  and pin (two or more: a bridge there, `PUL-/DIR-`) and the cable, core number and colour; a core landing on several
+  pins at this end is linked pin to pin (`Core.links`), each pin saying the link to the next and from the last. A pin no
   core lands on is marked `open:` with why (`landing.open_reason`'s kind, `OPEN_TEXT`: an `open_ok` pin works
   unconnected, a rail the part offers is not needed, a contact the switch's wiring leaves, W4's single-line neutral).
   Spare cores are not drawn.
@@ -249,10 +249,11 @@ def _dest(box_label, port, pin_name, ld, core, end) -> Dest:
     cable = _cable_label(ld.cable)
     bridged = tuple(t.pin.name for t in here if t.pin.name != pin_name)
     ref = f"{cable} {core.number}" + (f" {core.color}" if core.color else "")
-    if bridged and here[0].pin.name == pin_name:  # the core sits on the first pin, a link wire from it to the rest
-        ref += f", bridged to {'/'.join(bridged)}"
-    elif bridged:
-        ref += f", link from {here[0].pin.name}"
+    for a, b in core.links(end):  # a bridge's link wires, from the pin the core sits on, pin to pin
+        if b.pin.name == pin_name:
+            ref += f", link from {a.pin.name}"
+        elif a.pin.name == pin_name:
+            ref += f", bridged to {b.pin.name}"
     if far:
         where = _far_text(far)
     elif core.how == "unmodelled":

@@ -1,6 +1,7 @@
 """The rf kit's solves (`RfPattern.solve`, `RfPatch.solve`): pure, reading the kernel's view `rf_arrays` (an
 `ArrayView` per antenna) and the facets they name (`shift`, `temperature`, `strain`) by name alone: nothing here
 imports another kit."""
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -15,8 +16,9 @@ from aicad.kits.rf.array import (
     ElementPattern,
     beam,
     direction,
-    grating_free,
+    grating_limit,
     ruze,
+    wavelength,
 )
 from aicad.kits.rf.patch import MEASURED_RATIO, resonance, resonance_at
 
@@ -94,10 +96,9 @@ def solve_pattern(plugin, view) -> dict:
         shift = view.read("shift")
         shifts = _shift_sets(spec, shift)
         assumed.extend(shift.assumed)
-    # its phase shifters are set at f0: at the band's ends the beam squints
-    runs = [beam(spec.array(f0, plugin.steer, shifts[0]))]
-    runs += [beam(spec.array(f0, plugin.steer, shifts[0]), f) for f in sorted({lo, hi} - {f0})]
-    runs += [beam(spec.array(f0, plugin.steer, s)) for s in shifts[1:]]
+    # its phase shifters are set at f0: at the band's ends the beam squints, and its elements' shifts add to that
+    freqs = [f0, *sorted({lo, hi} - {f0})]  # the nominal first
+    runs = [beam(spec.array(f0, plugin.steer, s), f) for f, s in itertools.product(freqs, shifts)]
     nominal = runs[0]
     grid = np.asarray(nominal.grid)
     stack = np.stack([np.asarray(r.grid) for r in runs])
@@ -128,16 +129,17 @@ def solve_pattern(plugin, view) -> dict:
 
 
 def grating_lobe(spec: ArrayView, steer: tuple) -> str | None:
-    """Why a grating lobe enters visible space at some frequency of the band, else None."""
+    """Why a grating lobe enters visible space at some frequency of the band, else None: its phase shifters are set at
+    the design frequency f0, so at f its beam is at f0/f times the steer's direction cosines, as `solve_pattern` has
+    it."""
     u0 = math.sin(math.radians(steer[0])) * math.cos(math.radians(steer[1]))
     v0 = math.sin(math.radians(steer[0])) * math.sin(math.radians(steer[1]))
-    for f in spec.freqs:
-        for d, s, axis in ((spec.dx, u0, "x"), (spec.dy, v0, "y")):
-            n = spec.nx if axis == "x" else spec.ny
-            if n > 1 and not grating_free(d, f, math.degrees(math.asin(min(1.0, abs(s))))):
-                lam = 299_792_458_000.0 / f
-                return (f"its spacing along {axis} ({d:.2f} mm, {d / lam:.3f}λ at {f / 1e9:g} GHz) lets a grating "
-                        f"lobe in at this scan: under {lam / (1 + abs(s)):.2f} mm keeps it out")
+    for axis, n, d, along, across in (("x", spec.nx, spec.dx, u0, v0), ("y", spec.ny, spec.dy, v0, u0)):
+        squint = [(f, spec.freqs[1] / f) for f in spec.freqs]
+        limit, f = min((grating_limit(f, along * q, across * q), f) for f, q in squint)
+        if n > 1 and d >= limit:
+            return (f"its spacing along {axis} ({d:.2f} mm, {d / wavelength(f):.3f}λ at {f / 1e9:g} GHz) lets a "
+                    f"grating lobe in at this scan: under {limit:.2f} mm keeps it out")
     return None
 
 

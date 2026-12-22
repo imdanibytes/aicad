@@ -7,15 +7,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from aicad import Pin, V, mm
+from aicad import A, Assembly, Pin, Power, V, mm
 from aicad.check_run import CheckRun, running
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.kernel.measure import landings_for, nets_for
+from aicad.cables.catalogue import CableSpec
 from aicad.electrics.kernel.wiring_measured import measure_wiring
 from aicad.parts import Cable, wiring_ok
 from aicad.electrics.nets import nets, node_label
-from aicad.electrics.wiring_ok import RULES, WiringRule, measure
+from aicad.electrics.wiring_ok import RULES, WiringRule, analysis, measure
 from tests.parts import w5_bed as bed
 
 SWAPPED = {1: ("A+", "A+"), 2: ("A-", "B+"), 3: ("B+", "A-"), 4: ("B-", "B-")}
@@ -487,3 +488,129 @@ def test_the_plotters_servo_cable_lands_its_pulse():
     assert "x.servo.lead.OR returns to board.servo.RB1's - through net board.servo.GND" in \
         got["wiring_ok(reference, board.servo.RB1)"][1]
     assert "board.servo.RB1 RB1" in got["wiring_ok(firmware, plotter)"][1]
+
+
+# ---- the 2026-12 review --------------------------------------------------------------------------------------------
+
+def _onto_input(volts, level=None):
+    """A `volts` rail landed on a logic input whose published window is `level`."""
+    def build(self):
+        self.psu = bed.device("Supply", [("dc_out", Power.out(volts, 10 * A, source=bed.FIX), bed.DC, False)])
+        self.board = bed.device("Logic", [("sig", None, (Pin("IN", "in", net="limit", level=level, source=bed.FIX),
+                                                         Pin("G", "-", source=bed.FIX)), False)], 100)
+        self.w = Cable("CF9_4X05", ends=(self.psu.dc_out, self.board.sig),
+                       wiring={1: ("+V", "IN"), 2: ("GND", "G")}, spare=(3, 4))
+
+    return bed._machine(build)
+
+
+def test_a_rail_on_a_signal_input_is_held_to_its_level():
+    """#217: a supply's + is a driver as an output is: 24V on a 5V input fails, 5V passes, no level fails."""
+    level = "wiring_ok(levels, psu.dc_out.+V)"
+    assert "24V" in failures(_onto_input(24 * V, (2 * V, 5.5 * V)))[level]
+    assert level in results(_onto_input(5 * V, (2 * V, 5.5 * V)))
+    assert level not in failures(_onto_input(5 * V, (2 * V, 5.5 * V)))
+    assert "a supply rail (24V) wired straight onto a signal input" in failures(_onto_input(24 * V))[level]
+
+
+def test_a_twin_ferrule_takes_two_conductors_of_one_section():
+    """#222: 0.5 and 1.5mm² are under the strip's 2.5mm² together, and no twin ferrule holds both."""
+    from aicad.electrics.wiring_tables import sundries, twin_ferrule
+
+    def rig(*mm2s):
+        def build(self):
+            self.psu = bed.supply()
+            for i, mm2 in enumerate(mm2s):
+                spec = CableSpec(f"W5_BED_TWO_{i}", od=5 * mm, cores=2, k_moving=10, k_fixed=4, mm2=mm2 * mm * mm,
+                                 source=bed.FIX)
+                load = bed.device(f"Load{i}", [("dc_in", Power.into(24 * V, amps=1 * A, source=bed.FIX), bed.DC,
+                                                False)], 100 * (i + 1))
+                setattr(self, f"load{i}", load)
+                setattr(self, f"w{i}", Cable(spec, ends=(self.psu.dc_out, load.dc_in)))
+
+        return bed._machine(build)
+
+    mixed, same = rig(0.5, 1.5), rig(0.75, 0.75)
+    problem = failures(mixed)["wiring_ok(landed, w0)"]
+    assert "one section, not 0.5 and 1.5mm²" in problem, problem
+    assert failures(same) == {}
+    for asm, fits in ((mixed, False), (same, True)):
+        found = nets(asm)
+        assert (twin_ferrule(found, (asm.psu.dc_out, "+V")) is not None) == fits  # the lists read the rule's answer
+        assert any("twin ferrule" in str(row) for row in sundries(found)) == fits
+
+
+def test_an_isolated_input_does_not_return_through_its_parts_common():
+    """#236: an isolated input (or one with `common=False`) with no `-` of its own floats, whatever its part's supply
+    shares with the output's."""
+    def build(self, isolated):
+        self.src = bed.device("Src", [("pwr", None, bed.DC, False),
+                                      ("sig", None, (Pin("S", "out", net="step", level=5 * V, source=bed.FIX),),
+                                       False)])
+        self.dst = bed.device("Dst", [("pwr", None, bed.DC, False),
+                                      ("sig", None, (Pin("IN", "in", net="step", level=(2 * V, 5 * V),
+                                                         source=bed.FIX),), isolated)], 100)
+        self.w_sig = Cable(bed.ONE, ends=(self.src.sig, self.dst.sig))
+        self.w_g = Cable("CF9_4X05", ends=(self.src.pwr, self.dst.pwr))
+
+    rule = "wiring_ok(reference, src.sig.S)"
+    assert "floats" in failures(bed._machine(lambda self: build(self, True)))[rule]
+    assert rule not in failures(bed._machine(lambda self: build(self, False)))
+
+
+def test_a_sub_assemblys_rules_read_its_own_pins():
+    """#237: `wiring_ok` on one of two machines lists its own firmware pins and unread levels, not the other's."""
+    def build(self):
+        self.a = quiet()
+        self.b = type("B", (Assembly,), {"build": _step_build})().at(0 * mm, 500 * mm, 0 * mm)
+
+    def quiet():
+        def inner(self):
+            self.psu = bed.supply(0)
+            self.drv = bed.driver(200)
+            self.feed = Cable("CF9_4X05", ends=(self.psu.dc_out, self.drv.dc_in))
+
+        return type("A", (Assembly,), {"build": inner})()
+
+    def _step_build(self):
+        self.board = bed.device("Board", [("x_step", None, bed.esdg(None), False)], spec=SimpleNamespace(
+            kind="board", name="BED"))
+        self.drv = bed.driver(200)
+        self.x_step = Cable("CF9_3X014", ends=(self.board.x_step, self.drv.control))
+
+    asm = bed._machine(build)
+    found = nets(asm)
+
+    def read(machine):
+        return {d.label: measure(d, found)[1] for d in wiring_ok(machine)}
+
+    mine, other = read(asm.a), read(asm.b)
+    assert any("firmware" in k for k in other) and not any("firmware" in k for k in mine)
+    assert not [m for m in mine.values() if "b.board" in m]
+    assert any("b.board.x_step.S's high volts" in m for k, m in other.items() if "rated" in k), other
+
+
+def test_a_bridge_is_one_daisy_chain_in_every_output():
+    """#238: a core on three pins is two link wires, pin to pin: the count, the wire list, the sundries and the
+    diagram say the same ones (a star put three conductors in the first terminal)."""
+    from aicad.electrics.wiring_drawing import _dest
+    from aicad.electrics.wiring_tables import _bridge_text, sundries
+
+    def build(self):
+        self.src = bed.device("Src", [("p", None, (Pin("G", "-", source=bed.FIX),), False)])
+        self.dst = bed.device("Dst", [("p", None, tuple(Pin(n, "-", source=bed.FIX) for n in ("P1", "P2", "P3")),
+                                       False)], 100)
+        self.w = Cable(bed.ONE, ends=(self.src.p, self.dst.p), wiring={1: ("G", ("P1", "P2", "P3"))})
+
+    asm = bed._machine(build)
+    found = nets(asm)
+    landing = found.landings.of(asm.w)
+    (core, end), = landing.bridges
+    assert [(a.pin.name, b.pin.name) for a, b in core.links(end)] == [("P1", "P2"), ("P2", "P3")]
+    count = analysis(found).count
+    assert [count[asm.dst.p, n] for n in ("P1", "P2", "P3")] == [2, 2, 1]
+    text = _bridge_text(landing, core, end, SimpleNamespace(nets=found))
+    assert "P1" in text and "P2" in text and "P3" in text
+    assert any("2" in str(row) and "link" in str(row) for row in sundries(found)), sundries(found)
+    said = {n: _dest("dst", asm.dst.p, n, landing, core, end).text for n in ("P1", "P2", "P3")}
+    assert "P2" in said["P1"] and "P3" not in said["P1"] and "P3" in said["P2"] and "P2" in said["P3"], said

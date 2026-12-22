@@ -186,10 +186,11 @@ class ButtonSpec(_ElecSpec):
                          panel_max=self.panel[1] * mm, source=src.title, what=self.what or None)
 
     def rating_at(self, volts: float) -> float:
-        """Its AC-15 amps at a circuit's `volts`: the lowest-volts row at or over them (the least it covers)."""
+        """Its AC-15 amps at a circuit's `volts`: the lowest-volts row at or over them (the least it covers), 0A
+        over every row's: it is not rated there."""
         rows = sorted(self.ratings, key=lambda r: r[1])
         covering = [a for a, v in rows if v >= volts - 1e-9]
-        return covering[0] if covering else rows[-1][0]
+        return covering[0] if covering else 0.0
 
     @property
     def part(self) -> str:

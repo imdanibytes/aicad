@@ -18,6 +18,7 @@ from aicad.core.part import Port
 from aicad.core.xyz import PartPoint
 from aicad.kernel.faces import faces_of, is_planar, plane_normal
 from aicad.kernel.frames import Frame
+from aicad.kernel.lint_common import _to_local, tight_bounds
 from aicad.errors import AicadError
 from aicad.cables.clips import ClipError
 from aicad.traits import capable
@@ -168,16 +169,10 @@ def clip_frame(built, ref) -> Frame:
 
 
 def face_extent(seat) -> tuple:
-    """`(across, along)`: the seat's face's extent along v and u through the seat's origin (an edge's thickness and its
-    straight length)."""
-    from OCP.BRepBndLib import BRepBndLib
-    from OCP.Bnd import Bnd_Box
-
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(seat.face, box, False, False)
-    lo, hi = box.CornerMin(), box.CornerMax()
-    size = (hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z())
-    return (sum(abs(a) * b for a, b in zip(seat.v, size)), sum(abs(a) * b for a, b in zip(seat.u, size)))
+    """`(across, along)`: the seat's face's extent along v and u (an edge's thickness and its straight length), bounded
+    in the seat's own axes: a box in the host's is wider than a face that lies askew in them."""
+    x0, y0, _, x1, y1, _ = tight_bounds(seat.face, _to_local(seat.n, seat.u))
+    return y1 - y0, x1 - x0
 
 
 def footprint_off(seat, along: float, across: float) -> str | None:

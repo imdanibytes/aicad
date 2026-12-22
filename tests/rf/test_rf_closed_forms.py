@@ -20,7 +20,7 @@ from aicad.kits.rf.array import (
     beam,
     chebyshev_weights,
     direction,
-    grating_free,
+    grating_limit,
     ruze,
     taylor_weights,
     wavelength,
@@ -95,7 +95,7 @@ def test_no_grating_lobe_under_the_limit_one_over_it(theta0):
     limit = 1 / (1 + math.sin(math.radians(theta0)))
     under = beam(ula(16, d=0.93 * limit * LAM, steer=(theta0, 0.0)))
     over = beam(ula(16, d=1.07 * limit * LAM, steer=(theta0, 0.0)))
-    assert grating_free(0.93 * limit * LAM, F, theta0) and not grating_free(1.07 * limit * LAM, F, theta0)
+    assert grating_limit(F, math.sin(math.radians(theta0))) == pytest.approx(limit * LAM)
     assert under.sidelobe < -12.0
     assert over.sidelobe > -3.0  # a second main lobe in visible space
 
@@ -169,3 +169,78 @@ def test_squint_at_the_bands_ends_follows_sin_theta0_f0_over_f():
     for f in (9.5e9, 10.5e9):
         got = beam(arr, f)
         assert got.pointing[0] == pytest.approx(math.degrees(math.asin(0.5 * F / f)), abs=0.02)
+
+
+def _along_x(arr, freq):
+    """The peak of `arr` in its x-z plane, by a dense scan: (sin θ, its power)."""
+    u = np.linspace(-0.9999, 0.9999, 20001)
+    p = arr.power(freq, np.column_stack((u, np.zeros_like(u), np.sqrt(1 - u * u))))
+    return float(u[int(np.argmax(p))]), float(p.max())
+
+
+@pytest.mark.parametrize("arr, freq", [
+    (ula(32, steer=(50.0, 0.0)), 1.2 * F),  # squint: more than a null's width off its steer
+    (ula(32, shifts=tuple((0.0, 0.0, i * 0.1 * LAM) for i in range(32))), F)])  # its elements tilted
+def test_a_linear_arrays_beam_is_found_where_it_went(arr, freq):
+    """#225: the search started at the steer whatever the array did, and reported a sidelobe as the beam (17dB low)."""
+    got = beam(arr, freq)
+    u, top = _along_x(arr, freq)
+    t, p = (math.radians(x) for x in got.pointing)
+    assert math.sin(t) * math.cos(p) == pytest.approx(u, abs=2e-4)
+    assert float(arr.power(freq, direction(t, p)[None, :])[0]) == pytest.approx(top, rel=1e-3)
+    assert got.sidelobe < 0.1  # no direction of the hemisphere is over the beam
+
+
+def _view(freqs, d, nx=8, ny=8, element="isotropic", feeds=()):
+    from aicad.kits.rf.rf_solve import ArrayView
+
+    return ArrayView(freqs, nx, ny, d, d, ElementPattern(element), (Taper(), Taper()), None, feeds,
+                     ((1, 0, 0), (0, 1, 0), (0, 0, 1)), "m.b", (10.0, 10.0, 1.0), "ro4003c", 3.55, "test", None, "")
+
+
+@pytest.mark.parametrize("freqs", [(F, F, F), (0.9 * F, F, 1.2 * F)])
+@pytest.mark.parametrize("steer", [(0.0, 0.0), (45.0, 0.0), (60.0, 45.0), (40.0, 20.0)])
+@pytest.mark.parametrize("nx, ny", [(8, 8), (8, 1), (1, 8)])
+def test_a_grating_lobe_is_one_of_the_squinted_lattice_in_visible_space(freqs, steer, nx, ny):
+    """#241: against every lobe of the 2D lattice about the beam, squinted by f0/f, over spacings of 0.4 to 1.1λ."""
+    from aicad.kits.rf.rf_solve import grating_lobe
+
+    u0, v0, _ = direction(*(math.radians(x) for x in steer))
+    ms, ns = (range(-3, 4) if n > 1 else (0,) for n in (nx, ny))
+    for d in np.linspace(0.4, 1.1, 36) * LAM:
+        inside = any(math.hypot(F / f * u0 + m * wavelength(f) / d, F / f * v0 + n * wavelength(f) / d) <= 1
+                     for f in freqs for m in ms for n in ns
+                     if (m, n) != (0, 0))
+        assert (grating_lobe(_view(freqs, d, nx, ny), steer) is not None) == inside, d / LAM
+
+
+def test_a_patterns_band_holds_squint_and_shift_together():
+    """#226: a tilt at the band's end adds to the squint there (θ 20.9 to 29.0°, not 22.4 to 27.6°)."""
+    from types import SimpleNamespace
+
+    from aicad.analysis.entity_keys import EntityKey, PortKey
+    from aicad.analysis.plugin import FacetValue
+    from aicad.kits.rf.rf_solve import solve_pattern
+
+    feeds = tuple(f"ant.e{i}" for i in range(8))
+    spec = _view((0.9 * F, F, 1.1 * F), LAM / 2, ny=1, element="aperture", feeds=feeds)
+    ends = [tuple((0.0, 0.0, s * 0.4 * (i - 3.5)) for i in range(8)) for s in (-1, 1)]
+    shift = FacetValue({PortKey(f): (0.0, 0.0, 0.0) for f in feeds}, "shift",
+                       bands={PortKey(f): (lo, hi) for f, lo, hi in zip(feeds, *ends)})
+    plugin = SimpleNamespace(antenna="ant", scope="m", name="rf.pattern", source=None, steer=(25.0, 0.0),
+                             reads=("shift",))
+    key = EntityKey("antenna", "ant")
+    got = solve_pattern(plugin, SimpleNamespace(attribute=lambda name: {key: (spec, "")}, read=lambda name: shift))
+    runs = [beam(spec.array(F, (25.0, 0.0), s), f) for f in spec.freqs for s in ends]
+    for name, read in (("gain", lambda r: r.gain), ("pointing", lambda r: r.pointing[0])):
+        lo, hi = got[name].bands[key]
+        lo, hi = (lo[0], hi[0]) if name == "pointing" else (lo, hi)
+        assert lo <= min(map(read, runs)) and hi >= max(map(read, runs)), name
+
+
+def test_a_substrate_too_thick_for_a_patch_is_refused():
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError, match="a thinner substrate") as err:
+        design(10e9, 2.2, 20.0)
+    assert err.value.code == "bad-part"

@@ -71,7 +71,7 @@ class Property:
     raising ValueError with what it takes), `default` (`"module:function"`: a material's name -> `(value, its source
     words)` or None, its owner's own table) and `example` (a value as TOML, `aicad help project`'s, and the line a
     model's refusal suggests); `sourced`, whether its readers cite each value's source (a value without one is
-    refused at registration)."""
+    refused at registration); `check`, what is wrong with a project's number for it in words, else None."""
 
     name: str
     unit: str
@@ -81,6 +81,7 @@ class Property:
     default: str | None = None
     example: str = "1.0"
     sourced: bool = False
+    check: object = None
 
 
 @dataclass(frozen=True)

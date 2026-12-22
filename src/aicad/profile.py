@@ -575,6 +575,9 @@ def _material_value(name: str, prop, raw: object, filename: str) -> Value:
             unit = f" or \"{prop.example} {prop.unit}\"" if prop.unit not in ("", "1") else ""
             raise refused(filename, where, f"expected {prop.meaning}, in {prop.unit or 'no unit'}: a number like "
                                            f"{prop.example}{unit}, got {raw!r}")
+        problem = prop.check(number) if prop.check is not None else None
+        if problem is not None:
+            raise refused(filename, where, f"{problem}, got {raw!r}")
     return Value(float(number), prop.unit, registry.project_source(name, prop.name))
 
 

@@ -157,6 +157,8 @@ def test_the_builtin_materials():
                               "copper",
                               # the COPV's wound plies
                               "carbon_epoxy", "glass_epoxy",
+                              # the resin kit's resins
+                              "resin_standard", "resin_tough",
                               "gt2_belt", "rubber", "tpu", "eva_foam", "pe_foam", "pu_foam", "servo", "servo_mg90s", "servo_ds3218", "servo_ds3225",
                               "servo_ds3235", "pcb_assembly", "mdf", "hdf", "hardboard",
                               # R1 Task 4: the spindles' effective densities
@@ -421,7 +423,7 @@ def test_changing_the_class_attribute_changes_the_part_key(tmp_path):
 
 def test_every_process_has_a_settings_section_or_none():
     assert {k: p.settings for k, p in processes().items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "cast": "cast", "mould": "mould", "turn": None, "gear": None,
-                                                                     "tube": None, "sheet": "sheet", "cut": "cut", "timber": "timber", "wood": "wood",
+                                                                     "tube": None, "sla": "sla", "sheet": "sheet", "cut": "cut", "timber": "timber", "wood": "wood",
                                                                      "wound": None, "board": "board", "sewn": "sewn", "none": None}
 
 

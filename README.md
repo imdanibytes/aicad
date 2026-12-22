@@ -41,7 +41,7 @@ It is AI native. An AI agent writes the source, reads the build's findings as da
 
 The kits that come with aicad cover:
 
-- **Making:** FDM and SLS printing, CNC machining, sheet metal, laser and plate cutting, casting, injection moulding, welding, wood, timber framing, sewn goods and filament winding.
+- **Making:** FDM, SLS and resin printing, CNC machining, sheet metal, laser and plate cutting, casting, injection moulding, welding, wood, timber framing, sewn goods and filament winding.
 - **Machines:** gears, belts, ball screws, bearings, cams and linkages, flexures, sealed fluid passages, machine tools, cabinets and electronics.
 - **Analysis:** heat, thermal growth, vibration, antennas and the electrical circuits.
 
@@ -55,15 +55,15 @@ def checks(self):
     yield growth.free(anchor=self.frame)                 # reads it too, writes how far each port moves
 ```
 
-A kit is declared in one call, and `kits = ["resin_kit"]` in `project.toml` turns it on:
+A kit is declared in one call, and `kits = ["clay_kit"]` in `project.toml` turns it on:
 
 ```python fragment
 KIT = register(Kit(
-    name="resin", module=__name__, summary="resin printing: the sla process, its lints and a standard resin",
+    name="clay", module=__name__, summary="fired clay: the fired process, its lints and a stoneware",
     processes=PROCESSES, settings=SETTINGS, materials=MATERIALS))
 ```
 
-From then on `process = "sla"` is a process like any other: its lints run, its settings are read and validated, and `aicad help resin` prints its page.
+From then on `process = "fired"` is a process like any other: its lints run, its settings are read and validated, and `aicad help clay` prints its page.
 
 ## AI native
 

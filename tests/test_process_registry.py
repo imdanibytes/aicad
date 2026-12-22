@@ -30,6 +30,7 @@ def test_the_registry_pins_each_process_as_it_was_wired():
         "turn": (True, False, None, True, None),
         "gear": (True, False, None, True, None),  # plan rev 2 item 10: a turned blank, its teeth hobbed or shaped
         "tube": (True, False, None, False, "aicad.kits.weld.kernel.fab_welds"),
+        "sla": (False, True, "stl", False, "aicad.kits.resin.kernel.fab_resin"),
         "sheet": (False, False, "step", False, "aicad.kits.sheet.kernel.fab_sheet"),
         "cut": (False, False, "step", False, "aicad.kits.cut.kernel.fab_cut"),
         "timber": (True, False, None, False, "aicad.kits.framing.kernel.fab_timber"),
@@ -80,12 +81,12 @@ def test_colours_come_from_the_registry():
 
     hues = process_colours()
     assert {k: hues[k] for k in processes()} == {k: p.colour for k, p in processes().items()}
-    assert hues["cnc"] == hues["self"] == "#4A78A8" and hues["fdm"] == hues["sls"] == "#E8892B"
+    assert hues["cnc"] == hues["self"] == "#4A78A8" and hues["fdm"] == hues["sls"] == hues["sla"] == "#E8892B"
     assert hues["none"] == "#9A9A9A"
 
 
 def test_is_printed_reads_the_registry_and_refuses_nothing():
-    assert [k for k in KINDS if is_printed(k)] == ["fdm", "sls"]
+    assert [k for k in KINDS if is_printed(k)] == ["fdm", "sls", "sla"]
     assert not is_printed("laser") and not is_printed(None) and not is_printed(3)
 
 

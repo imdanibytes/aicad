@@ -38,6 +38,7 @@ from aicad.kits.mech.rack import RackSpec
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, printed
 from aicad.kits.mech.tooth import gear_sketch, ring_sketch
 from aicad.kits.mech.worm import WormPair
+from aicad.process import print_setting
 from aicad.profile import active_profile
 
 RING_WALL = 2.4 * mm  # a RingGear's wall outside its root circle when no rim_d is given (as Planetary's ring_wall)
@@ -116,7 +117,7 @@ def _bore_sketch(bore: "Quantity | Sketch", face, turned: float = 0.0) -> Sketch
 
 def _bore_check(part: Part, bore: "Quantity | Sketch", root_d: Quantity):
     """`bore inside the root`: the bore's largest radius plus the profile's `min_wall` at most the root radius."""
-    wall = active_profile().settings("fdm").min_wall
+    wall = print_setting(part, active_profile(), "min_wall")
     radius, root = _largest_radius(bore), root_d.value / 2
     return Check(radius + wall.value <= root + 1e-9, radius * mm,
                  f"<= {root - wall.value:.3f}mm (the root radius {root:.3f}mm less min_wall {wall})",
@@ -252,7 +253,7 @@ class RingGear(Part):
         self.port("axis", self.origin)
 
     def checks(self):
-        wall = active_profile().settings("fdm").min_wall
+        wall = print_setting(self, active_profile(), "min_wall")
         rim = (self._rim().value - self.spec.root_d.value) / 2
         yield Check(rim >= wall.value - 1e-9, rim * mm, f">= {wall} (min_wall)", name="rim wall",
                     source=self._call_source, fix=RIM_FIX)
@@ -389,7 +390,7 @@ def _back_holes(value, rack: "Rack", source) -> tuple | None:
         raise GearError(f"{BACK_HOLES}, got {value_text(hole)} for the hole", source=source)
     spec, length = rack.spec, rack.length.value
     bar = rack.height.value - (spec.addendum + spec.dedendum) * spec.module.value
-    wall = active_profile().settings("fdm").min_wall.value
+    wall = print_setting(rack, active_profile(), "min_wall").value
     limit = bar - wall
     if rest:
         depth = require(rest[0], "length", "Rack back_holes depth", source).value

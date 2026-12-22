@@ -29,7 +29,7 @@ from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.print_lints import OVERHANG_MARGIN, overhangs, thin_walls
 from aicad.kernel.lint_common import _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face, tight_bounds
-from aicad.process import print_direction_of
+from aicad.process import print_direction_of, print_setting
 from aicad.profile import Profile
 from aicad.refs.tags import face_label, most_specific
 from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _local_bodies, _local_text,
@@ -120,7 +120,7 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
     (nothing was measured on it, final review B-M3). With `on`, only the
     walls both of whose faces are its (`_covered`); without, the walls a
     sibling `min_wall(on=)` covers are left to it."""
-    limit = decl.t if decl.t is not None else profile.settings("fdm").min_wall
+    limit = decl.t if decl.t is not None else print_setting(node.part, profile, "min_wall")
     expected = Bound(">=", limit)
     thinnest: tuple[float, Built, tuple] | None = None
     others = [] if decl.on is not None else [d.on for d in narrow or ()]
@@ -164,7 +164,7 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
     short bridge, left out by both, M6a). No downward face measures 0deg.
     Each body is read along its own part's print direction (L1:
     `print_direction_of`)."""
-    limit = decl.a if decl.a is not None else profile.settings("fdm").max_overhang
+    limit = decl.a if decl.a is not None else print_setting(node.part, profile, "max_overhang")
     expected = Bound("<=", limit)
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):

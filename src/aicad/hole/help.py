@@ -127,8 +127,8 @@ _LINES = (
     "(enclosure.case.inserts[2]: one at= through a pattern's faces)",
     "  insert wall  material round an insert's hole >= the insert's min_wall (Ruthex: M3 1.6mm)",
     "  pilot wall  material round a pilot >= 0.5·d (with material=: EJOT's boss wall, ABS 0.6·d)",
-    "  under seat  material under a counterbore or countersink >= the profile's [fdm] min_wall (a machined part is "
-    "held to it too; the message says so)",
+    "  under seat  material under a counterbore or countersink >= the profile's [fdm] min_wall (a resin part's "
+    "[sla] min_wall or its resin's own; a machined part is held to [fdm]'s too; the message says so)",
     "  panel  the wall at a panel part's hole within its panel_min to panel_max",
     "  in an assembly's checks(), the holes of two direct children (or of a pattern's instance, self.lids[0].screws):",
     "    yield screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)  coaxial within 0.2mm as "

@@ -8,11 +8,11 @@ The core knows geometry, units, assemblies, checks and diagnostics. Everything e
 
 A kit can add processes with their design rules, `project.toml` sections, materials, part traits, relations between parts, catalogue rows, analyses and fab-pack files, and it ships its own help pages. It is found in one of three places:
 
-- **In your project:** `kits = ["resin_kit"]` under `[project]` in `project.toml`.
+- **In your project:** `kits = ["clay_kit"]` under `[project]` in `project.toml`.
 - **Installed:** a package with an `aicad.kits` entry point.
 - **Built in:** the ones that come with aicad, listed by `aicad help`.
 
-Each name has one owner. Two kits that declare the same process, material or code are refused, naming both. [Writing a kit](kits.md) works a resin-printing kit through from its declaration to its lints.
+Each name has one owner. Two kits that declare the same process, material or code are refused, naming both. [Writing a kit](kits.md) works a fired-clay kit through from its declaration to its lints.
 
 ## Facets
 

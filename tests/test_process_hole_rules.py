@@ -31,7 +31,9 @@ def _sizes(resolved):
 def test_the_fdm_kit_declares_fdms_rules_and_every_other_process_the_nominal_ones():
     every = processes()
     assert (every["fdm"].holes, every["fdm"].threads, every["fdm"].extruded) == tuple(PRINTED.values())
-    others = [k for k in every if k != "fdm"]
+    assert every["sla"].holes == HoleRules(allowance=True)  # a resin part's printed holes and threads, no teardrop
+    assert every["sla"].threads == ThreadRules(modelled=True, printed=True)
+    others = [k for k in every if k not in ("fdm", "sla")]
     assert all(every[k].holes == HoleRules() and every[k].threads == ThreadRules() and not every[k].extruded
                for k in others), others
 
@@ -195,7 +197,7 @@ def test_a_printing_lint_no_registered_process_lists_gets_no_process(monkeypatch
     import aicad.lints as lints_module
 
     every = processes()
-    monkeypatch.setattr(lints_module, "processes", lambda: {k: p for k, p in every.items() if k != "fdm"})
+    monkeypatch.setattr(lints_module, "processes", lambda: {k: p for k, p in every.items() if not p.printed})
     for code in ("thin-wall", "potential-overhang", "exceeds-build-volume", "load-across-layers"):
         assert processes_of(lints()[code]) == (), code
     assert processes_of(lints()["unused-port"]) is None  # every process

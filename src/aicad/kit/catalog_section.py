@@ -59,26 +59,7 @@ def refs(kit, every: dict) -> str | None:
     return None
 
 
-def added(kit) -> None:
-    for k in kit.kinds:
-        KINDS[k.name] = k
-
-
-def dropped(kit) -> None:
-    for k in kit.kinds:
-        if KINDS.get(k.name) is k:
-            del KINDS[k.name]
-
-
-def ordered(every) -> None:
-    kept = {k.name: k for kit in every for k in kit.kinds if KINDS.get(k.name) is k}
+def merged(every) -> None:
+    """The registry as each kit's kinds (`every`, in load order), as it declares them."""
     KINDS.clear()
-    KINDS.update(kept)
-
-
-def changed() -> None:
-    return None
-
-
-def loaded() -> None:
-    return None
+    KINDS.update((k.name, k) for kit in every for k in kit.kinds)

@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 
 from aicad.errors import AicadError
+from aicad.run_context import on_test_file
 
 DEFAULT_STEPS = 11
 MAX_STEPS = 201
@@ -175,7 +176,10 @@ def run(target: str, root, sweep: Range, *, overrides: dict | None = None, cache
     def kept(name) -> bool:
         return only is None or any(name.startswith(p) for p in only)
 
+    hook = on_test_file.get()
     for k, text in enumerate(sweep.texts):
+        if hook is not None:  # each step is a build of its own: the CLI's time limit bounds each
+            hook(target)
         step = SweepStep(text, None if sweep.xs is None else sweep.xs[k])
         t0 = time.perf_counter()
         result = build_file(target, overrides={**(overrides or {}), sweep.key: text}, root=root, cache=cache,

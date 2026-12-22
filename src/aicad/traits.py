@@ -107,7 +107,6 @@ CORE = {t.name: t for t in (
 )}
 
 TRAITS: dict = dict(CORE)  # name -> Trait: the core's, then each registered kit's (`aicad.kit.trait_section`), in load order
-_CAPS: dict = {}  # a part's trait names -> the capabilities they declare (cleared as the registry changes)
 
 
 def load() -> None:
@@ -135,15 +134,12 @@ def has(part, *names: str) -> bool:
 def capabilities_of(part) -> frozenset:
     """The capabilities `part`'s traits declare (a trait it declares that no kit registers declares none)."""
     own = getattr(part, "traits", None)
-    if not own:
-        return frozenset()
-    found = _CAPS.get(own)
-    if found is None:
-        if any(n not in TRAITS for n in own):
-            _known(next(n for n in own if n not in TRAITS))
-        found = frozenset(c for n in own if n in TRAITS for c in TRAITS[n].capabilities)
-        _CAPS[own] = found
-    return found
+    return _capabilities(own) if own else frozenset()
+
+
+@registry.per_registry
+def _capabilities(names) -> frozenset:
+    return frozenset(c for n in names if n in TRAITS for c in TRAITS[n].capabilities)
 
 
 def capable(part, *capabilities: str) -> bool:
@@ -161,7 +157,3 @@ def owner(name: str) -> str:
         return "core"
     _known(name)
     return next((k.name for k in registry.KITS.values() if any(t.name == name for t in k.traits)), "core")
-
-
-def changed() -> None:
-    _CAPS.clear()

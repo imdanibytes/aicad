@@ -4,6 +4,7 @@ view to view at one scale; each frame says its pose; a param swept builds a fram
 import shutil
 from io import BytesIO
 
+import numpy as np
 import pytest
 from PIL import Image, ImageSequence
 
@@ -79,8 +80,10 @@ def test_each_frame_says_its_pose(four_bar, monkeypatch):
         return real(scene, *args, **kw)
 
     monkeypatch.setattr(A, "_draw_view", spy)
-    animate(four_bar, "crank_motion", views=("top",), size=(80, 60), frames=3)
-    assert said == ["crank_motion -20.0deg", "crank_motion 10.0deg", "crank_motion 40.0deg", "crank_motion 10.0deg"]
+    (out,) = animate(four_bar, "crank_motion", views=("top",), size=(80, 60), frames=3)
+    assert said == ["crank_motion -20.0deg", "crank_motion 10.0deg", "crank_motion 40.0deg"]  # and 10 again, going back
+    back = [np.asarray(f.convert("RGB")) for f in ImageSequence.Iterator(Image.open(BytesIO(out.data)))]
+    assert len(back) == 4 and (back[3] == back[1]).all() and (back[0] != back[1]).any()
 
 
 def test_a_param_sweep_draws_a_build_a_frame():

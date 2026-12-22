@@ -7,11 +7,31 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 ### Added
 
 - `examples/floor_fan/`: a 16in (Ø392mm) oscillating standing floor fan mixing moulded ABS, cast grey iron, CNC 6061 aluminium, steel tubing and bought-in hardware, with a four-bar oscillation linkage, manual tilt, telescoping pole, IEC 60335-2-80 10deg tip-stability check and unweighted-stand comparison variant.
+- `StepFile("vendor/bracket.step")` uses a STEP file as a part's body: assign it in `build()`, then cut, drill, round and port it like any other. It converts the file's unit to mm, takes one solid of several or joins touching ones (`solid=`), gives the outermost flat faces a `Box`'s names (`top`, `front`, ...) and names any other face by a point (`faces={"pad": (x, y, z)}`). The part rebuilds when the file changes. An info, `step-file`, says which checks cannot read an imported shape; a file with no usable solid is `bad-step-file`.
+
+### Changed
+
+- `aicad sim` and `aicad analyse` run under the time limit their `--timeout` names (600s by default; a sweep has that long for each step). They took the option and ignored it (#110).
+- `render`'s `frames` is a whole number from 2 to 240 in the CLI, the worker and the MCP server alike; a wrong one is refused before anything is built, where 0 meant the default (#111).
+- An animation holds one frame's scene and picture at a time instead of every frame's, and a still camera draws each pose once: half the memory and about a quarter less time on the folding chair, the same bytes (#191).
 
 ### Fixed
 
+- A build worker is stopped with everything it started, and its process id is never signalled once it has been reaped, so stopping one can't reach another program that got the number (#107).
+- A job's cancel holds: it is `cancelled` only once its process has ended, whenever in its life the cancel comes; two starts, a start and a clean-up, or a cancel and a finish no longer race for its record (#108).
+- The MCP `jobs` and `run` tools no longer hold up the server's other calls, a cancelled `wait` stops waiting, and a log's tail is read from its end (#109).
+- `sys.exit()` in a model's checks, lints, card rules or parameters is a `user-code-error` with its place, as in `build()`, and never ends the worker (#114).
+- `aicad catalog --serve` prints its address on one line (#115).
+- Releases published to one catalog folder at the same time are all in its index, whichever process publishes them (#132).
+- A sweep's chart leaves a gap where a reading is infinite or not a number, instead of failing (#210).
+- `--section yz=0` reads as `yz:0`; `--ghost` and `--highlight` take paths below `--part`'s part; `aicad build --part` says how to build one part (#267).
+- An `Assembly` that records any body feature is `assembly-feature`: a `Thread`, `Grow`, `Wrap`, `WrenchFlats` or a kit's feature used to be taken without a word and left out of the model.
+- OpenCascade's own messages no longer reach stdout while a STEP file is read or written, where they would break a `--json` reply.
 - A grown body's drafted side meets the machined side it runs into at the same place on every machine, and never cuts into it. Their outlines cross twice, as far before the join as after, and rounding picked one: the test main cap came out at 33.6 or 34.2cm³ depending on the CPU.
 - `grown_ok` and `inspect` report a grown body's exact volume (`volume_props`) instead of OCCT's default-accuracy integral, which read several grams off and swung across machines on flanged B-spline pockets (OCCT-029).
+- A kit registered, reloaded or taken out changes every registry whole or not at all: a reload that fails leaves the kit registry and each section's as they were, one that drops a thing its own or another kit's declaration still names is refused, and nothing keeps a replaced kit's settings (#95). Whatever aicad keeps of the registry (the parts catalog, `aicad help --find`, a kit's help, hooks named `"module:function"`) is read again after a change (#131).
+- Upgrading an installed kit or editing a project's re-runs what it can change: every kit's source is in the key of each cached part, check and analysis, and a kit edited since it was loaded keys nothing until it is loaded again. A relative import (`from .sub.mod import X`) keys each `__init__.py` it runs (#106).
+- `aicad help`: a project kit's `help.toml` that is not UTF-8 text is named and left out instead of stopping the command, a topic refused for a core topic's name is always named, `--find` measures nearness in the file's own lines, and an installed aicad shows its files by their path in the package (#152).
 
 ## [0.1.1] - 2026-12-22
 

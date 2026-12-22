@@ -18,11 +18,11 @@ core's `MEMBER` re-solver, whether or not its class declares one. The core asks 
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
-from functools import cache
 from importlib import import_module
 
 from aicad.core.part_fields import optional
 from aicad.errors import AicadError
+from aicad.kit import per_registry
 from aicad.traits import has
 
 
@@ -79,7 +79,7 @@ def swept(part) -> bool:
     return found is None or found.swept
 
 
-@cache
+@per_registry
 def _loaded(name: str):
     module, _, attr = name.partition(":")
     return getattr(import_module(module), attr)()

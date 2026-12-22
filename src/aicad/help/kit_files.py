@@ -21,18 +21,17 @@ the topics follow the core's in `aicad help`'s index, grouped under their kit. T
 under `aicad/kits/` with a help file (by file name, never importing the kit), then every registered kit's
 module (`aicad.kit`, a project's own kit too) that has one. A file with a key this format does not have,
 a core prefix, a topic or prefix a kit before it took, or (by `aicad.help.pages.TOPICS`) a kit topic the core has, is
-refused: `KitHelpError` for a built-in kit; a project's kit's help is left out and `aicad help` names it (`REFUSED`),
+refused: `KitHelpError` for a built-in kit; a project's kit's help is left out and `aicad help` names it (`gathered`),
 so one bad file never takes the help of every kit down.
 
 Pure Python: reads files; imports a kit only when its page or names are asked for."""
 import tomllib
 from dataclasses import dataclass
-from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 
 from aicad.errors import AicadError
-from aicad.kit import kits as registered_kits
+from aicad.kit import kits as registered_kits, per_registry
 
 FORMAT = 1
 FILE = "help.toml"  # in a kit package
@@ -140,9 +139,13 @@ def help_file(module: str) -> Path | None:
     return path if path.is_file() else None
 
 
-@lru_cache(maxsize=None)
+@per_registry
 def _read(path: Path, module: str) -> KitHelp:
-    return parse(path.read_text(encoding="utf-8"), module, path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise KitHelpError(f"{path} does not read as UTF-8 text: {err}") from None
+    return parse(text, module, path)
 
 
 def read(module: str) -> KitHelp | None:
@@ -163,35 +166,39 @@ def builtin_modules() -> tuple:
 
 
 RESERVED = ("parts", "hole", "thread", "structure", "cards")  # the core's prefixes (`help_names.NAMESPACES`)
-REFUSED: dict = {}  # a project's kit module -> why its help is left out (`aicad help` says so)
 
 
 def builtin(module: str) -> bool:
     return module.startswith("aicad.kits.")
 
 
-def _refuse(module: str, why: str) -> None:
+def refuse(refused: dict, module: str, why: str) -> None:
     """A built-in kit's bad help raises `KitHelpError` (a test catches it before a merge); a project's kit's is left
-    out, its reason kept in `REFUSED`, so one bad file never takes `aicad help` down."""
+    out, its reason put in `refused`, so one bad file never takes `aicad help` down."""
     if builtin(module):
         raise KitHelpError(why)
-    REFUSED[module] = why
+    refused[module] = why
 
 
 def kits() -> tuple:
-    """Every kit's help: the built-in kits by name, then each registered kit (a project's) not among them.
+    """Every kit's help that reads (`gathered`)."""
+    return gathered()[0]
+
+
+def gathered() -> tuple:
+    """`(helps, refused)`: every kit's help, the built-in kits by name, then each registered kit (a project's) not
+    among them; and each project's kit left out -> why (`aicad help` says so).
     A help file that does not read, or a kit taking a core prefix, or a prefix or topic a kit before it took, raises
-    `KitHelpError` for a built-in kit; a project's kit is left out instead (`REFUSED`). A core topic: see
+    `KitHelpError` for a built-in kit; a project's kit is left out instead. A core topic: see
     `aicad.help.pages.TOPICS`."""
     modules = list(builtin_modules())
     modules += [k.module for k in registered_kits() if k.module not in modules]
-    REFUSED.clear()
-    out, prefixes, topics = [], {}, {}
+    out, refused, prefixes, topics = [], {}, {}, {}
     for module in modules:
         try:
             h = read(module)
         except KitHelpError as e:
-            _refuse(module, str(e))
+            refuse(refused, module, str(e))
             continue
         if h is None:
             continue
@@ -200,12 +207,12 @@ def kits() -> tuple:
                next((f"{h.path}: topic {t.name!r} is {topics[t.name]}'s too" for t in h.topics if t.name in topics),
                     None))
         if why is not None:
-            _refuse(module, why)
+            refuse(refused, module, why)
             continue
         prefixes[h.prefix] = module
         topics.update({t.name: module for t in h.topics})
         out.append(h)
-    return tuple(out)
+    return tuple(out), refused
 
 
 def topics() -> tuple:

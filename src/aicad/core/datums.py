@@ -141,6 +141,7 @@ class Datum(Feature):
     `Datum.offsets` or `Datum.frame`."""
 
     ROLES = ()
+    _makes_body = False
 
     def __init__(self, *, _kind: str | None = None):
         super().__init__()

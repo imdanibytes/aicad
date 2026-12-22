@@ -160,7 +160,8 @@ def scene(out: dict, title: str) -> tuple[int, int, list]:
         for i, s in enumerate(members):
             colour = SERIES[i]
             run: list = []
-            for k, v in enumerate(s.values):
+            readings = [v if finite([v]) else None for v in s.values]  # a nan or inf is no reading: a gap, no dot
+            for k, v in enumerate(readings):
                 if v is None:
                     if len(run) > 1:
                         items.append(ChartLine(tuple(run), colour, 2))
@@ -169,7 +170,7 @@ def scene(out: dict, title: str) -> tuple[int, int, list]:
                 run.append((sx(xs[k]), sy(v)))
             if len(run) > 1:
                 items.append(ChartLine(tuple(run), colour, 2))
-            for k, v in enumerate(s.values):
+            for k, v in enumerate(readings):
                 if v is not None:
                     items.append(Dot(sx(xs[k]), sy(v), 4.5, SURFACE))
                     items.append(Dot(sx(xs[k]), sy(v), 3.0, colour))

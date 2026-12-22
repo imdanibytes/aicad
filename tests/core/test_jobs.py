@@ -10,6 +10,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -339,17 +340,104 @@ def test_a_record_whose_starter_died_before_its_pid_reads_died_after_a_grace(pro
 def test_a_late_sigterm_never_undoes_the_end_state(project):
     job_id, folder = jobs.allocate(project)
     jobs.write(folder, {"id": job_id, "task": "build", "state": "running", "pid": None, "started": 0, "steps": []})
-    code = ("import os, signal, sys; from aicad.jobs import Recorder; r = Recorder(sys.argv[1]); r.begin(1); "
-            "r.end(0); os.kill(os.getpid(), signal.SIGTERM)")
-    done = subprocess.run([sys.executable, "-c", code, str(folder)], timeout=120, check=False)
-    assert done.returncode == 128 + signal.SIGTERM
+    def run(then: str) -> int:
+        code = (f"import os, signal, sys\nfrom aicad.jobs import Recorder, run_job\ndef main():\n"
+                f"    r = Recorder(sys.argv[1]); r.begin(1); {then}\n    return 0\nsys.exit(run_job(main))")
+        return subprocess.run([sys.executable, "-c", code, str(folder)], timeout=120, check=False).returncode
+
+    assert run("r.end(0); os.kill(os.getpid(), signal.SIGTERM)") == 128 + signal.SIGTERM
     record = json.loads((folder / "job.json").read_text())
     assert record["state"] == "passed" and record["exit"] == 0
-    code = ("import os, signal, sys; from aicad.jobs import Recorder; r = Recorder(sys.argv[1]); r.begin(1); "
-            "os.kill(os.getpid(), signal.SIGTERM)")
     jobs.write(folder, {"id": job_id, "task": "build", "state": "running", "pid": None, "started": 0, "steps": []})
-    assert subprocess.run([sys.executable, "-c", code, str(folder)], timeout=120, check=False).returncode == 143
+    assert run("os.kill(os.getpid(), signal.SIGTERM)") == 143
     assert json.loads((folder / "job.json").read_text())["state"] == "cancelled"
+
+
+def test_a_sigterm_while_the_log_or_the_record_is_written_still_ends_the_job_cancelled(project):
+    """Its handler only unwinds the run (#108): flushing or locking there could meet the same lock half way."""
+    job_id, folder = jobs.allocate(project)
+    jobs.write(folder, {"id": job_id, "task": "build", "state": "running", "pid": None, "started": 0, "steps": []})
+    code = ("import os, signal, sys\nfrom aicad import jobs, whole\nreal = whole.replace\n"
+            "def cut(*a):\n    real(*a)\n    os.kill(os.getpid(), signal.SIGTERM)\n"
+            "def main():\n    r = jobs.Recorder(sys.argv[1]); r.begin(1); whole.replace = cut; r.step(0)\n"
+            "    return 0\nsys.exit(jobs.run_job(main))")
+    done = subprocess.run([sys.executable, "-c", code, str(folder)], timeout=120, check=False)
+    assert done.returncode == 143 and jobs.read(folder).state == jobs.CANCELLED
+
+
+def test_a_cancel_as_the_job_starts_stops_its_process(project, monkeypatch):
+    """The process and its pid are recorded in one step (#108), so a cancel never finds a job without its process."""
+    made, real = threading.Event(), subprocess.Popen
+    procs = []
+
+    def slow(*args, **kwargs):
+        procs.append(real(*args, **kwargs))
+        made.set()
+        time.sleep(0.5)  # the cancel arrives here
+        return procs[0]
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", slow)
+    argv = jobs.run_argv("build", "parts/kit.py", project, [])
+    starter = threading.Thread(target=jobs.start, args=(project, argv), kwargs={"task": "build", "target": "x"})
+    starter.start()
+    assert made.wait(60)
+    monkeypatch.setattr(jobs.subprocess, "Popen", real)
+    assert jobs.cancel(jobs.find(project, 1)).state == jobs.CANCELLED
+    starter.join()
+    assert procs[0].wait(60) is not None and jobs.find(project, 1).state == jobs.CANCELLED
+
+
+def test_a_run_whose_job_was_cancelled_before_it_began_does_nothing(project):
+    job_id, folder = jobs.allocate(project)
+    jobs.write(folder, {"id": job_id, "state": "cancelled", "pid": None, "started": 0, "steps": []})
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        with pytest.raises(jobs.Terminated):
+            jobs.Recorder(folder).begin(1)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
+def test_the_log_s_tail_is_read_from_its_end(project, monkeypatch):
+    from aicad.cli import jobs_command
+
+    job_id, folder = jobs.allocate(project)
+    jobs.write(folder, {"id": job_id, "state": "passed", "steps": []})
+    text = "".join(f"line {i} \N{DEGREE SIGN}\n" for i in range(400))
+    (folder / jobs.LOG).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(jobs_command, "BLOCK", 7)  # blocks end inside a line, and inside a character
+    job = jobs.read(folder)
+    for n in (0, 1, 3, 399, 400, 1000):
+        assert jobs_command.tail(job, n) == (text.splitlines()[-n:] if n else [])
+
+
+def test_a_cancelled_mcp_wait_ends_its_thread(project):
+    """#109: `jobs(action="wait")` on a thread that ends when the call is cancelled, not at its timeout."""
+    import anyio
+
+    job_id, folder = jobs.allocate(project)
+    jobs.write(folder, {"id": job_id, "state": "running", "pid": None, "started": time.time(), "steps": []})
+    began, ended = threading.Event(), threading.Event()
+    real, tools = jobs.wait, _mcp()
+
+    def wait(*args, **kwargs):
+        began.set()
+        try:
+            return real(*args, **kwargs)
+        finally:
+            ended.set()
+
+    async def go():
+        async with anyio.create_task_group() as group:
+            group.start_soon(lambda: tools.jobs(action="wait", id=job_id, timeout=600, root=str(project)))
+            while not began.is_set():
+                await anyio.sleep(0.01)
+            group.cancel_scope.cancel()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(jobs, "wait", wait)
+        anyio.run(go)
+    assert ended.wait(30)
 
 
 def test_without_process_groups_async_is_refused_and_nothing_is_signalled(project, capsys, monkeypatch):

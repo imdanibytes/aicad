@@ -139,6 +139,7 @@ class Cut(Feature):
 
     ROLES = ("faces",)
     ALIASES = {"faces": ("cut_by", None)}
+    _makes_body = False
 
     def __init__(self, target: Part, *, by: object, clearance: Quantity = 0 * mm):
         super().__init__()
@@ -392,7 +393,8 @@ class Meeting(Feature):
     Regions, lazy, for `Cut(..., by=)`: the meeting itself (the whole
     overlap), `slabs(...)[i]` or `[a:b:c]`, and `half(toward=part)`. A
     contact cannot be cut by or sliced."""
-
+    ROLES = ()
+    _makes_body = False
     ROLES = ()
 
     def __init__(self, a: Part, b: Part, *, rule: Callable | None = None):

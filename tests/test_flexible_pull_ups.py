@@ -146,10 +146,11 @@ def test_a_rows_kit_module_is_read_once_per_registry_generation():
     """`module_of`: a kit's row its kit's module, any other row aicad.parts'; the map is rebuilt only when the
     registry changes."""
     from aicad.library import catalogue_search as cs
-    from aicad.kit import generation
+    from aicad.kit import Kit, registered
     from aicad.kits.cnc import MKS_DLC32
 
     assert cs.module_of(MKS_DLC32) == "aicad.kits.cnc"
-    built = cs._MODULES["of"]
-    assert cs.module_of(object()) == "aicad.parts" and cs._MODULES["of"] is built
-    assert cs._MODULES["generation"] == generation()
+    built = cs._row_modules()
+    assert cs.module_of(object()) == "aicad.parts" and cs._row_modules() is built
+    with registered(Kit(name="kiln", module="tests.kiln")):
+        assert cs._row_modules() is not built and cs.module_of(MKS_DLC32) == "aicad.kits.cnc"

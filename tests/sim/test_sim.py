@@ -243,3 +243,29 @@ def test_a_listed_sweep_is_a_categorical_axis(project):
 def test_ticks_cover_the_range(lo, hi):
     ticks = chart.nice_ticks(lo, hi)
     assert ticks[0] <= lo and ticks[-1] >= hi and len(ticks) <= 12
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_a_reading_that_is_no_number_is_a_gap_in_the_line(bad):
+    """#210: neither a point of the line nor a dot, and the readings beside it are drawn."""
+    from types import SimpleNamespace as Row
+
+    def drawn(values):
+        out = {"key": "t", "unit": "mm", "xs": [1.0, 2.0, 3.0, 4.0], "steps": [Row(ok=True, errors=(), text="")] * 4,
+               "series": [Row(name="gap", unit="mm", values=values)]}
+        return chart.svg(out, "t"), chart.png(out, "t")
+
+    assert drawn([1.0, 2.0, bad, 3.0]) == drawn([1.0, 2.0, None, 3.0])
+
+
+def test_the_time_limit_bounds_each_step(project):
+    """#110: `aicad sim` runs under --timeout, its clock restarted as each step starts its build."""
+    from aicad.run_context import on_test_file
+
+    started = []
+    token = on_test_file.set(started.append)
+    try:
+        run("parts/plate.py", project, parse_range("width=20mm,30mm,40mm", None))
+    finally:
+        on_test_file.reset(token)
+    assert started == ["parts/plate.py"] * 3

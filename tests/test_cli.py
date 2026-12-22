@@ -3,6 +3,7 @@ over `aicad.actions`. Text output is concise and deterministic; `--json`
 prints the action's structured reply; images and exported files go to
 `<root>/out/` (or `--out DIR`) and their absolute paths are printed. Exit
 codes: 0 ok, 1 errors or failed checks (or an action error), 2 usage."""
+import argparse
 import json
 import shutil
 import subprocess
@@ -635,3 +636,27 @@ def test_a_target_above_the_root_and_a_missing_one(enclosure, capsys, monkeypatc
     monkeypatch.chdir(enclosure / "parts")
     code, out, _ = _run(capsys, "build", "nope.py")
     assert code == 1 and "  parts/nope.py  error  bad-target" in out
+
+
+def test_a_string_prints_as_one_line(capsys):
+    from aicad.cli import _print
+
+    _print("serving at http://127.0.0.1:8765/")
+    _print(["one", "two"])
+    assert capsys.readouterr().out == "serving at http://127.0.0.1:8765/\none\ntwo\n"
+
+
+def test_a_section_reads_with_a_colon_or_an_equals_sign():
+    from aicad.cli import parse_section
+
+    assert parse_section("yz=0") == parse_section("yz:0") == {"plane": "yz", "offset": 0.0}
+    assert parse_section("xz=1.5mm") == {"plane": "xz", "offset": 1.5}
+    with pytest.raises(argparse.ArgumentTypeError, match=r"the plane xy, yz or xz \(e.g. xz or xz:5mm\), got 'zz:1'"):
+        parse_section("zz:1")
+
+
+@pytest.mark.parametrize("given", [["--part", "lid"], ["--part=lid"]])
+def test_build_says_what_does_the_work_of_part(capsys, given):
+    assert main(["build", "parts/enclosure.py", *given]) == 2
+    err = capsys.readouterr().err
+    assert "parts/file.py:ClassName" in err and "--on PATH" in err

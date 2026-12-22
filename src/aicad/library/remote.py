@@ -33,7 +33,6 @@ import re
 import shutil
 import stat
 import tempfile
-import threading
 import urllib.parse
 import urllib.request
 import zipfile
@@ -45,9 +44,11 @@ from pathlib import Path
 from aicad.library import builtin, scan
 from aicad.library.entry import LibraryError
 from aicad.project_state import opener, own
+from aicad.whole import locked, replace
 
 SCHEMA = 1
 INDEX = "index.json"
+LOCK = ".index.lock"  # held while a release is added
 _NAME = re.compile(r"[a-z_][a-z0-9_]*")
 _VERSION = re.compile(r"\d+(\.\d+){0,3}([a-z]+\d*)?")
 _SOURCE = re.compile(r"[a-z][a-z0-9_-]*")
@@ -232,11 +233,18 @@ def check_index(data: object, where: str) -> dict:
 
 
 def add_release(folder: Path, name: str, version: str, data: bytes) -> dict:
-    """Write a release into an index folder: its archive under files/, its record in index.json (written whole, then
-    moved into place). The same version again: nothing to do if its archive is the same, refused if not."""
+    """Write a release into an index folder: its archive under files/, its record in index.json. One release at a time
+    (`LOCK`), whoever publishes: a server's requests, or people sharing the folder. The same version again: nothing
+    to do if its archive is the same, refused if not."""
     check_name(name)
     check_version(version)
     folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    with locked(folder / LOCK):
+        return _add_release(folder, name, version, data)
+
+
+def _add_release(folder: Path, name: str, version: str, data: bytes) -> dict:
     index = read_index(folder)
     versions = index["packages"].setdefault(name, {"versions": {}})["versions"]
     sha = hashlib.sha256(data).hexdigest()
@@ -247,12 +255,10 @@ def add_release(folder: Path, name: str, version: str, data: bytes) -> dict:
                            "raise __version__ and publish again")
     release = release_of(data, name, version)
     (folder / "files").mkdir(parents=True, exist_ok=True)
-    (folder / release["file"]).write_bytes(data)
+    replace(folder / release["file"], data)
     versions[version] = release
     index["packages"][name]["versions"] = dict(sorted(versions.items(), key=lambda kv: version_key(kv[0])))
-    tmp = folder / f".{INDEX}.tmp"
-    tmp.write_text(json.dumps(index, indent=1, sort_keys=True), encoding="utf-8")
-    tmp.replace(folder / INDEX)
+    replace(folder / INDEX, json.dumps(index, indent=1, sort_keys=True))
     return release
 
 
@@ -398,7 +404,6 @@ def make_server(folder: Path, host: str = "127.0.0.1", port: int = 8765, read_to
 
     folder = Path(folder).resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    publishing = threading.Lock()  # one release at a time: each unpacks its archive and rewrites the index
 
     def allowed(handler, expected: str | None) -> bool:
         if expected is None:
@@ -439,8 +444,7 @@ def make_server(folder: Path, host: str = "127.0.0.1", port: int = 8765, read_to
                 return self._send(413, json.dumps({"error": f"an archive is at most {MAX_TRANSFER} bytes"}).encode())
             data = self.rfile.read(int(length))
             try:
-                with publishing:
-                    release = add_release(folder, parts[1], parts[2], data)
+                release = add_release(folder, parts[1], parts[2], data)
             except (LibraryError, zipfile.BadZipFile, SyntaxError) as err:
                 return self._send(409, json.dumps({"error": str(err)}).encode())
             self._send(200, json.dumps(release).encode())

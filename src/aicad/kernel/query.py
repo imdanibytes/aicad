@@ -65,6 +65,7 @@ from aicad.kernel.grow.check import how_of as grown_detail  # noqa: F401  (inspe
 from aicad.paths import _derived_roles, resolve_from_root
 from aicad.refs.faceset import FaceSet, SelectorError, UnknownReferenceError
 from aicad.refs.tags import Tag, most_specific
+from aicad.step_file import StepFile
 from aicad.kernel.common import find_node
 
 BAD_QUERY_CODE = "bad-query"
@@ -490,6 +491,8 @@ def _role_refs(feature: Feature, index: int | None) -> list[Ref]:
 
     if isinstance(feature, Skin):  # its caps, where an end is not a tip, and its side
         return [Ref(feature, role, index=index) for role in feature.role_names()]
+    if isinstance(feature, StepFile):
+        return [Ref(feature, role) for role in feature.ROLES] + [Ref(feature, "faces", key=k) for k in feature.points]
     if getattr(type(feature), "ALIASES", None) or not isinstance(feature, (Extrude, Revolve, Loft, Sweep)):
         return [Ref(feature, role, index=index) for role in type(feature).ROLES]
     keys = feature.keys if isinstance(feature, (Loft, Sweep)) else feature.sketch.keys

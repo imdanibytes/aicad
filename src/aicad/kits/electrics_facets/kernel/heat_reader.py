@@ -23,13 +23,13 @@ subtree (`aicad.analysis.kernel.subtree.Subtree`), each a `KitView` of the kit, 
 `heat_of(node, profile)`: the kit's facets solved on a subtree (`aicad analyse`'s whole-model facets). The subtree's
 backbone itself (`analysis_backbone`, `built_nodes`) is the core's, `aicad.analysis.kernel.subtree`."""
 from aicad.analysis.entity_keys import CableKey, PartKey
-from aicad.analysis.kernel.backbone_reader import _root as _root_part
 from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes
 from aicad.analysis.kits import default_fallbacks
 from aicad.analysis.records import Stated
 from aicad.cables import rules as cr
 from aicad.cables.kernel.cable_lengths import cable_current, given_length
 from aicad.cables.kernel.solve import solve_cable
+from aicad.core.graph import root_of
 from aicad.core.part import PartPattern, port_origin
 from aicad.core.pins import SIGNALS
 from aicad.kits.devices.devices import PowerSupply
@@ -47,7 +47,7 @@ def _below_root(part) -> str:
 
 def _signal(cable) -> bool:
     """Whether `cable` is on a signal circuit (W3 Decision 13: a pull-up's few mA, never a heat source)."""
-    walk = circuits_for(_root_part(cable))
+    walk = circuits_for(root_of(cable))
     found = None if walk.refused(cable) is not None else walk.of(cable)
     return found is not None and found.kind == "signal"
 
@@ -71,7 +71,7 @@ def currents(sub) -> tuple:
         if amps is None:
             why = origin or "no load beyond it and no motor at its ends"
             values[CableKey(c.path)] = (None, f"{_below_root(c)}: its current is not known ({why}): give Cable(..., "
-                                              f"current=), or state its heat in {type(_root_part(c)).__name__}"
+                                              f"current=), or state its heat in {type(root_of(c)).__name__}"
                                               f".checks(): yield thermal.source(self.{_below_root(c)}, <W>)")
         else:
             values[CableKey(c.path)] = (float(amps), origin)

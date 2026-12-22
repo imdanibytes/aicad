@@ -251,3 +251,30 @@ def test_a_stepper_or_a_servo_on_a_swing_reads_its_own_torque_line(make, words):
 
     [check] = build(Other()).checks
     assert words in check.message and "statics" in check.message, check.message
+
+
+def test_a_load_along_its_ports_own_way_turns_with_the_part():
+    """`Load(port, 10N)` on a port that says `load="+y"` pushes along the part's own +y, not along the port's normal:
+    100mm out it turns the arm at 1N·m at every angle, the arm carrying the direction round (#202)."""
+    from aicad import Assembly, Box, Datum, Part, deg
+
+    class Arm(Part):
+        def build(self):
+            self.body = Box(100 * mm, 10 * mm, 10 * mm)
+            self.pivot_at = Datum.frame(at=(-50 * mm, 0 * mm, 5 * mm), normal="+z")
+            self.tip_at = Datum.frame(at=(50 * mm, 0 * mm, 5 * mm), normal="+x")
+            self.port("pivot", self.pivot_at)
+            self.port("tip", self.tip_at, load="+y")
+
+    class Rig(Assembly):
+        def build(self):
+            self.arm = Arm()
+            self.swing = mech.Swing(self.arm, about=self.arm.pivot, range=(0 * deg, 90 * deg))
+
+    result = build(Rig(), checks=False)
+    top = result.built.part
+    from aicad.kits.mech.kernel.virtual_work import Statics
+
+    held = Statics(result.built, [top.swing], label="t", source=None, profile=result.profile,
+                   loads=[Load(top.arm.tip, 10 * N)])
+    assert [held.at((q,)).loads[0] for q in (0.0, math.radians(60))] == pytest.approx([1.0, 1.0], rel=1e-6)

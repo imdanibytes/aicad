@@ -65,15 +65,14 @@ def _touching(node, a: str, b: str) -> bool:
 
 @dataclass
 class Drive:
-    """A ball-screw pair's drive on the loop: its holders (`a` the fixed support's part, `b` the nut's), its
-    units, the pair."""
+    """A ball-screw pair's drive on the loop: its `ends` (each fixed support and the part that holds it), `b` the
+    nut's holder, its units, the pair."""
 
     pair: object
-    a: str
+    ends: tuple
     b: str
     nut: str
     screw: str
-    fixed: list
     units: tuple
     holding_given: bool = False
 
@@ -103,9 +102,10 @@ def _drives(node, g, kinds: dict) -> list[Drive]:
                     and g.link(unit, nb).screws]
             return near[0] if len(near) == 1 else None
 
-        a, b = holder(fixed[0]), holder(nut[0])
-        if a is not None and b is not None and a != b:
-            out.append(Drive(pair, a, b, nut[0], screw[0], fixed, tuple(train)))
+        b = holder(nut[0])
+        ends = tuple((f, holder(f)) for f in fixed if holder(f) not in (None, b))
+        if b is not None and ends:
+            out.append(Drive(pair, ends, b, nut[0], screw[0], tuple(train)))
     return out
 
 
@@ -150,8 +150,9 @@ def loop_graph(node, g, kind=_kind) -> tuple[dict, dict, list, list]:
                 adj[a].add(b)
                 adj[b].add(a)
     for d in drives:
-        adj[d.a].add(d.b)
-        adj[d.b].add(d.a)
+        for _, a in d.ends:
+            adj[a].add(d.b)
+            adj[d.b].add(a)
     return adj, kinds, drives, guides
 
 
@@ -605,13 +606,15 @@ def _bind(shape: Loop, node, decl, declared) -> Loop:
         else:
             d, a_mm = s.extra["drive"], s.extra["a"]
             pair = d.pair
+            length = s.extra["length"]
             band = sp.drive(pair.screw, s.extra["fixed"], pair.coupler.spec if pair.coupler is not None else None,
-                            a_mm, decl.force, holding=s.extra["holding"])
+                            a_mm, decl.force, holding=s.extra["holding"], length=length)
             if terms[s.term] is None:  # its words at the first pose's nut
+                where = "its fixed support" if length is None else f"one of its fixed supports, {length:.0f}mm apart"
                 terms[s.term] = Term(s.term, "derived", f"{s.term}: {band.model}", cls="drive", uncertain=True,
-                                     short=f"{s.term}: {pair.screw.name} nut {a_mm:.0f}mm from its fixed support "
-                                           f"(THK, Hiwin)")
-            out = PoseSpring(s.i, s.j, s.rows, band, s.term, extra={"drive": d, "a": a_mm})
+                                     short=f"{s.term}: {pair.screw.name} nut {a_mm:.0f}mm from {where} (THK, Hiwin)")
+            out = PoseSpring(s.i, s.j, s.rows, band.times(sp.fixed_share(a_mm, length)), s.term,
+                             extra={"drive": d, "a": a_mm})
         done[id(s)] = out
         return out
 
@@ -657,7 +660,8 @@ def _shape(node, decl, profile) -> Loop:
                         f"sliding joint, a carriage on its rail, a joint() between parts that touch, or a drive "
                         f"(mech.BallScrewPair) between the parts its nut and its fixed support are screwed to")
     units = sorted(loop)
-    drives = [d for d in drives if d.a in loop and d.b in loop]
+    drives = [dataclasses.replace(d, ends=tuple(e for e in d.ends if e[1] in loop)) for d in drives if d.b in loop]
+    drives = [d for d in drives if d.ends]
     guides = [(c, r) for c, r in guides if c in loop and r in loop]
     tip_frame = port_frame(node, decl.point)
     tip_point = np.asarray(tip_frame.origin, float)
@@ -742,7 +746,7 @@ def _shape(node, decl, profile) -> Loop:
             add(hr, point + shift[(c, k)] - shift[(r, k)], PlateAttachment("rail", tuple(g.link(r, hr).screws),
                                                                   f"{r}'s screws"))
         guide_at.append((c, r, hc, hr, point))
-    # drives: the fixed support's part at its centre on the screw's axis; the nut's part there at every pose
+    # drives: each fixed support's part at its centre on the screw's axis; the nut's part there at every pose
     drive_at = []
     for d in drives:
         from aicad.kernel.members import own_axes
@@ -751,14 +755,15 @@ def _shape(node, decl, profile) -> Loop:
         saxis = own_axes(sb)[2]
         origin = np.asarray(sb.to_world((0.0, 0.0, 0.0)), float)
         on_axis = lambda p: origin + saxis * float((np.asarray(p, float) - origin) @ saxis)  # noqa: E731
-        bk = on_axis(node.children[d.fixed[0]].to_world((0.0, 0.0, 0.0)))
         nut = on_axis(node.children[d.nut].to_world((0.0, 0.0, 0.0)))
-        add(d.a, bk, PlateAttachment("screws", tuple(s for f in d.fixed for s in g.link(f, d.a).screws),
-                            f"{d.screw}'s fixed support's screws"))
-        for k in range(len(poses)):
-            add(d.b, bk + shift[(d.a, k)] - shift[(d.b, k)], PlateAttachment("screws", tuple(g.link(d.nut, d.b).screws),
-                                                                    f"{d.nut}'s screws"))
-        drive_at.append((d, bk, nut, saxis))
+        held = [(f, a, on_axis(node.children[f].to_world((0.0, 0.0, 0.0)))) for f, a in d.ends]
+        for f, a, bk in held:
+            add(a, bk, PlateAttachment("screws", tuple(g.link(f, a).screws), f"{d.screw}'s fixed support's screws"))
+            for k in range(len(poses)):
+                add(d.b, bk + shift[(a, k)] - shift[(d.b, k)],
+                    PlateAttachment("screws", tuple(g.link(d.nut, d.b).screws), f"{d.nut}'s screws"))
+        length = float(np.ptp([bk @ saxis for _, _, bk in held])) if len(held) > 1 else None
+        drive_at.append((d, held, length, nut, saxis))
     # the point: on its own part, or its end's (a tip's cutter in its spindle, `PointEnd.place`)
     is_tool, holder = end.place(node, tip_u, adj, loop, role, tip_point, axis, add)
     # the work: the tip's point at every pose
@@ -950,16 +955,17 @@ def _shape(node, decl, profile) -> Loop:
                                   cls="guide", uncertain=True,
                                   short=f"{key}: {len(blocks)} {spec.name} (Hiwin radial; lateral and reverse 0.7x, "
                                         f"unverified)")
-        for d, bk, nut, saxis in drive_at:  # its band at the check's force (`_bind`)
-            a_mm = abs(float((nut + shift[(d.nut, k)] - (bk + shift[(d.a, k)])) @ saxis))
-            ia, ib = at(d.a, bk), at(d.b, bk + shift[(d.a, k)] - shift[(d.b, k)])
+        for d, held, length, nut, saxis in drive_at:  # its band at the check's force (`_bind`)
             side_ = np.cross(saxis, (0.0, 0.0, 1.0) if abs(saxis[2]) < 0.9 else (1.0, 0.0, 0.0))
             side_ /= np.linalg.norm(side_)
             key = f"{d.screw}'s drive"
-            springs.append(PoseSpring(ia, ib, (tuple(saxis), tuple(side_), tuple(np.cross(saxis, side_))), None,
-                                      key, extra={"drive": d, "a": a_mm, "bind": "drive",
-                                                  "fixed": d.fixed and node.children[d.fixed[0]].part.spec,
-                                                  "holding": _holding(node, g, d)}))
+            for f, a, bk in held:
+                a_mm = abs(float((nut + shift[(d.nut, k)] - (bk + shift[(a, k)])) @ saxis))
+                ia, ib = at(a, bk), at(d.b, bk + shift[(a, k)] - shift[(d.b, k)])
+                springs.append(PoseSpring(ia, ib, (tuple(saxis), tuple(side_), tuple(np.cross(saxis, side_))), None,
+                                          key, extra={"drive": d, "a": a_mm, "length": length, "bind": "drive",
+                                                      "fixed": node.children[f].part.spec,
+                                                      "holding": _holding(node, g, d)}))
             if key not in terms:
                 terms[key] = None
         per_pose.append(springs)
@@ -973,7 +979,7 @@ def _shape(node, decl, profile) -> Loop:
         d.holding_given = _holding(node, g, d) is not None
     loop_ = Loop(frame, fixed, linear, terms, poses, per_pose, places, work_nodes, tip, units, rigid, omitted, axis,
                  drives)
-    loop_.drive_axes = {d.screw: saxis for d, _, _, saxis in drive_at}
+    loop_.drive_axes = {d.screw: saxis for d, *_, saxis in drive_at}
     loop_.guide_rows = {}
     for s_ in per_pose[0] if per_pose else []:
         if "carriage" in s_.extra and s_.term not in loop_.guide_rows:

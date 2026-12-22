@@ -15,11 +15,13 @@ import math
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.kernel.measure import _result
+from aicad.core.units import N, m as metre
 from aicad.kernel.units import rel
 from aicad.kits.mech.balance import F0_BAND
 from aicad.kits.mech.extension import ExtensionSpec
-from aicad.kits.mech.kernel.sizing_measured import _pullout
+from aicad.kits.mech.kernel.sizing_measured import stepper_torque
 from aicad.kits.mech.kernel.virtual_work import Statics
+from aicad.kits.mech.sizing import torque_text
 from aicad.mechanism.statics import balance_fix, taut
 from aicad.kits.mech.catalogue.drive_data import SERVO_FRACTION
 
@@ -131,10 +133,11 @@ def _available(decl, motor_rpm: float) -> tuple:
             Input("peak torque", s.peak_torque, "typical", s.source)), ""
     if decl.kind == "stepper":
         t = s.torque
-        fraction, inp, words = _pullout(t, motor_rpm, decl.supply)
-        if fraction is not None:
-            held = t.holding.value * fraction
-            return held, held, f"{s.name}: pull-out {fraction:.2f} of {t.holding.value:g}N·m ({words})", (inp,), ""
+        avail, fraction, inputs, words, at = stepper_torque(decl, t, motor_rpm)
+        if avail is not None:
+            held = avail / 1000
+            return held, held, (f"{s.name}: pull-out {fraction:.2f} of {t.holding.value:g}N·m ({words})"
+                                + (f", {torque_text(held * N * metre)}{at}" if at else "")), inputs, ""
         if decl.supply is not None and (not t.curves and decl.supply < 24.0 - 1e-9 or t.curves and
                                         decl.supply < min(t.supplies()) - 1e-9):
             have = "/".join(f"{v:g}" for v in t.supplies()) if t.curves else "24"

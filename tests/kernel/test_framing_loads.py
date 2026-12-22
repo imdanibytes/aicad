@@ -5,6 +5,7 @@ lateral capacity by Johansen's equations and its withdrawal (EN 1995-1-1 8.2, 8.
 under a thrust; `framing.racking_ok` (9.2.4.2 method A) on a wall sheathed by a `framing.sheet` and a bare one; uplift's path
 counting a nailed link's withdrawal; and the refusals."""
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -515,7 +516,7 @@ def test_racking_method_a_by_hand():
     assert f"F_f,Rd {rd:.0f}N" in c.message, c.message
     # the hold-downs: the sheet's ends lift F h / b = 973.5 x 1900 / 1200 = 1541N, characteristic (the SSP's rating is
     # a safe working load, against W - 0.6G, G not counted), on one SSP at each end (1779N): 87%, which governs
-    ssp = rules.anchor_resists(rules.anchor("SSP"))
+    ssp = rules.anchor_resists(rules.anchor("SSP"), "instantaneous", 2)
     t_k = 973.5 * 1900 / 1200
     assert f"stud_0 to sole: 1 x SSP resist {ssp / 1000:.2f}kN of {t_k / 1000:.2f}kN" in c.message, c.message
     assert c.measured == f"{t_k / ssp:.0%}", c.message
@@ -576,3 +577,47 @@ def test_a_nailed_link_counts_its_nails_withdrawal():
     # under the wind (k_mod 1.1, gamma_M 1.3), against 1.5W - 0.9G
     each = rules.withdrawal(3.75, 43, 47, 310)
     assert f"resist {2 * each * 1.1 / 1.3 / 1000:.2f}kN" in c.message, c.message
+
+
+def test_wind_on_wet_timber_takes_its_service_class():
+    """A nail's and a characteristic anchor's capacity under wind takes the declaration's k_mod: 1.1 in service class
+    2, 0.9 out in the weather (3), none for a permanent pull on a smooth nail (#203)."""
+    class Wet(TiedThenNailed):
+        def checks(self):
+            yield framing.uplift_ok(self.raf, supports=[self.p0, self.p1], wind=1.0 * kPa, dead=0.3 * kPa,
+                                    spacing=600 * mm, path=[(self.p0, self.post)], service=3)
+
+    each = rules.withdrawal(3.75, 43, 47, 310)
+    c = named(build(Wet()), "framing uplift")[0]
+    assert f"resist {2 * each * 0.9 / 1.3 / 1000:.2f}kN" in c.message, c.message
+    listed = replace(rules.anchor("SSP"), basis="characteristic")
+    dry, wet = (rules.anchor_resists(listed, "instantaneous", service) for service in (2, 3))
+    assert (dry, wet) == pytest.approx((1.1 * listed.uplift / 1.3, 0.9 * listed.uplift / 1.3))
+    assert kf.withdrawal_rd({"fax": 100.0}, 2, "permanent", 2) == 0.0
+
+
+def _notch(monkeypatch, reaction, metric):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(framing_spans, "stretch", lambda built, sup_built, part: (0.0, 50.0))
+    monkeypatch.setattr(framing_spans, "notch_box", lambda a, b: (-75.0, -25.0, 0.0, 50.0))
+    f = {"deep": True, "built": None, "found": [0.0], "h": 150.0, "b": 50.0, "bearings": [0.0, 2000.0],
+         "factors": (1.0, 1.0), "beam_reactions": [reaction], "cos": 1.0, "metric": metric, "kcr": 0.67, "fv": 1.5}
+    return framing_spans.notch_facts(f, SimpleNamespace(width=150 * mm), SimpleNamespace(name="post"), None, 0)
+
+
+@pytest.mark.parametrize("metric", [True, False])
+def test_a_notch_held_down_shears_as_one_propped_up(monkeypatch, metric):
+    """An uplift reaction shears the notch as the same reaction down does: over its limit, it fails (#216)."""
+    up, down = (_notch(monkeypatch, r, metric) for r in ((-10000.0, -5000.0), (10000.0, 5000.0)))
+    assert up["problem"] and up["problem"] == down["problem"] and up["tau"] == down["tau"] > 0
+
+
+def test_a_sheets_edge_with_no_room_for_a_nail_carries_nothing(monkeypatch):
+    """An edge row with no room is an infinite nail spacing, not the narrowest of the others' (#216)."""
+    from aicad.kits.framing import board_rules
+
+    real = board_rules.nail_row
+    monkeypatch.setattr(board_rules, "nail_row", lambda *a, **k: replace(real(*a, **k), usable=0.0, room=0))
+    c = _rack()
+    assert not c.passed, c.message

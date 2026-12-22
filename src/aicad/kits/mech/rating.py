@@ -308,15 +308,16 @@ class Rating:
         bw = self.width.value
         t1 = self.torque.value * 1000  # N·mm
         ft = 2 * t1 / d1
-        self.ft, self.fr, self.fa = ft * N, ft * math.tan(alpha_wt) * N, ft * math.tan(beta) * N
+        self.ft, self.fr, self.fa = ft * N, ft * math.tan(alpha_wt) * N, ft * a.thrust_ratio * N
         v = math.pi * d1 / 1000 * self.speed.value / 60  # m/s
         self.pitch_speed = v * 1000 * mm / s
         eps_a = mesh.contact_ratio
-        eps_b = bw * math.sin(beta) / (math.pi * m_n)
+        b_helix = a.helix_width(bw)  # a herringbone's halves each carry half the load on half the face
+        eps_b = b_helix * math.sin(beta) / (math.pi * m_n)
         self.transverse_ratio, self.overlap_ratio = eps_a, eps_b
         k_v = dynamic_factor(v, self.accuracy)
         h = 2.25 * m_n
-        bh = max(bw / h, 3.0)  # ISO 6336-1: b/h under 3 is taken as 3
+        bh = max(b_helix / h, 3.0)  # ISO 6336-1: b/h under 3 is taken as 3
         n_f = bh ** 2 / (1 + bh + bh ** 2)
         k_fb = self.face_load ** n_f
         load = self.application * k_v
@@ -395,7 +396,7 @@ class Rating:
         if self.mesh.a.helical:
             note = None
             if self.overlap_ratio < 1:
-                wide = math.pi * self.mesh.a.module.value / math.sin(math.radians(self.mesh.a.helix_angle.value))
+                wide = self.width.value / self.overlap_ratio
                 note = (f"warning: overlap ratio {self.overlap_ratio:.2f} under 1: widen the face to {wide:.1f}"
                         f"mm or raise the helix angle, so the helix shares the load across the face")
             yield check_of(f"{label}: overlap ratio", True, measured=round(self.overlap_ratio, 3), expected=">= 1",
@@ -544,9 +545,9 @@ class ShaftLoads:
         it (the train's members on its shaft: itself and its `same_shaft` partners), its face's middle along the
         shaft (where its face and its mate's overlap, each `width` along its own +z from its origin: a `SpurGear`'s
         `width`, else its rating's), the direction to its mate's axis and the turning sense (the train's ratio from
-        the input, which turns `input` about its own +z), all from the parts' placements; each of `bearings` (two
-        parts with a rated `spec`, a `BallBearing`) at its centre projected on the shaft's axis; `speed` from the
-        ratings unless given; the steps from the shaft's own coaxial `Cylinder`s (a pinion cut on it at its root
+        the input, which turns `input` about the train's axis: its frame's n), all from the parts' placements; each of
+        `bearings` (two parts with a rated `spec`, a `BallBearing`) at its centre projected on the shaft's axis;
+        `speed` from the ratings unless given; the steps from the shaft's own coaxial `Cylinder`s (a pinion cut on it at its root
         diameter) unless `steps=` is given; its keyseats from the `mech.Key`s jointed to its ports or built in its
         axes; `coupling` (the end where its own torque enters or leaves) the middle of its longest end beyond a
         bearing. `ratings` are the `Rating`s of the train's pairs. A gear or bearing off the shaft's axis is
@@ -625,7 +626,7 @@ class ShaftLoads:
             ex, ey = math.cos(g.toward), math.sin(g.toward)
             tx, ty = -ey, ex  # k x e
             hand = 1.0 if spec.hand == "right" else -1.0
-            axial = -hand * f * math.tan(math.radians(spec.helix_angle.value)) if spec.helical else 0.0
+            axial = -hand * f * spec.thrust_ratio
             fr = r.fr.value
             radius = spec.pitch_d.value / 2
             force = (f * tx - fr * ex, f * ty - fr * ey, axial)

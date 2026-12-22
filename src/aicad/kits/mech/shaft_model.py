@@ -124,6 +124,19 @@ def _shaft_members(train, shaft) -> list:
     return on
 
 
+def _turned_about(assembly, train, local: _Local, call: str, source) -> tuple:
+    """The direction (the assembly's) the train's turns are counted about: its frame's n, where its members stand
+    along it; its input's own +z for a train placed by hand with no frame."""
+    axes = frame_in(assembly, train.input)[1:]
+    n = tuple(sum(c * axis[k] for c, axis in zip(train.layout_axes[3], axes)) for k in range(3))
+    for way in (n, world_frame(assembly, train.input, call, source)[3]):
+        if abs(local.direction(way)[2]) >= 1 - PARALLEL_TOL:
+            return way
+    raise GearError(f"{call}: which way {train!r} turns is not read: neither its axis nor its input's is parallel to "
+                    f"the shaft: give the Train its frame= (a Datum.frame whose normal the gears turn about)",
+                    source=source)
+
+
 def _rating_for(link, ratings):
     for r in ratings:
         if r.mesh is link.pair:
@@ -321,11 +334,13 @@ def read_shaft(assembly, shaft, *, train, ratings, bearings, input, speed, steps
                 cut.append((a0, a1, spec.root_d.value, spec.tip_d.value))
     if not gears:
         raise GearError(f"{call}: no link of {train!r} has a gear on {short_name(shaft)}'s shaft", source=source)
-    # the shaft's own sense: its train motion about its own +z (a gear flipped on it turns with it all the same)
+    # the shaft's own sense, about its own +z: the train's turns are about its axis, so it turns over where the two
+    # point opposite ways (a gear flipped on the shaft turns with it all the same)
     kind, factor = train._factors[shaft]
     if kind != "turn":
         raise GearError(f"{call}: {short_name(shaft)} does not turn in {train!r} (it {kind}s)", source=source)
-    sense = "ccw" if s_in * factor > 0 else "cw"
+    along = local.direction(_turned_about(assembly, train, local, call, source))[2]
+    sense = "ccw" if s_in * factor * along > 0 else "cw"
     placed = []
     for b in bearings:
         spec = getattr(b, "spec", None)

@@ -409,14 +409,15 @@ WIND_UPLIFT = Source("the net uplift a framing anchor carries", "the wind's net 
                      "inside) over the member's share of the roof, less 0.6 of the dead load and the member's own "
                      "weight (ASCE 7's 0.6D + 0.6W, EN 1990's favourable dead load); a safe working load against the "
                      "wind as given, a characteristic capacity (an ETA's R_k) against 1.5W - 0.9G with "
-                     "k_mod 1.1 / gamma_M 1.3 (EN 1995-1-1 for a connection under an instantaneous load)", "typical",
+                     "k_mod / gamma_M 1.3 (EN 1995-1-1 for a connection: k_mod 1.1 under an instantaneous load in "
+                     "service class 1 or 2, 0.9 in 3)", "typical",
                      note="give the wind as the characteristic (EN 1991-1-4) net uplift pressure; from ASCE 7's "
                           "strength-level pressure, give 0.6W against an allowable load")
 
 LBF = 4.448222  # N per pound-force
 DEAD_RELIEF = 0.6  # of the dead load against uplift (`WIND_UPLIFT`)
 GAMMA_W, GAMMA_G_FAV = 1.5, 0.9  # the wind's and the favourable dead load's factors against a characteristic capacity
-K_MOD_WIND, GAMMA_M_CONN = 1.1, 1.3  # EN 1995-1-1 table 3.1 (instantaneous, service class 2) and 2.3 (connections)
+GAMMA_M_CONN = 1.3  # EN 1995-1-1 table 2.3 (connections)
 
 
 @dataclass(frozen=True)
@@ -466,9 +467,10 @@ def tributary(bearings: list, length: float) -> list:
     return out
 
 
-def anchor_resists(a: AnchorSpec) -> float:
-    """What one anchor `a` resists (N) against the load `uplift_load` gives for its basis."""
-    return a.uplift if a.basis == "allowable" else K_MOD_WIND * a.uplift / GAMMA_M_CONN
+def anchor_resists(a: AnchorSpec, duration: str, service: int) -> float:
+    """What one anchor `a` resists (N) against the load `uplift_load` gives for its basis: a safe working load as
+    listed, a characteristic capacity times k_mod for the load's `duration` in `service` class over gamma_M."""
+    return a.uplift if a.basis == "allowable" else k_mod(duration, service) * a.uplift / GAMMA_M_CONN
 
 
 def uplift_load(wind: float, dead: float, basis: str) -> float:

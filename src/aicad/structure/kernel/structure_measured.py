@@ -439,7 +439,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             joint = next((w for _, w in r.turned if w.startswith("the joint")), "")
             where = ", ".join(parts) + (f", and at {joint}" if joint else "")
             closes = (f" and closes {belt_name(node, r.case.belt)}'s wraps {_mm(r.closing)}"
-                      if r.case.belt is not None else "")
+                      if r.closes else "")
             most = parts[0] if parts else joint or "it"
             fails.append((0, f"folds under {r.case.name} ({r.bound} joints): linear theory turns it "
                              f"{r.rotation:.2g} rad{closes}, outside small-deflection theory (over "
@@ -456,6 +456,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         fails.append((1, f"{name} at {_mm(st.s - model.members[name].start)} along it: {st.sigma:.3g}MPa"
                          f"{' (Kt 3 at a hole, ' + d.cite(d.KT_HOLE.source) + ')' if st.kt > 1 else ''} over its "
                          f"{st.allow.brief()} ({r.case.name}, {r.bound} joints): x{_x(st.use)}",
+                      _cooler(name) if st.allow.melted else
                       f"a deeper or wider section for {name}, a stronger material, or a support nearer the load"))
     # each joint's worst screw rating and its worst tab, each in the reading it is worst in: one does not hide the
     # other (E1 Fix C1)
@@ -465,9 +466,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             key = id(jr.joint)
             if key not in seen_joints or _more(jr.rating.use, seen_joints[key][0].rating.use):
                 seen_joints[key] = (jr, r)
-            tab = jr.tab[0] / jr.tab[1].value.value if jr.tab else 0.0
-            if jr.tab and (key not in seen_tabs or _more(tab, seen_tabs[key][2])):
-                seen_tabs[key] = (jr, r, tab)
+            if jr.tab and (key not in seen_tabs or _more(jr.tab_use, seen_tabs[key][0].tab_use)):
+                seen_tabs[key] = (jr, r)
     for key, (jr, r) in seen_joints.items():
         j = jr.joint
         what = f"its support {j.name}" if j.support else f"the joint {j.name}"
@@ -482,13 +482,14 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             fails.append((1, f"{what} ({r.case.name}, {r.bound} joints): {jr.rating.governs} x{_x(jr.rating.use)} of "
                              f"its capacity", f"{fix} at {j.name}"))
         tabbed = seen_tabs.get(key)
-        if tabbed is not None and tabbed[2] > 1:
+        if tabbed is not None and tabbed[0].tab_use > 1:
             sigma, allow, name, e, width, t = tabbed[0].tab
             where = "along" if allow.along else "across"
             fails.append((1, f"{what} ({tabbed[1].case.name}, {tabbed[1].bound} joints): its tab on "
                              f"{name} ({_mm(width)} wide, {_mm(t)} thick, the screw {_mm(e)} out) bends {where} its "
                              f"layers at {sigma:.3g}MPa over {allow.value.value:.3g}MPa, on its screws' pull (their "
                              f"share of the net pull, and of the moment where it lifts the tab)",
+                          _cooler(name) if allow.melted else
                           f"a thicker tab on {name} (its stress falls with the thickness squared), or its screw nearer "
                           f"the tab's root"))
         for line in jr.rating.lines:
@@ -548,9 +549,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     if decl.deflection is not None:
         limit = decl.deflection.value
         for r in solved:
-            value = abs(r.closing) if r.case.belt is not None else r.deflection
-            if value > limit:
-                text = f"deflects {_mm(value)} under {r.case.name}, over {decl.deflection}"
+            if r.give > limit:
+                text = f"deflects {_mm(r.give)} under {r.case.name}, over {decl.deflection}"
                 if r.bound == "rigid":
                     fails.append((2, text + " even with its joints rigid", "stiffer members or joints, or hold it "
                                                                           "nearer its loads (supports=)"))
@@ -606,7 +606,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     for case in dict.fromkeys(r.case for r in readings):
         pair = {r.bound: r for r in readings if r.case is case and r.sol is not None}
         if len(pair) == 2:
-            if case.belt is not None and case.balance:
+            if pair["rigid"].closes:
                 moves.append(f"{case.name} closes its wraps {_mm(pair['rigid'].closing)} (joints rigid) to "
                              f"{_mm(pair['pinned'].closing)} (pinned)")
             else:
@@ -634,11 +634,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                  for r in solved if not r.sol.converged]
     if unsettled:
         head += "; " + "; ".join(unsettled)
-    measured = None
-    for r in solved:
-        value = abs(r.closing) if (r.case.belt is not None and r.case.balance) else r.deflection
-        if r.bound == "rigid" and (measured is None or value > measured):
-            measured = value
+    measured = max((r.give for r in solved if r.bound == "rigid"), default=None)
     measured = None if measured is None else measured * mm
     if fails:
         fails.sort(key=lambda t: t[0])
@@ -717,6 +713,12 @@ def _seam(jr) -> str:
     lever = f" over a lever of {_mm(jr.carried / jr.couple)}" if jr.couple > 1e-9 else ""
     return (f"the couple across this seam {_n(jr.couple)}, the seam carrying {moment}{lever} (its shoulder bearing at "
             f"its edge, the longest: the couple a lower bound), {_n(jr.couple / len(j.screws))} a screw")
+
+
+def _cooler(name: str) -> str:
+    """The fix for a printed part too hot to hold any load."""
+    return (f"a material for {name} with a higher HDT (ABS or ASA), or keep it off the heat: no section of it holds at "
+            f"that temperature")
 
 
 def _step(m) -> str:
@@ -836,7 +838,8 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
 
 def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
     """`(path, readings, why)`: `belt`'s tension alone on the frame that closes its loop, both bounds (set up as
-    `measure_holds` sets up its path; a belt's tension balances, so no spare supports)."""
+    `measure_holds` sets up its path; a belt's tension balances, so no spare supports). What its tensioner's motion
+    moves is held to the rest in both bounds (`FrameModel.keep`): its spring or its lock holds it, not its screws."""
     from aicad.structure.holds import Holds, LoadError
 
     path, why, given = frame_path(node, belt, profile, declared)
@@ -860,6 +863,8 @@ def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
     except LoadError as err:
         return path, [], err.message
     model, p = _path_model(node, g, path, links, info, cases[0].carried, held, profile)
+    if belt.tensioner is not None:
+        model.keep(set(_units_on(node, belt.tensioner.moving)))
     return path, [_readings(model, cases[0], bound, p, profile, decl) for bound in BOUNDS], ""
 
 

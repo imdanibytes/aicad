@@ -109,3 +109,29 @@ def test_refusals():
         no_hoop = composite.Vessel(DOME, 300 * mm, liner=composite.Liner(composite.AL6061_T6, 2.7 * mm),
                                    helical=composite.Plies(composite.T700_EPOXY, 3, 0.6 * mm))
         list(no_hoop.checks(working=300 * bar, test=450 * bar, autofrettage=520 * bar))
+
+
+def test_burst_is_the_first_layer_to_break_whatever_the_step():
+    """Two layers that break within one step: the earlier crossing is the burst, not the later or the first listed
+    (#127)."""
+    import dataclasses
+
+    from aicad import mm
+    from aicad.kits import composite
+
+    t700 = composite.T700_EPOXY
+    v = composite.Vessel(composite.Dome.isotensoid(radius=50 * mm, polar=15 * mm), 200 * mm,
+                         liner=composite.Liner(metal=composite.AL6061_T6, wall=2 * mm, polar_wall=4 * mm),
+                         helical=composite.Plies(t700, 2, 0.5 * mm), hoop=composite.Plies(t700, 1, 0.5 * mm),
+                         cover=composite.Plies(t700, 1, 0.5 * mm))
+    cyl = VesselCylinder(v)
+    at = {layer.name: k for k, layer in enumerate(cyl.layers)}
+    p0, _ = cyl.burst([], step=0.05)
+    strain = cyl.path([p0])[-1].fibres
+    # the cover's strength set to break it 0.5% before the hoop
+    weak = cyl.layers[at["hoop"]].lamina.xt * strain["cover"] / strain["hoop"] * 0.995
+    cover = cyl.layers[at["cover"]]
+    cyl.layers[at["cover"]] = dataclasses.replace(cover, lamina=dataclasses.replace(cover.lamina, xt=weak))
+    found = [cyl.burst([], step=step) for step in (0.01, 0.5, 5.0)]
+    assert {name for _, name in found} == {"cover"}, found
+    assert [p for p, _ in found] == pytest.approx([found[0][0]] * 3, rel=0.01)

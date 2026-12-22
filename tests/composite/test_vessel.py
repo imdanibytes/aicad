@@ -148,3 +148,17 @@ def test_wound_plies_are_joined_for_good():
     assert _made_up(w, ["helical", "liner"]) == "wound and cured as one"
     with pytest.raises(Exception, match="belongs in an Assembly"):
         composite.wound(Plies(), onto=Liner())
+
+
+def test_a_cover_stepped_past_the_cylinders_middle_is_refused():
+    """The cover begins one drop in from the hoop's last ply: a cylinder with nothing left between its ends is refused
+    where the Vessel is made, not in the section (#127)."""
+    one = composite.Plies(composite.T700_EPOXY, 1, 0.5 * mm)
+
+    def vessel(length):
+        return composite.Vessel(DOME, length * mm, liner=V.liner, helical=one, hoop=one, cover=one, drop=10 * mm)
+
+    with pytest.raises(CompositeError, match="a cylinder over 60mm"):
+        vessel(60)
+    shells = vessel(61).cover_section(), vessel(61).hoop_section()
+    assert all(shells)

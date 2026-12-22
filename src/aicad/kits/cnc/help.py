@@ -13,14 +13,11 @@ from aicad.kits.cnc import tip_data as _td
 from aicad.kits.cnc import tool_springs as _ts
 from aicad.structure.stiffness_help import WIDTH, _wrapped  # noqa: F401  (the page's width, its wrapping)
 
-TIP_EXAMPLE = ("yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z], "
+TIP_EXAMPLE = ("yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=20 * N, within=0.1 * mm, by=[x, y, z], "
                "name=\"wood\")")
-# The worked example's stiff ends along Y (µm at 30N), as tests/examples/test_weak_router.py builds them; the router's
-# with its cutter read at the cut's peak at the router's feed, 0.04mm a tooth: 30.5N with its radial share (the
-# Onsrud's feed; the weak router's beam on its two single brackets alone, no end screws: was 880 and 870);
-# "router_soft" the router's soft end along Y (the page says the pass's whole band)
-WORKED = {"weak": 912, "two_z": 891, "router": 59, "router_soft": 390}  # fab gaps 2026-11-08: the spindle's nose read
-# from its shaft (the plates superelements, with the nose rigid: 882, 861, 28.6 and 89.1)
+# The worked example's stiff ends along Y (µm at 20N), as tests/examples/test_weak_router.py builds them;
+# "router_soft" the router's soft end along Y (the page says the straddle's whole band)
+WORKED = {"weak": 645, "two_z": 631, "router": 74.7, "router_soft": 484}
 # (T12 I2): lines of the router's wood report along X (examples/router, `aicad build parts/router.py`), in
 # order, each a whole line but those ending in "…", cut there (the head's centre and target, and
 # the cutter's fix, FIXES' printed in full below); tests/examples/test_weak_router.py holds each to a line of the built
@@ -28,33 +25,33 @@ WORKED = {"weak": 912, "two_z": 891, "router": 59, "router_soft": 390}  # fab ga
 # centre their compliance's middle, the first mode and the closing forces re-read); fab gaps 2026-11-08: re-read
 # with the spindle's nose from its shaft, its first term
 SAMPLE = (
-    "tip_ok straddles: along x at x.plate -150mm, y.plate -150mm, x.z.plate -40mm: 0.071–0.4 N/µm (75.7µm–420µm at "
-    "30N, …",
+    "tip_ok straddles: along x at x.plate -150mm, y.plate -150mm, x.z.plate -40mm: 0.04–0.23 N/µm (85.7µm–504µm at "
+    "20N, …",
     "1. its nose from its shaft: Ø8, its last 40mm a Ø16 chuck on 2 x 608, 80 to 120mm apart, 55 to 80mm to the nut, "
-    "the span the bare shaft to rigid (its rotor's core); 0.0997N/µm to 0.986N/µm at 30N (balls by Palmgren's "
-    "contact, no play; the collet apart) (typical) 30.4µm–301µm 68%",
+    "the span the bare shaft to rigid (its rotor's core); 0.0471N/µm to 0.36N/µm at 20N on a tip 32.8mm past the nut "
+    "(balls by Palmgren's contact, no play; the collet apart) (typical) 55.6µm–425µm 83%",
     "2. x.z.cutter: carbide rod 32.8mm out of its nut, stepped to whole at Ø3.81 (Mitsubishi 0.8·D; 1 flute: 0.6·D, "
-    "assumed); read at the cut's peak, x1.02 across the tool (typical) 7.76µm–57.8µm 13%",
-    "3. left: aluminium_6061, a plate (Ritz, its patches rigid at their screw centres to mean) (derived) 6.07µm–11.1µm "
-    "4%",
-    "omitted: y.spoil: the work: rigid, not priced; x.z.spindle's collet (the stiff end holds only if it is over 1.2 "
+    "assumed) (typical) 5.09µm–37.9µm 7%",
+    "3. left: aluminium_6061, a plate (Ritz, its patches rigid at their screw centres to mean) (derived) 4.05µm–7.39µm "
+    "2%",
+    "omitted: y.spoil: the work: rigid, not priced; x.z.spindle's collet (the stiff end holds only if it is over 1.4 "
     "N/µm: Spindle(..., stiffness=)); x.screw's motor's holding stiffness (the stiff end holds only if it is over "
-    "0.5N·m/rad: Nema(..., holding=))",
+    "0.568N·m/rad: Nema(..., holding=))",
     "play, apart: x.screw's nut ≤ 50µm (THK General Catalog A15-19, Table 13); y.plate on y.bed's rails ≤ 3µm (Hiwin "
     "Z0's clearance); x.z.plate on x.z.bed's rails ≤ 3µm (Hiwin Z0's clearance)",
-    "decides: x.z.spindle's nose and x.z.cutter together (at their stiff ends they settle the straddle, the soft end "
-    "then 99.3µm; …",
+    "decides: x.z.spindle's nose, x.z.cutter and x.bed together (at their stiff ends they settle the straddle, the soft "
+    "end then 97.9µm; …",
     "terms: 14 derived, 2 typical, 8 unverified, 8 bounded, 2 omitted; outer bounds a mechanism at x.plate -150mm, "
-    "y.plate -150mm, x.z.plate -40mm (pinned) to 0.4 N/µm (rigid)",
-    "first mode 38.9Hz (lumped; Dunkerley 24.6 ≤ f ≤ Rayleigh 116)",  # was "≤ 56.9Hz (Rayleigh, …)"
-    "stays closed: the joint left–x.bed (4 M5) with ≥ 55.3N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 50.6N a "
-    "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 35N a screw; ...: screw_fits(..., torque=)",
+    "y.plate -150mm, x.z.plate -40mm (pinned) to 0.23 N/µm (rigid)",
+    "first mode 38.8Hz (lumped; Dunkerley 24.6 ≤ f ≤ Rayleigh 160)",  # was "≤ 56.9Hz (Rayleigh, …)"
+    "stays closed: the joint left–x.bed (4 M5) with ≥ 36.9N a screw; the joint x.mplate–x.bed (4 M5) with ≥ 33.7N a "
+    "screw; the joint x.z.bed–x.plate (4 M5) with ≥ 23.4N a screw; ...: screw_fits(..., torque=)",
 )
 MODE_SAMPLE = next(line for line in SAMPLE if line.startswith("first mode "))  # the page's first mode, the build's
 PLATE_SAMPLE = next(line for line in SAMPLE if line.startswith("3. left: "))  # a plate superelement's term
 # the router's reports print no cross line now (each under 10% of its direction's motion); the weak
 # router's along y does
-CROSS = "cross: 3.27e+03µm across it at the centre (63%)"  # the weak router's report, along y
+CROSS = "cross: 2.18e+03µm across it at the centre (61%)"  # the weak router's report, along y
 
 _CUTTING = (
     "aicad cutting: a machine tool's head, its cutter and the cut (the CNC kit: aicad.kits.cnc, its catalogue too).",
@@ -95,8 +92,8 @@ _CUTTING = (
     "    The cutter and its feed set the cutter's term: examples/router chose the Onsrud 63-620 (ONSRUD_63_620, one",
     "    flute, 32.8mm out of an ERM11) at fz=0.04*mm from tip_ok's own output. In its 2.5mm maple slot on the DC52's",
     "    listed 0.05mm of runout the #201 at that feed cuts on one effective tooth (26.1N mean, 81.9N peak), the",
-    "    Onsrud at 8.69N and 27.3N; under 20µm of runout the #201's three flutes all cut (27.3N peak), level with",
-    "    the Onsrud at the same feed rate, so the choice rests on the runout (the router's docstring, \"The cutter\").",
+    "    Onsrud at 8.69N and 27.3N; and the #201's 45.5mm tilts the spindle's nose further, so it fails even where",
+    "    a better collet has all three flutes cutting: stickout first (the router's docstring, \"The cutter\").",
 )
 
 
@@ -262,13 +259,13 @@ def tip_text() -> str:
         "Worked: a weak router made stiff (examples/router/variants/weak_router.py; whole designs swapped, not each",
         "fix applied in turn)",
         "  One 4040 gantry beam on a single bracket at each end (no end screws), X on one rail, Z on one rail: at",
-        f"  30N along Y even the stiff end moves about {WORKED['weak']}µm and it fails; the top term is its single "
+        f"  20N along Y even the stiff end moves about {WORKED['weak']}µm and it fails; the top term is its single "
         "brackets (x.br_r–x.mplate, then left–x.br_l), each a friction pivot in the beam's torsion (a second bracket, "
         "a joining plate, or a brace): stiffer rails would not help. At the soft end both pivots are pinned and the "
         "beam rolls on them: a mechanism. Its first mode, 6.3 to 7Hz lumped, warns low-first-mode.",
         f"  Z on two rails (TwoZRails): about {WORKED['two_z']}µm, still the brackets. The router itself, a closed U beam",
         "  on two rails between plate uprights (the research's \"replace rotations with axial paths\"):",
-        f"  {WORKED['router']:g} to {WORKED['router_soft']:g}µm along Y at 30N, straddling 0.1mm, the spindle's nose and its "
-        "one-flute cutter deciding it, the cutter read at the cut's 30.5N peak at 0.04mm a tooth (tip_ok(..., cut=cutting_force(...)): the "
+        f"  {WORKED['router']:g} to {WORKED['router_soft']:g}µm along Y at 20N, straddling 0.1mm, the spindle's nose and its "
+        "one-flute cutter deciding it, the cutter read at the cut's peak at 0.04mm a tooth (tip_ok(..., cut=cutting_force(...)): the "
         "frame responds to the mean, the cutter to the peak); along X it straddles too (the report above): past the frame, the spindle decides.",
     ]))

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, check_part, declares, short_name
 from aicad.core.graph import ModelError
+from aicad.core.part import port_origin
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.slide import Slide
@@ -142,6 +143,9 @@ class DrivesAny(Declaration):
     kind: str = "dc"  # the motor's torque line: "stepper" (a Nema's pull-out), "dc" (a DcMotor's) or "servo"
     friction: float = 0.0  # N: a linear coordinate's guides' drag
     push: float = 0.0  # N: a force along a linear coordinate, against the motion
+    # the phase current a stepper's driver sets under its winding's, and the words naming what sets it (`set_current`)
+    current: Quantity | None = None
+    current_by: str = ""
 
     def default_name(self) -> str:
         return f"drives({short_name(self.motor)})"
@@ -245,7 +249,39 @@ def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None,
                      None if safety is None else float(safety), drag, _loads(loads, "drives", source), supply,
                      tuple(m for m in listed if isinstance(m, Follower)),
                      "stepper" if isinstance(motor, Nema) else "dc" if isinstance(motor, DcMotor) else "servo",
-                     drag_force, push, name=name, source=source)
+                     drag_force, push, *(set_current(motor) if isinstance(motor, Nema) else ()), name=name,
+                     source=source)
+
+
+def set_current(motor) -> tuple:
+    """`(amps or None, words)` (Decision 36): the phase current
+    the motor runs at where its driver sets it under the winding's, read from the circuit walk (`parts.circuits`),
+    the figure every other check reads: the motor's `lead` a load on a circuit from a driver's or a board's
+    `Power.out(..., set_by="motor")` whose top is under its winding current (the EiBotBoard's 1.25A against the
+    17HS19's 2A), through any junctions between. None where none is (no such circuit, or a top at or over the
+    winding: the driver then sets the motor's own); the words name the port and its source. Read when the
+    declaration is made, the model built, so the check cache keys it by value."""
+    from aicad.electrics.circuits import circuits
+    from aicad.electrics.electrics_ok import power_of, subject_name
+
+    winding = getattr(getattr(motor.spec, "torque", None), "current", None)
+    lead = motor._ports.get("lead")
+    if winding is None or lead is None:
+        return None, ""
+    root = motor
+    while root.owner is not None:
+        root = root.owner
+    lead = port_origin(lead)
+    for circuit in circuits(root):
+        load = next((ld for ld in circuit.loads if port_origin(ld.port) is lead), None)
+        if load is None or load.asked is None or load.amps is None:
+            continue
+        pw = power_of(circuit.source)
+        said = pw.source or "its power="
+        top = load.amps.value
+        return Quantity(top, "current"), (f"{subject_name(root, circuit.source)} sets at most {top:g}A ({said}), "
+                                          f"under the {winding:g}A winding")
+    return None, ""
 
 
 def needs_any(motor, load, via, lead) -> bool:

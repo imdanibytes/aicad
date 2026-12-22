@@ -8,7 +8,8 @@ import pytest
 
 from aicad import Assembly, Box, Part, mm
 from aicad.analysis import (FACETS, Backbone, CableKey, CoordKey, Coupled, DeclaredModulus, DeclaredTemperature,
-                            AnalysisError, FacetValue, MemberKey, PartKey, Plugin, PortKey, facet_named, run, schedule)
+                            AnalysisError, EntityKey, FacetValue, MemberKey, PartKey, Plugin, PortKey, facet_named, run,
+                            schedule)
 from aicad.errors import AicadError
 from aicad.profile import Profile
 
@@ -311,3 +312,87 @@ def test_a_kept_refusal_starts_its_traceback_at_each_reader():
                 tb, n = tb.tb_next, n + 1
             depths.append(n)
     assert depths[0] == depths[1] == depths[2]
+
+
+# --- one reader, one backbone (#82, #96) ---------------------------------------------------------------------------
+
+
+def test_a_solved_temperature_reaches_every_check_that_reads_a_parts():
+    """`part_temperature` gives what an analysis this run solves, as `facet` does, its assumptions on the check's
+    record; and the checks that read it say so, so none is replayed over a solve (#82)."""
+    from types import SimpleNamespace
+
+    from aicad.analysis.kernel.backbone_reader import facet, part_temperature
+    from aicad.check_run import CheckRun, running
+    from aicad.checks import Input
+    from aicad.run_context import facet_inputs
+    from aicad.structure.holds import Holds
+
+    holder = _Holder()
+    holder.record()
+    key, profile = PartKey(holder.warm.path), Profile()
+    solved = FacetValue({key: 85.0}, "net", {key: "net"}, (Input("losses", "5W", "assumed", "a guess"),))
+    kept: list = []
+    with running(CheckRun(solves=[(SimpleNamespace(part=holder), None, lambda: {"temperature": solved})])):
+        token = facet_inputs.set(kept)
+        try:
+            got = part_temperature(holder.warm, profile)
+        finally:
+            facet_inputs.reset(token)
+        assert got == (85.0, "net") == facet(holder.warm, "temperature", profile=profile)
+        assert part_temperature(holder.plain, profile) == (25.0, "project")  # no value solved for it: its own
+    assert [i.name for i in kept] == ["losses"]
+    assert ("temperature", None) in Holds().facet_reads()
+
+
+def _pads(sub) -> list:
+    """A kit's own kind, read from the evaluated tree: each leaf's."""
+    return [EntityKey("one_pad", k.path) for k in sub.leaves]
+
+
+class _Ones:
+    """A fallback that writes 1 for every entity of its facet's kind."""
+
+    version, reads, source = 1, (), None
+    kind = ""
+
+    def solve(self, view):
+        return {self.writes[0]: FacetValue(dict.fromkeys(view.entities(self.kind), 1.0), self.name)}
+
+
+class _PortOnes(_Ones):
+    name, writes, kind = "one.port", ("one_port",), "port"
+
+
+class _PadOnes(_Ones):
+    name, writes, kind = "one.pad", ("one_pad_f",), "one_pad"
+
+
+def test_a_facet_of_a_port_or_a_kits_own_kind_falls_back_too():
+    """The backbone a check falls back on has the same entities an analysis's has: the ports, and a kit's kinds, read
+    from the run's evaluated tree (#96)."""
+    from aicad import Datum, build
+    from aicad.analysis.facets import Facet
+    from aicad.analysis.kernel.backbone_reader import facet
+    from aicad.check_run import CheckRun, running
+    from aicad.kernel.mass import MassReader
+    from aicad.kit import Kit, registered
+
+    class Port(_Plain):
+        def build(self):
+            super().build()
+            self.at0 = Datum.frame(normal="+z")
+            self.port("out", self.at0)
+
+    kit = Kit(name="one", module=__name__, entities={"one_pad": f"{__name__}:_pads"},
+              facets=(Facet("one_port", ("port",), "mm", fallback="one.port", tol=0.1),
+                      Facet("one_pad_f", ("one_pad",), "mm", fallback="one.pad", tol=0.1)),
+              fallbacks=(_PortOnes, _PadOnes))
+    result = build(Port(), checks=False)
+    part, profile = result.built.part, result.profile
+    with registered(kit):
+        assert facet(part.out, "one_port", profile=profile) == (1.0, "one.port")
+        with pytest.raises(AnalysisError, match="not evaluated here"):
+            facet(part, "one_pad_f", profile=profile, kind="one_pad")
+        with running(CheckRun(mass=MassReader(result.built, profile))):
+            assert facet(part, "one_pad_f", profile=profile, kind="one_pad") == (1.0, "one.pad")

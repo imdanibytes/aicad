@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from aicad.structure.modes import MassPoint, band, carry, dunkerley, lumped_mode, mass_matrix, rayleigh
+from aicad.structure.modes import MassPoint, band, carry, dunkerley, held, lumped_mode, mass_matrix, rayleigh
 
 K1, K2, M1, M2 = 400.0, 250.0, 3.0, 1.5  # N/mm, kg
 
@@ -124,3 +124,15 @@ def test_held_is_the_frame_with_that_node_fixed():
     M = mass_matrix(masses)
     got = band(F_c, M, work_c, q_c)
     assert got.dunkerley <= got.lumped <= got.rayleigh
+
+
+def test_a_stiff_rotation_beside_a_soft_translation_is_still_held():
+    """F_ff's translations (mm/N) and rotations (rad/N·mm) differ by a length squared: 10 beside 1e-12 is a hold, not
+    a redundant one (#201)."""
+    F_c, work, q = held(np.array([[1e-2]]), np.array([[0.0, 1e-6]]), np.diag([10.0, 1e-12]), 0.0,
+                        np.array([0.0]), np.array([0.0, 1.0]))
+    assert q == pytest.approx([-1e6]) and work == pytest.approx(-1e12)
+    # a true redundant hold (the same dof twice) is still read once
+    one = held(np.eye(1), np.array([[0.5]]), np.array([[1.0]]), 1.0, np.array([1.0]), np.array([0.3]))
+    two = held(np.eye(1), np.array([[0.5, 0.5]]), np.ones((2, 2)), 1.0, np.array([1.0]), np.array([0.3, 0.3]))
+    assert two[0] == pytest.approx(one[0]) and two[1] == pytest.approx(one[1]) and two[2] == pytest.approx(one[2])

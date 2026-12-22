@@ -35,7 +35,7 @@ from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.rack import RackSpec
-from aicad.kits.mech.spec import INV_MAX, GearError, GearSpec, check_of, inv, inv_inverse, printed
+from aicad.kits.mech.spec import INV_MAX, GearError, GearSpec, check_of, inv, inv_inverse, printed, same
 from aicad.kits.mech.tooth import fillet_for_start, flank_start
 
 CONTACT_MIN = 1.2  # the least contact ratio accepted (KHK, Shigley: 1.2 at least)
@@ -74,13 +74,13 @@ class Mesh:
             if not isinstance(spec, GearSpec):
                 raise GearError(f"Mesh {name} takes a GearSpec, like mech.GearSpec(20, 1.5*mm), got "
                                 f"{value_text(spec)}", source=source)
-        if a.module.value != b.module.value:
+        if not same(a.module, b.module):
             raise GearError(f"{a.label} and {b.label} have different modules ({a.module} and {b.module}); gears "
                             f"mesh only at one module: give both {a.module}", source=source)
-        if a.pressure_angle.value != b.pressure_angle.value:
+        if not same(a.pressure_angle, b.pressure_angle):
             raise GearError(f"{a.label} and {b.label} have different pressure angles ({a.pressure_angle} and "
                             f"{b.pressure_angle}): give both {a.pressure_angle}", source=source)
-        if a.helix_angle.value != b.helix_angle.value:
+        if not same(a.helix_angle, b.helix_angle):
             raise GearError(f"{a.label} and {b.label} have different helix angles ({a.helix_angle} and "
                             f"{b.helix_angle}): helical gears on parallel shafts share one: give both "
                             f"helix_angle={a.helix_angle}", source=source)
@@ -124,10 +124,10 @@ class Mesh:
         if not isinstance(a, GearSpec) or a.internal:
             raise GearError(f"a rack's pinion is an external gear's GearSpec, like mech.GearSpec(24, 1.5*mm), got "
                             f"{value_text(a)}", source=source)
-        if a.module.value != rack.module.value:
+        if not same(a.module, rack.module):
             raise GearError(f"{a.label} and {rack.label} have different modules ({a.module} and {rack.module}): give "
                             f"the rack {a.module}, or RackSpec.of(pinion)", source=source)
-        if a.pressure_angle.value != rack.pressure_angle.value or a.helix_angle.value != rack.helix_angle.value:
+        if not same(a.pressure_angle, rack.pressure_angle) or not same(a.helix_angle, rack.helix_angle):
             raise GearError(f"{a.label} and {rack.label} have different angles (pressure {a.pressure_angle} and "
                             f"{rack.pressure_angle}, helix {a.helix_angle} and {rack.helix_angle}): "
                             f"RackSpec.of(pinion) makes its rack", source=source)

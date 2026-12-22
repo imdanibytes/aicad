@@ -6,7 +6,7 @@ import dataclasses
 import pytest
 
 from aicad import W, Assembly, build, evaluate, joint, mm
-from aicad.core.units import N, Quantity, g, m, s
+from aicad.core.units import N, Quantity, g, m, rpm, s
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import volume_props
 from aicad.kits.cnc import EndMill, Spindle
@@ -508,3 +508,11 @@ def test_the_catalogs_own_er11_collet_seats_in_the_er11_head():
     assert '"MY_ER11"' in line and mine.nut_d.value == pytest.approx(td.ER11.nut_d.value), line
     result = build(_seated("VFD65_1500W", "C3D_201", mine))
     assert result.ok, [d.message for d in result.diagnostics]
+
+
+@pytest.mark.parametrize("speeds", [{"rpm_max": 0 * rpm}, {"rpm_max": -1 * rpm},
+                                    {"rpm_min": 9000 * rpm, "rpm_max": 8000 * rpm}])
+def test_a_spindle_that_turns_at_no_speed_is_refused(speeds):
+    """Its top speed divides a cutting force: refused where the spec is made (#79)."""
+    with pytest.raises(PartError, match="rpm_min to rpm_max"):
+        dataclasses.replace(td.SPINDLES["DC52_500W"], **speeds)

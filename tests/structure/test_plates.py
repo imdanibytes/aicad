@@ -416,3 +416,40 @@ def test_a_broken_invariant_is_a_bug_not_a_fallback(monkeypatch):
     monkeypatch.setattr(plates, "RIGID_TOL", 0.0)
     with pytest.raises(PlateInvariant, match="free motions"):
         condense(plate_300x200(), screwed(), "soft")
+
+
+def test_a_plate_with_no_thickness_anywhere_is_refused():
+    hollow = Plate(origin=np.zeros(3), e1=np.array([1.0, 0, 0]), e2=np.array([0, 1.0, 0]), thickness=1.0, e=70e3,
+                   nu=0.33, triangles=np.array([[[0.0, 0.0], [10.0, 0.0], [0.0, 10.0]]]), thickness_at=np.array([0.0]))
+    patches = [Patch(np.array([x, 1.0, 0.0]), np.array([[x, 1.0, 0.0]]), kind="mean") for x in (1.0, 4.0)]
+    with pytest.raises(PlateError, match="no thickness anywhere"):
+        condense(hollow, patches, coupling="soft")
+
+
+def test_a_built_plate_is_read_once_on_every_edge_and_over_an_edge_hole():
+    """`chord` on a triangle's edge or corner counts it once, not once per triangle; a hole drilled along the plate
+    leaves its outline's area alone, and the chord over that area is the plate's volume (#196)."""
+    from aicad import Box, Datum, Holes, Part, build, mm
+    from aicad.structure import plates
+    from aicad.structure.kernel.plate_measured import gate
+
+    class Drilled(Part):
+        def build(self):
+            self.body = Box(100 * mm, 100 * mm, 10 * mm)
+            self.side = Datum.frame(at=(-50 * mm, 0 * mm, 5 * mm), normal="-x")
+            self.bore = Holes(6 * mm).through(self.side)
+
+    class Plain(Part):
+        def build(self):
+            self.body = Box(100 * mm, 100 * mm, 10 * mm)
+
+    plain = gate(build(Plain(), checks=False).built)
+    tri = plain.facing[0]
+    points = [*tri, *((tri[k] + tri[k - 1]) / 2 for k in range(3)), (0.0, 0.0)]
+    inside = [p for p in points if max(abs(p[0]), abs(p[1])) < 49.9]
+    assert inside and plain.chord([p[0] for p in inside], [p[1] for p in inside]) == pytest.approx(10.0)
+    drilled = gate(build(Drilled(), checks=False).built)
+    assert drilled.area == pytest.approx(1e4, rel=1e-6)
+    assert drilled.chord([0.0, 0.0], [0.0, 20.0]) == pytest.approx([4.0, 10.0], abs=1e-6)
+    at, weight, _ = plates._gauss(drilled.up, 6, 50.0, 50.0)
+    assert float(weight @ drilled.chord(at[:, 0], at[:, 1])) == pytest.approx(drilled.volume, rel=1e-3)

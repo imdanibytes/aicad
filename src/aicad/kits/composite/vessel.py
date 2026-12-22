@@ -122,11 +122,12 @@ class Vessel:
             raise CompositeError(f"Liner polar_wall {liner.polar_wall:g}mm is too thick for a dome opening at "
                                  f"{dome.polar:g}mm", source=source)
         self._index = dome.outline_index(n)
-        hoops = [p for p in (hoop, cover) if p is not None]
-        steps = sum(p.count for p in hoops)
-        if hoops and 2 * self.drop * steps >= self.length:
+        steps = max((self._setback(over) + plies.count for plies, over in ((hoop, None), (cover, hoop))
+                     if plies is not None), default=0)
+        if steps and 2 * self.drop * steps >= self.length:
             raise CompositeError(f"Vessel: the hoop and cover plies step back {self.drop:g}mm at each end, "
-                                 f"{steps} times, more than the {self.length:g}mm cylinder", source=source)
+                                 f"{steps} times, which leaves nothing of the {self.length:g}mm cylinder: a cylinder "
+                                 f"over {2 * self.drop * steps:g}mm, a smaller drop= or fewer plies", source=source)
         self._check_folds()
 
     # --- the winding ------------------------------------------------------------------------------------------------
@@ -294,10 +295,15 @@ class Vessel:
         r = self.hoop_r()[1] + (GAP if self.hoop else 0.0)
         return r, r + (self.cover.total if self.cover else 0.0)
 
-    def _stepped(self, plies: Plies, r_in: float, setback: int) -> Sketch:
+    @staticmethod
+    def _setback(over: "Plies | None") -> int:
+        """How many drops in from the cylinder's ends a band's plies begin: one past those of the band it is `over`."""
+        return 1 + (over.count if over else 0)
+
+    def _stepped(self, plies: Plies, r_in: float, over: "Plies | None" = None) -> Sketch:
         """A hoop band on the cylinder: each ply `drop` shorter at each end than the one under it, the first
-        `setback` drops in from the cylinder's ends (the band's ends as straight steps' chords)."""
-        z0 = self.drop * setback
+        `_setback` drops in from the cylinder's ends (the band's ends as straight steps' chords)."""
+        z0 = self.drop * self._setback(over)
         z1 = self.length - z0
         lean = self.drop * plies.count
         r_out = r_in + plies.total
@@ -308,14 +314,13 @@ class Vessel:
         """The hoop plies on the cylinder, their ends tapering by `drop` a ply."""
         if self.hoop is None:
             raise CompositeError("this Vessel has no hoop plies", source=caller_source())
-        return self._stepped(self.hoop, self.hoop_r()[0], 1)
+        return self._stepped(self.hoop, self.hoop_r()[0])
 
     def cover_section(self) -> Sketch:
         """The cover plies over the hoop plies, stepping on from them."""
         if self.cover is None:
             raise CompositeError("this Vessel has no cover plies", source=caller_source())
-        setback = 1 + (self.hoop.count if self.hoop else 0)
-        return self._stepped(self.cover, self.cover_r()[0], setback)
+        return self._stepped(self.cover, self.cover_r()[0], self.hoop)
 
     def _check_folds(self) -> None:
         """`bad-winding` when the helical plies' outside folds (the dome bends tighter than they are thick): read

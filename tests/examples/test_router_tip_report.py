@@ -29,14 +29,14 @@ class TipRouter(Router):
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=16 * N, within=0.1 * mm, by=[x, y, z],
                           name="wood")
         yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=15 * N, within=0.025 * mm, by=[x, y, z],
                           name="aluminium")
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, k=0.3 * N / um, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=16 * N, k=0.16 * N / um, by=[x, y, z],
                           torque=0.5 * N * m, name="torqued")
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z],
-                          torque=0.05 * N * m, name="loose")
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=16 * N, within=0.1 * mm, by=[x, y, z],
+                          torque=0.025 * N * m, name="loose")
 
 
 class StiffZ(ZStage):
@@ -101,7 +101,7 @@ def test_the_band_its_centre_and_its_target_with_its_inputs(tips):
     c = tips["wood"]
     assert c.passed and c.warns == "stiffness-straddles", c.message
     x = _block(c.message, "x")
-    assert "N/µm (" in x and "at 30N, centre " in x and "against 0.3 N/µm (0.1mm at 30N, stated)" in x, x
+    assert "N/µm (" in x and "at 16N, centre " in x and "against 0.16 N/µm (0.1mm at 16N, stated)" in x, x
 
 
 def test_the_terms_ranked_the_nose_then_the_cutter_each_with_its_kind_and_band(tips):
@@ -109,11 +109,11 @@ def test_the_terms_ranked_the_nose_then_the_cutter_each_with_its_kind_and_band(t
     `test_the_terms_ranked_the_cutter_first_each_with_its_kind_and_band`, the nose omitted)."""
     c = tips["wood"]
     x = _block(c.message, "x")
-    assert "  1. its nose from its shaft: Ø8, its last 40mm a Ø16 chuck on 2 x 608" in x and "(typical)  30.4µm–301µm" \
+    assert "  1. its nose from its shaft: Ø8, its last 40mm a Ø16 chuck on 2 x 608" in x and "(typical)  59.6µm–428µm" \
         in x, x
-    # R2 fix B (T3 I2): the #201's 3 flutes take the soft end at 0.6·D (assumed), Ø3.81 and 152µm, not 0.7·D's 81.9
+    # R2 fix B (T3 I2): the #201's 3 flutes take the soft end at 0.6·D (assumed), Ø3.81: 80.9µm
     assert "  2. x.z.cutter: carbide rod 45.5mm out of its nut, stepped to whole at Ø3.81" in x, x
-    assert "21.8µm–152µm" in x
+    assert "11.6µm–80.9µm" in x
     terms = [i for i in c.inputs if i.name.startswith("along x: ")]
     assert len(terms) >= 10
     for i in terms:  # every term in the record: its band and its kind (no stiffness without its band)
@@ -173,7 +173,7 @@ def test_at_the_aluminium_point_play_alone_is_over_its_allowance(tips):
 def test_a_stated_torque_closes_the_face_to_face_joints(tips):
     wood, torqued = tips["wood"].message, tips["torqued"].message
     assert "stays closed: " in wood and "stays closed: " not in torqued
-    assert "against 0.3 N/µm (0.3 N/µm, stated)" in torqued, torqued
+    assert "against 0.16 N/µm (0.16 N/µm, stated)" in torqued, torqued
 
 
 def test_a_stated_nose_stiffness_is_a_term(project):
@@ -185,7 +185,7 @@ def test_a_stated_nose_stiffness_is_a_term(project):
 
 
 def test_a_torque_too_low_decompresses_and_slips_from_tip_ok(tips):
-    """At 0.05N·m a screw's preload is a tenth of 0.5N·m's: the joints' moments at the worst pose open a corner (their
+    """At 0.025N·m a screw's preload is a twentieth of 0.5N·m's: the joints' moments at the worst pose open a corner (their
     interaction over 1, with both moments and both decompression moments said) and their shear passes μ·n·F_p."""
     c = tips["loose"]
     assert c.passed and c.warns == "stiffness-straddles", c.message
@@ -265,14 +265,14 @@ def test_a_straddle_no_set_settles_names_the_test_of_the_loop_itself(tips):
 def test_the_four_checks_share_one_geometry_each_joint_at_its_own_torque(tips):
     """R2 fix D2 (m7): wood, aluminium, torqued and loose read one loop's geometry (its frame, its reduction, its
     reductions by band end), each with its own bands: a face-to-face joint closed to zero preload where no torque is
-    stated, at 0.5 or 0.05N·m where the check states it; the drive at each check's force."""
+    stated, at 0.5 or 0.025N·m where the check states it; the drive at each check's force."""
     loops = {name: LOOPS[name][1] for name in ("wood", "aluminium", "torqued", "loose")}
     first = loops["wood"]
     assert all(lp.frame is first.frame and lp.linear is first.linear and lp.reduced is first.reduced
                for lp in loops.values())
     joints = [k for k in first.terms if k.startswith("the joint ")]
     assert joints, list(first.terms)
-    for name, words in (("wood", "closed to zero preload"), ("torqued", "at 0.5N·m"), ("loose", "at 0.05N·m")):
+    for name, words in (("wood", "closed to zero preload"), ("torqued", "at 0.5N·m"), ("loose", "at 0.025N·m")):
         assert all(words in loops[name].terms[k].short for k in joints), (name, [loops[name].terms[k].short
                                                                                  for k in joints])
     drive = [k for k in first.terms if k.endswith("'s drive")]

@@ -184,11 +184,6 @@ class Engine(Assembly):
                    "on the 1.6 litre class's belts); the 120mm back figure is Elatech's for industrial drives")
         self.allow("belt-tensioner", on=self.belt, reason="an engine's cam belt never reverses: the spring loaded "
                    "eccentric is the automotive tensioner, on the slack side after the crank")
-        self.allow("fixity-decides", reason="the frame closing the belt's loop runs through the tensioner's "
-                   "eccentric hub on its one M10 bolt (through its spacer into the block): the hub pivots on it, "
-                   "the tensioner's own turn (tensioner_turn, the belt's tensioner=) held by its spring, so the "
-                   "pinned bound's free turn is the tensioner's; rigid, the frame gives 0.004mm against its 1.88mm "
-                   "of take-up")
 
     def _drive(self, side, shaft, trains, timing, name):
         """A camshaft's drive, tied to the crank (the cycle's drive) at half its turn, `timing` on; each train rides its lobe

@@ -8,6 +8,7 @@ check that needs the load on a coordinate reads it here (`mech.balance_ok`, the 
 from aicad.checks import RigidSweep
 from aicad.core.part import port_origin
 from aicad.core.units import Quantity
+from aicad.kernel.loads import load_direction
 from aicad.kernel.mass import mass_inertia
 from aicad.kernel.measure import _followed, _step_moves
 from aicad.kernel.member_body import end_of, state_at
@@ -74,11 +75,13 @@ class Statics:
             part = part.owner
         return None
 
-    def _load_force(self, load, n) -> tuple:
-        """A `Load`'s force (N, world): three in the checking assembly's axes (fixed as the mechanism moves), or one
-        along the port's load direction (-n by default) as moved."""
+    def _load_force(self, load, here) -> tuple:
+        """A `Load`'s force (N, world) at the moves `here`: three in the checking assembly's axes (fixed as the
+        mechanism moves), or one along the port's load direction (`kernel.loads.load_direction`) as moved."""
         if isinstance(load.force, Quantity):
-            return tuple(-load.force.value * c for c in n)
+            r = _rotation(self._trsf(here, port_origin(load.port).owner))
+            d = load_direction(self.node, load.port)
+            return tuple(load.force.value * dot(row, d) for row in r)
         return self._axes(tuple(f.value for f in load.force))
 
     def _axes(self, v) -> tuple:
@@ -122,7 +125,7 @@ class Statics:
             for load in self.loads:
                 port = load.port
                 frames = [end_of(self.node, port, mv) for mv in at]
-                f = self._load_force(load, end_of(self.node, port, here).n)
+                f = self._load_force(load, here)
                 x += dot(f, rate([e.point for e in frames], weights, h))
                 if load.moment is not None:
                     owner = port_origin(port).owner

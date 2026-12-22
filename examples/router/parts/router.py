@@ -45,28 +45,28 @@ and series 08 publishes no separator: its 12mm bound holds any, so the chain-sep
 (W3: Z's limit cable between them, two separators, each bound 3.5mm: assumed to hold series 08's, unpublished).
 
 The cut. cutting_force("hardwood", EndMill("C3D_201"), fz=0.04*mm, ap=2.5*mm, ae=6.35*mm) estimates 26N: a full-width
-slot 2.5mm deep in maple at 0.04mm a tooth (kc 273N/mm² by unit power, ±40%). The design point is 30N, the research's
-25 to 30N for wood roughing with a 1/4in cutter (aicad help cutting). Every axis is driven against all of it,
-drives(..., force=30*N): along the slide, the conservative reading. A cut's peak is not its mean, and a cutter
+slot 2.5mm deep in maple at 0.04mm a tooth (kc 273N/mm² by unit power, ±40%). Every axis is driven against 30N, the
+research's 25 to 30N for wood roughing with a 1/4in cutter (aicad help cutting), drives(..., force=30*N): along the
+slide, the conservative reading. The tip is held to less, a slot 1.5mm deep at 20N: the DC52's nose, tilting under the
+cutter's moment, moves the tip more than 0.1mm under 30N even at its stiff end (The tip, below). A cut's peak is not
+its mean, and a cutter
 deflects with its peak (its own mode far above tooth passing), a frame with the mean (its modes under it: the R1
 research). So each tip_ok holds the loop at its design point and reads the cutter at its cut's peak at the router's
 feed (tip_ok(..., cut=tip_cut(...)), which passes the DC52's listed runout, 0.05mm: a feed a tooth under twice it cuts
 on one effective tooth, Rubeo and Schmitz). The feed is a router setting, `fz` (FZ): 0.04mm a tooth, 480mm/min on the
-Onsrud's one flute at the DC52's 12,000rpm. There the Onsrud's cut means 8.69N and peaks at 27.3N (30.5N with its
-radial share: its term x1.02 at the 30N); at the aluminium point, a 6061 slot 0.25mm deep (half the R1 research's
-0.5mm: fab gaps 2026-11-08, the spindle's nose read from its shaft), 2.79N and 7.83N (8.75N: under the 9N).
+Onsrud's one flute at the DC52's 12,000rpm. There the Onsrud's cut means 5.21N and peaks at 16.4N (18.3N with its
+radial share: under the 20N); at the aluminium point, a 6061 slot 0.125mm deep (a quarter of the R1 research's 0.5mm),
+1.39N and 3.91N (4.38N: under the 5N).
 
-The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 30N, µm from the stiff end to the soft).
-The Onsrud 63-620 at 0.04mm a tooth reads X 75.7 to 420, Y 59 to 390, Z 36.3 to 71.8 (fab gaps 2026-11-08: the spindle's
-nose read from its shaft, 30.4 to 301µm of each, now the first term; with it rigid X read 45.3 to 119 and Y passed, 28.6
-to 89.1). At three times that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 81.9N (x3.05) and reads X
-91.2 to 536, Y 74.5 to 506; the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective
-tooth under the DC52's 0.05mm and peaks at 81.9N too: X 134 to 825, Y 118 to 795; X and Y fail there even at their stiff
-ends; under 20µm of runout (a better collet) its three flutes all cut, 27.3N: X 89.9 to 516, Y 73.4 to 486, level with
-the Onsrud at that feed rate. So the choice rests on the runout: on the DC52's listed 0.05mm the Onsrud at 0.04mm a
-tooth is the stiffest by far, its price a third of the #201's feed rate; under 20µm the #201 matches the Onsrud feed
-rate for feed rate. Z reads 36.2 to 71.7 with the #201: along the tool the cutter is a fraction of a µm. No 2- or
-3-flute stub is catalogued: the #251's two flutes stand 45.5mm out, as the #201's three.
+The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 20N, µm from the stiff end to the soft).
+The Onsrud 63-620 at 0.04mm a tooth reads X 85.7 to 504, Y 74.7 to 484, Z 24.3 to 48, the spindle's nose the first
+term. At three times that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 49.1N (x2.75) and reads X
+94.6 to 570, Y 83.6 to 550; the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective
+tooth under the DC52's 0.05mm and peaks at 49.1N too: X 139 to 853, Y 128 to 833; under 20µm of runout (a better
+collet) its three flutes all cut, 16.4N: X 113 to 676, Y 103 to 657. X and Y fail with the #201 even at their stiff
+ends, whatever its runout: its longer stickout tilts the nose further. So the choice rests on the stickout, and the
+Onsrud's 32.8mm is the shortest catalogued. Z reads 24.2 to 47.9 with the #201: along the tool the cutter is a
+fraction of a µm. No 2- or 3-flute stub is catalogued: the #251's two flutes stand 45.5mm out, as the #201's three.
 
 Options. (1) Kinematics: a moving table (chosen: one central Y screw, no racking, the gantry never moves, Z's cables the
 only moving ones; its price the footprint) or a moving gantry (two Y screws or a cross-shaft, a lighter Y). (2) Guides:
@@ -206,27 +206,26 @@ at the base's foot clip; cables_ok(self, by=[x, y, z])
 passing; the cut list and harness exported).
 
 The tip (R2). tip_ok holds the cutter's tip against the spoilboard over the 9 poses (X and Y at their ends and middle, Z
-at its lowest), at the 30N each axis is driven against and a wood tolerance of 0.1mm (0.3 N/µm: the research's derived
-point, stated there at 25N, here at 30N), then at a lighter aluminium point (0.025mm at 9N: 0.36 N/µm). Wood, with the
-Onsrud at 0.04mm a tooth and the spindle's nose read from its shaft (fab gaps 2026-11-08: Ø8 on two 608s, a Ø16 chuck
-its last 40mm, 0.0997 to 0.986 N/µm): X straddles, 75.7 to 420µm (its first mode 38.9Hz), the nose and the cutter at
-their stiff ends settling it together; Y straddles, 59 to 390µm, the same two settling it (before the nose was read, the
-spindle rigid, X was 45.3 to 119µm and Y passed); Z passes even at its soft end, 36.3 to 71.8µm (38.9Hz, 24.6 to 45.3)
-(W4: the sixth foot holds the base at a fourth node; 34.2, 35.2 and 34.2Hz on five). The first mode is the lumped
+at its lowest), at 20N against a wood tolerance of 0.1mm (0.2 N/µm), then at an aluminium point (0.025mm at 5N: 0.2
+N/µm too). Both are what the DC52's nose holds, read from its shaft (Ø8 on two 608s, a Ø16 chuck its last 40mm): 0.0471
+to 0.36 N/µm where the force acts, 32.8mm past its nut, its tilt under the cutter's moment in it. At the 30N each axis
+is driven against X reads 128µm and Y 111µm even at the loop's stiff end, and at the R1 research's aluminium point
+(0.5mm deep, 15N) both fail further: a cut that deep needs a stiffer spindle, not a stiffer frame. Wood, with the
+Onsrud at 0.04mm a tooth: X straddles, 85.7 to 504µm (its first mode 38.8Hz), the nose, the cutter and X's bed at their
+stiff ends settling it together; Y straddles, 74.7 to 484µm, the nose and the cutter settling it; Z passes even at its
+soft end, 24.3 to 48µm (38.8Hz, 24.6 to 45.4). The first mode is the lumped
 model's own (R3), between Dunkerley's and Rayleigh's bounds: every part on the loop but the spoilboard a mass at its
 centre with its rotary inertia, carried from its own nodes (their mean: a plate's attach nodes, a member's along it),
 the machine held where the bench holds it (the spoilboard, and the base at its nodes nearest its six feet): over the
 research's 30Hz, so no low-first-mode. R3 reads the five flat plates (the base, the left upright, X's motor plate, X's
 and Y's moving plates) as Ritz superelements held where they are screwed, their band only how the screws grip, where R2
-banded them x0.284 to x3; the four foot brackets, angles, keep R2's band. At the R1 research's aluminium point (0.5mm
-deep, 0.025mm at 15N) the nose failed X and Y even at the loop's stiff end, so the router's aluminium point is the
-lighter cut, half as deep at 9N (fab gaps 2026-11-08, the same DC52): X straddles 23.5 to 127µm (no three terms settle
-it: with the nose, the cutter and X's bed at their stiff ends it is still 28.9µm against 25), Y 18.5 to 118µm (the nose
-and the cutter settle it), Z passes even at its soft end, 11 to 21.7µm; and play alone, 56µm along each (the nut's 50,
-the guides' Z0 3 + 3), is over the 25µm: a preloaded (double-nut) SFU1204 takes the nut's out; firmware backlash
-compensation acts only on commanded reversals, not where the cut reverses its force on the nut (climb milling, a slot's
-cross-feed). The straddles are allowed, saying why; the spindle's collet is left unstated, so its break-even shows
-(aluminium X's stiff end holds while it is over 5.8 N/µm).
+banded them x0.284 to x3; the four foot brackets, angles, keep R2's band. Aluminium: X straddles 22.3 to 127µm (no three
+terms settle it: with the nose, the cutter and X's bed at their stiff ends it is still 25.3µm against 25), Y 19.5 to
+122µm (the nose and the cutter settle it), Z passes even at its soft end, 6.14 to 12.1µm; and play alone, 56µm along
+each (the nut's 50, the guides' Z0 3 + 3), is over the 25µm: a preloaded (double-nut) SFU1204 takes the nut's out;
+firmware backlash compensation acts only on commanded reversals, not where the cut reverses its force on the nut (climb
+milling, a slot's cross-feed). The straddles are allowed, saying why; the spindle's collet is left unstated, so its
+break-even shows (aluminium X's stiff end holds while it is over 1.8 N/µm).
 
 Build states (R2). The carriage screws go in before the plates carry anything: each stage reaches its 16 M3 under its
 moving plate with what the plate carries taken off first, in order (lib/stage.py's payload, reach(without=), each
@@ -412,6 +411,7 @@ from lib.mains_box import CASE_SCREWS, GLANDS_AT
 from lib.stage import AXIS_Z, BK_SETBACK, CARRIAGE_TOP, DEPTH, MOTOR, MOTOR_FACE, TOP, Bed, MotorPlate, Stage, tap
 
 CUT = 30 * N                       # the cut each axis is driven against (stated: see the docstring)
+WOOD_TIP, ALUMINIUM_TIP = 20 * N, 5 * N  # the lighter cuts the tip is held to: what the DC52's nose holds (The tip)
 FZ = 0.04 * mm                     # the router's feed a tooth, a setting (Router(fz=)): the docstring's "The cut"
 NOSE = 45 * mm                     # the DC52's clamp band's lower edge to its collet nut's face (measure yours)
 Y_Z = DEPTH                        # the Y bed's floor on the base's top
@@ -882,12 +882,11 @@ class Base(Part):
 
 def tip_cut(end_mill: EndMillSpec, material: str = "hardwood", fz=FZ, spindle=None, runout=None):
     """The cut whose peak a tip_ok reads the cutter at (R2 fix B2): the docstring's full-width slot at `fz` a tooth
-    (the router's feed, `Router.fz`), 2.5mm deep in wood, 0.25mm in 6061 (half the R1 research's aluminium slot, what
-    the DC52's nose holds: fab gaps 2026-11-08); its peak
+    (the router's feed, `Router.fz`), 1.5mm deep in wood, 0.125mm in 6061 (what the DC52's nose holds); its peak
     on one effective tooth where fz is under twice the runout, the `spindle`'s listed one (the DC52's 0.05mm) unless
     `runout=` is given. The loop stays at the design point: a frame whose modes sit under tooth passing responds to
     the mean, the cutter (its own mode far above) to the peak."""
-    ap = 0.25 * mm if material == "aluminium_6061" else 2.5 * mm
+    ap = 0.125 * mm if material == "aluminium_6061" else 1.5 * mm
     return cutting_force(material, end_mill, fz=fz, ap=ap, ae=end_mill.d, spindle=spindle, runout=runout)
 
 
@@ -1063,10 +1062,10 @@ class Router(Enclosure, Assembly):
         # R3 Task 4: the plates read as superelements, wood Z passes (its 102µm soft end was R2's base plate band)
         # and the cutter alone settles wood X; aluminium's Z, the base's plate now its patches' grip, no three settle
         self.allow("stiffness-straddles", reason="wood: X and Y straddle until the spindle's nose (read from its "
-                   "shaft, typical) and the cutter (its one flute's 0.6·D soft end, assumed) are at their stiff ends: "
-                   "a dial at the nut, then at the tip, under a known side load says where they sit; "
-                   "aluminium, the lighter cut (0.25mm deep at 9N) the DC52's nose can hold: no three terms settle X, "
-                   "the nose and the cutter settle Y, and the 56µm of "
+                   "shaft, typical) and the cutter (its one flute's 0.6·D soft end, assumed) are at their stiff ends, "
+                   "X's bed with them along X: a dial at the nut, then at the tip, under a known side load says where "
+                   "they sit; aluminium, the light cut (0.125mm deep at 5N) the DC52's nose can hold: no three terms "
+                   "settle X, the nose and the cutter settle Y, and the 56µm of "
                    "play (the nut's 50, the guides' 3 + 3) is over the 25µm: the cut reverses its force on the nut "
                    "(climb milling, a slot's cross-feed), which firmware backlash compensation, acting on commanded "
                    "reversals only, never takes out; a preloaded (double-nut) SFU1204 does")
@@ -1097,14 +1096,13 @@ class Router(Enclosure, Assembly):
                 xyz(x=150 * mm, y=self.y_pos + 150 * mm, z=SPOIL_TOP))
         yield mech.covers_ok(self.x.cutter.tip, area, by=[x, y, z], on=self.y.spoil)
         yield feet_ok(self)
-        # R2: the tip's stiffness against the spoilboard over the 9 poses, the loop at the cut each axis is driven
-        # against and a wood tolerance, then at a lighter aluminium point (0.025mm at 9N, half the research's cut, the
-        # DC52's nose its limit: fab gaps 2026-11-08); the cutter at each
-        # cut's peak at the router's feed (R2 fix B2): the docstring's "The cut" and "The tip"
+        # R2: the tip's stiffness against the spoilboard over the 9 poses, at the cuts the DC52's nose can hold in wood
+        # and in aluminium; the cutter at each cut's peak at the router's feed (R2 fix B2): the docstring's "The cut"
+        # and "The tip"
         wood, aluminium = (tip_cut(self.end_mill, m, self.fz, self.x.spindle) for m in ("hardwood", "aluminium_6061"))
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=wood, within=0.1 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=WOOD_TIP, cut=wood, within=0.1 * mm, by=[x, y, z],
                           name="tip_ok wood")
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=9 * N, cut=aluminium, within=0.025 * mm,
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=ALUMINIUM_TIP, cut=aluminium, within=0.025 * mm,
                           by=[x, y, z], name="tip_ok aluminium")
         # W3 Task 11: the limit switches. X and Y are tripped by the homing seek only (grbl's 500mm/min, the
         # stage's accel): at the rapid the stopping distance runs past the hard stop, so soft limits keep rapids

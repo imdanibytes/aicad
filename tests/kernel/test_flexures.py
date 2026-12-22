@@ -315,3 +315,19 @@ def test_make_refuses_a_pose_of_the_wrong_kind():
     result = build(Wrong(), PETG)
     assert result.built is None
     assert any("is an Angle for this mechanism's crank" in d.message for d in result.diagnostics)
+
+
+def test_every_check_of_a_metal_or_a_material_with_no_data_gives_a_verdict():
+    """A metal has no fatigue figures of its own here and the `default` material no stiffness: each check says so,
+    none fails to measure (#158)."""
+    def ask(material, process, profile):
+        p = part()
+        type(p).material, type(p).process = material, process
+        return checks(build(p, profile))
+
+    metal = ask("aluminium_6061", "cnc", Profile(process="cnc", material="aluminium_6061"))
+    assert not [c.message for c in metal.values() if "failed to measure" in c.message]
+    assert "its life is not checked" in metal["flex fatigue"].message, metal["flex fatigue"].message
+    bare = ask(None, None, Profile())
+    solved = [c for name, c in bare.items() if name.startswith("flex") and name != "flex print"]
+    assert solved and all("no stiffness or strength for" in c.message for c in solved), [c.message for c in solved]

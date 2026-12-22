@@ -585,9 +585,22 @@ def _frame(solved, belt, node, profile, declared, reader, on: str = ON) -> tuple
 
 def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None, owner=None):
     """`decl` (a `BeltRule`) on `node`'s belt; `owner`, the part declaring it, names the belt in a warning's allow
-    hint (`_on`)."""
+    hint (`_on`). A rule that finds the belt unroutable at one of its tensioner's positions fails as `bad-belt`."""
     from aicad.kernel.measure import _result
 
+    try:
+        status, message, warns, measured, inputs, code = _belt_rule(node, decl, profile, declared, reader, owner)
+    except _Unroutable as end:
+        t = decl.belt.tensioner
+        where = "end " if end.position in (t.lo, t.hi) else ""
+        message = (f"at the tensioner's {where}{end.position:g}{_unit(t)}, the belt can't be routed: {end.message}: "
+                   f"shorten its range ({t!r}: {type(t).__name__} range=) so the belt runs round its idler there")
+        return _result(node, decl, FAIL, message, code="bad-belt")
+    return _result(node, decl, status, message, measured, None, code=code, warns=warns, inputs=inputs)
+
+
+def _belt_rule(node: Built, decl, profile, declared, reader, owner) -> tuple:
+    """`(status, message, warns, measured, inputs, code)` of `decl`'s rule on the belt as it is routed."""
     belt = decl.belt
     on = _on(belt, owner)
     solved = solve_belt(node, belt)
@@ -595,8 +608,7 @@ def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None,
     inputs, code = (), None
     if rule == "frame":
         status, message, warns, measured, inputs = _frame(solved, belt, node, profile, declared, reader, on)
-        return _result(node, decl, status, message, measured, None, warns=warns, inputs=inputs)
-    if rule == "teeth":
+    elif rule == "teeth":
         status, message, warns, measured = _teeth(solved, belt, on)
     elif rule == "wrap":
         status, message, warns, measured = _wrap(solved, belt, on)
@@ -612,24 +624,15 @@ def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None,
         out = _spans(solved, belt, decl.slide, node, on)
         status, message, warns, measured, inputs = out[:5]
         code = out[5] if len(out) > 5 else None  # a slide's end the belt cannot be routed at: bad-belt
-    elif rule in ("length", "tensioner"):
-        try:
-            if rule == "length":
-                status, message, warns, measured = _length(solved, belt, node)
-            else:
-                status, message, warns, inputs = _tensioner(solved, belt, node, decl.slack, on)
-                measured, inputs = None, inputs or ()
-        except _Unroutable as end:
-            t = belt.tensioner
-            where = "end " if end.position in (t.lo, t.hi) else ""
-            message = (f"at the tensioner's {where}{end.position:g}{_unit(t)}, the belt can't be routed: "
-                       f"{end.message}: shorten its range ({t!r}: {type(t).__name__} range=) so the belt runs round "
-                       f"its idler there")
-            return _result(node, decl, FAIL, message, code="bad-belt")
+    elif rule == "length":
+        status, message, warns, measured = _length(solved, belt, node)
+    elif rule == "tensioner":
+        status, message, warns, inputs = _tensioner(solved, belt, node, decl.slack, on)
+        measured, inputs = None, inputs or ()
     else:
         status, message, warns, inputs = _tension(solved, belt)
         measured = None
-    return _result(node, decl, status, message, measured, None, code=code, warns=warns, inputs=inputs)
+    return status, message, warns, measured, inputs, code
 
 
 def run_belt_rule(node, decl, call):

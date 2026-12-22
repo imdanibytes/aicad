@@ -38,13 +38,15 @@ class SteppedCut(Stepped):
 
 def rig(normal="+y", at=(0.0, 0.0, 50.0), turn=0.0, link_at=0.0, input_turn=0.0, n_gear=10.0, n_wheel=10.0,
         bearings=(-30.0, 50.0), wheel_bearings=(-30.0, 50.0), off=0.0, width_p=20.0, width_g=20.0, keys=False,
-        cut=False, flip_pinion=False, flip_wheel=False):
+        cut=False, flip_pinion=False, flip_wheel=False,
+        flip_wheel_shaft=False):
     """The rig recorded: the frame `Datum.frame(at=, normal=, turn=)`, the link `at` angle, the input's turn, each
     gear `n_gear` / `n_wheel` along its shaft (same_shaft), each shaft's bearings at their n along it (the bearing's
     own origin, its centre half its 14mm width on), the first bearing of the pinion's shaft `off` mm off its axis;
     `keys`: a 16mm key jointed to the pinion shaft's keyseat (z 22 to 38) and a 10mm one built in its axes at z 50;
     `cut`: the pinion's shaft a `SteppedCut`; `flip_pinion`, `flip_wheel`: that gear placed upside down on its shaft
-    (its own z against the frame's n, its origin at its far face, so its face spans the same place)."""
+    (its own z against the frame's n, its origin at its far face, so its face spans the same place); `flip_wheel_shaft`:
+    the wheel's shaft itself, 60mm long past its shoulder, turned over the same way."""
 
     class Rig(Assembly):
         def build(self):
@@ -56,7 +58,8 @@ def rig(normal="+y", at=(0.0, 0.0, 50.0), turn=0.0, link_at=0.0, input_turn=0.0,
             train = self.train()
             poses = train.poses(input_turn * deg)
             o, u, v, n = train.layout_axes
-            for flip, gear, w in ((flip_pinion, self.pinion, width_p), (flip_wheel, self.wheel, width_g)):
+            for flip, gear, w in ((flip_pinion, self.pinion, width_p), (flip_wheel, self.wheel, width_g),
+                                  (flip_wheel_shaft, self.shaft_g, 60.0)):
                 if flip:  # the frame turned 180deg about its u: v and n reversed
                     pose = poses[gear]
                     x, y, z, axis, t = placed_at((o, u, tuple(-c for c in v), tuple(-c for c in n)),

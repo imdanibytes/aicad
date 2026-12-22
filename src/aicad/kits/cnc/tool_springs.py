@@ -80,18 +80,20 @@ def cutter_short(spec, stickout: float) -> str:
 
 # --- the spindle's nose ------------------------------------------------------------------------------------------
 
-def nose_from_shaft(shaft, force: float) -> Band:
-    """A spindle's nose from its shaft and bearings (`aicad.kits.cnc.tool_data.SpindleShaft`), read at `force` N (the check's
-    load: a ball's contact stiffens with load, so the secant there): the stiff end the stiffest corner of its
-    overhang and span ranges with the span rigid (its rotor's core), the soft end the softest corner with the bare
-    shaft bending between its bearings, the centre their middles on the bare shaft. The collet is not in it (no source rates
-    one): `tip_ok` names it apart. Rigid along the tool and about it."""
+def nose_from_shaft(shaft, force: float, stickout: float = 0.0) -> Band:
+    """A spindle's nose from its shaft and bearings (`aicad.kits.cnc.tool_data.SpindleShaft`), read at `force` N (the
+    check's load: a ball's contact stiffens with load, so the secant there) acting `stickout` mm past its nut, at a
+    cutter's tip (0: at the nut): the motion there over the force, its tilt in it, so the spring carries it with a
+    rigid arm to that tip. The stiff end is the stiffest corner of its overhang and span ranges with the span rigid
+    (its rotor's core), the soft end the softest corner with the bare shaft bending between its bearings, the centre
+    their middles on the bare shaft. The collet is not in it (no source rates one): `tip_ok` names it apart. Rigid
+    along the tool and about it."""
     front, rear = BALL_BEARINGS[shaft.front], BALL_BEARINGS[shaft.rear]
     force = max(force, 1e-6)
 
     def k(a, length, bends):
         kr = force / shaft_nose_deflection(front, rear, shaft.shaft_d, length, a, force, shaft.chuck_d,
-                                           shaft.chuck_l, bends)
+                                           shaft.chuck_l, bends, stickout)
         return (math.inf, kr, kr, math.inf, math.inf, math.inf)
 
     # the span between the bearings carries the rotor's core, pressed on: rigid there at the stiff end, the bare
@@ -108,7 +110,8 @@ def nose_from_shaft(shaft, force: float) -> Band:
     chuck = f", its last {shaft.chuck_l:g}mm a Ø{shaft.chuck_d:g} chuck" if shaft.chuck_d is not None else ""
     model = (f"its nose from its shaft: Ø{shaft.shaft_d:g}{chuck} on {'2 x ' if shaft.front == shaft.rear else ''}{pair}, "
              f"{llo:g} to {lhi:g}mm apart, {alo:g} to {ahi:g}mm to the nut, the span the bare shaft to "
-             f"rigid (its rotor's core); {_n_um(soft[1])} to {_n_um(stiff[1])} at {force:.3g}N (balls by Palmgren's "
+             f"rigid (its rotor's core); {_n_um(soft[1])} to {_n_um(stiff[1])} at {force:.3g}N"
+             f"{f' on a tip {stickout:.3g}mm past the nut' if stickout else ''} (balls by Palmgren's "
              f"contact, no play; the collet apart)")
     sources = tuple(x for x in (shaft.source, front.source, rear.source, BALL_SOURCE) if x is not None)
     return Band(stiff, centre, soft, "typical", model, sources)
@@ -116,9 +119,11 @@ def nose_from_shaft(shaft, force: float) -> Band:
 
 def nose(stiffness: float | None) -> Band | None:
     """A spindle's nose, collet included, as a radial spring at its nut (rows: along the tool, then across): its
-    stated `stiffness` (N/mm, `Spindle(..., stiffness=)`), rigid along and about; None when absent (the term is
-    omitted, with its break-even)."""
+    stated `stiffness` (N/mm, `Spindle(..., stiffness=)`), rigid along and about (one figure at the nut says nothing
+    of its tilt under a cutter's moment: its words say so); None when absent (the term is omitted, with its
+    break-even)."""
     if stiffness is None:
         return None
     k = (math.inf, stiffness, stiffness, math.inf, math.inf, math.inf)
-    return Band(k, k, k, "given", f"its nose {_n_um(stiffness)} (given, Spindle(..., stiffness=))", ())
+    return Band(k, k, k, "given", f"its nose {_n_um(stiffness)} (given, Spindle(..., stiffness=)), at its nut: "
+                                "its tilt under the cutter's moment not in it", ())

@@ -22,6 +22,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from aicad.structure.frame import _jacobi
+
 # the ordering's slack, relative: rounding in F's solve, its symmetrisation and a held block's Schur complement (whose
 # cancellation reads about 1e-6 on a stiffness over five decades, the fuzz's); a model inconsistent with itself is off
 # by its stiffnesses' ratio, orders more
@@ -74,11 +76,13 @@ def held(F_mm: np.ndarray, F_mf: np.ndarray, F_ff: np.ndarray, work: float, q: n
     dofs' own; `work` f·u, `q` the masses' and `h` the held dofs' motions in the shape. The shape's reactions at the
     held dofs, λ = −F_ff⁺·h, add F_mf·λ to `q` and h·λ to the work (reciprocity: the load's work through a held dof's
     unit solution is that dof's motion under the load). Redundant holds (a dof the others already fix) are read by the
-    pseudo-inverse."""
+    pseudo-inverse, taken on F_ff scaled to a unit diagonal: its translations (mm/N) and rotations (rad/N·mm) differ
+    by the square of a length, so unscaled a stiff rotation reads as a redundant hold and is let go."""
     F_ff = _sym(F_ff)
     if not F_ff.size:
         return _sym(F_mm), work, np.asarray(q, float)
-    S = np.linalg.pinv(F_ff, rcond=1e-12, hermitian=True)
+    d = _jacobi(F_ff)
+    S = np.linalg.pinv(F_ff / np.outer(d, d), rcond=1e-12, hermitian=True) / np.outer(d, d)
     F_mf = np.asarray(F_mf, float)
     lam = -S @ np.asarray(h, float)
     return _sym(_sym(F_mm) - F_mf @ S @ F_mf.T), float(work + np.asarray(h, float) @ lam), np.asarray(q) + F_mf @ lam

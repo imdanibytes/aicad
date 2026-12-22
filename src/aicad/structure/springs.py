@@ -20,7 +20,7 @@ words: the model with its numbers and sources, as a tip check's term prints it a
 Centres: a band stated with its own centre keeps it (the lateral 0.7); any other's centre is the middle of its
 compliance, 2/(1/stiff + 1/soft). Pure: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aicad.cards._core import Source
 
@@ -98,6 +98,10 @@ class Band:
     def at(self, end: str) -> tuple:
         """Its stiffness at `end`: "stiff", "centre" or "soft"."""
         return {"stiff": self.stiff, "centre": self.centre, "soft": self.soft}[end]
+
+    def times(self, share: float) -> "Band":
+        """The band of a path that takes `share` of its stiffness."""
+        return replace(self, **{e: tuple(k * share for k in self.at(e)) for e in ("stiff", "centre", "soft")})
 
 
 def weakest(*kinds: str) -> str:
@@ -257,6 +261,13 @@ def screw_shaft(screw, a: float, length: float | None = None) -> float:
     return area * STEEL_E * length / (a * b)
 
 
+def fixed_share(a: float, length: float | None) -> float:
+    """The share of a drive's stiffness (`drive`) that runs into the fixed support `a` mm from the nut: all of it with
+    one fixed support; with two, `length` apart, by the screw to each (A·E/a of A·E·L/(a·b)), so the two make the
+    whole."""
+    return 1.0 if length is None else max(length - a, 0.0) / length
+
+
 def reflected(k_theta: float, lead: float) -> float:
     """A torsional stiffness (N·mm/rad) in series along a screw of `lead` (mm): k_θ·(2π/l)² (N/mm)."""
     return k_theta * (2 * math.pi / lead) ** 2
@@ -322,17 +333,20 @@ def ball_bearing_deflection(balls: int, ball_d: float, radial: float) -> float:
 
 
 def shaft_nose_deflection(front, rear, shaft_d: float, span: float, overhang: float, force: float,
-                          chuck_d: float | None = None, chuck_l: float = 0.0, span_bends: bool = True) -> float:
-    """mm at the nut under `force` N across the tool: the overhang's bending as a cantilever from the front bearing
-    (the chuck's `chuck_l` at the nut on its own Ø, the shaft's rest: F·(c³/3EI_c + (a³ - c³)/3EI_s)), its turn at
-    the front bearing from the span's bending (F·a²·L/3EI_s, the bearings simple supports) and each bearing's
-    approach, levered to the nut ((a+L)/L at the front, a/L at the rear). `span_bends=False`: the span rigid (a
-    rotor's core pressed on the shaft between its bearings)."""
-    a, length = overhang, span
+                          chuck_d: float | None = None, chuck_l: float = 0.0, span_bends: bool = True,
+                          stickout: float = 0.0) -> float:
+    """mm where `force` N across the tool acts, `stickout` past the nut on a tool rigid in it (0: at the nut), so the
+    nose's tilt under the force's moment counts: with a = overhang + stickout, the overhang's bending as a cantilever
+    from the front bearing (the chuck's `chuck_l` at the nut on its own Ø, the shaft's rest:
+    F·(((s+c)³ - s³)/3EI_c + (a³ - (s+c)³)/3EI_s)), its turn at the front bearing from the span's bending
+    (F·a²·L/3EI_s, the bearings simple supports) and each bearing's approach, levered to the force ((a+L)/L at the
+    front, a/L at the rear). `span_bends=False`: the span rigid (a rotor's core pressed on the shaft between its
+    bearings)."""
+    a, length = overhang + stickout, span
     i = math.pi * shaft_d ** 4 / 64
-    c = chuck_l if chuck_d is not None else 0.0
+    c = stickout + (chuck_l if chuck_d is not None else 0.0)
     ic = math.pi * chuck_d ** 4 / 64 if chuck_d is not None else i
-    bend = force * (c ** 3 / (3 * STEEL_E * ic) + (a ** 3 - c ** 3) / (3 * STEEL_E * i)
+    bend = force * ((c ** 3 - stickout ** 3) / (3 * STEEL_E * ic) + (a ** 3 - c ** 3) / (3 * STEEL_E * i)
                     + (a * a * length / (3 * STEEL_E * i) if span_bends else 0.0))
     f_front, f_rear = force * (a + length) / length, force * a / length
     return (bend + ball_bearing_deflection(front.balls, front.ball_d, f_front) * (a + length) / length

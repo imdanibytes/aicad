@@ -13,7 +13,23 @@ import pytest
 from OCP.BRep import BRep_Tool
 from OCP.TopLoc import TopLoc_Location
 
-from aicad import Assembly, Box, Cut, Cylinder, Holes, Part, Tool, build, build_file, mm
+from aicad import (
+    Assembly,
+    Box,
+    Cut,
+    Cylinder,
+    Datum,
+    Grow,
+    Holes,
+    N,
+    Part,
+    Sketch,
+    Tool,
+    build,
+    build_file,
+    mm,
+    no_interference,
+)
 from aicad import _build as B
 from aicad.cache import BuildCache
 from aicad.kernel import evaluate as E
@@ -344,3 +360,127 @@ def test_a_cut_changes_no_shared_shape_in_place():
     assert _bare_brep(plates[0]) == plate
     assert all(_bare_brep(b) == tool for b in bores)
     assert _bare_brep(plates[1]) == _bare_brep(plates[2]) != plate  # cut alike: one result
+
+
+# --- grown bodies ----------------------------------------------------------------------------------------------------
+
+
+class GrownTab(Part):
+    """A minimal flat grown cantilever with a hole through one keep, quick to solve and mesh."""
+
+    process = "cnc"
+    material = "aluminium_6061"
+    pull_direction = (0, 0, 1)
+
+    def build(self):
+        self.plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.body = Grow(
+            self.plane, thickness=10 * mm,
+            space=Sketch.rect(60 * mm, 24 * mm),
+            keep=[Grow.boss((-24 * mm, 0 * mm), Sketch.rect(12 * mm, 24 * mm)),
+                  Grow.boss((24 * mm, 0 * mm), Sketch.rect(12 * mm, 24 * mm))],
+            loads=[Grow.force((24 * mm, 0 * mm), (0 * N, -400 * N))],
+            supports=[Grow.fixed((-24 * mm, -8 * mm)), Grow.fixed((-24 * mm, 8 * mm))],
+            form="soft", min_member=4 * mm, margin=3, section="flat")
+        self.hole = Holes(4 * mm, at=[(24 * mm, 0 * mm)]).through(self.body.end)
+
+
+class GrownPair(Assembly):
+    def build(self):
+        self.tabs = GrownTab().at_each([(0 * mm, 0 * mm, 0 * mm), (0 * mm, 40 * mm, 0 * mm)])
+
+    def checks(self):
+        yield no_interference(self.tabs[0], self.tabs[1])
+
+
+_GROWN_PAIR_SRC = """
+from aicad import Assembly, Datum, Grow, Holes, N, Part, Sketch, mm, no_interference
+
+
+class GrownTab(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+    pull_direction = (0, 0, 1)
+
+    def build(self):
+        self.plane = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.body = Grow(
+            self.plane, thickness=10 * mm,
+            space=Sketch.rect(60 * mm, 24 * mm),
+            keep=[Grow.boss((-24 * mm, 0 * mm), Sketch.rect(12 * mm, 24 * mm)),
+                  Grow.boss((24 * mm, 0 * mm), Sketch.rect(12 * mm, 24 * mm))],
+            loads=[Grow.force((24 * mm, 0 * mm), (0 * N, -400 * N))],
+            supports=[Grow.fixed((-24 * mm, -8 * mm)), Grow.fixed((-24 * mm, 8 * mm))],
+            form="soft", min_member=4 * mm, margin=3, section="flat")
+        self.hole = Holes(4 * mm, at=[(24 * mm, 0 * mm)]).through(self.body.end)
+
+
+class GrownPair(Assembly):
+    def build(self):
+        self.tabs = GrownTab().at_each([(0 * mm, 0 * mm, 0 * mm), (0 * mm, 40 * mm, 0 * mm)])
+
+    def checks(self):
+        yield no_interference(self.tabs[0], self.tabs[1])
+
+
+__main_part__ = GrownPair
+"""
+
+
+def test_grown_checks_change_no_shared_shape_in_place(monkeypatch):
+    """Two instances of a `Grow` part share one `TShape`: `grown_ok` and `no_interference` leave it byte-identical
+    and unmeshed (OCCT-082)."""
+    snapshots: list = []
+    evaluate = B.evaluate
+
+    def snapshot(*a, **k):
+        built = evaluate(*a, **k)
+        snapshots[:] = [(shape, shape.Free(), _own_geometry(shape), S._write_brep(shape)) for shape in _tshapes(built)]
+        return built
+
+    monkeypatch.setattr(B, "evaluate", snapshot)
+    result = build(GrownPair(), cache=BuildCache(None))
+    assert result.ok, str(result)
+    tabs = [result.built.children[f"tabs[{i}]"] for i in range(2)]
+    assert tabs[0].local_body.shape.IsPartner(tabs[1].local_body.shape)
+    grown_checks = [c for c in result.checks if c.name.startswith("grown_ok")]
+    assert len(grown_checks) == 2 and all(c.status == "pass" for c in grown_checks)
+    assert len(snapshots) == 1
+    for shape, free, geometry, brep in snapshots:
+        assert _own_geometry(shape) == geometry
+        assert all(BRep_Tool.Triangulation_s(f, TopLoc_Location()) is None for f in faces_of(shape))
+        shape.Free(free)
+        assert S._write_brep(shape) == brep
+
+
+def test_grown_checks_match_across_serial_and_parallel_workers(tmp_path, monkeypatch):
+    """A `Grow` assembly's checks return identical results serially and across spawned check workers."""
+    from aicad.kernel import check_pool
+
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "pair.py").write_text(_GROWN_PAIR_SRC, encoding="utf-8")
+
+    monkeypatch.setenv(check_pool.ENV, "1")
+    serial = build_file("parts/pair.py", root=tmp_path, cache=BuildCache(None), spread=True)
+    assert serial.ok, str(serial)
+
+    pools = []
+    real_collect = check_pool.Pool.collect
+
+    def collect(self):
+        done, left = real_collect(self)
+        pools.append((len(done), len(left)))
+        return done, left
+
+    monkeypatch.setenv(check_pool.ENV, "2")
+    monkeypatch.setenv(check_pool.MIN_ENV, "0")
+    monkeypatch.setattr(check_pool, "STARTUP", 0.0)
+    monkeypatch.setattr(check_pool.Pool, "collect", collect)
+    parallel = build_file("parts/pair.py", root=tmp_path, cache=BuildCache(tmp_path / "cache"), spread=True)
+    assert parallel.ok, str(parallel)
+    assert pools and sum(done for done, _ in pools) > 0
+
+    key = lambda r: [(c.path, c.name, c.status, c.measured, c.message) for c in r.checks]  # noqa: E731
+    assert key(parallel) == key(serial)
+

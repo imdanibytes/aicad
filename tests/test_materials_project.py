@@ -94,8 +94,8 @@ def cured(name: str, values: dict) -> Cured:
 def test_a_kits_per_process_model_is_built_by_its_own_builder():
     """A kit's model with a `build` makes a material's object from its values under a process: the core names
     neither the model nor its properties (the fdm kit's `printed` is one such)."""
-    kit = Kit(name="resin", module=__name__, summary="a test kit",
-              properties=(Property("cure_ratio", "1", "a cured share", "resin", sourced=True),),
+    kit = Kit(name="cure", module=__name__, summary="a test kit",
+              properties=(Property("cure_ratio", "1", "a cured share", "cure", sourced=True),),
               models=(Model("cured", ("modulus", "cure_ratio"), optional=("hdt",),
                             build=f"{__name__}:cured"),),
               materials=(Material("resin_body", "plastic", values={"density": Value(1.1, "g/cm³")},
@@ -112,7 +112,7 @@ def test_a_kits_per_process_model_is_built_by_its_own_builder():
 def test_a_per_process_modulus_with_no_model_to_build_it_is_no_printed(monkeypatch):
     """With no per-process model registered (the fdm kit's gone), a kit's per-process modulus reads as no data, and
     nothing names fdm's `printed` model (it raised "no material model 'printed'")."""
-    kit = Kit(name="resin", module=__name__, summary="a test kit",
+    kit = Kit(name="cure", module=__name__, summary="a test kit",
               materials=(Material("resin_body", "plastic", values={"density": Value(1.1, "g/cm³")},
                                   process_values={("cnc", "modulus"): Value(2000.0, "MPa", SRC)}),))
     with registered(kit):

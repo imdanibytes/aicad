@@ -1,0 +1,65 @@
+"""The resin kit's process (`process = "sla"`). Light: it imports `aicad.process`, `aicad.lints` and the limits alone; its kernel
+modules are named as strings, read on first use."""
+from aicad.lints import LintInfo
+from aicad.kits.resin.resin_materials import LIMITS
+from aicad.process import HoleRules, Process, ThreadRules
+
+# every reading is of the body turned so its print direction is up, cut into square cells no finer than 0.1mm
+RESIN_LINTS = (
+    LintInfo(
+        "sla-supports-inside", "warning", ("sla",),
+        "a ceiling or ledge flatter than [sla] max_overhang that reaches further than [sla] max_ledge from what holds "
+        "it, where its supports would stand on the part itself or in a hole or hollow the part closes round: a slicer "
+        "fills the hole with them, and they are hard to clear",
+        "print it another way up (print_direction on its class), give the hole a pointed or 45deg top, narrow it to "
+        "twice max_ledge, or allow('sla-supports-inside', on=..., reason=...) where a tool can reach the supports",
+    ),
+    LintInfo(
+        "sla-suction-cup", "warning", ("sla",),
+        "a hollow sealed all round and behind, by the part or by the build plate, while its mouth lies on the film over "
+        "more than [sla] max_cup_area: each lift pulls a vacuum in it; or a hollow closed all round at any size, which "
+        "keeps liquid resin in. A vent counts from the layer it opens in",
+        "vent it where it starts (a slot or a drain hole of 3.5mm or more near its floor, Formlabs), or print it the "
+        "other way up or tilted",
+    ),
+    LintInfo(
+        "sla-large-layer", "warning", ("sla",),
+        "the largest area one layer cures against [sla] max_layer_area: each lift peels that area off the film",
+        "tilt the part (print_direction), break the area up with slots, or allow('sla-large-layer', reason=...) with "
+        "the slow lift it is printed at",
+    ),
+    LintInfo(
+        "sla-first-layers", "warning", ("sla",),
+        "an edge of a face lying on the build plate with no bevel, or one lower than [sla] first_layer_bevel or than "
+        "the bottom layers: their long exposure swells the edge outward and a hole inward. A part with no flat face on "
+        "the plate stands on supports and is not read",
+        "Chamfer(0.5*mm, edges_of=<the face on the plate>), a tapered lead on each hole there, or "
+        "allow('sla-first-layers', on=..., reason=...) where the fit does not matter",
+    ),
+    LintInfo(
+        "sla-orientation", "info", ("sla",),
+        "read only where one of the three above it (supports inside, a suction cup, a large layer) or the build volume "
+        "warns: each of the part's six axes up, and each tilted by [sla] tilt four ways, ranked on a coarser grid "
+        "and the best three read in full; it names the way up with the fewest of those warnings where that is fewer than now",
+        "set the print_direction it names on the part's class; it weighs no strength and no finish, so look at which faces "
+        "take the supports",
+    ),
+    LintInfo(
+        "sla-build-volume", "warning", ("sla",),
+        "the body's size along its print direction and across it, square to the part's own axes, against [sla] "
+        "build_volume, its footprint either way round",
+        "split the part, turn it, or print it on a larger printer",
+    ),
+)
+
+SLA = Process(
+    "sla", "resin printing (SLA, MSLA, DLP)", "sla",
+    ("thin-wall", *(i.code for i in RESIN_LINTS), "hole-edge"),
+    lints_module="aicad.kits.resin.kernel.resin_lints", lint_infos=RESIN_LINTS,
+    scopable=("thin-wall", "sla-supports-inside", "sla-suction-cup", "sla-first-layers", "hole-edge"),
+    printed=True, material_limits=tuple(LIMITS), plate=True, part_file="stl", colour="#E8892B",  # decision 15: printed orange
+    pack="aicad.kits.resin.kernel.fab_resin",
+    # a printed hole gains [fits] hole; a resin's layers are fine enough that a round hole needs no teardrop
+    holes=HoleRules(allowance=True), threads=ThreadRules(modelled=True, printed=True))
+
+PROCESSES = (SLA,)  # the kit's `processes`

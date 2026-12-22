@@ -462,6 +462,9 @@ def test_each_registered_lint_matches_its_implementation():
             "cut-profile", "cut-small-hole", "cut-thickness", "cut-stock",
             # plan rev 2 item 10: the sewn lints
             "sewn-stock", "sewn-width",
+            # the resin kit's, over the body read layer by layer
+            "sla-supports-inside", "sla-suction-cup", "sla-large-layer", "sla-first-layers", "sla-orientation",
+            "sla-build-volume",
             # hardware spec §5: PEM clinch hardware in a sheet, a thread-forming screw's boss in a moulding
             "sheet-clinch", "mould-boss-sink"} == set(lints())
     for code, info in lints().items():

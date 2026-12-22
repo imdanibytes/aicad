@@ -552,12 +552,12 @@ _CORE_TOPICS = (
 
 def kits_text() -> str:
     """`aicad help kits`: the kit contract in short (docs/guide/kits.md is the whole of it, with a worked kit)."""
-    return """writing a kit: docs/guide/kits.md (a resin-printing kit worked through)
+    return """writing a kit: docs/guide/kits.md (a fired-clay kit worked through)
 
 A kit is a package that ends with one declaration, registered on import:
 
   from aicad.kit import Kit, register
-  KIT = register(Kit(name="resin", module=__name__, summary="...", requires=(), processes=..., settings=...))
+  KIT = register(Kit(name="clay", module=__name__, summary="...", requires=(), processes=..., settings=...))
 
   name, module, summary   the kit's name (aicad help shows it), always __name__, one line on what it adds
   requires=("mech",)      the kits it imports, loaded first; one missing or a cycle is refused by name
@@ -578,9 +578,9 @@ Its sections (each handler module's docstring is the contract; a name has one ow
 Keep the declaration light (no OCP, no aicad.kernel); name the heavy modules by string.
 
 Where a kit is found:
-  a project's own   [project] kits = ["resin_kit"]: a module or package in the project folder, imported when
+  a project's own   [project] kits = ["clay_kit"]: a module or package in the project folder, imported when
                     the profile loads (the folder is on sys.path only then and while a build loads the parts:
-                    make a kit of several files a package and name its modules in full, "resin_kit.lints").
+                    make a kit of several files a package and name its modules in full, "clay_kit.lints").
                     aicad help inside the project (or --root DIR) shows it; the build cache keys its files.
   built in          src/aicad/builtin_kits/<name>.kit, holding the module's name
   installed         a package's aicad.kits entry point: <name> = "<module>"
@@ -660,7 +660,7 @@ def topic_text(name: str) -> str:
 
 def _kit_names() -> dict:
     """kit module -> the kit's name (`Kit.name`), for the index's kit lines: a kit is named as it registers, not by
-    its module ("resin kit", not "resin_kit kit")."""
+    its module ("clay kit", not "clay_kit kit")."""
     return {k.module: k.name for k in kits()}
 
 

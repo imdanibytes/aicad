@@ -53,7 +53,7 @@ def _figure(f) -> list | None:
 # materials declared after the recording: the mech kit's bearing linings and its HTD belt (the engine), and the built-in
 # cast aluminium (the grown bodies after-probe), and the standard servos' effective densities (W9, #31)
 ADDED = {"alsn20", "cupb24sn4", "snsb8cu4", "htd_belt", "aluminium_a356", "servo_ds3218", "servo_ds3225",
-         "servo_ds3235", "eva_foam", "pe_foam", "pu_foam"}
+         "servo_ds3235", "eva_foam", "pe_foam", "pu_foam", "resin_standard", "resin_tough"}
 
 
 def test_every_name_was_recorded_and_every_registered_material_is_among_them():

@@ -40,9 +40,7 @@ from dataclasses import dataclass
 from aicad.analysis import facets as _facets
 from aicad import materials as registry
 from aicad.analysis.facets import CORE_KINDS, AnalysisError, Facet, Reader, Shape
-from aicad.kit import function, kits
-
-_SOLVERS: dict = {}  # declaration class -> its Solver or None, found once while the registry is unchanged
+from aicad.kit import function, kits, per_registry
 
 RESERVED_VIEWS = ("leaf",)  # the core's own backbone views (`aicad.analysis.kernel.subtree`)
 # `aicad analyse --json`'s own keys (`aicad.analyse.to_dict`): a solver's `json_key` is none of them
@@ -195,8 +193,7 @@ def core_clash(kit) -> str | None:
     taken = sorted({c.code for c in kit.codes} & diagnostics.core_codes())
     if taken:
         return f"its code {taken[0]!r} is the core's"
-    core_shapes = {"scalar", "vec3"}
-    taken = sorted({s.name for s in kit.shapes} & core_shapes)
+    taken = sorted({s.name for s in kit.shapes} & set(_facets.CORE_SHAPES))
     if taken:
         return f"its shape {taken[0]!r} is the core's"
     return None
@@ -206,7 +203,7 @@ def refs(kit, every: dict) -> str | None:
     """Why `kit`'s names of other things do not resolve among `every` (kit name -> kit, the registry with it), or
     None: each facet's kinds and shape, each solver's writes and each table's facet."""
     kinds = {*CORE_KINDS, *(k for other in every.values() for k in other.entities)}
-    shapes = {*_facets.SHAPES, *(s.name for other in every.values() for s in other.shapes)}
+    shapes = {*_facets.CORE_SHAPES, *(s.name for other in every.values() for s in other.shapes)}
     known = {f.name for other in every.values() for f in other.facets}
     for f in kit.facets:
         bad = sorted(set(f.per) - kinds)
@@ -224,43 +221,13 @@ def refs(kit, every: dict) -> str | None:
     return None
 
 
-def added(kit) -> None:
-    """`kit`'s facets into `FACETS`, its shapes into `SHAPES`."""
-    for f in kit.facets:
-        dict.__setitem__(_facets.FACETS, f.name, f)
-    for s in kit.shapes:
-        _facets.SHAPES[s.name] = s
-
-
-def dropped(kit) -> None:
-    """`kit`'s facets and shapes out again."""
-    for f in kit.facets:
-        if dict.get(_facets.FACETS, f.name) is f:
-            dict.__delitem__(_facets.FACETS, f.name)
-    for s in kit.shapes:
-        if _facets.SHAPES.get(s.name) is s:
-            del _facets.SHAPES[s.name]
-
-
-def ordered(every) -> None:
-    """Keep `FACETS` in the kits' order (`every`, the registry's)."""
-    owned_names = [f.name for k in every for f in k.facets]
-    items = list(dict.items(_facets.FACETS))
-    rank = {name: i for i, name in enumerate(owned_names)}
-    items.sort(key=lambda kv: rank.get(kv[0], len(owned_names)))
+def merged(every) -> None:
+    """The registries as the core's shapes and each kit's facets and shapes (`every`, in load order)."""
     dict.clear(_facets.FACETS)
-    for name, f in items:
-        dict.__setitem__(_facets.FACETS, name, f)
-
-
-def changed() -> None:
-    """The registry changed: the solvers found by declaration class are found again."""
-    _SOLVERS.clear()
-
-
-def loaded() -> None:
-    """Every built-in kit has registered: `FACETS` is complete."""
-    _facets._LOADED[0] = True
+    dict.update(_facets.FACETS, {f.name: f for k in every for f in k.facets})
+    _facets.SHAPES.clear()
+    _facets.SHAPES.update(_facets.CORE_SHAPES)
+    _facets.SHAPES.update((s.name, s) for k in every for s in k.shapes)
 
 
 # --- what the core reads -------------------------------------------------------------------------------------------
@@ -302,6 +269,7 @@ def solvers() -> tuple:
     return tuple((k, s) for k in kits() for s in k.solvers)
 
 
+@per_registry
 def _find_solver(kind: type) -> Solver | None:
     pairs = solvers()
     for cls in kind.__mro__:
@@ -315,11 +283,7 @@ def _find_solver(kind: type) -> Solver | None:
 
 def solver_for(decl) -> Solver | None:
     """The `Solver` of `decl`'s class (a declaration that solves facets on its subtree), else None."""
-    kind = type(decl)
-    found = _SOLVERS
-    if kind not in found:
-        found[kind] = _find_solver(kind)
-    return found[kind]
+    return _find_solver(type(decl))
 
 
 def codes() -> tuple:

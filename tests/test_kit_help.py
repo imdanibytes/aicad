@@ -203,14 +203,12 @@ def test_a_projects_bad_help_is_left_out_and_named(tmp_path, monkeypatch):
                       ('prefix = "hole"\n', "prefix 'hole' is the core's"),
                       ('prefix = "dup"\npages = 1\n', "'pages' is no kit help key")):
         (tmp_path / "dup_kit.help.toml").write_text(body, encoding="utf-8")
-        kit_help._read.cache_clear()
         with registry.registered(registry.Kit(name="dup", module="dup_kit")):
             names = topic_names()
             index = help_index_text()
             assert why in index, (why, index[-400:])
             assert "rf" in names and "project" in names and names.count("rf") == 1
             assert name_text("rf.PatchArray").startswith("rf.PatchArray  (from aicad.kits import rf)")
-    kit_help._read.cache_clear()
 
 
 def test_a_builtin_kits_bad_help_raises(monkeypatch):
@@ -235,3 +233,55 @@ def test_a_bare_name_reads_the_core_first(name, header):
     from aicad.help.names import name_text
 
     assert name_text(name).splitlines()[0] == header
+
+
+def test_a_projects_help_file_that_is_not_text_is_left_out_and_named(tmp_path, monkeypatch):
+    from aicad import kit as registry
+    from aicad.help.pages import help_index_text, topic_names
+
+    (tmp_path / "raw_kit.py").write_text('"""x"""\n__all__ = []\n', encoding="utf-8")
+    (tmp_path / "raw_kit.help.toml").write_bytes(b"\xff\xfe not text")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with registry.registered(registry.Kit(name="raw", module="raw_kit")):
+        assert "raw_kit.help.toml does not read as UTF-8 text" in help_index_text() and "rf" in topic_names()
+    assert "raw_kit" not in help_index_text()
+
+
+def test_find_reads_a_kit_registered_after_its_first_search(tmp_path, monkeypatch):
+    from aicad import kit as registry
+    from aicad.help.find import find
+
+    (tmp_path / "echo_kit.py").write_text(
+        '"""x"""\n__all__ = []\n\n\ndef page():\n    return "the zyxecho topic"\n', encoding="utf-8")
+    (tmp_path / "echo_kit.help.toml").write_text(
+        'prefix = "echo"\nimports = "import echo_kit"\n[[topic]]\nname = "echo"\npage = "echo_kit:page"\n'
+        'summary = "s"\n', encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        assert find(["zyxecho"])["total"] == 0
+        with registry.registered(registry.Kit(name="echo", module="echo_kit")):
+            assert find(["zyxecho"])["hits"][0]["source"] == "help echo"
+        assert find(["zyxecho"])["total"] == 0
+    finally:
+        sys.modules.pop("echo_kit", None)
+
+
+def test_find_counts_nearness_in_the_files_lines(tmp_path, monkeypatch):
+    """Two docstrings side by side in the list but 60 lines apart in their file are not near each other."""
+    from aicad.help import find as finder
+
+    path = tmp_path / "far.py"
+    path.write_text('"""alphaword"""\n' + "\n" * 60 + 'class C:\n    """betaword\n    gammaword"""\n', encoding="utf-8")
+    monkeypatch.setattr(finder, "corpus", lambda: (finder.Doc("far.py", "example", finder._docstrings(path)),))
+    assert not finder.find(["alphaword", "betaword"])["all_words"]
+    assert finder.find(["betaword", "gammaword"])["all_words"]
+
+
+def test_a_path_is_never_labelled_by_where_the_machine_keeps_it(tmp_path, monkeypatch):
+    from aicad.help import find as finder
+
+    page = finder.PACKAGE / "skills" / "x" / "example" / "ex.py"
+    assert finder._path_label(page) == "src/aicad/skills/x/example/ex.py"
+    monkeypatch.setattr(finder, "REPO", tmp_path)  # installed: no docs/guide beside it
+    assert finder._path_label(page) == "aicad/skills/x/example/ex.py"
+    assert finder._path_label(tmp_path / "else.py") == "else.py"

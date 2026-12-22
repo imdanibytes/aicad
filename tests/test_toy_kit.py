@@ -10,18 +10,16 @@ import pytest
 
 from aicad import Box, Length, Part, Shell, build, mm
 from aicad import kit as registry
+from aicad.library import builtin
 from aicad.lints import lints
 from aicad.profile import Profile
-from aicad.library import builtin
 from tests.kits_toy import pottery
 
 
 @pytest.fixture
 def kit():
-    builtin._parts.cache_clear()  # the catalog reads the registry once a process
     with registry.registered(pottery.KIT) as registered:
         yield registered
-    builtin._parts.cache_clear()
 
 
 def test_it_registers_and_lists(kit):
@@ -34,6 +32,17 @@ def test_it_is_gone_once_its_block_ends():
     with registry.registered(pottery.KIT):
         pass
     assert "pottery" not in registry.KITS
+
+
+def test_the_catalog_follows_the_registry():
+    """The catalogue read before a kit registers holds its parts after, and not once it is gone."""
+    def held():
+        return any(e.name == "KilnShelfPost" for e in builtin.parts())
+
+    assert not held()
+    with registry.registered(pottery.KIT):
+        assert held()
+    assert not held()
 
 
 def test_its_part_is_in_the_catalog(kit, capsys):

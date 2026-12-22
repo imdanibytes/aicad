@@ -15,7 +15,7 @@ import re
 from dataclasses import fields, is_dataclass
 
 from aicad.kit import KitError
-from aicad.settings import CORE, SETTINGS, Setting, Settings, _DEFAULTS, defaulted
+from aicad.settings import CORE, SETTINGS, Setting, Settings, _DECLARED, _DEFAULTS, defaulted
 
 error = KitError
 
@@ -84,30 +84,10 @@ def refs(kit, every: dict) -> str | None:
     return None
 
 
-def added(kit) -> None:
-    """`kit`'s settings classes into the registry (put in order by `ordered`)."""
-    for cls in kit.settings:
-        SETTINGS[cls.section] = cls
-
-
-def dropped(kit) -> None:
-    """`kit`'s settings classes out of the registry again."""
-    for cls in kit.settings:
-        if SETTINGS.get(cls.section) is cls:
-            del SETTINGS[cls.section]
-        _DEFAULTS.pop(cls, None)
-
-
-def ordered(every) -> None:
-    """Keep the registry in the kits' order (`every`), each kit's classes as it declares them."""
-    kept = {c.section: c for k in every for c in k.settings if SETTINGS.get(c.section) is c}
+def merged(every) -> None:
+    """The registry as the kits' (`every`, in load order), each kit's classes as it declares them; what
+    `aicad.settings` keeps by class is made again, so a replaced class is let go."""
     SETTINGS.clear()
-    SETTINGS.update(kept)
-
-
-def changed() -> None:
-    return None
-
-
-def loaded() -> None:
-    return None
+    SETTINGS.update((c.section, c) for k in every for c in k.settings)
+    _DECLARED.clear()
+    _DEFAULTS.clear()

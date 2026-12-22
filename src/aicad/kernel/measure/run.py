@@ -21,6 +21,7 @@ from aicad.core.grow import grown_checks
 from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
 from aicad.core.units import Bound, mm
+from aicad.kit import function
 from aicad.levels import DEFAULT, above as forms_above, form_at, lowest, parse
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
@@ -837,15 +838,6 @@ class MeasureCall:
         return _run_one(node, decl, self.profile, self.narrow, self.mates, self.declared, level=self.level)
 
 
-@functools.cache
-def _resolved(where: str) -> Callable:
-    """A `Measured` function, `"module:function"`, imported on first use."""
-    from importlib import import_module
-
-    module, name = where.split(":")
-    return getattr(import_module(module), name)
-
-
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None,
              mates: dict | None = None, declared: list | None = None, level: str | None = None) -> CheckResult:
     """`decl` measured by its type's `measured_by` (`aicad.checks.Measured`): its `names` unguarded, then its
@@ -857,8 +849,8 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     call = MeasureCall(profile, declared or [], narrow or [], mates,
                        level=str(_form_now(decl)) if level is None else str(level))
     if how.names is not None:
-        call.named = _resolved(how.names)(node, decl, call)
-    measure = _resolved(how.measure)
+        call.named = function(how.names)(node, decl, call)
+    measure = function(how.measure)
     if not how.guarded:
         return measure(node, decl, call)
     try:

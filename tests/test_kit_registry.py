@@ -2,13 +2,16 @@
 requirements first and refuses a missing one by name and a cycle with its path; a project's kit gets its requirements
 with it; installed packages are found through the `aicad.kits` entry-point group."""
 import sys
+from dataclasses import dataclass
 from importlib.metadata import EntryPoint
+from typing import ClassVar
 
 import pytest
 
 from aicad import kit as registry
 from aicad.analysis import facets
 from aicad.kit import Kit, KitError
+from aicad.settings import Settings, setting
 
 
 @pytest.fixture
@@ -115,7 +118,6 @@ def test_an_installed_kit_is_found_by_its_entry_point(modules, monkeypatch):
     registry.load_builtin()
     monkeypatch.setitem(registry._STATE, "loaded", False)
     monkeypatch.setitem(registry._STATE, "entries", None)
-    monkeypatch.setattr(facets, "_LOADED", [False])
     registry.load_builtin()
     assert registry.KITS["pottery"].module == installed and list(registry.KITS)[-1] == "pottery"
     assert registry.entry_kits() == {"pottery": installed}
@@ -124,7 +126,6 @@ def test_an_installed_kit_is_found_by_its_entry_point(modules, monkeypatch):
 def test_an_entry_point_that_registers_no_kit_of_its_name_is_refused(modules, monkeypatch):
     registry.load_builtin()
     monkeypatch.setitem(registry._STATE, "loaded", False)
-    monkeypatch.setattr(facets, "_LOADED", [False])
     monkeypatch.setitem(registry._STATE, "entries", {"kiln": modules("kiln_installed", "not_kiln")})
     with pytest.raises(KitError, match="entry point 'kiln' names the kit 'kiln'"):
         registry.load_builtin()
@@ -140,7 +141,6 @@ def _entry_points(monkeypatch, eps):
     monkeypatch.setitem(registry._STATE, "loaded", False)
     monkeypatch.setitem(registry._STATE, "entries", None)
     monkeypatch.setitem(registry._STATE, "dists", {})
-    monkeypatch.setattr(facets, "_LOADED", [False])
 
 
 def _ep(name, value, dist=None):
@@ -237,8 +237,93 @@ def test_kits_that_require_each_other_unregister_together():
 def test_an_entry_point_taking_a_built_in_kits_name_is_refused(modules, monkeypatch):
     registry.load_builtin()
     monkeypatch.setitem(registry._STATE, "loaded", False)
-    monkeypatch.setattr(facets, "_LOADED", [False])
     monkeypatch.setitem(registry._STATE, "entries", {"mech": modules("fake_mech", "mech")})
     with pytest.raises(KitError, match="the name is the aicad.kits.mech kit's"):
         registry.load_builtin()
     assert registry.KITS["mech"].module == "aicad.kits.mech"
+
+
+@dataclass(frozen=True)
+class KilnOne(Settings):
+    section: ClassVar[str] = "kiln"
+    help: ClassVar[str] = "one"
+    heat: int = setting(1, "1", "how hot")
+
+
+@dataclass(frozen=True)
+class KilnTwo(Settings):
+    section: ClassVar[str] = "kiln"
+    help: ClassVar[str] = "two"
+    heat: int = setting(2, "2", "how hot")
+
+
+def _everything() -> tuple:
+    """Every registry a kit merges into, by value and order."""
+    from aicad import lints, materials, process, settings, traits
+    from aicad.core import relations
+    from aicad.library import lookup_kinds
+
+    return tuple(list(r.items()) for r in (registry.KITS, dict(facets.FACETS), facets.SHAPES, process.PROCESSES,
+                                           lints.LINTS, settings.SETTINGS, traits.TRAITS, relations.KINDS,
+                                           lookup_kinds.KINDS)) + (materials.names(),)
+
+
+def test_a_reload_that_fails_part_way_leaves_every_registry_as_it_was(monkeypatch):
+    from aicad.kit import trait_section
+
+    real = trait_section.merged
+    with registry.registered(Kit(name="kiln", module="tests.kiln", settings=(KilnOne,))):
+        before = _everything()
+
+        def merged(every):
+            if any(k.summary == "bad" for k in every):
+                raise RuntimeError("half merged")
+            real(every)
+
+        monkeypatch.setattr(trait_section, "merged", merged)
+        with pytest.raises(RuntimeError, match="half merged"):
+            registry.register(Kit(name="kiln", module="tests.kiln", summary="bad", settings=(KilnTwo,)))
+        assert _everything() == before
+
+
+def test_a_reload_dropping_a_thing_still_named_is_refused():
+    """Its own facet's shape, or another kit's: neither may be left naming a shape that is gone."""
+    shape, facet = facets.Shape("kiln_grid", (2,)), facets.Facet("kiln_map", ("part",), "mm", "kiln_grid")
+    whole = Kit(name="kiln", module="tests.kiln", shapes=(shape,), facets=(facet,))
+    alone = Kit(name="kiln", module="tests.kiln", shapes=(shape,))
+    bare = Kit(name="kiln", module="tests.kiln")
+    with registry.registered(whole):
+        with pytest.raises(facets.AnalysisError, match="'kiln_map' has the shape 'kiln_grid', which no kit names"):
+            registry.register(Kit(name="kiln", module="tests.kiln", facets=(facet,)))
+        assert registry.KITS["kiln"] is whole and facets.SHAPES["kiln_grid"] is shape
+    with registry.registered(alone), registry.registered(Kit(name="glaze", module="tests.glaze", facets=(facet,))):
+        for change in (lambda: registry.register(bare), lambda: registry.unregister("kiln")):
+            with pytest.raises(facets.AnalysisError, match="kit 'glaze'.*'kiln_grid', which no kit names"):
+                change()
+            assert registry.KITS["kiln"] is alone and facets.SHAPES["kiln_grid"] is shape
+
+
+def test_a_kit_taken_out_is_let_go():
+    """Nothing the settings keep by class holds a class whose kit is gone (each reload of a project's kit makes one)."""
+    from aicad import settings
+
+    with registry.registered(Kit(name="kiln", module="tests.kiln", settings=(KilnOne,))):
+        assert settings.defaults("kiln").heat == 1
+        registry.register(Kit(name="kiln", module="tests.kiln", settings=(KilnTwo,)))
+        assert settings.defaults("kiln").heat == 2
+        assert KilnOne not in settings._DECLARED and KilnOne not in settings._DEFAULTS
+    assert KilnTwo not in settings._DECLARED and KilnTwo not in settings._DEFAULTS
+
+
+def test_what_is_kept_per_registry_is_read_again_when_a_kit_changes():
+    calls = []
+
+    @registry.per_registry
+    def names(prefix):
+        calls.append(prefix)
+        return [n for n in registry.KITS if n.startswith(prefix)]
+
+    assert names("kiln") == [] and names("kiln") == [] and calls == ["kiln"]
+    with registry.registered(Kit(name="kiln", module="tests.kiln")):
+        assert names("kiln") == ["kiln"] and names("kiln") == ["kiln"] and len(calls) == 2
+    assert names("kiln") == [] and len(calls) == 3

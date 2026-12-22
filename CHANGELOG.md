@@ -14,6 +14,9 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - OpenCascade's own messages no longer reach stdout while a STEP file is read or written, where they would break a `--json` reply.
 - A grown body's drafted side meets the machined side it runs into at the same place on every machine, and never cuts into it. Their outlines cross twice, as far before the join as after, and rounding picked one: the test main cap came out at 33.6 or 34.2cm³ depending on the CPU.
 - `grown_ok` and `inspect` report a grown body's exact volume (`volume_props`) instead of OCCT's default-accuracy integral, which read several grams off and swung across machines on flanged B-spline pockets (OCCT-029).
+- A kit registered, reloaded or taken out changes every registry whole or not at all: a reload that fails leaves the kit registry and each section's as they were, one that drops a thing its own or another kit's declaration still names is refused, and nothing keeps a replaced kit's settings (#95). Whatever aicad keeps of the registry (the parts catalog, `aicad help --find`, a kit's help, hooks named `"module:function"`) is read again after a change (#131).
+- Upgrading an installed kit or editing a project's re-runs what it can change: every kit's source is in the key of each cached part, check and analysis, and a kit edited since it was loaded keys nothing until it is loaded again. A relative import (`from .sub.mod import X`) keys each `__init__.py` it runs (#106).
+- `aicad help`: a project kit's `help.toml` that is not UTF-8 text is named and left out instead of stopping the command, a topic refused for a core topic's name is always named, `--find` measures nearness in the file's own lines, and an installed aicad shows its files by their path in the package (#152).
 
 ## [0.1.1] - 2026-12-22
 

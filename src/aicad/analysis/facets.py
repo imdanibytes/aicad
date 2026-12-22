@@ -107,7 +107,8 @@ class Shape:
 
 SCALAR = Shape("scalar")
 VEC3 = Shape("vec3", (3,))
-SHAPES: dict = {"scalar": SCALAR, "vec3": VEC3}  # name -> Shape: the core's and every registered kit's
+CORE_SHAPES = {"scalar": SCALAR, "vec3": VEC3}
+SHAPES: dict = dict(CORE_SHAPES)  # name -> Shape: the core's and every registered kit's
 
 
 def shape_of(spec) -> Shape:
@@ -173,44 +174,39 @@ class _Facets(dict):
     """`FACETS`: name -> `Facet`, every registered kit's (`aicad.kit`), the built-in kits read in on first
     use. A dict, so a test adds a facet of its own for a block (`monkeypatch.setitem(FACETS, ...)`)."""
 
-    def _ready(self):
-        if not _LOADED[0]:  # set by `aicad.kit.load_builtin` once every built-in kit has registered
-            load_builtin()
-
     def __getitem__(self, key):
-        self._ready()
+        load_builtin()
         return super().__getitem__(key)
 
     def __contains__(self, key):
-        self._ready()
+        load_builtin()
         return super().__contains__(key)
 
     def __iter__(self):
-        self._ready()
+        load_builtin()
         return super().__iter__()
 
     def __len__(self):
-        self._ready()
+        load_builtin()
         return super().__len__()
 
     def get(self, key, default=None):
-        self._ready()
+        load_builtin()
         return super().get(key, default)
 
     def keys(self):
-        self._ready()
+        load_builtin()
         return super().keys()
 
     def values(self):
-        self._ready()
+        load_builtin()
         return super().values()
 
     def items(self):
-        self._ready()
+        load_builtin()
         return super().items()
 
 
-_LOADED = [False]
 FACETS = _Facets()
 
 

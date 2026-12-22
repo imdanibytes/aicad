@@ -584,22 +584,24 @@ def insert_hole(insert: Insert, allowance: Quantity = 0 * mm) -> tuple[Quantity,
     return insert.hole_d + allowance, insert.depth
 
 
-def fit(item: "Bearing | Quantity", mode: str, profile: Profile | None = None) -> Quantity:
+def fit(item: "Bearing | Shaft | Quantity", mode: str, profile: Profile | None = None) -> Quantity:
     """The bore for `item` at fit `mode` (`"press" | "close" | "clearance"`,
-    `profile.fits`'s own keys): a bearing's OD, or a plain diameter (a
-    shaft or wheel seat, `fit(24*mm, "press")`), plus `profile`'s allowance
-    for `mode` (negative for a press fit: the bore is smaller). `profile`
-    defaults to the active one, as for `clearance()`."""
+    `profile.fits`'s own keys): a bearing's OD, a shaft's nominal diameter, or
+    a plain diameter (a shaft or wheel seat, `fit(24*mm, "press")`), plus
+    `profile`'s allowance for `mode` (negative for a press fit: the bore is
+    smaller). `profile` defaults to the active one, as for `clearance()`."""
     p = profile if profile is not None else active_profile()
     if mode not in p.fits:
         raise CatalogError(f"fit: unknown fit {value_text(mode)} (fits: {', '.join(p.fits)})")
     item = getattr(item, "spec", None) or item  # an aicad.parts part is its spec
     if isinstance(item, Bearing) or (hasattr(item, "od") and getattr(item, "bought_in", False)):
         d = item.od  # a ball bearing's, or a bought-in linear bearing's
+    elif isinstance(item, Shaft):
+        d = item.d
     elif isinstance(item, Quantity):
         d = require(item, "length", "fit diameter")
     else:
-        raise CatalogError(f"fit: expected a bearing like BEARING_608 or LM8UU, or a diameter like 24*mm, "
+        raise CatalogError(f"fit: expected a bearing like BEARING_608 or LM8UU, a shaft, or a diameter like 24*mm, "
                            f"got {value_text(item)}")
     return d + p.fits[mode]
 

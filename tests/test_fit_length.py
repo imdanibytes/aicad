@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import BEARING_608, Box, Holes, Part, build, build_file, deg, fit, mm
+from aicad import BEARING_608, Box, Holes, Part, Shaft, build, build_file, deg, fit, mm
 from aicad.cache import part_key
 from aicad.catalog import CatalogError
 from aicad.errors import AicadError
@@ -29,6 +29,14 @@ def test_fit_of_a_length_adds_the_profiles_allowance(mode):
 def test_fit_of_a_length_matches_fit_of_a_bearing_of_that_od():
     for mode in ("clearance", "close", "press"):
         assert fit(BEARING_608.od, mode) == fit(BEARING_608, mode)
+
+
+def test_fit_of_a_shaft_matches_fit_of_its_nominal_diameter():
+    shaft = Shaft(6 * mm, 20 * mm, source="test")
+    profile = Profile(fits=FITS)
+    for mode in ("clearance", "close", "press"):
+        assert fit(shaft, mode, profile) == fit(shaft.d, mode, profile)
+        assert fit(shaft, mode) == fit(6 * mm, mode)
 
 
 def test_fit_of_a_length_rejects_an_unknown_mode():

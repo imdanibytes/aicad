@@ -115,7 +115,7 @@ def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Fr
         if misses:
             raise KernelOpError(feature, "; ".join(misses), code="no-effect")
         copier = BRepBuilderAPI_Copy(target.shape, False, False)  # the section fits the edges it ends on: ours
-        own = copier.Shape()
+        own, given = copier.Shape(), target
         target = TaggedShape(own, propagate(target.table, copier, own, feature), target.frames)
         labelled = [(label, FaceKey(TopoDS.Face(copier.ModifiedShape(key.face)))) for label, key in labelled]
         section = section_of(_compound([k.face for _, k in labelled]), gp_Pln(plane.ax3()))
@@ -148,7 +148,7 @@ def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Fr
                 raise KernelOpError(feature, f"{head}: every piece of {label} lies {sides.pop()} the plane")
             _crease(crease, pieces)
         table = propagate(target.table, op, shape, feature, extra)
-        _require_tagged(target, table, feature, head)
+        _require_tagged(given, table, feature, head)
     return TaggedShape(shape, table, target.frames)
 
 

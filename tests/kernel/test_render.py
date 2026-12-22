@@ -471,3 +471,21 @@ def test_iso_hides_exactly_the_standoffs_tall_walls_occlude():
         name: escapes for name, (_, escapes) in sides.items()
     }
     assert sum(pixels > 0 for pixels, _ in sides.values()) == 1
+
+
+def test_a_picture_s_pixels_are_bounded(bracket):
+    from aicad.kernel.animate import animate
+
+    with pytest.raises(AicadError, match="67.1 megapixels: a picture is at most 8.3") as err:
+        render(bracket, size=(8192, 8192))
+    assert err.value.code == "bad-render-args"
+    with pytest.raises(AicadError, match="fewer frames or a smaller size"):
+        animate(bracket, camera="orbit", size=(1920, 1080), frames=240)
+
+
+def test_a_picture_is_the_same_however_many_samples_are_drawn_at_once(bracket, monkeypatch):
+    from aicad.kernel import render as module
+
+    whole = [v.png for v in render(bracket, views=("iso", "top"), size=(200, 150))]
+    monkeypatch.setattr(module, "CHUNK", 777)
+    assert [v.png for v in render(bracket, views=("iso", "top"), size=(200, 150))] == whole

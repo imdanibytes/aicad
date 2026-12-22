@@ -4,7 +4,6 @@ example and fixed–fixed), and `holds` through them on one router stage: a load
 is no longer a mechanism, a load along them runs through the drive into the BK10 and is rated, every block is rated
 against its C0; a load whose drive is off the path is `load-not-carried`, never a 0mm pass; `carry` keeps a split
 load's moment; `Carriage(preload=)`."""
-import math
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +14,7 @@ import pytest
 from aicad import build_file
 from aicad.kits.mech import Carriage
 from aicad.kits.mech.catalogue.data import MGN12H
-from aicad.kits.mech.catalogue.screw_data import BF10, BK10, SFU1204
+from aicad.kits.mech.catalogue.screw_data import BK10, SFU1204
 from aicad.structure import springs as sp
 from aicad.structure.frame import BeamFrame, Spring, Tie
 from aicad.structure.frame_linear import Linear

@@ -145,7 +145,6 @@ def test_the_page_says_each_reason_a_proposal_gives_none_and_a_stand_off_recipe_
         assert fragment in page, fragment
     assert "A stand-off is a small block of your own: a Part placed under the span with .at()" in page
     assert "an HT_MB4A's height H plus the cable's radius: 9.2mm for a 9mm cable" in page
-    scope: dict = {}
     source = CLIP_EXAMPLE.replace("AXIS = 4.7 + 16.0 / 2", "AXIS = 40.0").replace(
         "Box(10 * mm, 40 * mm, 30 * mm)", "Box(10 * mm, 40 * mm, 60 * mm)")
     lines = [line for line in source.splitlines() if "self.mid = Clip" not in line and "self.motor = Cable" not in line

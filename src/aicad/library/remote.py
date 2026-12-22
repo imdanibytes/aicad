@@ -15,7 +15,9 @@ name of its own, so two versions sit side by side.
 
 Reading takes the token in the environment variable a source names (`token_env`), sent as `Authorization: Bearer`;
 publishing to a server takes another (`publish_token_env`), so a reader cannot publish. A token is never written to
-a file, and never sent over plain http but to this machine. A source type is a function pair (`SourceType`):
+a file, never sent over plain http but to this machine, and sent only to the origin the person bound it to, in
+`$<NAME>_ORIGIN` beside it (`token`): `catalog.toml` is the project's, so it can't say where a token goes. What a
+source sends is bounded (`MAX_TRANSFER`, `MAX_UNPACKED`, `MAX_FILES`). A source type is a function pair (`SourceType`):
 `index` reads http(s) URLs, `file://` URLs and folders; another protocol registers its own (`register_type`).
 
 The project side (`aicad.library`): `catalog.toml` lists the sources, `catalog.lock` (JSON) pins each installed
@@ -29,7 +31,9 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
+import threading
 import urllib.parse
 import urllib.request
 import zipfile
@@ -40,12 +44,16 @@ from pathlib import Path
 
 from aicad.library import builtin, scan
 from aicad.library.entry import LibraryError
+from aicad.project_state import opener, own
 
 SCHEMA = 1
 INDEX = "index.json"
 _NAME = re.compile(r"[a-z_][a-z0-9_]*")
 _VERSION = re.compile(r"\d+(\.\d+){0,3}([a-z]+\d*)?")
 _SOURCE = re.compile(r"[a-z][a-z0-9_-]*")
+MAX_TRANSFER = 64 * 1024**2  # bytes: the largest index or archive read, published or served
+MAX_UNPACKED = 256 * 1024**2  # bytes: a package's files together, unpacked
+MAX_FILES = 10_000  # a package's files
 _STAMP = (2020, 1, 1, 0, 0, 0)  # every archive member's time: an archive is its files' bytes alone
 
 
@@ -94,42 +102,78 @@ def version_key(version: str) -> tuple:
 
 
 def _members(folder: Path) -> list[Path]:
+    """The package's files, in order (caches and dot files left out), and any link to a folder, which is not entered."""
     out = []
     for dirpath, dirnames, filenames in os.walk(folder):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d != "__pycache__")
+        out += [Path(dirpath) / d for d in dirnames if (Path(dirpath) / d).is_symlink()]
         out += [Path(dirpath) / f for f in sorted(filenames) if not f.endswith((".pyc", ".pyo"))
                 and not f.startswith(".")]
     return out
 
 
+def _is_file(path: Path) -> bool:
+    """A file itself: no link, device or pipe."""
+    return stat.S_ISREG(path.lstat().st_mode)
+
+
+def _bytes(path: Path) -> bytes:
+    with open(path, "rb", opener=opener) as f:
+        return f.read()
+
+
+def _capped(stream, limit: int, what: str) -> bytes:
+    """`stream`'s bytes, refused past `limit` (never read further)."""
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise LibraryError(f"{what} is over {limit // 1024**2} MiB, the most a catalog transfers")
+    return data
+
+
+def _check_unpacked(name: str, sizes: list[int]) -> None:
+    if len(sizes) > MAX_FILES or sum(sizes) > MAX_UNPACKED:
+        raise LibraryError(f"package {name}: {len(sizes)} files, {sum(sizes) // 1024**2} MiB unpacked; a catalog "
+                           f"package holds at most {MAX_FILES} files and {MAX_UNPACKED // 1024**2} MiB")
+
+
 def archive(folder: Path) -> bytes:
     """The package folder as a zip whose bytes are its files' alone (sorted, one time stamp): the same files give the
-    same archive, and so the same sha256."""
+    same archive, and so the same sha256. Refused: a link (it would publish a file from outside the package)."""
     folder = Path(folder)
+    members = _members(folder)
+    for path in members:
+        if not _is_file(path):
+            raise LibraryError(f"{path} is a link or no regular file: a package is published from its own files; put a "
+                               "copy in its place")
+    _check_unpacked(folder.name, [path.stat().st_size for path in members])
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
-        for path in _members(folder):
+        for path in members:
             info = zipfile.ZipInfo(f"{folder.name}/{path.relative_to(folder).as_posix()}", _STAMP)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
-            z.writestr(info, path.read_bytes())
-    return buffer.getvalue()
+            z.writestr(info, _bytes(path))
+    buffer.seek(0)
+    return _capped(buffer, MAX_TRANSFER, f"package {folder.name}'s archive")
 
 
 def tree_hash(folder: Path) -> str:
-    """sha256 over a folder's files: each relative path and its bytes, in order (caches left out)."""
+    """sha256 over a folder's files: each relative path and its bytes, in order (caches left out). A link
+    counts as one, never as what it points to, so a tree with a link never has a release's hash."""
     digest = hashlib.sha256()
     folder = Path(folder)
     for path in _members(folder):
         digest.update(path.relative_to(folder).as_posix().encode() + b"\0")
-        digest.update(hashlib.sha256(path.read_bytes()).digest())
+        digest.update(hashlib.sha256(_bytes(path)).digest() if _is_file(path) else b"link")
     return digest.hexdigest()
 
 
 def unpack(data: bytes, into: Path, name: str) -> Path:
-    """Unpack an archive of package `name` into `into` (made); refused: a member outside `name/`, or a link."""
+    """Unpack an archive of package `name` into `into` (made); refused: a member outside `name/`, a link, or more
+    than a package holds (`MAX_FILES`, `MAX_UNPACKED`: the sizes it declares, which zipfile reads no further than)."""
     into = Path(into)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
+        _check_unpacked(name, [info.file_size for info in z.infolist()])
         for info in z.infolist():
             parts = Path(info.filename).parts
             if not parts or parts[0] != name or ".." in parts or info.filename.startswith("/") or \
@@ -176,6 +220,14 @@ def read_index(folder: Path) -> dict:
 def check_index(data: object, where: str) -> dict:
     if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("packages"), dict):
         raise LibraryError(f"{where}: not a catalog index (schema {SCHEMA}, packages)")
+    for name, info in data["packages"].items():  # names and versions become folders: only ones we would publish
+        check_name(name)
+        if not isinstance(info, dict) or not isinstance(info.get("versions"), dict):
+            raise LibraryError(f"{where}: package {name} has no versions")
+        for version, release in info["versions"].items():
+            check_version(version)
+            if not isinstance(release, dict) or not all(isinstance(release.get(k), str) for k in ("file", "sha256", "tree")):
+                raise LibraryError(f"{where}: {name} {version} is no release (file, sha256, tree)")
     return data
 
 
@@ -244,6 +296,35 @@ def _check_secure(url: str, token: str | None) -> None:
         raise LibraryError(f"catalog source {url!r}: a token goes over https only (plain http only to localhost)")
 
 
+def origin(url: str) -> str:
+    """A URL's scheme, host and port (a default port left out): what a token is bound to."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port
+    except ValueError as err:
+        raise LibraryError(f"{url!r}: {err}") from None
+    default = {"https": 443, "http": 80}.get(parsed.scheme)
+    return f"{parsed.scheme}://{parsed.hostname or ''}" + (f":{port}" if port not in (None, default) else "")
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Every hop is checked as the first URL is: never from https to http, and the token stays with its origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        if req.type == "https" and new.type != "https":
+            raise LibraryError(f"catalog source {req.full_url}: redirected from https to {origin(newurl)}: refused")
+        if origin(newurl) != origin(req.full_url):
+            new.remove_header("Authorization")
+        _check_secure(newurl, new.get_header("Authorization"))
+        return new
+
+
+_OPENER = urllib.request.build_opener(_Redirects)
+
+
 def _request(url: str, token: str | None, data: bytes | None = None, method: str = "GET") -> bytes:
     _check_secure(url, token)
     request = urllib.request.Request(url, data=data, method=method)
@@ -252,10 +333,10 @@ def _request(url: str, token: str | None, data: bytes | None = None, method: str
     if data is not None:
         request.add_header("Content-Type", "application/zip")
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - the scheme is checked above
-            return response.read()
+        with _OPENER.open(request, timeout=60) as response:
+            return _capped(response, MAX_TRANSFER, url)
     except urllib.error.HTTPError as err:
-        body = err.read().decode("utf-8", "replace")[:300]
+        body = err.read(1200).decode("utf-8", "replace")[:300]
         hint = " (the token in its token_env is missing or refused)" if err.code in (401, 403) else ""
         raise LibraryError(f"catalog source {url}: HTTP {err.code}{hint}: {body}") from None
     except urllib.error.URLError as err:
@@ -274,7 +355,8 @@ def _index_read(url: str, path: str, token: str | None) -> bytes:
             raise LibraryError(f"catalog source {url}: {path!r} is outside it")
         if not target.is_file():
             raise LibraryError(f"catalog source {url}: no {path}")
-        return target.read_bytes()
+        with open(target, "rb") as f:
+            return _capped(f, MAX_TRANSFER, str(target))
     return _request(_join(url, path), token)
 
 
@@ -288,13 +370,19 @@ def _index_write(url: str, name: str, version: str, data: bytes, token: str | No
 TYPES["index"] = SourceType("index", _index_read, _index_write)
 
 
-def token(env: str | None) -> str | None:
-    """The token in environment variable `env` (None: no token)."""
-    if not env:
+def token(env: str | None, url: str) -> str | None:
+    """The token in environment variable `env`, for a request to `url` (None: no token, or a folder, which takes
+    none). Refused unless `$<env>_ORIGIN` names the URL's origin: a project's `catalog.toml` gives both the variable
+    and the URL, so only the environment, the person's, can say the two belong together."""
+    if not env or _local(url) is not None:
         return None
     value = os.environ.get(env)
     if not value:
         raise LibraryError(f"the catalog source's token is read from ${env}, which is not set")
+    bound, here = os.environ.get(f"{env}_ORIGIN"), origin(url)
+    if not bound or origin(bound) != here:
+        raise LibraryError(f"${env} is not sent to {here}: " + (f"${env}_ORIGIN binds it to {bound}" if bound else
+                           f"if it is that server's token, set {env}_ORIGIN={here} in the environment, beside it"))
     return value
 
 
@@ -310,6 +398,7 @@ def make_server(folder: Path, host: str = "127.0.0.1", port: int = 8765, read_to
 
     folder = Path(folder).resolve()
     folder.mkdir(parents=True, exist_ok=True)
+    publishing = threading.Lock()  # one release at a time: each unpacks its archive and rewrites the index
 
     def allowed(handler, expected: str | None) -> bool:
         if expected is None:
@@ -318,6 +407,8 @@ def make_server(folder: Path, host: str = "127.0.0.1", port: int = 8765, read_to
         return hmac.compare_digest(got.encode(), f"Bearer {expected}".encode())
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 60  # seconds a client may stall
+
         def _send(self, code: int, body: bytes, kind: str = "application/json"):
             self.send_response(code)
             self.send_header("Content-Type", kind)
@@ -341,9 +432,15 @@ def make_server(folder: Path, host: str = "127.0.0.1", port: int = 8765, read_to
             parts = urllib.parse.unquote(self.path).strip("/").split("/")
             if len(parts) != 3 or parts[0] != "publish":
                 return self._send(404, b'{"error": "PUT publish/<name>/<version>"}')
-            data = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            length = self.headers.get("Content-Length", "")
+            if not (length.isascii() and length.isdigit()):
+                return self._send(411, b'{"error": "a Content-Length is needed"}')
+            if len(length) > 12 or int(length) > MAX_TRANSFER:
+                return self._send(413, json.dumps({"error": f"an archive is at most {MAX_TRANSFER} bytes"}).encode())
+            data = self.rfile.read(int(length))
             try:
-                release = add_release(folder, parts[1], parts[2], data)
+                with publishing:
+                    release = add_release(folder, parts[1], parts[2], data)
             except (LibraryError, zipfile.BadZipFile, SyntaxError) as err:
                 return self._send(409, json.dumps({"error": str(err)}).encode())
             self._send(200, json.dumps(release).encode())
@@ -355,4 +452,4 @@ def make_server(folder: Path, host: str = "127.0.0.1", port: int = 8765, read_to
 
 
 def remove_tree(path: Path) -> None:
-    shutil.rmtree(path, ignore_errors=True)
+    shutil.rmtree(own(path), ignore_errors=True)

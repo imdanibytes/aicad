@@ -1,6 +1,5 @@
 """Fuzzing W2's proposals' arithmetic (spec §13.2, pure): a span split by its proposed clips has every piece within
 its limit, with the fewest clips that do it, evenly spaced."""
-import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 

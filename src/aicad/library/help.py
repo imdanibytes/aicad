@@ -51,7 +51,10 @@ Remote catalogs: a package index, like a software catalog, of published, version
   aicad catalog --serve DIR [--port 8765] [--token-env VAR] [--publish-token-env VAR]
                                                   serve an index folder (tests, small teams; TLS in front beyond them)
   A token goes as Authorization: Bearer, read from the variable a source names; a reader's token cannot publish;
-  a token never goes over plain http but to this machine.
+  a token never goes over plain http but to this machine. Say which server a token is for in the variable's name
+  with _ORIGIN after it, beside the token: ACME_CATALOG_TOKEN_ORIGIN=https://parts.example.com. It is sent nowhere
+  else, whatever URL a project's catalog.toml gives, and not at all while that is unset.
+  A package is at most 64 MiB (256 MiB and 10,000 files unpacked), and holds no links.
 
 Pinning, in an assembly's own source:
   Plate = library.get("acme/brackets:Plate", version="1.2.0")

@@ -207,7 +207,7 @@ def test_the_help_pages_report_is_the_routers(after):
     from aicad.kits.cnc.help import SAMPLE, WORKED
 
     flat = " ".join(after.message.split())
-    x, y = flat[:flat.index("along y at ")], flat[flat.index("along y at "):flat.index("along z at ")]
+    y = flat[flat.index("along y at "):flat.index("along z at ")]
     lines = [" ".join(line.split()) for line in after.message[:after.message.index("along y at ")].splitlines()]
     assert "cross:" not in y  # R3 Task 4: under 10% on the router; `CROSS` is the weak router's (below)
     at = 0

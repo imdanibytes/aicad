@@ -5,7 +5,6 @@ switched M-, `common=False`: reversed, never a ground short), the DLC32's step a
 window; and a declared copy of every landing the router matches passes. Each seed patches the router's own source
 text (as a user would write it) or a recorded port's pins, then records it again."""
 import dataclasses
-import sys
 import types
 from pathlib import Path
 

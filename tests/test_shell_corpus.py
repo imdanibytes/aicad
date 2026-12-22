@@ -20,7 +20,6 @@ import pytest
 from aicad import (Angle, Box, Cylinder, Datum, Draft, Extrude, Fillet, Length, Loft, Part, Revolve, Shell, Sketch,
                    build_file, deg, mm)
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel import ops
 from aicad.kernel import blend_ops
 from aicad.kernel.faces import exact_volume
 from aicad.kernel.tagged import KernelOpError

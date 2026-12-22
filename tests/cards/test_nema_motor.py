@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import M3, M4, M5, Assembly, Box, Extrude, Holes, Part, Sketch, build, clearance, deg, fit, mm
+from aicad import M3, M4, Assembly, Box, Extrude, Holes, Part, Sketch, build, clearance, deg, fit, mm
 from aicad.cards import CardError, get_card, nema_motor, spec_call
 from aicad.cli import main
 from aicad.core.units import Quantity

@@ -20,7 +20,6 @@ def test_every_length_unit_reads_as_its_mm(number, unit, spaced):
 
 @given(st.floats(1.0, 1e12), st.floats(1.0, 1e12), st.floats(0.0, 1e7))
 def test_a_cuts_noise_is_bounded_by_the_tool_and_the_target(tool, target, change):
-    from aicad.kernel import ops
     from aicad.kernel import op_guards
 
     body = op_guards.box("b", 1, 1, target).shape  # a 1 x 1 x target box: its volume is `target`

@@ -47,7 +47,7 @@ def crash_in_fillet_build():
     import functools
     from types import SimpleNamespace
 
-    from aicad.kernel import blend_ops, ops
+    from aicad.kernel import blend_ops
 
     _CrashingFilletBuilder.Build = staticmethod(functools.partial(ctypes._string_at, 0, -1))
     blend_ops.BRepFilletAPI_MakeFillet = _CrashingFilletBuilder  # fillet builds in blend_ops

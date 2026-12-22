@@ -3,7 +3,7 @@ machine (`controller_bed.Machine`), each failure naming its fix, the refusals, t
 the pack's composition from the records (a `controller_ok` record and a `trips` record, no build)."""
 import pytest
 
-from aicad import build, mm
+from aicad import build
 from aicad.checks import CheckResult, Input
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity

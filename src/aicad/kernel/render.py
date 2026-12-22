@@ -141,6 +141,8 @@ HATCH_LINE = (150, 112, 30)
 AMBIENT = 0.4
 SOFT_EDGE = 0.3  # a tangent edge's line: this much of EDGE over the face's shade
 SUPERSAMPLE = 2
+MAX_PIXELS = 3840 * 2160  # a picture's most pixels: each takes some 400 bytes while it is drawn (3.4 GB at the most)
+CHUNK = 4_000_000  # samples rasterised or shaded at once, however many surfaces lie one behind another
 MARGIN = 0.08  # of the image size, each side
 TRIAD = ((1, 0, 0, (200, 60, 60), "X"), (0, 1, 0, (40, 150, 60), "Y"), (0, 0, 1, (50, 90, 210), "Z"))
 # A highlighted frame's triad: u, v, n colours, and each axis's length as a share of the view's extent.
@@ -357,7 +359,7 @@ def _rasterise(px, py, pz, tris, w: int, h: int):
     triangle covers the pixels whose centres lie in it; ties go to the lower
     triangle index."""
     zbuf = np.full(w * h, np.inf)
-    tbuf = np.full(w * h, -1, dtype=np.int64)
+    tbuf = np.full(w * h, -1, dtype=np.int32)
     if len(tris) == 0:
         return zbuf, tbuf
     x, y, z = px[tris], py[tris], pz[tris]
@@ -388,17 +390,24 @@ def _rasterise(px, py, pz, tris, w: int, h: int):
     valid = np.isfinite(xl) & np.isfinite(xr)
     c0 = np.where(valid, np.clip(np.ceil(xl - 0.5), 0, w), 0).astype(np.int64)
     c1 = np.where(valid, np.clip(np.floor(xr - 0.5), -1, w - 1), -1).astype(np.int64)
-    span, off = _expand(np.maximum(c1 - c0 + 1, 0))
-    tri = t[span]
-    col = c0[span] + off
-    row = row[span]
-    depth = a[tri] * (col + 0.5) + b[tri] * (row + 0.5) + c[tri]
-    pix = row.astype(np.int64) * w + col
-    np.minimum.at(zbuf, pix, depth)
-    win = depth <= zbuf[pix]
-    best = np.full(w * h, np.iinfo(np.int64).max, dtype=np.int64)
-    np.minimum.at(best, pix[win], ids[tri[win]])
-    hit = best != np.iinfo(np.int64).max
+    counts = np.maximum(c1 - c0 + 1, 0)
+    none = np.iinfo(np.int32).max
+    best = np.full(w * h, none, dtype=np.int32)
+    chunk = np.cumsum(counts) // CHUNK  # runs of spans (each at most a row) of about CHUNK samples
+    for runs in np.split(np.arange(len(counts)), np.nonzero(np.diff(chunk))[0] + 1):
+        span, off = _expand(counts[runs])
+        span = runs[span]
+        tri = t[span]
+        col = c0[span] + off
+        at = row[span]
+        depth = a[tri] * (col + 0.5) + b[tri] * (at + 0.5) + c[tri]
+        pix = at.astype(np.int64) * w + col
+        nearer = depth < zbuf[pix]
+        np.minimum.at(zbuf, pix, depth)
+        best[pix[nearer]] = none  # what an earlier chunk put there is behind
+        win = depth <= zbuf[pix]
+        np.minimum.at(best, pix[win], ids[tri[win]].astype(np.int32))
+    hit = best != none
     tbuf[hit] = best[hit]
     return zbuf, tbuf
 
@@ -470,22 +479,23 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     front = np.nonzero(facing & ~see_through)[0]
     zbuf, tbuf = _rasterise(hx, hy, sz, tris[front], hw, hh)
     covered = tbuf >= 0
-    tri = np.where(covered, front[np.maximum(tbuf, 0)] if len(front) else 0, -1)
+    tri = np.where(covered, front.astype(np.int32)[np.maximum(tbuf, 0)] if len(front) else np.int32(0), np.int32(-1))
+    del tbuf
 
     # shading
     light = _unit(0.25 * right + 0.5 * up - 0.83 * d)  # from over the viewer's right shoulder
     image = np.empty((hh * hw, 3))
     image[:] = BACKGROUND
-    if covered.any():
-        t = tri[covered]
+    where = np.nonzero(covered)[0]
+    for pix in (where[i:i + CHUNK] for i in range(0, len(where), CHUNK)):
+        t = tri[pix]
         face = scene.tri_face[t]
         colours = np.array([f.colour for f in scene.faces], dtype=float)[face]
         flat = np.array([f.flat for f in scene.faces])[face]
         lit = np.array([f.colour == HIGHLIGHT for f in scene.faces])[face]
-        shading_normals = _smooth_normals(scene, t, np.nonzero(covered)[0], hx, hy, hw, normals)
+        shading_normals = _smooth_normals(scene, t, pix, hx, hy, hw, normals)
         diffuse = np.clip(shading_normals @ light, 0.0, 1.0)
         shade = np.where(lit, 0.8 + 0.2 * diffuse, AMBIENT + (1 - AMBIENT) * diffuse)
-        pix = np.nonzero(covered)[0]
         stripes = flat & (((pix % hw) // k + (pix // hw) // k) % 7 == 0)  # the hatch's lines a whole pixel wide
         if scene.colour_field is not None:  # `--field`: each sample's value at its world point, on the colour scale
             sx_ = ((pix % hw + 0.5) / k - ox) / scale + cx
@@ -499,13 +509,13 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
             flat = flat & ~valued
         shaded = colours * np.where(flat, 1.0, shade)[:, None]
         shaded[stripes] = HATCH_LINE
-        image[covered] = shaded
+        image[pix] = shaded
 
     # outlines (`k` samples wide, a pixel): body against background or another body, and depth jumps from one face
     # to another (within a face a steep but smooth surface, a freeform side seen edge on, changes depth fast without
     # an edge)
-    body = np.full(hh * hw, -1)
-    face_of = np.full(hh * hw, -1)
+    body = np.full(hh * hw, -1, dtype=np.int32)
+    face_of = np.full(hh * hw, -1, dtype=np.int32)
     if covered.any():
         face_of[covered] = scene.tri_face[tri[covered]]
         body[covered] = np.array([f.body for f in scene.faces])[face_of[covered]]
@@ -573,7 +583,7 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     camera = (right, up, float(cx), float(cy), scale, ox)
     view = RenderedView(name, b"", w, h, camera)
 
-    ids = np.full(hh * hw, -1)
+    ids = np.full(hh * hw, -1, dtype=np.int32)
     if covered.any():
         ids[covered] = scene.tri_face[tri[covered]]
     ids = ids.reshape(hh, hw)[k // 2::k, k // 2::k]  # the face at each pixel's centre sample
@@ -1097,6 +1107,10 @@ def check_args(*, part=None, views=("iso", "front", "top"), size=(800, 600), hig
         raise AicadError(f"size must be (width, height) in pixels, got {size!r}", code=BAD_ARGS_CODE) from None
     if not (16 <= w <= 8192 and 16 <= h <= 8192):
         raise AicadError(f"size must be between 16 and 8192 pixels each way, got {size!r}", code=BAD_ARGS_CODE)
+    if w * h > MAX_PIXELS:
+        raise AicadError(f"size {w}x{h} is {w * h / 1e6:.1f} megapixels: a picture is at most {MAX_PIXELS / 1e6:.1f} "
+                         "(3840x2160, or as many in another shape); render a part or a section for more detail",
+                         code=BAD_ARGS_CODE)
     return names, w, h
 
 

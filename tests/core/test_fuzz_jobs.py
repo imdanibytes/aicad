@@ -32,7 +32,8 @@ payloads = st.recursive(st.none() | st.booleans() | st.integers() | st.text(max_
 
 @given(a=st.lists(payloads, min_size=1, max_size=8), b=st.lists(payloads, min_size=1, max_size=8))
 def test_concurrent_writers_never_give_a_reader_a_torn_record(tmp_path_factory, a, b):
-    folder = tmp_path_factory.mktemp("job")
+    folder = tmp_path_factory.mktemp("job") / "1"  # a job's folder is named by its id
+    folder.mkdir()
     jobs.write(folder, {"id": 1, "state": "running"})
     procs = [subprocess.Popen([sys.executable, "-c", WRITER, str(folder), side, json.dumps(values)])
              for side, values in (("a", a), ("b", b))]

@@ -62,6 +62,7 @@ from aicad.kernel.common import np_unit as _unit
 
 FRAMES = 24  # one way; the animation plays them out and back
 MAX_FRAMES = 240
+MAX_ANIMATION_PIXELS = 500_000_000  # its frames together, out and back: held as RGB until they are encoded (1.5 GB)
 FRAME_MS = 80  # a frame's time (12.5 frames a second)
 FORMATS = ("gif", "webp", "mp4", "webm")
 ORBIT = "orbit"
@@ -447,6 +448,10 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
     path = check_animate(fmt=fmt, camera=camera, motions=motions or sweep)
     names, w, h = check_args(views=views if path is None or path == [ORBIT] else path[:1], size=size, field=field,
                              section=section, ghost=ghost)
+    if w * h * (2 * frames - 2) > MAX_ANIMATION_PIXELS:
+        raise AicadError(f"{frames} frames of {w}x{h}, out and back, are {w * h * (2 * frames - 2) / 1e6:.0f} "
+                         f"megapixels: an animation is at most {MAX_ANIMATION_PIXELS / 1e6:.0f}; fewer frames or a "
+                         "smaller size", code=BAD_ARGS_CODE)
     items = ([m.strip() for m in motions.split(",") if m.strip()] if isinstance(motions, str) else
              list(motions or ()))
     if items and sweep is not None:

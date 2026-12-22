@@ -11,7 +11,7 @@ from aicad.library.catalogue_search import lookup
 from aicad.kernel.faces import bounds, volume
 from aicad.parts import CABLES, TERMINALS, CableSpec, PartError, Terminal, cable, terminal
 from aicad.kits.mech import Nema, Servo
-from aicad.kits.cnc import DragChain, Spindle, chain_data
+from aicad.kits.cnc import DragChain, Spindle
 from aicad.cables import catalogue as cd
 
 RESEARCH = [  # the spec's table (the research's): od mm, g/m, k moving, the chain radius it needs

@@ -36,6 +36,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aicad.project_state import link_in
+
 ENV = "AICAD_CACHE_MAX"
 DEFAULT_MAX = 2 * 1000**3
 LOW_WATER = 0.8
@@ -129,11 +131,14 @@ class Scan:
 
 def scan(dirs, suffix: str | tuple, now: float | None = None) -> Scan:
     """One `os.scandir` of each of `dirs` (a missing one is empty): the entries ending in `suffix` (or one of a
-    tuple of them: stores that share one cap), oldest first, and the `*.tmp` files over `STALE_TMP` old."""
+    tuple of them: stores that share one cap), oldest first, and the `*.tmp` files over `STALE_TMP` old. A project
+    store that is a link, or under one (`aicad.project_state`), is empty: nothing outside the project is collected."""
     now = time.time() if now is None else now
     out = Scan()
     ends = (*((suffix,) if isinstance(suffix, str) else suffix), ".tmp")
     for directory in dirs:
+        if link_in(directory):
+            continue
         try:
             with os.scandir(directory) as it:
                 for item in it:

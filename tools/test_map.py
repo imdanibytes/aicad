@@ -103,11 +103,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=("fetch", "publish"))
     parser.add_argument("maps", nargs="*", help="publish: optional shard map files to merge before publishing")
     parser.add_argument("--remote", default="origin")
+    parser.add_argument("--optional", action="store_true", help="fetch: having no map to fetch is no failure (a fork's "
+                        "CI: with none, every test file is picked)")
     args = parser.parse_args(argv)
     if args.action == "fetch":
         if not fetch(args.remote):
             print(f"no {BRANCH} branch on {args.remote} (or it can't be reached)", file=sys.stderr)
-            return 1
+            return 0 if args.optional else 1
         print(f"{os.path.relpath(MAP, ROOT)}: {len(load_map())} test files, from {args.remote}'s {BRANCH} branch")
         return 0
     paths = [Path(m) for m in args.maps] or None

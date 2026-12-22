@@ -126,6 +126,7 @@ from aicad.skills import SkillError, UnknownSkillError, example_text, resource_t
 from aicad.skills import index_text as skills_index_text
 from aicad.supervise import MAX_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout
 from aicad.profile import find_root
+from aicad.project_state import LinkedStateError
 from aicad.settings import ProfileError
 from aicad.tasks import (NoTargetError, UnknownTaskError, header, listing, listing_lines, plan, read_tasks, step_exit,
                          step_target, with_flags)
@@ -133,8 +134,6 @@ from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.help.pages import help_index_text, load_project_kits, topic_resources, topic_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.cards import CardError
-from aicad.library.entry import LibraryError
-from aicad.library.installs import check_mcp_manage
 from aicad.replies import (animation_file, animation_text, build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
                            compare_files, drawing_text, error_text, export_text, inspect_text, legend_text, measure_text,
                            not_exploded_text, parse_section, part_path, query_text, render_file, section_error,
@@ -148,7 +147,7 @@ INTERNAL_CODE = WorkerError.code  # the worker could not serve the request: it w
 # The codes that mean the request itself was wrong (`isError`). Everything else (a failed build or failed
 # checks, `needs-body`, `not-measurable`, `export-blocked`, a crash, timeout or cancel) is a normal result.
 REQUEST_ERRORS = frozenset({"bad-expression", "bad-query", "unknown-path", "bad-render-args", "bad-export-args",
-                            "bad-drawing-args", "bad-target", BAD_REQUEST_CODE})
+                            "bad-drawing-args", "bad-target", "bad-catalog", BAD_REQUEST_CODE})
 UNKNOWN_CHECK = "unknown-check"  # a build's `only` or `skip` prefix that starts no check's name: the request's
 # Build errors that are the request's when they name one of its `overrides`.
 OVERRIDE_ERRORS = frozenset({"bad-override", "unknown-param", "unit-mismatch"})
@@ -923,13 +922,10 @@ class AicadTools:
                         "install_locked, update, uninstall, publish")], root: Root = None) -> CallToolResult:
         """Change a project's remote parts catalogs (`catalog.toml`, `catalog.lock`, `.aicad/catalog/`).
         Separate from read-only `catalog` because it writes local files and contacts configured remote indexes.
-        Over MCP, token env var names must match `AICAD_CATALOG_*` or `*_CATALOG_[PUBLISH_]TOKEN`, and local
-        `publish` paths must stay inside the project root."""
-        try:
-            safe = check_mcp_manage(Path(root or os.getcwd()), manage)
-        except LibraryError as err:
-            return self._refused(str(err))
-        return await self._plain("catalog", {"query": None, "root": root, "manage": safe}, catalog_text)
+        A token goes only to the server the person bound it to in the environment (`$<token_env>_ORIGIN`), and a
+        `publish`'s package and target folder must be inside the project."""
+        return await self._plain("catalog", {"query": None, "root": root, "manage": {**manage, "confined": True}},
+                                 catalog_text)
 
     async def find(self, words: Annotated[str | list[str], Field(
             description="the words to look for, e.g. \"nut trap\" or [\"nut\", \"trap\"] (any case, part of a "
@@ -1141,8 +1137,11 @@ class AicadTools:
         flags = jobs.run_flags(level=level, only=_prefix_list(only), skip=_prefix_list(skip), on=_prefix_list(on),
                                overrides=overrides, fail_fast=fail_fast)
         argv = jobs.run_argv(task, target, project, flags, ["--debug"] if debug else [])
-        job, started = jobs.start(project, argv, task=task, target=jobs.job_target(target or targets[-1], project),
-                                  key=jobs.run_key(task, targets, flags, project), reuse=not new)
+        try:
+            job, started = jobs.start(project, argv, task=task, target=jobs.job_target(target or targets[-1], project),
+                                      key=jobs.run_key(task, targets, flags, project), reuse=not new)
+        except LinkedStateError as err:
+            return self._refused(str(err))
         if started:
             line = (f"job {job.id} started: {task} on {job.record['target']} at {steps[-1].level} (the jobs tool: "
                     f"action=\"wait\", id={job.id}, root={str(project)!r})")
@@ -1173,7 +1172,10 @@ class AicadTools:
         "state", "exit", "steps": [<a step's record as run gives it>], "step", "of"}`) with `"log"`, its last lines,
         and wait's `"waited_out"` (true when it still runs); cancel the record. An unknown id is a bad-request."""
         project = Path(root).resolve() if root is not None else find_root(Path.cwd())  # as run's and aicad jobs'
-
+        try:
+            jobs.jobs_dir(project)
+        except LinkedStateError as err:
+            return self._refused(str(err))
         if action == "list":
             found = jobs.listing(project)
             text = [job_row(job) for job in found] or ["no jobs (run with async_=true starts one)"]
@@ -1234,7 +1236,7 @@ class AicadTools:
         try:
             text, out = await anyio.to_thread.run_sync(lambda: feedback.tool_reply(
                 project, action, kind=kind, title=title, body=body, areas=areas, id=id))
-        except feedback.FeedbackError as err:
+        except (feedback.FeedbackError, LinkedStateError) as err:
             return self._refused(str(err))
         return self._result(text, out)
 

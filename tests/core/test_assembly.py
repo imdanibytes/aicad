@@ -4,7 +4,7 @@ Geometry is in tests/kernel/test_child_placement.py."""
 import pytest
 
 import aicad
-from aicad import Box, Datum, Part, deg, fits, mm
+from aicad import Box, Datum, Part, fits, mm
 from aicad.core.graph import EncapsulationError, ModelError, ReservedNameError
 from aicad.core.part import BODY_FEATURES, Assembly
 from aicad.diagnostics import ADVISORY, allowable, STOPPING, WARNING

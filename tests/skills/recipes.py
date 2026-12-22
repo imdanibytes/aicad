@@ -7,7 +7,7 @@ from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N
                    deg, hole, holds_ok, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
 from aicad.hole import clamp_pitch_offset
-from aicad.kits import cnc, mech
+from aicad.kits import mech
 from aicad.kits.mech import (B608, LM8UU, BallNut, BallScrew, Carriage, Coupler, EndSupport, Idler, LeadScrew, Nema,
                              Pulley, Rail, Rod, Servo, ServoHorn)
 

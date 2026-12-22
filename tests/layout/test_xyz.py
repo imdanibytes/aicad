@@ -5,10 +5,10 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Extrude, Holes, Part, Sketch, build, joint, mm, xyz
+from aicad import Assembly, Box, Extrude, Holes, Part, Sketch, build, mm, xyz
 from aicad.core.graph import ModelError
 from aicad.core.sketch import InvalidSketchError
-from aicad.core.xyz import PartPoint, PointError
+from aicad.core.xyz import PointError
 from aicad.kernel.faces import centroid, faces_of
 from aicad.kernel.frames import Frame
 from aicad.kernel.points import uv_of

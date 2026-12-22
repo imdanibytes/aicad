@@ -17,6 +17,7 @@ from pathlib import Path
 from aicad import jobs
 from aicad.cli.run_command import print_json
 from aicad.profile import find_root
+from aicad.project_state import opener
 from aicad.supervise import TimeoutSettingError, parse_timeout
 
 HELP = ("the project's jobs (aicad run TASK --async): a line each, newest first; show ID, wait ID, cancel ID, or "
@@ -126,7 +127,8 @@ def tail(job: jobs.Job, lines: int) -> list[str]:
     if lines <= 0:
         return []
     try:
-        text = (job.dir / jobs.LOG).read_text(encoding="utf-8", errors="replace")
+        with open(job.dir / jobs.LOG, encoding="utf-8", errors="replace", opener=opener) as f:
+            text = f.read()
     except OSError:
         return []
     return text.splitlines()[-lines:]

@@ -12,7 +12,7 @@ from aicad.kernel.ops import cylinder, fuse
 from aicad.kernel.blend_ops import fillet, shell
 from aicad.kernel.op_guards import box, cut
 from aicad.refs.faceset import ReferenceCardinalityError
-from aicad.refs.tags import Tag, between
+from aicad.refs.tags import Tag
 
 UP = (0, 0, 1)
 SIDES = {"front": (0, -1, 0), "back": (0, 1, 0), "left": (-1, 0, 0), "right": (1, 0, 0)}

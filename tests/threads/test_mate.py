@@ -5,7 +5,6 @@ import pytest
 
 from aicad import (Angle, Assembly, Cylinder, Extrude, Holes, Length, Part, Sketch, Thread, build, deg, hole, mm,
                    no_interference, thread, threads_mate)
-from aicad.core.graph import ModelError
 from aicad.profile import Profile
 from tests.threads.parts import M10, Nut, Screw
 

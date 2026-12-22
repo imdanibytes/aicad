@@ -306,7 +306,7 @@ def test_projects_with_the_same_package_names_do_not_mix(project, tmp_path):
 
 def test_loading_never_purges_modules_it_did_not_load():
     import tests.conftest
-    import tests.test_project
+    import tests.test_project  # noqa: F401  (both loaded, the names the assertion below needs)
 
     before = {name: sys.modules[name] for name in sys.modules if name == "tests" or name.startswith("tests.")}
     assert "tests.test_project" in before

@@ -9,7 +9,6 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.structure.kernel import stiffness_measured as tip
 from aicad.structure.kernel import stiffness_loops
 
 _OBJECTS = [object() for _ in range(12)]  # what a declaration names, by identity

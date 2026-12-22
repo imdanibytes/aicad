@@ -16,7 +16,6 @@ from aicad.kernel.measure import circuits_for
 from aicad.parts import Cable, cables_ok, electrics_ok
 from aicad.cables.catalogue import FERRULE_05, CableSpec
 from aicad.cables.cable import model_cables
-from aicad.electrics.device_sockets import socket
 from tests.w3_fixtures import Bay, Load, Src
 
 

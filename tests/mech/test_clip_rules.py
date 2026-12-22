@@ -9,12 +9,11 @@ Geometry with maker thresholds fails; strength advises.
   clip-printed.
 - adhesive: 3M's area rule (63, 138, 249g), its adhesive's own window (MB5A's -18 to +66°C), a surface no source tests.
 - hold: the steady load against the tie's loop strength, the anchor's grip refused."""
-import math
 
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, mm, xyz
-from aicad.parts import FERRULE_05, FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
 from aicad.cables import clip_rules as clr
 
 CABLES = {"9": "CF10_4G15C", "7": "CF10_4X05C", "5.5": "CF9_4X05"}

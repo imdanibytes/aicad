@@ -8,6 +8,7 @@ Oracles are written here from the fixtures' own numbers (the hole's
 diameter, the ball's radius), never from the lint's helpers."""
 import math
 import time
+from collections import Counter
 
 import pytest
 
@@ -17,10 +18,12 @@ from aicad.core.features import Box, Cylinder, Extrude, Fillet, Holes, Revolve
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Angle, Length, deg, mm
+from aicad.kernel import print_lints
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
 from aicad.profile import Profile
+from tests.helpers import counted
 
 WALL_H = 40.0  # mm: the walls below stand on z = 0, 40mm tall, centred on x and y
 
@@ -531,22 +534,20 @@ class HoleWall(Part):
         self.holes = Holes(8 * mm, at=at).through(self.wall.front)
 
 
-def _lint_time(built) -> tuple[float, list]:
-    best, diags = math.inf, []
-    for _ in range(3):
-        start = time.process_time()
-        diags = [d for d in lint(built, fdm()) if d.code == "potential-overhang"]
-        best = min(best, time.process_time() - start)
-    return best, diags
-
-
-def test_many_holes_lint_fast():
-    # Targets: 441 vertical holes in 100ms, 420 horizontal ones in 300ms
-    # (about 1.3s and 3.8s before the analytic paths); bounds have a wide margin.
-    elapsed, diags = _lint_time(evaluate(HoleGrid()))
-    assert diags == [] and elapsed < 0.5, elapsed
-    elapsed, diags = _lint_time(evaluate(HoleWall()))
-    assert len(diags) == 420 and elapsed < 1.5, elapsed
+def test_many_round_holes_are_read_in_closed_form(monkeypatch):
+    """Linting a plate of holes is fast because a round one is never sampled: its steepest point is found in closed
+    form (about 13x faster for 441 vertical holes and 420 horizontal ones than the grid of points it replaced).
+    Counted, not timed: the lint's CPU seconds grew with every other lint, and failed on a slower CI machine."""
+    for part, warned, normals in ((HoleGrid(), 0, 3), (HoleWall(), 420, 5)):
+        built, steps = evaluate(part), Counter()
+        with monkeypatch.context() as patch:
+            counted(patch, steps, print_lints, "_sampled")
+            counted(patch, steps, print_lints._Sampler, "grid", "climb", "normal", "on_face")
+            diags = [d for d in lint(built, fdm()) if d.code == "potential-overhang"]
+        holes = len(part.holes.at)
+        assert len(diags) == warned
+        assert not steps["_sampled"] + steps["grid"] + steps["climb"], steps
+        assert steps["normal"] <= normals * holes and steps["on_face"] <= holes, steps
 
 
 # --- fix round 2: the plate rule, the torus's tube, a sphere's width, tilted faces ----------

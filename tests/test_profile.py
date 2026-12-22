@@ -1,7 +1,6 @@
 """Project profile: process, defaults, TOML loading, and walking up to find `project.toml`.
 
 Pure Python: `aicad.profile` must not import OCP or `aicad.kernel`."""
-import re
 
 import pytest
 

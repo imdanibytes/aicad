@@ -92,7 +92,6 @@ def tips(project):
 def _block(message: str, label: str) -> str:
     """One direction's lines of a report."""
     start = message.index(f"along {label} at ")
-    end = message.find("\nstraddles: ", start + 1)
     nxt = [i for i in (message.find("\nstraddles: ", start + 1), message.find("\npasses even", start + 1),
                        message.find("\nfails even", start + 1)) if i > 0]
     return message[start:min(nxt) if nxt else len(message)]

@@ -25,14 +25,13 @@ from pathlib import Path
 from aicad.library import remote
 from aicad.library.entry import CatalogEntry, LibraryError
 from aicad.library.remote import CatalogPinError
-from aicad.library.scan import project_root
+from aicad.project_state import opener, own
 
 CONFIG = "catalog.toml"
 LOCK = "catalog.lock"
 CACHE = Path(".aicad") / "catalog"
 _KEYS = ("type", "url", "token_env", "publish_token_env")
 _ENV = re.compile(r"[A-Z_][A-Z0-9_]*")
-_MCP_TOKEN_ENV = re.compile(r"^(?:AICAD_CATALOG_[A-Z0-9_]+|[A-Z0-9_]+_CATALOG_(?:PUBLISH_)?TOKEN)$")
 
 
 # --- catalog.toml --------------------------------------------------------------------------------------------------
@@ -90,7 +89,7 @@ def remove_source(root: Path, name: str) -> None:
         raise LibraryError(f"no catalog source {name!r} in {CONFIG}")
     del sources[name]
     _write_config(root, sources)
-    (Path(root) / CACHE / name / remote.INDEX).unlink(missing_ok=True)
+    own(Path(root) / CACHE / name / remote.INDEX).unlink(missing_ok=True)
 
 
 def _source(root: Path, name: str) -> dict:
@@ -109,7 +108,8 @@ def _url(root: Path, url: str) -> str:
 
 def _read(root: Path, name: str, path: str) -> bytes:
     s = _source(root, name)
-    return remote.TYPES[s["type"]].read(_url(root, s["url"]), path, remote.token(s.get("token_env")))
+    url = _url(root, s["url"])
+    return remote.TYPES[s["type"]].read(url, path, remote.token(s.get("token_env"), url))
 
 
 # --- the index, cached ---------------------------------------------------------------------------------------------
@@ -129,16 +129,20 @@ def refresh(root: Path, name: str | None = None) -> dict:
     out = {}
     for source in [name]:
         index = remote.check_index(json.loads(_read(root, source, remote.INDEX)), f"{source}'s {remote.INDEX}")
-        folder = Path(root) / CACHE / source
+        folder = own(Path(root) / CACHE / source)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / remote.INDEX).write_text(json.dumps(index, sort_keys=True), encoding="utf-8")
+        with open(folder / remote.INDEX, "w", encoding="utf-8", opener=opener) as f:
+            json.dump(index, f, sort_keys=True)
         out[source] = len(index["packages"])
     return out
 
 
 def cached(root: Path, name: str) -> dict | None:
     path = Path(root) / CACHE / name / remote.INDEX
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+    if not path.is_file():
+        return None
+    with open(path, encoding="utf-8", opener=opener) as f:
+        return remote.check_index(json.load(f), str(path))
 
 
 def _index(root: Path, name: str) -> dict:
@@ -150,7 +154,7 @@ def split(spec: str) -> tuple[str, str, str | None]:
     m = re.fullmatch(r"([a-z][a-z0-9_-]*)/([a-z_][a-z0-9_]*)(?:@(\S+))?", spec or "")
     if not m:
         raise LibraryError(f"{spec!r}: a package is SOURCE/NAME, a release SOURCE/NAME@VERSION (acme/brackets@1.2.0)")
-    return m.group(1), m.group(2), m.group(3)
+    return m.group(1), m.group(2), m.group(3) and remote.check_version(m.group(3))
 
 
 def releases(root: Path, source: str, package: str) -> dict:
@@ -176,6 +180,12 @@ def lock(root: Path) -> list[dict]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("installed"), list):
         raise LibraryError(f"{LOCK}: not a catalog lock (schema 1, installed)")
+    for row in data["installed"]:  # each names the folder its release is in
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ("sha256", "tree")):
+            raise LibraryError(f"{LOCK}: not a locked release (source, package, version, sha256, tree): {row!r}")
+        remote.check_name(row.get("source"), "source")
+        remote.check_name(row.get("package"))
+        remote.check_version(row.get("version"))
     return data["installed"]
 
 
@@ -186,7 +196,7 @@ def _write_lock(root: Path, rows: list[dict]) -> None:
 
 
 def folder_of(root: Path, source: str, package: str, version: str) -> Path:
-    return Path(root) / CACHE / source / f"{package}-{version}"
+    return own(Path(root) / CACHE / source / f"{package}-{version}")
 
 
 def install(root: Path, spec: str) -> dict:
@@ -250,25 +260,48 @@ def uninstall(root: Path, spec: str) -> dict:
     return {"removed": [f"{r['source']}/{r['package']}@{r['version']}" for r in gone]}
 
 
-def publish(root: Path | None, folder: Path, to: str) -> dict:
-    """Publish a package folder's `__version__` as a frozen release: `to` a source in catalog.toml (its type's
-    write, with its publish token) or an index folder."""
-    folder = Path(folder).resolve()
-    name = remote.check_name(folder.name)
-    version = remote.package_version(folder)
-    data = remote.archive(folder)
+def _target(root: Path | None, to: str, base: Path) -> dict:
+    """Where `publish` writes: the source of `catalog.toml` named `to`, else the index folder `to` (relative to `base`),
+    as a source."""
     sources = config(root) if root is not None else {}
     if to in sources:
-        s = sources[to]
-        kind = remote.TYPES[s["type"]]
-        if kind.write is None:
-            raise LibraryError(f"catalog source {to!r} ({s['type']}) cannot be published to")
-        release = kind.write(_url(root, s["url"]), name, version, data, remote.token(s.get("publish_token_env")))
-    else:
-        if not Path(to).is_dir() and "/" not in to and "\\" not in to:
-            raise LibraryError(f"--to {to!r}: a source in {CONFIG} or an index folder (sources: "
-                               f"{', '.join(sources) or 'none'})")
-        release = remote.add_release(Path(to), name, version, data)
+        return {**sources[to], "url": _url(root, sources[to]["url"])}
+    folder = remote._local(to)
+    if folder is None or not ((base / folder).is_dir() or "/" in to or "\\" in to):
+        raise LibraryError(f"--to {to!r}: a source in {CONFIG} or an index folder (sources: "
+                           f"{', '.join(sources) or 'none'})")
+    return {"type": "index", "url": str(base / folder)}
+
+
+def _confine(root: Path, path: Path, what: str) -> None:
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise LibraryError(f"publish: {what} {path} is outside project root {root}: only the person publishes from or "
+                           "to there (aicad catalog --publish)")
+
+
+def publish(root: Path | None, folder: Path, to: str, confined: bool = False) -> dict:
+    """Publish a package folder's `__version__` as a frozen release: `to` a source in catalog.toml (its type's
+    write, with its publish token) or an index folder. `confined` (an MCP caller's): paths are the project's, and
+    the package and a target folder, named or given, lie inside it."""
+    if confined and root is None:
+        raise LibraryError("publish: requires a project (no project.toml here; give root)")
+    base = Path(root) if confined else Path()
+    folder = (base / folder).resolve()
+    if confined:
+        _confine(root, folder, "dir")
+    target = _target(root, to, base)
+    local = remote._local(target["url"])
+    if confined and local is not None:
+        for path in (local, local / f".{remote.INDEX}.tmp", local / "files", *(local / "files").glob("*")):
+            _confine(root, path, "target")
+    kind = remote.TYPES[target["type"]]
+    if kind.write is None:
+        raise LibraryError(f"catalog source {to!r} ({target['type']}) cannot be published to")
+    name = remote.check_name(folder.name)
+    data = remote.archive(folder)  # before its version is read: it refuses a link
+    version = remote.package_version(folder)
+    release = kind.write(target["url"], name, version, data,
+                         remote.token(target.get("publish_token_env"), target["url"]))
     return {"package": name, "version": version, "sha256": release["sha256"], "to": to}
 
 
@@ -356,7 +389,8 @@ OPS = ("add_source", "remove_source", "refresh", "install", "install_locked", "u
 
 def manage(root: Path | None, request: dict) -> dict:
     """One change to the project's remote catalogs, as `aicad catalog --add-source/--install/...` and the MCP tool
-    ask it: `{"op": one of OPS, ...its arguments}` -> `{"op", "done": ...}`."""
+    ask it: `{"op": one of OPS, ...its arguments}` -> `{"op", "done": ...}`. `"confined": True` (the MCP tool's) keeps
+    a `publish` inside the project."""
     op = request.get("op") if isinstance(request, dict) else None
     if op not in OPS:
         raise LibraryError(f"manage: op is one of {', '.join(OPS)}, got {op!r}")
@@ -386,43 +420,5 @@ def manage(root: Path | None, request: dict) -> dict:
     elif op == "uninstall":
         done = uninstall(root, arg("spec"))
     else:
-        done = publish(root, Path(arg("dir")), arg("to"))
+        done = publish(root, Path(arg("dir")), arg("to"), request.get("confined") is True)
     return {"op": op, "done": done}
-
-
-def check_mcp_manage(start: Path, request: dict) -> dict:
-    """Validate an MCP `catalog_manage` request and return a safe copy: restricts token env var names to catalog-scoped
-    patterns and confines local `publish` source/target folders inside the project root."""
-    if not isinstance(request, dict) or request.get("op") not in OPS:
-        raise LibraryError(f"manage: op is one of {', '.join(OPS)}, got {request.get('op') if isinstance(request, dict) else request!r}")
-    op = request["op"]
-    out = dict(request)
-    if op == "add_source":
-        for key in ("token_env", "publish_token_env"):
-            env = out.get(key)
-            if env is not None and (not isinstance(env, str) or not _MCP_TOKEN_ENV.fullmatch(env)):
-                raise LibraryError(f"add_source: {key} {env!r} must match AICAD_CATALOG_* or *_CATALOG_[PUBLISH_]TOKEN "
-                                   "over MCP")
-    elif op == "publish":
-        proj = project_root(start)
-        if proj is None:
-            raise LibraryError("publish: requires a project (no project.toml here; give root)")
-        proj_resolved = proj.resolve()
-        raw_dir = out.get("dir")
-        if not isinstance(raw_dir, str) or not raw_dir:
-            raise LibraryError("publish: dir is a non-empty string")
-        pkg = Path(raw_dir)
-        pkg = (pkg if pkg.is_absolute() else proj_resolved / pkg).resolve()
-        if not pkg.is_relative_to(proj_resolved):
-            raise LibraryError(f"publish: dir {raw_dir!r} is outside project root {proj_resolved}")
-        out["dir"] = str(pkg)
-        to = out.get("to")
-        if isinstance(to, str) and to and to not in config(proj):
-            local = remote._local(to)
-            if local is not None:
-                dest = (local if local.is_absolute() else proj_resolved / local).resolve()
-                if not dest.is_relative_to(proj_resolved):
-                    raise LibraryError(f"publish: target {to!r} is outside project root {proj_resolved}")
-                out["to"] = str(dest)
-    return out
-

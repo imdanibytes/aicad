@@ -7,7 +7,7 @@ child's face other than through a port is `encapsulation`, as for every
 check."""
 import pytest
 
-from aicad import Assembly, Box, Datum, Part, build, deg, gap, joint, mm
+from aicad import Assembly, Box, Datum, Part, build, deg, gap, mm
 from aicad.core.graph import ModelError
 
 

@@ -11,7 +11,7 @@ passes, and the strict xfail then fails until its mark is taken off.
 import math
 
 import pytest
-from hypothesis import assume, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
 from aicad import Box, Chamfer, Cylinder, Datum, Extrude, Holes, Part, Revolve, Sketch, apart, build, fits, gap, hole
@@ -251,6 +251,7 @@ def test_insert_wall_finds_a_groove_at_any_depth(width, share, wall):
 
 
 @given(st.floats(0.1, 0.25), st.floats(0.1, 0.25), st.floats(0.2, 0.8), st.floats(0, 360))
+@example(width=0.25, height=0.25, share=0.5, turn=4.0)
 def test_insert_wall_finds_a_slit_into_the_bore(width, height, share, turn):
     """A slit `width` x `height` mm from the boss's side right into the bore, at any angle and depth: 0mm of wall."""
     z = 10 - share * (M3_HEATSET.depth.value + 1)

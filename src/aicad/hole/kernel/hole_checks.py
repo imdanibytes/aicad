@@ -213,7 +213,7 @@ NO_MATERIAL = "no material round the hole: move it onto the part, or add materia
 def _aims(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, reach: float) -> dict[float, list[float]]:
     """`{depth: angles}` of the rays aimed at what the even ones could pass by, within `reach` of hole `a`'s axis over
     `AIM_DEPTHS`: each face's and edge's nearest point to the axis (a slot's end, a groove's floor); and, where that
-    point is on the hole's own wall (an edge there: something opens into the hole), `AIM_SIDE` to each side of it."""
+    point is on the hole's own wall (an edge there: something opens into the hole), `AIM_SIDE` past it to each side, up and down."""
     lo, hi = (depth * share for share in AIM_DEPTHS)
     segment = BRepBuilderAPI_MakeEdge(gp_Pnt(*a.at(lo)), gp_Pnt(*a.at(hi))).Edge()
     out: dict[float, list[float]] = {}
@@ -230,10 +230,8 @@ def _aims(rays: Rays, a: HoleAxis, depth: float, outline: HoleOutline, reach: fl
             if r > outline.extent(angle) + OFF:
                 out.setdefault(z, []).append(angle)
             elif shape.ShapeType() == TopAbs_EDGE and abs(along - z) < 1e-6:
-                turn = AIM_SIDE / r
-                out.setdefault(z, []).extend((angle - turn, angle + turn))
-                for beside in (z - AIM_SIDE, z + AIM_SIDE):
-                    out.setdefault(beside, []).append(angle)
+                for beside in (z - AIM_SIDE, z + AIM_SIDE):  # off the edge both ways: along it a ray would graze
+                    out.setdefault(beside, []).extend((angle - AIM_SIDE / r, angle + AIM_SIDE / r))
     return out
 
 

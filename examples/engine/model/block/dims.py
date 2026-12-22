@@ -80,7 +80,7 @@ GALLERY_BOSS_TOP = 2    # the boss's side sloping up into the barrel
 GALLERY_BOSS_FACE = 3   # its outside
 # the water pump's lug: the pump's flange reaches past the block's side, so its outer bolt (PUMP_BOLTS) is tapped into
 # a lug standing on the gallery's boss at the front, inside the boss's outside, for the same mould drawn up along +z
-PUMP_LUG = ((-91.0, 88.0), (-90.4, 119.0), (-50.0, 119.0), (-50.0, 88.0))
+PUMP_LUG = ((-50.0, 88.0), (-50.0, 119.0), (-90.4, 119.0), (-91.0, 88.0))
 PUMP_LUG_L = 24.0       # back from the front face: the bolt's tap (15 deep) and 9 behind it
 GALLERY_PLUG = "DIN 908 M14x1.5"
 FEED_D = 7.0            # the feeds from the gallery to each main bore's crown (the upper shell's oil hole)

@@ -137,7 +137,7 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
             check_run.solves = _requested_solves(declared, wants, run, profile)
             if work is None:
                 _solve_first(check_run.solves)
-            if work is not None:  # a check worker (`check_pool.worker_main`): its tasks alone, then it ends
+            if work is not None:  # a check worker (`workers.serve`): its tasks alone, then it ends
                 _work(declared, profile, on_error, store, *work)
             if parallel is not None or fail_fast:
                 return _spread(declared, profile, on_error, wants, store, run, parallel, fail_fast, stopped)
@@ -287,11 +287,11 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, shared: tu
     at the same place and, keyed, the same check-cache key: the same tree, declaration and siblings; else the worker
     ends and the parent measures what it took), measured (a piece of it, for a task that names one), and written as a
     `check_pool.Done`; then the worker ends (nothing after the checks is its to do)."""
-    import os
     import pickle
 
     from aicad import verdicts
     from aicad.kernel.check_pool import Done
+    from aicad.kernel.workers import leave
 
     mates: dict = {}
     tasks, board = shared
@@ -299,12 +299,10 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, shared: tu
         task = tasks[k]
         node, (found, _), _ = declared[task.node] if task.node < len(declared) else (None, ([], None), [])
         if node is None or task.index >= len(found) or _label(node, found[task.index]) != task.label:
-            writer.close()
-            os._exit(6)
+            leave(6, f"{task.label}: this worker's tree does not declare it (was a source saved during the build?)")
         decl = found[task.index]
         if task.key is not None and (store is None or store.key(node, decl, found) != task.key):
-            writer.close()  # another tree than the parent's (a source saved since it loaded): not this worker's
-            os._exit(6)
+            leave(6, f"{task.label}: this worker's tree differs (was a source saved during the build?)")
         node_mates = mates.setdefault(task.node, {d: None for d in found if isinstance(d, ThreadsMate)})
         if task.part is not None:
             piece, reads, clean, seconds = _measure_piece(node, decl, profile, on_error, found, node_mates, task.part)
@@ -316,8 +314,7 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, shared: tu
         entry = verdicts.dump_check(result, reads)
         writer.write(Done(k, result.seconds or 0.0, reads, clean, entry,
                           None if entry is not None else pickle.dumps(result)))
-    writer.close()
-    os._exit(0)
+    leave(0)
 
 
 def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe,

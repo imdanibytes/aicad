@@ -406,7 +406,9 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
                                         tree=part_tree(part, profile), profile=profile, checked=checking), part)
 
     # a read's (`render`, `measure`: the lints alone) are kept apart from a build's; a partial build's are not kept
-    key = _verdict_key(cache, built, stats, profile, debug, level if checking else None) if chosen is None else None
+    # nor does a check worker read them: it has checks to measure, whoever stored their verdicts meanwhile
+    key = None if chosen is not None or work is not None else _verdict_key(
+        cache, built, stats, profile, debug, level if checking else None)
     with span("build.verdicts"):
         stored = _stored_verdicts(cache, key)
     outer = verdicts._reads.get()  # this build runs inside another's checks, whose verdicts depend on its reads too
@@ -420,7 +422,7 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
         token = verdicts._reads.set(reads)
         # track C: checks spread over workers only where each rebuilds warm (every part cached)
         spread = check_pool.PARALLEL.set(recipe if recipe is not None and not uncacheable else None)
-        worker = check_pool.WORK.set(work)  # a check worker's own build (`check_pool.worker_main`)
+        worker = check_pool.WORK.set(work)  # a check worker's own build (`workers.serve`)
         try:
             diagnostics, checks, linted, partial = _verdicts(part, built, profile, debug, checking, chosen, cache,
                                                              stats, level, above)

@@ -20,6 +20,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- A check or part worker that fails or is killed loses only what it had not finished, not all it had done, and the build says on stderr how it ended with its last words; `AICAD_CHECK_WORKER_LOG` is gone. A worker no longer fails because another build of the same tree stored its verdicts first, or because it ended before it was handed its work (#38, #59).
 - `holds_ok` no longer passes a design it should fail: a belt with one pulley on the path is held to `deflection=` (its closing, always 0mm there, was compared instead, #194), and a printed part at its HDT - 5°C, where no strength is left, fails naming the material to change instead of failing to measure (#192).
 - A solved temperature reaches every check that reads a part's: `holds_ok`, `belt_ok`'s frame and the cable clips read the declared `service_temp` in a run whose `thermal.network` had solved a hotter one (#82). A facet of a port or of a kit's own kind of entity falls back as a part's does (#96), and a coupled solve in which a value comes or goes between sweeps has not converged (#83).
 - `framing.uplift_ok` and `racking_ok` take the wind's `duration=` and `service=` class for every characteristic capacity (1.1 was fixed, 22% too much in service class 3) (#203); a notch under uplift is checked by the size of its shear, and a sheet edge with no room for a nail carries nothing (#216).

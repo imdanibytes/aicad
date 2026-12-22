@@ -90,12 +90,10 @@ def test_a_spread_build_records_each_bodys_time(machine, spread):
 
 
 def test_a_failed_worker_leaves_its_share_to_the_parent(machine, spread, monkeypatch):
-    failing = machine / "failing"  # every worker takes its share (or the parent could not hand it one), then fails
-    failing.write_text(f"#!/bin/sh\nexec '{sys.executable}' -c 'import pickle, sys; pickle.load(sys.stdin.buffer); sys.exit(1)'\n")
-    failing.chmod(0o755)
-    monkeypatch.setattr(sys, "executable", str(failing))
+    monkeypatch.setattr(sys, "executable", "/bin/false")  # #59: it may be gone before the parent gives it its share
     got = _build(machine, BuildCache.for_root(machine))
     assert spread and spread[0].owner and not spread[0].done
+    assert spread[0].workers.failed == ["ended with exit code 1"] * 2
     assert _outcome(got) == _serial(machine)
 
 

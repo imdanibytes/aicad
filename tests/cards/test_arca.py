@@ -9,6 +9,7 @@ import pytest
 
 from aicad import Assembly, Datum, Extrude, Part, Sketch, build, clearance, deg, inch, mm
 from aicad.cards import CardError, find_cards, get_card, arca, iso_1222, spec_call
+from aicad.cards.arca import _section, edge_height, widest_at_clamp, width
 from aicad.cli import main
 from tests.cards._helpers import assert_fails_alone, failed, rules_of
 
@@ -233,6 +234,32 @@ def test_one_bevel_bound_twice_is_no_dovetail():
     result = build(Twice())
     assert failed(result) == ["widest-at-clamp", "width", "edge-height"]
     assert rules_of(result)["width"].measured == "the two bevels are parallel faces: no dovetail"
+
+
+def test_a_bevel_parallel_to_the_base_is_no_dovetail():
+    class Measure:
+        """Face normals, centers and spans given directly, for a role binding no solid has."""
+        normals = {"clamp_face": (0.0, 0.0, -1.0), "load_face": (0.0, 0.0, 1.0),
+                   "bevel": (0.0, 0.0, -1.0), "other_bevel": (math.sqrt(0.5), 0.0, -math.sqrt(0.5))}
+        centers = {"clamp_face": (0.0, 0.0, 0.0), "load_face": (0.0, 0.0, 10.0),
+                   "bevel": (-10.0, 0.0, 2.0), "other_bevel": (19.0, 0.0, 2.0)}
+        spans = {"bevel": (2.0, 2.0), "other_bevel": (0.0, 4.0)}
+
+        def normal(self, role):
+            return self.normals[role]
+
+        def center(self, role):
+            return tuple(c * mm for c in self.centers[role])
+
+        def span(self, role, direction):
+            return tuple(v * mm for v in self.spans[role])
+
+    text = "a bevel is parallel to the base face: no dovetail"
+    assert _section(Measure()) == text
+    check = widest_at_clamp.fn(Measure(), SPEC)
+    assert not check.ok and check.measured == text
+    assert width.fn(Measure(), SPEC).measured == text
+    assert edge_height.fn(Measure(), SPEC).measured == text
 
 
 def test_a_groove_is_no_dovetail():

@@ -333,17 +333,20 @@ def ball_bearing_deflection(balls: int, ball_d: float, radial: float) -> float:
 
 
 def shaft_nose_deflection(front, rear, shaft_d: float, span: float, overhang: float, force: float,
-                          chuck_d: float | None = None, chuck_l: float = 0.0, span_bends: bool = True) -> float:
-    """mm at the nut under `force` N across the tool: the overhang's bending as a cantilever from the front bearing
-    (the chuck's `chuck_l` at the nut on its own Ø, the shaft's rest: F·(c³/3EI_c + (a³ - c³)/3EI_s)), its turn at
-    the front bearing from the span's bending (F·a²·L/3EI_s, the bearings simple supports) and each bearing's
-    approach, levered to the nut ((a+L)/L at the front, a/L at the rear). `span_bends=False`: the span rigid (a
-    rotor's core pressed on the shaft between its bearings)."""
-    a, length = overhang, span
+                          chuck_d: float | None = None, chuck_l: float = 0.0, span_bends: bool = True,
+                          stickout: float = 0.0) -> float:
+    """mm where `force` N across the tool acts, `stickout` past the nut on a tool rigid in it (0: at the nut), so the
+    nose's tilt under the force's moment counts: with a = overhang + stickout, the overhang's bending as a cantilever
+    from the front bearing (the chuck's `chuck_l` at the nut on its own Ø, the shaft's rest:
+    F·(((s+c)³ - s³)/3EI_c + (a³ - (s+c)³)/3EI_s)), its turn at the front bearing from the span's bending
+    (F·a²·L/3EI_s, the bearings simple supports) and each bearing's approach, levered to the force ((a+L)/L at the
+    front, a/L at the rear). `span_bends=False`: the span rigid (a rotor's core pressed on the shaft between its
+    bearings)."""
+    a, length = overhang + stickout, span
     i = math.pi * shaft_d ** 4 / 64
-    c = chuck_l if chuck_d is not None else 0.0
+    c = stickout + (chuck_l if chuck_d is not None else 0.0)
     ic = math.pi * chuck_d ** 4 / 64 if chuck_d is not None else i
-    bend = force * (c ** 3 / (3 * STEEL_E * ic) + (a ** 3 - c ** 3) / (3 * STEEL_E * i)
+    bend = force * ((c ** 3 - stickout ** 3) / (3 * STEEL_E * ic) + (a ** 3 - c ** 3) / (3 * STEEL_E * i)
                     + (a * a * length / (3 * STEEL_E * i) if span_bends else 0.0))
     f_front, f_rear = force * (a + length) / length, force * a / length
     return (bend + ball_bearing_deflection(front.balls, front.ball_d, f_front) * (a + length) / length

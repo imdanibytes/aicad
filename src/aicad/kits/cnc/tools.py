@@ -26,10 +26,9 @@ class Spindle(Part):
     W3: `power=Power.into(volts, watts=power_in)` where its spec gives `volts`).
     A cutter's shank sits inside its nose by design: no no_interference between them (jointed at its `nut`, the two are
     a found `collet` relation, `kernel.collet_relations`, which `parts-overlap` reads as explaining it).
-    R2: `stiffness=` its nose's radial stiffness, collet included (`stiffness=2*N/um`: no maker publishes one, so `tip_ok` names its break-even
-    when it is absent), `bore=` how deep a shank may go past its collet into its shaft (a cutter set deeper is refused
-    without it). Its
-    material is an effective density (its spec's mass over its body; a `ToolSpec` of your own carries its own,
+    R2: `stiffness=` its nose's radial stiffness at its nut, collet included (`stiffness=2*N/um`: no maker publishes
+    one, so `tip_ok` names its break-even when it is absent; its tilt under a cutter's moment is not in it), `bore=`
+    how deep a shank may go past its collet into its shaft (a cutter set deeper is refused without it). Its material is an effective density (its spec's mass over its body; a `ToolSpec` of your own carries its own,
     `own_density`), so its body weighs its catalogue mass; the nose adds its own volume at that density (about 3% on
     a DC52 with a 45mm nose: the heavier figure, a Z axis's load)."""
 

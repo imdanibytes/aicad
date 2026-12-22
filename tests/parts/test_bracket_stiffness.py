@@ -6,8 +6,8 @@ weakest row's, `placeholder` (R3 Task 8's review: those rows stay calibratable b
 
 - The part takes it (a torque, N·m per radian, over 0) and refuses anything else, naming the coupon.
 - The row: one given bracket reads its figure at every end in plane; a corner of two reads one shared term (R3 Task
-  9), each given one its own figure and every other its share of the table's corner row; every one given, kind
-  `placeholder` (its out-of-plane rows) and no source of aicad's; some, the table's kind.
+  9), each given one its own figure and every other its share of the table's corner row; kind `placeholder` whatever
+  the count (its out-of-plane rows), and every one given, no source of aicad's.
 - The corner's tip_ok: a given stiffness at the row's own centre reads the uncalibrated centre exactly; twice it
   halves the bracket's share in plane; the term says "given in plane, Bracket(stiffness=)" and "out of plane 0.25x
   it, a placeholder", and counts as a placeholder.
@@ -49,7 +49,7 @@ def test_a_given_bracket_replaces_its_row():
     # a corner of two, one given: its figure plus the other's share of the table's row for two
     row = js.bracket(20.0, 2)
     mixed = js.bracket(20.0, 2, given=(k, None))
-    assert mixed.kind == row.kind == "derived"
+    assert mixed.kind == row.kind == "placeholder"  # their out-of-plane rows' (#208)
     for end in ("stiff", "centre", "soft"):
         assert mixed.at(end)[4] == pytest.approx(k + row.at(end)[4] / 2)
     both = js.bracket(20.0, 2, given=(k, 2 * k))
@@ -92,7 +92,7 @@ def test_a_corner_of_two_reads_one_term_with_its_given_brackets():
     mixed = tip_of(build(corner(stiffness=(700.0, None)), only=["tip_ok"]))
     line, kind, _, _ = _term(mixed, "z")
     assert "the brackets bra0, bra1: 2 BRACKET_2028 (1 given in plane, Bracket(stiffness=), the rest the 20-series row" \
-        in line and kind == "derived", line
+        in line and kind == "placeholder", line
     both = tip_of(build(corner(stiffness=(700.0, 700.0)), only=["tip_ok"]))
     line, kind, _, _ = _term(both, "z")
     assert "the brackets bra0, bra1: 2 BRACKET_2028 (given in plane" in line and kind == "placeholder", line

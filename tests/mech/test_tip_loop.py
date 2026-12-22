@@ -139,7 +139,7 @@ class TipRouter(Router):
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=15 * N, within=0.1 * mm, by=[x, y, z])
 
 
 __main_part__ = TipRouter
@@ -184,20 +184,16 @@ def test_the_routers_loop_leaves_its_dangling_branches_out(router):
 
 
 def test_the_router_straddles_along_x_and_y_and_passes_along_z_over_nine_poses(router):
-    """The hand budget's verdicts at 0.1mm and 30N (the feasibility study §4): X 32.7–140.1µm and Y 35.8–106.9µm
-    straddle, Z passes; the model's own band lands near them. (R2 fix D: Z's soft end crossed the 100µm too, 23.6 to
-    101µm, once its feet's brackets and its spindle's mount were sliced, the base at its stiff end settling it. R3
-    Task 4: its five flat plates superelements, the base's band narrows to the plate's own, and Z passes again, 36.1
-    to 71.5µm; X (58.5–213µm) and Y (42.6–183µm) straddle, the #201 settling each alone. Was
-    `..._straddles_along_x_y_and_z_...`, Z deciding on the base. Fab gaps 2026-11-08: the spindle's nose read from its
-    shaft, X (89.5–514µm) straddles with no three terms settling it, the nose first.)"""
+    """At 0.1mm and 15N, what the DC52's nose can hold with the #201 45.5mm out of it: X and Y straddle, the nose
+    first, it and the cutter settling them; Z passes even at its soft end. At the hand budget's 30N (the feasibility
+    study §4) X and Y fail even at their stiff ends, once the nose's tilt under the cutter's moment is read (#195)."""
     c = _tip(router)
     assert c.passed and c.warns == "stiffness-straddles", c.message
     assert _input(c, "poses").count(";") == 8  # 3 x 3, Z at its lowest only
     assert c.message.startswith("tip_ok straddles: along x at ") and "straddles: along y at " in c.message
     assert "passes even at the soft end: along z at " in c.message, c.message
     x = c.message[:c.message.index("straddles: along y at ")]
-    assert "  decides: no set of up to three settles it (" in x and "  1. its nose from its shaft: " in x, x
+    assert "  decides: x.z.spindle's nose and x.z.cutter together (" in x and "  1. its nose from its shaft: " in x, x
 
 
 def test_the_routers_model_is_reduced_once_and_solved_a_cholesky_an_end(router):

@@ -37,3 +37,15 @@ def test_rigid_bearings_give_the_overhung_beams_closed_form(d, length, a, force)
     i = math.pi * d ** 4 / 64
     want = force * a * a * (a + length) / (3 * STEEL_E * i)
     assert shaft_nose_deflection(rigid, rigid, d, length, a, force) == pytest.approx(want, rel=1e-6)
+
+
+@given(st.floats(5, 30), st.floats(30, 200), st.floats(20, 120), st.floats(0, 60), st.floats(1, 200))
+def test_a_tip_past_the_nut_tilts_the_nose(d, length, a, stickout, force):
+    """A force `stickout` past the nut on a rigid tool: the overhung beam to the tip less the tool's own bending
+    (F·s³/3EI), so the nose's tilt under the force's moment counts (#195)."""
+    rigid = type("Rigid", (), {"balls": 10 ** 18, "ball_d": 10.0})()
+    ei, tip = STEEL_E * math.pi * d ** 4 / 64, a + stickout
+    want = force * (tip * tip * length + tip ** 3 - stickout ** 3) / (3 * ei)
+    got = shaft_nose_deflection(rigid, rigid, d, length, a, force, stickout=stickout)
+    assert got == pytest.approx(want, rel=1e-6)
+    assert got >= shaft_nose_deflection(rigid, rigid, d, length, a, force)

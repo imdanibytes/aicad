@@ -7,7 +7,7 @@ router moves it. `capability()` records parts/router.py with `overrides` (`-o y.
   over the spoilboard (its stroke less the 1mm the tip goes into it) and the room under Z's bed (stated: the router's
   docstring's Layout, Z's bed ends at z 152.5, not read from the build); from both faces twice the flute (a second
   setup, marginal).
-- The materials: wood (MDF, ply) ok, the router's `tip_ok wood` holding 0.1mm at its 30N; plastics ok (the intake's;
+- The materials: wood (MDF, ply) ok, the router's `tip_ok wood` holding 0.1mm at its 20N; plastics ok (the intake's;
   an easier cut than hardwood, assumed); aluminium marginal, `tip_ok aluminium` straddles its 0.025mm (allowed in the
   router's build with its reason). No steel: nothing checks it.
 - The inside radius: 1.25 x the cutter's radius (`cnc_rules.CORNER_TOOL`, Hubs' worked example)."""

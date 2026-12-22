@@ -314,3 +314,71 @@ def test_a_gap_end_of_the_checking_parts_own_reads_the_child_it_resolves_into(ch
             assert _results(cached) == _results(_holder(root)), changes
             replayed, measured = _ran(cached)
             assert (measured, replayed) == (({label}, set()) if remeasured else (set(), {label})), changes
+
+
+# --- #262: a machine posed another way replays its sub-assemblies' checks -------------------------------------------
+
+POSED = """\
+from aicad import Assembly, Box, Datum, Part, deg, gap, max_overhang, mm, mm3, no_interference
+
+
+class Bar(Part):
+    def build(self):
+        self.body = Box(30 * mm, 10 * mm, 10 * mm)
+
+
+class Head(Assembly):
+    def build(self):
+        self.a = Bar()
+        self.b = Bar().at(28 * mm, 1 * mm, 2 * mm, turn=7 * deg)
+        self.c = Bar().at(0 * mm, 15 * mm, 0 * mm)
+
+    def checks(self):
+        yield no_interference(self.a, self.b, allow=500 * mm3)
+        yield no_interference(self.a, self.b, name="clash")
+        yield no_interference(self.a, self.c)
+        yield gap(self.a.body.back, self.c.body.front, at_least=1 * mm)
+        yield max_overhang(45 * deg)
+
+
+class Machine(Assembly):
+    def build(self):
+        self.base = Bar()
+        self.pivot = Datum.frame(at=(5 * mm, 0 * mm, 60 * mm), normal=(0.6, 0.0, 0.8))
+        self.head = Head().on(self.pivot, turn=TURN * deg)
+
+    def checks(self):
+        yield no_interference(self.base, self.head)
+
+
+__main_part__ = Machine
+"""
+
+
+def test_a_pose_replays_what_its_sub_assemblies_checks_read_of_themselves(tmp_path):
+    """Two poses of the standing fan measured its guards against its rotor again, 1,026s of checks (#262): each part's
+    world placement was in the key. The head's own checks replay as it turns, their points carried with it, and equal
+    fresh ones; the machine's check over the head, and one that reads the world, are measured."""
+    root = tmp_path / "posed"
+    (root / "parts").mkdir(parents=True)
+    (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+
+    def build(turn, cache=None):
+        (root / "parts" / "machine.py").write_text(POSED.replace("TURN", str(turn)))
+        return build_file("parts/machine.py", root=root, cache=cache)
+
+    cache = BuildCache(None)
+    first = build(0, cache)
+    turned, fresh = build(35, cache), build(35)
+    replayed, measured = _ran(turned)
+    head = "machine.head: "
+    assert {head + c for c in ("no_interference(a, b)", "clash", "no_interference(a, c)")} <= replayed, turned.check_cache
+    assert any("gap(" in c for c in replayed) and any("max_overhang" in c for c in measured), turned.check_cache
+    assert "machine: no_interference(base, head)" in measured
+    clash, = (c for c in first.checks if c.name == "clash")
+    for got, want in zip(turned.checks, fresh.checks, strict=True):
+        assert (got.name, got.status, got.message) == (want.name, want.status, want.message)
+        for a, b in zip([got.location, *got.marks], [want.location, *want.marks], strict=True):
+            assert a == b if b is None else a == pytest.approx(b, abs=1e-9), got.name
+        if got.name == "clash":
+            assert got.marks and got.location != pytest.approx(clash.location, abs=1.0)  # it moved with the head

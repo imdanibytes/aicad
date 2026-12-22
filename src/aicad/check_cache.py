@@ -22,12 +22,15 @@ are exactly the parts they name to those parts' subtrees (**Narrowed**, below).
   outside aicad (`cache.kit_sources`), where the aicad package is
   (a result's source may point into it), and the whole profile (checks read fields no part key holds) less the
   fields only drawings and the fab pack read (`profile.not_checked()`: `[drawing]`, `[cnc] tolerance`);
-- `N`'s path, the lines that made it (`source_of`, where it was constructed and first recorded), its placement
-  record (`_RELATION`, by value) and its subtree digest (`_Identities.subtree`): a Merkle digest over every node
-  below `N`, each node's identity, its world placement (exact floats: a result's `location` and `marks` are world
-  points, `holds`' weight and `reach`'s desk are along the world's z), how it placed its children
-  (`Built.placed_by`), and each child's placement record and digest, by name (not its meetings, which no check
-  reads);
+- `N`'s path, the lines that made it (`source_of`, where it was constructed and first recorded) and its subtree
+  digest (`_Identities.subtree`): a Merkle digest over every node below `N`, each node's identity, how it placed its
+  children (`Built.placed_by`), and each child's placement record (`_RELATION`, by value), place in its assembly's
+  own frame (`Built.within`, exact floats) and digest, by name (not its meetings, which no check reads);
+- for a check that reads the world (`Declaration.reads_world`: `holds`' weight and `reach`'s desk are along its z),
+  `N`'s own placement record and world placement. Any other check's result is the same wherever `N` stands, so a
+  machine posed another way replays its sub-assemblies' (#262: two poses of the fan measured its guards against its
+  rotor again, 1,026s of them): `verdicts.load_check` carries the result's world points (`location`, `marks`,
+  `trail`) from where `N` stood to where it stands;
 - the declaration, by value (`_canon`), and the declarations of the same `checks()` it depends on, as its type
   says (`Declaration.depends_on`: a narrowed `min_wall` the other narrowed ones, `no_interference` the
   `threads_mate`s, `holds` the `drives`, `tip_ok` the `screw_fits(torque=)`, ...), and the `step_note` records
@@ -47,11 +50,10 @@ panel's edit replays all six interference checks): `no_interference(a, b)` and `
 `N`'s own port forwarding a child's face, or a face of `N`'s own `Cut`, is that child's: Task 5 review); a datum or
 frame end's is the part that owns it, and one of `N`'s own (`Datum.offset` from a child's face, as itself or as a
 datum port) keeps the wide key, its frame being evaluated from `N`'s tree. The reads are `N`'s own identity
-(its state, its own body, its ports and joints: `inside=self`, an end on `N`, the names it resolves through) and
-world placement (a result's `local_location` and the boxes and points its message names are in `N`'s frame), then
+(its state, its own body, its ports and joints: `inside=self`, an end on `N`, the names it resolves through) , then
 for each operand, by name below `N` (`kernel.units.resolve`): the identity and placement record of each part it is
 exported through (their ports are what `resolve` reads), and for each unit (a pattern's instances, in order, or the
-part) its placement record and subtree digest (its world placement, its body as cut, every node below it).
+part) its placement record, place in its assembly and subtree digest (its body as cut, every node below it).
 `fits` also reads every joint in `N`'s tree with the ports it joins by content (`_jointed_faces` looks among them
 all for those joining `x` to `inside`). The declaration and its siblings are keyed as for any check
 (`no_interference`'s `threads_mate`s: its phase hint measures only a mate between its own two parts, whose screw
@@ -449,11 +451,15 @@ def _port(port: Port, ctx: _Context) -> list:
 # --- the subtree ---------------------------------------------------------------------------------------------------
 
 
+def _matrix(trsf) -> list | None:
+    """A placement's 3 x 4 matrix; None for none (not moved)."""
+    return None if trsf is None else [[float(trsf.Value(r, c)) + 0.0 for c in range(1, 5)] for r in range(1, 4)]
+
+
 def _placement(trsf) -> list | None:
-    """A placement's 3 x 4 matrix, each float exact (`repr`); None for none (not moved)."""
-    if trsf is None:
-        return None
-    return [[repr(float(trsf.Value(r, c)) + 0.0) for c in range(1, 5)] for r in range(1, 4)]
+    """`_matrix` as key material, each float exact (`repr`)."""
+    matrix = _matrix(trsf)
+    return matrix and [[repr(x) for x in row] for row in matrix]
 
 
 def _digest(material) -> str:
@@ -553,7 +559,7 @@ class _Identities:
                 return sub
             if isinstance(relation, str):
                 return relation
-            children.append([name, relation[0], sub.digest])
+            children.append([name, relation[0], _placement(child.within), sub.digest])
             reach = max(reach, sub.reach - 1, relation[1] - 1)
         # its meetings (`Built.meetings`: a shape and a placement each) are not keyed: no check reads them (the lints
         # and `aicad measure` do; tests/test_check_cache.py holds the check modules to that), and what a meeting's
@@ -563,8 +569,15 @@ class _Identities:
             placed_by = _canon(built.placed_by, ctx)
         except (CheckUnkeyable, RecursionError) as err:
             return f"{built.part.path}'s placements: {err}"
-        digest = _digest(["subtree", identity, _placement(built.placement), placed_by, children])
+        digest = _digest(["subtree", identity, placed_by, children])
         return _Subtree(digest, max(reach, ctx.reach, 0))
+
+
+    def standing(self, built) -> str | None:
+        """`built`'s subtree and where it stands, in one digest, for what reads world points of it (a facet store's
+        views, `aicad.analysis.kernel.stored`); None when it has no digest or names a part above it."""
+        sub = self.subtree(built)
+        return None if isinstance(sub, str) or sub.reach > 0 else _digest([sub.digest, _placement(built.placement)])
 
 
 # --- user code -----------------------------------------------------------------------------------------------------
@@ -846,7 +859,8 @@ class CheckStore:
                                                                    _canonical(profile.material_props)]]
         # check levels: each declaration's key without its form, `(node, decl, declared, base or None, why)` by their
         # ids (the objects kept, so no id is reused while the run lasts)
-        # (`key`), and what each form key is (`(decl, base, form)`, for a heavier form standing in: `load`)
+        # (`key`), and what each form key is (`(decl, base, form, where its checking part stands)`: a heavier form standing in and
+        # a result's world points, `load`, `record`)
         self._bases: dict[tuple[int, int, int], tuple] = {}
         self._forms: dict[str, tuple] = {}
         self._label_forms: dict[str, str] = {}  # each check's form as `key` was last asked it (`record`)
@@ -878,7 +892,7 @@ class CheckStore:
                 self._noted.add(label)
             return None
         key = _form_key(base, form)
-        self._forms[key] = (decl, base, form)
+        self._forms[key] = (decl, base, form, _matrix(node.placement))
         return key
 
     def _base_key(self, node, decl: Declaration, declared: list) -> tuple[str | None, str | None]:
@@ -914,9 +928,10 @@ class CheckStore:
         try:
             ctx = _Context(part)
             made = [source_of(part), part.__dict__.get("_call_source"), part.__dict__.get("_recorded_at")]
-            relation = [[n, _canon(part.__dict__.get(n), _Context(part))] for n in _RELATION]
             reads = self._narrowed(node, decl)
-            material = [*self._base, part.path, made, relation, subtree.digest if reads is None else reads,
+            stands = [[[n, _canon(part.__dict__.get(n), _Context(part))] for n in _RELATION],
+                      _placement(node.placement)] if decl.reads_world else None
+            material = [*self._base, part.path, made, stands, subtree.digest if reads is None else reads,
                         _canon(decl, ctx), [_canon(d, ctx) for d in decl.depends_on(declared)]]
             if decl.material_reads:  # the analysis kits' material properties it reads (`check_dump` leaves them out)
                 material.append(["materials", sorted([m, k, _canonical(v)] for m, props in
@@ -936,7 +951,7 @@ class CheckStore:
         got = self._forms.get(key)
         if got is None:
             return []
-        decl, base, form = got
+        decl, base, form, _ = got
         return [_form_key(base, f) for f in forms(decl) if f > form]
 
     def _narrowed(self, node, decl: Declaration) -> list | None:
@@ -949,7 +964,7 @@ class CheckStore:
         own = self.ids.node(node)
         if isinstance(own, str) or own[1] > 0:
             return None
-        out = ["narrowed", own[0], _placement(node.placement)]
+        out = ["narrowed", own[0]]
         for operand in operands:
             if operand is node.part:  # the checking part itself: its own body, in its identity
                 out.append(["self"])
@@ -975,7 +990,7 @@ class CheckStore:
                 identity, relation = self.ids.node(b), self.ids.relation(b)
                 if isinstance(identity, str) or isinstance(relation, str) or identity[1] > 0 or relation[1] > 1:
                     return None
-                between.append([identity[0], relation[0]])
+                between.append([identity[0], relation[0], _placement(b.within)])
             placed = []
             for u in units:
                 sub, relation = self.ids.subtree(u), self.ids.relation(u)
@@ -983,7 +998,7 @@ class CheckStore:
                     return None
                 if _solved_elsewhere(u) is not None:
                     return None
-                placed.append([relation[0], sub.digest])
+                placed.append([relation[0], _placement(u.within), sub.digest])
             out.append(["operand", between, placed])
         if isinstance(decl, Fits):
             out.append(self._joints(node))
@@ -1012,7 +1027,7 @@ class CheckStore:
         entry = None
         for k in (key, *self.heavier(key)):
             data = self.cache.get(k)
-            entry = verdicts.load_check(data) if data is not None else None
+            entry = verdicts.load_check(data, self._forms[key][3]) if data is not None else None
             if entry is not None:
                 break
         if entry is None:
@@ -1049,7 +1064,7 @@ class CheckStore:
             if label not in self._noted:  # never keyed: measured every build all the same
                 self.unkeyed.append(label)
             return result
-        data = verdicts.dump_check(result, reads) if clean else None
+        data = verdicts.dump_check(result, reads, self._forms[key][3]) if clean else None
         if data is None:
             self.uncached.append((label, "its measurement broke" if result.broke else
                                   "its result has no exact JSON form" if clean else

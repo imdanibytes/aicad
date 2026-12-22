@@ -96,6 +96,7 @@ class BuildOrder(Declaration):
     --level heavy`, `aicad export --format fab` (which runs heavy) and `aicad build --only build_order` do."""
 
     measured_by = Measured("aicad.kernel.build_order:run_build_order")
+    reads_world = False  # planned in the assembly's own axes, as it is put together on the bench
 
     order: tuple = ()
     at: object = None

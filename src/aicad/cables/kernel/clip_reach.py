@@ -43,13 +43,13 @@ def clip_screw_reach(root) -> list[ClipReach]:
     bodies of `root`, the cables and the clip itself left out). A clip whose plan drives no screw (adhesive, a push
     mount, a T-nut) is none."""
     from aicad.access import envelope, tool_for
-    from aicad.kernel.access import DESK, _bodies, _desk, _first_hit
+    from aicad.kernel.access import _bodies, _desk, _first_hit
     from aicad.cables.kernel.clip_bodies import mount_hole
     from aicad.kernel.fab_screws import _clips
-    from aicad.kernel.units import rel
+    from aicad.kernel.units import rel, units
 
-    cables = frozenset(k for k, u in _units(root).items() if has(u.part, "cable") or _sheathed(u.part))
-    every = None
+    cables = frozenset(k for k, u in units(root).items() if has(u.part, "cable") or _sheathed(u.part))
+    every = desk = None
     out = []
     for clip, node in _clips(root):
         hole = mount_hole(node, clip)
@@ -64,36 +64,20 @@ def clip_screw_reach(root) -> list[ClipReach]:
             clip.spec.height.value if clip.spec.height is not None else 0.0)
         head = tuple(m + (base + hole.screw.head_h.value) * u for m, u in zip(mouth, up))
         if every is None:
-            every = _bodies(root, {}, None, cables) + _desk(root)
+            every, desk = _bodies(root, {}, None, cables), _desk(root)
         me = rel(root, clip)
-        bodies = [b for b in every if b[0] is not None and _key(root, b[0]) != me]
+        bodies = [b for b in every if b[0] is not None and _path(root, b[0]) != me]
         tool = tool_for(hole.screw)
         pieces = envelope(tool, hole.screw)
-        before, blocked, bench = [], None, False
-        for _ in range(TRIES + 1):
-            hit = _first_hit(head, up, pieces, bodies, named=False)
-            if hit is None:
-                blocked = None
-                break
-            if hit.unit is DESK:
-                bench = True
-            else:
-                blocked = _path(root, hit.unit)
-                before.append(blocked)
+        # the desk is no part to take out: whether the key reaches it says where the clip is screwed, not what blocks it
+        bench = _first_hit(head, up, pieces, desk, named=False) is not None
+        hits = []
+        while len(hits) <= TRIES and (hit := _first_hit(head, up, pieces, bodies, named=False)) is not None:
+            hits.append(_path(root, hit.unit))
             bodies = [b for b in bodies if b[0] is not hit.unit]
-        else:
-            if blocked is None:
-                blocked = DESK
-        if blocked is not None:
-            before = before[:-1]
-        out.append(ClipReach(clip.path, hole.screw.name, tuple(before), blocked, clip.host.path, bench))
+        blocked = hits[TRIES] if len(hits) > TRIES else None
+        out.append(ClipReach(clip.path, hole.screw.name, tuple(hits[:TRIES]), blocked, clip.host.path, bench))
     return out
-
-
-def _units(root):
-    from aicad.kernel.units import units
-
-    return units(root)
 
 
 def _sheathed(part) -> bool:
@@ -105,13 +89,4 @@ def _path(root, unit) -> str:
     """A part in the way by its path below `root` (`y.plate`, not `plate`)."""
     from aicad.kernel.units import rel
 
-    return rel(root, unit.part)
-
-
-def _key(root, unit) -> str | None:
-    from aicad.kernel.access import DESK
-    from aicad.kernel.units import rel
-
-    if unit is DESK:
-        return None
     return rel(root, unit.part)

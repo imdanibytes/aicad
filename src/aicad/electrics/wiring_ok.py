@@ -7,11 +7,11 @@ declaration and the measures alike):
   landing's refusal fails here (`bad-wiring`, naming the `wiring=` that lands it, or a converter where its ends carry
   different signals); every needed pin the cable leaves open (`Landing.open`) has a core from some cable at its port
   (`Landings.at`: the inlet's N, open on `w_in`, would be covered by another cable there), else it fails (offering
-  `open_ok=True` only on a signal pin: a rail is never left open by choice), but for an `N` on a mains port, W4's
-  single line (`NEUTRAL_RULE`: said, not failed; an ac load's optional N left open, a contactor coil's A2, is said
-  the same way); a pin holding more conductors than its socket's pole takes (`Socket.per_pole`; a bridge is a link
-  wire: its first pin holds the core and the link) fails, unless two fit one twin ferrule (the socket takes ferrules
-  and its `ferrule_max` and `wire` hold both sections: said; a socket giving neither has the fit not read, said and
+  `open_ok=True` only on a signal pin: a rail is never left open by choice), but for an `N` on a mains port, W4's single
+  line (`NEUTRAL_RULE`: said, not failed; an ac load's optional N left open, a contactor coil's A2, is said the same
+  way); a pin holding more conductors than its socket's pole takes (`Socket.per_pole`; a bridge is a link wire, pin to
+  pin: its first pin holds the core and a link) fails, unless two of one section fit one twin ferrule (the socket takes
+  ferrules and its `ferrule_max` and `wire` hold both: said; a socket giving neither has the fit not read, said and
   listed on `rated`), naming a twin ferrule or a bigger block. Each pin's conductors are said on the first cable (in
   tree order) that lands there.
 - `cores`, per cable: the cores its landing needs (`Landing.needs`) against the cores it has: short pairs fail "N
@@ -28,20 +28,22 @@ declaration and the measures alike):
   else "the motor will not turn"; and per motor, on its `A+`'s net, its direction by parity (winding A reversed, B
   reversed, A and B swapped: each turns it the other way, two cancel): odd passes with the warning
   `winding-reversed`, once a motor.
-- `levels`, per signal net with an output and an input: a PWM output on an analog input (or the reverse; each port's
-  `Power.form`, as `electrics_ok`'s wired rule reads it) fails naming a converter; the output's high volts inside an
-  `in`'s window; at an opto input (`in+`, its `OptoLevel`), its rated volts passes; over it fails, naming the series
-  resistor its source gives for those volts first ("1k at 12V"), else `(V - V_rated) / i_typ`; under its high window
-  (the DM556T's "4-5V when PUL-HIGH") fails; inside it, or under its rated volts with no window, its current is
-  estimated from its typical current (`i_typ * (V - 1.2V) / (V_rated - 1.2V)`; `i_max`, its best case, where no
-  typical is published): under `i_min` fails, else passes said as estimated (listed on `rated`). Where either figure
-  is unpublished (a derived pin, a level its maker gives none) the net passes "not read" and goes on `rated`'s list,
-  never silently.
+- `levels`, per signal net with an input and what drives it, an output or a supply rail wired straight on (held to the
+  input's window at the rail's volts; onto an `in` with no published level it fails, a rail over it destroys it): a PWM
+  output on an analog input (or the reverse; each port's `Power.form`, as `electrics_ok`'s wired rule reads it) fails
+  naming a converter; the output's high volts inside an `in`'s window; at an opto input (`in+`, its `OptoLevel`), its
+  rated volts passes; over it fails, naming the series resistor its source gives for those volts first ("1k at 12V"),
+  else `(V - V_rated) / i_typ`; under its high window (the DM556T's "4-5V when PUL-HIGH") fails; inside it, or under its
+  rated volts with no window, its current is estimated from its typical current (`i_typ * (V - 1.2V) / (V_rated -
+  1.2V)`; `i_max`, its best case, where no typical is published): under `i_min` fails, else passes said as estimated
+  (listed on `rated`). Where either figure is unpublished (a derived pin, a level its maker gives none) the net passes
+  "not read" and goes on `rated`'s list, never silently.
 - `reference`, per net with a single-ended input (`in`) and an output: the input's part's `-` (its port's own, else its
-  part's common) and the output's part's `-` on one net (a return core, or a common `-` through the supplies), else
-  "no return: the signal floats". Opto inputs are exempt (their `in-` is the return).
+  part's common, unless the port is isolated or `common=False`) and the output's part's `-` on one net (a return core,
+  or a common `-` through the supplies), else "no return: the signal floats". Opto inputs are exempt (their `in-` is the
+  return).
 - `firmware`, once: every controller pin (on a `Board`) a core lands on, with its firmware name; a landed board signal
-  pin with none is listed as a gap, passing.
+  pin with none is listed as a gap, passing. Read, as `rated` is, below the machine asked for only.
 - `rated`, once: the derived pins on cabled ports (aicad's assumption from the port's `Power`), the nets whose level
   was not read, the opto currents only estimated and the twin ferrules not read. Listed and passing by default;
   `rated="all"` fails while any remains. These live here, not on `electrics_ok`'s `rated`: they are read from the
@@ -56,14 +58,16 @@ Pure Python: never imports OCP or `aicad.kernel`.
     yield from wiring_ok(self)"""
 import re
 from dataclasses import dataclass
+from functools import cached_property
 
 from aicad.checks import FAIL, PASS, Declaration, Input, Measured, declares, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly
-from aicad.core.pins import _kind
-from aicad.core.units import value_text
+from aicad.core.pins import _kind, joins_common, takes
+from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 from aicad.traits import has
+from aicad.electrics.circuits import circuits
 from aicad.electrics.landing import NEUTRAL_RULE, RAILS
 from aicad.electrics.nets import node_label, port_label
 from aicad.core.graph import is_below as _below
@@ -114,8 +118,7 @@ def subjects(machine, nets) -> list:
     landings = nets.landings
     cables = [ld.cable for ld in landings if _below(ld.cable, machine) and (ld.how != "unpinned" or ld.refusal)]
     # a net of two or more pins, or an opto's in+ alone (landed, no output on it: open)
-    mine = [n for n in nets if (len(n.real) >= 2 or n.with_role("in+"))
-            and any(_below(getattr(k[0], "owner", None), machine) for k in n.nodes)]
+    mine = [n for n in nets if (len(n.real) >= 2 or n.with_role("in+")) and _touches(n.nodes, machine)]
     out = []
     for rule in RULES:
         if rule in CABLE_RULES:
@@ -123,15 +126,20 @@ def subjects(machine, nets) -> list:
         elif rule == "polarity":
             out += [(rule, n.name) for n in mine]
         elif rule == "levels":
-            out += [(rule, n.name) for n in mine if n.with_role("out") and n.with_role("in", "in+")]
+            out += [(rule, n.name) for n in mine if _driven(n)]
         elif rule == "reference":
             out += [(rule, n.name) for n in mine if n.with_role("out") and n.with_role("in")]
         elif rule == "firmware":
-            if _board_pins(nets):
+            if _board_pins(nets, machine):
                 out.append((rule, machine))
         else:
             out.append((rule, machine))
     return out
+
+
+def _touches(keys, machine) -> bool:
+    """Whether any of the pins `keys` (`(port, pin name)`) is on a part below `machine`."""
+    return any(_below(getattr(k[0], "owner", None), machine) for k in keys)
 
 
 @declares(many=True)
@@ -234,15 +242,16 @@ def _is_board(port) -> bool:
     return getattr(getattr(getattr(port, "owner", None), "spec", None), "kind", None) == "board"
 
 
-def _board_pins(nets) -> list:
-    """`[(key, Pin)]` of every board pin a core lands on, once each, in order."""
+def _board_pins(nets, machine) -> list:
+    """`[(key, Pin)]` of every board pin below `machine` a core lands on, once each, in order."""
     out, seen = [], set()
     for ld in nets.landings:
         for c in ld.cores:
             if c.spare:
                 continue
             for t in (*c.a, *c.b):
-                if t.key not in seen and _is_board(t.port) and t.pin.name in {p.name for p in _pins(t.port)}:
+                if t.key not in seen and _is_board(t.port) and _touches((t.key,), machine) \
+                        and t.pin.name in {p.name for p in _pins(t.port)}:
                     seen.add(t.key)
                     out.append((t.key, t.pin))
     return out
@@ -273,18 +282,24 @@ class Analysis:
                     for i, t in enumerate(terms):
                         if t.pin.name not in {q.name for q in _pins(t.port)}:
                             continue  # a junction's pin: one core of each cable mates there
-                        n = 1 + (1 if i < len(terms) - 1 else 0)
+                        n = 1 + sum(t is a for a, _ in c.links(end))
                         self.count[t.key] = self.count.get(t.key, 0) + n
                         self.first.setdefault(t.key, ld)
                         mm2 = None if ld.cable.spec.mm2 is None else ld.cable.spec.mm2.value
                         self.sections.setdefault(t.key, []).extend([mm2] * n)
         self.levels: dict = {}  # net name -> [(status, text, unrated note or None)]
-        self.unrated: list = []  # (what)
+        # what could not be read, each `(the pins it is of, (what, its fix))`: `unrated` lists those below a machine
+        self.unrated: list = []
         self.estimated: list = []
         for net in nets:
-            if net.with_role("out") and net.with_role("in", "in+"):
+            if _driven(net):
                 self.levels[net.name] = _levels(net, self)
-        self.twins_unread: list = []
+        self.twins = {key: _twin_ferrule(key, self) for key, n in self.count.items() if n == 2}
+
+    @cached_property
+    def circuits(self):
+        """The root's circuits (`aicad.electrics.circuits`), walked only where a net's rail volts need them."""
+        return circuits(self.nets.landings.root)
 
     def covered(self, port, pin) -> bool:
         """Whether a core of any cable lands on `pin` of `port` (a rail role: on any pin of its role there)."""
@@ -317,47 +332,77 @@ def _socket(port):
     return hw if isinstance(hw, Socket) else None
 
 
+@dataclass(frozen=True)
+class TwinFerrule:
+    """Two conductors in one twin ferrule on a pin whose socket takes one a pole (`_twin_ferrule`): their `sections`
+    (mm², None unpublished), `problem` why they don't go in one (None: they do), `unread` `(why its fit is not read,
+    its fix)` or None."""
+
+    sections: tuple
+    problem: str | None = None
+    unread: tuple | None = None
+
+    @property
+    def text(self) -> str:
+        return f"{' + '.join('?' if s is None else f'{s:g}' for s in self.sections)}mm²"
+
+
+def _twin_ferrule(key, an) -> TwinFerrule | None:
+    """The twin ferrule pin `key`'s two conductors take, None where its socket takes both apart, or no ferrule, or is
+    not modelled. A twin ferrule is made for two conductors of one section (`TWIN_FERRULES`), and the strip's
+    `ferrule_max` and `wire` hold both together."""
+    sock = _socket(key[0])
+    if sock is None or sock.per_pole != 1 or "ferrule" not in sock.takes:
+        return None
+    secs = tuple(an.sections[key])
+    if None in secs:
+        return TwinFerrule(secs, unread=("a core's section is unpublished", "CableSpec(..., mm2=) from its maker"))
+    if abs(secs[0] - secs[1]) > EPS:
+        return TwinFerrule(secs, f"a twin ferrule is made for two conductors of one section, not "
+                                 f"{secs[0]:g} and {secs[1]:g}mm²: cables of one section")
+    total = sum(secs)
+    over = [f"its {what} {most:g}mm²" for what, most in (("ferrule_max", sock.ferrule_max), (
+        "wire range to", None if sock.wire is None else sock.wire[1])) if most is not None and total > most + EPS]
+    if over:
+        return TwinFerrule(secs, f"a twin ferrule of {total:g}mm² is over {' and '.join(over)}: a block with more "
+                                 f"conductors a pole")
+    if sock.ferrule_max is None and sock.wire is None:  # nothing to hold the twin against
+        return TwinFerrule(secs, unread=(f"{sock.name} gives no ferrule_max or wire range",
+                                         f"Socket(..., ferrule_max=, wire=) from {sock.name}'s maker"))
+    return TwinFerrule(secs)
+
+
+def _conductors_unread(key, an) -> tuple | None:
+    """`(what, its fix)` where the conductors on pin `key` could not be held to its terminal, else None."""
+    n, twin = an.count[key], an.twins.get(key)
+    if n >= 2 and _socket(key[0]) is None:
+        return (f"{_plabel(key)}: {n} conductors on one pin, its port's hardware no Socket, so what it takes is not "
+                f"read", "the port's hardware=, a Socket with its per_pole")
+    if twin is None or twin.unread is None:
+        return None
+    return (f"{_plabel(key)}: 2 conductors in one twin ferrule, and {twin.unread[0]}: the strip's twin-ferrule fit "
+            f"not read"), twin.unread[1]
+
+
 def _conductors(key, an) -> tuple:
     """`(problem or None, note or None)` for the conductors on pin `key` against its socket."""
-    port, name = key
-    sock = _socket(port)
-    n = an.count.get(key, 0)
-    label = _plabel(key)
-    if sock is None:
-        if n >= 2:
-            an.twins_unread.append((f"{label}: {n} conductors on one pin, its port's hardware no Socket, so what it "
-                                    f"takes is not read", "the port's hardware=, a Socket with its per_pole"))
-        return None, None
-    if n <= sock.per_pole:
+    sock, n, label = _socket(key[0]), an.count.get(key, 0), _plabel(key)
+    if sock is None or n <= sock.per_pole:
         return None, None
     takes = f"{sock.name} takes {sock.per_pole} conductor{'' if sock.per_pole == 1 else 's'} a pole"
-    secs = an.sections.get(key, [])
-    if n == 2 and sock.per_pole == 1 and "ferrule" in sock.takes:
-        if any(s is None for s in secs):
-            an.twins_unread.append((f"{label}: 2 conductors in one twin ferrule, a core's section unpublished",
-                                    "CableSpec(..., mm2=) from its maker"))
-            return None, f"{label} holds 2 conductors ({takes}): a twin ferrule (its fit not read: a section unpublished)"
-        total = sum(secs)
-        over = [f"its ferrule_max {sock.ferrule_max:g}mm²" for _ in [0] if sock.ferrule_max is not None
-                and total > sock.ferrule_max + EPS]
-        over += [f"its wire range to {sock.wire[1]:g}mm²" for _ in [0] if sock.wire is not None
-                 and total > sock.wire[1] + EPS]
-        if not over and sock.ferrule_max is None and sock.wire is None:  # nothing to hold the twin against
-            an.twins_unread.append((f"{label}: 2 conductors in one twin ferrule, and {sock.name} gives no ferrule_max "
-                                    f"or wire range: the strip's twin-ferrule fit not read",
-                                    f"Socket(..., ferrule_max=, wire=) from {sock.name}'s maker"))
-            return None, (f"{label} holds 2 conductors ({takes}): a twin ferrule "
-                          f"({' + '.join(f'{s:g}' for s in secs)}mm²; its fit not read: {sock.name} gives no "
-                          f"ferrule_max or wire range)")
-        if not over:
-            return None, (f"{label} holds 2 conductors ({takes}): crimp them in one twin ferrule "
-                          f"({' + '.join(f'{s:g}' for s in secs)}mm²)")
-        return (f"{label} holds 2 conductors, and {takes}; a twin ferrule of {total:g}mm² is over "
-                f"{' and '.join(over)}: a block with more conductors a pole, or split them over a bridged second "
+    twin = an.twins.get(key)
+    if twin is None:
+        return (f"{label} holds {n} conductors, and {takes}"
+                f"{' (a twin ferrule holds two)' if 'ferrule' in sock.takes and sock.per_pole == 1 else ''}: a "
+                f"terminal block with more poles bridged (a distribution block), so each conductor has its own "
+                f"clamp"), None
+    if twin.problem is not None:
+        return (f"{label} holds 2 conductors, and {takes}; {twin.problem}, or split them over a bridged second "
                 f"terminal"), None
-    return (f"{label} holds {n} conductors, and {takes}"
-            f"{' (a twin ferrule holds two)' if 'ferrule' in sock.takes and sock.per_pole == 1 else ''}: a terminal "
-            f"block with more poles bridged (a distribution block), so each conductor has its own clamp"), None
+    if twin.unread is not None:
+        return None, f"{label} holds 2 conductors ({takes}): a twin ferrule ({twin.text}; its fit not read: " \
+                     f"{twin.unread[0]})"
+    return None, f"{label} holds 2 conductors ({takes}): crimp them in one twin ferrule ({twin.text})"
 
 
 def pin_conductors(key, an) -> tuple:
@@ -811,18 +856,38 @@ def _opto_level(pair, v, pin, net, an) -> tuple:
     if est < imin.value - EPS:
         return FAIL, (f"{pair}: {_volts(v)} on an opto input rated {_volts(rated)}: about {said}, under its "
                       f"{_amps(imin)}: an output at {_volts(rated)}, or a buffer")
-    an.estimated.append((f"net {net.name}: {pair} at {_volts(v)} under its rated {_volts(rated)}, its current "
-                         f"estimated at {said}", "the opto's current at that volts from its maker"))
+    an.estimated.append((net.nodes, (f"net {net.name}: {pair} at {_volts(v)} under its rated {_volts(rated)}, its "
+                                     f"current estimated at {said}", "the opto's current at that volts from its maker")))
     return PASS, (f"{pair}: {_volts(v)} inside {window}: about {said}, inside {_amps(imin)} to {_amps(imax)} "
                   f"(estimated; listed on wiring_ok(rated))")
 
 
+def _driven(net) -> bool:
+    """Whether `net` drives a signal input: an output, or a rail wired straight onto it."""
+    return bool(net.with_role("out", "+") and net.with_role("in", "in+"))
+
+
+def _rail_volts(net, an):
+    """The volts of `net`'s rail: a source's (`Power.out`), else a header's feed (`Power.signal(supply=)`), else its
+    circuit's (a switched or fused rail); None where nothing gives them."""
+    powers = [k[0].power for k in net.with_role("+") if getattr(k[0], "power", None) is not None]
+    given = [pw.volts for pw in powers if pw.role == "out"] + [pw.supply for pw in powers]
+    found = next((v for v in given if isinstance(v, Quantity)), None)
+    if found is None:
+        circuits = (an.circuits.of(ld.cable) for ld, _ in net.cores)
+        found = next((c.volts for c in circuits if c is not None and c.volts is not None), None)
+    return found
+
+
 def _levels(net, an) -> list:
-    """`[(status, text)]` per output and input pair of `net`; adds what it could not read to `an.unrated`."""
+    """`[(status, text)]` per driver (an output, or a rail wired straight on: its volts) and input pair of `net`; adds
+    what it could not read to `an.unrated`. A rail lands on a single-ended input only where the input's published
+    level takes its volts: one that gives none fails, since a rail over it destroys it."""
     out = []
     p = net.pins
-    for o in net.with_role("out"):
-        v = p[o].level
+    rail = sorted(net.with_role("+"), key=lambda k: not _is_source(k[0]))[:1]
+    for o in (*net.with_role("out"), *rail):
+        v = _rail_volts(net, an) if o in rail else p[o].level
         for i in net.with_role("in", "in+"):
             pin = p[i]
             pair = f"{_plabel(o)} to {_plabel(i)}"
@@ -833,13 +898,19 @@ def _levels(net, an) -> list:
             if v is None or pin.level is None:
                 lack = " and ".join(x for x, q in ((_plabel(o) + "'s high volts", v), (_plabel(i) + "'s level",
                                                                                          pin.level)) if q is None)
-                an.unrated.append((f"net {net.name}: {lack} unpublished, so {pair} is not read",
-                                   "Pin(..., level=) from its maker's sheet"))
+                if o in rail and pin.role == "in":  # (an opto's in+ on a rail is common anode: listed)
+                    at = "" if v is None else f" ({_volts(v)})"
+                    out.append((FAIL, f"{pair}: a supply rail{at} wired straight onto a signal input, and {lack} "
+                                      f"unpublished: land the input on its signal's output, or give the level that "
+                                      f"takes the rail (Pin(..., level=) from its maker's sheet)"))
+                    continue
+                an.unrated.append((net.nodes, (f"net {net.name}: {lack} unpublished, so {pair} is not read",
+                                               "Pin(..., level=) from its maker's sheet")))
                 out.append((PASS, f"{pair}: not read ({lack} unpublished; listed on wiring_ok(rated))"))
                 continue
             if pin.role == "in":
                 lo, hi = pin.level
-                if lo.value - EPS <= v.value <= hi.value + EPS:
+                if takes(pin, v):
                     out.append((PASS, f"{pair}: {_volts(v)} inside its {lo.value:g} to {_volts(hi)} window"))
                 else:
                     fix = ("a level shifter or a divider down to its window, or an output at its level" if v.value >
@@ -867,13 +938,12 @@ def _ground(port) -> list:
     from aicad.core.part import port_origin
 
     own = [(port, q.name) for q in _pins(port) if q.role == "-"]
-    if own:
+    if own or not joins_common(port):  # an isolated port returns through its own - or not at all
         return own
     owner = getattr(port, "owner", None)
     out = []
     for other in (getattr(owner, "_ports", None) or getattr(owner, "ports", {})).values():
-        if getattr(other, "via", None) is not None or getattr(other, "isolated", False) \
-                or getattr(other, "common", True) is False:
+        if getattr(other, "via", None) is not None or not joins_common(other):
             continue
         o = port_origin(other)
         out += [(o, q.name) for q in _pins(o) if q.role == "-"]
@@ -895,7 +965,7 @@ def _reference(decl, nets, an):
             no = {nets.of(k) for k in go} - {None}
             common = ni & no
             if common:
-                lines.append(f"{_plabel(i)} returns to {_plabel(o)}'s - through net {next(iter(common)).name}")
+                lines.append(f"{_plabel(i)} returns to {_plabel(o)}'s - through net {min(n.name for n in common)}")
                 continue
             if not gi or not go:
                 lack = port_label(i[0]) if not gi else port_label(o[0])
@@ -914,7 +984,7 @@ def _reference(decl, nets, an):
 # ---- firmware, rated --------------------------------------------------------------------------------------------
 
 def _firmware(decl, nets, an):
-    pins = _board_pins(nets)
+    pins = _board_pins(nets, decl.machine)
     named = [(k, q) for k, q in pins if q.firmware]
     gaps = [(k, q) for k, q in pins if not q.firmware and q.role in SIGNAL_ROLES]
     inputs = [Input(_plabel(k), q.firmware, "datasheet" if q.source and "typical" not in q.source else "typical",
@@ -928,9 +998,9 @@ def _firmware(decl, nets, an):
     return PASS, text, None, inputs
 
 
-def unrated(nets) -> list:
-    """`[(what)]`: the derived pins on cabled ports, the unpublished levels, the estimated opto currents, the
-    twin ferrules not read."""
+def unrated(nets, machine) -> list:
+    """`[(what, its fix)]` below `machine`: the derived pins on cabled ports, the unpublished levels, the estimated
+    opto currents, the twin ferrules not read."""
     an = analysis(nets)
     items, seen = [], set()
     for ld in nets.landings:
@@ -938,19 +1008,15 @@ def unrated(nets) -> list:
             for t in (*c.a, *c.b):
                 if t.pin.derived and t.key not in seen and t.pin.name in {q.name for q in _pins(t.port)}:
                     seen.add(t.key)
-                    items.append((f"{_plabel(t.key)} is derived from its port's Power (assumed: "
-                                  f"{t.pin.role}{' ' + t.pin.net if t.pin.net else ''})",
-                                  "pins= on its part's port from its maker's sheet"))
-    if not hasattr(an, "_conductors_read"):
-        for key in an.count:
-            _conductors(key, an)
-        an._conductors_read = True
-    twins = list(dict.fromkeys(an.twins_unread))
-    return items + an.unrated + an.estimated + twins
+                    items.append(((t.key,), (f"{_plabel(t.key)} is derived from its port's Power (assumed: "
+                                             f"{t.pin.role}{' ' + t.pin.net if t.pin.net else ''})",
+                                             "pins= on its part's port from its maker's sheet")))
+    unread = [((key,), said) for key in an.count if (said := _conductors_unread(key, an)) is not None]
+    return [said for keys, said in (*items, *an.unrated, *an.estimated, *unread) if _touches(keys, machine)]
 
 
 def _rated(decl, nets, an):
-    every = unrated(nets)
+    every = unrated(nets, decl.machine)
     inputs = [Input(f"item {i + 1}", f"{w}: {f}", "derived", "the landings and nets") for i, (w, f) in enumerate(every)]
     if not every:
         return PASS, "every landed pin is its maker's and every signal net's level was read", None, inputs

@@ -11,10 +11,12 @@ current is found once, by walking its circuit from its source.
 - **The tree.** Breadth-first over the cables from the source; a cable that reaches a node already reached closes a
   loop, refused naming the two cables.
 - **The loads.** Every `Power.into` or `"signal_in"` port in the component. What each draws (Decision 3), at the
-  circuit's volts `U`: `amps` when given; else `watts / U`; else, for a pass-through, `share ×` its feeds' currents
-  or their watts `/ (efficiency × U)`, its feeds (its own `out` ports) walked first (a pass-through feeding itself is
-  refused); a signal input its own `amps=`, else its controller's pull-up (Decision 13, `aicad.electrics.pull_ups`:
-  a kit's, declared for its board), else not found; a mains input "not checked: mains".
+  circuit's volts `U`: `amps` when given; else `watts / U`; else, for a pass-through, `share ×` its feeds' currents or
+  their watts `/ (efficiency × U)`, its feeds (its own `out` ports) walked first (a pass-through feeding itself is
+  refused), each feed's draw split among the contacts in parallel on its own circuit (`Circuits._feeds`); a feed with no
+  cable is not known, never 0A; a signal input its own `amps=`, else its controller's pull-up (Decision 13,
+  `aicad.electrics.pull_ups`: a kit's, declared for its board), else not found; a mains input whose feeds are not known
+  its maker's rated draw (`ac_amps`), saying so.
 - **A set current**: on a circuit from a `Power.out(..., set_by="motor")` port, a load whose own
   figure is over the port's `amps` (a motor wound for 2A on a driver that sets at most 1.25A) draws `amps`: the
   driver holds it there, so every check reads the one figure (`Load.asked` keeps the load's own, for `wired`'s

@@ -50,7 +50,7 @@ def _switch(part, spec, a, b, n="-z"):
               power=Power.into(None, feeds=("load",), share=1.0, ac=True,
                                source=f"{_where(spec)}: its contact, carrying what it feeds{_place()}"))
     part.port("load", part.load_frame, hardware=tab, pins=(Pin("2", "L", source=said),),
-              power=Power.out(None, spec.amps * A, ac=True, passes="line",
+              power=Power.out(None, spec.amps * A, ac=True, passes="line", ratings=((spec.amps * A, spec.volts * V),),
                               source=f"{_where(spec)}: {spec.amps:g}A at {spec.volts:g}VAC{_place()}"))
 
 

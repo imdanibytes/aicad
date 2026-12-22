@@ -46,7 +46,7 @@ def networks(draw):
         for j in range(i + 1, n):
             if draw(st.booleans()):
                 family = draw(st.sampled_from(sorted(FAMILIES)))
-                links[(keys[i], keys[j])] = ThermalLink(draw(st.floats(1e-6, 0.01)), FAMILIES[family], family)
+                links[(keys[i], keys[j], family)] = ThermalLink(draw(st.floats(1e-6, 0.01)), FAMILIES[family], family)
     # every node sheds somewhere: the first exposed, the rest exposed or linked
     if all(nd.exposed == 0 for nd in nodes.values()):
         k0 = keys[0]
@@ -63,7 +63,7 @@ def _sheds(nodes, links) -> bool:
     grew = True
     while grew:
         grew = False
-        for a, b in links:
+        for a, b, _ in links:
             if (a in reach) != (b in reach):
                 reach |= {a, b}
                 grew = True
@@ -124,7 +124,7 @@ def test_the_band_holds_every_family_shared_draw_and_listing_order_does_not_matt
     items = list(links.items())
     a = solved(items)
     rnd.shuffle(items)
-    items = [((y, x) if rnd.random() < 0.5 else (x, y), lk) for (x, y), lk in items]  # either way round too
+    items = [((y, x, f) if rnd.random() < 0.5 else (x, y, f), lk) for (x, y, f), lk in items]  # either way round too
     b = solved(items)
     # to the bit: G is assembled in key order, whatever the listing (a stiff network's solve amplified the rounding
     # of a diagonal summed in listing order to about 1e-12 of a temperature)
@@ -151,7 +151,7 @@ def test_an_island_with_no_heat_sits_at_the_ambient_and_one_with_heat_is_refused
     nodes = {a: ThermalNode(0.01, 0.0, (0.9, 0.85, 0.95), None, 0.005),
              b: ThermalNode(0.01, 0.0, (0.9, 0.85, 0.95), None, 0.005),
              c: ThermalNode(0.01, 0.01, (0.9, 0.85, 0.95), None, 0.005)}
-    links = {(a, b): ThermalLink(1e-4, FAMILIES["metal"], "metal")}  # a and b touch each other only
+    links = {(a, b, "metal"): ThermalLink(1e-4, FAMILIES["metal"], "metal")}  # a and b touch each other only
     temps = solve_network(nodes, links, {c: 1.0}, 20.0, 5.0)
     assert temps[a] == temps[b] == 20.0 and temps[c] > 20.0
     with pytest.raises(AnalysisError) as err:
@@ -189,11 +189,11 @@ def test_one_network_listed_any_way_solves_to_the_same_bits():
     nodes = {k: ThermalNode(0.1, 0.0, (0.5, 0.4, 0.6), None, 0.005) for k in (b, c, d, e)}
     nodes[a] = ThermalNode(0.002, 0.002, (0.5, 0.4, 0.6), None, 0.005)
     metal = FAMILIES["metal"]
-    links = {(a, b): ThermalLink(1e-05, metal), (a, d): ThermalLink(0.00585, metal), (a, e): ThermalLink(1e-05, metal),
-             (b, c): ThermalLink(0.001998, metal), (b, d): ThermalLink(1e-05, metal),
-             (b, e): ThermalLink(0.007812, metal), (d, e): ThermalLink(0.007438, metal)}
+    links = {(a, b, "metal"): ThermalLink(1e-05, metal), (a, d, "metal"): ThermalLink(0.00585, metal), (a, e, "metal"): ThermalLink(1e-05, metal),
+             (b, c, "metal"): ThermalLink(0.001998, metal), (b, d, "metal"): ThermalLink(1e-05, metal),
+             (b, e, "metal"): ThermalLink(0.007812, metal), (d, e, "metal"): ThermalLink(0.007438, metal)}
     listed = solve_network(nodes, links, {e: 1.0}, 0.0, 1.0)
-    back = solve_network(nodes, {(y, x): lk for (x, y), lk in reversed(links.items())}, {e: 1.0}, 0.0, 1.0)
+    back = solve_network(nodes, {(y, x, f): lk for (x, y, f), lk in reversed(links.items())}, {e: 1.0}, 0.0, 1.0)
     assert listed == back  # 151.00076030038 against 151.00076030071 at m.a when summed as listed
 
 
@@ -205,9 +205,9 @@ def test_the_band_holds_a_familys_conductance_between_its_grid_points():
     nodes = {a: ThermalNode(0.016, 0.016, (0.9, 0.85, 0.95), None, 0.005),
              b: ThermalNode(0.04, 0.04, (0.9, 0.85, 0.95), None, 0.005),
              c: ThermalNode(0.003, 0.0, (0.9, 0.85, 0.95), None, 0.005)}
-    links = {(a, b): ThermalLink(6.77e-05, FAMILIES["metal"], "metal"),
-             (b, c): ThermalLink(1.269e-04, FAMILIES["polymer"], "polymer"),
-             (a, c): ThermalLink(6e-06, FAMILIES["metal"], "metal")}
+    links = {(a, b, "metal"): ThermalLink(6.77e-05, FAMILIES["metal"], "metal"),
+             (b, c, "polymer"): ThermalLink(1.269e-04, FAMILIES["polymer"], "polymer"),
+             (a, c, "metal"): ThermalLink(6e-06, FAMILIES["metal"], "metal")}
     heat, h = {a: 10.0, b: 0.0, c: 0.0}, (10.0, 5.0, 20.0)
     temps = _plugin_temperature(nodes, links, heat, 20.0, h)
     lo, hi = temps.bands[c]

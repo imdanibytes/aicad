@@ -10,7 +10,8 @@ model. Registered as the `electrics` analysis kit (`KIT`).
   20)), copper's temperature coefficient, at each cable's own `temperature`, read `Coupled`: with a `thermal.network`
   of the same checks() that is a loop (the network's heat holds the cable's I²R), solved as one coupling group
   (`aicad.analysis.scheduler`).
-- `electrics.losses` reads both and writes `heat[part]`: each cable's I²R (one loop: a pair of cores out and back), each
+- `electrics.losses` reads both and writes `heat[part]`: each cable's I²R (one core's, times the cores that carry its
+  current: `cable_carriers`, 2 for a pair, 4 for a stepper's), each
   pass-through's (1 − η)/η × its output (a supply's catalogue efficiency, or a `Power.into(efficiency=)`'s), each
   load's loss figure by what it is (heat round two, `loss_data`: a stepper's windings 2·I²R, a driver's bridges, a
   governor, a contactor's coil and poles, a spindle's body, a part's `heat_share` of its draw), plus each
@@ -19,7 +20,8 @@ model. Registered as the `electrics` analysis kit (`KIT`).
   A part that draws nothing gives 0 W.
 
 What they read is the backbone's (the kernel side, `aicad.kits.electrics_facets.kernel.heat_reader`): `cable_current` and
-`cable_resistance` (cable -> (value or None, origin or why)), `losses` (part -> ((η, output W) or None, origin or why)),
+`cable_resistance` (cable -> (value or None, origin or why)), `cable_carriers` (cable -> (its cores that carry its
+current, which)), `losses` (part -> ((η, output W) or None, origin or why)),
 `stated_heat` (part -> (W, its lines)) and `leaf` (the parts with no children). Values in plain floats: A, Ω, W.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -164,26 +166,28 @@ class ElectricLosses:
     heats, per leaf part. Each value's origin says how it was found; a part with none says why and how to state it."""
 
     name: ClassVar[str] = "electrics.losses"
-    version: ClassVar[int] = 2
+    version: ClassVar[int] = 3
     reads: ClassVar[tuple] = ("current", "resistance")
     writes: ClassVar[tuple] = ("heat",)
     source: ClassVar[str | None] = None
-    views: ClassVar[tuple] = ("leaf", "losses", "rule_losses", "stated_heat")
+    views: ClassVar[tuple] = ("leaf", "cable_carriers", "losses", "rule_losses", "stated_heat")
 
     def solve(self, view) -> dict:
         current, resistance = view.read("current"), view.read("resistance")
         losses, loss_origins, unknown = _known(view, "losses")
         ruled = view.attribute("rule_losses")
         stated = view.attribute("stated_heat")
+        carriers = view.attribute("cable_carriers")
         values, origins, missing = {}, {}, {}
         for key in view.attribute("leaf"):
             parts, words, why = [], [], None
             cable = CableKey(key.path)
             if view.has(cable):
                 if cable in current.values and cable in resistance.values:
-                    amps, ohms = current.values[cable], resistance.values[cable]
-                    parts.append(amps * amps * ohms)
-                    words.append(f"I²R {amps:.4g}A² x {ohms:.4g}Ω")
+                    amps, ohms = current.values[cable], resistance.values[cable] / 2.0  # one core of the loop
+                    n, which = carriers[cable]
+                    parts.append(n * amps * amps * ohms)
+                    words.append(f"I²R ({amps:.4g}A)² x {ohms:.4g}Ω a core x {n:.3g} {which}")
                 else:
                     gone = current.missing.get(cable) if cable not in current.values else resistance.missing.get(cable)
                     why = gone or f"{key}: its current or resistance is not known"
@@ -232,13 +236,14 @@ KIT = register(Kit(
         Facet("resistance", ("cable",), "Ω", fallback="electrics.resistance",
               means="a cable's loop resistance at 20°C, out and back over its length (IEC 60228 class 5 per km)"),
         Facet("heat", ("part",), "W", mapping="conservative", fallback="electrics.losses",
-              means="the heat a part gives off in use: a cable's I²R, a pass-through's (1 − η)/η × its output (a "
+              means="the heat a part gives off in use: a cable's I²R over the cores that carry its current, a pass-through's (1 − η)/η × its output (a "
                     "supply's or a Power.into(efficiency=)'s), plus any thermal.source(part, W) stated; a powered part "
                     "with no loss figure has none until it is stated (missing-input)"),
     ),
     fallbacks=(CircuitCurrent, CableResistance, ElectricLosses),
     views=(KitView("cable_current", f"{_KERNEL}:currents"),
            KitView("cable_resistance", f"{_KERNEL}:resistances", keyed="identity"),
+           KitView("cable_carriers", f"{_KERNEL}:carriers"),
            KitView("losses", f"{_KERNEL}:losses"),
            KitView("rule_losses", f"{_KERNEL}:rule_losses"),
            KitView("stated_heat", f"{_KERNEL}:stated_heat"),

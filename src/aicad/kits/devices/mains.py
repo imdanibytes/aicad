@@ -121,7 +121,7 @@ class IecInlet(Part):
 class MainsButton(Part):
     """A 22mm panel pushbutton (`MainsButton("XB5AS8444")`, an emergency stop; `MainsButton("XB5AA31")`, a start
     button; `aicad catalog pushbutton`): its first contact block's pole, `line` to `load`, a pass-through rated its
-    AC-15 amps at the line's volts (`rating_at`). An emergency stop's NC pole opens positively (`positive_opening`,
+    AC-15 amps at the line's volts (`rating_at`; a line, or a circuit, over every row's is refused). An emergency stop's NC pole opens positively (`positive_opening`,
     IEC 60947-5-1 Annex K) and latches; a start button's NO pole is `momentary`. This part is its blocks, behind the
     panel; its head, through the panel's 22.3mm hole from the front, is a part of its own (`ButtonHead`, the same
     name), as it is fitted: the head from the front, the blocks clipped on it from behind (one rigid part through the
@@ -162,6 +162,9 @@ class MainsButton(Part):
         self.port("mount", self.mount_frame)
         where = s.origin.title if s.origin is not None else (s.source or "your ButtonSpec")
         amps = s.rating_at(volts.value)
+        if amps <= 0:
+            raise PartError(f'MainsButton("{s.name}"): the line\'s {volts.value:g}V is over its contacts\' '
+                            f'{max(v for _, v in s.ratings):g}V rating', source=src)
         block = MAINS_SOCKETS["XB5_TERMINAL"]
         self.line_frame = Datum.frame(at=(-bw / 4 * mm, 0 * mm, -s.depth * mm), normal="-z")
         self.load_frame = Datum.frame(at=(bw / 4 * mm, 0 * mm, -s.depth * mm), normal="-z")
@@ -171,7 +174,7 @@ class MainsButton(Part):
                   power=Power.into(None, feeds=("load",), share=1.0, ac=True,
                                    source=f"{where}: its {s.contacts[0]} pole, carrying what it feeds{_place()}"))
         self.port("load", self.load_frame, hardware=block, pins=pole_pins(b, what),
-                  power=Power.out(None, amps * A, ac=True, passes="line",
+                  power=Power.out(None, amps * A, ac=True, passes="line", ratings=[(a * A, v * V) for a, v in s.ratings],
                                   source=f"{where}: AC-15 {amps:g}A at {volts.value:g}V{_place()}"))
 
 
@@ -239,6 +242,7 @@ class Contactor(Part):
             self.port(f"t{i}", getattr(self, f"t{i}_frame"), hardware=screw,  # W5: 2/T1, 4/T2, 6/T3
                       pins=pole_pins(f"{2 * i}/T{i}", f"{s.name}'s pole {i}, its load side"),
                       power=Power.out(None, s.amps * A, ac=True, passes=f"l{i}", coil="a1",
+                                      ratings=((s.amps * A, s.volts * V),),
                                       source=f"{where}: pole {i}, {s.amps:g}A at {s.volts:g}V, closed while its coil "
                                              f"is fed{_place()}"))
         if "NO" in s.aux:

@@ -114,3 +114,60 @@ def test_an_enclosing_assemblys_statement_reaches_a_sub_assemblys_network():
     assert "5W in all" in net.message, net.message
     ok = lines[("outer.bay", "thermal.temps_ok(top)")]
     assert not ok.passed and ok.code == "too-hot", ok.message  # 36 to 87°C: all over 30
+
+
+def test_a_supply_with_no_mains_cable_still_loses_its_share():
+    """#221: a supply's mains lead is often left out of a model; its loss is by what is drawn from it all the same."""
+    from aicad.kits.devices import PowerSupply
+
+    class Rig(Assembly):
+        def build(self):
+            self.psu = PowerSupply("LRS-350-48")
+            self.spare = PowerSupply("LRS-350-48").at(0 * mm, 400 * mm, 0 * mm)
+            self.load = Load(amps=5 * A, volts=48 * V).at(400 * mm, 0 * mm, 0 * mm)
+            self.w = Cable("CF9_4X05", ends=(self.psu.dc_out, self.load.dc_in))
+
+    heat = _heat(Rig())
+    eta = 0.89
+    psu = _key(heat, "psu")
+    assert heat.values[psu] == pytest.approx((1 - eta) / eta * 240), heat.origins[psu]
+    assert heat.values[_key(heat, "spare")] == 0.0  # nothing drawn from it
+
+
+def test_a_cables_heat_counts_the_cores_that_carry_its_current():
+    """#239: a pair heats in 2 cores, a stepper's lead in 4 (both phases on), one pole's wire in 1, cores in parallel
+    share; a cable no pin of is known takes every core but its earth."""
+    from types import SimpleNamespace as NS
+
+    from aicad.analysis.entity_keys import CableKey
+    from aicad.kits.electrics_facets.kernel.heat_reader import carriers
+    from tests.parts import w5_bed as bed
+
+    def of(asm, *cables):
+        found, _ = carriers(NS(root_part=asm, cables=cables))
+        return [found[CableKey(c.path)] for c in cables]
+
+    drive = bed.drive()
+    (pair, _), (stepper, which) = of(drive, drive.feed, drive.motor_cable)
+    assert (pair, stepper) == (2, 4) and "A+, A-, B+, B-" in which
+    mains = bed.mains()
+    assert [n for n, _ in of(mains, mains.w_in, mains.w_out)] == [1, 1]
+    doubled = bed._machine(lambda self: (
+        setattr(self, "psu", bed.supply()), setattr(self, "drv", bed.driver()),
+        setattr(self, "w", Cable("CF9_4X05", ends=(self.psu.dc_out, self.drv.dc_in), wiring={
+            1: ("+V", "+V"), 2: ("+V", "+V"), 3: ("GND", "GND"), 4: ("GND", "GND")}))))
+    (n, which), = of(doubled, doubled.w)
+    assert n == 1 and "parallel" in which
+    bare = bed._machine(lambda self: (
+        setattr(self, "a", bed.device("Vfd", [("out", None, None, False)])),
+        setattr(self, "b", bed.device("Spindle", [("lead", None, None, False)], 100)),
+        setattr(self, "w", Cable("CF5_4G075", ends=(self.a.out, self.b.lead)))))
+    (n, which), = of(bare, bare.w)
+    assert n == 3 and "assumed" in which
+
+
+def test_a_cables_heat_is_its_cores_squared_current():
+    rig = _rig(1 * A)
+    heat = _heat(rig)
+    c1 = _key(heat, "c1")
+    assert " a core x 2 cores carrying it, on +, -" in heat.origins[c1], heat.origins[c1]

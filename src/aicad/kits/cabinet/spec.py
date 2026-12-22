@@ -46,7 +46,7 @@ HINGE_R = 4.0  # mm: a hinge's knuckle's radius (its axis that far in front of t
 WINDOW_EDGE = 1.0  # mm: a window gasket's edge past the window's opening
 PANE_CLEAR = 3.0  # mm: a pane's edge clear of the door frame's opening
 BAND = 2.0  # mm: what an opening's housing keeps from a bend or the door frame
-EARTH_CLEAR = 6.0  # mm: an earth stud's lugs' room in from the floor's flat field's edge (an M5 ring lug is ~10mm)
+EARTH_CLEAR = 6.0  # mm: an earth stud's lugs' room round its axis (an M5 ring lug is ~10mm)
 
 
 class CabinetError(ModelError):
@@ -460,7 +460,7 @@ def shell(size, *, t=1.5 * mm, radius=None, frame=(20 * mm, 20 * mm, 20 * mm, 20
     `Cabinet.earth` its bond for the enclosing assembly's protective conductor), a stud on the door's inside by
     the hinge and a green-yellow strap across the hinge between them (None: none; the body and the door bonded
     elsewhere). Refused at this line: an opening off its panel's flat field or over another, a window the door
-    frame's opening does not clear, a door with no room, the earth stud off the floor's flat field."""
+    frame's opening does not clear, a door with no room, the earth stud off the floor's flat field or over an opening in it."""
     source = caller_source()
     if not isinstance(size, (tuple, list)) or len(size) != 3:
         raise CabinetError(f"shell size is (width, depth, height), three lengths, got {value_text(size)}",
@@ -490,12 +490,6 @@ def shell(size, *, t=1.5 * mm, radius=None, frame=(20 * mm, 20 * mm, 20 * mm, 20
     stud = None if earth is None else _pair(earth, "shell earth", source, zero=True)
     spec = ShellSpec(size, t_, r, frame, corners, door_, openings, colour, stud)
     _check_room(spec, source)
-    if stud is not None:
-        u0, u1, v0, v1 = spec.flat("bottom")
-        if not (u0 + EARTH_CLEAR <= stud[0] <= u1 - EARTH_CLEAR and v0 + EARTH_CLEAR <= stud[1] <= v1 - EARTH_CLEAR):
-            raise CabinetError(f"the earth stud at ({stud[0]:g}, {stud[1]:g})mm on the floor is off its flat field "
-                               f"({u0:g} to {u1:g}, {v0:g} to {v1:g}mm, {EARTH_CLEAR:g}mm in for its lugs)",
-                               source=source)
     return spec
 
 
@@ -517,19 +511,18 @@ def _check_room(spec: ShellSpec, source) -> None:
             raise CabinetError(f"the window's pane ({pane[1] - pane[0]:g} x {pane[3] - pane[2]:g}mm) does not clear "
                                f"the door frame's opening ({fx1 - fx0:g} x {fz1 - fz0:g}mm) by {c:g}mm: a smaller "
                                f"window, or move it (at=)", source=source)
-    boxes = []
-    for o in spec.openings:
-        hu, hv = footprint(o)
-        u0, u1, v0, v1 = spec.flat(o.panel)
-        u, v = o.at
+    placed = [(o.name, o.panel, o.at, footprint(o)) for o in spec.openings]
+    if spec.earth is not None:  # welded on the floor: sheet under it, and its lugs clear
+        placed.append(("the earth stud", "bottom", spec.earth, (EARTH_CLEAR, EARTH_CLEAR)))
+    for i, (name, panel, (u, v), (hu, hv)) in enumerate(placed):
+        u0, u1, v0, v1 = spec.flat(panel)
         if u - hu < u0 - 1e-9 or u + hu > u1 + 1e-9 or v - hv < v0 - 1e-9 or v + hv > v1 + 1e-9:
-            raise CabinetError(f"{o.name} ({2 * hu:g} x {2 * hv:g}mm at ({u:g}, {v:g})mm on the {o.panel}) runs off "
+            raise CabinetError(f"{name} ({2 * hu:g} x {2 * hv:g}mm at ({u:g}, {v:g})mm on the {panel}) runs off "
                                f"the panel's flat field ({u0:g} to {u1:g}, {v0:g} to {v1:g}mm: clear of its bends and "
                                f"the door frame's flanges)", source=source)
-        for other, (p, a, b) in boxes:
-            if p == o.panel and abs(a[0] - u) < hu + b[0] and abs(a[1] - v) < hv + b[1]:
-                raise CabinetError(f"{o.name} overlaps {other} on the {o.panel}", source=source)
-        boxes.append((o.name, (o.panel, (u, v), (hu, hv))))
+        for other, p, a, b in placed[:i]:
+            if p == panel and abs(a[0] - u) < hu + b[0] and abs(a[1] - v) < hv + b[1]:
+                raise CabinetError(f"{name} overlaps {other} on the {panel}", source=source)
 
 
 def as_quantity(x: float) -> Quantity:

@@ -115,8 +115,8 @@ def scope_attributes(backbone, node, profile) -> str:
                         touches.setdefault(x, []).extend((c.centre, c.area, y) for c in found)
                 hc = contact_conductance(mats[a], mats[b])
                 ka, kb = PartKey(raw[a][0].part.path), PartKey(raw[b][0].part.path)
-                links[(ka, kb)] = (ThermalLink(area * 1e-6, (hc.nominal, hc.low, hc.high), joint_family(hc)),
-                                   f"{area:.0f}mm² ({hc.source.title})")
+                _join(links, ka, kb, ThermalLink(area * 1e-6, (hc.nominal, hc.low, hc.high), joint_family(hc)),
+                      f"{area:.0f}mm² ({hc.source.title})")
         nodes = {}
         for name, (b, area, volume) in raw.items():
             m = mats[name]
@@ -152,6 +152,16 @@ def scope_attributes(backbone, node, profile) -> str:
 
 CU_K = 385.0  # W/(m·K): copper's thermal conductivity (typical, annealed)
 WIRE = (1.0, 1.0, 1.0)  # a conductor link's "conductance per area": its area is its conductance, W/K
+
+
+def _join(links: dict, a, b, link: ThermalLink, said: str) -> None:
+    """Add `link` between `a` and `b`, in parallel with what already joins them: one of its own family there (a short
+    cable with both ends on one part) takes its area, one of another family stays a path of its own."""
+    key = (a, b, link.family)
+    if key in links:
+        had, words = links[key]
+        link, said = replace(link, area=had.area + link.area), f"{words}; {said}"
+    links[key] = (link, said)
 
 
 def _ends_of(cable, by_path) -> list:
@@ -236,17 +246,19 @@ def _split_cable(b, area, volume, touches, raw, by_path, nodes, links) -> _Split
         nodes[sk] = (ThermalNode(own, free[i] * scale, base.emissivity, base.conductivity, base.length, base.cable,
                                  of=key, share=1.0 / n), f"{why}; segment {i + 1} of {n} ({length / n:.0f}mm)")
     for i in range(n - 1):
-        links[(segs[i], segs[i + 1])] = (ThermalLink(g_axial, WIRE, "conductor"),
-                                         f"{split.said}, {length / n:.0f}mm")
+        _join(links, segs[i], segs[i + 1], ThermalLink(g_axial, WIRE, "conductor"),
+              f"{split.said}, {length / n:.0f}mm")
     return split
 
 
 def _relink(splits: dict, links: dict, raw: dict, unit_of: dict) -> None:
     """Every contact of a split cable onto the segments it lies on, area by area (both sides' where both are split
     cables: a contact patch is listed in the same order from each side), and each split cable's ends onto what they
-    land on (where that is a split cable, its segment nearest the end)."""
-    for (a, c) in [pair for pair in links if pair[0] in splits or pair[1] in splits]:
-        lk, said = links.pop((a, c))
+    land on (where that is a split cable, its segment nearest the end): the conductors carry heat into it whether or not
+    the jacket touches it too."""
+    for key in [k for k in links if k[0] in splits or k[1] in splits]:
+        a, c, _ = key
+        lk, said = links.pop(key)
         sides = []
         for me, other in ((a, c), (c, a)):
             if me in splits:  # (a link the contacts did not place: on its first segment)
@@ -262,7 +274,7 @@ def _relink(splits: dict, links: dict, raw: dict, unit_of: dict) -> None:
         for (x, v), (y, _) in zip(sides[0], sides[1]):
             merged[(x, y)] = merged.get((x, y), 0.0) + v
         for pair, v in merged.items():
-            links[pair] = (ThermalLink(lk.area * v / total, lk.conductance, lk.family), said)
+            _join(links, *pair, replace(lk, area=lk.area * v / total), said)
     for split in splits.values():
         for (i, path), point in zip(split.landings, (split.a, split.b)):
             unit = _unit_of(path, unit_of)
@@ -272,11 +284,8 @@ def _relink(splits: dict, links: dict, raw: dict, unit_of: dict) -> None:
             if other == split.key:
                 continue
             onto = other if other not in splits else splits[other].segs[splits[other].at(point)]
-            seg = split.segs[i]
-            if (seg, onto) in links or (onto, seg) in links:
-                continue
-            links[(seg, onto)] = (ThermalLink(split.g_end, WIRE, "conductor"),
-                                  f"{split.said} into {path.rpartition('.')[2]}, half a segment")
+            _join(links, split.segs[i], onto, ThermalLink(split.g_end, WIRE, "conductor"),
+                  f"{split.said} into {path.rpartition('.')[2]}, half a segment")
 
 
 def _air(enc, j: int, scope: str) -> Air:

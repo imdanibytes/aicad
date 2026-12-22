@@ -61,6 +61,7 @@ CANCELLED = "cancelled"
 # `"timeout"` field): normally only a worker whose client is gone (or
 # stalled past it) gets there.
 WATCHDOG_GRACE = 10.0
+STARTUP_TIMEOUT = 300.0  # s: the longest aicad and OpenCascade may take to load, which no build's own limit counts
 
 
 class WorkerError(AicadError):
@@ -121,7 +122,7 @@ class WorkerClient:
     Thread-safe: requests are serialized, and `cancel()` may be called from
     any thread while one runs."""
 
-    def __init__(self, python: str = sys.executable, timeout: float = 120, *, startup_timeout: float = 300,
+    def __init__(self, python: str = sys.executable, timeout: float = 120, *, startup_timeout: float = STARTUP_TIMEOUT,
                  stderr=None):
         self.python = python
         self.timeout = timeout

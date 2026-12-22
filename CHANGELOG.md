@@ -28,6 +28,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The time limit of a command counts from when OpenCascade has loaded, as documented: on a busy machine a short `--timeout` could run out while it loaded, and a part that would have crashed or built was reported as `kernel-timeout`.
 - A check or part worker that fails or is killed loses only what it had not finished, not all it had done, and the build says on stderr how it ended with its last words; `AICAD_CHECK_WORKER_LOG` is gone. A worker no longer fails because another build of the same tree stored its verdicts first, or because it ended before it was handed its work (#38, #59).
 - A size or a measured value that is NaN or infinite is refused (`invalid-size`), and a check that measured NaN fails; `gap`, `distance` and `check(measured=)` used to pass one (#69). `+(2*mm)` and `1/(2*s)` work; a number over a length says why it is refused (#93).
 - `Holes(at=[])` is refused instead of building nothing (#66).

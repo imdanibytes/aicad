@@ -488,3 +488,17 @@ def test_every_command_that_takes_a_time_limit_runs_under_it():
     limited = {name for name, cmd in sub.choices.items() if cmd.get_default("limited")}
     assert {"build", "sim", "analyse", "compare", "test"} <= limited
     assert takes - limited == {"run", "jobs"}  # run gives it to each step; jobs wait's bounds the wait itself
+
+
+def test_loading_the_kernel_is_not_counted_in_the_limit(tmp_path):
+    """The clock starts when the child says the kernel is loaded: a child still loading past the limit is waited for."""
+    from aicad import supervise
+
+    read_fd, write_fd = os.pipe()
+    child = subprocess.Popen([sys.executable, "-c", "import sys, time; time.sleep(1); sys.exit(3)"])
+    parent = supervise._Parent(child.pid, read_fd, 0.1, command="build", target="x.py", root=tmp_path, json_out=False,
+                               debug=False)
+    try:
+        assert parent.wait(write_fd, signal.pthread_sigmask(signal.SIG_BLOCK, []), None) == 3
+    finally:
+        child.returncode = parent.status  # reaped there

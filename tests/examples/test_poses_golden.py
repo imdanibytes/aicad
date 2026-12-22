@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.golden_compare import unlevelled
+from tests.golden_compare import assert_entries, unlevelled
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "golden" / "e2_poses.json.gz"
@@ -109,11 +109,8 @@ def test_check_results_unchanged(key, example, target, only, tmp_path):
         return
     want = _golden().get(f"checks:{key}")
     assert want is not None, f"no golden for {key}: record it (AICAD_RECORD_GOLDEN=1)"
-    for part in ("checks", "diagnostics"):
-        g, w = got[part], want[part]
-        for i, (a, b) in enumerate(zip(g, w)):
-            assert a == b, f"{key} {part}[{i}] differs:\n got  {json.dumps(a)[:3000]}\n want {json.dumps(b)[:3000]}"
-        assert len(g) == len(w), f"{key} {part}: {len(g)} entries, golden {len(w)}"
+    for part in ("checks", "diagnostics"):  # float noise apart (`tests.golden_compare`)
+        assert_entries(key, part, got[part], want[part])
 
 
 def _num(x: float):

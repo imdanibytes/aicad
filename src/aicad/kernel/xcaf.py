@@ -53,7 +53,6 @@ from aicad.fab.step_count import OWN_BODY, joined, relative
 from aicad.kernel.export import (
     STEP_TIME_STAMP,
     ExportFailed,
-    _quiet,
     _same_body,
     _scratch,
     _step_settings,
@@ -62,7 +61,7 @@ from aicad.kernel.export import (
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.process import in_house_process, processes
 from aicad.timing import timed
-from aicad.kernel.common import short_path as _short
+from aicad.kernel.common import quiet, short_path as _short
 
 # mm (Precision::Confusion): how far two sub-assemblies' component locations may differ and still be one product
 SHARE_TOLERANCE = 1e-7
@@ -274,7 +273,7 @@ _FIX_READ = ("fix: open the file in another STEP reader to see whether it or the
 def _write_doc(doc, name: str) -> str:
     """The STEP text of `doc`, its header named `name` with the fixed time stamp, its NAUOs numbered again and its
     colour block canonical."""
-    with _quiet(), _step_settings():
+    with quiet(), _step_settings():
         writer = STEPCAFControl_Writer()
         writer.SetNameMode(True)
         writer.SetColorMode(True)
@@ -360,7 +359,7 @@ def read_back(path) -> Tree:
     leaf under a shared sub-assembly reads back by its path in the build. A file it cannot read is
     `export-failed`."""
     try:
-        with _quiet():
+        with quiet():
             doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
             XCAFApp_Application.GetApplication_s().InitDocument(doc)
             reader = STEPCAFControl_Reader()

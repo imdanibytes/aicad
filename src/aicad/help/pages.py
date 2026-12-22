@@ -127,7 +127,7 @@ FAB_AREA = "the fab pack (aicad export --format fab: aicad help fab)"
 # The areas `aicad help api` groups aicad's own names by: module -> area.
 _AREAS = {
     "aicad.core.features": "features", "aicad.core.sketch": "features", "aicad.core.datums": "features",
-    "aicad.thread.feature": "features", "aicad.core.boolean": "assemblies and tools",
+    "aicad.step_file": "features", "aicad.thread.feature": "features", "aicad.core.boolean": "assemblies and tools",
     "aicad.core.part": "parts and assemblies",
     "aicad.core.pattern": "placement", "aicad.core.xyz": "placement", "aicad.core.stack": "placement",
     "aicad.checks": "checks (aicad.checks, aicad.access)", "aicad.access": "checks (aicad.checks, aicad.access)",

@@ -4,8 +4,14 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- `StepFile("vendor/bracket.step")` uses a STEP file as a part's body: assign it in `build()`, then cut, drill, round and port it like any other. It converts the file's unit to mm, takes one solid of several or joins touching ones (`solid=`), gives the outermost flat faces a `Box`'s names (`top`, `front`, ...) and names any other face by a point (`faces={"pad": (x, y, z)}`). The part rebuilds when the file changes. An info, `step-file`, says which checks cannot read an imported shape; a file with no usable solid is `bad-step-file`.
+
 ### Fixed
 
+- An `Assembly` that records any body feature is `assembly-feature`: a `Thread`, `Grow`, `Wrap`, `WrenchFlats` or a kit's feature used to be taken without a word and left out of the model.
+- OpenCascade's own messages no longer reach stdout while a STEP file is read or written, where they would break a `--json` reply.
 - A grown body's drafted side meets the machined side it runs into at the same place on every machine, and never cuts into it. Their outlines cross twice, as far before the join as after, and rounding picked one: the test main cap came out at 33.6 or 34.2cm³ depending on the CPU.
 - `grown_ok` and `inspect` report a grown body's exact volume (`volume_props`) instead of OCCT's default-accuracy integral, which read several grams off and swung across machines on flanged B-spline pockets (OCCT-029).
 

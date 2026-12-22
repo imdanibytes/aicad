@@ -73,7 +73,6 @@ from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
-from OCP.Message import Message, Message_Gravity
 from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller, STEPControl_Writer
@@ -90,7 +89,7 @@ from aicad.kernel.query import part_node
 from aicad.process import export_hooks, named, print_direction_of, process_of, processes
 from aicad.profile import Profile, find_root
 from aicad.timing import timed
-from aicad.kernel.common import compound as _compound
+from aicad.kernel.common import compound as _compound, quiet
 
 FORMATS = ("stl", "3mf", "step")  # the geometry formats; W1's "cables" is `kernel.cable_export`'s
 BAD_ARGS_CODE = "bad-export-args"
@@ -566,20 +565,6 @@ def _3mf(bodies, profile: Profile) -> tuple[bytes, int]:
     return buf.getvalue(), total
 
 
-@contextmanager
-def _quiet():
-    """OCCT's default messenger prints transfer statistics to stdout; mute it."""
-    printers = Message.DefaultMessenger_s().Printers()
-    saved = [(p, p.GetTraceLevel()) for p in printers]
-    for p, _ in saved:
-        p.SetTraceLevel(Message_Gravity.Message_Fail)
-    try:
-        yield
-    finally:
-        for p, level in saved:
-            p.SetTraceLevel(level)
-
-
 STEP_SETTINGS = {"write.step.schema": "AP214IS", "write.step.unit": "MM"}
 
 
@@ -587,7 +572,7 @@ STEP_SETTINGS = {"write.step.schema": "AP214IS", "write.step.unit": "MM"}
 def _step_settings():
     """OCCT's STEP settings (`Interface_Static`) are process-wide: set ours
     (`STEP_SETTINGS`) for the block, then put back what was there, as
-    `_quiet` does for the messenger."""
+    `quiet` does for the messenger."""
     STEPControl_Controller.Init_s()  # defines the write.step.* settings
     saved = {key: Interface_Static.CVal_s(key) for key in STEP_SETTINGS}
     for key, value in STEP_SETTINGS.items():
@@ -601,7 +586,7 @@ def _step_settings():
 
 @timed("export.step")
 def _step(bodies, name: str) -> bytes:
-    with _quiet(), _step_settings():
+    with quiet(), _step_settings():
         writer = STEPControl_Writer()
         for node, body in bodies:
             for solid in solids_of(body.shape):

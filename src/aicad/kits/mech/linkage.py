@@ -967,30 +967,33 @@ class Linkage(Exported):
 RATE_MARGIN = 1.25  # a sampled rate's margin: between samples a link may turn faster than the chord says
 RATE_DEPTH = 12  # halvings of one of `rates`' intervals at most (1/64 of the range down to 1/262144)
 RATE_FLOOR = 1e-3  # `rates`: a rate under this fraction of the linkage's fastest agrees with any other
+SINGULAR = 1e-15  # `_solve`: a column's length left over, relative, that is rounding alone
 TOGGLE_NEAR = 1e-3  # the closure Jacobian's conditioning under which `rates` refuses a range: a toggle too near
 
 
 def _solve(a: list, b: list):
-    """`(x, conditioning)`: the least-squares solution of a x = b (Gauss-Newton's normal equations, by Gaussian
-    elimination with partial pivoting), and the ratio of the smallest pivot to the largest (a toggle when tiny);
-    `(None, 0)` when singular."""
-    n = len(a[0])
-    ata = [[sum(a[k][i] * a[k][j] for k in range(len(a))) for j in range(n)] for i in range(n)]
-    atb = [sum(a[k][i] * b[k] for k in range(len(a))) for i in range(n)]
-    m = [row[:] + [atb[i]] for i, row in enumerate(ata)]
-    pivots = []
+    """`(x, conditioning)`: the least-squares solution of a x = b by Householder's QR of `a`, the longest column left
+    taken first (never aᵀa, whose conditioning is the square of a's; in plain Python, so it rounds alike on every
+    machine), and the ratio of R's smallest diagonal to its largest (a toggle when tiny); `(None, 0)` when singular."""
+    m, n = [[*row, rhs] for row, rhs in zip(a, b)], len(a[0])
+    order, diagonal = list(range(n)), []
     for c in range(n):
-        p = max(range(c, n), key=lambda r: abs(m[r][c]))
-        if abs(m[p][c]) < 1e-300:
+        p = max(range(c, n), key=lambda j: math.hypot(*(row[j] for row in m[c:])))
+        order[c], order[p] = order[p], order[c]
+        for row in m:
+            row[c], row[p] = row[p], row[c]
+        v = [row[c] for row in m[c:]]
+        size = math.hypot(*v)
+        if size <= SINGULAR * max(diagonal, default=0.0):
             return None, 0.0
-        m[c], m[p] = m[p], m[c]
-        pivots.append(abs(m[c][c]))
-        for r in range(c + 1, n):
-            f = m[r][c] / m[c][c]
-            if f:
-                for k in range(c, n + 1):
-                    m[r][k] -= f * m[c][k]
+        diagonal.append(size)
+        v[0] += math.copysign(size, v[0])
+        across = 2 / sum(x * x for x in v)
+        for j in range(c, n + 1):
+            f = across * sum(x * row[j] for x, row in zip(v, m[c:]))
+            for x, row in zip(v, m[c:]):
+                row[j] -= f * x
     x = [0.0] * n
-    for c in range(n - 1, -1, -1):
-        x[c] = (m[c][n] - sum(m[c][k] * x[k] for k in range(c + 1, n))) / m[c][c]
-    return x, math.sqrt(min(pivots) / max(pivots))
+    for c in reversed(range(n)):
+        x[order[c]] = (m[c][n] - sum(m[c][k] * x[order[k]] for k in range(c + 1, n))) / m[c][c]
+    return x, min(diagonal) / max(diagonal)

@@ -157,16 +157,16 @@ def test_bearing_follows_table_3_4():
     # an M8 pin in an 8.4mm hole through 5mm of S235 (f_u 360MPa), e1 = e2 = 10.2mm:
     # alpha_b = min(10.2 / (3 x 8.4), 800 / 360, 1) = 0.4048, k1 = min(2.8 x 10.2 / 8.4 - 1.7, 2.5) = 1.7,
     # F_b,Rd = 1.7 x 0.4048 x 360 x 8 x 5 / 1.25 = 7.93kN
-    rd, k1, alpha = bearing_resistance(8.0, 8.4, 5.0, 10.2, 10.2, 360.0)
+    rd, k1, alpha = bearing_resistance(8.0, 8.4, 5.0, 10.2, 10.2, 360.0, 800.0)
     assert alpha == pytest.approx(10.2 / 25.2) and k1 == pytest.approx(1.7)
     assert rd == pytest.approx(7927, rel=1e-3)
     # far from the end and the edge: alpha_b and k1 at their caps, 1 and 2.5: 2.5 x 360 x 8 x 5 / 1.25 = 28.8kN
-    assert bearing_resistance(8.0, 8.4, 5.0, 100.0, 100.0, 360.0)[0] == pytest.approx(28800)
-    assert bearing_resistance(8.0, 8.4, 5.0, 100.0, None, 360.0)[1] == 2.5  # no edge across
+    assert bearing_resistance(8.0, 8.4, 5.0, 100.0, 100.0, 360.0, 800.0)[0] == pytest.approx(28800)
+    assert bearing_resistance(8.0, 8.4, 5.0, 100.0, None, 360.0, 800.0)[1] == 2.5  # no edge across
     # a weak bolt: alpha_b = f_ub / f_u = 300 / 360
     assert bearing_resistance(8.0, 8.4, 5.0, 100.0, 100.0, 360.0, f_ub=300.0)[2] == pytest.approx(300 / 360)
     # an edge so near that k1 = 2.8 e2 / d0 - 1.7 falls to 0 (e2 = 0.607 d0) and under
-    assert bearing_resistance(8.0, 8.4, 5.0, 10.0, 5.0, 360.0)[1] == 0.0
+    assert bearing_resistance(8.0, 8.4, 5.0, 10.0, 5.0, 360.0, 800.0)[1] == 0.0
 
 
 def test_a_tubes_shear_beside_a_pin_is_its_net_shear_area():
@@ -402,3 +402,20 @@ def test_its_own_weight_is_read_from_the_build_off_the_middle():
     feet = got["on its feet"].message
     assert "takes 4.42N" in feet and "(+y side)" in feet, feet
     assert "split evenly between the sides: base" in got["held"].message
+
+
+def test_a_soft_bolt_lowers_its_tabs_bearing(monkeypatch):
+    """Table 3.4's alpha_b is at most the bolt's own f_ub over the plate's f_u: the bolt whose shear is rated is the
+    one whose bearing is (#213). At 100MPa on 400: 0.25 in place of the end distance's 0.476."""
+    from aicad.kits.mech import stands
+
+    monkeypatch.setattr(stands, "_bolt_grade", lambda pin: (100.0, " (a soft bolt)"))
+    pins = _pins()
+    assert f"bearing 1kN against {1.967 * 0.25 * 400 * 8 * 5 / 1.25 / 1000:.3g}kN" in pins.message, pins.message
+
+
+def test_a_stand_with_no_feet_is_refused():
+    base = Lever()
+    base.record()
+    with pytest.raises(mech.LinkageError, match="at least one foot"):
+        mech.stands_ok(base.lk, loads=[mech.Push(base.tab, (0, 0), (0, -100))], feet=())

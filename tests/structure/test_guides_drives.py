@@ -293,3 +293,17 @@ def test_a_load_whose_drive_is_off_the_path_is_not_carried(stage):
     off = _holds(stage)[3]
     assert off.passed and off.warns == "load-not-carried", off.message
     assert "slide along x on their rails, and no drive on the path holds them along it" in off.message, off.message
+
+
+def test_a_screw_fixed_at_both_ends_is_one_whole_shared_by_the_two():
+    """THK's fixed-fixed screw, A·E·L/(a·b): each support takes its share by the screw to it, wherever the nut stands,
+    and a support alone takes the whole of its own (#198)."""
+    from aicad.structure.springs import fixed_share
+
+    length = 400.0
+    for a in (50.0, 200.0, 350.0):
+        near, far = fixed_share(a, length), fixed_share(length - a, length)
+        assert near + far == pytest.approx(1.0) and near == pytest.approx((length - a) / length)
+        whole = sp.drive(SFU1204, BK10, None, a, 100.0, length=length)
+        assert whole.times(near).stiff[0] + whole.times(far).stiff[0] == pytest.approx(whole.stiff[0])
+    assert fixed_share(50.0, None) == 1.0

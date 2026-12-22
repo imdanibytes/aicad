@@ -59,8 +59,8 @@ class PlacedSpring:
         """Its band; a drive's nut read at the axial force `fa` (N)."""
         if self.kind == "guide":
             return sp.guide(self.spec, self.preload)
-        return sp.drive(self.spec, self.fixed, self.coupler, self.a_mm, fa, holding=self.holding,
-                        length=self.length)
+        whole = sp.drive(self.spec, self.fixed, self.coupler, self.a_mm, fa, holding=self.holding, length=self.length)
+        return whole.times(sp.fixed_share(self.a_mm, self.length))
 
 
 def _axes(b) -> list:
@@ -113,8 +113,8 @@ def _holder(node, g, unit: str, on: set) -> str | None:
 def drives_on(node, g, path: list) -> list[PlacedSpring]:
     """The drives whose nut and fixed support stand on the path (each itself a path part, or joined to exactly one):
     an axial spring at the fixed support's centre on the screw's axis, from the support's part to the nut's. Its
-    `a_mm` the nut's distance from that support, its `holding` the motor's (`Nema(..., holding=)`), a fixed support at
-    each end fixed–fixed over their distance."""
+    `a_mm` the nut's distance from that support, its `holding` the motor's (`Nema(..., holding=)`). A fixed support at
+    each end is a spring at each, fixed–fixed over their distance, each its share (`springs.fixed_share`)."""
     from aicad.kernel.loads import units_of
 
     on = set(path)
@@ -127,23 +127,20 @@ def drives_on(node, g, path: list) -> list[PlacedSpring]:
         if not fixed:
             continue
         nut_units, screw_units = units_of(node, nut_part), units_of(node, screw_part)
-        fixed_units = [u for s in fixed for u in units_of(node, s)]
-        if len(nut_units) != 1 or len(screw_units) != 1 or not fixed_units:
+        if len(nut_units) != 1 or len(screw_units) != 1:
             continue
-        nut_u, screw_u, fixed_u = nut_units[0], screw_units[0], fixed_units[0]
-        a_side, b_side = _holder(node, g, fixed_u, on), _holder(node, g, nut_u, on)
-        if a_side is None or b_side is None or a_side == b_side:
+        nut_u, screw_u = nut_units[0], screw_units[0]
+        b_side = _holder(node, g, nut_u, on)
+        held = [(s, u, _holder(node, g, u, on)) for s in fixed for u in units_of(node, s)]
+        held = [(s, u, a_side) for s, u, a_side in held if a_side not in (None, b_side)]
+        if b_side is None or not held:
             continue
         axis = _axes(node.children[screw_u])[2]
         origin = np.asarray(node.children[screw_u].to_world((0.0, 0.0, 0.0)), float)
         on_axis = lambda p: origin + axis * float((np.asarray(p, float) - origin) @ axis)  # noqa: E731
-        bk = on_axis(node.children[fixed_u].to_world((0.0, 0.0, 0.0)))
+        ends = [on_axis(node.children[u].to_world((0.0, 0.0, 0.0))) for _, u, _ in held]
         nut_pt = on_axis(node.children[nut_u].to_world((0.0, 0.0, 0.0)))
-        a_mm = abs(float((nut_pt - bk) @ axis))
-        length = None
-        if len(fixed_units) > 1:  # fixed–fixed: the two fixed supports' distance
-            other = on_axis(node.children[fixed_units[1]].to_world((0.0, 0.0, 0.0)))
-            length = abs(float((other - bk) @ axis))
+        length = float(np.ptp([p @ axis for p in ends])) if len(ends) > 1 else None  # fixed–fixed: their distance
         coupler = pair.coupler.spec if pair.coupler is not None else None
         holding = None
         motor = _motor_on(node, g, pair)
@@ -152,11 +149,13 @@ def drives_on(node, g, path: list) -> list[PlacedSpring]:
         side = np.cross(axis, (0.0, 0.0, 1.0) if abs(axis[2]) < 0.9 else (1.0, 0.0, 0.0))
         side /= np.linalg.norm(side)
         rows = (tuple(axis), tuple(side), tuple(np.cross(axis, side)))
-        what = f"{screw_u}'s drive ({pair.screw.name}: {nut_u} to {fixed_u})"
-        out.append(PlacedSpring("drive", a_side, b_side, bk, rows, what, pair.screw, (nut_u, screw_u, *fixed_units),
-                          fixed=fixed[0].spec, coupler=coupler, a_mm=a_mm, length=length,
-                          holding=holding.value * 1000 if holding is not None else None,
-                          play=pair.screw.play.value))
+        units = (nut_u, screw_u, *(u for _, u, _ in held))
+        for (support, unit, a_side), bk in zip(held, ends):
+            what = f"{screw_u}'s drive ({pair.screw.name}: {nut_u} to {unit})"
+            out.append(PlacedSpring("drive", a_side, b_side, bk, rows, what, pair.screw, units,
+                              fixed=support.spec, coupler=coupler, a_mm=abs(float((nut_pt - bk) @ axis)),
+                              length=length, holding=holding.value * 1000 if holding is not None else None,
+                              play=pair.screw.play.value))
     return out
 
 

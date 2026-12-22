@@ -20,7 +20,7 @@ words: the model with its numbers and sources, as a tip check's term prints it a
 Centres: a band stated with its own centre keeps it (the lateral 0.7); any other's centre is the middle of its
 compliance, 2/(1/stiff + 1/soft). Pure: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aicad.cards._core import Source
 
@@ -98,6 +98,10 @@ class Band:
     def at(self, end: str) -> tuple:
         """Its stiffness at `end`: "stiff", "centre" or "soft"."""
         return {"stiff": self.stiff, "centre": self.centre, "soft": self.soft}[end]
+
+    def times(self, share: float) -> "Band":
+        """The band of a path that takes `share` of its stiffness."""
+        return replace(self, **{e: tuple(k * share for k in self.at(e)) for e in ("stiff", "centre", "soft")})
 
 
 def weakest(*kinds: str) -> str:
@@ -255,6 +259,13 @@ def screw_shaft(screw, a: float, length: float | None = None) -> float:
         return area * STEEL_E / a
     b = max(length - a, 1.0)
     return area * STEEL_E * length / (a * b)
+
+
+def fixed_share(a: float, length: float | None) -> float:
+    """The share of a drive's stiffness (`drive`) that runs into the fixed support `a` mm from the nut: all of it with
+    one fixed support; with two, `length` apart, by the screw to each (A·E/a of A·E·L/(a·b)), so the two make the
+    whole."""
+    return 1.0 if length is None else max(length - a, 0.0) / length
 
 
 def reflected(k_theta: float, lead: float) -> float:

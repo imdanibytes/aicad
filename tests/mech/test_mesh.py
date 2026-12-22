@@ -7,6 +7,7 @@ import math
 import pytest
 
 from aicad import Angle, Assembly, Pose, build, deg, mm
+from aicad.errors import AicadError
 from aicad.kits import mech
 from tests.mech.gears import Gear, Ring, distance
 
@@ -278,3 +279,13 @@ def test_a_mate_shift_that_fails_the_mates_own_checks_is_not_proposed():
         assert not all(x.ok for x in mate.with_shift(0.9).checks(process="fdm"))
     c = _named(mech.Mesh(gear, mate), "involute reaches")
     assert "shift >= 1.00" in c.fix and all(x.ok for x in mate.with_shift(1.0).checks(process="none"))
+
+
+def test_a_module_worked_out_from_a_pitch_diameter_meshes_with_the_one_it_came_from():
+    """48 teeth of 2.7mm, over 48 again, is 2.7mm less a rounding: the same module (#72)."""
+    a = mech.GearSpec(48, 2.7 * mm)
+    b = mech.GearSpec(85, a.pitch_d / 48)
+    assert b.module.value != a.module.value
+    assert mech.Mesh(a, b).centre_distance.value == pytest.approx(2.7 * (48 + 85) / 2)
+    with pytest.raises(AicadError, match="different modules"):
+        mech.Mesh(a, mech.GearSpec(85, 2.701 * mm))

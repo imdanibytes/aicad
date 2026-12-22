@@ -146,3 +146,15 @@ def test_grashof_classes():
     assert grashof((50, 200, 180, 160)).startswith("Grashof double crank")
     assert grashof((200, 150, 180, 160)).startswith("non-Grashof")
     assert grashof((100, 100, 100, 100)).startswith("change point")
+
+
+def test_an_obstacle_on_the_coupler_is_in_the_couplers_own_frame():
+    """Motion generation reads a coupler obstacle as it reads `pins=`: one on the pins' own line leaves nothing, one
+    80mm off it leaves what no obstacle does, wherever the first pose stands (#211)."""
+    ask = {"poses": [(100.0, 50.0, 0.0), (140.0, 80.0, 30.0)], "grid": 9,
+           "pins": (((0.0, 0.0), (10.0, 0.0)), ((40.0, 0.0), (50.0, 0.0))),
+           "centres": (((80.0, -40.0), (200.0, 120.0)), ((100.0, -40.0), (220.0, 120.0)))}
+    with pytest.raises(LinkageError, match="too close"):
+        mech.synthesise(**ask, avoid=[mech.Avoid("coupler", (20.0, 0.0), (30.0, 0.0), 10.0, of="coupler")])
+    far = mech.synthesise(**ask, avoid=[mech.Avoid("coupler", (20.0, 80.0), (30.0, 80.0), 10.0, of="coupler")])
+    assert far.best.clearance == pytest.approx(80.0, abs=0.01)

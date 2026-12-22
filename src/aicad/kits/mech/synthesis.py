@@ -44,7 +44,8 @@ Grashof class, the least transmission angle and where, the least clearance and f
 reached.
 
 **Avoid.** `mech.Avoid(link, p, q, clear, of="pins")`: the segment p-q on `link` ("ground", "input", "output" or
-"coupler"; drawn in that link's frame at the first position) kept `clear` from the candidate's `of`: "a1", "b1",
+"coupler"), drawn on the ground with the linkage at its first position, or for motion generation's coupler in the
+coupler's own frame, as `pins=` is; kept `clear` from the candidate's `of`: "a1", "b1",
 "pins" (both) or "coupler" (the bar a1-b1), at every sample. A chair's pins pass through the layers of other links,
 so a pin is what keeps clear of a tube there, not the bar (`of="b1"`).
 
@@ -346,6 +347,7 @@ class _Problem:
         self.avoid = tuple(avoid)
         if not all(isinstance(a, Avoid) for a in self.avoid):
             raise _bad("synthesise avoid is a list of mech.Avoid(link, p, q, clear, of=)", source)
+        self.segments = [np.array([a.p, a.q]) for a in self.avoid]  # each on the ground at the first position
         for name, v, lo in (("steps", steps, 8), ("grid", grid, 3), ("keep", keep, 1)):
             if not isinstance(v, int) or isinstance(v, bool) or v < lo:
                 raise _bad(f"synthesise {name} is a whole number, at least {lo}, got {value_text(v)}", source)
@@ -408,7 +410,7 @@ def _run(prob: _Problem, a0, a1, b1, b0, marks, flip, steps: int) -> dict:
     clear = np.full(n, np.inf)
     near = np.full(n, -1)
     for k, av in enumerate(prob.avoid):
-        p, q = np.array(av.p), np.array(av.q)
+        p, q = prob.segments[k]
         if av.link == "ground":
             ps, qs = np.broadcast_to(p, P_.shape), np.broadcast_to(q, P_.shape)
         elif av.link == "input":
@@ -621,6 +623,8 @@ def _motion(prob: _Problem, poses, pins, centres) -> Synthesis:
     def world(k, pts):
         u, v, t = ps[k]
         return _rot(t, pts) + np.array([u, v])
+
+    prob.segments = [world(0, s) if a.link == "coupler" else s for a, s in zip(prob.avoid, prob.segments)]
 
     def dyads(region: _Region, box, pts, count):
         """`(pins at the first pose in the ground, centres)` of the region's places with a centre in the box."""

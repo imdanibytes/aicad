@@ -37,6 +37,12 @@ class GearError(AicadError):
     code = "bad-gear"
 
 
+def same(a: Quantity, b: Quantity) -> bool:
+    """Whether two gears' modules or angles are one value: equal but for float roundoff (a module worked back from a
+    pitch diameter)."""
+    return math.isclose(a.value, b.value, rel_tol=1e-9)
+
+
 def inv(a: float) -> float:
     """The involute function, tan a - a (radians)."""
     return math.tan(a) - a
@@ -315,6 +321,16 @@ class GearSpec:
         """atan(tanβ·cos α_t): the helix angle at the base circle (a flank's normal leans by it)."""
         b = math.radians(self.helix_angle.value)
         return math.degrees(math.atan(math.tan(b) * math.cos(self._t()[1]))) * deg
+
+    @property
+    def thrust_ratio(self) -> float:
+        """The axial force on the gear a newton of tangential force makes: tanβ; 0 for a spur gear, and for a
+        herringbone, whose halves push against each other."""
+        return 0.0 if self.herringbone else math.tan(math.radians(self.helix_angle.value))
+
+    def helix_width(self, width: float) -> float:
+        """The width of one helix on a face `width` wide: the face, or half of it for a herringbone."""
+        return width / 2 if self.herringbone else width
 
     def twist(self, width) -> Quantity:
         """How far the teeth turn over `width` (deg): width·tanβ/r (r the pitch radius), + for a right hand."""

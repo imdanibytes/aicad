@@ -1,10 +1,12 @@
 """belt_ok's frame rule (E1 Task 8, spec §3, §9.2): the belt's tension alone on the frame that closes its loop, both
 bounds; the slack the frame's give takes up against the tensioner's take-up, and the tension it can reach."""
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from aicad import mm
+from aicad import M3, M3_HEATSET, Assembly, Box, Datum, Holes, Part, build, deg, hole, joint, mm, xyz
+from aicad.kits import mech
 from aicad.kits.mech.belt_checks import RULES
 from aicad.project import build_file
 
@@ -73,8 +75,6 @@ def test_a_frame_it_cannot_model_passes_with_the_reason():
 
 def _rule(monkeypatch, rigid, pinned, *, tensioner=True, given=24.0, length=600.0):
     """The frame rule on readings as given: `rigid`/`pinned` each `(slack, rotation)` or None (a mechanism)."""
-    from types import SimpleNamespace
-
     import aicad.kits.mech.kernel.belt_measured as bc
     import aicad.structure.kernel.structure_measured as ks
     from aicad.kits.mech import drive_data as dd
@@ -161,3 +161,70 @@ def test_the_take_up_must_cover_the_frames_slack_and_the_belts_own_stretch(monke
     assert status == "fail" and "it reaches only" in message, message
     status, message, *_ = _rule(monkeypatch, (10.0, 0.01), (12.0, 0.01))
     assert status == "pass" and "the belt's own stretch" in message and "1.58mm" in message, message
+
+
+# --- the tensioner's own pivot (#37) ------------------------------------------------------------------------------
+
+
+class _Base(Part):
+    """A printed bar: a pulley's seat on a pad at one end (x 0), an M3 insert under the tensioner's hub at x 100."""
+
+    process, material = "fdm", "petg"
+
+    def build(self):
+        self.body = Box(140 * mm, 30 * mm, 10 * mm).at(50 * mm, 0 * mm, 0 * mm)
+        self.ins = Holes(hole.insert(M3_HEATSET), at=[xyz(x=100 * mm, y=0 * mm)]).through(self.body.top)
+        self.pad = Box(20 * mm, 20 * mm, 15 * mm)
+        self.seat_at = Datum.frame(at=(0 * mm, 0 * mm, 15 * mm), normal="+z")
+        self.port("seat", self.seat_at)
+
+
+class _Hub(Part):
+    """The tensioner's hub on its one M3, the pulley's seat 2mm off it."""
+
+    process, material = "fdm", "petg"
+
+    def build(self):
+        self.body = Box(30 * mm, 30 * mm, 5 * mm)
+        self.clear = Holes(hole.clearance(M3), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+        self.seat_at = Datum.frame(at=(2 * mm, 0 * mm, 5 * mm), normal="+z")
+        self.bolt_at = Datum.frame(normal="+z")
+        self.port("seat", self.seat_at)
+        self.port("bolt", self.bolt_at)
+
+
+class _Pivoting(Assembly):
+    def build(self):
+        self.base = _Base()
+        self.hub = _Hub().at(100 * mm, 0 * mm, 10 * mm)
+        self.fixed = mech.Pulley(20)
+        self.roller = mech.Pulley(20)
+        joint(self.base.seat, self.fixed.bore)
+        joint(self.hub.seat, self.roller.bore)
+        self.turn = mech.Swing(self.roller, about=self.hub.bolt, range=(-90 * deg, 90 * deg), at=0 * deg,
+                               carried=[self.hub])
+        self.belt = mech.Belt([(self.fixed, "ccw"), (self.roller, "ccw")], closed=True, tensioner=self.turn)
+
+    def checks(self):
+        yield from mech.belt_ok(self.belt)
+
+
+def test_a_tensioners_own_pivot_is_held_with_the_other_joints_pinned():
+    """The hub turns about its one screw: that is the tensioner's motion, which its spring or lock holds, so it is no
+    mechanism of the frame's (#37)."""
+    [c] = [c for c in build(_Pivoting()).checks if c.name.endswith("frame")]
+    assert c.passed and c.warns != "fixity-decides", c.message
+    assert "mechanism" not in c.message and "hub" in c.message, c.message
+
+
+def test_a_take_up_that_cannot_be_routed_fails_the_frame_rule_in_its_own_words(monkeypatch):
+    """The frame rule reads the take-up over the tensioner's range, as the length and tensioner rules do: an end the
+    belt cannot be routed at is that rule's verdict too, not a crash (#205)."""
+    import aicad.kits.mech.kernel.belt_measured as bc
+
+    def unroutable(node, belt):
+        raise bc._Unroutable(-99.5, "the idler is on the pulley")
+
+    monkeypatch.setattr(bc, "_range_lengths", unroutable)
+    [c] = [c for c in build(_Pivoting()).checks if c.name.endswith("frame")]
+    assert c.status == "fail" and c.code == "bad-belt" and "the belt can't be routed: " in c.message, c.message

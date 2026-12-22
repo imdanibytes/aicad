@@ -54,10 +54,10 @@ class Machine(Assembly):
 
     two = False
     x_lo: Length = 0 * mm
-    x_hi: Length = 50 * mm
+    x_hi: SignedLength = 50 * mm
     x_at: Length = 0 * mm
     y_lo: Length = 0 * mm
-    y_hi: Length = 50 * mm
+    y_hi: SignedLength = 50 * mm
     y_at: Length = 0 * mm
     px: SignedLength = 30 * mm
     py: Length = 0 * mm
@@ -178,10 +178,10 @@ class Round(Assembly):
     rt: Length = 5 * mm
     rp: Length = 5 * mm
     x_lo: Length = -50 * mm
-    x_hi: Length = 50 * mm
+    x_hi: SignedLength = 50 * mm
     x_at: Length = 0 * mm
     y_lo: Length = -50 * mm
-    y_hi: Length = 50 * mm
+    y_hi: SignedLength = 50 * mm
     y_at: Length = 0 * mm
     px: SignedLength = 30 * mm
     py: Length = 0 * mm

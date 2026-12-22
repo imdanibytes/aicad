@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aicad.core.graph import (
-    MEASURE_NAMES, PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref, _made, note_made, reserved_name_error,
+    PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
 from aicad.core.part_fields import OPTIONAL, optional
 from aicad.core.pins import PinError, check_pins
@@ -17,9 +17,9 @@ from aicad.core.power import Power, PowerError
 from aicad.core.pattern import PatternMixin
 from aicad.core.placement import Placement
 from aicad.core.relations import Relation, below
-from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Quantity, require, value_text
+from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Bound, Quantity, SignedLength, require, value_text
 from aicad.diagnostics import WARNING, Diagnostic
-from aicad.errors import _PACKAGE, ADDRESSING, AicadError, UnknownRoleError, caller_source, kit_recording, raised_where
+from aicad.errors import ADDRESSING, AicadError, UnknownRoleError, caller_source, kit_recording, raised_where
 from aicad.profile import active_profile, recording_reads
 
 from aicad.core.part_marks import PartMarks
@@ -28,8 +28,8 @@ from aicad.core.part_tree import PartTree
 from aicad.run_context import part_recording as _recording, build_overrides as _overrides, on_stage
 from .part_class import (
     CONTAINER_HINT, MATE_DEPRECATED, NodeList, _CONTAINERS, _FAB_ATTRIBUTES, _PART_CHILDREN_REMOVED, _annotations,
-    _body_features, _class_source, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
-    _method_of, _plain_attribute, _snake, build_name, class_state, export_hint,
+    _class_source, _held_in, _held_privately, _is_kit_joint, _kind, _line_of, _load, _made_at,
+    _plain_attribute, _snake, build_name, class_state, export_hint,
 )
 
 if TYPE_CHECKING:
@@ -49,6 +49,25 @@ def _valid_attr_name(name: str) -> bool:
 
 class ParamError(ModelError):
     code = "unknown-param"
+
+
+def param_value(cls: type, name: str, value: object, source: str | None, path: str | None = None) -> object:
+    """`value` for the param `name` of the part class `cls`, checked: the one entrance of a constructor's keywords, an
+    override (its key `path`) and an assignment. A quantity of the param's dimension, finite; a length more than 0,
+    unless the param is a `SignedLength` or its default is 0 or less (#10); a hardware param an item of its type."""
+    kind, meta, default = cls._param_specs[name]
+    what = f"{cls.__name__}.{name}"
+    if kind == "hardware":
+        if not isinstance(value, meta):
+            raise ParamError(f"{what}: expected a {meta.__name__} like {default}, got {value}", path=path, source=source)
+        return value
+    require(value, meta, what, source)
+    if (meta == "length" and value.value <= 0 and name not in cls._signed
+            and not (isinstance(default, Quantity) and default.value <= 0)):
+        raise ParamError(f"{what}: must be > 0, got {value}; a length that may be 0 or negative (a position, an "
+                         f"offset) is annotated {name}: SignedLength", path=path, code="invalid-size", source=source,
+                         measured=value, expected=Bound(">", 0 * value))
+    return value
 
 
 class DuplicateNameError(ModelError):
@@ -101,49 +120,78 @@ class Port:
     def __str__(self) -> str:
         return f"{self.owner.path}.{self.name}"
 
-    def __getattr__(self, name: str):
-        # A1: an export stands for what it exports: a part port's part (`self.x.pen.bore`), a motion port's motion
-        # (`self.x.travel.to(105*mm)`). Only reached for a missing attribute.
-        if name.startswith("_") or self.__dict__.get("kind") not in ("part", "motion"):
-            raise AttributeError(name)  # builtin-ok: the attribute protocol (copy, pickle, hasattr) expects it
-        return getattr(export_target(self), name)
-
     def __getitem__(self, i):
-        # A1: a pattern's export indexed (`self.bank.posts[1]`) is that instance, forwarded through this port
+        # A1: a pattern's export indexed (`self.bank.posts[1]`) is that instance, forwarded through this port, and a
+        # slice of it (`self.bank.posts[0:2]`) the list of them
         target = export_target(self)
         if not isinstance(target, PartPattern):
             raise ModelError(f"port {self} is a {self.kind} port, not a part pattern's export: only a pattern's export "
                              f"takes an index", path=str(self), code="bad-port", source=caller_source())
-        instance = target[i]
-        return Export(self.owner, f"{self.name}[{instance._pattern[1]}]", instance, via=self, kind="part")
+        got = target[i]
+        made = [Port(self.owner, f"{self.name}[{instance._pattern[1]}]", instance, via=self, kind="part")
+                for instance in (got if isinstance(i, slice) else (got,))]
+        return made if isinstance(i, slice) else made[0]
 
     __iter__ = None  # indexing is a pattern export's; a port is never iterated
 
+    @functools.cached_property
+    def _view(self) -> "Port":
+        """What a part's own code is given for this port (`self.sub.pen`): the port, or for a part or motion port the
+        `Export` that stands for what it exports."""
+        return Export(self) if self.kind in ("part", "motion") else self
 
-# A Port's own fields: an export's target may have a port, feature, child or param of one of these names (a NEMA's
-# `face`), which the field would otherwise shadow (fuzz B4).
+
 _PORT_FIELDS = frozenset(f.name for f in dataclasses.fields(Port))
 
 
 class Export(Port):
-    """A part or motion port (A1 spec §2), as `self.port("plate", self.sheet)` makes it. It stands for what it
-    exports: the user's code reads the exported part's own members through it, a `face` port, a `load` param or a
-    child named `name` included (fuzz B4: `self.bed.plate.face` is the sheet's port `face`, as
-    `self.bed.plate.top` is its `top`). aicad's own code, which handles the export as a port, reads the port's
-    fields: the caller decides, as `caller_source` tells the user's line from aicad's."""
+    """What `self.sub.pen` is where `pen` is a part or motion port (A1 spec §2): it stands for what the port exports,
+    so every member of the exported part reads through it (`self.x.pen.bore`, `self.x.travel.to(105*mm)`), one that
+    has the name of a port's own field included (fuzz B4: a NEMA's `face` port, a `load` param). The port itself, with
+    its own `name`, `kind`, `owner` ..., is the `Port` in `part.ports`, which `as_port` gives for this one: code that
+    is handed a port and reads it as a port (aicad's own, a kit's) takes `as_port(value)` first."""
+
+    def __init__(self, port: Port):
+        object.__setattr__(self, "_port", port)
 
     def __getattribute__(self, name: str):
-        if name in _PORT_FIELDS and not sys._getframe(1).f_code.co_filename.startswith((_PACKAGE, "<")):
-            target = object.__getattribute__(self, "ref")
-            if isinstance(target, Part):
-                target.record()
-                if name in target._ports or name in vars(target):
-                    return getattr(target, name)
-        return object.__getattribute__(self, name)
+        if name not in _PORT_FIELDS:
+            return object.__getattribute__(self, name)
+        port = object.__getattribute__(self, "_port")
+        if isinstance(port.ref, Part):
+            port.ref.record()
+            if name in port.ref._ports or name in vars(port.ref):
+                return getattr(port.ref, name)
+        return getattr(port, name)
+
+    def __getattr__(self, name: str):  # only reached for what neither a port nor this has
+        if name.startswith("_"):
+            raise AttributeError(name)  # builtin-ok: the attribute protocol (copy, pickle, hasattr) expects it
+        return getattr(self._port.ref, name)
+
+    def __getitem__(self, i):
+        got = self._port[i]
+        return [port._view for port in got] if isinstance(got, list) else got._view
+
+    @property
+    def _source(self) -> str | None:
+        return self._port._source
+
+    def __str__(self) -> str:
+        return str(self._port)
+
+    __repr__ = __str__
+
+
+def as_port(value: object) -> object:
+    """The `Port` an export stands before (`Export`), whose fields are the port's own whatever the exported part calls
+    its members; anything else as it is."""
+    return value._port if isinstance(value, Export) else value
 
 
 def port_origin(port: Port) -> Port:
     """The port a forwarded port re-exposes, followed down to the one declared on its own part (A1)."""
+    port = as_port(port)
     while port.via is not None:
         port = port.via
     return port
@@ -153,6 +201,7 @@ def export_target(value: object) -> object:
     """What an export stands for (A1 spec §2): a part port's part, part pattern or pattern instance, a motion port's
     motion (its direction stays in its own assembly's axes: `mech`'s `Exported.frame`); anything else as it is. A
     forwarded export keeps what it exports as its own `ref`."""
+    value = as_port(value)
     if not isinstance(value, Port) or value.kind not in ("part", "motion"):
         return value
     return value.ref
@@ -418,6 +467,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
     # Each spec is ("quantity", dim, default) for a Length/Angle/Force/Pressure/Torque param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.
     _param_specs: dict[str, tuple[str, object, object]] = {}
+    _signed: frozenset = frozenset()  # the params annotated `SignedLength`
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -427,22 +477,25 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         # build cache keys on the bytes that module executed, and refuses a
         # class whose module a later load has replaced.
         cls._defining_module = sys.modules.get(cls.__module__)
-        # #66: a subclass's plain `angle = 0*deg` over an inherited param is that param's new default, checked as
-        # the param is when a part is made
-        specs = {name: (kind, meta, cls.__dict__[name] if name in cls.__dict__ else default)
-                 for name, (kind, meta, default) in cls._param_specs.items()}
-        for name, annotation in _annotations(cls).items():
-            if annotation in QUANTITY_PARAMS:
-                specs[name] = ("quantity", annotation.dim, cls.__dict__.get(name))
-            elif isinstance(annotation, type) and "kind" in vars(annotation):
-                # A catalog item type (Bolt, Insert, Bearing, ...): these
-                # carry a class-level `kind` marker. An ordinary annotation
-                # (str, int, a user class with no `kind`) is left alone: not
-                # a param, just a class attribute.
-                specs[name] = ("hardware", annotation, cls.__dict__.get(name))
+        # A param is an annotation with a quantity marker, or with a catalog item type (Bolt, Insert, Bearing, ...),
+        # which carries a class-level `kind`; any other (str, int, a class of your own) is a plain class attribute.
+        cls._own_params = {name: a for name, a in _annotations(cls).items()
+                           if a in QUANTITY_PARAMS or (isinstance(a, type) and "kind" in vars(a))}
+        # Those of every base count, and the default is the value the class has, as Python finds it (#66: a
+        # subclass's plain `angle = 0*deg` over an inherited param), checked as the param is when a part is made
+        params = {name: a for c in reversed(cls.__mro__) for name, a in vars(c).get("_own_params", {}).items()}
+        specs = {name: (*(("quantity", a.dim) if a in QUANTITY_PARAMS else ("hardware", a)),
+                        next((vars(c)[name] for c in cls.__mro__ if name in vars(c)), None))
+                 for name, a in params.items()}
         for name in sorted(set(specs) & (cls._reserved | PART_ATTRIBUTES)):
             raise reserved_name_error(cls.__name__, name, cls._source)
         cls._param_specs = specs
+        cls._signed = frozenset(name for name, a in params.items() if a is SignedLength)
+        if "traits" in vars(cls):
+            if isinstance(cls.traits, str):
+                raise ModelError(f"{cls.__name__}.traits is a set of trait names, as in frozenset({{{cls.traits!r}}}), "
+                                 "not one name", code="bad-feature-args", source=cls._source)
+            cls.traits = frozenset(cls.traits)
 
     def __init__(self, **overrides):
         # Parameter errors point at the construction call (`Plate(width=60)`),
@@ -525,18 +578,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         # `param -> override key` of the params an override set (see
         # `aicad.project.Overrides.apply`): they keep the override value.
         object.__setattr__(self, "_overridden", {})
-        for name, (kind, meta, default) in self._param_specs.items():
-            value = overrides.get(name, default)
-            what = f"{type(self).__name__}.{name}"
-            if kind == "quantity":
-                object.__setattr__(self, name, require(value, meta, what, call_source))
-            else:
-                if not isinstance(value, meta):
-                    raise ParamError(
-                        f"{what}: expected a {meta.__name__} like {default}, got {value}",
-                        source=call_source,
-                    )
-                object.__setattr__(self, name, value)
+        for name, (_, _, default) in self._param_specs.items():
+            object.__setattr__(self, name, param_value(type(self), name, overrides.get(name, default), call_source))
         for name, value in fab.items():
             if value != (optional(type(self), name) if name in OPTIONAL else getattr(type(self), name)):  # external state, as `Carriage(preload=)`: the build cache keys it
                 setattr(self, name, value)
@@ -713,7 +756,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         out = []
         if not isinstance(self, Assembly) and self._children:
             name, cls = self.path, type(self).__name__
-            if any(isinstance(f, _body_features()) for f in self._features):
+            if any(f._makes_body for f in self._features):
                 message = (f"{name} has a body and child parts: move the body into its own Part and make {name} "
                            "an Assembly")
             else:
@@ -746,7 +789,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         """The parameter `name` as its declaration reads, with its current
         value: `hub: Length = 24mm`."""
         kind, meta, _ = self._param_specs[name]
-        annotation = PARAM_NAMES[meta] if kind == "quantity" else meta.__name__
+        annotation = (meta.__name__ if kind == "hardware" else "SignedLength" if name in self._signed
+                      else PARAM_NAMES[meta])
         return f"{name}: {annotation} = {self.__dict__.get(name)}"
 
     def recorded_under(self, profile) -> bool:
@@ -805,6 +849,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
                 return
             if overrides is not None:
                 overrides.overwritten(self, name, value, caller_source())
+        if name in self._param_specs and not isinstance(value, (Node, PartPattern)):  # a node's: a name clash, below
+            param_value(type(self), name, value, caller_source())
         if not name.startswith("_") and not _valid_attr_name(name):
             raise ModelError(
                 f"'{name}' is not a valid Python identifier; part and feature names must be valid identifiers",
@@ -825,24 +871,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
             self._assign_kit(name, value)
             return
         if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
-            if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
-                raise reserved_name_error(self.path, name, caller_source())
-            if name in self._param_specs:
-                raise DuplicateNameError(
-                    f"'{name}' is already a parameter ({self._param_text(name)}); parameters, features, datums and "
-                    f"child parts share one namespace: name the parameter for what it holds ({name}_diameter, "
-                    f"{name}_count) or the feature for what it is",
-                    path=self.path, source=caller_source(),
-                )
-            if name in self.__dict__:
-                raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
-            if name in self._ports:
-                kind = "features" if isinstance(value, Feature) else "parts"
-                raise DuplicateNameError(
-                    f"'{name}' is already a port; {kind} and ports share one namespace, "
-                    f"pick another {kind[:-1]} name",
-                    path=self.path, source=caller_source(),
-                )
+            self._check_name(name, "feature" if isinstance(value, Feature) else "part", caller_source())
             if value._owner is not None:
                 raise DuplicateNameError(
                     f"already assigned as '{value.path}'", path=f"{self.path}.{name}", source=caller_source()
@@ -858,7 +887,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
 
                 tool = value.prototype if isinstance(value, PartPattern) else value
                 _check_tool_class(type(tool), f"{self.path}.{name}")
-            if isinstance(self, Assembly) and isinstance(value, _body_features()):
+            if isinstance(self, Assembly) and isinstance(value, Feature) and value._makes_body:
                 raise ModelError(
                     f"an Assembly has no body, so it cannot record the {type(value).__name__} '{name}'; put it in a "
                     "Part and add that part here",
@@ -905,7 +934,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         if name in self.__dict__:
             return self.__dict__[name]
         if name in self._ports:
-            return self._ports[name]
+            return self._ports[name]._view
         kinds = {"features": [f._name for f in self._features], "parts": self._children, "ports": self._ports}
         listed = "; ".join(f"{kind}: {', '.join(names) or 'none'}" for kind, names in kinds.items())
         raise UnknownRoleError(f"{self.path} has no feature, part, or port '{name}' ({listed})", source=caller_source())
@@ -951,7 +980,12 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
 
         A list of children (`self.port("joists", self.joists)`, step-by-step spec §2 C) exports each as
         `joists[i]` and returns their ports, in order."""
-        source = caller_source()
+        source, ref = caller_source(), as_port(ref)
+        drilled = vars(ref).get("_matched") if isinstance(ref, Feature) else None  # holes an assembly drilled in this part: it may name their port
+        if _recording.get() is not (self if drilled is None else drilled.assembly):
+            raise ModelError(f"{self.path}.port(): a part's ports are declared in its own build() (self.port(...)); "
+                             f"{type(self).__name__} declares what its parents may use", path=self.path,
+                             code="frozen-part", source=source)
         if isinstance(ref, NodeList) and all(isinstance(item, Part) for item in ref):
             return [self._export(f"{name}[{i}]", item, face, hardware, load, source, power, pins, isolated, common)
                     for i, item in enumerate(ref)]
@@ -966,36 +1000,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
             raise PinError(f"common= is False for a port whose - is not its part's 0V (a low-side switched output: "
                            f"its M- is the MOSFET's drain), or left out, got {value_text(common)}",
                            path=f"{self.path}.{name}", code="bad-pin", source=source)
-        if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
-            raise reserved_name_error(self.path, name, source)
-        if name in self._ports:
-            raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)
-        # One namespace per part: `self.<name>` and a dotted path must name
-        # one thing, so a port cannot share a feature's, child's or param's name.
-        clash = (next((f for f in self._features if f._name == name), None) or self._children.get(name)
-                 or (self.__dict__.get(name) if isinstance(self.__dict__.get(name), PartPattern) else None))
-        if clash is not None and clash is ref:  # A1: a part exported under its own name names one thing
-            clash = None
-        if clash is None and name in self._param_specs:  # the chair's `fold` drive and its `folding` linkage
-            raise DuplicateNameError(
-                f"'{name}' is already a parameter; ports and parameters share one namespace (self.{name}, the path "
-                f"{self.path}.{name} and -o {name}= all name the parameter), pick another port name, like "
-                f"'{name}_port' (a motion's port is often named for the motion: 'folding' beside a 'fold' angle)",
-                path=self.path, source=source,
-            )
-        if clash is not None:
-            what, kind = ("a feature", "features") if isinstance(clash, Feature) else ("a child part", "parts")
-            raise DuplicateNameError(
-                f"'{name}' is already {what}; ports and {kind} share one namespace, pick another port name",
-                path=self.path, source=source,
-            )
-        method = _method_of(type(self), name)
-        if method is not None:  # the orrery probe: `self.arm.relay` read the method, never the port
-            raise DuplicateNameError(
-                f"'{name}' is already a method of {method.__name__}; ports and methods share one namespace "
-                f"(self.{name} reads the method): rename the method (make_{name}) or pick another port name",
-                path=self.path, source=source,
-            )
+        self._check_name(name, "port", source, ref)
+        self._check_not_method(name, "port", source)
         if isinstance(ref, (Part, PartPattern)) or hasattr(type(ref), "motion_kind"):  # A1: an export
             return self._export(name, ref, face, hardware, load, source, power, pins, isolated, common)
         if isinstance(ref, Port):
@@ -1014,7 +1020,6 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
             # unless the caller overrides it here.
             forwarded = hardware if hardware is not None else ref.hardware
             loaded = ref.load if load is None else _load(load, ref.kind, f"{self.path}.{name}", source)
-            made = Export if ref.kind in ("part", "motion") else Port  # B4: a re-exported part stands for it
             for what, given in (("pins", pins), ("isolated", isolated), ("common", common)):  # one terminal: the child's
                 if given is not None:
                     raise PinError(f"{what}= on a forwarded port would give the child's terminal a second {what}: "
@@ -1024,10 +1029,10 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
             pinned = ref.pins
             if pinned and (power is not None or hardware is not None):  # the child's pins held against the new
                 pinned = check_pins(pinned, powered, forwarded, path=f"{self.path}.{name}")
-            self._ports[name] = made(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
+            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
                                      load=loaded, own_load=load is not None, power=powered, pins=pinned,
                                      isolated=ref.isolated, common=ref.common)
-            return self._ports[name]
+            return self._ports[name]._view
         kind, local = self._port_kind(name, ref, source)
         loaded = None if load is None else _load(load, kind, f"{self.path}.{name}", source)
         if face is not None and kind != "pattern":
@@ -1045,7 +1050,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         pinned = () if pins is None else check_pins(pins, power, hardware, path=f"{self.path}.{name}")
         self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face, load=loaded, power=power,
                                  pins=pinned, isolated=bool(isolated), common=common is not False)
-        return self._ports[name]
+        return self._ports[name]._view
 
     def _export(self, name: str, ref: object, face, hardware, load, source: str | None, power=None, pins=None,
                 isolated=None, common=None) -> Port:
@@ -1074,8 +1079,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         if motion:
             parts = tuple(ref.ported_parts())
             if all(p._owner is self for p in parts):
-                self._ports[name] = Export(self, name, ref, kind="motion")
-                return self._ports[name]
+                self._ports[name] = Port(self, name, ref, kind="motion")
+                return self._ports[name]._view
             stray = next((p for p in parts if p._owner is not holder), None)
             if holder is None or stray is not None or not any(v is ref for v in vars(holder).values()):
                 stray = stray or next(p for p in parts if p._owner is not self)
@@ -1085,8 +1090,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
                     f"assembly holding {stray._name}, and export it there), or re-exports a direct child's motion "
                     f"port (self.port(\"{name}\", self.<child>.<its port>))", path=path, code="bad-port", source=source)
         elif holder is self:
-            self._ports[name] = Export(self, name, ref, kind="part")
-            return self._ports[name]
+            self._ports[name] = Port(self, name, ref, kind="part")
+            return self._ports[name]._view
         child = holder
         while child is not None and child._owner is not self:
             child = child._owner
@@ -1105,8 +1110,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         if via is None:
             raise EncapsulationError(f"port {path} uses {shown}, which {child.path} does not export: "
                                      f"{export_hint(missing)}" + ADDRESSING, path=path, source=source)
-        self._ports[name] = Export(self, name, ref, via=via, kind=kind)
-        return self._ports[name]
+        self._ports[name] = Port(self, name, ref, via=via, kind=kind)
+        return self._ports[name]._view
 
     def _port_kind(self, name: str, ref: object, source: str | None) -> tuple[str, object]:
         """The kind of a port on `ref`, and the reference whose owner the
@@ -1289,7 +1294,7 @@ class Assembly(Part):
     its own datums or a child's port), ports, checks and allows. From M2d
     it may also record cuts between its direct children (`Cut`, recorded
     in its graph, never in the target's own) and hold `Tool` children.
-    Recording a body feature (`BODY_FEATURES`) is `assembly-feature`. A
+    Recording any other feature (`Feature._makes_body`) is `assembly-feature`. A
     subclass of `Part`, so everything that takes a part takes an assembly."""
 
     @property
@@ -1307,8 +1312,8 @@ class Assembly(Part):
         against what `on` slides in is no obstacle there). A rider's own riders ride too. Moving a rider alone (it
         listed in `moved=` with its own shift) moves it by that, not its host's.
 
-        Refused (`bad-feature-args`): outside this assembly's build(), either not a part of it, a part on itself, or
-        a ride round in a circle."""
+        Refused (`bad-feature-args`): outside this assembly's build(), either not a part of it, a part on itself or
+        on an assembly it is in (which moves it already), or a ride round in a circle, through a sub-assembly too."""
         source = caller_source()
         if _recording.get() is not self:
             raise ModelError("ride() is called inside build(), on the assembly being built: self.ride(self.ring, "
@@ -1325,9 +1330,10 @@ class Assembly(Part):
         if rider is on:
             raise ModelError(f"ride(): {rider.name} can't ride on itself", path=self.path, code="bad-feature-args",
                              source=source)
-        if any(r is on for r in riders_on((rider,))):
-            raise ModelError(f"ride(): {on.name} already rides on {rider.name}, so {rider.name} can't ride on it: "
-                             f"rides go one way", path=self.path, code="bad-feature-args", source=source)
+        if carried_by(self, on, rider):
+            raise ModelError(f"ride(): {on.name} moves with {rider.name} already (it rides on it, holds it or is held "
+                             f"by it), so {rider.name} can't ride on it: rides go one way", path=self.path,
+                             code="bad-feature-args", source=source)
         self._rides.append((rider, on, source))
 
     @property
@@ -1380,13 +1386,6 @@ def _attribute_error(err: AttributeError, part: "Part") -> Exception:
     return RuntimeError(f"{part.path}: {text} while recording build()")
 
 
-def __getattr__(name: str):
-    # `BODY_FEATURES`, resolved on first use: `aicad.core.features` imports this module.
-    if name == "BODY_FEATURES":
-        return _body_features()
-    raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError
-
-
 def riders_on(parts) -> tuple:
     """The riders (`Assembly.ride`) of `parts` and of their riders, once each, in the order found, none of `parts`: a
     ride declared by any assembly above its host, the host one of `parts` or a part below one of them (a sub-assembly
@@ -1407,6 +1406,26 @@ def riders_on(parts) -> tuple:
                     hosts.append(rider)
             owner = owner.__dict__.get("_owner")
     return tuple(out)
+
+
+def carried_by(top: "Part", part: "Part", host: "Part") -> bool:
+    """Whether moving `host` moves `part` or a part of the same sub-assembly, by the rides `top` and the assemblies
+    below it declared: `part` is `host`, or one is in the other, or that holds for a rider of `host`'s (or of a part
+    in it, or of an assembly it is in), and so on. The order the rides were declared in does not matter."""
+    def tied(a: "Part", b: "Part") -> bool:
+        return a is b or below(a, b) or below(b, a)
+
+    rides = [ride for p in (top, *_descendants(top)) for ride in rides_of(p)]
+    reached = [host]
+    for p in reached:  # grows as riders are found
+        reached += [r for r, h in rides if tied(h, p) and not any(r is x for x in reached)]
+    return any(tied(p, part) for p in reached)
+
+
+def _descendants(part: "Part"):
+    for child in part.__dict__.get("_children", {}).values():
+        yield child
+        yield from _descendants(child)
 
 
 def rides_of(assembly: "Part") -> list:

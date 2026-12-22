@@ -187,6 +187,22 @@ def test_a_refusal_names_each_unknown_prefix_and_the_prefixes_the_names_start_wi
 # --- the build ----------------------------------------------------------------------------------------------------
 
 
+def test_a_partial_build_with_a_failed_check_above_its_level_says_failed():
+    from types import SimpleNamespace
+
+    from aicad._build import BuildResult, CheckFilter, Partial
+    from aicad.checks import FAIL, PASS, CheckResult
+
+    heavy = CheckResult(name="heavy", path="top", status=FAIL, message="too thin", level="heavy")
+    above = SimpleNamespace(level="heavy", form="heavy", path="top", label="heavy", state="failed", failed=True,
+                            result=heavy, analysis=False, unkeyed=False, keys=("k",), own=())
+    result = BuildResult(
+        target="top.py", built=None, diagnostics=[], level="fast", above=(above,),
+        checks=[CheckResult(name="light", path="top", status=PASS, message="ok", level="fast")],
+        partial=Partial(CheckFilter.of(only=("light",), skip=()), 1, 2, ("light", "other"), (None, None)))
+    assert format_result(result).startswith("FAILED")
+
+
 def test_only_runs_the_checks_it_names_and_says_the_build_is_partial():
     result = build(Kit(), only="reach,turns")
     assert _names(result) == ["reach board", "turns x"]

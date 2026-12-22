@@ -1,12 +1,11 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
 import dataclasses
-import math
 from typing import TYPE_CHECKING
 
 from aicad.core.graph import EncapsulationError, Feature, ModelError, PieceRef, Ref, SideRef, _paired
 from aicad.core.part import Port, _recording
-from aicad.core.placement import Placeable, Placement, pattern_targets
+from aicad.core.placement import Placeable, Placement, SelfPlaced, pattern_targets
 from aicad.core.sketch import InvalidSketchError, Sketch
 from aicad.core.sketch_path import SketchPath
 from aicad.core.spine import Spine, _direction
@@ -43,6 +42,16 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
         f"expected a face reference like self.base.top, got {value_text(value)}", path=feature.path, code="bad-feature-args",
         source=feature._source,
     )
+
+
+def _face_ref(feature: Feature, value: object) -> Ref:
+    """`value`, the face a ref derived from `feature` names (`round.between(a, b)`), or `_face_refs`' refusal at the
+    line that asks."""
+    try:
+        _face_refs(feature, value)
+    except ModelError as err:
+        raise type(err)(err.message, path=err.path, code=err.code, source=caller_source()) from None
+    return value
 
 
 def _targets(feature: Feature, placement: Placement | None) -> list:
@@ -242,7 +251,10 @@ class Holes(Feature):
         self.teardrop = teardrop is not False  # a spec's teardrop is on unless turned off
         if isinstance(at, PartPoint):
             raise ModelError(f"Holes at= takes a list of positions: at=[{at}]", code="bad-feature-args", source=src)
-        self.at = [_hole_offset(item, src) for item in (at or [(0 * mm, 0 * mm)])]
+        if at is not None and not at:  # a generated pattern that came out empty, not a centre hole (#66)
+            raise ModelError("Holes at= is an empty list: give at least one position, or leave at= out for one hole at "
+                             "the middle of the face", code="bad-feature-args", source=src)
+        self.at = [_hole_offset(item, src) for item in ([(0 * mm, 0 * mm)] if at is None else at)]
         self.at_given = at is not None  # without it the hole sits at its face's centroid (an overlap says so)
         # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
         self.target: Ref | list | None = None
@@ -300,19 +312,20 @@ class Holes(Feature):
     def pattern_count(self) -> int | None:
         return len(self.faces) if self.pattern else None
 
-    def role_names(self) -> list[str]:
-        """`ROLES`: `seat` only for a seated spec hole (M6a), `pocket` for a nut trap and `slot` for a slotted one
-        (D1), `clamp` (its walls) and `teeth` (its ridges, a toothed one) for a belt clamp, which has no `wall` (G2b):
-        a diameter hole's are today's."""
+    def absent(self) -> dict[str, str]:
+        """`seat` unless a seated spec hole (M6a), `pocket` and `slot` unless a (slotted) nut trap (D1), `clamp` (its
+        walls) and `teeth` unless a (toothed) belt clamp, which has no `wall` (G2b)."""
         spec = self.spec
-        has = {s.role for s in spec.segments} if spec is not None else set()
-        trap = spec is not None and spec.purpose == "nut_trap"
-        clamp = spec is not None and spec.purpose == "belt_clamp"
-        keep = {"seat": "seat" in has, "pocket": trap, "slot": trap and spec.slot is not None, "wall": not clamp,
-                "clamp": clamp, "teeth": clamp and spec.teeth is not None}
-        return [role for role in type(self).ROLES if keep.get(role, True)]
-
-    declared_roles = role_names  # what `inspect` and an unknown-role message list: no `seat` where there is none
+        purpose = None if spec is None else spec.purpose
+        trap, clamp = purpose == "nut_trap", purpose == "belt_clamp"
+        has = {"seat": spec is not None and any(s.role == "seat" for s in spec.segments), "pocket": trap,
+               "slot": trap and spec.slot is not None, "wall": not clamp, "clamp": clamp,
+               "teeth": clamp and spec.teeth is not None}
+        why = {"seat": "the hole has no seat: hole.clearance(..., seat='counterbore' or 'countersink') makes one",
+               "pocket": "only a nut trap (hole.nut_trap) has a pocket", "slot": "only a slotted nut trap has a slot",
+               "wall": "a belt clamp's walls are clamp", "clamp": "only a belt clamp has it",
+               "teeth": "only a toothed belt clamp has them"}
+        return {role: why[role] for role, there in has.items() if not there}
 
     def inputs(self) -> list[Ref]:
         # `.through()` may come later in build(); check_complete() insists on it. A datum is its frame (D1).
@@ -329,7 +342,7 @@ class Holes(Feature):
             )
 
 
-class Extrude(Feature):
+class Extrude(SelfPlaced, Feature):
     """Sweep a `Sketch` along its placement frame's n (spec §3.4).
 
     An add (`cut=False`, the default) is a prism `depth` along +n, fused
@@ -386,6 +399,8 @@ class Extrude(Feature):
     A blind cut whose depth runs out of its wall and into more material is
     the warning `cut-second-wall`."""
 
+    _place_instead = ('place its sketch instead, as in Extrude(Sketch.rect(...).at_each(poses), depth), '
+                      'Extrude(Sketch.rect(...).at(x, y), depth) or Extrude(Sketch.rect(...).on(face), depth)')
     ROLES = ("start", "end", "side")
 
     def __init__(self, sketch: Sketch, depth: Quantity | None = None, taper: Quantity = 0 * deg, cut: bool = False,
@@ -490,26 +505,6 @@ class Extrude(Feature):
             return SideRef(self, "side")
         return super().__getattr__(name)
 
-    def _misplaced(self, method: str):
-        raise ModelError(
-            f"an Extrude has no .{method}(): place its sketch instead, as in "
-            "Extrude(Sketch.rect(...).at_each(poses), depth), "
-            "Extrude(Sketch.rect(...).at(x, y), depth) or Extrude(Sketch.rect(...).on(face), depth)",
-            path=self.path, code="bad-feature-args", source=caller_source(),
-        )
-
-    def on(self, *args, **kwargs):
-        """Not for an Extrude: place its sketch (`Sketch.rect(...).on(face)`)."""
-        self._misplaced("on")
-
-    def at(self, *args, **kwargs):
-        """Not for an Extrude: place its sketch (`Sketch.rect(...).at(x, y)`)."""
-        self._misplaced("at")
-
-    def at_each(self, *args, **kwargs):
-        """Not for an Extrude: place its sketch (`Sketch.rect(...).at_each(poses)`)."""
-        self._misplaced("at_each")
-
     def _side(self, key, index: int | None) -> Ref:
         """`side[key]`: the side swept by the sketch edge `key`, or
         `unknown-role` for a key the sketch does not have."""
@@ -567,7 +562,7 @@ def _straight_edges(sketch: Sketch) -> dict:
 AXIS_TOUCH = 1e-9
 
 
-class Revolve(Feature):
+class Revolve(SelfPlaced, Feature):
     """Turn a `Sketch` `angle` (0deg < angle <= 360deg), right-handed, about
     an axis line in its plane (spec §3.4; M2 decision 2026-09-29, an axis
     line Fusion-style): the sketch frame's `axis` direction (`"u"` or
@@ -587,6 +582,8 @@ class Revolve(Feature):
     and `end` (where the sweep stops). Each instance of a pattern turns
     about its own axis line, in its own placement frame."""
 
+    _place_instead = ('place its sketch instead, as in Revolve(Sketch.rect(...).on(face), ...) or '
+                      'Revolve(Sketch.rect(...).at_each(poses), ...)')
     ROLES = ("start", "end", "side")
 
     def __init__(self, sketch: Sketch, angle: Quantity = 360 * deg, axis: str = "v", offset: Quantity = 0 * mm,
@@ -665,33 +662,17 @@ class Revolve(Feature):
             return f"side, side[0..{len(keys) - 1}]"
         return ", ".join(["side", *_paired([f"side[{k}]" for k in keys])])
 
-    def _misplaced(self, method: str):
-        raise ModelError(
-            f"a Revolve has no .{method}(): place its sketch instead, as in "
-            "Revolve(Sketch.rect(...).on(face), ...) or Revolve(Sketch.rect(...).at_each(poses), ...)",
-            path=self.path, code="bad-feature-args", source=caller_source(),
-        )
-
-    def on(self, *args, **kwargs):
-        """Not for a Revolve: place its sketch (`Sketch.rect(...).on(face)`)."""
-        self._misplaced("on")
-
-    def at(self, *args, **kwargs):
-        """Not for a Revolve: place its sketch (`Sketch.rect(...).at(x, y)`)."""
-        self._misplaced("at")
-
-    def at_each(self, *args, **kwargs):
-        """Not for a Revolve: place its sketch (`Sketch.rect(...).at_each(poses)`)."""
-        self._misplaced("at_each")
-
     def _side(self, key, index: int | None) -> Ref:
         """`side[key]`: the face swept by the sketch edge `key`, or
         `unknown-role` for a key the sketch does not have."""
         return Extrude._side(self, key, index)
 
     def role_names(self) -> list[str]:
-        sides = [f"side[{k}]" for k in self.sketch.keys] or ["side"]
-        return sides if self.full else ["start", "end", *sides]
+        return [*self.declared_roles()[:-1], *([f"side[{k}]" for k in self.sketch.keys] or ["side"])]
+
+    def absent(self) -> dict[str, str]:
+        return dict.fromkeys(("start", "end"), "a full (360deg) Revolve has no start or end; name a segment with key= "
+                             f"in the profile and use its side, {self.path}.side[key]") if self.full else {}
 
     def inputs(self) -> list[Ref]:
         return _targets(self, self.sketch.placement)
@@ -733,7 +714,7 @@ def _same_keys(a: tuple, b: tuple) -> bool:
     return len(a) == len(b) and {(type(k), k) for k in a} == {(type(k), k) for k in b}
 
 
-class Loft(Feature):
+class Loft(SelfPlaced, Feature):
     """A solid through two or more placed sketches, in order (spec §3.4).
 
     Each section is a `Sketch` placed with `.on()` or `.at()` (unplaced: on
@@ -751,6 +732,8 @@ class Loft(Feature):
     a ruled loft) swept by that key's edges; otherwise the sides are only
     `side`, and `side[key]` is `unknown-role` saying why."""
 
+    _place_instead = ('place its sections instead, as in Loft([Sketch.rect(...).on(face), Sketch.rect(...).at(x, y, '
+                      'z)])')
     ROLES = ("start", "end", "side")
 
     def __init__(self, sections: list, ruled: bool = False, cut: bool = False):
@@ -796,25 +779,6 @@ class Loft(Feature):
             return SideRef(self, "side")
         return super().__getattr__(name)
 
-    def _misplaced(self, method: str):
-        raise ModelError(
-            f"a Loft has no .{method}(): place its sections instead, as in "
-            "Loft([Sketch.rect(...).on(face), Sketch.rect(...).at(x, y, z)])",
-            path=self.path, code="bad-feature-args", source=caller_source(),
-        )
-
-    def on(self, *args, **kwargs):
-        """Not for a Loft: place its sections (`Sketch.rect(...).on(face)`)."""
-        self._misplaced("on")
-
-    def at(self, *args, **kwargs):
-        """Not for a Loft: place its sections (`Sketch.rect(...).at(x, y, z)`)."""
-        self._misplaced("at")
-
-    def at_each(self, *args, **kwargs):
-        """Not for a Loft: pattern a part holding it (`Part(...).at_each(poses)`)."""
-        self._misplaced("at_each")
-
     def _side(self, key, index: int | None) -> Ref:
         """`side[key]`: the side swept by the sections' edges `key`, or
         `unknown-role` for a key they do not all have, saying why."""
@@ -857,7 +821,7 @@ def _one_placement(section: Sketch, source: str | None) -> None:
 SCALES = ("uniform", "u", "v")
 
 
-class Sweep(Feature):
+class Sweep(SelfPlaced, Feature):
     """A profile carried along a 3D `Spine` (`aicad.core.spine`): a bent tube, a handle, a rail, a ring.
 
     `profile` is a closed `Sketch` in the plane square to the spine where it starts: its origin on the spine's first
@@ -882,6 +846,8 @@ class Sweep(Feature):
     (`bad-feature-args`): a profile wider than a bend's radius (the inside of the bend would fold over itself).
     Never a pattern: pattern a part holding it."""
 
+    _place_instead = ("its spine's points are in the owner's axes (and its profile moves .at(u, v) in its plane); to "
+                      'repeat a sweep, pattern a part holding it')
     ROLES = ("start", "end", "side")
 
     def __init__(self, profile: Sketch, along: Spine, *, up=None, sections: list | tuple = (), guide=None,
@@ -922,7 +888,7 @@ class Sweep(Feature):
         self.up = _direction(up, "Sweep up", src)
         if along.kind == "lines":
             for b in along.bends():
-                reach = max(self._reach(sk) for _, sk in self.sections)
+                reach = max(sk.reach() for _, sk in self.sections)
                 if reach >= b.radius - 1e-9:
                     raise ModelError(f"the Sweep's profile reaches {_mm(reach)} from the spine, as far as or past its "
                                      f"bends' radius ({_mm(b.radius)}): the inside of each bend would fold over "
@@ -952,16 +918,6 @@ class Sweep(Feature):
                              f"(the profile is the section at 0)", code="bad-feature-args", source=src)
         return at_mm, sketch
 
-    @staticmethod
-    def _reach(sketch: Sketch) -> float:
-        """How far the sketch, as placed in its plane, reaches from the spine (mm, its box's farthest corner)."""
-        du, dv = sketch.placement.offset if sketch.placement is not None else (0.0, 0.0)
-        u0, u1 = (x + du for x in sketch.span("v"))
-        v0, v1 = (x + dv for x in sketch.span("u"))
-        if sketch.kind == "circle" and (du, dv) == (0.0, 0.0):
-            return sketch.dims["r"]
-        return max(math.hypot(u, v) for u in (u0, u1) for v in (v0, v1))
-
     @property
     def profile(self) -> Sketch:
         return self.sections[0][1]
@@ -981,23 +937,6 @@ class Sweep(Feature):
             return SideRef(self, "side")
         return super().__getattr__(name)
 
-    def _misplaced(self, method: str):
-        raise ModelError(f"a Sweep has no .{method}(): its spine's points are in the owner's axes (and its profile "
-                         f"moves .at(u, v) in its plane); to repeat a sweep, pattern a part holding it",
-                         path=self.path, code="bad-feature-args", source=caller_source())
-
-    def on(self, *args, **kwargs):
-        """Not for a Sweep: its spine's points place it."""
-        self._misplaced("on")
-
-    def at(self, *args, **kwargs):
-        """Not for a Sweep: its spine's points place it."""
-        self._misplaced("at")
-
-    def at_each(self, *args, **kwargs):
-        """Not for a Sweep: pattern a part holding it."""
-        self._misplaced("at_each")
-
     def _side(self, key, index: int | None) -> Ref:
         if not self.keyed:
             raise UnknownRoleError(f"{self.path}.side has no key {value_text(key)}: its sections have different keys, "
@@ -1012,8 +951,11 @@ class Sweep(Feature):
         return Ref(self, "side", key=key, index=index)
 
     def role_names(self) -> list[str]:
-        sides = [f"side[{k}]" for k in self.keys] or ["side"]
-        return (["start", "end"] if not self.along.closed else []) + sides
+        return [*self.declared_roles()[:-1], *([f"side[{k}]" for k in self.keys] or ["side"])]
+
+    def absent(self) -> dict[str, str]:
+        return dict.fromkeys(("start", "end"), "a Sweep along a closed spine is a ring, with no start or end"
+                             ) if self.along.closed else {}
 
     def inputs(self) -> list[Ref]:
         return []
@@ -1216,10 +1158,15 @@ class _EdgeFeature(Feature):
                 f"{type(self).__name__} needs exactly one of edges_of= or edges_between=", code="bad-feature-args",
                 source=self._source,
             )
+        if edges_between is not None and (not isinstance(edges_between, (tuple, list)) or len(edges_between) != 2):
+            raise ModelError(f"{type(self).__name__} edges_between= is the two faces that share the edges, like "
+                             f"(self.base.top, self.base.right), got {value_text(edges_between)}",
+                             code="bad-feature-args", source=self._source)
         self.edges_of, self.edges_between = edges_of, edges_between
+        self.inputs()  # each a face, or refused here
 
     def between(self, a: Ref, b: Ref) -> Ref:
-        return Ref(self, "face", (a, b))
+        return Ref(self, "face", (_face_ref(self, a), _face_ref(self, b)))
 
     def inputs(self) -> list[Ref]:
         refs = [self.edges_of] if self.edges_of is not None else list(self.edges_between)
@@ -1325,9 +1272,10 @@ class Shell(Feature):
         super().__init__()
         self.openings = openings
         self.thickness = positive(thickness, "Shell thickness", self._source)
+        self.inputs()  # its openings are faces, or refused here
 
     def inner(self, ref: Ref) -> Ref:
-        return Ref(self, "inner", ref)
+        return Ref(self, "inner", _face_ref(self, ref))
 
     def inputs(self) -> list[Ref]:
         return _face_refs(self, self.openings)

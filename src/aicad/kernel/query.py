@@ -486,20 +486,12 @@ def _role_refs(feature: Feature, index: int | None) -> list[Ref]:
     which messages show), an operation's `start`, `end` and each keyed side
     (`side` of a circle), else its declared roles."""
     from aicad.core.features import Extrude, Loft, Revolve, Sweep
-    from aicad.core.freeform import Skin
 
-    if isinstance(feature, Skin):  # its caps, where an end is not a tip, and its side
-        return [Ref(feature, role, index=index) for role in feature.role_names()]
     if getattr(type(feature), "ALIASES", None) or not isinstance(feature, (Extrude, Revolve, Loft, Sweep)):
-        return [Ref(feature, role, index=index) for role in type(feature).ROLES]
+        return [Ref(feature, role, index=index) for role in feature.declared_roles()]
     keys = feature.keys if isinstance(feature, (Loft, Sweep)) else feature.sketch.keys
-    sides = [Ref(feature, "side", key=k, index=index) for k in keys] or [
-        Ref(feature, "side", index=index)]
-    if isinstance(feature, Revolve) and feature.full:  # a whole turn has no start or end
-        return sides
-    if isinstance(feature, Sweep) and feature.along.closed:  # a ring
-        return sides
-    return [Ref(feature, "start", index=index), Ref(feature, "end", index=index), *sides]
+    sides = [Ref(feature, "side", key=k, index=index) for k in keys] or [Ref(feature, "side", index=index)]
+    return [*(Ref(feature, role, index=index) for role in feature.declared_roles() if role != "side"), *sides]
 
 
 def _role_name(ref: Ref) -> str:

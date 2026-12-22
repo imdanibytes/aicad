@@ -19,10 +19,11 @@ from dataclasses import dataclass
 
 import math
 
-from aicad.core.directions import DIRECTIONS, Vec, direction
+from aicad.core.directions import DIRECTIONS, Vec, direction, direction_name
 from aicad.core.features import _face_refs
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.pattern import PatternMixin
+from aicad.core.spine import square_to
 from aicad.core.part import Assembly, Port, _recording
 from aicad.core.part_class import _origin_port
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
@@ -42,23 +43,11 @@ def _cos_sin(degrees: float) -> tuple[float, float]:
     return math.cos(a), math.sin(a)
 
 
-def _axial_frame(u: Vec, v: Vec, turn: float) -> tuple[Vec, float]:
-    """`(normal, frame turn in degrees)` of `Datum.axial`: u turned `turn`
-    degrees about v (u' = cos t u + sin t (v x u)), n = u' x v, and the
-    `Datum.frame` turn that takes the face-frame rule's u for n onto u'.
-    The rule is spelled here as `aicad.kernel.frames._axes` spells it (v is
-    +z projected onto the plane, or +y when n is along z; u = v x n)."""
+def _axial_normal(u: Vec, v: Vec, turn: float) -> Vec:
+    """The normal of `Datum.axial`: u turned `turn` degrees about v (u' = cos t u + sin t (v x u)), n = u' x v."""
     c, s = _cos_sin(turn)
-    w = _cross(v, u)
-    u1 = tuple(c * a + s * b for a, b in zip(u, w))
-    n = tuple(0.0 if abs(x) < 1e-15 else x + 0.0 for x in _cross(u1, v))
-    up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
-    u0 = _cross(up, n)
-    length = math.sqrt(sum(x * x for x in u0))
-    u0 = tuple(x / length for x in u0)
-    v0 = _cross(n, u0)
-    frame_turn = math.degrees(math.atan2(sum(a * b for a, b in zip(u1, v0)), sum(a * b for a, b in zip(u1, u0))))
-    return n, frame_turn + 0.0
+    u1 = tuple(c * a + s * b for a, b in zip(u, _cross(v, u)))
+    return tuple(0.0 if abs(x) < 1e-15 else x + 0.0 for x in _cross(u1, v))
 
 
 @dataclass(frozen=True)
@@ -141,6 +130,7 @@ class Datum(Feature):
     `Datum.offsets` or `Datum.frame`."""
 
     ROLES = ()
+    _makes_body = False
 
     def __init__(self, *, _kind: str | None = None):
         super().__init__()
@@ -181,14 +171,16 @@ class Datum(Feature):
     @classmethod
     def frame(
         cls, ref: FrameRef | None = None, at: tuple = (0 * mm, 0 * mm, 0 * mm), normal: object = "+z",
-        turn: Quantity = 0 * deg,
+        turn: Quantity = 0 * deg, *, up: object = None,
     ) -> "Datum":
         """A frame whose origin is `at` = (u, v, n) in `ref`'s frame (the
         owner's origin by default), whose n is `normal` in the part's axes
         (`"+x"` ... `"-z"`, or a non-zero (x, y, z)), with u and v by the
-        face-frame rule in the part's axes (v is +z projected onto the
-        plane, or +y when n is along z; u = v x n), then turned by `turn`
-        about n (counterclockwise seen from the n side)."""
+        face-frame rule in the part's axes, then turned by `turn`
+        about n (counterclockwise seen from the n side). The rule: v is `up` (a direction, as `normal`) made square to
+        n, and u = v x n. With no `up`, v runs toward +z, or toward **+y where n is within 26deg of the z axis**
+        (|n_z| > 0.9): a computed normal that crosses that line turns the sketch on it round, by 180deg for one
+        tilted about x, so give `up` for a pitched blade or any normal a param tilts."""
         datum = Datum(_kind="frame")
         source = datum._source
         datum.ref = None if ref is None else datum._one_frame(ref, "ref")
@@ -199,6 +191,10 @@ class Datum(Feature):
             )
         datum.at = tuple(to_mm(c, f"Datum.frame at {axis}", source) for c, axis in zip(at, "uvn"))
         datum.normal = direction(normal, "normal", source)
+        datum.up = None if up is None else direction(up, "up", source)
+        if up is not None and square_to(datum.up, datum.normal) is None:
+            raise ModelError(f"Datum.frame up= {direction_name(datum.up)} runs along the normal: give a direction "
+                             f"across it, which v then points toward", code="bad-feature-args", source=source)
         datum.turn = require(turn, "angle", "Datum.frame turn", source).value
         return datum
 
@@ -210,8 +206,8 @@ class Datum(Feature):
         n = u x v; `turn` turns the plane about the axis, right-handed about
         v. With `turn=0`, u is +x for an axis along y or z and +y for one
         along x (`AXIAL_U`), so `Datum.axial("+z")` is
-        `Datum.frame(normal="-y")`. It is a `Datum.frame` whose `normal` and
-        `turn` give that u and v by the face-frame rule."""
+        `Datum.frame(normal="-y")`. It is a `Datum.frame` of that `normal`
+        with `up=axis`."""
         source = caller_source()
         if not isinstance(axis, str) or axis not in AXIAL_U:
             raise ModelError(
@@ -225,8 +221,8 @@ class Datum(Feature):
             )
         at_mm = tuple(to_mm(c, f"Datum.axial at {name}", source) for c, name in zip(at, "xyz"))
         t = require(turn, "angle", "Datum.axial turn", source).value
-        normal, frame_turn = _axial_frame(DIRECTIONS[AXIAL_U[axis]], DIRECTIONS[axis], t)
-        return cls.frame(at=tuple(c * mm for c in at_mm), normal=normal, turn=frame_turn * deg)
+        normal = _axial_normal(DIRECTIONS[AXIAL_U[axis]], DIRECTIONS[axis], t)
+        return cls.frame(at=tuple(c * mm for c in at_mm), normal=normal, up=axis)
 
     # --- helpers --------------------------------------------------------------------------------
 

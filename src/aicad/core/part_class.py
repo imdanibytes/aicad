@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from aicad.core.directions import DIRECTIONS, direction, direction_name
-from aicad.core.freeform import Skin
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.units import QUANTITY_PARAMS, Quantity, value_text
 
@@ -91,28 +90,26 @@ def _annotations(cls) -> dict[str, object]:
     (e.g. a name only imported under TYPE_CHECKING) is matched to a marker
     by name instead.
 
-    On Python 3.14+, annotations are evaluated lazily, and reading them in
-    the default VALUE format raises for such a name, so they are read with
-    `annotationlib`'s FORWARDREF format (unresolvable names become
-    `ForwardRef`s) and each string is evaluated on its own."""
+    Each string is evaluated on its own, so one that fails costs only itself.
+    On Python 3.14+ annotations are also lazy, and reading one that names
+    nothing raises in the default VALUE format, so they are read in
+    `annotationlib`'s FORWARDREF format (a `ForwardRef` for such a name)."""
     if sys.version_info >= (3, 14):
         import annotationlib
 
         raw = annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF)
-        module = vars(sys.modules[cls.__module__]) if cls.__module__ in sys.modules else {}
-        evaluated = {}
-        for name, annotation in raw.items():
-            if isinstance(annotation, str):
-                try:
-                    annotation = eval(annotation, dict(module), dict(vars(cls)))  # noqa: S307 - the user's own annotation
-                except Exception:
-                    pass
-            evaluated[name] = _by_name(annotation)
-        return evaluated
-    try:
-        return inspect.get_annotations(cls, eval_str=True)
-    except Exception:
-        return {n: _by_name(a) for n, a in inspect.get_annotations(cls).items()}
+    else:
+        raw = inspect.get_annotations(cls)
+    module = vars(sys.modules[cls.__module__]) if cls.__module__ in sys.modules else {}
+    evaluated = {}
+    for name, annotation in raw.items():
+        if isinstance(annotation, str):
+            try:
+                annotation = eval(annotation, dict(module), dict(vars(cls)))  # noqa: S307 - the user's own annotation
+            except Exception:
+                pass
+        evaluated[name] = _by_name(annotation)
+    return evaluated
 
 
 def _class_source(cls) -> str | None:
@@ -389,13 +386,3 @@ def _is_kit_joint(value: object) -> bool:
     """A kit call's result (`aicad.kits.KitJoint`, which sets the marker:
     `aicad.kits` imports this module)."""
     return getattr(type(value), "_aicad_kit_joint", False) is True
-
-
-def _body_features() -> tuple[type, ...]:
-    """The feature types that make or change a body (spec §3.1): an
-    `Assembly` records none of them. M2b adds `Revolve`, `Loft`, `Split`
-    and `Draft`; G2a `HelicalSweep`; path sweeps `Sweep`; organic shapes `Skin`."""
-    from aicad.core.features import (  # features imports this module
-        Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep,
-    )
-    return (Extrude, Revolve, Loft, HelicalSweep, Sweep, Skin, Holes, Fillet, Chamfer, Shell, Split, Draft)  # Box and Cylinder are Extrudes

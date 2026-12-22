@@ -4,8 +4,29 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- A `Length` param is above 0, on every path a value takes (the constructor, an override, an assignment); a param that may be 0 or below (a position, an offset) is annotated `SignedLength`. A `Length` whose own default is 0 or below still takes any length.
+- `part.port(...)` is called in the part's own `build()` (or by the assembly whose `drill()` made the holes); on a finished part it is `frozen-part`.
+
+### Removed
+
+- `aicad.core.graph.BODY_FEATURES`: a feature class says itself whether it makes a body.
+
 ### Fixed
 
+- A size or a measured value that is NaN or infinite is refused (`invalid-size`), and a check that measured NaN fails; `gap`, `distance` and `check(measured=)` used to pass one (#69). `+(2*mm)` and `1/(2*s)` work; a number over a length says why it is refused (#93).
+- `Holes(at=[])` is refused instead of building nothing (#66).
+- `format_result` says `FAILED`, not `partial`, when a check above the build's level failed (#99).
+- A sweep's bend rule reads the section's turn and offset, so a turned section can no longer pass a bend it would fold in, and an offset circle isn't refused for its box's corner (#104).
+- `Skin(wall=)` with rings packed near its ends, `Skin.network` of only tips, and `Layup` over uneven stations in a line or a folded line build or are refused with a code, not a raw Python error (#84, #85, #89).
+- A face named by two others matches in either order (#81); a role a feature does not have (a full `Revolve`'s start) is refused with the reason wherever it is named (#103).
+- Params are read the same with postponed annotations and through several base classes, and one annotation that can't be read no longer hides the others (#97); `traits` given as a list works, as a bare string is refused (#90).
+- Names given to `port`, `drill`, `add` and assigned lists are checked by one rule, so none can hide a method or another member (#98); a port seen from outside its part is a view, so the part's own record is the same whoever reads it (#101), and a pattern's port takes a slice (#86).
+- `edges_between`, `Shell` and `fit(needs=)` refuse a wrong argument at your line (#87, #88); `machined`, `fit`, `cored`, `allow` and the mass checks take an exported part or port as they take a face (#94).
+- `ride()` refuses a circle that closes through a part one of them holds (#100).
+- `Datum.frame(up=)` sets which way v points: without it, u and v turn by 180deg as a tilting normal passes 26deg off z (#258). `rest_points(frame=self)` reads the contacts in a part's own axes, as `centre_of_mass` does (#266).
+- A `measure` expression or a path nested more than 64 brackets deep is refused, not a `RecursionError` (#183).
 - A grown body's drafted side meets the machined side it runs into at the same place on every machine, and never cuts into it. Their outlines cross twice, as far before the join as after, and rounding picked one: the test main cap came out at 33.6 or 34.2cm³ depending on the CPU.
 - `grown_ok` and `inspect` report a grown body's exact volume (`volume_props`) instead of OCCT's default-accuracy integral, which read several grams off and swung across machines on flanged B-spline pockets (OCCT-029).
 

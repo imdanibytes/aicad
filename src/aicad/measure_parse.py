@@ -101,6 +101,7 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _DASHED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*")
 _NUMBER = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _PUNCT = ".,()[]"
+MAX_NESTING = 64  # brackets open at once: more is a mistake, and deeper than the parser (which recurses) can go
 _SIGNS = "+-"
 _AXES = ("x", "y", "z")
 _DIRECTION_HINT = "a direction (+x, -x, +y, -y, +z, -z or (x, y, z))"
@@ -135,6 +136,8 @@ def _tokens(text: str) -> list[_Token]:
             i = number.end()
         elif c in _PUNCT or (depth and c in _SIGNS):
             depth += 1 if c in "([" else -1 if c in ")]" else 0
+            if depth > MAX_NESTING:
+                raise ParseError(f"nested more than {MAX_NESTING} brackets deep at column {i + 1}", i + 1)
             if c in "([":
                 opened.append(c == "(" and _calls(out))
             elif c in ")]" and opened:

@@ -304,3 +304,41 @@ def test_a_flaring_open_rim_keeps_its_inner_wall_below_the_rim():
         top = max(surface.Value(u0 + (u1 - u0) * i / 16, v0 + (v1 - v0) * j / 200).Z()
                   for i in range(17) for j in range(201))
         assert top <= 40 + 1e-6
+
+
+def _square(z, size=10):
+    return [(0 * mm, 0 * mm, z * mm), (size * mm, 0 * mm, z * mm), (size * mm, size * mm, z * mm),
+            (0 * mm, size * mm, z * mm)]
+
+
+def test_rings_packed_inside_an_end_wall_change_nothing():
+    """#84: a straight skin's hollow is the same however its rings are spaced."""
+    def hollow(*levels):
+        return volume_props(_built(lambda: Skin([_square(z) for z in levels], wall=1.5 * mm)).body.shape).Mass()
+
+    assert hollow(0, 1, 2, 10) == pytest.approx(hollow(0, 5, 10), rel=1e-9)
+
+
+def test_a_wall_that_leaves_no_room_inside_is_refused():
+    with pytest.raises(ModelError) as err:
+        Skin([_square(z) for z in (0, 1, 2)], wall=1.5 * mm)
+    assert err.value.code == "bad-feature-args"
+
+
+def test_an_end_ring_in_a_line_has_no_plane_to_inset():
+    from aicad.core.inset import inset
+
+    line = tuple((5.0 * i, 0.0, 0.0) for i in range(4))
+    square = ((0.0, 0.0, 10.0), (10.0, 0.0, 10.0), (10.0, 10.0, 10.0), (0.0, 10.0, 10.0))
+    with pytest.raises(ValueError):
+        inset([line, square], 1.0, None)
+
+
+def test_a_network_of_nothing_but_tips_is_refused():
+    def at(x, y, z):
+        return (x * mm, y * mm, z * mm)
+
+    guides = [[at(0, 0, 0), at(x, y, 10), at(0, 0, 20)] for x, y in ((10, 0), (-5, 8.66), (-5, -8.66))]
+    with pytest.raises(ModelError) as err:  # #85
+        Skin.network([at(0, 0, 0), at(0, 0, 20)], guides)
+    assert err.value.code == "bad-feature-args"

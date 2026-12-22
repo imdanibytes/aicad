@@ -6,14 +6,9 @@ from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
 
 from aicad.errors import AicadError
 from aicad.kernel.faces import centroid, is_planar, plane_normal
-from aicad.core.vec import cross as _cross
+from aicad.core.vec import face_axes, unit as _unit
 
 Vec = tuple[float, float, float]
-
-
-def _unit(a: Vec) -> Vec:
-    n = sum(x * x for x in a) ** 0.5
-    return tuple(x / n for x in a)
 
 
 @dataclass(frozen=True)
@@ -90,28 +85,20 @@ def cap_frame(section: Frame, solid_on_plus_n: bool) -> Frame:
     return section.flipped() if solid_on_plus_n else section
 
 
-def _axes(n: Vec) -> tuple[Vec, Vec]:
-    """(u, v) for the unit normal `n` by the face-frame rule: v is +z
-    projected onto the plane, or +y when n is (nearly) along z; u = v x n."""
-    up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
-    u = _unit(_cross(up, n))
-    return u, _cross(n, u)
-
-
 def face_frame(face) -> Frame:
     if not is_planar(face):
         raise AicadError("face_frame() needs a planar face", code="not-planar")
     n = plane_normal(face)
-    u, v = _axes(n)
+    u, v = face_axes(n)
     return Frame(centroid(face), u, v, n)
 
 
-def frame_from_normal(origin: Vec, n: Vec, turn_deg: float = 0.0) -> Frame:
+def frame_from_normal(origin: Vec, n: Vec, turn_deg: float = 0.0, up: Vec | None = None) -> Frame:
     """The frame at `origin` whose n is `n` (normalised), with u and v by the
-    face-frame rule (spec §5.2) in the node's own axes, then turned
+    face-frame rule (`face_axes`, spec §5.2; v toward `up` where given) in the node's own axes, then turned
     `turn_deg` about n (`Datum.frame`)."""
     n = _unit(tuple(float(c) for c in n))
-    u, v = _axes(n)
+    u, v = face_axes(n, up)
     return Frame(tuple(float(c) for c in origin), u, v, n).turned(turn_deg)
 
 

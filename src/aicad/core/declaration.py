@@ -188,25 +188,36 @@ def _not_a_tool(part: Part, named: object, source: str | None) -> None:
         raise ModelError(f"{named.path} {TOOL_CHECK}", path=named.path, code="bad-check-args", source=source)
 
 
+def weighed(call: str, parts: tuple, source: str | None, outside: str) -> tuple:
+    """`(reader, parts)` for a check that reads the evaluated model (`mass`, `centre_of_mass`, `rest_points`): the
+    running checks' `kernel.mass.MassReader`, and `parts` with a part port as the part it exports (A1). Outside a
+    build's checks, or for anything but a part or part pattern, `bad-check-args`."""
+    from aicad.check_run import current
+
+    run = current()
+    if run is None or run.mass is None:
+        raise ModelError(f"{call}(...) reads the evaluated model: call it inside checks() while a build runs{outside}",
+                         code="bad-check-args", source=source)
+    parts = tuple(map(export_target, parts))
+    for p in parts:
+        if not isinstance(p, (Part, PartPattern)):
+            raise ModelError(f"{call} takes parts or part patterns (self.gantry), got {value_text(p)}",
+                             code="bad-check-args", source=source)
+    return run.mass, parts
+
+
+def read_at(fn, *args, source: str | None):
+    """`fn(*args)`, a refusal of the reader's (a part of another build) placed at the check's line."""
+    try:
+        return fn(*args)
+    except ModelError as err:
+        raise ModelError(err.message, code="bad-check-args", source=source) from None
+
+
 def mass(part, *more) -> Quantity:
     """The evaluated mass of `part` and `more` (child parts, part patterns, any part of the build) inside `checks()`
     (G2b spec §3): each body's volume times its material's density, as `aicad measure`'s `mass()`; `part.mass` is
     the same. Outside a build's checks there is no evaluated model: `bad-check-args`, naming `aicad measure`."""
-    from aicad.check_run import current
-
-    run = current()  # G2b: the run's `kernel.mass.MassReader` of the evaluated tree
-    reader = None if run is None else run.mass
     source = caller_source()
-    if reader is None:
-        raise ModelError("mass(...) reads the evaluated model: call it inside checks() while a build runs; outside "
-                         "one, aicad measure FILE \"mass(<path>)\"", code="bad-check-args", source=source)
-    total = 0.0
-    for p in (part, *more):
-        if not isinstance(p, (Part, PartPattern)):
-            raise ModelError(f"mass takes parts or part patterns (self.gantry), got {value_text(p)}",
-                             code="bad-check-args", source=source)
-        try:
-            total += reader(p)
-        except ModelError as err:
-            raise ModelError(err.message, code="bad-check-args", source=source) from None
-    return Quantity(total, "mass")
+    reader, parts = weighed("mass", (part, *more), source, "; outside one, aicad measure FILE \"mass(<path>)\"")
+    return Quantity(sum(read_at(reader, p, source=source) for p in parts), "mass")

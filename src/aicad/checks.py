@@ -32,9 +32,9 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.core.declaration import (_CHECKING, Check, Declaration, Measured, StackCheck, _not_a_tool,  # noqa: F401
-                                    check_part, mass, moved, short_name)
+                                    check_part, mass, moved, read_at, short_name, weighed)
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
-from aicad.core.part import Part, PartPattern, Port
+from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.relations import below
 from aicad.core.units import Quantity, deg, g, mm, mm2, mm3, record_text, require, value_text
 from aicad.diagnostics import filter_text, partial_text
@@ -49,6 +49,14 @@ from aicad.core.motions import (Composed, Moved, Planar, Roll, Rotate, Shift, Sp
 PASS = "pass"
 FAIL = "fail"
 STATUSES = (PASS, FAIL)
+
+
+def _undefined(measured: object) -> bool:
+    """Whether `measured` (a Quantity, a number, or several of them) holds a NaN."""
+    if isinstance(measured, (tuple, list)):
+        return any(_undefined(m) for m in measured)
+    value = measured.value if isinstance(measured, Quantity) else measured
+    return isinstance(value, float) and value != value
 
 
 @dataclass(frozen=True)
@@ -106,6 +114,9 @@ class CheckResult:
                 f"check status must be one of {', '.join(STATUSES)}, got {value_text(self.status)}",
                 path=self.path, code="bad-check",
             )
+        if self.status == PASS and _undefined(self.measured):  # every comparison with NaN is False: no verdict (#69)
+            object.__setattr__(self, "status", FAIL)
+            object.__setattr__(self, "message", f"measured {_text(self.measured)}, not a number: nothing was verified")
 
     @property
     def passed(self) -> bool:
@@ -1063,54 +1074,46 @@ def _measured(value):
     return value
 
 
-def centre_of_mass(part, *more) -> tuple:
+def centre_of_mass(part, *more, frame=None) -> tuple:
     """The centre of mass of `part` and `more` (child parts, part patterns, any part of the build), each counted
-    once, as world (x, y, z) mm Quantities, inside `checks()` (the capsule, 2026-10-30: a capsule's trim and a
-    stack's balance read it): the same bodies and densities as `mass()`. Outside a build's checks: `bad-check-args`."""
-    from aicad.check_run import current
-
-    run = current()
-    reader = None if run is None else run.mass
+    once, as (x, y, z) mm Quantities, inside `checks()` (the capsule, 2026-10-30: a capsule's trim and a
+    stack's balance read it): the same bodies and densities as `mass()`. In the **world**'s axes, those of the whole
+    build, so a sub-assembly's own check reads other numbers once a parent places it: give `frame=self` for this
+    part's own axes, wherever it stands (or any part of the build). Outside a build's checks: `bad-check-args`."""
     source = caller_source()
-    if reader is None:
-        raise ModelError("centre_of_mass(...) reads the evaluated model: call it inside checks() while a build runs; "
-                         "outside one, aicad measure FILE \"mass(<path>)\" gives the centre as its location",
-                         code="bad-check-args", source=source)
-    for p in (part, *more):
-        if not isinstance(p, (Part, PartPattern)):
-            raise ModelError(f"centre_of_mass takes parts or part patterns (self.gantry), got {value_text(p)}",
-                             code="bad-check-args", source=source)
-    try:
-        _, c = reader.centre((part, *more))
-    except ModelError as err:
-        raise ModelError(err.message, code="bad-check-args", source=source) from None
+    outside = "; outside one, aicad measure FILE \"mass(<path>)\" gives the centre as its location"
+    reader, parts = weighed("centre_of_mass", (part, *more), source, outside)
+    _, c = read_at(reader.centre, parts, _frame_part(frame, "centre_of_mass", source), source=source)
     if c is None:
         raise ModelError("centre_of_mass: the parts have no body", code="bad-check-args", source=source)
     return tuple(Quantity(v, "length") for v in c)
 
 
-def rest_points(part, on=None) -> tuple:
+def _frame_part(frame, call: str, source: str | None) -> "Part | None":
+    """`frame=`: the one part whose axes a point is read in, or None for the world's."""
+    frame = export_target(frame)
+    if frame is not None and not isinstance(frame, Part):
+        raise ModelError(f"{call} frame= is the part whose own axes the point is in, as in frame=self, got "
+                         f"{value_text(frame)}", code="bad-check-args", source=source)
+    return frame
+
+
+def rest_points(part, on=None, *, frame=None) -> tuple:
     """Where `part`, placed by `rests()` (W1, relations spec §5.6), touches its supports: the contact points on them,
-    each a world (x, y, z) of mm Quantities, inside `checks()` (the lock's "on their pads": a beam's pins on its
+    each an (x, y, z) of mm Quantities in the world's axes, or in those of the part `frame` (`frame=self`), inside
+    `checks()` (the lock's "on their pads": a beam's pins on its
     followers' pads). `on=` a support part (or a part above one) keeps only the points on it. Empty for a part that
     touched nothing (a relation only `relate()`d). Outside a build's checks, or for a part `rests()` did not place:
     `bad-check-args`."""
-    from aicad.check_run import current
-
     source = caller_source()
-    run = current()
-    reader = None if run is None else run.mass
-    if reader is None:
-        raise ModelError("rest_points(...) reads the evaluated model: call it inside checks() while a build runs",
-                         code="bad-check-args", source=source)
-    if not isinstance(part, Part) or isinstance(part, PartPattern):
+    reader, (part,) = weighed("rest_points", (part,), source, "")
+    on, frame = export_target(on), _frame_part(frame, "rest_points", source)
+    if isinstance(part, PartPattern):
         raise ModelError(f"rest_points takes one part placed by rests(), got {value_text(part)}",
                          code="bad-check-args", source=source)
     owner = part._owner
-    try:
-        holder = None if owner is None else reader.nodes(owner)[0]
-    except ModelError as err:
-        raise ModelError(err.message, code="bad-check-args", source=source) from None
+    holder = None if owner is None else read_at(reader.nodes, owner, source=source)[0]
+    local = (lambda p: p) if frame is None else read_at(reader.nodes, frame, source=source)[0].to_local
     mine = [] if holder is None else [(r, c) for r, c in holder.rested.items() if r.a is part]
     if not mine:
         raise ModelError(f"rest_points({part.path}): rests() did not place it; place it with rests(part, on=[...]) "
@@ -1120,5 +1123,5 @@ def rest_points(part, on=None) -> tuple:
     for r, c in mine:
         if on is not None and not (r.b is on or below(on, r.b)):
             continue
-        out += [tuple(Quantity(v, "length") for v in holder.to_world(p)) for p in c.points]
+        out += [tuple(Quantity(v, "length") for v in local(holder.to_world(p))) for p in c.points]
     return tuple(out)

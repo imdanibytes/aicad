@@ -134,9 +134,7 @@ def has(part, *names: str) -> bool:
 
 def capabilities_of(part) -> frozenset:
     """The capabilities `part`'s traits declare (a trait it declares that no kit registers declares none)."""
-    own = getattr(part, "traits", None)
-    if not own:
-        return frozenset()
+    own = frozenset(getattr(part, "traits", None) or ())
     found = _CAPS.get(own)
     if found is None:
         if any(n not in TRAITS for n in own):

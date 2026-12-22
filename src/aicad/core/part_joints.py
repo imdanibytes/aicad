@@ -10,14 +10,15 @@ from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
 from aicad.core.directions import direction
 from aicad.core.features import Holes
 from aicad.core.graph import (
-    MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance, ModelError, Ref,
-    reserved_name_error,
+    EncapsulationError, Feature, FeatureInstance, ModelError, Ref,
 )
 from aicad.core.part import (
-    Assembly, DuplicateNameError, Joint, Part, PartPattern, Port, _recording, _what, export_target, moved_child,
+    Assembly, Joint, Part, PartPattern, Port, _recording, _what, export_target, moved_child,
     port_origin,
 )
-from aicad.core.part_class import _KIND_NOUN, PATTERN_OFFSET, Facing, FlagSets, _origin_port, relative_name
+from aicad.core.part_class import (
+    _KIND_NOUN, PATTERN_OFFSET, Facing, FlagSets, _origin_port, relative_name, same_target,
+)
 from aicad.core.hole_base import HoleSpecBase
 from aicad.core.placement import axis_frame
 from aicad.core.relations import Relation, below, check_relation, end_part
@@ -687,11 +688,8 @@ def drill(target: object, name: str, spec: object, depth: Quantity | None = None
     part.record()
     if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
         raise bad(f"the name is the holes' name on {part.path}, a public Python identifier, got {value_text(name)}")
-    if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
-        raise reserved_name_error(part.path, name, source)
-    if name in part.__dict__ or name in part._ports or name in part._children or name in part._param_specs:
-        raise DuplicateNameError(f"'{name}' is already defined in {part.path}: name the drilled holes another way",
-                                 path=part.path, source=source)
+    part._check_name(name, "feature", source)
+    part._check_not_method(name, "feature", source)
     mates = _drill_mates(assembly, part, under, bad)
     holes = Holes(spec, depth)
     object.__setattr__(holes, "_source", source)
@@ -728,7 +726,7 @@ def _drill_mates(assembly: "Part", target: "Part", under: object, bad) -> list:
         if owner is target or below(target, owner):
             raise bad(f"under= {getattr(item, 'path', item)} is {target.path}'s own: a drill matches another "
                       f"part's holes")
-        if any(m is item for m in out):
+        if any(same_target(m, item) for m in out):
             raise bad(f"under= names {getattr(item, 'path', item)} twice")
         out.append(item)
     return out

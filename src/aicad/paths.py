@@ -43,10 +43,10 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import difflib
 import re
 
+from aicad.measure_parse import MAX_NESTING
 from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern
 from aicad.core.features import Extrude, Hole, Holes, Loft, Revolve, Shell, Split, Sweep, _EdgeFeature
-from aicad.core.freeform import Skin
 from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
 from aicad.core.grow import Grow
 from aicad.core.part import Part, PartPattern, Port
@@ -107,6 +107,8 @@ def _closing(text: str, i: int) -> int:
         c = text[j]
         if c in _OPEN:
             stack.append(_OPEN[c])
+            if len(stack) > MAX_NESTING:
+                raise _Syntax(f"nested more than {MAX_NESTING} brackets deep at character {j + 1}")
         elif c == stack[-1]:
             stack.pop()
             if not stack:
@@ -203,17 +205,7 @@ def _role_names(feature: Feature) -> set[str]:
     """The plain role names a path may give `feature`: its declared ones
     (a Box's aliases), and a Box's or Cylinder's canonical `start`, `end`,
     `side`."""
-    return (set(type(feature).ROLES) | set(getattr(type(feature), "CANONICAL_ROLES", ()))) - _absent(feature)
-
-
-def _absent(feature: Feature) -> set[str]:
-    """Declared roles `feature` does not have: a full (360deg) `Revolve`'s
-    `start` and `end`, and a `Sweep`'s along a closed spine (a ring)."""
-    if isinstance(feature, Sweep) and feature.along.closed:
-        return {"start", "end"}
-    if isinstance(feature, Skin):  # a tip's or an open end's cap; inner and rim unless hollow (open)
-        return feature.absent()
-    return {"start", "end"} if isinstance(feature, Revolve) and feature.full else set()
+    return (set(type(feature).ROLES) | set(getattr(type(feature), "CANONICAL_ROLES", ()))) - set(feature.absent())
 
 
 def _cut_role(cut: Cut, segment: Segment) -> Ref:
@@ -269,16 +261,8 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         if len(sources) != derived or not all(isinstance(r, Ref) for r in sources):
             raise _NotThere(f"{owner}.{name}[...] takes {derived} face path{'s' if derived > 1 else ''}")
         return Ref(feature, name, sources[0] if derived == 1 else tuple(sources))
-    if name in _absent(feature) and isinstance(feature, Skin):
-        why = ("that end of the Skin is a tip (a point)" if name in ("start", "end") and feature.tips[name == "end"]
-               else "the Skin is open there (its rim is rim)" if name == feature.open
-               else "only a hollow Skin (wall=) has it" + (", open at an end (open=)" if name == "rim" else ""))
-        raise _NotThere(f"{owner} has no face '{name}': {why}")
-    if name in _absent(feature) and isinstance(feature, Sweep):
-        raise _NotThere(f"{owner} has no face '{name}': a Sweep along a closed spine is a ring, with no start or end")
-    if name in _absent(feature):
-        raise _NotThere(f"{owner} has no face '{name}': a full (360deg) Revolve has no start or end; name a segment "
-                        f"with key= in the profile and use its side, {owner}.side[key]")
+    if name in feature.absent():
+        raise _NotThere(f"{owner} has no face '{name}': {feature.absent()[name]}")
     if name not in _role_names(feature):
         raise _NotThere(f"{owner} has no face {name!r} (faces: {role_listing(feature)})")
     if bracket is None:
@@ -411,7 +395,7 @@ def _resolve(root: Part, segments: list[Segment]) -> object:
 def _listed_roles(feature: Feature) -> list[str]:
     """A feature's role names as `valid_paths` lists them: the declared
     ones (a Box's aliases), then every other name (canonical, keyed)."""
-    declared = [name for name in feature.declared_roles() if name not in _absent(feature)]
+    declared = feature.declared_roles()
     return declared + [name for name in feature.role_names() if name not in declared]
 
 

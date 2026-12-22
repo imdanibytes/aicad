@@ -6,6 +6,7 @@ import pytest
 
 from aicad import Datum, Layup, Part, Revolve, mm, deg, pitched
 from aicad.core.graph import ModelError
+from aicad.errors import AicadError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, volume
 
@@ -112,8 +113,13 @@ def test_pitched_refusals(args, words):
     assert words in str(err.value)
 
 
-@pytest.mark.parametrize("layer, kw", [(("a", 1 * mm, float("nan") * mm), {}), (("a", float("inf") * mm), {}),
-                                        (("a", 1 * mm), dict(gap=float("nan") * mm))])
-def test_nan_and_infinite_sizes_are_refused(layer, kw):
-    with pytest.raises(ModelError):
-        Layup(ARC, [layer], **kw)
+@pytest.mark.parametrize("middle", [3, 9])
+def test_uneven_stations_along_a_line_keep_its_normal(middle):
+    """#89: three points in a line whose parabola stops at an end still have the line's own normal."""
+    layup = Layup([(x * mm, 0 * mm) for x in (0, middle, 12)], [("ply", 1 * mm)], steps=1)
+    assert all(n == pytest.approx((0, 1)) for n in layup.normals)
+
+
+def test_a_line_folded_back_on_itself_is_refused():
+    with pytest.raises(AicadError):
+        Layup([(0 * mm, 0 * mm), (10 * mm, 0 * mm), (0 * mm, 0 * mm)], [("ply", 1 * mm)], steps=1)

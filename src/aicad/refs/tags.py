@@ -5,6 +5,7 @@ This module is pure Python. Face keys are opaque hashables supplied by the kerne
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
+from itertools import permutations
 
 
 @dataclass(frozen=True)
@@ -183,12 +184,12 @@ def _is_query(tag: Tag) -> bool:
 
 def _source_matches(query, concrete) -> bool:
     """A query tag's `source` against a concrete tag's: none only none, a
-    tag as a query (`Tag.matches`), a pair element-wise."""
+    tag as a query (`Tag.matches`), a pair (`between`, which has no first or second) either way round."""
     if query is None or concrete is None:
         return query is concrete
     if isinstance(query, tuple):
         return (isinstance(concrete, tuple) and len(query) == len(concrete)
-                and all(q.matches(c) for q, c in zip(query, concrete)))
+                and any(all(q.matches(c) for q, c in zip(query, order)) for order in permutations(concrete)))
     return isinstance(concrete, Tag) and query.matches(concrete)
 
 

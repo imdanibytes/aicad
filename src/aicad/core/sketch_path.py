@@ -414,9 +414,6 @@ class SketchPath:
         pts = [self._current]
         for i, p in enumerate(points):
             q = self._point(p, "spline_through", name, source, f"point {i}")
-            if not all(math.isfinite(c) for c in q):
-                raise InvalidSketchError(f"path {name}: spline point {i} is not a finite number: {value_text(p)}",
-                                         source=source)
             if math.dist(pts[-1], q) <= max(self._eps(pts[-1], q), SPLINE_GAP):
                 before = "the current point" if i == 0 else f"point {i - 1}"
                 near = "" if math.dist(pts[-1], q) <= self._eps(pts[-1], q) else f" (closer than {SPLINE_GAP:g}mm)"

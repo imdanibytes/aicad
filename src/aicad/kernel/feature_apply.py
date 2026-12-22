@@ -999,7 +999,7 @@ def _apply_sweep(feature: Sweep, body: TaggedShape | None, datums: dict, roles: 
         raise KernelOpError(feature, f"{head}: its section {len(feature.sections) - 1} is at {last:g}mm, past the "
                                      f"spine's end ({track.length:.4g}mm along it)")
     if feature.along.kind == "spline":
-        reach = max(feature._reach(sk) for _, sk in feature.sections)
+        reach = max(sk.reach() for _, sk in feature.sections)
         tight = spines.turning_radius(track)
         if reach >= tight:
             raise KernelOpError(feature, f"{head}: its profile reaches {reach:.4g}mm from the spine, past the spine's "

@@ -6,7 +6,7 @@ import pytest
 import aicad
 from aicad import Box, Datum, Part, fits, mm
 from aicad.core.graph import EncapsulationError, ModelError, ReservedNameError
-from aicad.core.part import BODY_FEATURES, Assembly
+from aicad.core.part import Assembly
 from aicad.diagnostics import ADVISORY, allowable, STOPPING, WARNING
 from aicad.project import load_part_class
 
@@ -55,14 +55,6 @@ def test_kind_is_reserved():
 
     with pytest.raises(ReservedNameError):
         Bad().record()
-
-
-def test_body_features_are_the_closed_list():
-    from aicad.core.features import Chamfer, Cylinder, Extrude, Fillet, Holes, Shell
-
-    for cls in (Box, Cylinder, Extrude, Holes, Fillet, Chamfer, Shell):
-        assert issubclass(cls, BODY_FEATURES), cls
-    assert not issubclass(Datum, BODY_FEATURES)
 
 
 def test_an_assembly_recording_a_box_is_assembly_feature():

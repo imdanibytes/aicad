@@ -137,18 +137,7 @@ class PartMarks:
         pins (`mould-core-pin`) unless marked here (a hole drilled in the moulding). Anything not of this part is
         `bad-allow`."""
         source = caller_source()
-        if _part._recording.get() is not self:
-            raise ModelError("machined() can only be called inside build(), on the part being built "
-                             "(self.machined(self.base.bottom))", path=self.path, code="bad-allow", source=source)
-        if not on:
-            raise ModelError("machined() names at least one feature, instance or face of this part: "
-                             "self.machined(self.base.bottom)", path=self.path, code="bad-allow", source=source)
-        for target in on:
-            if isinstance(target, _part.Part):
-                raise ModelError("machined() names this part's own features, instances or faces, not a part",
-                                 path=self.path, code="bad-allow", source=source)
-            self._check_allow_target("machined", target, source)
-            self._machined.append((target, source))
+        self._machined += [(t, source) for t in self._own_targets("machined", "self.base.bottom", on, source)]
 
     def fit(self, on: object, cls, *, needs=None, grades: int | None = None) -> None:
         """Inside `build()`: the tolerance of a round diameter of this part, on the feature, instance or face ref
@@ -166,12 +155,7 @@ class PartMarks:
         and the BOM lists them. Anything not of this part is `bad-allow`."""
 
         source = caller_source()
-        if _part._recording.get() is not self:
-            raise ModelError("fit() can only be called inside build(), on the part being built "
-                             "(self.fit(self.seat_a, \"k6\"))", path=self.path, code="bad-fit", source=source)
-        if isinstance(on, _part.Part):
-            raise ModelError("fit() names this part's own feature, instance or face that makes the diameter, not a "
-                             "part: self.fit(self.seat_a, \"k6\")", path=self.path, code="bad-fit", source=source)
+        self._own_targets("fit", 'self.seat_a, "k6"', (on,), source, code="bad-fit")
         if isinstance(cls, Tolerance):
             if cls.side is None:
                 raise ModelError(f"fit() takes a Tolerance with its side: Tolerance.shaft({cls.upper:g}*mm, "
@@ -184,14 +168,13 @@ class PartMarks:
                 raise ModelError(f"fit(): {err.message}", path=self.path, code="bad-fit", source=source) from None
             cls = cls.strip()
         kinds = ("clearance", "transition", "interference")
-        wanted = (needs,) if isinstance(needs, str) else tuple(needs) if isinstance(needs, (tuple, list)) else needs
+        wanted = None if needs is None else tuple(needs) if isinstance(needs, (tuple, list)) else (needs,)
         if wanted is not None and (not wanted or any(k not in kinds for k in wanted)):
             raise ModelError(f"fit() needs= is {', '.join(map(repr, kinds))} or a tuple of them, got "
                              f"{value_text(needs)}", path=self.path, code="bad-fit", source=source)
         if grades is not None and (isinstance(grades, bool) or not isinstance(grades, int) or not 2 <= grades <= 9):
             raise ModelError(f"fit() grades= is how many grades the band is sorted into, a whole number 2 to 9, got "
                              f"{value_text(grades)}", path=self.path, code="bad-fit", source=source)
-        self._check_allow_target("fit", on, source)
         # a later declaration of the same case replaces: one tube carries a shaft class (its outside) and a hole's
         made = DeclaredFit(on, cls, wanted, source, grades)
         self._fits[:] = [f for f in self._fits if not (part_class.same_target(f.target, on) and f.shaft == made.shaft)]
@@ -227,23 +210,11 @@ class PartMarks:
         lints read no draft or way out for these faces: the core is collapsed, pulled or broken out. Anything not of
         this part is `bad-allow`."""
         source = caller_source()
-        if _part._recording.get() is not self:
-            raise ModelError("cored() can only be called inside build(), on the part being built "
-                             "(self.cored(self.body.side[\"inner\"], core=\"bladder\"))", path=self.path,
-                             code="bad-allow", source=source)
-        if not on:
-            raise ModelError("cored() names at least one feature, instance or face of this part: "
-                             "self.cored(self.body.side[\"inner\"], core=\"bladder\")", path=self.path,
-                             code="bad-allow", source=source)
         if not isinstance(core, str) or not core.strip():
             raise ModelError(f"cored() core= names the core, like \"bladder\", got {value_text(core)}", path=self.path,
                              code="bad-allow", source=source)
-        for target in on:
-            if isinstance(target, _part.Part):
-                raise ModelError("cored() names this part's own features, instances or faces, not a part",
-                                 path=self.path, code="bad-allow", source=source)
-            self._check_allow_target("cored", target, source)
-            self._cored.append((target, core.strip(), source))
+        targets = self._own_targets("cored", 'self.body.side["inner"], core="bladder"', on, source)
+        self._cored += [(t, core.strip(), source) for t in targets]
 
     @property
     def cored_faces(self) -> list:
@@ -279,22 +250,33 @@ class PartMarks:
         self._action("lifter", on, name, source, way=None, toward=side, angle=a)
 
     def _action(self, kind: str, on: tuple, name: object, source, **kw) -> None:
-        if _part._recording.get() is not self:
-            raise ModelError(f"mould_{kind}() can only be called inside build(), on the part being built "
-                             f"(self.mould_{kind}(self.entry, toward=\"+x\"))", path=self.path, code="bad-allow",
-                             source=source)
-        if not on:
-            raise ModelError(f"mould_{kind}() names at least one feature, instance or face of this part: "
-                             f"self.mould_{kind}(self.entry, toward=\"+x\")", path=self.path, code="bad-allow", source=source)
         if not isinstance(name, str) or not name.strip():
             raise ModelError(f"mould_{kind}() name= names it, like \"{kind}\", got {value_text(name)}", path=self.path,
                              code="bad-allow", source=source)
-        for target in on:
-            if isinstance(target, _part.Part):
-                raise ModelError(f"mould_{kind}() names this part's own features, instances or faces, not a part",
-                                 path=self.path, code="bad-allow", source=source)
-            self._check_allow_target(kind, target, source)
-            self._actions.append(part_class.Action(kind, target, name.strip(), source, **kw))
+        targets = self._own_targets(f"mould_{kind}", 'self.entry, toward="+x"', on, source)
+        self._actions += [part_class.Action(kind, t, name.strip(), source, **kw) for t in targets]
+
+    def _own_targets(self, call: str, example: str, on: tuple, source: str | None, code: str = "bad-allow") -> tuple:
+        """`on`, the things a manufacturing mark (`machined()`, `fit()` ...) names: at least one, each a feature, a
+        pattern's instance or a face ref of this part, while its own `build()` runs; else `code`."""
+        from aicad.core.part_joints import _allow_owner
+
+        if _part._recording.get() is not self:
+            raise ModelError(f"{call}() can only be called inside build(), on the part being built "
+                             f"(self.{call}({example}))", path=self.path, code=code, source=source)
+        for target in on or (None,):
+            if not isinstance(target, (Feature, FeatureInstance, Ref)):
+                raise ModelError(f"{call}() names this part's own features, instances or faces, at least one, as in "
+                                 f"self.{call}({example}), got {'nothing' if not on else _part._what(target)}"
+                                 + (f"; a port's face is {target}.ref" if isinstance(target, _part.Port) and target.kind == "face" else ""),
+                                 path=self.path, code=code, source=source)
+            owner = _allow_owner(target)
+            if owner is not self:
+                whose = "not assigned to self.<name> yet" if owner is None else (
+                    f"{owner.path}'s: put it in the build() of the part that owns it")
+                raise ModelError(f"{call}(): {part_class._allow_text(target)} is {whose}", path=self.path, code=code,
+                                 source=source)
+        return on
 
     @property
     def actions(self) -> list:
@@ -304,7 +286,8 @@ class PartMarks:
     def _allow_targets(self, code: str, word: str, value: object, source: str | None) -> tuple:
         """`allow(on=value)`'s (or `with_=`'s, `word`) targets as a tuple: one target, or each of a list or tuple,
         each checked (`_check_allow_target`); an empty list is `bad-allow`."""
-        targets = tuple(value) if isinstance(value, (list, tuple)) else (value,)
+        # A1: a part port stands for the part it exports
+        targets = tuple(map(_part.export_target, value if isinstance(value, (list, tuple)) else (value,)))
         if not targets:
             raise ModelError(
                 f"allow('{code}', {word}=[]): name at least one feature, instance, face ref, port or part",

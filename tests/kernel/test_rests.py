@@ -351,9 +351,12 @@ def test_checks_read_the_contact_points():
         yield check("on the plate", len(points) == 4 and all(abs(p[2].value - 5) < 1e-6 for p in points),
                     measured=len(points))
         yield check("on= filters", rest_points(self.cube, on=self.plate) == points)
+        own = rest_points(self.cube, frame=self.cube)
+        yield check("in its own axes", all(abs(abs(p[0].value) - abs(p[1].value)) < 1e-6 for p in own)
+                    and [p[0].value for p in own] != [p[0].value for p in points], measured=str(own))
 
     result = build(_subject(make, checks))
-    assert [c.status for c in result.checks] == ["pass", "pass"], result.checks
+    assert [c.status for c in result.checks] == ["pass"] * 3, result.checks
     with pytest.raises(ModelError) as info:
         rest_points(Cube())
     assert info.value.code == "bad-check-args"

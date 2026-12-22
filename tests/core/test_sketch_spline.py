@@ -71,7 +71,6 @@ def test_mirror_mirrors_a_splines_points_and_tangents():
     ([P(10, 10)], "at least 2 points"),
     ([P(30, 5), P(10, 12)], "repeats the current point"),
     ([P(20, 12), P(20, 12), P(0, 5)], "point 1 (20mm, 12mm) repeats point 0"),
-    ([P(20, 12), (float("nan") * mm, 3 * mm)], "point 1 is not a finite number"),
 ])
 def test_bad_points_are_invalid_sketch_naming_the_point(points, words):
     err = _sketch_error(lambda: base().spline_through(points, key="crest"))

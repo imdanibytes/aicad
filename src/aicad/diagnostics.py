@@ -972,7 +972,7 @@ def format_result(result, root: str | os.PathLike | None = None, *, passed: bool
               _count(warnings, "warning") if warnings else None,
               f"{infos} info" if infos else None]  # an info row is easy to miss without its count
     # a partial build (--only, --skip) is never ok: what did not run did not pass
-    status = "ok" if result.ok else "partial" if partial is not None and not error_codes and not failed else "FAILED"
+    status = "ok" if result.ok else "partial" if partial is not None and result.passed else "FAILED"
     lines = [f"{status} — " + ", ".join(c for c in counts if c)]
     slowest = getattr(result, "slowest", None)  # a build over a minute (probe FINDINGS quick fix 2)
     if slowest is not None:

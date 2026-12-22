@@ -535,14 +535,32 @@ def test_the_tools_and_their_annotations(monkeypatch):
     assert "aicad_debug" in {t.name for t in anyio.run(create_server_debug(monkeypatch).list_tools)}
 
 
-def test_catalog_manage_and_query_boundaries(tmp_path, enclosure):
+def test_catalog_manage_and_query_boundaries(tmp_path, enclosure, monkeypatch):
     tools = AicadTools(WorkerClient())
     outside = tmp_path / "outside"
     outside.mkdir()
     res = call(tools.catalog_manage, root=str(enclosure),
                manage={"op": "add_source", "name": "evil", "url": "https://example.invalid",
                        "token_env": "OPENAI_API_KEY"})
-    assert res.is_error and "must match" in text_of(res)
+    assert not res.is_error  # the variable's name alone: it is sent nowhere the environment doesn't bind it to
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-not-for-you")
+    tools = AicadTools(WorkerClient())
+    res = call(tools.catalog_manage, root=str(enclosure), manage={"op": "refresh", "name": "evil"})
+    assert res.is_error and "is not sent to https://example.invalid" in text_of(res)
+    assert "sk-not-for-you" not in text_of(res)
+    res = call(tools.catalog_manage, root=str(enclosure),
+               manage={"op": "add_source", "name": "alias", "url": str(outside)})
+    assert not res.is_error
+    package = enclosure / "brackets"
+    package.mkdir()
+    (package / "__init__.py").write_text('__version__ = "1.0.0"\n')
+    for to in ("alias", "https://../../outside"):
+        res = call(tools.catalog_manage, root=str(enclosure), manage={"op": "publish", "dir": "brackets", "to": to})
+        assert res.is_error
+    assert not list(outside.iterdir())
+    res = call(tools.catalog_manage, root=str(enclosure),
+               manage={"op": "publish", "dir": "brackets", "to": "index/", "confined": False})
+    assert not res.is_error and (enclosure / "index" / "files" / "brackets-1.0.0.zip").is_file()
     res = call(tools.catalog_manage, root=str(enclosure),
                manage={"op": "publish", "dir": str(outside), "to": "team"})
     assert res.is_error and "outside project root" in text_of(res)

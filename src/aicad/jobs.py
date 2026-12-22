@@ -40,6 +40,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from aicad.project_state import opener, own
+
 try:
     import fcntl
 except ImportError:  # Windows: no flock (and no fork: jobs there run unlocked)
@@ -81,8 +83,9 @@ class Job:
 
 
 def jobs_dir(root) -> Path:
-    """`<root>/.aicad/jobs`: the project's jobs, a folder each."""
-    return Path(root) / ".aicad" / "jobs"
+    """`<root>/.aicad/jobs`: the project's jobs, a folder each (`LinkedStateError` when a link stands in its place:
+    another project's jobs are not this one's)."""
+    return own(Path(root) / ".aicad" / "jobs")
 
 
 def state_of(stored, alive: bool | None, cancel_asked: bool) -> str:
@@ -119,9 +122,8 @@ def alive(pid, folder: Path | None = None) -> bool:
     """Whether the job whose process is `pid` is running: any live process left in its process group (the job runs
     in a session of its own, so the group's id is `pid`; a step's forked child outlives a leader killed outright, and
     the job is running while it does). A child this process started is polled first (so reaped once it ends). With
-    `folder`, a leader that is there must be the job's run (its command line names the job's folder: a pid the system
-    handed out again is not the job); a group whose leader is gone is still the job's, as no new process takes a pid
-    a live group still holds. Read from `/proc` where there is one (`PROC`), else from `ps`; never signals a process
+    `folder`, one of the group must be the job's run (its command line names the job's folder, and a forked step keeps
+    it): a pid the system handed out again, or one a record made up, is not the job. Read from `/proc` where there is one (`PROC`), else from `ps`; never signals a process
     (where there is no process group, Windows: only a child of ours is known running)."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
@@ -141,9 +143,7 @@ def alive(pid, folder: Path | None = None) -> bool:
         return True
     if not members:
         return False
-    if pid in members and folder is not None:
-        return _runs_job(members[pid](), Path(folder))
-    return True
+    return folder is None or any(_runs_job(words(), Path(folder)) for words in members.values())
 
 
 def _group(pgid: int) -> dict | None:
@@ -213,11 +213,15 @@ def _ps_command(pid: int) -> list[bytes]:
 
 
 def _load(folder: Path) -> dict | None:
+    """The record in `folder`, or None: unreadable, a link on the way to it, or another job's (its id not the
+    folder's name)."""
     try:
-        record = json.loads((Path(folder) / RECORD).read_text(encoding="utf-8"))
+        with open(Path(folder) / RECORD, encoding="utf-8", opener=opener) as f:
+            record = json.load(f)
     except (OSError, ValueError):
         return None
-    return record if isinstance(record, dict) and isinstance(record.get("id"), int) else None
+    mine = isinstance(record, dict) and isinstance(record.get("id"), int) and str(record["id"]) == Path(folder).name
+    return record if mine else None
 
 
 def write(folder: Path, record: dict) -> None:
@@ -235,7 +239,7 @@ def write(folder: Path, record: dict) -> None:
 @contextlib.contextmanager
 def _locked(path: Path):
     """An exclusive `flock` of `path` (made when missing) for the block; no lock without `fcntl`."""
-    with open(path, "a") as handle:
+    with open(path, "a", opener=opener) as handle:
         if fcntl is not None:
             fcntl.flock(handle, fcntl.LOCK_EX)
         try:
@@ -331,7 +335,8 @@ def job_target(target: str, root) -> str:
     """`target` as a job's own run names it, relative to `root` (the job runs with the root as its working directory):
     a relative file is the root's, else (with the root holding no such file) the working directory's when that one
     exists, as `aicad.project.resolve_target` reads it, so `aicad run build local.py --async` from a folder below the
-    root names the same file; kept absolute when it lies outside the root; `:Class` kept."""
+    root names the same file; kept absolute when it lies outside the root; `:Class` kept. Never read as a flag of the
+    job's line: a file named `-x.py` is `./-x.py`."""
     file, sep, name = target.rpartition(":")
     if not (sep and name.isidentifier()):
         file, name = target, ""
@@ -343,6 +348,7 @@ def job_target(target: str, root) -> str:
         file = path.relative_to(Path(root).resolve()).as_posix()
     except ValueError:
         file = str(path)
+    file = f"./{file}" if file.startswith("-") else file
     return file + (f":{name}" if name else "")
 
 
@@ -362,7 +368,8 @@ def run_argv(task: str, target: str | None, root, flags: list[str], looks=()) ->
 def _next_folder(base: Path) -> tuple[int, Path]:
     """The next id and its new folder (under the jobs folder's lock): one past the highest ever handed out."""
     try:
-        last = int((base / LAST).read_text().strip() or 0)
+        with open(base / LAST, opener=opener) as f:
+            last = int(f.read().strip() or 0)
     except (OSError, ValueError):
         last = 0
     taken = [int(f.name) for f in base.iterdir() if f.name.isdigit()]
@@ -373,7 +380,8 @@ def _next_folder(base: Path) -> tuple[int, Path]:
             break
         except FileExistsError:
             job_id += 1
-    (base / LAST).write_text(str(job_id))
+    with open(base / LAST, "w", opener=opener) as f:
+        f.write(str(job_id))
     return job_id, base / str(job_id)
 
 
@@ -404,7 +412,7 @@ def start(root, argv: list[str], *, task: str, target: str, key=None, reuse: boo
                        "started": now, "updated": now, "finished": None, "state": RUNNING, "exit": None,
                        "steps": [], "step": None, "of": None})
     command = [sys.executable, "-c", SCRIPT, *argv, "--job", str(folder)]
-    with open(folder / LOG, "ab") as log:
+    with open(folder / LOG, "ab", opener=opener) as log:
         try:
             proc = subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=log,
                                     stderr=subprocess.STDOUT, start_new_session=True)

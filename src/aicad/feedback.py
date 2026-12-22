@@ -31,6 +31,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+from aicad.project_state import opener, own
+
 REPO = "imdanibytes/aicad"
 KINDS = ("bug", "gap", "slow", "test")  # ISSUES.md's kinds, each an issue form in .github/ISSUE_TEMPLATE/
 AREAS = ("kernel", "occt", "core", "mech", "structure", "fluid", "electrics", "drawing", "fab", "process", "catalog",
@@ -344,7 +346,8 @@ def _valid_id(id: object) -> int | None:
 
 
 def store(root: str | os.PathLike) -> Path:
-    return Path(root) / DIR
+    """The project's drafts' folder (`LinkedStateError` when a link stands in its place)."""
+    return own(Path(root) / DIR)
 
 
 def make(root: str | os.PathLike, *, kind: str, title: str, body: str, areas: list[str] = (),
@@ -435,7 +438,8 @@ def load(root: str | os.PathLike, id: int) -> FeedbackDraft | None:
     if not path.is_file():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with open(path, encoding="utf-8", opener=opener) as f:
+            data = json.load(f)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     draft = FeedbackDraft.from_dict(data)

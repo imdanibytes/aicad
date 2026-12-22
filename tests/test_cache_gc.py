@@ -447,3 +447,26 @@ def test_aicad_cache_is_in_the_command_list_and_the_help():
 
     assert "aicad cache" in cli.__doc__ and "aicad cache" in help_index_text()
     assert "[cache]" in project_text() and 'max_size = "2GB"' in project_text()
+
+
+@pytest.mark.parametrize("linked", ["", "cache", "facets"])
+@pytest.mark.parametrize("flag", ["--clear", "--gc"])
+def test_a_linked_store_is_never_collected(tmp_path, store, capsys, linked, flag, monkeypatch):
+    """A link in `.aicad` (it can come with a project) would clean up some other folder."""
+    monkeypatch.setenv(store_gc.ENV, "0")
+    root, outside = tmp_path / "linked", tmp_path / "outside"
+    (root / ".aicad" / linked).parent.mkdir(parents=True)
+    (root / "project.toml").write_text("")
+    for folder in (outside, outside / "cache", outside / "facets"):
+        folder.mkdir(exist_ok=True)
+        for name in ("a.npz", "b.aicb", "c.tmp"):
+            (folder / name).write_text("mine")
+            os.utime(folder / name, (1, 1))
+    (root / ".aicad" / linked).symlink_to(outside)
+    assert main(["cache", "--root", str(root), flag]) == 2
+    assert "is a link" in capsys.readouterr().err
+    cache = BuildCache.for_root(root)
+    cache.collect()  # as a build's end does
+    if linked != "facets":
+        cache.clear()
+    assert len([p for p in outside.rglob("*") if p.is_file() and p.suffix in (".npz", ".aicb", ".tmp")]) == 9

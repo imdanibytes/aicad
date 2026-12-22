@@ -541,3 +541,70 @@ def test_a_job_that_ends_while_its_state_is_read_reads_its_end_not_died(project,
     monkeypatch.setattr(jobs, "alive", ends_then_gone)
     job = jobs.read(folder)
     assert job.state == "failed" and job.record["exit"] == 1
+
+
+# --- another project's jobs, and a target that looks like a flag -------------------------------------------------------
+
+
+@pytest.mark.parametrize("linked", ["", "jobs", "jobs/1"])
+def test_another_project_s_job_is_never_reached_through_a_link(project, tmp_path, capsys, linked):
+    _hold(project)
+    main(["run", "build", "parts/hold.py", "--async"])
+    _held(project)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "project.toml").write_text("")
+    link = other / ".aicad" / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(project / ".aicad" / linked)
+    capsys.readouterr()
+    r = ["--root", str(other)]
+    for verb in ("show", "cancel"):
+        assert main(["jobs", verb, "1", *r]) == 2
+        said = capsys.readouterr()
+        assert "hold.py" not in said.out and ("is a link" in said.err or "no job 1" in said.err)
+    main(["jobs", "clear", *r])
+    refused = _call(_mcp().jobs, action="cancel", id=1, root=str(other))
+    assert refused.is_error
+    assert jobs.find(project, 1).state == jobs.RUNNING
+    (project / "hold").unlink()
+    assert _wait(project, 1).state == jobs.PASSED
+    main(["jobs", "clear", *r])
+    assert main(["cache", "--clear", *r]) == (2 if linked != "jobs/1" else 0)
+    assert jobs.find(project, 1) is not None
+
+
+def test_a_record_cannot_claim_another_process(project):
+    """A record that came with the project names a live group that is no job's: not running, and never signalled."""
+    code = "import subprocess, sys; subprocess.Popen(['sleep', '60'])"
+    leader = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+    leader.wait()  # its child is left in the group, the leader gone
+    try:
+        assert jobs._group(leader.pid)
+        job_id, folder = jobs.allocate(project)
+        jobs.write(folder, {"id": job_id, "pid": leader.pid, "started": 0, "state": "running", "steps": []})
+        assert jobs.cancel(jobs.find(project, job_id)).state == jobs.DIED
+        assert jobs._group(leader.pid)
+        jobs.write(folder, {"id": job_id + 1, "state": "passed"})  # and none stands for a job of another id
+        assert jobs.find(project, job_id) is None
+    finally:
+        os.killpg(leader.pid, signal.SIGKILL)
+
+
+def test_a_log_that_is_a_link_is_not_read(project, tmp_path, capsys):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("private")
+    job_id, folder = jobs.allocate(project)
+    jobs.write(folder, {"id": job_id, "task": "build", "started": 0, "state": "passed", "steps": []})
+    (folder / jobs.LOG).symlink_to(secret)
+    code, out = _cli(capsys, "jobs", "show", str(job_id))
+    assert code == 0 and "private" not in out
+
+
+@pytest.mark.parametrize("target", ["--timeout=0", "-o", "--help", "-x.py:Kit"])
+def test_a_target_is_never_read_as_a_flag(project, target):
+    from aicad.cli import parser
+
+    argv = jobs.run_argv("build", target, project, ["--timeout", "60"])
+    args = parser().parse_args([*argv, "--job", "somewhere"])
+    assert args.target == f"./{target}" and args.timeout in (60, "60")

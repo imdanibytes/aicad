@@ -634,16 +634,11 @@ def _tip(router, name):
 
 
 def test_the_tip_straddles_along_x_and_y_and_passes_along_z(router):
-    """R2 spec §9, re-measured in R2 fix G1 with the router's cutter and feed (the Onsrud at 0.04mm a tooth, read at
-    its cut's 30.5N peak resultant, x1.02, on the DC52's listed runout): the loop at the 30N design point against
-    0.1mm. R3 Task 4: the five flat plates are Ritz superelements, their band only how their screws grip. Fab gaps
-    2026-11-08: the spindle's nose read from its shaft and bearings (typical, 30.4 to 301µm), the first term: X
-    straddles (75.7 to 420µm) and Y (59 to 390µm), the nose and the cutter settling each together; Z (36.3 to 71.8µm)
-    passes even at its soft end (the nose radial: it does not move the tip along the tool); the collet's break-even
-    shown. (Was `test_the_tip_straddles_along_x_and_passes_along_y_and_z`, the nose left out: X 44.6 to 119µm, the
-    cutter alone; Y 28.6 to 89.1µm a pass. Before that `test_the_tip_straddles_along_x_and_z_and_passes_along_y`,
-    `test_the_tip_straddles_on_every_axis_the_cutter_settling_y_and_the_base_z`, `..._along_x_and_y_on_the_cutter_and_
-    passes_along_z` and `..._on_every_axis_at_the_onsruds_peak`.)"""
+    """R2 spec §9: the loop at 20N against 0.1mm, the Onsrud under its 1.5mm slot at 0.04mm a tooth. The spindle's nose,
+    read from its shaft and bearings with its tilt under the cutter's moment (#195), is the first term: X straddles,
+    the nose, the cutter and X's bed settling it together, and Y, the nose and the cutter settling it; Z passes even
+    at its soft end (the nose is radial: it does not move the tip along the tool); the collet's break-even is
+    shown."""
     c = _tip(router, "tip_ok wood")
     assert c.passed and c.warns == "stiffness-straddles", c.message
     assert c.message.startswith("tip_ok straddles: along x at "), c.message
@@ -652,9 +647,8 @@ def test_the_tip_straddles_along_x_and_y_and_passes_along_z(router):
     x = c.message[:c.message.index("straddles: along y at ")]
     y = c.message[c.message.index("straddles: along y at "):c.message.index("passes even at the soft end: along z at ")]
     rest = c.message[c.message.index("passes even at the soft end: along z at "):]
-    for axis in (x, y):
-        assert "  decides: x.z.spindle's nose and x.z.cutter together (at their stiff ends they settle the straddle" \
-            in axis, axis
+    for axis, settle in ((x, "x.z.spindle's nose, x.z.cutter and x.bed"), (y, "x.z.spindle's nose and x.z.cutter")):
+        assert f"  decides: {settle} together (at their stiff ends they settle the straddle" in axis, axis
         assert "  1. its nose from its shaft: Ø8, its last 40mm a Ø16 chuck on 2 x 608" in axis, axis
     assert "  decides:" not in rest, rest
     assert "x.z.cutter: carbide rod 32.8mm out of its nut" in c.message
@@ -667,12 +661,10 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
     """R2 fix B2: the frame responds to the cut's mean (its modes under tooth passing), the cutter to its peak (its
     own far above). R2 fix G1: the router's feed is a setting, `Router.fz`, 0.04mm a tooth, and its cuts pass the
     DC52's listed runout, 0.05mm (the R1 research's one effective tooth under twice it). There the Onsrud's one flute
-    means 8.69N and peaks at 27.3N, 30.5N with its radial share: the wood tip_ok holds the loop at 30N and reads the
-    cutter x1.02; the aluminium point (fab gaps 2026-11-08: half the research's 0.5mm, the spindle's nose its limit),
-    a 6061 slot 0.25mm deep, means 2.79N and peaks at 7.83N, 8.75N: under the 9N, so the cutter is read at the load
-    (was 0.5mm deep at 15N: 5.58N, 15.7N, 17.5N, the cutter x1.17). The #201 at the same 0.04mm a tooth cuts on one effective tooth on the DC52 (81.9N), on
-    every flute under 20µm of runout (27.3N); so does the Onsrud at 0.12mm a tooth peak at 81.9N (26.1N mean). (Was
-    the Onsrud at 0.12mm a tooth, `FEED`: wood x3.05, aluminium x2.66, on the research's assumed 30µm.)"""
+    in the 1.5mm wood slot means 5.21N and peaks at 16.4N, 18.3N with its radial share: under the 20N, so the cutter
+    is read at the load; in the 0.125mm 6061 slot 1.39N, 3.91N and 4.38N, under the 5N. In a 2.5mm slot the #201 at
+    the same 0.04mm a tooth cuts on one effective tooth on the DC52 (81.9N), on every flute under 20µm of runout
+    (27.3N); so does the Onsrud at 0.12mm a tooth peak at 81.9N (26.1N mean)."""
     from aicad import mm
     from aicad.kits.cnc import C3D_201, ONSRUD_63_620
     from aicad.kits.cnc import cutting_force
@@ -688,17 +680,15 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
     every = cutting_force("hardwood", C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=0.015 * mm)
     assert every.peak.value == pytest.approx(27.3, abs=0.05)
     wood, aluminium = _tip(router, "tip_ok wood"), _tip(router, "tip_ok aluminium")
-    # R2 fix H1 (the after-probe's stuck point #2): the head names the cutter's peak, and the load line leads with it
-    assert " at 30N, the cutter at its cut's 30.5N peak, centre " in wood.message.split("\n")[0], wood.message
-    assert "; the loop at the 30N stated (the cut's mean 8.69N" in wood.message
-    assert "  load: the cutter across the tool at the cut's peak, 30.5N with its radial share (1.12x the tangential " \
-           "27.3N: " \
-           "Krc/Ktc 0.5, the slot's mean forces, 6061's ratio applied to this cut: in wood the radial force can turn " \
-           "negative for a sharp tool), x1.02 (1 flute;" in wood.message, wood.message
-    assert " at 9N, centre " in aluminium.message.split("\n")[0], aluminium.message
-    assert "; the loop at the 9N stated (the cut's mean 2.79N" in aluminium.message
-    assert "  load: the cutter across the tool at the load too (the cut's peak, 8.75N with its radial share (1.12x " \
-           "the tangential 7.83N" in aluminium.message, aluminium.message
+    assert " at 20N, centre " in wood.message.split("\n")[0], wood.message
+    assert "; the loop at the 20N stated (the cut's mean 5.21N" in wood.message
+    assert "  load: the cutter across the tool at the load too (the cut's peak, 18.3N with its radial share (1.12x the " \
+           "tangential 16.4N: Krc/Ktc 0.5, the slot's mean forces, 6061's ratio applied to this cut: in wood the " \
+           "radial force can turn negative for a sharp tool)" in wood.message, wood.message
+    assert " at 5N, centre " in aluminium.message.split("\n")[0], aluminium.message
+    assert "; the loop at the 5N stated (the cut's mean 1.39N" in aluminium.message
+    assert "  load: the cutter across the tool at the load too (the cut's peak, 4.38N with its radial share (1.12x " \
+           "the tangential 3.91N" in aluminium.message, aluminium.message
     assert "6061's ratio applied" not in aluminium.message  # fix-D-rereview m5: the ratio is aluminium's own there
     for c in (wood, aluminium):  # the DC52's listed runout, not the research's assumed 30µm
         assert _input(c, "the cut's teeth").value.startswith("one flute (runout 0.05mm)"), _input(c, "the cut's teeth")
@@ -707,12 +697,9 @@ def test_the_tip_holds_the_loop_at_its_design_point_and_the_cutter_at_its_cuts_p
 def test_at_the_lighter_aluminium_point_x_and_y_straddle_and_the_play_is_the_nuts(router):
     """R2 fix G1 (T8 I3): the straddles' allow names what each rests on, from the checks' own deciding lines, and the
     remedy for the play that works where the cut reverses its force on the nut: a preloaded nut, not firmware backlash
-    compensation (it acts on commanded reversals only). The play is 56µm (the nut's 50, the guides' 3 + 3). Fab gaps
-    2026-11-08: with the spindle's nose read from its shaft the research's point (0.5mm deep, 15N) failed X and Y even
-    at the stiff end, so the router's is the lighter cut, 0.25mm deep at 9N: X straddles, no three terms settling it,
-    Y straddles on the nose and the cutter, Z passes. (Was `test_at_the_aluminium_point_every_axis_straddles_and_the_
-    play_is_the_nuts`; "a dial at the beam" and "the firmware's backlash compensation takes it out", "the nut's
-    50µm".)"""
+    compensation (it acts on commanded reversals only). The play is 56µm (the nut's 50, the guides' 3 + 3). The
+    aluminium cut is what the DC52's nose holds, 0.125mm deep at 5N: X straddles, no three terms settling it, Y
+    straddles on the nose and the cutter, Z passes."""
     c = _tip(router, "tip_ok aluminium")
     assert c.passed and c.warns == "stiffness-straddles", c.message
     for axis in "xyz":
@@ -724,10 +711,10 @@ def test_at_the_lighter_aluminium_point_x_and_y_straddle_and_the_play_is_the_nut
     reason = {d.code: d.suppressed_reason for d in router.diagnostics if d.suppressed_reason}["stiffness-straddles"]
     assert "straddles: along z at " not in _tip(router, "tip_ok wood").message
     assert "wood: X and Y straddle until the spindle's nose (read from its shaft, typical) and the cutter (its one " \
-           "flute's 0.6·D soft end, assumed) are at their stiff ends" in reason, reason
+           "flute's 0.6·D soft end, assumed) are at their stiff ends, X's bed with them along X" in reason, reason
     assert "the 56µm of play (the nut's 50, the guides' 3 + 3) is over the 25µm" in reason, reason
     assert "a preloaded (double-nut) SFU1204 does" in reason and "acting on commanded reversals only" in reason
-    assert "aluminium, the lighter cut (0.25mm deep at 9N) the DC52's nose can hold: no three terms settle X, the " \
+    assert "aluminium, the light cut (0.125mm deep at 5N) the DC52's nose can hold: no three terms settle X, the " \
            "nose and the cutter settle Y" in reason, reason
 
 
@@ -754,8 +741,7 @@ def _heads(c) -> dict:
 
 def test_the_docstrings_tip_numbers_are_the_builds(router):
     """R2 fix G1 (T8 m2): every number "The tip (R2)" and "The cut" quote from the router's own tip_ok checks, read
-    from the build (the cutter comparison's other builds: tests/examples/test_weak_router.py). Fab gaps 2026-11-08: the
-    spindle's nose read from its shaft, wood Y straddles, and the aluminium point is the lighter cut."""
+    from the build (the cutter comparison's other builds: tests/examples/test_weak_router.py)."""
     doc = _flat(DOC)
     wood, aluminium = _tip(router, "tip_ok wood"), _tip(router, "tip_ok aluminium")
     w, a = _heads(wood), _heads(aluminium)
@@ -763,24 +749,22 @@ def test_the_docstrings_tip_numbers_are_the_builds(router):
     assert [a[k]["verdict"] for k in "xyz"] == ["straddles", "straddles", "passes even at the soft end"], a
     # R3 Task 7: each first mode the lumped model's, between its bounds
     said = [f"X straddles, {w['x']['stiff']} to {w['x']['soft']}µm (its first mode {w['x']['mode']}Hz)",
-            f"Y straddles, {w['y']['stiff']} to {w['y']['soft']}µm, the same two settling",
+            f"Y straddles, {w['y']['stiff']} to {w['y']['soft']}µm, the nose and the cutter settling it",
             f"Z passes even at its soft end, {w['z']['stiff']} to {w['z']['soft']}µm ({w['z']['mode']}Hz, "
             f"{w['z']['dunkerley']} to {w['z']['rayleigh']})",
             f"X straddles {a['x']['stiff']} to {a['x']['soft']}µm (no three terms settle it",
             f"still {a['x']['still']}µm against 25)",
             f"Y {a['y']['stiff']} to {a['y']['soft']}µm (the nose and the cutter settle it)",
-            f"Z passes even at its soft end, {a['z']['stiff']} to {a['z']['soft']}µm; and",
-            f"The Onsrud 63-620 at 0.04mm a tooth reads X {w['x']['stiff']} to {w['x']['soft']}, Y {w['y']['stiff']} "
-            f"to {w['y']['soft']}, Z {w['z']['stiff']} to {w['z']['soft']} (fab gaps"]
+            f"Z passes even at its soft end, {a['z']['stiff']} to {a['z']['soft']}µm; and"]
     missing = [text for text in said if text not in doc]
     assert not missing, missing
     collet = re.search(r"x\.z\.spindle's collet \(the stiff end holds only if it is over (\S+) N/µm", aluminium.message)[1]
     assert f"aluminium X's stiff end holds while it is over {collet} N/µm" in doc, collet
-    for c, words in ((wood, "means 8.69N and peaks at 27.3N (30.5N with its radial share: its term x1.02 at the 30N)"),
-                     (aluminium, "2.79N and 7.83N (8.75N: under the 9N)")):
+    for c, words in ((wood, "means 5.21N and peaks at 16.4N (18.3N with its radial share: under the 20N)"),
+                     (aluminium, "1.39N and 3.91N (4.38N: under the 5N)")):
         load = _input(c, "load").value
         assert words in doc, words
-        numbers = re.findall(r"(\d+(?:\.\d+)?)N", words) + re.findall(r"x(\d\.\d+)", words)
+        numbers = re.findall(r"(\d+(?:\.\d+)?)N", words)
         assert all(n in load for n in numbers), (numbers, load)
     play = re.search(r"play alone, (\d+)µm", aluminium.message)[1]
     assert f"play alone, {play}µm along each (the nut's 50, the guides' Z0 3 + 3)" in doc

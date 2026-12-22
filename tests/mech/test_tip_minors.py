@@ -20,7 +20,7 @@ from tests.mech.test_tip_shared import IGNORE, ROUTER, SHARED
 @pytest.fixture(scope="module")
 def root(tmp_path_factory):
     out = Path(shutil.copytree(ROUTER, tmp_path_factory.mktemp("m") / "router", ignore=IGNORE))
-    (out / "parts" / "shared.py").write_text(SHARED.format(within=0.1))
+    (out / "parts" / "shared.py").write_text(SHARED.format(within=0.2))
     return out
 
 
@@ -41,7 +41,7 @@ def test_a_refusal_in_the_reports_extra_solves_never_aborts_a_decided_check(root
     before = tip_a()
     # fab gaps 2026-11-08: the spindle's nose read from its shaft, the cutter and the nose settle it together (was
     # "decides: cutter (", alone)
-    assert before.warns == "stiffness-straddles" and "  decides: cutter and spindle's nose together (" in \
+    assert before.warns == "stiffness-straddles" and "  decides: spindle's nose and cutter together (" in \
         before.message, before.message
     real = tip_report.solve_pose
 

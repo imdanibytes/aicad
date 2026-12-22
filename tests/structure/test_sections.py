@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from aicad.structure.sections import (bredt, composite, effective, least_width, make, open_thin, open_wall,
-                                      principal, roark_rectangle, round_j, walls, wall_circuit)
+                                      principal, roark_rectangle, round_j, torsion, walls, wall_circuit)
 
 
 def test_a_rectangles_j_by_roark():
@@ -137,3 +137,36 @@ def test_a_squares_depth_for_any_bending_is_its_diagonal_whatever_its_axes(turn)
     oblong = make(600.0, (0, 0, 0), (0, 0, 1), _rect_S(20, 30), "solid", 1.0, 600.0, _rect_S(20, 30),
                   [(-10, -15, 0), (10, -15, 0), (10, 15, 0), (-10, 15, 0)], 0)
     assert oblong.deepest == pytest.approx(30.0)
+
+
+def test_a_closed_section_with_holes_off_its_centre_keeps_a_positive_j():
+    """100 x 10 with a Ø6 hole at x ±40: the holes take their own J from the outline's, never their area's
+    parallel-axis term, which only a polar moment has and which left J negative (#197)."""
+    hole_area, hole_j = math.pi * 9, round_j(6.0, 0.0)
+    outer = (1000.0, 1000.0 * 100 / 12)
+    j = torsion("closed", 1000 - 2 * hole_area, 220.0, outer[1], outer=outer, enclosed=500.0, median=100.0,
+                holes_j=2 * hole_j)
+    assert 0 < j <= roark_rectangle(100.0, 10.0) - 2 * hole_j
+
+
+def test_a_section_the_solve_fails_on_reads_between_its_bounds(monkeypatch):
+    """The class rule on a real face: a 100 x 20 outline with a 40 x 16 cell each side of its centre (#197)."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+    from OCP.gp import gp_Pnt
+
+    from aicad.structure.kernel import sections_solved, warping
+
+    def loop(x0, y0, x1, y1):
+        return BRepBuilderAPI_MakePolygon(*(gp_Pnt(x, y, 0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))),
+                                          True).Wire()
+
+    def fails(*a, **k):
+        raise RuntimeError("no solve")
+
+    monkeypatch.setattr(warping, "solve_section", fails)
+    face = BRepBuilderAPI_MakeFace(loop(-50, -10, 50, 10), True)
+    for x in (-45, 5):
+        face.Add(loop(x + 40, -8, x, 8))  # a hole's wire runs the other way round
+    s = sections_solved.region(face.Face(), (0.0, 0.0, 1.0))
+    assert s.kind == "closed" and s.area == pytest.approx(720.0)
+    assert open_thin(2 * (120 + 2 * 56), 720.0) <= s.j < roark_rectangle(100.0, 20.0)

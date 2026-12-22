@@ -49,8 +49,8 @@ class CableRule(Declaration):
 
     def facet_reads(self) -> tuple:
         """The facets it reads (P4: the check cache leaves it unkept in a run that solves one): its cable's
-        `temperature`, for the current rule."""
-        return (("temperature", self.cable),) if self.rule == "current" else ()
+        `temperature` for the current rule, and for the span rule any part's (a host it offers a clip on)."""
+        return {"current": (("temperature", self.cable),), "span": (("temperature", None),)}.get(self.rule, ())
 
 
 @dataclass(frozen=True, eq=False)
@@ -85,6 +85,10 @@ class ClipRule(Declaration):
 
     def default_name(self) -> str:
         return f"cables_ok({short_name(self.clip)}): {self.rule}"
+
+    def facet_reads(self) -> tuple:
+        """Its host's `temperature`: the adhesive's, and that of every row it offers instead."""
+        return (("temperature", self.clip.host),)
 
 
 @dataclass(frozen=True, eq=False)

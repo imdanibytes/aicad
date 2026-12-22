@@ -6,7 +6,7 @@ twenty readers share one solve (`memo("backbone")`, as `circuits_for` keeps a ro
 The kernel side (`aicad.analysis.kernel`) builds it from an evaluated tree; here it is pure data.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError
@@ -15,14 +15,14 @@ from aicad.analysis.store import _hash, canon
 
 
 class Backbone:
-    """`entities`: kind -> its keys; `attributes`: name -> a function giving `(values, errors)`, `values` key ->
-    `(value, origin)` and `errors` key -> the refusal its value raised (re-raised for that key alone, so one bad
-    part never fails another's check)."""
+    """`entities`: kind -> a function giving its keys, or the keys, each read lazily; `attributes`: name ->
+    a function giving `(values, errors)`, `values` key -> `(value, origin)` and `errors` key -> the refusal its value
+    raised (re-raised for that key alone, so one bad part never fails another's check)."""
 
-    def __init__(self, entities: Mapping, attributes: Mapping[str, Callable] | None = None, *,
+    def __init__(self, entities: Mapping[str, Callable | Iterable], attributes: Mapping[str, Callable] | None = None, *,
                  digests: Mapping[str, Callable] | None = None, store=None):
-        self._entities = {kind: tuple(sorted(set(keys))) for kind, keys in entities.items()}
-        self._known = {k for keys in self._entities.values() for k in keys}
+        self._entities = dict(entities)
+        self._keys: dict = {}
         self._providers = dict(attributes or {})
         self._digesters = dict(digests or {})
         self._digests: dict = {}
@@ -53,14 +53,21 @@ class Backbone:
         return self._digests[name]
 
     def entities(self, kind: str) -> tuple:
-        return self._entities.get(kind, ())
+        return tuple(self._keys_of(kind))
+
+    def _keys_of(self, kind: str) -> dict:
+        """The keys of `kind`, sorted, as a dict's (one lookup for `has`)."""
+        if kind not in self._keys:
+            keys = self._entities.get(kind, ())
+            self._keys[kind] = dict.fromkeys(sorted(set(keys() if callable(keys) else keys)))
+        return self._keys[kind]
 
     def kinds(self) -> tuple:
         """The kinds it has entities of (any, none of them), sorted."""
         return tuple(sorted(self._entities))
 
     def has(self, key: EntityKey) -> bool:
-        return key in self._known
+        return key in self._keys_of(key.kind)
 
     def _read(self, name: str) -> tuple:
         if name not in self._attributes:

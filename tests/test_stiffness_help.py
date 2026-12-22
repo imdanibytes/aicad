@@ -90,7 +90,7 @@ def test_the_stiffness_page_covers_its_parts(words):
     "it is solved rigid at every band end: a moment past decompression only warns decompresses",
     "0.22 to 0.98mm across its 20-series row", "the load in the bracket's plane",
     # the worked example retold (fix-G1 report concern 2)
-    "the top term is its single brackets", "the beam rolls on them: a mechanism", "59 to 390µm along Y",
+    "the top term is its single brackets", "the beam rolls on them: a mechanism", "74.7 to 484µm along Y",
     "whole designs swapped, not each fix applied in turn",
 ])
 def test_the_page_says_how_to_act_on_its_report(words):
@@ -217,7 +217,7 @@ def test_the_cnc_skill_says_to_state_a_tolerance_and_read_the_top_term():
     assert "cnc.tip_ok(cutter.tip, work, load=, within=, by=[x, y, z])" in text
     assert "its top term is read before buying stiffer rails" in text and "aicad help stiffness" in text
     recipe = text
-    assert "yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])" in recipe
+    assert "yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=20 * N, within=0.1 * mm, by=[x, y, z])" in recipe
 
 
 def test_the_tip_recipes_calls_take_the_arguments_they_show():

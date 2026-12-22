@@ -7,17 +7,17 @@ one MGN12 rail on the beam's front face (an HNTT5-3 under each rail hole: a 4040
 two on its 20mm-apart slots); Z runs on one MGN12 rail. It has no cables, clips or chain mounts (the strong router's).
 It is weak in stiffness, not in its fasteners: its stages' screws are the router's (R2 fix F's lengths, each engaging
 2·d; Z's bed's M5x16 allowed as the router's are), its blocks' and brackets' taps run through. Its own checks are its
-tip's and its left bracket's screw: `tip_ok`, the router's wood check (30N against 0.1mm, the Onsrud read at its cut's
-peak at the router's feed), fails even at its stiff end along every axis: X 255µm (its first mode 6.28Hz, Dunkerley 5.27
-to Rayleigh 12.3), Y 912µm (6.98Hz, 5.7 to 7.17), Z 360µm (6.98Hz, 5.7 to 6.99). The two single brackets come first
+tip's and its left bracket's screw: `tip_ok`, the router's wood check (20N against 0.1mm, the Onsrud read at its cut's
+peak at the router's feed), fails even at its stiff end along every axis: X 205µm (its first mode 6.28Hz, Dunkerley 5.27
+to Rayleigh 13.8), Y 645µm (6.98Hz, 5.7 to 7.33), Z 241µm (6.98Hz, 5.7 to 6.99). The two single brackets come first
 along Y and Z (each a friction pivot about its leg's screw, a placeholder: a second bracket, a joining plate, or a
 brace), then their T-nut joints and the beam's torsion (It the warping solve on Misumi's traced outline, banded to a
 typical 0.1·I: its closed joint cells untested) and X's single rail's roll; along X the spindle's nose (read from its
 shaft, fab gaps 2026-11-08) and then the feet's joints (R3: the base a plate superelement, its stiff end where it is
 screwed, no longer R2's x0.284 plate band). At the soft end, both pivots free, the beam rolls on them: Y's and Z's soft
 ends are a mechanism. The design moves replace rotations with axial paths: `TwoZRails` (Z back on two rails) lowers the
-band a little (X 240µm, Y 891µm); the strong router's closed U beam on two rails between plate uprights screwed face to
-face (`parts/router.py`) is the move that counts (Y 59 to 390µm, a straddle the spindle's nose and the cutter decide).
+band a little (X 195µm, Y 631µm); the strong router's closed U beam on two rails between plate uprights screwed face to
+face (`parts/router.py`) is the move that counts (Y 74.7 to 484µm, a straddle the spindle's nose and the cutter decide).
 First built in the feasibility study (its 192 lines, 90 of them copies of `Stage` and `Router`, here the `OneRail` mixin
 and `WeakRouter.build`).
 
@@ -40,8 +40,8 @@ from aicad.parts import Foot
 
 from lib.router_parts import BRACKET_Y, CHAIN_SPEC, CONTROLLER, ControllerTray, FootBracket
 from lib.stage import COUPLER_TURN, DEPTH, TOP, TRENCH_DEPTH, MotorPlate, tap
-from parts.router import (BURR, CUT, FEET, TRAY_AT, UP_L, UP_R, X_Y, X_Z, Y_Z, Base, Router, XStage, YStage, ZStage,
-                          tip_cut)
+from parts.router import (BURR, FEET, TRAY_AT, UP_L, UP_R, WOOD_TIP, X_Y, X_Z, Y_Z, Base, Router, XStage, YStage,
+                          ZStage, tip_cut)
 
 BK, BF = screw_data.BK10, screw_data.BF10
 BEAM_Y = 56 * mm            # the 4040's axis over X's screw (X frame): its front face's slots at y 46 and 66
@@ -301,8 +301,8 @@ class WeakRouter(Router):
 
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
-        # the router's wood check (R2 fix G1): its 30N, its cutter read at its cut's peak at the router's feed
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, within=0.1 * mm, by=[x, y, z],
+        # the router's wood check (R2 fix G1): its 20N, its cutter read at its cut's peak at the router's feed
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=WOOD_TIP, within=0.1 * mm, by=[x, y, z],
                           cut=tip_cut(self.end_mill, "hardwood", self.fz, self.x.spindle))
         # the left bracket's leg b into the left upright (the right one's is WeakX's)
         yield screw_fits(M5, 16 * mm, through=self.x.br_l.holes_b, into=self.left.beam_tap)

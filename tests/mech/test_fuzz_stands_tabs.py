@@ -29,14 +29,14 @@ F_U = st.sampled_from([360.0, 520.0, 670.0, 900.0])
 @given(st.floats(4, 20), E, E, T, E, E, T, F_U)
 def test_bearing_is_monotone_in_e1_e2_and_t(d, e1, e2, t, de1, de2, dt, f_u):
     d0 = d + 0.5
-    rd, k1, alpha = bearing_resistance(d, d0, t, e1, e2, f_u)
-    assert bearing_resistance(d, d0, t, e1 + de1, e2, f_u)[0] >= rd - 1e-9
-    assert bearing_resistance(d, d0, t, e1, e2 + de2, f_u)[0] >= rd - 1e-9
-    assert bearing_resistance(d, d0, t + dt, e1, e2, f_u)[0] >= rd - 1e-9
-    assert abs(bearing_resistance(d, d0, 2 * t, e1, e2, f_u)[0] - 2 * rd) <= 1e-9 * max(1.0, rd)
+    rd, k1, alpha = bearing_resistance(d, d0, t, e1, e2, f_u, F_UB)
+    assert bearing_resistance(d, d0, t, e1 + de1, e2, f_u, F_UB)[0] >= rd - 1e-9
+    assert bearing_resistance(d, d0, t, e1, e2 + de2, f_u, F_UB)[0] >= rd - 1e-9
+    assert bearing_resistance(d, d0, t + dt, e1, e2, f_u, F_UB)[0] >= rd - 1e-9
+    assert abs(bearing_resistance(d, d0, 2 * t, e1, e2, f_u, F_UB)[0] - 2 * rd) <= 1e-9 * max(1.0, rd)
     assert 0 <= alpha <= min(1.0, F_UB / f_u) + 1e-12 and 0 <= k1 <= 2.5
     assert rd <= 2.5 * f_u * d * t / GAMMA_M2 + 1e-9
-    assert bearing_resistance(d, d0, t, e1, None, f_u)[0] >= rd - 1e-9  # no edge across: never less
+    assert bearing_resistance(d, d0, t, e1, None, f_u, F_UB)[0] >= rd - 1e-9  # no edge across: never less
 
 
 @given(st.floats(12, 60), st.floats(0.5, 3), st.floats(0, 2), st.floats(4, 10))

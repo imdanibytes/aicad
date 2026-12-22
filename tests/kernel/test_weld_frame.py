@@ -210,3 +210,13 @@ def test_a_butted_branch_reads_its_butt_at_the_weld():
     assert push.measured.value == pytest.approx(50 * (L - 60) * BRANCH[0] / 2 / i, rel=1e-6)
     assert push.measured.value > plain.measured.value
     assert stiff.measured.value < 0.9 * rest[-1].measured.value
+
+
+def test_a_stiffness_under_a_case_of_weight_alone_needs_its_force():
+    """A stiffness is a force over a motion: a case with no FrameLoad to read the force from is refused where it is
+    asked for, naming per= (#137)."""
+    tip = (0 * mm, 0 * mm, L * mm)
+    alone = {"cases": {"gravity": [weld.Weight()]}, "fatigue": []}
+    with pytest.raises(ModelError, match="per="):
+        _checks(**alone, stiffness=[weld.Stiffness("gravity", at=tip, along=(0, 0, -1))])
+    _checks(**alone, stiffness=[weld.Stiffness("gravity", at=tip, along=(0, 0, -1), per=10 * N)])

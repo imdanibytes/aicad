@@ -214,6 +214,28 @@ def _pullout(torque, speed_rpm: float, supply: float | None = None) -> tuple[flo
         "MOONS 2013's curve shape, the lowest of its three, assumed for this motor: typical"
 
 
+def stepper_torque(decl, torque, speed_rpm: float) -> tuple[float | None, float | None, tuple, str, str]:
+    """`(available N·mm, pull-out fraction, inputs, the curve's words, the current's words)`: what a stepper gives at
+    `speed_rpm` on `decl`'s `supply`, its pull-out of its holding torque, scaled where its driver's set `current` is
+    under the winding's (Decision 36, `balance.set_current`: torque in proportion to it); available None where it
+    has no torque there."""
+    fraction, out_input, curve = _pullout(torque, speed_rpm, decl.supply)
+    if fraction is None:
+        return None, None, (), curve, ""
+    full = torque.holding.value * 1000 * fraction
+    winding = getattr(torque, "current", None)
+    if decl.current is None or not winding or decl.current.value >= winding:
+        return full, fraction, (out_input,), curve, ""
+    scale = decl.current.value / winding
+    return full * scale, fraction, (
+        out_input, Input("set current", decl.current, "declared", decl.current_by),
+        Input("current scale", scale, "typical", f"{decl.current.value:g}A of the {winding:g}A winding: "
+                                                 f"{dd.CURRENT_TORQUE}: ({dd.CURRENT_TORQUE.note})")), curve, (
+        f" at the {decl.current.value:g}A its driver sets ({scale:.3g} of the "
+        f"{torque_text(Quantity(full / 1000, 'torque'))} at its {winding:g}A winding: torque in "
+        f"proportion to the phase current under the rating, {dd.CURRENT_TORQUE.title}, assumed)")
+
+
 def _perp(p, q, v) -> float:
     """The distance from `p` to `q` square to the unit direction `v`."""
     d = tuple(a - b for a, b in zip(p, q))
@@ -479,15 +501,7 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
     need = (t_load + t_acc) * sf
     speed_rpm = v / (2 * math.pi * r) * 60
     holding = torque.holding.value * 1000  # N·mm
-    fraction, out_input, curve = _pullout(torque, speed_rpm, decl.supply)
-    # (Decision 36): the driver's set current under the winding's scales the torque (`_set_current`)
-    winding = getattr(torque, "current", None)
-    scale = 1.0 if decl.current is None or not winding else min(1.0, decl.current.value / winding)
-    currents = [] if scale >= 1.0 else [
-        Input("set current", decl.current, "declared", decl.current_by),
-        Input("current scale", scale, "typical", f"{decl.current.value:g}A of the {winding:g}A winding: "
-                                                 f"{dd.CURRENT_TORQUE}: "
-                                                 f"({dd.CURRENT_TORQUE.note})")]
+    avail, fraction, motor_inputs, curve, at = stepper_torque(decl, torque, speed_rpm)
     lifted = [Input("weight", Quantity(rise, "force"), "derived", f"m·g along the slide ({axis.slope}): drives adds "
                                                                   f"it")] if rise else []
     countered = [Input("counter", decl.counter, "declared", "drives(..., counter=): a counterbalance's lift")] \
@@ -500,17 +514,12 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
               _given("holding", torque.holding, "torque"), _given("rotor", torque.rotor, "inertia"),
               Input("speed", speed_rpm * rpm, "derived", f"v / (2π·r) on the {drive.what}"),
               *([Input("supply", decl.supply, "declared", "drives(..., supply=)")] if decl.supply is not None else []),
-              *([out_input] if out_input is not None else []), *currents]
-    if fraction is None:
+              *motor_inputs]
+    if avail is None:
         return _result(node, decl, FAIL, _no_curve(torque, speed_rpm, decl, drive, _slower(node, decl, axis, torque)),
                        inputs=inputs)
-    avail = holding * fraction * scale
     ratio = (m_kg * 1000 * r * r + screw_j) / rotor  # R1: the load's inertia at the motor, its screw's too
     limit = (dd.INERTIA_CLOSED if decl.closed_loop else dd.INERTIA_OPEN).value
-    at = "" if scale >= 1.0 else (
-        f" at the {decl.current.value:g}A its driver sets ({scale:.3g} of the "
-        f"{torque_text(Quantity(holding * fraction / 1000, 'torque'))} at its {winding:g}A winding: torque in "
-        f"proportion to the phase current under the rating, {dd.CURRENT_TORQUE.title}, assumed)")
     head = (f"{torque_text(Quantity(need / 1000, 'torque'))} needed (x{sf:g}) at {speed_rpm:.0f}rpm, "
             f"{torque_text(Quantity(avail / 1000, 'torque'))} available{at}: {_times(avail, need, 1)}")
     unchecked = ("belt dynamics" if has(decl.link, "belt") else
@@ -602,9 +611,8 @@ def _short(node: Built, decl, axis: _Axis, torque, terms) -> str:
         eta = sd.efficiencies(spec.lead.value, spec.pitch_d.value)[0]
         j = screw_j * spec.shaft_mass.value / pair.screw.shaft_mass.value * (spec.d.value / pair.screw.d.value) ** 2
         rpm_ = decl.speed.value / (2 * math.pi * r) * 60
-        fraction = _pullout(torque, rpm_, decl.supply)[0]
         need = (force * r / eta + (rotor + j) / 1e6 * a / r) * sf
-        avail = None if fraction is None else torque.holding.value * 1000 * fraction
+        avail = stepper_torque(decl, torque, rpm_)[0]
         if avail is None or avail < need:
             return None
         return (f"{torque_text(Quantity(need / 1000, 'torque'))} needed at {rpm_:.0f}rpm, "
@@ -632,10 +640,10 @@ def _finer_helps(decl, torque, terms) -> bool:
             thread = pair.screw.thread
             eta = dd.screw_efficiency(lead, thread.pitch_d.value, thread.flank_angle.value, dd.MU_NUT.value)[0]
         r = lead / (2 * math.pi)
-        fraction = _pullout(torque, decl.speed.value / (2 * math.pi * r) * 60, decl.supply)[0]
-        if fraction is None or eta <= 0:
+        avail = stepper_torque(decl, torque, decl.speed.value / (2 * math.pi * r) * 60)[0]
+        if avail is None or eta <= 0:
             return 0.0
-        return torque.holding.value * 1000 * fraction / ((force * r / eta + (rotor + screw_j) / 1e6 * a / r) * sf)
+        return avail / ((force * r / eta + (rotor + screw_j) / 1e6 * a / r) * sf)
 
     lead = pair.lead.value
     return margin(lead * 0.9) > margin(lead)
@@ -728,7 +736,7 @@ def _an(name: str) -> str:
 
 
 def _span(node: Built, decl, axis: _Axis, u=None):
-    """R1: a screw drive's supports read: `(fixity, span, fixed support or None, root)`, the span between the two
+    """R1: a screw drive's supports read: `(fixity, span, fixed supports, root)`, the span between the two
     supports' bearings (or a single support to the screw's far end, None with no screw part to read it from), along
     the screw (`u`,; the slide's direction when None); None when the pair names no supports. Batch 7 (audit
     I4): a ball screw with no fixed unit is held by nothing along it ("free"), whatever floats it; a lead screw's
@@ -746,7 +754,7 @@ def _span(node: Built, decl, axis: _Axis, u=None):
     fixity = sd.fixity(tuple(kinds))
     if isinstance(pair, BallScrewPair) and "fixed" not in kinds:
         fixity = "free"
-    fixed = next((p for p, k in zip(supports, kinds) if k == "fixed"), None)
+    fixed = tuple(p for p, k in zip(supports, kinds) if k == "fixed")
     root = pair.screw.root.value if isinstance(pair, BallScrewPair) else pair.screw.thread.minor_d.value
     if len(supports) == 2:
         span = abs(at[id(supports[0])] - at[id(supports[1])])
@@ -955,9 +963,10 @@ def _stall_fix(pair, held: float) -> str:
 
 
 def _thrust_rule(node: Built, decl, axis: _Axis, torque):
-    """R1: the peak thrust against buckling (THK eq. 5, from the fixed support to the farthest nut position) and the
-    root's yield (eq. 6): over either fails; the thrust a stalled motor pushes (2π·T·η1/l) against the fixed support's
-    permissible axial load, and its holding torque against the coupler's rating: over either warns `stall-thrust`."""
+    """R1: the peak thrust against buckling (THK eq. 5, from a fixed support to the farthest nut position, the longer
+    of two) and the root's yield (eq. 6): over either fails; the thrust a stalled motor pushes (2π·T·η1/l) against the
+    fixed support's permissible axial load (the lowest rated of two), and its holding torque against the coupler's
+    rating: over either warns `stall-thrust`."""
     from aicad.kernel.measure import _result
     from aicad.kits.mech.slide import BallScrewPair
     from aicad.kits.mech import screw_data as sd
@@ -980,10 +989,9 @@ def _thrust_rule(node: Built, decl, axis: _Axis, torque):
                        "buckling unchecked: the screw's free end not read (the speed rule names it)")
     else:
         fixity, _, fixed, root = read
-        # from the fixed support (THK); with none (two supported ends), the farther support's: conservative
-        length, anchor = max((_nut_reach(node, decl, axis, _along(node, p.ports["axis"], u), u), i)
-                             for i, p in enumerate(pair.supports) if fixed is None or p is fixed)
-        anchor = pair.supports[anchor]
+        # from a fixed support (THK); with none (two supported ends), a supported one's: the farther, conservative
+        length, anchor = max(((_nut_reach(node, decl, axis, _along(node, p.ports["axis"], u), u), p)
+                              for p in fixed or pair.supports), key=lambda far: far[0])
         p_buckle = sd.buckling(root, length, fixity)
         p_yield = sd.screw_yield(root)
         cap = min(p_buckle, p_yield)
@@ -1006,9 +1014,10 @@ def _thrust_rule(node: Built, decl, axis: _Axis, torque):
     stall = sd.stall_thrust(held, lead, eta1)
     inputs.append(Input("stall thrust", Quantity(stall, "force"), "derived",
                         f"2π·T·η1/l: a stalled {decl.motor.path}'s {torque.holding} through the {lead:g}mm lead"))
-    fixed = read[2] if read is not None else None
-    axial = getattr(fixed.spec, "axial", None) if fixed is not None else None
-    if axial is not None:
+    rated_ends = [p for p in (read[2] if read is not None else ()) if getattr(p.spec, "axial", None) is not None]
+    if rated_ends:
+        fixed = min(rated_ends, key=lambda p: p.spec.axial.value)
+        axial = fixed.spec.axial
         rated = axial.value
         crash = (f"a stalled motor's {torque_text(torque.holding)} pushes {_n(stall)} into {fixed.path}, "
                  f"{fixed.spec.name} rated {_n(rated)} axial ({axial.source.title})")

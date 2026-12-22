@@ -20,7 +20,7 @@ from aicad.cables.kernel.harness import electrics_records, power_table
 from aicad.electrics.kernel.electrics_measured import measure_rule
 from aicad.electrics.kernel.fab_electrics import machines
 from aicad.kernel.measure import circuits_for
-from aicad.kits.mech.sizing import _set_current
+from aicad.kits.mech.balance import set_current
 from aicad.kits.cnc import Board
 from aicad.parts import Cable, cables_ok, electrics_ok
 from aicad.kits.mech import Servo
@@ -75,7 +75,7 @@ def test_drives_reads_the_set_current_through_a_junction():
     """The final review's I2: the router's wiring (a stock lead to a junction, a chain cable on to the driver)."""
     a = motor_on(driver_cls=LowPass)
     a.record()
-    amps, words = _set_current(a.motor)
+    amps, words = set_current(a.motor)
     assert amps is not None and amps.value == pytest.approx(1.25), words
     assert "driver.motor sets at most 1.25A" in words and "the 2.8A winding" in words, words
 
@@ -84,7 +84,7 @@ def test_a_driver_whose_top_is_over_the_winding_sets_nothing():
     """The router's DM556T stand-in (5.6A over the 23HS22's 2.8A): the motor's own figure, no set current."""
     a = motor_on()
     a.record()
-    assert _set_current(a.motor) == (None, "")
+    assert set_current(a.motor) == (None, "")
     (load,) = circuits(a).of(a.lead).loads
     assert load.asked is None and load.amps.value == pytest.approx(2.8)
 

@@ -116,9 +116,9 @@ class Holds(Declaration):
     deflection: Quantity | None = None
 
     def facet_reads(self) -> tuple:
-        """Its members' `modulus` (analysis layer §2.8: read through `backbone_reader.facet`, so an analysis that
-        solves it reaches it; the check cache leaves it unkept in a run that does)."""
-        return (("modulus", None),)
+        """Its members' `modulus` and `temperature` (analysis layer §2.8: read through `backbone_reader.facet`, so an
+        analysis that solves one reaches it; the check cache leaves it unkept in a run that does)."""
+        return (("modulus", None), ("temperature", None))
 
     def default_name(self) -> str:
         names = [short_name(p) for p in self.path]

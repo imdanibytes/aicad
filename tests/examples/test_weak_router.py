@@ -19,7 +19,7 @@ VARIANTS = '''
 from aicad import *
 from aicad.kits import cnc, mech
 from aicad.kits.cnc import C3D_201, EndMillSpec
-from parts.router import CUT, Router, tip_cut
+from parts.router import WOOD_TIP, Router, tip_cut
 
 
 class Before(Router):
@@ -34,7 +34,7 @@ class LowRunout(Before):
     def checks(self):
         x, y, z = self.x.travel, self.y.travel, self.x.ztravel
         cut = tip_cut(self.end_mill, "hardwood", self.fz, self.x.spindle, runout=0.015 * mm)
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=CUT, cut=cut, within=0.1 * mm, by=[x, y, z],
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=WOOD_TIP, cut=cut, within=0.1 * mm, by=[x, y, z],
                           name="tip_ok wood")
 
 
@@ -97,19 +97,13 @@ def two_z(project):
     return _tip(build_file("variants/weak_router.py:TwoZRails", root=project, only=["tip_ok"]))
 
 
-def test_before_the_move_x_and_y_fail_on_the_cutter(before):
-    """The hand budget's expectation (the feasibility study §4): the #201's band decides both. R3 Task 4 (the router's
-    plates superelements, their stiff ends where they are screwed, not R2's x0.284 plate band): X's stiff end reads
-    103µm (104µm with Z's sheet motor bracket, sheet metal round two), over the 0.1mm, so X fails on the cutter even
-    at its stiff end. Fab gaps 2026-11-08: the spindle's nose read from its shaft (30.4 to 301µm of each), X's stiff
-end reads 134µm and Y's 118µm, so both fail even at the stiff end, the cutter still the top term. (Was
-`test_before_the_move_x_fails_and_y_straddles_on_the_cutter`, the nose rigid: X 104µm, Y a straddle the cutter decided;
-before that `test_before_the_move_x_and_y_straddle_on_the_cutter`: X 88.4 to 591µm, a straddle.)"""
+def test_before_the_move_x_and_y_fail_on_the_nose_the_cutter_tilts(before):
+    """With the #201, 45.5mm out, X and Y fail even at their stiff ends at the router's own light cut: the spindle's
+    nose, tilting under the longer cutter's moment (#195), is the top term, ahead of the cutter's own bending."""
     assert not before.passed, before.message
-    assert "along x even the stiff end moves 134µm, over 100µm: the top term is x.z.cutter" in before.message, \
-        before.message
-    assert "along y even the stiff end moves 118µm, over 100µm: the top term is x.z.cutter" in before.message, \
-        before.message
+    for axis, moves in (("x", 139), ("y", 128)):
+        assert f"along {axis} even the stiff end moves {moves}µm, over 100µm: the top term is x.z.spindle's nose" in \
+            before.message, before.message
     assert "fails even at the stiff end: along x at " in before.message
     assert "fails even at the stiff end: along y at " in before.message
     assert "x.z.cutter: carbide rod 45.5mm out of its nut" in before.message
@@ -117,15 +111,12 @@ before that `test_before_the_move_x_and_y_straddle_on_the_cutter`: X 88.4 to 591
 
 def test_the_shorter_cutter_lowers_the_band_at_the_routers_feed(before, after):
     """R2 fix G1: at the router's feed, 0.04mm a tooth on the DC52's listed 0.05mm of runout, the #201's three flutes
-    cut on one effective tooth and peak at 81.9N (91.6N with the radial share, x3.05 on its term), the Onsrud's one
-    flute at 27.3N (30.5N, x1.02); the loop is held at the 30N design point (a frame responds to the mean) and only the
-    cutter at its peak, so the Onsrud's 32.8mm lowers the stiff ends (measured X 93.1 to 34.7µm, Y 89.4 to 30.7µm).
-    (R2 fix B2: at 0.12mm a turn both peaked at 81.9N, x3.05 each. Was
-    `test_the_shorter_cutter_no_longer_lowers_the_band_at_the_routers_feed`, after > before, with the whole loop at
-    the Onsrud's peak and the #201's three flutes at 27.3N; before that `test_the_move_lowers_the_band`.)"""
+    cut on one effective tooth and peak at 49.1N (54.9N with the radial share, x2.75 on its term), the Onsrud's one
+    flute at 16.4N (18.3N, under the 20N the loop is held at: a frame responds to the mean, only the cutter to its
+    peak), and the Onsrud's 32.8mm tilts the nose less: both lower the stiff ends."""
     for label in ("x", "y"):
         assert _stiff(after, label) < _stiff(before, label)
-    assert "x3.05 (one effective tooth;" in before.message and "x1.02 (1 flute;" in after.message
+    assert "x2.75 (one effective tooth;" in before.message and "(the cut's peak, 18.3N" in after.message
 
 
 def test_holds_is_no_longer_vacuous_along_x(project):
@@ -144,7 +135,7 @@ def test_the_weak_router_fails_even_at_its_stiff_end_on_its_single_brackets(weak
     assert "along y even the stiff end moves " in weak.message, weak.message
     assert "the top term is the brackets x.br_r–x.mplate: a second bracket, a joining plate, or a brace" in \
         weak.message, weak.message
-    assert _stiff(weak, "y") > 400  # the research's 400-600µm of beam torsion alone
+    assert _stiff(weak, "y") > 400 * 20 / 30  # the research's 400-600µm of beam torsion alone at 30N, here at 20N
     # R3 Task 6: the 4040's It is its traced outline's solve, banded to 0.1·I (was "It 0.10 to 0.15·I (typical)")
     assert "x.bed: extrusion_hfs5_4040, It solved to 0.1·I (typical)" in weak.message
     brackets = [i for i in weak.inputs if i.name.startswith("along y: the brackets ")]
@@ -154,7 +145,7 @@ def test_the_weak_router_fails_even_at_its_stiff_end_on_its_single_brackets(weak
     # W4: 6.99 (6.98 on five feet: the router's sixth foot, the mains box's mass). Sheet metal round two: 6.98 (Z's
     # sheet motor bracket, lighter than its 12mm plate)
     assert "the first mode is 6.28 to 6.98Hz (lumped, at each direction's worst pose), under 30Hz" in weak.message
-    assert "x3.05" not in weak.message and "x1.02 (1 flute;" in weak.message  # the router's wood check, its cut
+    assert "x2.75" not in weak.message and "(the cut's peak, 18.3N" in weak.message  # the router's wood check, its cut
 
 
 def test_the_weak_routers_beam_hangs_on_one_bracket_at_each_end(weak):
@@ -202,7 +193,7 @@ def test_the_help_pages_worked_example_is_these_builds(weak, two_z, after):
 def test_the_help_pages_report_is_the_routers(after):
     """R2 fix G2 (T12 I2): `aicad help tip` quotes the router's wood report: its lines along X (`SAMPLE`), in
     order, each a whole line of the report (final review m6: three were cut, though the page said whole) or, ending
-    in "…", the start of one; its cross line along Y (`CROSS`), and the pass's soft end along Y
+    in "…", the start of one; its cross line along Y (`CROSS`), and its soft end along Y
     (`WORKED["router_soft"]`)."""
     from aicad.kits.cnc.help import SAMPLE, WORKED
 
@@ -268,7 +259,7 @@ def test_the_weak_routers_screws_carry_no_allow_of_the_routers(project):
 
 
 def test_the_routers_cutter_comparison_is_these_builds(before, after, fast, low_runout, weak, two_z):
-    """R2 fix G1: the router's docstring's "The cutter" compares, at the 30N wood check, the Onsrud at the router's
+    """R2 fix G1: the router's docstring's "The cutter" compares, at the 20N wood check, the Onsrud at the router's
     0.04mm a tooth (after), the Onsrud at 0.12mm (fast), the #201 at 0.04mm on the DC52's 0.05mm of runout (before:
     one effective tooth) and under 20µm (low_runout: every flute), each row its build's; and the weak router's
     docstring quotes its own and TwoZRails' stiff ends and first modes."""
@@ -283,16 +274,13 @@ def test_the_routers_cutter_comparison_is_these_builds(before, after, fast, low_
         x, y = h[name]["x"], h[name]["y"]
         return f"X {x['stiff']} to {x['soft']}, Y {y['stiff']} to {y['soft']}"
 
-    said = [f"(x3.05) and reads {xy('fast')};", f"peaks at 81.9N too: {xy('before')};", f"27.3N: {xy('low')}, level",
+    said = [f"(x2.75) and reads {xy('fast')};", f"peaks at 49.1N too: {xy('before')};", f"16.4N: {xy('low')}.",
             f"Z reads {h['before']['z']['stiff']} to {h['before']['z']['soft']} with the #201:",
-            f"Z {h['after']['z']['stiff']} to {h['after']['z']['soft']} (fab gaps"]
+            f"{xy('after')}, Z {h['after']['z']['stiff']} to {h['after']['z']['soft']}, the spindle's nose the first"]
     assert not [text for text in said if text not in doc], [text for text in said if text not in doc]
-    assert "x3.05 (one effective tooth;" in before.message and "x3.05 (1 flute;" in fast.message
-    assert "x1.02 (3 flutes;" in low_runout.message
-    # the tie: the #201 under 20µm against the Onsrud at the same feed rate, within 10% at each end
-    for axis in "xy":
-        for end in ("stiff", "soft"):
-            assert float(h["low"][axis][end]) == pytest.approx(float(h["fast"][axis][end]), rel=0.1)
+    assert "x2.75 (one effective tooth;" in before.message and "x2.75 (1 flute;" in fast.message
+    # the choice rests on the stickout: the #201 fails X and Y at their stiff ends whatever its runout, the Onsrud none
+    assert not before.passed and not low_runout.passed and after.passed and fast.passed
     source = (ROUTER / "variants" / "weak_router.py").read_text(encoding="utf-8")
     weak_doc = _flat(ast.get_docstring(ast.parse(source)))
     w, t = _heads(weak), _heads(two_z)

@@ -36,25 +36,27 @@ def _nose_term(key: str, band) -> Term:
     return Term(key, band.kind, band.model, cls="nose", short=band.model, uncertain=band.stiff != band.soft)
 
 
-def _nose_spring(i, j, rows, band, key: str, spindle, terms: dict) -> PoseSpring:
+def _nose_spring(i, j, rows, band, key: str, spindle, stickout: float, terms: dict) -> PoseSpring:
     """The nose's spring: a given stiffness as it is; one read from the shaft left to `bind`, which reads it at the
-    check's own force (the balls' contact stiffens with load), the loop's geometry shared between checks."""
+    check's own force (the balls' contact stiffens with load) `stickout` mm past the nut, the loop's geometry shared
+    between checks."""
     if band.kind == "given":
         terms[key] = _nose_term(key, band)
         return PoseSpring(i, j, rows, band, key)
     terms[key] = None
-    return PoseSpring(i, j, rows, None, key, extra={"bind": "nose", "spindle": spindle})
+    return PoseSpring(i, j, rows, None, key, extra={"bind": "nose", "spindle": spindle, "stickout": stickout})
 
 
-def _nose_band(spindle, decl):
+def _nose_band(spindle, decl, stickout: float):
     """The spindle's nose as a spring (fab gaps 2026-11-08): its `stiffness=` (given), else read from its spec's shaft
-    and bearings at the check's load (`tool_springs.nose_from_shaft`, typical, the collet apart), else None (omitted)."""
+    and bearings at the check's load, `stickout` mm past its nut (`tool_springs.nose_from_shaft`, typical, the collet
+    apart), else None (omitted)."""
     given = getattr(spindle, "stiffness", None)
     if given is not None:
         return ts.nose(given.value)
     shaft = getattr(getattr(spindle, "spec", None), "shaft", None)
     if shaft is not None:
-        return ts.nose_from_shaft(shaft, float(decl.force))
+        return ts.nose_from_shaft(shaft, float(decl.force), stickout)
     return None
 
 
@@ -110,9 +112,10 @@ class ToolEnd(PointEnd):
         add(holder, tip_point, PlateAttachment("point", (), self.voice.point))
         self.nut_point = None
         # fab gaps 2026-11-08: given, else from its shaft and bearings, else None
-        self.nose_band = _nose_band(self.spindle, decl)
+        self.stickout = float(self.tool.stickout.value) if is_tool else 0.0
+        self.nose_band = _nose_band(self.spindle, decl, self.stickout)
         if is_tool and self.nose_band is not None:
-            self.nut_point = tip_point + axis * float(self.tool.stickout.value)
+            self.nut_point = tip_point + axis * self.stickout
             add(holder, self.nut_point, PlateAttachment("point", (), "the spindle's nut"))
         self.is_tool = is_tool
         return is_tool, holder
@@ -127,12 +130,13 @@ class ToolEnd(PointEnd):
         tool_springs, nn = [], None
         if at_nut and nose_band is not None:  # the nose between the body and the collet's nut, the tip
             tool_springs.append(_nose_spring(side, tip, _frame_of(axis), nose_band, f"{holder}'s nose", spindle,
-                                             terms))
+                                             self.stickout, terms))
         elif at_nut:
             omitted.append((f"{holder}'s nose", "no stiffness given: Spindle(..., stiffness=)"))
         if is_tool and self.nut_point is not None:
             ns, nn = at(holder, self.nut_point), frame.node(self.nut_point)
-            tool_springs.append(_nose_spring(ns, nn, _frame_of(axis), nose_band, f"{holder}'s nose", spindle, terms))
+            tool_springs.append(_nose_spring(ns, nn, _frame_of(axis), nose_band, f"{holder}'s nose", spindle,
+                                             self.stickout, terms))
             side = frame.node(tip_point)
             frame.ties.append(Tie(nn, side, arm=True, tag=("arm", "nose")))
         elif is_tool:
@@ -157,7 +161,7 @@ class ToolEnd(PointEnd):
                                  uncertain=True, short=f"{s.term}: {s.extra['short']}{at_peak}")
             return PoseSpring(s.i, s.j, s.rows, band, s.term, extra={"own": cutter})
         # the nose (fab gaps 2026-11-08): read from its shaft at this check's force
-        band = _nose_band(s.extra["spindle"], decl)
+        band = _nose_band(s.extra["spindle"], decl, s.extra["stickout"])
         terms[s.term] = _nose_term(s.term, band)
         return PoseSpring(s.i, s.j, s.rows, band, s.term, extra={"spindle": s.extra["spindle"]})
 

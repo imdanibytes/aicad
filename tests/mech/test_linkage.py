@@ -364,3 +364,14 @@ def test_render_animate_writes_a_gif_a_view(tmp_path, monkeypatch, capsys):
     assert gif.read_bytes().startswith(b"GIF89a") and (root / "out" / "crank-animate-iso.gif").exists()
     assert main(["render", "parts/crank.py", "--animate", "swing", "--labels"]) == 1
     assert "animate and labels don't combine" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("eps", [1e-6, 1e-8, 1e-9])
+def test_the_closure_solve_does_not_square_its_conditioning(eps):
+    """Läuchli's matrix: solved through aᵀa it is singular from eps 1e-8; by its QR it is √2 eps off a toggle
+    and solves to [1.5, 0.5] (#211)."""
+    from aicad.kits.mech.linkage import _solve
+
+    x, near = _solve([[1.0, 1.0], [eps, 0.0], [0.0, eps]], [2.0, eps, 0.0])
+    assert x == pytest.approx([1.5, 0.5], abs=1e-6) and near == pytest.approx(eps * math.sqrt(2), rel=1e-6)
+    assert _solve([[1.0, 1.0], [2.0, 2.0]], [1.0, 2.0]) == (None, 0.0)

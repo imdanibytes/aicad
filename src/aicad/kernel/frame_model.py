@@ -43,9 +43,10 @@ class FrameJoint:
     grip: list = field(default_factory=list)  # its patch's corners: (a's node, b's node, the patch's rows)
     where: str = ""  # where it is, when another joint joins the same two parts ("at x -247mm")
     support: bool = False  # a support's screw group: one of its parts is off the path (R-I2)
+    kept: bool = False  # held whole in both bounds, by more than its screws (`FrameModel.keep`)
 
     def held(self, bound: str) -> tuple:
-        if bound == "rigid" or self.pattern == "spread":
+        if bound == "rigid" or self.kept or self.pattern == "spread":
             return (0, 1, 2, 3, 4, 5)
         return (0, 1, 2, 3, 5) if self.pattern == "line" else (0, 1, 2)
 
@@ -80,6 +81,17 @@ class FrameModel:
     read_jointed: set = field(default_factory=set)
     springs: list = field(default_factory=list)  # R2: `kernel.springs.PlacedSpring`, guides and drives
 
+    def keep(self, moving) -> None:
+        """Hold every joint and bond between the parts `moving` and the rest as rigid in both bounds: what joins them
+        is a declared motion, held by its own spring or lock, so its freedom is no question of the joints' fixity."""
+        def crosses(a, b) -> bool:
+            return (a in moving) != (b in moving)
+
+        for j in self.joints:
+            j.kept = crosses(j.a, j.b)
+        self.bonds = [(kind, a, b, tie, what, None if crosses(a, b) and only == "rigid" else only)
+                      for kind, a, b, tie, what, only in self.bonds if not (crosses(a, b) and only == "pinned")]
+
     def tied(self, bound: str, supports: bool = True, extra: tuple = (), axial: dict | None = None) -> BeamFrame:
         """The frame with its joints, bonds and (when `supports`) supports and the `extra` spares tied for `bound` (a
         support ties its path node to its ground node), and its springs at their band's stiff end (rigid) or soft
@@ -89,13 +101,12 @@ class FrameModel:
             ties.append(Tie(ground, on, h.frame, h.dofs if bound == "rigid" else h.pinned_dofs, tag=("support", h)))
         for j in self.joints:
             ties.append(Tie(j.nodes[0], j.nodes[1], j.frame, j.held(bound), tag=("joint", j)))
-            if bound == "rigid" and j.lap:  # a screwed lap's plies act as one section: held together across its patch
+            # a screwed lap's plies act as one section: held together across its patch
+            if (bound == "rigid" or j.kept) and j.lap:
                 ties += [Tie(i, k, rows, (0, 1, 2), tag=("grip", j)) for i, k, rows in j.grip]
         for kind, a, b, tie, what, only in self.bonds:
             if only is not None and only != bound:
                 continue
-            if kind == "jointed" and bound == "pinned":
-                tie = Tie(tie.i, tie.j, tie.frame, (0, 1, 2), tag=tie.tag)
             ties.append(tie)
         end = "stiff" if bound == "rigid" else "soft"
         springs = [Spring(*p.nodes, p.band((axial or {}).get(id(p), 1.0)).at(end), p.rows, tag=(p.kind, p))
@@ -349,8 +360,9 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
         if link.jointed is not None and not (link.screws or link.contacts or link.touch or link.slides):
             jd = link.jointed
             i, k = members[jd.a].attach(frame, jd.point), members[jd.b].attach(frame, jd.point)
-            model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, _frame_of((0, 0, 1)), tag=("jointed", jd)), jd,
-                                None))
+            for bound, dofs in (("rigid", (0, 1, 2, 3, 4, 5)), ("pinned", (0, 1, 2))):
+                model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, _frame_of((0, 0, 1)), dofs, tag=("jointed", jd)),
+                                    jd, bound))
     _where(model.joints)
     for d in drives:
         d.nodes = (members[d.a].attach(frame, d.point), members[d.b].attach(frame, d.point))

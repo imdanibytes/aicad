@@ -284,12 +284,14 @@ class VesselCylinder:
             ex, u = self._solve(q, (ex, u), sigma, plastic)
             _, _, (sigma, plastic) = self._forces(ex, u, sigma, plastic)
             state = self._state(q, ex, u, sigma, plastic)
+            broken = []  # how far through the step each ply breaks in it, and which: the first is the burst
             for layer in self.layers:
                 if layer.lamina is not None and state.fibres[layer.name] >= layer.lamina.strength:
-                    # interpolate within the step
                     a, b = prev.fibres[layer.name], state.fibres[layer.name]
-                    w = (layer.lamina.strength - a) / (b - a) if b > a else 1.0
-                    return p + step * w, layer.name
+                    broken.append(((layer.lamina.strength - a) / (b - a) if b > a else 1.0, layer.name))
+            if broken:
+                w, name = min(broken)
+                return p + step * w, name
             prev, p = state, q
         raise CompositeError(f"no ply breaks below {limit:g}MPa: the cylinder's plies or their strengths are wrong")
 

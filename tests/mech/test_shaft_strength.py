@@ -396,3 +396,26 @@ def test_the_axial_force_is_read_in_tension_positive():
 def test_the_steels_are_offered():
     assert {"42CrMo4", "34CrNiMo6", "C45"} <= set(mech.SHAFT_STEELS)
     assert isinstance(mech.SHAFT_STEELS["C45"], mech.ShaftSteel)
+
+
+def test_a_shaft_turned_over_in_its_bearings_reads_its_turn_and_thrust_the_other_way():
+    """The sense is about the shaft's own +z: turned over, the same shaft turns the other way about it and its gear's
+    thrust points the other way along it, its size unchanged (#200)."""
+    rating = mech.Rating(MESH, torque=20 * N * m, speed=500 * rpm, width=20 * mm)
+    plain, over = (mech.ShaftLoads.of(x, x.shaft_g, train=x.train(), ratings=[rating],
+                                      bearings=[x.bearing_g0, x.bearing_g1])
+                   for x in (rig(normal="+z"), rig(normal="+z", flip_wheel_shaft=True)))
+    assert (plain.turning, over.turning) == ("cw", "ccw")
+    assert over.net_thrust.value == pytest.approx(-plain.net_thrust.value) and plain.net_thrust.value
+
+
+def test_a_herringbone_gear_puts_no_thrust_on_its_shaft():
+    """Its two halves' thrusts balance, and each half alone overlaps (#199)."""
+    a, b = (mech.GearSpec(z, 1.5 * mm, helix_angle=30 * deg, hand=hand, herringbone=True)
+            for z, hand in ((20, "right"), (40, "left")))
+    rating = mech.Rating(mech.Mesh(a, b), torque=10 * N * m, speed=500 * rpm, width=20 * mm)
+    assert rating.fa.value == 0
+    assert rating.overlap_ratio == pytest.approx(10 * math.sin(math.radians(30)) / (math.pi * 1.5))
+    shaft = mech.ShaftLoads(gears=[(rating, "a", 20 * mm, 0 * deg)], speed=500 * rpm, turning="ccw",
+                            bearings=[(0 * mm, ball_bearing("6204")), (60 * mm, ball_bearing("6204"))])
+    assert shaft.net_thrust.value == 0

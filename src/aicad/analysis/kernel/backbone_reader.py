@@ -13,27 +13,23 @@ the scheduler, so a requested analysis replaces the fallback without the check c
 - `service_temps(sub)`, `moduli(sub)`: the `declared` kit's views on a subtree (`Kit.views`), so any kit's
   solve reads the core's fallbacks without declaring them.
 
-Entities: every part of the tree by its path (`PartKey`), and each cable also as a `CableKey`."""
+Its entities and views are an analysis's own (`subtree.backbone_of`): a kit's kinds and views that read evaluated
+bodies are read from the run's evaluated tree, on first use."""
 from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.fallbacks import DeclaredModulus, DeclaredTemperature
+from aicad.analysis.kernel.subtree import Subtree, backbone_of
 from aicad.analysis.kits import default_fallbacks
 from aicad.analysis.plugin import declared_views
 from aicad.check_run import covering, memo
 from aicad.checks import Input
+from aicad.core.graph import root_of
 from aicad.core.part import Port
 from aicad.errors import AicadError
 from aicad.process import mechanical_of, service_temp_of
 from aicad.profile import active_profile
 from aicad.run_context import facet_inputs
-from aicad.traits import has
-
-
-def _root(part):
-    while part.__dict__.get("_owner") is not None:
-        part = part.__dict__["_owner"]
-    return part
 
 
 def _nodes(root) -> list:
@@ -77,31 +73,25 @@ def _modulus(profile):
 def service_temps(sub) -> tuple:
     """The `declared` kit's view `service_temp` on a subtree (`aicad.analysis.kernel.subtree.Subtree`): each part's
     `(°C, origin)`, so any kit's solve reads the core's fallback temperature without declaring it."""
-    return _attribute([b.part for b in sub.nodes], _service_temp(sub.profile))
+    return _attribute(sub.parts, _service_temp(sub.profile))
 
 
 def moduli(sub) -> tuple:
     """The `declared` kit's view `modulus` on a subtree: each part's `(MPa, origin)` where aicad has its data."""
-    return _attribute([b.part for b in sub.nodes], _modulus(sub.profile))
-
-
-def _backbone(nodes, profile) -> Backbone:
-    entities = {"part": [PartKey(p.path) for p in nodes], "cable": [CableKey(p.path) for p in nodes if has(p, "cable")]}
-    return Backbone(entities, {"service_temp": lambda: _attribute(nodes, _service_temp(profile)),
-                               "modulus": lambda: _attribute(nodes, _modulus(profile))})
+    return _attribute(sub.parts, _modulus(sub.profile))
 
 
 def _kept(part, profile) -> tuple:
     """`(backbone, nodes by path)` of `part`'s tree for `profile`: kept for the run by root and profile, and read
     afresh when `part` is not the node the kept one holds at its path (recorded since, or re-recorded); fresh outside
     a run."""
-    root = _root(part)
+    root = root_of(part)
     store = memo("backbone")
     found = None if store is None else store.get((id(root), id(profile)))
     if found is not None and found[0] is root and found[1] is profile and found[2].get(part.path) is part:
         return found[3], found[2]
     nodes = _nodes(root)
-    made = (root, profile, {p.path: p for p in nodes}, _backbone(nodes, profile))
+    made = (root, profile, {p.path: p for p in nodes}, backbone_of(Subtree(root, profile, nodes)))
     if store is not None:
         store[(id(root), id(profile))] = made
     return made[3], made[2]
@@ -140,8 +130,7 @@ def _value(backbone, facet: str, key, fallbacks: dict, attribute: str | None) ->
 def part_temperature(part, profile) -> tuple:
     """`temperature[part]`: `(°C, origin)`, origin "project" for aicad's 25°C default (`process.service_temp_of`'s
     words), a part file's line where `service_temp` is declared, or the analysis that solved it."""
-    return _value(backbone_for(part, profile), "temperature", PartKey(part.path),
-                  {"temperature": DeclaredTemperature()}, "service_temp")
+    return facet(part, "temperature", DeclaredTemperature(), profile)
 
 
 def cable_temperature(cable, ambient: float, profile=None) -> float:
@@ -178,9 +167,7 @@ def cable_reading(cable, ambient: float, profile=None) -> tuple:
             note_assumed((Input("temperature", f"{used:.1f}°C", "derived", f"the cable's rating temperature: {said}"),
                           *temps.assumed))
             return used, said
-    backbone = backbone_for(cable, profile)
-    return _value(backbone, "temperature", CableKey(cable.path), {"temperature": DeclaredTemperature(ambient)},
-                  None)[0], None
+    return facet(cable, "temperature", DeclaredTemperature(ambient), profile, kind="cable")[0], None
 
 
 def _entity(entity, kind: str | None) -> tuple:

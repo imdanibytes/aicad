@@ -527,3 +527,26 @@ def test_the_pull_out_is_never_read_at_a_negative_or_nan_speed():
         with pytest.raises(ModelError):
             MOTOR_TORQUE[(17, 40)].at_supply(bad, 24.0)
     assert pullout_shape_at(0.0) == pytest.approx(0.71)
+
+
+def test_every_reader_of_a_steppers_torque_scales_it_by_its_set_current():
+    """A NEMA 17 (2A winding) its driver sets to 0.5A gives a quarter of its torque wherever it is read: the torque
+    rule and the any-coordinate drive's alike (#212)."""
+    from types import SimpleNamespace
+
+    from aicad.core.units import A
+    from aicad.kits.mech.catalogue.data import NEMA17
+    from aicad.kits.mech.kernel.balance_measured import _available
+    from aicad.kits.mech.kernel.sizing_measured import stepper_torque
+
+    def decl(current):
+        return SimpleNamespace(motor=SimpleNamespace(spec=NEMA17), kind="stepper", supply=24.0, current=current,
+                               current_by="the driver")
+
+    share = 0.5 / NEMA17.torque.current
+    assert share < 1
+    whole, part = (stepper_torque(decl(a), NEMA17.torque, 300.0)[0] for a in (None, 0.5 * A))
+    assert part == pytest.approx(share * whole)
+    whole, part = (_available(decl(a), 300.0)[0] for a in (None, 0.5 * A))
+    assert part == pytest.approx(share * whole)
+    assert any(i.name == "set current" for i in _available(decl(0.5 * A), 300.0)[3])

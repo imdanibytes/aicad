@@ -613,7 +613,7 @@ def notch_facts(f: dict, part, sup_part, sup_built, i: int, others: list = ()) -
     over = " and ".join(q.name for _, _, _, q in found)
     fg, fq = f["factors"]
     rg, rq = f["beam_reactions"][i]
-    v = (fg * rg + fq * rq) * f["cos"]
+    v = abs(fg * rg + fq * rq) * f["cos"]  # a reaction that holds the member down shears it as one that props it does
     if f["metric"]:
         kv = rules.k_v(h, h_ef, x)
         tau = 1.5 * v / (f["kcr"] * b * h_ef)

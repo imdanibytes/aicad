@@ -2,6 +2,7 @@
 clamps, each part's weight at its centre of mass (gravity the built root's -z), a `drives` check's peak force at the
 moved mass's centre, and the agent's own `Load`s; each carried to the path through what joins the parts
 (`kernel.connections`), and the supports that hold the path. Working units N, mm, N·mm."""
+import math
 from collections import deque
 from dataclasses import dataclass
 
@@ -170,6 +171,21 @@ def _placed(node: Built, vector) -> np.ndarray:
     return np.zeros(3) if size < 1e-12 else np.asarray(placed_direction(node, tuple(v / size)), float) * size
 
 
+def load_direction(node: Built, port) -> tuple:
+    """The unit direction (world, as placed) a load of one force on `port` acts along: the port's `load=`, in its own
+    part's axes with every placement above it applied, else into its face (-n)."""
+    whole = node.whole or node  # A1: the tree as evaluated (a sub-assembly's own port)
+    if port.load is None:
+        d = tuple(-c for c in port_frame(whole, port).n)
+    else:
+        owner = _node_of(whole, port.owner)
+        if owner is None:
+            owner = node.children[holder_at(node, port, port_frame(whole, port).origin)]
+        d = placed_direction(owner, port.load)
+    size = math.hypot(*d)
+    return tuple(c / size for c in d)
+
+
 def user_force(node: Built, load, case: str, axes: Built | None = None) -> PointLoad:
     """A `Load` as a `PointLoad`: along its port's `load=` direction (else into its face, -n) or as given (x, y, z), and
     its moment, in the axes of the assembly that declared it (audit I2: `axes`, default `node`), placed into
@@ -185,12 +201,7 @@ def user_force(node: Built, load, case: str, axes: Built | None = None) -> Point
     if isinstance(load.force, tuple):
         f = _placed(axes, [q.value for q in load.force])
     else:
-        if load.port.load is not None:  # in its own part's axes: every placement above it applied
-            owner = _node_of(node.whole or node, load.port.owner) or node.children[holder]
-            d = np.asarray(placed_direction(owner, load.port.load), float)
-        else:
-            d = -np.asarray(frame.n, float)
-        f = load.force.value * d / np.linalg.norm(d)
+        f = load.force.value * np.asarray(load_direction(node, load.port), float)
     moment = np.zeros(3) if load.moment is None else _placed(axes, [t.value * 1000 for t in load.moment])  # N·mm
     return PointLoad(holder, np.asarray(frame.origin, float), f, moment, load.kind, case, f"the Load on {load.port}")
 

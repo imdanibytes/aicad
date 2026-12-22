@@ -125,8 +125,8 @@ class Cycles:
 
 @dataclasses.dataclass(frozen=True)
 class Stiffness:
-    """The stiffness at `at` along `along` under `case`: `per` (a force; default the case's first load's) over the
-    point's movement; `floor` (N/mm, a force per length) to check it against, or None for information; `on` the tube
+    """The stiffness at `at` along `along` under `case`: `per` (a force; default the case's first `FrameLoad`'s)
+    over the point's movement; `floor` (N/mm, a force per length) to check it against, or None for information; `on` the tube
     or welded part the point moves with (default the tube nearest it, within its radius)."""
 
     case: str
@@ -554,6 +554,10 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
         if not (isinstance(s, Stiffness) and s.case in cases):
             raise _err(f"weld.frame_checks stiffness= takes weld.Stiffness(case, at=, along=) of the cases given "
                        f"({', '.join(cases)}), got {value_text(s)}", source)
+        if s.per is None and not any(isinstance(x, FrameLoad) for x in cases[s.case]):
+            raise _err(f"weld.Stiffness({s.case!r}, ...) divides a force by the movement, by default its case's first "
+                       f"weld.FrameLoad, and {s.case!r} has none (its own weight alone): give per= (per=1000*N)",
+                       source)
     points = [(_pt(h.at, "weld.Hold at", source), h.on) for h in holds]
     loads = [(name, ld) for name, v in cases.items() for ld in v if isinstance(ld, FrameLoad)]
     points += [(_pt(ld.at, "weld.FrameLoad at", source), ld.on) for _, ld in loads]

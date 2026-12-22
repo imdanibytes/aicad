@@ -930,6 +930,9 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
         raise _bad(f"stands curve is EN 1993-1-1 Table 6.2's buckling curve, one of {', '.join(CURVES)} (c: "
                    f"cold-formed hollow sections; a: hot-finished), got {value_text(curve)}", source)
     feet = [(link, _point(p, "stands foot", source)) for link, p in feet]
+    if not feet:
+        raise _bad(f"stands feet is where {linkage.name} stands on the floor, a list of (link, (u, v)): give at least "
+                   f"one foot", source)
     parts = [x.link for x in loads if isinstance(x, Push)] + [x.a for x in loads if isinstance(x, Sling)] + [
         x.b for x in loads if isinstance(x, Sling)] + [s.a for s in stops] + [s.b for s in stops] + [f[0] for f in feet]
     for link in parts:
@@ -1241,7 +1244,7 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
                         continue
                     if not _near(m, p_local, m.od):
                         continue
-                    items += _tube_at_pin(m, p_local, force, pin.d, yield_, f_u)
+                    items += _tube_at_pin(m, p_local, force, pin.d, yield_, f_u, f_ub)
                 found = plates.get((id(pin), id(link)), [])
                 mine = [pl for pl in found if not (both and ((k == 0 and pl.across < -1e-6)
                                                              or (k == 1 and pl.across > 1e-6)))]
@@ -1250,7 +1253,8 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
                 along = tuple(fb[0] * a + fb[1] * b for a, b in zip(linkage.u, linkage.v))
                 size = math.hypot(*fb)
                 for pl in mine:
-                    items.append(_tab_at_pin(pl, along, size * pl.hole.t / total_t, pin.d, linkage.n, f_u, yield_))
+                    items.append(_tab_at_pin(pl, along, size * pl.hole.t / total_t, pin.d, linkage.n, f_u, f_ub,
+                                             yield_))
             ratio, _ = max(items, key=lambda x: x[0])
             if worst is None or ratio > worst[0]:
                 worst = (ratio, pin, r, items, names[k])
@@ -1294,12 +1298,12 @@ def _parts_under(part) -> list:
     return out
 
 
-def bearing_resistance(d: float, d0: float, t: float, e1: float, e2: float | None, f_u: float,
-                       f_ub: float = F_UB) -> tuple:
+def bearing_resistance(d: float, d0: float, t: float, e1: float, e2: float | None, f_u: float, f_ub: float) -> tuple:
     """`(F_b,Rd, k1, alpha_b)` (N): EN 1993-1-8 Table 3.4's bearing resistance of one bolt or pin of diameter `d`
-    in a hole `d0` through `t` of plate of ultimate strength `f_u` (MPa), an end bolt `e1` from the end along the
-    force and an edge bolt `e2` from the edge across it (None: no edge across, k1 at its 2.5 cap): k1 alpha_b f_u d t
-    / gamma_M2, alpha_b = min(e1 / (3 d0), f_ub / f_u, 1), k1 = min(2.8 e2 / d0 - 1.7, 2.5) (at least 0)."""
+    and ultimate strength `f_ub` (MPa) in a hole `d0` through `t` of plate of ultimate strength `f_u` (MPa), an end
+    bolt `e1` from the end along the force and an edge bolt `e2` from the edge across it (None: no edge across, k1 at
+    its 2.5 cap): k1 alpha_b f_u d t / gamma_M2, alpha_b = min(e1 / (3 d0), f_ub / f_u, 1),
+    k1 = min(2.8 e2 / d0 - 1.7, 2.5) (at least 0)."""
     alpha = min(e1 / (3 * d0), f_ub / f_u, 1.0)
     k1 = 2.5 if e2 is None else max(0.0, min(2.8 * e2 / d0 - 1.7, 2.5))
     return k1 * alpha * f_u * d * t / GAMMA_M2, k1, alpha
@@ -1315,11 +1319,11 @@ def tube_shear(od: float, wall: float, d0: float, yield_: float) -> tuple:
     return a_v * yield_ / (math.sqrt(3) * GAMMA_M0), a_v
 
 
-def _tube_at_pin(m: LinkMember, p, force, d: float, yield_: float, f_u: float | None) -> list:
-    """`[(ratio, text)]` of a pin through tube `m`'s two walls at `p` (its link's frame) under `force` (N, the
-    link's frame): each wall's bearing (Table 3.10's 1.5 f_y, a pin's), its tear-out toward the tube's end the force
-    points to (Table 3.4, alpha_b from e1 along the force, no edge across: the wall goes on round the tube), and the
-    tube's shear beside the pin under the force's part across it."""
+def _tube_at_pin(m: LinkMember, p, force, d: float, yield_: float, f_u: float | None, f_ub: float) -> list:
+    """`[(ratio, text)]` of a pin of ultimate strength `f_ub` through tube `m`'s two walls at `p` (its link's frame)
+    under `force` (N, the link's frame): each wall's bearing (Table 3.10's 1.5 f_y, a pin's), its tear-out toward the
+    tube's end the force points to (Table 3.4, alpha_b from e1 along the force, no edge across: the wall goes on
+    round the tube), and the tube's shear beside the pin under the force's part across it."""
     size = math.hypot(*force)
     s = m.along(p)
     _, tan = m.point_at(s)
@@ -1333,7 +1337,7 @@ def _tube_at_pin(m: LinkMember, p, force, d: float, yield_: float, f_u: float | 
     if f_u is not None and size > 1e-9 and abs(axial) > 1e-3 * size:  # along it past noise: its end distance
         end = m.length - s if axial > 0 else s
         e1 = end * size / abs(axial)  # along the force, to the tube's end
-        rd, k1, alpha = bearing_resistance(d, d, m.wall, e1, None, f_u)
+        rd, k1, alpha = bearing_resistance(d, d, m.wall, e1, None, f_u, f_ub)
         need = EDGE_D * d
         ratio = math.inf if rd <= 0 or e1 <= 0 else max((size / 2) / rd, need / e1)
         text = (f"{m.name}'s wall torn toward its end: {_kn(size / 2)} a wall against {_kn(rd)} (e1 {e1:.1f}mm "
@@ -1348,10 +1352,10 @@ def _tube_at_pin(m: LinkMember, p, force, d: float, yield_: float, f_u: float | 
     return out
 
 
-def _tab_at_pin(pl, along, force: float, d: float, normal, f_u: float | None, f_y: float = 250.0) -> tuple:
-    """`(ratio, text)` of a pin in plate tab `pl` (`kernel.hole_edge.PinPlate`) pushed `force` (N) along `along`
-    (the force's direction on the tab, in the assembly's axes): its e1 the outline's distance along it, e2 the least
-    square to it either way; EN 1993-1-8 Table 3.3's least e1, e2 (1.2 d0), Table 3.9's pin plate (`eye_plate`,
+def _tab_at_pin(pl, along, force: float, d: float, normal, f_u: float | None, f_ub: float, f_y: float) -> tuple:
+    """`(ratio, text)` of a pin of ultimate strength `f_ub` in plate tab `pl` (`kernel.hole_edge.PinPlate`) pushed
+    `force` (N) along `along` (the force's direction on the tab, in the assembly's axes): its e1 the outline's distance
+    along it, e2 the least square to it either way; EN 1993-1-8 Table 3.3's least e1, e2 (1.2 d0), Table 3.9's pin plate (`eye_plate`,
     the tab's yield `f_y`) and Table 3.4's bearing."""
     h = pl.hole
     d0, t = h.d0, h.t
@@ -1378,7 +1382,7 @@ def _tab_at_pin(pl, along, force: float, d: float, normal, f_u: float | None, f_
             f"{f_y:g}MPa; Table 3.9)")
     if f_u is None:
         return edges, text + "; its bearing not read (no f_u for the metal)"
-    rd, k1, alpha = bearing_resistance(d, d0, t, e1, e2, f_u)
+    rd, k1, alpha = bearing_resistance(d, d0, t, e1, e2, f_u, f_ub)
     ratio = force / rd if rd > 0 else math.inf
     return max(edges, ratio), (text + f", bearing {_kn(force)} against {_kn(rd)} (k1 {k1:.3g}, alpha_b {alpha:.3g}, "
                                       f"f_u {f_u:g}MPa; Table 3.4)")

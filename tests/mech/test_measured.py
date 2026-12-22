@@ -519,7 +519,8 @@ def test_a_tip_at_the_spindles_nut_still_reads_its_nose(nut_z):
     assert "spindle's nose (passes only if it is over " in by["y"] and "Spindle(..., stiffness=))" in by["y"], by["y"]
     assert "spindle's nose (radial: it does not move the tip along the tool)" in by["x"], by["x"]
     stiff = nut_z["stiff"]
-    assert "its nose 2N/µm (given, Spindle(..., stiffness=)) (given)" in blocks(stiff)["y"], stiff.message
+    assert "its nose 2N/µm (given, Spindle(..., stiffness=)), at its nut: its tilt under the cutter's moment not in " \
+        "it (given)" in blocks(stiff)["y"], stiff.message
     assert "spindle's nose" not in next(i.value for i in stiff.inputs if i.name == "omitted")
     # fab gaps 2026-11-08: a spindle whose spec carries its shaft and bearings reads its nose from them, a band
     # (typical), and names its collet apart with its break-even

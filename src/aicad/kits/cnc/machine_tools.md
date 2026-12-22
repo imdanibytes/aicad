@@ -125,25 +125,26 @@ checks the area: `aicad help cutting`. examples/router is a whole router built f
 
 ### A router's tool tip
 
-How far the tip gives under the cut: state the tolerance the work needs and the force the axes are driven against,
-and check the cutter's tip against the spoilboard over the three axes (x, y, z its three `mech.Slide`s):
+How far the tip gives under the cut: state the tolerance the work needs and the cut's force (a light spindle's
+nose may hold less than the axes are driven against), and check the cutter's tip against the spoilboard over the
+three axes (x, y, z its three `mech.Slide`s):
 
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, within=0.1 * mm, by=[x, y, z])
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=20 * N, within=0.1 * mm, by=[x, y, z])
 
 To read the cutter at its cut's peak while the loop stays at the design force (a frame whose modes sit under tooth
 passing responds to the mean), pass the cut beside the force; its runout decides the effective teeth:
 
         cut = cutting_force("hardwood", self.x.cutter, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, spindle=self.x.spindle)
-        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=30 * N, cut=cut, within=0.1 * mm, by=[x, y, z])
+        yield cnc.tip_ok(self.x.cutter.tip, self.y.spoil, load=20 * N, cut=cut, within=0.1 * mm, by=[x, y, z])
 
 It reads each direction as a band and passes, fails, or straddles naming the smallest set of terms whose stiff
 ends settle it (`decides:`), each with its fix and a test. A fail names its top term; a straddle follows
 `decides:`, which may pair the top term with another or leave it out. Read the top term before buying stiffer
-rails: on the router the cutter's stickout was first, so it took a shorter catalogue cutter (the Onsrud 63-620,
-32.8mm out: x0.35 to x0.375 the #201's term at the same force) at 0.04mm a tooth (on the DC52's listed 0.05mm of
-runout the #201 at that feed cuts on one tooth, its peak three times the Onsrud's). Along Y and Z it now passes
-(R3 reads its flat plates as superelements held where they are screwed); X is settled by the cutter at its stiff
-end, which a dial settles, and the guides never decide. A one-beam gantry on single brackets fails on the brackets, each a friction
+rails: on the router it is the spindle's nose, tilting under the cutter's moment, so it took a shorter catalogue cutter
+(the Onsrud 63-620, 32.8mm out against the #201's 45.5) at 0.04mm a tooth (on the DC52's listed 0.05mm of runout the
+#201 at that feed cuts on one tooth, its peak three times the Onsrud's) and a lighter cut than its axes are driven
+against. X and Y still straddle, on the nose and the cutter, which a dial settles; Z passes, and the guides never
+decide. A one-beam gantry on single brackets fails on the brackets, each a friction
 pivot in the beam's torsion, which a second bracket, a joining plate or a brace fix and stiffer rails do not
 (`aicad help tip`).
 

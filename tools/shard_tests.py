@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.affected_tests import test_files  # noqa: E402
-from tools.testing.plugin import SLOW_FILE_SECONDS, load_map  # noqa: E402
+from tools.testing.plugin import SLOW_FILE_SECONDS, exit_code, load_map  # noqa: E402
 
 UNKNOWN_SECONDS = 10.0  # fallback weight for test files not yet recorded in tests/deps.jsonl
 
@@ -142,8 +142,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--shard", type=int, required=True, help="1-indexed shard number to select")
     parser.add_argument("--total", type=int, required=True, help="total number of shards (>= 1)")
     parser.add_argument("--fast", action="store_true", help=f"skip files recorded at >= {SLOW_FILE_SECONDS:g}s")
-    parser.add_argument("--affected", action="store_true", help="only the test files the change against master can "
+    parser.add_argument("--affected", action="store_true", help="only the test files the change against --base can "
                         "affect (tools/affected_tests.py), slow ones too unless --fast")
+    parser.add_argument("--base", default=None, help="with --affected: the branch the change is against (default: the "
+                        "newer of master's and origin/master's)")
     parser.add_argument("--run", action="store_true", help="run the selected test files with pytest")
     parser.add_argument("--record", action="store_true", help="with --run: each file in a process of its own with "
                         "--record-deps, the map recorded (tools/record_map.py)")
@@ -157,8 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.affected:
         from tools.affected_tests import changed_files, narrowed, select
 
-        changed = changed_files(None)
-        all_files = select(changed, map_data, all_files, changes=narrowed(changed, None))[0]
+        changed = changed_files(args.base)
+        all_files = select(changed, map_data, all_files, changes=narrowed(changed, args.base))[0]
     weighted = shard_weights(all_files, map_data, fast=args.fast)
     picked, shard_s, total_s = select_shard(args.shard, args.total, files=all_files, recorded=map_data, fast=args.fast)
     share = shard_s / (total_s or 1.0)
@@ -185,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     command = [sys.executable, "-m", "pytest", *picked, *extra]
     if args.workers != "0":
         command[3:3] = ["-n", args.workers, "--dist", "loadfile"]
-    return subprocess.call(command, cwd=ROOT)
+    return exit_code(subprocess.call(command, cwd=ROOT))
 
 
 if __name__ == "__main__":

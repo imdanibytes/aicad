@@ -9,7 +9,7 @@ import pytest
 
 from aicad import Box, Cylinder, Datum, Extrude, Holes, Length, Part, Pose, Sketch, deg, mm, polar
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import FaceKey, area, centroid, is_valid, plane_normal, solids_of, volume
+from aicad.kernel.faces import area, centroid, is_valid, plane_normal, solids_of, volume
 from aicad.refs.faceset import ReferenceCardinalityError
 
 

@@ -5,7 +5,7 @@ does not export this motion". drives finds the bearings anywhere in what the sli
 part of a sub-assembly the slide already moves as a unit (counted once)."""
 import pytest
 
-from aicad import Assembly, Pose, build, deg, joint, mm, s
+from aicad import Assembly, Pose, build, joint, mm
 from aicad.kits import mech
 from aicad.kits.mech import BallNut, BallScrew, Carriage, Coupler, EndSupport, LinearBearing, Nema, Rail, Rod
 from tests.mech.test_drives import Axis, Plate, Table

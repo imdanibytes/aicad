@@ -269,3 +269,18 @@ def test_cli_binary_body_eoferror_and_json_send(tmp_path, capsys, monkeypatch):
     parsed = json.loads(captured.out)
     assert parsed["id"] == 1 and parsed["browser"] is True
     assert "Open this on GitHub" in captured.err
+
+
+def test_a_linked_drafts_folder_is_refused(tmp_path, capsys):
+    from aicad.cli import main
+    from aicad.project_state import LinkedStateError
+
+    other = tmp_path / "other"
+    (other / "1.json").parent.mkdir()
+    (other / "1.json").write_text("{}")
+    (tmp_path / "proj" / ".aicad").mkdir(parents=True)
+    (tmp_path / "proj" / ".aicad" / "feedback").symlink_to(other)
+    with pytest.raises(LinkedStateError):
+        feedback.delete(tmp_path / "proj", 1)
+    assert main(["feedback", "list", "--root", str(tmp_path / "proj")]) == 2
+    assert "is a link" in capsys.readouterr().err and (other / "1.json").exists()

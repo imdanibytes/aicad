@@ -7,7 +7,7 @@ import json
 import pytest
 
 from aicad import M5, Assembly, Box, Holes, Part, Pose, build, buy, hole, mm, screw_fits, xyz
-from aicad.fab.bom import Row, bom_csv, bom_json, bom_md, ids
+from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.kernel.fab_bom import bom_rows
 from aicad.kits.mech import Rail
 

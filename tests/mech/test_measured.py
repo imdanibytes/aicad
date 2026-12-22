@@ -29,7 +29,7 @@ from aicad import M5, Assembly, N, build, deg, joint, mm, screw_fits
 from aicad.core.graph import ModelError
 from aicad.structure.kernel import stiffness_measured as tip
 from aicad.kits.mech.kernel import tip_calibrate as tc
-from aicad.kits import cnc, mech
+from aicad.kits import cnc
 from aicad.kits.cnc import Bracket, Extrusion, TNut
 from aicad.kits.cnc import frame_data as fd
 from aicad.structure import springs

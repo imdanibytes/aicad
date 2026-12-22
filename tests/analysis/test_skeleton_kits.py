@@ -21,7 +21,7 @@ from aicad.kits import thermal
 from aicad.analysis import kits
 from aicad import kit as registry
 from aicad.analysis import store as fs
-from aicad.analysis.entity_keys import EntityKey, PortKey
+from aicad.analysis.entity_keys import EntityKey
 from aicad.cache import BuildCache
 from tests.analysis import growth_kit, rf_kit, vib_kit
 from tests.analysis.growth_kit import sk_growth

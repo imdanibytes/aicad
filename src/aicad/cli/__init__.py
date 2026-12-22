@@ -217,6 +217,7 @@ from aicad.client import WorkerError
 from aicad.diagnostics import format_result
 from aicad.process import EXPORT_FORMATS, export_hooks
 from aicad.profile import PROJECT_FILE, cache_max_size, find_root
+from aicad.project_state import LinkedStateError, own
 from aicad.settings import ProfileError, split_override
 from aicad.analysis.kits import tables as analysis_tables
 from aicad.help.pages import TOPICS, help_index_text, load_project_kits, topic_names, topic_text
@@ -235,7 +236,7 @@ from aicad.cli.run_command import project_cache as _cache, run_tasks, show_build
 from aicad.cli.jobs_command import HELP as JOBS_HELP
 from aicad.cli.jobs_command import add_arguments as add_jobs_arguments
 from aicad.cli.jobs_command import cmd_jobs
-from aicad.jobs import clear as clear_jobs
+from aicad.jobs import clear as clear_jobs, jobs_dir
 
 PARTIAL_EXIT = 3  # a partial build (--only, --skip) whose checks that ran passed: not a pass of the design
 MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip install 'aicad[mcp]')"
@@ -409,8 +410,13 @@ def _attach(args, **reply) -> None:
 
 
 def _traced(args) -> int:
-    """Run the command, then append its trace record (when `AICAD_TRACE` is set)."""
-    code = args.handler(args)
+    """Run the command, then append its trace record (when `AICAD_TRACE` is set). A project whose `.aicad` is a link
+    is bad usage (2), whichever command meets it first."""
+    try:
+        code = args.handler(args)
+    except LinkedStateError as err:
+        print(f"aicad: {err}", file=sys.stderr)
+        code = 2
     call = getattr(args, "trace", None)
     if call is not None:
         call.finish(code)
@@ -873,6 +879,9 @@ def cmd_cache(args) -> int:
         print(f"aicad cache: {err.source}: {err.path}: {err}", file=sys.stderr)
         return 2
     cache = BuildCache(root / ".aicad" / "cache", max_size=cap) if project else None
+    if cache is not None:  # all of them before anything is deleted
+        for folder in (cache.dir, cache.facets_dir(), jobs_dir(root)):
+            own(folder)
     store = solve_store.store_dir()
     name = f"solve store ({store})"
     lines, out = [], {"schema": 1, "root": str(root), "cache": None}

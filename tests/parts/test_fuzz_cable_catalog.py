@@ -102,7 +102,7 @@ def test_a_chain_of_your_own_is_refused_or_has_walls(inner_h, inner_w, outer_h, 
     """A `ChainSpec` of your own in a `DragChain`: refused with a `PartError` (never a ZeroDivisionError, never a
     negative density or a clockwise section later), or its walls are over 0 and its density finite and over 0."""
     from aicad import mm
-    from aicad.kits.cnc import DragChain, chain_data
+    from aicad.kits.cnc import DragChain
 
     spec = chain_data.ChainSpec("MINE", inner_h * mm, inner_w * mm, outer_h * mm, outer_w * mm, 38 * mm, 95 * mm, 110 * mm,
                         pitch=20 * mm, separator=None if separator is None else separator * mm)

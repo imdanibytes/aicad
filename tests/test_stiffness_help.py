@@ -9,7 +9,7 @@ import pytest
 from aicad.cli import main
 from aicad.help.find import find
 from aicad.help.pages import STATES_EXAMPLE, TOPICS, addressing_text, topic_text
-from aicad.skills import resource_text, skill_text
+from aicad.skills import skill_text
 from aicad.kits.cnc.help import TIP_EXAMPLE, tip_text
 from aicad.structure.stiffness_help import coupon_tip, stiffness_text
 
@@ -228,7 +228,7 @@ def test_the_tip_recipes_calls_take_the_arguments_they_show():
     import inspect
     import re
 
-    from aicad.kits import cnc, mech
+    from aicad.kits import cnc
     from aicad.kits.cnc import cutting_force
     from aicad.kits.cnc.help import machine_tools_text
 

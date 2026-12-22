@@ -1,5 +1,4 @@
 """Evaluating DSL parts: placement, holes, fillets, shells, mates."""
-import math
 
 import pytest
 
@@ -8,7 +7,7 @@ from aicad.core.part import Part
 from aicad.core.part_joints import mate
 from aicad.core.units import Length, mm
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import area, bounds, centroid, is_planar, is_valid, plane_normal, volume
+from aicad.kernel.faces import bounds, centroid, is_planar, is_valid, plane_normal, volume
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import ReferenceCardinalityError
 from tests.kernel.invariants import assert_all_faces_tagged

@@ -2,14 +2,13 @@
 (`tools/testing/deps_recorder.py`), the plugin's groups and map, and
 `tools/affected_tests.py`'s selection from a recorded map."""
 import os
-import shutil
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from tools import affected_tests
@@ -262,13 +261,18 @@ def test_under_xdist_each_worker_runs_blas_single_threaded(tmp_path):
     assert run.returncode == 0, run.stdout + run.stderr
 
 
-def test_a_change_to_bindings_alone_names_what_it_changed():
-    """#35: a kit's `__init__.py` exporting one more class changes a binding, not code."""
+def test_an_export_added_names_itself_and_any_other_binding_counts_whole():
+    """#35: a kit's `__init__.py` exporting one more class adds a name, no code. #145: a constant's new value, or a
+    binding that calls something, reaches whatever read it, which nothing recorded bounds."""
     old = 'from .slide import Slide\n__all__ = ["Slide"]\nX = 1\n\ndef f():\n    return X\n'
     added = 'from .slide import Slide, LinkSlide\n__all__ = ["Slide", "LinkSlide"]\nX = 1\n\ndef f():\n    return X\n'
     change = affected_tests.Change
-    assert affected_tests.change_of(old, added) == change(frozenset({"Slide", "LinkSlide", "__all__"}))
-    assert affected_tests.change_of(old, old.replace("X = 1", "X = 2")) == change(frozenset({"X"}))
+    assert affected_tests.change_of(old, added) == change(frozenset({"LinkSlide", "__all__"}))
+    assert affected_tests.change_of(old, old.replace("X = 1", "X = 2")) is None
+    assert affected_tests.change_of(old, old + "Y = register('y')\n") is None
+    assert affected_tests.change_of(old, old.replace(".slide", ".other")) is None  # the same name, another thing
+    used = "import os\n\ndef f():\n    return os.name\n"
+    assert affected_tests.change_of(used, used.replace("import os\n", "")) is None  # gone, and still read
     assert affected_tests.change_of(None, old) is None  # a new file
     assert affected_tests.change_of(old, "def (") is None
 
@@ -295,7 +299,8 @@ def test_a_change_inside_functions_names_the_functions():
     assert of(old, old.replace("return 1", "return 10")) == change(funcs=frozenset({"f"}))
     assert of(old, old.replace("return 3", "return 30")) == change(funcs=frozenset({"C.m"}))
     assert of(old, old.replace("return 4", "return 40")) == change(funcs=frozenset({"C.D.n"}))
-    assert of(old, old.replace("def f():", "def f(x=1):")) == change(funcs=frozenset({"f"}))  # its signature
+    assert of(old, old.replace("def f():\n    return 1", "def _f():\n    'Says.'\n    return 1")) == \
+        change(frozenset({"f", "_f"}), frozenset({"f"}))
     assert of(old, old.replace("def m(self):\n        return 3", "def m(self):\n        return 30\n\n    def k(self):\n        return 5")) == change(frozenset({"k"}), frozenset({"C.m"}))
     gone = of(old, old.replace("def f():\n    return 1\n", ""))
     assert gone == change(frozenset({"f"}), frozenset({"f"}))  # its callers ran it, or name it
@@ -307,15 +312,103 @@ def test_a_change_inside_functions_names_the_functions():
     assert of(old, old + "\nprint(1)\n") is None
 
 
+@pytest.mark.parametrize("old, new", [
+    ("@register\ndef f():\n    return 1\n", ""),  # a registration gone
+    ("def f(a=1):\n    return a\n", "def f(b=1):\n    return b\n"),  # a signature: `inspect.signature` reads it
+    ("def f():\n    'Old.'\n", "def f():\n    'New.'\n"),  # a public docstring: a help page reads it
+    ("class S(B):\n    def k(self): pass\n", "class S(B):\n    def k(self): pass\n    def m(self): pass\n"),  # hides B.m
+    ("class S(B):\n    def m(self): pass\n    x = 1\n", "class S(B):\n    x = 1\n"),  # B.m shows again
+    ("", "class S(B):\n    pass\n"),  # B may register it
+], ids=["decorated-gone", "signature", "docstring", "override", "override-gone", "subclass"])
+def test_a_change_seen_without_a_call_counts_whole(old, new):
+    """#148: nothing recorded says which tests see these, so every test that depends on the module is affected."""
+    assert affected_tests.change_of(old, new) is None
+
+
+def _repo(tmp_path, monkeypatch, files: dict[str, str]):
+    monkeypatch.setattr(affected_tests, "ROOT", tmp_path)
+    monkeypatch.setattr(affected_tests, "SRC", tmp_path / "src")
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+
+
+def test_only_src_is_narrowed_by_the_functions_a_test_ran(tmp_path, monkeypatch):
+    """#146: the map records the functions of `src/` alone, so another file's change counts whole."""
+    _repo(tmp_path, monkeypatch, {"tools/helper.py": "def f():\n    return 2\n", "src/m.py": "def f():\n    return 2\n",
+                                  "tests/test_tool.py": ""})
+    monkeypatch.setattr(affected_tests, "merge_base", lambda base: "BASE")
+    monkeypatch.setattr(affected_tests, "git", lambda *args: "def f():\n    return 1\n")
+    changes = affected_tests.narrowed(["src/m.py", "tools/helper.py"], None)
+    assert set(changes) == {"src/m.py"}
+    recorded = {"tests/test_tool.py": {"run": ["tools/helper.py", "src/m.py"], "funcs": {"src/m.py": "g"}}}
+    for path, picked in (("tools/helper.py", ["tests/test_tool.py"]), ("src/m.py", [])):
+        assert affected_tests.select([path], recorded, ["tests/test_tool.py"], changes=changes)[0] == picked
+
+
+def test_a_listed_directory_changes_with_a_new_directory_under_it(tmp_path, monkeypatch):
+    """#147: a new kit or skill is a new directory: a test that scans their parent finds it. A file changed beside
+    others in a directory that was there is that directory's change alone."""
+    _repo(tmp_path, monkeypatch, {"src/kits/old/a.py": "", "src/kits/old/b.py": "", "src/kits/new/deep/a.py": "",
+                                  "tests/test_kits.py": ""})
+    recorded = {"tests/test_kits.py": {"list": ["src/kits"]}}
+
+    def picked(*changed):
+        return affected_tests.select(list(changed), recorded, ["tests/test_kits.py"])[0]
+
+    assert picked("src/kits/new/deep/a.py") == ["tests/test_kits.py"]
+    assert picked("src/kits/gone/deep/a.py") == ["tests/test_kits.py"]  # deleted, its directory with it
+    assert picked("src/kits/old/a.py") == []
+
+
+def test_imports_are_followed_as_far_as_importing_runs_them(tmp_path, monkeypatch):
+    """#148: test -> a -> b -> c, each at its top. What b imports inside a function waits for its call."""
+    _repo(tmp_path, monkeypatch, {"src/a.py": "import b\n", "src/b.py": "import c\ndef f():\n    import d\n",
+                                  "src/c.py": "X = 1\n", "src/d.py": "", "tests/test_a.py": "import a\n"})
+    imports = affected_tests.Imports()
+    assert imports.reached("tests/test_a.py") == {"src/a.py", "src/b.py", "src/c.py"}
+    assert imports.reached("src/b.py") == {"src/c.py", "src/d.py"}  # b ran: its own imports, wherever they are
+
+
+def test_nothing_to_run_passes_and_a_killed_process_fails(tmp_path, monkeypatch):
+    """A shard whose every test is deselected (the goldens, on CI) is no failure; a test process killed by a signal
+    is one (#144), and its cut-short record is not kept."""
+    from tools import record_map
+
+    assert [plugin.exit_code(c) for c in (0, 1, 5, -9, -11)] == [0, 1, 0, 137, 139]
+    path = tmp_path / "deps.jsonl"
+
+    def record(returncode):
+        def run(command, env, **kwargs):
+            plugin.save_map({TESTS[0]: {"seconds": 1.0}}, Path(env["AICAD_TESTDEPS_MAP"]))
+            return subprocess.CompletedProcess(command, returncode, stdout="", stderr="")
+
+        monkeypatch.setattr(record_map.subprocess, "run", run)
+        monkeypatch.setattr(record_map, "ROOT", tmp_path)
+        return record_map.record([TESTS[0]], [], jobs=1, path=path)
+
+    (tmp_path / TESTS[0]).parent.mkdir()
+    (tmp_path / TESTS[0]).write_text("")
+    assert record(-9) == 137 and plugin.load_map(path) == {}
+    assert record(5) == 0 and plugin.load_map(path) == {TESTS[0]: {"seconds": 1.0}}
+
+
+def test_a_map_outside_the_repository_is_named_whole(tmp_path, monkeypatch):
+    """CI records each file into a map of its own in the temporary directory."""
+    monkeypatch.setattr(affected_tests, "MAP", tmp_path / "deps.jsonl")
+    _, why, _ = affected_tests.select([], {}, TESTS[:1])
+    assert why == {TESTS[0]: f"no recorded dependencies yet ({tmp_path / 'deps.jsonl'})"}
+
+
 def _no_imports(monkeypatch):
     class NoImports:
-        def of(self, rel):
+        def reached(self, rel):
             return set()
 
     monkeypatch.setattr(affected_tests, "Imports", NoImports)
 
 
-def test_a_binding_change_picks_only_the_tests_that_name_it(tmp_path, monkeypatch):
+def test_a_name_added_picks_only_the_tests_that_name_it(tmp_path, monkeypatch):
     monkeypatch.setattr(affected_tests, "ROOT", tmp_path)
     _no_imports(monkeypatch)
     (tmp_path / "tests").mkdir()
@@ -360,6 +453,7 @@ IDENT = st.from_regex(r"[A-Z][a-z]{2,8}", fullmatch=True)
 def test_a_new_export_is_always_among_the_changed_names(names, new):
     """Fuzz (#35): exporting one more name from a module, however its other exports read, always names it, and a
     module compared with itself changes nothing."""
+    assume(new not in names)
     body = "".join(f"from .m import {n}\n" for n in names) + f"__all__ = {names!r}\n"
     more = body + f"from .m import {new}\n"
     assert affected_tests.change_of(body, body) == affected_tests.Change()

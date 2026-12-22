@@ -17,11 +17,11 @@ import pytest
 from OCP.BRep import BRep_Tool
 
 from aicad import (
-    Assembly, Box, Cylinder, Datum, Draft, Extrude, Fillet, Holes, Length, Part, Shell, Sketch, Split, deg, mm,
+    Assembly, Box, Cylinder, Datum, Draft, Extrude, Fillet, Holes, Part, Shell, Sketch, Split, deg, mm,
 )
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.feature_apply import _is_tilted
-from aicad.kernel.faces import area, edges_of, faces_of, is_valid, solids_of, vertices_of, volume
+from aicad.kernel.faces import area, is_valid, solids_of, vertices_of, volume
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import ReferenceDiagnostic
 from aicad.refs.tags import Tag

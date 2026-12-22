@@ -23,7 +23,6 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.kernel.common import compound
-from aicad.kernel.faces import faces_of
 from aicad.kernel.measure import triangles
 from aicad.kernel.measure.swept import Kept, Relative, _flat_within, apart_over
 from tests.kernel.test_fuzz_b_sweep_speed import axis, point, solids

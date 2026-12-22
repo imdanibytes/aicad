@@ -2,7 +2,6 @@
 process and calls its `Process.grow` hook; each kit's hook reads its own settings and the part's material. A process
 with no hook, or a material with no strength, is `grow-process`. Hankinson's formula between an orthotropic rule's
 along and across figures (`GrowRules.at`), and the layout sizing each member at its own angle."""
-import math
 
 import pytest
 

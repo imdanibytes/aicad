@@ -16,7 +16,6 @@ from aicad import kit as registry
 from aicad.analysis import store as fs
 from aicad.analysis.kernel.compose import solve
 from aicad.cache import BuildCache
-from aicad.core.units import Quantity
 from aicad.kits import vibration
 from aicad.kits.vibration import lowest, structure_key
 from aicad.profile import Profile

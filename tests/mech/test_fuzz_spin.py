@@ -26,7 +26,7 @@ from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_IN
 from OCP.TopLoc import TopLoc_Location
 
-from aicad import Box, Pose, deg, mm
+from aicad import Box, deg, mm
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import solids_of
 from aicad.kits.mech.kernel.spin_measured import SpinAxis, envelope, mesh

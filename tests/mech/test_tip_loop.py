@@ -4,15 +4,15 @@ drive is a loop that does not hold (`bad-load`, naming the drive to declare); th
 reads a band at each end, X and Y straddling the stated 0.1mm at 30N and Z passing, as the hand budget expects; a
 missing target is refused naming the research's derived cases."""
 import shutil
-import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
-from threadpoolctl import threadpool_limits
 
 from aicad import N, build_file, mm
 from aicad.core.graph import ModelError
 from aicad.structure.kernel.stiffness_loops import blocks_between
+from tests.helpers import counted
 
 ROUTER = Path(__file__).parents[2] / "examples" / "router"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
@@ -39,7 +39,7 @@ def test_the_loop_is_the_blocks_between_the_tip_and_the_work():
 
 
 def test_a_missing_target_is_refused_naming_the_derived_cases():
-    from aicad.kits import cnc, mech
+    from aicad.kits import cnc
     from aicad.kits.mech import Carriage
 
     block = Carriage("MGN12H")
@@ -146,36 +146,27 @@ __main_part__ = TipRouter
 '''
 
 
-SOLVES = {}  # R3 Task 5: the CPU seconds of the section solves the router fixture's build ran, and of R3 Task 4's
-# plate condensations (`kernel.plates.spent`): a cold store's cost, none when warm (the suite's store is shared by
-# its workers, so whether they run here depends on the others); and the CPU seconds of the tip check itself
-CPU = {}
+STEPS = Counter()  # the router's check, in the solver's own steps: what it costs, whatever machine runs it
 
 
 @pytest.fixture(scope="module")
 def router(project):
-    from aicad.structure.kernel import plate_measured as plates, warping
-    from aicad.kernel.measure import run
+    from aicad.structure import frame_linear
+    from aicad.structure.kernel import stiffness_measured
 
     (project / "parts" / "tiprouter.py").write_text(TIP)
-    declared = run._run_declared
 
-    def timed(node, decl, *args, **kwargs):  # the check's CPU, which waiting for a busy machine's CPU does not count
-        start = time.process_time()
-        try:
-            return declared(node, decl, *args, **kwargs)
-        finally:
-            CPU[decl.label] = CPU.get(decl.label, 0.0) + time.process_time() - start
+    def verdict(*args, _real=stiffness_measured.solve_loop, **kwargs):
+        before = STEPS["solve"]
+        out = _real(*args, **kwargs)
+        STEPS["verdict"] += STEPS["solve"] - before
+        return out
 
-    before = warping.spent["cpu"] + plates.spent["cpu"]
-    run._run_declared = timed
-    try:  # one BLAS thread, as under `-n` (tests/conftest.py): CPU seconds, not threads x seconds, on any machine
-        with threadpool_limits(1):
-            result = build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
-    finally:
-        run._run_declared = declared
-    SOLVES["cpu"] = warping.spent["cpu"] + plates.spent["cpu"] - before
-    return result
+    with pytest.MonkeyPatch.context() as patch:
+        counted(patch, STEPS, frame_linear.Linear, "__init__", "members", "solve")
+        counted(patch, STEPS, frame_linear, "_free_motions")
+        patch.setattr(stiffness_measured, "solve_loop", verdict)
+        return build_file("parts/tiprouter.py", root=project, only=["tip_ok"])
 
 
 def test_the_routers_loop_leaves_its_dangling_branches_out(router):
@@ -209,12 +200,14 @@ def test_the_router_straddles_along_x_and_y_and_passes_along_z_over_nine_poses(r
     assert "  decides: no set of up to three settles it (" in x and "  1. its nose from its shaft: " in x, x
 
 
-def test_the_routers_model_is_reduced_once_and_solved_in_seconds(router):
-    """One reduction, 9 poses x 5 band ends a Cholesky each: measured while planning at about 7s (5.4s to build the
-    loop, 0.9s to solve) on the router. R3 Task 5: less the section solves a cold store runs while this fixture's
-    loop slices (the suite's store is a fresh one, tests/conftest.py; none once warm). The figures R3 Task 5 measured
-    were the example router's two checks', not this fixture's: about 57s for 111 solves at A/400. R3 Task 4's review:
-    less its plates' condensations too, a cold store's alike. Timed in CPU seconds with one BLAS thread (about 25s
-    on a 4-CPU cloud box): its wall time also counted waiting for a CPU, and in the full parallel run it failed."""
-    c = _tip(router)
-    assert CPU[c.name] - SOLVES["cpu"] < 30, (CPU, SOLVES)
+def test_the_routers_model_is_reduced_once_and_solved_a_cholesky_an_end(router):
+    """The frame (the dear step) is reduced once for every pose and band end; the verdict is one Cholesky a pose and
+    band end (9 x 5, and one more where a joint lifts off), its free motions classified once a pose and zero pattern;
+    the search for what settles a straddle shares its solves between directions. Counted, not timed: in CPU seconds
+    (30 allowed) it passed or failed by which machine CI gave it, 21s here and 48s there for these same steps."""
+    assert _tip(router).passed
+    assert STEPS["__init__"] == 1, STEPS
+    assert 45 <= STEPS["verdict"] <= 50, STEPS  # 47 when written
+    assert STEPS["_free_motions"] <= 2 * 9, STEPS
+    assert STEPS["members"] <= 10, STEPS  # 8: each mix of the members' ends once, not once a pose
+    assert STEPS["solve"] <= 200, STEPS  # 179

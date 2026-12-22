@@ -6,7 +6,7 @@ import pytest
 from aicad import M3, Assembly, N, build, mm, no_interference, screw_fits
 from aicad.errors import AicadError
 from aicad.kits import mech
-from aicad.structure import Load, Support, holds_ok
+from aicad.structure import Load, holds_ok
 from tests.structure.test_holds import Over, Under
 
 

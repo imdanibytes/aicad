@@ -18,7 +18,7 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
-from aicad import Assembly, Box, Length, Part, mm
+from aicad import Assembly, Box, Part, mm
 from aicad.kits.cnc.kernel.chain_body import bracket_boxes
 from aicad.kernel.evaluate import _own_body
 from aicad.kernel.faces import volume

@@ -109,7 +109,7 @@ def test_the_pages_kernel_figures_are_the_kernels():
     """The page is pure (tests/test_meta.py), so it states the kernel's constants as text: each is held here."""
     from aicad.structure.kernel import plate_measured as kp
     from aicad.kernel import solve_store
-    from aicad.structure.kernel import stiffness_measured as tip, warping
+    from aicad.structure.kernel import warping
     from aicad.structure.kernel import stiffness_loops
     from aicad.structure import plates as sp
     from aicad.kits.cnc.tip_data import CALIBRATION

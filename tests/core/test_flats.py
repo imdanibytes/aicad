@@ -11,9 +11,8 @@ import aicad
 from aicad import Cylinder, Datum, Part, WrenchFlats, build, check, deg, mm, spanner, spanner_fits
 from aicad.core.flats import ISO_272, ISO_3318, SIZES, WrenchFlats as Flats, nearest
 from aicad.core.graph import ModelError
-from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, volume
+from aicad.kernel.faces import centroid, is_planar, plane_normal, volume
 from aicad.kernel.flats import flat_width
-from aicad.kernel.tagged import KernelOpError
 
 
 def removed(af: float, flats: int, d: float, length: float) -> float:

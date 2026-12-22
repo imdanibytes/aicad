@@ -17,7 +17,6 @@ from hypothesis import strategies as st
 
 from aicad.materials import dense
 from aicad import N, build, mm, structure
-from aicad.core.units import Quantity
 from aicad.kits import vibration
 from aicad.kits.vibration import lowest
 from aicad.profile import Profile

@@ -798,7 +798,7 @@ def test_hunted_shells_are_tightened_not_refused(name, monkeypatch):
     """Each of these programs has a shell whose raw result is loose
     (an edge above `LOOSE_EDGE`) and that `_require_tight` tightens and
     keeps; `run_program` then checks it (`assert_tight`, the invariants)."""
-    from aicad.kernel import blend_ops, ops, tighten
+    from aicad.kernel import blend_ops, tighten
 
     outcomes, require_tight = [], blend_ops._require_tight
 
@@ -872,7 +872,7 @@ def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
     from OCP.gp import gp_Vec
     from OCP.TopExp import TopExp
 
-    from aicad.kernel import ops, tighten
+    from aicad.kernel import tighten
     from aicad.kernel import blend_ops
 
     part = box("base", 10, 10, 10)
@@ -904,10 +904,9 @@ def test_a_loose_edge_whose_vertex_lies_past_its_tolerance_is_not_stretched_to_i
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
     from OCP.collections import List_TopoDS_Shape
-    from OCP.gp import gp_Vec
     from OCP.TopExp import TopExp
 
-    from aicad.kernel import ops, tighten
+    from aicad.kernel import tighten
     from aicad.kernel import blend_ops
 
     part = box("base", 10, 10, 10)
@@ -946,7 +945,7 @@ def test_tightening_never_loosens_what_the_input_already_had(monkeypatch):
     from OCP.ShapeFix import ShapeFix_ShapeTolerance
     from OCP.TopAbs import TopAbs_EDGE
 
-    from aicad.kernel import ops, tighten
+    from aicad.kernel import tighten
     from aicad.kernel import blend_ops
 
     part = box("base", 10, 10, 10)

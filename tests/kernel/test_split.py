@@ -18,13 +18,13 @@ import pytest
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepTools import BRepTools
-from OCP.GeomAbs import GeomAbs_C0, GeomAbs_Cylinder, GeomAbs_Plane
+from OCP.GeomAbs import GeomAbs_C0, GeomAbs_Cylinder
 
 from aicad import Assembly, Box, Cylinder, Datum, Extrude, Fillet, Length, Part, Shell, Sketch, Split, deg, mm
 from aicad.cache import BuildCache
 from aicad.kernel import feature_apply
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import area, edges_of, faces_of, is_planar, is_valid, plane_normal, solids_of, vertices_of, volume
+from aicad.kernel.faces import area, edges_of, is_planar, is_valid, plane_normal, solids_of, vertices_of, volume
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import ReferenceCardinalityError, ReferenceDiagnostic, UnknownReferenceError
 from aicad.refs.tags import Tag

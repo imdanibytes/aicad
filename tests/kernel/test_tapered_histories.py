@@ -32,9 +32,9 @@ from aicad.kernel.faces import (
 from aicad.kernel.fingerprint import _face_description, _round, _round_all, _sort_key
 from aicad.kernel.frames import WORLD, Frame
 from aicad.kernel.history import shapes_of
-from aicad.kernel.ops import extrude, fuse
+from aicad.kernel.ops import extrude
 from aicad.kernel.blend_ops import fillet
-from aicad.kernel.op_guards import box, cut
+from aicad.kernel.op_guards import cut
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import resolve

@@ -62,3 +62,14 @@ def swept_in_full(build_fn):
         return build_fn(*args, **kwargs)
 
     return functools.wraps(build_fn)(at_heavy)
+
+
+def counted(patch, steps, owner, *names):
+    """Count in `steps` (a `Counter`, by name) each call of `owner`'s functions `names`, through `patch` (a
+    `MonkeyPatch`): what a computation costs in its own steps, which no machine's speed changes."""
+    for name in names:
+        def call(*args, _real=getattr(owner, name), _name=name, **kwargs):
+            steps[_name] += 1
+            return _real(*args, **kwargs)
+
+        patch.setattr(owner, name, call)

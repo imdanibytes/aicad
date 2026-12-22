@@ -7,7 +7,7 @@ import pytest
 
 from aicad import library
 from aicad.cli import main
-from aicad.library import builtin, scan
+from aicad.library import builtin
 from aicad.profile import load_profile
 from aicad.settings import ProfileError
 

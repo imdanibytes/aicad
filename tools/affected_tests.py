@@ -23,19 +23,21 @@ affected when:
   (statically: a module whose code never ran, a table of constants say, is
   still a dependency of the module that imports it), or one of its
   `conftest.py` files;
-- a file changed (was added, removed or edited) in a directory it listed.
+- a file changed (was added, removed or edited) in a directory it listed,
+  or in a new or emptied directory under it.
 
-A changed module whose change touches only top-level bindings and the
-code of functions and methods (`change_of`) affects a test that depends on
-it only where the test ran one of the functions that changed (the map
-records, per test file, the functions of `src/` it ran), or the test, or a
-file it ran or read, names a binding that changed (a kit's `__init__.py`
-exporting one more class, a function added or removed), or `__all__`, or
-the test read the module's text (#35; `--whole` turns this off). A change
-to code that runs at import (a module's or a class's own statements, a
-class's bases or decorators, a decorated function added, a dunder method)
-affects every test that depends on the module, as does any change to a
-module whose map entry predates function records.
+A changed module of `src/` affects every test that depends on it, unless
+all that changed is code inside functions, or plain names it gained or
+lost: a function, a class, an import, an entry of `__all__` (`change_of`).
+Then it affects a test only where the test ran one of the functions that
+changed (the map records, per test file, the functions of `src/` it ran),
+or the test, or a file it ran or read, names what came or went (a kit's
+`__init__.py` exporting one more class), or `__all__`, or the test read
+the module's text (#35; `--whole` turns this off). Anything else counts
+whole, as nothing recorded bounds what it reaches: a constant, a class's
+own statements or bases, a decorator, a signature, a public docstring, a
+method a derived class gained or lost, a module whose map entry predates
+function records, a file outside `src/`.
 
 The examples' end-to-end tests (`tests/examples/`: each example built
 whole, its golden and its own checks) are not picked by a change to
@@ -55,7 +57,6 @@ refreshes the map, and then `tools/test_map.py publish` (CLAUDE.md).
 """
 import argparse
 import ast
-import difflib
 import re
 import subprocess
 import sys
@@ -65,7 +66,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools.testing.plugin import MAP, load_map  # noqa: E402
+from tools.testing.plugin import MAP, _rel, exit_code, load_map  # noqa: E402
 
 SRC = ROOT / "src"
 TEST_ROOTS = ("tests/",)
@@ -107,37 +108,11 @@ def changed_files(base: str | None) -> list[str]:
     return sorted(n for n in names if n)
 
 
-def _binds(stmt) -> list[str] | None:
-    """The names a top-level statement binds when it only binds names (an import, `X = ...`, `X: T = ...`), else
-    None (a function, a class, an expression, a block: code that does something)."""
-    if isinstance(stmt, (ast.Import, ast.ImportFrom)):
-        return [(a.asname or a.name).partition(".")[0] for a in stmt.names]
-    if isinstance(stmt, ast.Assign) and all(isinstance(t, ast.Name) for t in stmt.targets):
-        return [t.id for t in stmt.targets]
-    if isinstance(stmt, (ast.AnnAssign, ast.AugAssign)) and isinstance(stmt.target, ast.Name):
-        return [stmt.target.id]
-    return None
-
-
-def _words(node) -> set[str]:
-    """The names and the identifier-like strings a statement holds: `__all__`'s entries, a lazy table's keys."""
-    out = set()
-    for n in ast.walk(node):
-        if isinstance(n, ast.Name):
-            out.add(n.id)
-        elif isinstance(n, ast.alias):
-            out.add((n.asname or n.name).partition(".")[0])
-        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.isidentifier():
-            out.add(n.value)
-    return out
-
-
 @dataclass(frozen=True)
 class Change:
-    """What a change to a Python module touched, when it touched no code that runs at import (#35 and functions):
-    `names`, the top-level bindings it added, removed or edited (and the names and identifier strings that differ
-    between them), and `funcs`, the qualified names of the functions whose code changed or went (`C.m`, `f`, as
-    `co_qualname` gives them and the map's `funcs` records them)."""
+    """What a change to a Python module touched, where that bounds the tests it affects (#35): `names`, the functions,
+    classes, imports and exports it added or removed, and `funcs`, the qualified names of the functions whose code
+    changed or went (`C.m`, `f`, as `co_qualname` gives them and the map's `funcs` records them)."""
 
     names: frozenset = frozenset()
     funcs: frozenset = frozenset()
@@ -146,61 +121,77 @@ class Change:
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def _kind(stmt, top: bool) -> str:
-    if isinstance(stmt, _DEFS):
-        return "def"
-    if isinstance(stmt, ast.ClassDef):
-        return "class"
-    return "bind" if top and _binds(stmt) is not None else "code"
+def _dunder(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__")
 
 
-def _header(node) -> str:
-    """A class as it is before its body runs: its decorators, bases and keywords."""
-    return ast.dump(ast.ClassDef(node.name, node.bases, node.keywords, [], node.decorator_list, []))
+def _shown(node, qual: str) -> tuple:
+    """What of a function is seen without calling it: its decorators and signature, evaluated at import, and a public
+    one's docstring (help pages read it)."""
+    public = all(_dunder(part) or not part.startswith("_") for part in f"{qual}{node.name}".split("."))
+    return ([ast.dump(x) for x in (*node.decorator_list, node.args, *filter(None, [node.returns]))],
+            ast.get_docstring(node) if public else None)
 
 
-def _scope(before: list, after: list, qual: str, top: bool, names: set, funcs: set) -> bool:
-    """Collect what changed between two bodies (a module's at `top`, else a class's under `qual`) into `names` and
-    `funcs`; False where code that runs when the scope does changed (a module's or a class's own statements, a class's
-    header, a decorated function added): then every test that ran the module is affected."""
-    a = [(_kind(x, top), ast.dump(x)) for x in before]
-    b = [(_kind(x, top), ast.dump(x)) for x in after]
-    gone, came = [], []
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if op != "equal":
-            gone += before[i1:i2]
-            came += after[j1:j2]
-    if any(_kind(x, top) == "code" for x in (*gone, *came)):
+def _parts(body: list, top: bool) -> tuple[list[str], dict, dict[str, str], set[str]]:
+    """A module's or a class's body as (the code that runs when it does, in order; its functions and classes by name;
+    a module's imported names, each with its source; the names its `__all__` lists)."""
+    code, defs, imports, exports = [], {}, {}, set()
+    for x in body:
+        if isinstance(x, (*_DEFS, ast.ClassDef)) and x.name not in defs:
+            defs[x.name] = x
+        elif top and isinstance(x, (ast.Import, ast.ImportFrom)) and all(a.name != "*" for a in x.names):
+            source = f"{x.level} {x.module}" if isinstance(x, ast.ImportFrom) else ""
+            imports |= {(a.asname or a.name): f"{source} {a.name}" for a in x.names}
+        elif top and isinstance(x, (ast.Assign, ast.AugAssign)) and isinstance(x.value, (ast.List, ast.Tuple)) and \
+                [ast.unparse(t) for t in getattr(x, "targets", None) or [x.target]] == ["__all__"]:
+            exports |= {e.value if isinstance(e, ast.Constant) else ast.dump(e) for e in x.value.elts}
+        else:
+            code.append(ast.dump(x))  # a constant, a class's own statement, a block, a second `def` of one name
+    return code, defs, imports, exports
+
+
+def _scope(before: list, after: list, qual: str, derived: bool, names: set, funcs: set) -> bool:
+    """Collect what changed between two bodies (a module's, or a class's under `qual`, `derived` where it has bases)
+    into `names` and `funcs`. Only two kinds of change bound the tests they affect: other code inside a function, and
+    a plain name (a function, a class, an import, an export) added or removed. False for any other."""
+    (code, old, old_imports, old_all), (new_code, new, new_imports, new_all) = (
+        _parts(body, not qual) for body in (before, after))
+    if code != new_code or any(old_imports[n] != new_imports[n] for n in old_imports.keys() & new_imports.keys()):
         return False
-    old_defs = {(_kind(x, top), x.name): x for x in gone if _kind(x, top) in ("def", "class")}
-    new_defs = {(_kind(x, top), x.name): x for x in came if _kind(x, top) in ("def", "class")}
-    for key in old_defs.keys() | new_defs.keys():
-        kind, name = key
-        old, new = old_defs.get(key), new_defs.get(key)
-        if old is not None and new is not None:
-            if kind == "def":
-                funcs.add(qual + name)  # its body, its signature or its decorators: a test that called it ran it
-            elif _header(old) != _header(new) or not _scope(old.body, new.body, f"{qual}{name}.", False, names, funcs):
-                return False
+    for name in old.keys() & new.keys():
+        a, b = old[name], new[name]
+        if type(a) is not type(b):
+            return False
+        if ast.dump(a) == ast.dump(b):
             continue
-        if (new is not None and new.decorator_list) or name.startswith("__"):
-            return False  # a decorator runs (registers) at import; a dunder changes what Python does with the class
-        if old is not None and kind == "def":
+        if isinstance(a, ast.ClassDef):
+            heads = [[ast.dump(x) for x in (*c.decorator_list, *c.bases, *c.keywords)] for c in (a, b)]
+            if heads[0] != heads[1] or not _scope(a.body, b.body, f"{qual}{name}.", bool(b.bases), names, funcs):
+                return False
+        elif _shown(a, qual) != _shown(b, qual):
+            return False
+        else:
+            funcs.add(qual + name)  # a test it can affect ran it
+    for name in old.keys() ^ new.keys():
+        one = old.get(name) or new[name]
+        if derived or _dunder(name) or one.decorator_list or getattr(one, "bases", None) or \
+                getattr(one, "keywords", None):
+            return False  # it may hide a base's, change what Python does with the class, or register itself
+        if name in old and not isinstance(one, ast.ClassDef):
             funcs.add(qual + name)
-        names.add(name)  # added or gone: a test that names it (a caller) is affected
-    if top:
-        bound = [x for x in (*gone, *came) if _kind(x, top) == "bind"]
-        old_words = set().union(*(_words(x) for x in gone if _kind(x, top) == "bind"))
-        new_words = set().union(*(_words(x) for x in came if _kind(x, top) == "bind"))
-        for stmt in bound:
-            names |= set(_binds(stmt))
-        names |= old_words ^ new_words
+        names.add(name)
+    moved = old_imports.keys() ^ new_imports.keys()
+    read = {n.id for x in after for n in ast.walk(x) if isinstance(n, ast.Name)}
+    if not qual and any(n in read and n not in new and n not in new_imports for n in (*moved, *old)):
+        return False  # gone, and still read here
+    names |= moved | (old_all ^ new_all) | ({"__all__"} if old_all != new_all else set())
     return True
 
 
 def change_of(old: str | None, new: str | None) -> Change | None:
-    """What a change to a Python module touched (`Change`), or None where it changed code that runs at import, or the
-    module is new, gone or does not parse: then every test that depends on it is affected."""
+    """What a change to a Python module touched (`Change`), or None where that can't bound the tests it affects
+    (`_scope`; or the module is new, gone or does not parse): then every test that depends on it is affected."""
     if old is None or new is None:
         return None
     try:
@@ -209,18 +200,18 @@ def change_of(old: str | None, new: str | None) -> Change | None:
         return None
     names: set[str] = set()
     funcs: set[str] = set()
-    if not _scope(before.body, after.body, "", True, names, funcs):
+    if not _scope(before.body, after.body, "", False, names, funcs):
         return None
     return Change(frozenset(names), frozenset(funcs))
 
 
 def narrowed(changed: list[str], base: str | None) -> dict[str, Change]:
-    """`change_of` each changed Python file whose change touches only bindings and functions, against the merge
-    base."""
+    """`change_of` each changed module of `src/` whose change its functions and names bound, against the merge
+    base. Only `src/`: the map records no other file's functions."""
     at = merge_base(base)
     out = {}
     for rel in changed:
-        if not rel.endswith(".py") or is_test_file(rel) or not (ROOT / rel).is_file():
+        if not rel.startswith(LIBRARY) or not rel.endswith(".py") or not (ROOT / rel).is_file():
             continue
         try:
             old = git("show", f"{at}:{rel}")
@@ -280,7 +271,8 @@ class Imports:
                 if all(part.isidentifier() for part in dotted.split(".")):
                     self.modules.setdefault(dotted, path.relative_to(ROOT).as_posix())
         self.lazy = self._lazy_names()
-        self._cache: dict[str, set[str]] = {}
+        self._cache: dict[str, tuple[set[str], set[str]]] = {}
+        self._closed: dict[str, frozenset] = {}
 
     @staticmethod
     def _lazy_names() -> dict[str, str]:
@@ -301,37 +293,81 @@ class Imports:
         return None
 
     def of(self, rel: str) -> set[str]:
+        """The files `rel` imports, at its top or inside a function."""
+        return self._read(rel)[0]
+
+    def reached(self, rel: str) -> frozenset:
+        """The files `rel` depends on by its imports: every one it imports, and what the ones at its top import at
+        theirs in turn, all run as `rel` is imported (behind an import inside a function, the map records what ran)."""
+        if rel not in self._closed:
+            every, first = self._read(rel)
+            found, todo = set(), list(first)
+            while todo:
+                dep = todo.pop()
+                if dep not in found:
+                    found.add(dep)
+                    todo += self._read(dep)[1]
+            self._closed[rel] = frozenset((found | every) - {rel})
+        return self._closed[rel]
+
+    def _read(self, rel: str) -> tuple[set[str], set[str]]:
+        """What `rel` imports, and what of it runs as `rel` itself is imported."""
         if rel in self._cache:
             return self._cache[rel]
-        out: set[str] = set()
-        self._cache[rel] = out
+        every: set[str] = set()
+        first: set[str] = set()
+        self._cache[rel] = every, first
         if not rel.endswith(".py") or not (ROOT / rel).is_file():
-            return out
+            return every, first
         try:
             tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"), rel)
         except (SyntaxError, UnicodeDecodeError, ValueError):
-            return out
+            return every, first
         inner = rel.removeprefix("src/").removesuffix(".py").replace("/", ".")
         package = inner.removesuffix(".__init__") if rel.endswith("__init__.py") else inner.rpartition(".")[0]
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    out.add(self._file(alias.name))
-            elif isinstance(node, ast.ImportFrom):
-                module = node.module or ""
-                if node.level:
-                    parts = package.split(".")
-                    parts = parts[: len(parts) - node.level + 1] if node.level > 1 else parts
-                    module = ".".join(p for p in (*parts, module) if p)
-                out.add(self._file(module))
-                for alias in node.names:
-                    if f"{module}.{alias.name}" in self.modules:
-                        out.add(self.modules[f"{module}.{alias.name}"])
-                    elif module == "aicad" and alias.name in self.lazy:
-                        out.add(self._file(self.lazy[alias.name]))
-        out.discard(None)
-        out.discard(rel)
+        todo = [(tree, True)]
+        while todo:
+            node, top = todo.pop()
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                found = self._imported(node, package) - {None, rel}
+                every |= found
+                if top:
+                    first |= found
+            top = top and not isinstance(node, (*_DEFS, ast.Lambda)) and not _typing_only(node)
+            todo += [(child, top) for child in ast.iter_child_nodes(node)]
+        return every, first
+
+    def _imported(self, node, package: str) -> set:
+        if isinstance(node, ast.Import):
+            return {self._file(alias.name) for alias in node.names}
+        module = node.module or ""
+        if node.level:
+            parts = package.split(".")
+            parts = parts[: len(parts) - node.level + 1] if node.level > 1 else parts
+            module = ".".join(p for p in (*parts, module) if p)
+        out = {self._file(module)}
+        for alias in node.names:
+            if f"{module}.{alias.name}" in self.modules:
+                out.add(self.modules[f"{module}.{alias.name}"])
+            elif module == "aicad" and alias.name in self.lazy:
+                out.add(self._file(self.lazy[alias.name]))
         return out
+
+
+def _typing_only(node) -> bool:
+    return isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test)
+
+
+def listings(path: str, changed: set[str]) -> list[str]:
+    """The directories whose listing a change to `path` changes: its own, and, while every file in a directory changed
+    (or none is left: a new directory, or one that went), the one above it."""
+    out = []
+    for directory in Path(path).parents:
+        out.append(directory.as_posix())
+        if any(p.is_file() and "__pycache__" not in p.parts and p.relative_to(ROOT).as_posix() not in changed
+               for p in (ROOT / directory).rglob("*")):
+            break
+    return out
 
 
 def conftests(test: str) -> list[str]:
@@ -349,11 +385,11 @@ def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: l
            changes: dict[str, Change] | None = None, examples: bool = False):
     """(the affected test files, why each one was picked, the changed files
     no test depends on), among `tests` (default: every test file). `changes`
-    (`narrowed`): a changed file whose change touched only bindings and
-    functions affects a test that depends on it only where the test ran one
-    of the functions that changed (its map entry's `funcs`; an entry recorded
+    (`narrowed`): a changed file whose change its names and
+    functions bound affects a test that depends on it only where the test ran one
+    of its `funcs` (its map entry's `funcs`; an entry recorded
     without them counts as running every one), or the test file, or a file
-    it ran or read, names a binding that changed (or `__all__`, which lists
+    it ran or read, names one of its `names` (or `__all__`, which lists
     them), or the test read the file itself. A test of the examples' (`tests/examples/`) is not picked by a change
     to aicad's own code (`src/`), only by one to its example, to itself or to the other files it ran or read; the
     unit and area tests cover the code, and CI's master and nightly runs run the examples whole. `examples`: picked
@@ -369,7 +405,8 @@ def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: l
     imports = Imports()
     changed_dirs = defaultdict(list)
     for path in changed:
-        changed_dirs[Path(path).parent.as_posix()].append(path)
+        for directory in listings(path, changed_set):
+            changed_dirs[directory].append(path)
     why: dict[str, str] = {}
     used: set[str] = set()
     for test in tests:
@@ -378,7 +415,7 @@ def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: l
             why[test] = "changed"
             continue
         if entry is None:
-            why[test] = f"no recorded dependencies yet ({MAP.relative_to(ROOT)})"
+            why[test] = f"no recorded dependencies yet ({_rel(MAP)})"
             continue
         reasons = {}
         for kind in ("run", "read"):
@@ -386,9 +423,8 @@ def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: l
                 if path in changed_set:
                     reasons.setdefault(path, f"{kind} {path}")
         for path in {test, *entry.get("run", ())}:
-            for dep in imports.of(path):
-                if dep in changed_set:
-                    reasons.setdefault(dep, f"{path} imports {dep}")
+            for dep in sorted(changed_set & imports.reached(path)):
+                reasons.setdefault(dep, f"{path} imports {dep}")
         for conftest in conftests(test):
             if conftest in changed_set:
                 reasons.setdefault(conftest, f"under {conftest}")
@@ -436,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", help="compare with the merge base with this ref (default: the newer of master's "
                         "and origin/master's)")
     parser.add_argument("--whole", action="store_true", help="a changed file affects every test depending on it, "
-                        "even where only its bindings or functions changed (no narrowing)")
+                        "even where only functions or names changed (no narrowing)")
     parser.add_argument("--files", nargs="+", help="these changed paths instead of git's")
     parser.add_argument("--why", action="store_true", help="print why each test file is picked")
     parser.add_argument("--examples", action="store_true", help="a change to src/ picks the examples' tests "
@@ -449,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
     if not MAP.exists():
         from tools import test_map
         fetched = test_map.fetch()
-        print(f"no {MAP.relative_to(ROOT) if MAP.is_relative_to(ROOT) else MAP}: "
+        print(f"no {_rel(MAP)}: "
               + ("fetched origin's test-map branch" if fetched else "none on origin either, so every test file is picked"),
               file=sys.stderr)
     recorded = load_map()
@@ -475,7 +511,7 @@ def main(argv: list[str] | None = None) -> int:
     command = [sys.executable, "-m", "pytest", *picked, *extra]
     if args.workers != "0":
         command[3:3] = ["-n", args.workers, "--dist", "loadfile"]
-    return subprocess.call(command, cwd=ROOT)
+    return exit_code(subprocess.call(command, cwd=ROOT))
 
 
 if __name__ == "__main__":

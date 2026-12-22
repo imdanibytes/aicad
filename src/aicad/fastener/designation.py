@@ -1,5 +1,5 @@
 """Reading a fastener's designation (`read`): its standard (or the words naming its kind, head or style), its size,
-pitch, length and hand. `"ISO 4762 M8x30"`, `"DIN 912 M8x1.25x30"`, `"M8 x 30 button"`, `"1/4-20 x 3/4 SHCS"`,
+pitch and length. `"ISO 4762 M8x30"`, `"DIN 912 M8x1.25x30"`, `"M8 x 30 button"`, `"1/4-20 x 3/4 SHCS"`,
 `"#10-32 nyloc"`, `"M20 flange nut"`, `"ISO 7089 8"`. Pure Python."""
 import re
 from dataclasses import dataclass
@@ -17,21 +17,22 @@ _FRAC = r"\d+-\d+/\d+|\d+/\d+|\d+(?:\.\d+)?"
 INCH_SIZE = re.compile(rf"(?<![\w/.-])(?P<size>\d+-\d+/\d+|\d+/\d+|#\d+|\d+)(?:\s*-\s*(?P<tpi>\d+))?"
                        rf"(?:{_X}(?P<len>{_FRAC})\s*(?:in\b|\"|inch\b)?)?(?![\w/])")
 WASHER_D = re.compile(rf"(?<![\w.])(?P<d>{_NUM})(?![\w.])")
-HANDS = re.compile(r"(?<![a-z])(LH|RH|left[- ]hand(?:ed)?)(?![a-z])", re.IGNORECASE)
+HANDS = re.compile(r"(?<![a-z])(?:(?P<left>LH|left)|RH|right)(?:[- ]hand(?:ed)?)?(?![a-z])", re.IGNORECASE)
+STANDARD = re.compile(r"(?<![A-Za-z])(?:DIN|EN|ISO|ASME|ANSI|JIS|GB)[\s/-]*(?:EN|ISO|B|T)?[\s/-]*\d+(?:[.-]\d+)*",
+                      re.IGNORECASE)  # a standard's number, which its family's names would have matched
 KIND_WORDS = {"nut": ("nut", "nuts", "nyloc", "locknut"), "washer": ("washer", "washers")}
 
 
 @dataclass(frozen=True)
 class Read:
     """A designation read: its `family` (None: chosen by its kind's words), `kind`, `size` ("M8", "1/4"), `pitch`
-    (mm; None: coarse), `length` (mm; None: none given), `hand`, and the words left over (`words`)."""
+    (mm; None: coarse), `length` (mm; None: none given), and the words left over (`words`)."""
 
     family: Family | None
     kind: str | None
     size: str
     pitch: float | None
     length: float | None
-    hand: str
     words: tuple
 
 
@@ -47,6 +48,10 @@ def _standard(text: str) -> tuple[Family | None, str]:
             if m and (best is None or len(n) > len(best[1])):
                 best = (fam, n, m)
     if best is None:
+        named = STANDARD.search(text)
+        if named is not None:
+            raise FastenerError(f"aicad has no table of {named.group(0)} ({text!r}): aicad help fasteners lists the "
+                                f"standards it makes; or name the kind, \"M8 button\"")
         return None, text
     fam, n, m = best
     return fam, (text[:m.start()] + " " + text[m.end():]).strip()
@@ -57,7 +62,10 @@ def read(text: str, kind: str | None = None) -> Read:
     if not isinstance(text, str) or not text.strip():
         raise FastenerError(f"a fastener is named like \"ISO 4762 M8x30\", \"M8 nyloc\" or \"1/4-20 x 3/4 SHCS\", "
                             f"got {text!r}")
-    hand = "left" if HANDS.search(text) else "right"
+    named = HANDS.search(text)
+    if named is not None and named.group("left"):
+        raise FastenerError(f"{text!r} is left-hand, and the fasteners here are right-hand, as their standards sell them: "
+                            f"model one with Thread(thread.metric(\"M8\", hand=\"left\"), ...) on its own part")
     text = HANDS.sub(" ", text)
     fam, rest = _standard(text)
     kind = kind or (fam.kind if fam is not None else None)
@@ -75,36 +83,26 @@ def read(text: str, kind: str | None = None) -> Read:
             else:
                 length = nums[0]
         words = _words(rest[:m.start()] + " " + rest[m.end():])
-        return Read(fam, kind or _kind(words), size, pitch, length, hand, words)
+        return Read(fam, kind or _kind(words), size, pitch, length, words)
     m = INCH_SIZE.search(rest.replace("#", " #").replace("  #", " #"))
     if m is not None and (m.group("tpi") or "/" in m.group("size") or m.group("size").startswith("#")
                           or (fam is not None and fam.unit == "inch")):
-        size = _inch_size(m.group("size"))
+        size = th.unified_size(m.group("size"))
         pitch = INCH / float(m.group("tpi")) if m.group("tpi") else None
         length = fraction(m.group("len")) * INCH if m.group("len") else None
         words = _words(rest[:m.start()] + " " + rest[m.end():])
-        return Read(fam, kind or _kind(words), size, pitch, length, hand, words)
+        return Read(fam, kind or _kind(words), size, pitch, length, words)
     m = WASHER_D.search(rest)  # a metric washer by its bolt's d: "ISO 7089 8"
     if m is not None and (kind == "washer" or (fam is not None and fam.kind == "washer") or
                           _kind(_words(rest)) == "washer"):
         words = _words(rest[:m.start()] + " " + rest[m.end():])
-        return Read(fam, "washer", f"M{float(m.group('d')):g}", None, None, hand, words)
+        return Read(fam, "washer", f"M{float(m.group('d')):g}", None, None, words)
     raise FastenerError(f"{text!r} names no size: a metric size \"M8\" (\"M8x1\" a fine pitch, \"M8x30\" its "
                         f"length), an inch one \"1/4-20\" or \"#10-32\" (\"1/4-20 x 3/4\" its length)")
 
 
 def _listed(size: str) -> bool:
     return metric.ISO_261.has(size)
-
-
-def _inch_size(text: str) -> str:
-    """`"#10"` or `"10"` (a gauge, up to #12) as "#10"; `"1/4"`, `"1-1/4"`, `"1"` as themselves."""
-    text = text.strip()
-    if text.startswith("#"):
-        return text
-    if "/" not in text and int(text) in (0, 1, 2, 3, 4, 5, 6, 8, 10, 12) and text != "1":
-        return f"#{text}"
-    return text
 
 
 def _words(text: str) -> tuple:

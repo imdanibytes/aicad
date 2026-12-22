@@ -33,8 +33,9 @@ _HEAD = """aicad fasteners: any standard screw, bolt, nut or washer, made from i
   stacks any of them; grip_ok reads the grip.
 
   A designation reads: a standard (ISO, DIN, ASME; "DIN 912" is ISO 4762's), the size (M8, M8x1, 1/4-20, #10-32),
-  a length (x 30, x 3/4), LH for a left hand, and words that pick a family when no standard is named (socket,
-  button, flat, hex, set, cup point, pan, phillips, torx, nyloc, flange, cap, jam, square, spring, large, wide).
+  a length (x 30, x 3/4), and words that pick a family when no standard is named (socket, button, flat, hex, set,
+  cup point, pan, phillips, torx, nyloc, flange, cap, jam, square, spring, large, wide). A left-hand one (LH) is
+  refused: these standards sell right-hand ones.
   A size or pitch a standard does not list is refused naming what there is; so is a length neither in its range nor
   longer on its preferred series (sold to order past the range: ISO 4014 M8x130).
 

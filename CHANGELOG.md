@@ -33,6 +33,14 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `insert wall` and `pilot wall` find a thin place wherever it is: besides their even rays they aim at each nearby face's and edge's nearest point, so a narrow slot, groove or slit between the rays no longer passes (#51).
+- `Holes(at=)` refuses the same position twice (`bad-feature-args`): two holes there were drilled as one and counted as two (#76).
+- `Nut(thread=True)` has its thread: every style is tapped, where the bore was left plain (#121). A short countersunk stock screw models its thread, one too short for any is refused at its line (#126), and M1 to M2 threads get their lead-ins (#123, OCCT-950).
+- Inch fasteners: a socket's depth in inches was read as mm (#118); `#1-64` is a No. 1 screw and `1-8` a 1in one, in `Screw`, `thread.unified` and `ThreadSpec.call` alike (#122); an inch screw's own thread is modelled, tapped (`hole.tapped(UNC1_4_20)`) and matched by `screw_fits` against `thread.unified(...)` (#124). On a print they are held to the same 5mm floor as metric ones.
+- A fastener's designation is no longer half read: `RH` is right-hand (#120), a left-hand one is refused instead of made right-hand, and a standard aicad has no table of (`"ISO 14583 M4"`) is refused instead of read as a socket head cap screw.
+- `screw_fits` with a button or pan head over a counterbore fails with its reason instead of a `KeyError` (#124), and `Pivot` asks for a length where a screw has no stock lengths instead of failing on an empty list (#125).
+- A Torx screw is reached with a screwdriver, not a hex key, and the `PT_K..` screws for plastics say theirs is Torx, so `build_order` takes them (#278). A `ShoulderBolt` in its tapped hole is a thread relation, not a `parts-overlap` (#280).
+- A linkage built or driven within rounding of a toggle is refused again: a second constant of the same name had switched the limit off. `spf` is a softwood for dovetails too, and each catalogue row has a name of its own (a ball nut is `NUT_1204`) and says how it is imported (#142).
 - A check or part worker that fails or is killed loses only what it had not finished, not all it had done, and the build says on stderr how it ended with its last words; `AICAD_CHECK_WORKER_LOG` is gone. A worker no longer fails because another build of the same tree stored its verdicts first, or because it ended before it was handed its work (#38, #59).
 - A size or a measured value that is NaN or infinite is refused (`invalid-size`), and a check that measured NaN fails; `gap`, `distance` and `check(measured=)` used to pass one (#69). `+(2*mm)` and `1/(2*s)` work; a number over a length says why it is refused (#93).
 - `Holes(at=[])` is refused instead of building nothing (#66).

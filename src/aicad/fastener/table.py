@@ -7,7 +7,6 @@ from aicad.core.sources import Source
 from aicad.errors import AicadError
 
 INCH = 25.4  # mm
-COUNTS = ("recess", "T", "unc", "unf", "fine", "coarse")  # columns that are no length: never scaled
 
 
 class FastenerError(AicadError):
@@ -20,7 +19,8 @@ class FastenerError(AicadError):
 @dataclass(frozen=True)
 class StandardTable:
     """One standard's table: `standard` ("ISO 4762"), `title`, `columns` (the names of each row's values), `rows`
-    {size: values} in the standard's own unit (`inch`: inches, else mm), `lengths` {size: (l min, l max)} the nominal
+    {size: values} in the standard's own unit (`inch`: inches, else mm), `counts` the columns that are no length
+    (threads per inch, a recess's number: never converted), `lengths` {size: (l min, l max)} the nominal
     lengths it lists (same unit), `source` the page its values were read from, `column_sources` a column read from
     another page, `stocked` {size: (lengths, Source)} a supplier's stock past the standard's range (sold to order),
     `notes`."""
@@ -33,6 +33,7 @@ class StandardTable:
     lengths: dict = field(default_factory=dict)
     column_sources: dict = field(default_factory=dict)
     inch: bool = False
+    counts: tuple = ()
     notes: str = ""
     stocked: dict = field(default_factory=dict)
 
@@ -48,7 +49,7 @@ class StandardTable:
         if size not in self.rows:
             raise FastenerError(f"{self.standard} lists {', '.join(self.sizes)}, not {size}")
         scale = INCH if self.inch else 1.0
-        return {c: (None if v is None else v * scale if isinstance(v, (int, float)) and c not in COUNTS else v)
+        return {c: (None if v is None else v * scale if isinstance(v, (int, float)) and c not in self.counts else v)
                 for c, v in zip(self.columns, self.rows[size])}
 
     def source_of(self, column: str) -> Source:

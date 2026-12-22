@@ -2,6 +2,7 @@
 aicad and its kits export, and the project's own part classes, searched and used the same way."""
 import json
 import textwrap
+from collections import Counter
 
 import pytest
 
@@ -84,6 +85,12 @@ def test_every_kit_part_class_and_kit_row_is_an_entry():
                     any(getattr(builtin.get(e), "__name__", None) == value.__name__ for e in builtin.parts()), attr
     assert "aicad.kits.cabinet:GLAND_M16" in ids
     assert "aicad.kits.cabinet:KIT" not in ids  # a kit's registration is no row
+
+
+def test_every_catalogue_row_has_a_name_of_its_own():
+    """#142: two ball nuts of one display name, so `get` by name could reach neither."""
+    names = Counter(e.name for source in library.sources() if source.name == "rows" for e in source.entries())
+    assert [name for name, count in names.items() if count > 1] == []
 
 
 def test_every_registered_analysis_kit_module_is_walked():

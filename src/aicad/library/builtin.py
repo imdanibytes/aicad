@@ -12,6 +12,7 @@ Both are read once while the kit registry stands (`aicad.kit.per_registry`). Pur
 import dataclasses
 import pkgutil
 import re
+from collections import Counter
 from importlib import import_module
 
 import aicad.kits as kits_package
@@ -26,16 +27,19 @@ Entry = CatalogEntry
 
 
 def _own(value, name: str):
-    """A field of `value`'s own (a dataclass row's), else of its class, else None."""
+    """A field of `value`'s own (a dataclass row's), else of its class or one it derives from, else None."""
     own = vars(value) if hasattr(value, "__dict__") else {}
-    return own[name] if name in own else vars(type(value)).get(name)
+    return own[name] if name in own else getattr(type(value), name, None)
+
+
+def _imported(item) -> str | None:
+    """The name `item` is imported by: a bought-in row's own (the core's, `aicad.parts`, or a kit's), else the
+    catalog's."""
+    return item.import_name if _own(item, "bought_in") else import_name(item)
 
 
 def _row_entry(item) -> Entry:
-    if _own(item, "bought_in"):  # a bought-in row: the core's (aicad.parts) or a kit's (`Kit.rows`, its module)
-        imported, mod = item.import_name, module_of(item)
-    else:
-        imported, mod = import_name(item), "aicad"
+    imported, mod = _imported(item), module_of(item) if _own(item, "bought_in") else "aicad"
     words = tuple(str(a) for a in item.aliases or ())
     summary = str(_own(item, "what") or "") or item.kind.replace("_", " ")
     return Entry(id=f"{item.kind}:{item.name}", name=item.name,
@@ -46,7 +50,17 @@ def _row_entry(item) -> Entry:
 
 @per_registry
 def _rows() -> tuple:
-    return tuple((_row_entry(item), item) for item in all_items())
+    """Each catalogue row's entry and the row. A name two rows share (a ball screw and its nut are both sold as
+    SFU1204) stays the one's it is imported by; the other's entry is named as it is imported (`NUT_1204`)."""
+    made = [(_row_entry(item), item) for item in all_items()]
+    count = Counter(e.name for e, _ in made)
+    out = []
+    for e, item in made:
+        imported = _imported(item)
+        if count[e.name] > 1 and imported and imported != e.name:
+            e = dataclasses.replace(e, name=imported, words=(*e.words, item.name))
+        out.append((e, item))
+    return tuple(out)
 
 
 def rows(root=None) -> list[Entry]:

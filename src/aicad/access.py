@@ -167,11 +167,11 @@ def _a(number: str) -> str:
 def tool_for(screw) -> KeyTool | DriverTool | SocketTool:
     """The tool a screw takes, by its head: a hex head (ISO 4014, 4017, ASME B18.2.1) a socket on a ratchet (#49:
     `socket_for`); a `Bolt` with a hex socket (a socket head, ISO 10642's flat head, or a `SetScrew`, a coupler's
-    grub screw, with ISO 4026's smaller key: `key_for`) a hex key; a Phillips head (a wood screw, the oval-headed
-    `UNC6_32`) a screwdriver."""
+    grub screw, with ISO 4026's smaller key: `key_for`) a hex key; a cross, slotted or hexalobular (Torx) head (a
+    wood screw, the oval-headed `UNC6_32`, a `PT_K30`) a screwdriver, whose shaft is a Phillips one's (typical)."""
     if isinstance(screw, Bolt) and screw.head == "hex":
         return SocketTool()
-    if isinstance(screw, Bolt) and screw.drive not in ("cross", "slot"):
+    if isinstance(screw, Bolt) and screw.drive not in ("cross", "slot", "hexalobular"):
         return KeyTool()
     return DriverTool()
 

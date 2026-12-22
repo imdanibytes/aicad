@@ -301,8 +301,11 @@ def screw_field_hint(holes) -> str:
 
 def _other_thread(item, screw) -> bool:
     """Whether a tapped hole's `item` (a `Bolt`, or a `ThreadSpec`: G2a) is another thread than `screw`'s, of its
-    diameter: another pitch (`M6x0.75`), a left hand, or a trapezoidal thread."""
-    if getattr(item, "family", "metric") != "metric" or getattr(item, "hand", "right") != "right":
+    diameter: another pitch (`M6x0.75`), a left hand, or another form than a screw's 60deg (metric and unified share
+    it): a trapezoidal thread."""
+    from aicad.thread.spec import SIXTY
+
+    if getattr(item, "family", "metric") not in SIXTY or getattr(item, "hand", "right") != "right":
         return True
     return item.pitch is not None and screw.pitch is not None and abs(item.pitch.value - screw.pitch.value) > 1e-9
 
@@ -310,14 +313,19 @@ def _other_thread(item, screw) -> bool:
 def _thread_mismatch(screw, item) -> str:
     """Why `screw` cannot go into a hole tapped for `item`, another thread of its diameter, and the fix."""
     from aicad.catalog import import_name
+    from aicad.fastener.thread_sizes import unified_of
     from aicad.hole.checks import size_name
     from aicad.hole.make import designation
 
-    mine = import_name(screw) or screw.name
+    mine, imported = import_name(screw) or screw.name, import_name(screw)
     tapped = item.label if hasattr(item, "label") else designation(item)
-    metric = f', or thread.metric("{size_name(screw)}")' if size_name(screw).startswith("M") else ""
+    inch = unified_of(screw.d.value, screw.pitch.value)
+    taps = ([imported] if imported else []) + (
+        [f'thread.metric("{size_name(screw)}")'] if size_name(screw).startswith("M") else
+        ['thread.unified("{}-{}")'.format(*inch)] if inch is not None else [])
+    tap, *others = taps or [mine]
     return (f"screw_fits: the into hole is tapped {tapped}, but {mine}'s thread is {designation(screw)}: tap it "
-            f"hole.tapped({mine}){metric}")
+            f"hole.tapped({tap}){''.join(f', or {t}' for t in others)}")
 
 
 _SEAT_FOR = {"flat": "countersink", "oval": "countersink", "socket": "counterbore"}
@@ -327,11 +335,13 @@ _SEATED = {"countersink": "countersunk", "counterbore": "counterbored"}
 def _head_mismatch(screw, bolt, holes) -> str:
     """Why a `screw` whose head differs from the one `holes` is seated for cannot be checked, and the fix: the
     seat's screw, or a seat for this one (a socket head stands proud of a countersink; a flat head's length is
-    overall, not from a counterbore's floor)."""
+    overall, not from a counterbore's floor), or no seat for a head that bears on the face (button, pan, hex)."""
     from aicad.catalog import import_name
 
     mine, theirs = import_name(screw) or screw.name, import_name(bolt) or bolt.name
     article = "an" if screw.head[:1] in "aeiou" else "a"
+    seat = _SEAT_FOR.get(screw.head)
+    own = f"hole.clearance({mine}, seat='{seat}')" if seat else f"hole.clearance({mine}), its head on the face"
     return (f"screw_fits: {mine} is {article} {screw.head} head but {holes.path} is {_SEATED[holes.spec.seat]} for "
-            f"{theirs}: use {theirs}, or hole.clearance({mine}, seat='{_SEAT_FOR[screw.head]}')")
+            f"{theirs}: use {theirs}, or {own}")
 

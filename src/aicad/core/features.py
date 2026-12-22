@@ -255,6 +255,11 @@ class Holes(Feature):
             raise ModelError("Holes at= is an empty list: give at least one position, or leave at= out for one hole at "
                              "the middle of the face", code="bad-feature-args", source=src)
         self.at = [_hole_offset(item, src) for item in ([(0 * mm, 0 * mm)] if at is None else at)]
+        for i, item in enumerate(self.at):  # two holes in one place are one hole, whatever its part says it has
+            if item in self.at[:i]:
+                where = item if isinstance(item, PartPoint) else f"({item[0]:g}mm, {item[1]:g}mm)"
+                raise ModelError(f"Holes at= gives {where} twice: two holes in one place are one hole; give each its "
+                                 f"own position", code="bad-feature-args", source=src)
         self.at_given = at is not None  # without it the hole sits at its face's centroid (an overlap says so)
         # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
         self.target: Ref | list | None = None

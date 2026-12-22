@@ -365,17 +365,17 @@ def _step(x: FacetValue, new: FacetValue, shape, omega: float) -> FacetValue:
 
 
 def _residual(x: dict, new: dict) -> tuple:
-    """`(r, norm, worst)`: each coupled number's move `new − x` by `(facet, key, index)` (inf where `x` had no value),
-    the largest move over its facet's `tol`, and that one's `(facet, key, move)`."""
+    """`(r, norm, worst)`: each coupled number's move `new − x` by `(facet, key, index)` (inf where only one of them has
+    a value: a key come or gone), the largest move over its facet's `tol`, and that one's `(facet, key, move)`."""
     r, norm, worst = {}, 0.0, None
     for f in sorted(new):
         spec = facet_named(f)
         shape, tol = spec.form, spec.tol
-        was = _numbers(x[f], shape)
-        for k, nums in sorted(_numbers(new[f], shape).items(), key=lambda kv: str(kv[0])):
-            old = was.get(k)
-            for i, b in enumerate(nums):
-                d = math.inf if old is None else b - old[i]
+        was, now = _numbers(x[f], shape), _numbers(new[f], shape)
+        for k in sorted({*was, *now}, key=str):
+            both = k in was and k in now
+            for i, b in enumerate(now.get(k) or was[k]):
+                d = b - was[k][i] if both else math.inf
                 r[(f, k, i)] = d
                 if abs(d) / tol > norm or worst is None:
                     norm, worst = max(norm, abs(d) / tol), (f, k, d)

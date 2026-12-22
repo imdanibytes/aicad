@@ -123,3 +123,14 @@ def test_a_groups_sweeps_never_replay_from_the_facet_store():
         plain = run(schedule(_pair(), wanted=["toy_t"]), BONE)
         stored = run(schedule(_pair(), wanted=["toy_t"]), BONE, Shut())
         assert stored["toy_t"].values == plain["toy_t"].values
+
+
+def test_a_value_that_comes_or_goes_between_sweeps_is_not_converged():
+    """The residual reads every key of either sweep: one that vanished is an infinite move, whichever way (#83)."""
+    a, b = PARTS[:2]
+    both, one = FacetValue({a: 50.0, b: 90.0}, "w"), FacetValue({a: 50.0}, "w")
+    with scratch(["toy_t"]):
+        for x, new in ((both, one), (one, both)):
+            _, norm, worst = scheduler._residual({"toy_t": x}, {"toy_t": new})
+            assert norm == float("inf") and worst[1] == b
+        assert scheduler._residual({"toy_t": both}, {"toy_t": both})[1] == 0

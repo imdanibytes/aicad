@@ -400,3 +400,14 @@ def test_a_measurement_that_broke_is_a_failure_no_cache_keeps(tmp_path, monkeypa
         check = once()
         assert check.broke and check.status == "fail" and "failed to measure" in check.message
     assert once().passed
+
+
+def test_a_reads_lints_replay_apart_from_a_builds(tmp_path, lints):
+    """#34: `render` and `measure` build with no checks; an unchanged model is linted once for them, and a build that
+    checks never takes their entry for its own."""
+    root = _project(tmp_path, FINS)
+    first = build_file("parts/fins.py", root=root, cache=BuildCache(tmp_path / "cache"), checks=False)
+    second = build_file("parts/fins.py", root=root, cache=BuildCache(tmp_path / "cache"), checks=False)
+    assert lints == ["fins"] and _reply(second) == _reply(first) and not second.checked
+    built = build_file("parts/fins.py", root=root, cache=BuildCache(tmp_path / "cache"))
+    assert lints == ["fins", "fins"] and [c.name for c in built.checks] == ["plain"]

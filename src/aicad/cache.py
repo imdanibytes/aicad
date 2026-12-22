@@ -85,7 +85,8 @@ importer) cannot be resolved.
 A build whose every part is keyed also stores its verdicts, its lint
 diagnostics and check results (`aicad.verdicts`), under
 `BuildCache.verdict_key`: the root's key with the whole profile, so a
-build that hits throughout is not linted and checked again. The project
+build that hits throughout is not linted and checked again; a read's
+(`render`, `measure`: no check run) are its lints alone, kept apart. The project
 files its checks read (`read_project_file`, after the keys were made) are
 listed in the entry and read again before it replays.
 

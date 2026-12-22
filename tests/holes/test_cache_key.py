@@ -32,7 +32,8 @@ def _profile(part) -> dict:
 def test_the_effective_process_and_the_resolutions_fields_are_keyed():
     a, b = Fdm().record(), Cnc().record()
     ka, kb = _profile(a.p), _profile(b.p)
-    assert ka["process"] == "'fdm'" and kb["process"] == "'cnc'"
+    assert ka["part.process"] == ["str", "fdm"] and kb["part.process"] == ["str", "cnc"]  # what each inherits
+    assert ka["process"] == kb["process"] == "'none'"  # the project's own, under it
     assert {"hole_allowance", "fdm.max_overhang", "fdm.print_direction"} <= set(ka)
 
 

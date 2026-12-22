@@ -10,13 +10,13 @@ down from each pad ends at z 8: in the gap, except under the third pad, where it
 import pytest
 
 from aicad import Extrude, Holes, Part, Sketch, build, hole, M3, mm
-from aicad.cache import BuildCache
 from aicad.core.graph import FeatureInstance
 from aicad.errors import AicadError
 from aicad.kernel import serialize
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume
 from aicad.profile import Profile
+from tests.helpers import FindingsOnly
 
 NONE = Profile(process="none")
 PADS = (-5, 5, 15)
@@ -106,9 +106,9 @@ def test_until_next_with_a_depth_is_still_refused():
 
 
 def test_the_flags_survive_the_build_cache():
-    """The second build reads the body back from the cache, its notes with it (format 11), and lints it again (a build
-    with no checks keeps no verdicts): the allow on the instance covers the loaded note."""
-    cache, kind = BuildCache(None), type(pads(accepts=(("cut-second-wall", "drill", 2),)))
+    """The second build reads the body back from the cache, its notes with it (format 11), and lints it again (this
+    cache keeps no whole build's lints, `FindingsOnly`): the allow on the instance covers the loaded note."""
+    cache, kind = FindingsOnly(None), type(pads(accepts=(("cut-second-wall", "drill", 2),)))
     first = build(kind(), NONE, cache=cache, checks=False)
     again = build(kind(), NONE, cache=cache, checks=False)
     assert first.cache["misses"] and again.cache["hits"] and not again.cache["misses"], (first.cache, again.cache)

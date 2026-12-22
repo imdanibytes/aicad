@@ -20,12 +20,12 @@ from hypothesis import strategies as st
 
 from aicad.materials import dense
 from aicad import M3, M4, Assembly, Box, Cut, Cylinder, Extrude, Holes, Part, Sketch, Tool, build, hole, mm
-from aicad.cache import BuildCache
 from aicad.core.part_class import FlagSets
 from aicad.core.units import Quantity
 from aicad.diagnostics import Diagnostic
 from aicad.kits.machining.kernel import cnc_lints
 from aicad.profile import Profile, recording_reads
+from tests.helpers import FindingsOnly
 
 CNC = Profile(process="cnc", material="aluminium_6061")
 
@@ -65,13 +65,6 @@ class CutInto(Assembly):
         self.plate = Plate()
         self.drill = Drill().at(0 * mm, 18 * mm, 10 * mm)
         self.bore = Cut(self.plate, by=self.drill)
-
-
-class FindingsOnly(BuildCache):
-    """A build cache that keeps no whole build's lints (`aicad.verdicts`), so an unchanged build lints again: what
-    replays is the CNC findings' own store, as where another part of the tree changed."""
-
-    verdict_key = None
 
 
 class Two(Assembly):

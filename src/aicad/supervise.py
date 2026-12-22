@@ -14,7 +14,7 @@ parent, which builds nothing, waits for it:
   The exit code is 1. With `--debug` the child's Python stack is dumped to
   stderr first (`faulthandler`, which needs no GIL).
 - The clock starts once the child has imported the kernel (Python start-up
-  is not the kernel's time), and `aicad test` restarts it for each part
+  is not the kernel's time; it has `client.STARTUP_TIMEOUT` of its own), and `aicad test` restarts it for each part
   file, so the limit bounds each file (its build, and with `--determinism`
   its check), not the whole run.
 - Ctrl-C reaches both processes (they share the terminal's process group),
@@ -426,7 +426,10 @@ class _Parent:
                 self.fd = -1
 
     def _wait(self, old_mask) -> int:
-        deadline = time.monotonic() + self.timeout
+        from aicad.client import STARTUP_TIMEOUT
+
+        limit = max(STARTUP_TIMEOUT, self.timeout)  # till the child has loaded the kernel, which starts the clock
+        deadline = time.monotonic() + limit
         interrupted = None  # when Ctrl-C came
         unblocked = False
         while self.status is None:
@@ -438,10 +441,11 @@ class _Parent:
                 if interrupted is not None and now >= interrupted + INTERRUPT_GRACE:
                     return self._interrupt()
                 if interrupted is None and now >= deadline:
-                    return self._time_out()
+                    return self._time_out(limit)
                 end = deadline if interrupted is None else interrupted + INTERRUPT_GRACE
                 if self._read(min(end - now, _TICK)):
-                    deadline = time.monotonic() + self.timeout
+                    limit = self.timeout
+                    deadline = time.monotonic() + limit
                 self._show()
                 self._reap(os.WNOHANG)
             except KeyboardInterrupt:
@@ -577,13 +581,13 @@ class _Parent:
         _die_by_sigint()
         return 130  # not reached
 
-    def _time_out(self) -> int:
+    def _time_out(self, limit: float) -> int:
         if self.debug and self.status is None:  # the child's stack, from faulthandler's C handler
             self._signal(signal.SIGUSR1)
             time.sleep(0.5)
         self._kill()
         self._drain()
-        diagnostic = timeout_diagnostic(self.progress, self.target, self.timeout, self.command)
+        diagnostic = timeout_diagnostic(self.progress, self.target, limit, self.command)
         _report(diagnostic, command=self.command, target=self.target, root=self.root, json_out=self.json_out,
                 trace=self.trace, exit_code=1)
         return 1

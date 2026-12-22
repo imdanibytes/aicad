@@ -175,8 +175,12 @@ def _joins(segments, ds: list, centres: dict) -> list:
             continue
         found = _crossings(pa, pb)
         vertex = (end + start) / 2
-        if found and tangent:  # a square side and a tapered one: their crossing only near the join
+        if found and tangent:  # a square side and a tapered one: their crossing only near the join, and where an
+            # offset overlapping the square side crosses it as far before the join as after, the crossing on the
+            # tapered side: it gives way and the machined face stays whole (nearest alone is a tie rounding decides)
             found = [x for x in found if float(np.linalg.norm(x - vertex)) <= 20 * abs(d0 - d1) + 1e-9]
+            onto = t_start if d0 == 0 else -t_end
+            found = [x for x in found if float((x - vertex) @ onto) >= 0] or found
         if not found and tangent:  # what offsets graze and miss (a square line running on drafted): a step
             out.append((a, b))  # from the square side's far end to the drafted one's, `drafted`'s machined step
             continue

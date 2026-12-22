@@ -19,8 +19,9 @@ yields `Auto(False)`. Kernel. Each is a plain record (as `kernel.drawing_dims`' 
   Every hole's table id (`A1`) is printed beside it.
 - **Pockets** (`kind` `size`; `cut_items`): each instance of a cutting `Extrude` (a pattern's `pk[0]`, `pk[1]`, ...).
   A blind one: its depth from the face it opens on (the floor's `.normal` reply in `basis`, the floor's point there,
-  `depth` along it) in a view that shows it true, one for all those from one face to one floor, and its floor's two corners (`bbox(<instance>.end)`) by ordinates in the view that sees it end on, which locate it
-  and give its plan sizes (dimensioned once). A through cut (`depth=None`, a cut-out): its walls'
+  `depth` along it) in a view that shows it true, one for all those from one face to one floor, and its plan's two
+  corners (its walls', which stand clear of a floor with filleted edges) by ordinates in the view that sees it end on,
+  which locate it and give its plan sizes (dimensioned once). A through cut (`depth=None`, a cut-out): its walls'
   corners (`bbox(<instance>)`), seen end on along the normal of the face its sketch is on. A round or slotted outline
   is a callout at its centres, a prism's its corners (`kernel.drawing_regions`). In a view with more than
   `place.DENSE` of them a table gives each one's corner and size (`kind` `cut-out` its record). A view missing is a

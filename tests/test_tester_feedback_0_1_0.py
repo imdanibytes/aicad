@@ -339,14 +339,15 @@ class Lattice(Part):
                              .on(self.body.top).at_each(pts), 12 * mm, cut=True)
 
 
-def test_a_lattice_too_dense_to_dimension_is_drawn_on_its_sheet_with_the_rest_not_placed():
+def test_a_lattice_too_dense_for_ordinates_is_dimensioned_by_a_table():
     from aicad.drawing.kernel.drawing import part_drawing
 
     r = build(Lattice(), checks=False)
     sheet, notes = part_drawing(r, "lattice", r.profile, sheet="A3")  # was refused: not even 1:50 held them
     assert sheet.size == "A3"
-    notes = [n for n in notes if n.startswith("not placed: the ordinate")]
-    assert notes and all("do not fit at this scale" in n for n in notes)
+    # every cell located and sized, though its edges could not hold their ordinates
+    assert not [n for n in notes if n.startswith("not placed")] and not sheet.findings
+    assert "table" in {r["placed"] for r in sheet.auto}
 
 
 def test_no_interference_of_several_parts_checks_each_pair():

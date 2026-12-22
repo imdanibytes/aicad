@@ -507,7 +507,7 @@ class YStage(Stage):
     stroke: Length = 300 * mm
     cs: Length = 150 * mm
     rail_len: Length = 500 * mm
-    rail_y: Length = 110 * mm
+    rail_y: SignedLength = 110 * mm
     screw_len: Length = 428 * mm
     plate_len: Length = 340 * mm
     plate_width: Length = 340 * mm
@@ -569,7 +569,7 @@ class ZStage(Stage):
     stroke: Length = 80 * mm
     cs: Length = 85 * mm
     rail_len: Length = 240 * mm
-    rail_y: Length = 56 * mm
+    rail_y: SignedLength = 56 * mm
     screw_len: Length = 198 * mm
     plate_len: Length = 150 * mm
     plate_width: Length = 165 * mm
@@ -682,7 +682,7 @@ class XStage(Stage):
     stroke: Length = 300 * mm
     cs: Length = 100 * mm
     rail_len: Length = 450 * mm
-    rail_y: Length = 46 * mm
+    rail_y: SignedLength = 46 * mm
     screw_len: Length = 410 * mm
     plate_len: Length = 150 * mm
     plate_width: Length = 245 * mm
@@ -813,14 +813,14 @@ class ZMotorBracket(Part):
 
     process = "sheet"
     material = "steel"
-    x1: Length = 140.7 * mm
+    x1: SignedLength = 140.7 * mm
     t: Length = BRACKET_T
     y_lo: Length = -64 * mm
-    y_hi: Length = 60 * mm
+    y_hi: SignedLength = 60 * mm
     z_lo: Length = -50 * mm
-    z_hi: Length = 14 * mm
-    bolt_ya: Length = 46 * mm
-    bolt_yb: Length = 46 * mm
+    z_hi: SignedLength = 14 * mm
+    bolt_ya: SignedLength = 46 * mm
+    bolt_yb: SignedLength = 46 * mm
     bolt_za: Length = -10 * mm
     bolt_zb: Length = -30 * mm
 

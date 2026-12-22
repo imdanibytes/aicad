@@ -23,6 +23,46 @@ if TYPE_CHECKING:
 
 
 class PartTree:
+    def _check_name(self, name: str, new: str, source: str | None, ref: object = None) -> None:
+        """Whether `name` is free for `new` ("port", "feature", "part", "list", "kit call"): the one rule of an
+        assignment, `add()`, `port()` and `drill()`. A part's params, features, datums, children and ports share one
+        namespace, so `self.<name>` and a dotted path name one thing, and aicad's own names are not in it. A port of
+        `ref` under the name `ref` has already (a child's, the origin's) still names one thing."""
+        own = ref is not None and self.__dict__.get(f"_{name}") is ref  # self.port("origin", self.origin)
+        if not own and (name in self._reserved or name in MEASURE_NAMES or name in PART_ATTRIBUTES):
+            raise reserved_name_error(self.path, name, source)
+        held = self.__dict__.get(name)
+        kinds = f"{new}s"
+        if name in self._param_specs:
+            text = (f"'{name}' is already a parameter; ports and parameters share one namespace (self.{name}, the path "
+                    f"{self.path}.{name} and -o {name}= all name the parameter), pick another port name, like "
+                    f"'{name}_port' (a motion's port is often named for the motion: 'folding' beside a 'fold' angle)"
+                    if new == "port" else
+                    f"'{name}' is already a parameter ({self._param_text(name)}); parameters, features, datums and "
+                    f"child parts share one namespace: name the parameter for what it holds ({name}_diameter, "
+                    f"{name}_count) or the feature for what it is")
+        elif name in self._ports:
+            text = (f"port '{name}' is already defined" if new == "port" else
+                    f"'{name}' is already a port; {kinds} and ports share one namespace, pick another {new} name")
+        elif new == "port" and isinstance(held, (Feature, _part.Part, _part.PartPattern)) and held is not ref:
+            what, kind = ("a feature", "features") if isinstance(held, Feature) else ("a child part", "parts")
+            text = f"'{name}' is already {what}; ports and {kind} share one namespace, pick another port name"
+        elif new != "port" and name in self.__dict__:
+            text = f"'{name}' is already defined in {self.path}"
+        else:
+            return
+        raise _part.DuplicateNameError(text, path=self.path, source=source)
+
+    def _check_not_method(self, name: str, new: str, source: str | None) -> None:
+        """Refuse a port or drilled holes named for a method the part's class defines, which `self.<name>` would
+        read in its place (the orrery probe: `self.arm.relay`)."""
+        method = part_class._method_of(type(self), name)
+        if method is not None:
+            raise _part.DuplicateNameError(
+                f"'{name}' is already a method of {method.__name__}; {new}s and methods share one namespace "
+                f"(self.{name} reads the method): rename the method (make_{name}) or pick another {new} name",
+                path=self.path, source=source)
+
     def _frozen_error(self, name: str, value) -> ModelError:
         used_at = self.__dict__.get("_recorded_at")
         used = f" (it was used at {used_at})" if used_at else ""
@@ -61,10 +101,7 @@ class PartTree:
         kit call as `jb[0]` ..., its nodes `jb[0]_<role>`; `self.studs` is then the list of them. Only an Assembly
         holds parts and kit calls, as one at a time."""
         source = caller_source()
-        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
-            raise reserved_name_error(self.path, name, source)
-        if name in self.__dict__ or name in self._param_specs or name in self._ports:
-            raise _part.DuplicateNameError(f"'{name}' is already defined", path=self.path, source=source)
+        self._check_name(name, "list", source)
         for i, item in enumerate(items):
             if part_class._is_kit_joint(item):
                 self._assign_kit(f"{name}[{i}]", item)  # its nodes `<name>[i]_<role>`, as `<name>_<role>` alone
@@ -85,10 +122,7 @@ class PartTree:
                 f"{joint.call} joins parts, so it belongs in an Assembly's build(); {self.path} is a Part",
                 path=f"{self.path}.{name}", code="bad-feature-args", source=source,
             )
-        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
-            raise reserved_name_error(self.path, name, source)
-        if name in self.__dict__ or name in self._param_specs or name in self._ports:
-            raise _part.DuplicateNameError(f"'{name}' is already defined", path=self.path, source=source)
+        self._check_name(name, "kit call", source)
         if joint.kit is not None:
             raise _part.DuplicateNameError(f"already assigned as '{joint.kit.path}'", path=f"{self.path}.{name}",
                                      source=source)
@@ -200,16 +234,14 @@ class PartTree:
         if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
             raise ModelError(f"{self.path}.add: the name must be a public Python identifier (as in self.<name>), "
                              f"got {value_text(name)}", path=self.path, code="bad-feature-args", source=source)
-        if isinstance(node, (list, tuple)) and not node and name not in self.__dict__ and name not in self._ports:
-            object.__setattr__(self, name, part_class.NodeList())  # a list that came out empty: nothing to register
+        if isinstance(node, (list, tuple)) and not node:  # a list that came out empty: nothing to register
+            self._assign_list(name, node)
             return self.__dict__[name]
         if not isinstance(node, (Feature, _part.Part, _part.PartPattern)) and not part_class._is_kit_joint(node) \
                 and not (isinstance(node, (list, tuple)) and _part._listed_nodes(node)):
             raise ModelError(f"{self.path}.add({value_text(name)}, ...) takes a feature, datum, part, part pattern, kit "
                              f"call or a list of new parts and kit calls, got {type(node).__name__}", path=self.path,
                              code="bad-feature-args", source=source)
-        if name in self.__dict__ or name in self._ports:
-            raise _part.DuplicateNameError(f"'{name}' is already defined in {self.path}", path=self.path, source=source)
         setattr(self, name, node)
         return self.__dict__[name]
 

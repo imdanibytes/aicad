@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from aicad import Angle, Assembly, Box, Cylinder, Datum, Length, Part, Revolve, Sketch, build, deg, mm
+from aicad import Angle, Assembly, Box, Cylinder, Datum, Length, Part, Revolve, SignedLength, Sketch, build, deg, mm
 from aicad.checks import RigidSweep, Swept
 from aicad.kits import mech
 from aicad.levels import forms
@@ -52,8 +52,8 @@ class Stage(Assembly):
     """A tool carried by x (0 to 50mm) and y (0 to 50mm, on x's carriage), both built at 0, past a 2mm post at
     (`px`, `py`)."""
 
-    px: Length = 50 * mm
-    py: Length = 50 * mm
+    px: SignedLength = 50 * mm
+    py: SignedLength = 50 * mm
 
     def build(self):
         self.cx = Blk().at(0 * mm, 0 * mm, 20 * mm)

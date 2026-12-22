@@ -7,7 +7,7 @@ The toy is `test_passages.py`'s: a brass tube plugged at the top by a piston wit
 through the wall; without its rings it leaks through the plug's 0.05mm gap, which only the chambers find."""
 import json
 
-from aicad import Assembly, Datum, Holes, Length, Part, Revolve, Sketch, build, mm
+from aicad import Assembly, Datum, Holes, Length, Part, Revolve, SignedLength, Sketch, build, mm
 from aicad.kits import fluid
 from aicad.kits.fluid.passages import Passages, Walls
 from aicad.core.wording import and_list
@@ -55,7 +55,7 @@ class Plug(Part):
 
 
 class Pipe(Assembly):
-    ring: Length = 1 * mm  # 0: no O-ring
+    ring: SignedLength = 1 * mm  # 0: no O-ring
     blind: Length = 0 * mm  # 1: the side opening declared at the blind port
 
     def build(self):

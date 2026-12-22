@@ -3,7 +3,7 @@
 plate that stops short leaves it loose; a diaphragm's clamped rim and centre are read the same way."""
 import pytest
 
-from aicad import Assembly, Cylinder, Length, Part, build, mm
+from aicad import Assembly, Cylinder, Part, SignedLength, build, mm
 from aicad.kits import fluid
 from aicad.profile import Profile
 
@@ -29,7 +29,7 @@ class Plate(Part):
 
 
 class Joint(Assembly):
-    gap: Length = 1.5 * mm
+    gap: SignedLength = 1.5 * mm
 
     def build(self):
         self.a = Plate()

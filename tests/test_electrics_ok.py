@@ -641,9 +641,9 @@ def test_a_machine_with_no_power_is_refused():
     assert err.value.code == "bad-check-args" and "power=" in str(err.value)
 
 
-def test_the_key_holds_its_arguments_and_refuses_a_cable_above_the_machine():
+def test_the_key_holds_its_arguments_and_a_cable_above_the_machine():
     """`ElectricsRule` is keyed by value (its ambient, margin and rated), on its machine's subtree; a cable declared
-    above the machine that its circuits reach is named in it (`reads`), so the check is never stored."""
+    above the machine that its circuits reach is named in it (`reads`), so the check is keyed on the tree that holds both."""
     a = supplied(n=1, amps=1.0)
     d1, d2 = (next(iter(electrics_ok(a, ambient=t))) for t in (40, 50))
     assert isinstance(d1, ElectricsRule)
@@ -667,7 +667,7 @@ def test_the_key_holds_its_arguments_and_refuses_a_cable_above_the_machine():
     assert decl.reads == (outer.c,)
     ctx = _Context(outer.bay)
     _canon(decl, ctx)
-    assert ctx.reach > 0  # CheckStore.key: "it names a part outside the checking part's tree", never stored
+    assert ctx.reach > 0  # so `CheckStore._above` keys the outer tree too
 
 
 PROJECT = """\

@@ -33,7 +33,7 @@ from aicad.errors import AicadError, caller_source
 
 class UnitError(AicadError, TypeError):
     """A value with the wrong dimension (`unit-mismatch`), a size that must
-    be positive but is not (`invalid-size`), or a division by zero
+    be positive but is not or a value that is not finite (`invalid-size`), or a division by zero
     (`bad-arithmetic`)."""
 
     code = "unit-mismatch"
@@ -162,6 +162,9 @@ class Quantity:
     def __neg__(self):
         return Quantity(-self.value, self.dim)
 
+    def __pos__(self):
+        return self
+
     def __abs__(self):
         # `abs(a - b) <= 0.2 * mm` in a check()
         return Quantity(abs(self.value), self.dim)
@@ -197,6 +200,16 @@ class Quantity:
         if k == 0:
             raise UnitError(f"cannot divide {self} by {k}", code="bad-arithmetic")
         return Quantity(self.value / k, self.dim)
+
+    def __rtruediv__(self, k):
+        if not _number(k):
+            return NotImplemented
+        exps = _exps(self.dim)
+        if exps[3] != 0:  # an angle divides by plain numbers only, as `_angled`
+            raise UnitError(f"cannot divide {k:g} by {self} (an angle divides by plain numbers only)")
+        if self.value == 0:
+            raise UnitError(f"cannot divide {k:g} by {self}", code="bad-arithmetic")
+        return _of_exps(k / (self.value * _scale(self.dim)), tuple(-e for e in exps), f"{k:g} / {self}")
 
     def __pow__(self, n):
         if not _number(n):
@@ -387,9 +400,15 @@ V = Quantity(1.0, "voltage")  # W3: volts, Power.out(48*V, 7.3*A); 48*V * 7.3*A 
 
 
 class Length:
-    """Annotation marker for a length parameter: `wall: Length = 2*mm`."""
+    """Annotation marker for a length parameter: `wall: Length = 2*mm`, more than 0 (`SignedLength`: any)."""
 
     dim = "length"
+
+
+class SignedLength(Length):
+    """Annotation marker for a length parameter that may be 0 or negative, a position or an offset: `x_pos:
+    SignedLength = 40*mm`. A `Length` takes only more than 0, unless its own default is 0 or less, which says as
+    much."""
 
 
 class Angle:
@@ -418,7 +437,7 @@ class Torque:
     dim = "torque"
 
 
-QUANTITY_PARAMS = (Length, Angle, Force, Pressure, Torque)  # the annotation markers of a quantity param
+QUANTITY_PARAMS = (Length, SignedLength, Angle, Force, Pressure, Torque)  # the annotation markers of a quantity param
 PARAM_NAMES = {"length": "Length", "angle": "Angle", "force": "Force", "stress": "Pressure", "torque": "Torque"}
 
 
@@ -430,13 +449,16 @@ _EXAMPLE = {"length": "40*mm", "area": "9*mm2", "volume": "8*mm3", "angle": "30*
 
 
 def require(value: object, dim: str, what: str, source: str | None = None) -> Quantity:
-    """Return `value` if it is a Quantity of `dim`, else raise UnitError.
+    """Return `value` if it is a finite Quantity of `dim`, else raise UnitError: the one entrance every quantity a
+    model gives comes through, so no NaN or infinity reaches the geometry or a check's comparison.
     `source` is the user's `file.py:LINE` the value came from, if known."""
     if not isinstance(value, Quantity) or value.dim != dim:
         example = _EXAMPLE.get(dim, "30*deg")
         shown = str(value) if isinstance(value, Quantity) else repr(value)
         article = "an" if dim[0] in "aeiou" else "a"
         raise UnitError(f"{what}: expected {article} {dim} like {example}, got {shown}", source=source)
+    if not math.isfinite(value.value):
+        raise UnitError(f"{what}: must be a finite {_dim_name(dim)}, got {value}", code="invalid-size", source=source)
     return value
 
 
@@ -457,8 +479,6 @@ def positive(value: object, what: str, source: str | None = None) -> float:
 
 def sqrt(x: object) -> "Quantity | float":
     """The square root of an area (`sqrt(9*mm2) == 3*mm`) or of a plain number (L1 spec §1)."""
-    import math
-
     if isinstance(x, Quantity):
         if x.dim != "area":
             raise UnitError(f"sqrt takes an area like 9*mm2 or a plain number, got {x}", source=caller_source())
@@ -475,8 +495,6 @@ def sqrt(x: object) -> "Quantity | float":
 
 def hypot(*xs: object) -> "Quantity | float":
     """The length of the diagonal of lengths (`hypot(30*mm, 40*mm) == 50*mm`), or of plain numbers (L1 spec §1)."""
-    import math
-
     if not xs:
         raise UnitError("hypot needs at least one value, as hypot(30*mm, 40*mm)", source=caller_source())
     if all(isinstance(x, Quantity) and x.dim == "length" for x in xs):

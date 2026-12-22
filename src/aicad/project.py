@@ -50,7 +50,7 @@ from pathlib import Path
 from aicad import kit
 from aicad._build import BuildResult, _classify, _exception_text, build, detail_of, exit_text
 from aicad.core.graph import ModelError
-from aicad.core.part import Assembly, ParamError, Part, _recording
+from aicad.core.part import Assembly, ParamError, Part, _recording, param_value
 from aicad.core.part_class import _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
@@ -628,7 +628,8 @@ class Overrides:
                     "this part its own attribute",
                     path=full,
                 )
-            out.append((param, key, _parse_value(key, text, cls._param_specs[param])))
+            value = _parse_value(key, text, cls._param_specs[param])
+            out.append((param, key, param_value(cls, param, value, cls._source, path=key)))
             self.used.add(key)
         return out
 

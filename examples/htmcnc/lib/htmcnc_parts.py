@@ -75,8 +75,8 @@ class YAdapter(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    cx: Length = 325 * mm       # the block's centre x: ±325 (the beam's outer face at ±320)
-    yc: Length = 255 * mm
+    cx: SignedLength = 325 * mm       # the block's centre x: ±325 (the beam's outer face at ±320)
+    yc: SignedLength = 255 * mm
     four = True
 
     def build(self):
@@ -104,7 +104,7 @@ class YCarriagePlate(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    cx: Length = 320 * mm
+    cx: SignedLength = 320 * mm
 
     def build(self):
         s = _side(self.cx)
@@ -130,7 +130,7 @@ class YNutBracket(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    cx: Length = 355 * mm
+    cx: SignedLength = 355 * mm
 
     def build(self):
         s = _side(self.cx)
@@ -156,7 +156,7 @@ class XAdapter(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    xc: Length = 297 * mm
+    xc: SignedLength = 297 * mm
     four = True
 
     def build(self):
@@ -253,7 +253,7 @@ class ZPlate(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    bottom: Length = Z_BOTTOM
+    bottom: SignedLength = Z_BOTTOM
     pitch: Length = 145 * mm - 61.4 * mm   # the two blocks a rail, on centres: flush with the plate's ends
 
     def build(self):
@@ -288,7 +288,7 @@ class Jaw(Part):
 
     process = "cnc"
     material = "aluminium_6061"
-    z0: Length = Z_BOTTOM
+    z0: SignedLength = Z_BOTTOM
     back = True
 
     def build(self):

@@ -43,7 +43,7 @@ The design for machining (machining-parts), rule by rule:
 - no fits: every size is at the shop's default, about +-0.1mm (typical).
   The recess is a clearance recess, not a locating pocket: it clears the
   foot by 0.5mm a side, and the four M4 screws locate the gearbox."""
-from aicad import (M4, M5, Bolt, Chamfer, Extrude, Holes, Length, Part, Sketch, check, clearance, min_wall, mm)
+from aicad import (M4, M5, Bolt, Chamfer, Extrude, Holes, Length, Part, SignedLength, Sketch, check, clearance, min_wall, mm)
 
 
 def rounded_rect(w, h, r):
@@ -61,7 +61,7 @@ class AdapterPlate(Part):
     foot_l: Length = 50 * mm  # the gearbox's foot (given)
     foot_w: Length = 30 * mm
     foot_corner: Length = 5 * mm  # the foot's corner radius (given)
-    clear: Length = 0.5 * mm  # the recess clears the foot by this much a side
+    clear: SignedLength = 0.5 * mm  # the recess clears the foot by this much a side
     recess_d: Length = 4 * mm
     cutter: Length = 6 * mm  # the end mill that cuts the recess
     corner: Length = 4 * mm  # the recess's inside corners: about 1.3 times the cutter's radius (typical)

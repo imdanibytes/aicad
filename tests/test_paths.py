@@ -197,11 +197,11 @@ def test_resolving_in_a_partial_tree():
 
 
 def _everything(part: Part):
-    """Every part, feature, plain ref (each role of each feature) and port under `part`."""
+    """Every part, feature, plain ref (each role a feature has) and port under `part`."""
     yield part
     for feature in part.features:
         yield feature
-        for role in type(feature).ROLES:
+        for role in feature.declared_roles():
             yield Ref(feature, role)
     yield from part.ports.values()
     for child in part.children.values():

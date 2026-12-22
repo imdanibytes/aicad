@@ -8,7 +8,7 @@ joint alone (the other where built) passes, the grid and the named pose find the
 folding to 120deg only, short of the post."""
 import pytest
 
-from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm
+from aicad import Assembly, Box, Datum, Length, Part, SignedLength, build, deg, mm
 from aicad.core.graph import ModelError
 from aicad.kits import mech
 from aicad.kits.mech.spaces import Every, EveryHeavy, Poses, scan
@@ -196,7 +196,7 @@ class Plate(Part):
 class Pair(Assembly):
     """Two cubes `gap` apart along x (under 0: overlapping by that much)."""
 
-    gap: Length = 1 * mm
+    gap: SignedLength = 1 * mm
 
     def build(self):
         self.a = Plate()

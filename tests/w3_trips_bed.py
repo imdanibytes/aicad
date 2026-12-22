@@ -42,7 +42,7 @@ from aicad import (
     Holes,
     Length,
     Part,
-    Sketch,
+    SignedLength, Sketch,
     deg,
     hole,
     mm,
@@ -168,10 +168,10 @@ class Bed(Assembly):
     side: Length = 0 * mm
     stop: Length = 0 * mm
     flat: Length = 8 * mm
-    gap: Length = 1 * mm
+    gap: SignedLength = 1 * mm
     fin: Length = 1.5 * mm
     end_at: Length = S_END * mm
-    bolt_y: Length = 8 * mm
+    bolt_y: SignedLength = 8 * mm
     bolt_z: Length = TIP_Z * mm
     ramp: Angle = RAMP * deg
     rib_at: Length = 0 * mm

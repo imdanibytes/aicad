@@ -73,9 +73,10 @@ def _lerp(a: Point, b: Point, ta: float, tb: float, t: float) -> Point:
     return (a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w)
 
 
-def _normals(pts: list[Point]) -> list[Point]:
+def _normals(pts: list[Point], source: str | None) -> list[Point]:
     """The unit left normal at each point, from its neighbours; at an end, from the parabola through the end's three
-    points (the chord to the next point leans half a step off the curve's tangent, which tilted a band's end)."""
+    points (the chord to the next point leans half a step off the curve's tangent, which tilted a band's end), or the
+    chord where that parabola stands still. A line that turns straight back on itself is `invalid-sketch`."""
     out = []
     last = len(pts) - 1
     for i in range(len(pts)):
@@ -86,7 +87,12 @@ def _normals(pts: list[Point]) -> list[Point]:
             k = 1 if i == 0 else -1
             p0, p1, p2 = pts[i], pts[i + k], pts[i + 2 * k]
             du, dv = (k * (-3 * p0[0] + 4 * p1[0] - p2[0]), k * (-3 * p0[1] + 4 * p1[1] - p2[1]))
+            if math.hypot(du, dv) <= 1e-9 * math.dist(p0, p1):
+                du, dv = k * (p1[0] - p0[0]), k * (p1[1] - p0[1])
         n = math.hypot(du, dv)
+        if n <= 1e-9:
+            raise InvalidSketchError(f"Layup line turns straight back on itself at ({pts[i][0]:g}mm, {pts[i][1]:g}mm), "
+                                     f"so it has no side to lay a layer on", source=source)
         out.append((-dv / n, du / n))
     return out
 
@@ -135,7 +141,7 @@ class Layup:
                              source=source)
         at = to_mm(start, "Layup start", source)
         apart = to_mm(gap, "Layup gap", source)
-        if not apart >= 0:  # NaN too
+        if apart < 0:
             raise InvalidSketchError(f"Layup gap {apart:g}mm must be 0 or more", source=source)
         out: list[Layer] = []
         for i, layer in enumerate(layers):
@@ -147,10 +153,10 @@ class Layup:
                 raise ModelError(f"Layup layer {i}: the name {value_text(name)} is used twice", code="bad-feature-args",
                                  source=source)
             t = to_mm(layer[1], f"Layup layer {value_text(name)} thickness", source)
-            if not (t > 0 and math.isfinite(t)):
+            if not t > 0:
                 raise InvalidSketchError(f"Layup layer {value_text(name)}: thickness {t:g}mm must be > 0", source=source)
             trim = to_mm(layer[2], f"Layup layer {value_text(name)} trim", source) if len(layer) == 3 else 0.0
-            if not trim >= 0:  # NaN too
+            if trim < 0:
                 raise InvalidSketchError(f"Layup layer {value_text(name)}: trim {trim:g}mm must be 0 or more", source=source)
             out.append(Layer(name, t, trim, at, at + t))
             at += t + apart
@@ -160,7 +166,7 @@ class Layup:
         self.steps = steps
         self.lines = lines
         self.points = _catmull_rom(pts, steps)
-        self.normals = _normals(self.points)
+        self.normals = _normals(self.points, source)
         self.lengths = _arc_lengths(self.points)
         self.layers = tuple(out)
         for layer in out:

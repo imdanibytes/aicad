@@ -37,7 +37,7 @@ Options considered:
 2. an L bracket holding the motor on its side: the standard sizes are the
    same, but its motor face stands upright, so the 22.3mm pilot hole would
    need a pointed top that the boss does not fit."""
-from aicad import M4, Bolt, Chamfer, Extrude, Holes, Length, Part, Sketch, check, clearance, gap, min_wall, mm
+from aicad import M4, Bolt, Chamfer, Extrude, Holes, Length, Part, SignedLength, Sketch, check, clearance, gap, min_wall, mm
 from aicad.cards import nema_motor
 
 MOTOR = nema_motor.face(17)  # NEMA ICS 16, frame size 17: the card's values, each with its source
@@ -48,7 +48,7 @@ class MotorPlate(Part):
     across: Length = 76 * mm  # y
     t: Length = 5 * mm  # thicker than the pilot boss is tall
     travel: Length = 8 * mm  # the belt's tensioning travel
-    slots_at: Length = 30 * mm  # the M4 slots, either side of the motor along y
+    slots_at: SignedLength = 30 * mm  # the M4 slots, either side of the motor along y
     rail_bolt: Bolt = M4
 
     def build(self):

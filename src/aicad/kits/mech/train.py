@@ -19,6 +19,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.checks import short_name
+from aicad.core.vec import face_axes
 from aicad.core.part import Part, PartPattern
 from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
@@ -541,11 +542,7 @@ def train_axes(frame, source) -> tuple:
     n = frame.normal
     length = math.sqrt(sum(c * c for c in n))
     n = tuple(c / length for c in n)
-    up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)  # the face-frame rule (kernel.frames._axes)
-    u = (up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0])
-    length = math.sqrt(sum(c * c for c in u))
-    u = tuple(c / length for c in u)
-    v = (n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0])
+    u, v = face_axes(n, frame.up)
     a = math.radians(frame.turn)
     c, s = math.cos(a), math.sin(a)
     u, v = tuple(c * x + s * y for x, y in zip(u, v)), tuple(-s * x + c * y for x, y in zip(u, v))

@@ -204,11 +204,13 @@ def test_a_runout_is_a_length_of_zero_or_more():
     from aicad.core.graph import ModelError
     from aicad.kits.cnc.cutting import cutting_force
 
-    for bad in (-0.01 * mm, float("nan") * mm):
-        with pytest.raises(ModelError, match="runout is the cutter's runout, 0 or more") as exc:
-            cutting_force("hardwood", td.C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=bad)
-        assert exc.value.code == "bad-check-args"
+    with pytest.raises(ModelError, match="runout is the cutter's runout, 0 or more") as exc:
+        cutting_force("hardwood", td.C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=-0.01 * mm)
+    assert exc.value.code == "bad-check-args"
     from aicad.core.units import UnitError
+
+    with pytest.raises(UnitError, match="cutting_force runout: must be a finite length"):
+        cutting_force("hardwood", td.C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=float("nan") * mm)
 
     with pytest.raises(UnitError, match="cutting_force runout: expected a length"):
         cutting_force("hardwood", td.C3D_201, fz=0.04 * mm, ap=2.5 * mm, ae=6.35 * mm, runout=3 * N)

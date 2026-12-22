@@ -46,9 +46,8 @@ from aicad import (
     Assembly,
     Datum,
     Holes,
-    Length,
     N,
-    Thread,
+    SignedLength, Thread,
     hole,
     mm,
     no_interference,
@@ -145,7 +144,7 @@ class Cap(Turned):
 class DiaphragmRegulator(Assembly):
     """The diaphragm regulator, lifted `lift` off its seat (0: shut)."""
 
-    lift: Length = LIFT * mm
+    lift: SignedLength = LIFT * mm
 
     def build(self):
         up = (0 * mm, 0 * mm, self.lift)

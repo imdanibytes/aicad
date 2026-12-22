@@ -116,6 +116,8 @@ def gordon(rings: tuple, guides: tuple, around: int, along: int) -> list:
     from scipy.interpolate import CubicSpline
 
     tips = [len(r) == 1 for r in rings]
+    if all(tips):
+        raise NetworkError("needs at least one ring that is not a tip")
     ring_c = [_ring_curve(r) for r in rings]
 
     def axis(k, nxt):  # a tip's axis: the next ring's normal (Newell's), out of the body toward the tip

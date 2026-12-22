@@ -133,9 +133,6 @@ class DragChain(Part):
             raise PartError(f"DragChain(\"{self.spec.name}\") separator is a separator's thickness, 0mm or more (0: "
                             f"its spec's; separator=1.5*mm), got {self.separator}", source=source)
         _section_fits(self.spec, source)
-        if not self.stroke.value > 0:  # (m10)
-            raise PartError(f"DragChain(\"{self.spec.name}\") stroke is its moving end's travel, a length over 0: "
-                            f"stroke=300*mm, got {self.stroke}", source=source)
         pitch = self.pitch.value
         if pitch < 0 or 0 < pitch < MIN_PITCH.value:  # (fuzz B17): 1e-308mm overflowed its link count
             raise PartError(f"DragChain(\"{self.spec.name}\") pitch is a link's length, {MIN_PITCH} or more (0: the "

@@ -6,6 +6,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, N, Part, build, deg, mm
 from aicad.core.units import UnitError
+from aicad.errors import AicadError
 from aicad.kernel.connections import Graph
 from aicad.kernel.loads import (balanced, belt_forces, carry, default_supports, stands, user_force, weight_forces)
 from aicad.kernel.mass import MassReader
@@ -202,10 +203,10 @@ def test_a_nested_ports_load_turns_with_every_placement_above_it():
 
 
 def test_a_load_of_nothing_or_not_a_number_is_refused(stack):
-    for force in (0 * N, float("nan") * N, (0 * N, 0 * N, 0 * N)):
-        with pytest.raises(LoadError) as err:
+    for force, code in ((0 * N, "bad-load"), (float("nan") * N, "invalid-size"), ((0 * N, 0 * N, 0 * N), "bad-load")):
+        with pytest.raises(AicadError) as err:
             Load(stack.part.block.top, force)
-        assert err.value.code == "bad-load" and "test_loads.py:" in err.value.source
+        assert err.value.code == code and "test_loads.py:" in err.value.source
 
 
 # --- E1 Fix C1: the Task 5 review's minors carried by Fix B (m4, m6, m7, m8, m10) ---------------------------------

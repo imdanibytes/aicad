@@ -631,6 +631,9 @@ def frames_text() -> str:
         f"  {frame}: origin at (u, v, n) in ref's frame (the owner's origin by default); n along normal in the "
         "node's axes; u and v by the face-frame rule (v is the node's +z projected onto the plane, or +y when n is "
         "along z; u = v x n); then turned turn about n, right-handed",
+        "  \"along z\" means within about 26deg of it (|n_z| > 0.9): a normal tilting past that turns u and v by up to "
+        "180deg. For a tilted or computed normal (a blade, a propeller root) name the frame's up yourself: up=\"+y\" "
+        "makes v that direction, square to n, at every tilt",
         f"  {axial}: the plane through an axis, origin at (x, y, z): v along axis, u radial, n = u x v; turn turns "
         "it right-handed about v",
         *_axial_rows(),

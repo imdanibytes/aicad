@@ -22,7 +22,7 @@ import math
 from hypothesis import Phase, event, example, given, note, settings
 from hypothesis import strategies as st
 
-from aicad import Assembly, Box, Cylinder, Datum, Length, Part, Revolve, Sketch, build, mm
+from aicad import Assembly, Box, Cylinder, Datum, Length, Part, Revolve, SignedLength, Sketch, build, mm
 from aicad.kits import mech
 
 FUZZ = settings.default.max_examples >= 1000
@@ -54,12 +54,12 @@ class Machine(Assembly):
 
     two = False
     x_lo: Length = 0 * mm
-    x_hi: Length = 50 * mm
+    x_hi: SignedLength = 50 * mm
     x_at: Length = 0 * mm
     y_lo: Length = 0 * mm
-    y_hi: Length = 50 * mm
+    y_hi: SignedLength = 50 * mm
     y_at: Length = 0 * mm
-    px: Length = 30 * mm
+    px: SignedLength = 30 * mm
     py: Length = 0 * mm
     pw: Length = 2 * mm
 
@@ -178,12 +178,12 @@ class Round(Assembly):
     rt: Length = 5 * mm
     rp: Length = 5 * mm
     x_lo: Length = -50 * mm
-    x_hi: Length = 50 * mm
+    x_hi: SignedLength = 50 * mm
     x_at: Length = 0 * mm
     y_lo: Length = -50 * mm
-    y_hi: Length = 50 * mm
+    y_hi: SignedLength = 50 * mm
     y_at: Length = 0 * mm
-    px: Length = 30 * mm
+    px: SignedLength = 30 * mm
     py: Length = 0 * mm
     pz: Length = 0 * mm
 

@@ -23,6 +23,7 @@ from OCP.gp import gp_Pnt, gp_Vec
 from OCP.TopoDS import TopoDS_Wire
 
 from aicad.core.spine import Spine, cross, dot, norm, square_to, transport, unit
+from aicad.core.vec import face_axes
 from aicad.errors import AicadError
 
 SHORT = 1e-4  # mm: a leg shorter than this (two bends all but meeting) is left out of the wire, not built as a sliver
@@ -141,18 +142,13 @@ class Track:
 
 
 def start_u(n: Vec, up: Vec | None) -> Vec:
-    """The profile's u where the sweep starts (its n the spine's first tangent): by the face-frame rule (v toward
-    +z, or +y when n runs nearly along z; u = v × n), or with `up`, v toward `up` made square to n."""
+    """The profile's u where the sweep starts (its n the spine's first tangent): by the face-frame rule
+    (`face_axes`), v toward `up` where given."""
     if up is not None:
-        v = square_to(up, n)
-        if v is None:
+        if square_to(up, n) is None:
             raise AicadError(f"Sweep up= {up} runs along the spine where it starts: give a direction across it",
                              code="bad-feature-args")
-    else:
-        ref = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
-        u = unit(cross(ref, n))
-        v = cross(n, u)
-    return unit(cross(v, n))
+    return face_axes(n, up)[0]
 
 
 def frames_at(track: Track, ss: list[float], u0: Vec) -> list[tuple[Vec, Vec, Vec]]:

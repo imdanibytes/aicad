@@ -29,5 +29,5 @@ def datum_frames(datum: Datum, frame_of: Callable[[FrameRef], Frame]) -> list[Fr
         return [base.moved_along(h) for h in datum.hs]
     if kind == "frame":
         base = frame_of(datum.ref if datum.ref is not None else datum.owner.origin)
-        return [frame_from_normal(base.point(*datum.at), datum.normal, datum.turn)]
+        return [frame_from_normal(base.point(*datum.at), datum.normal, datum.turn, datum.up)]
     raise AicadError(f"unknown datum kind {kind!r}", path=datum.path)  # pragma: no cover - Datum() refuses it

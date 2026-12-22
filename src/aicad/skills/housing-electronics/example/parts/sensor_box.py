@@ -30,8 +30,8 @@ The housing convention, each part sized from the board:
 - a components envelope on the board, so `no_interference` shows the lid
   clears them."""
 from aicad import (M3, M3_HEATSET, USB_C, Assembly, Bolt, Box, Cut, Cylinder, Datum, Extrude, Holes, Insert, Length,
-                   Part, Shell, Sketch, Stack, check, deg, gap, grid, hole, joint, min_wall, mm, no_interference,
-                   screw_fits, xyz)
+                   Part, Shell, SignedLength, Sketch, Stack, check, deg, gap, grid, hole, joint, min_wall, mm,
+                   no_interference, screw_fits, xyz)
 from aicad.kits.electronics import Plug
 
 
@@ -55,7 +55,7 @@ class SensorBoard(Part):
     hole_dx: Length = 44 * mm
     hole_dy: Length = 19 * mm
     parts_h: Length = 8 * mm  # the tallest component
-    overhang: Length = 1.3 * mm  # the socket's mouth past the board's +y edge
+    overhang: SignedLength = 1.3 * mm  # the socket's mouth past the board's +y edge
 
     def build(self):
         self.board = Box(self.width, self.depth, self.thickness)
@@ -90,7 +90,7 @@ class Case(Part):
     hole_dx: Length = 44 * mm
     hole_dy: Length = 19 * mm
     board_y: Length = 0 * mm  # the board's centre along y
-    socket_at: Length = 12 * mm  # the socket's middle above the bed
+    socket_at: SignedLength = 12 * mm  # the socket's middle above the bed
     insert: Insert = M3_HEATSET
 
     def bosses_at(self):
@@ -131,7 +131,7 @@ class Lid(Part):
     depth: Length = 31.5 * mm
     thickness: Length = 2 * mm
     wall: Length = 2 * mm
-    gap: Length = 0.3 * mm  # lip to wall, each side
+    gap: SignedLength = 0.3 * mm  # lip to wall, each side
     lip_depth: Length = 3 * mm
     lip_wall: Length = 1.6 * mm  # four lines at 0.4mm
     boss_d: Length = 8 * mm
@@ -158,9 +158,9 @@ class Lid(Part):
 class SensorBox(Assembly):
     wall: Length = 2 * mm
     web: Length = 1.2 * mm  # the wall left in front of the socket: the project's min_wall
-    usb_gap: Length = 0.5 * mm  # the board's socket side to the inner wall
-    back_gap: Length = 2 * mm  # its other long side to the inner wall
-    end_gap: Length = 8 * mm  # its short ends to the inner walls: room for the corner bosses
+    usb_gap: SignedLength = 0.5 * mm  # the board's socket side to the inner wall
+    back_gap: SignedLength = 2 * mm  # its other long side to the inner wall
+    end_gap: SignedLength = 8 * mm  # its short ends to the inner walls: room for the corner bosses
     standoff: Length = 7 * mm
     lid_room: Length = 4.4 * mm  # over the components: the lid's 3mm lip and 1.4mm clear
 

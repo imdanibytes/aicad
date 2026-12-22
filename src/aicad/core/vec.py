@@ -32,6 +32,15 @@ def unit(a) -> tuple:
     n = norm(a)
     return tuple(c / n for c in a)
 
+def face_axes(n: Vec, up: Vec | None = None) -> tuple[Vec, Vec]:
+    """`(u, v)` on the plane of the unit normal `n`, by the **face-frame rule**: v is `up` made square to n, and
+    u = v x n. With no `up` it is +z, or +y where n is within 26deg of the z axis (|n_z| > 0.9), so a normal that
+    crosses that line turns u and v about it: give `up` for one that may. An `up` along n raises ZeroDivisionError."""
+    if up is None:
+        up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
+    u = unit(cross(up, n))
+    return u, cross(n, u)
+
 def turn(o, a, b) -> float:
     """Which way the 2D path o -> a -> b turns: positive anticlockwise, negative clockwise, zero straight (twice the
     signed area of the triangle)."""

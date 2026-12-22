@@ -134,7 +134,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.sketch import Sketch
 from aicad.core.spine import cross, square_to
-from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
+from aicad.core.units import Angle, Length, Quantity, SignedLength, deg, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits.framing.framing_rules import ANCHORS, DURATIONS, NAILS, anchor as anchor_spec, hull, nail as nail_size
@@ -223,9 +223,9 @@ class TrimTool(Tool):
     x0: Length = 0 * mm
     y0: Length = 0 * mm
     z0: Length = 0 * mm
-    x1: Length = 1 * mm
-    y1: Length = 1 * mm
-    z1: Length = 1 * mm
+    x1: SignedLength = 1 * mm
+    y1: SignedLength = 1 * mm
+    z1: SignedLength = 1 * mm
 
     def build(self):
         self.body = Box(self.x1 - self.x0, self.y1 - self.y0, self.z1 - self.z0).at(

@@ -219,11 +219,15 @@ def test_every_worker_message_carries_the_schema_and_its_keys(rig):
         assert set(m) == {"schema", "id", "progress"}
         p = m["progress"]
         assert p["stage"] in {"record", "evaluate", "lint", "checks"}
-        assert set(p) in ({"stage", "part", "source"}, {"stage", "part", "feature", "source"})
+        assert set(p) in ({"stage", "part", "source"}, {"stage", "part", "feature", "source"},
+                          {"stage", "part", "check", "source"})
         assert "feature" not in p or p["stage"] == "evaluate"
+        assert "check" not in p or p["stage"] == "checks"
     [result] = [m for m in rest if "result" in m]
     assert set(result) == {"schema", "id", "result", "text", "cache"}
     assert set(result["result"]) == RESULT_KEYS and result["result"]["schema"] == 1
+    measured = [m["progress"]["check"] for m in progress if "check" in m["progress"]]
+    assert measured and set(measured) <= {f"{c['path']}: {c['name']}" for c in result["result"]["checks"]}
     assert set(result["cache"]) == {"dir", "entries", "memory_bytes", "up_to_date"}  # build tasks: nothing measured
     assert isinstance(result["text"], str)
     [pong] = [m for m in rest if "pong" in m]

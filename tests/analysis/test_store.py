@@ -22,6 +22,7 @@ from aicad.analysis import store as fs
 from aicad.analysis.plugin import FacetView
 from aicad.cache import BuildCache
 from tests.analysis.test_thermal import Block
+from tests.helpers import leave_checks_to_workers
 
 
 class Other(Part):
@@ -325,6 +326,7 @@ def test_under_the_check_pool_workers_never_solve(tmp_path, monkeypatch):
     monkeypatch.setenv(check_pool.ENV, "3")
     monkeypatch.setenv(check_pool.MIN_ENV, "0")
     monkeypatch.setattr(check_pool, "STARTUP", 0.0)
+    leave_checks_to_workers(monkeypatch)
     pools = []
     real = check_pool.Pool.collect
 

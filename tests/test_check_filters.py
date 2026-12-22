@@ -296,7 +296,7 @@ def test_the_checks_stage_is_reported_as_each_part_declares_and_again_as_its_kep
 
     def stages(**kwargs) -> list[tuple[str, str]]:
         seen = []
-        token = on_stage.set(lambda stage, part: seen.append((stage, part.path)))
+        token = on_stage.set(lambda stage, part, **measured: measured or seen.append((stage, part.path)))
         try:
             build(Pair(), **kwargs)
         finally:

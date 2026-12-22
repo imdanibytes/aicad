@@ -19,6 +19,7 @@ from aicad.cache import BuildCache
 from aicad.kernel import check_pool
 from aicad.project import build_file
 from tests.test_check_cache import EDITS, START, _budget, _results, _write
+from tests.helpers import leave_checks_to_workers
 
 
 def _build(root: Path, cache=None):
@@ -27,12 +28,10 @@ def _build(root: Path, cache=None):
 
 @pytest.fixture
 def spread(monkeypatch):
-    """Workers on (three processes, no minimum), and the pools a build made, each with what its workers finished. The
-    parent takes every other unit alone: the small machine's checks are done before a worker has started."""
+    """Workers on (three processes, no minimum), and the pools a build made, each with what its workers finished."""
     monkeypatch.setenv(check_pool.ENV, "3")
     monkeypatch.setenv(check_pool.MIN_ENV, "0")
-    take = WorkBoard._take
-    monkeypatch.setattr(WorkBoard, "_take", lambda self, u: u % 2 == 0 and take(self, u))
+    leave_checks_to_workers(monkeypatch)
     pools = []
     real = check_pool.Pool.collect
 

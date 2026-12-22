@@ -37,6 +37,7 @@ from aicad.kernel import render as R
 from aicad.kernel import serialize as S
 from aicad.kernel.export import export
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
+from tests.helpers import leave_checks_to_workers
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 MACHINE = Path(__file__).resolve().parent / "fixtures" / "machine_scale"
@@ -477,6 +478,7 @@ def test_grown_checks_match_across_serial_and_parallel_workers(tmp_path, monkeyp
     monkeypatch.setenv(check_pool.MIN_ENV, "0")
     monkeypatch.setattr(check_pool, "STARTUP", 0.0)
     monkeypatch.setattr(check_pool.Pool, "collect", collect)
+    leave_checks_to_workers(monkeypatch)
     parallel = build_file("parts/pair.py", root=tmp_path, cache=BuildCache(tmp_path / "cache"), spread=True)
     assert parallel.ok, str(parallel)
     assert pools and sum(done for done, _ in pools) > 0

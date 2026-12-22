@@ -203,10 +203,10 @@ def test_far_side_holes_say_so(parts):
 
 
 def test_a_far_side_hole_alone_gives_the_table_a_face_column():
-    from aicad.drawing.place import _table
+    from aicad.drawing.place import _hole_tables, _tables
 
     calls = [CalloutMark((0.0, 0.0), "⌀3 THRU, from -Z (far side)", 1.5, ("A1",), "-Z", far=True)]
-    cells = [p.text for p in _table([LabelMark((0.0, 0.0), "A1", 1.5)], [], calls, 0.0, 0.0, 100.0)
+    cells = [p.text for p in _tables(_hole_tables([LabelMark((0.0, 0.0), "A1", 1.5)], [], calls), 100.0)
              if isinstance(p, Text)]
     assert "Face" in cells and "-Z" in cells
 

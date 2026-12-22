@@ -12,8 +12,8 @@ build lint, since only a drawing knows. Pure.
   located along the two shop axes square to its axis, and sized), each cutting `Extrude` instance (located along
   its two plan axes, sized along them and along its depth, a through cut has none), each fillet and chamfer, and
   each cutting `Revolve` (its profile's diameters and shoulders) and external `Thread`, an assembly's `Cut` of the
-  part (read from the region it removes, as a pocket), and each cut with no automatic dimensions (a `Loft` or
-  `HelicalSweep`, a `Shell`, `Split`, `Draft`: `auto` False). A need is a tuple of alternatives, each a tuple of keys, met when
+  part (read from the region it removes, as a pocket), each cutting `Sweep` (its path and its section), `Draft` and
+  `Split`, and each cut with no automatic dimensions (a `Loft` or `HelicalSweep`, a `Shell`: `auto` False). A need is a tuple of alternatives, each a tuple of keys, met when
   every key of one is covered: a pocket's plan size is `sized i x` (a declared dimension between two of its faces)
   or both its `corner` ordinates.
 - **The finding:** `<feature path>: neither located nor sized on its drawing`, or `: not located`, `: not sized`, at
@@ -22,7 +22,7 @@ build lint, since only a drawing knows. Pure.
 - **`undimensioned-body`** (an info; `undimensioned_body`): a body joined from several solids
   (`solids`: a floor and its ribs, a slab and its boss; a pattern's instances each count) has walls and steps, which
   the automatic step dimensions give (`kernel.drawing_auto._steps`: each solid's faces by ordinates, a cylinder's
-  diameter and axis). One finding per part with a solid neither a declared `Dim` names nor its placed automatic
+  diameter and axis, a sweep's path and section). One finding per part with a solid neither a declared `Dim` names nor its placed automatic
   records cover (`kernel.drawing_auto.body_needs`): `the body joins <n> solids (<names>): the walls and steps of
   <those> are not dimensioned ...`, at the part's line.
 - **`drawing-tolerance`** (spec §11, a warning; `out_of_tolerance`): a declared dimension whose measured value lies

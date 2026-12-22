@@ -46,7 +46,8 @@ from OCP.HLRBRep import HLRBRep_PolyAlgo, HLRBRep_PolyHLRToShape
 
 from aicad.drawing import sheet as sheets
 from aicad.drawing.decl import refused
-from aicad.fab.bom import none_in_model
+from aicad.drawing.place import isotonic
+from aicad.fab.bom import none_in_model, none_line
 from aicad.drawing.model import (
     Arc,
     PlacedView,
@@ -312,38 +313,31 @@ class Ring:
         return [float(ts[int(np.argmin((q[:, 0] - p[0]) ** 2 + (q[:, 1] - p[1]) ** 2))]) for p in points]
 
 
-def _pav(x) -> list:
-    """The non-decreasing sequence nearest `x` in least squares (pool adjacent violators)."""
-    blocks = []  # [sum, count]
-    for v in x:
-        blocks.append([v, 1])
-        while len(blocks) > 1 and blocks[-2][0] / blocks[-2][1] > blocks[-1][0] / blocks[-1][1]:
-            s, c = blocks.pop()
-            blocks[-1][0] += s
-            blocks[-1][1] += c
-    out = []
-    for s, c in blocks:
-        out += [s / c] * c
-    return out
-
-
 def _spread(ts, length: float, pitch: float) -> list:
-    """Positions on a loop of `length` nearest `ts` (in that cyclic order), each `pitch` past the one before: the
-    loop cut at the widest gap between the wanted positions, then isotonic regression of `t_i - i * pitch`."""
+    """Positions on a loop of `length` nearest `ts` (least squares, in that cyclic order), each at least `pitch` past
+    the one before, the first past the last as well; evenly round it where the loop has no room for that. The loop is
+    cut at the widest gap between the wanted positions; `t_i - i * pitch` must then not decrease (isotonic
+    regression) nor rise in all by more than the loop's spare length, which holds the last off the first."""
     n = len(ts)
     if n < 2:
         return list(ts)
+    pitch = min(pitch, length / n)
     order = sorted(range(n), key=lambda i: ts[i])
     srt = [ts[i] for i in order]
-    gaps = [(srt[(j + 1) % n] - srt[j]) % length or (length if n == 1 else 0.0) for j in range(n)]
+    gaps = [(srt[(j + 1) % n] - srt[j]) % length for j in range(n)]
     cut = max(range(n), key=lambda j: (gaps[j], -j))
     seq = [order[(cut + 1 + j) % n] for j in range(n)]
     base = ts[seq[0]]
-    unrolled = [(ts[i] - base) % length + base for i in seq]
-    fit = _pav([u - j * pitch for j, u in enumerate(unrolled)])
+    fit = np.array(isotonic([(ts[i] - base) % length + base - j * pitch for j, i in enumerate(seq)]))
+    spare = length - n * pitch
+    if fit[-1] - fit[0] > spare:  # clipped to the window [low, low + spare] whose pulls on its two ends balance
+        lows = np.sort(np.concatenate([fit, fit - spare]))
+        pull = [np.maximum(low - fit, 0).sum() - np.maximum(fit - low - spare, 0).sum() for low in lows]
+        low = np.interp(0.0, pull, lows)
+        fit = np.clip(fit, low, low + spare)
     out = [0.0] * n
     for j, i in enumerate(seq):
-        out[i] = (fit[j] + j * pitch) % length
+        out[i] = float((fit[j] + j * pitch) % length)
     return out
 
 
@@ -404,7 +398,7 @@ def balloons(points: dict, box, room) -> tuple[list, dict]:
     ids = sorted(points)
     ring = ring_for(box, room, len(ids))
     want = ring.nearest([points[i] for i in ids])
-    at = [ring.at(t) for t in _spread(want, ring.length, min(PITCH, ring.length / len(ids)))]
+    at = [ring.at(t) for t in _spread(want, ring.length, PITCH)]
     at = _uncross([points[i] for i in ids], at)
     prims, centres = [], {}
     for i, c in zip(ids, at):
@@ -550,17 +544,23 @@ def _rows_under(bom, under: str) -> tuple[list, list]:
     return rows, whole
 
 
+def identity(result, node) -> tuple[str, str]:
+    """`(title, number)` of `node`'s assembly drawing: its own name, and the root's with its full path under the root
+    (two nodes of one name, or two instances of one design, are two drawings)."""
+    root, path = result.built.part.path, node.part.path
+    return (f"{path.rpartition('.')[2]} assembly",
+            f"{root}-ASM" if node is result.built else f"{root}-ASM-{path[len(root) + 1:]}")
+
+
 def _fields(result, node, profile, rows) -> dict:
     from aicad.drawing.kernel.drawing import mass_text, revision
     from aicad.kernel.fab_export import _version
     from aicad.kernel.mass import mass_and_centre
 
-    root = result.built.part.path
-    name = node.part.path.rpartition(".")[2]
-    within = node.part.path[len(root) + 1:]  # its full path under the root: two instances of one design, two numbers
+    title, number = identity(result, node)
     return {
-        "title": f"{name} assembly",
-        "number": f"{root}-ASM" if node is result.built else f"{root}-ASM-{within}",
+        "title": title,
+        "number": number,
         "part": f"{node.part.path} ({len(rows)} BOM rows)",
         "mass": mass_text(mass_and_centre([node], profile)[0]),
         "revision": revision(getattr(result, "root", None)),
@@ -592,6 +592,8 @@ def assembly_drawing(result, profile, *, path=None, bom=None, sheet=None, scale=
     notes = []
     if node is result.built:
         rows = [r for r in bom.rows if not none_in_model(r)]  # a zero "none in the model" row is no part to balloon
+        if none := none_line(bom.rows):
+            notes.append(none)
     else:
         rows, whole = _rows_under(bom, under)
         notes.append(f"the BOM table lists the rows with a part under {under}, each qty the count under it; "

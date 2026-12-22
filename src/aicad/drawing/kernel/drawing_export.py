@@ -32,8 +32,9 @@ the row's `file`: `P18-left`, `P19-brackets_l_0`). The `drawing` action, `aicad 
   files. An aicad bug still propagates.
 - **The assembly drawing** (spec §12, `write_assembly`; `kernel.drawing_assembly`): the root's (or a node's) sheets
   as `assembly.pdf` (a page a sheet), `assembly.svg` and `.png` for the first sheet and `assembly-<n>.svg`, `.png`
-  for the n-th (`assembly_<name>` for a node); no DXF (it is an approximate picture, not geometry to cut): `--format
-  dxf` alone is refused, and a profile's formats naming no assembly format fall back to svg, pdf and png.
+  for the n-th (`assembly_<its path under the root>` for a node: `assembly_left.head`); no DXF (it is an approximate
+  picture, not geometry to cut): `--format dxf` alone is refused, and a profile's formats naming no assembly format
+  fall back to svg, pdf and png.
 - **The index** (spec §14, `index_md`): the fab pack's `drawings/drawings.md`, a row a drawing (its id, number,
   title, sheet, scale, files, its `undimensioned-feature` and `drawing-tolerance` counts and notes) and the assembly
   drawing's sheets."""
@@ -276,7 +277,8 @@ def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=No
     from aicad.drawing.pdf import write_pdf
     from aicad.drawing.png import write_png
     from aicad.drawing.svg import write_svg
-    from aicad.drawing.kernel.drawing_assembly import assembly_drawing, find_node
+    from aicad.drawing.kernel.drawing_assembly import assembly_drawing, find_node, identity
+    from aicad.kernel.shop_frame import file_label
 
     given = formats is not None
     formats = formats_for(formats, profile, default)
@@ -292,12 +294,10 @@ def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=No
     scale = scale_arg(scale)
     node = find_node(result, path)
     root = node is result.built
-    name = node.part.path.rpartition(".")[2]
     got, notes = assembly_drawing(result, profile, path=None if root else path, bom=bom, sheet=sheet, scale=scale,
                                   projection=getattr(profile, "drawing_projection", "first"))
-    stem = ASSEMBLY if root else f"{ASSEMBLY}_{name}"
-    number = f"{result.built.part.path}-ASM" + ("" if root else f"-{name}")
-    title = f"{name} assembly"
+    stem = ASSEMBLY if root else f"{ASSEMBLY}_{file_label(_short(result, node.part.path))}"
+    title, number = identity(result, node)
     folder = Path(folder)
     files, png = [], None
     for fmt in (f for f in ASSEMBLY_FORMATS if f in formats):

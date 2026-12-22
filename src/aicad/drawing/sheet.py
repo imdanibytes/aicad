@@ -702,14 +702,16 @@ def compose(items, fields: dict, *, projection: str = "first", sheet: str | None
         largest = max((max(b[2] - b[0], b[3] - b[1]) for b in boxes), default=None)
     # a scale where every mark is placed and no leader crosses anything (`_strict`); where none is, the same with a
     # view whose hole leaders cross located by a hole table; else the fewest left out (and noted)
-    name = portrait = s = cache = None
-    first = Placements()
+    first, tried = Placements(), []
     for cache in (first, Placements(table_on_cross=True, base=first)):
         def count(v, cache=cache):
             return ranked(items, v, cache)
         name, portrait, s = choose(laid_out_size(items, projection, False, cache), sheet, scale, largest, count)
-        if not any(count(scale_value(s))):
+        left_out = count(scale_value(s))
+        tried.append(((*left_out, -scale_value(s), list(SHEETS).index(name)), name, portrait, s, cache))
+        if not any(left_out):
             break
+    _, name, portrait, s, cache = min(tried, key=lambda t: t[0])  # as `choose` ranks; the first of two alike
     k = scale_value(s)
     origins, box = layout(items, projection, k, cache)
     ax0, ay0, ax1, ay1 = drawing_area(name, portrait)

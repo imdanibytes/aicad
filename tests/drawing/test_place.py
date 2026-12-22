@@ -5,9 +5,9 @@ each record `placed`."""
 from itertools import pairwise
 
 from aicad.drawing import sheet
-from aicad.drawing.dimension import CalloutMark, DimMark, LabelMark, OrdinateMark
+from aicad.drawing.dimension import CalloutMark, CutOutMark, DimMark, LabelMark, OrdinateMark
 from aicad.drawing.model import Poly, Seg, Text, View2D
-from aicad.drawing.place import BAND, FIRST, PITCH, meets, place_marks, spread, text_box
+from aicad.drawing.place import BAND, FIRST, PITCH, MarkPlacement, meets, place_marks, spread, text_box
 from aicad.drawing.sheet import Item
 
 
@@ -58,6 +58,40 @@ def test_a_callout_sits_outside_the_view_on_a_shoulder():
     shoulders = [p for p in got.prims if isinstance(p, Seg) and abs(p.a[1] - p.b[1]) < 1e-9 and
                  abs(abs(p.a[0] - p.b[0]) - 5.0) < 1e-9]
     assert shoulders
+
+
+def test_two_holes_are_close_whatever_lies_between_their_centres():
+    from aicad.drawing.place import _close_holes
+
+    small_between = [LabelMark((0.0, 0.0), "A", 1.0), LabelMark((10.0, 0.0), "B", 1.0),
+                     LabelMark((15.0, 0.0), "C", 11.5)]
+    assert ("A", "C", 1.25) in _close_holes(small_between, 0.5)
+
+
+def test_a_dense_view_locates_its_cut_outs_by_a_table():
+    """More cut-outs than ordinates read for: each by its id, its corner and its size, those alike sized once."""
+    at = [(10.0 * i, 20.0 * j) for i in range(8) for j in range(2)]
+    marks = [CutOutMark((x + 2, y + 2), f"A{i + 1}", (("x", f"{x:g}"), ("y", f"{y:g}")), "4 × 4 THRU", ("auto", i))
+             for i, (x, y) in enumerate(at)]
+    got = place_marks((0.0, 0.0, 80.0, 30.0), marks, (0.0, 0.0), 1.0)
+    cells = [p.text for p in got.table_prims if isinstance(p, Text)]
+    assert set(got.outcomes.values()) == {"table"} and {"Cut-out", "X", "Y", "A1-A16", "4 × 4 THRU"} <= set(cells)
+    assert cells.count("4 × 4 THRU") == 1 and {"A1", "A16"} <= {p.text for p in got.prims if isinstance(p, Text)}
+    few = place_marks((0.0, 0.0, 80.0, 30.0), marks[:4], (0.0, 0.0), 1.0)
+    assert not few.table_prims
+
+
+def test_compose_keeps_the_better_of_its_two_layouts(monkeypatch):
+    def placed(box, marks, origin, s, lines=(), name="", keep=(), table_on_cross=False):
+        lost = 2 if table_on_cross else 0
+        return MarkPlacement(prims=(), notes=("second",) if table_on_cross else ("first",), outcomes={}, unplaced=lost,
+                             table=table_on_cross, extent=(0.0, 0.0, 10.0, 10.0), crossed=0 if table_on_cross else 1,
+                             crowded=0)
+
+    monkeypatch.setattr(sheet, "place_marks", placed)
+    view = View2D.of("top", [Poly(((0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0), (0.0, 0.0)))])
+    item = Item("top", view, (0, 0), marks=(DimMark("linear", "10", (0, 0), (10, 0), (1, 0)),))
+    assert "first" in sheet.compose((item,), {"title": "t"}, sheet="A4", scale=(1, 1)).notes
 
 
 def _dense(n=16):

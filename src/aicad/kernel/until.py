@@ -7,7 +7,7 @@ inside, a raised letter standing `offset` proud of a curved face, a debossed one
 
 How (`until_tool`): the sketch is swept along its direction (+n for an add, -n for a cut) past the farthest point of
 the faces; the faces (offset with OCCT's simple offset when `offset` is not 0) split that prism
-(`BRepAlgoAPI_Splitter`), and the piece holding the sketch face is the tool. Its faces are tagged from the splitter's
+(`nd_split`), and the piece holding the sketch face is the tool. Its faces are tagged from the splitter's
 history: `start` the sketch face, `side[key]` each side's piece, `end` the face(s) the target faces left on it (a
 curved end has no nominal frame). A section the faces do not stop over its whole area is refused, naming the faces:
 the prism's piece then still reaches the far end."""
@@ -15,10 +15,8 @@ from collections.abc import Hashable
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Splitter
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepOffset import BRepOffset_MakeSimpleOffset
-from OCP.collections import List_TopoDS_Shape as TopTools_ListOfShape
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 
 from aicad.kernel.faces import (
@@ -27,9 +25,10 @@ from aicad.kernel.faces import (
     extent_along,
     faces_of,
     solids_of,
-    volume,
+    sound_solid,
 )
 from aicad.kernel.history import shapes_of
+from aicad.kernel.nondestructive import BooleanFailed, nd_split
 from aicad.kernel.sketch import SketchFace
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
@@ -92,17 +91,10 @@ def until_tool(feature: Hashable, prism: TaggedShape, sf: SketchFace, faces: lis
     """The piece of `prism` (the sketch swept `length` along `direction`·n, tagged start / end / side[key]) from the
     sketch to the target `faces` (already offset), tagged from the splitter's history (the module's docstring);
     `label` names the faces in a refusal."""
-    op = BRepAlgoAPI_Splitter()
-    args, tools = TopTools_ListOfShape(), TopTools_ListOfShape()
-    args.Append(prism.shape)
-    for f in _near(prism.shape, faces):
-        tools.Append(f)
-    op.SetArguments(args)
-    op.SetTools(tools)
-    op.SetFuzzyValue(FUZZY)
-    op.Build()
-    if not op.IsDone():
-        raise KernelOpError(feature, f"{head}: the faces could not split the swept sketch")
+    try:
+        op = nd_split(prism.shape, *_near(prism.shape, faces), fuzzy=FUZZY)
+    except BooleanFailed as err:
+        raise KernelOpError(feature, f"{head}: the faces could not split the swept sketch") from err
     start_tag = Tag(feature, "start", index=index)
     [start] = [k.face for k, tags in prism.table.faces.items() if start_tag in tags]
 
@@ -126,7 +118,7 @@ def until_tool(feature: Hashable, prism: TaggedShape, sf: SketchFace, faces: lis
             head, f"{label} does not stop the sketch over its whole section: part of it runs past the faces' edge, "
                   f"or misses them, and reaches the extrude's far end{where}. Move the sketch inside the faces' "
                   "outline, or name more faces")
-    if volume(piece) <= 0:
+    if not sound_solid(piece):
         raise KernelOpError(feature, f"{head}: nothing lies between the sketch and {label}")
     roles: dict[FaceKey, Tag] = {}
     for key, tags in prism.table.faces.items():

@@ -3,25 +3,23 @@ placements of target and mate (`evaluate._placement_order`), each of the mate's 
 stands (`hole_checks.hole_axes`, a hole-pattern port's centres, a frame port's axis), taken into the target's own
 axes and run along the target's body as modelled: the planar face it meets first from the mate's side (`near`) or the
 far face of the material it enters there (`far`), square to it within `SQUARE`. The holes' face frame and their (u, v)
-on it are set on the matched `Holes`, which is then cut as a part's own `Holes` is cut (`kernel.holes.spec_holes`), on
-a copy of the target's body (it may share its shapes with every instance of its key: OCCT-082). The target's node
+on it are set on the matched `Holes`, which is then cut as a part's own `Holes` is cut (`kernel.holes.spec_holes`). The target's node
 takes the drilled body, its drilled frame and tool boxes, and an effective key covering the drill, as after a `Cut`
 (`kernel.boolean.apply_cut`)."""
 import hashlib
 import json
 
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Trsf
 
 from aicad.core.boolean import Cut
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.part import Port, port_origin
+from aicad.kernel.boolean import _matrix
 from aicad.kernel.faces import is_planar, plane_normal
 from aicad.kernel.frames import Frame, face_frame
-from aicad.kernel.history import propagate
 from aicad.kernel.serialize import graph_paths
-from aicad.kernel.tagged import LocalBody, TaggedShape
+from aicad.kernel.tagged import LocalBody
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import sub as _sub
 
@@ -111,10 +109,11 @@ def _met(faces) -> str:
     return " and ".join(out)
 
 
-def _start(drill, body, point, direction, mate, label: str) -> tuple:
+def _start(drill, body, point, direction, mate_centre, label: str) -> tuple:
     """`(face, centre, n)`: the face of `body` (the target's, in its own axes) `drill` starts its hole on for the mate
     hole at `point` along `direction` (local), where the axis meets it, and its outward normal. The target lies on one
-    side of the mate's hole along its axis; where it reaches both sides, the side away from the mate's body."""
+    side of the mate's hole along its axis; where it reaches both sides, the side away from the mate's body, whose
+    centre `mate_centre()` gives (local too)."""
     target = drill.target.path
     hits = _crossings(body.shape, point, direction)
     if not hits:
@@ -126,8 +125,7 @@ def _start(drill, body, point, direction, mate, label: str) -> tuple:
     elif all(t <= LEVEL for t in ts):
         s = -1.0
     else:  # the target on both sides of the hole's point: it goes away from the mate's body
-        centre = _centre(mate, drill)
-        s = -1.0 if _dot(_sub(centre, point), direction) > 0 else 1.0
+        s = -1.0 if _dot(_sub(mate_centre(), point), direction) > 0 else 1.0
     run = [h for h in hits if s * h[0] >= -LEVEL]
     run = run if s > 0 else run[::-1]
     t, faces = run[0]
@@ -153,6 +151,7 @@ def _start(drill, body, point, direction, mate, label: str) -> tuple:
 
 
 def _centre(node, drill) -> tuple:
+    """The middle of a mate's body, in the assembly's axes."""
     from aicad.kernel.faces import bounds
 
     if node is None or node.body is None:
@@ -184,7 +183,7 @@ def _face_ref(body, face):
 def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
     """Evaluate `drill` in `built` (the assembly that recorded it, its children placed, matched holes spec §3): find
     the face and the (u, v) of each mate hole on the target's body as modelled, set them on the matched `Holes`, and
-    cut it on a copy of the body. The target's node takes the drilled body, the face's frame in `drilled`, the holes'
+    cut it. The target's node takes the drilled body, the face's frame in `drilled`, the holes'
     tool boxes and roles, and the drill's key (with a `cache`: over the assembly's key, the target's effective key,
     the name, spec, depth and side, and each mate's key and placement relative to the target), looked up and stored
     in `cache` as a cut's result is; `stats` lists the holes' path among `"hits"` or `"misses"`."""
@@ -207,8 +206,8 @@ def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
     inverse = None if node.placement is None else node.placement.Inverted()
     starts = []
     for point, direction, mate, label in mate_axes(built, drill):
-        local = node.to_local(point)
-        starts.append((*_start(drill, body, local, _direction(inverse, direction), mate, label), label))
+        starts.append((*_start(drill, body, node.to_local(point), _direction(inverse, direction),
+                               lambda mate=mate: node.to_local(_centre(mate, drill)), label), label))
     first_face, first_centre, n, first_label = starts[0]
     for face, centre, m, label in starts[1:]:
         if _dot(m, n) < 1 - SQUARE or abs(_dot(_sub(centre, first_centre), n)) > LEVEL:
@@ -239,14 +238,11 @@ def drill_step(built, drill, cache=None, stats: dict | None = None) -> None:
     if stats is not None:
         stats["hits" if hit else "misses"].append(holes.path)
     if not hit:
-        copier = BRepBuilderAPI_Copy(body.shape, True, False)  # never cut a shape other instances share (OCCT-082)
-        shape = copier.Shape()
-        owned = TaggedShape(shape, propagate(body.table, copier, shape, holes), dict(body.frames))
         tools: dict = {}
         notes: list = []
         token = tool_boxes.set(tools)
         try:
-            result = spec_holes(owned, frame, holes, active_profile(), notes)
+            result = spec_holes(body, frame, holes, active_profile(), notes)
         finally:
             tool_boxes.reset(token)
         roles: dict = {}
@@ -311,23 +307,17 @@ def _mate_part(item):
     return holes.owner
 
 
-def _matrix(trsf) -> list:
-    if trsf is None:
-        return [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
-    return [[round(trsf.Value(r, c), 9) + 0.0 for c in range(1, 5)] for r in range(1, 4)]
-
-
 def drill_key(built, node, drill) -> str:
     """The cache key of `drill`'s result: a sha256 over the assembly's key (its source, and the profile fields the
     spec reads), the target's effective key (its part key, or the last cut's or drill's), the holes' name, spec,
-    depth and side, and each mate's key and placement relative to the target's (4 x 3, to 1e-9)."""
+    depth and side, and each mate's key and placement relative to the target's (to 1e-9)."""
     inverse = None if node.placement is None else node.placement.Inverted()
     mates = []
     for item in drill.under:
         mate = _node(built, _mate_part(item))
         relative = mate.placement if inverse is None else (
             inverse if mate.placement is None else inverse.Multiplied(mate.placement))
-        mates.append([str(getattr(item, "path", item)), mate.key, _matrix(relative)])
+        mates.append([str(getattr(item, "path", item)), mate.key, _matrix(gp_Trsf() if relative is None else relative)])
     holes = drill.holes
     material = ["drill", FORMAT, built.key, node.key, holes.name, str(holes.spec), holes.depth, holes.until,
                 drill.side, mates]

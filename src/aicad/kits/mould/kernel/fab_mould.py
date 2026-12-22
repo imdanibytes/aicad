@@ -32,7 +32,6 @@ from types import SimpleNamespace
 import numpy as np
 from OCP.BRep import BRep_Builder
 from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_Transform)
 from OCP.BRepGProp import BRepGProp
@@ -49,7 +48,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from aicad.fab.gaps import FabGap
 from aicad.kernel.common import quiet
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.kernel.nondestructive import non_destructive
+from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut, nd_fuse
 from aicad.core.graph import walk as _nodes
 
 DIR = "mould"
@@ -125,11 +124,10 @@ def _op(kind, a, tools):
     tools = [t for t in tools if t is not None]
     if not tools:
         return a
-    op = non_destructive({"cut": BRepAlgoAPI_Cut, "common": BRepAlgoAPI_Common, "fuse": BRepAlgoAPI_Fuse}[kind](),
-                         (a,), tools)
-    if not op.IsDone():
+    try:
+        return {"cut": nd_cut, "common": nd_common, "fuse": nd_fuse}[kind](a, *tools).Shape()
+    except BooleanFailed:
         return None
-    return op.Shape()
 
 
 def _solid_box(lo, hi):

@@ -405,8 +405,8 @@ def _built(part: Part, profile: Profile, overrides, cache, debug: bool, checking
         return _with_pointers(BuildResult(None, [diagnostic, *_deprecations(part)], [], stats,
                                         tree=part_tree(part, profile), profile=profile, checked=checking), part)
 
-    # the lints alone are not kept, nor a partial build's verdicts (the entry holds a whole build's)
-    key = _verdict_key(cache, built, stats, profile, debug, level) if checking and chosen is None else None
+    # a read's (`render`, `measure`: the lints alone) are kept apart from a build's; a partial build's are not kept
+    key = _verdict_key(cache, built, stats, profile, debug, level if checking else None) if chosen is None else None
     with span("build.verdicts"):
         stored = _stored_verdicts(cache, key)
     outer = verdicts._reads.get()  # this build runs inside another's checks, whose verdicts depend on its reads too
@@ -590,13 +590,13 @@ def _verdict_key(cache, built: Built, stats: dict | None, profile: Profile, debu
     Nor when a part's class is defined inside a function: what its closure
     holds can change its `build()` or `checks()` and no key sees it. The key
     holds the tree's allows (`_allow_material`), and the run's check level
-    (a heavy build's verdicts are never a fast one's)."""
+    (a heavy build's verdicts are never a fast one's; None: the lints alone, no check run)."""
     make = getattr(cache, "verdict_key", None)
     if (make is None or (stats or {}).get("uncacheable") or not _all_keyed(built)
             or any("<locals>" in type(p).__qualname__ for p in _recorded_parts(built.part))):
         return None
     allows = _allow_material(built.part)
-    return make(built.key, profile, debug, [*allows, ["level", str(level)]])
+    return make(built.key, profile, debug, [*allows, ["level", None if level is None else str(level)]])
 
 
 def _allow_material(root: Part) -> list:
@@ -1267,8 +1267,7 @@ def _uncacheable(stats: dict | None) -> list[Diagnostic]:
             INFO, "uncacheable-part", p.path,
             (f"{p.path} was not cached: its inputs changed after it was built (e.g. a list set on it was modified "
              "in place); set its values before it is used") if reason is None else
-            (f"{p.path} was not cached, nor its ancestors: {reason}; pass values to a part as params (or plain "
-             "data)"),
+            f"{p.path} was not cached, nor its ancestors: {reason}",
             source=p.__dict__.get("_recorded_at") or source_of(p),
         )
         for p, reason in parts

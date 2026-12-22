@@ -11,14 +11,12 @@ sizes that fit."""
 import math
 
 import numpy as np
-from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
-from OCP.Bnd import Bnd_Box
-from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Vec
 
 from aicad.core.flats import LEAST_FLAT, nearest
-from aicad.kernel.faces import FaceKey, faces_of, is_planar, plane_normal, volume
+from aicad.kernel.faces import FaceKey, bounds_in, faces_of, is_planar, plane_normal, volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.op_guards import _note_tool, cut
@@ -60,19 +58,10 @@ def _prism(loc, section, z0: float, z1: float):
     return BRepPrimAPI_MakePrism(face, gp_Vec(*map(float, (z1 - z0) * n))).Shape()
 
 
-def _local(shape, loc):
-    """`shape` moved into the axes `loc` (the axis along z, the first flat's normal along x)."""
-    o, m, t, n = loc
-    trsf = gp_Trsf()
-    trsf.SetTransformation(gp_Ax3(gp_Pnt(*map(float, o)), gp_Dir(*map(float, n)), gp_Dir(*map(float, m))))
-    return BRepBuilderAPI_Transform(shape, trsf, True).Shape()
-
-
 def _box(shape, loc) -> tuple[float, ...]:
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(_local(shape, loc), box, False, False)
-    lo, hi = box.CornerMin(), box.CornerMax()
-    return lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
+    """`shape`'s bounds in the axes `loc` (the axis along z, the first flat's normal along x)."""
+    o, m, t, n = loc
+    return bounds_in(shape, gp_Ax3(gp_Pnt(*map(float, o)), gp_Dir(*map(float, n)), gp_Dir(*map(float, m))))
 
 
 def reach_of(shape, loc) -> float:
@@ -89,13 +78,8 @@ def flat_width(af: float, flats: int, d: float) -> float:
     return chord if flats == 2 else min(chord, af / math.sqrt(3))
 
 
-def flats(body: TaggedShape | None, frame: Frame, feature) -> TaggedShape:
+def flats(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
     """`body` with `feature`'s flats cut (the module's docstring)."""
-    from aicad.core.graph import ModelError
-
-    if body is None:
-        raise ModelError(f"needs an existing round to cut the wrench flats {feature.path} across: a Revolve or a "
-                         f"Cylinder before it", path=feature.path, code="needs-body", source=feature._source)
     af, length, n_flats = feature.af, feature.length, feature.flats
     loc = axes(frame, feature.angle)
     o, m, t, n = loc

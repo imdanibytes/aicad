@@ -470,3 +470,13 @@ def test_a_linked_store_is_never_collected(tmp_path, store, capsys, linked, flag
     if linked != "facets":
         cache.clear()
     assert len([p for p in outside.rglob("*") if p.is_file() and p.suffix in (".npz", ".aicb", ".tmp")]) == 9
+
+
+def test_clear_removes_what_the_store_keeps_of_its_entries(tmp_path):
+    from aicad import check_index
+
+    cache = BuildCache(tmp_path / "cache")
+    check_index.write(check_index.index_path(cache), "root", [("p", "min_wall", "fast", "k", "pass", 1.0)])
+    store_gc.sentinel_of(cache.dir).write_text("{}")
+    cache.clear()
+    assert not check_index.index_path(cache).exists() and not store_gc.sentinel_of(cache.dir).exists()

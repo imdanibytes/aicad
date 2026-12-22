@@ -5,7 +5,6 @@ core or bore (Pappus): the stock is a coaxial cylinder, so that volume is exact 
 (ISO 7-1's R, an NPT) is its cone alone, cosmetic, guarded by its frustum's volume (`join_cone`)."""
 import math
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
@@ -14,6 +13,7 @@ from aicad.kernel import helix, ops
 from aicad.kernel import op_guards
 from aicad.kernel.faces import FaceKey, faces_of, volume_props
 from aicad.kernel.frames import Frame
+from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.process import process_of
@@ -130,7 +130,7 @@ def _cone_ring(base: Frame, at: float, direction: float, r_in: float, r_out: flo
                          gp_Dir(*n))
     cylinder = BRepPrimAPI_MakeCylinder(at_cylinder, r_out + 0.5, depth + proud).Shape()
     cone = BRepPrimAPI_MakeCone(ax, r_in - 0.5, r_in + depth, depth + 0.5).Shape()
-    return BRepAlgoAPI_Cut(cylinder, cone).Shape()
+    return nd_cut(cylinder, cone).Shape()
 
 
 def bevel(body: TaggedShape, feature, frame: Frame, form: ThreadForm, *, on_body: bool = False) -> TaggedShape:

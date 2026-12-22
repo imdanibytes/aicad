@@ -68,10 +68,12 @@ from dataclasses import dataclass
 
 from aicad import materials as registry
 from aicad.materials import Material, Value
+from aicad.core.graph import Node
 from aicad.core.units import Quantity
 from aicad.core.vec import cross as _cross, dot as _dot, face_axes, unit as _unit
 from aicad.errors import AicadError, _plain
 from aicad.kit import KitError, load_builtin, loading
+from aicad.run_context import note_inherited
 from aicad.core.part_fields import optional
 
 
@@ -226,7 +228,9 @@ class Process:
     - `grow`: `"module:function"` called as `(part, profile, plane)` with a `GrowPlane` (its axes in the part's own,
       and the body's thickness where known), giving the `aicad.core.grow_types.GrowRules` a grown body of its parts
       is laid out and drawn under (grown bodies spec §5a: the least member and gap, corner radii, taper, directions,
-      hollows, sizes and allowables, from its own settings and the part's material; `grow_rules_of`); None: its parts
+      hollows, sizes and allowables, from its own settings and the part's material; `grow_rules_of`). Beyond its
+      own section's settings, what it reads does not depend on the plane: the part's cache key is made from what it
+      reads for one (`Grow.read_profile`), and a body that read more is not stored. None: its parts
       cannot be grown (`grow-process`)."""
 
     kind: str
@@ -367,11 +371,14 @@ class ResolvedValue:
 
 def _declared(part, attr: str):
     """`(value, part)` of the nearest part, from `part` up through its
-    owners, whose `attr` is not None; `(None, None)` if none sets it."""
+    owners, whose `attr` is not None; `(None, None)` if none sets it. A child or a feature that happens to have the
+    name is no declaration. The one reader of what a part inherits, so the read is noted as `part.<attr>`
+    (`aicad.profile.note_inherited`): the part's cache key holds it."""
+    note_inherited(attr)
     node = part
     while node is not None:
         value = getattr(node, attr, None)
-        if value is not None:
+        if value is not None and not isinstance(value, Node):
             return value, node
         node = node.__dict__.get("_owner")
     return None, None
@@ -777,18 +784,24 @@ def named(hook: str):
     return getattr(importlib.import_module(module), name)
 
 
+def check_part(part, profile) -> None:
+    """`check_parts` for `part` alone: reads everything it may inherit (the check cache's node identity is made from
+    what this reads, `aicad.check_cache`)."""
+    process_of(part, profile)
+    material_of(part, profile)
+    print_direction_of(part, profile)
+    service_temp_of(part, profile)
+    shop_of(part, profile)
+    hook = processes()[process_of(part, profile).value].part_check  # its own class settings (a mould, a grain)
+    if hook is not None:
+        named(hook)(part, profile)
+
+
 def check_parts(root, profile) -> None:
     """Raise `unknown-process`, `unknown-material` or (a bad
     `print_direction`) `bad-profile` for the first part in `root`'s
     recorded tree (parents first) whose own or inherited value is
     unknown."""
-    process_of(root, profile)
-    material_of(root, profile)
-    print_direction_of(root, profile)
-    service_temp_of(root, profile)
-    shop_of(root, profile)
-    hook = processes()[process_of(root, profile).value].part_check  # its own class settings (a mould, a grain)
-    if hook is not None:
-        named(hook)(root, profile)
+    check_part(root, profile)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

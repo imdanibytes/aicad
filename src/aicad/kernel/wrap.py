@@ -46,7 +46,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.BRepClass import BRepClass_FaceClassifier
 
-from aicad.kernel.faces import FaceKey, faces_of, is_valid, volume, volume_props
+from aicad.kernel.faces import FaceKey, faces_of, volume_props, sound_solid
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import xyz_array as _v
@@ -274,7 +274,7 @@ def wrap_tool(feature: Hashable, target_face, sketch_faces: list, depth: float, 
             raise KernelOpError(feature, f"{head}: a wrapped piece's faces did not close ({sewing.NbFreeEdges()} "
                                          "free edges)")
         solid = ShapeFix_Solid().SolidFromShell(shells[0])
-        if not is_valid(solid) or volume(solid) <= 0:
+        if not sound_solid(solid):
             raise KernelOpError(feature, f"{head}: a wrapped piece is not a valid solid (a depth past the face's "
                                          "own radius, or an outline crossing itself on it)", code="invalid-solid")
         hi_key = FaceKey(sewing.Modified(hi) if sewing.IsModified(hi) else hi)
@@ -332,11 +332,11 @@ def joined(body: TaggedShape, tool: TaggedShape, cut: bool, feature: Hashable, h
     from aicad.kernel import op_guards
     from aicad.kernel.helix import _material  # noqa: PLC0415
 
-    def sound(before, tool_shape, after, feature_, what, pave=None):
+    def sound(before, tool_shape, after, feature_, what):
         op_guards._require_within(before, tool_shape, after, feature_, what)
 
     result = op_guards.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
-    material = _material(body, tool, cut, feature)
+    material = _material(body, tool, cut)
     vt = volume_props(tool.shape, exact=True).Mass()
     change = volume_props(result.shape, exact=True).Mass() - volume_props(body.shape, exact=True).Mass()
     change = -change if cut else change

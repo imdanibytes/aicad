@@ -376,3 +376,38 @@ def test_a_sourced_input_is_stored():
     [replayed] = load(dump([], [result], True, [], []))[1]
     assert replayed.measured == torque and replayed.inputs == result.inputs
     assert str(replayed.inputs[0]) == str(result.inputs[0])
+
+
+def test_a_measurement_that_broke_is_a_failure_no_cache_keeps(tmp_path, monkeypatch):
+    """#260: a bug in a measurer fails its check for that build alone, not every later one from the cache."""
+    from aicad.kernel.measure import run
+
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "plate.py").write_text(
+        "from aicad import Box, Part, mm\nfrom aicad.checks import min_wall\n\n\nclass Plate(Part):\n"
+        "    def build(self):\n        self.b = Box(20 * mm, 20 * mm, 4 * mm)\n\n"
+        "    def checks(self):\n        yield min_wall(2 * mm)\n")
+
+    def once():
+        [check] = build_file("parts/plate.py", root=tmp_path, cache=BuildCache(tmp_path / "cache")).checks
+        return check
+
+    def broken(node, decl, call):
+        raise AttributeError("no such thing")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(run, "function", lambda name: broken)
+        check = once()
+        assert check.broke and check.status == "fail" and "failed to measure" in check.message
+    assert once().passed
+
+
+def test_a_reads_lints_replay_apart_from_a_builds(tmp_path, lints):
+    """#34: `render` and `measure` build with no checks; an unchanged model is linted once for them, and a build that
+    checks never takes their entry for its own."""
+    root = _project(tmp_path, FINS)
+    first = build_file("parts/fins.py", root=root, cache=BuildCache(tmp_path / "cache"), checks=False)
+    second = build_file("parts/fins.py", root=root, cache=BuildCache(tmp_path / "cache"), checks=False)
+    assert lints == ["fins"] and _reply(second) == _reply(first) and not second.checked
+    built = build_file("parts/fins.py", root=root, cache=BuildCache(tmp_path / "cache"))
+    assert lints == ["fins", "fins"] and [c.name for c in built.checks] == ["plain"]

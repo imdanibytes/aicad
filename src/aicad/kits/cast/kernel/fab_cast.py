@@ -74,9 +74,7 @@ def as_cast(node, profile) -> tuple:
         adds.append(BRepPrimAPI_MakePrism(face, gp_Vec(*(allowance * c for c in n))).Shape())
         grown += 1
     for add in adds:
-        op = nd_fuse(shape, add)
-        if op.IsDone():
-            shape = op.Shape()
+        shape = nd_fuse(shape, add).Shape()
     return shape, grown, filled, sorted(set(skipped))
 
 

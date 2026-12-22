@@ -1,0 +1,347 @@
+"""The kernel's shared primitives, each on the smallest model that shows what it is for: a boolean that did not finish
+fails what reads it, one solid-acceptance rule, a try's tools dropped with it, a body asked for before it is made."""
+import math
+from types import SimpleNamespace
+
+import pytest
+from OCP.BRep import BRep_Builder
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.BRepTools import BRepTools
+from OCP.gp import gp_Ax2, gp_Ax3, gp_Cone, gp_Cylinder, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.TopoDS import TopoDS_Compound
+from shapely.geometry import box as rect
+
+from aicad import (
+    Assembly, Box, Cylinder, Datum, Extrude, Fillet, Holes, Part, Sketch, Spine, Split, Sweep,
+    Thread, WrenchFlats, build, drill, hole, mm, rests, thread,
+)
+from aicad.catalog import M5
+from aicad.core.graph import AicadError, ModelError
+from aicad.kernel import boolean, feature_apply, nondestructive, op_guards, split_bores
+from aicad.kernel.envelope import _envelope
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.faces import bounds, bounds_in, faces_of, sound_solid, volume
+from aicad.kernel.fillet_heal import extended
+from aicad.kernel.frames import face_frame
+from aicad.kernel.nest import NestItem, nest
+from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.refs.tags import TagTable
+
+
+def near(a, b, tol=1e-6):
+    return all(abs(x - y) <= tol for x, y in zip(a, b, strict=True))
+
+
+# --- booleans (#204, #156) ----------------------------------------------------------------------------------------
+
+
+def _pair():
+    return (BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape(),
+            BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(5, 5, -1), gp_Dir(0, 0, 1)), 2.0, 12.0).Shape())
+
+
+@pytest.mark.parametrize("op", ["nd_common", "nd_cut", "nd_fuse", "nd_split"])
+def test_a_boolean_that_does_not_finish_is_never_an_empty_result(op, monkeypatch):
+    class NotDone:
+        def __getattr__(self, name):
+            return lambda *args: False
+
+    for kind in ("Common", "Cut", "Fuse", "Splitter"):
+        monkeypatch.setattr(nondestructive, f"BRepAlgoAPI_{kind}", NotDone)
+    with pytest.raises(nondestructive.BooleanFailed) as err:
+        getattr(nondestructive, op)(*_pair())
+    assert err.value.code == "feature-failed"
+
+
+def test_what_two_shapes_share_leaves_them_as_they_were(tmp_path):
+    def written(shape):
+        path = tmp_path / "shape.brep"
+        BRepTools.Write_s(shape, str(path))
+        return path.read_bytes()
+
+    a, b = _pair()
+    before = written(a), written(b)
+    assert nondestructive.shared_volume(a, b) == pytest.approx(math.pi * 4 * 10, rel=1e-9)
+    for op in (nondestructive.nd_cut, nondestructive.nd_fuse, nondestructive.nd_split):
+        op(a, b)
+    assert (written(a), written(b)) == before
+
+
+def test_opencascades_own_exceptions_are_the_features_failure_and_a_bug_is_not():
+    with pytest.raises(KernelOpError) as err, op_guards.kernel_faults_of("part.f"):
+        gp_Dir(0, 0, 0)
+    assert err.value.path == "part.f" and "OpenCascade failed" in err.value.message
+    with pytest.raises(ZeroDivisionError), op_guards.kernel_faults_of("part.f"):
+        1 / 0
+
+
+# --- one valid solid (#162) ---------------------------------------------------------------------------------------
+
+
+def test_a_sound_solid_is_one_and_the_right_way_out():
+    cube = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape()
+    two, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(two)
+    builder.Add(two, cube)
+    builder.Add(two, BRepPrimAPI_MakeBox(gp_Pnt(20, 0, 0), 1.0, 1.0, 1.0).Shape())
+    assert sound_solid(cube)
+    assert not sound_solid(cube.Reversed()) and not sound_solid(two) and not sound_solid(faces_of(cube)[0])
+
+
+# --- a sweep's caps (#154) ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("spine, stations", [
+    ([(0, 0, 0), (0, 0, 50)], ()),
+    ([(0, 0, 0), (0, 0, 50), (40, 0, 50)], ()),
+    ([(0, 0, 0), (0, 0, 50)], (30,)),
+], ids=["straight", "bent", "last section short of the end"])
+def test_a_sweeps_end_has_the_frame_of_the_face_there(spine, stations):
+    class Rod(Part):
+        def build(self):
+            path = Spine.lines([tuple(c * mm for c in p) for p in spine], bend=15 * mm)
+            first = Sketch.rect(10 * mm, 6 * mm)
+            more = {"sections": [(at * mm, Sketch.rect(8 * mm, 5 * mm)) for at in stations]} if stations else {}
+            self.s = Sweep(first, path, **more)
+
+    body = evaluate(Rod()).body
+    for role in ("start", "end"):
+        [(tag, frame)] = [(t, f) for t, f in body.frames.items() if t.role == role]
+        [face] = [k.face for k, tags in body.table.faces.items() if tag in tags]
+        real = face_frame(face)
+        assert near(frame.origin, real.origin, 1e-5) and near(frame.n, real.n, 1e-9), role
+
+
+# --- drilling away from the origin (#155) --------------------------------------------------------------------------
+
+
+class Channel(Part):
+    """A C: a floor and a roof, its mouth on +x, its middle where the mate stands."""
+
+    def build(self):
+        self.bot = Box(50 * mm, 40 * mm, 10 * mm)
+        self.back = Extrude(Sketch.rect(10 * mm, 40 * mm).on(self.bot.top, offset=(-20 * mm, 0 * mm)), 40 * mm)
+        self.up = Datum.offset(self.bot.bottom, -40 * mm)
+        self.top = Extrude(Sketch.rect(50 * mm, 40 * mm).on(self.up), 10 * mm)
+
+
+class Mate(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 6 * mm)
+        self.h = Holes(hole.clearance(M5), at=[(0 * mm, 0 * mm)]).through(self.body.top)
+
+
+@pytest.mark.parametrize("z", [0, 1000, -1000])
+def test_a_drill_starts_on_the_same_wall_wherever_the_assembly_stands(z):
+    class Rig(Assembly):
+        def build(self):
+            self.target = Channel().at(0 * mm, 0 * mm, z * mm)
+            self.mate = Mate().at(10 * mm, 0 * mm, (12 + z) * mm)
+            drill(self.target, "taps", hole.tapped(M5), depth=8 * mm, under=self.mate.h)
+
+    [frame] = evaluate(Rig()).children["target"].drilled.values()
+    assert near(frame.origin, (0, 0, 30)) and near(frame.n, (0, 0, -1))
+
+
+# --- split bores (#164), cones (#165), nesting (#166) ---------------------------------------------------------------
+
+
+def _built(shape):
+    body = TaggedShape(shape, TagTable({}), {})
+    return SimpleNamespace(body=body, local_body=body)
+
+
+def test_a_shaft_is_no_half_bore():
+    shaft = BRepPrimAPI_MakeCylinder(5.0, 20.0).Shape()
+    assert split_bores.stretches(_built(shaft), (0, 0, 0), (0, 0, 1), 5.0) == []
+
+
+def test_a_short_face_inside_a_long_one_does_not_end_the_stretch():
+    faces, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(faces)
+    for z0, z1, u0, u1 in ((0, 30, 0, 1), (5, 10, 1, 1.5), (20, 25, 1.5, 2)):
+        builder.Add(faces, BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 5.0),
+                                                   u0 * math.pi, u1 * math.pi, z0, z1).Face().Reversed())
+    [half] = split_bores.stretches(_built(faces), (0, 0, 0), (0, 0, 1), 5.0)
+    assert (half.t0, half.t1, half.faces) == (0, 30, 3) and half.turn == pytest.approx(2 * math.pi)
+
+
+@pytest.mark.parametrize("semi", [30, -30])
+@pytest.mark.parametrize("side", [1, -1])
+def test_a_cone_grows_to_its_apex_and_no_further(semi, side):
+    a = math.radians(semi)
+    cone = gp_Cone(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), a, 5.0)
+    apex = -5.0 / math.sin(a)
+    face = BRepBuilderAPI_MakeFace(cone, 0.0, 2 * math.pi, *sorted((apex + side, apex + 5 * side))).Face()
+    grown = extended(face, [(x, y, z) for x in (-10, 10) for y in (-10, 10) for z in (-20, 20)])
+    _, _, v0, v1 = BRepTools.UVBounds_s(grown)
+    assert (v0 if side > 0 else v1) == pytest.approx(apex) and v0 < v1
+    assert abs(BRepAdaptor_Surface(grown).Value(0.0, v1 if side > 0 else v0).Z()) > 20  # past the box
+
+
+@pytest.mark.parametrize("gap", [0.0, 1e-7, 3.0])
+def test_nested_parts_never_lie_over_each_other(gap):
+    got = nest([NestItem(id=f"P{k}", polygon=rect(0, 0, 20, 10)) for k in range(4)], (50, 30), gap)
+    placed = [p.polygon for s in got.sheets for p in s.placed]
+    assert len(placed) == 4 and len(got.sheets) == 1
+    for i, a in enumerate(placed):
+        for b in placed[:i]:
+            assert a.intersection(b).area < 1e-3 and a.distance(b) >= gap - 1e-5
+
+
+def test_a_negative_gap_is_refused():
+    with pytest.raises(AicadError):
+        nest([], (50, 30), -1.0)
+
+
+# --- every hole of a Holes (#67) -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("spec", [4 * mm, hole.clearance(M5)], ids=["diameter", "spec"])
+@pytest.mark.parametrize("at, missed", [([(0, 0), (50, 0)], 1), ([(50, 0), (0, 0)], 0)])
+def test_a_hole_that_misses_the_part_is_named_though_another_cuts(spec, at, missed):
+    class Plate(Part):
+        def build(self):
+            self.base = Box(42 * mm, 42 * mm, 3 * mm)
+            self.h = Holes(spec, at=[(u * mm, v * mm) for u, v in at]).through(self.base.top)
+
+    [error] = [d for d in build(Plate()).diagnostics if d.level == "error"]
+    assert error.code == "no-effect" and f"hole {missed} at (50, 0)mm" in error.message
+    assert "does not reach the body" in error.message
+
+
+def test_holes_that_merge_are_each_drilled():
+    class Plate(Part):
+        def build(self):
+            self.base = Box(42 * mm, 42 * mm, 3 * mm)
+            self.h = Holes(4 * mm).through([self.base.top, self.base.bottom])
+
+    assert volume(evaluate(Plate()).body.shape) == pytest.approx(42 * 42 * 3 - math.pi * 4 * 3)
+
+
+# --- a body asked for before it is made (#157) ---------------------------------------------------------------------
+
+
+def _on(datum):
+    return Sketch.rect(4 * mm, 4 * mm).on(datum)
+
+
+@pytest.mark.parametrize("make", [
+    lambda d: Holes(hole.clearance(M5), at=[(0 * mm, 0 * mm)]).through(d),
+    lambda d: Holes(4 * mm, at=[(0 * mm, 0 * mm)]).through(d),
+    lambda d: Extrude(_on(d), 5 * mm, cut=True),
+    lambda d: WrenchFlats(8 * mm, 5 * mm).on(d),
+], ids=["spec holes", "holes", "cut", "flats"])
+def test_a_feature_that_works_on_a_body_needs_one(make):
+    class Bodyless(Part):
+        def build(self):
+            self.d = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
+            self.f = make(self.d)
+
+    with pytest.raises(ModelError) as err:
+        evaluate(Bodyless())
+    assert (err.value.code, err.value.path) == ("needs-body", "bodyless.f")
+
+
+# --- smooth edges (#167) -------------------------------------------------------------------------------------------
+
+
+def test_edges_between_leaves_out_the_smooth_ones(monkeypatch):
+    class Block(Part):
+        def build(self):
+            self.b = Box(20 * mm, 20 * mm, 10 * mm)
+            self.mid = Datum.offset(self.b.bottom, -5 * mm)
+            self.s = Split(self.b.right, at=self.mid)
+            self.f = Fillet(edges_between=(self.s.above, self.b.side), r=1 * mm)
+
+    given = []
+    real = feature_apply.fillet
+    monkeypatch.setattr(feature_apply, "fillet", lambda body, edges, *a, **k: given.append(
+        [bool(feature_apply.smooth_edges(body.shape, edges).Contains(e)) for e in edges]) or real(body, edges, *a, **k))
+    evaluate(Block())
+    assert given and not any(given[0])
+
+
+# --- a taper's envelope (#168), local bounds (#172), a cut's key (#170) ----------------------------------------------
+
+
+def test_a_tapered_threads_envelope_is_its_cone():
+    spec = thread.npt("3/4")
+
+    class Nipple(Part):
+        def build(self):
+            self.cyl = Cylinder(spec.major_d / 2, 20 * mm)
+            self.th = Thread(spec, length=15 * mm).on(self.cyl.top)
+
+    built = evaluate(Nipple())
+    assert volume(_envelope(built, built.body.shape)) == pytest.approx(volume(built.body.shape), rel=1e-6)
+
+
+def test_bounds_in_reads_a_placed_shape_without_moving_it():
+    cube = BRepPrimAPI_MakeBox(10.0, 20.0, 30.0).Shape()
+    got = bounds_in(cube, gp_Ax3(gp_Pnt(10, 20, 30), gp_Dir(1, 0, 0), gp_Dir(0, 1, 0)))
+    assert near(got, (-20, -30, -10, 0, 0, 0)) and near(bounds(cube), (0, 0, 0, 10, 20, 30), 1e-3)
+
+
+def test_a_placement_reads_the_same_in_a_key_whatever_its_float_noise():
+    def moved(y):
+        t = gp_Trsf()
+        t.SetTranslation(gp_Vec(1.0, y, 2.0))
+        return str(boolean._matrix(t))
+
+    assert moved(-0.0) == moved(0.0) == moved(1e-12) != moved(1e-6)
+
+
+# --- tries that are thrown away (#169) -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_a_pattern_applied_again_one_at_a_time_notes_each_tool_once(cut, monkeypatch):
+    class Studs(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 10 * mm)
+            self.boss = Extrude(Sketch.rect(4 * mm, 4 * mm).on(self.base.top)
+                                .at_each([(-5 * mm, 0 * mm), (5 * mm, 0 * mm)]), 5 * mm, cut=cut)
+
+    real = feature_apply._apply_batch
+
+    def fails(*args):
+        real(*args)
+        raise KernelOpError("f", "made to fail")
+
+    monkeypatch.setattr(feature_apply, "_apply_batch", fails)
+    token = op_guards.tool_boxes.set({})
+    try:
+        part = Studs()
+        part.record()
+        body = None
+        for feature in part.features:
+            body = feature_apply._apply(feature, body, {}, {})
+        boxes = op_guards.tool_boxes.get()
+    finally:
+        op_guards.tool_boxes.reset(token)
+    assert [len(v) for (f, _), v in boxes.items() if f is part.boss] == [1, 1]
+
+
+# --- resting on a feature (#174) -----------------------------------------------------------------------------------
+
+
+def test_a_part_rests_on_one_feature_of_another():
+    class Base(Part):
+        def build(self):
+            self.plate = Box(40 * mm, 40 * mm, 5 * mm)
+            self.pad = Extrude(Sketch.rect(20 * mm, 20 * mm).on(self.plate.top), 3 * mm)
+
+    class Block(Part):
+        def build(self):
+            self.b = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class Stack(Assembly):
+        def build(self):
+            self.base = Base()
+            self.block = Block().at(0 * mm, 0 * mm, 20 * mm)
+            rests(self.block, on=[self.base.pad])
+
+    assert bounds(evaluate(Stack()).children["block"].body.shape)[2] == pytest.approx(8, abs=1e-3)

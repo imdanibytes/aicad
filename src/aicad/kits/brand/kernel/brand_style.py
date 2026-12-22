@@ -31,7 +31,6 @@ from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_Plane
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
@@ -47,7 +46,7 @@ from aicad.kernel.fab_screws import head_at
 from aicad.kernel.faces import area, centroid, faces_of, plane_normal
 from aicad.kernel.measure.distance import solution_pairs
 from aicad.kernel.measure.static import cold_gap
-from aicad.kernel.nondestructive import non_destructive
+from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.units import units, view
 from aicad.kits.brand import BEND_TOL, FACES, StyleOk, end_name, hex_of, in_band
 from aicad.parts.fasteners import (
@@ -445,10 +444,7 @@ def _seen_through(glass, door_shapes, e: np.ndarray) -> float:
         tools.append(BRepBuilderAPI_Transform(f, t, True).Shape())
     if not tools:
         return whole
-    op = non_destructive(BRepAlgoAPI_Cut(), [face], tools)
-    if not op.IsDone():
-        return whole
-    return sum(area(f) for f in faces_of(op.Shape()))
+    return sum(area(f) for f in faces_of(nd_cut(face, *tools).Shape()))
 
 
 def _windows(node, decl, faults) -> list:

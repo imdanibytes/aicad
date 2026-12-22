@@ -29,7 +29,6 @@ from dataclasses import dataclass
 
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse, BRepAlgoAPI_Splitter
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
@@ -44,7 +43,6 @@ from OCP.BRepTools import BRepTools
 from OCP.collections import (
     IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap,
 )
-from OCP.collections import List_TopoDS_Shape
 from OCP.GeomAbs import (
     GeomAbs_Circle,
     GeomAbs_Cone,
@@ -68,10 +66,11 @@ from aicad.kernel.faces import (
     edges_of,
     faces_of,
     is_valid,
-    solids_of,
+    solids_of, sound_solid,
+
 )
 from aicad.kernel.history import shapes_of
-from aicad.kernel.nondestructive import nd_fuse
+from aicad.kernel.nondestructive import BooleanFailed, nd_cut, nd_fuse, nd_split
 from aicad.kernel import ops  # the module, read at call time: ops imports blend_ops, which imports this
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable, between
@@ -186,9 +185,12 @@ def extended(face, corners: list[Vec]):
         o, z = _v(axis.Location()), _v(axis.Direction())
         ts = [dot(sub(q, o), z) for q in corners]
         lo, hi = min(ts) - 1, max(ts) + 1
-        if kind == GeomAbs_Cone:  # the cone's v runs along its generator
-            c = math.cos(surface.Cone().SemiAngle())
-            lo, hi = lo / c, hi / c
+        if kind == GeomAbs_Cone:  # the cone's v runs along its generator, on the face's side of the apex alone
+            semi, radius = surface.Cone().SemiAngle(), surface.Cone().RefRadius()
+            apex = -radius / math.sin(semi)
+            lo, hi = lo / math.cos(semi), hi / math.cos(semi)
+            _, _, v0, v1 = BRepTools.UVBounds_s(face)
+            lo, hi = (max(lo, apex), hi) if v0 + v1 > 2 * apex else (lo, min(hi, apex))
         made = BRepBuilderAPI_MakeFace(BRep_Tool.Surface_s(face), 0, 2 * math.pi, lo, hi, 1e-7)
     elif kind in (GeomAbs_Sphere, GeomAbs_Torus):
         made = BRepBuilderAPI_MakeFace(BRep_Tool.Surface_s(face), 1e-7)
@@ -199,17 +201,10 @@ def extended(face, corners: list[Vec]):
 
 def _split(solid, tools: list) -> list:
     """The solids `solid` splits into along the faces `tools`."""
-    splitter = BRepAlgoAPI_Splitter()
-    arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
-    arguments.Append(solid)
-    for tool in tools:
-        others.Append(tool)
-    splitter.SetArguments(arguments)
-    splitter.SetTools(others)
-    splitter.Build()
-    if not splitter.IsDone():
+    try:
+        return solids_of(nd_split(solid, *tools).Shape())
+    except BooleanFailed:
         return []
-    return solids_of(splitter.Shape())
 
 
 def _inside(solid, p: Vec) -> bool:
@@ -261,10 +256,10 @@ def _fused(solids: list):
         return None
     out = solids[0]
     for solid in solids[1:]:
-        op = BRepAlgoAPI_Fuse(out, solid)
-        if not op.IsDone():
+        try:
+            out = nd_fuse(out, solid).Shape()
+        except BooleanFailed:
             return None
-        out = op.Shape()
     return out
 
 
@@ -330,10 +325,9 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Rolled | None, str]:
             return None, "a ball of the radius does not fit between its faces' surfaces"
         rounded = op.Shape()
         blend = next((f for f in shapes_of(op.Generated(run)) if f.ShapeType() == TopAbs_FACE), None)
-        cut = BRepAlgoAPI_Cut(wedge, rounded)
-        if not cut.IsDone():
-            return None, "the blend could not be cut from its wedge"
-        solid = cut.Shape()
+        solid = nd_cut(wedge, rounded).Shape()
+    except BooleanFailed:
+        return None, "the blend could not be cut from its wedge"
     except Exception:  # an OCCT exception from the wedge's own fillet or cut
         return None, "the blend could not be built"
     if blend is None:
@@ -603,10 +597,7 @@ def _join(body: TaggedShape, rolls: list, feature: Hashable) -> tuple[TaggedShap
     def tool(group: list, index: int) -> TaggedShape | None:
         solid = group[0][1].solid
         for _, made, _ in group[1:]:
-            op = nd_fuse(solid, made.solid)
-            if not op.IsDone():
-                return None
-            solid = op.Shape()
+            solid = nd_fuse(solid, made.solid).Shape()
         return TaggedShape(solid, _blend_table(solid, [m for _, m, _ in group], body.table, feature, index), {})
 
     def joined(body: TaggedShape, groups: list) -> TaggedShape | None:
@@ -622,7 +613,7 @@ def _join(body: TaggedShape, rolls: list, feature: Hashable) -> tuple[TaggedShap
             return None
         if any(t.feature == feature and t.role == LEAK for tags in out.table.faces.values() for t in tags):
             return None
-        if not is_valid(out.shape) or len(solids_of(out.shape)) != 1:
+        if not sound_solid(out.shape):
             return None
         return TaggedShape(out.shape, _without_leaks(out.table, feature), out.frames)
 

@@ -20,6 +20,7 @@ import types
 
 import numpy as np
 import pytest
+import shapely
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder
 
@@ -31,12 +32,16 @@ from aicad.grow import check_plane, draft_outline, forms_even
 from aicad.grow import flange as grow_flange
 from aicad.grow import form as grow_form
 from aicad.grow.draft_outline import _corners, split_at_keeps
-from aicad.grow.forms_even import _turns_ccw
+from aicad.grow.forms_even import _end_of, _snap_loop, _sweep
+from aicad.grow.symmetry import SymmetryMap
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import volume, volume_props
+from aicad.kernel.faces import is_valid, volume, volume_props
 from aicad.kernel.feature_apply import local_frame
+from aicad.kernel.frames import Frame
 from aicad.kernel.grow import apply
+from aicad.kernel.grow.draft import drafted
 from aicad.kernel.measure_expr import measure
+from aicad.kernel.ops import extrude
 from aicad.materials import DENSITY_UNIT, PROJECT, Material, Value
 from aicad.paths import resolve
 from aicad.profile import Profile
@@ -190,8 +195,8 @@ def test_a_run_over_half_a_turn_keeps_its_direction():
         return ("arc", (math.cos(math.radians(a0)), math.sin(math.radians(a0))),
                 (math.cos(math.radians(a1)), math.sin(math.radians(a1))), c, a1 > a0)
 
-    assert _turns_ccw([arc(-80, 100), arc(100, 123)], c)
-    assert not _turns_ccw([arc(123, 100), arc(100, -80)], c)
+    assert math.degrees(_sweep([arc(-80, 100), arc(100, 123)], c)) == pytest.approx(203)
+    assert math.degrees(_sweep([arc(123, 100), arc(100, -80)], c)) == pytest.approx(-203)
 
 
 # --- 5: inside corners at the casting fillet ---------------------------------------------------------------------------
@@ -529,3 +534,92 @@ def test_a_drafted_fillet_gives_way_to_the_machined_side_it_runs_into(nudge, mir
         assert join[0] > 1
     assert math.dist(join, fillet[3]) == pytest.approx(r + d, abs=1e-9)
     assert (abs(join[1]) if line else abs(math.hypot(*join) - big)) < 1e-9
+
+
+# --- 6: what a crumb of the outline makes of its neighbours (#159, #160, #161) -------------------------------------------
+
+
+def _closed(segments) -> bool:
+    return all(math.dist(_end_of(a, True), _end_of(b, False)) < 1e-9
+               for a, b in zip(segments, segments[1:] + segments[:1]))
+
+
+def test_a_stub_across_a_hole_s_circle_is_no_circle():
+    """A 0.02mm line across the circle's line was projected onto one point of it, and drawn as the whole circle."""
+    stub = GrownLoop((("line", (10.0, 0.0), (10.02, 0.0)), ("line", (10.02, 0.0), (20.0, 0.0)),
+                      ("line", (20.0, 0.0), (20.0, 10.0)), ("line", (20.0, 10.0), (10.0, 0.0))))
+    assert _snap_loop(stub, [((0.0, 0.0), 10.0)]).segments == (
+        ("line", (10.0, 0.0), (20.0, 0.0)), ("line", (20.0, 0.0), (20.0, 10.0)), ("line", (20.0, 10.0), (10.0, 0.0)))
+
+
+@pytest.mark.parametrize("sweep", [90, 270])
+def test_a_spline_on_a_hole_s_circle_is_drawn_as_its_arc(sweep):
+    """A spline's first and last points are read as a line's or an arc's ends are: it raised a TypeError."""
+    at = [math.radians(sweep * k / 24) for k in range(25)]
+    points = tuple((10.0 * math.cos(a), 10.0 * math.sin(a)) for a in at)
+    loop = GrownLoop((("spline", points, False), ("line", points[-1], (30.0, 30.0)), ("line", (30.0, 30.0), points[0])))
+    segments = _snap_loop(loop, [((0.0, 0.0), 10.0)]).segments
+    assert segments[0][0] == "arc" and segments[0][4] and _closed(segments)
+    assert math.degrees(_sweep(segments[:1], (0.0, 0.0))) == pytest.approx(sweep)
+
+
+def test_a_run_right_round_a_hole_is_its_whole_circle():
+    points = tuple((10.0 * math.cos(math.radians(a)), 10.0 * math.sin(math.radians(a))) for a in range(90, 450, 15))
+    loop = GrownLoop((("spline", points, True), ("line", points[0], (0.0, 15.0)), ("line", (0.0, 15.0), points[0])))
+    segments = _snap_loop(loop, [((0.0, 0.0), 10.0)]).segments
+    assert [s[0] for s in segments] == ["arc", "arc", "line", "line"] and _closed(segments)
+    assert math.degrees(_sweep(segments[:2], (0.0, 0.0))) == pytest.approx(360)
+
+
+def test_a_line_of_no_length_is_left_out_of_the_tidied_loop():
+    """It was taken for a spline, and the crumb beside it made it a malformed one."""
+    corner = ("line", (10.0, 0.0), (10.0, 0.0))
+    segs = [("line", (10.0, 0.0), (10.0005, 0.0)), ("line", (10.0005, 0.0), (10.0, 10.0)),
+            ("line", (10.0, 10.0), (0.0, 10.0)), ("line", (0.0, 10.0), (10.0, 0.0)), corner]
+    out = grow_form._tidy(segs)
+    assert [s[0] for s in out] == ["line"] * 3 and _closed(out)
+
+
+def test_an_empty_region_is_nothing_drawn_whatever_its_symmetry(monkeypatch):
+    mirror = types.SimpleNamespace(maps=[SymmetryMap((0.0, 0.0), 0.0, mirror=True)])
+    monkeypatch.setattr(grow_form, "brief_symmetry", lambda brief, rules: mirror)
+    assert grow_form._symmetric(shapely.Polygon(), None, None, shapely.Polygon()).is_empty
+
+
+# --- 7: a drafted body's floor fillets and side planes (#171) ------------------------------------------------------------
+
+
+_FLAT = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+_CORNERS = ((0.0, 0.0), (10.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0))
+_SQUARE = Region((GrownLoop(tuple(("line", a, b) for a, b in zip(_CORNERS, _CORNERS[1:] + _CORNERS[:1]))),), ())
+
+
+@pytest.mark.parametrize("square", [0, 1])
+def test_a_side_beside_a_machined_step_keeps_its_own_plane(square):
+    """The step where a square side runs on drafted is a triangle tagged as the square side's: its plane took the
+    side's place, whichever OpenCascade listed last."""
+    sf = apply.region_face("g", _SQUARE, _FLAT)
+    solid = drafted("g", _SQUARE, _FLAT, sf.edges, sf.face, 10.0, 2.0, "grow", square=frozenset({square}))
+    faces = [k.face for k, tags in solid.table.faces.items() if any(t.key == square and t.role == "side" for t in tags)]
+    assert len(faces) == 2
+    [frame] = [f for tag, f in solid.frames.items() if tag.role == "side" and tag.key == square]
+    assert frame.n == pytest.approx((0.0, -1.0, 0.0)) and frame.origin[0] == pytest.approx(5.0 + 10 * square, abs=0.5)
+
+
+def test_a_floor_fillet_opencascade_throws_on_is_tried_at_the_next_radius(monkeypatch):
+    box = extrude("g", apply.region_face("g", _SQUARE, _FLAT), 10.0)
+    real, radii = apply.BRepFilletAPI_MakeFillet, []
+
+    class Throws(real):
+        def Add(self, r, edge):
+            radii.append(r)
+            super().Add(r, edge)
+
+        def Build(self):
+            if max(radii) == 1.0:
+                raise RuntimeError("Standard_Failure")
+            super().Build()
+
+    monkeypatch.setattr(apply, "BRepFilletAPI_MakeFillet", Throws)
+    assert is_valid(apply._floor_filleted("g", box, 1.0, "grow"))
+    assert sorted(set(radii)) == [1.0, apply.FILLET_STEPS[1]]

@@ -222,11 +222,8 @@ class StartOverlap:
 def _withdraws(sa, sb, d) -> bool:
     """Whether shape `sa` (world), moved along unit vector `d` by the depth along `d` of what it shares with `sb` (its
     tight box's, plus `START_TOUCH`), shares no more than `BLOCK` with `sb`: the move draws it out of the overlap."""
-    common = nd_common(sa, sb)
-    if not common.IsDone():
-        return False
     box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(common.Shape(), box, False, False)
+    BRepBndLib.AddOptimal_s(nd_common(sa, sb).Shape(), box, False, False)
     if box.IsVoid():
         return False
     lo, hi = box.CornerMin(), box.CornerMax()

@@ -50,7 +50,6 @@ and `y` (or of anything in each) and no other (#60.5: a plug in its host, not a 
 import math
 
 import numpy as np
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 
@@ -65,7 +64,7 @@ from aicad.allows import covered
 from aicad.core.relations import KINDS, Relation, below, end_part
 from aicad.kernel.envelope import _tube
 from aicad.kernel.faces import volume_props
-from aicad.kernel.nondestructive import nd_common, non_destructive
+from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
 from aicad.kernel.measure import PlacedPairs, _loose_box, _overlap, _volume, declared_of
 from aicad.kernel.related import relations, resolve
 from aicad.kernel.member_body import seated_shape
@@ -228,15 +227,12 @@ def accepted(built, a, b) -> bool:
 def left_past(sa, sb, zones) -> float:
     """The volume (mm³) shapes `sa` and `sb` (world) share outside `zones` (world solids, `zones_of`); inf where a
     boolean fails (it proves nothing explained)."""
-    op = nd_common(sa, sb)
-    if not op.IsDone():
+    try:
+        shape = nd_common(sa, sb).Shape()
+        if zones:
+            shape = nd_cut(shape, *zones).Shape()
+    except BooleanFailed:
         return math.inf
-    shape = op.Shape()
-    if zones:
-        cut = non_destructive(BRepAlgoAPI_Cut(), (shape,), tuple(zones))
-        if not cut.IsDone():
-            return math.inf
-        shape = cut.Shape()
     return max(volume_props(shape).Mass(), 0.0)
 
 

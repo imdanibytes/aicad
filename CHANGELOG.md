@@ -36,6 +36,15 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `ride()` refuses a circle that closes through a part one of them holds (#100).
 - `Datum.frame(up=)` sets which way v points: without it, u and v turn by 180deg as a tilting normal passes 26deg off z (#258). `rest_points(frame=self)` reads the contacts in a part's own axes, as `centre_of_mass` does (#266).
 - A `measure` expression or a path nested more than 64 brackets deep is refused, not a `RecursionError` (#183).
+- A check whose boolean OpenCascade could not finish fails and says so. It read as "nothing in the way", so an oil hole, a trip pin, a wood joint or a cable clip could pass unchecked (#204, #130). A fluid opening set away from its part is closed off within the air the check reads (#117).
+- `Holes` reports each hole that cuts nothing, by its number and place, though the others cut (`no-effect`, #67). **A model with a hole off the part built before and is refused now.**
+- A `Sweep`'s `end` stands where the sweep ends, so what is placed on it does too. It had the start's frame (#154).
+- `drill()` drills the same wall wherever the assembly stands (#155).
+- A shaft is not taken for half of a split bore, and a short face inside a bore doesn't end it (#164). Parts nested with `nest_gap = "0mm"` no longer lie over each other (#166). A tapered pipe thread sweeps as its cone, not a cylinder (#168). A healed fillet's cone stops at its apex (#165).
+- A feature that works on a body and comes before one is `needs-body`, for every such feature (#157). An exception of OpenCascade's own is the feature's `feature-failed`, at its line, not a crash (#161).
+- A grown body whose outline has a crumb at a bore, or a spline on it, is drawn rightly. The crumb became a whole circle, or raised a `TypeError` (#159, #160). A flanged one's floor fillet that OpenCascade throws on is tried at the next radius, and a side beside a machined step keeps its own plane (#171). A change to any of the kernel's sources redraws a stored grown body (#170).
+- A cut or a check on a helical thread no longer misses material: OpenCascade's non-destructive mode, which the checks used, can (OCCT-900).
+- `Fillet` and `Chamfer` with `edges_between=` leave out the edges where the faces meet smoothly, as `edges_of=` does (#167). `rests()` takes a feature as a support (#174).
 - `electrics_ok` and `wiring_ok` fail a supply rail or the mains wired onto a signal input (#217), and `wiring_ok` conductors of unequal section in one twin ferrule (#222).
 - `estop_ok` settles the contacts from rest, so a hold-in contact alone never counts as starting the machine (#218).
 - An uncabled feed no longer zeroes its circuit's current (#219), and an uncabled mains supply still gives off its loss (#221). AC mains is told from DC (#220), and parallel contacts share by the feeds they have (#235).
@@ -59,6 +68,11 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - A kit registered, reloaded or taken out changes every registry whole or not at all: a reload that fails leaves the kit registry and each section's as they were, one that drops a thing its own or another kit's declaration still names is refused, and nothing keeps a replaced kit's settings (#95). Whatever aicad keeps of the registry (the parts catalog, `aicad help --find`, a kit's help, hooks named `"module:function"`) is read again after a change (#131).
 - Upgrading an installed kit or editing a project's re-runs what it can change: every kit's source is in the key of each cached part, check and analysis, and a kit edited since it was loaded keys nothing until it is loaded again. A relative import (`from .sub.mod import X`) keys each `__init__.py` it runs (#106).
 - `aicad help`: a project kit's `help.toml` that is not UTF-8 text is named and left out instead of stopping the command, a topic refused for a core topic's name is always named, `--find` measures nearness in the file's own lines, and an installed aicad shows its files by their path in the package (#152).
+- A grown body is laid out again when what its process's rules read changes: the process, the material, a `[cnc] cutter`, a `grain` or `pull_direction` an assembly above it declares. Its cache key held none of them, so a warm build kept a body laid out for another material (#105). A check is keyed by everything its part inherits too (a wood part's `grain`), and a body whose evaluation read something its key lacks is not stored, and says so.
+- A check whose measurement broke (a bug, memory run out) fails that build alone: it is no longer stored and replayed until the cache is cleared (#260).
+- A project file that builds another (`build_file` in a helper) keeps the modules and kits it had loaded, so it stays cached and what it imports next is its own project's (#112).
+- `aicad render`, `measure` and `query` lint an unchanged model once: a build that runs no checks now stores its lints and replays them, where only a build that ran its checks did, so a warm render of the engine no longer spends two minutes linting (#34).
+- `aicad cache --clear` removes the last-result index, `checks-last.json`, too (#113).
 
 ## [0.1.1] - 2026-12-22
 

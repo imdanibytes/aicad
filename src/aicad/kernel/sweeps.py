@@ -51,7 +51,8 @@ from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Iterator, TopoDS_Wire
 
 from aicad.kernel.faces import (
-    FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shells_of, solids_of, volume,
+    FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shells_of, solids_of, volume, sound_solid,
+
 )
 from aicad.kernel.frames import cap_frame, face_frame  # noqa: F401  (cap_frame: sweeps' public name for it)
 from aicad.kernel.history import shapes_of
@@ -264,7 +265,7 @@ def _ruled_draft(feature: Hashable, sf: SketchFace, depth: float, taper: float, 
         raise KernelOpError(feature, f"{head}: the ruled sides did not close into a solid ({sewing.NbFreeEdges()} free "
                                      "edges)")
     solid = ShapeFix_Solid().SolidFromShell(shells[0])
-    if not is_valid(solid) or volume(solid) <= 0:
+    if not sound_solid(solid):
         raise KernelOpError(feature, f"{head}: the ruled draft is not one valid solid", code="invalid-solid")
 
     def sewn(face):
@@ -323,7 +324,7 @@ def _drafted_sweep(feature: Hashable, sf: SketchFace, depth: float, taper: float
     if len(shells) != 1 or sewing.NbFreeEdges():
         raise KernelOpError(feature, f"{head}: the draft sweep did not close into a solid")
     solid = ShapeFix_Solid().SolidFromShell(shells[0])  # oriented outward (a bare MakeSolid's fillets fail BRepCheck)
-    if not is_valid(solid) or volume(solid) <= 0:
+    if not sound_solid(solid):
         raise KernelOpError(feature, f"{head}: the draft sweep is not one valid solid", code="invalid-solid")
 
     def sewn(face):
@@ -436,7 +437,7 @@ def _herringbone(feature: Hashable, sf: SketchFace, depth: float, twist: float, 
         raise KernelOpError(feature, f"{head}: the halves did not sew into one closed shell")
     solid = BRepBuilderAPI_MakeSolid(shells[0]).Solid()
     expected = 2 * volume(lower)
-    if not is_valid(solid) or abs(volume(solid) - expected) > 1e-6 * expected:
+    if not sound_solid(solid) or abs(volume(solid) - expected) > 1e-6 * expected:
         raise KernelOpError(feature, f"{head}: the sewn halves are not one valid solid of twice the half's volume")
 
     def sewn(face):
@@ -491,7 +492,7 @@ def _repaired(shape, tilted: set) -> tuple:
     circles became cones, to a sliver) is refused, and so is any result
     whose fault is elsewhere (a planar face, a face the draft did not
     make, or the solid as a whole)."""
-    if is_valid(shape) and volume(shape) > 0 and len(solids_of(shape)) == 1:
+    if sound_solid(shape):
         return shape, lambda face: face
     failing = [f for f in faces_of(shape) if not BRepCheck_Analyzer(f).IsValid()]
     if not failing or any(is_planar(f) or FaceKey(f) not in tilted for f in failing):
@@ -1115,8 +1116,7 @@ def _planar_sides(feature, head: str, shape, caps: set) -> tuple:
     if {FaceKey(f) for f in images.values()} != {FaceKey(f) for f in faces_of(result)} or \
             len({FaceKey(f) for f in images.values()}) != len(images):
         raise KernelOpError(feature, f"{head}: rebuilding the planar sides changed the loft's faces")
-    if not (is_valid(result) and BRepAlgoAPI_Check(result).IsValid() and len(solids_of(result)) == 1
-            and volume(result) > 0):
+    if not (sound_solid(result) and BRepAlgoAPI_Check(result).IsValid()):
         raise KernelOpError(feature, f"{head}: rebuilding the planar sides made an invalid solid")
     return result, lambda face: images[FaceKey(TopoDS.Face(face))]
 
@@ -1267,7 +1267,7 @@ def _pipe(spine_wire: TopoDS_Wire, sections: list, track, at_vertices: bool):
 
 
 def sweep(feature: Hashable, spine_wire: TopoDS_Wire, sections: list[tuple[float, SketchFace]], *, closed: bool,
-          keyed: bool, track=None, smooth: bool = False) -> TaggedShape:
+          keyed: bool, track=None, smooth: bool = False, end=None) -> TaggedShape:
     """A solid swept along `spine_wire` (`BRepOffsetAPI_MakePipeShell`, corrected Frenet: the profile carried by
     the least rotation). One section: the profile, at the start. Several, each `(at, face)` placed where it lies
     along the spine (`at` mm from its start; `track` reads the place): with `smooth`, one sweep through them all
@@ -1278,7 +1278,7 @@ def sweep(feature: Hashable, spine_wire: TopoDS_Wire, sections: list[tuple[float
 
     Faces: `start` and `end` unless closed, and the sides: each face `Generated` by its piece's first section's
     edges, `side[key]` when `keyed`, else plain `side`. Frames: `start` and `end` by the cap-frame rule with the first
-    and last section's frames. A result that is not one valid solid of positive volume is `feature-failed`."""
+    section's frame and with `end`, the last section's as it lies where the spine ends (None: no nominal frame). A result that is not one valid solid of positive volume is `feature-failed`."""
     head = "sweep failed"
     counts = {len(s.edges) for _, s in sections}
     if len(counts) > 1:
@@ -1321,7 +1321,7 @@ def sweep(feature: Hashable, spine_wire: TopoDS_Wire, sections: list[tuple[float
             fixer = ShapeFix_Solid()
             shape = fixer.SolidFromShell(shells[0])
             expected = sum(volume(op.Shape()) for op, _ in pieces)
-            if not is_valid(shape) or abs(volume(shape) - expected) > 1e-6 * expected:
+            if not sound_solid(shape) or abs(volume(shape) - expected) > 1e-6 * expected:
                 raise KernelOpError(feature, f"{head}: its sewn pieces are not one valid solid of their volume")
 
             def image(face):
@@ -1339,10 +1339,9 @@ def sweep(feature: Hashable, spine_wire: TopoDS_Wire, sections: list[tuple[float
                                    else Tag(feature, "side"))
         tagged = names.tagged(shape)
         frames = dict(tagged.frames)
-        if not closed:
-            for tag, cap, (_, section) in ((Tag(feature, "start"), pieces[0][0].FirstShape(), sections[0]),
-                                           (Tag(feature, "end"), pieces[-1][0].LastShape(), sections[-1])):
+        for role, cap, frame in () if closed else (("start", pieces[0][0].FirstShape(), sections[0][1].frame),
+                                                   ("end", pieces[-1][0].LastShape(), end)):
+            if frame is not None:
                 outward = plane_normal(TopoDS.Face(image(cap)))
-                solid_on_plus_n = sum(a * b for a, b in zip(outward, section.frame.n)) < 0
-                frames[tag] = cap_frame(section.frame, solid_on_plus_n)
+                frames[Tag(feature, role)] = cap_frame(frame, sum(a * b for a, b in zip(outward, frame.n)) < 0)
         return TaggedShape(tagged.shape, tagged.table, frames)

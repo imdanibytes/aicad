@@ -24,7 +24,7 @@ from aicad.kernel.ops import (
     holes, loft_cut, revolve_cut, sweep_cut,
 )
 from aicad.kernel.blend_ops import chamfer, fillet, shell
-from aicad.kernel.op_guards import _kernel_errors, _note_tool, cut as cut_body
+from aicad.kernel.op_guards import _kernel_errors, _note_tool, cut as cut_body, trial_tools
 from aicad.kernel import faceops, helix, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError, TaggedShape, is_stale
@@ -653,11 +653,6 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     build). A batch that failed where the one-at-a-time route succeeds adds a
     `batch-fallback` note to `notes`, with both routes' times
     (`_note_fallback`)."""
-    if feature.cut and body is None:
-        raise ModelError(
-            "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
-            source=feature._source,
-        )
     placed = instances(feature.placement)
     before = body
     if feature.sketch.kind == "text":
@@ -668,7 +663,8 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     if len(placed) > 1 and BATCH_PATTERNS:
         started = time.perf_counter()
         try:
-            return _apply_batch(feature, body, datums, roles, placed, notes)
+            with trial_tools():
+                return _apply_batch(feature, body, datums, roles, placed, notes)
         except AicadError as err:
             fell = (err, time.perf_counter() - started, time.perf_counter())
             # The batch meets every instance's faults at once: several solids, or a later
@@ -731,9 +727,6 @@ def _apply_until(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     before the feature (`aicad.kernel.until`), then fused to the body, or cut from it."""
     from aicad.kernel import until as upto
 
-    if body is None:
-        raise ModelError(f"Extrude until={feature.until} needs an existing body holding that face", path=feature.path,
-                         code="needs-body", source=feature._source)
     label = _until_label(feature)
     what = "extrude cut" if feature.cut else "extrude"
     head = f"{what} until {label} failed"
@@ -792,9 +785,6 @@ def _apply_text(feature: Extrude, body: TaggedShape | None, datums: dict, roles:
     if feature.until == "next":
         raise ModelError('lettering until="next" is not supported: name the face it rises to (until=body.side)',
                          path=feature.path, code="bad-feature-args", source=feature._source)
-    if body is None and (feature.cut or feature.until is not None):
-        raise ModelError("lettering cut into a body, or raised to a face, needs an existing body", path=feature.path,
-                         code="needs-body", source=feature._source)
     dims = feature.sketch.dims
     what = "lettering cut" if feature.cut else "lettering"
     label = None if feature.until is None else _until_label(feature)
@@ -886,11 +876,6 @@ def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, rol
     instance's frame read on the body before the feature,
     `_instance_frame`, and one boolean; any batched failure applied again
     one at a time, so its diagnostic is that route's)."""
-    if feature.cut and body is None:
-        raise ModelError(
-            "a cut Revolve needs an existing body to cut into", path=feature.path, code="needs-body",
-            source=feature._source,
-        )
     placed = instances(feature.placement)
     before = body
     fell = None
@@ -899,9 +884,10 @@ def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, rol
         try:
             frames = [(index, _instance_frame(body, datums, p, feature, roles)) for index, p in placed]
             sections = [(_sketch_face(feature, f), i) for i, f in frames]
-            if feature.cut:
-                return revolve_cut(body, sections, feature.axis, feature.angle, feature, offset=feature.offset)
-            return _fuse_batch(feature, body, [_revolved(feature, sf, i) for sf, i in sections], roles)
+            with trial_tools():
+                if feature.cut:
+                    return revolve_cut(body, sections, feature.axis, feature.angle, feature, offset=feature.offset)
+                return _fuse_batch(feature, body, [_revolved(feature, sf, i) for sf, i in sections], roles)
         except AicadError as err:  # a boolean's fault or a frame's (`_apply_extrude`)
             # applied one at a time below, which reports the first fault in index order
             fell = (err, time.perf_counter() - started, time.perf_counter())
@@ -929,11 +915,6 @@ def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: di
     frame (turn included), on the body as it is before the loft; an add
     fused to the body, a cut cut from it (`ops.loft_cut`). A loft is never
     a feature pattern (its repetition is a part pattern)."""
-    if feature.cut and body is None:
-        raise ModelError(
-            "a cut Loft needs an existing body to cut into", path=feature.path, code="needs-body",
-            source=feature._source,
-        )
     shared = _shared_params([s.kind for s in feature.sections], [s.dims for s in feature.sections])
     sections = [_sketch_face_of(s.kind, dims, placement_frame(body, datums, s.placement, feature, roles), feature)
                 for s, dims in zip(feature.sections, shared)]
@@ -992,9 +973,6 @@ def _apply_sweep(feature: Sweep, body: TaggedShape | None, datums: dict, roles: 
     the spine to reach the rail. An add is fused to the body, a cut cut from it (`ops.sweep_cut`)."""
     from aicad.core.spine import cross, norm
     from aicad.kernel import spines
-    if feature.cut and body is None:
-        raise ModelError("a cut Sweep needs an existing body to cut into", path=feature.path, code="needs-body",
-                         source=feature._source)
     owner = str(feature)
     try:
         track = spines.Track(feature.along, spines.wire(feature.along, owner))
@@ -1044,16 +1022,16 @@ def _apply_sweep(feature: Sweep, body: TaggedShape | None, datums: dict, roles: 
                 raise KernelOpError(feature, f"{head}: at {s:.4g}mm along the spine its guide crosses to the other "
                                              f"side of the spine (or onto it): the profile would shrink to nothing")
             places.append((s, sk, k if feature.scale != "v" else 1.0, k if feature.scale != "u" else 1.0))
-    frames = spines.frames_at(track, [at for at, *_ in places], u0)
-    sections = []
-    for (at, sk, ku, kv), (p, u, n) in zip(places, frames):
-        frame = Frame(p, u, cross(n, u), n)
-        placed = sk.placement
-        drawn = frame.placed(placed.offset, 0.0, placed.turn) if placed is not None else frame
-        sf = _sketch_face_of(sk.kind, sk.dims, drawn, feature)
-        sections.append((at, sweeps.scaled_section(sf, frame, ku, kv)))
+    *frames, last = [Frame(p, u, cross(n, u), n)
+                     for p, u, n in spines.frames_at(track, [*(at for at, *_ in places), track.length], u0)]
+
+    def drawn(sk, frame: Frame) -> Frame:
+        return frame if sk.placement is None else frame.placed(sk.placement.offset, 0.0, sk.placement.turn)
+
+    sections = [(at, sweeps.scaled_section(_sketch_face_of(sk.kind, sk.dims, drawn(sk, frame), feature), frame, ku, kv))
+                for (at, sk, ku, kv), frame in zip(places, frames)]
     new = sweeps.sweep(feature, track.wire, sections, closed=feature.along.closed, keyed=feature.keyed, track=track,
-                       smooth=rail is not None)
+                       smooth=rail is not None, end=drawn(places[-1][1], last))
     if feature.cut:
         return sweep_cut(body, new, feature)
     _note_tool(feature, None, new.shape)
@@ -1065,9 +1043,6 @@ def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
     """A `Skin` (`aicad.core.freeform`): its rings skinned (`skins.skin`), in the owner's axes; an add fused to the
     body, a cut cut from it (as a cut Sweep is, `ops.sweep_cut`)."""
     from aicad.kernel import skins
-    if feature.cut and body is None:
-        raise ModelError("a cut Skin needs an existing body to cut into", path=feature.path, code="needs-body",
-                         source=feature._source)
     new = skins.skin(feature, feature.rings, feature.inset_rings, feature.open)
     if feature.cut:
         return sweep_cut(body, new, feature)
@@ -1104,9 +1079,6 @@ def _apply_helical(feature: HelicalSweep, body: TaggedShape | None, datums: dict
     (a cut's [-length, 0]) kept 0.01mm inside the body's material along the axis in the annulus the profile
     sweeps (OCCT-043: an end the material bounds moves in by `helix.MARGIN`; a first feature's run is its
     length), swept and joined under the volume guard (`helix.join`)."""
-    if feature.cut and body is None:
-        raise ModelError("a cut HelicalSweep needs an existing body to cut into", path=feature.path,
-                         code="needs-body", source=feature._source)
     if body is None and feature.starts > 1:
         raise ModelError(f"a HelicalSweep with {feature.starts} starts needs a body to join: alone its starts are "
                          f"{feature.starts} separate solids; sweep it onto a core (a Cylinder first, as a thread)",
@@ -1196,9 +1168,6 @@ def _apply_split(feature: Split, body: TaggedShape | None, datums: dict, roles: 
     coordinates. Each face is labelled for a `no-effect` by the tag it
     carries that its ref names (`standoffs[2].side` for the pattern set
     role `standoffs.side`, `body.side[+u]` for `body.side`)."""
-    if body is None:
-        raise ModelError(f"needs an existing body to split {feature.faces[0]}", path=feature.path,
-                         code="needs-body", source=feature._source)
     plane = _local_frame(body, datums, feature.at, feature, roles)
     faces: list[tuple[str, FaceSet]] = []
     for ref in feature.faces:
@@ -1248,9 +1217,6 @@ def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: 
     face at fault. A face a positive draft moves outward (it already
     leaned further) adds a `draft-reduces` note `(feature, code, message)`
     to `notes`: the warning the build reports (M2b Task 6, fix round 1)."""
-    if body is None:
-        raise ModelError(f"needs an existing body to draft {feature.face_refs[0]}", path=feature.path,
-                         code="needs-body", source=feature._source)
     try:
         plane = _local_frame(body, datums, feature.neutral, feature, roles)
     except AicadError as err:  # a face consumed since: its plane as its feature made it (W4, #60.2)
@@ -1258,7 +1224,7 @@ def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: 
         if plane is None:
             raise
     faces = _labelled_faces(feature, body, feature.face_refs, roles)
-    body, faces = _split_merged(body, faces, plane, feature)
+    body, faces = _split_merged(body, faces, plane, feature, roles)
     reduced: list = []
     out = faceops.draft(body, faces, feature.angle, plane, feature, neutral_label=str(feature.neutral),
                         drafted_before=_is_draft_tag, notes=reduced)
@@ -1280,31 +1246,30 @@ def _made_plane(body: TaggedShape, ref, feature: Draft, roles: dict) -> Frame | 
     return body.frames.get(tag)
 
 
-def _split_merged(body: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Frame,
-                  feature: Draft) -> tuple[TaggedShape, list[tuple[str, FaceSet]]]:
+def _split_merged(body: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Frame, feature: Draft,
+                  roles: dict) -> tuple[TaggedShape, list[tuple[str, FaceSet]]]:
     """`faces` (a Draft's), with each planar face the neutral `plane` crosses that has merged with another
     feature's face in its plane (a boss's side flush with its base's) split along the plane and only the piece on
     its own feature's side kept: the side its ref's nominal frame lies on (W4, #60.2). A face of one feature's that
     the plane crosses stays as it is, for `faceops.draft` to refuse as before (the author splits it)."""
-    out: list[tuple[str, FaceSet]] = []
-    for label, found in faces:
+    other: dict = {}  # each split face's ref -> its piece's tag on the side not its own
+    for _, found in faces:
         key = found.keys[0] if len(found.keys) == 1 else None
         frame = body.frames.get(found.ref) if key is not None else None
         if key is None or frame is None or not is_planar(key.face):
-            out.append((label, found))
             continue
         tags = body.table.faces.get(key, frozenset())
         merged = any(t.source is None and t.feature is not found.ref.feature for t in tags)
         lo, hi = extent_along(key.face, plane.origin, plane.n)
         side = sum((a - b) * n for a, b, n in zip(frame.origin, plane.origin, plane.n))
-        if not merged or lo >= -faceops.DRAFT_TOL or hi <= faceops.DRAFT_TOL or abs(side) <= faceops.DRAFT_TOL:
-            out.append((label, found))
-            continue
-        body = faceops.split_faces(body, [(label, found)], plane, feature, at_label=str(feature.neutral))
-        want = Tag(feature, "above" if side > 0 else "below")
-        pieces = tuple(k for k, t in body.table.faces.items() if want in t and found.ref in t)
-        out.append((label, FaceSet(found.ref, pieces, found.cause, found.history)))
-    return body, out
+        if merged and lo < -faceops.DRAFT_TOL and hi > faceops.DRAFT_TOL and abs(side) > faceops.DRAFT_TOL:
+            other[found.ref] = Tag(feature, "below" if side > 0 else "above")
+    if not other:
+        return body, faces
+    body = faceops.split_faces(body, [f for f in faces if f[1].ref in other], plane, feature,
+                               at_label=str(feature.neutral))
+    return body, [(label, found) for label, found in _labelled_faces(feature, body, feature.face_refs, roles)
+                  if other.get(found.ref) not in body.table.faces[found.keys[0]]]
 
 
 def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: list | None = None) -> TaggedShape:
@@ -1313,9 +1278,6 @@ def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: lis
     `WRAP_STRETCH` adds a `wrap-stretch` note saying by how much."""
     from aicad.kernel import lettering, wrap
 
-    if body is None:
-        raise ModelError(f"needs an existing body to wrap onto {feature.onto}", path=feature.path,
-                         code="needs-body", source=feature._source)
     key = _nonempty(_face(body, feature.onto, feature, roles)).one()
     face = next((f for f in faces_of(body.shape) if f.IsSame(key.face)), key.face)  # its orientation in the solid
     sketch = feature.sketch
@@ -1348,6 +1310,25 @@ def _apply_wrap(feature: Wrap, body: TaggedShape | None, roles: dict, notes: lis
 WRAP_STRETCH = 0.005  # a wrap stretching lengths by more than this (0.5%) says so
 
 
+# what each feature that works on a body does to it
+_WORKS_ON = ((Holes, "drill"), (_EdgeFeature, "work the edges of"), (Shell, "hollow"), (Split, "split"),
+             (Draft, "draft"), (Wrap, "wrap onto"), (WrenchFlats, "cut across"))
+_ADD_OR_CUT = (Extrude, Revolve, Loft, Sweep, HelicalSweep, Skin)
+
+
+def _require_body(feature: Feature) -> None:
+    """Refuse `feature`, applied before its part has a body, when it works on one (`needs-body`): a feature of
+    `_WORKS_ON`, a cut, or an extrude up to a face."""
+    does = next((does for kind, does in _WORKS_ON if isinstance(feature, kind)), None)
+    if isinstance(feature, _ADD_OR_CUT) and feature.cut:
+        does = "cut into"
+    elif isinstance(feature, Extrude) and feature.until is not None:
+        does = "reach"
+    if does is not None:
+        raise ModelError(f"{type(feature).__name__} needs an existing body to {does}: make the solid before it",
+                         path=feature.path, code="needs-body", source=feature._source)
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
            roles: dict | None = None, notes: list | None = None, drilled: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
@@ -1359,6 +1340,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     read, never the face as the cut leaves it."""
     datums = {} if datums is None else datums
     roles = {} if roles is None else roles
+    if body is None:
+        _require_body(feature)
     if isinstance(feature, Extrude):
         return _apply_extrude(feature, body, datums, roles, notes)
     if isinstance(feature, Revolve):
@@ -1380,7 +1363,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     if isinstance(feature, Holes):
         # a face's flat frame, or a datum's own (D1: Holes.through(<a datum>), drilled from its plane along -n)
         frames = [_local_frame(body, datums, face, feature, roles) for face in feature.faces]
-        if body is not None and isinstance(feature.faces[0], (Datum, DatumRef)):  # D1: from where it meets material
+        if isinstance(feature.faces[0], (Datum, DatumRef)):  # D1: from where it meets material
             from aicad.hole.kernel.holes import datum_start
 
             frames = [datum_start(body, frame, feature, active_profile()) for frame in frames]
@@ -1397,26 +1380,20 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return holes(body, frames, feature.r, at, feature, depth=feature.depth, through=feature.until, notes=notes)
     if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
-            around = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
-            smooth = smooth_edges(body.shape, around)
-            edges = [e for e in around if not smooth.Contains(e)]  # a split's crease is no corner (M2b Task 6)
-            if around and not edges:
-                what = f"chamfer d={feature.d:g}mm" if isinstance(feature, Chamfer) else f"fillet r={feature.r:g}mm"
-                raise KernelOpError(feature, f"{what} failed: the edges of {feature.edges_of} meet their neighbours "
-                                             "smoothly, so there is no corner to round")
+            named_edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
+            why = f"the edges of {feature.edges_of} meet their neighbours smoothly, so there is no corner to round"
         else:
-            a, b = (_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between)
-            edges = shared_edges(a, b)
-            if not edges:
-                names = " and ".join(map(str, feature.edges_between))
+            names = " and ".join(map(str, feature.edges_between))
+            named_edges = shared_edges(*(_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between))
+            if not named_edges:
                 raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
-            smooth = smooth_edges(body.shape, edges)
-            if all(smooth.Contains(e) for e in edges):
-                names = " and ".join(map(str, feature.edges_between))
-                what = f"chamfer d={feature.d:g}mm" if isinstance(feature, Chamfer) else f"fillet r={feature.r:g}mm"
-                raise KernelOpError(
-                    feature, f"{what} failed: {names} meet smoothly (in one plane, as the pieces of a split face do "
-                             "until one is drafted, or tangent), so the edge between them is no corner to round")
+            why = (f"{names} meet smoothly (in one plane, as the pieces of a split face do until one is drafted, or "
+                   "tangent), so the edge between them is no corner to round")
+        smooth = smooth_edges(body.shape, named_edges)
+        edges = [e for e in named_edges if not smooth.Contains(e)]  # a split's crease is no corner (M2b Task 6)
+        if named_edges and not edges:
+            what = f"chamfer d={feature.d:g}mm" if isinstance(feature, Chamfer) else f"fillet r={feature.r:g}mm"
+            raise KernelOpError(feature, f"{what} failed: {why}")
         if isinstance(feature, Chamfer):
             return chamfer(body, edges, feature.d, feature)
         return fillet(body, edges, feature.r, feature, g2=feature.continuity == "G2", radii=feature.radii,

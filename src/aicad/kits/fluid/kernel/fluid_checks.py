@@ -34,7 +34,6 @@ import math
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepClass import BRepClass_FaceClassifier
@@ -48,7 +47,6 @@ from OCP.collections import (
     IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap,
 )
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
-from OCP.collections import List_TopoDS_Shape as TopTools_ListOfShape
 from OCP.GeomAbs import (
     GeomAbs_Cone,
     GeomAbs_Cylinder,
@@ -68,6 +66,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, solids_of
 from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
+from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.units import resolve
 from aicad.kits.fluid import fatigue
 from aicad.kits.fluid.passages import CAP, INSET, PROBE, chambers_key
@@ -100,23 +99,12 @@ class Chambers:
             axis = gp_Ax2(gp_Pnt(*start), gp_Dir(*n))
             caps.append(BRepPrimAPI_MakeCylinder(axis, o.d.value / 2, INSET + CAP).Shape())
         box = Bnd_Box()
-        for _, shape in self.bodies:
+        for shape in [*(s for _, s in self.bodies), *caps]:
             BRepBndLib.Add_s(shape, box)
         (x0, y0, z0), (x1, y1, z1) = ((c.X(), c.Y(), c.Z()) for c in (box.CornerMin(), box.CornerMax()))
         lo = (x0 - MARGIN, y0 - MARGIN, z0 - MARGIN)
         air = BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(x1 + MARGIN, y1 + MARGIN, z1 + MARGIN)).Shape()
-        args, tools = TopTools_ListOfShape(), TopTools_ListOfShape()
-        args.Append(air)
-        for shape in [s for _, s in self.bodies] + caps:
-            tools.Append(shape)
-        cut = BRepAlgoAPI_Cut()
-        cut.SetArguments(args)
-        cut.SetTools(tools)
-        cut.SetRunParallel(True)
-        cut.Build()
-        if not cut.IsDone():
-            raise RuntimeError("the chambers' boolean failed")
-        self.solids = solids_of(cut.Shape())
+        self.solids = solids_of(nd_cut(air, *(s for _, s in self.bodies), *caps, parallel=True).Shape())
         self.caps = caps
         self.box = (lo, (x1 + MARGIN, y1 + MARGIN, z1 + MARGIN))
         self.boxes = [_bounds(shape) for _, shape in self.bodies]  # each body's, a lower bound on its distances

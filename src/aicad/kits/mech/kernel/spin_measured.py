@@ -58,7 +58,7 @@ from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import faces_of, solids_of, vertices_of, volume
 from aicad.kernel.measure.base import _result, _unit_of, _units
 from aicad.kernel.measure.distance import _Unit, _midpoint, _unit
-from aicad.kernel.nondestructive import nd_cut
+from aicad.kernel.nondestructive import BooleanFailed, nd_cut
 
 DEFLECTION = 0.01  # mm: the meshes' chord sag
 ANGULAR = 0.2  # rad
@@ -420,11 +420,10 @@ def _repeats(units: list, axis: SpinAxis, period: float) -> bool:
         builder.Add(rotor, s)
     turned = rotor.Moved(TopLoc_Location(trsf))
     whole = abs(volume(rotor))
-    for a, b in ((turned, rotor), (rotor, turned)):
-        cut = nd_cut(a, b)
-        if not cut.IsDone() or abs(volume(cut.Shape())) > SAME * whole:
-            return False
-    return True
+    try:
+        return all(abs(volume(nd_cut(a, b).Shape())) <= SAME * whole for a, b in ((turned, rotor), (rotor, turned)))
+    except BooleanFailed:
+        return False
 
 
 def _swept(ux: _Unit, uy: _Unit, axis: SpinAxis, period: float, reach: float, clear: float) -> tuple:

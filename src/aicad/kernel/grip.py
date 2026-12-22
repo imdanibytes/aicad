@@ -8,19 +8,18 @@ a nut's t0 is the hex bolt's grip, and the far faces of the layers, washers and 
 (`aicad.parts.grip_rules.GripStack`). The layers that turn on a pivot's fastener are every one that is not hardware."""
 import numpy as np
 from OCP.Bnd import Bnd_Box
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
+from OCP.TopLoc import TopLoc_Location
 
 from aicad.checks import FAIL, PASS
 from aicad.core.units import mm
 from aicad.kernel.evaluate import Built
 from aicad.kernel.measure.base import _result
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import nd_common, nd_cut
 
 RING_IN = 0.05  # mm outside the fastener's body: where the ring starts (a clearance hole is wider still)
 REACH = 2.0  # times the bolt's diameter past its end the ring reads (a nut half off its end is still found)
@@ -64,9 +63,7 @@ def _to_axis(origin, e) -> gp_Trsf:
 def _ring(r_in: float, r_out: float, t0: float, t1: float):
     outer = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, t0), gp_Dir(0, 0, 1)), r_out, t1 - t0).Shape()
     inner = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, t0 - 1), gp_Dir(0, 0, 1)), r_in, t1 - t0 + 2).Shape()
-    cut = BRepAlgoAPI_Cut(outer, inner)
-    cut.Build()
-    return cut.Shape()
+    return nd_cut(outer, inner).Shape()
 
 
 def _box(shape) -> tuple[float, ...] | None:
@@ -95,7 +92,7 @@ def spans(node: Built, fastener: Built, r_in: float, r_out: float, reach: float)
     for leaf in _leaves(node):
         if leaf is fastener or leaf.part is fastener.part:
             continue
-        shape = BRepBuilderAPI_Transform(leaf.body.shape, to_axis, True).Shape()
+        shape = leaf.body.shape.Moved(TopLoc_Location(to_axis))
         b = _box(shape)
         if b is None or b[0] > rb[3] or b[3] < rb[0] or b[1] > rb[4] or b[4] < rb[1] or b[2] > rb[5] or b[5] < rb[2]:
             continue
@@ -103,7 +100,7 @@ def spans(node: Built, fastener: Built, r_in: float, r_out: float, reach: float)
         if _volume(common) < LEAST:
             continue
         cb = _box(common)
-        out.append((leaf, cb[2], cb[5]))
+        out.append((leaf, round(cb[2], 9), round(cb[5], 9)))  # the placing's own noise off: 25.625 reads one way
     out.sort(key=lambda s: (s[1], s[2]))
     return out
 

@@ -23,14 +23,14 @@ from dataclasses import dataclass
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.gp import gp_Pln
 
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import BooleanFailed, nd_common
 from aicad.errors import ADDRESSING
 from aicad.hole.spec import TEARDROP_CLIP, TEARDROP_WITHIN, HoleError, ResolvedSegment
 from aicad.kernel.faces import bounds
 from aicad.kernel.frames import Frame
 from aicad.kernel.points import hole_offsets
-from aicad.kernel.ops import _ceiling, _fuse_tools, _overlapping_groups, _prism, compound
-from aicad.kernel.op_guards import _note_tool, cut
+from aicad.kernel.ops import _fuse_tools, _overlapping_groups, _prism, compound, cut_holes
+from aicad.kernel.op_guards import _note_tool
 from aicad.kernel.sketch import SketchFace, _arc, _line
 from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape
@@ -166,7 +166,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     else:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
-    tools, said, axes, rays, met = [], {}, [], None, {}
+    tools, places, said, axes, rays, met = [], [], {}, [], None, {}
     offsets = 0
     for f, i in drilled:
         try:
@@ -178,7 +178,8 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
             said.setdefault(FLAT_CODE, turned)
         at = hole_offsets(feature, f)
         offsets = len(at)
-        for u, v in at:
+        for n, (u, v) in enumerate(at):
+            places.append((n, (u, v)))
             centre = f.point(u, v)
             if rays is None:
                 rays = AxialRays(target.shape)
@@ -214,10 +215,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
                 tool = _revolved_tool(feature, f, centre, segments, blind, i)
             tools.append(tool)
             _note_tool(feature, i, tool.shape)
-    tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
-    result = cut(target, tool, feature)
-    for f, i in drilled:
-        result = _ceiling(result, Tag(feature, "start", index=i), f)
+    result = cut_holes(target, tools, places, drilled, feature)
     if resolved.thread is not None:  # G2a: a modelled tapped hole's thread, after its bore
         from aicad.thread.kernel.threads import PRINTED_THREAD_SMALL, tapped_threads
 
@@ -263,24 +261,15 @@ def _axis_pieces(shape, centre: Vec, axis: Vec, radius: float, length: float) ->
     """`(lo, hi)` along `axis` from `centre` of each solid piece a cylinder of `radius`, `length` long down the
     axis, has in common with `shape`; none when OCCT cannot do the boolean."""
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
-    from OCP.TopAbs import TopAbs_SOLID
-    from OCP.TopExp import TopExp_Explorer
     from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-    from aicad.kernel.faces import extent_along
+    from aicad.kernel.faces import extent_along, solids_of
 
-    pieces = []
+    probe = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*centre), gp_Dir(*axis)), radius, length).Shape()
     try:
-        probe = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*centre), gp_Dir(*axis)), radius, length).Shape()
-        common = nd_common(shape, probe)
-        if common.IsDone():
-            explorer = TopExp_Explorer(common.Shape(), TopAbs_SOLID)
-            while explorer.More():
-                pieces.append(extent_along(explorer.Current(), centre, axis))
-                explorer.Next()
-    except Exception:  # builtin-ok: an OCCT failure reads as no material; the caller falls back
+        return [extent_along(s, centre, axis) for s in solids_of(nd_common(shape, probe).Shape())]
+    except BooleanFailed:  # unmeasured: the caller falls back, and says so
         return []
-    return pieces
 
 
 def datum_start(target: TaggedShape, frame: Frame, feature, profile) -> Frame:

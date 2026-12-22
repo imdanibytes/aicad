@@ -863,3 +863,72 @@ def test_import_time_reads_are_keyed_at_the_values_the_module_saw(tmp_path):
     assert second.cache["hits"] == [] and round(volume(second.built.body.shape), 6) == 150.0
     again = build_file("p.py", root=tmp_path, cache=cache)
     assert again.cache["hits"] == ["p"]  # the same values seen: a hit
+
+
+# --- a load inside another -----------------------------------------------------------------------------------------
+
+
+_NESTED = """\
+import sys
+import shared
+from aicad import Box, Part, mm
+from aicad.project import build_file
+
+before = {name: module for name, module in sys.modules.items() if name in ("shared", __name__)}
+inner = build_file("parts/inner.py", root=%r, checks=False)
+kept = all(sys.modules.get(name) is module for name, module in before.items())
+import other
+
+
+class Outer(Part):
+    def build(self):
+        self.b = Box(shared.SIZE, shared.SIZE, other.SIZE)
+"""
+_INNER = """\
+import other, shared
+from aicad import Box, Part
+
+
+class Inner(Part):
+    def build(self):
+        self.b = Box(other.SIZE, other.SIZE, other.SIZE)
+"""
+
+
+def _sized(root, size):
+    (root / "parts").mkdir(parents=True)
+    (root / "project.toml").write_text("")
+    (root / "shared.py").write_text(f"from aicad import mm\nSIZE = {size} * mm\n")
+    (root / "other.py").write_text(f"from aicad import mm\nSIZE = {size} * mm\n")
+    (root / "parts" / "inner.py").write_text(_INNER)
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_a_load_inside_another_leaves_the_outer_loads_modules(tmp_path, same):
+    """#112: the outer build keeps the modules it imported (and stays keyed), and what it imports next is its own."""
+    from aicad.cache import part_key
+    from aicad.profile import Profile
+
+    _sized(tmp_path / "a", 5)
+    _sized(tmp_path / "b", 7)
+    (tmp_path / "a" / "parts" / "outer.py").write_text(_NESTED % str(tmp_path / ("a" if same else "b")))
+    result = build_file("parts/outer.py", root=tmp_path / "a", checks=False)
+    assert result.ok, result.diagnostics
+    module = sys.modules[type(result.built.part).__module__]
+    assert module.kept and module.inner.ok and module.other.SIZE == 5 * mm
+    assert part_key(result.built.part, Profile()) is not None
+    assert sys.modules[type(module.inner.built.part).__module__].Inner is type(module.inner.built.part)
+
+
+def test_a_kit_an_inner_load_registers_goes_with_it(tmp_path):
+    from aicad import kit
+
+    _sized(tmp_path / "a", 5)
+    _sized(tmp_path / "b", 7)
+    (tmp_path / "b" / "project.toml").write_text('[project]\nkits = ["inner_kit"]\n')
+    (tmp_path / "b" / "inner_kit.py").write_text(
+        'from aicad.kit import Kit, register\nKIT = register(Kit(name="inner", module=__name__, summary="a toy"))\n')
+    (tmp_path / "a" / "parts" / "outer.py").write_text(_NESTED % str(tmp_path / "b"))
+    before = dict(kit.KITS)
+    assert build_file("parts/outer.py", root=tmp_path / "a", checks=False).ok
+    assert kit.KITS == before and "inner_kit" not in sys.modules

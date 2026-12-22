@@ -109,3 +109,14 @@ drawing_instead: ContextVar[dict | None] = ContextVar("aicad_drawing_instead", d
 # The build cache behind an action's build (the CLI's, the worker's: `aicad.cache.BuildCache`), so the build orders
 # an exploded render runs replay from the check cache as `--only build_order` does; None without one.
 action_cache: ContextVar = ContextVar("aicad_action_cache", default=None)
+
+
+INHERITED = "part."  # a value a part inherits, as `aicad.profile.recording_reads` notes it: `part.material`
+
+
+def note_inherited(attr: str) -> None:
+    """Note a read of what a part and its owners declare as `attr` (`aicad.process._declared`), as `part.<attr>`
+    beside the profile fields read (`aicad.profile.recording_reads`)."""
+    reads = profile_reads.get()
+    if reads is not None:
+        reads.add(INHERITED + attr)

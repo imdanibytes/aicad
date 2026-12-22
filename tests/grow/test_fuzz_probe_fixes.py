@@ -1,6 +1,6 @@
 """Fuzz the grown bodies after-probe's fixes: a stated hole's ring (`kernel.grow.apply.hole_ring`) holds its wall at the
 thinnest, after the taper, from the finished bore whatever its stock; a run of arcs on a circle is read the way round
-it goes (`grow.forms_even._turns_ccw`), however far it runs; a keep's corners (`grow.draft_outline._corners`) are its
+it goes (`grow.forms_even._sweep`), however far it runs; a keep's corners (`grow.draft_outline._corners`) are its
 outline's turns, never a sampled circle's. `ci` profile in the suite; `--hypothesis-profile=fuzz` for the long run."""
 import math
 
@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from aicad.core.grow import GrowKeep
 from aicad.grow.draft_outline import _corners
-from aicad.grow.forms_even import _turns_ccw
+from aicad.grow.forms_even import _sweep
 from aicad.kernel.grow.apply import hole_ring
 
 
@@ -34,7 +34,7 @@ def test_a_run_on_a_circle_is_read_the_way_it_goes(cx, cy, r, a0, sweep, pieces,
     at = [a0 + sign * sweep * k / pieces for k in range(pieces + 1)]
     pts = [(cx + r * math.cos(a), cy + r * math.sin(a)) for a in at]
     run = [("arc", pts[k], pts[k + 1], (cx, cy), ccw) for k in range(pieces)]
-    assert _turns_ccw(run, (cx, cy)) == ccw
+    assert math.isclose(_sweep(run, (cx, cy)), sign * sweep, abs_tol=1e-6)
 
 
 @given(cx=st.floats(-50, 50), cy=st.floats(-50, 50), r=st.floats(1, 40), wall=st.floats(1, 20),

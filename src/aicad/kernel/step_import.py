@@ -8,10 +8,8 @@ import math
 from pathlib import Path
 
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.collections import List_TopoDS_Shape
 from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt
 from OCP.IFSelect import IFSelect_RetDone
@@ -22,9 +20,10 @@ from OCP.TopAbs import TopAbs_REVERSED
 
 from aicad.kernel.common import quiet
 from aicad.kernel.faces import (
-    FaceKey, faces_of, is_planar, is_valid, plane_normal, solids_of, surface_props, volume_props,
+    FaceKey, faces_of, is_planar, is_valid, plane_normal, solids_of, sound_solid, surface_props, volume_props,
 )
 from aicad.kernel.frames import Frame, face_frame, placement_transform
+from aicad.kernel.nondestructive import nd_fuse
 from aicad.kernel.op_guards import _box, _kernel_errors, _noise
 from aicad.kernel.ops import moved
 from aicad.kernel.tagged import KernelOpError, TaggedShape
@@ -93,15 +92,7 @@ def _picked(feature: StepFile, solids: list):
     first, *rest = (solids[i] for i in feature.solids)
     if not rest:
         return first
-    arguments, tools = List_TopoDS_Shape(), List_TopoDS_Shape()
-    arguments.Append(first)
-    for solid in rest:
-        tools.Append(solid)
-    op = BRepAlgoAPI_Fuse()
-    op.SetArguments(arguments)
-    op.SetTools(tools)
-    op.Build()
-    joined = solids_of(op.Shape()) if op.IsDone() else []
+    joined = solids_of(nd_fuse(first, *rest).Shape())
     if len(joined) != 1:
         raise _refuse(feature, f"solids {', '.join(map(str, feature.solids))} do not join into one: they must touch "
                                "over a face; write a part for each")
@@ -110,11 +101,11 @@ def _picked(feature: StepFile, solids: list):
 
 def _sound(feature: StepFile, shape):
     """`shape` as one valid solid the right way out, its split faces merged."""
-    if not is_valid(shape) or volume_props(shape).Mass() <= 0:
+    if not sound_solid(shape):
         fix = ShapeFix_Shape(shape)
         fix.Perform()
         mended = solids_of(fix.Shape())
-        if len(mended) != 1 or not is_valid(mended[0]) or volume_props(mended[0]).Mass() <= 0:
+        if len(mended) != 1 or not sound_solid(mended[0]):
             raise _refuse(feature, "holds a solid OpenCascade finds invalid and cannot mend: export it again, with a "
                                    "finer tolerance if the other system offers one")
         shape = mended[0]

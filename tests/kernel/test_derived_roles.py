@@ -98,6 +98,7 @@ FACEOPS_NAMES = {"split_faces": "split", "draft": "draft"}
 HELIX_NAMES = {"swept_tool": "helical"}
 # the public functions of `sweeps` that make no faces of their own: a sketch face scaled in place (a guide's station)
 SWEEP_HELPERS = {"scaled_section"}
+OP_HELPERS = {"cut_holes", "kernel_faults_of", "trial_tools"}  # what ops are made with, not ops
 HELIX_HELPERS = {"helix_wire", "straight_wire", "meridian", "profile_area", "pappus", "axial_range", "join"}
 
 
@@ -107,6 +108,7 @@ def test_every_public_op_is_exercised():
         for name, fn in inspect.getmembers(module, inspect.isfunction)
         if fn.__module__ == module.__name__ and not name.startswith("_")
         and not (module is helix and name in HELIX_HELPERS) and not (module is sweeps and name in SWEEP_HELPERS)
+        and not (module in (ops, op_guards) and name in OP_HELPERS)
     }
     assert public == {name for name, _, _ in _every_op()}
 

@@ -73,7 +73,7 @@ from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
-from aicad.kernel.nondestructive import nd_cut
+from aicad.kernel.nondestructive import BooleanFailed, nd_cut
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller, STEPControl_Writer
 from OCP.StepBasic import StepBasic_Product
@@ -353,15 +353,11 @@ def _same_body(a, b) -> bool:
     va, vb = volume_props(sa).Mass(), volume_props(sb).Mass()
     if abs(va - vb) > SAME_BODY_TOLERANCE * max(1.0, abs(va)):
         return False
+    allowed = max(SAME_BODY_MIN, SAME_BODY_GAP * surface_props(sa).Mass())
     try:
-        allowed = max(SAME_BODY_MIN, SAME_BODY_GAP * surface_props(sa).Mass())
-        for x, y in ((sa, sb), (sb, sa)):
-            op = nd_cut(x, y)
-            if not op.IsDone() or volume_props(op.Shape()).Mass() > allowed:
-                return False
-    except OCCT_ERRORS:
+        return all(volume_props(nd_cut(x, y).Shape()).Mass() <= allowed for x, y in ((sa, sb), (sb, sa)))
+    except (BooleanFailed, *OCCT_ERRORS):
         return False
-    return True
 
 
 def pieces(node) -> list[tuple[str, int, object]]:

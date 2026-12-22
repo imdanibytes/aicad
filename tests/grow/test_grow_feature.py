@@ -357,6 +357,9 @@ def test_the_store_keeps_the_whole_layout_and_its_key_covers_the_plain_types(cap
     lay, region, flanged, why = apply._loaded(apply._dumped(g.layout, g.region))
     assert g.layout.reactions and lay == g.layout and region == g.region and flanged is None and why is None
     assert Path(grow_types.__file__) in apply._SOURCES
+    # and the drawn solid's key reads every kernel module it is made by, not `ops` alone (#170)
+    assert {"ops.py", "op_guards.py", "nondestructive.py", "faces.py", "sketch.py"} <= {
+        p.name for p in apply._SOLID_SOURCES}
 
 
 class Stood(Part):

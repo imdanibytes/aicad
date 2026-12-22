@@ -19,6 +19,7 @@ from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import area, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, volume
 from aicad.kernel.fingerprint import describe
 from aicad.kernel.frames import WORLD
+from aicad.kernel.nondestructive import BooleanFailed
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError
 
@@ -833,30 +834,13 @@ def _empty_compound():
     return shape
 
 
-class _Common:
-    """A stand-in for the footprint's `BRepAlgoAPI_Common` giving no
-    material under it: done (a silent failure) or not done (a reported
-    one)."""
-
-    done = True
-
-    def __init__(self, *shapes):
-        pass
-
-    def IsDone(self):
-        return self.done
-
-    def Shape(self):
-        return _empty_compound()
-
-
 def test_a_through_cut_that_stops_short_of_the_far_side_is_refused(monkeypatch):
     """A reach that comes back short (here a Common that silently finds no
     material under the footprint) must never leave a pocket: a through
     cut whose floor is still in the body is `feature-failed`."""
     from aicad.kernel import ops
 
-    monkeypatch.setattr(ops, "_footprint_common", _Common)
+    monkeypatch.setattr(ops, "_footprint_common", lambda *args: _empty_compound())
     with pytest.raises(KernelOpError) as exc:
         evaluate(block(5, 20, until="all"))  # the footprint's reach: through everything (`kernel.walls` reads rays)
     err = exc.value
@@ -869,10 +853,10 @@ def test_a_through_cut_that_stops_short_of_the_far_side_is_refused(monkeypatch):
 def test_a_reach_whose_common_fails_falls_back_to_the_whole_body(monkeypatch):
     from aicad.kernel import ops
 
-    class Failed(_Common):
-        done = False
+    def failed(*args):
+        raise BooleanFailed("intersect")
 
-    monkeypatch.setattr(ops, "_footprint_common", Failed)
+    monkeypatch.setattr(ops, "_footprint_common", failed)
     built = evaluate(block(5, 20))
     assert volume(built.body.shape) == pytest.approx(40 * 40 * 20 - cone_frustum(3, 20, 5), rel=1e-9)
 

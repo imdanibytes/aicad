@@ -40,7 +40,7 @@ from OCP.TopAbs import TopAbs_REVERSED, TopAbs_SHELL
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
-from aicad.kernel.faces import FaceKey, area, edges_of, faces_of, is_valid, plane_normal, volume
+from aicad.kernel.faces import FaceKey, area, edges_of, faces_of, is_valid, plane_normal, sound_solid
 from aicad.kernel.frames import Frame
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
@@ -233,7 +233,7 @@ def _drafted_glyph(feature: Hashable, face, frame: Frame, length: float, d: floa
         raise KernelOpError(feature, f"{head}: a drafted glyph's faces did not close ({sewing.NbFreeEdges()} free "
                                      "edges)")
     solid = ShapeFix_Solid().SolidFromShell(shells[0])
-    if not is_valid(solid) or volume(solid) <= 0:
+    if not sound_solid(solid):
         raise KernelOpError(feature, f"{head}: a glyph's stroke is too thin for a {abs(d):.3g}mm inset (the drafted "
                                      "glyph is not a valid solid): a smaller taper, or larger text")
 

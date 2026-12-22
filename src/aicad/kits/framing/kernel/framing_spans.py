@@ -7,7 +7,7 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRep import BRep_Tool
 
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import nd_common, shared_volume
 from aicad.kits.framing import framing_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.faces import solids_of, vertices_of
@@ -65,7 +65,7 @@ def end_cut_removes(node, a_built, decl) -> float:
     shape = tool.own.shape if tool.own is not None else tool.local_body.shape
     world = _moved(shape, tool.placement)
     local = _moved(world, a_built.placement.Inverted() if a_built.placement is not None else None)
-    return volume(nd_common(a_built.own.shape, local).Shape())  # its own shape is shared by like members
+    return shared_volume(a_built.own.shape, local)
 
 
 def notch_depth(a_built, b_built, a_part) -> tuple[float, bool] | None:

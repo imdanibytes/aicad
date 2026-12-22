@@ -12,6 +12,7 @@ from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.process import processes
 from aicad.profile import Profile, active_profile, thread_clearance_for
+from aicad.run_context import note_inherited
 from aicad.fastener import thread_sizes as fastener_threads
 from aicad import fastener
 
@@ -724,3 +725,4 @@ def note_profile_reads(profile: Profile | None = None) -> None:
     holds them in its cache key (`aicad.cache`), as a spec hole does."""
     p = profile if profile is not None else active_profile()
     p.thread_clearance, p.process  # noqa: B018 (the reads are the point)
+    note_inherited("process")

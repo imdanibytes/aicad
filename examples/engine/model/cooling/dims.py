@@ -29,8 +29,8 @@ POCKET = (-136.0, -88.0, 131.0, 159.0)  # its pocket, machined from the back fac
 INLET = (-122.0, 145.0)  # the inlet spigot, forward (-x) from the ear, past the belt's side
 INLET_FRONT = -240.0
 SPIGOT = (28.0, 22.0)   # the hose spigots' outside and bore
-PUMP_BOLTS = ((-53.8, 183.2), (-89.4, 114.7), (-41.3, 112.6))   # M6 through the housing's flange and the plate: on
-# a 39.5 radius at 75, 230 and -55deg, clear of the cavity, the ear's pocket and the outlet's gland
+PUMP_BOLTS = ((-53.8, 183.2), (-83.5, 110.7), (-41.3, 112.6))   # M6 through the housing's flange and the plate: on
+# a 39.5 radius at 75, 240 and -55deg (the second into the block's PUMP_LUG), clear of the cavity, the ear's pocket and the outlet's gland
 PUMP_TEETH = 24
 
 # the thermostat's housing on the head's rear face over the exhaust gallery's mouth

@@ -1,4 +1,5 @@
 """Small helpers shared by the test modules."""
+from aicad.cache import BuildCache
 
 
 def without_deprecated(diagnostics):
@@ -73,3 +74,10 @@ def counted(patch, steps, owner, *names):
             return _real(*args, **kwargs)
 
         patch.setattr(owner, name, call)
+
+
+class FindingsOnly(BuildCache):
+    """A build cache that keeps no whole build's lints (`aicad.verdicts`), so an unchanged build lints again: what
+    replays is what each part keeps (its body's notes, the CNC findings' own store), as where another part changed."""
+
+    verdict_key = None

@@ -251,9 +251,7 @@ def mount_solid(built, clip):
         return None
     shape = solids[0]
     for other in solids[1:]:
-        fuse = nd_fuse(shape, other)
-        fuse.Build()
-        shape = fuse.Shape()
+        shape = nd_fuse(shape, other).Shape()
     return shape
 
 

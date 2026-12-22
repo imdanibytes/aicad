@@ -71,7 +71,7 @@ motions, specs, and the source lines that made them; not what places it in its o
 digest holds, nor its origin datum, made on first use, `_LAZY`), the sha256 of its evaluated body as the build
 cache stores it (`Built.own_key`'s entry: body, datum frames, face roles, notes, tool boxes, drilled frames,
 resolved points) and of the cut its assembly applied to it (`Built.key`'s entry), the values it inherits from
-an ancestor (`process`, `material` and its density, `print_direction`, `service_temp`), and, for a cable, by path,
+an ancestor (`aicad.cache.inherited`: `process`, `material` and its density, ..., a kit's `grain` or `mould`), and, for a cable, by path,
 the other cables declared anywhere in the model that its body is solved with (`_mates`, `Cable.cache_mates`: those
 through a catalogue clip it passes, riding a chain it rides, joined to it at a junction). A cable's body is solved,
 not stored (`kernel.cables.cable_step` keeps the empty part's key): its own state, its waypoints' placements (below
@@ -148,7 +148,7 @@ from pathlib import Path, PurePath
 
 from aicad import check_index, flexible, verdicts
 from aicad.errors import frame_kind as _kind
-from aicad.cache import _canonical, _versions, check_dump, kit_sources
+from aicad.cache import Unkeyable, _canonical, _versions, check_dump, inherited, kit_sources
 from aicad.check_run import covering, solved_near, solved_scope
 from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
 from aicad.core.datums import Datum, DatumRef, Origin
@@ -157,7 +157,7 @@ from aicad.core.part import Part, PartPattern, Port, source_of
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE
 from aicad.levels import DEFAULT, form_at, forms, lowest
-from aicad.process import material_of, print_direction_of, process_of, service_temp_of
+from aicad.process import material_of
 from aicad.profile import Profile
 from aicad.project import _reading_root
 from aicad.core.part_fields import optional
@@ -456,15 +456,6 @@ def _placement(trsf) -> list | None:
     return [[repr(float(trsf.Value(r, c)) + 0.0) for c in range(1, 5)] for r in range(1, 4)]
 
 
-def _resolved(fn, part, profile) -> object:
-    """An inherited value (`process_of`, ...) as key material, or what refused it."""
-    try:
-        resolved = fn(part, profile)
-    except Exception as err:  # builtin-ok: a value that does not resolve is keyed as such
-        return ["error", type(err).__name__, getattr(err, "code", None), str(err)]
-    return [_canonical(resolved.value), _canonical(getattr(resolved, "density", None))]
-
-
 def _digest(material) -> str:
     return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -521,14 +512,11 @@ class _Identities:
             return f"{part.path} has no stored body"
         ctx = _Context(part)
         try:
-            inherited = [_resolved(lambda p, prof: process_of(p, prof, strict=False), part, self.profile),
-                         _resolved(lambda p, prof: material_of(p, prof, strict=False), part, self.profile),
-                         _resolved(print_direction_of, part, self.profile),
-                         _resolved(service_temp_of, part, self.profile)]
+            density = _canonical(material_of(part, self.profile, strict=False).density)
             mates = _canon(_mates(part), ctx)
-            return _digest(["node", _classes(type(part), ctx), _state(part, ctx), body, cut_body, inherited,
-                            mates]), ctx.reach
-        except CheckUnkeyable as err:
+            return _digest(["node", _classes(type(part), ctx), _state(part, ctx), body, cut_body,
+                            inherited(part, self.profile), density, mates]), ctx.reach
+        except (CheckUnkeyable, Unkeyable) as err:
             return f"{part.path}: {err}"
         except RecursionError:
             return f"{part.path}'s state is nested too deeply to key"
@@ -1063,7 +1051,8 @@ class CheckStore:
             return result
         data = verdicts.dump_check(result, reads) if clean else None
         if data is None:
-            self.uncached.append((label, "its result has no exact JSON form" if clean else
+            self.uncached.append((label, "its measurement broke" if result.broke else
+                                  "its result has no exact JSON form" if clean else
                                   "user code ran while it measured"))
             return result
         self.cache.put(key, data)

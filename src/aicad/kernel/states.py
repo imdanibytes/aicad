@@ -72,7 +72,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfExtrus
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Trsf, gp_Vec
 
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import BooleanFailed, shared_volume
 from aicad.checks import FAIL
 from aicad.core.graph import ModelError
 from aicad.core.part_fields import optional
@@ -87,7 +87,7 @@ from aicad.kernel.relation_ways import add_way, among, free_ways, kept as _kept,
 from aicad.kernel.relation_ways import related, slides_of, start_overlap, touch_of
 from aicad.kernel.settle import settled
 from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
-from aicad.kernel.faces import faces_of, plane_normal, volume_props
+from aicad.kernel.faces import faces_of, plane_normal
 from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
 from aicad.kernel.measure import pulled as _pulled
 from aicad.kernel.measure.triangles import SLACK as _SLACK, matrix as _matrix
@@ -292,10 +292,10 @@ def _behind(corners: tuple, d) -> bool:
 
 
 def _overlap(a, b) -> float:
-    op = nd_common(a, b)
-    if not op.IsDone():
-        return math.inf  # a cut that fails proves nothing clear
-    return volume_props(op.Shape()).Mass()
+    try:
+        return shared_volume(a, b)
+    except BooleanFailed:
+        return math.inf  # it proves nothing clear
 
 
 def _travel(mover: _Body, other: _Body, d, length: float) -> float | None:

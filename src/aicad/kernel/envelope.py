@@ -2,13 +2,14 @@
 tube it fills, `_tube`). Out of `kernel.states` (its size); a made screw in its tapped hole is a thread relation
 (`kernel.related.screwed`)."""
 
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad.core.part_fields import optional
 from aicad.core.units import as_mm as _mm
 from aicad.kernel.access import _turn
 from aicad.kernel.nondestructive import nd_cut, nd_fuse
+from aicad.thread.kernel.threads import cone_radii
 
 TUBE_IN = 0.05  # mm: a thread's envelope reaches this far inside its minor diameter, into the part's own body
 
@@ -44,16 +45,14 @@ def _envelope(unit, shape):
             continue
         o, d = unit.to_world(frame.origin), _direction(unit, frame.n)
         axis = gp_Ax2(gp_Pnt(*map(float, o)), gp_Dir(*map(float, d)))
-        cyl = BRepPrimAPI_MakeCylinder(axis, _mm(t.spec.major_d) / 2, _mm(t.length)).Shape()
+        length = _mm(t.length)
+        big, small = cone_radii(t) if t.spec.tapered else (_mm(t.spec.major_d) / 2,) * 2
+        crest = (BRepPrimAPI_MakeCone(axis, big, small, length) if big != small
+                 else BRepPrimAPI_MakeCylinder(axis, big, length)).Shape()
         # a tube from the thread's minor diameter out, not a solid: a thread on a hollow part (the valve's body round
         # its bore) leaves the bore open to what slides through it
-        core = BRepPrimAPI_MakeCylinder(axis, _mm(t.spec.minor_d) / 2 - TUBE_IN, _mm(t.length)).Shape()
-        cut = nd_cut(cyl, core)
-        if cut.IsDone():
-            cyl = cut.Shape()
-        op = nd_fuse(out, cyl)
-        if op.IsDone():
-            out = op.Shape()
+        core = BRepPrimAPI_MakeCylinder(axis, _mm(t.spec.minor_d) / 2 - TUBE_IN, length).Shape()
+        out = nd_fuse(out, nd_cut(crest, core).Shape()).Shape()
     unit.__dict__["_sweep_envelope"] = out
     return out
 
@@ -63,7 +62,5 @@ def _tube(origin, axis, inner: float, outer: float, length: float):
     ax = gp_Ax2(gp_Pnt(*map(float, origin)), gp_Dir(*map(float, axis)))
     found = BRepPrimAPI_MakeCylinder(ax, outer, length).Shape()
     if inner > 0:
-        cut = nd_cut(found, BRepPrimAPI_MakeCylinder(ax, inner, length).Shape())
-        if cut.IsDone():
-            found = cut.Shape()
+        found = nd_cut(found, BRepPrimAPI_MakeCylinder(ax, inner, length).Shape()).Shape()
     return found

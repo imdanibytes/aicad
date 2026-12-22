@@ -37,12 +37,13 @@ from aicad.kernel.frames import (
 from aicad.kernel.points import hole_offsets, resolved_points, uv_of
 from aicad.kernel.rests import rest_step
 from aicad.kernel.ops import compound, moved
-from aicad.kernel.op_guards import tool_boxes
+from aicad.kernel.op_guards import kernel_faults_of
+from aicad.run_context import tool_boxes
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames
 from aicad.errors import AicadError
-from aicad.profile import active_profile
+from aicad.profile import active_profile, recording_reads
 from aicad.refs.faceset import (
     FaceSet, ReferenceDiagnostic, resolve,
 )
@@ -958,7 +959,7 @@ def _own_body(part: Part) -> LocalBody:
                     frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
                     datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
                 else:
-                    with span(f"feature.{type(feature).__name__}"):
+                    with span(f"feature.{type(feature).__name__}"), kernel_faults_of(feature):
                         body = _apply(feature, body, datums, roles, notes, drilled)
                     with span("feature.bookkeeping"):
                         if body is not None:
@@ -999,9 +1000,8 @@ def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = fro
 
 # M6c Task 3b: within one build, the parts of one cache key share their local body's shapes (one `TShape`,
 # each placed by its own location); False gives each its own copy, as before (what the tests compare with). Every
-# mesher works on a copy, every boolean that only reads a body runs non-destructive (`kernel.nondestructive`,
-# OCCT-082), and an assembly Cut, whose `ops._cut` runs destructive, cuts copies of its target and tools
-# (`boolean._owned`), so nothing a later step does changes a shared shape.
+# mesher works on a copy and every boolean leaves its arguments as they were (`kernel.nondestructive`, OCCT-082),
+# so nothing a later step does changes a shared shape.
 SHARE_INSTANCES = True
 
 
@@ -1040,7 +1040,8 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         reason = unkeyable(part, memo) if unkeyable is not None else None
         if reason is not None:
             if stats is not None:
-                stats.setdefault("uncacheable", []).append((part, reason))
+                stats.setdefault("uncacheable", []).append(
+                    (part, f"{reason}; pass values to a part as params (or plain data)"))
         else:
             with span("cache.key"):
                 key = cache.key(part, recorded, memo)
@@ -1062,7 +1063,15 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
                 hit, local = cache.load(part, key)  # still a miss of this build's: it was built for it
     if not hit:
         started = time.process_time()
-        local = _own_body(part)
+        with recording_reads() as reads:
+            local = _own_body(part)
+        from aicad.cache import profile_reads  # when called: aicad.cache imports this package
+
+        if key is not None and (unkeyed := reads - profile_reads(part, recorded)):  # stored, it would outlive them
+            key = shared = None
+            if stats is not None:
+                stats.setdefault("uncacheable", []).append((part, f"its features read {', '.join(sorted(unkeyed))}, "
+                                                                  f"which its key does not hold"))
         timed = part_timed.get()
         if timed is not None:
             timed[part.path] = time.process_time() - started
@@ -1108,17 +1117,18 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):
         if kind == "meeting":
-            _meeting_step(built, what)
+            with kernel_faults_of(what):
+                _meeting_step(built, what)
         elif kind == "cut":
-            with span("feature.Cut(assembly)"):
+            with span("feature.Cut(assembly)"), kernel_faults_of(what):
                 _cut_step(built, what, cache, stats, shared_bodies(_memo))
         elif kind == "drill":  # matched holes spec §3
             from aicad.kernel.drill import drill_step
 
-            with span("feature.Holes(drill)"):
+            with span("feature.Holes(drill)"), kernel_faults_of(what):
                 drill_step(built, what, cache, stats)
         elif kind == "rest":  # W1: a pose from contact (`kernel.rests`)
-            with span("feature.rests"):
+            with span("feature.rests"), kernel_faults_of(what):
                 rest_step(built, what)
         elif kind == "place":
             placement = what._placement

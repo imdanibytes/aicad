@@ -113,7 +113,7 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import BooleanFailed, nd_common, shared_volume
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from OCP.TopAbs import TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
@@ -224,8 +224,7 @@ def _tools_overlap(a, b) -> bool:
         return False
     if a.solid is None or b.solid is None:
         return True
-    op = nd_common(a.solid, b.solid)
-    return op.IsDone() and volume_props(op.Shape()).Mass() > 1e-9
+    return shared_volume(a.solid, b.solid) > 1e-9
 
 
 @dataclass
@@ -531,10 +530,7 @@ class _Evaluator:
         pieces = [face for face, _, _ in own]
         for face, _, _ in shared:
             for tool in solids:  # each tool (a Holes has one per hole); tools that overlap repeat the shared region
-                op = nd_common(face, tool)
-                if not op.IsDone():
-                    raise _KernelFailure(f"clipping a face of {name} to its tool failed")
-                pieces += faces_of(op.Shape())
+                pieces += faces_of(nd_common(face, tool).Shape())
         return pieces
 
     # expressions
@@ -556,7 +552,7 @@ class _Evaluator:
                 return self.prop(self.target(node.path), node.name, node.column)
             if isinstance(node, Call):
                 return self.call(node)
-        except (_KernelFailure, *OCCT_ERRORS) as err:
+        except (_KernelFailure, BooleanFailed, *OCCT_ERRORS) as err:
             raise NotMeasurable(f"the kernel failed to measure this ({err})", column=node.column) from None
         raise AicadError(f"parse() gave {node!r}")  # an aicad bug: code "error", re-raised
 

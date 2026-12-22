@@ -60,12 +60,11 @@ from OCP.TopAbs import TopAbs_IN
 from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import nd_common, shared_volume
 from aicad.kits.framing import framing_rules as rules
 from aicad.kits.framing.framing_rules import area, clip, hull, inset, row_counts  # re-exported: the patch geometry
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.faces import area as area_of, centroid, faces_of, is_planar, plane_normal, solids_of
-from aicad.kernel.faces import volume
 from aicad.core.vec import cross as _cross
 from aicad.kernel.common import distance as _distance
 from aicad.core.vec import dot as _dot
@@ -196,10 +195,7 @@ def common_face(a_shape, b_shape, normal=None) -> dict | None:
                 g[3].append(fb)
     best = None
     for na, oa, fas, fbs in groups.values():
-        common = nd_common(_compound(fas), _compound(fbs))  # the members' faces are shared by like members
-        if not common.IsDone():
-            continue
-        got = [f for f in faces_of(common.Shape()) if area_of(f) >= AREA]
+        got = [f for f in faces_of(nd_common(_compound(fas), _compound(fbs)).Shape()) if area_of(f) >= AREA]
         total = sum(area_of(f) for f in got)
         if got and (best is None or total > best["area"]):
             best = {"normal": na, "offset": oa, "polys": [_outline(f) for f in got], "area": total}
@@ -569,10 +565,6 @@ def _notched_onto(assembly, member, support) -> bool:
 
 # --- a framing anchor ------------------------------------------------------------------------------------------
 
-def _overlap(a, b) -> float:
-    return volume(nd_common(a, b).Shape())
-
-
 def run_tie(node, decl, call) -> CheckResult:
     """The members touch, and each of the anchor's legs lies flush on its member (within `TOUCH`) and clear of both
     members (no more than `CUT` shared)."""
@@ -590,7 +582,7 @@ def run_tie(node, decl, call) -> CheckResult:
         if off > TOUCH:
             problems.append(f"its leg on {part.name} stands {off:.3g}mm off it: the face there is cut away")
         for other in (a, b):
-            shared = _overlap(leg.body.shape, other.body.shape)
+            shared = shared_volume(leg.body.shape, other.body.shape)
             if shared > CUT:
                 problems.append(f"its leg on {part.name} runs into {other.part.name} ({shared:.3g}mm3)")
     words = (f"{spec.title}: {spec.nails[0]} nails into {decl.a.name}, {spec.nails[1]} into {decl.b.name}; uplift "

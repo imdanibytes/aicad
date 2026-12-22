@@ -177,15 +177,13 @@ def test_a_cached_build_reports_the_note_too():
 
 
 def test_a_hole_whose_material_cannot_be_measured_goes_through_everything_and_says_so(monkeypatch):
-    import OCP.BRepAlgoAPI
+    from aicad.hole.kernel import holes
+    from aicad.kernel.nondestructive import BooleanFailed
 
     def failing(*args):
-        raise RuntimeError("no common")
+        raise BooleanFailed("intersect")
 
-    monkeypatch.setattr(OCP.BRepAlgoAPI, "BRepAlgoAPI_Common", failing)
-    import aicad.kernel.nondestructive as nd  # M6c: the measuring Common is made there (OCCT-082)
-
-    monkeypatch.setattr(nd, "BRepAlgoAPI_Common", failing)
+    monkeypatch.setattr(holes, "nd_common", failing)  # the measuring one alone: the cut's own guards still read theirs
     result = build(Fork())
     [note] = notes(result, "hole-through-everything")
     assert note.level == "info" and "goes through everything on its axis" in note.message

@@ -274,7 +274,7 @@ def regions(node, frame, feature, index=None) -> list:
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
     from OCP.gp import gp_Pnt
 
-    from aicad.kernel.nondestructive import nd_common, nd_cut
+    from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
 
     boxes = node.tools.get((feature, index)) or ()
     if not boxes:
@@ -285,17 +285,17 @@ def regions(node, frame, feature, index=None) -> list:
     out = []
     for box in boxes:
         tool = to_shop_shape(_tool_shape(box), node, frame, placed=False)
-        op = nd_common(tool, blank)
-        if not op.IsDone():
-            raise RegionError(f"{getattr(feature, 'path', feature)}: its tool could not be cut down to the blank")
-        got = op.Shape()
+        try:
+            got = nd_common(tool, blank).Shape()
+        except BooleanFailed:
+            raise RegionError(f"{getattr(feature, 'path', feature)}: its tool could not be cut down to the blank") from None
         if box.solid is None and node.local_body is not None:  # only its box: what of it the body leaves empty
             if body is None:
                 body = to_shop_shape(node.local_body.shape, node, frame, placed=False)
-            op = nd_cut(got, body)
-            if not op.IsDone():
-                raise RegionError(f"{getattr(feature, 'path', feature)}: its box could not be cut by the body")
-            got = op.Shape()
+            try:
+                got = nd_cut(got, body).Shape()
+            except BooleanFailed:
+                raise RegionError(f"{getattr(feature, 'path', feature)}: its box could not be cut by the body") from None
         for s in _solids(_unified(got)):
             if _volume(s) > MIN_VOLUME:
                 out.append(read_region(s, X))

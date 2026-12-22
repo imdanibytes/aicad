@@ -27,9 +27,9 @@ from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, vertices_of, volume
 from aicad.kernel.frames import Frame, face_frame
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import nd_common, nd_cut, nd_fuse
 from aicad.kernel.ops import _tagged_tool, fuse
-from aicad.kernel.op_guards import cut
+from aicad.kernel.op_guards import _shape_or_raise, cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import np_unit as _unit
@@ -177,10 +177,7 @@ def flange(body: TaggedShape, edge, toward, feature) -> TaggedShape:
 
 def _clash(body, shape):
     """`(volume, centre)` of what `shape` shares with `body` past `CLASH`, else None."""
-    op = nd_common(body, shape)
-    if not op.IsDone():
-        return None
-    common = op.Shape()
+    common = nd_common(body, shape).Shape()
     shared = volume(common)
     if shared <= CLASH:
         return None
@@ -254,8 +251,6 @@ def _flange_solid(f: EdgeFrame, t: float, r: float, segments, a0: float, a1: flo
     """`(solid, (pieces, f, a0, a1))`: the flange swept from `a0` to `a1` along e, each bend and each leg its own prism
     fused (so an end is a bend's sector and a leg's strip, which a corner tab bends off), the last leg cut to the
     flange's `outline` when it has one; `pieces` its section (`_march`), for `_tagged`."""
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
-
     pieces = _march(t, r, segments)
 
     def P(xy, z=a0):
@@ -289,18 +284,13 @@ def _flange_solid(f: EdgeFrame, t: float, r: float, segments, a0: float, a1: flo
             solids.append(leg)
     shape = solids[0]
     for other in solids[1:]:
-        op = BRepAlgoAPI_Fuse(shape, other)
-        if not op.IsDone():
-            raise KernelOpError(feature, "the flange's bends and legs did not join")
-        shape = op.Shape()
+        shape = nd_fuse(shape, other).Shape()
     return shape, (pieces, f, a0, a1)
 
 
 def _outlined(leg, piece, f: EdgeFrame, a0: float, a1: float, feature, P):
     """The last leg's prism cut to `feature.outline`: the sketch's prism through the sheet, in the leg's frame (origin
     at the root's middle on its inner face, u along e, v along the leg)."""
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-
     from aicad.kernel.frames import Frame
     from aicad.kernel.sketch import sketch_face
 
@@ -319,11 +309,11 @@ def _outlined(leg, piece, f: EdgeFrame, a0: float, a1: float, feature, P):
         raise KernelOpError(feature, f"Flange outline= did not build: {err}") from err
     depth = f.t + 4 * TOL
     tool = BRepPrimAPI_MakePrism(sf.face, gp_Vec(*map(float, -depth * nu))).Shape()
-    op = BRepAlgoAPI_Common(leg, tool)
-    if not op.IsDone() or volume(op.Shape()) <= CLASH:
+    cut_leg = nd_common(leg, tool).Shape()
+    if volume(cut_leg) <= CLASH:
         raise KernelOpError(feature, "Flange outline= leaves no leg: its sketch lies outside the leg's root span "
                                      "and the leg's length")
-    return op.Shape()
+    return cut_leg
 
 
 def _on_segment(p2, seg, tol: float = 1e-4) -> bool:
@@ -442,12 +432,9 @@ def _material_under(body_shape, frame: Frame, feature) -> float:
     depth = 1000.0
     cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*map(float, o + TOL * n)), gp_Dir(*map(float, -n))), probe,
                                    depth).Shape()
-    op = nd_common(body_shape, cyl)
-    if not op.IsDone():
-        raise KernelOpError(feature, "could not read the sheet's thickness under the louvres' face")
     from aicad.kernel.faces import solids_of
 
-    pieces = solids_of(op.Shape())
+    pieces = solids_of(nd_common(body_shape, cyl).Shape())
     if not pieces:
         raise KernelOpError(feature, f"there is no sheet under {feature.face}'s centre to read its thickness")
     best = None
@@ -483,10 +470,7 @@ def louvres(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
         outer = _prism(loc, [(-w / 2, 0), (w / 2, 0), (w / 2, h)], -length / 2, length / 2)
         inner = _prism(loc, [(-w / 2 + slip, -TOL), (w / 2 + TOL, -TOL), (w / 2 + TOL, h - lift)],
                        -length / 2 + t, length / 2 - t)
-        from aicad.kernel.nondestructive import nd_cut
-
-        hood = nd_cut(outer, inner)
-        hoods.append(hood.Shape())
+        hoods.append(nd_cut(outer, inner).Shape())
         slots.append(_prism(loc, [(-w / 2 + slip, -t - 1), (w / 2, -t - 1), (w / 2, TOL), (-w / 2 + slip, TOL)],
                             -length / 2 + t, length / 2 - t))
     from aicad.kernel.ops import compound
@@ -544,13 +528,6 @@ def _half_space(n, p, size: float):
     return BRepPrimAPI_MakePrism(face, gp_Vec(*map(float, size * n))).Shape()
 
 
-def _common(a, b):
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-
-    op = BRepAlgoAPI_Common(a, b)
-    return op.Shape() if op.IsDone() else None
-
-
 def _run_on(side_face, toward_n, toward_p, keep_n, keep_p, keep_off: float, size: float, feature, what: str,
             short: str | None = None):
     """A leg's run-on past its end `side_face`: the face's prism along its normal, as far as the plane (`keep_p`,
@@ -565,7 +542,7 @@ def _run_on(side_face, toward_n, toward_p, keep_n, keep_p, keep_off: float, size
         raise KernelOpError(feature, f"{what} does not reach the other flange: {feature.a} and {feature.b} must be "
                                      f"bent off two edges of the sheet that meet at a corner, toward the same side")
     long = BRepPrimAPI_MakePrism(side_face, gp_Vec(*map(float, (reach + size / 8) * n))).Shape()
-    kept = _common(long, _half_space(keep_n, keep_p + keep_off * _unit(keep_n), size))
+    kept = nd_common(long, _half_space(keep_n, keep_p + keep_off * _unit(keep_n), size)).Shape()
     if kept is None or volume(kept) <= CLASH:
         raise KernelOpError(feature, f"{what} leaves nothing past its end: the flanges do not meet at a corner")
     return kept
@@ -616,8 +593,8 @@ def corner(body: TaggedShape, feature) -> TaggedShape:
         p_m = _corner_line_point(n_ao, p_ao, n_bo, p_bo)
         run_a = _run_on(sa, n_bo, p_bo, m, p_m, g / 2, size, feature, f"{a}'s leg")
         run_b = _run_on(sb, n_ao, p_ao, -m, p_m, g / 2, size, feature, f"{b}'s leg")
-        run_a = _common(run_a, _half_space(-n_bo, p_bo, size)) or run_a
-        run_b = _common(run_b, _half_space(-n_ao, p_ao, size)) or run_b
+        run_a = nd_common(run_a, _half_space(-n_bo, p_bo, size)).Shape()
+        run_b = nd_common(run_b, _half_space(-n_ao, p_ao, size)).Shape()
     for run, what in ((run_a, a), (run_b, b)):
         clash = _clash(body.shape, run)
         if clash is not None:
@@ -700,7 +677,7 @@ def _cone(base, n, r1: float, r2: float, h: float):
     return BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(*map(float, base)), gp_Dir(*map(float, n))), r1, r2, h).Shape()
 
 
-def _rect_loft(o, u, v, n, l1, w1, l2, w2, h):
+def _rect_loft(o, u, v, n, l1, w1, l2, w2, h, feature):
     """A ruled loft from an l1 x w1 rectangle at `o` to an l2 x w2 one `h` along n."""
     from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
 
@@ -711,8 +688,7 @@ def _rect_loft(o, u, v, n, l1, w1, l2, w2, h):
             poly.Add(gp_Pnt(*map(float, o + su * l / 2 * u + sv * w / 2 * v + dz * n)))
         poly.Close()
         loft.AddWire(poly.Wire())
-    loft.Build()
-    return loft.Shape()
+    return _shape_or_raise(loft, feature, "the emboss's rectangular boss could not be built")
 
 
 def embosses(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
@@ -745,11 +721,11 @@ def embosses(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
             if l2 <= TOL or w2 <= TOL:
                 raise KernelOpError(feature, f"Embosses size {l1:g} x {w1:g}mm, {abs(h):g}mm high at "
                                              f"{feature.angle:g}deg: its walls meet before its top")
-            outers.append(_rect_loft(base, u, v, s * n, l1, w1, l2, w2, abs(h)))
+            outers.append(_rect_loft(base, u, v, s * n, l1, w1, l2, w2, abs(h), feature))
             deep = TOL * 20
             grow = deep / math.tan(math.radians(feature.angle)) if feature.angle < 90 else 0.0
             inners.append(_rect_loft(base - s * (t + deep) * n, u, v, s * n, l1 + 2 * grow, w1 + 2 * grow, l2, w2,
-                                     abs(h) + deep))
+                                     abs(h) + deep, feature))
     from aicad.kernel.ops import compound
 
     out = []

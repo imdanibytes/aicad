@@ -4,7 +4,6 @@ OCCT-043 clipping, volume guard and per-turn retry."""
 import math
 
 from OCP.BRep import BRep_Builder
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_MakeWire, BRepBuilderAPI_Sewing,
     BRepBuilderAPI_Transform,
@@ -24,8 +23,9 @@ from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, g
 from aicad.kernel import ops
 from aicad.kernel import op_guards
 from aicad.kernel.explain import bounds
-from aicad.kernel.faces import FaceKey, faces_of, is_valid, shells_of, solids_of, volume_props
+from aicad.kernel.faces import FaceKey, faces_of, shells_of, solids_of, volume_props, sound_solid
 from aicad.kernel.frames import Frame
+from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.sketch import SketchFace
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
@@ -107,13 +107,13 @@ def axial_range(body: TaggedShape, frame: Frame, r_lo: float, r_hi: float,
     base = gp_Ax2(gp_Pnt(*(o + start * n for o, n in zip(frame.origin, frame.n))), gp_Dir(*frame.n))
     tube = BRepPrimAPI_MakeCylinder(base, r_hi, height).Shape()
     if r_lo > 1e-6:
-        tube = BRepAlgoAPI_Cut(tube, BRepPrimAPI_MakeCylinder(base, r_lo, height).Shape()).Shape()
-    common = BRepAlgoAPI_Common(body.shape, tube)
-    if not common.IsDone() or not solids_of(common.Shape()):
+        tube = nd_cut(tube, BRepPrimAPI_MakeCylinder(base, r_lo, height).Shape()).Shape()
+    common = nd_common(body.shape, tube).Shape()
+    if not solids_of(common):
         return None
     trsf = gp_Trsf()
     trsf.SetTransformation(frame.ax3())  # world -> the frame's (u, v, n)
-    lo = bounds(common.Shape().Moved(TopLoc_Location(trsf)))
+    lo = bounds(common.Moved(TopLoc_Location(trsf)))
     return lo[2], lo[5]
 
 
@@ -145,7 +145,7 @@ def _sewn(feature, pieces: list) -> tuple:
     if len(shells) != 1 or sewing.NbFreeEdges() or sewing.NbMultipleEdges():
         raise KernelOpError(feature, "helical sweep failed: its turns did not sew into one closed shell")
     solid = BRepBuilderAPI_MakeSolid(shells[0]).Solid()
-    if not is_valid(solid):
+    if not sound_solid(solid):
         raise KernelOpError(feature, "helical sweep failed: its sewn turns are not a valid solid")
 
     def sewn(face):
@@ -201,15 +201,12 @@ def swept_tool(feature, sf: SketchFace, frame: Frame, pitch: float, right: bool,
     return TaggedShape(solids[0] if len(solids) == 1 else _compound(solids), TagTable(table), {})
 
 
-def _material(body: TaggedShape, tool: TaggedShape, cut: bool, feature) -> float:
+def _material(body: TaggedShape, tool: TaggedShape, cut: bool) -> float:
     """The material the boolean of `tool` with `body` must add (a fuse: vol(tool) − vol(body ∩ tool)) or remove
-    (a cut: vol(body ∩ tool)), from a fresh `BRepAlgoAPI_Common` of the two: its own intersection, shared with
+    (a cut: vol(body ∩ tool)), from a fresh `nd_common` of the two: its own intersection, shared with
     nothing the boolean under test computed (a reading from the boolean's own pave filler moves with its errors:
     OCCT-043, G2a Task 2 fix round 1). Exact volumes (OCCT-029): the tool and the common are tooth-sized."""
-    op = BRepAlgoAPI_Common(body.shape, tool.shape)
-    if not op.IsDone():
-        raise KernelOpError(feature, "volume guard: the material reading (the body's common with the tool) failed")
-    inside = volume_props(op.Shape(), exact=True).Mass()
+    inside = volume_props(nd_common(body.shape, tool.shape).Shape(), exact=True).Mass()
     return inside if cut else volume_props(tool.shape, exact=True).Mass() - inside
 
 
@@ -227,7 +224,7 @@ def _combine(body: TaggedShape | None, tool: TaggedShape, feature, cut: bool, ex
         op_guards._require_within(before, tool_shape, after, feature_, what)
 
     result = op_guards.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
-    return result, expected if expected is not None else _material(body, tool, cut, feature)
+    return result, expected if expected is not None else _material(body, tool, cut)
 
 
 def _check(body: TaggedShape | None, tool: TaggedShape, result: TaggedShape, cut: bool, vt: float, material: float,

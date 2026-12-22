@@ -137,7 +137,7 @@ def _end_faces(built, end, rest) -> list:
     feature, index = (end.feature, end.index) if isinstance(end, FeatureInstance) else (end, None)
     if not isinstance(feature, Feature) or node.body is None:
         return []
-    return [key.face for key, tags in node.body.table.items()
+    return [key.face for key, tags in node.body.table.faces.items()
             if any(t.feature is feature and (index is None or t.index == index) for t in tags)]
 
 

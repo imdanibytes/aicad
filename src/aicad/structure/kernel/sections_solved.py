@@ -23,7 +23,6 @@ from dataclasses import replace
 import numpy as np
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon,
                                 BRepBuilderAPI_MakeWire, BRepBuilderAPI_NurbsConvert, BRepBuilderAPI_Transform)
@@ -35,7 +34,6 @@ from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.Bnd import Bnd_Box
 from OCP.GC import GC_MakeArcOfCircle
-from OCP.collections import List_TopoDS_Shape
 from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Circle, GeomAbs_Intersection, GeomAbs_Line, GeomAbs_Plane
 from OCP.GProp import GProp_GProps
 from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
@@ -43,7 +41,7 @@ from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
-from aicad.kernel.nondestructive import nd_common, nd_cut
+from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
 from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, vertices_of
 from aicad.structure.sections import (CONVEX, THIN, StationSection, _basis, effective, hull, hull_area, make, principal,
@@ -556,29 +554,13 @@ def _erode(face, t: float, joins: bool) -> list | None:
             if fuzzy is None:
                 pieces = _cut([face], cutters)
             else:
-                op = BRepAlgoAPI_Cut()
-                op.SetArguments(_shapes([face]))
-                op.SetTools(_shapes(cutters))
-                if fuzzy:
-                    op.SetFuzzyValue(fuzzy)
-                op.SetNonDestructive(True)  # OCCT-082: a section never changes the body
-                op.Build()
-                if not op.IsDone():
-                    continue
-                pieces = faces_of(op.Shape())
-        except Exception:  # builtin-ok: a boolean OCCT will not do (Standard_Failure); the next way, else refused
+                pieces = faces_of(nd_cut(face, *cutters, fuzzy=fuzzy or None).Shape())
+        except BooleanFailed:  # the next way, else refused
             continue
         pieces = [f for f in pieces if props(f)[0] > 1e-9]
         if _core_ok(face, t, pieces):
             return [(*props(f), 1.0) for f in pieces]
     return None
-
-
-def _shapes(shapes):
-    out = List_TopoDS_Shape()
-    for x in shapes:
-        out.Append(x)
-    return out
 
 
 def _least_core(face, t: float) -> float:

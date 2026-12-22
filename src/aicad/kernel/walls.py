@@ -231,14 +231,11 @@ def piece_reach(shape, prism, origin: Vec, axis: Vec, within: float) -> float | 
     of the wall: a piece further on is more material), their deepest point (mm along `axis` from `origin`); None
     when OCCT cannot do the boolean, or no piece starts there."""
     from aicad.kernel.faces import extent_along, solids_of
-    from aicad.kernel.nondestructive import nd_common
+    from aicad.kernel.nondestructive import BooleanFailed, nd_common
 
     try:
-        common = nd_common(shape, prism)
-        if not common.IsDone():
-            return None
-        pieces = [extent_along(s, origin, axis) for s in solids_of(common.Shape())]
-    except Exception:  # builtin-ok: an OCCT failure reads as unmeasured; the caller keeps the rays' reading
+        pieces = [extent_along(s, origin, axis) for s in solids_of(nd_common(shape, prism).Shape())]
+    except BooleanFailed:  # unmeasured: the caller keeps the rays' reading
         return None
     held = [hi for lo, hi in pieces if lo < within]
     return max(held) if held else None

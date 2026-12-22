@@ -87,7 +87,7 @@ uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz
 
 ## Rules for code
 
-- **Pattern instances share shapes** within a build. Never run a destructive boolean on a part's body. Use `kernel/nondestructive.py` (`nd_cut`, `nd_common`, `nd_fuse`), or copy first (OCCT-082).
+- **Pattern instances share shapes** within a build, and a boolean that fails must never read as an empty result. Make every boolean with `kernel/nondestructive.py` (`nd_cut`, `nd_common`, `nd_fuse`), never by calling OpenCascade's (OCCT-082).
 - **A build never raises for a modelling mistake.** A failed op, a bad reference or a broken rule comes back as a diagnostic with its code, its source line and, where one is known, a plain-language cause. Code that finds such a mistake raises aicad's coded errors (`ModelError`, `KernelOpError`), and the build turns them into diagnostics. Only a bug, in aicad or in the user's own Python, surfaces as an exception.
 - **No deprecation shims or aliases when code moves.** aicad is pre-1.0. Move the code, update every caller in the same change (`src/`, `tests/`, `examples/`, `docs/`, help pages and skills), and delete the old name.
 - **Only kernel code imports OpenCascade:** `src/aicad/kernel/` and the `kernel/` folders of a package or kit (`hole/kernel/`, `kits/mech/kernel/`). The core stays free of any domain: a new process, material, trait or relation kind comes from a kit, through the `Kit` contract, with no edit to the core.

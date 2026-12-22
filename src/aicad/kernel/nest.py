@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from shapely import affinity
 from shapely.strtree import STRtree
 
+from aicad.errors import AicadError
+
 TURNS = (0, 90, 180, 270)
 EPS = 1e-6
 
@@ -67,6 +69,8 @@ def _turned(q, turn: int) -> tuple:
 
 def nest(items, sheet: tuple, gap: float) -> Nest:
     """Every item on as few sheets of `sheet` (width, height) as the bottom-left rule fills, the largest first."""
+    if gap < 0:
+        raise AicadError(f"nested parts cannot stand {gap:g}mm apart: give a gap of 0 or more", code="bad-feature-args")
     w, h = sheet
     order = sorted(items, key=lambda it: (-it.polygon.area, it.id))
     sheets: list[NestSheet] = []
@@ -110,7 +114,7 @@ def _place(item: NestItem, sheet: NestSheet, gap: float) -> NestPlaced | None:
                 if best is not None and (y > best[0] + EPS or (y > best[0] - EPS and x > best[1] - EPS)):
                     break
                 moved = affinity.translate(shape, x - x0, y - y0)
-                if tree is not None and _hits(moved, tree, sheet, gap):
+                if tree is not None and _hits(moved, tree, gap):
                     continue
                 best = (y, x, turn, (x - x0, y - y0), moved)
                 break
@@ -119,12 +123,10 @@ def _place(item: NestItem, sheet: NestSheet, gap: float) -> NestPlaced | None:
     return NestPlaced(item, best[2], best[3], best[4])
 
 
-def _hits(shape, tree, sheet: NestSheet, gap: float) -> bool:
-    """Whether `shape` comes nearer than `gap` to a part placed on `sheet`."""
-    for i in tree.query(shape.buffer(gap - EPS, join_style="mitre")):
-        if shape.distance(sheet.placed[int(i)].polygon) < gap - EPS:
-            return True
-    return False
+def _hits(shape, tree, gap: float) -> bool:
+    """Whether `shape` comes nearer than `gap` to a placed part (`tree`), or lies over one, whatever the gap: read off
+    `shape` drawn in by `EPS`, so parts that only touch at a gap of 0 are clear of each other."""
+    return len(tree.query(shape.buffer(-EPS), predicate="dwithin", distance=max(gap - EPS, 0.0))) > 0
 
 
 def nest_view(sheet: NestSheet, name: str):

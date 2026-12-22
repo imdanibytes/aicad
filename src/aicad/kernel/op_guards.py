@@ -4,23 +4,21 @@ names."""
 from collections.abc import Hashable
 from contextlib import contextmanager
 
-from OCP.BOPAlgo import BOPAlgo_PaveFiller
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 
 from aicad.kernel import edge_retry, explain
-from aicad.kernel.faces import FaceKey, bounds, faces_of, is_planar, is_valid, solids_of, volume, volume_props
+from aicad.kernel.faces import FaceKey, bounds, faces_of, is_planar, is_valid, signed_volume, solids_of
 from aicad.kernel.frames import face_frame
-from aicad.kernel.history import propagate
+from aicad.kernel.history import propagate, shapes_of
+from aicad.kernel.nondestructive import BooleanFailed, intersected, nd_common, nd_cut, nd_each
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable
 from aicad.timing import timed
@@ -49,6 +47,24 @@ def _note_tool(feature: Hashable, index: int | None, shape, curved: bool = False
     solid = shape if curved or _guard_volume(shape) < full - _noise(full) else None
     key = (feature, index)
     boxes[key] = (*boxes.get(key, ()), ToolBox(box, solid))
+
+
+@contextmanager
+def trial_tools():
+    """A try at a feature that may be thrown away for another: its tools' boxes (`_note_tool`) are kept only when it
+    comes through, so the try after it does not note them twice (#169)."""
+    boxes = tool_boxes.get()
+    if boxes is None:
+        yield
+        return
+    noted: dict = {}
+    token = tool_boxes.set(noted)
+    try:
+        yield
+    finally:
+        tool_boxes.reset(token)
+    for key, mine in noted.items():
+        boxes[key] = (*boxes.get(key, ()), *mine)
 
 
 def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True, kind: str | None = None):
@@ -80,7 +96,7 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
         failed = KernelOpError(feature, message)
         failed.builder_status = _builder_status(op)
         raise failed from err
-    if check and (not is_valid(shape) or _signed_volume(shape) <= 0):
+    if check and (not is_valid(shape) or signed_volume(shape) <= 0):
         # BRepCheck can pass an inside-out solid, whose volume is negative.
         raise KernelOpError(feature, f"{message}: result is not a valid solid")
     n = len(solids_of(shape)) if check else 1
@@ -130,6 +146,21 @@ def _kernel_errors(feature: Hashable, message: str):
         raise KernelOpError(feature, message) from err
 
 
+@contextmanager
+def kernel_faults_of(feature: Hashable):
+    """What OpenCascade could not do while `feature` was applied is `feature`'s failure, at its line: a boolean it did
+    not finish, or an exception of its own no op reworded (#161; its bindings' classes share no base). Any other
+    exception is a bug, and goes through."""
+    try:
+        yield
+    except BooleanFailed as err:
+        raise KernelOpError(feature, err.message) from err
+    except Exception as err:
+        if not type(err).__module__.startswith("OCP"):
+            raise
+        raise KernelOpError(feature, f"OpenCascade failed: {err or type(err).__name__}") from err
+
+
 # The boolean guards (M2 decisions, 2026-09-30: M2b Task 2 fix rounds 3
 # and 4) measure only tool-sized shapes, never the body: differencing two
 # body volumes put the noise on the body's scale. OCCT's default-accuracy
@@ -168,14 +199,6 @@ ABS_NOISE = 1e-9  # mm3
 BOUNDS_GAP = 1e-6  # mm, beyond the result's own tolerance
 
 
-def _signed_volume(shape) -> float:
-    """The volume the inside-out check reads: OCCT's default accuracy, and where that reads none or less on a freeform
-    shape, again to `volume_props`' exact accuracy: the default integration read a revolved B-spline band (the tire's
-    ply, 7.35e5mm3) as -5.7e4mm3 (OCCT-150)."""
-    v = volume(shape)
-    return v if v > 0 else volume_props(shape, exact=True).Mass()
-
-
 def _guard_volume(shape) -> float:
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, props, GUARD_EPS)
@@ -199,44 +222,14 @@ def _no_effect(what: str, change: float, tool_volume: float, before) -> bool:
     return what != "cut" or change <= _noise(min(tool_volume, _guard_volume(before)))
 
 
-def _done(op, feature: Hashable, what: str):
-    """The result of the guard boolean `op`. One that fails means the
-    result of the boolean `what` cannot be checked: refused."""
-    if not op.IsDone():
-        raise KernelOpError(feature, f"boolean {what} failed: its result could not be checked against the tool")
-    return op.Shape()
+def _common_volume(a, b, pave=None) -> float:
+    """vol(a ∩ b), tool-sized as one of them is the tool; from `pave` (`intersected`, of the two) when given."""
+    return _guard_volume(nd_common(a, b, pave=pave).Shape())
 
 
-def _measured(op, feature: Hashable, what: str) -> float:
-    """The volume of the result of the guard boolean `op`: tool-sized, as
-    one of its arguments is the tool."""
-    return _guard_volume(_done(op, feature, what))
-
-
-def _common_volume(a, b, feature: Hashable, what: str, pave=None) -> float:
-    """vol(a ∩ b); from `pave` (`_intersected(a, b)`) when given."""
-    return _measured(BRepAlgoAPI_Common(a, b) if pave is None else BRepAlgoAPI_Common(a, b, pave), feature, what)
-
-
-def _cut_volume(a, b, feature: Hashable, what: str, pave=None) -> float:
-    """vol(a − b); from `pave` (`_intersected(b, a)`: b first) when given."""
-    return _measured(BRepAlgoAPI_Cut(a, b) if pave is None else BRepAlgoAPI_Cut(b, a, pave, False), feature, what)
-
-
-def _intersected(a, b):
-    """The intersection of `a` and `b` (`BOPAlgo_PaveFiller`, with the
-    options the boolean API uses by default), for a boolean of the two and
-    its guard's material boolean to share (`_require_sound(pave=)`): the
-    material boolean redid the whole intersection (1.5s of a gear ring's
-    cut) for the same result, bit for bit. None when it fails: each boolean
-    then intersects on its own, as before."""
-    arguments = List_TopoDS_Shape()
-    arguments.Append(a)
-    arguments.Append(b)
-    pave = BOPAlgo_PaveFiller()
-    pave.SetArguments(arguments)
-    pave.Perform()
-    return None if pave.HasErrors() else pave
+def _cut_volume(a, b, pave=None) -> float:
+    """vol(a − b), tool-sized as `a` is the tool; from `pave` (`intersected`, of the two) when given."""
+    return _guard_volume(nd_cut(a, b, pave=pave).Shape())
 
 
 def _box(shape, optimal: bool = False) -> tuple:
@@ -285,7 +278,7 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None)
     a fuse that lost part of the tool, a cut that left material inside
     it); then `no-effect` when it added or removed nothing (above). `tool`
     must not overlap itself (a compound of apart solids). `pave` is the
-    boolean's own intersection of `before` and `tool` (`_intersected`), which
+    boolean's own intersection of `before` and `tool` (`intersected`), which
     the material boolean reuses; the defect boolean, which checks the
     boolean's result, always intersects afresh. Returns the material,
     vol(tool − before) for a fuse, vol(before ∩ tool) for a cut: the helical
@@ -294,11 +287,11 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None)
     tool_volume = _guard_volume(tool)
     # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-042)
     if what == "fuse":
-        material = _cut_volume(tool, before, feature, what, pave)
-        defect = _cut_volume(tool, after, feature, what)
+        material = _cut_volume(tool, before, pave)
+        defect = _cut_volume(tool, after)
     else:
-        material = _common_volume(before, tool, feature, what, pave)
-        defect = _common_volume(after, tool, feature, what)
+        material = _common_volume(before, tool, pave)
+        defect = _common_volume(after, tool)
     tool_noise = _noise(tool_volume)
     noise = _noise(material) if material > tool_noise else tool_noise
     if what == "fuse" and defect > noise:
@@ -369,7 +362,7 @@ def _earlier_meeting(tools: list[TaggedShape]) -> list[list[int]]:
     return [sorted(e) for e in earlier]
 
 
-def _instance_effect(before, tools: list[TaggedShape], n: int, feature: Hashable, what: str,
+def _instance_effect(before, tools: list[TaggedShape], n: int, what: str,
                      earlier: list[list[int]] | None = None) -> float:
     """What instance `n` of `tools` adds (a fuse: vol(Tn − B)) or removes (a
     cut: vol(B ∩ Tn)) applied after the instances before it, as one at a
@@ -377,15 +370,15 @@ def _instance_effect(before, tools: list[TaggedShape], n: int, feature: Hashable
     meet its own already took. Tool-sized: each boolean has Tn in it.
     `earlier` is `_earlier_meeting(tools)`, made once by a caller that asks
     for every instance."""
-    op = BRepAlgoAPI_Cut(tools[n].shape, before) if what == "fuse" else BRepAlgoAPI_Common(before, tools[n].shape)
+    left = (nd_cut(tools[n].shape, before) if what == "fuse" else nd_common(before, tools[n].shape)).Shape()
     if earlier is None:
         box = bounds(tools[n].shape)
         meeting = [m for m in range(n) if _boxes_meet(box, bounds(tools[m].shape))]
     else:
         meeting = earlier[n]
     for m in meeting:
-        op = BRepAlgoAPI_Cut(_done(op, feature, what), tools[m].shape)
-    return _measured(op, feature, what)
+        left = nd_cut(left, tools[m].shape).Shape()
+    return _guard_volume(left)
 
 
 def _tool_volumes(tools: list[TaggedShape]) -> list[float]:
@@ -407,8 +400,7 @@ def _tool_volumes(tools: list[TaggedShape]) -> list[float]:
     return out
 
 
-def _instance_effects(before, tools: list[TaggedShape], feature: Hashable, what: str,
-                      volumes: list[float] | None = None) -> list[float]:
+def _instance_effects(before, tools: list[TaggedShape], what: str, volumes: list[float] | None = None) -> list[float]:
     """`_instance_effect` of every instance of `tools`. The instances whose bounds meet no earlier one's are read
     together, in one multi-argument boolean (each tool an argument, `before` the tool: a fuse's Tn − B, a cut's
     Tn ∩ B, every argument apart): its history gives each instance's own pieces, summed. The rest are read one by one,
@@ -420,49 +412,51 @@ def _instance_effects(before, tools: list[TaggedShape], feature: Hashable, what:
     effects: list[float | None] = [None] * len(tools)
     apart = [n for n in range(len(tools)) if not earlier[n]]
     if len(apart) > 1:
-        arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
-        for n in apart:
-            arguments.Append(tools[n].shape)
-        others.Append(before)
-        op = BRepAlgoAPI_Cut() if what == "fuse" else BRepAlgoAPI_Common()
-        op.SetArguments(arguments)
-        op.SetTools(others)
-        op.Build()
-        if op.IsDone():
+        try:
+            op = nd_each("cut" if what == "fuse" else "common", [tools[n].shape for n in apart], before)
+        except BooleanFailed:  # together they are too much for it: each is read on its own below
+            pass
+        else:
             for n in apart:
                 shape = tools[n].shape
                 if op.IsDeleted(shape):
                     effects[n] = 0.0
                     continue
-                images = list(op.Modified(shape))
+                images = shapes_of(op.Modified(shape))
                 effects[n] = sum(_guard_volume(i) for i in images) if images else volumes[n]
-    return [e if e is not None else _instance_effect(before, tools, n, feature, what, earlier)
+    return [e if e is not None else _instance_effect(before, tools, n, what, earlier)
             for n, e in enumerate(effects)]
 
 
-def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], feature: Hashable, what: str) -> None:
-    """After one boolean of several pattern instances (`tools`, each tagged
-    with its own `index`), raise `no-effect` for the first instance with no
-    effect, as that instance alone would have (`_require_sound`): one none
-    of whose faces is left in `result`, or, as a face coincident with the
-    body's survives, one whose own effect (`_instance_effect`) is within
-    its tool's noise. Its path names it (`feature[i]`), and its cause says
-    where its tool lies relative to the body `before` (a fuse's "lies
-    inside the body", a cut's "does not reach the body")."""
+def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], feature: Hashable, what: str,
+                         names: list[str] | None = None) -> None:
+    """After one boolean of several tools, each a pattern's instance (tagged
+    with its own `index`) or one hole of a `Holes` (`names` says which),
+    raise `no-effect` for the first with no effect, as that one alone would
+    have (`_require_sound`): one none of whose faces is left in `result`,
+    or, as a face coincident with the body's survives, one whose own effect
+    (`_instance_effect`) is within its tool's noise. Its path names an
+    instance (`feature[i]`), and its cause says where its tool lies
+    relative to the body `before` (a fuse's "lies inside the body", a cut's
+    "does not reach the body"), or that the tools before it did it all."""
     present = {t.index for tags in result.table.faces.values() for t in tags if t.feature == feature}
     volumes = _tool_volumes(tools)
-    effects = _instance_effects(before, tools, feature, what, volumes)
+    effects = _instance_effects(before, tools, what, volumes)
     for n, tool in enumerate(tools):
         indices = {t.index for tags in tool.table.faces.values() for t in tags if t.index is not None}
         missing = sorted(indices - present)
         if not missing and not _no_effect(what, effects[n], volumes[n], before):
             continue
         i = missing[0] if missing else min(indices, default=None)
-        err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
+        head = f"{what if names is None else names[n]} had no effect"
+        err = KernelOpError(feature, head, code="no-effect")
         if i is not None:
             err.path = f"{feature}[{i}]"
-        err.explained(f"{what} had no effect", explain.cause_of(explain.explain_no_effect, before, tool.shape, what))
-        raise err
+        if _no_effect(what, _instance_effect(before, tools, n, what, [[]] * len(tools)), volumes[n], before):
+            cause = explain.cause_of(explain.explain_no_effect, before, tool.shape, what)
+        else:
+            cause = f"those before it already {'fill' if what == 'fuse' else 'took'} all it would"
+        raise err.explained(head, cause)
 
 
 def _require_positive(feature: Hashable, **sizes: float) -> None:
@@ -506,9 +500,8 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable, *, sound=None
     """`target` less `tool`, guarded (`_require_sound`, or `sound(before, tool, after, feature, what, pave=None)`
     in its place: the helical guard's, G2a)."""
     with _kernel_errors(feature, "boolean cut failed"):
-        pave = _intersected(target.shape, tool.shape)
-        op = (BRepAlgoAPI_Cut(target.shape, tool.shape) if pave is None
-              else BRepAlgoAPI_Cut(target.shape, tool.shape, pave))
+        pave = intersected(target.shape, tool.shape)
+        op = nd_cut(target.shape, tool.shape, pave=pave)
         shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
         with _explained("cut had no effect", ("no-effect",), explain.explain_no_effect,
                         target.shape, tool.shape, "cut"):

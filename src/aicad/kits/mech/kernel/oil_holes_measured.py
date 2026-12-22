@@ -16,8 +16,7 @@ from aicad.core.iso286 import num
 from aicad.kernel.common import bnd_box
 from aicad.kernel.connections import _leaves
 from aicad.kernel.evaluate import placed_direction
-from aicad.kernel.faces import volume
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import shared_volume
 from aicad.kits.mech.plain_bearing import BearingShell
 
 PROBE = 0.5  # mm: how far past the shell's back the probe reaches, into the housing's feed
@@ -42,10 +41,7 @@ def _fed(shell, others) -> tuple[bool, str, tuple]:
         body = other.body
         if body is None or bnd_box(body.shape).IsOut(pbox):
             continue
-        common = nd_common(probe, body.shape)
-        if not common.IsDone():
-            continue
-        v = volume(common.Shape())
+        v = shared_volume(probe, body.shape)
         if v > 1e-9:
             filled += v
             names.append(other.part.path)

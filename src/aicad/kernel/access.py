@@ -275,7 +275,7 @@ def _desk(node, feet=None) -> list:
 
 def _cut(tool, box, body):
     """The volume properties of `tool` (a piece's cylinder, `box` its box) cut against `body` (`_bodies`' `(unit,
-    shape, box, move)`), with the boolean, or None when their boxes are apart or the boolean failed. A body `at=`
+    shape, box, move)`), with the boolean, or None when their boxes are apart. A body `at=`
     moved is cut as built, the piece moved back by the inverse of its move: both boxes and the boolean in the body's
     own place, so its faces keep their names (review Critical 1: a box where it went against the piece moved back
     missed a part moved into the way)."""
@@ -284,8 +284,6 @@ def _cut(tool, box, body):
     if (box if trsf is None else _box(moved)).IsOut(ubox):
         return None
     op = nd_common(moved, shape)
-    if not op.IsDone():
-        return None
     return volume_props(op.Shape()), op
 
 

@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepLib import BRepLib_ToolTriangulatedShape
@@ -31,7 +30,8 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, bounds, faces_of, smooth_edges
 from aicad.kernel.history import shapes_of
-from aicad.kernel.op_guards import _box, _shape_or_raise
+from aicad.kernel.nondestructive import nd_cut
+from aicad.kernel.op_guards import _box, kernel_faults_of
 from aicad.kernel.query import part_nodes
 from aicad.paths import UnknownPathError
 from aicad.refs.faceset import FaceSet
@@ -329,8 +329,9 @@ def _mesh(shape, deflection: float, half=None, path: str = "") -> _Mesh:
 
     copies = [TopoDS.Face(copier.ModifiedShape(f)) for f in originals]
     if half is not None:
-        op = BRepAlgoAPI_Cut(copied, half)
-        copied = _shape_or_raise(op, f"{path} (section)", "section cut failed", build=False, check=False)
+        with kernel_faults_of(f"{path} (section)"):
+            op = nd_cut(copied, half)
+        copied = op.Shape()
         for j, cf in enumerate(copies):
             images = [s for s in shapes_of(op.Modified(cf)) if s.ShapeType() == TopAbs_FACE]
             if images:

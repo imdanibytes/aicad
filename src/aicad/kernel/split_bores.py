@@ -14,6 +14,7 @@ import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Cylinder
+from OCP.TopAbs import TopAbs_REVERSED
 
 from aicad.kernel.faces import faces_of
 
@@ -45,7 +46,7 @@ def _faces_on(shape, o, d, r: float) -> list:
     out = []
     for f in faces_of(shape):
         s = BRepAdaptor_Surface(f)
-        if s.GetType() != GeomAbs_Cylinder:
+        if s.GetType() != GeomAbs_Cylinder or f.Orientation() != TopAbs_REVERSED:  # a shaft or a boss is no bore
             continue
         c = s.Cylinder()
         a, loc = c.Axis().Direction(), c.Axis().Location()
@@ -95,12 +96,12 @@ def stretches(built, origin, direction, r: float, world: bool = True) -> list:
     (`world`) or its `local_body` in its own axes."""
     shape = (built.body if world else built.local_body).shape
     o, d = np.asarray(origin, float), np.asarray(direction, float)
-    groups = []
+    groups, end = [], -math.inf
     for face in sorted(_faces_on(shape, o, d, r), key=lambda x: x[0]):
-        if groups and face[0] <= groups[-1][-1][1] + ON:
-            groups[-1].append(face)
-            continue
-        groups.append([face])
+        if face[0] > end + ON:
+            groups.append([])
+        groups[-1].append(face)
+        end = max(end, face[1])
     out = []
     for g in groups:
         t1 = max(x[1] for x in g)

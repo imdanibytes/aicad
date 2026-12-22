@@ -29,11 +29,10 @@ from aicad.core.graph import ModelError
 from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import volume
 from aicad.kernel.measure.base import _shape, _unit_of
 from aicad.kernel.measure.distance import _pairs, _unit
 from aicad.kernel.measure.sweep_bands import _Bands, _pair_units
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import shared_volume
 from aicad.kernel.units import rel
 from aicad.mechanism import Mech, motion_named
 
@@ -173,5 +172,5 @@ def _shape_or_none(built: Built):
 def _overlap(ux, uy, tx, ty) -> bool:
     """Whether the two units share volume as the pair was read (`placed`: a held body where its pose puts it, a
     cable less its cleared spans, a rolled body lifted off its tray), each moved by its transform."""
-    common = nd_common(*(u.shape if t is None else u.shape.Moved(TopLoc_Location(t)) for u, t in ((ux, tx), (uy, ty))))
-    return common.IsDone() and volume(common.Shape()) > OVERLAP
+    return shared_volume(*(u.shape if t is None else u.shape.Moved(TopLoc_Location(t))
+                           for u, t in ((ux, tx), (uy, ty)))) > OVERLAP

@@ -46,7 +46,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel import explain, surfaces
-from aicad.kernel.faces import FaceKey, edges_of, extent_along, faces_of, is_planar, is_valid, plane_normal, volume
+from aicad.kernel.faces import FaceKey, edges_of, extent_along, faces_of, is_planar, plane_normal, sound_solid
 from aicad.kernel.history import shapes_of
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag
@@ -284,7 +284,7 @@ def ruled_draft(target: TaggedShape, labelled: list[tuple[str, FaceKey]], angle:
         raise KernelOpError(feature, f"{head}: the drafted faces did not close the solid ({sewing.NbFreeEdges()} "
                                      "free edges)")
     solid = ShapeFix_Solid().SolidFromShell(shells[0])
-    if not is_valid(solid) or volume(solid) <= 0:
+    if not sound_solid(solid):
         raise KernelOpError(feature, f"{head}: the drafted solid is not valid", code="invalid-solid")
     in_solid = {FaceKey(f): f for f in faces_of(solid)}
 

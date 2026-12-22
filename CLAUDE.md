@@ -16,7 +16,7 @@ aicad is an AI-native CAD Python DSL on build123d/OpenCascade. Run everything wi
 - **Never loosen a test to pass it.** Fix the regression instead.
 
 ## Code
-- **Pattern instances share shapes** within a build: never run a destructive boolean on a part's body; use `kernel/nondestructive.py` (`nd_cut`, `nd_common`, `nd_fuse`) or copy first (OCCT-082).
+- **Pattern instances share shapes** within a build, and a boolean that fails must never read as an empty result: every boolean is made by `kernel/nondestructive.py` (`nd_cut`, `nd_common`, `nd_fuse`), never by calling OpenCascade's (OCCT-082).
 - **A build never raises for a modelling mistake.** A failed op, a bad reference or a broken rule comes back as a diagnostic with its code, the source line and, where one is known, a plain-language cause; code that finds such a mistake raises aicad's coded errors (`ModelError`, `KernelOpError`), which the build turns into diagnostics. Only a bug, in aicad or in the user's own Python, surfaces as an exception.
 - **Only kernel code imports OpenCascade:** `src/aicad/kernel/` and the `kernel/` folders of a package or kit. A new process, material, trait or relation kind comes from a kit, through the `Kit` contract.
 - **No deprecation shims or aliases when code moves.** Move it, update every caller (`src/`, `tests/`, `examples/`, `docs/`, help pages, skills) in the same change and delete the old name.

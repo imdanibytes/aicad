@@ -24,7 +24,6 @@ import math
 from collections.abc import Hashable
 
 from OCP.BRep import BRep_Builder, BRep_Tool
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
 from OCP.BRepFeat import BRepFeat_SplitShape
 from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle
 from OCP.GeomAbs import GeomAbs_C0
@@ -36,10 +35,12 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 
 from aicad.kernel import explain
 from aicad.kernel.faces import (
-    FaceKey, centroid, edges_of, extent_along, faces_of, is_planar, is_valid, plane_normal, solids_of, volume,
+    FaceKey, centroid, edges_of, extent_along, faces_of, is_planar, plane_normal, volume, sound_solid,
+
 )
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
+from aicad.kernel.nondestructive import nd_section
 from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
 from aicad.kernel.ruled_draft import _require_drafted, ruled_along, ruled_draft
 from aicad.kernel.tagged import KernelOpError, TaggedShape, drop_tilted_frames
@@ -113,12 +114,7 @@ def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Fr
                   for label, key in labelled if not _crossed(key.face, plane)]
         if misses:
             raise KernelOpError(feature, "; ".join(misses), code="no-effect")
-        section = BRepAlgoAPI_Section(_compound([k.face for _, k in labelled]), gp_Pln(plane.ax3()), False)
-        section.Approximation(True)
-        section.ComputePCurveOn1(True)
-        section.Build()
-        if not section.IsDone():
-            raise KernelOpError(feature, f"{head}: the plane's section of the faces failed")
+        section = nd_section(_compound([k.face for _, k in labelled]), gp_Pln(plane.ax3()))
         op = BRepFeat_SplitShape(target.shape)
         for label, key in labelled:
             edges = [TopoDS.Edge(e) for e in shapes_of(section.Generated(key.face)) if e.ShapeType() == TopAbs_EDGE]
@@ -526,7 +522,7 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
             raise _cannot_tilt(op, target, labelled, angle, neutral, feature, head, op.Status().name)
         _refuse_spread(op, target, labelled, feature)
         shape = op.Shape()
-        if not is_valid(shape) or volume(shape) <= 0 or len(solids_of(shape)) != 1:
+        if not sound_solid(shape):
             raise _cannot_tilt(op, target, labelled, angle, neutral, feature, head, "the result is not a valid solid")
         oriented = {FaceKey(f): f for f in faces_of(shape)}  # each face as it lies in the result
         images: dict[FaceKey, FaceKey] = {}

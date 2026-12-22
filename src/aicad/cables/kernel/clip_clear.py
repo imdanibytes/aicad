@@ -16,7 +16,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import shared_volume
 from aicad.cables.kernel.shared import _obstacles, _stop_motions, _store
 from aicad.kernel.units import rel
 from aicad.kernel.common import bnd_box as _box
@@ -36,15 +36,6 @@ class Near:
     holds: frozenset = frozenset()
 
 
-def _volume(a, b) -> float:
-    from aicad.kernel.measure import volume_props
-
-    op = nd_common(a, b)
-    if not op.IsDone():
-        return 0.0
-    return max(volume_props(op.Shape()).Mass(), 0.0)
-
-
 def meets(shape, box, near: Near) -> float | None:
     """The overlap (mm³; 0 for a pipe within its contact but no deeper) of a body `shape` (its box `box`) with `near`,
     or None: clear of it."""
@@ -56,8 +47,8 @@ def meets(shape, box, near: Near) -> float | None:
         dist = BRepExtrema_DistShapeShape(shape, near.shape)
         if not dist.IsDone() or dist.Value() > _EPS:
             return None
-        return _volume(shape, near.shape)
-    v = _volume(shape, near.shape)
+        return shared_volume(shape, near.shape)
+    v = shared_volume(shape, near.shape)
     return v if v > _EPS else None
 
 

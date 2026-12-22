@@ -52,7 +52,7 @@ from aicad.kits.wood import wood_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.boolean import _bounds, _make_box, meeting_result
 from aicad.kernel.faces import faces_of, volume
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import nd_common, shared_volume
 from aicad.kits.wood.kernel.wood_lints import describe
 
 SLICE = 25.0  # mm: the widest slice of the board moved as one across its width
@@ -87,14 +87,6 @@ def _coeff_along(d: dict, axis: int) -> float:
     if sp is None:
         return 0.0
     return rules.across_coefficient(sp, d["sawn"], d["grain"], d["extents"], axis)
-
-
-def _common_volume(a, b) -> float:
-    op = nd_common(a, b)  # a holder's or a carried part's body is shared by its pattern's instances
-    if not op.IsDone():
-        return 0.0
-    shape = op.Shape()
-    return volume(shape) if faces_of(shape) else 0.0
 
 
 def run_joint(node, decl, call) -> CheckResult:
@@ -234,10 +226,7 @@ def _tenon(built, rel, box):
     """A rail's tenon as built (after every cut of the assembly), in its leg's axes: the rail's body moved by `rel`
     (its place in the leg's axes), within the meeting's box; None when nothing is there."""
     shape = built.local_body.shape.Moved(TopLoc_Location(rel))
-    op = nd_common(shape, _make_box(*box))  # its shapes are shared by the part's instances: left as they were
-    if not op.IsDone():
-        return None
-    out = op.Shape()
+    out = nd_common(shape, _make_box(*box)).Shape()
     return out if faces_of(out) and volume(out) > TOL else None
 
 
@@ -259,7 +248,7 @@ def _tenons_meeting(node, decl, tenon, leg) -> tuple[list[str], list[str]]:
         other = _tenon(_child(node, rail, decl), res.b_relative, res.box)
         if other is None:
             continue
-        common = _common_volume(tenon, other)
+        common = shared_volume(tenon, other)
         fix = (f"mitre or shorten them where they meet: self.<name> = wood.tenons_meet(self.{name}, self.{decl.call}, "
                f"how=\"mitre\") (or how=\"shorten\")")
         if common > TOL:
@@ -324,7 +313,7 @@ def _apart(alo, ahi, blo, bhi, axis: int = -1, by: float = 0.0) -> bool:
 
 
 def _blocked(piece, holder, axis: int, by: float, base: float) -> bool:
-    return _common_volume(_moved(piece, axis, by), holder) > base + TOL
+    return shared_volume(_moved(piece, axis, by), holder) > base + TOL
 
 
 def _free(piece, holder, axis: int, by: float, base: float) -> float:
@@ -565,8 +554,8 @@ def run_movement(node, decl, call) -> CheckResult:
         hl = hlines[id(h)]
         zlo, zhi = [v - reach for v in hlo], [v + reach for v in hhi]
         pieces = []  # (label, piece shape, axis, {way: [moves]}, far): the board's slices in the zone, the carried parts
-        clipped = nd_common(board.body.shape, _make_box(zlo, zhi))
-        part_in = clipped.Shape() if clipped.IsDone() and faces_of(clipped.Shape()) else None
+        part_in = nd_common(board.body.shape, _make_box(zlo, zhi)).Shape()
+        part_in = part_in if faces_of(part_in) else None
         for a in axes:
             if all(blines[a][w].still and hl[a][w].still for w, _ in SEASONS) or part_in is None:
                 continue
@@ -578,15 +567,15 @@ def run_movement(node, decl, call) -> CheckResult:
             for lo_a, hi_a in spans:
                 lo, hi = list(zlo), list(zhi)
                 lo[a], hi[a] = lo_a, hi_a
-                cut = nd_common(part_in, _make_box(lo, hi))  # part_in shares its untouched faces with the body
-                if not cut.IsDone() or not faces_of(cut.Shape()):
+                cut = nd_common(part_in, _make_box(lo, hi)).Shape()
+                if not faces_of(cut):
                     continue
                 ends = {}
                 for w, _ in SEASONS:
                     r = [blines[a][w].at(x) - hl[a][w].at(x) for x in (lo_a, hi_a)]
                     ends[w] = [max(r, key=abs)] if a == k else _ends(*r)
                 far = max(abs(hi_a - fixed), abs(lo_a - fixed)) if a == k else None
-                pieces.append((name, cut.Shape(), a, ends, far))
+                pieces.append((name, cut, a, ends, far))
         for cname, c in carried:
             clo, chi = boxes[id(c)]
             if _apart(clo, chi, zlo, zhi):
@@ -600,19 +589,18 @@ def run_movement(node, decl, call) -> CheckResult:
                     ends = {w: [cl[k][w].at(mid) - hl[k][w].at(mid)] for w, _ in SEASONS}
                     pieces.append((cname, c.body.shape, k, ends, abs(mid - fixed)))
                     continue
-                near = nd_common(c.body.shape, _make_box(zlo, zhi))
-                if not near.IsDone() or not faces_of(near.Shape()):
+                c_in = nd_common(c.body.shape, _make_box(zlo, zhi)).Shape()
+                if not faces_of(c_in):
                     continue
-                c_in = near.Shape()
                 ilo, ihi = _bounds(c_in)
                 for lo_a, hi_a in _fine(ilo[a], ihi[a], _flats(h.body.shape, a, ilo[a], ihi[a])):
                     lo, hi = list(zlo), list(zhi)
                     lo[a], hi[a] = lo_a, hi_a
-                    cut = nd_common(c_in, _make_box(lo, hi))
-                    if not cut.IsDone() or not faces_of(cut.Shape()):
+                    cut = nd_common(c_in, _make_box(lo, hi)).Shape()
+                    if not faces_of(cut):
                         continue
                     ends = {w: _ends(*[cl[a][w].at(x) - hl[a][w].at(x) for x in (lo_a, hi_a)]) for w, _ in SEASONS}
-                    pieces.append((cname, cut.Shape(), a, ends, None))
+                    pieces.append((cname, cut, a, ends, None))
             inside = [min(chi[i], hhi[i]) - max(clo[i], hlo[i]) for i in range(3)]
             if all(v > 1e-6 for v in inside):  # it reaches into the holder at rest: keep bite where it enters
                 for a in axes:
@@ -630,7 +618,7 @@ def run_movement(node, decl, call) -> CheckResult:
                     if abs(by) < 1e-4 or _apart(plo, phi, hlo, hhi, a, by):
                         continue
                     if base is None:
-                        base = 0.0 if _apart(plo, phi, hlo, hhi) else _common_volume(piece, h.body.shape)
+                        base = 0.0 if _apart(plo, phi, hlo, hhi) else shared_volume(piece, h.body.shape)
                     if _blocked(piece, h.body.shape, a, by, base):
                         free = _free(piece, h.body.shape, a, by, base)
                         blocked.append((abs(by) - free, label, hname, w, abs(by), free, a, far))

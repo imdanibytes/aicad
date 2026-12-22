@@ -26,7 +26,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt
 from OCP.GProp import GProp_GProps
 
 ENTRY = "OCCT-150"
-GUARD = "kernel/ops.py `_signed_volume` (rereads exactly; tests/kernel/test_layup_kernel.py)"
+GUARD = "kernel/faces.py `signed_volume` (rereads exactly; tests/kernel/test_layup_kernel.py)"
 
 R_OD, RC = 316.0, 700.0
 

@@ -46,7 +46,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.BRepClass import BRepClass_FaceClassifier
 
-from aicad.kernel.faces import FaceKey, faces_of, is_valid, volume, volume_props
+from aicad.kernel.faces import FaceKey, faces_of, volume_props, sound_solid
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import xyz_array as _v
@@ -274,7 +274,7 @@ def wrap_tool(feature: Hashable, target_face, sketch_faces: list, depth: float, 
             raise KernelOpError(feature, f"{head}: a wrapped piece's faces did not close ({sewing.NbFreeEdges()} "
                                          "free edges)")
         solid = ShapeFix_Solid().SolidFromShell(shells[0])
-        if not is_valid(solid) or volume(solid) <= 0:
+        if not sound_solid(solid):
             raise KernelOpError(feature, f"{head}: a wrapped piece is not a valid solid (a depth past the face's "
                                          "own radius, or an outline crossing itself on it)", code="invalid-solid")
         hi_key = FaceKey(sewing.Modified(hi) if sewing.IsModified(hi) else hi)

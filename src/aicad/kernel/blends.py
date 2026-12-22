@@ -66,7 +66,7 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel import surfaces
-from aicad.kernel.faces import FaceKey, edges_of, faces_of, is_valid, volume
+from aicad.kernel.faces import FaceKey, edges_of, faces_of, sound_solid
 from aicad.kernel.history import shapes_of
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag
@@ -538,7 +538,7 @@ def g2_blend(filleted: TaggedShape, fillet_faces: list, feature: Hashable, r: fl
     if len(shells) != 1 or sewing.NbFreeEdges():
         raise KernelOpError(feature, f"{head}: the blends did not close the solid ({sewing.NbFreeEdges()} free edges)")
     solid = ShapeFix_Solid().SolidFromShell(shells[0])  # oriented outward, as later fillets need
-    if not is_valid(solid) or volume(solid) <= 0:
+    if not sound_solid(solid):
         raise KernelOpError(feature, f"{head}: the blended solid is not valid", code="invalid-solid")
 
     def image(face):

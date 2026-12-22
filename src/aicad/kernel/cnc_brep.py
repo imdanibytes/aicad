@@ -708,7 +708,7 @@ def _probe(f: _Face):
 
 def _cavity(body: CncBody, f: _Face, k: int, h0: float, top: float):
     """`(level, air face, plane frame)`: the air in the section halfway between the floor and the next level facing
-    the axis, the component over a point of the floor; None when OCCT cannot cut it."""
+    the axis, the component over a point of the floor; None when the point lies in material."""
     above = [x for x in _levels(body, k) if x > h0 + 1e-4] + [top]
     level = (h0 + min(above)) / 2
     p = _probe(f)
@@ -720,14 +720,11 @@ def _cavity(body: CncBody, f: _Face, k: int, h0: float, top: float):
 
 def _section(body: CncBody, k: int, level: float, p):
     """`(air face, plane frame)`: the air in the section square to axis k at `level`, the component over the point `p`
-    (projected onto it); None when OCCT cannot cut it, or `p` lies in material there."""
+    (projected onto it); None when `p` lies in material there."""
     dd = np.array(AXES[k])
     plane = gp_Pln(gp_Pnt(*(level * dd)), gp_Dir(*dd))
     big = BRepBuilderAPI_MakeFace(plane, -BIG, BIG, -BIG, BIG).Face()
-    common = nd_common(body.shape, big)
-    if not common.IsDone():
-        return None
-    material = common.Shape()
+    material = nd_common(body.shape, big).Shape()
     margin = 5.0
     lo, hi = body.lo - margin, body.hi + margin
     # the plane's own axes: a face made on it takes its (u, v) bounds in them (its location projects to 0 on each)
@@ -736,8 +733,6 @@ def _section(body: CncBody, k: int, level: float, p):
     vs = [float(c @ v) for c in _box_corners(lo, hi)]
     frame = BRepBuilderAPI_MakeFace(plane, min(us), max(us), min(vs), max(vs)).Face()
     cut = nd_cut(frame, material)
-    if not cut.IsDone():
-        return None
     probe = np.asarray(p, float) - float(np.asarray(p, float) @ dd) * dd + level * dd
     explorer = TopExp_Explorer(cut.Shape(), TopAbs_FACE)
     while explorer.More():

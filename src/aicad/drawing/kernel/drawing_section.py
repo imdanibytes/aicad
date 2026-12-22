@@ -26,8 +26,6 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Plane
@@ -47,6 +45,7 @@ from aicad.drawing.kernel.drawing_views import (
     to_view,
     view_axes,
 )
+from aicad.kernel.nondestructive import BooleanFailed, nd_cut
 
 LOOK = {"x": (-1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, -1.0)}  # the right, front and top directions
 PITCH = 3.0  # mm on the sheet (ISO 128-50)
@@ -213,11 +212,10 @@ def section(shape, sec: Section, *, angle: float = 45.0, path: str | None = None
             span = f"part {plane} {lo:g} to {hi:g}mm (shop {sec.plane} {box[k]:g} to {box[k + 3]:g}mm)"
         raise refused(f"section {sec.label}: plane {own_text(sec)} misses the body, which spans {span}", path)
     half = _half_space(k, at, direction[k] > 0, box)
-    # a copy first: a boolean may touch its arguments' sub-shapes (their tolerances), and pattern instances share them
-    op = BRepAlgoAPI_Cut(BRepBuilderAPI_Copy(shape, True, False).Shape(), half)
-    if not op.IsDone():
-        raise refused(f"section {sec.label}: OpenCascade could not cut the body at {own_text(sec)}", path)
-    cut = op.Shape()
+    try:
+        cut = nd_cut(shape, half).Shape()
+    except BooleanFailed:
+        raise refused(f"section {sec.label}: OpenCascade could not cut the body at {own_text(sec)}", path) from None
     label = f"{sec.label}–{sec.label}"
     view = project(cut, direction, up, hidden=False, name=sec.label, label=label)
     axes = view_axes(direction, up)

@@ -4,6 +4,16 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- A check whose boolean OpenCascade could not finish fails and says so. It read as "nothing in the way", so an oil hole, a trip pin, a wood joint or a cable clip could pass unchecked (#204, #130). The end plates of a fluid's air box are no longer left out of what blocks it (#117).
+- `Holes` reports each hole that cuts nothing, by its number and place, though the others cut (`no-effect`, #67). **A model with a hole off the part, or one wholly inside another, built before and is refused now.**
+- A `Sweep`'s `end` stands where the sweep ends, so what is placed on it does too. It had the start's frame (#154).
+- `drill()` drills the same wall wherever the assembly stands (#155).
+- A shaft is not taken for half of a split bore, and a short face inside a bore doesn't end it (#164). Parts nested with `nest_gap = "0mm"` no longer lie over each other (#166). A tapered pipe thread sweeps as its cone, not a cylinder (#168). A healed fillet's cone stops at its apex (#165).
+- A feature that works on a body and comes before one is `needs-body`, for every such feature (#157). An exception of OpenCascade's own is the feature's `feature-failed`, at its line, not a crash (#161).
+- `Fillet` and `Chamfer` with `edges_between=` leave out the edges where the faces meet smoothly, as `edges_of=` does (#167). `rests()` takes a feature as a support (#174).
+
 ## [0.1.1] - 2026-12-22
 
 ### Security

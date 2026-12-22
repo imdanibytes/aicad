@@ -39,10 +39,7 @@ from aicad.kernel.common import bnd_box as _loose_box  # noqa: F401  (re-exporte
 def _common(a, b) -> tuple[float, tuple | None]:
     """`(volume, centroid)` of the overlap of `a` and `b`; centroid None
     when there is no overlap."""
-    op = nd_common(a, b)
-    if not op.IsDone():
-        raise _KernelFailure("boolean common did not finish")
-    props = volume_props(op.Shape())  # exact on a freeform overlap
+    props = volume_props(nd_common(a, b).Shape())  # exact on a freeform overlap
     v = max(props.Mass(), 0.0)
     if v <= _EPS:
         return 0.0, None

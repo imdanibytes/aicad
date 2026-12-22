@@ -7,7 +7,6 @@ from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.BRepTools import BRepTools
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
@@ -22,10 +21,12 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 from aicad.kernel import edge_retry, explain, surfaces, tighten
 from aicad.kernel.faces import (
     FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
-    vertices_of, volume,
+    vertices_of, volume, sound_solid,
+
 )
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
+from aicad.kernel.nondestructive import BooleanFailed, nd_cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
@@ -473,8 +474,7 @@ def _smooth_shell(target: TaggedShape, openings: FaceSet, thickness: float, feat
         shape = op.Shape()
     except Exception:
         return None, "the smooth offset failed too"
-    solids = solids_of(shape)
-    if len(solids) != 1 or not is_valid(shape) or volume(shape) <= 0:
+    if not sound_solid(shape):
         return None, "the smooth offset made no valid solid"
     if volume(shape) >= volume(target.shape):
         return None, "the smooth offset did not hollow the solid"
@@ -513,7 +513,7 @@ def _smooth_shell(target: TaggedShape, openings: FaceSet, thickness: float, feat
         trimmed = None
     if trimmed is not None:
         cut, shape = trimmed
-        if len(solids_of(shape)) != 1 or not is_valid(shape):
+        if not sound_solid(shape):
             return None, "the smooth offset could not be trimmed to its openings' planes"
         history = _TrimHistory(cut)
         extra = {FaceKey(image): set(tags) for key, tags in extra.items() for image in _cut_images(cut, key.face)}
@@ -569,16 +569,11 @@ def _trim_to_openings(target: TaggedShape, shape, openings: FaceSet):
         planes.append((origin, out))
     if not tools:
         return None
-    args, tool_list = List_TopoDS_Shape(), List_TopoDS_Shape()
-    args.Append(shape)
-    for t in tools:
-        tool_list.Append(t)
-    cut = BRepAlgoAPI_Cut()
-    cut.SetArguments(args)
-    cut.SetTools(tool_list)
-    cut.Build()
-    beyond = max((_beyond(cut.Shape() if cut.IsDone() else shape, o, d) for o, d in planes), key=lambda b: b[0])
-    if not cut.IsDone() or beyond[0] > TRIM_TOL:
+    try:
+        cut = nd_cut(shape, *tools)
+    except BooleanFailed:
+        cut = None
+    if cut is None or max(_beyond(cut.Shape(), o, d)[0] for o, d in planes) > TRIM_TOL:
         return max((_beyond(shape, o, d) for o, d in planes), key=lambda b: b[0])
     return cut, cut.Shape()
 

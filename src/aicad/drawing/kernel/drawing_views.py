@@ -736,20 +736,12 @@ def cosmetic_body(shape, sites):
     out = shape
     for site in sites:
         try:
-            outer = nd_cut(out, _cylinder(site, site.major + 0.05))
-            inner = nd_common(out, _cylinder(site, site.minor - COSMETIC_GAP))
-            band = nd_cut(_cylinder(site, site.major), _cylinder(site, site.minor - COSMETIC_GAP, 1.0))
-            if not (outer.IsDone() and inner.IsDone() and band.IsDone()):
-                continue
-            joined = nd_fuse(outer.Shape(), band.Shape())
-            if not joined.IsDone():
-                continue
-            got = joined.Shape()
-            if solids(inner.Shape()):
-                again = nd_fuse(got, inner.Shape())
-                if not again.IsDone():
-                    continue
-                got = again.Shape()
+            outer = nd_cut(out, _cylinder(site, site.major + 0.05)).Shape()
+            inner = nd_common(out, _cylinder(site, site.minor - COSMETIC_GAP)).Shape()
+            band = nd_cut(_cylinder(site, site.major), _cylinder(site, site.minor - COSMETIC_GAP, 1.0)).Shape()
+            got = nd_fuse(outer, band).Shape()
+            if solids(inner):
+                got = nd_fuse(got, inner).Shape()
             unify = ShapeUpgrade_UnifySameDomain(got, True, True, False)
             unify.Build()
             got = unify.Shape()

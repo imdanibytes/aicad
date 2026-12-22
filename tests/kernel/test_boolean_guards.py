@@ -19,7 +19,7 @@ from OCP.collections import List_TopoDS_Shape
 
 from aicad import Box, Extrude, Part, Sketch, mm
 from aicad.kernel import feature_apply
-from aicad.kernel import op_guards, ops
+from aicad.kernel import nondestructive, op_guards, ops
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import exact_volume
 from aicad.kernel.ops import compound, fuse
@@ -295,11 +295,11 @@ class _NotDone:
 def test_a_guard_boolean_that_is_not_done_refuses_the_result(builder, op, at, monkeypatch):
     """A cut's guards are Commons, a fuse's Cuts; the op's own boolean is
     the other builder, so only the guard reports not done."""
-    monkeypatch.setattr(op_guards, builder, _NotDone)
+    monkeypatch.setattr(nondestructive, builder, _NotDone)
     with pytest.raises(KernelOpError) as exc:
         op(box("body", 10, 10, 10), box("tool", 2, 2, 2, at=at), "f")
     assert exc.value.code == "feature-failed"
-    assert "its result could not be checked against the tool" in exc.value.message
+    assert "so nothing can be said about the result" in str(exc.value.__cause__)
 
 
 # --- 6. fuse guards the shape it returns ---------------------------------------------------------
@@ -348,7 +348,7 @@ def test_the_fusing_of_overlapping_tools_names_no_hole(monkeypatch):
     def fail(*args):
         raise RuntimeError("stub")
 
-    monkeypatch.setattr(ops, "BRepAlgoAPI_Fuse", fail)
+    monkeypatch.setattr(nondestructive, "BRepAlgoAPI_Fuse", fail)
     with pytest.raises(KernelOpError) as exc:
         ops._fuse_tools([box("a", 2, 2, 2), box("b", 2, 2, 2, at=(1, 0, 0))], "f")
     assert exc.value.message == "fusing overlapping tools failed"

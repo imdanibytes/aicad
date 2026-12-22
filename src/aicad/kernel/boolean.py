@@ -23,14 +23,14 @@ import math
 from dataclasses import dataclass, field
 
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.Bnd import Bnd_Box
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
-from aicad.kernel.nondestructive import nd_common, nd_cut
+from aicad.kernel.nondestructive import nd_common, nd_cut, shared_volume
 from aicad.core.boolean import (Cut, MadeFrame, Meeting, MeetingFrame, RegionGeometry, RegionInfo, RegionRef,
                                 slab_count)
 from aicad.core.graph import ModelError
@@ -38,10 +38,9 @@ from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, volume_props
 from aicad.kernel.frames import Frame
 from aicad.kernel.ops import _cut, moved
-from aicad.kernel.op_guards import _done, _guard_volume, _kernel_errors, _noise
+from aicad.kernel.op_guards import _guard_volume, _kernel_errors, _noise
 from aicad.kernel.serialize import prune_frames, share_local, shared_local
-from aicad.kernel.history import propagate
-from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
+from aicad.kernel.tagged import KernelOpError, LocalBody
 from aicad.refs.tags import Tag
 from aicad.kernel.common import compound as _compound
 from aicad.traits import has
@@ -68,8 +67,8 @@ def _inverse(trsf: gp_Trsf | None) -> gp_Trsf:
 
 
 def _matrix(trsf: gp_Trsf) -> list[list[float]]:
-    """`trsf` as a 4 x 4 row-major matrix."""
-    rows = [[trsf.Value(r, c) for c in range(1, 5)] for r in range(1, 4)]
+    """`trsf` as a 4 x 4 row-major matrix, as a cache key holds a placement: to 1e-9, with no -0.0 (#170)."""
+    rows = [[round(trsf.Value(r, c), 9) + 0.0 for c in range(1, 5)] for r in range(1, 4)]
     return [*rows, [0.0, 0.0, 0.0, 1.0]]
 
 
@@ -115,8 +114,7 @@ def _earlier_overlap(target, shape, cut: Cut) -> list[str]:
     paths = []
     for (other, _), boxes in target.tools.items():
         if isinstance(other, Cut) and other is not cut and boxes and boxes[0].solid is not None:
-            common = _done(nd_common(boxes[0].solid, shape), cut, "cut")
-            if volume_props(common).Mass() > _noise(_guard_volume(shape)):
+            if shared_volume(boxes[0].solid, shape) > _noise(_guard_volume(shape)):
                 paths.append(other.path)
     return paths
 
@@ -163,13 +161,13 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
             rel = _relative(inverse, a.placement)
             own = None if a.own_key is None or b.own_key is None else (
                 f"{tool.name}:{tool.code(result.counts_view())}:{a.own_key}:{b.own_key}:"
-                f"{[[round(c, 9) + 0.0 for c in row] for row in _matrix(result.b_relative)]}")
+                f"{_matrix(result.b_relative)}")
             for other in tool.also:  # a made region reads these meetings too: their parts and places
                 o_res = _result_of(built, other)
                 oa, ob = built.children[other.a.name], built.children[other.b.name]
                 own = None if own is None or oa.own_key is None or ob.own_key is None else (
                     f"{own}:{oa.own_key}:{ob.own_key}:{_matrix(_relative(_inverse(a.placement), oa.placement))}:"
-                    f"{[[round(c, 9) + 0.0 for c in row] for row in _matrix(o_res.b_relative)]}")
+                    f"{_matrix(o_res.b_relative)}")
             regions = meeting_region(built, tool, cut.clearance, cut)
             for region in regions:
                 shapes.append(region.Moved(TopLoc_Location(rel)))
@@ -216,7 +214,7 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None, shared: di
         stats["hits" if hit else "misses"].append(cut.path)
     if not hit:
         try:
-            body, region = _cut(*_owned(target.local_body, shapes, cut), tags)
+            body, region = _cut(target.local_body, shapes, tags)
         except KernelOpError as err:
             if hasattr(err, "tool_index"):
                 if err.code == "no-effect" and not err.overlap:
@@ -245,26 +243,11 @@ def _reaches(target, tool) -> bool:
     BRepBndLib.Add_s(tool, b)
     if a.IsOut(b):
         return False
-    op = nd_common(target, tool)
-    if not op.IsDone():
-        return False
-    common = volume_props(op.Shape()).Mass()
+    common = shared_volume(target, tool)
     tool_volume = _guard_volume(tool)
     if common > _noise(tool_volume):
         return True
     return common > _noise(min(tool_volume, _guard_volume(target)))
-
-
-def _owned(body: TaggedShape, shapes: list, cut: Cut) -> tuple[TaggedShape, list]:
-    """Copies of a cut's target `body` (its tags carried over) and tool `shapes` for `ops._cut` to cut: its
-    booleans run destructive, storing in each argument's edges their pcurves on the other's faces (OCCT-082: a
-    tool face flush with the target's, a counterbore over a hole), and a target or tool may share its `TShape` with
-    every instance of its key (`evaluate.SHARE_INSTANCES`), so a cut on one instance changed the others in place.
-    The copies keep the geometry exactly, so the cut is the same."""
-    copier = BRepBuilderAPI_Copy(body.shape, True, False)
-    shape = copier.Shape()
-    owned = TaggedShape(shape, propagate(body.table, copier, shape, cut), dict(body.frames))
-    return owned, [BRepBuilderAPI_Copy(s, True, False).Shape() for s in shapes]
 
 
 def removed_region(built, cut: Cut):
@@ -361,7 +344,7 @@ def _mm(value: float) -> str:
     return f"{round(value, 6) + 0.0:g}mm"
 
 
-def _contact(a_shape, b_shape, feature) -> list:
+def _contact(a_shape, b_shape) -> list:
     """The faces `a_shape` and `b_shape` share: each pair of planar faces
     on one plane with opposite normals, and their common part."""
     out = []
@@ -379,12 +362,12 @@ def _contact(a_shape, b_shape, feature) -> list:
             pb = surface_props(fb).CentreOfMass()
             if abs((pb.X() - pa.X()) * na[0] + (pb.Y() - pa.Y()) * na[1] + (pb.Z() - pa.Z()) * na[2]) > _ON:
                 continue
-            common = _done(nd_common(fa, fb), feature, "meeting")
+            common = nd_common(fa, fb).Shape()
             out += [f for f in faces_of(common) if surface_props(f).Mass() > 0]
     return out
 
 
-def _touched(shape, lo, hi, feature) -> tuple[str, ...]:
+def _touched(shape, lo, hi) -> tuple[str, ...]:
     """The faces of the box `(lo, hi)` that `shape` has material just
     outside of (a slab outside each face, 0.01mm thick or less)."""
     extents = [h - l for l, h in zip(lo, hi)]
@@ -398,13 +381,12 @@ def _touched(shape, lo, hi, feature) -> tuple[str, ...]:
         else:
             a[i], b[i] = lo[i] - thin, lo[i]
         face = math.prod(extents[k] for k in range(3) if k != i)
-        common = _done(nd_common(shape, _make_box(a, b)), feature, "meeting")
-        if volume_props(common).Mass() > 0.01 * face * thin:
+        if shared_volume(shape, _make_box(a, b)) > 0.01 * face * thin:
             out.append(name)
     return tuple(out)
 
 
-def _lateral(shape, lo, hi, feature) -> tuple[str, ...]:
+def _lateral(shape, lo, hi) -> tuple[str, ...]:
     """For a contact (a flat region, its plane across one axis): the faces
     of the region's box, across the plane's edges, beyond which `shape`
     continues; the box is thickened across the plane so its side slabs
@@ -416,7 +398,7 @@ def _lateral(shape, lo, hi, feature) -> tuple[str, ...]:
     thin = min(0.01, 0.1 * min(e for e in extents if e > _ON))
     a, b = list(lo), list(hi)
     a[n], b[n] = lo[n] - thin, hi[n] + thin
-    return tuple(f for f in _touched(shape, a, b, feature) if f[1] != _AXES[n])
+    return tuple(f for f in _touched(shape, a, b) if f[1] != _AXES[n])
 
 
 def _squareness(rel: gp_Trsf) -> tuple[bool, float]:
@@ -454,13 +436,13 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
     b_shape = b_node.own.shape.Moved(TopLoc_Location(rel))
     names = (meeting.a.name, meeting.b.name)
     with _kernel_errors(meeting, "meeting failed"):
-        overlap = _done(nd_common(a_shape, b_shape), meeting, "meeting")
+        overlap = nd_common(a_shape, b_shape).Shape()
         volume = volume_props(overlap).Mass() if faces_of(overlap) else 0.0
         if volume > OVERLAP_MIN:
             kind, region = "overlap", overlap
             area = sum(surface_props(f).Mass() for f in faces_of(overlap))
         else:
-            shared = _contact(a_shape, b_shape, meeting)
+            shared = _contact(a_shape, b_shape)
             area = sum(surface_props(f).Mass() for f in shared)
             if area <= CONTACT_MIN:
                 dist = BRepExtrema_DistShapeShape(a_shape, b_shape)
@@ -502,13 +484,13 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
         touched_a = touched_b = ()
         corner, meet = False, "contact"
         if kind == "overlap":
-            touched_a = _touched(a_shape, lo, hi, meeting)
-            touched_b = _touched(b_shape, lo, hi, meeting)
+            touched_a = _touched(a_shape, lo, hi)
+            touched_b = _touched(b_shape, lo, hi)
             corner = len(touched_a) == 1 and len(touched_b) == 1 and touched_a[0][1] != touched_b[0][1]
             meet = "corner" if corner else "tee" if _opposite(touched_a) or _opposite(touched_b) else "other"
             a_rest, b_rest = touched_a, touched_b
         else:
-            a_rest, b_rest = _lateral(a_shape, lo, hi, meeting), _lateral(b_shape, lo, hi, meeting)
+            a_rest, b_rest = _lateral(a_shape, lo, hi), _lateral(b_shape, lo, hi)
     square, angle = _squareness(rel)
     info = RegionInfo(kind=kind, extents=extents, along=f"+{_AXES[along]}", depth=extents[thin],
                       a_thickness=min(a_ext), b_thickness=min(b_ext), a_faces=tuple(a_faces), corner=corner,
@@ -665,7 +647,7 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
             out.append(_make_box(*_grown(a, b, clearance)))
         else:
             with _kernel_errors(m, "meeting slab failed"):
-                out.append(_done(nd_common(result.region, _make_box(a, b)), m, "meeting"))
+                out.append(nd_common(result.region, _make_box(a, b)).Shape())
     return out
 
 
@@ -704,7 +686,7 @@ def solid_of(spec, meeting: Meeting):
     if kind == "minus":
         out = solid_of(spec[1], meeting)
         for tool in spec[2]:
-            out = _done(nd_cut(out, solid_of(tool, meeting)), meeting, "meeting")
+            out = nd_cut(out, solid_of(tool, meeting)).Shape()
         return out
     raise AicadError(f"{meeting.path}: a made region's solid is a box, prism, cylinder or minus, got {kind!r}",
                      path=meeting.path)  # an aicad bug: a kit's maker returned a bad spec

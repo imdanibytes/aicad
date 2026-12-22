@@ -11,11 +11,9 @@ from functools import lru_cache
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
-from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
@@ -25,16 +23,18 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
 from aicad.kernel import explain, walls
 from aicad.kernel.faces import (
-    FaceKey, bounds, centroid, edges_of, extent_along, faces_of, is_planar, is_valid, solids_of,
-    volume, volume_props,
+    FaceKey, bounds, centroid, edges_of, extent_along, faces_of, is_planar, solids_of,
+    volume, volume_props, sound_solid,
+
 )
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.history import propagate, shapes_of
+from aicad.kernel.nondestructive import BooleanFailed, intersected, nd_common, nd_cut, nd_fuse
 from aicad.kernel.sketch import SketchFace, closing_depth
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable
 from .op_guards import (
-    Vec, _box, _common_volume, _done, _earlier_meeting, _explained, _guard_volume, _instance_effects, _intersected,
+    Vec, _box, _common_volume, _earlier_meeting, _explained, _guard_volume, _instance_effects,
     _kernel_errors, _new, _no_effect, _noise, _note_tool, _require_each_effect, _require_positive, _require_sound,
     _require_within, _shape_or_raise, _tool_volumes, cut,
 )
@@ -164,14 +164,25 @@ def holes(
             # would face the wrong way: into the hole's bottom, not out of it).
             tools.append(TaggedShape(tool.shape, _indexed(tool.table, i)))
             _note_tool(feature, i, tool.shape)
-    tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
-    result = cut(target, tool, feature)
-    for f, i in drilled:
-        result = _ceiling(result, Tag(feature, "start", index=i), f)
+    result = cut_holes(target, tools, [(n, uv) for _ in drilled for n, uv in enumerate(at)], drilled, feature)
     if notes is not None:
         notes.extend((feature, code, message) for code, message in said.items())
         what = f"the hole (Ø{2 * r:g}mm, depth={depth:g}mm)" if depth is not None else ""
         notes.extend(walls.second_wall_notes(feature, met, len(at), what, walls.HOLE_SECOND_WALL_FIX))
+    return result
+
+
+def cut_holes(target: TaggedShape, tools: list[TaggedShape], places: list, drilled: list, feature: Hashable) -> TaggedShape:
+    """`target` with the holes `tools` cut in one boolean, those that overlap fused first. `places` is each one's
+    `(number, (u, v))` on its frame, which a hole that takes nothing is named by (`no-effect`: the others' cut says
+    nothing of it, #67); `drilled` the `(frame, index)`s they are drilled on, whose openings are dropped or become
+    ceilings (`_ceiling`)."""
+    result = cut(target, compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)]), feature)
+    if len(tools) > 1:
+        _require_each_effect(result, target.shape, tools, feature, "cut",
+                             [f"hole {n} at ({u:g}, {v:g})mm" for n, (u, v) in places])
+    for f, i in drilled:
+        result = _ceiling(result, Tag(feature, "start", index=i), f)
     return result
 
 
@@ -275,14 +286,7 @@ def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
     if len(group) == 1:
         return group[0]
     with _kernel_errors(feature, "fusing overlapping tools failed"):
-        arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
-        arguments.Append(group[0].shape)
-        for tool in group[1:]:
-            others.Append(tool.shape)
-        op = BRepAlgoAPI_Fuse()
-        op.SetArguments(arguments)
-        op.SetTools(others)
-        op.Build()
+        op = nd_fuse(*(tool.shape for tool in group))
         shape = _shape_or_raise(op, feature, "fusing overlapping tools failed", build=False, check=False)
         table = TagTable()
         for tool in group:
@@ -482,9 +486,9 @@ def _instance_named(feature: Hashable, index: int | None):
 THROUGH_OVERSHOOT = 0.05  # of the margin left before a through tool's taper closes (`_cut_tool`)
 
 
-def _footprint_common(body, prism) -> BRepAlgoAPI_Common:
+def _footprint_common(body, prism):
     """The body under a sketch's straight footprint (a seam for tests)."""
-    return BRepAlgoAPI_Common(body, prism)
+    return nd_common(body, prism).Shape()
 
 
 def _through_reach(target: TaggedShape, face: SketchFace, taper: float, feature: Hashable) -> float:
@@ -503,10 +507,10 @@ def _through_reach(target: TaggedShape, face: SketchFace, taper: float, feature:
     length = whole + 1.0  # past the body's far side, however far the sketch plane lies from it
     with _kernel_errors(feature, "extrude cut through failed"):
         prism, _ = _prism(feature, face, tuple(-length * c for c in face.frame.n), None, "extrude cut through failed")
-        op = _footprint_common(target.shape, prism)
-        if not op.IsDone():  # OCP binds no HasErrors(); a boolean is done exactly when it has none
-            return _reach_below(target.shape, face.frame)
-        under = op.Shape()
+        try:
+            under = _footprint_common(target.shape, prism)
+        except BooleanFailed:
+            return whole
         if not solids_of(under) or volume(under) <= 0:
             return 0.0
         return _reach_below(under, face.frame)
@@ -647,12 +651,14 @@ def extrude_cut(
     met = _second_wall(target, pockets, depth) if depth is not None else {}
     through_head = f"extrude cut through taper={taper:g}deg failed" if taper else head
     for attempt in range(2):
-        result = _cut_pockets(target, pockets, depth, feature, taper, twist, walled, head, through_head, batch)
+        result, tools = _cut_pockets(target, pockets, depth, feature, taper, twist, walled, head, through_head, batch)
         floors = _floors(result, pockets, feature) if depth is None else []
         deeper = _deeper(target, pockets, feature, walled, floors) if attempt == 0 else {}
         if not deeper:
             break
         walled.update(deeper)
+    for (_, i), tool in zip(pockets, tools):  # the tools of the try that was kept (#169)
+        _note_tool(feature, i, tool.shape)
     if depth is None:
         _require_through(result, pockets, feature, through_head)
         _note_stops(target, pockets, walled, said)
@@ -758,8 +764,9 @@ def _span(lo_hi) -> float:
 
 
 def _cut_pockets(target: TaggedShape, pockets, depth, feature: Hashable, taper: float, twist: float, walled: dict,
-                 head: str, through_head: str, batch: bool) -> TaggedShape:
-    """`target` less every pocket's tool (`extrude_cut`), a through pocket's to the wall `walled` holds for it."""
+                 head: str, through_head: str, batch: bool) -> tuple[TaggedShape, list[TaggedShape]]:
+    """`(target less every pocket's tool, the tools)` (`extrude_cut`), a through pocket's to the wall `walled` holds
+    for it."""
     reaches: dict = {}
     margins: dict = {}
     if taper and depth is not None:
@@ -784,8 +791,6 @@ def _cut_pockets(target: TaggedShape, pockets, depth, feature: Hashable, taper: 
     tools = [_cut_tool(face, depth, length(n, face), taper, feature, i, head, reaches.get(n), twist,
                        margins.get(n, 1.0))
              for n, (face, i) in enumerate(pockets)]
-    for (_, i), t in zip(pockets, tools):
-        _note_tool(feature, i, t.shape)
     if len(tools) == 1:
         tool = tools[0]
     else:
@@ -794,7 +799,7 @@ def _cut_pockets(target: TaggedShape, pockets, depth, feature: Hashable, taper: 
         result = cut(target, tool, feature)
     if batch:
         _require_each_effect(result, target.shape, tools, feature, "cut")
-    return result
+    return result, tools
 
 
 def _floors(result: TaggedShape, pockets, feature: Hashable) -> list[int]:
@@ -915,20 +920,8 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
     `_require_sound` (the helical guard's, G2a)."""
     tools = b if isinstance(b, list) else [b]
     with _kernel_errors(feature, "boolean fuse failed"):
-        pave = None
-        if len(tools) == 1:
-            pave = _intersected(a.shape, tools[0].shape)
-            op = (BRepAlgoAPI_Fuse(a.shape, tools[0].shape) if pave is None
-                  else BRepAlgoAPI_Fuse(a.shape, tools[0].shape, pave))
-        else:
-            arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
-            arguments.Append(a.shape)
-            for tool in tools:
-                others.Append(tool.shape)
-            op = BRepAlgoAPI_Fuse()
-            op.SetArguments(arguments)
-            op.SetTools(others)
-            op.Build()
+        pave = intersected(a.shape, tools[0].shape) if len(tools) == 1 else None
+        op = nd_fuse(a.shape, *(tool.shape for tool in tools), pave=pave)
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
         table, frames = a.table, dict(a.frames)
         for tool in tools:
@@ -949,7 +942,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         except KernelOpError as err:
             merge_failed, merged = err, False  # raised after the guards, which come first
         else:
-            merge_failed, merged = None, is_valid(unified)
+            merge_failed, merged = None, sound_solid(unified)
         tool_shape = compound(tools).shape if len(tools) > 1 else tools[0].shape
         apart = tool_shape if len(tools) == 1 else compound(
             [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]).shape
@@ -1100,16 +1093,16 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
     before = body.shape
     with _kernel_errors(feature, "boolean cut failed"):
         volumes = _tool_volumes(tools)
-        effects = _instance_effects(before, tools, feature, "cut", volumes)
+        effects = _instance_effects(before, tools, "cut", volumes)
         for n, tool in enumerate(tools):  # each tool removes something, as applied in list order
             if _no_effect("cut", effects[n], volumes[n], before):
                 err = KernelOpError(feature, "cut had no effect", code="no-effect")
                 err.tool_index = n
-                err.overlap = _common_volume(before, tool.shape, feature, "cut") > _noise(_guard_volume(tool.shape))
+                err.overlap = _common_volume(before, tool.shape) > _noise(_guard_volume(tool.shape))
                 raise err
         groups = [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]
         tool = groups[0] if len(groups) == 1 else compound(groups)
-        op = BRepAlgoAPI_Cut(before, tool.shape)
+        op = nd_cut(before, tool.shape)
         shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, check=False)
         pieces = solids_of(shape)
         if not pieces:  # the tools hold the whole body
@@ -1120,12 +1113,12 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
             err = KernelOpError(feature, f"the cut leaves {len(pieces)} pieces", code="invalid-solid")
             err.pieces = [volume_props(p).Mass() for p in pieces]
             raise err
-        if not is_valid(shape) or volume(shape) <= 0:
+        if not sound_solid(shape):
             raise KernelOpError(feature, "boolean cut failed: result is not a valid solid")
         _require_within(before, tool.shape, shape, feature, "cut")
-        removed = _done(BRepAlgoAPI_Common(before, tool.shape), feature, "cut")
+        removed = nd_common(before, tool.shape).Shape()
         material = _guard_volume(removed)
-        defect = _common_volume(shape, tool.shape, feature, "cut")
+        defect = _common_volume(shape, tool.shape)
         if defect > _noise(material):
             raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tools "
                                          f"({defect:.3g}mm3 of {material:.3g}mm3)")

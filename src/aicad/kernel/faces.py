@@ -202,18 +202,40 @@ def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, floa
 def extent_along(shape: TopoDS_Shape, origin, n) -> tuple[float, float]:
     """`(lo, hi)`: the least and greatest signed distance of `shape`'s
     points from the plane through `origin` with unit normal `n`, from its
-    own geometry (the tight, optimal bounds of the shape moved into that
-    plane's coordinates, never a mesh or a tolerance). A face split by the
-    plane has `lo < 0 < hi`."""
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-    from OCP.gp import gp_Ax3, gp_Dir, gp_Trsf
+    own geometry (`bounds_in` that plane's coordinates, never a mesh or a
+    tolerance). A face split by the plane has `lo < 0 < hi`."""
+    from OCP.gp import gp_Ax3, gp_Dir
+
+    b = bounds_in(shape, gp_Ax3(gp_Pnt(*origin), gp_Dir(*n)))
+    return b[2], b[5]
+
+
+def bounds_in(shape: TopoDS_Shape, axes) -> tuple[float, float, float, float, float, float]:
+    """`shape`'s tight bounds (xmin, ymin, zmin, xmax, ymax, zmax) in the coordinates of `axes` (a `gp_Ax3`): of the
+    shape moved there, its geometry shared, never copied (#172)."""
+    from OCP.gp import gp_Trsf
+    from OCP.TopLoc import TopLoc_Location
 
     trsf = gp_Trsf()
-    trsf.SetTransformation(gp_Ax3(gp_Pnt(*origin), gp_Dir(*n)))  # world -> the plane's coordinates
-    local = BRepBuilderAPI_Transform(shape, trsf, True).Shape()
+    trsf.SetTransformation(axes)  # world -> `axes`
     box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(local, box, False, False)
-    return box.CornerMin().Z(), box.CornerMax().Z()
+    BRepBndLib.AddOptimal_s(shape.Moved(TopLoc_Location(trsf)), box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
+
+
+def signed_volume(shape: TopoDS_Shape) -> float:
+    """The volume an inside-out check reads: OCCT's default accuracy, and where that reads none or less on a freeform
+    shape, again to `volume_props`' exact accuracy: the default integration read a revolved B-spline band (the tire's
+    ply, 7.35e5mm3) as -5.7e4mm3 (OCCT-150)."""
+    v = volume(shape)
+    return v if v > 0 else volume_props(shape, exact=True).Mass()
+
+
+def sound_solid(shape: TopoDS_Shape) -> bool:
+    """Whether `shape` is one valid solid, not inside out: what every op's result is before it is kept (OCCT can
+    report success and hand back a bare shell, several solids, or one of negative volume)."""
+    return is_valid(shape) and len(solids_of(shape)) == 1 and signed_volume(shape) > 0
 
 
 def shared_edges(keys_a, keys_b) -> list[TopoDS_Edge]:

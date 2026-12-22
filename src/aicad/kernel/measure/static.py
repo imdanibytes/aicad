@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
@@ -16,7 +15,7 @@ from OCP.TopAbs import TopAbs_FACE
 from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 
-from aicad.kernel.nondestructive import nd_common, non_destructive
+from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.checks import FAIL, PASS, CheckResult, Fits, Gap, MaxOverhang, MinWall, NoInterference, Smooth, StackCheck
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
@@ -34,7 +33,7 @@ from aicad.kernel.lint_common import _face_sources, _is_bridge_layer, _is_clamp_
 from aicad.process import print_direction_of
 from aicad.profile import Profile
 from aicad.refs.tags import face_label, most_specific
-from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _KernelFailure, _local_bodies, _local_text,
+from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _local_bodies, _local_text,
                                        _measured, _mm_text, _placed_bodies, _result, _shape, _units)
 from aicad.kernel.measure.distance import _closest, _common, _compound, _loose_box, _pairs, _solutions
 
@@ -314,17 +313,10 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy, less=()) -> Overlap:
     faces of each that bound it (L1 spec §4), its `bounds` those faces with their features. An overlap in several
     pieces (separate solids) names each piece's volume, box and centre, largest first, and its point is the largest
     piece's centre: one box round them all would span clear space, its centre perhaps in none."""
-    op = nd_common(sx, sy)
-    if not op.IsDone():
-        raise _KernelFailure("boolean common did not finish")
-    ops = [op]
-    shape = op.Shape()
+    ops = [nd_common(sx, sy)]
     if less:
-        cut = non_destructive(BRepAlgoAPI_Cut(), (shape,), tuple(less))
-        if not cut.IsDone():
-            raise _KernelFailure("boolean cut of a relation's zone did not finish")
-        ops.append(cut)
-        shape = cut.Shape()
+        ops.append(nd_cut(ops[0].Shape(), *less))
+    shape = ops[-1].Shape()
     props = volume_props(shape)  # exact on a freeform overlap
     v = max(props.Mass(), 0.0)
     if v <= _EPS:
@@ -349,7 +341,7 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy, less=()) -> Overlap:
         box = f"in {_box_text(node, shape)} (centre {_local_text(node, point)})"
     names_x, marks_x, bounds_x = _bounding(ops, x, shape)
     names_y, marks_y, bounds_y = _bounding(ops, y, shape)
-    centred = _centred_holes(op, x, shape) + _centred_holes(op, y, shape)
+    centred = _centred_holes(ops[0], x, shape) + _centred_holes(ops[0], y, shape)
     said = (f" ({', '.join(centred)} has no at=, so it sits at its face's centroid: place it with at=[(u, v)] or "
             f"at=[xyz(...)])" if centred else "")  # the orrery probe: a D-bore mid-slot showed only as an overlap
     sides = [f"{_unit_name(node, u)}: {_faces_text(names)}" for u, names in ((x, names_x), (y, names_y)) if names]

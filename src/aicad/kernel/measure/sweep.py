@@ -15,7 +15,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.kernel.common import moved_xyz
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import shared_volume
 from aicad.checks import (FAIL, PASS, CheckResult, Composed, Declaration, Planar, RigidSweep, Roll, Rotate, Shift,
                           Spin, short_name)
 from aicad.core.graph import EncapsulationError, ModelError
@@ -25,7 +25,6 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import frame_of, fresh, memoised, rel
 from aicad.kernel.mass import nodes as _walk
-from aicad.kernel.faces import volume
 from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of, _units
 from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _node_axis, _pairs,
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
@@ -1138,10 +1137,7 @@ def _second_reading(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None
         bx, by = ux.box_at(tx), uy.box_at(ty)
         if any(not outer.IsOut(inner.CornerMin()) and not outer.IsOut(inner.CornerMax())
                for outer, inner in ((bx, by), (by, bx))):
-            common = nd_common(sx, sy)
-            if not common.IsDone():
-                return None
-            if volume(common.Shape()) > _EPS:
+            if shared_volume(sx, sy) > _EPS:
                 return 0.0
         return value
     except Exception:  # builtin-ok: OCCT could not say; the first reading stands

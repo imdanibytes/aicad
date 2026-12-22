@@ -27,7 +27,6 @@ a piece whose boolean fails is a gap and the rest are written."""
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 from OCP.BRep import BRep_Builder
@@ -46,10 +45,10 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.fab.gaps import FabGap
-from aicad.kernel.common import quiet
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut, nd_fuse
 from aicad.core.graph import walk as _nodes
+from aicad.core.vec import hull as hull_of
 
 DIR = "mould"
 INDEX = "mould.md"
@@ -167,27 +166,6 @@ def _points_of(faces, n: int = 16) -> np.ndarray:
     return np.array(pts)
 
 
-def _hull2(pts):
-    """The convex hull of 2D points, counterclockwise (Andrew's monotone chain)."""
-    pts = sorted(set((round(float(a), 6), round(float(b), 6)) for a, b in pts))
-    if len(pts) < 3:
-        return pts
-
-    def cross(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for p in pts:
-        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(pts):
-        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
-
-
 def _polygon_face(points3):
     poly = BRepBuilderAPI_MakePolygon()
     for p in points3:
@@ -205,7 +183,7 @@ def hull_prism(faces, d, length: float, start_at_max: bool = False):
         return None
     x, y = _frame(d)
     t = pts @ d
-    hull = _hull2(np.stack((pts @ x, pts @ y), axis=1))
+    hull = hull_of(np.round(np.stack((pts @ x, pts @ y), axis=1), 6))
     if len(hull) < 3:
         return None
     h = float(t.max() if start_at_max else t.min())
@@ -520,7 +498,7 @@ def pins_of(node, profile) -> list:
 
 def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, list]:
     """`(files, mould.md's text, gaps)` for each made row whose part is moulded."""
-    from aicad.kernel.export import _step, _write
+    from aicad.kernel.export import _write, step_bytes
     from aicad.kits.mould.mould import lifter_stroke
     from aicad.process import process_of
 
@@ -564,8 +542,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
                                 "cut it by hand from the block and the part's STEP"))
                 continue
             name = f"{stem}-{p.name}"
-            data = _step([(SimpleNamespace(part=SimpleNamespace(path=f"{row.id} {row.designation} {p.name}")),
-                           SimpleNamespace(shape=p.shape))], name)
+            data = step_bytes([(p.shape, f"{row.id} {row.designation} {p.name}")], name)
             file = out / DIR / f"{name}.step"
             _write(file, data)
             files.append(file)
@@ -580,8 +557,8 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
                                   f"of the block's {block_volume / 1000:.5g} cm3: pieces overlap or leave a void",
                             "check the pieces' STEPs against the part before cutting steel"))
         if tool.parting is not None:
-            name = f"{stem}-parting"
-            data = surface_step(tool.parting, f"{row.id} {row.designation} parting")
+            name, title = f"{stem}-parting", f"{row.id} {row.designation} parting"
+            data = step_bytes([(tool.parting, title)], title)
             file = out / DIR / f"{name}.step"
             _write(file, data)
             files.append(file)
@@ -614,39 +591,6 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
             lines.append(f"- note: {note}")
         lines.append("")
     return files, "\n".join(lines) + "\n", gaps
-
-
-def surface_step(shape, name: str) -> bytes:
-    """A STEP file of `shape`'s faces (a parting surface: no solid), its product named `name`."""
-    import os
-
-    from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
-    from OCP.StepBasic import StepBasic_Product
-    from OCP.TCollection import TCollection_HAsciiString
-
-    from aicad.kernel.export import STEP_TIME_STAMP, ExportFailed, _scratch, _step_settings
-
-    with quiet(), _step_settings():
-        writer = STEPControl_Writer()
-        if writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone:
-            raise ExportFailed(f"{name}: STEP transfer failed")
-        model = writer.Model()
-        for e in (model.Value(i) for i in range(1, model.NbEntities() + 1)):
-            if isinstance(e, StepBasic_Product):
-                e.SetId(TCollection_HAsciiString(name))
-                e.SetName(TCollection_HAsciiString(name))
-        header = APIHeaderSection_MakeHeader(model)
-        header.SetName(TCollection_HAsciiString(f"{name}.step"))
-        header.SetTimeStamp(TCollection_HAsciiString(STEP_TIME_STAMP))
-        file = _scratch(".step")
-        try:
-            if writer.Write(file) != IFSelect_RetDone:
-                raise ExportFailed(f"{name}: STEPControl_Writer failed")
-            return Path(file).read_bytes()
-        finally:
-            os.unlink(file)
 
 
 def _undercut_depth(node, acts, mould) -> float:

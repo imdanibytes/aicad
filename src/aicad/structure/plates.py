@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from threadpoolctl import threadpool_limits
 
+from aicad.core.vec import hull as hull_of
 from aicad.errors import AicadError
 
 DEGREE = 16  # the plan's Decision 1: N 16 and N 28 agree within 1.3% on the router's tip (router_tip.out.txt)
@@ -228,30 +229,11 @@ class _Basis:
 # --- geometry ---------------------------------------------------------------------------------------------------------
 
 
-def _hull(p: np.ndarray) -> np.ndarray:
-    """The convex hull of 2D points, counter-clockwise (Andrew's monotone chain)."""
-    p = np.unique(np.round(p, 12), axis=0)
-    if len(p) < 3:
-        return p
-
-    def half(pts):
-        out = []
-        for q in pts:
-            while len(out) >= 2 and ((out[-1][0] - out[-2][0]) * (q[1] - out[-2][1])
-                                     - (out[-1][1] - out[-2][1]) * (q[0] - out[-2][0])) <= 0:
-                out.pop()
-            out.append(q)
-        return out
-
-    lower, upper = half(p), half(p[::-1])
-    return np.array(lower[:-1] + upper[:-1])
-
-
 def _box(tris: np.ndarray):
     """The outline's minimum-area bounding rectangle (over its hull's edges): `(Q, c, hx, hy)`, Q the 2 x 2 rotation
     taking plate coordinates to the box's axes (its first along the long side), c its centre there, hx ≥ hy its
     half-sides."""
-    hull = _hull(tris.reshape(-1, 2))
+    hull = np.array(hull_of(np.unique(np.round(tris.reshape(-1, 2), 12), axis=0)))
     best = None
     for k in range(len(hull)):
         d = hull[(k + 1) % len(hull)] - hull[k]

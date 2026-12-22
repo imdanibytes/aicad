@@ -710,7 +710,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Class:** nondeterminism.
 - **Symptom:** OCCT names each product "Open CASCADE STEP translator 8.0 <counter>" with a process-wide counter; STEP settings (`Interface_Static`) are process-wide; the default messenger prints transfer statistics to stdout (which corrupts a worker's JSON protocol).
 - **Trigger:** two exports in one process.
-- **aicad's handling:** `kernel/export.py`: `_step` renames products by part path in transfer order, a fixed time stamp (`STEP_TIME_STAMP`), `_step_settings` sets and restores the settings, `_quiet` mutes and restores the messenger.
+- **aicad's handling:** `kernel/export.py`: `step_bytes` renames products by part path in transfer order, a fixed time stamp (`STEP_TIME_STAMP`), `_step_settings` sets and restores the settings, `_quiet` mutes and restores the messenger.
 - **Status:** handled.
 - **Found:** M1d Task 5 (`m1d-task-5-report.md`; the restoration was a review minor).
 - **Upstream:** no.

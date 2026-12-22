@@ -118,13 +118,22 @@ class Envelope:
         return float(self.rmax.max())
 
     def box_gap(self, r0, r1, z0, z1) -> np.ndarray:
-        """Each (r, t) box's least distance from the bands' rectangles (0 where they meet), in chunks."""
+        """Each (r, t) box's least distance from the bands' rectangles (0 where they meet), in chunks: the bands are
+        read in runs of neighbours, a run only where its own rectangle lies nearer than the nearest band found."""
+        size = math.isqrt(len(self.lo) - 1) + 1
+        runs = np.minimum(np.arange(math.ceil(len(self.lo) / size) * size), len(self.lo) - 1).reshape(-1, size)
+        bands = [x[runs] for x in (self.rmin, self.rmax, self.lo, self.hi)]
+        around = [bands[0].min(1), bands[1].max(1), bands[2].min(1), bands[3].max(1)]
         out = np.empty(len(r0))
         for k in range(0, len(r0), CHUNK):
-            s = slice(k, k + CHUNK)
-            dr = np.maximum(0.0, np.maximum(self.rmin[None, :] - r1[s, None], r0[s, None] - self.rmax[None, :]))
-            dz = np.maximum(0.0, np.maximum(self.lo[None, :] - z1[s, None], z0[s, None] - self.hi[None, :]))
-            out[s] = np.hypot(dr, dz).min(axis=1)
+            box = [x[k:k + CHUNK, None] for x in (r0, r1, z0, z1)]
+            far = _rectangle_gap(box, around)
+            first = far.argmin(axis=1)
+            best = _rectangle_gap(box, [x[first] for x in bands]).min(axis=1)
+            far[np.arange(len(far)), first] = np.inf
+            at, run = np.nonzero(far < best[:, None])
+            np.minimum.at(best, at, _rectangle_gap([x[at] for x in box], [x[run] for x in bands]).min(axis=1))
+            out[k:k + CHUNK] = best
         return out
 
     def gap(self, r, z) -> np.ndarray:
@@ -133,6 +142,12 @@ class Envelope:
 
     def holds(self, r, z, tol: float = 1e-9) -> np.ndarray:
         return self.gap(r, z) <= tol
+
+
+def _rectangle_gap(box, rectangle) -> np.ndarray:
+    """The distance of (r, t) boxes from rectangles, each `(least r, greatest r, least t, greatest t)` arrays."""
+    (r0, r1, z0, z1), (rmin, rmax, lo, hi) = box, rectangle
+    return np.hypot(np.maximum(0.0, np.maximum(rmin - r1, r0 - rmax)), np.maximum(0.0, np.maximum(lo - z1, z0 - hi)))
 
 
 def mesh(shape) -> tuple[np.ndarray, np.ndarray]:

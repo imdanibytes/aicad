@@ -5,12 +5,14 @@ OCCT's exact extrema, 10 to 60ms a reading; the engine's first plan read them fo
 A pull is a pure translation, so a pair of triangles, one moved `t` along `d` for t in [t0, t1], can come within
 `need` of each other only where (i) their shadows on the plane square to `d` lie within `need` (a translation along
 `d` keeps each point's shadow), and (ii) their spans along `d`, the mover's slid over [t0, t1], come within `need`.
-`clear` walks the two trees (`measure.triangles._Tree`) at once, each sphere of the mover's swept to a capsule over
-the interval, two nodes dropped when the capsule and the other's sphere lie farther apart than `need`, and reads
-the triangles left by (i) and (ii). No pair left: the two sets of faces are more than `need` less both meshes'
-`SLACK` apart at every point of the pull (the walk's answer is then "clear", read without a distance). Any pair left,
-two vertices that come within `need` (`_Facing.point`: the pair runs close, and no walk will prove it), or a walk
-past `FRONTIER` or `EXACT`: not proved, and the pair is walked exactly as before. It never says a pair meets.
+`clear` walks the two trees (`triangles.none_meet`) at once, each sphere of the mover's swept to a capsule over the
+interval, two nodes dropped when the capsule and the other's sphere lie farther apart than `need`, and reads the
+triangles left as the prisms their slide makes (`_slid_within`: (i) and (ii) at once, so a curved shell pulled
+sideways off what it wraps, whose shadow lies over it, is told from one that catches), then by (i) alone. No pair
+left: the two sets of faces are more than `need` less both meshes' slack apart at every point of the pull (the walk's
+answer is then "clear", read without a distance). Any pair left, or two vertices that come within `need`
+(`_Facing.point`: the pair runs close, and no walk will prove it): not proved, and the pair is walked exactly as
+before. It never says a pair meets.
 
 A unit's mesh is made once (`mesh`), of its shape located nowhere (shared by a pattern's instances, GitHub #74), and
 kept on the unit; the faces facing along a pull
@@ -21,12 +23,8 @@ import numpy as np
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.kernel.measure.swept import _across, _flat_within
-from aicad.kernel.measure.triangles import LEAF, _meshed, _Tree
+from aicad.kernel.measure.triangles import LEAF, _meshed, _Tree, none_meet
 from aicad.kernel.faces import faces_of
-
-FRONTIER = 50_000  # node pairs at one level past which `clear` gives up (not proved: walked exactly)
-EXACT = 100_000  # triangle pairs, after the cheap tests, past which it gives up
-BLOCK = 20_000  # triangle pairs read at once, the nearest first
 
 
 class _Facing:
@@ -110,70 +108,60 @@ def _placed(points: np.ndarray, placing: tuple) -> np.ndarray:
     return points @ rotation.T + shift
 
 
-def _box_gap(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """The distance between each two triangles' boxes ((n, 3, 2) arrays: their shadows), in the plane."""
-    lo = np.maximum(b.min(axis=1) - a.max(axis=1), a.min(axis=1) - b.max(axis=1))
-    return np.linalg.norm(np.maximum(lo, 0.0), axis=1)
+def _slid_within(a: np.ndarray, b: np.ndarray, d: np.ndarray, t0: float, t1: float, need: float) -> np.ndarray:
+    """Whether each triangle of `a` slid along `d` over [t0, t1] may come within `need` of its triangle of `b` ((n, 3,
+    3) arrays): no plane found that keeps them farther apart than it the whole way. The planes tried are square to
+    `d`, to two ways across it and to the line between the two's middles where those come nearest (which part all but
+    a few), then those two convex solids (the slid triangle is a prism) can be told apart by: square to a face or an
+    edge of each."""
+    middle = b.mean(axis=1) - a.mean(axis=1)
+    middle -= np.clip(middle @ d, t0, t1)[:, None] * d
+    fixed = np.broadcast_to(np.vstack([d, _across(d)]), (len(a), 3, 3))
+    within = _planes_gap(np.concatenate([fixed, middle[:, None]], axis=1), a, b, d, t0, t1) <= need
+    a, b = a[within], b[within]
+    ea, eb = np.roll(a, -1, axis=1) - a, np.roll(b, -1, axis=1) - b
+    ways = np.concatenate([np.cross(ea[:, :1], ea[:, 1:2]), np.cross(eb[:, :1], eb[:, 1:2]), np.cross(ea, d),
+                           np.cross(eb, d), np.cross(ea[:, :, None], eb[:, None]).reshape(-1, 9, 3)], axis=1)
+    within[within] = _planes_gap(ways, a, b, d, t0, t1) <= need
+    return within
 
 
-def clear(fx: _Facing, px: tuple, fy: _Facing, py: tuple, d, t0: float, t1: float, need: float) -> bool:
+def _planes_gap(ways: np.ndarray, a: np.ndarray, b: np.ndarray, d: np.ndarray, t0: float, t1: float) -> np.ndarray:
+    """The widest gap any of each pair's `ways` ((n, k, 3): normals of planes) shows between its triangle of `a`, slid
+    along `d` over [t0, t1], and its triangle of `b`: a lower bound of the distance between them."""
+    long = np.linalg.norm(ways, axis=2)
+    ways = ways / np.maximum(long, 1e-300)[..., None]
+    pa, pb = ways @ a.transpose(0, 2, 1), ways @ b.transpose(0, 2, 1)
+    along = ways @ d
+    ahead = pb.min(axis=2) - pa.max(axis=2) - np.maximum(along * t0, along * t1)
+    behind = pa.min(axis=2) + np.minimum(along * t0, along * t1) - pb.max(axis=2)
+    return np.where(long > 1e-12, np.maximum(ahead, behind), -np.inf).max(axis=1, initial=-np.inf)
+
+
+def clear(fx: _Facing, px: tuple, fy: _Facing, py: tuple, d, t0: float, t1: float, apart: float) -> bool:
     """Whether every `on` triangle of `fx` (its tree placed by `px`, `(rotation, shift)`: p -> p @ rotation.T +
-    shift), moved `t` along `d` (a unit vector) for every t in [t0, t1], lies more than `need` from every `on` triangle
-    of `fy` (placed by `py`): the module's docstring. False says only that it is not proved."""
+    shift), moved `t` along `d` (a unit vector) for every t in [t0, t1], lies far enough from every `on` triangle of
+    `fy` (placed by `py`) for their faces to be more than `apart` apart: the module's docstring. False says only that it is not proved."""
     d = np.asarray(d, dtype=float)
     tx, ty = fx.tree, fy.tree
-    nx, ny = np.array([1], dtype=np.int64), np.array([1], dtype=np.int64)
-    leaf_x, leaf_y = [], []
-    while len(nx):
-        live = fx.some[nx] & fy.some[ny]
-        nx, ny = nx[live], ny[live]
-        # the nodes read at this level placed (only these: a casting's tree holds a few hundred thousand)
-        if (_segment_gap(_placed(fx.point(nx), px), d, t0, t1, _placed(fy.point(ny), py)) <= need).any():
-            return False  # two vertices come within need: not provable
-        rx, ry = tx.radius[nx], ty.radius[ny]
-        keep = _segment_gap(_placed(tx.centre[nx], px), d, t0, t1, _placed(ty.centre[ny], py)) - rx - ry <= need
-        nx, ny, rx, ry = nx[keep], ny[keep], rx[keep], ry[keep]
-        ends_x, ends_y = nx >= tx.width, ny >= ty.width
-        done = ends_x & ends_y
-        if done.any():
-            leaf_x.append(nx[done])
-            leaf_y.append(ny[done])
-            nx, ny, rx, ry, ends_x, ends_y = (a[~done] for a in (nx, ny, rx, ry, ends_x, ends_y))
-        split_x = ~ends_x & (ends_y | (rx >= ry))  # the larger sphere of the two is split
-        nx = np.concatenate([2 * nx[split_x], 2 * nx[split_x] + 1, nx[~split_x], nx[~split_x]])
-        ny = np.concatenate([ny[split_x], ny[split_x], 2 * ny[~split_x], 2 * ny[~split_x] + 1])
-        if len(nx) > FRONTIER:
-            return False
-    if not leaf_x:
-        return True
-    lx, ly = np.concatenate(leaf_x), np.concatenate(leaf_y)
-    if len(lx) * LEAF * LEAF > 4 * EXACT:
-        return False
-    slots = np.arange(LEAF)
-    ix = ((lx - tx.width) * LEAF)[:, None, None] + slots[None, :, None]
-    iy = ((ly - ty.width) * LEAF)[:, None, None] + slots[None, None, :]
-    ix, iy = (a.ravel() for a in np.broadcast_arrays(ix, iy))
-    both = fx.on[ix] & fy.on[iy]
-    ix, iy = ix[both], iy[both]
-    a, b = _placed(tx.tris[ix], px), _placed(ty.tris[iy], py)
-    ha, hb = a @ d, b @ d  # (n, 3): each vertex's place along the pull
-    # (ii) the spans along d: some t in [t0, t1] brings them within need
-    near = np.maximum(t0, hb.min(axis=1) - need - ha.max(axis=1)) <= np.minimum(t1, hb.max(axis=1) + need - ha.min(axis=1))
-    if not near.any():
-        return True
     basis = _across(d)
-    # (i) the shadows: the pull keeps them, so two farther apart than need never come nearer; their boxes first
-    sa, sb = a[near] @ basis.T, b[near] @ basis.T
-    gap = _box_gap(sa, sb)
-    close = gap <= need
-    if not close.any():
-        return True
-    if close.sum() > EXACT:
-        return False
-    sa, sb, gap = sa[close], sb[close], gap[close]
-    order = np.argsort(gap, kind="stable")
-    for start in range(0, len(order), BLOCK):
-        pick = order[start:start + BLOCK]
-        if _flat_within(sa[pick], sb[pick], need).any():
-            return False
-    return True
+    need = apart + tx.slack + ty.slack
+
+    def near(nx, ny):
+        keep = fx.some[nx] & fy.some[ny]
+        mx, my = nx[keep], ny[keep]
+        # the nodes read at this level placed (only these: a casting's tree holds a few hundred thousand)
+        if (_segment_gap(_placed(fx.point(mx), px), d, t0, t1, _placed(fy.point(my), py)) <= need).any():
+            return None  # two vertices come within need
+        gap = _segment_gap(_placed(tx.centre[mx], px), d, t0, t1, _placed(ty.centre[my], py))
+        keep[keep] = gap - tx.radius[mx] - ty.radius[my] <= need
+        return keep
+
+    def meets(ix, iy) -> bool:
+        both = fx.on[ix] & fy.on[iy]
+        a, b = _placed(tx.tris[ix[both]], px), _placed(ty.tris[iy[both]], py)
+        close = _slid_within(a, b, d, t0, t1, need)
+        # the shadows themselves, for those no plane was found for: the pull keeps them
+        return bool(close.any()) and bool(_flat_within(a[close] @ basis.T, b[close] @ basis.T, need).any())
+
+    return none_meet(tx, ty, near, meets)

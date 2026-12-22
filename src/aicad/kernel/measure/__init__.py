@@ -58,7 +58,7 @@ tests read are re-exported here; a test that patches a function patches it in th
 from aicad.kernel.measure.base import (OnError, _EPS, _KernelFailure, _is_wiring, _local_text, _measured, _own_message,
                                        _placed_bodies, _result, _shape, _unit_of, _units, aicad_errors_only,
                                        circuits_for, landings_for, nets_for)
-from aicad.kernel.measure.distance import (_Pieces, _Unit, _box_gap, _closest, _common, _compound, _extrema, _loose_box,
+from aicad.kernel.measure.distance import (_Pieces, _Unit, _box_gap, _common, _compound, _extrema, _loose_box,
                                            _nearest, _node_axis, _planar_about, _solutions, _unit, volume_props)
 from aicad.kernel.measure.static import (FramesMeet, PlacedPairs, _bounding, _clearance, _faces_text, _gap, _overlap,
                                          _volume, _walk, face_at, frame_separation, plane_distance)

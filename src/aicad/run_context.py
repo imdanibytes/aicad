@@ -47,10 +47,12 @@ checking_part: ContextVar = ContextVar("aicad_checking", default=None)
 
 # A progress hook (or None): `on_stage(stage, part)` is called as `part` starts to record (`"record"`, once per part:
 # not again when a nested record returns to its parent), as the tree is linted (`"lint"`, the root), before each
-# part's `checks()` (`"checks"`) and before its `follows()` records' card rules (`"cards"`, M2e), from `core.part`.
+# part's `checks()` (`"checks"`; again before each check it measures, with `check=`, its label, and `board=`, where
+# checks run in parallel, the directory that says which are running, `aicad.board`) and before its `follows()` records'
+# card rules (`"cards"`, M2e), from `core.part`.
 # With `on_part` and `on_feature` (the `"evaluate"` stage, `kernel.evaluate`), the build worker reports them so a
 # crash or timeout can say what was running (spec §5.6).
-on_stage: ContextVar[Callable[[str, object], None] | None] = ContextVar("on_stage", default=None)
+on_stage: ContextVar[Callable[..., None] | None] = ContextVar("on_stage", default=None)
 on_part: ContextVar[Callable[[object], None] | None] = ContextVar("on_part", default=None)
 on_feature: ContextVar[Callable[[object], None] | None] = ContextVar("on_feature", default=None)
 # `on_test_file(target)` as `actions.run_tests` starts each part file (as `compare` starts each option's build

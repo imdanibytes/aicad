@@ -16,6 +16,8 @@ from aicad import mm
 from aicad.cache import BuildCache
 from aicad.profile import Profile
 from aicad.project import build_file
+from aicad import verdicts
+from aicad.checks import PASS, CheckResult
 from aicad.verdicts import load
 
 FINS = """
@@ -363,6 +365,17 @@ def test_a_sourced_value_is_stored_as_its_plain_quantity(tmp_path, lints):
     second = build_file("parts/fins.py", root=root, cache=cache)
     assert lints == ["fins"]  # the second build replayed the verdicts
     assert _reply(second) == _reply(first)
+
+
+def test_an_array_reading_is_stored_as_its_plain_number():
+    """A check that read its figure straight from an array was measured again by every build, and with it the whole
+    build's verdicts were never kept (the fan's `turns(rotor)`)."""
+    import numpy as np
+
+    for value, plain in ((np.float64(0.1), 0.1), (np.float32(0.5), 0.5), (np.int64(3), 3), (np.bool_(True), True)):
+        check = CheckResult("turns(rotor)", "fan", PASS, "clear", measured=value, location=(value, 0.0, 0.0))
+        back, _ = verdicts.load_check(verdicts.dump_check(check, []))
+        assert back.measured == plain and type(back.measured) is type(plain) and back.location[0] == plain
 
 
 def test_a_sourced_input_is_stored():

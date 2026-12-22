@@ -59,8 +59,8 @@ class CheckResult:
     strings. `code` is set when the check failed because of an error (the
     error's code, e.g. `encapsulation`); `location` is a world-space
     (x, y, z) point in mm for highlighting: the thinnest wall's midpoint,
-    the steepest overhang's face, the closest point for `fits` and
-    `no_interference`, or the centroid of an overlap. The text form shows
+    the steepest overhang's face, the closest point for `fits`, or the
+    centroid of an overlap (none where nothing overlaps). The text form shows
     it in the checking part's own frame (`local_location`, L1) unless the
     message already says it."""
 

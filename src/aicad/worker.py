@@ -32,7 +32,8 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   only), "source": src}}` come first: stage `record` once as each part
   starts its `build()`, `evaluate` before each part's body and before each
   feature, `lint` once (the root), `checks` before each part's `checks()` (twice in
-  a partial build: as it declares, then as its kept checks run),
+  a partial build: as it declares, then as its kept checks run), and again as each check is
+  measured (`"check": label`, and with checks in parallel `"board": directory`, `aicad.board`),
   `cards` before each part's `follows()` card rules (M2e); then, for an
   action other than `build`, `{"stage": "act", "action": name, "part":
   <root path>, "source": null}`. The reply is `{"schema": 1,
@@ -171,8 +172,9 @@ class Worker:
         from aicad.core.part import on_stage, source_of
         from aicad.kernel.evaluate import on_feature, on_part
 
-        def progress(stage: str, part, feature=None) -> None:
+        def progress(stage: str, part, feature=None, check=None, board=None) -> None:
             message = {"stage": stage, "part": part.path}
+            message.update({k: v for k, v in (("check", check), ("board", board)) if v is not None})
             if feature is not None:
                 message["feature"] = feature.path
             message["source"] = feature._source if feature is not None else source_of(part)

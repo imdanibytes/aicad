@@ -35,6 +35,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import numpy as np
+
 from aicad.checks import CheckResult, Input
 from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
@@ -60,6 +62,8 @@ class _Unstorable(Exception):
 
 
 def _value(v):
+    if isinstance(v, np.generic):  # a reading straight from an array: the plain number it is, exactly
+        v = v.item()
     kind = type(v)
     if v is None or kind in (bool, int, float, str):
         return v

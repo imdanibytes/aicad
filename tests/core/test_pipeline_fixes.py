@@ -1,6 +1,7 @@
 """W10, the pipeline papercuts (GitHub #36, #45, #56, #60, #66, #67, #71, #72, #74): each fix's behaviour."""
 import math
 import os
+import re
 
 import pytest
 
@@ -194,6 +195,24 @@ def test_a_fab_step_is_said_in_progress_words():
 
     assert _activity({"stage": "export:hole tables", "part": "engine"}, "x") == \
         ("export", "writing the fab pack's hole tables")
+
+
+def test_progress_names_the_checks_being_measured_and_for_how_long(tmp_path):
+    """#259: a long check said only `running checks() of fan.head.fan_unit`, the part whose checks came last."""
+    from aicad.board import WorkBoard
+    from aicad.client import _activity
+
+    alone = {"stage": "checks", "part": "fan", "check": "turns(oscillate)"}
+    assert _activity(alone, "x") == ("checks", "measuring turns(oscillate)")
+    board = WorkBoard(str(tmp_path), [[0], [1]], ["fan: turns(oscillate)", "fan.head: build_order"])
+    other = WorkBoard(str(tmp_path), board.units, board.labels)
+    mine, theirs = board.tasks(), other.tasks()
+    assert (next(mine), next(theirs)) == (0, 1)
+    spread = {**alone, "board": str(tmp_path)}
+    said = _activity(spread, "x")[1]
+    assert re.fullmatch(r"measuring fan: turns\(oscillate\) \(0:0\d\), fan.head: build_order \(0:0\d\)", said), said
+    assert next(theirs, None) is None
+    assert "build_order" not in _activity(spread, "x")[1]  # done: no longer running
 
 
 def test_a_part_too_big_for_a2_goes_on_a1_or_a0():

@@ -33,7 +33,7 @@ from aicad.grow import form as grow_form
 from aicad.grow.draft_outline import _corners, split_at_keeps
 from aicad.grow.forms_even import _turns_ccw
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import volume
+from aicad.kernel.faces import volume, volume_props
 from aicad.kernel.feature_apply import local_frame
 from aicad.kernel.grow import apply
 from aicad.kernel.measure_expr import measure
@@ -251,13 +251,13 @@ def test_inspect_reads_a_project_material_and_the_mass_as_built():
     got = run(ACTIONS["inspect"], out, {"path": "own.body"})
     assert "error" not in got, got
     mass = float(got["node"]["grown"]["mass"].rstrip("g"))
-    assert mass == pytest.approx(volume(out.built.local_body.shape) * 7.0 / 1000, rel=1e-3)
+    assert mass == pytest.approx(volume_props(out.built.local_body.shape).Mass() * 7.0 / 1000, rel=1e-3)
 
 
 def test_grown_ok_gives_the_mass_as_built(lever):
     [check] = [c for c in lever.checks if c.name.startswith("grown_ok")]
     mass = float(re.search(r"mass ([\d.]+)g as built", check.message).group(1))
-    assert mass == pytest.approx(volume(lever.built.local_body.shape) * 7.20 / 1000, rel=1e-3)
+    assert mass == pytest.approx(volume_props(lever.built.local_body.shape).Mass() * 7.20 / 1000, rel=1e-3)
 
 
 # --- 4, 6: the rings' walls at the taper's thinnest; stock and a later bore --------------------------------------------

@@ -538,7 +538,7 @@ def test_the_check_cache_keys_the_ambient_and_a_pass_throughs_motor_side(tmp_pat
     assert _feed(cached).warns is None and "4.02A" in _feed(cached).message, _feed(cached).message
     hits, misses, uncached = _stats(cached)
     assert "machine.bay: cables_ok(feed): bend" in hits  # the bay's tree is unchanged ...
-    assert "machine.bay: cables_ok(feed): current" in uncached  # ... but its feed's current reads the root's motor
+    assert "machine.bay: cables_ok(feed): current" in misses  # ... but its feed's current reads the root's motor
 
 
 SCOPED = """\

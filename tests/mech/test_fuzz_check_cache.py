@@ -1,7 +1,8 @@
 """Fuzzing the check cache over a cable declared above the checking assembly (fix batch B2, fix-B-rereview I1): the
 root's z passes the sub-assembly's clips (both, one or the other) or is gone, with any of three cables; the sub
 checks its own cable sp (`cables_ok`) and `no_interference(sp, blk)` over sp's span a to b. Built edit after edit
-with one cache, every cached result equals a fresh build's."""
+with one cache, every cached result equals a fresh build's, and no check of the sub replays under a z it has not been
+measured with."""
 import pathlib
 import tempfile
 
@@ -31,11 +32,11 @@ def test_a_cached_build_under_an_outer_cable_equals_a_fresh_one(states):
         root = pathlib.Path(tmp) / "rig"
         (root / "parts").mkdir(parents=True)
         (root / "project.toml").write_text('[project]\nprocess = "cnc"\n')
-        cache = BuildCache(None)
+        cache, met = BuildCache(None), set()
         for state in states:
             _write(root, state)
             cached, fresh = build_file("parts/run.py", root=root, cache=cache), build_file("parts/run.py", root=root)
             assert _results(cached) == _results(fresh), state
-            if state is not None and cached.check_cache is not None:  # z shapes sp (or shares a clip): never stored
-                assert not [m for m in cached.check_cache["misses"] + cached.check_cache["hits"]
-                            if m.startswith("top.sub:")], cached.check_cache
+            if state is not None and state not in met:  # z shapes sp (or shares a clip)
+                assert not [m for m in cached.check_cache["hits"] if m.startswith("top.sub:")], cached.check_cache
+            met.add(state)

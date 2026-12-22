@@ -124,11 +124,13 @@ class _Section:
     across: tuple
     planes: tuple
 
+    def offset(self, p, n, h: float) -> float:
+        """Where the bevel plane `(p, n)` crosses height `h` above the base, along `across`."""
+        return (dot(n, p) - dot(n, self.on) - h * dot(n, self.up)) / dot(n, self.across)
+
     def width_at(self, h: float) -> float:
         """The distance between the two bevel planes `h` above the base, across the dovetail."""
-        s = []
-        for p, n in self.planes:
-            s.append((dot(n, p) - dot(n, self.on) - h * dot(n, self.up)) / dot(n, self.across))
+        s = [self.offset(p, n, h) for p, n in self.planes]
         return abs(s[0] - s[1])
 
     def foot(self, m) -> float:
@@ -159,9 +161,11 @@ def _section(m) -> _Section | str:
     if abs(dot(along, up)) > _PARALLEL:
         return "the bevels' line is not parallel to the base face: they do not run along the plate"
     across = cross(along, up)
+    if any(abs(dot(n, across)) <= _FACING for _, n in planes):
+        return "a bevel is parallel to the base face: no dovetail"
     section = _Section(base, xyz(m.center(base)), up, across, planes)
     h = sum(dot(sub(p, section.on), up) for p, _ in planes) / 2  # at the bevels' own height: two planes past their
-    s = [(dot(n, p) - dot(n, section.on) - h * dot(n, up)) / dot(n, across) for p, n in planes]  # apex look alike
+    s = [section.offset(p, n, h) for p, n in planes]  # apex look alike
     if any(dot(n, across) * (si - sj) <= 0 for (_, n), si, sj in zip(planes, s, reversed(s))):
         return "the bevels face each other (a groove, not a dovetail)"
     return section

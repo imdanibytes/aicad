@@ -870,7 +870,7 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
 
         try:
             solved = solve_section(face, normal, area)
-        except Exception as e:  # noqa: BLE001: Decision 7, any failure of the conversion or the solver falls back
+        except Exception as e:  # noqa: BLE001 - Decision 7, any failure of the conversion or the solver falls back
             why = " ".join(f"{type(e).__name__}: {e}".split())
             j, j_source = rule_j(), f"the class rule, {rule} (the solve failed: {why[:160]})"
         else:

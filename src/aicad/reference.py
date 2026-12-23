@@ -667,6 +667,8 @@ def features_markdown() -> str:
         aliases = ", ".join(f"`{a}` = `{c}`" for a, c in _aliases(cls))
         lines.append(f"| `{head}` | {roles} | {aliases} |")
     lines += [
+        "", "`edges_of=` and a shell's `openings` take a face, a whole feature, or a list of them: "
+        "`Shell([self.body.top, self.body.bottom], 2 * mm)` is open at both ends.",
         "", "Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the "
         "part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every "
         "instance's.", "",

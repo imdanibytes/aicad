@@ -15,6 +15,7 @@ from aicad.core.features import (
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
+from aicad.kernel.embedded import require_apart
 from aicad.kernel.faces import (
     bounds, centroid, edges_of_keys, extent_along, faces_of, is_planar, plane_normal, shared_edges, smooth_edges,
 )
@@ -1033,6 +1034,7 @@ def _apply_sweep(feature: Sweep, body: TaggedShape | None, datums: dict, roles: 
                 for (at, sk, ku, kv), frame in zip(places, frames)]
     new = sweeps.sweep(feature, track.wire, sections, closed=feature.along.closed, keyed=feature.keyed, track=track,
                        smooth=rail is not None, end=drawn(places[-1][1], last))
+    require_apart(new.shape, feature, head)
     if feature.cut:
         return sweep_cut(body, new, feature)
     _note_tool(feature, None, new.shape)

@@ -277,7 +277,8 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
     """`feature-failed` when the boolean `what` ("fuse" or "cut") of `tool`
     into `before` did not do it to `after` (a result reaching outside them,
     a fuse that lost part of the tool, a cut that left material inside
-    it); then `no-effect` when it added or removed nothing (above). `tool`
+    it, a body whose volume is not what it was with the tool's share added
+    or taken: OCCT-1030); then `no-effect` when it added or removed nothing (above). `tool`
     must not overlap itself (a compound of apart solids). `pave` is the
     boolean's own intersection of `before` and `tool` (`intersected`), which
     the material boolean reuses; the defect boolean, which checks the
@@ -305,6 +306,11 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
                                      f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
     if _no_effect(what, material, tool_volume, before):
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
+    whole = _guard_volume(before)
+    off = _guard_volume(after) - (whole + material if what == "fuse" else whole - material)
+    if abs(off) > _noise(whole) + noise:
+        raise KernelOpError(feature, f"boolean {what} failed: it left {abs(off):.3g}mm3 {'more' if off > 0 else 'less'} "
+                                     f"of the body than it should ({whole:.3g}mm3 before)")
     return material
 
 

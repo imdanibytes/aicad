@@ -302,7 +302,7 @@ class Constrained:
     def _corners(self, x) -> list[tuple]:
         """Which way each corner between two segments turns, and each arc's bulge lies."""
         out = []
-        for s, t in zip(self.segments, self.segments[1:] + self.segments[:1]):
+        for s, t in zip(segs := self._round(), segs[1:] + segs[:1]):
             turn = _cross(_leaves(x, s, True), _leaves(x, t, False)).real
             out.append((f"the corner between {s.key} and {t.key}", turn))
         return out
@@ -326,20 +326,30 @@ class Constrained:
         return x[2 * p.n] * mm, x[2 * p.n + 1] * mm
 
     def close(self) -> Sketch:
-        """The outline as a `Sketch`: the named segments, in the order drawn, each ending where the next starts."""
-        source = caller_source()
-        segs = self.segments
-        if len(segs) < 2:
-            raise bad_feature_args(f"an outline has at least 2 named segments, got {len(segs)}", source)
-        for s, t in zip(segs, segs[1:] + segs[:1]):
-            if s.b is not t.a:
-                raise bad_feature_args(f"{s.key} ends at {s.b.name} but {t.key} starts at {t.a.name}: draw the outline "
-                                       "in order, each segment from the point the one before ends at", source)
-        path = Sketch.path(start=self.at(segs[0].a))
-        for s in segs:
+        """The outline as a `Sketch`: the named segments, from the first drawn, each going on where one before ends."""
+        path = Sketch.path(start=self.at(self._round()[0].a))
+        for s in self._round():
             path = (path.line_to(self.at(s.b), key=s.key) if isinstance(s, SketchLine) else
                     path.arc_to(self.at(s.b), center=self.at(s.centre), ccw=s.ccw, key=s.key))
         return path.close()
+
+    def _round(self) -> list:
+        """The named segments in order round the outline."""
+        left, source = list(self.segments), caller_source()
+        if len(left) < 2:
+            raise bad_feature_args(f"an outline has at least 2 named segments, got {len(left)}", source)
+        out = [left.pop(0)]
+        while left:
+            after = [s for s in left if s.a is out[-1].b]
+            if len(after) != 1:
+                raise bad_feature_args(f"{out[-1].key} ends at {out[-1].b.name}, where {len(after) or 'no'} segments "
+                                       "start: an outline is one loop, each segment drawn the way round it", source)
+            out.append(after[0])
+            left.remove(after[0])
+        if out[-1].b is not out[0].a:
+            raise bad_feature_args(f"{out[-1].key} ends at {out[-1].b.name}, not where {out[0].key} starts "
+                                   f"({out[0].a.name}): the outline is open", source)
+        return out
 
 
 # --- geometry over complex coordinates (the complex step) -----------------------------------------

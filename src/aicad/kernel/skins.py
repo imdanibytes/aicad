@@ -29,6 +29,7 @@ from OCP.TopoDS import TopoDS
 from OCP.collections import HArray1_double, HArray1_gp_Pnt
 from OCP.gp import gp_Pnt
 
+from aicad.kernel.embedded import require_apart
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
 from aicad.kernel.sweeps import _Names
@@ -110,6 +111,7 @@ def skin(feature: Hashable, rings: tuple, inner: tuple | None = None, open: str 
         caps = _caps(op, rings)
         if inner is None:
             shape = _shape_or_raise(op, feature, head, build=False)  # one valid solid of positive volume
+            require_apart(shape, feature, head)
             names = _Names(feature, head, "skin")
             for face, role in zip(caps, ("start", "end")):
                 if face is not None:

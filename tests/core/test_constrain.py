@@ -72,11 +72,11 @@ def test_a_relation_said_twice_is_no_mistake():
     assert _uv(k, at["c"]) == pytest.approx(before)
 
 
-def test_an_outline_is_drawn_in_order():
+def test_an_outline_is_one_loop():
     k = Constrained()
     p = [k.point(u * mm, v * mm) for u, v in ((0, 0), (10, 0), (0, 10))]
     k.line(p[0], p[1], "low"), k.line(p[2], p[1], "slope")
-    with pytest.raises(ModelError, match="low ends at p1 but slope starts at p2"):
+    with pytest.raises(ModelError, match="low ends at p1, where no segments start"):
         k.close()
 
 

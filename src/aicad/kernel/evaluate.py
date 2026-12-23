@@ -941,12 +941,12 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
 _port_frame = port_frame
 
 
-def _own_body(part: Part, timeline=None, until=None) -> LocalBody:
+def _own_body(part: Part, timeline=None, until=None) -> "LocalBody | Step":
     """`part`'s own features, run in timeline order: its local body, the
     frames of its datums, each computed when the timeline reaches it, and
     the boxes of each feature's tools (`ops.tool_boxes`). With a `timeline`
     (`kernel.steps.Timeline`), from the last step it has saved; `until` a
-    feature, as it stood once that one was done (`kernel.steps.body_after`)."""
+    feature, the `Step` once that one was done (`kernel.steps.body_after`)."""
     body = None  # the part's body
     apart: dict = {}  # the bodies beside it, by the feature each started with (`aicad.core.multibody`)
     homes: dict = {}  # which of them each feature went into (None: the part's)
@@ -958,15 +958,18 @@ def _own_body(part: Part, timeline=None, until=None) -> LocalBody:
     points: dict = {}
     start = timeline.resume() if timeline is not None else None
     if start is not None:
-        body, notes = start.body, list(start.notes)
-        for mine, saved in ((datums, start.datums), (roles, start.roles), (tools, start.tools),
-                            (drilled, start.drilled)):
+        was = start.local
+        body, notes = was.body, list(was.notes)
+        for mine, saved in ((datums, was.datums), (roles, was.roles), (tools, was.tools), (drilled, was.drilled),
+                            (apart, start.apart), (homes, start.homes)):
             mine.update(saved)
-        points.update({f: {p: uv for p, *uv in rows} for f, rows in start.points.items()})
+        points.update({f: {p: uv for p, *uv in rows} for f, rows in was.points.items()})
 
-    def state() -> LocalBody:
-        return LocalBody(body, datums, roles, tuple(notes), tools, drilled,
-                         {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()})
+    def step() -> "Step":
+        from aicad.kernel.steps import Step
+
+        return Step(LocalBody(body, datums, roles, tuple(notes), tools, drilled,
+                              {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()}), apart, homes)
 
     hook = on_feature.get()
     token = tool_boxes.set(tools)
@@ -974,6 +977,8 @@ def _own_body(part: Part, timeline=None, until=None) -> LocalBody:
     try:
         for n, feature in enumerate(part.features, start=1):
             if timeline is not None and n <= timeline.resumed:
+                if feature is until:
+                    break
                 continue
             if isinstance(part, Assembly):
                 continue  # only datums, evaluated with the placements (`evaluate`), as one may use a child's port
@@ -1005,10 +1010,12 @@ def _own_body(part: Part, timeline=None, until=None) -> LocalBody:
                         homes.update({f: home for f, h in homes.items() if h is gone})
             except ReferenceDiagnostic as err:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
-            if timeline is not None and not apart:  # a saved step holds the part's body alone
-                timeline.done(n, state)
+            if timeline is not None:
+                timeline.done(n, step)
             if feature is until:
-                return state()
+                break
+        if until is not None:
+            return step()
         if apart:
             left = next(iter(apart))
             raise ModelError(f"the body it starts is left apart: Combine({left}) it into the part, or take it out",

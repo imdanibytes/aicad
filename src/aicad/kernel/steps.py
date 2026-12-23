@@ -13,7 +13,6 @@ import dataclasses
 import hashlib
 import json
 import time
-from collections.abc import Hashable
 
 from aicad.cache import Unkeyable, _profile_dump, _versions, inherited, kit_sources, plain_key
 from aicad.core.graph import Feature, ModelError, Node, Ref, SelectorRef
@@ -86,6 +85,36 @@ def step_keys(part: Part, profile, memo: dict | None = None) -> list[str]:
     return keys
 
 
+@dataclasses.dataclass(frozen=True)
+class Step:
+    """A part part-way through its build: its body and what goes with it, the bodies beside it by the feature each
+    started with, and which of them each feature went into (`aicad.core.multibody`)."""
+
+    local: LocalBody
+    apart: dict
+    homes: dict
+
+
+def _written(step: Step, path_of) -> bytes:
+    local = step.local
+    rows = [dump_tagged(local.body, path_of, local.datums, local.roles, local.notes, local.tools, local.drilled,
+                        local.points, consumed=True),
+            *(dump_tagged(body, path_of, consumed=True) for body in step.apart.values())]
+    head = json.dumps({"sizes": [len(row) for row in rows], "apart": [path_of(f) for f in step.apart],
+                       "homes": [[path_of(f), h and path_of(h)] for f, h in step.homes.items()]}).encode()
+    return b"".join([len(head).to_bytes(8, "big"), head, *rows])
+
+
+def _read(data: bytes, node_of) -> Step:
+    at = 8 + int.from_bytes(data[:8], "big")
+    head, bodies = json.loads(data[8:at]), []
+    for size in head["sizes"]:
+        bodies.append(load_local(data[at:at + size], node_of))
+        at += size
+    return Step(bodies[0], {node_of(f): b.body for f, b in zip(head["apart"], bodies[1:])},
+                {node_of(f): h and node_of(h) for f, h in head["homes"]})
+
+
 @dataclasses.dataclass
 class Timeline:
     """One build of `part` against `cache`: where it resumes and which steps it saves."""
@@ -110,7 +139,7 @@ class Timeline:
         """The timeline up to `feature`."""
         return dataclasses.replace(self, keys=self.keys[:self.part.features.index(feature) + 1])
 
-    def resume(self) -> LocalBody | None:
+    def resume(self) -> Step | None:
         """The state after the last saved step, its count in `resumed`; None when the build starts at the first."""
         self._since = time.process_time()
         for n in range(len(self.keys), 0, -1):
@@ -118,26 +147,23 @@ class Timeline:
             if data is None:
                 continue
             try:
-                local = load_local(data, graph_paths(self.part)[1])
+                step = _read(data, graph_paths(self.part)[1])
             except Exception:  # an unreadable entry is a miss, as `BuildCache.load` has it
                 self.cache.discard(self.keys[n - 1])
                 continue
             self.resumed, self._since = n, time.process_time()
-            return local
+            return step
         return None
 
-    def done(self, n: int, state) -> None:
-        """Step `n` (from 1) is done; `state()` is the part's `LocalBody` after it."""
+    def done(self, n: int, step) -> None:
+        """Step `n` (from 1) is done; `step()` is the `Step` after it."""
         if n > len(self.keys):
             return
         now = time.process_time()
         if now - self._since < EVERY and n != self.shared and n != len(self.keys):
             return
-        local = state()
-        path_of: Hashable = graph_paths(self.part)[0]
         try:
-            data = dump_tagged(local.body, path_of, local.datums, local.roles, local.notes, local.tools, local.drilled,
-                               local.points, consumed=True)
+            data = _written(step(), graph_paths(self.part)[0])
         except Exception:  # not every state can be written, as `BuildCache.store` has it
             return
         self.cache.put(self.keys[n - 1], data)
@@ -148,14 +174,15 @@ class Timeline:
 
 
 def body_after(part: Part, feature: Feature, cache=None) -> TaggedShape:
-    """`part`'s body as it stood when `feature` was done, faces named as they were then: a casting before it is
-    machined, a workpiece between two setups. With a `cache`, from the nearest step a build saved; what is run is
-    saved too, so a second read is a load."""
+    """The body `feature` worked on, as it stood when it was done, faces named as they were then: a casting before it
+    is machined, a workpiece between two setups, a core before it is taken away. With a `cache`, from the nearest step
+    a build saved."""
     part.record()
     if feature not in part.features:
         raise ModelError(f"{feature} is not one of {part.path or part}'s features", code="foreign-reference")
     timeline = None if cache is None else Timeline.of(part, cache, part.__dict__["_profile"]).to(feature)
-    body = _own_body(part, timeline, until=feature).body
+    step = _own_body(part, timeline, until=feature)
+    body = step.apart.get(step.homes.get(feature), step.local.body)
     if body is None:
         raise ModelError(f"{part.path or part} has no body yet after {feature}", code="needs-body", path=feature.path,
                          source=feature._source)

@@ -1,7 +1,7 @@
 """A part's saved steps (`aicad.kernel.steps`): an edit runs only what follows it, and builds what a cold build does."""
 import pytest
 
-from aicad import Box, Cylinder, Holes, Length, Part, mm
+from aicad import Box, Combine, Cylinder, Holes, Length, Part, mm
 from aicad.cache import BuildCache
 from aicad.core.graph import ModelError
 from aicad.kernel import steps
@@ -71,6 +71,7 @@ def test_a_part_reads_as_it_was_after_a_step(cached):
     assert {t.role for ts in before.table.faces.values() for t in ts} == {"start", "end", "side"}
     assert volume_props(before.shape).Mass() > volume_props(whole.shape).Mass()
     assert _say(body_after(part, part.features[-1], cache)) == _say(whole)
+    assert _say(body_after(part, part.boss, cache)) == _say(before)  # saved now, and nothing after it run
 
 
 def test_a_step_of_another_part_is_refused():
@@ -78,3 +79,30 @@ def test_a_step_of_another_part_is_refused():
         other = Bracket()
         other.record()
         body_after(Bracket(), other.boss)
+
+
+class Cored(Part):
+    """A body made beside the part's and taken away at the end."""
+
+    bore: Length = 5 * mm
+
+    def build(self):
+        self.core = Box(20 * mm, 20 * mm, 30 * mm).apart()
+        self.block = Box(40 * mm, 40 * mm, 20 * mm)
+        self.neck = Cylinder(4 * mm, 12 * mm).on(self.core.top)
+        self.eye = Holes(self.bore, at=[(15 * mm, 15 * mm)]).through(self.block.top)
+        self.hollow = Combine(self.core, how="cut")
+
+
+def test_bodies_apart_are_saved_too():
+    cache = BuildCache()
+    _ran(Cored(), cache)
+    built, ran = _ran(Cored(bore=6 * mm), cache)
+    assert ran == ["eye", "hollow"]
+    assert _say(built.body) == _say(evaluate(Cored(bore=6 * mm)).body)
+
+
+def test_a_body_apart_reads_as_it_was():
+    part = Cored()
+    part.record()
+    assert {t.feature.name for ts in body_after(part, part.neck).table.faces.values() for t in ts} == {"core", "neck"}

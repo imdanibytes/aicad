@@ -12,7 +12,7 @@ from OCP.gp import gp_Ax2, gp_Pnt, gp_Vec
 
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal
-from aicad.kernel.nondestructive import nd_cut, nd_fuse
+from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.triangulate import face_triangles
 from aicad.kits.making.removal import Blocks
 
@@ -108,8 +108,9 @@ def _tube(axis, start: float, length: float, inner: float, outer: float):
 
 
 def cast_blank(shape, machined, holes: set, proud: float) -> tuple:
-    """`(blank, unread)`: `shape` with each face `machined(face)` marks standing `proud` (planes and cylinders) and
-    each face of `holes` filled in; `unread`, the marked faces of other kinds, which it leaves as they are."""
+    """`(solids, unread)`: `shape`, the stock standing `proud` on each face `machined(face)` marks (planes and
+    cylinders) and what fills each face of `holes`, as solids that overlap (`filled` reads them as one); `unread`, the
+    marked faces of other kinds, which get none."""
     adds, unread = [], []
     for face in faces_of(shape):
         surface = BRepAdaptor_Surface(face)
@@ -130,9 +131,7 @@ def cast_blank(shape, machined, holes: set, proud: float) -> tuple:
                 adds.append(BRepPrimAPI_MakePrism(face, gp_Vec(*(proud * v for v in n))).Shape())
         else:
             unread.append(face)
-    for add in adds:
-        shape = nd_fuse(shape, add).Shape()
-    return shape, unread
+    return [shape, *adds], unread
 
 
 def box_of(lo, hi, extra):

@@ -105,8 +105,8 @@ def run_made(node, decl, call):
     run = run_of(node, decl, call)
     blank = run.route.blank
     said, unread = [], []
-    if not isinstance(blank, SawnBlock) and blank.allowance - blank.varies <= 0:
-        said.append(f"the casting leaves {blank.allowance:g}mm on its machined faces and varies by {blank.varies:g}mm, "
+    if run.proud and blank.allowance - blank.varies <= 0:
+        said.append(f"the blank leaves {blank.allowance:g}mm on its machined faces and varies by {blank.varies:g}mm, "
                     f"so a face may not clean up: more than {blank.varies:g}mm of allowance")
     for i in run.unread_blank:
         said.append(f"{run.piece.name(i)} is marked machined and is neither flat nor round, so its stock isn't modelled")

@@ -11,14 +11,14 @@ route out on the part's body, each tool cutting only what it reaches with its sh
 stock left so far and the clamps, and the next setup starting from what the last one left. `aicad help making` has the
 checks. It writes no toolpaths: the shop's CAM does that."""
 from aicad.kit import Kit, register
-from aicad.kits.making.route import (AsCast, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_cast, block, mill,
+from aicad.kits.making.route import (AsCast, AsFormed, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_cast, as_formed, block, mill,
                                      route, setup, straps, tap, twist_drill, vise)
 from aicad.kits.making.route_ok import FacesMade, SetupHolds, SetupStiff, Welded, route_ok
 from aicad.kits.making.welding import AsWelded, Fillet, Torch, Welding, WeldStep, as_welded, fillet, torch, weld_step
 from aicad.kits.making.welding import welding as welding
 
-__all__ = ["AsCast", "AsWelded", "FacesMade", "Fillet", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
-           "SetupStiff", "Straps", "Torch", "Vise", "WeldStep", "Welded", "Welding", "as_cast", "as_welded", "block",
+__all__ = ["AsCast", "AsFormed", "AsWelded", "FacesMade", "Fillet", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
+           "SetupStiff", "Straps", "Torch", "Vise", "WeldStep", "Welded", "Welding", "as_cast", "as_formed", "as_welded", "block",
            "fillet", "mill", "route", "route_ok", "setup", "straps", "tap", "torch", "twist_drill", "vise", "weld_step",
            "welding"]
 

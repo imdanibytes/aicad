@@ -8,7 +8,7 @@ from aicad.core.graph import Ref
 from aicad.core.part import Part
 from aicad.core.units import mm, value_text
 from aicad.errors import caller_source
-from aicad.kits.making.route import Blank, _bad, _length
+from aicad.kits.making.route import AsFormed, _bad, _length
 
 
 @dataclass(frozen=True)
@@ -60,15 +60,10 @@ class Welding:
 
 
 @dataclass(frozen=True)
-class AsWelded(Blank):
-    """The weldment as it leaves the bench: `faces` (face refs and features) are still to be cut, each flat or round
-    one proud by `allowance`, give or take `varies`, and each hole among them not there yet."""
+class AsWelded(AsFormed):
+    """A weldment as it leaves the bench, made by the steps of `welding`."""
 
-    welding: Welding
-    faces: tuple
-    allowance: float
-    varies: float
-    source: str | None = field(default=None, compare=False)
+    welding: Welding | None = None
 
 
 def torch(name: str, *, nozzle=18 * mm, stickout=15 * mm, straight=60 * mm, grip=35 * mm, length=150 * mm) -> Torch:
@@ -119,4 +114,4 @@ def as_welded(welding: Welding, *faces, allowance=0 * mm, varies) -> AsWelded:
     if not isinstance(welding, Welding):
         raise _bad(f"as_welded takes making.welding(...), got {value_text(welding)}", source)
     a, v = (_length(x, f"as_welded {n}", source, zero=True) for n, x in (("allowance", allowance), ("varies", varies)))
-    return AsWelded(welding, tuple(faces), a, v, source)
+    return AsWelded(tuple(faces), a, v, source, welding)

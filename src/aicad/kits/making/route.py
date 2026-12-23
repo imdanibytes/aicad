@@ -65,6 +65,17 @@ class AsCast(Blank):
 
 
 @dataclass(frozen=True)
+class AsFormed(Blank):
+    """The part as its own process leaves it (bent, forged, printed): `faces` (face refs and features) are still to be
+    cut, each flat or round one proud by `allowance`, give or take `varies`, and each hole among them not there yet."""
+
+    faces: tuple
+    allowance: float
+    varies: float
+    source: str | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
 class SawnBlock(Blank):
     """A sawn block round the part: `extra` (mm) past it on each side, by direction in the part's own axes."""
 
@@ -79,6 +90,16 @@ def as_cast(*, allowance, varies) -> AsCast:
     source = caller_source()
     a, v = _length(allowance, "as_cast allowance", source), _length(varies, "as_cast varies", source, zero=True)
     return AsCast(a, v, source)
+
+
+def as_formed(*faces, allowance=0 * mm, varies) -> AsFormed:
+    """`making.as_formed(self.pivot, varies=0.5*mm)`: the route starts from the part as it was bent, forged or printed,
+    with `faces` still to be cut. `varies`: how far that process leaves its faces from nominal."""
+    source = caller_source()
+    if not faces or not all(isinstance(f, (Ref, Feature, FeatureInstance)) for f in faces):
+        raise _bad("as_formed takes the faces and features still to be cut (self.pivot, self.pad.top)", source)
+    a, v = (_length(x, f"as_formed {n}", source, zero=True) for n, x in (("allowance", allowance), ("varies", varies)))
+    return AsFormed(tuple(faces), a, v, source)
 
 
 def block(extra=None, **sides) -> SawnBlock:
@@ -300,7 +321,8 @@ def route(blank, *setups, fine=0.5 * mm, slack=None) -> Route:
     be left unread beside a face: 4 x `fine` unless given."""
     source = caller_source()
     if not isinstance(blank, Blank):
-        raise _bad(f"route starts from making.as_cast(...), making.block(...) or making.as_welded(...), got {value_text(blank)}", source)
+        raise _bad(f"route starts from making.as_cast(...), making.block(...), making.as_formed(...) or"
+                   f" making.as_welded(...), got {value_text(blank)}", source)
     if not setups or not all(isinstance(s, Setup) for s in setups):
         raise _bad("route takes its setups after its blank, making.setup(...)", source)
     names = [s.name for s in setups]

@@ -101,6 +101,7 @@ class Run:
         self.solid = blocks_of(self.tris, self.h, self.box)[1]  # the finished part, on the same cubes
         if sense == MAYBE:
             self.blocks.full = self.raw
+        self.proud = faces is not None and bool(faces - holes)  # whether any face but a hole's has an allowance
         stock = 0.0 if isinstance(route.blank, SawnBlock) else route.blank.allowance + route.blank.varies
         self.skin = max(stock, self.slack + 2 * self.h)  # mm: left on the faces a setup isn't there to make
         self.needed = faces if faces is not None else self._all_but_bare_sides()

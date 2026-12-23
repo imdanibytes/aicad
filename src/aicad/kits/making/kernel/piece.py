@@ -117,9 +117,9 @@ class Piece:
         out, unread = [], []
         for k, b in enumerate(self.bodies):
             mine = self.keys[k]
-            shape, missed = cast_blank(b.node.local_body.shape, lambda f: mine[FaceKey(f)] in faces,
+            solids, missed = cast_blank(b.node.local_body.shape, lambda f: mine[FaceKey(f)] in faces,
                                        {key for key, i in mine.items() if i in holes}, blank.allowance + blank.varies)
-            out.append(b.moved(triangles(shape)[1]))
+            out += [b.moved(triangles(s)[1]) for s in solids]
             unread += [mine[FaceKey(f)] for f in missed]
         return np.concatenate(out), unread
 

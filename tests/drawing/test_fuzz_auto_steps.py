@@ -72,7 +72,7 @@ def test_every_step_is_an_ordinate_of_its_solids_box(ribs, bosses, quarter):
                        abs(rec["value"] - it["round"][1]) < 1e-9 for rec in records)
     placed = [{**rec, "placed": "drawn"} for rec in records]
     solids = [(f.path, 1) for f in node.part.features if f.path in {it["feature"] for it in items}]
-    assert undimensioned_body(node.part.path, solids, [], auto=placed, needs=body_needs(items)) == []
+    assert undimensioned_body(node.part.path, solids, [], auto=placed, needs=body_needs(items, node)) == []
 
 
 line = st.tuples(st.sampled_from(("v", "h", "slant")), st.integers(1, 99), st.integers(1, 99))

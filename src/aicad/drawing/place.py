@@ -15,7 +15,10 @@ sheet) and returns a `MarkPlacement`. In order:
    face, or any from the far side) is made, in blocks side by side, with a `Holes | Size` table of the view's hole callouts beside it
    (`MarkPlacement.table_prims`, its upper left at (0, 0); `drawing.sheet` puts it in the free space as a view of its
    own). The hole callouts' leaders are dropped: a dense view's leaders were what crossed and piled up, and the ids
-   beside the holes tie each hole to its row, its letter to its size.
+   beside the holes tie each hole to its row, its letter to its size. **Cut-outs** (`CutOutMark`: pockets, slots,
+   windows) go the same way in a view with more than `DENSE` of them, or whose ordinates still do not fit with its
+   holes in a table: an id in each, a `Cut-out | <x> | <y>` table of their reference points and a `Cut-outs | Size`
+   one, a row for all alike. A `TableMark`'s rows (a sweep's path) are always in the table.
 3. **Hole ids** (`A1`), `LABEL` high, at the first of the circle's four diagonal spots where the text meets no other
    text, line or hole and reads as its own hole's (`_own`: nearer it than any other callout's hole, by circle or by
    centre, so `L1` never sits beside `K1`'s hole); in table mode more spots are tried. An id with no free spot
@@ -45,7 +48,7 @@ sheet) and returns a `MarkPlacement`. In order:
    so no two leaders meet at one knee.
 
 `MarkPlacement`: the primitives (sheet mm), the notes (`not placed: ...`), what each mark's record became (`outcomes`:
-`{ref: "drawn" | "table" | "not placed"}`), the count not placed, whether the view went to table mode, the box of it
+`{ref: "drawn" | "table" | "not placed"}`), the count not placed, whether its holes went in a table, the box of it
 all (`extent`), the hole table, the callouts whose leaders cross something hard (`crossed`) and each leader's
 `(tip, knee, shoulder's end, centre)` (`leaders`). With `table_on_cross`, a view whose hole callouts' leaders cross
 locates its holes by a table instead. `text_box(t)` is a text's box as the writers set it."""
@@ -65,9 +68,11 @@ from aicad.drawing.dimension import (
     STACK,
     TEXT,
     CalloutMark,
+    CutOutMark,
     DimMark,
     LabelMark,
     OrdinateMark,
+    TableMark,
     _angle,
     _head,
     _linear,
@@ -436,7 +441,7 @@ def _at(origin, s):
     return at
 
 
-def _isotonic(ys) -> list:
+def isotonic(ys) -> list:
     """The non-decreasing sequence nearest `ys` in least squares (pool adjacent violators)."""
     blocks = []  # [mean, count]
     for y in ys:
@@ -459,7 +464,7 @@ def spread(ps, lo: float, hi: float, pitch: float = PITCH) -> list | None:
         return []
     if (n - 1) * pitch > hi - lo + 1e-9:
         return None
-    r = _isotonic([p - i * pitch for i, p in enumerate(ps)])
+    r = isotonic([p - i * pitch for i, p in enumerate(ps)])
     top = hi - (n - 1) * pitch
     return [min(max(v, lo), top) + i * pitch for i, v in enumerate(r)]
 
@@ -616,19 +621,27 @@ def _far_id(m, C, R, space, others):
     return None
 
 
+def _side_by_side(spans, pad: float = 0.0):
+    """The pairs of `spans` (`(lo, hi, thing)`) whose extents overlap or come closer than `pad`, as `(thing, thing)`:
+    a sweep in the order of their low ends, the only order in which the first span past one ends the search."""
+    spans = sorted(spans, key=lambda x: x[0])
+    for i, (_, hi, a) in enumerate(spans):
+        for lo, _, b in spans[i + 1:]:
+            if lo >= hi + pad:
+                break
+            yield a, b
+
+
 def _close_holes(labels, s) -> list:
     """The pairs of hole ids whose circles lie `APART` mm or more apart in the model but under `READ` mm apart on the
     sheet at `s` (their marks run together, so neither hole nor id reads as its own; a larger scale
     parts them). Holes whose circles meet or nearly do in the model are left alone: no scale parts them."""
-    ms = sorted((m for m in labels if m.r > 0), key=lambda m: m.at[0])
+    spans = [(m.at[0] - m.r, m.at[0] + m.r, m) for m in labels if m.r > 0]
     out = []
-    for i, a in enumerate(ms):
-        for b in ms[i + 1:]:
-            if b.at[0] - b.r - (a.at[0] + a.r) >= READ / s:
-                break
-            gap = math.dist(a.at, b.at) - a.r - b.r
-            if APART - 1e-9 <= gap < READ / s - 1e-9:
-                out.append((a.text, b.text, gap * s))
+    for a, b in _side_by_side(spans, READ / s):
+        gap = math.dist(a.at, b.at) - a.r - b.r
+        if APART - 1e-9 <= gap < READ / s - 1e-9:
+            out.append((a.text, b.text, gap * s))
     return out
 
 
@@ -645,16 +658,10 @@ def _stacked(p: Text, q: Text) -> bool:
 
 def _text_clashes(prims) -> list:
     """The pairs of texts among `prims` whose boxes as set overlap (`text_box`), a dimension's own stacked deviations
-    apart (`_stacked`): a sweep along x."""
-    boxes = sorted(((text_box(p), p) for p in prims if isinstance(p, Text)), key=lambda b: b[0][0])
-    out = []
-    for i, (a, ta) in enumerate(boxes):
-        for b, tb in boxes[i + 1:]:
-            if b[0] >= a[2]:
-                break
-            if b[1] < a[3] and a[1] < b[3] and not _stacked(ta, tb):
-                out.append((ta.text, tb.text))
-    return out
+    apart (`_stacked`)."""
+    boxes = [(text_box(p), p) for p in prims if isinstance(p, Text)]
+    return [(p.text, q.text) for (a, p), (b, q) in _side_by_side([(b[0], b[2], (b, p)) for b, p in boxes])
+            if b[1] < a[3] and a[1] < b[3] and not _stacked(p, q)]
 
 
 def _own(box, C, R, others) -> bool:
@@ -960,9 +967,9 @@ def _run(holes) -> str:
     return ", ".join(ids)
 
 
-def _table(labels, ords, calls, x, top, block_h) -> list:
-    """The hole table's primitives (the module docstring, step 2), its upper left at (`x`, `top`): the holes'
-    `Hole | <x> | <y>` (and `Face`) in blocks side by side, then each callout's `Holes | Size`."""
+def _hole_tables(labels, ords, calls) -> list:
+    """The hole table's `(header, rows)`s (the module docstring, step 2): the holes' `Hole | <x> | <y>` (and `Face`),
+    then each callout's `Holes | Size`."""
     ids = sorted({m.text for m in labels}, key=_natural)
     vals: dict = {}
     head = {"bottom": "x", "left": "y"}
@@ -976,17 +983,34 @@ def _table(labels, ords, calls, x, top, block_h) -> list:
     header = ["Hole", head["bottom"].upper(), head["left"].upper()] + (["Face"] if faces else [])
     rows = [[h, vals.get(h, {}).get("bottom", ""), vals.get(h, {}).get("left", "")] +
             ([face.get(h, "")] if faces else []) for h in ids]
-    per = max(MIN_ROWS, int((block_h - ROW) // ROW))
-    out, bx = [], x
-    for b in range(0, len(rows), per):
-        got, w = _grid([header] + rows[b:b + per], bx, top)
-        out += got
-        bx += w + 4.0
     # a far-side callout's `from -Z (far side)` is the Face column's there
-    sizes = [["Holes", "Size"]] + [[_run(c.holes), c.text.removesuffix(f", {far_text(c.face)}") if c.far else c.text]
-                                   for c in sorted(calls, key=lambda c: _natural(min(c.holes, key=_natural)))]
-    if len(sizes) > 1:
-        out += _grid(sizes, bx, top)[0]
+    sizes = [[_run(c.holes), c.text.removesuffix(f", {far_text(c.face)}") if c.far else c.text]
+             for c in sorted(calls, key=lambda c: _natural(min(c.holes, key=_natural)))]
+    return [(header, rows), (["Holes", "Size"], sizes)]
+
+
+def _cut_tables(cuts) -> list:
+    """The cut-outs' `(header, rows)`s (the module docstring, step 2): each one's reference point, then the size of all
+    those alike."""
+    cuts = sorted(cuts, key=lambda c: _natural(c.text))
+    alike: dict = {}
+    for c in cuts:
+        alike.setdefault(c.size, []).append(c.text)
+    axes = [ax.upper() for ax, _ in cuts[0].point]
+    return [(["Cut-out", *axes], [[c.text, *(v for _, v in c.point)] for c in cuts]),
+            (["Cut-outs", f"Size, from {', '.join(axes)}"], [[_run(ids), size] for size, ids in alike.items()])]
+
+
+def _tables(tables, block_h: float) -> list:
+    """The primitives of `tables` (`(header, rows)` each, those with no rows left out) side by side from (0, 0) down,
+    each in blocks of at most `block_h` (at least `MIN_ROWS` rows)."""
+    per = max(MIN_ROWS, int((block_h - ROW) // ROW))
+    out, x = [], 0.0
+    for header, rows in tables:
+        for b in range(0, len(rows), per):
+            got, w = _grid([list(header), *rows[b:b + per]], x, 0.0)
+            out += got
+            x += w + 4.0
     return out
 
 
@@ -1008,9 +1032,11 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> MarkPlaceme
     box = box or (0.0, 0.0, 0.0, 0.0)
     B = (*at((box[0], box[1])), *at((box[2], box[3])))
     ords = [m for m in marks if isinstance(m, OrdinateMark)]
-    labels = [m for m in marks if isinstance(m, LabelMark)]
+    labels = holes = [m for m in marks if isinstance(m, LabelMark)]
     hole_calls = [m for m in marks if isinstance(m, CalloutMark) and m.holes]
-    other_calls = [m for m in marks if isinstance(m, CalloutMark) and not m.holes] + \
+    cut_outs = [m for m in marks if isinstance(m, CutOutMark)]
+    cut_calls = [m for m in marks if isinstance(m, CalloutMark) and m.cuts]
+    other_calls = [m for m in marks if isinstance(m, CalloutMark) and not (m.holes or m.cuts)] + \
         [m for m in marks if isinstance(m, DimMark) and m.kind == "diameter"]
     linears = [m for m in marks if isinstance(m, DimMark) and m.kind == "linear"]
     angles = [m for m in marks if isinstance(m, DimMark) and m.kind == "angle"]
@@ -1032,29 +1058,31 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> MarkPlaceme
         return sp
 
     located = {h for m in ords for h in m.holes}
-    crowded_ords: list = []  # ordinates left out: too many values along an edge for any spacing (`_ordinates`)
-    table = len(located) > DENSE or (force_table and bool(located))
-    space = base_space()
-    prims = []
-    if not table:
-        prims, fitted = _ordinates(ords, B, at, s, space, wide=False)
-        if not fitted and located:
-            table = True
-        elif not fitted:
-            space = base_space()
-            prims, _ = _ordinates(ords, B, at, s, space, wide=True, dropped=crowded_ords)
-    if table:
+    table = len(located) > DENSE or (force_table and bool(located))  # the holes in a table
+    cut_table = len(cut_outs) > DENSE  # and the cut-outs
+    while True:  # what its edges have no room for goes in a table: the holes first, then the cut-outs
         space = base_space()
-        kept = [m for m in ords if not m.holes or m.others]
-        for m in ords:
-            if m.ref:
-                outcomes[m.ref] = "drawn" if m in kept else "table"
-        prims, _ = _ordinates(kept, B, at, s, space, wide=True, dropped=crowded_ords)
-        for m in hole_calls:
-            if m.ref:
-                outcomes[m.ref] = "table"
-    else:
-        other_calls = hole_calls + other_calls
+        crowded_ords: list = []  # ordinates left out: too many values along an edge for any spacing (`_ordinates`)
+        kept = [m for m in ords if m.others or not (m.holes or m.cuts) or (m.holes and not table) or
+                (m.cuts and not cut_table)]
+        whole = bool(located) and not table
+        prims, fitted = _ordinates(kept, B, at, s, space, wide=not whole, dropped=crowded_ords)
+        if whole and not fitted:
+            table = True
+        elif crowded_ords and cut_outs and not cut_table:
+            cut_table = True
+        else:
+            break
+    tabled = [m for m in ords if m not in kept] + [m for m in marks if isinstance(m, TableMark)] + \
+        (cut_outs if cut_table else [])
+    for calls, gone in ((hole_calls, table), (cut_calls, cut_table)):
+        if gone:
+            tabled += calls
+        else:
+            other_calls = calls + other_calls
+    outcomes.update({m.ref: "table" for m in tabled if m.ref})
+    if cut_table:
+        labels = labels + [LabelMark(m.at, m.text) for m in cut_outs]
     shape = box_of([p for p in lines if getattr(p, "kind", None) in ("visible", "outline")])
     id_prims, dropped, crowded = _ids(labels, at, s, space, shape)
     prims += id_prims
@@ -1091,7 +1119,12 @@ def _place(box, marks, origin, s, lines, name, keep, force_table) -> MarkPlaceme
             outcomes[m.ref] = "drawn"
     clashes = _text_clashes(prims)  # none by construction; any left is reported, and counted as crowded
     notes += [f"texts overlap: {a!r} and {b!r}{on}" for a, b in clashes]
-    rows = _table(labels, ords, hole_calls, 0.0, 0.0, max(B[3] - B[1], 120.0)) if table else []
+    tables = [(m.header, m.rows) for m in marks if isinstance(m, TableMark)]
+    if cut_table:
+        tables = _cut_tables(cut_outs) + tables
+    if table:
+        tables = _hole_tables(holes, ords, hole_calls) + tables
+    rows = _tables(tables, max(B[3] - B[1], 120.0))
     return MarkPlacement(tuple(prims), tuple(notes), outcomes, len(dropped) + len(missed) + len(missed_a) +
                      len(missed_c) + len(crowded_ords), table, _extent(prims, B), tuple(rows), crossed, tuple(leaders),
                      len(crowded) + len(clashes) + len(close))

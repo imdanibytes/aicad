@@ -106,6 +106,12 @@ def none_in_model(r) -> bool:
     return r.kind == "fastener" and r.qty == 0 and r.source == "model"
 
 
+def none_line(rows) -> str:
+    """The line that says which fasteners the model has none of (`none_in_model`), "" when there is none to say."""
+    none = [r.designation.split(":")[0] for r in rows if none_in_model(r)]
+    return f"None in the model: {', '.join(none)}." if none else ""
+
+
 def bom_md(rows, head: dict) -> str:
     """The BOM as Markdown: made parts, bought parts, fasteners, what parts come with, stock by length and `buy`'s
     rows, each a table with its source in the last column; the head line names the build and aicad's version."""
@@ -144,8 +150,7 @@ def bom_md(rows, head: dict) -> str:
             columns = [*columns[:2], col("colour", lambda r: r.colour), *columns[2:]]
         lines += [f"## {title}", ""]
         lines += _table(found, columns) if found else ["None."]
-        none = [r.designation.split(":")[0] for r in free if none_in_model(r)] if title == "Fasteners" else []
-        if none:
-            lines += ["", f"None in the model: {', '.join(none)}."]
+        if title == "Fasteners" and (none := none_line(free)):
+            lines += ["", none]
         lines.append("")
     return "\n".join(lines)

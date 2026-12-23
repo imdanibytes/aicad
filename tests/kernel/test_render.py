@@ -473,6 +473,24 @@ def test_iso_hides_exactly_the_standoffs_tall_walls_occlude():
     assert sum(pixels > 0 for pixels, _ in sides.values()) == 1
 
 
+def test_a_trail_is_dashed_only_where_a_part_hides_it():
+    """Whichever segment is hidden, read off the depth buffer at its two samples a pixel."""
+    from types import SimpleNamespace
+
+    from PIL import ImageDraw
+
+    from aicad.kernel.render import _draw_trail
+
+    depth = np.full((200, 200), 100.0)
+    depth[80:120, 60:100] = 0.0  # nearer than the trail over x 30 to 50
+    image = Image.new("RGB", (100, 100), "white")
+    view = SimpleNamespace(width=100, height=100, to_pixel=lambda p: (p[0], p[1]))
+    _draw_trail(ImageDraw.Draw(image), view, [(10, 50, 10), (90, 50, 10)], depth, np.array([0.0, 0.0, 1.0]), scale=1.0)
+    thick = (np.asarray(image) != 255).any(axis=2)[45:56].sum(axis=0)
+    assert thick[15:28].min() >= 4 and thick[53:85].min() >= 4  # in the open: solid
+    assert thick[32:49].max() <= 3 and thick[32:49].min() == 0  # behind the part: thin, with gaps
+
+
 def test_a_picture_s_pixels_are_bounded(bracket):
     from aicad.kernel.animate import animate
 

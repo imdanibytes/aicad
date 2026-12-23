@@ -346,9 +346,12 @@ def drawn_nominal(value_mm, nominal=None) -> float:
 def bounds(value_mm, tol=None, fit: str | None = None, nominal=None) -> tuple[float, float, float] | None:
     """`(nominal, low, high)` mm of a dimension measuring `value_mm` drawn with `tol` or `fit` on `nominal`
     (`drawn_nominal`; the module docstring); None when it has neither, or its fit is outside the tables (a gap,
-    drawn as the plain name)."""
+    drawn as the plain name). Both together are refused: each gives the limits."""
     if fit is None and tol is None:
         return None
+    if fit is not None and tol is not None:
+        raise ToleranceError(f"a dimension takes fit= or tol=, not both: got fit {fit} and tol {tol}",
+                             code="bad-tolerance")
     nominal = drawn_nominal(value_mm, nominal)
     if fit is not None:
         try:

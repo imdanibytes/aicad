@@ -228,6 +228,19 @@ def test_refusals(rig, dim, code, words):
     assert e.value.code == code and words in str(e.value), str(e.value)
 
 
+def test_a_plane_through_a_holes_axis_is_no_distance():
+    class Through(Part):
+        def build(self):
+            self.body = Box(60 * mm, 40 * mm, 10 * mm)
+            self.bore = Holes(10 * mm, at=[(0 * mm, 0 * mm)]).through(self.body.top)
+            self.step = Box(30 * mm, 40 * mm, 4 * mm).at(15 * mm, 0 * mm, 10 * mm)
+
+    r = build(Through(), checks=False)
+    with pytest.raises(AicadError, match="the axis lies in the plane, so there is no distance") as e:
+        resolve_dims(r, r.built, shop_frame(r.built, r.profile), [Dim.distance("step.left", "bore")])
+    assert e.value.code == "bad-drawing-args"
+
+
 def test_a_view_that_sees_it_end_on_names_one_that_shows_it(rig):
     r, node, frame = rig
     (got,) = resolve_dims(r, node, frame, [Dim.distance("body.left", "body.right")], ["top"])
@@ -239,6 +252,7 @@ def test_a_view_that_sees_it_end_on_names_one_that_shows_it(rig):
 
 def test_declarations_refuse_bad_arguments():
     for make in (lambda: Dim.distance("a", "b", along="w"), lambda: Dim.diameter("a", fit=7),
+                 lambda: Dim.diameter("a", fit="H7", tol=0.05),
                  lambda: Dim.distance("a", "b", view=3), lambda: Dim.distance("a", "b", tol="x"),
                  lambda: Note(""), lambda: aicad.Auto("no")):
         with pytest.raises(AicadError) as e:

@@ -732,8 +732,8 @@ def _draw_trail(draw, view: RenderedView, trail, z2: np.ndarray, d, scale: float
     pts = np.asarray(trail, dtype=float)
     if len(pts) < 2:
         return
-    hh, hw = z2.shape  # the depth buffer, `k` samples a pixel each way
-    k = hw // view.width
+    hh, hw = z2.shape  # the depth buffer, `samples` a pixel each way
+    samples = hw // view.width
     xy = [view.to_pixel(p) for p in pts]
     depth = pts @ d
     tol = 3.0 / scale
@@ -743,7 +743,7 @@ def _draw_trail(draw, view: RenderedView, trail, z2: np.ndarray, d, scale: float
             f0, f1 = k / (n - 1), (k + 1) / (n - 1)
             fm = (f0 + f1) / 2
             xm, ym, zm = xa + (xb - xa) * fm, ya + (yb - ya) * fm, za + (zb - za) * fm
-            col, row = int((xm + 0.5) * k), int((ym + 0.5) * k)
+            col, row = int((xm + 0.5) * samples), int((ym + 0.5) * samples)
             hidden = 0 <= col < hw and 0 <= row < hh and z2[row, col] < zm - tol
             if hidden and k % 2:
                 continue

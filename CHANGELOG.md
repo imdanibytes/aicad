@@ -13,7 +13,13 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `examples/floor_fan/`: a 16in (Ø392mm) oscillating standing floor fan mixing moulded ABS, cast grey iron, CNC 6061 aluminium, steel tubing and bought-in hardware, with a four-bar oscillation linkage, manual tilt, telescoping pole, IEC 60335-2-80 10deg tip-stability check and unweighted-stand comparison variant.
 - `StepFile("vendor/bracket.step")` uses a STEP file as a part's body: assign it in `build()`, then cut, drill, round and port it like any other. It converts the file's unit to mm, takes one solid of several or joins touching ones (`solid=`), gives the outermost flat faces a `Box`'s names (`top`, `front`, ...) and names any other face by a point (`faces={"pad": (x, y, z)}`). The part rebuilds when the file changes. An info, `step-file`, says which checks cannot read an imported shape; a file with no usable solid is `bad-step-file`.
 
+- A part's drawing gives a swept feature by its path's points and its section, a draft by its angle and neutral plane, and a split by its plane (#24). A view with more than 12 cut-outs puts their positions and sizes in a table (#58).
+
 ### Changed
+
+- A sub-assembly's drawing is named and numbered by its full path (`assembly_left.head.pdf`, `rig-ASM-left.head`), so two of one name no longer overwrite each other (#231).
+- `Dim.diameter(fit=, tol=)` with both is refused, as is a distance from a plane to an axis lying in it (#232).
+- The assembly drawing says which fasteners the model has none of (#54).
 
 - A project kit named `resin`, or with a process or section named `sla`, now clashes with the built-in one and is refused by name: remove it, or rename it.
 - `Power.out(ratings=)` gives a pole's rated amps at each voltage, and the electrical checks read the one at its circuit's volts; a circuit over the highest rated voltage fails (#129).
@@ -45,6 +51,9 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - A Torx screw is reached with a screwdriver, not a hex key, and the `PT_K..` screws for plastics say theirs is Torx, so `build_order` takes them (#278). A `ShoulderBolt` in its tapped hole is a thread relation, not a `parts-overlap` (#280).
 - A linkage built or driven within rounding of a toggle is refused again: a second constant of the same name had switched the limit off. `spf` is a softwood for dovetails too, and each catalogue row has a name of its own (a ball nut is `NUT_1204`) and says how it is imported (#142).
 - The time limit of a command counts from when OpenCascade has loaded, as documented: on a busy machine a short `--timeout` could run out while it loaded, and a part that would have crashed or built was reported as `kernel-timeout`.
+- Drawings keep a shallow depth in wood (1.5mm was written 2) and give a pocket's real outline: round, slotted, with rounded corners or three-cornered (#58). A thread cut short is dimensioned at the length left (#233).
+- Balloons on an assembly drawing keep their spacing all the way round (#228), holes too close together are found whatever lies between them (#229), and the sheet keeps the better of the two layouts it tries (#230).
+- A motion trail is dashed where a part hides it, and only there (#179).
 - A check or part worker that fails or is killed loses only what it had not finished, not all it had done, and the build says on stderr how it ended with its last words; `AICAD_CHECK_WORKER_LOG` is gone. A worker no longer fails because another build of the same tree stored its verdicts first, or because it ended before it was handed its work (#38, #59).
 - A size or a measured value that is NaN or infinite is refused (`invalid-size`), and a check that measured NaN fails; `gap`, `distance` and `check(measured=)` used to pass one (#69). `+(2*mm)` and `1/(2*s)` work; a number over a length says why it is refused (#93).
 - `Holes(at=[])` is refused instead of building nothing (#66).

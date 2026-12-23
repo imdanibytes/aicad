@@ -9,15 +9,11 @@ round one by its centre, a cut-out by its box's corners, so the blank can be mar
 `size` and `ordinate`, view `flat`) and cover nothing the `undimensioned-feature` lint asks of."""
 import math
 
-from aicad.core import iso286 as tolerance
 from aicad.drawing.dimension import DimMark, OrdinateMark
+from aicad.drawing.kernel.drawing_auto import size_text
 
 KEY = "flat"
 SLANT = 1e-6  # a bend line this far off square to an edge, over its length, is at a slant
-
-
-def _num(x: float, places: int = 3) -> str:
-    return tolerance.num(x, places)
 
 
 def flat_view(node, profile):
@@ -30,7 +26,7 @@ def flat_view(node, profile):
     if isinstance(flat, NotASheet):
         return None, f"no flat pattern: {flat.message}"
     view = view_of(flat, KEY)
-    return type(view)(view.name, view.prims, view.box, f"Flat pattern, {_num(flat.thickness)}mm"), flat
+    return type(view)(view.name, view.prims, view.box, f"Flat pattern, {size_text(flat.thickness)}mm"), flat
 
 
 def view(node, profile):
@@ -57,7 +53,7 @@ def flat_dims(view, flat, first: int, places: int = 3) -> tuple[list, list, list
     round hole's centre, any other cut-out's box corners) on `view` (the module docstring), each mark's `ref`
     `("auto", first + i)`, to `places` decimals (the part's process's: sheet metal to 0.1mm)."""
     def _num(x: float) -> str:
-        return tolerance.num(x, places)
+        return size_text(x, places)
 
     box = view.box
     if box is None:

@@ -26,6 +26,9 @@ CELLS = {"tri3": 3, "tri6": 6, "quad4": 4, "tet4": 4, "tet10": 10, "hex8": 8, "h
          "line2": 2}  # each cell type's points; another solver's own polyhedra are a kit's to split into these
 
 
+GROUPS = ("cells", "patches", "bodies")
+
+
 def _frozen(a, dtype) -> np.ndarray:
     out = np.ascontiguousarray(a, dtype=dtype)
     if out is a or out.base is not None:
@@ -49,6 +52,7 @@ class Mesh:
     points: np.ndarray
     cells: Mapping
     patches: Mapping = field(default_factory=dict)
+    bodies: Mapping = field(default_factory=dict)
 
     def __post_init__(self):
         points = _frozen(self.points, np.float64)
@@ -62,14 +66,19 @@ class Mesh:
         for what, v in (*cells.items(), *patches.items()):
             if v.size and (v.min() < 0 or v.max() >= len(points)):
                 raise AnalysisError(f"a mesh's {what!r} names a point it does not have")
+        bodies = {k: _frozen(v, np.int64) for k, v in sorted(self.bodies.items())}
+        count = sum(len(v) for v in cells.values())
+        if bodies and not np.array_equal(np.sort(np.concatenate([v.ravel() for v in bodies.values()])),
+                                         np.arange(count)):
+            raise AnalysisError(f"a mesh's bodies share out its {count} cells, each to one body")
         for name, value in (("points", points), ("cells", MappingProxyType(cells)),
-                            ("patches", MappingProxyType(patches))):
+                            ("patches", MappingProxyType(patches)), ("bodies", MappingProxyType(bodies))):
             object.__setattr__(self, name, value)
 
     @functools.cached_property
     def digest(self) -> str:
-        return _digest(self.points, *self.cells.values(), *self.patches.values(),
-                       words=("mesh", *self.cells, "|", *self.patches))
+        return _digest(self.points, *self.cells.values(), *self.patches.values(), *self.bodies.values(),
+                       words=("mesh", *self.cells, "|", *self.patches, "|", *self.bodies))
 
     def size(self, on: str) -> int:
         """How many values a field `on` it has: "points", "cells" or a patch's name."""
@@ -143,6 +152,28 @@ class _FieldShape(Shape):
 
     def magnitude(self, value) -> float:
         return float(np.abs(value.values).max(initial=0.0))
+
+    def pack(self, values: list) -> dict:
+        """The fields' arrays, each mesh among them once (a stress and a displacement are on one)."""
+        meshes = {v.mesh.digest: v.mesh for v in values}
+        out = {"meshes": len(meshes)}
+        for i, mesh in enumerate(meshes.values()):
+            out[f"mesh{i}.points"] = mesh.points
+            for group in GROUPS:
+                named = getattr(mesh, group)
+                out[f"mesh{i}.{group}"] = np.array(list(named), dtype=str)
+                out |= {f"mesh{i}.{group}{j}": a for j, a in enumerate(named.values())}
+        for i, v in enumerate(values):
+            out |= {f"{i}.value": v.values, f"{i}.on": np.array([v.unit, v.on]),
+                    f"{i}.mesh": list(meshes).index(v.mesh.digest)}
+        return out
+
+    def unpack(self, data: Mapping, count: int) -> list:
+        meshes = [Mesh(data[f"mesh{i}.points"], *({str(k): data[f"mesh{i}.{group}{j}"] for j, k in
+                                                   enumerate(data[f"mesh{i}.{group}"])} for group in GROUPS))
+                  for i in range(int(data["meshes"]))]
+        return [Field(meshes[int(data[f"{i}.mesh"])], data[f"{i}.value"], *map(str, data[f"{i}.on"]))
+                for i in range(count)]
 
     def cell(self, value, band) -> str:
         v = value.values

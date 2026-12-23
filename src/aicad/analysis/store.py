@@ -38,11 +38,12 @@ from aicad import npz_store, store_gc
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import facet_named, shape_of
 from aicad.analysis.kits import kit_of_plugin
+from aicad.analysis.mesh import Field, Mesh
 from aicad.analysis.plugin import Coupled, FacetValue, declared_views, read_name
 from aicad.checks import Input
 from aicad.errors import AicadError
 
-FORMAT = 1
+FORMAT = 2
 SLOTS = 32  # the solves an entry keeps for a coupled plugin, newest last
 SUFFIX = npz_store.SUFFIX
 LOG_ENV = "AICAD_FACET_SOLVE_LOG"
@@ -99,6 +100,8 @@ def canon(value) -> object:
         return ["s", sorted((canon(v) for v in value), key=_sort_key)]
     if isinstance(value, Mapping):
         return ["d", sorted(([canon(k), canon(v)] for k, v in value.items()), key=_sort_key)]
+    if isinstance(value, (Mesh, Field)):  # its arrays' bytes, hashed once
+        return ["a", type(value).__name__, value.digest]
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         kind = type(value)
         return ["o", f"{kind.__module__}.{kind.__qualname__}",
@@ -186,7 +189,12 @@ def distance(asked: FacetValue, stored: FacetValue) -> float:
     worst = 0.0
     for a, b in [*((asked.values[k], stored.values[k]) for k in asked.values),
                  *((asked.bands[k], stored.bands[k]) for k in asked.bands)]:
-        a, b = np.atleast_1d(np.asarray(_number(a), float)), np.atleast_1d(np.asarray(_number(b), float))
+        if isinstance(a, Field) and isinstance(b, Field):
+            if (a.mesh.digest, a.unit, a.on) != (b.mesh.digest, b.unit, b.on):
+                return float("inf")
+            a, b = a.values, b.values
+        else:
+            a, b = np.atleast_1d(np.asarray(_number(a), float)), np.atleast_1d(np.asarray(_number(b), float))
         if a.shape != b.shape:
             return float("inf")
         if a.size:
@@ -236,20 +244,18 @@ def _input_value(value) -> tuple:
 
 def pack(prefix: str, fv: FacetValue, shape="scalar") -> dict:
     """`fv` as arrays under `prefix` (`unpack` reads it back): its values `(keys, *dims)` and bands `(keys, 2, *dims)`
-    by its facet's `shape` (`facets.shape_of`: a number, a vec3, an n-d grid)."""
+    by its facet's `shape` (`facets.shape_of`: a number, a vec3, an n-d grid, a field over a mesh)."""
     form = shape_of(shape)
     out: dict = {f"{prefix}.writer": fv.writer + END}
     keys = sorted(fv.values)
     out |= _keys(f"{prefix}.v", keys)
-    out[f"{prefix}.v.value"] = np.array([form.flat(fv.values[k]) for k in keys],
-                                        dtype=float).reshape((len(keys), *form.dims))
+    out |= {f"{prefix}.v.{name}": a for name, a in form.pack([fv.values[k] for k in keys]).items()}
     okeys = sorted(fv.origins)
     out |= _keys(f"{prefix}.o", okeys)
     out[f"{prefix}.o.text"] = _texts(fv.origins[k] for k in okeys)
     bkeys = sorted(fv.bands)
     out |= _keys(f"{prefix}.b", bkeys)
-    out[f"{prefix}.b.value"] = np.array([[form.flat(fv.bands[k][0]), form.flat(fv.bands[k][1])] for k in bkeys],
-                                        dtype=float).reshape((len(bkeys), 2, *form.dims))
+    out |= {f"{prefix}.b.{name}": a for name, a in form.pack([end for k in bkeys for end in fv.bands[k]]).items()}
     mkeys = sorted(fv.missing)
     out |= _keys(f"{prefix}.m", mkeys)
     out[f"{prefix}.m.text"] = _texts(fv.missing[k] for k in mkeys)
@@ -285,23 +291,22 @@ def _same(*lengths) -> None:
         raise _Damaged(f"columns of {lengths} rows")
 
 
+def _under(data: dict, prefix: str) -> dict:
+    return {k.removeprefix(prefix): v for k, v in data.items() if k.startswith(prefix)}
+
+
 def unpack(data: dict, prefix: str, shape="scalar") -> FacetValue:
     """The `FacetValue` `pack` wrote under `prefix`; `_Damaged` where its keys, values, bands or columns do not fit
     together (a different count, a value of another shape)."""
     form = shape_of(shape)
     keys = _read_keys(data, f"{prefix}.v")
-    raw = np.asarray(data[f"{prefix}.v.value"], dtype=float)
-    if raw.shape != (len(keys), *form.dims):
-        raise _Damaged("values that do not fit their keys")
-    values = {k: form.unflat(raw[i].reshape(-1)) for i, k in enumerate(keys)}
+    values = dict(zip(keys, form.unpack(_under(data, f"{prefix}.v."), len(keys))))
     okeys, otexts = _read_keys(data, f"{prefix}.o"), _column(data, f"{prefix}.o.text")
     _same(len(okeys), len(otexts))
     origins = dict(zip(okeys, otexts))
     bk = _read_keys(data, f"{prefix}.b")
-    braw = np.asarray(data[f"{prefix}.b.value"], dtype=float)
-    if braw.shape != (len(bk), 2, *form.dims):
-        raise _Damaged("bands that do not fit their keys")
-    bands = {k: (form.unflat(braw[i, 0].reshape(-1)), form.unflat(braw[i, 1].reshape(-1))) for i, k in enumerate(bk)}
+    ends = form.unpack(_under(data, f"{prefix}.b."), 2 * len(bk))
+    bands = dict(zip(bk, zip(ends[::2], ends[1::2])))
     mkeys, mtexts = _read_keys(data, f"{prefix}.m"), _column(data, f"{prefix}.m.text")
     _same(len(mkeys), len(mtexts))
     missing = dict(zip(mkeys, mtexts))

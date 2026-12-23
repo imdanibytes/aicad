@@ -10,7 +10,10 @@ checked by name: temperatures are plain °C floats, as `service_temp` and `ambie
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+
+import numpy as np
 
 from aicad.core.units import is_number
 from aicad.errors import AicadError
@@ -82,6 +85,17 @@ class Shape:
     def like(self, value, numbers) -> object:
         """A value as `value` is, of the `numbers` that `flat` gives in order (a field's: on the same mesh)."""
         return self.unflat(numbers)
+
+    def pack(self, values: list) -> dict:
+        """`values` as the facet store keeps them: name -> a number or an array. `unpack` reads them back."""
+        return {"value": np.array([self.flat(v) for v in values], dtype=float).reshape((len(values), *self.dims))}
+
+    def unpack(self, data: Mapping, count: int) -> list:
+        """The `count` values `pack` gave `data` for; a ValueError where they do not fit."""
+        raw = np.asarray(data["value"], dtype=float)
+        if raw.shape != (count, *self.dims):
+            raise ValueError("values that do not fit their keys")
+        return [self.unflat(v.reshape(-1)) for v in raw]
 
     def band_ok(self, band) -> bool:
         """Whether `band` is `(low, high)`: two values of this shape, low at or under high at every place."""

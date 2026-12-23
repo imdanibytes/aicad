@@ -5,6 +5,7 @@ from collections.abc import Hashable
 from contextlib import contextmanager
 from functools import partial
 
+import numpy as np
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
@@ -16,7 +17,7 @@ from OCP.GProp import GProp_GProps
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 
 from aicad.kernel import edge_retry, explain
-from aicad.kernel.faces import FaceKey, bounds, faces_of, is_planar, is_valid, signed_volume, solids_of
+from aicad.kernel.faces import FaceKey, bounds, faces_of, is_analytic, is_planar, is_valid, signed_volume, solids_of
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import BooleanFailed, intersected, nd_common, nd_cut, nd_each
@@ -206,6 +207,11 @@ def _guard_volume(shape) -> float:
     return props.Mass()
 
 
+# A body with freeform faces measures its volume no better than this, whatever accuracy OCCT is asked for: a pump casing
+# of 1.5e7mm3 given a round of 694mm3 measured 15mm3 to 2000mm3 more, as the accuracy asked went from 1e-7 to 1e-4 (OCCT-781).
+FREEFORM_NOISE = 1e-4
+
+
 def _noise(size: float) -> float:
     """What a guard reading may be off by, against a shape of volume `size`."""
     return max(TOOL_NOISE * size, ABS_NOISE)
@@ -249,6 +255,19 @@ def _box(shape, optimal: bool = False) -> tuple:
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
 
 
+def _seen_past(shape, lo: list, hi: list, said: float) -> float:
+    """How far points of `shape`'s faces, their mesh's corners, lie past the box `lo` to `hi`: all of them on it, so
+    never more than it truly reaches. What its box `said` where it does not mesh."""
+    from aicad.kernel.triangulate import face_triangles
+
+    error = max(h - k for h, k in zip(hi, lo)) / 1000
+    meshes = face_triangles(faces_of(shape), None, error)
+    if meshes is None:
+        return said
+    points = np.concatenate(meshes).reshape(-1, 3)
+    return float(max((np.array(lo) - points).max(), (points - np.array(hi)).max()))
+
+
 @timed("guard.within")
 def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
     """`feature-failed` when the result `after` reaches past the bounds of
@@ -256,7 +275,9 @@ def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
     and the tool together, by more than `BOUNDS_GAP` beyond its own
     tolerance: a gain away from the tool, caught cheaply. The loose bounds
     of `before` and `tool` hold them; the result's loose bounds are read
-    first, and its tight ones only when those reach outside."""
+    first, and its tight ones only when those reach outside. The tight ones
+    overshoot a freeform face trimmed off square (0.02mm on a pump's throat
+    cut at its flange), so the face's own points have the last word."""
     boxes = [_box(before)] + ([_box(tool)] if what == "fuse" else [])
     lo = [min(b[k] for b in boxes) for k in range(3)]
     hi = [max(b[k + 3] for b in boxes) for k in range(3)]
@@ -266,8 +287,11 @@ def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
 
     if past(_box(after)) <= 0:
         return
+    allowed = BOUNDS_GAP + ShapeAnalysis_ShapeTolerance().Tolerance(after, 1)
     beyond = past(_box(after, optimal=True))
-    if beyond > BOUNDS_GAP + ShapeAnalysis_ShapeTolerance().Tolerance(after, 1):
+    if beyond > allowed:
+        beyond = _seen_past(after, lo, hi, beyond)
+    if beyond > allowed:
         where = "the body and the tool" if what == "fuse" else "the body"
         raise KernelOpError(feature, f"boolean {what} failed: the result reaches {beyond:.3g}mm outside {where}")
 
@@ -308,7 +332,8 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
     whole = _guard_volume(before)
     off = _guard_volume(after) - (whole + material if what == "fuse" else whole - material)
-    if abs(off) > _noise(whole) + noise:
+    slack = _noise(whole) if is_analytic(before, tool) else FREEFORM_NOISE * whole
+    if abs(off) > slack + noise:
         raise KernelOpError(feature, f"boolean {what} failed: it left {abs(off):.3g}mm3 {'more' if off > 0 else 'less'} "
                                      f"of the body than it should ({whole:.3g}mm3 before)")
     return material

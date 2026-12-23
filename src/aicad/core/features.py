@@ -1145,8 +1145,10 @@ class Cylinder(Placed):
 
 class _EdgeFeature(Feature):
     """A feature on edges picked by faces: every edge of `edges_of`, or the
-    edges shared by the two face refs in `edges_between`. Faces: `faces` (all
-    new faces); `between(a, b)` is the new face that replaced the a|b edge."""
+    edges shared by the two face refs in `edges_between`, either of which may
+    be a tuple of faces: ((a, b), c) is where a or b meets c. Faces: `faces`
+    (all new faces); `between(a, b)` is the new face that replaced the a|b
+    edge."""
 
     ROLES = ("faces",)
 
@@ -1165,12 +1167,17 @@ class _EdgeFeature(Feature):
                              f"(self.base.top, self.base.right), got {value_text(edges_between)}",
                              code="bad-feature-args", source=self._source)
         self.edges_of, self.edges_between = edges_of, edges_between
+        # each side of `edges_between`, as the faces it is
+        self.sides = tuple(tuple(side) if isinstance(side, (tuple, list)) else (side,) for side in edges_between or ())
+        if not all(self.sides):
+            raise ModelError(f"{type(self).__name__} edges_between= has a side with no faces", code="bad-feature-args",
+                             source=self._source)
 
     def between(self, a: Ref, b: Ref) -> Ref:
         return Ref(self, "face", (_face_ref(self, a), _face_ref(self, b)))
 
     def inputs(self) -> list[Ref]:
-        refs = [self.edges_of] if self.edges_of is not None else list(self.edges_between)
+        refs = [self.edges_of] if self.edges_of is not None else [f for side in self.sides for f in side]
         return [r for ref in refs for r in _face_refs(self, ref)]
 
 

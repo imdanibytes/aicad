@@ -46,8 +46,8 @@ class Casing(Part):
     }
 
     def spiral(self, more):
-        """The passage's rings, `more` (mm) outside the water, as two runs that share a ring: round the wheel, and on
-        up the neck, which passes the first run's start at the tongue."""
+        """The passage's rings, `more` (mm) outside the water, round the wheel and on up the neck. It passes
+        its own start at the tongue, so it is built as two runs that meet at a ring."""
         base = self.impeller / mm / 2 * 1.06
         end = self.outlet / mm / 2
         throat = 0.8 * end
@@ -64,26 +64,26 @@ class Casing(Part):
         self.throat_r = throat * mm
         if not more:  # the core runs on through the flange
             rings.append(_ring((across, (self.lift + 2 * self.wall) / mm + 5), (1.0, 0.0), end))
-        return rings[:LAST], rings[LAST - 1:]
+        return rings
 
     def build(self):
         base, t = self.impeller / 2 * 1.06, self.wall
         middle = Datum.offset(self.origin, -self.width / 2)
         self.low = middle
         # the water
-        round_wheel, neck = self.spiral(0)
+        rings = self.spiral(0)
         self.water = Extrude(Sketch.circle(base).on(self.low), self.width).apart()
-        self.passage = Skin(round_wheel).within(self.water)
-        self.throat = Skin(neck).within(self.water)
+        self.passage = Skin(rings, run=(0, LAST)).within(self.water)
+        self.throat = Skin(rings, run=(LAST, len(rings) - 1)).within(self.water)
         self.inflow = Extrude(Sketch.circle(self.inlet / 2).on(self.water.end), 3 * self.wall + 0.45 * self.inlet + 5 * mm)
         self.tongue = Fillet(3 * mm, edges_between=(self.passage.side, self.throat.side))
 
         # the casting round it
-        round_wheel, neck = self.spiral(t / mm)
+        rings = self.spiral(t / mm)
         self.under = Datum.offset(self.origin, -self.width / 2 - t)
         self.case = Extrude(Sketch.circle(base + t).on(self.under), self.width + 2 * t)
-        self.volute = Skin(round_wheel)
-        self.neck = Skin(neck)
+        self.volute = Skin(rings, run=(0, LAST))
+        self.neck = Skin(rings, run=(LAST, len(rings) - 1))
         # its studs stay clear of the passage behind it
         self.back = Extrude(Sketch.circle(base + 2.6 * t).on(self.case.start), self.throat_r - self.width / 2 + 1.5 * t)
         self.nozzle = Extrude(Sketch.circle(self.inlet / 2 + t).on(self.case.end), 0.45 * self.inlet)
@@ -97,6 +97,7 @@ class Casing(Part):
             self.tap = Extrude(Sketch.circle(13 * mm).on(top), until="next")
 
         # rounded as a casting is
+        self.shoulder = Fillet(0.6 * t, edges_between=((self.volute.side, self.neck.side), self.case.end))
         self.root = Fillet(0.6 * t, edges_between=(self.nozzle.side, self.case.end))
         self.collar = Fillet(0.6 * t, edges_between=(self.suction.start, self.nozzle.side))
         self.cuff = Fillet(0.6 * t, edges_between=(self.discharge.start, self.neck.side))

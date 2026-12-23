@@ -1046,7 +1046,7 @@ def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
     """A `Skin` (`aicad.core.freeform`): its rings skinned (`skins.skin`), in the owner's axes; an add fused to the
     body, a cut cut from it (as a cut Sweep is, `ops.sweep_cut`)."""
     from aicad.kernel import skins
-    new = skins.skin(feature, feature.rings, feature.inset_rings, feature.open)
+    new = skins.skin(feature, feature.rings, feature.inset_rings, feature.open, feature.run)
     if feature.cut:
         return sweep_cut(body, new, feature)
     _note_tool(feature, None, new.shape, curved=True)
@@ -1387,8 +1387,9 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
             named_edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
             why = f"the edges of {feature.edges_of} meet their neighbours smoothly, so there is no corner to round"
         else:
-            names = " and ".join(map(str, feature.edges_between))
-            named_edges = shared_edges(*(_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between))
+            names = " and ".join("/".join(map(str, side)) for side in feature.sides)
+            named_edges = shared_edges(*([key for ref in side for key in _nonempty(_face(body, ref, feature, roles))]
+                                         for side in feature.sides))
             if not named_edges:
                 raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
             why = (f"{names} meet smoothly (in one plane, as the pieces of a split face do until one is drafted, or "

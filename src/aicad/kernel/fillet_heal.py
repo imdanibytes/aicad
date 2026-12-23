@@ -12,13 +12,16 @@ How a roll is made, at concave edge e between faces A and B (`roll`):
    holding a point just off e into the free space between A and B is the free wedge.
 2. OCCT rounds the wedge's own edge along e, the edge of a two-faced block with nothing near it: the wedge less that
    is the corner a ball of r leaves, all along the surfaces' crossing.
+   Where a face beside e is freeform, whose surface has no "extended across the box", the same corner is marched
+   (`kernel.marched`).
 3. It is trimmed by each outside neighbour C of A or B near e (C meets A or B at a convex edge): kept on C's
    material side, so the blend stops where the body under it ends (a step 0.4mm short of a flange's top keeps the
    blend 0.4mm short of it, over its sliver). Where e meets another edge rolled with it, at a mitre plane: the two
    blends meet there.
 4. All the blends join the body in one fuse (`ops.fuse`: coplanar faces merged), each blend face tagged as OCCT's
    own fillet face is (`<feature>.faces`, `<feature>.face[A, B]`), each other face of a blend as the face whose
-   surface it lies on. A blend whose box or mitre faces come out on the body's skin (it leaked past where it
+   surface it lies on. A marched blend is pasted on instead (`kernel.paste`).
+   A blend whose box or mitre faces come out on the body's skin (it leaked past where it
    should end) is dropped and its edge left sharp.
 
 Only concave edges roll: a convex blend takes material away and could cut through what it does not reach; so does a
@@ -65,13 +68,16 @@ from aicad.kernel.faces import (
     bounds,
     edges_of,
     faces_of,
+    inner_point_of_face,
     is_valid,
     solids_of, sound_solid,
 
 )
 from aicad.kernel.history import shapes_of
+from aicad.kernel.marched import marched
 from aicad.kernel.nondestructive import BooleanFailed, nd_cut, nd_fuse, nd_split
 from aicad.kernel import ops  # the module, read at call time: ops imports blend_ops, which imports this
+from aicad.kernel.paste import pasted
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable, between
 
@@ -155,7 +161,7 @@ def _box(shape, margin: float):
     x0, y0, z0, x1, y1, z1 = bounds(shape)
     lo, hi = (x0 - margin, y0 - margin, z0 - margin), (x1 + margin, y1 + margin, z1 + margin)
     corners = [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
-    return BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape(), corners, math.dist(lo, hi)
+    return BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape(), corners
 
 
 def _whole_curve(edge):
@@ -211,44 +217,32 @@ def _inside(solid, p: Vec) -> bool:
     return BRepClass3d_SolidClassifier(solid, gp_Pnt(*p), 1e-7).State() == TopAbs_IN
 
 
-def inner_point(solid) -> Vec | None:
-    """A point inside `solid`: a point of one of its faces stepped in along the face's inward normal."""
-    x0, y0, z0, x1, y1, z1 = bounds(solid)
-    eps = max(1e-4, 1e-3 * min(x1 - x0, y1 - y0, z1 - z0))
-    for face in faces_of(solid):
-        u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
-        surface = BRepAdaptor_Surface(face)
-        for i in (1, 2, 3):
-            for j in (1, 2, 3):
-                u, v = u0 + (u1 - u0) * i / 4, v0 + (v1 - v0) * j / 4
-                if BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State() != TopAbs_IN:
-                    continue
-                props = BRepLProp_SLProps(surface, u, v, 1, 1e-6)
-                if not props.IsNormalDefined():
-                    continue
-                n = _v(props.Normal())
-                if face.Orientation() == TopAbs_REVERSED:
-                    n = scale(n, -1)
-                q = sub(_v(props.Value()), scale(n, eps))
-                if _inside(solid, q):
-                    return q
-    return None
-
-
-def _keep(solid, tool, keep) -> list | None:
-    """The pieces of `solid` split by face `tool` whose inner point `keep(point)` accepts; None if it will not
-    split or a piece has no inner point."""
-    pieces = _split(solid, [tool])
-    if not pieces:
-        return None
-    kept = []
+def _cut_off(solid, tool, outward) -> list | None:
+    """The pieces of `solid` split by face `tool`, less those on its outer side: a piece whose face on `tool` looks
+    back against `outward(point)`. A piece the split leaves away from `tool` stays. None if it will not split."""
+    kept, pieces = [], _split(solid, [tool])
     for piece in pieces:
-        q = inner_point(piece)
-        if q is None:
-            return None
-        if keep(q):
+        points = [(f, q) for f in faces_of(piece) if (q := inner_point_of_face(f)) is not None]
+        looks = [(_normal(f, q), outward(q)) for f, q in points
+                 if distance(BRepBuilderAPI_MakeVertex(gp_Pnt(*q)).Vertex(), tool) < 1e-5]
+        if all(mine is None or out is None or dot(mine[0], out) > 0 for mine, out in looks):
             kept.append(piece)
-    return kept
+    return kept if pieces else None
+
+
+def _near(edges: list, run: list, r: float) -> list[Vec]:
+    """The corners of a box, `MARGIN` radii out, round what `edges` have within reach of an edge of `run`."""
+    points = []
+    for g in edges:
+        curve = BRepAdaptor_Curve(g)
+        t0, t1 = curve.FirstParameter(), curve.LastParameter()
+        points += [_v(curve.Value(t0 + (t1 - t0) * i / 64)) for i in range(65)]
+    close = [p for p in points if min(distance(BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex(), e) for e in run)
+             <= (REACH + 1) * r]
+    close = close or points
+    lo = [min(p[k] for p in close) - MARGIN * r for k in range(3)]
+    hi = [max(p[k] for p in close) + MARGIN * r for k in range(3)]
+    return [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
 
 
 def _fused(solids: list):
@@ -283,6 +277,7 @@ class Rolled:
     faces: tuple  # (A, B)
     blend: object  # the wedge's rounded face, a shape: a blend face lies on it
     trims: tuple = ()  # the outside neighbours it was trimmed by
+    freeform: bool = False  # marched along a freeform face: it joins the body by `paste`, never a union
 
 
 def roll(shape, edge, r: float, rolled_with: list) -> tuple[Rolled | None, str]:
@@ -304,10 +299,13 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Rolled | None, str]:
         return None, "its faces' directions across it cannot be read"
     if not concave(a, b, edge):
         return None, "it is an outside (convex) corner, which aicad does not roll"
-    box, corners, size = _box(_whole_curve(edge), MARGIN * r)
+    box, corners = _box(_whole_curve(edge), MARGIN * r)
     ext_a, ext_b = extended(a, corners), extended(b, corners)
     if ext_a is None or ext_b is None:
-        return None, "a face beside it is freeform, which aicad does not extend"
+        made, why = marched(edge, a, b, r, REACH * r)
+        if made is None:
+            return None, why
+        return _ended(shape, ancestors, edge, (a, b), r, rolled_with, made.solid, made.blend, freeform=True)
     probe = add(p, scale(_unit(add(d_a, d_b)), 0.2 * r))
     wedges = [w for w in _split(box, [ext_a, ext_b]) if _inside(w, probe)]
     if len(wedges) != 1:
@@ -332,20 +330,29 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Rolled | None, str]:
         return None, "the blend could not be built"
     if blend is None:
         return None, "the blend could not be built"
+    return _ended(shape, ancestors, edge, (a, b), r, rolled_with, solid, blend)
+
+
+def _ended(shape, ancestors, edge, pair, r: float, rolled_with: list, solid, blend,
+           freeform: bool = False) -> tuple[Rolled | None, str]:
+    """`solid`, the blend along `edge` between the faces `pair`, trimmed where the faces' outside neighbours end it
+    and at the mitres with the other edges `rolled_with` it. A `freeform` one is pasted on, so it also stops at the
+    inside neighbours it runs up against, where a union would bury it."""
+    a, b = pair
     trims = []
     # the edges rolled along the same two faces are trimmed alike, so their blends meet flush at their mitres
     alike = [edge] + [o for o in rolled_with if not o.IsSame(edge) and ancestors.Contains(o)
                       and {FaceKey(TopoDS.Face(f)) for f in shapes_of(ancestors.FindFromKey(o))} == {FaceKey(a), FaceKey(b)}]
-    for c in _outside_neighbours(shape, ancestors, alike, (a, b), r):
-        ext = extended(c, corners)
+    for c, met, outside in _neighbours(shape, ancestors, alike, (a, b), r):
+        ext = extended(c, _near(met, alike, r)) if outside or freeform else None
         if ext is None:
             continue
         trims.append(c)
 
-        def material(q: Vec, c=c) -> bool:
+        def outward(q: Vec, c=c, way=1 if outside else -1) -> Vec | None:
             found = _normal(c, q)
-            return found is not None and dot(sub(q, found[1]), found[0]) < 0
-        kept = _keep(solid, ext, material)
+            return None if found is None else scale(found[0], way)
+        kept = _cut_off(solid, ext, outward)
         if not kept:
             return None, "the faces round it end before the blend can start"
         solid = _fused(kept)
@@ -354,32 +361,38 @@ def roll(shape, edge, r: float, rolled_with: list) -> tuple[Rolled | None, str]:
     for other in rolled_with:
         if other.IsSame(edge):
             continue
-        solid = _mitre(solid, edge, other, size)
+        solid = _mitre(solid, edge, other, r)
         if solid is None:
             return None, "the blend could not be mitred to its neighbour's"
     if not solids_of(solid):
         return None, "the blend is trimmed away"
-    return Rolled(solid, (a, b), blend, tuple(trims)), ""
+    return Rolled(solid, (a, b), blend, tuple(trims), freeform), ""
 
 
-def _outside_neighbours(shape, ancestors, run: list, pair, r: float) -> list:
-    """The faces meeting `pair`'s faces at a convex edge within `REACH` radii of an edge of `run` (not `pair`)."""
+def _neighbours(shape, ancestors, run: list, pair, r: float) -> list:
+    """The faces meeting `pair`'s faces within `REACH` radii of an edge of `run` (not `pair`): (the face, the edges
+    they meet at, whether at a convex edge), a face that meets them both ways taken as outside."""
     out: list = []
     for face in pair:
         for g in edges_of(face):
             if any(g.IsSame(e) for e in run) or not ancestors.Contains(g):
                 continue
+            if min(distance(g, e) for e in run) > REACH * r:
+                continue
             for c in (TopoDS.Face(f) for f in shapes_of(ancestors.FindFromKey(g))):
-                if any(c.IsSame(x) for x in (*pair, *out)):
+                if any(c.IsSame(x) for x in pair) or (inside := concave(face, c, g)) is None:
                     continue
-                if min(distance(g, e) for e in run) > REACH * r:
-                    continue
-                if concave(face, c, g) is False:
-                    out.append(c)
+                seen = next((n for n in out if n[0].IsSame(c)), None)
+                if seen is None:
+                    out.append([c, [g], not inside])
+                elif seen[2] == (not inside):
+                    seen[1].append(g)
+                elif not inside:
+                    seen[1:] = [[g], True]
     return out
 
 
-def _mitre(solid, edge, other, size: float):
+def _mitre(solid, edge, other, r: float):
     """`solid` (`edge`'s blend) trimmed at the mitre plane through the vertex `edge` shares with `other`, if any."""
     for vertex in (TopExp.FirstVertex_s(edge), TopExp.LastVertex_s(edge)):
         if not any(w.IsSame(vertex) for w in (TopExp.FirstVertex_s(other), TopExp.LastVertex_s(other))):
@@ -391,8 +404,9 @@ def _mitre(solid, edge, other, size: float):
         if n is None:
             continue
         at = _v(BRep_Tool.Pnt_s(vertex))
-        plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*at), gp_Dir(*n)), -size, size, -size, size).Face()
-        kept = _keep(solid, plane, lambda q, at=at, n=n: dot(sub(q, at), n) < 0)
+        wide = MARGIN * r / max(0.05, abs(dot(n, out)))  # a mitre at a sharp angle runs long
+        plane = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*at), gp_Dir(*n)), -wide, wide, -wide, wide).Face()
+        kept = _cut_off(solid, plane, lambda q, n=n: n)
         if not kept:
             return None
         solid = _fused(kept)
@@ -433,17 +447,6 @@ def _blend_table(solid, group: list, table: TagTable, feature: Hashable, index: 
 def _on_surface(face, q: Vec) -> bool:
     proj = GeomAPI_ProjectPointOnSurf(gp_Pnt(*q), BRep_Tool.Surface_s(face))
     return proj.NbPoints() > 0 and proj.LowerDistance() < 1e-5
-
-
-def inner_point_of_face(face) -> Vec | None:
-    """A point inside `face`."""
-    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
-    surface = BRepAdaptor_Surface(face)
-    for i, j in ((2, 2), (1, 1), (3, 3), (1, 3), (3, 1), (2, 1), (1, 2), (3, 2), (2, 3)):
-        u, v = u0 + (u1 - u0) * i / 4, v0 + (v1 - v0) * j / 4
-        if BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State() == TopAbs_IN:
-            return _v(surface.Value(u, v))
-    return None
 
 
 @dataclass
@@ -604,6 +607,14 @@ def _join(body: TaggedShape, rolls: list, feature: Hashable) -> tuple[TaggedShap
         tools = [tool(g, i) for i, g in enumerate(groups)]
         if any(t is None for t in tools):
             return None
+        for i, group in reversed(list(enumerate(groups))):
+            if any(m.freeform for _, m, _ in group):
+                body = pasted(body, tools.pop(i), feature)
+                if body is None:
+                    return None
+                body = ops.merge_faces(body, feature) or body
+        if not tools:
+            return checked(body)
         one = tools[0] if len(tools) == 1 else ops.compound(tools)  # one tool: no per-tool guard of its own
         try:
             out = ops.fuse(body, one, feature)
@@ -611,6 +622,9 @@ def _join(body: TaggedShape, rolls: list, feature: Hashable) -> tuple[TaggedShap
             if err.code == "no-effect" and len(tools) == 1:
                 return body  # inside the body already
             return None
+        return checked(out)
+
+    def checked(out: TaggedShape) -> TaggedShape | None:
         if any(t.feature == feature and t.role == LEAK for tags in out.table.faces.values() for t in tags):
             return None
         if not sound_solid(out.shape):

@@ -223,6 +223,12 @@ def _write_brep(shape: TopoDS_Shape) -> bytes:
     return stream.getvalue()
 
 
+def brep_digest(shape: TopoDS_Shape) -> str:
+    """What the shape is, to the last bit, whatever made it: two parts of unlike source and one shape share it.
+    Read back first, since a body made and the same one from the cache are written unlike."""
+    return hashlib.sha256(_write_brep(_read_brep(_write_brep(shape)))).hexdigest()
+
+
 def _read_brep(data: bytes) -> TopoDS_Shape:
     shape = TopoDS_Shape()
     try:
@@ -345,7 +351,7 @@ def _load_tools(rows, node_of, solids: list) -> dict:
 
 def _header(
     ts: TaggedShape | None, path_of: Callable[[Hashable], str], datums=None, roles=None, notes: tuple = (),
-    tools=None, drilled=None, points=None,
+    tools=None, drilled=None, points=None, consumed: bool = False,
 ) -> tuple[dict, list]:
     """`(header, tool solids)` of an entry (see the module docstring), less
     `"tool_breps"`, which only the bytes have: what `dump_tagged` writes and
@@ -371,7 +377,7 @@ def _header(
     frames = [
         [_tag_json(tag, path_of), _frame_json(f)]
         for tag, f in ts.frames.items()
-        if tag in live
+        if consumed or tag in live
     ]
     last_change = [[_tag_json(tag, path_of), path_of(feature)] for tag, feature in ts.table.last_change.items()]
     history = [[_tag_json(tag, path_of), [path_of(f) for f in features]] for tag, features in ts.table.history.items()]
@@ -394,14 +400,16 @@ def dump_tagged(
     tools: dict | None = None,
     drilled: dict | None = None,
     points: dict | None = None,
+    consumed: bool = False,
 ) -> bytes:
     """`ts`, the part's `datums` frames, its selector `roles`, its `notes`
     and its features' `tools` boxes, `drilled` frames and resolved `points` as bytes
     (see the module docstring); `None` (a part with no body of its own) is
-    stored too.
+    stored too. `consumed` keeps the frames of tags no face carries any more, which a step inside a timeline
+    (`kernel.steps`) hands on to the features after it.
     Raises `cache-mismatch` if a tag's feature or a datum has no path, or
     the tag table does not cover exactly the shape's faces."""
-    header, solids = _header(ts, path_of, datums, roles, notes, tools, drilled, points)
+    header, solids = _header(ts, path_of, datums, roles, notes, tools, drilled, points, consumed)
     tool_breps = [zlib.compress(_write_brep(solid), 6) for solid in solids]  # a few kB of BRep, about 5x smaller
     header["tool_breps"] = [len(b) for b in tool_breps]
     brep = b"" if ts is None else _write_brep(ts.shape)

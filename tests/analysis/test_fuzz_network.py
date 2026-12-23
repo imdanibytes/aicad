@@ -162,9 +162,9 @@ def test_an_island_with_no_heat_sits_at_the_ambient_and_one_with_heat_is_refused
 def test_a_group_nodes_heat_is_its_parts_and_unknown_where_one_is():
     group, inside, other = PartKey("m.bay"), PartKey("m.bay.drv"), PartKey("m.bay.fan")
     node = ThermalNode(0.01, 0.01, (0.9, 0.85, 0.95), None, 0.005)
-    q, missing = node_heat({group: node}, FacetValue({inside: 2.0, other: 0.5}, "test"))
-    assert q == {group: 2.5} and not missing
-    q, missing = node_heat({group: node}, FacetValue({inside: 2.0}, "test", missing={other: "fan: say its heat"}))
+    q, missing, stray = node_heat({group: node}, FacetValue({inside: 2.0, other: 0.5}, "test"))
+    assert q == {group: 2.5} and not missing and not stray
+    q, missing, _ = node_heat({group: node}, FacetValue({inside: 2.0}, "test", missing={other: "fan: say its heat"}))
     assert not q and missing == {group: "fan: say its heat"}
 
 

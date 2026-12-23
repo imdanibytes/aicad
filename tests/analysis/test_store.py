@@ -174,12 +174,12 @@ def test_an_edit_that_leaves_the_temperatures_equal_re_solves_thermal_and_replay
     monkeypatch.setitem(facets.FACETS, "margin", Facet("margin", ("part",), "K"))
     monkeypatch.setattr(fs, "BUILTIN", (*fs.BUILTIN, __name__))  # the toy plugin stored, as a kit's would be
     first = _with_margin(_build(_outer(bay=_bay_with("first")), tmp_path), tmp_path)
-    assert counts["solves"]["toy.margin"] == 3  # on the temperatures, and at each end of their bands
+    assert counts["solves"]["toy.margin"] == 5  # on the temperatures, and at each end of each of its two bands
     fs.reset_counts()
     second = _with_margin(_build(_outer(bay=_bay_with("second")), tmp_path), tmp_path)
     assert counts["solves"]["thermal.network"] >= 1  # its subtree's identity changed: re-solved
     assert second["temperature"].values == first["temperature"].values  # to equal temperatures
-    assert counts["solves"]["toy.margin"] == 0 and counts["replays"]["toy.margin"] == 3  # so downstream replays
+    assert counts["solves"]["toy.margin"] == 0 and counts["replays"]["toy.margin"] == 5  # so downstream replays
     assert second["margin"].values == first["margin"].values
 
 
@@ -265,7 +265,7 @@ def test_a_solved_band_over_cables_ok_s_ambient_decides_and_the_rating_says_so(t
     rated = re.search(r"CF9_4X05 rated ([\d.]+)A at ([\d.]+)°C", hot.message)
     assert rated and float(rated[2]) == used and float(rated[1]) < 10, hot.message  # warmer: rated lower
     [temp] = [i for i in hot.inputs if i.name == "temperature"]
-    assert temp.value == f"{hi:.1f}°C" and temp.provenance == "derived"
+    assert temp.value == f"{used:.1f}°C" and temp.provenance == "derived"
 
 
 def test_aicad_cache_lists_and_clears_the_facet_store(tmp_path, capsys):

@@ -909,6 +909,23 @@ def _require_through(result: TaggedShape, pockets, feature: Hashable, head: str)
             raise err
 
 
+def merge_faces(body: TaggedShape, feature: Hashable) -> TaggedShape | None:
+    """`body` with its neighbouring faces of one surface made one face; None where that does not leave a sound solid.
+    It works on a copy: the merge changes the shape it is given in place, so an invalid one (a D's arc face and the
+    round shaft's side it continues, one cylinder) would spoil the body it falls back to (OCCT-046)."""
+    copier = BRepBuilderAPI_Copy(body.shape, False, False)
+    merging = copier.Shape()
+    table = propagate(body.table, copier, merging, feature)
+    unify = ShapeUpgrade_UnifySameDomain(merging, True, True, True)
+    # a split face's pieces never merge back; nor a flange's end with the sheet's edge it lies in
+    for edge in [*_kept_edges(table, merging), *_end_edges(table, merging)]:
+        unify.KeepShape(edge)
+    shape = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
+    if not sound_solid(shape):
+        return None
+    return TaggedShape(shape, propagate(table, unify.History(), shape, feature), body.frames)
+
+
 def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable, *, sound=None) -> TaggedShape:
     """Union, then merge coplanar faces so one logical surface is one face.
     If the merge produces an invalid shape, or one the guards refuse (it
@@ -928,21 +945,12 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             table = table.union(tool.table)
             frames.update(tool.frames)
         table = propagate(table, op, shape, feature)
-        # the merge runs on a copy: it changes the shape it merges in place, so an invalid merge (a D's arc face
-        # and the round shaft's side it continues, one cylinder) left the union it falls back to invalid (OCCT-046)
-        copier = BRepBuilderAPI_Copy(shape, False, False)
-        merging = copier.Shape()
-        merging_table = propagate(table, copier, merging, feature)
-        unify = ShapeUpgrade_UnifySameDomain(merging, True, True, True)
-        # a split face's pieces never merge back; nor a flange's end with the sheet's edge it lies in
-        for edge in [*_kept_edges(merging_table, merging), *_end_edges(merging_table, merging)]:
-            unify.KeepShape(edge)
         try:
-            unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
+            unified = merge_faces(TaggedShape(shape, table, frames), feature)
         except KernelOpError as err:
-            merge_failed, merged = err, False  # raised after the guards, which come first
+            merge_failed, unified = err, None  # raised after the guards, which come first
         else:
-            merge_failed, merged = None, sound_solid(unified)
+            merge_failed = None
         tool_shape = compound(tools).shape if len(tools) > 1 else tools[0].shape
         apart = tool_shape if len(tools) == 1 else compound(
             [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]).shape
@@ -955,22 +963,20 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
 
         # The shape returned is the one guarded: a merge that changed the solid is refused
         # like an invalid one, keeping the un-merged union (M2 decision, 2026-09-30).
-        if merged:
+        if unified is not None:
             try:
-                require_sound(unified)
+                require_sound(unified.shape)
             except KernelOpError as err:
                 if err.code != "feature-failed":
                     raise
-                merged = False
-        if not merged:
+                unified = None
+        if unified is None:
             require_sound(shape)
         if merge_failed is not None:
             raise merge_failed
         if isinstance(b, list):
             _require_each_effect(TaggedShape(shape, table), a.shape, tools, feature, "fuse")
-        if not merged:
-            return TaggedShape(shape, table, frames)
-        return TaggedShape(unified, propagate(merging_table, unify.History(), unified, feature), frames)
+        return TaggedShape(shape, table, frames) if unified is None else unified
 
 
 def _pieces(table: TagTable) -> dict[FaceKey, set[tuple[Hashable, str]]]:

@@ -27,6 +27,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_cut
+from aicad.kernel.shell_rounds import shell_past, thin_rounds
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
@@ -319,12 +320,19 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
     leaves a lofted B-spline body unhollowed or throws), which adds a `shell-smooth-offset` info note to `notes`.
     A join failure on a body with no freeform face is the join's error; on one the fallback refuses, the join's
     error with the fallback's reason added."""
+    # A rounding thinner than the wall is hollowed past (`shell_rounds.shell_past`).
     if not openings:
         # With no faces removed OCCT does not raise: it returns a closed
         # offset (a skin or a sealed void) that is not the requested shell.
         raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
     _require_whole_faces(target.table, openings, feature)
     head = f"shell thickness={thickness:g}mm failed"
+    if rounds := thin_rounds(target, openings, thickness):  # their inner offset vanishes: OCCT's join cannot say so
+        try:
+            return shell_past(target, openings, thickness, feature, head, rounds,
+                              lambda plain, opened: shell(plain, opened, thickness, feature, notes))
+        except KernelOpError:
+            pass  # the refusal below names the rounding
     freeform = _freeform_kept(target, openings)
     if freeform:
         _require_unfolded(target, openings, thickness, feature, head)

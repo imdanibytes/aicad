@@ -65,23 +65,33 @@ class AxialRays:
     def runs(self, start: Vec, direction: Vec, outside: bool = False) -> list | None:
         """The runs of material along the ray from `start` (mm along it), in order: `[(lo, hi, face), ...]`, the
         first from 0 when it starts in material, each later one entered on `face`. None when `start` is outside the
-        body, unless `outside`: then every run it meets (none: an empty list). Each stretch between two crossings is
-        classified at its middle: a ray grazing a face is not taken for a way out."""
+        body, unless `outside`: then every run it meets (none: an empty list). A ray grazing a face is not taken for a
+        way out."""
+        from OCP.IntCurveSurface import IntCurveSurface_TransitionOnCurve as Way
         from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
-        inside = self._inside(start)
-        if not inside and not outside:
-            return None
         self.hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 1e-9, 1e7)
         found = sorted(((self.hits.WParameter(k), k) for k in range(1, self.hits.NbPnt() + 1)), key=lambda h: h[0])
-        crossings = []
+        crossings, ways = [], []  # each crossing, and the ways the ray goes there: into the body, out of it
         for t, k in found:
             if not crossings or t - crossings[-1][0] > 1e-7:
                 crossings.append((t, self.hits.Face(k)))
+                ways.append(set())
+            ways[-1].add(self.hits.Transition(k))
+        # In and out by turns, the crossings say what lies between them; where they do not (a graze, an edge), it is
+        # classified, which on a freeform body costs a thousand times more.
+        turns = [next(iter(w)) if len(w) == 1 else None for w in ways]
+        told = bool(turns) and turns[-1] == Way.IntCurveSurface_Out and all(
+            {p, q} == {Way.IntCurveSurface_In, Way.IntCurveSurface_Out} for p, q in zip(turns, turns[1:]))
+        inside = turns[0] == Way.IntCurveSurface_Out if told else self._inside(start)
+        if not inside and not outside:
+            return None
         out, lo, face = [], (0.0 if inside else None), None  # the run being read: from lo, entered on face
         for j, (t, hit) in enumerate(crossings):
             if j + 1 == len(crossings):
                 now = False
+            elif told:
+                now = turns[j] == Way.IntCurveSurface_In
             else:
                 mid = (t + crossings[j + 1][0]) / 2
                 now = self._inside(tuple(s + mid * d for s, d in zip(start, direction)))

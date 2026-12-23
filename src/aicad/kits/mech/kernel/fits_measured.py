@@ -16,12 +16,17 @@ fit (an outer ring in a machined bore with no class among them; a printed part's
 A catalogue part's implicit class counts as declared: a dowel pin's m6 or h8 (`DowelPinSpec.fit`). Pure reading: the model's
 nominal sizes are not used, only the classes at the shared nominal diameter.
 
+A pair is read as made, at 20°C, and in use (#288): where its parts have a temperature (solved in this run, else a
+declared `service_temp`), the bore's growth past the shaft (`_growth`) moves its limits, and it passes only where it is
+the kind its pair asks for at both (`_judged`). A seal's journal is held to its class alone.
+
 Relations (W1, relations spec §5.3, #40): a pair of rounds a relation of the two parts covers (one of its shared
 rounds, `kernel.related`) is read by that relation's `fit`: `fit="bearing"` (the mech kit's finder: a journal in a
 `BearingShell`'s bore) leaves it to the bearing (`mech.PlainBearing` judges its clearance); an ISO 286 class pair
 (`relate(pin, bore, "press", fit="H7/p6")`) judges it in place of the parts' `Part.fit` marks, against the kind its
 relation asks (`RELATION_ASKS`: a press a transition or interference fit, a turn or a slide a clearance one), and
 where a mark disagrees with it the finding names both. Any other fit (a length) leaves the marks to judge."""
+import itertools
 from dataclasses import dataclass
 
 import numpy as np
@@ -31,8 +36,11 @@ from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt, gp_Vec
 
+from aicad.analysis.entity_keys import PartKey
+from aicad.analysis.kernel.backbone_reader import part_temperature, solved_reading
+from aicad.analysis.kits import part_expansion
 from aicad.checks import FAIL, PASS
-from aicad.core.iso286 import ToleranceError, grade_limits, limits, num, signed
+from aicad.core.iso286 import T_REF, ToleranceError, grade_limits, limits, num, signed
 from aicad.kernel.connections import PARALLEL, TOUCH, _leaves, graph
 from aicad.kits.mech import fits as F
 from aicad.kernel.related import ROUND_KINDS, ROUND_TOL, relations
@@ -320,9 +328,67 @@ def _read(shaft: _Round, bore: _Round, point, profile) -> _Read | None:
         hole_dev = limits(bore.cls, d)
         hole_text = f"{bore.what} {F.limits_text(bore.cls, d)}"
     got, graded = _graded(shaft, bore, d, hole_dev, shaft_dev)
-    ok = got.kind in wanted
-    verdict = "" if ok else f", not {F.needs_text(wanted)}"
-    return _Read(ok, f"{shaft_text} in {hole_text}{graded}: {got.text()}{verdict}; {why}", point, got.kind)
+    ok, judged = _judged(shaft, bore, d, got, wanted, profile)
+    return _Read(ok, f"{shaft_text} in {hole_text}{graded}: {judged}; {why}", point, got.kind)
+
+
+def _judged(shaft: _Round, bore: _Round, d: float, got, wanted: tuple, profile) -> tuple:
+    """`(ok, words)`: the pair's limits `got` held to the kinds `wanted` as made (at `T_REF`) and in use, where its
+    parts have a temperature (`_growth`): a fit is the kind its pair asks for at both, and at both ends of the band
+    in use."""
+    def said(pair) -> str:
+        return pair.text() + ("" if pair.kind in wanted else f", not {F.needs_text(wanted)}")
+
+    grown, unread = _growth(shaft, bore, d, profile)
+    if unread is not None:
+        return got.kind in wanted, f"{said(got)}; read at {T_REF:g}°C only: {unread}"
+    ends = [(g, got.grown(g.bore)) for g in grown]
+    off = [(g, pair) for g, pair in ends if pair.kind not in wanted]
+    words = said(got)
+    if ends:  # the end that is not the kind asked, else the one that moves the most
+        g, pair = max(off or ends, key=lambda e: abs(e[0].bore))
+        words += f"; {g.at}, the bore {signed(g.bore)}mm on the shaft: {said(pair)}"
+    return got.kind in wanted and not off, words
+
+
+@dataclass(frozen=True)
+class _Growth:
+    """How far a pair's bore grows past its shaft in use, `bore` mm on the diameter (negative: the shaft grows past
+    it), and `at`, the temperatures in words."""
+
+    bore: float
+    at: str
+
+
+def _growth(shaft: _Round, bore: _Round, d: float, profile) -> tuple:
+    """`(ends, None)`: the least and the most the bore of nominal `d` grows past its shaft (`_Growth`s, none where the
+    pair stays as made), or `(), why` where a part's material has no expansion. Each side grows by d·α·(T − T_ref),
+    free (its material's α, `part_expansion`), T its `temperature`: solved in this run, else its declared
+    `service_temp`; a pair of two parts nobody gave one stays as made. The two are at the low ends of their bands
+    together, or at the high ends (they touch); each material's α is anywhere in its band, one α where both read the
+    same figure. To the micrometre, as ISO 286's own limits."""
+    temps, stated = [], False
+    for part in (shaft.leaf.part, bore.leaf.part):
+        value, origin = part_temperature(part, profile)
+        solved = solved_reading(PartKey(part.path), "temperature")
+        lo, hi = (value, value) if solved is None else solved.band
+        temps.append((value, lo, hi))
+        stated = stated or origin != "project"
+    if not stated:
+        return (), None
+    read = [part_expansion(x.leaf.part, profile) for x in (shaft, bore)]
+    if any(figure is None for _, figure, _, _ in read):
+        return (), "; ".join(dict.fromkeys(why for _, figure, why, _ in read if figure is None))
+    on, around = (figure for _, figure, _, _ in read)
+    pairs = list(zip(on, on)) if on == around else list(itertools.product(on, around))
+    ends = {}
+    for t_shaft, t_bore in zip(*temps):
+        for a_shaft, a_bore in pairs:
+            grows = round(d * (a_bore * (t_bore - T_REF) - a_shaft * (t_shaft - T_REF)), 3)
+            at = f"at {num(t_bore, 1)}°C" if num(t_bore, 1) == num(t_shaft, 1) else \
+                f"with the bore at {num(t_bore, 1)}°C and the shaft at {num(t_shaft, 1)}°C"
+            ends.setdefault(grows, _Growth(grows, at))
+    return tuple(ends[g] for g in sorted({min(ends), max(ends)}) if g != 0), None
 
 
 def _graded(shaft: _Round, bore: _Round, d: float, hole_dev, shaft_dev):
@@ -399,7 +465,7 @@ def _covering(fitted: dict, shaft: _Round, bore: _Round):
     return None
 
 
-def _stated(rel, shaft: _Round, bore: _Round, point) -> _Read | None:
+def _stated(rel, shaft: _Round, bore: _Round, point, profile) -> _Read | None:
     """`shaft` in `bore` judged by `rel`'s stated class pair (`"H7/p6"`) against the kind its relation asks; a
     `Part.fit` mark on either that is not the relation's class fails, naming both. None for a fit that is no class
     pair (a length), or a bearing's ring or a seal on either side: the marks judge it."""
@@ -416,10 +482,9 @@ def _stated(rel, shaft: _Round, bore: _Round, point) -> _Read | None:
                             f"{' and '.join(clashes)}; state the fit once: drop the mark (self.fit) or the relation's "
                             f"fit=, or make them one class", point)
     got = F.pair(limits(hole_cls, d), limits(shaft_cls, d))
-    wanted = RELATION_ASKS.get(rel.kind, F.KINDS)
-    verdict = "" if got.kind in wanted else f", not {F.needs_text(wanted)}"
-    return _Read(got.kind in wanted, f"{shaft.what} ⌀{num(d, 3)} {F.limits_text(shaft_cls, d)} in {bore.what} "
-                                     f"{F.limits_text(hole_cls, d)}: {got.text()}{verdict}; {said}", point, got.kind)
+    ok, judged = _judged(shaft, bore, d, got, RELATION_ASKS.get(rel.kind, F.KINDS), profile)
+    return _Read(ok, f"{shaft.what} ⌀{num(d, 3)} {F.limits_text(shaft_cls, d)} in {bore.what} "
+                     f"{F.limits_text(hole_cls, d)}: {judged}; {said}", point, got.kind)
 
 
 def _pairs(node, profile, seen=None, cache=None, prefix="", own=None, fitted=None, left=None) -> list[_Read]:
@@ -462,7 +527,7 @@ def _pairs(node, profile, seen=None, cache=None, prefix="", own=None, fitted=Non
                             left.append(f"{shaft.what} in {bore.what}")
                         continue
                     try:
-                        got = _stated(rel, shaft, bore, point) if rel is not None else None
+                        got = _stated(rel, shaft, bore, point, profile) if rel is not None else None
                         got = got if got is not None else _read(shaft, bore, point, profile)
                     except ToleranceError as err:
                         got = _Read(False, f"{shaft.what} in {bore.what}: {err.message}", point)

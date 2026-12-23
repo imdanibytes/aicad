@@ -9,7 +9,9 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.collections import Array1_double, Array1_int, Array2_double, Array2_gp_Pnt
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.Geom import Geom_BSplineSurface
 from OCP.Message import Message
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE
 from OCP.TopExp import TopExp, TopExp_Explorer
@@ -116,3 +118,20 @@ def short_path(root, path: str) -> str:
     """`path` below `root`'s part, without its prefix (the root's own path is kept)."""
     r = root.part.path
     return path[len(r) + 1:] if path.startswith(r + ".") else path
+
+
+def bspline_surface(poles, ku, mu, kv, mv, du: int, dv: int) -> Geom_BSplineSurface:
+    """The surface with homogeneous `poles`, knots and multiplicities each way."""
+    grid, weights = Array2_gp_Pnt(1, len(poles), 1, len(poles[0])), Array2_double(1, len(poles), 1, len(poles[0]))
+    for i, row in enumerate(poles):
+        for j, (x, y, z, w) in enumerate(row):
+            weights.SetValue(i + 1, j + 1, float(w))
+            grid.SetValue(i + 1, j + 1, gp_Pnt(x / w, y / w, z / w))
+    held = []
+    for knots, times in ((ku, mu), (kv, mv)):
+        k, m = Array1_double(1, len(knots)), Array1_int(1, len(knots))
+        for i, (at, n) in enumerate(zip(knots, times)):
+            k.SetValue(i + 1, float(at))
+            m.SetValue(i + 1, int(n))
+        held.append((k, m))
+    return Geom_BSplineSurface(grid, weights, held[0][0], held[1][0], held[0][1], held[1][1], du, dv, False, False)

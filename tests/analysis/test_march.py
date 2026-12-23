@@ -99,3 +99,67 @@ def test_it_starts_from_the_settled_state_and_stays_there():
 def test_a_start_that_says_nothing_of_what_is_remembered_is_refused():
     with pytest.raises(AnalysisError, match="nothing says what warmth is"):
         march([stage(10.0)], {})
+
+
+@dataclass(frozen=True)
+class Thermostat:
+    """1 until the block is over `off`, then 0 until it is under `on`."""
+
+    on: float
+    off: float
+    name: str = "toy.thermostat"
+    version: int = 1
+    source: object = None
+    reads: tuple = (Coupled("warmth", why="what it switches warms the block"),)
+    writes: tuple = ("running",)
+    remembers: tuple = ("running",)
+    switches: tuple = ("running",)
+
+    def solve(self, view):
+        t, was = view["warmth"].values.get(BLOCK, AIR), None if view.now is None else view.now.before["running"].values[BLOCK]
+        now = 1.0 if t < self.on else 0.0 if t > self.off or was is None else was
+        return {"running": FacetValue({BLOCK: now}, self.name)}
+
+
+@dataclass(frozen=True)
+class Switched:
+    watts: float
+    band: float = 0.0
+    name: str = "toy.switched"
+    version: int = 1
+    source: object = None
+    reads: tuple = ("running",)
+    writes: tuple = ("power",)
+
+    def solve(self, view):
+        p = self.watts * view["running"].values[BLOCK]
+        return {"power": FacetValue({BLOCK: p}, self.name, bands={BLOCK: (p * (1 - self.band), p * (1 + self.band))}
+                                    if self.band else {})}
+
+
+def switching(until, band=0.0):
+    plan = scheduler.schedule([Warmth(), Switched(100.0, band), Thermostat(40.0, 45.0)], wanted=["warmth"])
+    start = {**at(30.0), "running": FacetValue({BLOCK: 1.0}, "start"), "power": FacetValue({BLOCK: 100.0}, "start")}
+    return march([Stage(until, plan, Backbone({"part": [BLOCK]}))], start)
+
+
+def test_a_thermostat_switches_when_it_should(monkeypatch):
+    monkeypatch.setitem(facets.FACETS, "running", Facet("running", ("part",), "1", tol=0.01))
+    out = switching(1980.0)
+    on = out.of("running", BLOCK)
+    found = [t for t, a, b in zip(out.times[1:], on, on[1:]) if a != b]
+    # 500 J/K, 2 W/K: up towards 70 at 250 s a factor e, down towards 20
+    up, down = lambda a, b: 250 * math.log((70 - a) / (70 - b)), lambda a, b: 250 * math.log((a - 20) / (b - 20))
+    legs, by_hand = [up(30, 45)], []
+    while sum(legs) < 1980:
+        by_hand.append(sum(legs))
+        legs.append(down(45, 40) if len(legs) % 2 else up(40, 45))
+    assert len(found) == len(by_hand) and found == pytest.approx(by_hand, rel=2e-3)
+    assert out.of("warmth", BLOCK)[-1] < 45.1
+
+
+def test_what_is_not_known_of_a_heater_does_not_grow_with_every_switch(monkeypatch):
+    monkeypatch.setitem(facets.FACETS, "running", Facet("running", ("part",), "1", tol=0.01))
+    out = switching(2000.0, band=0.1)
+    late = [s["warmth"].bands[BLOCK] for t, s in zip(out.times, out.states) if t > 500]
+    assert min(low for low, _ in late) > 39.9 and max(high for _, high in late) < 45.1

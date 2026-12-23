@@ -233,11 +233,12 @@ MEAN_WELL = 0.3  # margin=0.3: Mean Well's 70% load (parts.electrics.margin_text
 
 def electrics_records(result) -> dict:
     """`{supply port: {input name: Input}}` from `electrics_ok`'s `supply` lines (the draw, rating, derating, margin and
-    ambient each was held to), the root-most declaring part's for a supply two calls check."""
+    ambient each was held to), the root-most declaring part's for a supply two calls check. A name the record gives
+    twice is the check's own, its first (an analysis's assumptions, its own `ambient` among them, come after)."""
     out = {}
     for c in sorted(result.checks, key=lambda c: c.path.count(".")):
         if c.name.startswith("electrics_ok(supply, ") and c.name.endswith(")"):
-            out.setdefault(c.name[len("electrics_ok(supply, "):-1], {i.name: i for i in c.inputs})
+            out.setdefault(c.name[len("electrics_ok(supply, "):-1], {i.name: i for i in reversed(c.inputs)})
     return out
 
 

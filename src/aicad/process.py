@@ -522,6 +522,15 @@ def material_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     return ResolvedValue(value, _origin(part, where), density)
 
 
+def heat_capacity(part, profile) -> float | None:
+    """What warms a m³ of `part` by a degree, J/K: None where its material gives no specific heat, or no density."""
+    material = material_of(part, profile)
+    heat = registry.value(material.value, "specific_heat", project=project_materials(profile))
+    if heat is None or material.density is None:
+        return None
+    return heat.number * material.density.value * 1000.0  # g/cm³ to kg/m³
+
+
 def _direction_ok(value: object) -> bool:
     return (isinstance(value, (tuple, list)) and len(value) == 3
             and all(is_number(v) for v in value) and any(value))

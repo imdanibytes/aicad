@@ -15,10 +15,13 @@ points, so one's field is another's load as it stands.
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property
+from itertools import combinations
 
 import numpy as np
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+from OCP.BRepClass3d import BRepClass3d_SolidExplorer
 from OCP.BRepGProp import BRepGProp
+from OCP.gp import gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
@@ -27,17 +30,19 @@ from aicad.analysis.elements import Sizing, TetMesh, finest
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import FieldMesh
-from aicad.analysis.kernel.mesher import one_body
+from aicad.analysis.kernel.mesher import one_body, wall
 from aicad.analysis.kernel.stored import identity
 from aicad.check_run import current, memo
 from aicad.core.graph import root_of
-from aicad.kernel.faces import FaceKey, area, bounds, faces_of, solids_of, volume
+from aicad.kernel.common import distance
+from aicad.kernel.faces import FaceKey, area, bounds, edges_of, faces_of, solids_of, vertices_of, volume
 from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _placed_bodies
 from aicad.kernel.nondestructive import BooleanFailed, nd_split
 
 TOUCH = 1e-3  # mm: bodies this near touch
-SLIVER = 0.05  # of the part's mean wall: a piece of a face narrower than this is not drawn, it would only cost elements
+SLIVER = 0.05  # of the part's mean wall: a contact narrower than this is not drawn, it would only cost elements
+STRIP = 0.25  # of the largest element: what a contact leaves of a face beside it is no narrower, nor are elements finer
 SAME = 1e-6  # the share of its volume a body may change by as lines are drawn on it
 
 
@@ -51,11 +56,13 @@ class MarkedPart:
     apart: Mapping
 
 
-def drawn(shape, touching: Mapping) -> MarkedPart:
-    """`shape` (one solid) with the edges of each of `touching` (name -> body) drawn on it where they touch. One that
-    overlaps it would cut it in pieces, one that leaves a sliver would only make elements: those are left out."""
+def drawn(shape, touching: Mapping, size: float = np.inf) -> MarkedPart:
+    """`shape` (one solid) with the edges of each of `touching` (name -> body) drawn on it where they touch, to be meshed
+    in elements of `size` (mm) at most. One that overlaps it would cut it in pieces, one that leaves a sliver would only
+    make elements: those are left out."""
     now, numbers, apart = shape, np.arange(len(faces_of(shape))), {}
-    thin = SLIVER * 2 * volume(shape) / sum(area(f) for f in faces_of(shape))
+    mean = wall(shape)
+    contact, beside = SLIVER * mean, STRIP * min(size, mean)
     for name, other in touching.items():
         try:
             split = nd_split(now, other)
@@ -66,14 +73,16 @@ def drawn(shape, touching: Mapping) -> MarkedPart:
         if len(solids) != 1 or abs(volume(solids[0]) - volume(shape)) > SAME * volume(shape):
             apart[name] = "the two overlap"
             continue
-        was, thinnest = {}, np.inf
+        was, slivers = {}, []
         for i, face in enumerate(faces_of(now)):
             pieces = shapes_of(split.Modified(face))
             was |= {FaceKey(piece): numbers[i] for piece in pieces}
             if len(pieces) > 1:
-                thinnest = min(thinnest, *(_width(TopoDS.Face(piece)) for piece in pieces))
-        if thinnest < thin:
-            apart[name] = f"a sliver of a face {thinnest:.2g}mm wide would be left beside it"
+                already = _narrowest(face) / 2  # a face as narrow before is no fault of the neighbour's
+                widths = [(_narrowest(TopoDS.Face(piece)), _under(piece, other)) for piece in pieces]
+                slivers += [w for w, under in widths if w < min(already, contact if under else beside)]
+        if slivers:
+            apart[name] = f"a sliver of a face {min(slivers):.2g}mm wide would be left beside it"
             continue
         pieces = faces_of(solids[0])
         if any(FaceKey(f) not in was for f in pieces):
@@ -90,12 +99,26 @@ def _width(face) -> float:
     return 2 * area(face) / max(props.Mass(), 1e-300)
 
 
+def _narrowest(face) -> float:
+    """How wide `face` is at its narrowest (mm): its mean width, or less where two of its edges that do not meet pass."""
+    edges = edges_of(face)
+    ends = [{FaceKey(v) for v in vertices_of(e)} for e in edges]
+    return min(_width(face), *(distance(edges[i], edges[j]) for i, j in combinations(range(len(edges)), 2)
+                               if not ends[i] & ends[j]), np.inf)
+
+
+def _under(face, other) -> bool:
+    """Whether `face`, a piece of one split along `other`, is where the two touch."""
+    inside = BRepClass3d_SolidExplorer.FindAPointInTheFace_s
+    p = gp_Pnt()
+    return inside(TopoDS.Face(face), p) and distance(BRepBuilderAPI_MakeVertex(p).Vertex(), other) < TOUCH
+
+
 def _touches(a, b) -> bool:
     lo, hi = np.array(bounds(a)).reshape(2, 3), np.array(bounds(b)).reshape(2, 3)
     if (lo[0] > hi[1] + TOUCH).any() or (hi[0] > lo[1] + TOUCH).any():
         return False
-    found = BRepExtrema_DistShapeShape(a, b)
-    return found.IsDone() and found.Value() < TOUCH
+    return distance(a, b) < TOUCH
 
 
 def _design(built):
@@ -168,7 +191,8 @@ def part_mesh(built, asks=(), design=None) -> PartMesh:
         raise AnalysisError(f"{path} is {len(solids)} solids: a mesh is of one", path=path, code="needs-body")
     back = TopLoc_Location() if built.placement is None else TopLoc_Location(built.placement.Inverted())
     touching = {name: b.shape.Moved(back) for name, b in neighbours(built, design).items()}
-    made = PartMesh(drawn(solids[0].Moved(back), touching), key[-1], built.placement)
+    own = solids[0].Moved(back)
+    made = PartMesh(drawn(own, touching, key[-1].on(wall(own)).size), key[-1], built.placement)
     if kept is not None:
         kept[key] = (built, made)
     return made

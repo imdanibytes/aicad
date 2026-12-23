@@ -335,7 +335,8 @@ def _faces(run: _Run, state) -> dict:
 
 
 def _gaps(run: _Run, state) -> list:
-    """`[(gap mm, a, b, point)]` of every two pieces not joined whose boxes stand within `NEAR`, smallest first."""
+    """`[(gap mm, a, b, point)]` of every two pieces not joined whose boxes stand within `NEAR`, smallest first,
+    equal ones (`_more`) in declared order."""
     faces = _faces(run, state)
     names = list(faces)
     out = []
@@ -358,7 +359,13 @@ def _gaps(run: _Run, state) -> list:
                         best = (g, (p[0], p[1], run.design.depth / 2))
             if best is not None:
                 out.append((best[0], a, b, best[1]))
-    return sorted(out, key=lambda r: r[0])
+    ranks: dict = {}  # id(gap) -> the least gap it equals
+    least = None
+    for r in sorted(out, key=lambda r: r[0]):
+        if least is None or _more(r[0], least):
+            least = r[0]
+        ranks[id(r)] = least
+    return sorted(out, key=lambda r: ranks[id(r)])
 
 
 def _print(run: _Run) -> CheckResult:
@@ -433,7 +440,7 @@ def _clearance(run: _Run) -> CheckResult:
             if name is not None and f"{a} on {b} (stop {name})" not in touching:
                 touching.append(f"{a} on {b} (stop {name})")
         free = [r for r in gaps if frozenset((r[1], r[2])) not in closed]
-        if free and (least is None or free[0][0] < least[0]):
+        if free and (least is None or _more(least[0], free[0][0])):
             least = (free[0][0], free[0][1], free[0][2], label)
         hit = [r for r in free if r[0] <= TOUCH]
         if hit:
@@ -458,13 +465,13 @@ def _drive(run: _Run) -> CheckResult:
         if st is None:
             continue
         label = f"at {d.text(t, '+.3g')}"
-        if d.kind != "load" and abs(st.force) > need[0]:
+        if d.kind != "load" and _more(abs(st.force), need[0]):
             need = (abs(st.force), label)
         for k, g in enumerate(st.guide_forces):
-            if g > guides.get(k, (0.0, ""))[0]:
+            if _more(g, guides.get(k, (0.0, ""))[0]):
                 guides[k] = (g, label)
         for name, f in st.contacts.items():
-            if f > stops.get(name, (0.0, ""))[0]:
+            if _more(f, stops.get(name, (0.0, ""))[0]):
                 stops[name] = (f, label)
     parts, problems = [], []
     if d.kind == "load":
@@ -490,7 +497,7 @@ def _drive(run: _Run) -> CheckResult:
             if gf > guides.get(k, (0.0, ""))[0]:
                 guides[k] = (gf, f"gripping {w:g}mm")
         for name, f in state.contacts.items():
-            if f > stops.get(name, (0.0, ""))[0]:
+            if _more(f, stops.get(name, (0.0, ""))[0]):
                 stops[name] = (f, f"gripping {w:g}mm")
     for k, gd in enumerate(run.design.guides):
         f, label = guides.get(k, (0.0, ""))

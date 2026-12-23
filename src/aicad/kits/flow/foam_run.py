@@ -9,6 +9,7 @@ deleted after, its result read back as a `Flow` on the case's own mesh.
   come from the first cell's values across the distance to it, the same differences the solver balanced.
 
 Pure Python and numpy: never imports OCP or `aicad.kernel`."""
+import dataclasses
 import os
 import re
 import shutil
@@ -21,12 +22,24 @@ import numpy as np
 
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Field
-from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors
+from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors, total
 from aicad.kits.flow.case import Case, Flat, Flow, Wall
-from aicad.kits.flow.foam_write import KELVIN, Topology, fields_of, solver_of, topology, write_case
+from aicad.kits.flow.foam_write import (
+    KELVIN,
+    Topology,
+    carried,
+    control,
+    fields_of,
+    head,
+    pressure_in,
+    solver_of,
+    topology,
+    write_case,
+)
 
 SETTLED = re.compile(r"solution converged in (\d+) iterations")
 RESIDUAL = re.compile(r"Solving for (\w+), Initial residual = ([-+.\deE]+|nan)")
+ROUND, ROUNDS = 150, 3  # a `steady` case is looked at every ROUND iterations, and taken when ROUNDS looks agree
 INSTALLED = "/usr/share/openfoam"  # where Ubuntu's package keeps the settings that a sourced installation names itself
 ENVIRONMENT = {"OMP_NUM_THREADS": "1", "OMPI_ALLOW_RUN_AS_ROOT": "1", "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM": "1"}
 
@@ -114,7 +127,7 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
     if not all(np.isfinite(v).all() for v in cell.values()):
         raise FlowError(f"{solver_of(case)}'s result is not finite: it diverged", code="flow-unsettled")
     centres = cell_shapes(mesh)[1]
-    pressure = "p_rgh" if case.thermal else "p"
+    pressure = "p_rgh" if case.buoyant else "p"
     traction, flux, surface, through = {}, {}, {}, {}
     for name, b in case.boundaries.items():
         n = len(mesh.patches[name])
@@ -125,7 +138,7 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
         normal = s / area[:, None]
         own = top.order[top.owner[top.starts[name]:top.starts[name] + n]]
         gap = np.einsum("ij,ij->i", face_centres(mesh, name) - centres[own], normal) * 1e-3
-        through[name] = Field(mesh, _spread(got["phi"][1].get(name, 0.0), n), "m³/s", name)
+        through[name] = Field(mesh, _spread(got["phi"][1].get(name, 0.0), n) / (fluid.density if carried(case) else 1.0), "m³/s", name)
         t_wall = None
         if case.thermal:
             t_wall = _spread(got["T"][1].get(name, 0.0), n)
@@ -138,15 +151,15 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
         u_wall = _spread(got["U"][1].get(name, np.zeros(3)), n)
         slip = cell["U"][own] - u_wall
         slip -= np.einsum("ij,ij->i", slip, normal)[:, None] * normal
-        p = _spread(got[pressure][1][name], n) if name in got[pressure][1] else cell[pressure][own]
+        p = pressure_in(case, _spread(got[pressure][1][name], n) if name in got[pressure][1] else cell[pressure][own])
         drag = np.broadcast_to(fluid.kinematic + nu_t, n)[:, None] * slip / gap[:, None]
-        traction[name] = Field(mesh, fluid.density * (p[:, None] * normal + drag) * 1e-6, "N/mm²", name)
+        traction[name] = Field(mesh, (p[:, None] * normal + fluid.density * drag) * 1e-6, "N/mm²", name)
         if case.thermal:
-            a_t = _spread(got["alphat"][1].get(name, 0.0), n) if case.turbulent else 0.0
-            k = fluid.conductivity + a_t * fluid.density * fluid.heat_capacity
+            a_t = _spread(got["alphat"][1].get(name, 0.0), n) * (1.0 if carried(case) else fluid.density)
+            k = fluid.conductivity + a_t * fluid.heat_capacity
             flux[name] = Field(mesh, k * (t_wall - cell["T"][own]) / gap, "W/m²", name)
     return Flow(velocity=Field(mesh, cell["U"], "m/s", "cells"),
-                pressure=Field(mesh, cell[pressure] * fluid.density, "Pa", "cells"),
+                pressure=Field(mesh, pressure_in(case, cell[pressure]), "Pa", "cells"),
                 temperature=Field(mesh, cell["T"] - KELVIN, "°C", "cells") if case.thermal else None,
                 traction=traction, flux=flux, surface_temperature=surface, through=through,
                 extra={n: cell[n] for n in ("k", "omega", "nut", "alphat") if n in cell},
@@ -158,31 +171,61 @@ def solve(case: Case, *, cores: int = 1, steps: int = 3000, timeout: float = 360
     value of each in its place, where `each` is given: a long run's fields need not all be held). `steps` is the most
     iterations a settled solve may take, `cores` how many processes share it."""
     top = topology(case.mesh)
-    app = program(solver_of(case))
     with tempfile.TemporaryDirectory(prefix="aicad-flow-") as made:
         folder = Path(made)
         write_case(folder, case, top, steps=steps, cores=cores)
         if cores > 1:
             _run(folder, [program("decomposePar")], timeout)
-            log = _run(folder, [program("mpirun"), "--oversubscribe", "-np", str(cores), app, "-parallel"], timeout)
-            _run(folder, [program("reconstructPar")], timeout)
-        else:
-            log = _run(folder, [app], timeout)
-        last = {}
-        for name, value in RESIDUAL.findall(log[log.rfind("\nTime = "):]):
-            last.setdefault(name, float(value))
-        worst = max(last.values(), default=0.0)
+        if case.clock is None:
+            return _settled(folder, case, top, steps, cores, timeout)
+        log = _solver(folder, case, cores, timeout)
         times = sorted((float(d.name), d) for d in folder.iterdir()
                        if re.fullmatch(r"[\d.]+(e-?\d+)?", d.name) and d.name != "0")
-        if case.clock is None:
-            done = SETTLED.search(log)
-            if done is None:
-                raise FlowError(f"{solver_of(case)} had not settled after {steps} iterations: its largest residual is "
-                                f"{worst:.2g} (asked for {case.tolerance:g}); a flow that never settles sheds eddies: "
-                                f"solve it with a clock", code="flow-unsettled")
-            return _flow(times[-1][1], case, top, int(done.group(1)), worst, None)
         out = []
         for t, d in times:
-            flow = _flow(d, case, top, len(times), worst, t)
+            flow = _flow(d, case, top, len(times), _worst(log), t)
             out.append(flow if each is None else each(flow))
         return tuple(out)
+
+
+def _solver(folder: Path, case: Case, cores: int, timeout: float) -> str:
+    """The case's program run on `folder`, its results put together: what it said."""
+    app = program(solver_of(case))
+    if cores == 1:
+        return _run(folder, [app], timeout)
+    log = _run(folder, [program("mpirun"), "--oversubscribe", "-np", str(cores), app, "-parallel"], timeout)
+    _run(folder, [program("reconstructPar"), *(["-latestTime"] if case.clock is None else [])], timeout)
+    return log
+
+
+def _worst(log: str) -> float:
+    """The largest residual of the last step."""
+    last = {}
+    for name, value in RESIDUAL.findall(log[log.rfind("\nTime = "):]):
+        last.setdefault(name, float(value))
+    return max(last.values(), default=0.0)
+
+
+def _settled(folder: Path, case: Case, top: Topology, steps: int, cores: int, timeout: float) -> Flow:
+    """The settled flow: by the program's own residuals, or, for a `steady` case, once nothing it does to a wall moves."""
+    each = steps if case.steady is None else ROUND
+    seen, moved = [], np.inf
+    for end in range(each, steps + 1, each):
+        (folder / "system" / "controlDict").write_text(head("dictionary", "controlDict") + control(case, end))
+        log = _solver(folder, case, cores, timeout)
+        done = SETTLED.search(log)
+        at = max((d for d in folder.iterdir() if d.name.isdigit()), key=lambda d: int(d.name))
+        flow = _flow(at, case, top, int(at.name), _worst(log), None)
+        seen.append([np.concatenate([total(f) for f in flow.traction.values()]),
+                     np.array([total(f) for f in flow.flux.values()])])
+        if len(seen) >= ROUNDS:
+            last = [np.array(x) for x in zip(*seen[-ROUNDS:])]
+            moved = max(float(np.ptp(x, axis=0).max() / max(np.abs(x).max(), 1e-300)) for x in last if x.size)
+        if done:
+            return flow
+        if case.steady is not None and moved <= case.steady:
+            return dataclasses.replace(flow, trembles=moved)
+    raise FlowError(f"{solver_of(case)} had not settled after {steps} iterations: its largest residual is "
+                    f"{flow.residual:.2g} (asked for {case.tolerance:g})"
+                    + ("" if case.steady is None else f", what it does to its walls still moves by {moved:.2g} of itself")
+                    + "; a flow that never settles sheds eddies: solve it with a clock", code="flow-unsettled")

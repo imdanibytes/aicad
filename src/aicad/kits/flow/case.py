@@ -109,7 +109,10 @@ class Case:
     """One flow problem. `clock` None asks for the settled flow. `turbulent` False solves it as laminar, which is only
     right where it is. `gravity` m/s². `start` (a `Flow` on a mesh of the same cells) is where the solve begins: it
     changes how long a settled solve takes and never its answer beyond `tolerance`, so it is not part of `digest`; a
-    `clock`ed case starts from it, so there it is."""
+    `clock`ed case starts from it, so there it is. `steady` (a share) also takes a settled flow once the force on every
+    wall and the heat from it have stayed within that share of the largest over the last three rounds of iterations: a
+    turbulent flow round a blunt part goes on trembling in its wake long after what it does to the part is decided.
+    None: only `tolerance` counts."""
 
     mesh: Mesh
     fluid: Fluid
@@ -118,6 +121,7 @@ class Case:
     gravity: tuple = (0.0, 0.0, 0.0)
     clock: Clock | None = None
     tolerance: float = 1e-6
+    steady: float | None = None
     start: "Flow | None" = None
 
     def __post_init__(self):
@@ -136,9 +140,14 @@ class Case:
         return any(getattr(b, n, None) is not None for b in self.boundaries.values() for n in ("temperature", "flux"))
 
     @property
+    def buoyant(self) -> bool:
+        """Whether the fluid's own heat moves it. Where not, the heat is carried by a flow it does not change."""
+        return self.thermal and any(self.gravity) and self.fluid.expansion != 0
+
+    @property
     def digest(self) -> str:
         h = hashlib.sha256(self.mesh.digest.encode())
-        for x in (self.fluid, self.turbulent, tuple(self.gravity), self.clock, self.tolerance,
+        for x in (self.fluid, self.turbulent, tuple(self.gravity), self.clock, self.tolerance, self.steady,
                   None if self.clock is None or self.start is None else self.start.digest):
             h.update(f"\0{x!r}".encode())
         for name in sorted(self.boundaries):
@@ -170,6 +179,7 @@ class Flow:
     iterations: int
     residual: float
     time: float | None = None
+    trembles: float = 0.0  # the share its forces and heats still moved by when it was taken as settled
 
     @property
     def digest(self) -> str:

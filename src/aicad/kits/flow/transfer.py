@@ -27,12 +27,17 @@ DIRECT = 60000  # the free points up to which the fluid mesh's movement is solve
 
 @dataclass(frozen=True, eq=False)
 class Attachment:
-    """`matrix` H (places, the part's points), `face` the part's surface face each place is on, and the largest `gap`
-    between a place and the part's surface, mm."""
+    """`matrix` H (places, the part's points), `face` the part's surface face each place is on, and how far
+    `away` from that surface each place is, mm."""
 
     matrix: csr_matrix
     face: np.ndarray
-    gap: float
+    away: np.ndarray
+
+    @property
+    def gap(self) -> float:
+        """The most any place is away, mm."""
+        return float(self.away.max(initial=0.0))
 
     def out(self, values: np.ndarray) -> np.ndarray:
         """The part's point `values` (a movement, a temperature) at the places."""
@@ -95,7 +100,7 @@ def attach(places: np.ndarray, points: np.ndarray, triangles: np.ndarray, *, wit
         share = np.column_stack([x * (2 * x - 1), y * (2 * y - 1), z * (2 * z - 1), 4 * x * y, 4 * y * z, 4 * z * x])
     nodes = triangles[at]
     rows = np.repeat(np.arange(len(places)), nodes.shape[1])
-    return Attachment(csr_matrix((share.ravel(), (rows, nodes.ravel())), shape=(len(places), len(points))), at, gap)
+    return Attachment(csr_matrix((share.ravel(), (rows, nodes.ravel())), shape=(len(places), len(points))), at, best)
 
 
 def edges(mesh: Mesh) -> np.ndarray:

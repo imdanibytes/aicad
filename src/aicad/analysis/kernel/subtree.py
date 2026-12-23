@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from aicad.analysis import kits
-from aicad.kit import function
+from aicad.kit import function, generation
 from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
 from aicad.analysis.facets import AnalysisError
@@ -154,9 +154,10 @@ def backbone_of(sub: Subtree, digests=None, store=None) -> Backbone:
 
 
 def analysis_backbone(node, profile) -> Backbone:
-    """The analysis backbone of `node`'s subtree (an evaluated `Built`), kept for the run."""
+    """The analysis backbone of `node`'s subtree (an evaluated `Built`), kept for the run while no other kit loads: it
+    reads through the views of the kits there are."""
     store = memo("backbone")
-    key = ("analysis", id(node), id(profile))
+    key = ("analysis", id(node), id(profile), generation())
     found = None if store is None else store.get(key)
     if found is not None and found[0] is node:
         return found[1]

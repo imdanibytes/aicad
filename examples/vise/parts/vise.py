@@ -215,6 +215,7 @@ class Screw(Part):
         self.bar_hole = Holes(12.5 * mm, depth=30 * mm).through(self.bar_at)
         self.pin_at = Datum.frame(at=(0 * mm, 8 * mm, PIN * mm), normal="+y")
         self.pin_hole = Holes(4 * mm, depth=16 * mm).through(self.pin_at)
+        self.allow("turn-slender", reason="its thread is cut with a follow rest behind the tool")
         self.allow("turn-off-axis", on=self.bar_hole, reason="cross-drilled for the handle on a drill press")
         self.allow("turn-off-axis", on=self.pin_hole, reason="drilled through the collar's pin hole on assembly")
 

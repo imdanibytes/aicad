@@ -73,9 +73,10 @@ def test_an_error_lint_is_silenced_by_an_allow_naming_why():
 def test_other_errors_still_cannot_be_allowed():
     from aicad.diagnostics import allowable_errors
 
-    assert allowable_errors() == {"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth",
+    assert allowable_errors() == {"cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-hole-entry",
                                 # R2 Task 11: the B-rep lints that err
-                                "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
+                                "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall",
+                                "cnc-undercut", "turn-slender",
                                 # plan rev 2 item 10: a gear's shoulder in its cutter's way
                                 "gear-runout",
                                 # plan rev 2 item 10: a profile-cut part's face off its profile (machined after)

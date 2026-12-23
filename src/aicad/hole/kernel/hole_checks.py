@@ -142,11 +142,15 @@ class Rays:
 
     def params(self, start, direction) -> list[float]:
         """Where the ray from `start` along `direction` crosses the body's faces, in order, each once."""
+        return [t for t, _ in self.crossings(start, direction)]
+
+    def crossings(self, start, direction) -> list[tuple]:
+        """`(distance, face)` at each of `params`."""
         self.hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 1e-9, 1e7)
-        out: list[float] = []
-        for t in sorted(self.hits.WParameter(k) for k in range(1, self.hits.NbPnt() + 1)):
-            if not out or t - out[-1] > 1e-7:
-                out.append(t)
+        out: list[tuple] = []
+        for t, k in sorted((self.hits.WParameter(k), k) for k in range(1, self.hits.NbPnt() + 1)):
+            if not out or t - out[-1][0] > 1e-7:
+                out.append((t, self.hits.Face(k)))
         return out
 
     def inside(self, point) -> bool:

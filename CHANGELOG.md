@@ -40,7 +40,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
-- `build_order` is much faster where parts sit in close bores: a part held round a rod is only tried along it, and a way that is blocked as the parts stand is no longer walked (#20). It takes a circlip off sprung over its shaft or into its bore (#279), a part `joint()`ed to a stuck one by its own way (#42), and a screw in a blind or short thread only as far as it is engaged (#21).
+- `build_order` is much faster where parts sit in close bores: a part held round a rod is only tried along it, and a way that is blocked as the parts stand is no longer walked, and an order that sticks goes on from there instead of starting again (#20). It presses a `mech.SpringBetween` as it does a `mech.CoilSpring`, and plans a sub-assembly without the camshaft of the machine around it, its valves shut. It takes a circlip off sprung over its shaft or into its bore (#279), a part `joint()`ed to a stuck one by its own way (#42), and a screw in a blind or short thread only as far as it is engaged (#21).
 - `aicad export --format fab` runs the build orders before the other long checks, and takes `--fail-fast` (#18).
 - A screw through several plies has its head on the outer one, across a clevis's gap too, unless the head fits in that gap (#177, #251), and a ring that does not go round its post does not slide on it (#252).
 - The fab pack counts what a model has: cut parts that differ keep their own rows (#180), patterned screws and clips (#181), nuts and a bought part's own fasteners (#182), supplies of a sub-assembly and cables by the metre (#190). `DATA;` or `ENDSEC;` inside a name no longer cuts a STEP file short (#186).

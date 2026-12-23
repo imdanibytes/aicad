@@ -20,10 +20,13 @@ from OCP.BRepAlgoAPI import (BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fu
                                BRepAlgoAPI_Splitter)
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.collections import List_TopoDS_Shape
+from OCP.gp import gp_Trsf, gp_Vec
 from OCP.TopAbs import TopAbs_COMPOUND
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Iterator
 
 from aicad.errors import AicadError
+from aicad.kernel.equal_rounds import holds, shared_points
 from aicad.kernel.faces import volume_props
 
 
@@ -68,6 +71,17 @@ class _Copies:
 
     def all_of(self, shapes) -> List_TopoDS_Shape:
         return _shapes(self.of(shape) for shape in shapes)
+
+
+class _Shifted(_Copies):
+    """The copies of a boolean's shapes with those of its tools moved by `shift`."""
+
+    def __init__(self, copies: _Copies, tools: _Copies, shift: TopLoc_Location):
+        self._all, self._tools, self._shift = copies, tools, shift
+
+    def of(self, shape):
+        moved = self._tools.known(shape)
+        return self._all.of(shape) if moved is None else moved.Moved(self._shift)
 
 
 class Boolean:
@@ -123,11 +137,13 @@ class Intersection:
 
 
 def _run(kind, what: str, arguments, tools, pave: Intersection | None = None, fuzzy: float | None = None,
-         parallel: bool = False) -> Boolean:
+         parallel: bool = False, shift: TopLoc_Location | None = None) -> Boolean:
     """The boolean `kind` of `arguments` and `tools` (shapes), finished. `pave` (`intersected`) is the two's
-    intersection, already made."""
+    intersection, already made. `shift` moves the tools' copies; the history is asked by the tools as given."""
     try:
         copies = _Copies((*arguments, *tools)) if pave is None else pave.copies
+        if shift is not None:
+            copies = _Shifted(copies, _Copies(tools), shift)
         op = kind() if pave is None else kind(pave.filler)
         op.SetArguments(copies.all_of(arguments))
         op.SetTools(copies.all_of(tools))
@@ -155,9 +171,25 @@ def intersected(a, b) -> Intersection | None:
     return None if filler.HasErrors() else Intersection(filler, copies)
 
 
+NUDGES = ((0.6, 0.48, 0.64), (-0.48, 0.64, 0.6), (0.64, -0.6, 0.48))  # unit directions, along no usual axis
+NUDGE = 1e-4  # mm: how far a tool is moved off the place OCCT loses its overlap at
+
+
 def nd_common(a, *tools, **how) -> Boolean:
-    """What `a` shares with `tools`."""
-    return _run(BRepAlgoAPI_Common, "find what two shapes share", (a,), tools, **how)
+    """What `a` shares with `tools`. An overlap OCCT loses (OCCT-1000) is found by the points it must hold, and made
+    again with the tools moved by `NUDGE`; one lost at every nudge is `BooleanFailed`, never an empty result."""
+    what = "find what two shapes share"
+    made = _run(BRepAlgoAPI_Common, what, (a,), tools, **how)
+    points = [p for tool in tools for p in shared_points(a, tool)]
+    if all(holds(made.Shape(), p) for p in points):
+        return made
+    for way in NUDGES:
+        shift = gp_Trsf()
+        shift.SetTranslation(gp_Vec(*(NUDGE * c for c in way)))
+        made = _run(BRepAlgoAPI_Common, what, (a,), tools, shift=TopLoc_Location(shift))
+        if all(holds(made.Shape(), p) for p in points):
+            return made
+    raise BooleanFailed(what)
 
 
 def nd_cut(a, *tools, **how) -> Boolean:

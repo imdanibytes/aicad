@@ -102,7 +102,7 @@ class Shape:
         """The `count` values `pack` gave `data` for; a ValueError where they do not fit."""
         raw = np.asarray(data["value"], dtype=float)
         if raw.shape != (count, *self.dims):
-            raise ValueError("values that do not fit their keys")
+            raise ValueError("values that do not fit their keys")  # builtin-ok: the facet store catches it, a damaged entry
         return [self.unflat(v.reshape(-1)) for v in raw]
 
     def band_ok(self, band) -> bool:

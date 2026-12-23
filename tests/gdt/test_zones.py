@@ -1,18 +1,18 @@
 """The stack-up solver on cases worked by hand."""
 import pytest
 
-from aicad.kits.gdt.zones import Loose, Mate, Surface, Wanted, Zone, packs, stacked, unfilled
+from aicad.kits.gdt.zones import Loose, Mate, ZoneSurface, Wanted, Zone, packs, stacked, unfilled
 
 UP = (0, 0, 1)
 
 
 def flat(name, z, normal=UP, half=50):
-    return Surface(name, "plane", ((-half, -half, z), (half, -half, z), (half, half, z), (-half, half, z)), normal,
+    return ZoneSurface(name, "plane", ((-half, -half, z), (half, -half, z), (half, half, z), (-half, half, z)), normal,
                    part=name[1:])
 
 
 def rod(name, x, size, inner, y=0.0):
-    return Surface(name, "cylinder", ((x, y, 0), (x, y, 10)), UP, 5, size, inner, part=name)
+    return ZoneSurface(name, "cylinder", ((x, y, 0), (x, y, 10)), UP, 5, size, inner, part=name)
 
 
 @pytest.fixture

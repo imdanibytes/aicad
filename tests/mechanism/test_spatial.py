@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from scipy.special import ellipk
 
-from aicad.mechanism.spatial import Rigid, SpatialJoint, MotionError, MotionState, System, JointTie, turned
+from aicad.mechanism.spatial import SpatialBody, SpatialJoint, MotionError, MotionState, SpatialSystem, JointTie, turned
 
 G = 9.81
 FLAT = (0.0, 0.0, 0.0)  # no gravity
@@ -26,7 +26,7 @@ def frame(z, x=None):
 def rod(name, mass, length, axis=0, thick=0.0):
     i = np.full(3, mass * (length ** 2 + thick ** 2) / 12)
     i[axis] = mass * thick ** 2 / 6
-    return Rigid(name, mass, np.diag(np.maximum(i, 1e-9)))
+    return SpatialBody(name, mass, np.diag(np.maximum(i, 1e-9)))
 
 
 def standing(x):
@@ -43,7 +43,7 @@ def hinge(name, a, b, at, axis, s, kind="revolute", **more):
 
 def test_a_pendulum_swings_in_the_time_its_elliptic_integral_gives():
     s = standing([[0.5, 0, 0]])
-    system = System([rod("bar", 2.0, 1.0)], [hinge("pin", None, 0, (0, 0, 0), (0, 1, 0), s)], gravity=(0, 0, -G))
+    system = SpatialSystem([rod("bar", 2.0, 1.0)], [hinge("pin", None, 0, (0, 0, 0), (0, 1, 0), s)], gravity=(0, 0, -G))
     # let go level, a quarter period is K(sin²(45deg)) / w0, w0² = 3g / 2L
     quarter = ellipk(0.5) / math.sqrt(1.5 * G)
     down = system.run(s, quarter).states[-1]
@@ -63,7 +63,7 @@ def four_bars(n):
                    hinge(f"right{i}", i + 1, n + 1 + i, (i + 1, 1, 0), (0, 0, 1), s)]
     v = np.array([[0.5, 0, 0]] * (n + 1) + [[1.0, 0, 0]] * n)
     w = np.array([[0, 0, -1.0]] * (n + 1) + [[0, 0, 0.0]] * n)
-    return System(bodies, joints, gravity=(0, -G, 0)), MotionState(s.x, s.r, v, w)
+    return SpatialSystem(bodies, joints, gravity=(0, -G, 0)), MotionState(s.x, s.r, v, w)
 
 
 @pytest.mark.slow
@@ -86,7 +86,7 @@ def bricard():
     s = standing((p[:-1] + p[1:]) / 2)
     bodies = [rod(f"rod{i}", 1, 1, axis=int(np.abs(p[i + 1] - p[i]).argmax())) for i in range(5)]
     ends = [None, 0, 1, 2, 3, 4, None]
-    return System(bodies, [hinge(f"pin{i}", ends[i], ends[i + 1], p[i], axes[i], s) for i in range(6)],
+    return SpatialSystem(bodies, [hinge(f"pin{i}", ends[i], ends[i + 1], p[i], axes[i], s) for i in range(6)],
                   gravity=(0, -G, 0)), s
 
 
@@ -148,7 +148,7 @@ def test_andrews_squeezer_matches_the_reference_solution():
         out[2, :3], out[2, 3:] = force, np.cross(arm, force)
         return out
 
-    system = System([Rigid(str(i), m[i], np.eye(3) * inertia[i]) for i in range(7)],
+    system = SpatialSystem([SpatialBody(str(i), m[i], np.eye(3) * inertia[i]) for i in range(7)],
                     [hinge(name, a, b, (*p, 0), (0, 0, 1), s) for name, a, b, p in hinges], gravity=FLAT, load=load)
     assert system.mobility(s).freedoms == 1
     end = system.run(s, 0.03, rtol=1e-11, atol=1e-13).states[-1]
@@ -172,8 +172,8 @@ def platform(drives=None):
     axes = np.array([frame(a) for a in along])
     s = MotionState(x, np.concatenate([[np.eye(3)], axes, axes]), np.zeros_like(x), np.zeros_like(x))
     slim = np.diag([4e-3, 4e-3, 2e-4])
-    bodies = [Rigid("plate", 20.0, np.diag([0.5, 0.5, 0.9])), *(Rigid(f"cylinder{i}", 1.5, slim) for i in range(6)),
-              *(Rigid(f"rod{i}", 0.8, slim) for i in range(6))]
+    bodies = [SpatialBody("plate", 20.0, np.diag([0.5, 0.5, 0.9])), *(SpatialBody(f"cylinder{i}", 1.5, slim) for i in range(6)),
+              *(SpatialBody(f"rod{i}", 0.8, slim) for i in range(6))]
     joints, eye = [], np.eye(3)
     for i in range(6):
         joints += [
@@ -181,7 +181,7 @@ def platform(drives=None):
             SpatialJoint(f"leg{i}", "prismatic", 1 + i, 7 + i, np.array([0, 0, -0.15]), eye, np.array([0, 0, 0.15]), eye,
                   drive=None if drives is None else drives(i, base[i], top[i])),
             SpatialJoint(f"ball{i}", "spherical", 7 + i, 0, np.array([0, 0, 0.15]), eye, top[i] - x[0], eye)]
-    return System(bodies, joints), s, base, top
+    return SpatialSystem(bodies, joints), s, base, top
 
 
 def test_a_six_legged_platform_has_six_freedoms_and_its_drives_take_them_all():
@@ -240,7 +240,7 @@ def test_driven_legs_move_the_platform_as_the_geometry_says_and_do_the_work_it_t
 
 def test_a_tie_holds_two_turns_at_their_ratio():
     s = standing([[0, 0, 0], [1, 0, 0]])
-    bodies = [Rigid("small", 1, np.eye(3) * 0.01), Rigid("large", 4, np.eye(3) * 0.16)]
+    bodies = [SpatialBody("small", 1, np.eye(3) * 0.01), SpatialBody("large", 4, np.eye(3) * 0.16)]
     joints = [hinge("a", None, 0, (0, 0, 0), (0, 0, 1), s), hinge("b", None, 1, (1, 0, 0), (0, 0, 1), s)]
 
     def load(t, state):
@@ -248,7 +248,7 @@ def test_a_tie_holds_two_turns_at_their_ratio():
         out[0, 5] = 0.05
         return out
 
-    system = System(bodies, joints, ties=[JointTie(1, 0, -0.25)], load=load)
+    system = SpatialSystem(bodies, joints, ties=[JointTie(1, 0, -0.25)], load=load)
     assert system.mobility(s).freedoms == 1
     run = system.run(s, 4.0)
     small, large = system.coordinates(run.states[-1], np.array([20.0, -5.0]))
@@ -262,9 +262,9 @@ def test_joints_that_cannot_close_are_refused_by_name():
     joints = [hinge("left", None, 0, (0, 0, 0), (0, 1, 0), s),
               SpatialJoint("right", "spherical", None, 0, np.array([1.5, 0, 0]), np.eye(3), np.array([0.5, 0, 0]), np.eye(3))]
     with pytest.raises(MotionError, match="cannot be closed: (left|right)"):
-        System([rod("bar", 1, 1)], joints).assemble(s)
+        SpatialSystem([rod("bar", 1, 1)], joints).assemble(s)
     with pytest.raises(MotionError, match="no single coordinate"):
-        System([rod("bar", 1, 1)], [hinge("x", None, 0, (0, 0, 0), (0, 1, 0), s, "spherical", drive=lambda t: (0, 0, 0))])
+        SpatialSystem([rod("bar", 1, 1)], [hinge("x", None, 0, (0, 0, 0), (0, 1, 0), s, "spherical", drive=lambda t: (0, 0, 0))])
 
 
 def test_the_work_of_a_solve_grows_with_the_bodies_not_their_square():

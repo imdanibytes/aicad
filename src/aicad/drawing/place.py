@@ -910,7 +910,7 @@ def _placed_callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
             continue
         _, right, Q, hard = best
         crossed += hard > 0
-        prims, txt, P = _callout_at(C, R0, Q, right, m.text, space, getattr(m, "head", "arrow"))
+        prims, txt, P = _callout_at(C, R0, Q, right, m.text, space, m.head if isinstance(m, CalloutMark) else "arrow")
         space.add(prims[:2], "lead")
         for t in txt:
             space.add_text(text_box(t))

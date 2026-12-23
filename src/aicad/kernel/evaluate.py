@@ -986,7 +986,7 @@ def _own_body(part: Part, timeline=None, until=None) -> LocalBody | SavedStep:
                 hook(feature)
             try:
                 if isinstance(feature, Datum):
-                    held = lambda ref: apart.get(homes.get(getattr(ref, "node", None)), body)  # noqa: E731
+                    held = lambda ref: apart.get(homes.get(ref.node if isinstance(ref, Ref) else None), body)  # noqa: E731
                     frames = datum_frames(feature, lambda ref: _local_frame(held(ref), datums, ref, feature, roles))
                     datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
                 else:

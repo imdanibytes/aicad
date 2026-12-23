@@ -1,7 +1,7 @@
 """The stack-up solver (`aicad.kits.gdt`): how far a dimension across an assembly can move while every part is within
 its tolerances. Pure: numpy and scipy, no geometry kernel.
 
-**The model.** Every toleranced or mated surface is a `Surface`: a plane or a cylinder, with the points its zone is read
+**The model.** Every toleranced or mated surface is a `ZoneSurface`: a plane or a cylinder, with the points its zone is read
 at (a plane's outline, a cylinder's two axis ends). What its manufacture and its part's place do to it is a small rigid
 displacement (three of translation, three of rotation), to first order. A tolerance, a datum system and a mate are then
 each a few linear conditions on those displacements, and nothing else is needed:
@@ -11,7 +11,7 @@ each a few linear conditions on those displacements, and nothing else is needed:
   it is not here;
 - a **datum system**: its frame follows its datum surfaces in their order, each fixing only what those before it left
   free (ISO 5459), by the same rows the zones read;
-- a **size** (`Surface.size`): a diameter's deviations, a variable in its limits. A zone at maximum material grows with
+- a **size** (`ZoneSurface.size`): a diameter's deviations, a variable in its limits. A zone at maximum material grows with
   it (ISO 2692);
 - a **mate** (`Mate`): `seat`, two planes pressed together; `fixed`, two axes made one (a press fit); `play`, a shaft
   loose in its hole by the difference of their actual sizes. The mates hold in the order they are given, as datums do:
@@ -67,7 +67,7 @@ class Jammed(Exception):
 
 
 @dataclass(frozen=True, eq=False)
-class Surface:
+class ZoneSurface:
     """A plane (`axis` its outward normal) or a cylinder (`axis` along it, `radius` its nominal radius): the world
     `points` it is read at, and `size`, its diameter's `(upper, lower)` deviations (None: no size). `inner` is true of a
     hole. `part` is whose it is: the mates hold parts, and the zones of one part and one datum system share its frame."""
@@ -90,7 +90,7 @@ class Zone:
     `to` is a tuple of surfaces, one datum: two make a common datum (A-B, a shaft's two seats)."""
 
     name: str
-    on: Surface
+    on: ZoneSurface
     t: float
     to: tuple = ()
     slides: bool = False
@@ -105,8 +105,8 @@ class Mate:
 
     name: str
     kind: str
-    a: Surface
-    b: Surface
+    a: ZoneSurface
+    b: ZoneSurface
     points: tuple = ()
 
 
@@ -115,8 +115,8 @@ class Wanted:
     """The dimension: the displacement of `b` less that of `a` along `along` at one of `points`; the largest over the
     points is the largest wanted value, the least the smallest."""
 
-    a: Surface
-    b: Surface
+    a: ZoneSurface
+    b: ZoneSurface
     along: tuple
     points: tuple
 
@@ -197,7 +197,7 @@ class Conditions:
         row[col + 3:col + 6] = np.cross(arm, d) / self.reach
         return row
 
-    def _own(self, s: Surface, col: int, points=None) -> np.ndarray:
+    def _own(self, s: ZoneSurface, col: int, points=None) -> np.ndarray:
         """What a surface's shape shows of a displacement: a plane its normal movement at each point, a cylinder its
         axis's sideways movement at each."""
         ways = [_unit(s.axis)] if s.kind == "plane" else _across(s.axis)

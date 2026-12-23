@@ -1,5 +1,5 @@
 """The gdt kit's surfaces read off a built tree: what a tolerance, a datum, a relation or a check names, as a
-`zones.Surface`, one object for one place on one part however it was named."""
+`zones.ZoneSurface`, one object for one place on one part however it was named."""
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepTools import BRepTools
@@ -14,7 +14,7 @@ from aicad.core.relations import end_part
 from aicad.kernel.common import xyz_array
 from aicad.kernel.face_place import face_place, facing, outline
 from aicad.kernel.pmi import faces_named
-from aicad.kits.gdt.zones import Surface
+from aicad.kits.gdt.zones import ZoneSurface
 
 SAME = 1e-6  # mm: two planes or axes this close are one
 
@@ -78,7 +78,7 @@ class Surfaces:
             apart.setdefault(tuple(np.round(face_place(face)[1], 6)), []).append((face, tags))
         return [self._made.setdefault(*self._round(leaf, place_of(target), group)) for group in apart.values()]
 
-    def of(self, target) -> Surface:
+    def of(self, target) -> ZoneSurface:
         target = place_of(target)
         leaf, is_round, faces = self.meant(target)
         key, surface = self._round(leaf, target, faces) if is_round else self._flat(leaf, target, faces)
@@ -95,7 +95,7 @@ class Surfaces:
         points = outline([f for f, _ in faces], normal)
         key = (id(leaf.part), "plane", *np.round(normal, 6), round(float(at @ normal), 6),
                *np.round(points.mean(axis=0), 4))
-        return key, Surface(str(target), "plane", tuple(map(tuple, points)), tuple(normal),
+        return key, ZoneSurface(str(target), "plane", tuple(map(tuple, points)), tuple(normal),
                             part=leaf.part.path)
 
     # --- rounds ----------------------------------------------------------------------------------------
@@ -124,12 +124,12 @@ class Surfaces:
             lo, hi = max(lo, tools[0]), min(hi, tools[1])
         ends = tuple(tuple(map(float, at + v * axis)) for v in (lo, hi))
         key = (id(leaf.part), "cylinder", round(r, 6), *np.round(ends[0], 5), *np.round(ends[1], 5))
-        return key, Surface(str(target), "cylinder", ends, tuple(axis), r, self._size(leaf, target, faces, 2 * r, inner),
+        return key, ZoneSurface(str(target), "cylinder", ends, tuple(axis), r, self._size(leaf, target, faces, 2 * r, inner),
                             inner, leaf.part.path)
 
     @staticmethod
     def _made_over(leaf, target, axis, at) -> tuple | None:
-        feature = target.node if isinstance(target, Ref) else getattr(target, "feature", target)
+        feature = target.node if isinstance(target, Ref) else (target.feature if isinstance(target, FeatureInstance) else target)
         boxes = [b for (f, _), bs in (leaf.tools or {}).items() if f is feature for b in bs]
         along = [float((np.array(leaf.to_world((x, y, z))) - at) @ axis) for b in boxes
                  for x in (b[0], b[3]) for y in (b[1], b[4]) for z in (b[2], b[5])]

@@ -13,7 +13,7 @@ What drives a joint is not the design's to say but a run's: `aicad.kernel.mechan
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
-from aicad.core.graph import ModelError
+from aicad.core.graph import ModelError, Node
 from aicad.core.noted import Record, note
 from aicad.core.units import value_text
 from aicad.errors import caller_source
@@ -35,7 +35,7 @@ class Moves(Record):
             raise ModelError(f"moves() takes a kind of joint ({', '.join(KINDS)}), got {value_text(self.kind)}",
                              path=holder.path, code="bad-feature-args", source=self.source)
         for end in (self.a, self.b):
-            if end is not holder and getattr(end, "_owner", None) is not holder:
+            if end is not holder and not (isinstance(end, Node) and end.owner is holder):
                 raise ModelError(f"moves() joins two children of {holder.path}, got {value_text(end)}",
                                  path=holder.path, code="not-a-child", source=self.source)
         if self.a is self.b:

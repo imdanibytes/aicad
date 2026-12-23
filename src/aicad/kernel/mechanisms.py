@@ -16,7 +16,7 @@ from aicad.kernel.mass import mass_inertia
 from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.occurrences import Definition, boxes_in, inverted, overlapping_pairs_of, trsf_of
 from aicad.mechanism.joints import Moves
-from aicad.mechanism.spatial import MotionState, Rigid, SpatialJoint, System
+from aicad.mechanism.spatial import MotionState, SpatialBody, SpatialJoint, SpatialSystem
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class MovingAssembly:
     """`system` and its state as built, for definition `of`: body `i` is its child `movers[i]`."""
 
     of: Definition
-    system: System
+    system: SpatialSystem
     built: MotionState
     movers: tuple
 
@@ -59,7 +59,7 @@ def mechanism(d: Definition, profile, *, drives: dict | None = None, load=None, 
     bodies, x = [], []
     for name in movers:
         grams, centre, inertia = mass_inertia([d.built.children[name]], profile)
-        bodies.append(Rigid(name, grams * 1e-3, np.array(inertia) * 1e-9))
+        bodies.append(SpatialBody(name, grams * 1e-3, np.array(inertia) * 1e-9))
         x.append(np.array(centre) * 1e-3)
     x = np.array(x).reshape(-1, 3)
     joints, drives = [], dict(drives or {})
@@ -74,7 +74,7 @@ def mechanism(d: Definition, profile, *, drives: dict | None = None, load=None, 
         raise KeyError(f"no joint named {', '.join(drives)}")  # builtin-ok: a caller's bug
     still = np.zeros_like(x)
     state = MotionState(x, np.tile(np.eye(3), (len(x), 1, 1)), still, still)
-    return MovingAssembly(d, System(bodies, joints, gravity=9.80665 * np.asarray(down, float), load=load), state, movers)
+    return MovingAssembly(d, SpatialSystem(bodies, joints, gravity=9.80665 * np.asarray(down, float), load=load), state, movers)
 
 
 def clashes(m: MovingAssembly, times, states, *, least: float = 1.0) -> tuple[list[Clash], int]:
@@ -135,4 +135,4 @@ def _location(place: np.ndarray) -> TopLoc_Location:
 def driven(m: MovingAssembly, drives: dict) -> MovingAssembly:
     """`m` with other `drives`, its masses and joints as they are."""
     joints = [replace(j, drive=drives.get(j.name)) for j in m.system.joints]
-    return replace(m, system=System(m.system.bodies, joints, gravity=m.system.gravity, load=m.system.load))
+    return replace(m, system=SpatialSystem(m.system.bodies, joints, gravity=m.system.gravity, load=m.system.load))

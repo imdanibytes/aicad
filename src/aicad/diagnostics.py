@@ -190,6 +190,7 @@ def scopable() -> tuple:
 # named when `allow()` refuses one: the core's own; a kit's are its `Kit(stops=...)` (`stopping()`: a gear refused at
 # its line, `bad-gear`, is the mech kit's).
 STOPPING = frozenset({
+    "bad-motion",  # a mechanism that cannot be assembled or moved (`aicad.mechanism.spatial`)
     "invalid-solid", "no-effect", "feature-failed", "encapsulation", "port-mismatch", "reference-cardinality",
     "not-planar", "model-error", "unknown-role", "unknown-param", "duplicate-name", "unit-mismatch",
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",

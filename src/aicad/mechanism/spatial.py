@@ -2,7 +2,7 @@
 the motion.
 
 `aicad.mechanism` moves a unit by a coordinate whose formula its kind knows (a slide, a swing, a planar linkage). Here
-nothing is known but the joints. A `System` is `Rigid` bodies, each with a mass, a centre and an inertia, and
+nothing is known but the joints. A `SpatialSystem` is `SpatialBody` bodies, each with a mass, a centre and an inertia, and
 `SpatialJoint`s, each between two frames, one on either body (None: the ground). A joint's kind says which of the six freedoms between
 its frames it leaves free (`KINDS`); everything else is solved:
 
@@ -69,7 +69,7 @@ class MotionError(AicadError):
 
 
 @dataclass(frozen=True)
-class Rigid:
+class SpatialBody:
     """A rigid body: its mass (kg) and its inertia about its centre of mass (3 x 3, kg·m², in the body's axes)."""
 
     name: str
@@ -158,7 +158,7 @@ def orthonormal(r: np.ndarray) -> np.ndarray:
     return u @ vt
 
 
-class System:
+class SpatialSystem:
     """The module's. `load(t, state) -> (n, 6)` gives forces at the centres of mass and torques, world axes."""
 
     def __init__(self, bodies, joints, *, ties=(), gravity=(0.0, 0.0, -9.80665), load=None):
@@ -467,7 +467,7 @@ class System:
     # --- in time --------------------------------------------------------------------------------------------------
 
     def run(self, s: MotionState, until: float, *, rtol: float = 1e-10, atol: float = 1e-12, longest: float = math.inf,
-            at=None) -> "Run":
+            at=None) -> "MotionRun":
         """The motion from `s` (assembled first) to `until` (s): the states at the times `at`, else at each step."""
         s = self.assemble(s)
         start = near = self.coordinates(s)
@@ -511,12 +511,12 @@ class System:
             if at is not None:
                 times.append(t)
                 states.append(s)
-        return Run(self, np.array(times), states, steps, start)
+        return MotionRun(self, np.array(times), states, steps, start)
 
 
 @dataclass(frozen=True)
-class Run:
-    system: System
+class MotionRun:
+    system: SpatialSystem
     times: np.ndarray
     states: list
     steps: int

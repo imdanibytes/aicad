@@ -1,7 +1,8 @@
 """Fuzz the project loader's shadow eviction (`aicad.project._evict_shadows`): for any project layout and any modules
 the process holds, every module named under one of the project's top-level names and imported some other way (a
 file outside aicad, the standard library and installed packages, no `__aicad_sha256__`) leaves `sys.modules`, and
-every other module stays: one under another name, one the loader imported, one of an installed package.
+so does an installed folder with no `__init__.py`; every other module stays: one under another name, one the loader
+imported, one of an installed package.
 `ci` profile in the suite; `--hypothesis-profile=fuzz` for more."""
 import os
 import sys
@@ -14,7 +15,7 @@ from hypothesis import strategies as st
 from aicad import project
 
 NAMES = st.sampled_from(["lib", "parts", "variants", "util", "cfg", "helpers"])
-KINDS = st.sampled_from(["foreign", "loaded", "installed", "no-file"])
+KINDS = st.sampled_from(["foreign", "loaded", "installed", "installed-folder", "no-file"])
 
 
 @given(tops=st.sets(NAMES, max_size=4),
@@ -37,6 +38,8 @@ def test_only_foreign_modules_under_the_projects_names_are_evicted(tops, held, t
             module.__aicad_sha256__ = "0" * 64
         elif kind == "installed":
             module.__file__ = os.path.join(installed, f"{top}{rest}.py")
+        elif kind == "installed-folder":
+            module.__path__ = [os.path.join(installed, *f"{top}{rest}".split("."))]
         made[name] = (module, kind, top in tops)
     saved = {n: sys.modules[n] for n in made if n in sys.modules}
     sys.modules.update({n: m for n, (m, _, _) in made.items()})
@@ -44,7 +47,7 @@ def test_only_foreign_modules_under_the_projects_names_are_evicted(tops, held, t
         project._evict_shadows(root)
         for name, (module, kind, ours) in made.items():
             evicted = name not in sys.modules
-            assert evicted == (ours and kind == "foreign"), (name, kind, ours)
+            assert evicted == (ours and kind in ("foreign", "installed-folder")), (name, kind, ours)
     finally:
         for name in made:
             sys.modules.pop(name, None)

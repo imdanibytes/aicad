@@ -1,16 +1,19 @@
 """Project loading (plan 1c Task 1): `find_root`, `load_part_class` and
 `build_file` with overrides; the lazy `aicad` package; frozen features; and
 the kernel reading `Node.owner`/`Node.name` instead of private attributes."""
+import os
 import re
 import shutil
 import subprocess
 import sys
 import textwrap
+import types
 from pathlib import Path
 
 import pytest
 
 import aicad
+from aicad import project as loader
 from aicad import M3, M4, Box, Length, Part, m, mm
 from aicad.core.graph import ModelError
 from aicad.core.graph import ReservedNameError
@@ -158,6 +161,26 @@ def test_a_module_imported_another_way_never_shadows_the_projects_own(tmp_path, 
         assert result.ok, result.diagnostics
         assert type(result.built.part).WIDTH == 7
         assert sys.modules["lib.dims"].__file__ == str(root / "lib" / "dims.py")
+
+
+def test_an_installed_folder_never_hides_the_projects_own(tmp_path, monkeypatch):
+    """A wheel may leave a folder with no `__init__.py` in site-packages (Netgen's leaves `lib`), and any `import lib`
+    outside a load finds it; the project's own `lib` still loads after."""
+    site = tmp_path / "site"
+    (site / "lib" / "cmake").mkdir(parents=True)
+    root = tmp_path / "proj"
+    (root / "lib").mkdir(parents=True)
+    (root / "project.toml").write_text("")
+    (root / "lib" / "dims.py").write_text("W = 7\n")
+    (root / "a.py").write_text("from aicad import Box, Part, mm\nfrom lib.dims import W\n\n\nclass A(Part):\n"
+                               "    def build(self):\n        self.body = Box(W * mm, 1 * mm, 1 * mm)\n")
+    protected = loader._protected()
+    monkeypatch.setattr(loader, "_protected", lambda: (*protected, os.path.join(os.path.realpath(site), "")))
+    folder = types.ModuleType("lib")
+    folder.__path__ = [str(site / "lib")]
+    monkeypatch.setitem(sys.modules, "lib", folder)
+    result = build_file("a.py", root=root)
+    assert result.ok, result.diagnostics
 
 
 def test_no_part():

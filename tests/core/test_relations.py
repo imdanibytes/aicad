@@ -266,6 +266,25 @@ def test_a_pair_related_twice():
     assert "already related as press" in str(_refused(build_joint_then_relate))
 
 
+def test_a_pair_meets_in_two_ways_at_two_places():
+    """A pin's end rests on the block and its side slides in a hole: two contacts of one pair, each between features."""
+    def build(self):
+        self.block = Block()
+        self.pin = Pin()
+        relate(self.pin.body.bottom, self.block.top, "rests")
+        relate(self.pin.body.side, self.block.taps[0], "slides")
+
+    assert [r.kind for r in _assembly(build).relations] == ["rests", "slides"]
+
+    def same_place(self):
+        self.block = Block()
+        self.pin = Pin()
+        relate(self.pin.body.bottom, self.block.top, "rests")
+        relate(self.pin.body.bottom, self.block.top, "press")
+
+    assert "already related as rests" in str(_refused(same_place))
+
+
 def test_one_kind_at_two_ends_of_one_pair_is_kept():
     def build(self):
         self.block = Block()

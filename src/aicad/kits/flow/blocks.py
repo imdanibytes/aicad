@@ -120,8 +120,8 @@ def round_channel(size: float, *, length: float, flag: float = 0.0) -> Plan:
     def cells(mm, coarser=1.0):
         return max(2, round(mm / (size * coarser)))
     around, side, thick = cells(math.pi * r / 2), cells(60), max(4, cells(20))
-    out = cells(box - r, 2.2)
-    grow = (1.0, 4.0)
+    out = cells(box - r)
+    grow = (1.0, 5.0)
     # the ring round the cylinder
     p.arc("sw", "se", c, r, 225, 315, around)
     p.arc("nw", "sw", c, r, 135, 225, 2 * side + thick)

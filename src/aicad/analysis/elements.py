@@ -5,7 +5,7 @@ VTK's order), its boundary triangles
 tet belongs to. Stresses are (xx, yy, zz, xy, yz, zx), shear strains the engineering ones (twice the tensor's).
 
 Units: N, mm, MPa; a density in tonne/mm³, so a force is N and a frequency Hz. Pure numpy and scipy."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 
 import numpy as np
@@ -18,6 +18,37 @@ CHUNK = 20000  # elements integrated at once: 20,000 tets' matrices are 144MB
 
 class NotSolved(RuntimeError):
     """What was asked has no answer here, or the solver stopped short of its tolerance."""
+
+
+@dataclass(frozen=True)
+class Sizing:
+    """How fine a mesh one reader of it needs. `size` (mm) the largest element, or `walls` the same in the body's mean
+    wall thicknesses; `grading` how fast they grow (0 to 1); `curvature` elements a curve's radius; `per_edge` the least
+    elements along an edge; `near` elements across a narrow place (0: not asked); `points` `(x, y, z, size)` where it
+    is to be finer; `drawn` meshed from its drawn skin at once (`mesher._by_its_skin`): far fewer elements on a body
+    full of small faces, for how it moves and not for its stress at them."""
+
+    size: float = np.inf
+    walls: float = np.inf
+    grading: float = 0.3
+    curvature: float = 2.0
+    per_edge: float = 1.0
+    near: float = 0.0
+    points: tuple = ()
+    drawn: bool = False
+
+    def on(self, wall: float) -> "Sizing":
+        """The same with its largest element in mm alone, on a body of mean thickness `wall`."""
+        return replace(self, size=min(self.size, self.walls * wall), walls=np.inf)
+
+
+def finest(asked) -> Sizing:
+    """The mesh that serves every reader of `asked` (`Sizing`s): the finest of each thing any of them asks."""
+    asked = sorted(set(asked), key=repr)
+    return Sizing(size=min(a.size for a in asked), walls=min(a.walls for a in asked),
+                  grading=min(a.grading for a in asked), curvature=max(a.curvature for a in asked),
+                  per_edge=max(a.per_edge for a in asked), near=max(a.near for a in asked),
+                  points=tuple(dict.fromkeys(p for a in asked for p in a.points)), drawn=all(a.drawn for a in asked))
 
 
 @dataclass(eq=False)

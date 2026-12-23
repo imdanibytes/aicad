@@ -4,14 +4,12 @@ the screws that hold them, each found by the connection it makes.
 
 A screw's thread is not modelled: its shank fills the hole it is driven into and is one with it there, so what it
 carries is right and the stress in its threads is not read."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-from OCP.BRepGProp import BRepGProp
 from OCP.GCPnts import GCPnts_AbscissaPoint, GCPnts_UniformAbscissa
-from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN
 from OCP.TopExp import TopExp
@@ -19,6 +17,9 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 
+from aicad.analysis.elements import TetMesh
+from aicad.analysis.kernel.mesher import one_body, wall
+from aicad.analysis.kernel.part_mesh import part_mesh, stands
 from aicad.analysis.kits import material_property
 from aicad.core.graph import ModelError
 from aicad.kernel.connections import graph
@@ -27,6 +28,7 @@ from aicad.kernel.fillet_heal import concave
 from aicad.kernel.history import shapes_of
 from aicad.kernel.nondestructive import nd_cut
 from aicad.materials import value
+from aicad.kits.solid import FIRST
 from aicad.kits.solid.peaks import CORNER
 from aicad.traits import has
 from aicad.process import material_of, project_materials
@@ -40,7 +42,9 @@ class SolidBody:
     """One body: `name`, `shape` (one solid, in the holding assembly's frame), `e` and `limit` (its yield) in MPa, `nu`,
     `expansion` (1/K, or None), `density` in tonne/mm³, `faces` each face's name by number, `corners` its sharp
     inside corners `(points (k, 3), (face, face))`, `wall` its mean thickness (mm); `assumed` what was not given;
-    `endurance` and `ultimate` (MPa, or None) what its stress may swing by without end, and its strength."""
+    `endurance` and `ultimate` (MPa, or None) what its stress may swing by without end, and its strength;
+    `made` its part's mesh (`PartMesh`; None: a body that is no part's own) and `into` the `(turn, shift)` from that
+    part's axes to this frame."""
 
     name: str
     shape: object
@@ -56,6 +60,18 @@ class SolidBody:
     assumed: tuple = ()
     endurance: float | None = None
     ultimate: float | None = None
+    made: object = None
+    into: tuple = ()
+
+    def meshed(self, points: tuple) -> TetMesh:
+        """Its mesh in the frame of `shape`, finer at `points`: the part's own (`made`), put there by `into`, or, of a
+        body no part is (a screw cut where its thread sits), one of its own."""
+        if self.made is None:
+            return one_body(self.shape, replace(FIRST, points=points))
+        turn, shift = self.into
+        own = tuple((*map(float, (np.array(p[:3]) - shift) @ turn), p[3]) for p in points)
+        got = self.made.finer(own).el
+        return replace(got, points=got.points @ turn.T + shift)
 
 
 @dataclass(frozen=True)
@@ -102,11 +118,10 @@ def _corners(shape, spacing: float) -> list:
     return out
 
 
-def wall(shape) -> float:
-    """The mean thickness of `shape` (mm): twice its volume over its skin."""
-    props = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(shape, props)
-    return 2 * volume(shape) / props.Mass()
+def _into(built, turn, shift) -> tuple:
+    """`(turn, shift)` from the axes of `built` to those of a frame that stands at `turn`, `shift`."""
+    own, at = stands(built.placement)
+    return turn.T @ own, (at - shift) @ turn
 
 
 def _holds(shape, point) -> bool:
@@ -176,13 +191,15 @@ def read_bodies(node, parts, profile, frame=None, endurance: float | None = None
     back = TopLoc_Location() if frame.placement is None else TopLoc_Location(frame.placement.Inverted())
     placed = {n: shape.Moved(back) for n, shape in shapes.items()}
     cut = {screw for _, screw in drawn}
+    turn, shift = stands(frame.placement)
     bodies = []
     for n, k in kids.items():
         one = placed[n]
         faces = [""] * len(faces_of(one)) if n in cut or k.body is None else _face_names(k.body)
         thick = wall(one)
         bodies.append(SolidBody(k.part.path, one, faces=faces, corners=_corners(one, thick * CORNER / 2), wall=thick,
-                           **_figures(k, profile, endurance)))
+                                made=None if n in cut else part_mesh(k, (FIRST,)), into=_into(k, turn, shift),
+                                **_figures(k, profile, endurance)))
     bolted = []
     for s, screw in drawn:
         mouth = np.array(frame.to_local(s.point))

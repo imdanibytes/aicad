@@ -18,6 +18,7 @@ no mesh settles (a sharp inside corner) is never a pass.
 Needs `pip install 'aicad[solid]'` (Netgen and PyAMG). Pure Python here: `aicad.kits.solid.kernel` meshes and reads."""
 from dataclasses import dataclass
 
+from aicad.analysis.elements import Sizing
 from aicad.analysis.kits import Code
 from aicad.checks import Declaration, Measured, moved
 from aicad.core.declaration import check_part
@@ -27,6 +28,9 @@ from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits.mech.linkage import Linkage
+
+# the first mesh: the finer ones add what the stress asks for (`kernel.study`)
+FIRST = Sizing(walls=1.0, curvature=1.0)
 
 
 @dataclass(frozen=True, eq=False)
@@ -46,6 +50,9 @@ class StrongOk(Declaration):
     across_cases = True
     keyed = False
     typical_seconds = 200.0
+
+    def meshes(self) -> tuple:
+        return tuple((p, FIRST) for p in self.parts)
 
     def default_name(self) -> str:
         return f"solid.strong_ok({', '.join(p.name for p in self.parts)})"

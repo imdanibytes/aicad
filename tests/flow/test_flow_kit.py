@@ -23,7 +23,9 @@ from aicad import (
     s,
 )
 from aicad.analysis import Backbone, FacetValue, PartKey, scheduler
+from aicad.analysis.elements import Sizing
 from aicad.analysis.field_mesh import Field
+from aicad.analysis.kernel.part_mesh import part_mesh
 from aicad.analysis.march import Stage, march
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors
 from aicad.core.graph import ModelError
@@ -123,7 +125,7 @@ def test_the_airs_space_is_what_the_parts_leave():
 def test_a_part_is_held_where_what_holds_it_ends_and_nowhere_else(size):
     node = build(Heater(), Profile(process="turn")).built
     mesh = fluid_mesh(node, node.part.openings(), ("vane",), flow.Grid(8, 3, 0.2, 2))
-    body, _ = wetted(node, "vane", mesh, size)
+    body, _ = wetted("vane", mesh, part_mesh(node.children["vane"], [Sizing(size=size, per_edge=2)], node))
     p = body.el.points
     skin = np.unique(body.el.tris)
     in_the_wall = skin[np.hypot(p[skin, 0], p[skin, 1]) > BORE - 1e-3]

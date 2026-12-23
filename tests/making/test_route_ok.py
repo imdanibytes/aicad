@@ -1,7 +1,7 @@
 """`making.route_ok` on small parts: a route that works, and routes each wrong in one known way."""
 import pytest
 
-from aicad import M5, Box, Extrude, Fillet, Holes, N, Part, Sketch, build, hole, kN, mm
+from aicad import M5, Box, Draft, Extrude, Fillet, Holes, N, Part, Sketch, build, deg, hole, kN, mm
 from aicad.kits import making
 
 HOLDER = ((40 * mm, 60 * mm),)
@@ -87,6 +87,26 @@ def test_a_face_no_setup_is_there_to_make():
 def test_a_clamp_that_slips():
     c = checked(Tray, op(hold=lambda p: vise(p, force=0.2 * kN)))["op10 holds the part"]
     assert (c.status, c.code) == ("fail", "route-not-held") and "x the clamp force" in c.message, c.message
+
+
+@pytest.mark.parametrize("lean, wide, friction, says", [
+    (3, "top", 0.2, None),  # a casting's draft: the jaws close on it
+    (3, "top", 0.02, "can't balance this push at any force"),  # wider at the top and hardly any friction: the jaws squeeze it up and out
+    (3, "bottom", 0.02, "x the clamp force"),  # narrower at the top, it is pressed down, but the cut still slides it along
+    (9, "bottom", 0.2, "doesn't stand upright"),
+])
+def test_jaws_on_a_castings_drafted_sides(lean, wide, friction, says):
+    class Drafted(Part):
+        process = "cnc"
+        material = "aluminium_6061"
+
+        def build(self):
+            self.body = Box(60 * mm, 40 * mm, 20 * mm)
+            self.taper = Draft([self.body.front, self.body.back], (-lean if wide == "top" else lean) * deg,
+                               neutral=self.body.bottom)
+
+    c = checked(Drafted, op(tools=FACE, hold=lambda p: vise(p, friction=friction)))["op10 holds the part"]
+    assert c.status == ("fail" if says else "pass") and (says or "") in c.message, c.message
 
 
 def test_jaws_on_faces_that_are_not_opposite():

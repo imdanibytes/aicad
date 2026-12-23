@@ -8,7 +8,8 @@ from aicad.kits.making.clamping import PressPoint
 from aicad.kits.making.route import SawnBlock, Vise
 
 WAYS = 8  # a contact patch is read at its furthest points in this many directions
-FLAT = 0.999  # two faces this near square, or parallel, are
+FLAT = 0.999  # a face this near square to the spindle is
+LEAN = math.sin(math.radians(5))  # a jaw closes on a face up to this far off upright: a casting's draft, under any friction
 
 
 def _corners(points, u, v) -> np.ndarray:
@@ -75,6 +76,12 @@ def hold_of(run, k: int, stage) -> None:
         _straps(run, stage, hold, cubes, floor)
 
 
+def _across(n, up) -> np.ndarray:
+    """`n` as it lies square to the spindle."""
+    flat = n - (n @ up) * up
+    return flat / max(np.linalg.norm(flat), 1e-9)
+
+
 def _vise(run, k, stage, hold, cubes, floor) -> None:
     turn, grid, h = stage.turn, stage.grid, run.h
     np.maximum(stage.fixed, floor - (hold.height - hold.grip), out=stage.fixed)
@@ -82,7 +89,7 @@ def _vise(run, k, stage, hold, cubes, floor) -> None:
     for ref, name in ((hold.fixed, None), (hold.moving, "jaw")):
         i, n, at = run.plane(ref)
         normals.append(n)
-        if abs(n @ turn[2]) > 1 - FLAT:
+        if abs(n @ turn[2]) > LEAN:
             stage.wrong.append(f"a jaw is set on {run.piece.said(ref)}, which doesn't stand upright in this setup")
             continue
         place, rough = _place(run, k, i, n, at)
@@ -108,7 +115,7 @@ def _vise(run, k, stage, hold, cubes, floor) -> None:
         for p in _corners(touch, across, np.array([0.0, 0.0, 1.0])):
             on = p + (place - p @ m) * m
             stage.contacts.append(PressPoint(tuple(on @ turn), tuple(-n), hold.friction, name))
-    if len(normals) == 2 and normals[0] @ normals[1] > -FLAT:
+    if len(normals) == 2 and _across(normals[0], turn[2]) @ _across(normals[1], turn[2]) > -math.sqrt(1 - LEAN ** 2):
         stage.wrong.append(f"the jaws' faces {run.piece.said(hold.fixed)} and {run.piece.said(hold.moving)} aren't parallel "
                            f"and opposite")
     stage.clamps["jaw"] = hold.force

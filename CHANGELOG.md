@@ -39,6 +39,13 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- Sheet metal: a hole's width in the flat is its own lines' and arcs', so a round one as wide as the sheet is thick no longer warns (#74); a closed hem folds flat whatever `[sheet] k_factor` is, and a point a hair short of a bend's start no longer lands a turn away (#138); `Embosses` takes `angle=90*deg`, `xyz` points and its `radius`, and its hollow keeps the sheet's thickness on a sloped wall (#119).
+- Machining: `turn-stock` reads a shaft off its axis to its farthest point (#70); a hob no deeper than half its diameter, and a gear's teeth are counted where an edge ends on the reading circle (#214); a through hole facing a distant wall is as deep as the material beside it (#215).
+- Moulds: a face whose shadow OpenCascade can't sweep fails its mould half and is a gap in the fab pack, where the half was cut to trap the part (#135); a bore's faces must close a full turn at one depth (#140); a blade on a hub is no longer read as a wall under a rib (#261).
+- `fdm.plate_extent` reads a turned cylinder at its own diameter (#71), and `fdm.split` refuses a `pitch` or `overlap` that is not above 0 (#136).
+- `sewn.panel` refuses hems at its two ends that overlap (#73).
+- The core no longer reads `[fdm]`, `[cnc]` and `[cast]` by name: a part of no process builds with those kits out, and a setting no kit has is refused as `bad-kit` (#92). A material that `extends` one the project gives a density takes it (#102).
+- The brand style check reads doors and windows along the product's own axes, and a door with no body is a fault instead of a crash (#141).
 - `aicad run --json` says so (`no-record`) when a step's process ends without a readable record, instead of a failed step with no reason (#116).
 - A shape's triangles for the spin, linkage and plate checks are the same wherever it stands, as every other check's have been since #163.
 - `meshes_ok`, `turns` and the other gear checks refuse an angle that is NaN or infinite.

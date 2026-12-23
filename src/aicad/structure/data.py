@@ -414,8 +414,11 @@ def safety(kind: str, profile=None) -> Factor:
         from aicad.errors import AicadError
 
         raise AicadError(f"a safety factor is for a 'short' or a 'sustained' load, got {kind!r}", code="bad-load")
-    if profile is not None and profile.settings("fdm").safety is not None:
-        value = profile.settings("fdm").safety[0 if kind == "short" else 1]
+    from aicad.process import house_printer, printer_settings
+
+    given = printer_settings(profile).safety if profile is not None and house_printer() is not None else None
+    if given is not None:
+        value = given[0 if kind == "short" else 1]
         return Factor(value, Source("project.toml", "[fdm] safety", "typical", note="declared"))
     return SF_SHORT if kind == "short" else SF_SUSTAINED
 

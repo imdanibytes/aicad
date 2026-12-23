@@ -7,11 +7,11 @@ import sys
 
 import pytest
 
-from aicad import Box, Part, materials as registry, mm
+from aicad import Box, Part, cm, g, materials as registry, mm
 from aicad.core.sources import Source
 from aicad.kit import Kit, KitError, registered
 from aicad.materials import Material, Model, Property, Value
-from aicad.process import mechanical_of, project_materials
+from aicad.process import material_density, mechanical_of, project_materials
 from aicad.profile import Profile, load_profile
 from aicad.structure import data as d
 
@@ -280,3 +280,12 @@ def test_the_caches_keep_a_bounded_number_of_projects():
         assert isinstance(d.material(f"m{n}", project=project), d.Printed)
         assert len(registry._STATE["kinds"]) <= registry.LAYERS and len(registry._STATE["layers"]) <= registry.LAYERS
         assert len(d._BUILT["objects"]) <= registry.LAYERS
+
+
+def test_a_material_of_the_project_s_one_takes_its_density(tmp_path):
+    """#102: a kit's material that extends `pla` read the kit's density where the project gives pla its own."""
+    with registered(Kit(name="b102", module="b102_mod", materials=(Material("pla_variant", "polymer", extends="pla"),))):
+        toml = tmp_path / "project.toml"
+        toml.write_text('[materials.pla]\ndensity = "2.50g/cm3"\n', encoding="utf-8")
+        profile = load_profile(toml)
+        assert material_density("pla_variant", profile) == material_density("pla", profile) == 2.5 * g / cm**3

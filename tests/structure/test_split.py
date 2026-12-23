@@ -6,9 +6,9 @@ import re
 import pytest
 
 from aicad import (M3, M3_FLAT, M3_HEATSET, M4, M4_FLAT, Assembly, Box, Cylinder, Datum, Extrude, Holes, N, Part, Pose,
-                   Sketch, build, hole, mm, no_interference, xyz)
+                   Sketch, build, deg, hole, mm, no_interference, xyz)
 from aicad.core.graph import ModelError
-from aicad.errors import UnknownRoleError
+from aicad.errors import AicadError, UnknownRoleError
 from aicad.kits import fdm
 from aicad.profile import Profile
 from aicad.structure import Load, Support, holds_ok
@@ -597,3 +597,27 @@ def test_help_fdm_says_what_the_extent_reads_and_names_fdm_split():
     for words in ("everything on the plate counts (a standoff, a boss)", "type(self).fdm_split",
                   "the piece's key"):
         assert words in text, words
+
+
+@pytest.mark.parametrize("sizes", [{"pitch": 0 * mm}, {"overlap": 0 * mm}, {"overlap": -5 * mm}])
+def test_a_split_s_pitch_and_overlap_are_above_zero(sizes):
+    """#136: a pitch of 0 divided by zero, and a negative overlap made screws in thin air."""
+    class Long(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(120 * mm, 60 * mm, 10 * mm)
+
+    with pytest.raises(AicadError) as e:
+        fdm.split(Long(), at=[xyz(x=0 * mm)], **sizes)
+    assert e.value.code == "invalid-size"
+
+
+def test_a_turned_cylinder_takes_its_own_width_on_the_plate():
+    """#71: a disk turned 45deg read as its box's corners, 1.41 x its width."""
+    class Disk(Part):
+        def build(self):
+            self.body = Cylinder(10 * mm, 3 * mm).at(0 * mm, 0 * mm, turn=45 * deg)
+
+    lo, hi = fdm.plate_extent(Disk())
+    assert (*lo[:2], *hi[:2]) == pytest.approx((-10, -10, 10, 10))

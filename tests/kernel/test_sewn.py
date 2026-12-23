@@ -166,3 +166,10 @@ def test_the_blank_and_the_fab_pack(tmp_path):
     body = svg.read_text()
     assert f'width="{cut[0] + 20:.2f}mm"' in body and 'viewBox="-10.00 -10.00' in body
     assert body.count('class="cut"') == 4 and body.count('class="fold"') == 6 and body.count('class="sew"') == 4
+
+
+def test_the_two_ends_hems_fit_on_the_panel_together():
+    """#73: each 12mm hem fits a 10mm panel's own check alone; the two together do not."""
+    d = _error(build(sewn.panel(20 * mm, 100 * mm, hem=12 * mm), STEEL))
+    assert "hem" in d.message
+    assert build(sewn.panel(40 * mm, 100 * mm, hem=12 * mm), STEEL).ok

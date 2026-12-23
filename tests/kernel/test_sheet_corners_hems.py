@@ -8,13 +8,15 @@ import math
 import pytest
 from shapely.geometry import box
 
-from aicad import Extrude, Part, Sketch, build, mm
+from aicad import Box, Extrude, Holes, Part, Sketch, build, deg, mm
+from aicad.kernel.faces import volume
 from aicad.kits.sheet import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Perforation
 from aicad.core.units import kN
 from aicad.kits.sheet.kernel.bend_order import plan
 from aicad.kits.sheet.kernel.sheet_features import collar_sizes
 from aicad.kits.sheet.kernel.sheet_lints import flat_of
-from aicad.profile import Profile
+from aicad.kits.sheet.kernel.unfold import unfold
+from aicad.profile import Profile, load_profile
 from aicad.kits.sheet.sheet_rules import bend_force, developed, din_k_factor, pre_pierce
 
 SHEET = Profile(process="sheet", material="steel")
@@ -169,12 +171,12 @@ def test_forms_stay_out_of_the_blank_and_a_collar_is_pre_pierced(forms):
     d0 = collar_sizes(part.x, 1)[2]
     big_d = 3.2 + 1  # the collar's mean diameter
     assert d0 == pytest.approx(pre_pierce(big_d, 1.5 + 1, 1, 1))  # H from the far face
-    collars = [ring for ring, features, _ in flat.holes if part.x in features]
+    collars = [h.ring for h in flat.holes if part.x in h.features]
     assert len(collars) == 2
     for ring in collars:
         assert ring.area == pytest.approx(math.pi * d0 ** 2 / 4, rel=0.02)
     # the embosses' bases are drawn, not cut: the blank's area is the sheet less its holes
-    holes = sum(ring.area for ring, _, _ in flat.holes)
+    holes = sum(h.ring.area for h in flat.holes)
     assert flat.area == pytest.approx(200 * 120 + 120 * BEND + 18 * 120 - holes, abs=0.5)
 
 
@@ -182,7 +184,7 @@ def test_a_perforation_cuts_its_field_and_reports_its_open_area(forms):
     r, flat = forms
     part = r.built.part
     centres = part.p.centres()
-    perf = [ring for ring, features, _ in flat.holes if part.p in features]
+    perf = [h.ring for h in flat.holes if part.p in h.features]
     assert len(perf) == len(centres) > 150
     xs = sorted({round(c[0], 3) for c in centres})
     assert xs[1] - xs[0] == pytest.approx(2.5)  # staggered rows: alternate holes half a pitch across
@@ -317,3 +319,55 @@ def test_a_feature_the_sheet_kit_has_no_operation_for_is_named():
 
     with pytest.raises(KitError, match="the sheet kit has no operation for a Bead"):
         apply(Bead(), object(), {}, {})
+
+
+@pytest.mark.parametrize("d, warned", [(1.59, True), (1.6, False), (1.601, False), (1.61, False)])
+def test_a_cut_hole_is_read_at_its_own_diameter(d, warned):
+    """#74: a hole's width came from a polygon inside its circle, so one as wide as the sheet is thick was warned."""
+
+    class Plate(Part):
+        def build(self):
+            self.body = Box(50 * mm, 40 * mm, 1.6 * mm)
+            self.bore = Holes(d * mm).through(self.body.top)
+
+    got = [x.code for x in build(Plate(), Profile(process="cut", material="steel")).diagnostics]
+    assert ("cut-small-hole" in got) == warned
+
+
+def test_a_closed_hem_folds_flat_whatever_the_profile_s_k_factor(tmp_path):
+    """#138: `[sheet] k_factor` is a bend's; a closed hem's sheet has no radius to develop."""
+    toml = tmp_path / "project.toml"
+    toml.write_text("[sheet]\nk_factor = 0.42\n", encoding="utf-8")
+    profile = load_profile(toml)
+
+    class Hemmed(Part):
+        process = "sheet"
+
+        def build(self):
+            self.base = Box(40 * mm, 40 * mm, 1 * mm)
+            self.hem = Hem(self.base.side["+u"], 8 * mm, toward=self.base.end)
+
+    [bend] = unfold(build(Hemmed(), profile).built, profile).bends
+    assert bend.k == 0 and bend.developed == pytest.approx(math.pi * bend.radius)
+
+
+@pytest.mark.parametrize("angle", [90, 60, 20])
+@pytest.mark.parametrize("shape", [{"d": 30 * mm}, {"size": (30 * mm, 28 * mm)},
+                                   {"size": (30 * mm, 28 * mm), "radius": 2 * mm}])
+def test_an_emboss_keeps_the_sheet_s_thickness_at_any_angle(shape, angle):
+    """#119: the hollow is the outside's offset square to its walls: a shallow wall was cut through by a hollow the
+    thickness narrower in plan. The sheet stays one solid, its wall never under its thickness."""
+
+    class Pressed(Part):
+        process = "sheet"
+
+        def build(self):
+            self.plate = Box(60 * mm, 60 * mm, 1 * mm)
+            self.emb = Embosses(self.plate.top, 2 * mm, angle=angle * deg, **shape)
+
+    r = build(Pressed(), SHEET)
+    assert r.ok, codes(r)
+    flat = 60 * 60 * 1.0
+    run = 0.0 if angle == 90 else 2 / math.tan(math.radians(angle))
+    walls = 2 * (30 + 28) * math.hypot(2, run)  # at most: the walls' own area, a sheet's thickness of it
+    assert flat * 0.99 < volume(r.built.local_body.shape) < flat + walls * 1.0

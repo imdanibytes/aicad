@@ -15,6 +15,8 @@ import pytest
 
 from aicad import M3, M5, M6, M10, Assembly, Box, Datum, Extrude, Holes, Part, Sketch, build, hole, mm, screw_fits
 from aicad.errors import AicadError
+from aicad.hole.kernel.hole_checks import HoleAxis, Rays
+from aicad.kits.machining.kernel import cnc_lints
 from aicad.profile import Profile, load_profile
 from aicad.settings import ProfileError
 
@@ -482,3 +484,23 @@ def test_short_engagement_is_allowed_on_the_tapped_holes_it_names():
                                            ("screw_fits(M3x10)", None)], key=str), got
     got = _short(build(type("C", (Covered,), {"on_child": True})(), CNC))
     assert [r for _, r in got] == ["the block's screws hold a cover"] * 2, got
+
+
+def test_a_hole_across_a_gap_is_drilled_from_the_first_wall():
+    """#215: two flanges 20mm apart on a web, a Ø6 hole through both: the drill cuts 10mm of each, whatever depth the
+    hole was asked for, not the 40mm from the first face to the last."""
+
+    class Clevis(Part):
+        def build(self):
+            self.low = Box(40 * mm, 40 * mm, 10 * mm)
+            self.web = Box(5 * mm, 40 * mm, 40 * mm).at(17.5 * mm, 0 * mm, 0 * mm)
+            self.high = Box(40 * mm, 40 * mm, 10 * mm).at(0 * mm, 0 * mm, 30 * mm)
+
+            self.hole = Holes(6 * mm).through(self.high.top)
+
+    rays = Rays(build(Clevis(), CNC).built.local_body.shape)
+    axis = HoleAxis(index=None, number=0, point=(0.0, 0.0, 0.0), direction=(0.0, 0.0, 1.0), u=(1.0, 0.0, 0.0),
+                    v=(0.0, 1.0, 0.0))
+    for depth in (None, 14.0, 25.0, 35.0):
+        cut, _, _ = cnc_lints._drilled(rays, axis, r=3.0, seat=0.0, depth=depth)
+        assert cut == pytest.approx(10.0, abs=0.01)

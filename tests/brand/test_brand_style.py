@@ -4,13 +4,15 @@ the good box; the good box's line is a golden. The kit registers with no edit to
 come from the registry."""
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from aicad import build, mm
+from aicad import Assembly, Part, build, deg, mm
 from aicad.cache import BuildCache
 from aicad.core.graph import ModelError
 from aicad.kits import brand
+from aicad.kits.brand.kernel import brand_style
 from aicad.profile import Profile
 from tests.brand import cabinet_fixture as fx
 
@@ -211,3 +213,32 @@ def test_the_kit_is_built_in_with_its_help_and_codes(capsys):
     codes = {c.code for c in brand.CODES}
     assert codes <= set(allowable()) and not codes & set(analysis_codes())  # raised by a plain build
     assert main(["help", "brand"]) == 0 and "brand-reveal" in capsys.readouterr().out
+
+
+def test_a_door_with_no_body_is_a_fault_of_its_rule():
+    """#141: an empty door raised out of the style check."""
+    class Empty(Part):
+        def build(self):
+            pass
+
+    class Open(Assembly):
+        def build(self):
+            self.door, self.frame = Empty(), fx.Panel()
+
+    r = build(Open(), PROFILE)
+    faults: list = []
+    reveal = SimpleNamespace(a=r.part.door, b=r.part.frame, label="door-panel", source=None)
+    assert brand_style._reveal_parts(r.built, reveal, faults) == []
+    window = SimpleNamespace(door=r.part.door, glass=r.part.frame, share=None, source=None)
+    brand_style._windows(r.built, SimpleNamespace(windows=[window], brand=brand.GRAPHITE), faults)
+    assert [f[0] for f in faults] == ["brand-reveal", "brand-window"] and "door has no body" in faults[0][2]
+
+
+def test_a_turned_box_reads_as_it_does_square():
+    """#141: the reveals and the window were read along the model's axes: a box turned 30deg failed its own rules."""
+    class Turned(Assembly):
+        def build(self):
+            self.box = fx.Cabinet().at(0 * mm, 0 * mm, 0 * mm, turn=30 * deg)
+
+    [c] = build(Turned(), PROFILE).checks
+    assert c.passed and "reveal door–panel 3mm" in c.message and "window glass 52% of door" in c.message, c.message

@@ -5,6 +5,7 @@ y ±20, z 0..20) drafted 2deg in a two-plate mould along +z, and plates 60 x 40 
 import math
 
 import pytest
+from OCP.Standard import Standard_Failure
 
 from aicad import Box, Datum, Extrude, Holes, Part, Shell, Sketch, build, deg, mm
 from aicad.kits.mould import Mould, Parting, Rib
@@ -316,3 +317,32 @@ def test_two_slides_drawn_different_ways_are_two_pieces():
     slides = [p for p in tool.pieces if p.name.startswith("slide")]
     assert [(p.name, p.way) for p in slides] == [("slide-slide", (1.0, 0.0, 0.0)), ("slide-slide-2", (-1.0, 0.0, 0.0))]
     assert total == pytest.approx(block, rel=1e-3)
+
+
+def test_a_face_that_cannot_be_swept_fails_the_pieces_cut_by_its_shadow(monkeypatch):
+    """#135: the face was left out of the shadow without a word, so the half was cut to trap the part."""
+    built = build(Low(), ABS).built
+    assert all(p.shape is not None for p in fab_mould.pieces(built, ABS).pieces)
+    monkeypatch.setattr(fab_mould, "BRepPrimAPI_MakePrism", _no_prism)
+    assert fab_mould.shadow(built.local_body.shape, (0, 0, 1), 50.0) is None
+    monkeypatch.undo()
+    monkeypatch.setattr(fab_mould, "shadow", lambda *a, **k: None)
+    failed = [p.name for p in fab_mould.pieces(built, ABS).pieces if p.shape is None]
+    assert failed == ["half-along", "half-against"]
+
+
+def _no_prism(*_):
+    raise Standard_Failure("sweep")
+
+
+def test_a_blade_on_a_deep_hub_is_no_rib_on_its_wall():
+    """#261: a thick hub beside a thin blade read as a rib standing on the blade; no wall runs on past the hub's side,
+    so there is no show face to sink. The same blade running on under a boss still sinks."""
+
+    class Bladed(Part):
+        def build(self):
+            self.hub = Extrude(Sketch.circle(15 * mm), 30 * mm, taper=1 * deg)
+            self.blade = Extrude(Sketch.rect(60 * mm, 2.5 * mm).at(40 * mm, 0 * mm, 0 * mm), 20 * mm, taper=0.5 * deg)
+
+    assert codes(Bladed(), "mould-sink") == []
+    assert codes(Bossed(), "mould-sink")

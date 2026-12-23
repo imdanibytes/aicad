@@ -54,6 +54,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - A casting's as-cast body has its drilled holes closed through the machining allowance, where each left a crater on a machined face (#128), and the allowance on its curved machined faces too (#23). One with many holes no longer comes out empty or in pieces (OCCT-1010).
 
+- A grown body comes out the same on every machine: its layout no longer follows the solver's route, which another processor changes (#314). Some grown bodies change a little, and one with several load cases is laid out in about half the time.
 - Sheet metal: a hole's width in the flat is its own lines' and arcs', so a round one as wide as the sheet is thick no longer warns (#74); a closed hem folds flat whatever `[sheet] k_factor` is, and a point a hair short of a bend's start no longer lands a turn away (#138); `Embosses` takes `angle=90*deg`, `xyz` points and its `radius`, and its hollow keeps the sheet's thickness on a sloped wall (#119).
 - Machining: `turn-stock` reads a shaft off its axis to its farthest point (#70); a hob no deeper than half its diameter, and a gear's teeth are counted where an edge ends on the reading circle (#214); a through hole facing a distant wall is as deep as the material beside it (#215).
 - Moulds: a face whose shadow OpenCascade can't sweep fails its mould half and is a gap in the fab pack, where the half was cut to trap the part (#135); a bore's faces must close a full turn at one depth (#140); a blade on a hub is no longer read as a wall under a rib (#261).

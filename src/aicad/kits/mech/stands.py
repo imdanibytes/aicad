@@ -110,6 +110,7 @@ from aicad.traits import capable
 from aicad.kits.mech.linkage import Linkage, LinkageError, _mm, _point, _rot
 from aicad.kits.mech.spec import check_of
 from aicad.core.units import is_number as _number
+from aicad.profile import active_profile
 
 SAFETY = 1.1  # a member's stress against yield over this
 FRICTION = 0.3  # a foot's grip on the floor: rubber on a smooth floor, typical
@@ -902,7 +903,7 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
     and `Sling`s) and its own weight (`weight`), on `feet` (`(link, (u, v))`: where it stands on the floor) and
     `stops` (`Stop`s). `material` the tubes' metal (`aicad.structure.data`), `sides` 2 (a chair's left and right,
     each load split between them by lever) or 1 (one plane), `curve` the tubes' EN 1993-1-1 buckling curve."""
-    from aicad.process import active_project
+    from aicad.process import active_project, service_temp_of
     from aicad.structure.data import material as metal_of
 
     source = caller_source()
@@ -940,6 +941,12 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
     metal = metal_of(material, project=active_project())  # the project's own values of it too
     if metal is None or not hasattr(metal, "yield_"):
         raise _bad(f"stands material {material!r} has no metal's yield in aicad.structure.data", source)
+    for link in linkage.links:
+        temp = service_temp_of(link, active_profile()).value
+        if metal.at(temp).melted:
+            raise _bad(f"stands: {short_name(link)} runs at {temp:g}°C, over the {metal.heat.gone} aicad's figures for "
+                       f"{material} hold to: a metal for that heat, or its max_service_temp in project.toml's "
+                       f"[materials.{material}]", source)
     yield_, e_mod = float(metal.yield_.value), float(metal.e.value)  # MPa
     angle = linkage.at if at is None else require(at, "angle", "stands at", source).value
     label = name or f"stands({linkage.name} at {angle:g}deg)"

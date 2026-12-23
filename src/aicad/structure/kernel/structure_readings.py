@@ -10,7 +10,6 @@ from aicad.kernel.loads import (
     balanced, belt_forces, belt_name, carry, default_supports, drive_forces, holder_at, neighbour_supports, units_of,
     user_force, weight_forces,
 )
-from aicad.materials.core import METALS
 from aicad.structure import data as d
 from aicad.structure.frame import Unsolved, _axes, solve
 from aicad.traits import has
@@ -347,9 +346,8 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> _Read
             r.closing = float((sol.u[ka][:3] - sol.u[kb][:3]) @ e)
     index = {id(b): i for i, b in enumerate(frame.beams)}
     for name, m in model.members.items():
-        data, along, temp, _ = path.info[name]
-        allow = (d.allowable(data, along, case.kind, temp=temp, profile=profile) if isinstance(data, d.Printed) else
-                 _metal_allowable(data, case.kind, profile))
+        data, along, _, _ = path.info[name]
+        allow = d.allowable(data, along, case.kind, profile=profile)
         zones = getattr(m, "zones", [])
         worst, peak = None, None
         squeezed: dict = {}  # station -> (its length, the largest compression there)
@@ -564,22 +562,14 @@ def _tab(model, j, points, load, path, case, profile):
             # the tab carries its screws' pull from the nearest screw out (the research's reading: the near screw
             # holds the tab down; one farther out adds its pull there)
             sigma = jt.tab_stress(pull, e, width, t)
-            data, _, temp, _ = path.info[name]
+            data = path.info[name][0]
             along = _along_layers(model.members[name].built, along_dir, profile)
-            allow = d.allowable(data, along, case.kind, temp=temp, profile=profile) if isinstance(data, d.Printed) \
-                else _metal_allowable(data, case.kind, profile)
+            allow = d.allowable(data, along, case.kind, profile=profile)
             if worst is None or allow.use(sigma) > worst[1].use(worst[0]):
                 worst = (sigma, allow, name, e, width, t)
         if worst is not None:
             return worst
     return None
-
-
-def _metal_allowable(data, kind: str, profile):
-    """A metal's allowable: its typical yield / the safety factor."""
-    sf = d.safety(kind, profile)
-    return d.Allowable(data.yield_ / sf.value, data.yield_, d.Factor(1.0, METALS), d.Factor(1.0, METALS),
-                       d.Factor(1.0, METALS), sf, True, data.name)
 
 
 def _sag(model, m, sol) -> float:

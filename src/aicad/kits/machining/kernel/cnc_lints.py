@@ -78,14 +78,17 @@ def storing(cache):
         STORE.reset(token)
 
 
-def findings(node, profile) -> list[Diagnostic]:
-    """Every CNC finding on `node`'s body as modelled (local coordinates), made once per node and profile; with a
-    `STORE`, replayed from it when stored under `findings_key`, else made and stored (the module's docstring)."""
+def findings(node, profile, only: frozenset | None = None) -> list[Diagnostic]:
+    """Every CNC finding on `node`'s body as modelled (local coordinates), or those of `only` the faces of one step
+    (`step_findings`), made once per node, profile and step; with a `STORE`, replayed from it when stored under
+    `findings_key`, else made and stored (the module's docstring)."""
     memo = node.__dict__.get("_cnc_findings")
-    if memo is not None and memo[0] is profile:
-        return memo[1]
+    if memo is None or memo[0] is not profile:
+        memo = node.__dict__["_cnc_findings"] = (profile, {})
+    if only in memo[1]:
+        return memo[1][only]
     store = STORE.get()
-    key = findings_key(node, profile) if store is not None else None
+    key = findings_key(node, profile, only) if store is not None else None
     found = None
     if key is not None:
         data = store.get(key)
@@ -93,8 +96,8 @@ def findings(node, profile) -> list[Diagnostic]:
         if data is not None and found is None:
             store.discard(key)  # an entry that does not read is a miss
     if found is None:
-        found = _made(node, profile, store, key)
-    node.__dict__["_cnc_findings"] = (profile, found)
+        found = _made(node, profile, store, key, only)
+    memo[1][only] = found
     return found
 
 
@@ -102,11 +105,10 @@ def step_findings(node, profile, made, step) -> list[Diagnostic]:
     """The findings on the faces and holes a machining step of a part takes to size (`aicad.process.Process.later`): the
     whole body stands in the cutter's way, but a corner, a wall or a pocket is read only where one of its faces is the
     step's, and its blank is the step before's (no `cnc-stock`)."""
-    only = made.faces(step)
-    return feature_findings(node, profile, only) + brep_findings(node, profile, only)
+    return findings(node, profile, frozenset(made.faces(step)))
 
 
-def _made(node, profile, store, key) -> list[Diagnostic]:
+def _made(node, profile, store, key, only=None) -> list[Diagnostic]:
     """The findings made from the body, stored under `key` when they read no field outside `LINT_FIELDS` and every
     value and face has an exact stored form."""
     from aicad.hole.kernel import hole_edge
@@ -116,10 +118,11 @@ def _made(node, profile, store, key) -> list[Diagnostic]:
     token = _FACES.set(made)
     try:
         with recording_reads() as reads:
-            found = feature_findings(node, profile) + brep_findings(node, profile)
+            found = feature_findings(node, profile, only) + brep_findings(node, profile, only)
         # the hole-edge lint's too (`kernel.hole_edge`), stored with them: what it reads beyond the body is the holes'
         # specs, cut nominal on a cnc part, which the node's key holds
-        found += hole_edge._made(node, profile)
+        if only is None:
+            found += hole_edge._made(node, profile)
     finally:
         _FACES.reset(token)
         outer = _reads.get()
@@ -133,14 +136,15 @@ def _made(node, profile, store, key) -> list[Diagnostic]:
     return found
 
 
-def findings_key(node, profile) -> str | None:
+def findings_key(node, profile, only: frozenset | None = None) -> str | None:
     """The key `node`'s findings are stored under (the module's docstring): a sha256 over its effective key, path
-    and `LINT_FIELDS` as the profile and the part's owners have them; None for a node with no key, one whose
+    and `LINT_FIELDS` as the profile and the part's owners have them, and the faces it reads (`only`); None for a node with no key, one whose
     body its owner solves (`solved_by_owner`: a belt's band, a cable, which keep the empty part's key while the body
     follows the pose), or whose shop or material is not plain data (the lints say so, uncached)."""
     import hashlib
 
     from aicad.cache import Unkeyable, _profile_dump
+    from aicad.kernel.serialize import _face_map
 
     if node.key is None or node.local_body is None or getattr(type(node.part), "solved_by_owner", False):
         return None
@@ -148,7 +152,9 @@ def findings_key(node, profile) -> str | None:
         read = _profile_dump(profile, LINT_FIELDS, node.part)
     except Unkeyable:
         return None
-    stuff = ["cnc-findings", FORMAT, node.key, node.part.path, read]
+    face_map = _face_map(node.local_body.shape)
+    step = None if only is None else sorted(face_map.FindIndex(key.face) for key in only)
+    stuff = ["cnc-findings", FORMAT, node.key, node.part.path, read, step]
     return hashlib.sha256(json.dumps(stuff, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

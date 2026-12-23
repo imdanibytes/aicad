@@ -1,11 +1,13 @@
 """A part made in several steps (`aicad.steps`): what `machined()` takes and refuses, the steps in order, whose lints
 read which face, and the body as it stood after a step (`aicad.kernel.made.Made.body_after`)."""
 import pytest
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_IN
 
-from aicad import Box, Cylinder, Extrude, Holes, M6, Part, Sketch, build, hole, mm, xyz
+from aicad import Box, Cylinder, Extrude, Fillet, Holes, M6, Part, Sketch, build, hole, mm, xyz
 from aicad.kernel.faces import bounds, faces_of, is_valid, solids_of, volume
 from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.made import Made, said_steps
@@ -199,6 +201,24 @@ def test_a_drilled_holes_broken_edge_goes_with_it():
             self.edge = Chamfer(1 * mm, edges_between=(self.bore.wall, self.body.top))
 
     assert volume(_after(Broken())[1]) == pytest.approx(40 * 40 * 20, rel=1e-9)
+
+
+@pytest.mark.parametrize("sides, by", [(("left", "front"), ["ground"]), (("left",), []), (("front",), [])])
+def test_a_blend_is_made_by_the_step_that_has_both_its_sides(sides, by):
+    class Rounded(Part):
+        def build(self):
+            self.block = Box(60 * mm, 40 * mm, 20 * mm)
+            self.corner = Fillet(4 * mm, edges_between=(self.block.left, self.block.front))
+            if "left" in sides:
+                self.machined(self.block.left, by="cnc", step="milled")
+            if "front" in sides:
+                self.machined(self.block.front, by="cnc", step="ground", allowance=1 * mm)
+
+    node = build(Rounded(), CAST, checks=False).built
+    made = Made(node, CAST)
+    [blend] = [f for f in faces_of(node.local_body.shape) if BRepAdaptor_Surface(f).GetType() == GeomAbs_Cylinder]
+    assert [s.name for s, _ in made.of(blend)] == by
+    assert made.stock(blend) == (1.0 if by else 0)
 
 
 def test_growing_a_crossed_bore_leaves_the_part_itself_as_it_was():

@@ -50,6 +50,21 @@ def covers(targets, tag) -> bool:
             and all(covers(targets, side) for side in pair))
 
 
+def _mark(marks, tags):
+    """The one of `marks` whose target covers a face of `tags`, for a blend between two of them the last to name a side of
+    it; None where they do not cover it."""
+    if not any(covers([m.target for m in marks], t) for t in tags):
+        return None
+    sides = [s for t in tags for s in _sides(t)]
+    return next(m for some in (tags, sides) for m in reversed(marks) if any(allow_covers(m.target, t) for t in some))
+
+
+def _sides(tag) -> list:
+    """`tag`, and for a blend the faces it lies between, a blend of blends down to theirs."""
+    blend = isinstance(tag.feature, _EdgeFeature) and isinstance(tag.source, tuple)
+    return [tag, *(s for side in tag.source for s in _sides(side))] if blend else [tag]
+
+
 def cored_test(node):
     """`face -> bool`: whether `node`'s part names the face a core's (`Part.cored()`): no draft or way out is read for
     it."""
@@ -70,9 +85,11 @@ class Made:
         """`((step, mark), ...)`: the later steps that take `face` to size, in order (`mark` None: a hole drilled
         there); empty for a face the first step leaves as it is."""
         tags = self._table.get(FaceKey(face), ())
-        out = []
+        out, marks = [], []
         for step in self.steps[1:]:
-            mark = next((m for m in step.marks if any(covers([m.target], t) for t in tags)), None)
+            marks += step.marks
+            # a blend between faces two steps make is the second's: only then are both there
+            mark = _mark(step.marks, tags) or (None if out else _mark(marks, tags))
             if mark is not None or step.drills and self._is_drilled(tags):
                 out.append((step, mark))
         return tuple(out)

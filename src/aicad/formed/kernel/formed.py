@@ -10,6 +10,8 @@ are the process's own settings (`[cast] draft`), the citations and the fixes its
 - `<process>-thin-wall`: a wall under `min_wall`, read by rays from each formed face into the material to the formed face
   facing back that they leave by (`walls`: drafted walls are not parallel, so the CNC lints' double-normal chords
   cannot read them); a wall a machined face or a hole bounds is the machinist's.
+- `<process>-outside-corner`: a sharp outside corner one piece forms, or a round under `corner` (`outside_corners`); the
+  parting line's own edge stays sharp.
 - `<process>-inside-corner`: a sharp inside corner between two formed faces, or a fillet between them under `fillet`
   (`corners`).
 
@@ -141,21 +143,31 @@ class Formed:
 
     def inside_corners(self, words: Words) -> list[Diagnostic]:
         """`<process>-inside-corner`."""
-        fillet, out = float(self.settings.fillet.value), []
-        found = [(self.subject(list(faces)), (r, faces, point))
-                 for r, faces, point in corners(self.body, self.ids, brep, fillet) if r < fillet - 1e-6]
+        fillet = float(self.settings.fillet.value)
+        return self._corners("inside", "fillet", fillet, corners(self.body, self.ids, brep, fillet), words)
+
+    def outside_corners(self, words: Words) -> list[Diagnostic]:
+        """`<process>-outside-corner`."""
+        least, ids = float(self.settings.corner.value), {f.index for f in self.shaped}
+        return self._corners("outside", "corner", least,
+                             outside_corners(self.body, self.shaped, ids, self.mould, brep, least), words)
+
+    def _corners(self, side: str, setting: str, least: float, read: list, words: Words) -> list[Diagnostic]:
+        out = []
+        found = [(self.subject(list(faces)), (r, faces, point)) for r, faces, point in read if r < least - 1e-6]
         for group in self.grouped(found):
             r, faces, point = min(group, key=lambda g: g[0])
             many = f" ({len(group)} corners)" if len(group) > 1 else ""
-            what = "a sharp inside corner" if r <= 1e-9 else f"an inside corner of r {r:.3g}mm"
-            out.append(self.diag(f"{self.process}-inside-corner",
-                                 f"{self.text(faces)}{many}: {what}, under [{self.process}] fillet {fillet:g}mm "
+            what = f"a sharp {side} corner" if r <= 1e-9 else f"an {side} corner of r {r:.3g}mm"
+            out.append(self.diag(f"{self.process}-{side}-corner",
+                                 f"{self.text(faces)}{many}: {what}, under [{self.process}] {setting} {least:g}mm "
                                  f"({words.source}); fix: {words.fix_for(faces)}",
                                  unique_faces(f for g in group for f in g[1]), measured=f"r {r:.3g}mm",
-                                 expected=f"r >= {fillet:g}mm", location=point))
+                                 expected=f"r >= {least:g}mm", location=point))
         return out
 
 
+FACING = math.sin(math.radians(0.5))  # a normal this near square to the pull faces neither way
 OPPOSED = math.cos(math.radians(30))  # a wall's far face turns this near to square against its near one
 
 
@@ -225,6 +237,34 @@ def corners(body, ids: set, brep, fillet: float = 0.0) -> list:
         neighbours = {r.index for e in brep._edges_of(f.face) for r in brep._adjacent(body.edge_faces, e)}
         if (neighbours - {f.index}) <= ids:
             out.append((f.r, (f.face,), f.centre))
+    out += [(0.0, faces, mid) for faces, mid, concave in _sharp_edges(body, ids, brep) if concave]
+    return out
+
+
+def outside_corners(body, faces, ids: set, mould, brep, radius: float) -> list:
+    """`[(r, faces, point)]`: each outside corner between the formed faces `ids` that one piece of `mould` forms: a sharp
+    edge (r 0), or a convex cylinder of under half a turn (a round) under `radius`. An edge between a face drawn along the
+    pull and one drawn against it is the parting line, which stays sharp."""
+    pull = np.array(mould.pull, float)
+
+    def halves(recs, at) -> set:
+        ns = [brep.normal_at(r.face, at, r) for r in recs]
+        return {1 if float(n @ pull) > FACING else -1 if float(n @ pull) < -FACING else 0 for n in ns if n is not None}
+
+    out = [(0.0, tuple(r.face for r in recs), mid) for recs, mid, concave in _sharp_edges(body, ids, brep, records=True)
+           if not concave and not {1, -1} <= halves(recs, mid)]
+    for f in faces:
+        if f.kind != "cyl" or f.concave or f.r >= radius - 1e-6:
+            continue
+        u0, u1, _, _ = BRepTools.UVBounds_s(f.face)
+        if abs(u1 - u0) < math.pi - 1e-6:
+            out.append((f.r, (f.face,), first_sample(brep, f)))
+    return out
+
+
+def _sharp_edges(body, ids: set, brep, records: bool = False):
+    """Each edge between two of the faces `ids` that meet at an angle, not smoothly: `(its faces, its middle, whether it is
+    an inside corner)`, the faces as `body`'s records with `records`."""
     for edge in body.edges:
         recs = brep._adjacent(body.edge_faces, edge)
         if len(recs) != 2 or not all(r.index in ids for r in recs):
@@ -234,9 +274,8 @@ def corners(body, ids: set, brep, fillet: float = 0.0) -> list:
         n1, n2 = brep.normal_at(recs[0].face, mid, recs[0]), brep.normal_at(recs[1].face, mid, recs[1])
         if n1 is None or n2 is None or float(n1 @ n2) > math.cos(math.radians(1.0)):
             continue  # smooth: a fillet's tangent edge
-        if body.inside(mid + 0.01 * n1 - 0.01 * n2) == TopAbs_IN and body.inside(mid + 0.01 * n2 - 0.01 * n1) == TopAbs_IN:
-            out.append((0.0, (recs[0].face, recs[1].face), mid))
-    return out
+        concave = all(body.inside(mid + 0.01 * a - 0.01 * b) == TopAbs_IN for a, b in ((n1, n2), (n2, n1)))
+        yield tuple(recs) if records else tuple(r.face for r in recs), mid, concave
 
 
 def _concave_cone(face, s) -> tuple | None:

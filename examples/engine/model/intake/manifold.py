@@ -6,7 +6,8 @@ and the fuel rail's two posts standing on the plenum. In the engine's axes.
 
 Machined: the flange's face and its bolts' spot faces, the pad's face, the injector bosses' bores and faces, the
 posts' tops; drilled and tapped: the flange's bolt holes, the pad's and the posts' taps. Cored: the plenum, the
-runners, the chambers and the tunnels (one core, printed through the pad's bore and the flange's windows)."""
+runners, the chambers and the tunnels (one core, printed through the pad's bore and the flange's windows); and outside,
+the runners and the blocks' roofs with their tunnels and bosses."""
 from aicad import (
     M6,
     M8,
@@ -194,13 +195,11 @@ class IntakeManifold(Part):
                    "1.29mm and 0.49mm work, issue I4)")
         self.allow("cast-inside-corner", on=[getattr(self, f"{k}_{i}") for k in ("chamber", "tunnel") for i in n],
                    reason="the cores' slot ends (the chambers' and the tunnels'), rounded by the core box maker")
-        self.allow("cast-undercut", reason="the runners, their blocks' sides under them, the tunnels and the "
-                   "injector bosses are moulded on a parting that follows the runners' centrelines, the tunnels and "
-                   "bosses in loose pieces drawn along the injectors' axes: aicad's two-part reading has no parting "
-                   "surface (issue I3)")
-        self.allow("cast-draft", reason="the four runners' tubes are drawn from a parting along their centrelines "
-                   "(issue I3); every other face is drafted (the plenum tapered, the flange's ends and the blocks' "
-                   "ends Draft) or machined")
+        # outside, over the plenum: no pattern draws out from under the runners' bends or past the bosses' shoulders
+        self.cored(self.block_draft, self.plenum.side["-v"], *(getattr(self, f"block_{i}").side["+v"] for i in n),
+                   *(getattr(self, f"{k}_{i}") for k in ("runner", "runner_neck", "runner_root", "tunnel_wall", "boss",
+                                                         "boss_root", "boss_heel") for i in n),
+                   core="the outside core (the runners, the blocks' roofs with their tunnels and bosses)")
         self.port("face", self.flange.start)
         for i in range(len(CYL_X)):
             self.port(f"injector_{i + 1}", auto(self, *along(tip(i), a, BOSS_FACE), a))

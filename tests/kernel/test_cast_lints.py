@@ -3,7 +3,7 @@ casting lints (`aicad.kits.cast.kernel.cast_lints`) on fixtures with answers by 
 cast along +z unless stated."""
 import pytest
 
-from aicad import Box, Datum, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
+from aicad import Mould, Box, Datum, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile
 
@@ -237,3 +237,44 @@ def test_cast_parts_are_machined_for_the_pack():
     from aicad.process import machined
 
     assert machined(Upright(), CAST)
+
+
+# --- the mould's own parting and its loose pieces (`aicad.formed`) -----------------------------------------------------
+
+
+def test_a_castings_own_parting_decides_each_faces_half():
+    class High(Drafted):  # parted at its top: its sides lean back from the half drawn against the pull
+        mould = Mould.two_plate("+z", parting=20 * mm)
+
+    assert codes(High(), "cast-undercut") and codes(High(), "cast-draft")
+
+    class Low(Drafted):
+        mould = Mould.two_plate("+z", parting=0 * mm)
+
+    assert not codes(Low(), "cast-undercut") and not codes(Low(), "cast-draft")
+
+
+def test_a_loose_piece_draws_what_the_cope_and_the_drag_cannot():
+    class Slotted(Part):
+        piece = True
+
+        def build(self):
+            self.block = Extrude(Sketch.rect(60 * mm, 40 * mm), 20 * mm, taper=2 * deg)
+            self.at_ = Datum.frame(at=(40 * mm, 0 * mm, 10 * mm), normal=(1, 0, 0))
+            self.pocket = Extrude(Sketch.rect(12 * mm, 8 * mm).on(self.at_), 25 * mm, taper=2 * deg, cut=True)
+            if self.piece:
+                self.mould_slide(self.pocket, toward="+x", name="loose piece")
+
+    class Unsaid(Slotted):
+        piece = False
+
+    assert [d.subject for d in codes(Unsaid(), "cast-undercut")] == [("pocket",)]
+    assert not codes(Slotted(), "cast-undercut") and not codes(Slotted(), "cast-draft")
+
+
+def test_a_mould_that_is_none_is_refused_at_its_line():
+    class Bad(Drafted):
+        mould = "+z"
+
+    [d] = [d for d in build(Bad(), CAST).diagnostics if d.level == "error"]
+    assert d.code == "bad-profile" and "Mould.two_plate" in d.message

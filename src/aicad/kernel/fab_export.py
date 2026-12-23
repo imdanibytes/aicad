@@ -683,7 +683,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
         # each process's own folder (`Process.pack`, in the registry's order): the castings' as-cast STEPs and
-        # castings.md (`kernel.fab_cast`), the welded tubes' cut list, cope templates and weld schedule
+        # castings.md (`formed.kernel.fab_blanks`), the welded tubes' cut list, cope templates and weld schedule
         # (`kernel.fab_welds`), the sheet-metal parts' flat patterns and sheet.md (`kernel.fab_sheet`)
         step("process folders")
         process_rows, process_gaps = [], []

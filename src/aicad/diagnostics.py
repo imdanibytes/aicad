@@ -91,7 +91,7 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              # R2: a passing tip_ok whose band straddles its target (the deciding terms named with their fixes), whose
              # play alone is over its allowance, whose first mode (R3: the lumped model's) is under 30Hz, a torqued face-to-face
              # joint past its decompression moment or its slip capacity (μ a placeholder: a warning until sourced)
-             "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips")
+             "stiffness-straddles", "limit-band", "play-exceeds", "low-first-mode", "decompresses", "slips")
 _CORE_TAIL = (  # two parts sharing volume as built, made or bought (`kernel.overlaps`)
              "parts-overlap",
              # W1: a thread relation engaged short, bottoming out, or short of a pitch past its nut
@@ -133,6 +133,18 @@ def allowable() -> tuple:
                                                                        for i in p.lint_infos),
                                 *(c for k in kits() for c in k.warnings), *_CORE_TAIL,
                                 *(c.code for c in kit_codes()))))
+
+
+def can_allow(code: str) -> bool:
+    """Whether `allow()` takes `code`, the installed kit that owns it loaded; every kit is where none does, for the
+    refusal's list."""
+    from aicad.kit import every_kit, want
+
+    want("code", code)
+    if code in allowable():
+        return True
+    every_kit()
+    return False
 
 
 def allowable_errors() -> frozenset:
@@ -190,6 +202,7 @@ def scopable() -> tuple:
 # named when `allow()` refuses one: the core's own; a kit's are its `Kit(stops=...)` (`stopping()`: a gear refused at
 # its line, `bad-gear`, is the mech kit's).
 STOPPING = frozenset({
+    "bad-motion",  # a mechanism that cannot be assembled or moved (`aicad.mechanism.spatial`)
     "invalid-solid", "no-effect", "feature-failed", "encapsulation", "port-mismatch", "reference-cardinality",
     "not-planar", "model-error", "unknown-role", "unknown-param", "duplicate-name", "unit-mismatch",
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
@@ -229,8 +242,9 @@ STOPPING = frozenset({
     # a part's build() read its owner (values flow parent -> child through params)
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
-    "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
-    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-mechanism",
+    "not-a-child", "bad-feature-args", "needs-body", "two-bodies", "body-left-apart", "sketch-free",
+    "sketch-conflict", "sketch-flipped", "unknown-variant", "missing-build", "bad-allow",
+    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-record", "bad-connection", "bad-sim", "limit-broken", "not-shown", "bad-mechanism",
     "not-a-check", "unsupported-check",
     # Python refused a call's arguments to aicad (an unknown keyword, a missing or extra argument): `Holes(..., on=)`
     "bad-call-args",

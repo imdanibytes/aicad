@@ -8,7 +8,7 @@ Wood and MDF read the plastics column (labelled assumed: the research gives meta
 
 Pure Python: never imports OCP or `aicad.kernel`. The kernel reads the geometry (`aicad.kits.machining.kernel.cnc_lints`)."""
 from aicad import materials
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.core.units import mm
 from aicad.core.grow_types import GrowRules
 from aicad.process import CutterReach, material_of, reach_of, strengths_of

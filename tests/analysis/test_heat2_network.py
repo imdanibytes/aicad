@@ -138,6 +138,14 @@ def test_a_split_cables_temperature_is_its_hottest_segment_within_its_band():
                      "thermal_links:m": lambda: ({k: (v, "") for k, v in links.items()}, {})})
 
     class View:
+        now = None
+
+        def given(self, facet):
+            return {}
+
+        def leaning(self, figure):
+            return None
+
         def attribute(self, name):
             return bone.attribute(name)
 
@@ -314,6 +322,14 @@ def test_a_parts_biot_number_reads_the_air_it_sheds_to():
     node = ThermalNode(0.01, 0.01, (0.05,) * 3, 1.0, 0.008)
 
     class View:
+        now = None
+
+        def given(self, facet):
+            return {}
+
+        def leaning(self, figure):
+            return None
+
         def attribute(self, name):
             return {part: (node, "")} if "nodes" in name else {}
 

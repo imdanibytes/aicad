@@ -21,7 +21,7 @@ Every number is typical: the shop's own hob and shaper replace them.
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.units import is_quantity
 from aicad.errors import AicadError
 from aicad.core.part_fields import optional

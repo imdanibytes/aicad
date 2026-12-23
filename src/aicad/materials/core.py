@@ -40,6 +40,10 @@ PROPERTIES = (
     Property("poisson", "1", "its Poisson's ratio ν", "core", example="0.3"),
     Property("yield_strength", STRESS, "its yield (or proof) strength", "core", example="250", sourced=True),
     Property("ultimate_strength", STRESS, "its ultimate tensile strength", "core", example="400", sourced=True),
+    Property("endurance_strength", STRESS, "the stress a polished specimen bears reversed without end (a steel), or for "
+             "its endurance_cycles", "core", example="450", sourced=True),
+    Property("endurance_cycles", "1", "the cycles its endurance_strength is at: a steel's knee, 1e6; others have none, "
+             "and it is the cycles they were tested to", "core", example="1e6"),
     Property("elongation", "%", "its elongation at break", "core", example="20"),
     Property("specific_heat", "J/(kg·K)", "its specific heat capacity", "core", example="900"),
     Property("resistivity", "Ω·m", "its electrical resistivity", "core", example="1.7e-8"),
@@ -73,6 +77,18 @@ MATERIALS = (
     dense("pa_wet", PLASTIC, 1.12),
     dense("nylon", PLASTIC, 1.01),  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
     dense("pa12", PLASTIC, 1.01),  # the same as nylon
+    # the plastics sold as sheet, rod and resin, one name each, whichever kits shape them or give their values. Typical:
+    # AmesWeb, Density of Plastics (from Machinery's Handbook), https://amesweb.info/Materials/Density-of-Plastics.aspx
+    dense("hdpe", PLASTIC, 0.959),
+    dense("ldpe", PLASTIC, 0.925),
+    dense("uhmw", PLASTIC, 0.94),
+    dense("pp", PLASTIC, 0.905),
+    dense("polycarbonate", PLASTIC, 1.20),
+    dense("pmma", PLASTIC, 1.19),  # acrylic
+    dense("pom", PLASTIC, 1.412),  # acetal, copolymer and homopolymer alike
+    dense("pvc", PLASTIC, 1.384),
+    dense("ptfe", PLASTIC, 2.17),
+    dense("peek", PLASTIC, 1.31),
     dense("aluminium_6061", METAL, 2.70),
     # the capsule (2026-10-30), typical: Ti-6Al-4V 4.43 (ASM; a spacecraft's propellant tanks and COPV liners);
     # 2219-T87 2.84 (ASM; the welded or spun-formed aluminium of crewed pressure shells and launch vehicle tanks)
@@ -183,6 +199,17 @@ C36000 = Source("Copper Development Association, C36000 free-cutting brass", "Su
 AA_6061 = Source("Aluminum Association / ASM, 6061-T6", "tensile strength 310MPa, yield 276MPa (typical)", "typical",
                  note="from memory, unread: the T6 temper's typical pair, as METALS' 276MPa yield")
 
+# a polished specimen's, fully reversed: what `aicad.structure.fatigue` lowers for a part's surface, size and load
+COPPER_FATIGUE = Source("Copper Development Association, C36000 free-cutting brass", "fatigue strength about 97 to 140MPa at "
+                "10^8 cycles, reversed bending", "typical",
+                url="https://makeitfrom.com/material-properties/UNS-C36000-CW603N-Free-Cutting-Brass",
+                note="from memory, unread (copper.org's fatigue page gives only a cartridge brass's 24ksi, hard): its "
+                     "low end, 97MPa, is taken, with the lowest Sut (the core's 330MPa); CW614N stands for C36000")
+ALUMINIUM_FATIGUE = Source("Aluminum Association / ASM, 6061-T6", "fatigue strength 96.5MPa at 5 x 10^8 cycles (R. R. Moore)",
+                   "typical", note="from memory, unread")
+STEEL_FATIGUE = Source("Shigley's Mechanical Engineering Design, ch. 6", "a steel's Se' = 0.5 Sut (Sut to 1400MPa)", "typical",
+                note="from memory, unread: half the core's ultimate strength of each steel ")
+
 
 def _hottest(metal: str, page: str, note: str = "") -> Source:
     """MakeItFrom's "Maximum Temperature: Mechanical" of `metal`: the highest a check rates it at (`Metal.limit`)."""
@@ -206,14 +233,18 @@ HOT_CARBIDE = Source("Cemented carbide in service", "about 500°C before its cob
 
 
 def _metal(name: str, e: float, yield_: float, source: Source, g: float | None = None,
-           ultimate: tuple | None = None, *, hot: tuple) -> Values:
+           ultimate: tuple | None = None, *, hot: tuple, endures: tuple | None = None) -> Values:
     """A metal's E, yield and (where its source gives one) G, in MPa; `ultimate` (MPa, its Source), its ultimate
-    tensile strength; `hot` (°C, its Source), the highest temperature they are read at."""
+    tensile strength; `hot` (°C, its Source), the highest temperature they are read at; `endures`
+    (MPa, the cycles, its Source), what it bears reversed."""
     values = {"modulus": Value(e, STRESS, source), "yield_strength": Value(yield_, STRESS, source)}
     if g is not None:
         values["shear_modulus"] = Value(g, STRESS, source)
     if ultimate is not None:
         values["ultimate_strength"] = Value(ultimate[0], STRESS, ultimate[1])
+    if endures is not None:
+        values["endurance_strength"] = Value(endures[0], STRESS, endures[2])
+        values["endurance_cycles"] = Value(endures[1], "1", endures[2])
     values["max_service_temp"] = Value(hot[0], CELSIUS, hot[1])
     return Values(name, values)
 
@@ -221,16 +252,21 @@ def _metal(name: str, e: float, yield_: float, source: Source, g: float | None =
 # in the order the frame checks list them (`aicad.structure.data.metals`)
 VALUES = (
     _metal("steel_s355", 210000, 355, S355, g=81000, ultimate=(490, S355), hot=(400, HOT_S355)),
-    _metal("steel_4130", 190000, 440, CHROMOLY, ultimate=(670, CHROMOLY), hot=(420, HOT_4130)),
+    _metal("steel_4130", 190000, 440, CHROMOLY, ultimate=(670, CHROMOLY), hot=(420, HOT_4130),
+           endures=(335, 1e6, STEEL_FATIGUE)),
     _metal("grey_iron", 103000, 165, GJL_250, hot=(400, HOT_IRON)),
     Values("aluminium_a356", {"modulus": Value(72400, STRESS, A356_SHEET),
                               "yield_strength": Value(190, STRESS, EN_1706),
                               "ultimate_strength": Value(230, STRESS, EN_1706), "elongation": Value(2, "%", EN_1706),
                               "max_service_temp": Value(170, CELSIUS, HOT_A356)}),
-    _metal("steel", 200000, 250, METALS, ultimate=(400, A36), hot=(400, HOT_STEEL)),
-    _metal("stainless_316", 193000, 205, METALS, ultimate=(515, A240_316), hot=(590, HOT_316)),
-    _metal("aluminium_6061", 69000, 276, METALS, ultimate=(310, AA_6061), hot=(170, HOT_6061)),
-    _metal("brass", 100000, 200, METALS, ultimate=(330, C36000), hot=(120, HOT_BRASS)),
+    _metal("steel", 200000, 250, METALS, ultimate=(400, A36), hot=(400, HOT_STEEL),
+           endures=(200, 1e6, STEEL_FATIGUE)),
+    _metal("stainless_316", 193000, 205, METALS, ultimate=(515, A240_316), hot=(590, HOT_316),
+           endures=(257.5, 1e6, STEEL_FATIGUE)),
+    _metal("aluminium_6061", 69000, 276, METALS, ultimate=(310, AA_6061), hot=(170, HOT_6061),
+           endures=(96.5, 5e8, ALUMINIUM_FATIGUE)),
+    _metal("brass", 100000, 200, METALS, ultimate=(330, C36000), hot=(120, HOT_BRASS),
+           endures=(97, 1e8, COPPER_FATIGUE)),
     _metal("carbide", 600000, 1440, CARBIDE, hot=(500, HOT_CARBIDE)),
     _metal("aluminium_6063", 69000, 130, HYDRO, g=26000, hot=(160, HOT_6063)),  # E, yield (T5), G
 )

@@ -21,7 +21,7 @@ from aicad import USB_C, Assembly, Box, Cut, Datum, Extrude, Holes, Part, Sketch
 from aicad.diagnostics import allowable
 from aicad.kits.electronics import Plug
 from aicad.lints import lints, processes_of
-from aicad.kit import kits
+from aicad.kit import every_kit
 from aicad.process import processes
 from aicad.profile import Profile
 
@@ -423,6 +423,7 @@ def test_the_host_board_is_never_counted():
 def test_each_registered_lint_matches_its_implementation():
     from aicad.kernel.lint import body_lints, implemented
 
+    every_kit()  # each kit's lints, not only the loaded ones'
     assert set(lints()) == set(implemented())
     assert {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small", "thin-wall",
             "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
@@ -478,7 +479,7 @@ def test_each_registered_lint_matches_its_implementation():
             assert not body
         assert processes_of(info) == implemented()[code]
         # the core's own lints are "core" (load-path, the mech kit's, declared by the core); a process's are its kit's
-        kit = next((k for k in kits() for p in k.processes if any(i.code == code for i in p.lint_infos)), None)
+        kit = next((k for k in every_kit() for p in k.processes if any(i.code == code for i in p.lint_infos)), None)
         assert info.origin == ("kits.mech" if code == "load-path" else "core" if kit is None
                                else kit.module.removeprefix("aicad."))
         assert info.measures and info.fix
@@ -488,7 +489,7 @@ def test_each_registered_lint_matches_its_implementation():
 
     # a kit's codes are its own, an analysis kit's or a domain kit's (each kit registers them: no list here to edit
     # per kit)
-    warned = {c for k in kits() for c in k.warnings}  # a kit's checks' warnings (`Kit.warnings`)
+    warned = {c for k in every_kit() for c in k.warnings}  # a kit's checks' warnings (`Kit.warnings`)
     assert set(allowable()) - set(lints()) - {c.code for c in kit_codes()} - warned == {"fragile-reference", "uncacheable-part", "draft-reduces",
                                            "cut-second-wall",  # through cuts: a cut's note, not a lint
                                            "blend-corner",  # freeform round two: a G2 fillet's corner note
@@ -519,7 +520,7 @@ def test_each_registered_lint_matches_its_implementation():
                                            "cable-over-unused",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
                                            "holds-vacuous", "load-not-carried", "preload-exceeded",
-                                           "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses",
+                                           "stiffness-straddles", "limit-band", "play-exceeds", "low-first-mode", "decompresses",
                                            "slips",
                                            # F1: the fab pack's screw lengths, not a lint (Task 2)
                                            "fab-screw-length",

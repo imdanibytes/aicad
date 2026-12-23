@@ -62,8 +62,9 @@ def parse(text, *, code: str = "bad-check-args", what: str = "level") -> Level:
 
 def forms(decl_or_type) -> tuple[Level, ...]:
     """The forms a declaration (or its type) has, lightest first (`Declaration.levels`)."""
-    klass = decl_or_type if isinstance(decl_or_type, type) else type(decl_or_type)
-    return tuple(sorted({parse(f, code="bad-kit", what=f"{klass.__name__}.levels") for f in klass.levels},
+    klass = decl_or_type if isinstance(decl_or_type, type) else type(decl_or_type)  # its name; a check of a check has
+    # the levels of the one it repeats, so they are read of the declaration itself
+    return tuple(sorted({parse(f, code="bad-kit", what=f"{klass.__name__}.levels") for f in decl_or_type.levels},
                         key=lambda f: f.rank))
 
 

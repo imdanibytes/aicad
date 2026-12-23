@@ -158,6 +158,7 @@ from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterfere
 from aicad.core.datums import Datum, DatumRef, Origin
 from aicad.core.graph import Node, Ref
 from aicad.core.part import Part, PartPattern, Port, source_of
+from aicad.kit import outside
 from aicad.errors import _PACKAGE
 from aicad.levels import DEFAULT, form_at, forms, lowest
 from aicad.process import material_of
@@ -854,6 +855,7 @@ class CheckStore:
         self.uncached: list[tuple[str, str]] = []
         self.unkeyed: list[str] = []
         self._noted: set[str] = set()  # the labels `key` added to `uncached` (`record` leaves them out of `unkeyed`)
+        self._kits = outside()
         kits = kit_sources()  # None: a kit's source cannot be keyed, so nothing its code may have measured is stored
         self._base = None if kits is None else [FORMAT, verdicts.CHECK_FORMAT, _versions(), kits, str(_PACKAGE),
                                                 check_dump(profile, materials=False)]
@@ -1083,9 +1085,11 @@ class CheckStore:
             if label not in self._noted:  # never keyed: measured every build all the same
                 self.unkeyed.append(label)
             return result
-        data = verdicts.dump_check(result, reads, self._forms[key][3]) if clean else None
+        keyed = outside() == self._kits
+        data = verdicts.dump_check(result, reads, self._forms[key][3]) if clean and keyed else None
         if data is None:
             self.uncached.append((label, "its measurement broke" if result.broke else
+                                  "a kit its key lacks loaded" if not keyed else
                                   "its result has no exact JSON form" if clean else
                                   "user code ran while it measured"))
             return result

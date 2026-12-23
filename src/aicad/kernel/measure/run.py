@@ -10,9 +10,10 @@ from dataclasses import dataclass
 
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
-from aicad.analysis.kernel.compose import requested, solve
+from aicad.analysis.cases import in_cases
+from aicad.analysis.kernel.compose import solve
 from aicad.analysis.kernel.stored import facet_store_for
-from aicad.analysis.kits import read_through
+from aicad.analysis.kits import read_through, requested
 from aicad.check_run import Above, CheckRun, covering, current, memo, running, solved_near
 from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
@@ -29,7 +30,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.units import rel, resolve
 from aicad.kernel.mass import MassReader, nodes as _walk
 from aicad.profile import Profile, active_profile
-from aicad.run_context import facet_inputs
+from aicad.run_context import facet_doubts, facet_inputs
 from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
 from aicad.kernel.measure.distance import _part_distance, _xyz, solution_pairs
@@ -120,7 +121,10 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
                 work, parallel, fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
     fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
-        declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
+        declared = _with_cases([(node, *_declared(node, on_error)) for node in _walk(built)], on_error)
+        for d in (d for _, (found, _), _ in declared for d in found if isinstance(d, Declaration)):
+            for part, sizing in d.meshes():
+                check_run.meshes.setdefault(part.path, []).append(sizing)
         # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
         # and the checking part's path (`--on engine.lubrication` keeps the checks declared there and below)
         wants = None if select is None else select([label for _, _, labels in declared for label in labels],
@@ -134,6 +138,21 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
         if work is not None:  # a check worker (`workers.serve`): its tasks alone, then it ends
             _work(declared, profile, on_error, store, run, *work)
         return _spread(declared, profile, on_error, wants, store, run, parallel, fail_fast, stopped)
+
+
+def _with_cases(declared: list, on_error: OnError) -> list:
+    """`declared` (`run_checks`' rows) with what the design's sims and limits add to each part's (`analysis.cases`), a
+    sims() that failed reported as a checks() that does."""
+    out = []
+    for (node, (found, error), names), (more, refused) in zip(declared, in_cases([(n.part, f) for n, (f, _), _ in declared])):
+        if refused is not None:
+            error = error or _handled(on_error, refused, node.part.path)
+        token = _CHECKING.set(node.part)
+        try:
+            out.append((node, ([*found, *more], error), [*names, *(d.label for d in more)]))
+        finally:
+            _CHECKING.reset(token)
+    return out
 
 
 def _requested_solves(declared: list, wants, run, profile: Profile) -> list:
@@ -445,7 +464,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     def take(todo: list) -> str | None:
         """Measure `todo` over this process and the workers; the label of the failure `fail_fast` stopped at, if any."""
         times = check_pool.read_times(recipe.root_dir) if recipe is not None else {}
-        costs = [check_pool.estimate(check_pool.time_key(label), type(decl_of(n, i)).__name__, times, type(decl_of(n, i)).typical_seconds)
+        costs = [check_pool.estimate(check_pool.time_key(label), type(decl_of(n, i)).__name__, times, decl_of(n, i).typical_seconds)
                  for n, i, label in todo]
         serial = recipe is None or check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum()
         if fail_fast:  # cheapest first, one by one here, to the first failure (a replayed one stops them at once)
@@ -609,10 +628,14 @@ def _assembled(declared: list, slots: list, errors: list, measured: dict) -> lis
         for i, hit in row:
             results.append(_flagged(found[i], hit if hit is not None else measured[n, i]))
         if error is not None:
-            message, source, code = error
-            results.append(CheckResult("checks", node.part.path, FAIL, message, source=source or node.part._source,
-                                       code=code))
+            results.append(refused_checks(node.part, error))
     return results
+
+
+def refused_checks(part: Part, error: tuple) -> CheckResult:
+    """The failure of `part`'s checks() itself (`_declare`'s error)."""
+    message, source, code = error
+    return CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code)
 
 
 def _default_order(node: Built, declared: list) -> list:
@@ -656,15 +679,15 @@ def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], 
 
 
 def records_of(node: Built) -> list:
-    """F1: the records (`aicad.fab.declare.Record`: buy, step_note) `node`'s checks() yields, in order; its checks are
+    """F1: the records (`aicad.fab.declare.PackRecord`: buy, step_note) `node`'s checks() yields, in order; its checks are
     not run. A failing checks() is the build's to report, so its records before the failure are kept; but a record
     that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
-    from aicad.fab.declare import Record
+    from aicad.fab.declare import PackRecord
 
     items, refused = _yielded(node)
     if refused is not None:
         raise refused
-    return [r for r in items if isinstance(r, Record)]
+    return [r for r in items if isinstance(r, PackRecord)]
 
 
 def declared_of(node: Built, kind: type) -> list:
@@ -736,7 +759,7 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
                 f"checks() must yield check declarations like min_wall(), got {declared_by!r}", code="not-a-check",
                 source=part._source,
             )
-        from aicad.fab.declare import Record
+        from aicad.fab.declare import PackRecord
 
         items: list = []
         store = memo("records")  # F1: what it yields, by the part's id, so build_order's step notes and the relations
@@ -745,7 +768,7 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
             store[id(part)] = (part, items)  # the part kept: its id is not reused while the run lasts
         for decl in _flat(declared_by):
             items.append(decl)
-            if isinstance(decl, Record):
+            if isinstance(decl, PackRecord):
                 continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)
             if not isinstance(decl, Declaration):
                 raise ModelError(
@@ -782,7 +805,8 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
                   narrow: list | None = None, mates: dict | None = None, declared: list | None = None) -> CheckResult:
     started = time.perf_counter()  # its `seconds`: a slow build names its slowest check groups (`slowest_of`)
     read: list = []  # P4: the assumptions of the solved facets it reads (`backbone_reader`), added to its inputs
-    token = facet_inputs.set(read)
+    doubts: list = []
+    token, doubting = facet_inputs.set(read), facet_doubts.set(doubts)
     try:
         with span(f"check.{type(decl).__name__}"):
             result = _run_one(node, decl, profile, narrow or [], mates, declared or [])
@@ -791,6 +815,11 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
         result = CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
     finally:
         facet_inputs.reset(token)
+        facet_doubts.reset(doubting)
+    if doubts and result.status == PASS:
+        key, why = doubts[0]
+        result = dataclasses.replace(result, status=FAIL, code="not-shown", warns=None,
+                                     message=f"{result.message}; not shown: it rests on {key.path}, and {why}")
     if read:
         have = list(result.inputs or ())
         for i in read:

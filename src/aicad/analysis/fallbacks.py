@@ -111,6 +111,7 @@ class DeclaredModulus:
     name: ClassVar[str] = "declared.modulus"
     version: ClassVar[int] = 2
     reads: ClassVar[tuple] = ("temperature",)
+    falls: ClassVar[tuple] = ("temperature",)
     writes: ClassVar[tuple] = ("modulus",)
     source: ClassVar[str | None] = None
     views: ClassVar[tuple] = ("modulus", "heat")
@@ -127,6 +128,7 @@ class DeclaredStrength:
     name: ClassVar[str] = "declared.strength"
     version: ClassVar[int] = 1
     reads: ClassVar[tuple] = ("temperature",)
+    falls: ClassVar[tuple] = ("temperature",)
     writes: ClassVar[tuple] = ("strength",)
     source: ClassVar[str | None] = None
     views: ClassVar[tuple] = ("strength", "heat")
@@ -141,8 +143,8 @@ KIT = register(Kit(
     name="declared", module=__name__,
     summary="the core's facets: a part's or a cable's temperature, the air round a part, and a part's modulus and strength",
     facets=(
-        Facet("temperature", ("part", "cable"), "°C", fallback="declared.temperature", tol=0.01,
-              means="a part's or a cable's temperature in use, its hottest place's; by default a part's service_temp (25°C when none is "
+        Facet("temperature", ("part", "cable", "thing", "flow_port"), "°C", fallback="declared.temperature", tol=0.01,
+              means="a part's (its hottest place's), a cable's, a thing's (a room's) or a flow port's temperature in use; by default a part's service_temp (25°C when none is "
                     "declared) and a cable's cables_ok(ambient=)"),
         Facet("mean_temperature", ("part",), "°C", fallback="declared.mean_temperature", tol=0.01,
               means="a part's mean temperature, which it grows by; its temperature unless an analysis reads the part as "

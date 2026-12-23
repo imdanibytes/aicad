@@ -65,6 +65,10 @@ NEAREST_PLASTIC = Source("DIN EN 12524:2000 (via ht), the nearest polymer", "PLA
                          url="https://github.com/CalebBell/ht/blob/master/ht/insulation.py",
                          note="assumed: the standard lists no PLA, PETG, ABS or ASA; a printed part's infill and "
                               "layers lower it further (the Biot caveat names such a part)")
+RESINS = Source("Engineering ToolBox, Thermal conductivity of materials", "at 25°C, W/(m·K): polyethylene high density "
+                "0.42 to 0.51, low density 0.33, polypropylene 0.1 to 0.22, polycarbonate 0.19, acrylic 0.2, acetals "
+                "0.23", "typical", url="https://www.engineeringtoolbox.com/thermal-conductivity-d_429.html",
+                note="where it gives a range, the nominal is its middle")
 EMISSIVITY = Source("Wikipedia, Emissivity: table of total hemispherical emissivities", "aluminium foil 0.03, "
                     "aluminium anodized 0.9, paint (including white) 0.9, copper polished 0.04, oxidized 0.87",
                     "typical", url="https://en.wikipedia.org/wiki/Emissivity",
@@ -135,8 +139,8 @@ class ThermalMaterial:
 CONDUCTIVITY, EMISSIVITY_UNIT = "W/(m·K)", "1"
 
 
-def _k(value: float, source: Source = EN_12524) -> Value:
-    return Value(value, CONDUCTIVITY, source)
+def _k(value: float, source: Source = EN_12524, band: tuple | None = None) -> Value:
+    return Value(value, CONDUCTIVITY, source, band=band)
 
 
 def _e(figure: ThermalFigure) -> Value:
@@ -157,13 +161,65 @@ FIGURES = (
     (_k(0.19, NEAREST_PLASTIC), POLYMER_E, ("pla", "petg", "polyester")),
     (_k(0.16, NEAREST_PLASTIC), POLYMER_E, ("abs", "asa")),
     (_k(0.25), POLYMER_E, ("pa", "pa_wet", "nylon", "pa12", "pa66")),
+    (_k(0.465, RESINS, (0.42, 0.51)), POLYMER_E, ("hdpe",)),
+    (_k(0.33, RESINS), POLYMER_E, ("ldpe",)),
+    (_k(0.16, RESINS, (0.1, 0.22)), POLYMER_E, ("pp",)),
+    (_k(0.19, RESINS), POLYMER_E, ("polycarbonate",)),
+    (_k(0.2, RESINS), POLYMER_E, ("pmma",)),
+    (_k(0.23, RESINS), POLYMER_E, ("pom",)),
+    (None, POLYMER_E, ("uhmw", "pvc", "ptfe", "peek")),
     (_k(0.2), POLYMER_E, ("fr4", "pcb_assembly", "carbon_epoxy", "glass_epoxy")),
     (_k(0.13), POLYMER_E, ("rubber", "nbr", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
                            "skim_compound")),
     (_k(50.0), POLYMER_E, ("stepper_motor",)),  # a steel stack and case, painted black (assumed)
 )
-VALUES = tuple(Values(name, {**({"conductivity": k} if k is not None else {}), "emissivity": _e(e)})
-               for k, e, names in FIGURES for name in names)
+EN_12524_HEAT = Source("DIN EN 12524:2000, building materials' design values (as the ht package tabulates them)",
+                       "specific heat capacity, J/(kg·K)", "standard", url=EN_12524.url,
+                       note="read from ht 1.2.0's building_materials (PyPI sdist): aluminium alloys 880, steel 450, "
+                            "stainless steel 460, cast iron 450, copper and brass 380, polyamide 1600, polyester resin "
+                            "1200, polystyrene 1300, polyurethane 1800, natural rubber 1100, timber and plywood 1600, "
+                            "oriented strand board and fibreboard 1700, polyurethane foam 1500, polyethylene foam 2300")
+NEAREST_HEAT = Source("DIN EN 12524:2000 (via ht), the nearest polymer", "PLA and PETG as polyester resin, 1200; ABS and ASA "
+                      "as polystyrene, 1300; EVA foam as polyethylene foam, 2300", "typical", url=EN_12524.url,
+                      note="assumed: the standard lists none of them")
+LAMINATE_HEAT = Source("DIN EN 12524:2000 (via ht), epoxy resin 1400 and glass 750", "half of each by mass", "typical",
+                       url=EN_12524.url, note="assumed: a board's glass content, 40 to 60% by mass")
+# what a kg of it takes to warm by a degree: (J/(kg·K), source, its materials)
+HEATS = (
+    (880.0, EN_12524_HEAT, (*EXTRUSIONS, "aluminium_6061", "aluminium_2219", "aluminium_6063", "aluminium_a356")),
+    (450.0, EN_12524_HEAT, ("steel", "steel_4130", "steel_s355", "grey_iron", "stepper_motor", "rolling_bearing")),
+    (460.0, EN_12524_HEAT, ("stainless_316", "stainless_302")),
+    (380.0, EN_12524_HEAT, ("copper", "brass")),
+    (1600.0, EN_12524_HEAT, ("pa", "pa_wet", "nylon", "pa12", "pa66", "pine", "oak", "white_oak", "red_oak", "walnut", "cherry",
+                             "maple", "ash", "beech", "birch", "poplar", "douglas_fir", "white_pine", "c16", "c24", "spf",
+                             "plywood")),
+    (1700.0, EN_12524_HEAT, ("osb3", "mdf", "hdf", "hardboard")),
+    (1200.0, EN_12524_HEAT, ("polyester",)),
+    (1800.0, EN_12524_HEAT, ("tpu",)),
+    (1100.0, EN_12524_HEAT, ("rubber", "nbr", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
+                             "skim_compound")),
+    (1500.0, EN_12524_HEAT, ("pu_foam",)),
+    (2300.0, EN_12524_HEAT, ("pe_foam",)),
+    (2300.0, NEAREST_HEAT, ("eva_foam",)),
+    (1200.0, NEAREST_HEAT, ("pla", "petg")),
+    (1300.0, NEAREST_HEAT, ("abs", "asa")),
+    (1075.0, LAMINATE_HEAT, ("fr4", "pcb_assembly", "glass_epoxy")),
+)
+
+
+def _values() -> tuple:
+    """Each material's figures of both tables, as one `Values`."""
+    out: dict = {}
+    for k, e, names in FIGURES:
+        for name in names:
+            out[name] = {**({"conductivity": k} if k is not None else {}), "emissivity": _e(e)}
+    for heat, source, names in HEATS:
+        for name in names:
+            out.setdefault(name, {})["specific_heat"] = Value(heat, "J/(kg·K)", source)
+    return tuple(Values(name, values) for name, values in out.items())
+
+
+VALUES = _values()
 
 # a material the registry does not have, by its name: (name test, the registered material it reads as); first match
 LIKE = (

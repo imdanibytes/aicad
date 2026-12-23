@@ -90,6 +90,16 @@ class Declaration:
         None: any part of its checking assembly (a loop's members, read as it measures)."""
         return ()
 
+    # whether it reads every case of its assembly's sims at once (the swing between two phases, a life over them all):
+    # measured once, not again in each (`aicad.analysis.cases`)
+    across_cases: ClassVar[bool] = False
+
+    def meshes(self) -> tuple:
+        """`((part, Sizing), ...)`: how fine a mesh this check needs of each part it solves inside
+        (`aicad.analysis.elements.Sizing`), none by default. A part has one mesh, as fine as the finest of these in the
+        whole design, measured or not (`aicad.analysis.kernel.part_mesh`)."""
+        return ()
+
     def shares(self) -> object:
         """A key (hashable) for a reading this check makes that another check of the run may make too (a kit's
         costly model of the assembly, read once per process): the parallel checks (`check_pool.plan`) measure the

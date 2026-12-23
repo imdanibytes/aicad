@@ -119,7 +119,7 @@ _WHY["kind"] = ("it is the node's kind, \"part\" or \"assembly\"", "variant")
 # TypeError (M2d Task 8 fix round 1), so no feature, child, attribute or
 # param may take them. A subclass still overrides `build`, `checks` and `drawing` (M9b).
 PART_METHODS = frozenset({"add", "allow", "build", "checks", "drawing", "facing", "follows", "inputs_changed", "params", "port",
-                          "probes", "record", "recorded_under"})
+                          "probes", "record", "recorded_under", "sims"})
 for _name in PART_METHODS:
     _WHY[_name] = (f"it is a method of every part, {_name}(), which aicad calls", f"my_{_name}")
 # `Assembly.cuts` (spec M2d §1) lists the assembly's `Cut`s; a `Part` may
@@ -232,9 +232,11 @@ class Ref:
 
     def __str__(self) -> str:
         return str(self.tag)
+    def __repr__(self) -> str:  # a message quotes what it was given: a face by its name
+        return str(self)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class SideRef(Ref):
     """An operation's `side`: every side face, and subscriptable by a
     sketch edge key, `feature.side["+u"]` (a `Ref` with that `key`). The
@@ -244,7 +246,7 @@ class SideRef(Ref):
         return self.node._side(key, self.index)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class WholeRef(Ref):
     """Every face a feature has on the body where the ref is used (`Fillet(r, edges_of=self.body)`), whatever their
     roles: `role` is `*`, which no face carries, so it is read by its `node` (`kernel.feature_apply._face`)."""
@@ -255,7 +257,7 @@ class WholeRef(Ref):
         return str(self.node)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class PieceRef(Ref):
     """A `Split`'s `below` or `above` (spec §3.4): every piece on that side
     of the plane (the plain tag), and callable with a face ref for the
@@ -276,7 +278,7 @@ def _shown_value(value: object) -> str:
     return f"a {type(value).__name__}" if isinstance(value, Node) else value_text(value)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class SelectorRef(Ref):
     """A scoped world selector, `feat.face("-z")` (spec §3.4, §5.2): the
     one face role of `node` (of instance `index`, or of every instance of a
@@ -354,6 +356,9 @@ class Feature(Node, PatternMixin):
     _subject_below = True  # `Diagnostic.subject` names it below its part (`bosses`), as after `self.`
     _makes_body = True  # it makes or changes its part's body, so an `Assembly` refuses it (`part_class.makes_body`)
 
+    _apart: bool = False  # it starts a body of its own (`apart()`, `aicad.core.multibody`)
+    _within: "Feature | None" = None  # a feature of the body it acts on (`within()`)
+
     ROLES: tuple[str, ...] = ()
     # Set once the owning part's `record()` completes: from then on the
     # feature graph is fixed, and `.on()`, `.through()` or any attribute
@@ -364,6 +369,24 @@ class Feature(Node, PatternMixin):
         """Read what the kernel will read of `profile`, and of what the feature's part inherits, when it evaluates
         this feature, beyond what recording it read: the part's cache key holds them (`aicad.cache.profile_reads`).
         Most features' evaluation reads nothing more."""
+
+    def taken(self) -> tuple:
+        """The bodies it uses up (`aicad.core.multibody`)."""
+        return ()
+
+    def apart(self) -> "Feature":
+        """Start a body of its own beside the part's, for later features to work on and a `Combine` to bring in
+        (`aicad.core.multibody`): `self.core = Extrude(...).apart()`."""
+        self._apart = True
+        return self
+
+    def within(self, feature: "Feature") -> "Feature":
+        """Act on the body `feature` went into, for a feature that names no face of it."""
+        if not isinstance(feature, Feature):
+            raise bad_feature_args(f"within() takes a feature of the body to work on, got {value_text(feature)}",
+                                   caller_source())
+        self._within = feature
+        return self
 
     def _check_mutable(self) -> None:
         if self._frozen:

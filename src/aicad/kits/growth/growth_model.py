@@ -189,6 +189,7 @@ class FreeGrowth:
     source: str | None = None
     name: ClassVar[str] = "growth.free"
     version: ClassVar[int] = 2
+    carries_bands: ClassVar[bool] = True
     reads: ClassVar[tuple] = ("mean_temperature",)
     writes: ClassVar[tuple] = ("strain", "shift")
 

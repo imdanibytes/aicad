@@ -1,6 +1,6 @@
 """A flat wall under pressure as a plate clamped at its edge, by its own shape: a round one, or a rectangle. Pure
 Python: never imports OCP or aicad.kernel."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 ROARK_PLATES = Source("Roark's Formulas for Stress and Strain", "a plate clamped all round under a uniform pressure: a "
                       "round one's edge 0.75 p (a/t)², a its radius; a rectangle's long edges' middles β p (b/t)², b "

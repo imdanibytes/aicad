@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.kernel.faces import exact_volume, is_valid
-from tests.kernel.test_freeform_draft import Boss, _built as _draft_built, _expected
+from tests.kernel.test_freeform_draft import Boss, _built as _draft_built, _exact
 from tests.kernel.test_freeform_fillets import BOX, Edge, _removed
 from tests.kernel.test_freeform_loft import _loft, _poles_round, _ring
 from tests.kernel.test_freeform_network import _built as _net_built
@@ -31,14 +31,14 @@ def test_a_linear_radius_law_removes_its_frustum_of_quarter_rounds(r0, r1):
 
 @settings(max_examples=SLOW)
 @given(st.sampled_from(["oval", "spline", "circle"]), st.floats(-4.0, 4.0).filter(lambda a: abs(a) > 0.2))
-def test_a_curved_side_drafts_as_its_tapered_twin(outline, angle):
+def test_a_curved_side_drafts_to_its_exact_volume(outline, angle):
     part = Boss()
     part.angle, part.outline = angle, outline
     result = _draft_built(part)
     assert not [d for d in result.diagnostics if d.level == "error"]
     shape = result.built.body.shape
     assert is_valid(shape)
-    assert exact_volume(shape) == pytest.approx(_expected(outline, angle), rel=1e-8)
+    assert exact_volume(shape) == pytest.approx(_exact(outline, angle), rel=1e-10)
 
 
 @settings(max_examples=SLOW)

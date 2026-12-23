@@ -10,7 +10,7 @@ reach the outside. `moved` shifts parts first (a valve's piston onto its seat), 
 `walls_ok(...)`: every metal part those chambers wet, its thinnest wall between a wetted face and one in the outside
 air, read as a thick cylinder (Lamé) under `pressure` and held against its material's yield over `safety`. With
 `cycles=` the walls are also filled and emptied that many times (0 to `pressure`): each wall's stress times Kt (a
-drilled port's, a thread root's) against its material's fatigue strength by Goodman's line (`aicad.kits.fluid.fatigue`).
+drilled port's, a thread root's) against its material's fatigue strength by Goodman's line (`aicad.kits.fluid.wall_notches`).
 
 Pure Python: never imports OCP or aicad.kernel."""
 from dataclasses import dataclass, field
@@ -21,7 +21,8 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Port
 from aicad.core.units import Quantity, bar, is_number, require, value_text  # noqa: F401 (bar re-exported)
 from aicad.errors import caller_source
-from aicad.kits.fluid.fatigue import FATIGUE_SAFETY, LOW, SURFACES, cycles_text
+from aicad.kits.fluid.wall_notches import FATIGUE_SAFETY
+from aicad.structure.fatigue import LOW, SURFACES, cycles_text
 
 CAP = 0.5  # mm: the disc that closes an opening stands this far outside it
 INSET = 0.5  # mm: and this far inside it (a mouth on a curved face is closed to a sagitta of this)
@@ -194,7 +195,7 @@ def walls_ok(*openings: Opening, pressure, safety: float = 4.0, cycles=None, sur
     endurance figure corrected by Marin's factors (`surface`: "machined", "ground", "hot_rolled", "as_forged"; the
     wall's thickness; tension or bending), with `fatigue_safety` (1.5): Kt 3 where a drilled port pierces the wall,
     and at a thread's root (the wetted bore's, or the outside thread's the wall comes out on) the end load's axial
-    stress times the root's Kt (`fluid.fatigue.thread_kt`)."""
+    stress times the root's Kt (`fluid.wall_notches.thread_kt`)."""
     source = caller_source()
     openings = _openings(openings, "walls", source)
     pressure = require(pressure, "stress", "walls pressure", source)

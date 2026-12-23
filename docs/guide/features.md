@@ -15,7 +15,7 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Loft(sections, ruled=False, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Sweep(profile, along, *, up=None, sections=(), guide=None, scale="uniform", cut=False)` | `start`, `end`, `side[key]` |  |
-| `Skin(rings, *, wall=None, open=None, cut=False, how=None)` | `start`, `end`, `side`, `inner`, `rim` |  |
+| `Skin(rings, *, wall=None, open=None, cut=False, how=None, run=None)` | `start`, `end`, `side`, `inner`, `rim` |  |
 | `HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1)` | `flank`, `ends` |  |
 | `Thread(spec, length, *, bevel=False)` | `side`, `flank`, `start`, `end`, `bevel` |  |
 | `Holes(diameter, depth=None, at=None, *, teardrop=None, until=None)` | `wall`, `bottom`, `start`, `seat`, `pocket`, `slot`, `clamp`, `teeth` |  |
@@ -28,6 +28,12 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `WrenchFlats(af, length, *, flats=2, angle=0*deg)` | `flat`, `shoulder` |  |
 | `Grow(plane, *, thickness, space, keep=(), avoid=(), loads, supports, form=None, margin=3, objective="mass", min_member=None, round=None, section=None)` | `start`, `end`, `side`, `keep`, `pocket` |  |
 | `StepFile(path, *, solid=None, faces=None)` | `top`, `bottom`, `front`, `back`, `left`, `right`, `faces` |  |
+| `Surface(points)` | `surface` |  |
+| `Offset(ref, d)` | `surface` |  |
+| `Trim(by, keep="below", *, into=None)` |  |  |
+| `Thicken(surface, t)` | `offset`, `side` |  |
+| `Knit(surfaces, *, gap=None)` |  |  |
+| `Combine(tool, how="add", *, into=None)` |  |  |
 | `mould.Rib(sketch, depth=None, taper=0*deg, *, until=None, offset=0*mm)` | `start`, `end`, `side[key]` |  |
 | `sheet.Flange(edge, length=None, *, toward, height=None, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None, outline=None)` | `inner`, `outer`, `end`, `bend`, `side` |  |
 | `sheet.Louvres(face, length, width, height, at=None, *, opening="+v")` | `hood`, `slot` |  |
@@ -81,7 +87,7 @@ Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.f
 | `Sketch.rect(du, dv)` | +u, -u, +v, -v |
 | `Sketch.circle(r)` | none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm) |
 | `Sketch.slot(length, width, *, along="u")` | +u, -u, +v, -v (the round ends ±u, the flats ±v); length is end to end and runs along u; along="v" turns it, its ends then ±v: Sketch.slot(length=14*mm, width=5*mm, along="v") |
-| `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i) |
+| `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i), or each point's name with points={name: (u, v)} |
 | `Sketch.stroke(points, width)` | right0 … and left0 … (the sides of segment i, on that hand walking from the first point to the last), cap0 (the end at the first point), cap1 (at the last): an open polyline drawn width wide, square ends, mitred corners (none turning over 150deg); a Rib's footprint: mould.Rib(Sketch.stroke([(0*mm, 0*mm), (40*mm, 0*mm)], 1.5*mm).on(floor), until=wall, taper=1*deg) |
 | `Sketch.text(text, size, *, font="sans-bold")` | none: Sketch.text("AICAD", 8*mm, font="sans-bold") (fonts sans-bold, sans, serif, mono: DejaVu) is one face a glyph, centred on the sketch origin and reading along +u, for an Extrude only (raised, sunk with cut=True, or until= a face); roles start, end, side; no taper (OCCT cannot draft a font's outline: OCCT-200) |
 | `Sketch.ellipse(du, dv)` | none (its one side is side); du across along u, dv along v, centred on the sketch origin: Sketch.ellipse(32*mm, 22*mm), a Sweep's or Loft's oval section |

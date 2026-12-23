@@ -13,6 +13,7 @@ from OCP.gp import gp_Trsf
 
 from aicad.errors import AicadError, caller_source
 from aicad.kernel.common import short_path as _short
+from aicad.kernel.pmi import marks_of
 
 AXIS = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
 TIE = 1e-6  # mm: sides this close are equal, so the part's own axis order breaks the tie
@@ -152,7 +153,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
             moved = node.local_body.shape if own_axes else BRepBuilderAPI_Transform(
                 node.local_body.shape, shop_frame(node, profile).trsf(), True).Shape()
             name = f"{ident} {getattr(node.part, 'designation', None) or short}"
-            data = step_bytes([(moved, name)], stem)
+            data = step_bytes([(moved, name)], stem, marks_of(node))
             file = safe_path(out, f"{stem}.step")
             _write(file, data)
             written.append((ident, path, file))

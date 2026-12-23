@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from aicad.diagnostics import ADVISORY, INTERNAL, allowable, stopping
+from aicad.kit import every_kit
 
 SRC = Path(__file__).parents[1] / "src" / "aicad"
 KEBAB = re.compile(r"^[a-z]+(-[a-z]+)*$")
@@ -54,6 +55,7 @@ def test_every_code_in_the_source_is_known():
         codes |= _codes(ast.parse(path.read_text()))
     # the collector really finds codes of every kind
     assert {"thin-wall", "unused-port", "unit-mismatch", "bad-profile", "user-code-error", "no-effect"} <= codes
+    every_kit()  # each kit's codes are its own to say
     known = set(allowable()) | stopping() | INTERNAL | ADVISORY
     assert codes - known == set(), ("add these to allowable(), STOPPING, INTERNAL or ADVISORY in aicad.diagnostics, "
                                     "or a kit's Kit(warnings=) or Kit(stops=)")

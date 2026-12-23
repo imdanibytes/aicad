@@ -9,12 +9,14 @@ from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.boolean import Cut
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
+from aicad.core.multibody import Combine, Knit, Offset, Surface, Thicken, Trim
 from aicad.core.features import (
     Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, Wrap, _EdgeFeature,
 )
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef, WholeRef
 from aicad.core.placement import Placement, instances
+from aicad.kernel.embedded import require_apart
 from aicad.kernel.faces import (
     bounds, centroid, edges_of_keys, extent_along, faces_of, is_planar, plane_normal, shared_edges, smooth_edges,
 )
@@ -24,6 +26,7 @@ from aicad.kernel.ops import (
     DERIVED_ROLES, _ceiling, _class_roles, _cut_tool, _instance_named, _overlapping_groups, compound, extrude, extrude_cut, fuse,
     holes, loft_cut, revolve_cut, sweep_cut,
 )
+from aicad.kernel.bodywork import apply_bodies
 from aicad.kernel.blend_ops import chamfer, fillet, shell
 from aicad.kernel.op_guards import _kernel_errors, _note_tool, cut as cut_body, trial_tools
 from aicad.kernel import faceops, helix, sweeps
@@ -777,7 +780,7 @@ def _apply_until(feature: Extrude, body: TaggedShape | None, datums: dict, roles
         start = Tag(feature, "start", index=index)
         tool = TaggedShape(tool.shape, tool.table, {start: frame.flipped()})
         record_roles(roles, tool, feature)
-        body = fuse(body, tool, feature)
+        body = upto.joined(body, tool, feature)
     return body
 
 
@@ -1050,6 +1053,7 @@ def _apply_sweep(feature: Sweep, body: TaggedShape | None, datums: dict, roles: 
                                      f"profile is wide; move the two stretches apart")
     new = sweeps.sweep(feature, track.wire, sections, closed=feature.along.closed, keyed=feature.keyed, track=track,
                        smooth=rail is not None, end=drawn(places[-1][1], last))
+    require_apart(new.shape, feature, head)
     if feature.cut:
         return sweep_cut(body, new, feature)
     _note_tool(feature, None, new.shape)
@@ -1061,7 +1065,7 @@ def _apply_skin(feature: Skin, body: TaggedShape | None) -> TaggedShape:
     """A `Skin` (`aicad.core.freeform`): its rings skinned (`skins.skin`), in the owner's axes; an add fused to the
     body, a cut cut from it (as a cut Sweep is, `ops.sweep_cut`)."""
     from aicad.kernel import skins
-    new = skins.skin(feature, feature.rings, feature.inset_rings, feature.open)
+    new = skins.skin(feature, feature.rings, feature.inset_rings, feature.open, feature.run)
     if feature.cut:
         return sweep_cut(body, new, feature)
     _note_tool(feature, None, new.shape, curved=True)
@@ -1348,8 +1352,9 @@ def _require_body(feature: Feature) -> None:
 
 
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
-           roles: dict | None = None, notes: list | None = None, drilled: dict | None = None) -> TaggedShape:
-    """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
+           roles: dict | None = None, notes: list | None = None, drilled: dict | None = None,
+           others: dict | None = None) -> TaggedShape:
+    """`body` after `feature`, `others` the part's other bodies by the feature that made each (`aicad.core.multibody`). A pattern (spec §3.5, §5.2) applies each
     instance as its own application, its faces tagged with its `index`
     (`_apply_extrude`). A `Holes` pattern drills every instance's holes in
     one cut, so overlapping holes of different instances merge as a single
@@ -1402,8 +1407,9 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
             named_edges = edges_of_keys(_all_faces(body, feature.edges_of, feature, roles))
             why = f"the edges of {' and '.join(map(str, feature.edges_of))} meet their neighbours smoothly, so there is no corner to round"
         else:
-            names = " and ".join(map(str, feature.edges_between))
-            named_edges = shared_edges(*(_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between))
+            names = " and ".join("/".join(map(str, side)) for side in feature.sides)
+            named_edges = shared_edges(*([key for ref in side for key in _nonempty(_face(body, ref, feature, roles))]
+                                         for side in feature.sides))
             if not named_edges:
                 raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
             why = (f"{names} meet smoothly (in one plane, as the pieces of a split face do until one is drafted, or "
@@ -1432,6 +1438,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return flats(body, frame, feature)
     if isinstance(feature, Wrap):
         return _apply_wrap(feature, body, roles, notes)
+    if isinstance(feature, (Surface, Offset, Thicken, Knit, Trim, Combine)):  # several bodies in a part
+        return apply_bodies(feature, body, others or {}, roles)
     kit = _kit_feature(type(feature))
     if kit is not None:  # a kit's feature (the sheet kit's flanges): its process's `features` hook
         return kit(feature, body, datums, roles)

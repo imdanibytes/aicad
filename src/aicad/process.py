@@ -73,7 +73,8 @@ from aicad.core.graph import Node
 from aicad.core.units import Quantity, is_number
 from aicad.core.vec import cross as _cross, dot as _dot, face_axes, unit as _unit
 from aicad.errors import AicadError, _plain
-from aicad.kit import KitError, load_builtin, loading
+from aicad.kit import KitError, every_kit, loading, ready, want
+from aicad.core.named import Names
 from aicad.run_context import note_inherited
 from aicad.core.part_fields import optional
 
@@ -222,6 +223,8 @@ class Process:
       (`load-across-layers` reads its parts), a section's walls `[fdm] walls` round an `[fdm] infill`
       (`aicad.kernel.members.section_reduction`), a gear's top land at least the nozzle and its module 1mm or more
       (the mech kit), its walls held to `[fdm] min_wall` as their own (a hole's wall under a seat).
+    - `house_printer`: its settings read a part no printer of its own makes, and the core's own printed readings (its
+      layers, walls and nozzle: `printer_settings`); one process at most, which needs its `settings`.
     - `default_when_given`: the project's process where its `settings` section is in `project.toml` and `[project]
       process` is not (`aicad.profile.load_profile`: the fdm kit's `fdm`, for `[fdm]`, so a project written before
       processes existed keeps its lints); one process at most (two are refused at registration).
@@ -278,6 +281,7 @@ class Process:
     holes: HoleRules = HoleRules()
     threads: ThreadRules = ThreadRules()
     extruded: bool = False
+    house_printer: bool = False
     default_when_given: bool = False
     tapping: str | None = None
     families: str | None = None
@@ -290,15 +294,15 @@ CORE = {  # the core's processes: a kit's kind is none of them
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None, scopable=("hole-edge",)),
 }
-PROCESSES: dict = dict(CORE)
+PROCESSES: dict = Names("process", CORE)
 # the core's `aicad export --format` formats: a kit's (`Process.exports`) is none of them (refused at registration)
 EXPORT_FORMATS = ("stl", "3mf", "step", "cables", "fab")
 
 
 def processes() -> dict:
-    """kind -> its `Process`, every registered kit's and the core's `none` (the built-in kits loaded first): the one way
-    the registry is read."""
-    load_builtin()
+    """kind -> its `Process`, every loaded kit's and the core's `none`: the one way the registry is read. One read
+    by a kind it lacks loads the installed kit that has it; going over it gives the loaded kits'."""
+    ready()
     return PROCESSES
 
 
@@ -333,7 +337,14 @@ class UnknownMaterialError(AicadError):
 
 def process_kinds() -> str:
     """Every process kind, in the registry's order (an unknown process's message)."""
+    every_kit()
     return ", ".join(processes())
+
+
+def later_kinds() -> str:
+    """Every process that works on a part already made (`Process.later`), for a refusal's words."""
+    every_kit()
+    return ", ".join(k for k, p in processes().items() if p.later)
 
 
 def tapping_of(kind: str) -> tuple[float, float]:
@@ -453,11 +464,10 @@ def project_materials(profile) -> tuple:
     own, props = profile.materials, profile.material_props
     if not props:
         return tuple(own.values())
-    every = registry.properties()
     out = []
     for name in dict.fromkeys((*own, *props)):
         base = own.get(name) or Material(name, registry.PROJECT)
-        given = {k: Value(float(v), every[k].unit, registry.project_source(name, k))
+        given = {k: Value(float(v), registry.prop(k).unit, registry.project_source(name, k))
                  for k, v in props.get(name, {}).items()}
         out.append(Material(name, base.family, base.extends, {**base.values, **given}))
     return tuple(out)
@@ -527,6 +537,15 @@ def material_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     return ResolvedValue(value, _origin(part, where), density)
 
 
+def heat_capacity(part, profile) -> float | None:
+    """What warms a m³ of `part` by a degree, J/K: None where its material gives no specific heat, or no density."""
+    material = material_of(part, profile)
+    heat = registry.value(material.value, "specific_heat", project=project_materials(profile))
+    if heat is None or material.density is None:
+        return None
+    return heat.number * material.density.value * 1000.0  # g/cm³ to kg/m³
+
+
 UP = (0.0, 0.0, 1.0)  # a direction no registered process's settings give: the part's own +z
 SEND_OUT = "send-out"  # the shop of a part where no registered process is the shop's own
 
@@ -583,17 +602,17 @@ def _printers(key: str) -> list:
 
 def house_printer() -> Process | None:
     """The printing process whose settings a part no printer of its own makes is read with, and the one the core's own
-    printed readings take (its layers, walls and nozzle): the filament one (`Process.extruded`: the fdm kit's `fdm`),
-    else None."""
-    return next((p for p in processes().values() if p.extruded and p.settings is not None), None)
+    printed readings take (its layers, walls and nozzle): the `Process.house_printer` (the fdm kit's `fdm`), else None."""
+    want("process flag", "house_printer")
+    return next((p for p in processes().values() if p.house_printer), None)
 
 
 def printer_settings(profile):
     """The house printer's settings (`house_printer`: `[fdm]`) in `profile`; `bad-kit` where there is none."""
     found = house_printer()
     if found is None:
-        raise KitError("no registered process prints fused filament (Process.extruded), so no printer's settings are "
-                       "known: register a kit whose process does (the fdm kit)")
+        raise KitError("no registered process is the shop's printer (Process.house_printer), so no printer's settings are "
+                       "known: register a kit whose process is (the fdm kit)")
     return profile.settings(found.settings)
 
 
@@ -605,13 +624,6 @@ def shop_settings(profile):
         raise KitError("no registered process is the shop's own (Process.in_house), so its settings are not known: "
                        "register a kit whose process is (the machining kit)")
     return profile.settings(made.settings)
-
-
-def note_print_directions(profile) -> None:
-    """Read each printer's `print_direction`, so a part recording what its body is made from holds them all in its cache
-    key: which one it is read with is its process's (`print_setting`), noted beside them."""
-    for process in _printers("print_direction"):
-        profile.settings(process.settings).print_direction  # noqa: B018 (the read is the point)
 
 
 def print_direction_of(part, profile) -> ResolvedValue:
@@ -749,6 +761,7 @@ def part_file_of(part, profile) -> str | None:
 def in_house_process() -> Process | None:
     """The process a part of no process whose own `shop = "self"` is made by (`Process.in_house`: one at most, the
     registry refuses a second), else None."""
+    want("process flag", "in_house")
     return next((p for p in processes().values() if p.in_house), None)
 
 
@@ -859,6 +872,7 @@ def grow_rules_of(part, profile, plane_normal, *, plane_u=None, thickness: float
     kind = process_of(part, profile).value
     hook = processes()[kind].grow
     if hook is None:
+        every_kit()
         able = ", ".join(k for k, p in processes().items() if p.grow is not None)
         raise _grow_refused(
             f"{part.path} is grown, but its process {kind!r} gives no rules for a grown body (Process.grow): make it "
@@ -881,7 +895,8 @@ def drawing_hooks() -> list:
 def export_hooks() -> dict:
     """`format -> "module:function"`: the `aicad export --format` formats the processes write beyond the core's
     (`EXPORT_FORMATS`; `Process.exports`: the sheet kit's `flat`; a kit's is never one of the core's, refused at
-    registration), in the registry's order."""
+    registration), in the registry's order, every installed kit's."""
+    every_kit()
     return {fmt: hook for p in processes().values() for fmt, hook in p.exports}
 
 

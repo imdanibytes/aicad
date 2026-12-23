@@ -74,7 +74,8 @@ def test_every_material_and_its_density_is_unchanged():
     # declared after the recording: the engine's mech rows, the built-in cast aluminium (the grown bodies probe) and
     # the standard servos' effective densities (W9, #31), FDM's TPU (a 0.1.0 tester's), the resins
     added = {"alsn20", "cupb24sn4", "snsb8cu4", "htd_belt", "aluminium_a356", "servo_ds3218", "servo_ds3225",
-             "servo_ds3235", "tpu", "eva_foam", "pe_foam", "pu_foam", "resin_standard", "resin_tough"}
+             "servo_ds3235", "tpu", "eva_foam", "pe_foam", "pu_foam", "resin_standard", "resin_tough",
+             "hdpe", "ldpe", "uhmw", "pp", "polycarbonate", "pmma", "pom", "pvc", "ptfe", "peek"}  # and one name a plastic
     assert [n for n in material_names(profile) if n not in added] == recorded["names"]
     assert added <= set(material_names(profile)) and not added & set(recorded["names"])
     for name, want in recorded["density"].items():

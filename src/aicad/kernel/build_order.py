@@ -586,13 +586,13 @@ def _is_last(part) -> bool:
 
 def _volume(node, keys) -> float:
     """The volume of the units `keys` stand for (mm³)."""
-    from aicad.kernel.faces import volume_props
+    from aicad.kernel.faces import exact_volume
 
     total = 0.0
     for k, u in _units_of(node).items():
         if k in keys and u.solids():
             try:
-                total += volume_props(u.shape).Mass()
+                total += exact_volume(u.shape)
             except OCCT_ERRORS:  # unread: weighs nothing in the tie-break, which name still settles
                 pass
     return total

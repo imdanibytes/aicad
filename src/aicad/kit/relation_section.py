@@ -7,6 +7,8 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
 - `relation_finders=("module:function", ...)`: its finders of relations on a built tree, each a `"module:function"`
   name (imported on first use, `aicad.kit.function`) or a callable, `finder(built) -> [Relation]` (`found=True`),
   run by `aicad.kernel.related.relations` after the core's, in the kits' load order.
+- `flows=(Flow(...), ...)`: its `aicad.core.connect.Flow`s, the kinds of connection its flow ports have, merged into
+  `aicad.core.connect.FLOWS`.
 
 A kind has one owner: a name two kits declare is refused naming both (`aicad.kit.register`, `bad-kit`), and so is one
 of the core's (`aicad.core.relations.CORE`). What it leaves free is one of `aicad.core.relations.FREE`.
@@ -14,6 +16,7 @@ of the core's (`aicad.core.relations.CORE`). What it leaves free is one of `aica
 Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
+from aicad.core import connect
 from aicad.core.relations import CORE, FREE, KINDS, RelationKind
 from aicad.kit import KitError
 
@@ -60,12 +63,18 @@ def invalid(kit) -> str | None:
         if not (callable(f) or (isinstance(f, str) and _FUNCTION.fullmatch(f))):
             return (f"relation finder {f!r}: a \"module:function\" name (\"aicad.kits.mech.kernel.related:find\") or a "
                     f"callable, finder(built) -> [Relation]")
+    for f in kit.flows:
+        if not isinstance(f, connect.Flow) or not _NAME.fullmatch(f.name) or not f.through or not all(
+                isinstance(x, tuple) and all(isinstance(n, str) and n for n in x)
+                for x in (f.across, f.through, f.carried, f.same)):
+            return (f"flows holds aicad.core.connect.Flow(name, across=, through=, ...) entries, each a lower-case name "
+                    f"and tuples of facet names with one through value or more, got {f!r}")
     return None
 
 
 def owned(kit) -> dict:
-    """What `kit` takes a name of: its relation kinds."""
-    return {"relation kind": {k.name for k in kit.relation_kinds}}
+    """What `kit` takes a name of: its relation kinds and its kinds of connection."""
+    return {"relation kind": {k.name for k in kit.relation_kinds}, "connection": {f.name for f in kit.flows}}
 
 
 def core_clash(kit) -> str | None:
@@ -74,7 +83,18 @@ def core_clash(kit) -> str | None:
     return f"its relation kind {taken[0]!r} is the core's (aicad.core.relations.CORE)" if taken else None
 
 
+def wants(kit) -> tuple:
+    """The facets of other kits its kinds of connection name."""
+    return tuple(("facet", n) for f in kit.flows for n in (*f.across, *f.through, *f.carried))
+
+
 def refs(kit, every: dict) -> str | None:
+    """Why a kind of connection names a facet no kit among `every` gives, else None."""
+    known = {f.name for other in every.values() for f in other.facets}
+    for f in kit.flows:
+        lost = sorted({*f.across, *f.through, *f.carried} - known)
+        if lost:
+            return f"its connection {f.name!r} has {lost[0]!r}, no kit's facet"
     return None
 
 
@@ -83,3 +103,6 @@ def merged(every) -> None:
     KINDS.clear()
     KINDS.update(CORE)
     KINDS.update((k.name, k) for kit in every for k in kit.relation_kinds)
+    connect.FLOWS.clear()
+    connect.FLOWS.update(connect.CORE)
+    connect.FLOWS.update((f.name, f) for kit in every for f in kit.flows)

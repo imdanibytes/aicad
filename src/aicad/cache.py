@@ -54,13 +54,13 @@ mates are re-applied on every build, which is cheap. Entries are
   under another is keyed at what it computed with. A field only
   the lints read (`fdm.min_wall`, `fdm.max_round_top`, `fdm.layer_height`,
   `fdm.build_volume`) is not keyed, so changing it misses nothing; `fdm.max_overhang`
-  and `fdm.print_direction` are also read by a spec hole (`note_profile_reads`),
+  and `fdm.print_direction` are also read by a spec hole (`note_profile_reads`, `HoleSpec.read_profile`),
   so a part with a `Holes(HoleSpec)` keys them and no other part does; a child's reads are in its own key;
 - `versions`: aicad's version and a digest of the source bytes of the aicad
   package files that can change a result (the engine, the checks and the
   catalog: every file but `UNKEYED`'s, the skills, guides, help text and
   front ends), build123d's and OCP's versions, and the entry format;
-- `kits`: `[path, sha256]` of the source of every registered kit that is not
+- `kits`: `[path, sha256]` of the source of every loaded kit that is not
   aicad's (`kit_sources`; the check cache and the facet store key on it too):
   each file of its package (`__pycache__` and names starting with `.`
   left out), or its one module file, so editing or upgrading a kit misses
@@ -148,11 +148,11 @@ from aicad.core.part_class import class_state
 from aicad.core.stack import Stack
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
-from aicad.kit import kits, per_registry
+from aicad.kit import kits, since
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
 from aicad.process import _declared, check_part
-from aicad.profile import Profile, field_names, not_checked, read_value, recording_reads
+from aicad.profile import Profile, held_names, not_checked, read_value, recording_reads
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 from aicad.verdicts import FORMAT as _VERDICT_FORMAT
 from aicad.run_context import INHERITED
@@ -405,17 +405,19 @@ def check_dump(profile: Profile, materials: bool = True) -> list[list[object]]:
     (`aicad.profile.not_checked()`: `[drawing]`, `[cnc] tolerance`), so a new drawing projection replays every check;
     with `materials` False, the analysis kits' material properties (`material_props`) left out too (the check cache's
     base: a keyed check that reads one keys on it itself, `Declaration.material_reads`)."""
-    read = set(field_names()) - not_checked()
+    read = set(held_names(profile)) - not_checked()
     return _profile_dump(profile, read=read if materials else read - {"material_props"})
 
 
 def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
-    """`[name, canonical value]` of the profile fields in `read` (every
-    field when None: `aicad.profile.field_names()`, a kit section's as `section.key`), sorted by name. With `part`,
+    """`[name, canonical value]` of the profile fields in `read` (a kit section's as `section.key`; None: all the
+    project gives, `aicad.profile.held_names`, a default being its kit's source, keyed itself), sorted
+    by name. With `part`,
     also what it inherits of `read`'s `part.<attr>` names (`aicad.run_context.INHERITED`): its own value, else its nearest
     ancestor's, None where none declares it (`Unkeyable` when it is not plain data). A field and what is laid over it
     are two entries (`process`, the project's, and `part.process`), so a part misses when either changes."""
-    out = [[name, _canonical(read_value(profile, name))] for name in field_names() if read is None or name in read]
+    out = [[name, _canonical(read_value(profile, name))]
+           for name in (held_names(profile) if read is None else read) if not name.startswith(INHERITED)]
     if part is not None:
         for name in read or ():
             if name.startswith(INHERITED):
@@ -640,7 +642,7 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
 
 
 def kit_sources(memo: dict | None = None) -> list[list[str]] | None:
-    """`[path, sha256]` of the source of every registered kit outside aicad (the module docstring's `kits`), sorted;
+    """`[path, sha256]` of the source of every loaded kit outside aicad (the module docstring's `kits`), sorted;
     None when one cannot be keyed (its source changed on disk since it was loaded, or a project's imports
     dynamically). Once per build (`memo`)."""
     memo = {} if memo is None else memo
@@ -654,16 +656,18 @@ def kit_sources(memo: dict | None = None) -> list[list[str]] | None:
 
 
 def _kit_sources() -> list[list[str]]:
-    now, loaded = _read_kits(), _kits_as_loaded()
-    if any(loaded.get(path, digest) != digest for path, digest in now.items()):
-        raise _Uncacheable("a kit's source changed on disk since it was loaded")
+    now = _read_kits()
+    for kit in kits():  # as first read since it loaded: what the running code was made from
+        mine = {path: digest for path, digest in now.items() if path[0] == kit.module}
+        if _KIT_READ.get(kit.module, (None,))[0] != since(kit.name):
+            _KIT_READ[kit.module] = (since(kit.name), mine)
+        loaded = _KIT_READ[kit.module][1]
+        if any(loaded.get(path, digest) != digest for path, digest in mine.items()):
+            raise _Uncacheable("a kit's source changed on disk since it was loaded")
     return sorted([path, digest] for path, digest in {(path, digest) for (_, path), digest in now.items()})
 
 
-@per_registry
-def _kits_as_loaded() -> dict[tuple, str]:
-    """`_read_kits()` as first read since a kit was last registered: what the running code was made from."""
-    return _read_kits()
+_KIT_READ: dict = {}  # a kit's module -> (when it was registered, its sources' digests as first read)
 
 
 def _read_kits() -> dict[tuple, str]:

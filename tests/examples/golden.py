@@ -48,6 +48,8 @@ FAB = {"router/parts/router.py", "plotter/parts/plotter.py", "junction_box/parts
 # a target's overrides: the tire at its own test's coarse pitch (13 pitches in place of 64; at 64 it builds for over
 # 20 minutes on a 4-CPU box)
 OVERRIDES = {"tire/parts/tire.py": {"tire.casing.pitch": "150mm"}}
+# a target's level, where it is not heavy: the rod's stress solve takes 44 minutes on 4 CPUs
+LEVELS = {"engine/parts/rod_strength.py": "medium"}
 BINARY = {".step", ".stp", ".stl", ".3mf", ".png", ".pdf", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".glb",
           ".zip", ".npz"}
 
@@ -189,8 +191,9 @@ def build(target: str, tmp_path: Path):
     with threadpool_limits(1):
         # check levels: at heavy, the level the golden was recorded at; its build_order left out as it was then, but
         # where the example's tests export a fab pack, which runs it
-        return (build_file(file, root=root, level="heavy", overrides=OVERRIDES.get(target)) if target in FAB else
-                as_recorded(build_file)(file, root=root, overrides=OVERRIDES.get(target)))
+        if target in FAB or target in LEVELS:
+            return build_file(file, root=root, level=LEVELS.get(target, "heavy"), overrides=OVERRIDES.get(target))
+        return as_recorded(build_file)(file, root=root, overrides=OVERRIDES.get(target))
 
 
 def _record(target: str, result, tmp_path: Path) -> dict:

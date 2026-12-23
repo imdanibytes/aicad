@@ -53,7 +53,9 @@ def _figure(f) -> list | None:
 # materials declared after the recording: the mech kit's bearing linings and its HTD belt (the engine), and the built-in
 # cast aluminium (the grown bodies after-probe), and the standard servos' effective densities (W9, #31)
 ADDED = {"alsn20", "cupb24sn4", "snsb8cu4", "htd_belt", "aluminium_a356", "servo_ds3218", "servo_ds3225",
-         "servo_ds3235", "eva_foam", "pe_foam", "pu_foam", "resin_standard", "resin_tough"}
+         "servo_ds3235", "eva_foam", "pe_foam", "pu_foam", "resin_standard", "resin_tough",
+         "hdpe", "ldpe", "uhmw", "pmma", "pvc", "ptfe", "peek"}
+REGISTERED = {"polycarbonate", "pom", "pp"}  # recorded as names no kit had; the core's materials since, with a conductivity
 
 
 def test_every_name_was_recorded_and_every_registered_material_is_among_them():
@@ -68,13 +70,13 @@ def test_expansion_is_unchanged(key):
     assert [_figure(across), _figure(along)] == RECORDED["expansion"][key]
 
 
-@pytest.mark.parametrize("key", NAMES)
+@pytest.mark.parametrize("key", [n for n in NAMES if n not in REGISTERED])
 def test_conductivity_and_emissivity_are_unchanged(key):
     m = thermal_material(_name(key))
     assert [m.name, _figure(m.conductivity), _figure(m.emissivity)] == RECORDED["thermal"][key]
 
 
-@pytest.mark.parametrize("key", [n for n in NAMES if registry.known(n)])
+@pytest.mark.parametrize("key", [n for n in NAMES if registry.known(n) and n not in REGISTERED])
 def test_a_registered_materials_property_reads_its_registry_value(key):
     """`[materials.<name>] expansion` and `conductivity`'s default for a built-in: the old tables' (the figure, and
     the source words they gave)."""
@@ -128,5 +130,5 @@ def test_the_moved_values_have_their_owners():
 
 def test_the_thermal_and_expansion_models_read_the_moved_values():
     assert registry.model("aluminium_6061", "expansion")["expansion"].number == pytest.approx(23.1e-6)
-    with pytest.raises(registry.MaterialError, match="steel has no specific_heat, which the thermal model needs"):
-        registry.model("steel", "thermal")
+    with pytest.raises(registry.MaterialError, match="carbon_epoxy has no specific_heat, which the thermal model needs"):
+        registry.model("carbon_epoxy", "thermal")

@@ -21,7 +21,7 @@ from aicad.structure.holds import Load, LoadError, WEIGHT
 
 
 @dataclass(eq=False)
-class Case:
+class LoadCase:
     """A load case: its `name`, `kind` (sustained or short), the loads `carried` to the path, whether they
     `balance` (held against rigid motion only), the loads `left` off the path (`(Force, why)`), the belt it is (or
     None) and its tension."""
@@ -58,7 +58,7 @@ class _Reading:
     """One case in one bound: the solution (or the free motion), the worst stations by part, the largest rotation,
     each member's sag and L/d, the loads' deflection, a belt's slack and its wraps' closing."""
 
-    case: Case
+    case: LoadCase
     bound: str
     sol: object = None
     free: str = ""
@@ -113,7 +113,7 @@ class JointReading:
         return self.tab[1].use(self.tab[0]) if self.tab else 0.0
 
 
-def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[Case]:
+def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[LoadCase]:
     """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
     by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
     kept in `lost` (R1: `measure_holds` fails on them when no case is left)."""
@@ -142,7 +142,7 @@ def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | No
                 left.append((f, "it stands on feet off the path" if stands(g, f.part, on) else
                              "off the path, joined to nothing on it"))
         if carried:
-            cases.append(Case(name, kind, carried, balanced(carried), left, belt, tension, user))
+            cases.append(LoadCase(name, kind, carried, balanced(carried), left, belt, tension, user))
         elif lost is not None:
             lost.extend(left)
 
@@ -277,7 +277,7 @@ class Path:
     held: dict = field(default_factory=dict)  # a rated support's part off the path: name -> (material, data or None)
 
 
-def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> _Reading:
+def _readings(model, case: LoadCase, bound: str, path: Path, profile, decl) -> _Reading:
     """Solve `case` in `bound` and read it."""
     r = _Reading(case, bound)
     loads = {}
@@ -447,7 +447,7 @@ def _data(path: "Path", name: str):
     return path.info[name][0] if name in path.info else path.held.get(name, ("", None))[1]
 
 
-def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", profile) -> JointReading:
+def _rate_joint(model, j, total, across, case: LoadCase, bound: str, path: "Path", profile) -> JointReading:
     """A joint's screws rated (spec §4) under `total`, what crosses it (force and moment about the origin, on b from
     a: its screws' ties, a rigid lap's grip on its patch, and but for a lap its own patch's bearing; a support's screw
     group its reaction), in its rows; its tab checked when one part runs along the screws and they stand outside its

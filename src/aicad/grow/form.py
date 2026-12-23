@@ -733,7 +733,7 @@ def _line_fit(p):
     if len(p) == 2:
         d = p[1] - p[0]
     else:
-        d = np.linalg.svd(p - c)[2][0]
+        d = np.linalg.svd(p - c, full_matrices=False)[2][0]
     d = d / np.linalg.norm(d)
     dev = float(np.abs((p - c) @ np.array([-d[1], d[0]])).max())
     return dev, ("L", c, d)

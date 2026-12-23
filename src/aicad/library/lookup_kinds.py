@@ -10,6 +10,8 @@ import difflib
 import re
 from dataclasses import dataclass
 
+from aicad.core.named import Names
+
 
 @dataclass(frozen=True)
 class Kind:
@@ -22,7 +24,7 @@ class Kind:
     own: tuple = ()
 
 
-KINDS: dict = {}  # name -> Kind, each registered kit's (`aicad.kit.catalog_section`), in load order
+KINDS: dict = Names("catalogue kind")  # name -> Kind, each registered kit's (`aicad.kit.catalog_section`), in load order
 
 # A query that finds each kind (tests/test_catalog_discovery.py holds every kind to one)
 KIND_QUERIES = {

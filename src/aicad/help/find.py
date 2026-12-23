@@ -79,7 +79,9 @@ def _docstrings(path: Path) -> tuple:
 
 
 def _topics() -> list[Doc]:
-    return [Doc(f"help {name}", "help", _numbered(topic_text(name))) for name, _, _ in TOPICS]
+    texts = {name: topic_text(name) for name, _, _ in TOPICS}  # a Markdown one is a guide's page
+    return [Doc(f"help {name}", "guide" if text.startswith("# ") else "help", _numbered(text))
+            for name, text in texts.items()]
 
 
 def _names() -> list[Doc]:

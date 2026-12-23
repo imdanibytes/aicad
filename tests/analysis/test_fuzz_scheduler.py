@@ -110,11 +110,11 @@ def test_one_writer_per_facet_or_the_predicted_refusal(nodes):
                     assert set(by[a].writes) & set(by[b].reads), (a, b, err.message)
             return
         assert want is None, (want, [p.name for p in plan.order])
-        for f, w in plan.writers.items():
+        for f, (w,) in plan.writers.items():
             assert [p for p in nodes if f in p.writes] == [w]
         seen = set()
         for p in plan.order:
-            assert all(plan.writers[r].name in seen for r in p.reads)
+            assert all(plan.writers[r][0].name in seen for r in p.reads)
             seen.add(p.name)
 
 

@@ -21,7 +21,7 @@ from aicad import Box, Extrude, Part, Sketch, mm
 from aicad.kernel import feature_apply
 from aicad.kernel import nondestructive, op_guards, ops
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import exact_volume
+from aicad.kernel.faces import exact_volume, middle
 from aicad.kernel.ops import compound, fuse
 from aicad.kernel.op_guards import box, cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
@@ -374,22 +374,21 @@ def test_the_noise_is_1e_6_of_the_tool(op, ratio, effect):
 
 
 def test_the_guard_volumes_read_tool_sized_freeform_shapes_well_within_the_noise():
-    """What `GUARD_EPS` buys: 2mm cubes straddling the D shape's fillets,
-    whose parts inside and outside the body OCCT's default accuracy reads
-    up to 1.5e-5 of the cube off (15 times the noise), a requested 1e-2
-    9e-7 and 1e-4 1.4e-7 of it, read within 2e-8 of it (a fiftieth of the
-    noise): a guard reading is never a sizeable part of the noise."""
+    """2mm cubes straddling the D shape's fillets: the parts inside and
+    outside the body, which OCCT's default accuracy reads up to 1.5e-5 of
+    the cube off (15 times the noise), make up the cube within a tenth of
+    the noise."""
     from tests.kernel.test_ops_hardening import _drafted_d_shape
 
-    assert op_guards.GUARD_EPS == 1e-7
     body = _drafted_d_shape(1)
     s = 2.0
     worst = 0.0
     for x, y, z in [(29.32, 12.21, 28.09), (29.79, 12.27, 27.15), (-28.13, 8.96, 1.46)]:
         t = box("t", s, s, s, at=(x - s / 2, y - s / 2, z - s / 2)).shape
-        for part in (BRepAlgoAPI_Cut(t, body.shape).Shape(), BRepAlgoAPI_Common(body.shape, t).Shape()):
-            assert 0.05 * s ** 3 < exact_volume(part) < 0.95 * s ** 3
-            worst = max(worst, abs(op_guards._guard_volume(part) - exact_volume(part)) / s ** 3)
+        parts = [exact_volume(p, middle(t)) for p in (BRepAlgoAPI_Cut(t, body.shape).Shape(),
+                                                      BRepAlgoAPI_Common(body.shape, t).Shape())]
+        assert all(0.05 * s ** 3 < v < 0.95 * s ** 3 for v in parts)
+        worst = max(worst, abs(sum(parts) - s ** 3) / s ** 3)
     assert worst < 0.1 * op_guards.TOOL_NOISE
 
 
@@ -415,5 +414,5 @@ def test_a_glued_common_reads_zero_where_shapes_cross():
     glued.Build()
 
     assert glued.IsDone()
-    assert op_guards._guard_volume(glued.Shape()) == 0
-    assert op_guards._guard_volume(BRepAlgoAPI_Common(plate.shape, tool.shape).Shape()) == pytest.approx(4000)
+    assert op_guards.exact_volume(glued.Shape()) == 0
+    assert op_guards.exact_volume(BRepAlgoAPI_Common(plate.shape, tool.shape).Shape()) == pytest.approx(4000)

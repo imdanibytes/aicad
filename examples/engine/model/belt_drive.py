@@ -124,7 +124,8 @@ def cam_torque(engine):
     for label, rpm in (("idle", IDLE), ("redline", REDLINE)):
         both = [a + b for a, b in zip(drive_torque(engine.intake_cams, rpm), drive_torque(engine.exhaust_cams, rpm))]
         peak = max(both)
-        at = both.index(peak) * STEP
+        # four pistons peak alike each half turn, a last digit apart: the first is named, on every machine
+        at = next(k for k, torque in enumerate(both) if torque >= peak * (1 - 1e-9)) * STEP
         te = peak / r
         yield check(f"cam belt: effective tension at {label}", te <= rated,
                     measured=f"{te:.0f}N: both cams' peak torque {peak:.1f}N m at crank {at:g}deg over the "

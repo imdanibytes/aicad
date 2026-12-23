@@ -10,23 +10,22 @@ from pathlib import Path
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.ShapeFix import ShapeFix_Shape
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_REVERSED
 
 from aicad.kernel.common import quiet
 from aicad.kernel.faces import (
-    FaceKey, faces_of, is_planar, is_valid, plane_normal, solids_of, sound_solid, surface_props, volume_props,
+    FaceKey, bore_of, exact_volume, faces_of, is_planar, is_valid, plane_normal, solids_of, sound_solid, surface_props,
 )
 from aicad.kernel.frames import Frame, face_frame, placement_transform
 from aicad.kernel.nondestructive import nd_fuse
 from aicad.kernel.op_guards import _box, _kernel_errors, _noise
 from aicad.kernel.ops import moved
 from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.kernel.tighten import seat_on_cones
 from aicad.refs.tags import Tag, TagTable
 from aicad.step_file import SIDES, StepFile
 from aicad.timing import timed
@@ -109,11 +108,12 @@ def _sound(feature: StepFile, shape):
             raise _refuse(feature, "holds a solid OpenCascade finds invalid and cannot mend: export it again, with a "
                                    "finer tolerance if the other system offers one")
         shape = mended[0]
-    size = volume_props(shape).Mass()
+    size = exact_volume(shape)
     unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
     unify.Build()
+    seat_on_cones(unify.Shape())
     merged = solids_of(unify.Shape())
-    if len(merged) == 1 and is_valid(merged[0]) and abs(volume_props(merged[0]).Mass() - size) <= _noise(size):
+    if len(merged) == 1 and is_valid(merged[0]) and abs(exact_volume(merged[0]) - size) <= _noise(size):
         return merged[0]
     return shape
 
@@ -135,9 +135,8 @@ def _side_faces(shape) -> dict[str, list]:
     return out
 
 
-def _named_face(feature: StepFile, shape, name: str, point: tuple):
-    """The one face whose centre `point` is, else the one it lies on."""
-    every = [(f, _centre(f)) for f in faces_of(shape)]
+def _named_face(feature: StepFile, every: list, name: str, point: tuple):
+    """The one face of `every`, `(face, its centre)`, whose centre `point` is, else the one it lies on."""
     found = [f for f, c in every if math.dist(c, point) <= AT_CENTRE]
     if not found:
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
@@ -153,7 +152,8 @@ def _named_face(feature: StepFile, shape, name: str, point: tuple):
 def _tagged(feature: StepFile, shape) -> TaggedShape:
     tags = {FaceKey(f): {Tag(feature, "faces")} for f in faces_of(shape)}
     roles = [(Tag(feature, role), faces) for role, faces in _side_faces(shape).items()]
-    roles += [(Tag(feature, "faces", key=name), [_named_face(feature, shape, name, p)])
+    every = [(f, _centre(f)) for f in faces_of(shape)] if feature.points else []
+    roles += [(Tag(feature, "faces", key=name), [_named_face(feature, every, name, p)])
               for name, p in feature.points.items()]
     frames = {}
     for tag, faces in roles:
@@ -169,9 +169,7 @@ def _bores(shape) -> int:
     count = 0
     for face in faces_of(shape):
         surface = BRepAdaptor_Surface(face)
-        inside = (face.Orientation() == TopAbs_REVERSED) == surface.Cylinder().Position().Direct() \
-            if surface.GetType() == GeomAbs_Cylinder else False
-        count += inside and surface.LastUParameter() - surface.FirstUParameter() > 2 * math.pi - 1e-6
+        count += bool(bore_of(face)) and surface.LastUParameter() - surface.FirstUParameter() > 2 * math.pi - 1e-6
     return count
 
 

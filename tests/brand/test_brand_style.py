@@ -201,13 +201,13 @@ def test_style_ok_refuses_what_is_not_a_product_or_a_brand():
 
 
 def test_the_kit_is_built_in_with_its_help_and_codes(capsys):
-    from aicad.kit import kits
+    from aicad.kit import every_kit
     from aicad.cli import main
     from aicad.diagnostics import allowable, analysis_codes
     from aicad.help.pages import help_index_text, topic_names, topic_text
     from aicad.kits.brand.help import brand_text
 
-    assert "brand" in [k.name for k in kits()]
+    assert "brand" in [k.name for k in every_kit()]
     assert "brand" in topic_names() and topic_text("brand") == brand_text()
     assert "a product's look as data" in help_index_text()
     codes = {c.code for c in brand.CODES}

@@ -104,6 +104,8 @@ class HotResistance:
     version: ClassVar[int] = 1
     reads: ClassVar[tuple] = (
         Coupled("temperature", why="a conductor's resistance rises with its temperature, and its I²R heats it"),)
+    carries_bands: ClassVar[bool] = True
+    rises: ClassVar[tuple] = ("temperature",)
     writes: ClassVar[tuple] = ("resistance",)
     views: ClassVar[tuple] = ("cable_resistance",)
 
@@ -169,6 +171,7 @@ class ElectricLosses:
     name: ClassVar[str] = "electrics.losses"
     version: ClassVar[int] = 4
     reads: ClassVar[tuple] = ("current", "resistance")
+    rises: ClassVar[tuple] = ("current", "resistance")
     writes: ClassVar[tuple] = ("heat",)
     source: ClassVar[str | None] = None
     views: ClassVar[tuple] = ("leaf", "cable_carriers", "losses", "rule_losses", "stated_heat")
@@ -239,7 +242,7 @@ KIT = register(Kit(
                     "cables_ok reads it"),
         Facet("resistance", ("cable",), "Ω", fallback="electrics.resistance",
               means="a cable's loop resistance at 20°C, out and back over its length (IEC 60228 class 5 per km)"),
-        Facet("heat", ("part",), "W", mapping="conservative", fallback="electrics.losses",
+        Facet("heat", ("part", "thing"), "W", mapping="conservative", fallback="electrics.losses", total=True,
               means="the heat a part gives off in use: a cable's I²R over the cores that carry its current, a pass-through's (1 − η)/η × its output (a "
                     "supply's or a Power.into(efficiency=)'s), plus any thermal.source(part, W) stated; a powered part "
                     "with no loss figure has none until it is stated (missing-input)"),
@@ -256,7 +259,7 @@ KIT = register(Kit(
     # HotResistance is asked for by resistance(at="temperature") (its solver), not by its own name: help's "yield
     # <plugin name>(...)" would misspell it, so it is listed by the solver and the asking paragraph
     solvers=(Solver(ResistanceAnalysis, "aicad.kits.electrics_facets.kernel.resistance_reader:resistance_plugin",
-                    writes=("resistance",), plugins=("electrics.hot_resistance",), tables=("resistance",),
+                    writes=("resistance",), reads=("temperature",), plugins=("electrics.hot_resistance",), tables=("resistance",),
                     kind="cable", json_key="resistances",
                     absent="no resistance(at=) in any checks(): each cable at 20°C (from aicad.kits.electrics_facets "
                            "import resistance; yield resistance(at=\"temperature\"))"),),

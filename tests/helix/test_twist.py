@@ -2,7 +2,7 @@
 helical auxiliary spine, Extrude's roles, the end frame turned by the twist, a herringbone as one sweep (twist over
 the first half, back over the second; fix round 1), the roles through later features, and the refusals."""
 import math
-import time
+from collections import Counter
 
 import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -13,6 +13,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf
 
 from aicad import Box, Extrude, Part, Sketch, build, deg, mm
 from aicad.core.graph import ModelError
+from aicad.kernel import nondestructive, sweeps
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import faces_of, is_planar, is_valid, solids_of, volume
 from aicad.tree import feature_args
@@ -20,6 +21,7 @@ from aicad.kernel.frames import Frame
 from aicad.kernel.sketch import sketch_face
 from aicad.kits import mech
 from aicad.refs.tags import Tag
+from tests.helpers import counted
 from tests.helix.parts import SPEC, ChamferedTwistedRect, Herringbone, Twisted, TwistedHub, TwistedRect
 from tests.kernel.invariants import assert_all_faces_tagged
 
@@ -88,12 +90,14 @@ def test_the_end_frame_is_turned_by_the_twist():
     assert frame.n == pytest.approx((0.0, 0.0, 1.0), abs=1e-12)
 
 
-def test_a_herringbone_is_one_sweep_with_no_face_at_its_middle():
+def test_a_herringbone_is_one_sweep_with_no_face_at_its_middle(monkeypatch):
     """Fix round 1: one MakePipeShell with a two-edge spine and auxiliary helix, no boolean: fast and seamless."""
-    t = time.process_time()
+    steps = Counter()
+    counted(monkeypatch, steps, sweeps, "BRepOffsetAPI_MakePipeShell")
+    counted(monkeypatch, steps, nondestructive, "_run")
     p = Herringbone()
     built = evaluate(p)
-    assert time.process_time() - t < 2.0
+    assert steps == {"BRepOffsetAPI_MakePipeShell": 1}
     shape = built.body.shape
     assert is_valid(shape) and len(solids_of(shape)) == 1
     assert volume(shape) == pytest.approx(_area() * 8, rel=1e-4)

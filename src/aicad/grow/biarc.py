@@ -172,7 +172,7 @@ def _straights(curve: Curve, tol: float) -> list:
     def line_dev(idx):
         q = p[idx]
         c = q.mean(axis=0)
-        d = np.linalg.svd(q - c)[2][0]
+        d = np.linalg.svd(q - c, full_matrices=False)[2][0]
         return float(np.abs((q - c) @ np.array([-d[1], d[0]])).max()), c, d
 
     # seeds: each sample's stretch grown both ways (galloping is not monotone here; grow one sample at a time over a

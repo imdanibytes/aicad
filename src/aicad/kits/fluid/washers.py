@@ -10,7 +10,7 @@ factor), at least m x the pressure (ASME VIII-1 Appendix 2's gasket factor m: 0.
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.checks import Declaration, Measured, check_part, declares
 from aicad.core.datums import Datum
 from aicad.core.features import Revolve

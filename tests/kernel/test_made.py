@@ -7,7 +7,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_IN
 
-from aicad import Box, Cylinder, Extrude, Fillet, Holes, M6, Part, Sketch, build, hole, mm, xyz
+from aicad import Assembly, Box, Cylinder, Extrude, Fillet, Holes, M6, Part, Sketch, build, hole, mm, xyz
 from aicad.kernel.faces import bounds, faces_of, is_valid, solids_of, volume
 from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.made import Made, said_steps
@@ -76,6 +76,26 @@ def test_the_steps_are_in_the_order_build_names_them_the_drilling_in_the_shops_f
         ("cast", "cast", 0, False), ("turn", "turn", 1, False), ("ground", "cnc", 1, True)]
     assert [(s.name, s.drills) for s in steps_of(build(Pierced(), CAST, checks=False).built.part, CAST)] == [
         ("cast", False), ("machined", True)], "no step of the shop's is named"
+
+
+class Joined(Assembly):
+    """Two castings bolted together, then faced over one and drilled through the other."""
+
+    def build(self):
+        self.one, self.two = Plain(), Plain().at(200 * mm, 0 * mm, 0 * mm)
+        self.machined(self.one.body.top, allowance=2 * mm, varies=1 * mm)
+        self.machined(self.two.body.top, step="ground", allowance=0.3 * mm)
+
+
+def test_an_assemblys_steps_come_after_its_parts_are_joined():
+    whole = build(Joined(), CAST, checks=False).built
+    steps = steps_of(whole.part, CAST)
+    assert [(s.name, s.process, len(s.marks)) for s in steps] == [("joined", "none", 0), ("machined", "cnc", 1), ("ground", "cnc", 1)]
+    for child, step, stock in (("one", "machined", 2.0), ("two", "ground", 0.3)):
+        node = whole.children[child]
+        made = Made(node, CAST, whole)
+        assert [(s.name, made.stock(f)) for f in faces_of(node.local_body.shape) for s, _ in made.of(f)] == [(step, stock)]
+        assert len(steps_of(node.part, CAST)) == 1, "the part alone is finished without them"
 
 
 def test_the_drawing_says_each_steps_faces_and_what_stands_on_them():

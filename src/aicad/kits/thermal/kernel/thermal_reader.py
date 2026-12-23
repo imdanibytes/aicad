@@ -27,6 +27,7 @@ from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
 from aicad.core.sources import Source
+from aicad.core.thing import Thing
 from aicad.errors import AicadError
 from aicad.kernel.connections import graph
 from aicad.kernel.evaluate import port_frame
@@ -41,9 +42,9 @@ from aicad.kits.thermal.thermal_data import (
     thermal_material,
 )
 from aicad.kits.thermal.kernel.thermal_bodies import BodyReader
-from aicad.kits.thermal.thermal_network import BAND_COVERS, MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, ThermalNetwork
+from aicad.kits.thermal.thermal_network import MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, ThermalNetwork
 from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode
-from aicad.process import material_of, project_materials
+from aicad.process import heat_capacity, material_of, project_materials
 from aicad.traits import has
 
 
@@ -72,6 +73,24 @@ def _material(part, profile):
                             Source(f"{type(part).__name__}.emissivity", "declared on the part's class", "typical"))
         made = replace(made, emissivity=fig)
     return made
+
+
+def capacity(built, profile) -> float | None:
+    """What warms `built` by a degree, J/K (`_holds`)."""
+    return _holds(built, _area_volume(built.shape)[1] if built.solids() else 0.0, profile)
+
+
+def _holds(built, volume: float, profile) -> float | None:
+    """What warms `built` (a part, or a unit of several, of `volume` mm³) by a degree, J/K: each body's own material; None
+    where one gives no specific heat or density."""
+    bodies = [x for x in built_nodes(built) if not x.children and x.solids()] or [built]
+    out = 0.0
+    for x in bodies:
+        per = heat_capacity(x.part, profile)
+        if per is None:
+            return None
+        out += per * (volume if x is built else _area_volume(x.shape)[1]) * 1e-9
+    return out
 
 
 def scope_attributes(backbone, node, profile) -> str:
@@ -122,7 +141,8 @@ def scope_attributes(backbone, node, profile) -> str:
             nodes[PartKey(b.part.path)] = (ThermalNode(
                 area * 1e-6, exposed * 1e-6, (e.nominal, e.low, e.high),
                 None if m.conductivity is None else m.conductivity.nominal, volume / area * 1e-3,
-                has(b.part, "cable"), body=bodies.slabs(name)), f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
+                has(b.part, "cable"), body=bodies.slabs(name), holds=_holds(b, volume, profile)),
+                f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
         by_path = {x.part.path: x for x in built_nodes(node)}
         unit_of = {raw[n][0].part.path: n for n in raw}
         splits = {}
@@ -296,7 +316,8 @@ def _air(enc, j: int, node) -> Air:
 def _plugin(node, decl) -> ThermalNetwork:
     f = decl.convection.figure
     scope = node.part.path
-    return ThermalNetwork(scope, decl.ambient, (f.nominal, f.low, f.high), decl.convection.text, source=decl.source,
+    ambient = EntityKey("thing", decl.ambient.path) if isinstance(decl.ambient, Thing) else decl.ambient
+    return ThermalNetwork(scope, ambient, (f.nominal, f.low, f.high), decl.convection.text, source=decl.source,
                           airs=tuple(_air(e, j, node) for j, e in enumerate(decl.enclosures)))
 
 
@@ -329,8 +350,9 @@ def measure_network(node, decl, call):
     caveat = f"; not isothermal (Biot over 0.1): {biot.value}" if biot is not None else ""
     coupled = next((i for i in temps.assumed if i.name == "coupled"), None)
     caveat += f"; coupled: {coupled.value}" if coupled is not None else ""
-    msg = (f"{len(parts)} parts as nodes at {decl.ambient:g}°C ambient, {total:.3g}W in all; hottest: {shown}; the "
-           f"bands cover {BAND_COVERS}{caveat}")
+    ambient, covers = (next(i.value for i in temps.assumed if i.name == name) for name in ("ambient", "band"))
+    msg = (f"{len(parts)} parts as nodes at {ambient} ambient, {total:.3g}W in all; hottest: {shown}; the "
+           f"bands cover {covers}{caveat}")
     twice = analysis_backbone(node, call.profile).attribute("stated_twice")
     if twice:
         said = "; ".join(f"{_rel(node, k)} by {', '.join(lines)}" for k, (lines, _) in sorted(twice.items()))

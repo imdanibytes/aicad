@@ -266,6 +266,10 @@ class Holes(Feature):
         self.faces: tuple = ()  # one face ref per instance
         self.pattern = False
 
+    def read_profile(self, profile) -> None:
+        if self.spec is not None:
+            self.spec.read_profile(self.owner, profile)
+
     def through(self, face: "Ref | list[Ref]") -> "Holes":
         """Drill into `face`: one planar face, or several (a list, or a
         pattern's set role), which makes this a pattern of that many
@@ -547,12 +551,9 @@ def _straight_edges(sketch: Sketch) -> dict:
         if dims.get("along") == "v":
             return {"+u": ((r, -a), (r, a)), "-u": ((-r, a), (-r, -a))}
         return {"-v": ((-a, -r), (a, -r)), "+v": ((a, r), (-a, r))}
-    if kind == "polygon":
+    if kind in ("polygon", "stroke"):
         pts = dims["points"]
-        return {i: (pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))}
-    if kind == "stroke":
-        pts = dims["points"]
-        return {key: (pts[i], pts[(i + 1) % len(pts)]) for i, key in enumerate(dims["keys"])}
+        return {key: (pts[i], pts[(i + 1) % len(pts)]) for i, key in enumerate(dims.get("keys") or range(len(pts)))}
     if kind == "d_shape":
         r = dims["d"] / 2
         flat = dims["across_flat"] - r
@@ -1149,8 +1150,10 @@ class Cylinder(Placed):
 class _EdgeFeature(Feature):
     """A feature on edges picked by faces: every edge of `edges_of` (a face
     ref, a feature for all its faces, or a list of them, worked in one
-    operation), or the edges shared by the two face refs in `edges_between`. Faces: `faces` (all
-    new faces); `between(a, b)` is the new face that replaced the a|b edge."""
+    operation), or the edges shared by the two face refs in `edges_between`,
+    either of which may be a tuple of faces: ((a, b), c) is where a or b
+    meets c. Faces: `faces` (all new faces); `between(a, b)` is the new face
+    that replaced the a|b edge."""
 
     ROLES = ("faces",)
 
@@ -1170,12 +1173,17 @@ class _EdgeFeature(Feature):
                              code="bad-feature-args", source=self._source)
         self.edges_of = None if edges_of is None else _face_list(self, edges_of, f"{type(self).__name__} edges_of=")
         self.edges_between = edges_between
+        # each side of `edges_between`, as the faces it is
+        self.sides = tuple(tuple(side) if isinstance(side, (tuple, list)) else (side,) for side in edges_between or ())
+        if not all(self.sides):
+            raise ModelError(f"{type(self).__name__} edges_between= has a side with no faces", code="bad-feature-args",
+                             source=self._source)
 
     def between(self, a: Ref, b: Ref) -> Ref:
         return Ref(self, "face", (_face_ref(self, a), _face_ref(self, b)))
 
     def inputs(self) -> list[Ref]:
-        refs = self.edges_of if self.edges_of is not None else self.edges_between
+        refs = self.edges_of if self.edges_of is not None else [f for side in self.sides for f in side]
         return [r for ref in refs for r in _face_refs(self, ref)]
 
 

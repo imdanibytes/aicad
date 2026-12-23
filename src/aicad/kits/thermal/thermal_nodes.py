@@ -72,6 +72,8 @@ class ThermalNode:
     of: object = None  # heat round two: the part (its key) this node is a segment of; None: a part's own node
     share: float = 1.0  # a segment's share of its part's heat
     body: tuple = ()
+    holds: float | None = None  # J/K, what warms its whole part by a degree; None: not known, asked for in time only
+    keeps: float = 0.0  # W/K: in a step of time, that over how long the step is (`thermal_network._system`)
     reach: tuple | None = None  # a split part's slab: (its axis's index in `body`, from, to)
 
     def along(self, axis: tuple) -> list:

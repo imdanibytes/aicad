@@ -9,14 +9,14 @@ from aicad.errors import caller_source
 
 
 @dataclass(frozen=True)
-class Record:
+class PackRecord:
     """What `checks()` may yield that is a fact for the pack, not a check; `source` is the caller's line."""
 
     source: str | None = None
 
 
 @dataclass(frozen=True)
-class Buy(Record):
+class Buy(PackRecord):
     """`designation` an item the model draws no body for, `qty` how many, `unit` ("each", "m", "ml"), `why` what it is
     for. Its BOM row reads `source: declared`."""
 
@@ -51,7 +51,7 @@ def buy(designation: str, qty, *, unit: str = "each", why: str, source: str | No
 
 
 @dataclass(frozen=True)
-class StepNote(Record):
+class StepNote(PackRecord):
     """A build step's own note (F1 spec §5): `part` the child the note is for, `text` what the builder does at that
     step (press the heat-set inserts first). The build order prints it under the part's step."""
 

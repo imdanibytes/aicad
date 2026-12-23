@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.hole_base import HoleError, HoleSpecBase  # noqa: F401  (HoleError re-exported)
 from aicad.errors import caller_source
-from aicad.process import HoleRules, house_printer, note_print_directions, printer_settings, processes
+from aicad.process import HoleRules, house_printer, print_setting, printer_settings, process_kinds, processes
 from aicad.profile import Profile, active_profile
 from aicad.run_context import note_inherited
 
@@ -206,7 +206,7 @@ class HoleSpec(HoleSpecBase):
         and `modelled=False` there is refused (`bad-hole`)."""
         kinds = processes()
         if not isinstance(process, str) or process not in kinds:
-            raise HoleError(f"unknown process {value_text(process)} (processes: {', '.join(kinds)})",
+            raise HoleError(f"unknown process {value_text(process)} (processes: {process_kinds()})",
                             source=caller_source())
         p = profile if profile is not None else active_profile()
         made = kinds[process]
@@ -313,6 +313,10 @@ class HoleSpec(HoleSpecBase):
         note_profile_reads(thread=self.purpose == "tapped", nut=self.purpose == "nut_trap",
                            clamp=self.purpose == "belt_clamp")
 
+    def read_profile(self, part, profile: Profile) -> None:
+        """Read the direction `part` is printed in, by its own process's printer: its teardrops point up it."""
+        print_setting(part, profile, "print_direction")
+
     def explain(self, *, process: str, profile: Profile | None = None) -> str:
         """The resolution as text (M6a spec §1): each segment's nominal size and its derivation, what `process`
         adds and why, the depth, the fit or thread, the checks and the sources. A refusal is returned as text."""
@@ -326,17 +330,17 @@ class HoleSpec(HoleSpecBase):
 
 def note_profile_reads(profile: Profile | None = None, *, thread: bool = False, nut: bool = False,
                        clamp: bool = False) -> None:
-    """Read the profile fields a spec hole's evaluation uses (`[fits] hole`, `max_overhang`, `print_direction`, the
-    process; with `thread`, a tapped hole's, `[fits] thread`; with `nut`, a nut trap's, `[fits] nut` and the layer
-    height, its bridge's; with `clamp`, a belt clamp's, `[fits] clearance`, G2b), so a part recording one holds them
-    in its cache key (`aicad.cache`): its geometry depends on them."""
+    """Read the profile fields a spec hole's evaluation uses (`[fits] hole`, `max_overhang`, the process; with
+    `thread`, a tapped hole's, `[fits] thread`; with `nut`, a nut trap's, `[fits] nut` and the layer height, its
+    bridge's; with `clamp`, a belt clamp's, `[fits] clearance`, G2b), so a part recording one holds them in its cache
+    key (`aicad.cache`): its geometry depends on them. The direction it is printed in is read for the part
+    (`HoleSpec.read_profile`): its own printer's."""
     p = profile if profile is not None else active_profile()
     p.hole_allowance, p.process  # noqa: B018 (the reads are the point)
     if house_printer() is not None:
         printer_settings(p).max_overhang  # noqa: B018
         if nut:
             printer_settings(p).layer_height  # noqa: B018
-    note_print_directions(p)
     note_inherited("process")
     note_inherited("print_direction")
     if thread:

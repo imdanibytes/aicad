@@ -11,7 +11,7 @@ from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.kernel import helix
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import faces_of, is_valid, solids_of, volume, volume_props
+from aicad.kernel.faces import faces_of, is_valid, solids_of, volume, exact_volume
 from aicad.kernel.explain import bounds
 from tests.helix.parts import (C, CB_DEPTH, CB_R, CORE_R, H, P, R, R_MINOR, Coil, Counterbored, Grooved, LeftThreaded,
                                Stepped, Threaded, TwoStart, m10_tooth)
@@ -98,7 +98,7 @@ def test_every_seam_phase_gives_the_same_solid():
     for k in range(4):
         shape = evaluate(Threaded(length=30 * mm, phase=k * 90 * deg)).body.shape
         assert is_valid(shape) and len(solids_of(shape)) == 1, k
-        volumes.append(volume_props(shape, exact=True).Mass())  # the default accuracy's reading varies by 5e-6
+        volumes.append(exact_volume(shape))  # the default accuracy's reading varies by 5e-6
     assert max(volumes) - min(volumes) <= 1e-6 * volumes[0]
     area, rc = _beyond(CORE_R, -C)
     assert volumes[0] - math.pi * CORE_R ** 2 * 30 == pytest.approx(area * rc * _run(30), rel=0.005)
@@ -119,7 +119,7 @@ def test_a_left_hand_thread_mirrors_the_right(threaded):
     right = threaded[1].body.shape
     left = evaluate(LeftThreaded()).body.shape
     # exact volumes: OCCT's default-accuracy reading of the two mirror images differs by 6e-6
-    assert volume_props(left, exact=True).Mass() == pytest.approx(volume_props(right, exact=True).Mass(), rel=1e-6)
+    assert exact_volume(left) == pytest.approx(exact_volume(right), rel=1e-6)
     up, down = 5 * P + P / 4, 5 * P - P / 4
     assert _inside(right, 0.0, 4.6, up) and not _inside(right, 0.0, 4.6, down)
     assert _inside(left, 0.0, 4.6, down) and not _inside(left, 0.0, 4.6, up)
@@ -178,7 +178,7 @@ def test_the_kernels_own_failure_is_retried_per_turn(monkeypatch):
     """No sabotage: the counterbored nut's groove swept whole meets OCCT-043 at the counterbore's floor (at 15deg the
     boolean reads as cutting nothing: both readings 0, `no-effect`; at 0deg an invalid solid), and the per-turn
     retry builds the default's solid."""
-    expected = volume_props(evaluate(Counterbored(phase=15 * deg)).body.shape, exact=True).Mass()
+    expected = exact_volume(evaluate(Counterbored(phase=15 * deg)).body.shape)
     monkeypatch.setattr(helix, "WHOLE_FIRST", True)
     real, outcomes = helix._check, []
 
@@ -194,7 +194,7 @@ def test_the_kernels_own_failure_is_retried_per_turn(monkeypatch):
     p = Counterbored(phase=15 * deg)
     built = evaluate(p)
     assert outcomes == ["no-effect", "pass"]
-    assert volume_props(built.body.shape, exact=True).Mass() == pytest.approx(expected, rel=1e-9)
+    assert exact_volume(built.body.shape) == pytest.approx(expected, rel=1e-9)
     _tagged_once(built, p.groove)
 
 
@@ -254,7 +254,7 @@ def _phases(make, oracle: float, count: int = 24, first=None) -> tuple[int, list
             refused += 1
             continue
         assert is_valid(shape) and len(solids_of(shape)) == 1, k
-        volumes.append(volume_props(shape, exact=True).Mass())
+        volumes.append(exact_volume(shape))
         assert volumes[-1] == pytest.approx(oracle, rel=0.005), (k, volumes[-1], oracle)
     assert max(volumes) - min(volumes) <= 1e-6 * volumes[0], (min(volumes), max(volumes))
     return refused, volumes

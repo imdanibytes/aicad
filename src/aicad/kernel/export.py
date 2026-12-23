@@ -73,8 +73,10 @@ from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
+from aicad.kernel import pmi
 from aicad.kernel.nondestructive import BooleanFailed, nd_cut
 from aicad.kernel.occt_errors import OCCT_ERRORS
+from aicad.kernel.step_body import unwritten, writable
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller, STEPControl_Writer
 from OCP.StepBasic import StepBasic_Product
 from OCP.StlAPI import StlAPI_Writer
@@ -84,9 +86,10 @@ from OCP.TopLoc import TopLoc_Location
 from aicad.core.units import value_text
 from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
-from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, vertices_of, volume_props
+from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, vertices_of, exact_volume
 from aicad.kernel.query import part_node
-from aicad.process import export_hooks, named, print_direction_of, printer_settings, process_of, processes
+from aicad.process import (EXPORT_FORMATS, export_hooks, named, print_direction_of, printer_settings, process_of,
+                           processes)
 from aicad.profile import Profile, find_root
 from aicad.timing import timed
 from aicad.kernel.common import compound as _compound, quiet
@@ -151,7 +154,7 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
             from aicad.cables.kernel.harness import export_cables
 
             return export_cables(result, part=part, out_dir=out_dir, each=each)
-        kit = export_hooks().get(fmt.lower()) if isinstance(fmt, str) else None
+        kit = export_hooks().get(fmt.lower()) if isinstance(fmt, str) and fmt.lower() not in EXPORT_FORMATS else None
         if kit is not None:  # a process's own format (`Process.exports`: the sheet kit's flat patterns)
             return named(kit)(result, part=part, out_dir=out_dir, profile=profile, each=each)
         if isinstance(fmt, str) and fmt.lower() == "fab":  # F1: the fab pack, from the checked build
@@ -217,15 +220,15 @@ def _tail(result, out: dict) -> dict:
     return out
 
 
-def _write_format(name: str, bodies, profile: Profile, path_name: str) -> tuple[bytes, int | None]:
-    """`(data, triangles)` of `bodies` written as `name` (`triangles` None for STEP), a kernel failure
-    `export-failed` naming `path_name`."""
+def _write_format(name: str, bodies, profile: Profile, path_name: str, marks: tuple = ()) -> tuple[bytes, int | None]:
+    """`(data, triangles)` of `bodies` written as `name` (`triangles` None for STEP, which alone carries `marks`,
+    `kernel.pmi`), a kernel failure `export-failed` naming `path_name`."""
     try:
         if name == "stl":
             return _stl(bodies, profile)
         if name == "3mf":
             return _3mf(bodies, profile)
-        return _step(bodies, path_name), None
+        return _step(bodies, path_name, marks), None
     except OCCT_ERRORS as err:
         raise ExportFailed(f"{path_name}: the kernel failed to write {name} ({err})") from None
 
@@ -261,7 +264,8 @@ def _export(result, fmt, part, out_dir, profile, suffix="") -> dict:
         # what the reply states (M6c): every product the file holds, and the part instances of its tree
         structure = {"products": stats.products + stats.assemblies, "instances": stats.placed}
     else:
-        data, triangles = _write_format(name, bodies, profile, node.part.path)
+        marks = pmi.marks_of(node) if name == "step" and len(bodies) == 1 else ()
+        data, triangles = _write_format(name, bodies, profile, node.part.path, marks)
     _write(path, data)
 
     out: dict = {"format": name, "files": [{"path": str(path), "bytes": len(data), "format": name,
@@ -353,12 +357,12 @@ def _same_body(a, b) -> bool:
     sa, sb = a.local_body.shape, b.local_body.shape
     if _topology(sa) != _topology(sb):
         return False
-    va, vb = volume_props(sa).Mass(), volume_props(sb).Mass()
+    va, vb = exact_volume(sa), exact_volume(sb)
     if abs(va - vb) > SAME_BODY_TOLERANCE * max(1.0, abs(va)):
         return False
     allowed = max(SAME_BODY_MIN, SAME_BODY_GAP * surface_props(sa).Mass())
     try:
-        return all(volume_props(nd_cut(x, y).Shape()).Mass() <= allowed for x, y in ((sa, sb), (sb, sa)))
+        return all(exact_volume(nd_cut(x, y).Shape()) <= allowed for x, y in ((sa, sb), (sb, sa)))
     except (BooleanFailed, *OCCT_ERRORS):
         return False
 
@@ -407,7 +411,7 @@ def _machined(path: str, count: int, built, kind: str, profile, out_dir: Path) -
     export asked for (a mesh loses the exact faces and arcs), its body as modelled in its own axes (no print pose: a
     machinist sets the work's zero), at `<out_dir>/machine/<path>.step`."""
     bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=built.local_body.shape))]
-    data, _ = _write_format("step", bodies, profile, path)
+    data, _ = _write_format("step", bodies, profile, path, pmi.marks_of(built))
     target = safe_path(out_dir, MACHINE_DIR, f"{path}.step")
     _write(target, data)
     return {"path": str(target), "bytes": len(data), "format": "step", "part": path, "count": count,
@@ -568,13 +572,13 @@ STEP_SETTINGS = {"write.step.schema": "AP214IS", "write.step.unit": "MM"}
 
 
 @contextmanager
-def _step_settings():
+def _step_settings(marks=()):
     """OCCT's STEP settings (`Interface_Static`) are process-wide: set ours
     (`STEP_SETTINGS`) for the block, then put back what was there, as
     `quiet` does for the messenger."""
     STEPControl_Controller.Init_s()  # defines the write.step.* settings
     saved = {key: Interface_Static.CVal_s(key) for key in STEP_SETTINGS}
-    for key, value in STEP_SETTINGS.items():
+    for key, value in (STEP_SETTINGS | ({"write.step.schema": pmi.SCHEMA} if marks else {})).items():
         Interface_Static.SetCVal_s(key, value)
     try:
         yield
@@ -583,28 +587,58 @@ def _step_settings():
             Interface_Static.SetCVal_s(key, value)
 
 
+_REPORT = "report it as an OCCT issue with this model (docs/occt-issues.md)"
+
+
+def _with_marks(name: str, text: str, marks) -> str:
+    """The STEP `text` with `marks` as they were meant (`pmi.finished`), read back to prove it."""
+    if not marks:
+        return text
+    text, file = pmi.finished(text, marks), _scratch(".step")
+    try:
+        Path(file).write_text(text, encoding="latin-1", newline="")
+        wrong = pmi.lost(file, marks)
+    finally:
+        os.unlink(file)
+    if wrong:
+        raise ExportFailed(f"{name}: the STEP file's tolerances are not those of the model: {wrong}; "
+                           f"{_REPORT}")
+    return text
+
+
 @timed("export.step")
-def _step(bodies, name: str) -> bytes:
-    return step_bytes([(body.shape, node.part.path) for node, body in bodies], name)
+def _step(bodies, name: str, marks: tuple = ()) -> bytes:
+    return step_bytes([(body.shape, node.part.path) for node, body in bodies], name, marks)
 
 
-def step_bytes(shapes, name: str) -> bytes:
+def step_bytes(shapes, name: str, marks: tuple = ()) -> bytes:
     """The STEP file `name` of `shapes`, `(shape, its products' name)` each: a product for each solid of one, or for
-    each face or shell of one with none (a parting surface)."""
-    with quiet(), _step_settings():
-        writer = STEPControl_Writer()
-        model, named = writer.Model(), 0
-        for shape, product_name in shapes:
-            for piece in solids_of(shape) or [shape]:
-                if writer.Transfer(BRepBuilderAPI_Copy(piece).Shape(), STEPControl_AsIs) != IFSelect_RetDone:
-                    raise ExportFailed(f"{product_name}: STEP transfer failed")
-            # OCCT names each product "Open CASCADE STEP translator 8.0 <counter>", with a process-wide
-            # counter: name those this shape made as asked instead.
-            for i in range(named + 1, model.NbEntities() + 1):
-                if isinstance(product := model.Value(i), StepBasic_Product):
-                    product.SetId(TCollection_HAsciiString(product_name))
-                    product.SetName(TCollection_HAsciiString(product_name))
-            named = model.NbEntities()
+    each face or shell of one with none (a parting surface); `marks` (`kernel.pmi`) are those of the one body there is."""
+    def called(product_name: str, since: int) -> int:
+        """OCCT names each product "Open CASCADE STEP translator 8.0 <counter>", with a process-wide counter: names those
+        made after entity `since` as asked instead."""
+        for i in range(since + 1, model.NbEntities() + 1):
+            if isinstance(product := model.Value(i), StepBasic_Product):
+                product.SetId(TCollection_HAsciiString(product_name))
+                product.SetName(TCollection_HAsciiString(product_name))
+        return model.NbEntities()
+
+    with quiet(), _step_settings(marks):
+        if marks:
+            (shape, product_name), = shapes
+            written = [writable(shape)]
+            writer = pmi.one_part(written[0], marks).ChangeWriter()
+            model = writer.Model()
+            called(product_name, 0)
+        else:
+            writer, written, named = STEPControl_Writer(), [], 0
+            model = writer.Model()
+            for shape, product_name in shapes:
+                for piece in solids_of(shape) or [shape]:
+                    written.append(writable(piece))
+                    if writer.Transfer(written[-1], STEPControl_AsIs) != IFSelect_RetDone:
+                        raise ExportFailed(f"{product_name}: STEP transfer failed")
+                named = called(product_name, named)
         header = APIHeaderSection_MakeHeader(model)
         header.SetName(TCollection_HAsciiString(f"{name}.step"))
         header.SetTimeStamp(TCollection_HAsciiString(STEP_TIME_STAMP))
@@ -612,6 +646,9 @@ def step_bytes(shapes, name: str) -> bytes:
         try:
             if writer.Write(file) != IFSelect_RetDone:
                 raise ExportFailed(f"{name}: STEPControl_Writer failed")
-            return Path(file).read_bytes()
+            text = Path(file).read_bytes().decode("latin-1")
         finally:
             os.unlink(file)
+    if wrong := unwritten(text, written):
+        raise ExportFailed(f"{name}: {wrong}; {_REPORT}")
+    return _with_marks(name, text, marks).encode("latin-1")

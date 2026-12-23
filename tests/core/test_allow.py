@@ -236,6 +236,9 @@ def test_on_is_refused_for_a_code_that_flags_nothing(code):
 
 def test_the_scopable_codes_are_the_lints_that_flag():
     from aicad.diagnostics import allowable, scopable
+    from aicad.kit import every_kit
+
+    every_kit()  # each kit's are its own to say
 
     assert set(scopable()) <= set(allowable())
     assert set(scopable()) == {"thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",

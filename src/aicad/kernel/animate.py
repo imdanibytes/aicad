@@ -44,7 +44,7 @@ import numpy as np
 from PIL import Image, ImageFont
 
 from aicad.errors import AicadError
-from aicad.kernel.measure.at_pose import Held, placed
+from aicad.kernel.measure.at_pose import HeldBodies, placed
 from aicad.mechanism import Mech, motion_named
 from aicad.kernel.render import (
     FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, _removed_plus, _require_crossing, check_args, view_direction,
@@ -115,10 +115,10 @@ def _frame_moves(built, motions, t: float, stub) -> tuple:
     return moved.label, _step_moves(built, stub, moved.moves)
 
 
-def frame_bodies(built, motions, t: float, held: "Held | None" = None) -> list:
+def frame_bodies(built, motions, t: float, held: "HeldBodies | None" = None) -> list:
     """The `(node, body)` of every body of `built` at fraction `t` of the motions' ranges (`_frame_moves`): each moved
-    unit's shape moved there, each held body its holders move re-solved there (`Held`), the rest as built."""
-    held = Held(built) if held is None else held
+    unit's shape moved there, each held body its holders move re-solved there (`HeldBodies`), the rest as built."""
+    held = HeldBodies(built) if held is None else held
     label, moves = _frame_moves(built, motions, t, held.decl)
     return _bodies(placed(built, moves, held.shapes(moves, label, t)))
 
@@ -417,7 +417,7 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
         captions = [f"{pname} {made[k][0]:.2f}{unit}" for k in order]
         spans = [(pname, made[0][0], made[-1][0], unit)]
     elif found:
-        held = Held(built)
+        held = HeldBodies(built)
         poses = [frame_bodies(built, found, k / (frames - 1), held) for k in range(frames)]
         order = list(range(frames)) + list(range(frames - 2, 0, -1))  # out and back: the ends are not shown twice
         captions = [", ".join(f"{m} {a + k / (frames - 1) * (b - a):.1f}{u}" for m, a, b, u in spans) for k in order]

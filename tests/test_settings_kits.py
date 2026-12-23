@@ -52,18 +52,18 @@ def _section(text: str, name: str) -> list:
 
 
 def test_each_built_in_section_is_its_kits_in_the_kits_order():
-    owners = {c.section: k.name for k in registry.kits() for c in k.settings}
+    owners = {c.section: k.name for k in registry.every_kit() for c in k.settings}
     assert {s: kit for kit, ss in BUILT_IN.items() for s in ss}.items() <= owners.items()
-    every = [c.section for k in registry.kits() for c in k.settings]
+    every = [c.section for k in registry.every_kit() for c in k.settings]
     assert len(every) == len(set(every))  # one owner each
-    assert list(sections()) == [c.section for k in registry.kits() for c in k.settings]
+    assert list(sections()) == [c.section for k in registry.every_kit() for c in k.settings]
     assert section_names() == ("project", *sections(), *CORE[1:])
     for kind, p in processes().items():
         assert p.settings is None or p.settings in [c.section for c in registry.KITS[_owner(kind)].settings], kind
 
 
 def _owner(kind):
-    return next(k.name for k in registry.kits() for p in k.processes if p.kind == kind)
+    return next(k.name for k in registry.every_kit() for p in k.processes if p.kind == kind)
 
 
 def test_a_kits_section_is_read_given_shown_and_taken_out_again(tmp_path):

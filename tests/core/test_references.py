@@ -127,6 +127,29 @@ def test_a_manufacturing_mark_takes_the_parts_own_faces_only(mark, code):
     made(own)
 
 
+def test_an_assembly_marks_what_is_machined_once_its_parts_are_joined():  # #309
+    class Welded(Assembly):
+        def build(self):
+            self.a = Block()
+            self.machined(self.a.b.top)
+
+    whole = made(Welded.build, Assembly)
+    assert [str(m.target) for m in whole.machining] == [str(whole.a.b.top)]
+    assert whole.a.machining == []  # the block alone is cut to size without it
+
+    other = Block()
+
+    def elsewhere(self):
+        self.a = Block()
+        self.machined(other.b.top)
+
+    def fitted(self):
+        self.a = Block()
+        self.fit(self.a.b, "h7")
+
+    assert refused(elsewhere, Assembly).code == "bad-allow" and refused(fitted, Assembly).code == "bad-fit"
+
+
 def test_a_fits_needs_is_a_kind():
     def build(self):
         self.b = Box(10 * mm, 10 * mm, 10 * mm)

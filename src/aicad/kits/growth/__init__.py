@@ -168,7 +168,7 @@ KIT = register(Kit(
             Facet("shift", ("port",), "mm", shape="vec3",
                   means="a port's free thermal shift from growth.free's anchor, in the model's axes")),
     plugins=(FreeGrowth,),
-    solvers=(Solver(FreeAnalysis, f"{_KERNEL}:free_plugin", writes=("strain", "shift"), plugins=("growth.free",),
+    solvers=(Solver(FreeAnalysis, f"{_KERNEL}:free_plugin", writes=("strain", "shift"), reads=("temperature",), plugins=("growth.free",),
                     tables=("shift", "strain"), json_key="growths",
                     absent="no growth.free in any checks(): yield growth.free(anchor=self.frame) (aicad help "
                            "growth)"),),

@@ -38,11 +38,13 @@ from aicad import npz_store, store_gc
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import facet_named, shape_of
 from aicad.analysis.kits import kit_of_plugin
-from aicad.analysis.plugin import Coupled, FacetValue, declared_views, read_name
+from aicad.analysis.field_mesh import Field, FieldMesh
+from aicad.analysis.plugin import Coupled, FacetValue, declared_views, kinds_of, read_name
 from aicad.checks import Input
 from aicad.errors import AicadError
+from aicad.kit import outside
 
-FORMAT = 1
+FORMAT = 3
 SLOTS = 32  # the solves an entry keeps for a coupled plugin, newest last
 SUFFIX = npz_store.SUFFIX
 LOG_ENV = "AICAD_FACET_SOLVE_LOG"
@@ -99,6 +101,8 @@ def canon(value) -> object:
         return ["s", sorted((canon(v) for v in value), key=_sort_key)]
     if isinstance(value, Mapping):
         return ["d", sorted(([canon(k), canon(v)] for k, v in value.items()), key=_sort_key)]
+    if isinstance(value, (FieldMesh, Field)):  # its arrays' bytes, hashed once
+        return ["a", type(value).__name__, value.digest]
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         kind = type(value)
         return ["o", f"{kind.__module__}.{kind.__qualname__}",
@@ -131,7 +135,7 @@ def value_digest(fv: FacetValue) -> str:
     """A facet's value digest: its values and bands (numbers as floats, `_number`) and missing entries (its origins
     and assumptions are its words, which no plugin's values may depend on)."""
     return _hash(["facet", canon({k: _number(v) for k, v in fv.values.items()}),
-                  canon({k: _number(v) for k, v in fv.bands.items()}), canon(dict(fv.missing))])
+                  canon({k: _number(v) for k, v in fv.bands.items()}), canon(dict(fv.missing)), canon(dict(fv.doubts))])
 
 
 def setup_of(plugin) -> list:
@@ -160,20 +164,21 @@ def _within(module: str, package: str) -> bool:
     return module == package or module.startswith(package + ".")
 
 
-def entities_digest(backbone) -> str:
-    return _hash([[k, [e.path for e in backbone.entities(k)]] for k in backbone.kinds()])
+def entities_digest(backbone, kinds) -> str:
+    return _hash([[k, [e.path for e in backbone.entities(k)]] for k in kinds])
 
 
-def plugin_key(base: str, plugin, inputs: Mapping, backbone) -> str:
+def plugin_key(base: str, plugin, inputs: Mapping, backbone, inside: tuple = ()) -> str:
     """The exact key of `plugin`'s solve on `backbone` with `inputs` (facet -> FacetValue): its `Coupled` reads left
-    out (compared within tolerance on lookup)."""
-    coupled = {r.facet for r in plugin.reads if isinstance(r, Coupled)}
+    out (compared within tolerance on lookup), and those of facets its coupling group writes itself (`inside`)."""
+    coupled = {r.facet for r in plugin.reads if isinstance(r, Coupled)} | set(inside)
     reads = sorted({read_name(r) for r in plugin.reads})
     material = ["facet-entry", FORMAT, base, plugin.name, int(plugin.version), setup_of(plugin),
                 [[f, facet_named(f).version, "coupled" if f in coupled else value_digest(inputs[f])] for f in reads],
+                [[f, facet_named(f).version, value_digest(inputs[f])] for f in sorted(set(inputs) - set(reads))],
                 [[f, facet_named(f).version] for f in sorted(plugin.writes)],
                 [[v, backbone.digest(v)] for v in sorted(plugin.views)],
-                entities_digest(backbone)]
+                entities_digest(backbone, kinds_of(plugin))]
     return _hash(material)
 
 
@@ -181,12 +186,17 @@ def distance(asked: FacetValue, stored: FacetValue) -> float:
     """The largest difference between `asked` and `stored` (a coupled input's) over every value and band end, or
     infinity where they do not compare: other keys valued or banded, other missing entries (keys or texts)."""
     if set(asked.values) != set(stored.values) or set(asked.bands) != set(stored.bands) \
-            or dict(asked.missing) != dict(stored.missing):
+            or dict(asked.missing) != dict(stored.missing) or dict(asked.doubts) != dict(stored.doubts):
         return float("inf")
     worst = 0.0
     for a, b in [*((asked.values[k], stored.values[k]) for k in asked.values),
                  *((asked.bands[k], stored.bands[k]) for k in asked.bands)]:
-        a, b = np.atleast_1d(np.asarray(_number(a), float)), np.atleast_1d(np.asarray(_number(b), float))
+        if isinstance(a, Field) and isinstance(b, Field):
+            if (a.mesh.digest, a.unit, a.on) != (b.mesh.digest, b.unit, b.on):
+                return float("inf")
+            a, b = a.values, b.values
+        else:
+            a, b = np.atleast_1d(np.asarray(_number(a), float)), np.atleast_1d(np.asarray(_number(b), float))
         if a.shape != b.shape:
             return float("inf")
         if a.size:
@@ -236,23 +246,25 @@ def _input_value(value) -> tuple:
 
 def pack(prefix: str, fv: FacetValue, shape="scalar") -> dict:
     """`fv` as arrays under `prefix` (`unpack` reads it back): its values `(keys, *dims)` and bands `(keys, 2, *dims)`
-    by its facet's `shape` (`facets.shape_of`: a number, a vec3, an n-d grid)."""
+    by its facet's `shape` (`facets.shape_of`: a number, a vec3, an n-d grid, a field over a mesh)."""
     form = shape_of(shape)
     out: dict = {f"{prefix}.writer": fv.writer + END}
     keys = sorted(fv.values)
     out |= _keys(f"{prefix}.v", keys)
-    out[f"{prefix}.v.value"] = np.array([form.flat(fv.values[k]) for k in keys],
-                                        dtype=float).reshape((len(keys), *form.dims))
+    out |= {f"{prefix}.v.{name}": a for name, a in form.pack([fv.values[k] for k in keys]).items()}
     okeys = sorted(fv.origins)
     out |= _keys(f"{prefix}.o", okeys)
     out[f"{prefix}.o.text"] = _texts(fv.origins[k] for k in okeys)
     bkeys = sorted(fv.bands)
     out |= _keys(f"{prefix}.b", bkeys)
-    out[f"{prefix}.b.value"] = np.array([[form.flat(fv.bands[k][0]), form.flat(fv.bands[k][1])] for k in bkeys],
-                                        dtype=float).reshape((len(bkeys), 2, *form.dims))
+    out |= {f"{prefix}.b.{name}": a for name, a in form.pack([end for k in bkeys for end in fv.bands[k]]).items()}
     mkeys = sorted(fv.missing)
     out |= _keys(f"{prefix}.m", mkeys)
     out[f"{prefix}.m.text"] = _texts(fv.missing[k] for k in mkeys)
+    dkeys = sorted(fv.doubts)
+    out |= _keys(f"{prefix}.d", dkeys)
+    out[f"{prefix}.d.text"] = _texts(fv.doubts[k] for k in dkeys)
+    out[f"{prefix}.figures"] = _texts(fv.figures)
     names, kinds, values, provs, sources = [], [], [], [], []
     for a in fv.assumed:
         if not isinstance(a, Input) or not isinstance(a.source, str):
@@ -285,33 +297,35 @@ def _same(*lengths) -> None:
         raise _Damaged(f"columns of {lengths} rows")
 
 
+def _under(data: dict, prefix: str) -> dict:
+    return {k.removeprefix(prefix): v for k, v in data.items() if k.startswith(prefix)}
+
+
 def unpack(data: dict, prefix: str, shape="scalar") -> FacetValue:
     """The `FacetValue` `pack` wrote under `prefix`; `_Damaged` where its keys, values, bands or columns do not fit
     together (a different count, a value of another shape)."""
     form = shape_of(shape)
     keys = _read_keys(data, f"{prefix}.v")
-    raw = np.asarray(data[f"{prefix}.v.value"], dtype=float)
-    if raw.shape != (len(keys), *form.dims):
-        raise _Damaged("values that do not fit their keys")
-    values = {k: form.unflat(raw[i].reshape(-1)) for i, k in enumerate(keys)}
+    values = dict(zip(keys, form.unpack(_under(data, f"{prefix}.v."), len(keys))))
     okeys, otexts = _read_keys(data, f"{prefix}.o"), _column(data, f"{prefix}.o.text")
     _same(len(okeys), len(otexts))
     origins = dict(zip(okeys, otexts))
     bk = _read_keys(data, f"{prefix}.b")
-    braw = np.asarray(data[f"{prefix}.b.value"], dtype=float)
-    if braw.shape != (len(bk), 2, *form.dims):
-        raise _Damaged("bands that do not fit their keys")
-    bands = {k: (form.unflat(braw[i, 0].reshape(-1)), form.unflat(braw[i, 1].reshape(-1))) for i, k in enumerate(bk)}
+    ends = form.unpack(_under(data, f"{prefix}.b."), 2 * len(bk))
+    bands = dict(zip(bk, zip(ends[::2], ends[1::2])))
     mkeys, mtexts = _read_keys(data, f"{prefix}.m"), _column(data, f"{prefix}.m.text")
     _same(len(mkeys), len(mtexts))
     missing = dict(zip(mkeys, mtexts))
+    dkeys, dtexts = _read_keys(data, f"{prefix}.d"), _column(data, f"{prefix}.d.text")
+    _same(len(dkeys), len(dtexts))
     cols = [_column(data, f"{prefix}.a.{n}") for n in ("name", "kind", "value", "provenance", "source")]
     _same(*map(len, cols))
     assumed = []
     for name, kind, value, prov, source in zip(*cols):
         assumed.append(Input(name, value if kind == "s" else int(value) if kind == "i" else float(value), prov,
                              source))
-    return FacetValue(values, str(data[f"{prefix}.writer"])[:-1], origins, tuple(assumed), "", missing, bands)
+    return FacetValue(values, str(data[f"{prefix}.writer"])[:-1], origins, tuple(assumed), "", missing, bands,
+                      dict(zip(dkeys, dtexts)), tuple(_column(data, f"{prefix}.figures")))
 
 
 def encode(slots: list) -> dict:
@@ -360,6 +374,7 @@ class FacetStore:
         self.identity = identity
         # `(sentinel, dirs, suffixes)` of a cap shared with another store (the build cache's `gc_scope`); else its own
         self.shared = shared
+        self._kits = outside()  # those `base` holds
         self.replayed: list = []
         self.solved: list = []
         self._tracker = store_gc.Tracker()
@@ -375,6 +390,35 @@ class FacetStore:
             return plugin_key(self.base, plugin, inputs, backbone)
         except Exception:  # builtin-ok: a key that cannot be made is a miss: the plugin is solved, as without a store
             return None
+
+    def group_key(self, group, inputs: Mapping, beside: Mapping, backbone, ends: tuple | None = None) -> str | None:
+        """The key of a coupling group's settled answer: its members', each by what it reads from outside the group,
+        what stands `beside` them on the facets they write (a name -> `FacetValue`), and the `ends` of the bands it is
+        settled at; None where any of them is not stored."""
+        if self.directory is None or not all(storable(p) for p in group.members):
+            return None
+        try:
+            return _hash(["group", None if ends is None else [[f, str(k), e] for f, k, e in ends], [plugin_key(self.base, p, {f: inputs[f] for f in map(read_name, p.reads) if f in inputs},
+                                               backbone, group.writes) for p in group.members],
+                          [[name, value_digest(v)] for name, v in sorted(beside.items())]])
+        except Exception:  # builtin-ok: a key that cannot be made is a miss: the group is solved, as without a store
+            return None
+
+    def group(self, key: str) -> list | None:
+        """What `put_group` kept under `key`, else None."""
+        try:
+            data = npz_store.load(self._path(key))
+            slots = decode(data) if data is not None else None
+            return [written for written, _ in slots] if slots else None
+        except Exception:  # builtin-ok: a lookup that fails is a miss
+            return None
+
+    def put_group(self, key: str, settled: list) -> None:
+        """Keep the group's settled facets, then what each member wrote of them."""
+        try:
+            npz_store.save(self._path(key), encode([(dict(x), {}) for x in settled]), self._tracker, "a facet store entry")
+        except Exception:  # builtin-ok: a value the store cannot keep, or a store that fails: not stored
+            pass
 
     def get(self, key: str, plugin, inputs: Mapping) -> dict | None:
         """The written facets stored under `key` whose coupled inputs are each within their facet's `tol` of
@@ -401,7 +445,10 @@ class FacetStore:
 
     def put(self, key: str, plugin, written: Mapping, inputs: Mapping) -> None:
         """Store `written` under `key`, with the coupled inputs' values: a plugin with none keeps one slot, one with
-        some up to `SLOTS`, the newest last. Skipped for a value the store cannot keep."""
+        some up to `SLOTS`, the newest last. Skipped for a value the store cannot keep, and once a kit that `base`
+        lacks has loaded."""
+        if outside() != self._kits:
+            return
         try:
             coupled = {r.facet: inputs[r.facet] for r in plugin.reads if isinstance(r, Coupled) and r.facet in inputs}
             slots = []

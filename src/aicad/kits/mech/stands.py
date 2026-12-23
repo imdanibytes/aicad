@@ -1017,8 +1017,8 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
             f = got[("foot", id(foot))]
             if f["n"] < worst_n:
                 worst_n, worst_foot, worst_side = f["n"], foot, names[k]
-            grips.append((abs(f["t"]) / f["n"] if f["n"] > 1e-9 else (0.0 if abs(f["t"]) < 1e-9 else math.inf), foot,
-                          f, names[k]))
+            pushed = abs(f["t"]) if abs(f["t"]) > 1e-9 * scale else 0.0  # less is the solve's own rounding
+            grips.append((pushed / f["n"] if f["n"] > 1e-9 else (math.inf if pushed else 0.0), foot, f, names[k]))
     where = lambda foot: f"{short_name(foot[0])} at ({foot[1][0]:g}, {foot[1][1]:g})"
     side_of = (lambda s: f" ({s})" if both and s else "")
     out.append(check_of(f"{label}: on its feet", worst_n >= -1e-6 * scale, _kn(worst_n), ">= 0 on every foot",
@@ -1152,7 +1152,9 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
             mx, _, _ = _beam([(s, F[0]) for s, F in spans], 0.0, c.length)
             my, _, _ = _beam([(s, F[1]) for s, F in spans], 0.0, c.length)
             probe = sorted({s for s, _ in spans} | {c.length * k / SECTIONS for k in range(SECTIONS + 1)})
-            s_at, moment = max(((s, math.hypot(mx(s), my(s))) for s in probe), key=lambda x: x[1])
+            along = [(s, math.hypot(mx(s), my(s))) for s in probe]
+            moment = max(m for _, m in along)
+            s_at = next(s for s, m in along if m >= moment * (1 - 1e-9))  # the first of equals, on any machine
             stress = moment / c.modulus + abs(n_c) / c.area
             r = stress / allow
             if worst_cross is None or r > worst_cross[0]:

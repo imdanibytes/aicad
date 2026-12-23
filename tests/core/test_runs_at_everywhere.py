@@ -5,13 +5,13 @@ import importlib
 import inspect
 
 from aicad.core.declaration import Declaration
-from aicad.kit import builtin_files
+from aicad.kit import installed
 
 
 def test_every_public_function_that_declares_a_check_takes_runs_at():
     """Each public function of aicad and its kits that returns a declaration (its return annotation) takes `runs_at=`:
     wrapped by `@declares`, or passing it to `aicad.core.declaration.moved` itself."""
-    names = ["aicad", "aicad.thread", *builtin_files().values()]
+    names = ["aicad", "aicad.thread", *installed().values()]
     # not declaring functions: one finds a declared check (`stiffness_of`), one builds the checks of a declared
     # `.checks()` (`check_of`, inside the gear specs' `@declares(many=True)`)
     helpers = {"aicad.kits.mech.check_of", "aicad.kits.vibration.stiffness_of"}

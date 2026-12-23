@@ -19,6 +19,7 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepOffset import BRepOffset_MakeSimpleOffset
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 
+from aicad.kernel.embedded import clear_of
 from aicad.kernel.faces import (
     FaceKey,
     centroid,
@@ -29,6 +30,8 @@ from aicad.kernel.faces import (
 )
 from aicad.kernel.history import shapes_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_split
+from aicad.kernel.ops import fuse, merge_faces
+from aicad.kernel.paste import pasted
 from aicad.kernel.sketch import SketchFace
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
@@ -132,6 +135,20 @@ def until_tool(feature: Hashable, prism: TaggedShape, sf: SketchFace, faces: lis
             tag = end_tag
         table[FaceKey(f)] = frozenset({tag})
     return TaggedShape(piece, TagTable(table))
+
+
+def joined(body: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
+    """`body` with `tool`, an add's from `until_tool`, joined. The two share the faces it ends on exactly; where that
+    face is freeform OCCT's union can fail on it, and as nothing is left to find, the tool is pasted on instead."""
+    try:
+        return fuse(body, tool, feature)
+    except KernelOpError as err:
+        if err.code != "feature-failed" or not clear_of(tool.shape, body.shape):
+            raise
+        out = pasted(body, tool, feature)
+        if out is None:
+            raise
+        return merge_faces(out, feature) or out
 
 
 def needed_length(sf: SketchFace, faces: list, direction: int, feature: Hashable, label: str, head: str) -> float:

@@ -34,6 +34,7 @@ from aicad.kernel.frames import (
     WORLD, Frame, any_turn, candidate_turns, facing_points, joint_transform, placement_transform,
     spacing_text, turn_fits, turn_text, turns_text,
 )
+from aicad.core.multibody import home_of
 from aicad.kernel.points import hole_offsets, resolved_points, uv_of
 from aicad.kernel.rests import rest_step
 from aicad.kernel.ops import compound, moved
@@ -41,8 +42,9 @@ from aicad.kernel.op_guards import kernel_faults_of
 from aicad.run_context import tool_boxes
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
-from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames
+from aicad.kernel.tagged import KernelOpError, LocalBody, SavedStep, TaggedShape, ToolBox, drop_tilted_frames
 from aicad.errors import AicadError
+from aicad.kit import outside
 from aicad.profile import active_profile, recording_reads
 from aicad.refs.faceset import (
     FaceSet, ReferenceDiagnostic, resolve,
@@ -940,22 +942,43 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
 _port_frame = port_frame
 
 
-def _own_body(part: Part) -> LocalBody:
+def _own_body(part: Part, timeline=None, until=None) -> LocalBody | SavedStep:
     """`part`'s own features, run in timeline order: its local body, the
     frames of its datums, each computed when the timeline reaches it, and
-    the boxes of each feature's tools (`ops.tool_boxes`)."""
-    body = None
+    the boxes of each feature's tools (`ops.tool_boxes`). With a `timeline`
+    (`kernel.timeline.Timeline`), from the last step it has saved; `until` a
+    feature, the `SavedStep` once that one was done (`kernel.timeline.body_after`)."""
+    body = None  # the part's body
+    apart: dict = {}  # the bodies beside it, by the feature each started with (`aicad.core.multibody`)
+    homes: dict = {}  # which of them each feature went into (None: the part's)
     datums: dict[tuple[Datum, int | None], Frame] = {}
     roles: dict = {}
     notes: list = []
     tools: dict = {}
     drilled: dict = {}
     points: dict = {}
+    start = timeline.resume() if timeline is not None else None
+    if start is not None:
+        was = start.local
+        body, notes = was.body, list(was.notes)
+        for mine, saved in ((datums, was.datums), (roles, was.roles), (tools, was.tools), (drilled, was.drilled),
+                            (apart, start.apart), (homes, start.homes)):
+            mine.update(saved)
+        points.update({f: {p: uv for p, *uv in rows} for f, rows in was.points.items()})
+
+    def step() -> SavedStep:
+        return SavedStep(LocalBody(body, datums, roles, tuple(notes), tools, drilled,
+                                   {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()}), apart, homes)
+
     hook = on_feature.get()
     token = tool_boxes.set(tools)
     points_token = resolved_points.set(points)
     try:
-        for feature in part.features:
+        for n, feature in enumerate(part.features, start=1):
+            if timeline is not None and n <= timeline.resumed:
+                if feature is until:
+                    break
+                continue
             if isinstance(part, Assembly):
                 continue  # only datums, evaluated with the placements (`evaluate`), as one may use a child's port
             if feature.__dict__.get("_matched") is not None:
@@ -964,24 +987,56 @@ def _own_body(part: Part) -> LocalBody:
                 hook(feature)
             try:
                 if isinstance(feature, Datum):
-                    frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
+                    held = lambda ref: apart.get(homes.get(ref.node if isinstance(ref, Ref) else None), body)  # noqa: E731
+                    frames = datum_frames(feature, lambda ref: _local_frame(held(ref), datums, ref, feature, roles))
                     datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
                 else:
+                    home = home_of(feature, homes)
+                    mine = body if home is None else apart.get(home)
                     with span(f"feature.{type(feature).__name__}"), kernel_faults_of(feature):
-                        body = _apply(feature, body, datums, roles, notes, drilled)
+                        mine = _apply(feature, mine, datums, roles, notes, drilled, apart)
                     with span("feature.bookkeeping"):
-                        if body is not None:
-                            body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
-                        record_roles(roles, body, feature)
+                        if mine is not None:
+                            mine = drop_tilted_frames(mine, _is_draft_tag)  # a later cut can leave one stale
+                        record_roles(roles, mine, feature)
+                    homes[feature] = home
+                    if home is None:
+                        body = mine
+                    else:
+                        apart[home] = mine
+                    for tool in feature.taken():  # bodies it used up: their faces are its body's now
+                        apart.pop(gone := homes.get(tool, tool), None)
+                        homes.update({f: home for f, h in homes.items() if h is gone})
             except ReferenceDiagnostic as err:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
+            if timeline is not None:
+                timeline.done(n, step)
+            if feature is until:
+                break
+        if until is not None:
+            return step()
+        if apart:
+            left = next(iter(apart))
+            raise ModelError(f"the body it starts is left apart: Combine({left}) it into the part, or take it out",
+                             path=left.path, code="body-left-apart", source=left._source)
     finally:
         tool_boxes.reset(token)
         resolved_points.reset(points_token)
+        if timeline is not None and until is None:
+            timeline.finished()
     ported = {id(port.ref.node) for port in part.ports.values()
               if port.via is None and port.kind == "face" and getattr(port.ref, "node", None) is not None}
     return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools, ported), drilled,
                      {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()})
+
+
+def _timeline(part: Part, cache, profile, memo: dict):
+    """`part`'s saved steps in `cache` (`kernel.timeline`); None for a part whose timeline has nothing to save."""
+    from aicad.kernel.timeline import Timeline  # timeline imports aicad.cache, which imports this package
+
+    if len(part.features) < 2 or isinstance(part, Assembly):
+        return None
+    return Timeline.of(part, cache, profile, memo)
 
 
 def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = frozenset()) -> dict:
@@ -1053,6 +1108,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         else:
             with span("cache.key"):
                 key = cache.key(part, recorded, memo)
+                keyed_with = outside()
     shared = shared_bodies(memo) if key is not None else None
     with span("cache.load"):
         local = shared_local(shared, ("shared", key), graph_paths(part)[1]) if shared is not None else None
@@ -1069,10 +1125,13 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         with span("cache.wait"):
             if pending.wait(key):
                 hit, local = cache.load(part, key)  # still a miss of this build's: it was built for it
+    timeline = _timeline(part, cache, recorded, memo) if key is not None and not hit else None
+    if timeline is not None and timeline.again(key):  # still a miss: its source changed, not what it tells the kernel
+        hit, local = cache.load(part, key)
     if not hit:
         started = time.process_time()
         with recording_reads() as reads:
-            local = _own_body(part)
+            local = _own_body(part, timeline)
         from aicad.cache import profile_reads  # when called: aicad.cache imports this package
 
         if key is not None and (unkeyed := reads - profile_reads(part, recorded)):  # stored, it would outlive them
@@ -1086,15 +1145,18 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         if local.body is not None:
             local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools,
                               local.drilled, local.points)
-        if key is not None:
+        if key is not None and outside() == keyed_with:  # a kit loaded since is not in its key
             with span("cache.store"):
                 cache.store(part, key, local)
+                if timeline is not None:
+                    timeline.kept(key)
     if shared is not None and ("shared", key) not in shared:
         share_local(shared, ("shared", key), local, graph_paths(part)[0])
     return local, key
 
 
-def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict | None = None) -> Built:
+def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict | None = None,
+             child_built=None) -> Built:
     """Evaluate `part` and its descendants. With a `cache` (an
     `aicad.cache.BuildCache`), each part whose key hits takes its local body
     from the cache instead of running its features; `stats` (a dict of
@@ -1107,14 +1169,17 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     so their cache keys are equal (key material holds no path): with a
     cache the first instance is a miss and the rest are hits in the same
     build, so the body is built once and placed N times. Without a cache
-    each instance's body is evaluated."""
+    each instance's body is evaluated.
+
+    `child_built(child)` evaluates each child in place of this function (`kernel.occurrences`: a sub-assembly
+    already evaluated once stands in unevaluated until something reads inside it)."""
     part.record()
     hook = on_part.get()
     if hook is not None:
         hook(part)
     key = None
-    if cache is None:
-        local = _own_body(part)
+    if cache is None or child_built is not None and isinstance(part, Assembly):  # no body to cache: its key is asked
+        local = _own_body(part)  # for its whole tree's paths, which would record every copy below it
     else:
         _memo = {} if _memo is None else _memo
         local, key = _cached_body(part, cache, stats, _memo)
@@ -1122,7 +1187,8 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
                   tools=dict(local.tools), key=key, drilled=dict(local.drilled),
                   points=dict(local.points))
     for name, child in part.children.items():
-        built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
+        built.children[name] = (child_built(child) if child_built is not None else evaluate(child) if cache is None
+                                else evaluate(child, cache, stats=stats, _memo=_memo))
     for kind, what in _placement_order(part):
         if kind == "meeting":
             with kernel_faults_of(what):

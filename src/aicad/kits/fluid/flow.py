@@ -17,7 +17,7 @@ expansion about 1, a sharp entry 0.5; the handbooks' typical K)."""
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.fluid.pressure import CD, WATER

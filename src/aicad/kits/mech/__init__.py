@@ -397,6 +397,7 @@ KIT = register(Kit(
     properties=mech_materials.PROPERTIES,  # a lining's bearing_pressure
     # its relation finder (W1, #40): a round in a BearingShell's bore turns in it, judged by its PlainBearing
     relation_finders=("aicad.kits.mech.kernel.shell_relations:find",),
+    drawing_marks=("aicad.kits.mech.kernel.keyseat_marks:keyseats",),
     material_values=mech_materials.VALUES,  # an aluminium head's bare camshaft bores
     # its checks' warnings (`aicad.kit.process_section`): Gates' rules for quiet belt running (G2b), a clamp's span off its
     # slide or its tension change under Gates' minimum (G2b round 2); an inertia ratio near or over Oriental's limit,

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.iso286 import Tolerance, ToleranceError, fit_name, grades_text, is_shaft, parse_fit
 from aicad.core.units import deg, positive, require, value_text
-from aicad.diagnostics import ADVISORY, allowable, scopable, stopping
+from aicad.diagnostics import ADVISORY, allowable, can_allow, scopable, stopping
 from aicad.errors import caller_source
 
 if TYPE_CHECKING:
@@ -37,6 +37,11 @@ class DeclaredFit:
 
 
 class PartMarks:
+    def sims(self):
+        """What happens to the design (`aicad.core.situation`): override to yield `Sim`s, each a named situation of the
+        outside world every limit is read in. The default has none: it is checked at rest."""
+        return ()
+
     def allow(self, code: str, reason: str | None = None, *, on: object = None, with_: object = None) -> None:
         """Inside `build()`: accept diagnostic `code` on this part and its
         descendants, e.g. `self.allow("potential-overhang", reason="printed
@@ -85,7 +90,7 @@ class PartMarks:
                 "an allow covers that part and its descendants",
                 path=self.path, code="bad-allow", source=source,
             )
-        if not isinstance(code, str) or code not in allowable():
+        if not isinstance(code, str) or not can_allow(code):
             if isinstance(code, str) and code in stopping():
                 why = f"'{code}': it is an error that stops the build; fix the model instead"
             elif code == "unused-allow":
@@ -131,16 +136,17 @@ class PartMarks:
     def machined(self, *on: object, by: str | None = None, step: str | None = None, allowance: object = None,
                  varies: object = None) -> None:
         """Inside `build()`: the faces a later step takes to size after the part's own process has made it (a casting's
-        deck, a forging's journals), each a feature, a feature-pattern instance or a face ref of this part
+        deck, a forging's journals) or, in an assembly, once its parts are joined (`self.machined(self.foot.plate.bottom)` on
+        a weldment: the mark is the assembly's, and the foot alone is still cut to size without it), each a feature, a feature-pattern instance or a face ref of this part
         (`self.machined(self.ways.top, self.jaw.right)`), as `allow(on=)` names them. `by` is the process that does it
         (`"turn"`, the shop's machine by default): its lints read those faces, and the first process's leave them out.
         `step` names the step (`"machined"`, or `by`, by default); steps are done in the order `build()` first names
         them (`aicad.steps`), and a face may be in several. `allowance` is what the step takes off, give or take
         `varies`; a casting's is `[cast] allowance` by default. A casting's `Holes` are drilled in the shop's step
         without being named; a moulded part's are cored by pins (`mould-core-pin`) unless named here. Anything not of
-        this part is `bad-allow`."""
+        this part or one below it is `bad-allow`."""
         source = caller_source()
-        targets = self._own_targets("machined", "self.base.bottom", on, source)
+        targets = self._own_targets("machined", "self.base.bottom", on, source, below=True)
         self._later_process(by, step, source)
         name = step.strip() if step is not None else by or "machined"
         if any(m.step == name and m.by != by for m in self._machined):
@@ -156,11 +162,11 @@ class PartMarks:
     def _later_process(self, by: object, step: object, source: str | None) -> None:
         """Refuse a `machined()` whose `by` is no process that machines a part after its first, or whose `step` is no
         name."""
-        from aicad.process import processes
+        from aicad.process import later_kinds, processes
 
-        steps = [k for k, p in processes().items() if p.later]
-        if by is not None and by not in steps:
-            raise ModelError(f"machined() by= is a process that works on a part already made ({', '.join(steps)}), got "
+        found = processes().get(by) if isinstance(by, str) else None
+        if by is not None and not (found is not None and found.later):
+            raise ModelError(f"machined() by= is a process that works on a part already made ({later_kinds()}), got "
                              f"{value_text(by)}", path=self.path, code="bad-allow", source=source)
         if step is not None and (not isinstance(step, str) or not step.strip()):
             raise ModelError(f"machined() step= names the step, like \"ground\", got {value_text(step)}",
@@ -283,9 +289,11 @@ class PartMarks:
         targets = self._own_targets(f"mould_{kind}", 'self.entry, toward="+x"', on, source)
         self._actions += [part_class.Action(kind, t, name.strip(), source, **kw) for t in targets]
 
-    def _own_targets(self, call: str, example: str, on: tuple, source: str | None, code: str = "bad-allow") -> tuple:
+    def _own_targets(self, call: str, example: str, on: tuple, source: str | None, code: str = "bad-allow",
+                     below: bool = False) -> tuple:
         """`on`, the things a manufacturing mark (`machined()`, `fit()` ...) names: at least one, each a feature, a
-        pattern's instance or a face ref of this part, while its own `build()` runs; else `code`."""
+        pattern's instance or a face ref of this part (or, `below`, of a part under it), while its own `build()` runs;
+        else `code`."""
         from aicad.core.part_joints import _allow_owner
 
         if _part._recording.get() is not self:
@@ -298,7 +306,10 @@ class PartMarks:
                                  + (f"; a port's face is {target}.ref" if isinstance(target, _part.Port) and target.kind == "face" else ""),
                                  path=self.path, code=code, source=source)
             owner = _allow_owner(target)
-            if owner is not self:
+            held = owner
+            while below and held is not None and held is not self:
+                held = held._owner
+            if self not in (owner, held):
                 whose = "not assigned to self.<name> yet" if owner is None else (
                     f"{owner.path}'s: put it in the build() of the part that owns it")
                 raise ModelError(f"{call}(): {part_class._allow_text(target)} is {whose}", path=self.path, code=code,

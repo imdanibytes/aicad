@@ -38,6 +38,14 @@ def test_bare_number_is_not_a_length():
         require(40, "length", "wall")
 
 
+def test_a_face_given_as_a_length_is_named():
+    box = Box(20 * mm, 20 * mm, 10 * mm)
+    for given, name in ((box.top, "top"), (box.side["+u"], "right"), (box.face("+z"), "face(+z)")):
+        with pytest.raises(UnitError) as exc:
+            Shell(box.top, thickness=given)
+        assert str(exc.value).endswith(name) and "object at" not in str(exc.value)
+
+
 def test_str_shows_unit():
     assert str(2.5 * mm) == "2.5mm"
     assert str(30 * deg) == "30deg"

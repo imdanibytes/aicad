@@ -1,6 +1,6 @@
 """Face identity and geometry queries over OpenCascade shapes."""
-from OCP.BOPTools import BOPTools_AlgoTools3D
 from OCP.Bnd import Bnd_Box
+from OCP.BOPTools import BOPTools_AlgoTools3D
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
@@ -10,7 +10,9 @@ from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
+from OCP.BRepTools import BRepTools
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.GCPnts import GCPnts_AbscissaPoint
 from OCP.GeomAbs import (
     GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Ellipse, GeomAbs_Line, GeomAbs_Plane, GeomAbs_Sphere,
     GeomAbs_Torus,
@@ -23,6 +25,7 @@ from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid, TopoDS_Vertex
 
 from aicad.errors import AicadError
+from aicad.kernel import integrals
 
 
 class FaceKey:
@@ -43,6 +46,14 @@ class FaceKey:
 
 def faces_of(shape: TopoDS_Shape) -> list[TopoDS_Face]:
     return _unique(shape, TopAbs_FACE, TopoDS.Face)
+
+
+def bore_of(face) -> bool | None:
+    """Whether a cylindrical `face` is the inside of a hole, not the outside of a shaft; None for any other surface."""
+    surface = BRepAdaptor_Surface(face)
+    if surface.GetType() != GeomAbs_Cylinder:
+        return None
+    return (face.Orientation() == TopAbs_REVERSED) == surface.Cylinder().Position().Direct()
 
 
 def edges_of(shape: TopoDS_Shape) -> list[TopoDS_Edge]:
@@ -67,6 +78,26 @@ def edges_of_keys(keys) -> list[TopoDS_Edge]:
     for key in keys:
         TopExp.MapShapes_s(key.face, TopAbs_EDGE, edges)
     return [TopoDS.Edge(edges.FindKey(i)) for i in range(1, edges.Extent() + 1)]
+
+
+def inner_point_of_face(face) -> tuple[float, float, float] | None:
+    """A point inside `face`: near the middle of its parameters where the face has one there, else one OCCT finds
+    between its edges (a thin ring's or a crescent's)."""
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    surface = BRepAdaptor_Surface(face)
+    for i, j in ((2, 2), (1, 1), (3, 3), (1, 3), (3, 1), (2, 1), (1, 2), (3, 2), (2, 3)):
+        u, v = u0 + (u1 - u0) * i / 4, v0 + (v1 - v0) * j / 4
+        if BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State() == TopAbs_IN:
+            p = surface.Value(u, v)
+            return p.X(), p.Y(), p.Z()
+    p, uv = gp_Pnt(), gp_Pnt2d()
+    if BOPTools_AlgoTools3D.PointInFace_s(face, p, uv, IntTools_Context()) != 0:
+        return None
+    return p.X(), p.Y(), p.Z()
+
+
+def edge_length(edge) -> float:
+    return GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(edge))
 
 
 def _unique(shape, kind, cast):
@@ -126,21 +157,15 @@ def volume(shape: TopoDS_Shape) -> float:
 # OCCT's default-accuracy volume integration is exact on planes, cylinders,
 # cones, spheres and tori bounded by lines, circles and ellipses (float
 # rounding: within 4e-14 of bodies to 4.8e11mm3). On a freeform (BSpline,
-# offset, swept...) face it is not: on the ops fuzz's filleted chamfer it
-# was off by 8e-4 of the body (1.6mm3 of 2026mm3), on a filleted drafted D
-# shape by 1.8e-8. Nor on analytic faces trimmed by a BSpline edge (where
-# two cylinders meet, say): on a pipe tee of r20 and r19.5 pipes it was off
-# by 1.3e-5 of the body (2.5mm3). Such a shape is integrated at a requested
-# relative accuracy of `EXACT_EPS`, which converged there to 1e-11mm3
-# (about 10 times slower: 0.05-0.1s on those bodies). OCCT's adaptive
-# estimate is not a guarantee: on a box with its fillets converted to
-# BSplines it was 4.7e-10 off the closed form. Used by every volume, mass,
-# area and centre the user reads (`measure`, `mass`, `query`, the overlaps
-# of `no_interference` and `fits`); the boolean guards integrate tool-sized
-# shapes at their own accuracy (`ops._guard_volume`).
+# offset, swept...) face it is not (8e-4 of a body), nor on analytic faces
+# trimmed by a BSpline edge (where two cylinders meet: 1.3e-5 of a pipe
+# tee), and asked for an accuracy it is worse: a plate with a spline outline
+# read 1.5% light at 1e-10 and 11% heavy at 1e-7 (OCCT-781). Such a shape is
+# integrated by `kernel.integrals`, for every volume, mass, area and centre
+# the user sees (`measure`, `mass`, `query`, the overlaps of
+# `no_interference` and `fits`) and for the boolean guards alike.
 ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus)
 ANALYTIC_EDGES = (GeomAbs_Line, GeomAbs_Circle, GeomAbs_Ellipse)
-EXACT_EPS = 1e-10
 
 
 # An area's default integration is exact on the same surfaces but the
@@ -160,37 +185,36 @@ def is_analytic(*shapes: TopoDS_Shape, kinds=ANALYTIC) -> bool:
                     for s in shapes for e in edges_of(s)))
 
 
-def exact_volume(shape: TopoDS_Shape) -> float:
-    """The volume at a requested relative accuracy of `EXACT_EPS`."""
-    return volume_props(shape, exact=True).Mass()
+def exact_volume(shape: TopoDS_Shape, about: tuple | None = None) -> float:
+    """The volume of `shape`, exact on a freeform one too; `about` as
+    `volume_props`."""
+    return volume_props(shape, about).Mass()
 
 
-def volume_props(shape: TopoDS_Shape, exact: bool | None = None) -> GProp_GProps:
-    """Volume properties (`Mass()` the volume, `CentreOfMass()`): at OCCT's
-    default accuracy on an analytic shape, else to `EXACT_EPS` (above).
-    `exact` forces one or the other."""
+def volume_props(shape: TopoDS_Shape, about: tuple | None = None) -> GProp_GProps | integrals.Properties:
+    """Volume properties: `Mass()` the volume, `CentreOfMass()` and
+    `MatrixOfInertia()`, exact on a freeform shape too (above), as far as
+    its faces meet: OCCT leaves gaps as wide as an edge's tolerance (0.07mm
+    where it cut one freeform face with another), and what a gap leaves out
+    grows with its distance from the point the volume is reckoned `about`,
+    the middle of the shape unless said. Shapes cut from one another share
+    their gaps, so those reckoned about one point add up."""
+    if not is_analytic(shape):
+        return integrals.of_volume(shape, about or middle(shape))
     props = GProp_GProps()
-    if exact is None:
-        exact = not is_analytic(shape)
-    if exact:
-        BRepGProp.VolumeProperties_s(shape, props, EXACT_EPS)
-    else:
-        BRepGProp.VolumeProperties_s(shape, props)
+    BRepGProp.VolumeProperties_s(shape, props)
     return props
 
 
-def surface_props(shape: TopoDS_Shape) -> GProp_GProps:
+def surface_props(shape: TopoDS_Shape) -> GProp_GProps | integrals.Properties:
     """Area properties (`Mass()` the area, `CentreOfMass()` its centre), as
-    `volume_props`: OCCT's default accuracy is off on a freeform face by
-    about as much for an area (3e-7 of a face on the filleted D shape),
-    and on a torus too (`AREA_ANALYTIC`), so such a shape is integrated to
-    `EXACT_EPS`. For areas and centres the user reads; `area` and
-    `centroid` stay fast for the kernel's own use."""
+    `volume_props`: OCCT's own are off on a freeform face by as much, and on
+    a torus too (`AREA_ANALYTIC`). For areas and centres the user reads;
+    `area` and `centroid` stay fast for the kernel's own use."""
+    if not is_analytic(shape, kinds=AREA_ANALYTIC):
+        return integrals.of_area(shape, middle(shape))
     props = GProp_GProps()
-    if is_analytic(shape, kinds=AREA_ANALYTIC):
-        BRepGProp.SurfaceProperties_s(shape, props)
-    else:
-        BRepGProp.SurfaceProperties_s(shape, props, EXACT_EPS)
+    BRepGProp.SurfaceProperties_s(shape, props)
     return props
 
 
@@ -200,6 +224,12 @@ def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, floa
     BRepBndLib.Add_s(shape, box)
     lo, hi = box.CornerMin(), box.CornerMax()
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+
+def middle(shape: TopoDS_Shape) -> tuple[float, float, float]:
+    """The middle of `shape`'s bounds."""
+    b = bounds(shape)
+    return tuple((b[k] + b[k + 3]) / 2 for k in range(3))
 
 
 def extent_along(shape: TopoDS_Shape, origin, n) -> tuple[float, float]:
@@ -229,10 +259,10 @@ def bounds_in(shape: TopoDS_Shape, axes) -> tuple[float, float, float, float, fl
 
 def signed_volume(shape: TopoDS_Shape) -> float:
     """The volume an inside-out check reads: OCCT's default accuracy, and where that reads none or less on a freeform
-    shape, again to `volume_props`' exact accuracy: the default integration read a revolved B-spline band (the tire's
+    shape, again by `exact_volume`: the default integration read a revolved B-spline band (the tire's
     ply, 7.35e5mm3) as -5.7e4mm3 (OCCT-150)."""
     v = volume(shape)
-    return v if v > 0 else volume_props(shape, exact=True).Mass()
+    return v if v > 0 else exact_volume(shape)
 
 
 def sound_solid(shape: TopoDS_Shape) -> bool:

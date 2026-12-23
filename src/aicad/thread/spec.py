@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.errors import AicadError, caller_source
-from aicad.process import processes
+from aicad.process import process_kinds, processes
 from aicad.profile import Profile, active_profile, thread_clearance_for
 from aicad.run_context import note_inherited
 from aicad.fastener import thread_sizes as fastener_threads
@@ -141,7 +141,7 @@ def _printed(process: object, source: str | None) -> bool:
     is `bad-thread` naming the kinds."""
     kinds = processes()
     if not isinstance(process, str) or process not in kinds:
-        raise ThreadError(f"unknown process {value_text(process)} (processes: {', '.join(kinds)})", source=source)
+        raise ThreadError(f"unknown process {value_text(process)} (processes: {process_kinds()})", source=source)
     return kinds[process].threads.printed
 
 

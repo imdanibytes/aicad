@@ -18,7 +18,7 @@ distance from the axis): sigma = p (r_o^2 + r_i^2) / (r_o^2 - r_i^2), r_o = r_i 
 at its edge (`aicad.kits.fluid.pressure_plates`, Roark): a round face by its radius, any other by the least rectangle round it.
 Each part's worst spot is held against its material's yield over the safety.
 
-With `cycles=`, each spot is also read for fatigue (`aicad.kits.fluid.fatigue`): its stress, Kt 1, or 3 where a drilled
+With `cycles=`, each spot is also read for fatigue (`aicad.kits.fluid.wall_notches`): its stress, Kt 1, or 3 where a drilled
 port pierces the wall (a turned face meeting a cylinder whose axis crosses its own; a flat face with an inner wire off
 its centre or bounding an off-axis hole: a concentric bore through an end wall is not a port); and where a thread's
 root bounds the wall, the wall to that root (an outside thread the ray comes out on, free or mated: its minor radius;
@@ -72,9 +72,11 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.units import resolve
-from aicad.kits.fluid import fatigue, pressure_plates
+from aicad.kits.fluid import pressure_plates
+from aicad.kits.fluid.wall_notches import PETERSON, PORT_KT, thread_kt
 from aicad.kits.fluid.passages import CAP, INSET, PROBE, chambers_key
 from aicad.profile import active_profile
+from aicad.structure import fatigue
 from aicad.traits import has
 from aicad.core.graph import walk as _all
 
@@ -855,7 +857,7 @@ def _readings(wall, p: float, ported: _Ported, thread_at, r_seal: float):
     pierced = ported(face)
     if pierced:
         how += ", a cross-drilled port" if r_i is not None else ", pierced by a hole"
-    out = [(sigma, fatigue.PORT_KT if pierced else 1.0, load, t, how)]
+    out = [(sigma, PORT_KT if pierced else 1.0, load, t, how)]
     if r_i is None:
         return out
     r_o = r_i + t
@@ -874,7 +876,7 @@ def _readings(wall, p: float, ported: _Ported, thread_at, r_seal: float):
         axial = p * sealed ** 2 / (r_o ** 2 - r_i ** 2)
         at = f"the {spec.label} thread's root, the wall r {r_i:.2f} to {r_o:.2f}mm"
         out.append((hoop, 1.0, "tension", r_o - r_i, f"{at}: its hoop stress"))
-        out.append((axial, fatigue.thread_kt(spec), "tension", r_o - r_i,
+        out.append((axial, thread_kt(spec), "tension", r_o - r_i,
                     f"{at}: the end load's axial stress (p inside r {sealed:.1f}mm)"))
     return out
 
@@ -911,7 +913,7 @@ def _joint_roots(ch: Chambers, cls: _Classifiers, shape, threads, p: float, r_se
             axial = p * sealed ** 2 / (root ** 2 - r_i ** 2)
             how = (f"the {spec.label} thread's root under its mating part, the wall r {r_i:.2f} to {root:.2f}mm: the "
                    f"joint's end load's axial stress (p inside r {sealed:.1f}mm)")
-            out.append((axial, fatigue.thread_kt(spec), "tension", root - r_i, how, pt))
+            out.append((axial, thread_kt(spec), "tension", root - r_i, how, pt))
             break
     return out
 
@@ -919,9 +921,10 @@ def _joint_roots(ch: Chambers, cls: _Classifiers, shape, threads, p: float, r_se
 def _fatigue(decl, metal_name: str, walls, shape, threads, r_seal: float, joints=()):
     """The part's worst fatigue reading, `(safety, text, point)`, or None when aicad has no endurance figure for its
     metal: its walls' readings (`_readings`) and its joints' thread roots (`_joint_roots`)."""
-    if metal_name not in fatigue.ENDURANCE:
+    figures = fatigue.metal(metal_name)
+    if figures is None:
         return None
-    sut = fatigue.ultimate(metal_name)
+    sut = figures.ultimate
     p, cycles = decl.pressure.value, decl.cycles
     ported = _Ported(shape)
     readings = [(*r, wall[2]) for wall in walls for r in _readings(wall, p, ported, threads, r_seal)]
@@ -987,8 +990,9 @@ def run_walls(node: Built, decl, call) -> CheckResult:
             continue
         read = _fatigue(decl, name, walls, shape, threads, r_seal, _joint_roots(ch, cls, shape, threads, p, r_seal))
         if read is None:
-            faults.append(f"{part} is {name}, with no endurance figure for its fatigue (aicad has "
-                          f"{', '.join(fatigue.ENDURANCE)}): one of those, or leave out cycles=")
+            faults.append(f"{part} is {name}, with no endurance figure for its fatigue: give it in project.toml "
+                          f"([materials.{name}] endurance_strength, endurance_cycles, ultimate_strength), or leave out "
+                          f"cycles=")
             continue
         n, why, at = read
         tired.append(f"{part} at {_local_text(node, at)} ({why}): Goodman safety {n:.1f}")
@@ -1005,7 +1009,7 @@ def run_walls(node: Built, decl, call) -> CheckResult:
         text += f" (not read: {', '.join(unread)})"
     if decl.cycles is not None:
         text += (f". Fatigue, {fatigue.cycles_text(decl.cycles)} cycles of 0 to {p * 10:g}bar, {decl.surface}, "
-                 f"safety {decl.fatigue_safety:g} ({fatigue.SHIGLEY.title}; {fatigue.PETERSON.title}; typical): "
+                 f"safety {decl.fatigue_safety:g} ({fatigue.SHIGLEY.title}; {PETERSON.title}; typical): "
                  + ("; ".join(tired) or "no part read"))
     if faults:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}. All: {text}", location=worst[1])

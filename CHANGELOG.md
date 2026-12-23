@@ -6,6 +6,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Added
 
+- The `making` kit: how a part is really made. `making.route` states what it starts as (a casting, a welded assembly, a bent sheet or a sawn block) and each setup's clamps and tools; `making.route_ok` proves that the tools and their holders reach every machined face, that the clamps hold and that the part and the tool stay stiff enough, reading the material as each setup finds it. `making.welding` proves a torch gets to every seam in the order the parts are welded (`aicad help making`; `examples/housing/`, `examples/bearing_stand/`).
+- `machined()` in an assembly's `build()` takes its parts' faces: the steps done once they are welded or bolted together, read as a part's are (`aicad.steps.steps_of`) (#309).
 - `thermal.enclosure(along="+z")`: the way the air runs through a box, so a part sees the air as warm as what it has passed: a fan ahead of a heater is in the room's air, one behind it in the heater's. Without it, `thermal.temps_ok` says that the order was not read (#305).
 - `cnc-tall-wall`, `turn-slender` and `cnc-hole-entry`: a wall too tall for its thickness, a turned part too long for its diameter, and a hole whose drill starts on a steep face or has no room to get in (#298, #299).
 - `Fillet`, `Chamfer` and `Shell` take several faces: `edges_of=[a, b]`, `Shell([self.body.top, self.body.bottom], 2 * mm)` is a duct open at both ends (#301).

@@ -3,7 +3,7 @@ nothing rebuilt, for a reader that takes a build as it is: `gap(at=)`, an animat
 and `export` with `pose=` (`at_pose`: a pose the model names, or its motions' values).
 
 A moved unit's body, datums and placement move rigidly with it. A body its holders move apart (a belt, a cable, a
-spring: `aicad.flexible`), a rolled drag chain and a sheath are re-solved there as a sweep re-solves them (`Held`); a
+spring: `aicad.flexible`), a rolled drag chain and a sheath are re-solved there as a sweep re-solves them (`HeldBodies`); a
 re-solved body's faces carry no names, being no feature's."""
 from dataclasses import replace
 
@@ -31,7 +31,7 @@ from aicad.settings import parse_quantity
 BAD_POSE = "bad-pose"
 
 
-class Held:
+class HeldBodies:
     """The held bodies below `built` (`aicad.flexible.held`), re-solved at a frame's moves by their re-solvers, as a
     sweep's band solver re-solves them (`sweep_bands._Bands`, a pose's: an open belt's length is not held), each where
     the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built; each rolled body a frame rolls,
@@ -103,7 +103,7 @@ class Held:
 
 def placed(built: Built, moves: dict, shapes: dict) -> Built:
     """`built` with each unit of `moves` (`_step_moves`: `{path: world trsf}`) moved, what lies below it with it, and
-    each body of `shapes` (`Held.shapes`) in place of its own; a subtree nothing moves is the same object."""
+    each body of `shapes` (`HeldBodies.shapes`) in place of its own; a subtree nothing moves is the same object."""
     def at_(node, trsf):
         key = None if node is built else rel(built, node.part)
         trsf = moves.get(key, trsf)
@@ -123,7 +123,7 @@ def placed(built: Built, moves: dict, shapes: dict) -> Built:
 
 def at(node: Built, moved) -> Built:
     """`node` at the position `moved` (a `Moved`: `slide.to(70 * mm)`, `Mech.moves(q)`)."""
-    held = Held(node)
+    held = HeldBodies(node)
     moves = _step_moves(node, held.decl, moved.moves)
     return placed(node, moves, held.shapes(moves, moved.label, 0.0))
 

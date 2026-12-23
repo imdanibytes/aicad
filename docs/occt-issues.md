@@ -583,11 +583,11 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 
 - **Operation / API:** `BRepGProp.VolumeProperties_s` / `SurfaceProperties_s` with default accuracy.
 - **Class:** precision (silently wrong numbers).
-- **Symptom:** exact on planes, cylinders, cones, spheres and tori bounded by lines, circles and ellipses (within 4e-14 of bodies to 4.8e11mm3); not exact on freeform faces: 8e-4 of the body (1.6mm3 of 2026mm3) on the ops fuzz's filleted chamfer (BSpline fillet); 1.8e-8 on a filleted drafted D shape; 1.3e-5 (2.5mm3) on a pipe tee of r20 and r19.5 pipes, i.e. analytic faces trimmed by BSpline intersection edges; 1.6e-5 of the tee's area; torus faces' area off by 1.3e-7 of the face (volumes across tori fine, 4e-16); a helical thread (MakePipeShell's B-spline flanks): left- and right-hand M10x15 threads, mirror images, read 6e-6 apart, and one M10x30 at 24 seam phases 5e-6 apart, where at `EXACT_EPS` they agree within 1e-6 (the tests' bound; `tests/helix/test_helical_sweep.py` reads them exactly; G2a Task 2). Even at a requested 1e-10, a box with its fillets converted to BSplines was 4.7e-10 off the closed form while OCCT's own estimate said 4e-14, so "about 1e-10" holds on the real fillet bodies (agreement to <= 5e-12 with 1e-13/1e-14) but is not a guarantee. A fuse guard (`_require_direction`, since replaced) read the fuse of a hexagon onto a filleted chamfer as a loss (-0.137mm3) because the body's volume was off by 1.6mm3; at 1e-10 the fuse added the tool's 1.209mm3 exactly (`m2b-task-2-report.md` fix round 2). The integral of a freeform Common is off by 2e-4 of a 0.05mm cube.
-- **Trigger:** `tests/test_measure.py::FilletedD` (`test_a_freeform_part_volume_mass_and_centre_are_exact`, `test_freeform_areas_and_face_centres_are_exact`, `test_the_overlap_of_freeform_bodies_is_exact`), `test_an_analytic_body_trimmed_by_bspline_edges_is_exact` (pipe tee); `tests/kernel/test_boolean_guards.py` (accuracy of `GUARD_EPS`); fuzz regression `fuse_onto_a_filleted_chamfer_misread_as_a_loss`.
+- **Symptom:** exact on planes, cylinders, cones, spheres and tori bounded by lines, circles and ellipses (within 4e-14 of bodies to 4.8e11mm3); not exact on freeform faces: 8e-4 of the body (1.6mm3 of 2026mm3) on the ops fuzz's filleted chamfer (BSpline fillet); 1.8e-8 on a filleted drafted D shape; 1.3e-5 (2.5mm3) on a pipe tee of r20 and r19.5 pipes, i.e. analytic faces trimmed by BSpline intersection edges; 1.6e-5 of the tee's area; torus faces' area off by 1.3e-7 of the face (volumes across tori fine, 4e-16); a helical thread (MakePipeShell's B-spline flanks): left- and right-hand M10x15 threads, mirror images, read 6e-6 apart, and one M10x30 at 24 seam phases 5e-6 apart, where at 1e-10 they agree within 1e-6 (the tests' bound; `tests/helix/test_helical_sweep.py` reads them exactly; G2a Task 2). Even at a requested 1e-10, a box with its fillets converted to BSplines was 4.7e-10 off the closed form while OCCT's own estimate said 4e-14, so "about 1e-10" holds on the real fillet bodies (agreement to <= 5e-12 with 1e-13/1e-14) but is not a guarantee. A fuse guard (`_require_direction`, since replaced) read the fuse of a hexagon onto a filleted chamfer as a loss (-0.137mm3) because the body's volume was off by 1.6mm3; at 1e-10 the fuse added the tool's 1.209mm3 exactly (`m2b-task-2-report.md` fix round 2). The integral of a freeform Common is off by 2e-4 of a 0.05mm cube.
+- **Trigger:** `tests/test_measure.py::FilletedD` (`test_a_freeform_part_volume_mass_and_centre_are_exact`, `test_freeform_areas_and_face_centres_are_exact`, `test_the_overlap_of_freeform_bodies_is_exact`), `test_an_analytic_body_trimmed_by_bspline_edges_is_exact` (pipe tee); `tests/kernel/test_boolean_guards.py`; fuzz regression `fuse_onto_a_filleted_chamfer_misread_as_a_loss`.
 - **Cause:** adaptive Gauss integration; the default rule is exact only on analytic faces and edges.
-- **aicad's handling:** every number a user reads goes through `faces.volume_props` / `surface_props`: default accuracy only when `faces.is_analytic` (faces and edges), else `EXACT_EPS` = 1e-10 relative (about 10 times slower: 0.05-0.1s on those bodies). The boolean guards integrate only tool-sized shapes at `GUARD_EPS` = 1e-7 of that shape, never differencing two body volumes (`ops._guard_volume`, `_noise`, `_require_within`, `_require_each_effect`; spec §5.5 "fix round 4"). A fuse or cut judged within max(1e-6·M, 1e-9mm3).
-- **Status:** partially handled. **Silent residuals:** `fingerprint.describe` volumes stay on the default accuracy (stable for the same geometry, so determinism holds, but a diff shows that number; spec §10); internal guards using `faces.volume` at 1e-9 relative (`sweeps._repaired`, `faceops`) could be spuriously tripped by default noise on a freeform body (none seen); the helical guard does difference two body volumes (`helix._check`: the body's change), but at `EXACT_EPS` (1e-10 of the body, against a tolerance of 1% of the tooth), and pays two whole-body integrals for it; and a fuse that loses, or a cut that leaves, less than the noise floor passes unreported (a small void in a huge block, up to 1mm3 in a litre) (spec §10 Booleans).
+- **aicad's handling:** every volume, area, centre and inertia a user reads, and every volume a guard compares, goes through `faces.volume_props` / `surface_props` (`exact_volume`): OCCT's default accuracy only when `faces.is_analytic` (faces and edges), else aicad's own integration, `kernel/integrals.py`: Green's theorem over each face's parameter plane, Gauss points along each smooth piece of the surface and of the outline. It agrees with itself at twice the points within 6e-11 on every shape here, threads included, in 3 to 190ms a body.
+- **Status:** partially handled. **Silent residual:** `fingerprint.describe` volumes stay on the default accuracy (stable for the same geometry, so determinism holds, but a diff shows that number), as do `faces.volume`, `area` and `centroid`, which the kernel uses to rank and to find, and the kits' own calls of `BRepGProp`.
 - **Found:** M2b Task 2 fix rounds 1-4 (`4c3d5ba`), `e05d85d`, `b772477`.
 - **Upstream:** the fact (a default-accuracy integral off by 8e-4 with no error flag) is worth a note; no minimal OCCT-only repro committed.
 - **Repro test:** `tests/occt/test_occt_029.py`: an r5 x 10 cylinder made B-spline by `BRepBuilderAPI_NurbsConvert` reads 792.165 at default accuracy against 785.398 (1e-10 is exact); an r20/r19.5 pipe tee's default volume and area are 5e-5 off.
@@ -596,11 +596,11 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 
 - **Operation / API:** `BRepGProp.VolumeProperties_s(shape, props, eps)` on a straight prism (`BRepPrimAPI_MakePrism`) whose face is bounded by lines and interpolating cubic B-splines (`Geom_BSplineCurve`, 18 poles, chord-length knots, clamped ends).
 - **Class:** precision (silently wrong numbers), worse than OCCT-029: the requested accuracy is not met at any setting.
-- **Symptom:** a 180mm2 face extruded 12mm (2157.79mm3) reads 2160.5 at 1e-6, 2180.8 at 1e-8, 2162.5 at 1e-10 (aicad's `EXACT_EPS`) and 2149.4 at 1e-12: never within 1e-3, and 1.5% apart. The face's own area at 1e-9 is right (it agrees with the polygon the outline was drawn from); the solid and face are `BRepCheck` valid.
+- **Symptom:** a 180mm2 face extruded 12mm (2157.79mm3) reads 2160.5 at 1e-6, 2180.8 at 1e-8, 2162.5 at 1e-10 and 2149.4 at 1e-12: never within 1e-3, and 1.5% apart. The face's own area at 1e-9 is right (it agrees with the polygon the outline was drawn from); the solid and face are `BRepCheck` valid. A plate 2.5mm thick on a closed spline of 8 points (29015.67mm3, its area times its thickness) reads 28576 at 1e-10 and 32178 at 1e-7, and its moment of inertia is up to 43% off. OCCT's Gauss-Kronrod integral (`VolumePropertiesGK_s`) is right there, and runs for minutes on a screw thread.
 - **Trigger:** grown bodies T3's fuzz (`tests/grow/test_fuzz_grow_feature.py`), a smooth-form region, 2026-11-28.
 - **Cause:** unknown: the side faces (surfaces of linear extrusion of the splines) integrated adaptively.
-- **aicad's handling:** a grown body's volume and mass (`kernel/grow/apply.py` `volumes`, `grown_ok`'s message, inspect's `grown`) are its region's area times its thickness, read from the outline, not OCCT's integral; the grow fuzz reads the caps' areas. **Silent residual:** `kernel/mass.py` and `measure`'s volume of a smooth-form grown body (or any prism on such splines) go through `volume_props` and can be off by about 1%.
-- **Status:** partially handled.
+- **aicad's handling:** aicad does not ask OCCT for an accuracy: a shape that is not analytic is integrated by `kernel/integrals.py` (OCCT-029), which reads both of these to rounding (`tests/kernel/test_volumes.py`). A grown body's volume (`kernel/grow/apply.py` `volumes`) is still its region's area times its thickness.
+- **Status:** handled.
 - **Found:** grown bodies T3, 2026-11-28.
 - **Upstream:** candidate (a saved face, a prism and four accuracies).
 - **Repro test:** `tests/occt/test_occt_781.py` (the face in `tests/occt/data/occt_781_face.brep.gz`): the prism's volume at four accuracies is never within 1e-3 of the face's area times its height.
@@ -935,7 +935,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** a tire's body ply in section (a 1mm band along a 45-point line from one turn-up end, round under the bead, up the sidewall, over the crown and down to the other, r 204 to 316mm) revolved 360deg reads -3.2e5mm3 where it is 7.35e5mm3 (`VolumeProperties(shape, props, 1e-6)`, and its area times its centroid's circumference). The same band densified (185 and 369 points, as `Layup` draws it) reads -1.1e5 and -5.7e4: never right. Without the turn-ups (down to the bead only) it reads 5% high; the crown's run alone reads right.
 - **Trigger:** the tire example (`examples/tire`), its ply's `Revolve(layup().band("ply"))`: refused as "not a valid solid" by `_shape_or_raise`'s `volume(shape) <= 0` test.
 - **Cause:** unknown: the default integration's fixed number of Gauss points per span is too few for a face whose spline has many spans folding back on itself (the turn-ups); the error grows with the line's bends, not its length.
-- **aicad's handling:** `faces.signed_volume` reads the default volume and, where it reads none or less, rereads it exactly (`volume_props(shape, exact=True)`); `_shape_or_raise` and `faces.sound_solid`, which every built solid is accepted by, refuse only a solid that is inside out by that reading. Every other reading of such a solid's volume (`mass()`, the boolean guards' `_guard_volume` at 1e-7) is already exact.
+- **aicad's handling:** `faces.signed_volume` reads the default volume and, where it reads none or less, rereads it exactly (`exact_volume`); `_shape_or_raise` and `faces.sound_solid`, which every built solid is accepted by, refuse only a solid that is inside out by that reading. Every other reading of such a solid's volume (`mass()`, the boolean guards') is already exact.
 - **Status:** handled.
 - **Found:** tire example, 2026-10-26.
 - **Upstream:** candidate (a minimal repro exists).
@@ -1271,6 +1271,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate: the repro is a cylinder, a box and two calls.
 - **Repro test:** `tests/occt/test_occt_870.py`: the notched side is valid, its pieces' areas add up, one piece is invalid and the worst mesh is over twice its piece's area.
 
+### OCCT-1050: `BRepMesh_IncrementalMesh` draws no triangle on a face whose thin hole touches its edge at a corner
+
+- **Operation / API:** `BRepMesh_IncrementalMesh(face, deflection, False, 0.3, False)`, its triangles read with `BRep_Tool.Triangulation_s`.
+- **Class:** missing result (reported only by `GetStatusFlags`).
+- **Symptom:** a valid face gets no triangulation at all, at any deflection tried (0.01 to 1mm); the status is 6 (self-intersecting wire, failure), and the body's mesh is open where the face should be.
+- **Trigger:** `tests/occt/data/occt_1050_face.brep.gz`: a face of an r 40mm cylinder with one triangular hole, 0.23mm wide and 3mm long, whose corner is a corner of the face's own outline. Its mirror image beside it is drawn. The engine example's cylinder head as cast has five such faces of 976, slivers left where two cuts nearly meet.
+- **Cause:** unknown. A like face built of straight curves on the same cylinder is drawn.
+- **aicad's handling:** the solid kit's mesher (`analysis/kernel/mesher.py` `_closed`) refuses a body whose drawn skin is open, and `kernel/triangulate.py` `face_triangles` gives no mesh, so the measures read such a body exactly.
+- **Status:** partially handled: such a body is never solved on a holed mesh, but it cannot be solved at all until the slivers are taken off it.
+- **Found:** the solid kit, meshing the engine's castings (2026-12-23).
+- **Upstream:** candidate: the repro is a saved face and one call.
+- **Repro test:** `tests/occt/test_occt_1050.py`: the face is valid, is drawn without its hole, and has no triangle with it at three deflections.
+
 ## L. Fillets (BRepFilletAPI_MakeFillet)
 
 ### OCCT-140: `BRepFilletAPI_MakeFillet` of a concave edge that ends on a sharp concave vertical corner is done but not a valid solid
@@ -1378,6 +1391,45 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_1010.py`: a block with a bore two leaning holes cross, their walls thickened, and copies of them.
 
+### OCCT-1030: a union with a body that runs through itself loses both bodies and reports success
+
+- **Operation / API:** `BRepAlgoAPI_Fuse` of a cylinder with a solid from `BRepOffsetAPI_ThruSections` that passes through itself.
+- **Class:** wrong geometry (silent).
+- **Symptom:** a disc of 1.09e6mm³ fused with a skin of 2.66e6mm³ gives a valid result of 0mm³, and the operation reports itself done. At other sizes the result is the skin alone, the disc gone.
+- **Trigger:** a pump's volute and neck skinned in one go, the neck crossing the volute's own start.
+- **Cause:** not traced. `BRepCheck_Analyzer` calls the skin valid: it doesn't look for faces of one solid crossing each other, which the boolean's inputs must not do.
+- **aicad's handling:** `kernel/embedded.py` `require_apart` refuses a swept or skinned body that runs through itself, at the feature that makes it; `kernel/op_guards.py` checks that a boolean's volumes add up.
+- **Status:** handled.
+- **Found:** the pump example's casing (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1030.py`.
+
+### OCCT-1031: `MakeFillet` along a spline skin's edge works at one radius in eight
+
+- **Operation / API:** `BRepFilletAPI_MakeFillet` on the edge where a `ThruSections` skin crosses a flat face.
+- **Class:** misleading error (a failure on an input that has an answer).
+- **Symptom:** of the radii 2 to 9mm in steps of 1mm, only 8mm gives a body; the others are not done.
+- **Trigger:** the root of a pump's volute on its wheel chamber's flat side, a 415mm edge; the skin's rings are 26mm in radius and more, so a ball of any of these radii fits.
+- **Cause:** not traced. It follows the surface: on simpler skins, and on the C2 surface `kernel/skins.py` makes for the same volute, most of these radii work.
+- **aicad's handling:** `kernel/marched.py` `marched` rolls the ball along the edge itself, through `kernel/fillet_heal.py` `roll`, and `kernel/paste.py` joins the result without a boolean.
+- **Status:** handled.
+- **Found:** the pump example's casing (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1031.py`.
+
+### OCCT-1032: the splitter finds nothing where an outline lies in a freeform face
+
+- **Operation / API:** `BRepAlgoAPI_Splitter` of a B-spline face by a closed wire lying in it; `BRepAlgoAPI_Fuse` of a body with a solid that ends on that face.
+- **Class:** wrong geometry (detected).
+- **Symptom:** the split is done and leaves the face in one piece; the fuse's result is invalid, 51,000mm³ short of the two together.
+- **Trigger:** `Extrude(until="next")` onto a pump's volute, at 2 of 38 sets of sizes tried: the boss ends on the volute's own surface, cut there by the same splitter.
+- **Cause:** not traced. The fuzzy value (1e-5 to 1e-3) changes nothing.
+- **aicad's handling:** where the union of an `until=` add fails, `kernel/until.py` `joined` pastes it on along the face it ends on (`kernel/paste.py` `pasted`), whose `_pieces` lays an outline the splitter missed with `BRepFeat_SplitShape`. Only a boss clear of the body's material (`kernel/embedded.py` `clear_of`) is pasted.
+- **Status:** handled.
+- **Found:** changing the pump example's sizes at random (2026-12-23).
+- **Upstream:** worth reporting: one face, one wire.
+- **Repro test:** `tests/occt/test_occt_1032.py`, on the saved face and outline.
+
 ### OCCT-1110: two rounds of one radius whose centre lines meet lose their intersection, and the boolean reports success
 
 - **Operation / API:** `BRepAlgoAPI_Common`, `BRepAlgoAPI_Cut` and `BRepAlgoAPI_Fuse` of two cylinders or two tori (bends).
@@ -1419,9 +1471,83 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 
 ---
 
-## Quirks that are handled and not defects
+### OCCT-1033: `ShapeUpgrade_UnifySameDomain` puts the far edge of two stacked cones out of place on the one it makes
 
-Behaviours that read like bugs but are documented OCCT semantics aicad had to learn (all handled): `GC_MakeArcOfCircle` through three points within `Precision::Confusion` has no result and its `Value()` raises (kept as a numbered entry, OCCT-047, like OCCT-044's documented placement, because it was found as a failure and has its own trigger test); `BRepBuilderAPI_MakeWire` copies every edge after the first, so `Edge()` is not `IsSame` the input (`milestone-2a-spike.md`); `BRepPrimAPI_MakeBox` face names differ from aicad's (its "Front" is local +X) (`ops.py`, M0 results); a shell reports a removed opening as *modified into* the rim; coplanar faces merge only after `ShapeUpgrade_UnifySameDomain`; `DraftAngle` reports a drafted face as `Generated`, sets an absolute angle from the pull direction (not added to the face's tilt); a positive OCCT draft angle moves a face on the n side into the material; `GeomAbs_Arc` shell joins insert a rounded inner face at a concave edge; Python iteration over OCCT lists is quadratic, so every list is read through `kernel.history.shapes_of`. `BRepExtrema_DistShapeShape` is slow against a planar face with many edges whose box holds the other shape: about 1.9s per planet against a 12/15/42 module 1.5 ring's two 253-edge end faces, classifying points against them, which is why `kernel/measure.py` `_divided` cuts large faces into pieces once per check before a `RigidSweep` or `PartDistance` measures (0.08s per pair, the same distance; G1 Task 6). `BRepOffsetAPI_MakePipeShell` with an auxiliary spine that turns back (a herringbone's helix, right hand then left) approximates every face swept after the kink (degree 10 by 12 spans in place of the exact cubic: 0.44s to build, each volume read 1.26s against 0.03s), whether the guide is two edges or one C0 B-spline; `sweeps._herringbone` sweeps one half and sews on its mirror in the middle plane instead (0.1s, every face exact; G2a Task 1). A boolean of a helical sweep with the body it was just fused into, whose flanks coincide with the tool's, is slow: `BRepAlgoAPI_Cut(tool, result)` (the boolean guard's defect reading) took 12.4s of an M10x30 thread's 13.5s; the helical guard reads the material from a fresh `Common(body, tool)` instead (`helix._material`, about 1s) and compares the body's change with it (OCCT-043). The solids of one argument group of a boolean are never intersected with each other (OCCT's documented precondition): a compound of per-turn sweeps touching at their caps, fused into a body, kept every cap between turns as a face inside the solid (39 `ends` faces for 2), so `helix._sewn` sews the turns into one solid first (G2a Task 2 fix round 1). `BRepExtrema_DistShapeShape` between two faces of a helical gear's teeth (twisted B-spline faces from `Extrude(..., twist=)`) takes about 40ms a pair, and their boxes overlap their neighbours' across every tooth space: the thin-wall lint ran it on 2487 pairs of the reducer's 67-tooth wheel (100s, nothing found), so `cnc_brep._near` first bounds each freeform pair's distance from below by samples and skips the pairs past the line (402 left; the wheel's lint 116s to 24s).
+- **Operation / API:** `ShapeUpgrade_UnifySameDomain(shape, True, True, True)` on a `BRepAlgoAPI_Fuse` of two frustums of one cone, one on the other.
+- **Class:** wrong geometry (silent).
+- **Symptom:** the merged cone's far circle keeps its 3D curve, and its curve on the cone is short of it: by 0.076mm at a half angle of 5°, 1.28mm at 20°, 6.1mm at 40° (frustums 20mm and 10mm high). The edge's tolerance is widened over the gap, so `BRepCheck_Analyzer` calls the body valid, and `BRepGProp` gives the right volume.
+- **Trigger:** any two cones on one axis whose surfaces have different origins.
+- **Cause:** the gap is h/cos(a) - h, with h the distance between the two origins: a cone's v runs along its slope, and the curves are moved by the distance along the axis.
+- **aicad's handling:** `kernel/tighten.py` `seat_on_cones`, called after both merges (`ops.merge_faces`, `step_import._sound`), moves each such curve back along the cone and sets the edge's tolerance again.
+- **Status:** worked around.
+- **Found:** aicad's own integrals (`kernel/integrals.py`) read the merged body 25mm³ short of its parts (2026-12-23).
+- **Upstream:** worth reporting: two cones.
+- **Repro test:** `tests/occt/test_occt_1033.py`.
+
+---
+
+### OCCT-1080: `STEPCAFControl_Writer` gives a geometric tolerance's width in metres when the file holds no dimension
+
+- **Operation / API:** `STEPCAFControl_Writer` with `SetDimTolMode(True)`, AP242, unit mm.
+- **Class:** wrong result (silent).
+- **Symptom:** a zone 0.1mm wide is written as 0.1 of a new `SI_UNIT($,.METRE.)`: 100mm to whoever reads the file, OpenCascade's own reader included.
+- **Trigger:** a document with a geometric tolerance and no dimension. With one, the width takes that one's unit and is right.
+- **aicad's handling:** `kernel/pmi.py` `finished` writes the millimetre, and every file with tolerances is read back and compared before it is handed over (`lost`).
+- **Status:** worked around.
+- **Found:** writing tolerances to STEP (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1080.py`: a box with one parallel face.
+
+### OCCT-1081: `STEPCAFControl_Writer` takes the datums of one letter on two parts for one datum
+
+- **Operation / API:** `STEPCAFControl_Writer` with `SetDimTolMode(True)`, AP242.
+- **Class:** wrong result (silent).
+- **Symptom:** the file holds one `DATUM`, of the first product; the second part's tolerance refers to a face of the first.
+- **Trigger:** two parts in one document, each with a datum of the same letter: any toleranced assembly, as every part starts at A.
+- **aicad's handling:** `kernel/pmi.py` `put` names each part's datums apart and `finished` takes the names off again in the file's text; the file is read back and compared (`lost`).
+- **Status:** worked around.
+- **Found:** writing tolerances to STEP (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1081.py`: two boxes, a datum A each.
+
+### OCCT-1082: a dimension's lower limit goes to STEP with its sign turned, and comes back with none
+
+- **Operation / API:** `XCAFDimTolObjects_DimensionObject.SetLowerTolValue` through `STEPCAFControl_Writer`; `GetLowerTolValue` after `STEPCAFControl_Reader`.
+- **Class:** wrong result (silent).
+- **Symptom:** a k6 shaft's +0.015/+0.002 is written +0.015/-0.002; a file's 0/-0.013 reads back 0/0.013, and one with both limits below nominal (20 -0.01/-0.03) as 10.015 with none. Written and read by OpenCascade alone, the two cancel for a shaft above nominal and hide each other.
+- **Trigger:** any plus-minus tolerance whose lower limit is not 0.
+- **Cause:** the document holds how far below nominal the lower limit lies, without a sign of its own, and the reader takes the magnitude.
+- **aicad's handling:** `kernel/pmi.py` `put` gives it the limit with its sign turned, and `aicad.pmi_text` reads the size and its limits from the file's text, not the document.
+- **Status:** worked around.
+- **Found:** reading back the reducer's fits (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1082.py`: a rod, written and read.
+
+### OCCT-1083: the STEP writer leaves out, silently, every face bounded by an offset curve
+
+- **Operation / API:** `STEPControl_Writer::Transfer` and `Write` (and `STEPCAFControl_Writer`) of a shape with an edge on a `Geom_OffsetCurve`.
+- **Class:** wrong result (silent).
+- **Symptom:** both calls return `IFSelect_RetDone` and the faces on that edge are not in the file: `Extrude(Sketch.ellipse(30 * mm, 18 * mm), 20 * mm, taper=2 * deg)` was exported as its flat start face alone, 1 face of 3, a body of no volume to whoever read it.
+- **Trigger:** a drafted ellipse (its far edge is the ellipse's offset); any edge of a curve STEP has no word for.
+- **Cause:** AP214 and AP242 topology takes no offset curve for an edge; the writer drops the face and gives no status.
+- **aicad's handling:** `kernel/step_body.py`: `writable` makes such an edge a spline within 1e-6mm on the copy that is written, and `unwritten` counts the faces of every STEP file against the body's, so whatever else the writer cannot say is an `export-failed` and never a file.
+- **Status:** worked around.
+- **Found:** a released part that did not read back as itself (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1083.py`: a prism on an ellipse's offset, 0 of 3 faces; `tests/test_step.py::test_a_drafted_ellipse_is_written_whole`.
+
+### OCCT-1084: `TDF_Label.FindAttribute` of an attribute the label does not have segfaults
+
+- **Operation / API:** `TDF_Label::FindAttribute(guid, attribute)` through OCP, on a label with no attribute of that id.
+- **Class:** native crash.
+- **Symptom:** segfault in place of `False`.
+- **Trigger:** a STEP file whose assembly or component has no name, read by `STEPCAFControl_Reader`, and its label asked for its `TDataStd_Name`.
+- **Cause:** not looked into: the C++ call returns `False` and leaves the handle alone, so OCP's handing back of the handle is suspected.
+- **aicad's handling:** `kernel/xcaf.py` `_label_name` asks `IsAttribute` first.
+- **Status:** handled (avoided).
+- **Found:** reading a public test file of another system (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1084.py`, in a subprocess.
 
 ---
 
@@ -1519,7 +1645,7 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-473 | `BRepFill.Face_s` to an edge on a `Geom_OffsetCurve` converts the offset loosely (0.067mm, 0.19deg of draft at a tight nose) | wrong geometry (silent) | handled | `test_occt_473.py` (aicad's guard: `kernel/ruled_draft.py` `_offset_edge`) |
 | OCCT-474 | `MakeFillet` of a widening boss's root across a shell's inner flat/G2 seam is done but invalid (the drill's boss under its nose round) | wrong geometry (detected) | open | `test_occt_474.py` |
 | OCCT-780 | `DraftAngle` of every side of a prism on a chain of lines and tangent arcs (a grown cap's outline) is done but invalid | wrong geometry (detected) | worked around | `test_occt_780.py` (aicad's way round: `kernel/grow/draft.py` `drafted`) |
-| OCCT-781 | `BRepGProp` volume of a prism on clamped cubic B-splines swings 1.5% with the accuracy asked, never within 1e-3 (a smooth grown region) | precision | partially handled | `test_occt_781.py` (aicad's way round: `kernel/grow/apply.py` `volumes` reads the region's area) |
+| OCCT-781 | `BRepGProp` volume of a prism on clamped cubic B-splines swings 1.5% with the accuracy asked, never within 1e-3 (a smooth grown region) | precision | handled | `test_occt_781.py` (aicad's way round: `kernel/grow/apply.py` `volumes` reads the region's area) |
 | OCCT-782 | `MakeFillet` of a drafted boss's root ending on a crease of the face it stands on is done but invalid (40 wide) or not done (50 wide) (the engine block's mount bosses) | wrong geometry (detected) | worked around | `test_occt_782.py` (aicad's way round: the bosses run 6mm past the crease, `examples/engine/model/block/block_casting.py`) |
 | OCCT-783 | `MakeFillet` of a drafted pocket tool's floor edges at 3mm is done but invalid though the floor's corners are r3.27 (a flanged grown body's pocket) | wrong geometry (detected) | worked around | `test_occt_783.py` (aicad's way round: `grow/flange.py` `radius`, `kernel/grow/apply.py` `_pocket_region` and `_floor_filleted`) |
 | OCCT-800 | `MakeFillet` of a root edge ending less than the radius from a step (a block nearly flush with its flange's side) is not done | misleading error | worked around | `test_occt_800.py` (aicad's way round: `kernel/fillet_heal.py`, rolled with a `fillet-rolled` note) |
@@ -1527,6 +1653,16 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
 | OCCT-1010 | `BRepOffset_MakeOffset` rewrites the face it thickens, and so the body that holds it: its next boolean is wrong | wrong geometry (silent) | handled (avoided) | `test_occt_1010.py` (aicad's guard: `kernel/made.py` `_layer`; `tests/kernel/test_steps.py`) |
+| OCCT-1030 | A union with a body that runs through itself loses both bodies and reports success | wrong geometry (silent) | handled | `test_occt_1030.py` (aicad's guard: `kernel/embedded.py` `require_apart`) |
+| OCCT-1031 | `MakeFillet` along a spline skin's edge works at one radius in eight | misleading error | handled | `test_occt_1031.py` (aicad's way round: `kernel/marched.py`; `tests/kernel/test_marched.py`) |
+| OCCT-1032 | The splitter finds nothing where an outline lies in a freeform face | wrong geometry (detected) | handled | `test_occt_1032.py` (aicad's way round: `kernel/paste.py`; `tests/kernel/test_paste.py`) |
+| OCCT-1033 | `UnifySameDomain` puts the far edge of two stacked cones out of place on the one it makes | wrong geometry (silent) | worked around | `test_occt_1033.py` (aicad's way round: `kernel/tighten.py` `seat_on_cones`; `tests/kernel/test_merged_cones.py`) |
+| OCCT-1050 | `BRepMesh_IncrementalMesh` draws no triangle on a valid face whose thin hole touches its edge at a corner | missing result | partially handled | `test_occt_1050.py` (aicad's guard: `analysis/kernel/mesher.py` `_closed` refuses a body whose drawn skin is open) |
+| OCCT-1080 | `STEPCAFControl_Writer` gives a geometric tolerance's width in metres when the file holds no dimension | wrong result (silent) | worked around | `test_occt_1080.py` (aicad's way round: `kernel/pmi.py` `finished`, `lost`) |
+| OCCT-1081 | `STEPCAFControl_Writer` takes the datums of one letter on two parts for one datum | wrong result (silent) | worked around | `test_occt_1081.py` (aicad's way round: `kernel/pmi.py` `put`, `finished`, `lost`) |
+| OCCT-1082 | A dimension's lower limit goes to STEP with its sign turned, and comes back with none | wrong result (silent) | worked around | `test_occt_1082.py` (aicad's way round: `kernel/pmi.py` `put`, `lost`; `pmi_text.py`) |
+| OCCT-1083 | The STEP writer leaves out, silently, every face bounded by an offset curve | wrong result (silent) | worked around | `test_occt_1083.py` (aicad's guard: `kernel/step_body.py`) |
+| OCCT-1084 | `TDF_Label.FindAttribute` of an attribute the label does not have segfaults | native crash | handled (avoided) | `test_occt_1084.py` |
 | OCCT-1110 | Two rounds of one radius whose centre lines meet lose their intersection in a `Common`, a cut or a join, which reports success | wrong geometry (silent) | worked around | `test_occt_1110.py` (aicad's guard: `kernel/nondestructive.py` `_run`; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-1111 | A round boss that touches a wall along its seam is left whole by a cut with the body it was joined to, which reports success | wrong geometry (silent) | worked around | `test_occt_1111.py` (aicad's guard: `kernel/nondestructive.py` `_run`; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-1112 | `BRepClass3d_SolidClassifier` calls a point 4mm deep in a round boss outside the solid | wrong result (silent) | handled (avoided) | `test_occt_1112.py` (aicad's way round: `kernel/faces.py` `ray_inside`; `tests/kernel/test_kernel_primitives.py`) |

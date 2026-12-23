@@ -20,7 +20,7 @@ In an assembly's checks(), the chambers of the placed model (`aicad.kits.fluid.k
     yield fluid.walls_ok(inlet, outlet, pressure=10 * fluid.bar, cycles=1e6)  # and its fatigue, ports and thread roots
 
 The analytic helpers: `orifice_flow(area, dp)` and `orifice_drop(flow, area)` (Cd 0.62), `thread_holds_ok(...)` (a
-threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litre a minute); `fluid.fatigue`
+threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litre a minute); `fluid.wall_notches`
 holds the cycled walls' figures and formulas (Marin, Basquin, Goodman, a port's and a thread root's Kt). Springs are
 `mech.CompressionSpring` (its `fatigue_checks` for a cycled one) and `mech.CoilSpring`; pipe threads
 `thread.pipe("G3/4")`."""

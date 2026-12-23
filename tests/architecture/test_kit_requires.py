@@ -5,7 +5,7 @@
   the domain kits only where `ALLOWED` records it today, exactly (a ratchet: an import added fails, one removed fails
   too, so the record is lowered with it; the spec's O2-O5 move these into their kits).
 
-The kits are the registry's (`aicad.kit.kits()`), wherever they live: a kit in `aicad.kits.<name>`, in
+The kits are the registry's (`aicad.kit.every_kit()`), wherever they live: a kit in `aicad.kits.<name>`, in
 `aicad.structure.modes` or anywhere else is covered, its package's modules with it, and a new kit edits nothing here.
 The `declared` kit is the core's own facets (temperature, modulus), which the core reads.
 
@@ -13,7 +13,7 @@ An import counts in every spelling: `import a.b`, `from a import b` (the submodu
 import inside a function, an `import_module("a.b")` or `__import__("a.b")` with a literal name, and a string that is a
 module's name or a `"module:attr"` (a lazy name, a measurer, a pack), docstrings aside. The core's one
 way to a kit is the registry: `aicad.kit` finds the built-in kits' modules by name (one file each under
-`aicad/builtin_kits/`), `load_builtin` imports them, and kernel functions are named as `"module:function"` strings a
+`aicad/builtin_kits/`), `load` imports one when something names it, and kernel functions are named as `"module:function"` strings a
 kit gives."""
 import ast
 import re
@@ -62,9 +62,9 @@ ALLOWED = {
 
 def _kits() -> dict:
     """kit name -> its `Kit`, every registered kit's but the core's own `declared` one."""
-    from aicad.kit import kits
+    from aicad.kit import every_kit
 
-    return {k.name: k for k in kits() if k.name != "declared"}
+    return {k.name: k for k in every_kit() if k.name != "declared"}
 
 
 def _registry() -> dict:

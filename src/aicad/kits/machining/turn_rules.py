@@ -2,7 +2,7 @@
 part is cut from and what it takes over the part. Every number is typical: a stockist's own list replaces it.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 ROUND_BAR = Source("round bar diameters a stockist carries (EN 10060 hot-rolled, EN 10278 bright drawn)",
                    "6, 8, 10, 12, 14, 15, 16, 18, 20, 22, 25, 28, 30, 32, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, "

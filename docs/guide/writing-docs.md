@@ -87,4 +87,4 @@ Each class in it has a one-line docstring saying what the piece is and how it me
 
 ## The changelog
 
-[CHANGELOG.md](../../CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/): the next release at the top, dated `Unreleased` until it ships, then one section per release, grouped by area. Each line names what a user can now do, with the name or command that does it, in the same voice as the guide.
+[CHANGELOG.md](../../CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/): the next release at the top, dated `Unreleased` until it ships, then one section per release, grouped by area. A change writes its lines in a file of its own, `changes/<what-it-is>.md`, under `### Added`, `### Changed`, `### Removed` or `### Fixed`; `tools/changelog.py` joins them at a release. Each line names what a user can now do, with the name or command that does it, in the same voice as the guide.

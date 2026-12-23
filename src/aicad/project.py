@@ -155,12 +155,14 @@ _loaded: set[str] = set()
 
 
 def _purge() -> None:
-    """Drop every module this loader imported from `sys.modules`."""
+    """Drop every module this loader imported from `sys.modules`, and the kits they registered: a project's own kit
+    is that project's, and its solvers would run in the next design with no module behind them."""
     protected = _protected()
-    for name in sorted(_loaded):
-        module = sys.modules.get(name)
-        if module is not None and not any(_under(f, protected) for f in _module_files(module)):
-            del sys.modules[name]
+    dropped = {name for name in _loaded if (module := sys.modules.get(name)) is not None
+               and not any(_under(f, protected) for f in _module_files(module))}
+    for name in dropped:
+        del sys.modules[name]
+    kit.restore({name: k for name, k in kit.KITS.items() if k.module not in dropped})
     _loaded.clear()
     _file_data.clear()
     _import_reads.clear()
@@ -244,7 +246,9 @@ def _evict_shadows(root: Path) -> None:
     loader did not import: one imported some other way (a script's `sys.path.insert` and `import lib.x`, another
     copy of the project) would otherwise answer `from lib.stage import ...` in place of `root`'s own file, unhashed,
     so the build's source paths and its cache keys would depend on what the process imported before it. aicad, the
-    standard library and installed packages are kept, as `_purge` keeps them."""
+    standard library and installed packages are kept, as `_purge` keeps them; but not an installed folder with no
+    `__init__.py`, which any `import lib` finds once a package leaves a folder `lib` beside it (Netgen's wheel does):
+    Python itself puts such a folder behind every other module of its name."""
     tops = _top_names(root)
     if not tops:
         return
@@ -254,7 +258,8 @@ def _evict_shadows(root: Path) -> None:
         if module is None or hasattr(module, "__aicad_sha256__"):
             continue
         files = _module_files(module)
-        if files and not any(_under(f, protected) for f in files):
+        bare_folder = files and not vars(module).get("__file__")
+        if files and (bare_folder or not any(_under(f, protected) for f in files)):
             del sys.modules[name]
 
 
@@ -552,6 +557,11 @@ def project_file(path: str) -> tuple[str, str]:
 
 def _parse_value(key: str, text: object, spec: tuple[str, object, object]):
     kind, meta, _ = spec
+    if kind == "option":
+        value = meta.read(text)
+        if value is None:
+            raise OverrideError(f"expected {meta.what}, got {text!r}", path=key)
+        return value
     if kind == "quantity":
         quantity = parse_quantity(text) if isinstance(text, str) else None
         if quantity is not None and quantity.dim == meta:

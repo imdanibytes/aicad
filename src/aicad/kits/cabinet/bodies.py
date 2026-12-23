@@ -46,8 +46,7 @@ STRAP = "H07V_K_25_GNYE"  # the door's bonding strap: a 2.5mm² green-yellow sin
 LUG = "RING_M5"  # its ring lugs on the two M5 studs
 HANDLE = (140.0, 14.0, 28.0, 12.0, 25.0)  # mm: the grip's length and diameter, its feet's height and diameter, its
                                            # axis in from the door's latch edge
-DENSITY = {"polycarbonate": 1.20, "filter_fan": 0.45, "brush_plate": 2.6}  # g/cm³, typical: PC 1.20 (the makers'
-# 1.19 to 1.21); a filter fan's about 0.8kg over its housing's 1.7 litres; a brush plate's steel frame and bristles
+DENSITY = {"filter_fan": 0.45, "brush_plate": 2.6}  # g/cm³, typical: a filter fan's about 0.8kg over its housing's 1.7 litres; a brush plate's steel frame and bristles
 
 
 def _q(x: float) -> Quantity:

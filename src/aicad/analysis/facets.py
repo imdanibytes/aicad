@@ -3,24 +3,30 @@ entity, in one place (`FACETS`: each registered analysis kit's, `aicad.analysis.
 checks that read them (`READERS`, every kit's, which `aicad help analyses` prints and a test holds to the code's own
 reader calls).
 
-A facet has exactly one writer in a run (OpenMDAO's promotion rule): a plugin a check asks for, else its declared
-fallback, which stands for the numbers aicad read before the layer existed (a part's `service_temp`, `cables_ok`'s
+A facet has one writer for an entity in a run (OpenMDAO's promotion rule; a `total` adds its writers up): a plugin a
+check asks for, else an analysis that applies to any design, else its declared fallback, which stands for the numbers aicad read before the layer existed (a part's `service_temp`, `cables_ok`'s
 `ambient=`, `structure.data`'s modulus), so every existing result stays identical. One canonical unit per facet,
 checked by name: temperatures are plain °C floats, as `service_temp` and `ambient` always were.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from aicad.core.units import is_number
+import numpy as np
+
+from aicad.core.units import Quantity, in_unit, is_number, value_text
 from aicad.errors import AicadError
-from aicad.kit import load_builtin
+from aicad.core.named import Names
 
 # the entity kinds the core gives (a part's, its ports', a cable's) and those kept for kits to come; a kit adds its
 # own (`Kit.entities`), so the kinds are these and every registered kit's
-CORE_KINDS = ("part", "port", "cable", "member", "coordinate")
+CORE_KINDS = ("part", "port", "cable", "member", "coordinate", "thing", "flow_port")
 KINDS = CORE_KINDS  # the old name: the core's alone (a kit's are in `Kit.entities`)
 MAPPINGS = ("consistent", "conservative")
+
+
+ABSOLUTE_ZERO = -273.15  # °C
 
 
 class AnalysisError(AicadError):
@@ -79,6 +85,26 @@ class Shape:
             numbers = [tuple(numbers[i:i + d]) for i in range(0, len(numbers), d)]
         return tuple(numbers)
 
+    def like(self, value, numbers) -> object:
+        """A value as `value` is, of the `numbers` that `flat` gives in order (a field's: on the same mesh)."""
+        return self.unflat(numbers)
+
+    def between(self, a, b, share: float) -> object:
+        """The value `share` of the way from `a` to `b`."""
+        was, to = np.asarray(self.flat(a), float), np.asarray(self.flat(b), float)
+        return self.like(b, was + share * (to - was))
+
+    def pack(self, values: list) -> dict:
+        """`values` as the facet store keeps them: name -> a number or an array. `unpack` reads them back."""
+        return {"value": np.array([self.flat(v) for v in values], dtype=float).reshape((len(values), *self.dims))}
+
+    def unpack(self, data: Mapping, count: int) -> list:
+        """The `count` values `pack` gave `data` for; a ValueError where they do not fit."""
+        raw = np.asarray(data["value"], dtype=float)
+        if raw.shape != (count, *self.dims):
+            raise ValueError("values that do not fit their keys")  # builtin-ok: the facet store catches it, a damaged entry
+        return [self.unflat(v.reshape(-1)) for v in raw]
+
     def band_ok(self, band) -> bool:
         """Whether `band` is `(low, high)`: two values of this shape, low at or under high at every place."""
         return (isinstance(band, tuple) and len(band) == 2 and all(self.valid(b) for b in band)
@@ -132,7 +158,8 @@ class Facet:
     `shape` ("scalar", "vec3", `("array", (n, m))` or a kit's: `shape_of`), its `mapping` ("consistent": temperature,
     a shift; "conservative": a power, a force; R§1 preCICE), the `fallback` writer's name (used when no requested
     plugin writes it; None: none, a reader then refuses with `missing-input`), `tol` (equality within a coupling group,
-    P7) and `version` (in every cache key: a changed meaning bumps it)."""
+    P7) and `version` (in every cache key: a changed meaning bumps it). `span`: the least and the most a value given of it can be
+    (how far a door is open: 0 to 1), where there is such a thing."""
 
     name: str
     per: tuple
@@ -143,6 +170,8 @@ class Facet:
     tol: float = 0.0
     version: int = 1
     means: str = ""
+    total: bool = False  # what an entity has of it is every writer's added up (heat: its losses and its friction)
+    span: tuple = (-math.inf, math.inf)
 
     def __post_init__(self):
         if not isinstance(self.per, tuple) or not self.per or not all(isinstance(k, str) and k for k in self.per) \
@@ -158,6 +187,22 @@ class Facet:
         """Its `Shape`."""
         return shape_of(self.shape)
 
+    def value_of(self, value) -> object:
+        """`value` as a design writes it (`14 * bar`, a tuple of quantities, a plain number of `unit`) as the facet's
+        own: numbers of `unit`, in its shape. Refused where it is neither."""
+        def plain(v):
+            if isinstance(v, tuple):
+                return tuple(plain(x) for x in v)
+            return in_unit(v, self.unit) if isinstance(v, Quantity) else float(v) if is_number(v) else v
+        got = plain(value)
+        if not self.form.valid(got):
+            raise AnalysisError(f"{self.name} is a {self.form.name} in {self.unit}, got {value_text(value)}")
+        if self.unit == "°C" and min(self.form.flat(got)) < ABSOLUTE_ZERO:
+            raise AnalysisError(f"{self.name} is over {ABSOLUTE_ZERO:g}°C, got {value_text(value)}")
+        if not self.span[0] <= min(self.form.flat(got)) <= max(self.form.flat(got)) <= self.span[1]:
+            raise AnalysisError(f"{self.name} is from {self.span[0]:g} to {self.span[1]:g}, got {value_text(value)}")
+        return got
+
 
 @dataclass(frozen=True)
 class Reader:
@@ -170,44 +215,7 @@ class Reader:
     modules: tuple = ()  # the modules that read them on its behalf (a test holds this list to the code's calls)
 
 
-class _Facets(dict):
-    """`FACETS`: name -> `Facet`, every registered kit's (`aicad.kit`), the built-in kits read in on first
-    use. A dict, so a test adds a facet of its own for a block (`monkeypatch.setitem(FACETS, ...)`)."""
-
-    def __getitem__(self, key):
-        load_builtin()
-        return super().__getitem__(key)
-
-    def __contains__(self, key):
-        load_builtin()
-        return super().__contains__(key)
-
-    def __iter__(self):
-        load_builtin()
-        return super().__iter__()
-
-    def __len__(self):
-        load_builtin()
-        return super().__len__()
-
-    def get(self, key, default=None):
-        load_builtin()
-        return super().get(key, default)
-
-    def keys(self):
-        load_builtin()
-        return super().keys()
-
-    def values(self):
-        load_builtin()
-        return super().values()
-
-    def items(self):
-        load_builtin()
-        return super().items()
-
-
-FACETS = _Facets()
+FACETS = Names("facet")  # name -> `Facet`, every loaded kit's; one it lacks is asked of the installed kits by name
 
 
 class _Readers:

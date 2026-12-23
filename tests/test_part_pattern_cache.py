@@ -82,7 +82,7 @@ def _count_bodies(monkeypatch) -> list[str]:
     from aicad.kernel import evaluate as ev
 
     ran, own_body = [], ev._own_body
-    monkeypatch.setattr(ev, "_own_body", lambda part: ran.append(part.path) or own_body(part))
+    monkeypatch.setattr(ev, "_own_body", lambda part, *rest: ran.append(part.path) or own_body(part, *rest))
     return ran
 
 

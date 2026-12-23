@@ -3,16 +3,18 @@ network against answers made another way: a fin by its formula, a hot block on a
 air's rise by its heat balance."""
 import math
 import re
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from aicad import Assembly, Box, Part, W, build, mm
+from aicad import Assembly, Box, Part, Sim, W, build, degC, given, hour, limit, mm
 from aicad.analysis.entity_keys import EntityKey, PartKey
+from aicad.analysis.plugin import FacetValue, TimeStep
 from aicad.kits import growth, thermal
 from aicad.kits.growth.growth_data import STEEL_A
-from aicad.kits.thermal.thermal_network import AIR_RHO_CP, SIGMA, flows, in_a_row, solve_network
-from aicad.kits.thermal.thermal_nodes import TouchArea, Slabs, ThermalAir, ThermalLink, ThermalNode
+from aicad.kits.thermal.thermal_network import AIR_RHO_CP, SIGMA, ThermalNetwork, flows, in_a_row, solve_network
+from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, Slabs, ThermalAir, ThermalLink, ThermalNode
 from aicad.kits.thermal.thermal_split import STATIONS, refine, spreading
 from tests.analysis.test_growth_kit import _grown
 
@@ -310,3 +312,81 @@ def test_a_part_grows_by_its_mean_temperature_not_its_hottest():
     assert hot.values[bar] - AMBIENT > 2 * (mean.values[bar] - AMBIENT)
     assert mean.bands[bar][0] <= mean.values[bar] <= mean.bands[bar][1] < hot.bands[bar][1]
     assert strain.values[bar] == pytest.approx(STEEL_A.number * (mean.values[bar] - 20), rel=1e-6)
+
+
+def _stepped(split: dict, heat: float, steps: int, lasting: float) -> tuple:
+    """`(nominal temperatures, each part's mean)` of the bar's network after `steps` steps of `lasting` s from AMBIENT."""
+    bar = PartKey("bar")
+    means = {bar: AMBIENT}
+    for _ in range(steps):
+        now = TimeStep(0.0, lasting, {"mean_temperature": FacetValue(means, "before")})
+        nodes = NETWORK._holding(now, split)
+        q = NETWORK._kept(now, nodes, {k: heat * (i == 0) for i, k in enumerate(sorted(nodes))}, AMBIENT)
+        solved = solve_network(nodes, LINKS, q, AMBIENT, H)
+        means = {bar: sum(nodes[k].share * solved[k] for k in nodes)}
+    return solved, means[bar]
+
+
+NETWORK = ThermalNetwork("bench", AMBIENT, (H, H, H))
+SLABS = [EntityKey("segment", f"bar#{i}") for i in range(5)]
+BAR = {k: ThermalNode(0.004, 0.004, (0.0, 0.0, 0.0), 50.0, 0.0025, of=PartKey("bar"), share=0.2, holds=180.0) for k in SLABS}
+LINKS = {(a, b, CONDUCTOR): ThermalLink(0.05, WIRE, CONDUCTOR) for a, b in zip(SLABS, SLABS[1:])}
+
+
+def test_a_split_part_in_time_holds_the_heat_it_was_given_and_ends_settled():
+    """20W into one end of a bar of five nodes: in a second it holds 20J, spread through it and not at its hottest
+    place alone; left for days, in long steps or short ones, each node is where the settled network has it."""
+    _, mean = _stepped(BAR, 20.0, 1, 1.0)
+    assert 180.0 * (mean - AMBIENT) == pytest.approx(20.0, rel=2e-3)
+    settled = solve_network(BAR, LINKS, {SLABS[0]: 20.0}, AMBIENT, H)
+    for steps, lasting in ((60, 1e4), (3000, 100.0)):
+        late, _ = _stepped(BAR, 20.0, steps, lasting)
+        assert late == pytest.approx(settled, abs=1e-3)
+    assert settled[SLABS[0]] - settled[SLABS[-1]] > 100
+
+
+def test_an_insulated_split_part_warms_by_what_it_is_given():
+    """No way out for its heat: the network is no island in a step of time, and all of the heat stays."""
+    shut = {k: replace(nd, exposed=0.0) for k, nd in BAR.items()}
+    _, mean = _stepped(shut, 20.0, 10, 9.0)
+    assert mean - AMBIENT == pytest.approx(20.0 * 90 / 180.0, rel=1e-9)
+
+
+class WarmingRod(Rod):
+    """The bar of `Rod`, cold, and left on."""
+
+    lasting = 60
+
+    def build(self):
+        super().build()
+        limit(self.bar, "temperature", at_most=1000 * degC)
+
+    def checks(self):
+        yield thermal.source(self.heater, 0 * W)
+        yield thermal.network(ambient=AMBIENT)
+
+    def sims(self):
+        cold = given(self.bar, temperature=AMBIENT * degC) + given(self.heater, temperature=AMBIENT * degC)
+        yield Sim("left on", given(self.heater, heat=2 * W), over=self.lasting * hour, start=cold)
+
+
+class Settled(WarmingRod):
+    def checks(self):
+        yield thermal.source(self.heater, 2 * W)
+        yield thermal.network(ambient=AMBIENT)
+
+    def sims(self):
+        return ()
+
+
+def _hot(rod) -> tuple:
+    return next((float(c.measured), tuple(map(float, re.search(r"\(([\d.]+) to ([\d.]+)\)", c.message).groups())))
+                for c in build(rod, level="heavy").checks if "bar temperature" in c.name and ("in '" in c.name) == bool(list(rod.sims())))
+
+
+def test_a_bar_left_on_ends_as_hot_and_as_unsure_as_the_settled_one():
+    """What is not known (the air's convection, the joints) is one figure from start to finish, so the band at the end is
+    the settled network's, and is found in a few steps for each of its ends."""
+    (hot, band), (end, reach) = _hot(Settled()), _hot(WarmingRod())
+    assert end == pytest.approx(hot, abs=0.1) and reach == pytest.approx(band, abs=0.2)
+    assert _hot(type("Briefly", (WarmingRod,), {"lasting": 1 / 60})())[0] < AMBIENT + 0.5 * (hot - AMBIENT)

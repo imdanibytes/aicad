@@ -18,6 +18,7 @@ kit adds with a capability is read as the catalogue's part of that role is.
 from dataclasses import dataclass, field
 
 from aicad import kit as registry
+from aicad.core.named import Names
 
 
 @dataclass(frozen=True)
@@ -111,26 +112,13 @@ CORE = {t.name: t for t in (
           "thread relation (aicad.kernel.related)", "thread_spec(), thread_span(), thread_end()"),
 )}
 
-TRAITS: dict = dict(CORE)  # name -> Trait: the core's, then each registered kit's (`aicad.kit.trait_section`), in load order
-
-
-def load() -> None:
-    """The built-in kits loaded (their traits registered), unless they are loading now."""
-    if not registry.loading():
-        registry.load_builtin()
-
-
-def _known(name: str) -> bool:
-    """Whether `name` is a registered trait, the built-in kits loaded first where it is not (yet) found."""
-    if name not in TRAITS:
-        load()
-    return name in TRAITS
+TRAITS: dict = Names("trait", CORE)  # name -> Trait: the core's, then each registered kit's (`aicad.kit.trait_section`), in load order
 
 
 def has(part, *names: str) -> bool:
     """Whether `part` (a part, or None) has any of the traits `names` (each a registered trait's)."""
     for n in names:
-        if not _known(n):
+        if n not in TRAITS:
             raise KeyError(f"unknown trait {n!r}")  # builtin-ok: a kernel bug, never the user's
     own = getattr(part, "traits", None)
     return bool(own) and any(n in own for n in names)
@@ -160,5 +148,6 @@ def owner(name: str) -> str:
     """The kit that declares the trait `name` ("core" for the core's)."""
     if name in CORE:
         return "core"
-    _known(name)
+    if name not in TRAITS:
+        return "core"
     return next((k.name for k in registry.KITS.values() if any(t.name == name for t in k.traits)), "core")

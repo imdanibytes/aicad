@@ -597,6 +597,7 @@ def _own_lines(node: dict, root, level: int, kinds=KINDS, n: int | None = None, 
         lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]
     if "feature" in kinds:
         lines += [f"{pad}  {_feature_line(f, root)}" for f in node["features"]]
+        lines += [f"{pad}  {r['kind']}  {_params(r['values'])}" for r in node.get("records", ())]
         lines += [f"{pad}  {meeting_text(m)}" for m in node.get("meetings", ()) if m.get("kit") is None]
         lines += [f"{pad}  {cut_text(c)}" for c in node.get("cuts", ()) if c.get("kit") is None]
         for call in node.get("kit_calls", ()):

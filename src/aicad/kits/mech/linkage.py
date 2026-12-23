@@ -89,11 +89,13 @@ coordinate then a length: a rocker worked by a cylinder, its barrel pinned to th
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
+from dataclasses import dataclass
 from functools import cached_property
 
 from aicad.checks import Moved, Planar, short_name
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, PartPattern, moved_child
+from aicad.core.noted import Record, note, records_of
+from aicad.core.part import Part, PartPattern, _recording, moved_child
 from aicad.core.relations import below, holder_child
 from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
 from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
@@ -305,6 +307,13 @@ class Catch:
             self.engage = ENGAGE[lk.unit]
 
 
+@dataclass(frozen=True)
+class Drawn(Record):
+    """That an assembly's build() draws `linkage`: how an analysis finds a design's linkages."""
+
+    linkage: object
+
+
 class Linkage(Exported):
     """`Linkage(ground, pins, *, drive, range, at=None, normal="+z", origin=(0, 0, 0), guess=None, carried=None,
     rides=(), catches=(), slides=(), name="linkage")`: the module docstring. `carried` maps a link to parts that move
@@ -429,6 +438,19 @@ class Linkage(Exported):
             raise _bad(f"Linkage range {self.text(self.lo)} to {self.text(self.hi)} leaves out 0, where its links "
                        f"stand in their own frames: a range runs through 0", source)
         self.solve(self.at)  # refused now, at the line, if the build pose does not close
+        self.holder = _recording.get()  # the assembly whose build() draws it; None outside one
+        if self.holder is not None:
+            note(Drawn(self))
+
+    @property
+    def entity(self) -> tuple:
+        """What it is to an analysis (`core.situation.Subject`): the kind `linkage`, at its assembly's path and its name,
+        numbered where that assembly names another the same."""
+        if self.holder is None:
+            raise _bad(f"{self.name} is in no assembly's build(): nothing can be given of it", self.source)
+        drawn = [d.linkage for d in records_of(self.holder, Drawn) if d.linkage.name == self.name]
+        at = next((i for i, k in enumerate(drawn) if k is self), 0)
+        return "linkage", f"{self.holder.path}.{self.name}" + (f"#{at + 1}" if at else "")
 
     def __repr__(self) -> str:
         return f"Linkage({self.name}: {len(self.links)} links, {self.text(self.lo)} to {self.text(self.hi)})"

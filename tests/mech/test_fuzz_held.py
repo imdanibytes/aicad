@@ -26,11 +26,11 @@ def examples(ci: int) -> settings:
 @functools.cache
 def _rig():
     from aicad import build
-    from aicad.kernel.measure.at_pose import Held
+    from aicad.kernel.measure.at_pose import HeldBodies
     from tests.mech.test_held import SprungTappet
 
     node = build(SprungTappet()).built
-    return node, Held(node)
+    return node, HeldBodies(node)
 
 
 @examples(ci=15)

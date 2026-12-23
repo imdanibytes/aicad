@@ -69,3 +69,26 @@ nearest), epoxy resin 0.2 (FR-4, a board), natural rubber 0.13.
 
 Typical handbook figures, not read in this pass (aluminium 23e-6, steel 12e-6, stainless 16e-6 per K; PLA 68e-6,
 PETG 60e-6, ABS 90e-6, nylon 80e-6): P5 (`thermal.growth`) sources them.
+
+## Specific heat
+
+What a kilogram takes to warm by a degree (J/(kg·K)), from the same table of DIN EN 12524:2000 in `ht` 1.2.0
+(`src/aicad/kits/thermal/thermal_data.py`, `HEATS`). A sim over time reads it; a settled one does not.
+
+| material | figure | basis |
+|---|---|---|
+| aluminium alloys | 880 | read |
+| steel, cast iron; a stepper motor, a rolling bearing | 450 | read; the last two taken as steel |
+| stainless steel | 460 | read |
+| copper, brass | 380 | read |
+| nylon; timber, plywood | 1600 | read |
+| oriented strand board, fibreboard | 1700 | read |
+| polyurethane | 1800 | read; its foam 1500 |
+| natural rubber | 1100 | read; the other rubbers taken as it |
+| PLA, PETG | 1200 | assumed: polyester resin, the nearest listed |
+| ABS, ASA | 1300 | assumed: polystyrene, the nearest listed |
+| EVA foam | 2300 | assumed: polyethylene foam, the nearest listed |
+| FR-4, a board | 1075 | assumed: half epoxy resin (1400), half glass (750), by mass |
+
+A material the table has no figure for is refused in a sim over time, by name, until the project gives its
+`specific_heat`.

@@ -29,8 +29,11 @@ kernel."""
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kits import solver_for
 from aicad.levels import form_at, lowest
+from aicad.core.situation import SERVICE
+from aicad.run_context import active_case
 from aicad.run_context import check_run as _RUN
 
 
@@ -51,6 +54,7 @@ class CheckRun:
     mass: object = None
     facets: object = None  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None for none
     solves: list = field(default_factory=list)  # P4: the analyses this run solves, `(node, decl, solve)` each
+    meshes: dict = field(default_factory=dict)  # a part's path -> how fine a mesh each declared check needs of it
     level: str = "fast"
     named: object = None  # `CheckFilter.names`, or None
     forms: dict = field(default_factory=dict)  # id(declaration) -> the form it is measured at
@@ -136,26 +140,41 @@ def _writes(decl, facet: str) -> bool:
     return solver is not None and facet in solver.writes
 
 
+def _serving() -> list:
+    """The run's requested analyses, which say how a design serves: none outside a run, or in a case of anything else
+    (`Case.during`: a part is cut at the shop's temperature, whatever it runs at)."""
+    run, case = _RUN.get(), active_case.get()
+    return [] if run is None or (case is not None and case.during != SERVICE) else run.solves
+
+
 def covering(path: str, facet: str) -> tuple | None:
     """The nearest `(node, declaration, solve)` of this run's requested analyses (`CheckRun.solves`, P4) that solves
     `facet` and whose scope holds `path` (or is it: a facet of the checking assembly itself), else None (and outside
-    a run)."""
-    run = _RUN.get()
-    found = None
-    for solve in () if run is None else run.solves:
+    a run). Of several on one assembly, the one that has a value there; `facet-two-writers` where two do (#289): two
+    situations of one design are two sims."""
+    found: list = []
+    for solve in _serving():
         scope = solve[0].part.path
-        if (path == scope or path.startswith(scope + ".")) \
-                and (found is None or len(scope) > len(found[0].part.path)) and _writes(solve[1], facet):
-            found = solve
-    return found
+        if (path == scope or path.startswith(scope + ".")) and _writes(solve[1], facet):
+            near = len(found[0][0].part.path) if found else -1
+            if len(scope) >= near:
+                found = [*found, solve] if len(scope) == near else [solve]
+    if len(found) < 2:
+        return found[0] if found else None
+    having = [s for s in found if any(k.path == path for k in s[2]()[facet].values)]
+    if len(having) > 1:
+        a, b = having[:2]
+        raise AnalysisError(f"{facet} of {path}: {a[1].label} and {b[1].label} both solve it, so what else reads it can't "
+                            f"tell which: keep one, and make each situation a Sim in sims() (aicad help sims)",
+                            path=path, source=b[1].source, code="facet-two-writers")
+    return having[0] if having else found[0]
 
 
 def solved_near(path: str, facet: str) -> tuple | None:
     """A `(node, declaration, solve)` of this run's requested analyses that solves `facet` on a scope holding `path`,
     held by it, or it: what a check that reads `facet` of any part under its checking assembly `path` may read
     (`Declaration.facet_reads`' `(facet, None)`), else None."""
-    run = _RUN.get()
-    for solve in () if run is None else run.solves:
+    for solve in _serving():
         scope = solve[0].part.path
         near = path == scope or path.startswith(scope + ".") or scope.startswith(path + ".")
         if near and _writes(solve[1], facet):

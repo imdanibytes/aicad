@@ -507,6 +507,13 @@ def _reference(shape):
     return v14, c14
 
 
+# How near two exact sums of `FilletedD` put its centre (mm). Its fillets stand up to 4.5e-7mm off their neighbours, so
+# its skin is not quite closed, and the centre depends on the way the sum is taken over it: OCCT's and aicad's are
+# 9.2e-9 apart, and aicad's does not move from 10 to 40 points a piece. Neither is the truer one; on closed bodies
+# (`test_filleted_boxes_match_their_closed_form`) aicad's is held to the closed form at 1e-9.
+CENTRE = 2e-8
+
+
 def test_a_freeform_part_volume_mass_and_centre_are_exact(filleted_d):
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_BSplineSurface
@@ -520,11 +527,11 @@ def test_a_freeform_part_volume_mass_and_centre_are_exact(filleted_d):
     for expr in ("filleted_d.volume", "volume(filleted_d)"):
         out = measure(filleted_d, expr)
         assert out["value"]["value"] == pytest.approx(exact, rel=1e-10, abs=0), expr
-        assert out["location"] == pytest.approx(list(centre), abs=1e-9), expr
+        assert out["location"] == pytest.approx(list(centre), abs=CENTRE), expr
     for expr in ("filleted_d.mass", "mass(filleted_d)"):
         out = measure(filleted_d, expr)
         assert out["value"]["value"] == pytest.approx(exact / 1000 * 1.24, rel=1e-10, abs=1e-9), expr  # 1e-9: rounding
-        assert out["location"] == pytest.approx(list(centre), abs=1e-9), expr
+        assert out["location"] == pytest.approx(list(centre), abs=CENTRE), expr
     assert value(filleted_d, "filleted_d")["volume"]["value"] == pytest.approx(exact, rel=1e-10, abs=0)
 
 
@@ -537,7 +544,7 @@ def test_the_overlap_of_freeform_bodies_is_exact(filleted_d):
     exact, centre = _reference(shape)
     overlap, at = _common(shape, shape)
     assert overlap == pytest.approx(exact, rel=1e-10, abs=0)
-    assert at == pytest.approx(centre, abs=1e-9)
+    assert at == pytest.approx(centre, abs=CENTRE)
 
 
 @pytest.mark.parametrize("part, closed", [

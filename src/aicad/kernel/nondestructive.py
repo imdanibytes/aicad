@@ -31,7 +31,7 @@ from OCP.TopoDS import TopoDS_Compound, TopoDS_Iterator
 
 from aicad.errors import AicadError
 from aicad.kernel.equal_rounds import clear_of, crossings, held
-from aicad.kernel.faces import volume_props
+from aicad.kernel.faces import exact_volume
 
 
 class BooleanFailed(AicadError):
@@ -241,6 +241,17 @@ def nd_split(a, *tools, **how) -> Boolean:
     return _run(BRepAlgoAPI_Splitter, "split a shape", (a,), tools, **how)
 
 
+def nd_filled(shape, faces) -> Boolean:
+    """`shape` without `faces` (a round's, a hole's): those beside them carried on till they meet."""
+    copies, op = _Copies((shape,)), BRepAlgoAPI_Defeaturing()
+    op.SetShape(copies.of(shape))
+    for face in faces:
+        op.AddFaceToRemove(copies.of(face))
+    op.SetToFillHistory(True)
+    op.Build()
+    return Boolean(_finished(op, "take faces off a shape"), copies)
+
+
 def section_of(own, plane) -> BRepAlgoAPI_Section:
     """The edges the `gp_Pln` `plane` crosses `own` in, with their curves on its faces, to split those faces along:
     `own` is the caller's own copy, as its edges are fitted to the section's ends."""
@@ -264,4 +275,4 @@ def nd_each(kind: str, shapes, other) -> Boolean:
 
 def shared_volume(a, b) -> float:
     """The volume (mm³) `a` and `b` share, exact on freeform faces."""
-    return max(volume_props(nd_common(a, b).Shape()).Mass(), 0.0)
+    return max(exact_volume(nd_common(a, b).Shape()), 0.0)

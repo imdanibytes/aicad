@@ -37,6 +37,17 @@ self.machined(self.journal.side, by="turn", allowance=2 * mm, varies=0.5 * mm)
 self.machined(self.journal.side, by="cnc", step="ground", allowance=0.3 * mm)
 ```
 
+## A weldment that is machined
+
+An assembly says it the same way, of its parts' faces. Its first step is the joining, and these come after it: the foot alone is still cut to its finished size, and the steps are the assembly's.
+
+```python fragment
+self.machined(self.foot.plate.bottom, allowance=3 * mm, varies=2 * mm)
+self.machined(self.left.bore, self.right.bore)
+```
+
+Whether the shop can really cut what is left, in these setups, with these tools and clamps, is `making.route_ok`'s to prove: it reads the same steps (`uv run aicad help making`), for a casting, a forging, a bent part or a weldment. [examples/bearing_stand](../../examples/bearing_stand/) is one.
+
 ## The processes that make a blank
 
 - **`"cast"`**, sand casting: draft, undercuts, walls and inside corners against the mould's two halves, and `cast-look`, which says where a casting reads as a set of boxes. The `designing-castings` skill leads a design through it.

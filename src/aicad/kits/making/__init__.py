@@ -2,7 +2,7 @@
 
     def checks(self):
         yield from making.route_ok(self, making.route(
-            making.as_cast(allowance=3*mm, varies=1*mm),
+            making.as_formed(),
             making.setup("op10", up="-z", hold=making.vise(...), tools=(FACE, ROUGH)),
             making.setup("op20", up="+z", hold=making.straps(...), tools=(FACE, BORE, DRILL, TAP))))
 
@@ -12,20 +12,20 @@ stock left so far and the clamps, and the next setup starting from what the last
 checks. It writes no toolpaths: the shop's CAM does that."""
 from aicad.analysis.facets import Reader
 from aicad.kit import Kit, register
-from aicad.kits.making.route import (AsCast, AsFormed, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_cast, as_formed, block, mill,
+from aicad.kits.making.route import (AsFormed, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_formed, block, mill,
                                      route, setup, straps, tap, twist_drill, vise)
 from aicad.kits.making.route_ok import FacesMade, SetupHolds, SetupStiff, Welded, route_ok
 from aicad.kits.making.welding import AsWelded, FilletWeld, Torch, Welding, WeldStep, as_welded, fillet, torch, weld_step
 from aicad.kits.making.welding import welding as welding
 
-__all__ = ["AsCast", "AsFormed", "AsWelded", "FacesMade", "FilletWeld", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
-           "SetupStiff", "Straps", "Torch", "Vise", "WeldStep", "Welded", "Welding", "as_cast", "as_formed", "as_welded", "block",
+__all__ = ["AsFormed", "AsWelded", "FacesMade", "FilletWeld", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
+           "SetupStiff", "Straps", "Torch", "Vise", "WeldStep", "Welded", "Welding", "as_formed", "as_welded", "block",
            "fillet", "mill", "route", "route_ok", "setup", "straps", "tap", "torch", "twist_drill", "vise", "weld_step",
            "welding"]
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/making.kit`
 KIT = register(Kit(
-    name="making", module=__name__, requires=("cast",),
+    name="making", module=__name__,
     summary="whether a part can be made by its stated route: tool and holder reach, setups, clamping, stiffness",
     readers=(Reader("route_ok: stiffness", ("modulus[part]",), "how far the part gives under the cut and the clamps, by its "
                     "modulus at the setup's own temperature", ("aicad.kits.making.kernel.route_checks",)),),

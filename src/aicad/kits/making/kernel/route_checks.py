@@ -27,11 +27,11 @@ PATCH = 0.25  # x a mill's diameter: the radius of the patch it presses on. A pu
 CORE = 0.8  # x: the solid rod a fluted cutter bends as, over its diameter (Mitsubishi Materials' rule)
 
 
-def piece_of(node, decl) -> Workpiece:
+def piece_of(node, decl, profile) -> Workpiece:
     """The piece the route makes, read once per build."""
     built = find_node(node, decl.part)
     if "_making_piece" not in built.__dict__:
-        built.__dict__["_making_piece"] = Workpiece(built)
+        built.__dict__["_making_piece"] = Workpiece(built, profile)
     return built.__dict__["_making_piece"]
 
 
@@ -41,7 +41,7 @@ def run_of(node, decl, call, sense: str = SURE) -> Run:
     memo = built.__dict__.setdefault("_making_runs", {})
     key = (id(decl.route), sense)
     if key not in memo:
-        memo[key] = Run(piece_of(node, decl), decl.route, call.profile, sense)
+        memo[key] = Run(piece_of(node, decl, call.profile), decl.route, call.profile, sense)
     return memo[key]
 
 
@@ -106,11 +106,9 @@ def _finer(run) -> str:
 
 def run_made(node, decl, call):
     run = run_of(node, decl, call)
-    blank = run.route.blank
     said, unread = [], []
-    if run.proud and blank.allowance - blank.varies <= 0:
-        said.append(f"the blank leaves {blank.allowance:g}mm on its machined faces and varies by {blank.varies:g}mm, "
-                    f"so a face may not clean up: more than {blank.varies:g}mm of allowance")
+    for i in run.stock.unsaid:
+        said.append(f"what stands on {run.piece.name(i)} before it is cut isn't said: self.machined(..., allowance=, varies=)")
     for i in run.unread_blank:
         said.append(f"{run.piece.name(i)} is marked machined and is neither flat nor round, so its stock isn't modelled")
     left = [(i, bad) for i, (v, bad) in run.state.items() if v in (LEFT, UNREAD)]

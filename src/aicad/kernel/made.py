@@ -72,10 +72,13 @@ def cored_test(node):
 
 
 class Made:
-    """The steps of `node`'s part and the faces of its finished body (in its own axes) each makes."""
+    """The steps of `node`'s part and the faces of its finished body (in its own axes) each makes; or, of `whole`, the
+    assembly the part is joined into, the assembly's steps: what is cut of this part once it is in."""
 
-    def __init__(self, node, profile):
-        self.node, self.steps, self.allowance = node, steps_of(node.part, profile), allowance_of(node.part, profile)
+    def __init__(self, node, profile, whole=None):
+        part = node.part if whole is None else whole.part
+        self.node, self.steps = node, steps_of(part, profile)
+        self.allowance = allowance_of(part, profile) if whole is None else 0.0
         self._table = node.local_body.table.faces
         self._drilled = {id(h) for h in drilled_holes(node.part)}
 

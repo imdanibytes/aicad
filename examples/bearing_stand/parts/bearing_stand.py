@@ -62,7 +62,9 @@ class BearingStand(Assembly):
         self.left = Cheek().at(-60 * mm, 0 * mm, 20 * mm)
         self.right = Cheek().at(60 * mm, 0 * mm, 20 * mm)
         self.rib = Rib().at(0 * mm, 0 * mm, 20 * mm)
-        self.machined(self.foot.plate.bottom, self.left.bore, self.right.bore)  # after welding
+        # after welding
+        self.machined(self.foot.plate.bottom, allowance=3 * mm, varies=2 * mm)
+        self.machined(self.left.bore, self.right.bore)
 
     def checks(self):
         yield from making.route_ok(self, route(self))
@@ -85,7 +87,7 @@ def route(s):
             seam(rib.front, foot.top), seam(rib.back, foot.top), seam(rib.front, left.right),
             seam(rib.back, left.right), seam(rib.front, right.left), seam(rib.back, right.left))))
     return making.route(
-        making.as_welded(welding, allowance=3 * mm, varies=2 * mm),
+        making.as_welded(welding),
         making.setup("op10", up="-z", tools=FACE, gives=0.05 * mm,
                      hold=making.vise(foot.front, foot.back, rest=(left.top, right.top), width=200 * mm,
                                       grip=130 * mm, height=150 * mm, force=25 * kN, friction=0.2)),

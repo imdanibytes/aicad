@@ -341,6 +341,12 @@ def process_kinds() -> str:
     return ", ".join(processes())
 
 
+def later_kinds() -> str:
+    """Every process that works on a part already made (`Process.later`), for a refusal's words."""
+    every_kit()
+    return ", ".join(k for k, p in processes().items() if p.later)
+
+
 def tapping_of(kind: str) -> tuple[float, float]:
     """`(relief, floor)` (mm) for a blind tapped hole in a part of process `kind`: its own `Process.tapping`, else the
     in-house process's (the shop's machine taps it), else `(0, 0)`, called with the thread's diameter (`Process`

@@ -18,10 +18,11 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
+from aicad.core.graph import ModelError
 from aicad.kits.making.kernel.shapes import blocks_of, spread_over
 from aicad.kits.making.kernel.workholding import hold_of
 from aicad.kits.making.removal import MAYBE, SURE, HeightGrid, cleared, highest_within, mill, under
-from aicad.kits.making.route import SawnBlock, Vise
+from aicad.kits.making.route import CODE, Vise
 
 CLEAR = 1.0  # mm: kept between a tool and a clamp
 SAME = 0.05  # mm: a drill of this diameter, or a height, is that one
@@ -94,18 +95,19 @@ class Run:
         n = np.cross(b - a, c - a)
         self.tri_n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-300)[:, None]
         self.normals = self.tri_n[which]
-        faces, holes, drilled = piece.stock(route.blank)
-        raw, self.unread_blank = piece.blank(route.blank, faces, holes)
+        self.stock = piece.stock(route.blank)
+        if self.stock.faces == set():
+            raise ModelError(f"nothing is left to cut on {piece.node.part.path}: self.machined(...) in its build() names what is "
+                             f"cut after its first step", code=CODE, path=piece.node.part.path, source=route.source)
+        raw, self.unread_blank = piece.blank(route.blank, self.stock)
         self.box = (raw.reshape(-1, 3).min(axis=0), raw.reshape(-1, 3).max(axis=0))
         self.blocks, self.raw = blocks_of(raw, self.h, self.box)
         self.solid = blocks_of(self.tris, self.h, self.box)[1]  # the finished part, on the same cubes
         if sense == MAYBE:
             self.blocks.full = self.raw
-        self.proud = faces is not None and bool(faces - holes)  # whether any face but a hole's has an allowance
-        stock = 0.0 if isinstance(route.blank, SawnBlock) else route.blank.allowance + route.blank.varies
-        self.skin = max(stock, self.slack + 2 * self.h)  # mm: left on the faces a setup isn't there to make
-        self.needed = faces if faces is not None else self._all_but_bare_sides()
-        self.bores = self._bores(drilled, profile)
+        self.skin = max([self.slack + 2 * self.h, *self.stock.proud.values()])  # mm: left on the faces a setup isn't there to make
+        self.needed = self.stock.faces if self.stock.faces is not None else self._all_but_bare_sides()
+        self.bores = self._bores(self.stock.features, profile)
         # a lattice of the faces to judge them by, one point a cube of `fine`
         mine = np.flatnonzero(np.isin(self.on, list(self.needed)))
         at = np.rint((self.points[mine] - self.box[0]) / self.h).astype(np.int64) + 1

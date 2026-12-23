@@ -37,7 +37,9 @@ class Frame(Assembly):
         self.foot = Plate()
         self.left = Wall().at(-(self.gap / 2 + 5) * mm, 0 * mm, 12 * mm)
         self.right = Wall().at((self.gap / 2 + 5) * mm, 0 * mm, 12 * mm)
-        self.machined(*self.to_cut())  # after welding
+        for target in self.to_cut():  # after welding
+            of = {} if isinstance(target, Holes) else {"allowance": 2 * mm, "varies": 1 * mm}
+            self.machined(target, **of)
 
     def steps(self):
         foot, left, right = self.foot.plate.top, self.left.plate, self.right.plate
@@ -52,8 +54,7 @@ class Frame(Assembly):
 
     def checks(self):
         yield from making.route_ok(self, making.route(
-            making.as_welded(making.welding(making.torch("torch"), *self.steps()), allowance=2 * mm,
-                             varies=1 * mm), *self.setups(), fine=1 * mm))
+            making.as_welded(making.welding(making.torch("torch"), *self.steps())), *self.setups(), fine=1 * mm))
 
     def to_cut(self):
         return self.left.bore, self.right.bore

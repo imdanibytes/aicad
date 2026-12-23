@@ -62,7 +62,8 @@ class Housing(Part):
         self.taps = Holes(hole.tapped(M8, thread_length=12 * mm), 16 * mm,
                           at=[(13 * mm, 5 * mm), (-13 * mm, 5 * mm), (13 * mm, -25 * mm), (-13 * mm, -25 * mm)],
                           ).through(self.pad.right)
-        self.machined(self.base.bottom, self.base.left, self.barrel.end, self.base.right, self.pad.right)
+        self.machined(self.base.bottom, self.base.left, self.barrel.end, self.base.right, self.pad.right,
+                      allowance=3 * mm, varies=1 * mm)
         self.allow("cast-inside-corner", on=self.root, reason="only where the root's rounding runs out into the rim's, at "
                    "four points: the pattern shop blends them by hand")
 
@@ -73,7 +74,7 @@ class Housing(Part):
 def ROUTE(h):
     """How the housing `h` is made: its casting, then the three setups in order."""
     return making.route(
-        making.as_cast(allowance=3 * mm, varies=1 * mm),
+        making.as_formed(),
         making.setup("op10", up="-z", tools=FACE, makes=h.base.bottom, gives=0.05 * mm,
                      hold=making.vise(h.base.front, h.base.back, rest=h.barrel.end, width=150 * mm, grip=84 * mm,
                                       height=100 * mm, force=20 * kN, friction=0.2)),

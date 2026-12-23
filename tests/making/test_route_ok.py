@@ -1,8 +1,11 @@
 """`making.route_ok` on small parts: a route that works, and routes each wrong in one known way."""
 import pytest
 
-from aicad import M5, Assembly, Box, Draft, Extrude, Fillet, Holes, N, Part, Sketch, W, build, deg, hole, kN, mm
+from aicad import M5, Assembly, Box, Cylinder, Draft, Extrude, Fillet, Holes, N, Part, Sketch, W, build, deg, hole, kN, mm
 from aicad.kits import making, thermal
+from aicad.kits.making.kernel.carried_out import Run
+from aicad.kits.making.kernel.piece import Workpiece
+from aicad.profile import Profile
 
 HOLDER = ((40 * mm, 60 * mm),)
 SLIM = ((14 * mm, 60 * mm),)
@@ -170,15 +173,81 @@ class Cover(Part):
     process = "cast"
     material = "aluminium_a356"
 
+    stock = {"allowance": 3 * mm, "varies": 1 * mm}
+
     def build(self):
         self.body = Box(60 * mm, 40 * mm, 20 * mm)
-        self.machined(self.body.top)
+        self.machined(self.body.top, **self.stock)
 
 
-@pytest.mark.parametrize("allowance, varies, status", [(3, 1, "pass"), (1, 1, "fail"), (1, 2, "fail")])
-def test_a_casting_must_clean_up_at_its_thinnest(allowance, varies, status):
-    got = checked(Cover, op((FACE,)), blank=making.as_cast(allowance=allowance * mm, varies=varies * mm))
-    assert got["every face is made"].status == status, got["every face is made"].message
+def test_a_casting_is_cut_from_what_its_part_says_stands_on_it():
+    got = checked(Cover, op((FACE,)), blank=making.as_formed())["every face is made"]
+    assert got.status == "pass", got.message
+
+
+@pytest.mark.parametrize("stock", [{}, {"allowance": 3 * mm}])
+def test_a_casting_that_does_not_say_how_far_out_its_faces_may_be(stock):
+    got = checked(type("Cover", (Cover,), {"stock": stock}), op((FACE,)), blank=making.as_formed())["every face is made"]
+    assert got.status == "fail" and "body.top before it is cut isn't said" in got.message, got.message
+
+
+class Shelf(Part):
+    """A casting whose two heights are cut, one of them twice."""
+
+    process = "cast"
+    material = "aluminium_a356"
+
+    def build(self):
+        self.body = Box(60 * mm, 40 * mm, 20 * mm)
+        self.rib = Box(20 * mm, 40 * mm, 10 * mm).at(20 * mm, 0 * mm, 20 * mm)
+        self.machined(self.body.top, allowance=1 * mm, varies=0.5 * mm)
+        self.machined(self.rib.top, step="roughed", allowance=5 * mm, varies=2 * mm)
+        self.machined(self.rib.top, step="finished", allowance=1 * mm)
+
+
+def ran(part, *setups) -> Run:
+    """The route's run on `part` as formed."""
+    node = build(part(), checks=False).built
+    return Run(Workpiece(node, Profile()), making.route(making.as_formed(), *(s(node.part) for s in setups), fine=1 * mm),
+               Profile())
+
+
+def test_each_face_stands_proud_by_its_own_steps_stock():
+    run = ran(Shelf, op((FACE,)))
+    assert {run.piece.name(i): mm for i, mm in run.stock.proud.items()} == {"body.top": 1.5, "rib.top": 8.0}
+    assert run.box[1][2] == pytest.approx(38)  # 30 + 5 + 1, and 2 more where the foundry leaves it high
+
+
+class Cored(Part):
+    """Three holes in a casting: one drilled, one left as its core made it, one cored under size and bored."""
+
+    process = "cast"
+    material = "aluminium_a356"
+
+    def build(self):
+        self.body = Box(90 * mm, 40 * mm, 20 * mm)
+        self.drilled, self.core, self.bored = (Holes(16 * mm, at=[(x * mm, 0 * mm)]).through(self.body.top) for x in (-30, 0, 30))
+        self.cored(self.core, self.bored)
+        self.machined(self.bored, allowance=3 * mm, varies=1 * mm)
+
+
+def test_a_core_leaves_its_hole_open():
+    run = ran(Cored, op((END,)))
+    names = {run.piece.name(i).split(".")[0] for i in run.needed}
+    assert names == {"drilled", "bored"} and {b.name.split("[")[0] for b in run.bores} == {"drilled"}
+    solid = [run.within(run.raw, (x, 0, 10)) for x in (-30, 0, 30)]
+    assert solid == [True, False, False] and run.within(run.raw, (30 + 6, 0, 10)) and not run.within(run.raw, (30 + 2, 0, 10))
+
+
+def test_a_route_does_not_answer_for_a_step_on_another_machine():
+    class Turned(Cover):
+        def build(self):
+            super().build()
+            self.boss = Cylinder(8 * mm, 10 * mm).on(self.body.top)
+            self.machined(self.boss.side, by="turn", allowance=2 * mm)
+
+    [c] = [c for c in checked(Turned, op((FACE,)), blank=making.as_formed()).values() if c.status != "pass"]
+    assert c.code == "bad-route" and "'turn' is done by turn" in c.message, c.message
 
 
 class Slot(Part):

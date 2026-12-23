@@ -1117,8 +1117,8 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     if hook is not None:
         hook(part)
     key = None
-    if cache is None:
-        local = _own_body(part)
+    if cache is None or child_built is not None and isinstance(part, Assembly):  # no body to cache: its key is asked
+        local = _own_body(part)  # for its whole tree's paths, which would record every copy below it
     else:
         _memo = {} if _memo is None else _memo
         local, key = _cached_body(part, cache, stats, _memo)

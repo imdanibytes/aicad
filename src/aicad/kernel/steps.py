@@ -8,7 +8,8 @@ changed in the text, so a build resumes from the last step they share (`Timeline
 A step is saved (`Timeline.done`) when `EVERY` seconds of work passed since the last one saved, at the step before the
 first one that differs from the part's last build (the feature being worked on: the next edit to it resumes right
 there), and at the end. A feature whose inputs are not plain data (a function, a shape) has no key, nor has any after
-it: they are run, never resumed."""
+it: they are run, never resumed. A part whose whole timeline takes under `EVERY` saves nothing: running it again costs
+less than its files would."""
 import dataclasses
 import hashlib
 import json
@@ -114,16 +115,32 @@ class Timeline:
     keys: list[str]
     slot: str  # where the part's keys of its last build are kept
     shared: int  # how many steps it shares with that build
+    whole: str | None = None  # every step and what the ports are on: a build with the same made the same body
+    made: str | None = None  # the entry the last build kept its finished body in, if it was the same whole
     resumed: int = 0  # how many steps were not run
     _since: float = 0.0
+    _spent: float = 0.0  # s of work since the build started or resumed
 
     @classmethod
     def of(cls, part: Part, cache, profile, memo: dict | None = None) -> "Timeline":
         keys = step_keys(part, profile, memo)
         slot = _digest("steps-of", type(part).__module__, type(part).__qualname__, part.path)
-        before = json.loads(cache.get(slot) or b"[]")
+        last = json.loads(cache.get(slot) or b"{}")
+        before = last.get("keys", [])
+        ports = sorted(str(port.ref) for port in part.ports.values() if port.via is None and port.kind == "face")
+        whole = _digest(keys[-1], ports) if len(keys) == len(part.features) else None
         shared = next((i for i, (a, b) in enumerate(zip(keys, before)) if a != b), min(len(keys), len(before)))
-        return cls(part, cache, keys, slot, shared)
+        return cls(part, cache, keys, slot, shared, whole, last.get("made") if whole == last.get("whole") else None)
+
+    def again(self, key: str) -> bool:
+        """Whether the finished body is the last build's, now the entry `key` too, byte for byte: a body read back and
+        written again may differ in the sign of a zero, and what is keyed by its bytes would be measured again."""
+        data = None if self.whole is None or self.made is None else self.cache.get(self.made)
+        if data is None:
+            return False
+        self.cache.put(key, data)
+        self.kept(key)
+        return True
 
     def to(self, feature: Feature) -> "Timeline":
         """The timeline up to `feature`."""
@@ -149,18 +166,29 @@ class Timeline:
         """Step `n` (from 1) is done; `step()` is the `SavedStep` after it."""
         if n > len(self.keys):
             return
-        now = time.process_time()
-        if now - self._since < EVERY and n != self.shared and n != len(self.keys):
+        since = time.process_time() - self._since
+        if since < EVERY and (n not in (self.shared, len(self.keys)) or not self._slow(since)):
             return
         try:
             data = _written(step(), graph_paths(self.part)[0])
         except Exception:  # not every state can be written, as `BuildCache.store` has it
             return
         self.cache.put(self.keys[n - 1], data)
+        self._spent += since
         self._since = time.process_time()
 
+    def _slow(self, since: float) -> bool:
+        """Whether the part is worth a file: it resumed from one, or has taken `EVERY`."""
+        return self.resumed > 0 or self._spent + since >= EVERY
+
     def finished(self) -> None:
-        self.cache.put(self.slot, json.dumps(self.keys).encode())
+        if self._slow(time.process_time() - self._since):
+            self.cache.put(self.slot, json.dumps({"keys": self.keys}).encode())
+
+    def kept(self, key: str) -> None:
+        """The finished body is kept in the entry `key`."""
+        if self._slow(time.process_time() - self._since) or self.made is not None:
+            self.cache.put(self.slot, json.dumps({"keys": self.keys, "whole": self.whole, "made": key}).encode())
 
 
 def body_after(part: Part, feature: Feature, cache=None) -> TaggedShape:

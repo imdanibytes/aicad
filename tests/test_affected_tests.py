@@ -436,6 +436,23 @@ def test_a_name_added_picks_only_the_tests_that_name_it(tmp_path, monkeypatch):
     assert affected_tests.select(["src/kit.py"], recorded, tests)[0] == tests  # unnarrowed: every one
 
 
+def test_a_kits_manifest_picks_only_the_tests_that_spell_the_name_it_gained(tmp_path, monkeypatch):
+    """Every test reads every kit's manifest: a kit's new code picked 50 of 64."""
+    kit = "src/aicad/builtin_kits/rf.kit"
+    old = 'module = "aicad.kits.rf"\n[names]\ncode = ["rf-beam"]\n'
+    _repo(tmp_path, monkeypatch, {
+        kit: old, "src/rf.py": "CODES = ['rf-beam', 'rf-hot']\n", "tests/test_other.py": "code = 'rf-beam'\n",
+        "tests/test_says.py": "code = 'rf-hot'\n", "tests/test_rf.py": "import rf\n"})
+    of = affected_tests.manifest_change
+    change = of(old, old.replace('"rf-beam"', '"rf-beam", "rf-hot"'))
+    assert change == affected_tests.Change(frozenset({"rf-hot"}))
+    assert of(old, old.replace("kits.rf", "kits.radio")) is None and of(None, old) is None and of(old, "[") is None
+    tests = ["tests/test_other.py", "tests/test_rf.py", "tests/test_says.py"]
+    recorded = {t: {"read": [kit], "run": []} for t in tests}
+    recorded["tests/test_rf.py"]["run"] = ["src/rf.py"]
+    assert affected_tests.select([kit], recorded, tests, changes={kit: change})[0] == tests[1:]
+
+
 def test_a_name_the_module_does_not_export_counts_only_where_the_module_is_referred_to(tmp_path, monkeypatch):
     """`import re` gained by one module picked every test, as most files say `re`."""
     _repo(tmp_path, monkeypatch, {

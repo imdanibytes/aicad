@@ -18,6 +18,7 @@ The numbers come from docs/sources/research_notes/Frame strength for printed mac
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 from aicad import materials as registry
 from aicad.cards._core import Source, Sourced, sourced
@@ -275,7 +276,7 @@ EXTRUSION_PREFIX = "extrusion_"  # an cnc.Extrusion's effective-density material
 EXTRUSION_METAL = "aluminium_6063"  # the metal a spec of your own's extrusion is (a catalogue one's `extends` it)
 
 METAL_FAMILY = "metal"
-_BUILT: dict = {"generation": None, "objects": {}, "figures": {}, "lists": {}, "was": {}}  # was: `_same`'s
+_BUILT: dict = {"generation": None, "objects": {}, "lists": {}, "was": {}}  # was: `_same`'s
 
 
 def _cache() -> dict:
@@ -285,7 +286,7 @@ def _cache() -> dict:
         was = {} if len(_BUILT["was"]) >= registry.LAYERS else _BUILT["was"]
         for project, objects in _BUILT["objects"].items():
             was[project] = {**was.get(project, {}), **objects}
-        _BUILT.update(generation=now, objects={}, figures={}, lists={}, was=was)
+        _BUILT.update(generation=now, objects={}, lists={}, was=was)
     return _BUILT
 
 
@@ -300,16 +301,13 @@ def _objects(project: tuple) -> dict:
 UNSAID = Source("the material's own declaration", "its values", "typical", note="the declaration names no source")
 
 
+@lru_cache(maxsize=4096)
 def figure(value, as_: str):
     """A registry `Value` as the `Sourced` stress (`as_` "stress", in MPa) or the `Factor` (`"factor"`) E1's objects
     hold, one object per value (so two materials reading one value, an extrusion and EN AW-6063, hold the same
     object): what a per-process model's builder makes its figures with (the fdm kit's `printed`)."""
-    figures = _cache()["figures"]
-    key = (value, as_)
-    if key not in figures:
-        source = value.source or UNSAID
-        figures[key] = sourced(value.number * MPA, source) if as_ == "stress" else Factor(value.number, source)
-    return figures[key]
+    source = value.source or UNSAID
+    return sourced(value.number * MPA, source) if as_ == "stress" else Factor(value.number, source)
 
 
 def _built_models() -> tuple:

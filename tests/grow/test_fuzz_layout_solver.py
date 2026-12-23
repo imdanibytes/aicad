@@ -8,8 +8,12 @@ import scipy.sparse as sp
 from hypothesis import given
 from hypothesis import strategies as st
 
+from aicad.core.grow_types import Brief2D, GrowRules
 from aicad.grow import layout as grow_layout
 from tests.grow.test_fuzz_layout_symmetry import IRON, RULE, bearing_cap, briefs
+
+EVEN = GrowRules(min_member=1.0, min_gap=1.0, inside_r=0.0, outside_r=0.0, tension=200.0, compression=200.0,
+                 modulus=200_000.0)   # as strong both ways
 
 
 def shuffled(solve, seed):
@@ -56,6 +60,16 @@ def assert_the_same_by_any_route(brief, rules, spacing, seeds, direct_limit):
 def test_the_members_do_not_depend_on_the_solver_s_route(direct_limit, drawn, seed):
     brief, spacing = drawn
     assert_the_same_by_any_route(brief, RULE, spacing, [seed], direct_limit)
+
+
+def test_a_mirror_that_turns_the_loads_round_is_no_tie():
+    """A plate symmetric about its middle line, loaded square to it: a mirror turns the loads round, so with a material
+    as strong both ways the mirrored layout with every pull a push weighs the same. One of the two is the answer."""
+    brief = Brief2D(space=(((0.0, -18.0), (70.0, -18.0), (70.0, 18.0), (0.0, 18.0)),), keep=(),
+                    avoid=(((39.0, -5.0), (49.0, -5.0), (49.0, 5.0), (39.0, 5.0)),),
+                    cases=tuple((((u, 0.0), (0.0, -1000.0)),) for u in (70.0, 49.0)),
+                    supports=(((0.0, -14.4), "uv"), ((0.0, 14.4), "uv")), thickness=8.0, margin=2.0)
+    assert_the_same_by_any_route(brief, EVEN, 8.75, range(1, 3), 4000)
 
 
 @pytest.mark.parametrize("sign, bolts, registers", [(1.0, "uv", ("u", "u")), (-1.0, "uv", ("u", "u")),

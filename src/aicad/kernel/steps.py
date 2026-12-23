@@ -16,12 +16,13 @@ import time
 from collections.abc import Hashable
 
 from aicad.cache import Unkeyable, _profile_dump, _versions, inherited, kit_sources, plain_key
-from aicad.core.graph import Feature, Node, Ref, SelectorRef
+from aicad.core.graph import Feature, ModelError, Node, Ref, SelectorRef
 from aicad.core.part import Part
 from aicad.core.placement import Placement
 from aicad.core.sketch import Sketch
 from aicad.kernel.serialize import dump_tagged, graph_paths, load_local
-from aicad.kernel.tagged import LocalBody
+from aicad.kernel.evaluate import _own_body
+from aicad.kernel.tagged import LocalBody, TaggedShape
 
 EVERY = 0.5  # s of work between two saved steps
 # what a feature holds for messages and bookkeeping, never read by the kernel
@@ -105,6 +106,10 @@ class Timeline:
         shared = next((i for i, (a, b) in enumerate(zip(keys, before)) if a != b), min(len(keys), len(before)))
         return cls(part, cache, keys, slot, shared)
 
+    def to(self, feature: Feature) -> "Timeline":
+        """The timeline up to `feature`."""
+        return dataclasses.replace(self, keys=self.keys[:self.part.features.index(feature) + 1])
+
     def resume(self) -> LocalBody | None:
         """The state after the last saved step, its count in `resumed`; None when the build starts at the first."""
         self._since = time.process_time()
@@ -140,3 +145,18 @@ class Timeline:
 
     def finished(self) -> None:
         self.cache.put(self.slot, json.dumps(self.keys).encode())
+
+
+def body_after(part: Part, feature: Feature, cache=None) -> TaggedShape:
+    """`part`'s body as it stood when `feature` was done, faces named as they were then: a casting before it is
+    machined, a workpiece between two setups. With a `cache`, from the nearest step a build saved; what is run is
+    saved too, so a second read is a load."""
+    part.record()
+    if feature not in part.features:
+        raise ModelError(f"{feature} is not one of {part.path or part}'s features", code="foreign-reference")
+    timeline = None if cache is None else Timeline.of(part, cache, part.__dict__["_profile"]).to(feature)
+    body = _own_body(part, timeline, until=feature).body
+    if body is None:
+        raise ModelError(f"{part.path or part} has no body yet after {feature}", code="needs-body", path=feature.path,
+                         source=feature._source)
+    return body

@@ -34,7 +34,7 @@ from aicad.kernel.frames import (
     WORLD, Frame, any_turn, candidate_turns, facing_points, joint_transform, placement_transform,
     spacing_text, turn_fits, turn_text, turns_text,
 )
-from aicad.core.bodies import home_of
+from aicad.core.multibody import home_of
 from aicad.kernel.points import hole_offsets, resolved_points, uv_of
 from aicad.kernel.rests import rest_step
 from aicad.kernel.ops import compound, moved
@@ -941,13 +941,14 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
 _port_frame = port_frame
 
 
-def _own_body(part: Part, timeline=None) -> LocalBody:
+def _own_body(part: Part, timeline=None, until=None) -> LocalBody:
     """`part`'s own features, run in timeline order: its local body, the
     frames of its datums, each computed when the timeline reaches it, and
     the boxes of each feature's tools (`ops.tool_boxes`). With a `timeline`
-    (`kernel.steps.Timeline`), from the last step it has saved."""
+    (`kernel.steps.Timeline`), from the last step it has saved; `until` a
+    feature, as it stood once that one was done (`kernel.steps.body_after`)."""
     body = None  # the part's body
-    apart: dict = {}  # the bodies beside it, by the feature each started with (`aicad.core.bodies`)
+    apart: dict = {}  # the bodies beside it, by the feature each started with (`aicad.core.multibody`)
     homes: dict = {}  # which of them each feature went into (None: the part's)
     datums: dict[tuple[Datum, int | None], Frame] = {}
     roles: dict = {}
@@ -1006,6 +1007,8 @@ def _own_body(part: Part, timeline=None) -> LocalBody:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
             if timeline is not None and not apart:  # a saved step holds the part's body alone
                 timeline.done(n, state)
+            if feature is until:
+                return state()
         if apart:
             left = next(iter(apart))
             raise ModelError(f"the body it starts is left apart: Combine({left}) it into the part, or take it out",
@@ -1013,7 +1016,7 @@ def _own_body(part: Part, timeline=None) -> LocalBody:
     finally:
         tool_boxes.reset(token)
         resolved_points.reset(points_token)
-        if timeline is not None:
+        if timeline is not None and until is None:
             timeline.finished()
     ported = {id(port.ref.node) for port in part.ports.values()
               if port.via is None and port.kind == "face" and getattr(port.ref, "node", None) is not None}

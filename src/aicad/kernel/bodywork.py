@@ -1,4 +1,4 @@
-"""Bodies beside the part's (`aicad.core.bodies`): sheets made, thickened, sewn, used to trim, and bodies combined.
+"""Bodies beside the part's (`aicad.core.multibody`): sheets made, thickened, sewn, used to trim, and bodies combined.
 Every face is named from OCCT's history, as everywhere; none is found again by where it lies."""
 from collections.abc import Hashable
 
@@ -12,7 +12,7 @@ from OCP.ShapeFix import ShapeFix_Solid
 from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
 from OCP.TopoDS import TopoDS, TopoDS_Shell
 
-from aicad.core.bodies import Combine, Offset, Surface, Thicken, Trim
+from aicad.core.multibody import Combine, Offset, Surface, Thicken, Trim
 from aicad.core.graph import ModelError
 from aicad.kernel.faces import FaceKey, faces_of, is_planar, shells_of, solids_of, sound_solid, volume_props
 from aicad.kernel.frames import face_frame

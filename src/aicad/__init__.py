@@ -28,7 +28,7 @@ _LAZY = {
     "screw_fits": "aicad.hole.screw_fits",
     **dict.fromkeys(("Box", "Chamfer", "Cylinder", "Fillet", "Holes", "Shell"), "aicad.core.features"),
     **dict.fromkeys(("Datum",), "aicad.core.datums"),
-    **dict.fromkeys(("Combine", "Knit", "Offset", "Surface", "Thicken", "Trim"), "aicad.core.bodies"),
+    **dict.fromkeys(("Combine", "Knit", "Offset", "Surface", "Thicken", "Trim"), "aicad.core.multibody"),
     **dict.fromkeys(("Tolerance",), "aicad.core.iso286"),  # tolerance values: a size's limit deviations
     **dict.fromkeys(("Cut", "Tool", "meeting"), "aicad.core.boolean"),
     **dict.fromkeys(("Draft", "Extrude", "HelicalSweep", "Loft", "Revolve", "Split", "Sweep", "Wrap"),

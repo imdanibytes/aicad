@@ -8,7 +8,7 @@ from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.boolean import Cut
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.bodies import Combine, Knit, Offset, Surface, Thicken, Trim
+from aicad.core.multibody import Combine, Knit, Offset, Surface, Thicken, Trim
 from aicad.core.features import (
     Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, Wrap, _EdgeFeature,
 )
@@ -1333,7 +1333,7 @@ def _require_body(feature: Feature) -> None:
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
            roles: dict | None = None, notes: list | None = None, drilled: dict | None = None,
            others: dict | None = None) -> TaggedShape:
-    """`body` after `feature`, `others` the part's other bodies by the feature that made each (`aicad.core.bodies`). A pattern (spec §3.5, §5.2) applies each
+    """`body` after `feature`, `others` the part's other bodies by the feature that made each (`aicad.core.multibody`). A pattern (spec §3.5, §5.2) applies each
     instance as its own application, its faces tagged with its `index`
     (`_apply_extrude`). A `Holes` pattern drills every instance's holes in
     one cut, so overlapping holes of different instances merge as a single

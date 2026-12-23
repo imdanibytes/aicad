@@ -341,7 +341,7 @@ class Feature(Node, PatternMixin):
     _subject_below = True  # `Diagnostic.subject` names it below its part (`bosses`), as after `self.`
     _makes_body = True  # it makes or changes its part's body, so an `Assembly` refuses it (`part_class.makes_body`)
 
-    _apart: bool = False  # it starts a body of its own (`apart()`, `aicad.core.bodies`)
+    _apart: bool = False  # it starts a body of its own (`apart()`, `aicad.core.multibody`)
     _within: "Feature | None" = None  # a feature of the body it acts on (`within()`)
 
     ROLES: tuple[str, ...] = ()
@@ -356,12 +356,12 @@ class Feature(Node, PatternMixin):
         Most features' evaluation reads nothing more."""
 
     def taken(self) -> tuple:
-        """The bodies it uses up (`aicad.core.bodies`)."""
+        """The bodies it uses up (`aicad.core.multibody`)."""
         return ()
 
     def apart(self) -> "Feature":
         """Start a body of its own beside the part's, for later features to work on and a `Combine` to bring in
-        (`aicad.core.bodies`): `self.core = Extrude(...).apart()`."""
+        (`aicad.core.multibody`): `self.core = Extrude(...).apart()`."""
         self._apart = True
         return self
 

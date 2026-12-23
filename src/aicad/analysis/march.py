@@ -12,7 +12,8 @@ at its start). Everything else answers at once, at each step's end, coupled to t
   order better, which is kept.
 - **Nothing is stepped over.** A step ends where a stage does, so a door open for two minutes in a day is seen, and at
   each of the `stops`: the moments another march found worth a step, whose values this one reads.
-- **What is not known grows as it does.** A value remembered with a band is stepped from each end of it too.
+- **What jumps is found.** A thermostat's on or off (`plugin.switches`) holds over a step, and the step in which it changes
+  is halved until the moment is known to `SWITCH` of the whole time.
 
 Pure Python and numpy: never imports OCP or `aicad.kernel`."""
 import math
@@ -25,12 +26,13 @@ import numpy as np
 from aicad.analysis import scheduler
 from aicad.analysis.coupling import FacetVector, shifted
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.plugin import TimeStep, remembers
+from aicad.analysis.plugin import FacetCourse, TimeStep, read_name, remembers, switches
 
 START = 1e-3  # of a stage: the first step, before anything says how fast it changes
 SAFE, GROW, SHRINK = 0.9, 4.0, 0.2  # the next step aims under its error, and changes by no more than this at once
 SMALLEST = 1e-9  # of a stage: a step this short has met something that is not a change with time
 STEPS = 5000
+SWITCH = 1e-5  # of the whole time: how closely the moment something switches is found
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,17 @@ class TimeHistory:
     times: tuple
     states: tuple
 
+    def course(self, facet: str) -> FacetCourse:
+        return FacetCourse(facet, self.times, tuple(s[facet] for s in self.states))
+
+    def state_at(self, time: float) -> dict:
+        """Every facet at `time`."""
+        i = min(bisect_right(self.times, time), len(self.times) - 1)
+        if self.times[i - 1] == time or self.times[i] == time:
+            return self.states[i if self.times[i] == time else i - 1]
+        near = slice(max(i - 1, 0), i + 1)
+        return {f: FacetCourse(f, self.times[near], tuple(s[f] for s in self.states[near])).at(time) for f in self.states[-1]}
+
     def of(self, facet: str, key) -> np.ndarray:
         """`facet` of `key` at each time."""
         return np.array([s[facet].values[key] for s in self.states])
@@ -64,27 +77,72 @@ def remembered(plan) -> tuple:
     return tuple(sorted(f for p in plan.order for f in remembers(p) if p in plan.writers.get(f, (p,))))
 
 
+def switched(plan) -> tuple:
+    """Those of them that jump (`plugin.switches`)."""
+    return tuple(sorted(f for p in plan.order for f in switches(p) if p in plan.writers.get(f, (p,))))
+
+
 def march(stages, start: Mapping | None = None, stops=()) -> TimeHistory:
     """The `stages` one after another from `start` (facet -> `FacetValue` of what is remembered; None: the first
-    stage's settled state), with a step ending at each of the `stops` (s)."""
-    state = dict(scheduler.run(stages[0].plan, stages[0].backbone, given=stages[0].given) if start is None else start)
-    stops = sorted(set(stops))
+    stage's settled state), with a step ending at each of the `stops` (s). Each value's band is as wide as its whole
+    history swings where a banded value is at one end of its band from start to finish (`scheduler.round_swings`): what is
+    not known is one figure, not another one every step."""
+    if start is None:
+        start = scheduler.run(stages[0].plan, stages[0].backbone, given=stages[0].given)
+    alone = _marched(stages, start, stops)
+    members = {p.name: p for stage in stages for p in stage.plan.order}.values()
+    read = {read_name(r) for p in members for r in p.reads} | {f for p in members for f in remembers(p)}
+    banded: dict = {}
+    for state in alone.states:
+        for f in read & set(state):
+            banded.setdefault(f, {}).update(dict.fromkeys(state[f].bands))
+    swings = scheduler.round_swings(members, {f: tuple(keys) for f, keys in sorted(banded.items()) if keys})
+    if not swings:
+        return alone
+    swung = []
+    for swing in swings:
+        swung.append([])
+        for ends in swing:
+            try:
+                swung[-1].append(_marched(stages, start, stops, ends))
+            except AnalysisError as err:
+                swung[-1].append(f"at one end of what it rests on there is no answer: {err.message}")
+    times = sorted({*alone.times, *(t for pair in swung for h in pair if not isinstance(h, str) for t in h.times)})
+    jumps = any(switched(stage.plan) for stage in stages)  # two histories that switch apart are out of step, not in doubt
+    own = {f for f in banded if banded[f]}
+    states = []
+    for t in times:
+        here = {f: scheduler.bare(v) if f in own else v for f, v in alone.state_at(t).items()}
+        states.append(scheduler.widened(here, [[h if isinstance(h, str) else h.state_at(t) for h in pair] for pair in swung],
+                                        turning=not jumps))
+    return TimeHistory(tuple(times), tuple(states))
+
+
+def _marched(stages, start: Mapping, stops, ends=None) -> TimeHistory:
+    """One history, every banded value at `ends` of its band all through."""
+    state, stops = {f: v if ends is None else ends.of(f, v) for f, v in start.items()}, sorted(set(stops))
     now, times, states, last = 0.0, [0.0], [state], {}
+    short = SWITCH * stages[-1].until
     for stage in stages:
         span = stage.until - now
         if not span > 0:
             raise AnalysisError(f"a stage ends at {stage.until:g}s, not after the one before it ({now:g}s)")
-        kept = remembered(stage.plan)
+        kept, jump = remembered(stage.plan), switched(stage.plan)
         missing = [f for f in kept if f not in state]
         if missing:
             raise AnalysisError(f"nothing says what {', '.join(missing)} is at the start")
-        ahead = START * span
+        ahead, wall = START * span, None  # `wall`: a time by which something has switched
         while now < stage.until:
             k = bisect_right(stops, now)
             to = min(stage.until, stops[k]) if k < len(stops) else stage.until
+            if wall is not None:
+                to = min(to, wall if wall - now <= short else (now + wall) / 2)
             left = to - now
             lasting = left if ahead > 0.999 * left else min(ahead, left / 2) if ahead > left / 2 else ahead
-            got, error = _step(stage, state, kept, now, lasting, last)
+            got, error = _step(stage, state, kept, jump, now, lasting, last, ends)
+            if any(got[f].values != state[f].values for f in jump) and lasting > short:
+                wall = now + lasting
+                continue
             ahead = lasting * min(GROW, max(SHRINK, SAFE / math.sqrt(error) if error > 0 else GROW))
             if error > 1.0:
                 if ahead < SMALLEST * span:
@@ -92,6 +150,8 @@ def march(stages, start: Mapping | None = None, stops=()) -> TimeHistory:
                                         code="analysis-unconverged")
                 continue
             now = to if lasting == left else now + lasting
+            if any(got[f].values != state[f].values for f in jump):
+                ahead, wall = START * span, None
             state = got
             times.append(now)
             states.append(state)
@@ -101,17 +161,21 @@ def march(stages, start: Mapping | None = None, stops=()) -> TimeHistory:
     return TimeHistory(tuple(times), tuple(states))
 
 
-def _step(stage: Stage, state: Mapping, kept: tuple, at: float, lasting: float, last: dict) -> tuple:
+def _step(stage: Stage, state: Mapping, kept: tuple, jump: tuple, at: float, lasting: float, last: dict, ends) -> tuple:
     """`(every facet after the step, its error in tols)`."""
-    def over(start: Mapping, at: float, lasting: float, bands: bool = True) -> dict:
-        return scheduler.run(stage.plan, stage.backbone, given=stage.given, last=last, bands=bands,
-                             now=TimeStep(at, lasting, {f: start[f] for f in kept}))
-    if not kept:  # it answers at once: nothing to step through
-        return over(state, at, lasting), 0.0
-    whole = over(state, at, lasting, bands=False)
+    held = {f: state[f] for f in jump}
+
+    def over(start: Mapping, at: float, lasting: float) -> dict:
+        got = scheduler.run(stage.plan, stage.backbone, given=stage.given, last=last, bands=False, ends=ends, held=held,
+                            now=TimeStep(at, lasting, {f: start[f] for f in kept} | held))
+        return got if ends is None else {f: ends.of(f, v) for f, v in got.items()}
+    smooth = [f for f in kept if f not in jump]
+    whole = over(state, at, lasting)
+    if not smooth:  # it answers at once: nothing to step through
+        return whole, 0.0
     half = over(over(state, at, lasting / 2), at + lasting / 2, lasting / 2)
-    one, two = FacetVector({f: whole[f] for f in kept}), FacetVector({f: half[f] for f in kept})
+    one, two = FacetVector({f: whole[f] for f in smooth}), FacetVector({f: half[f] for f in smooth})
     if one.named != two.named:
         raise AnalysisError(f"at {at:g}s what the model remembers comes or goes", code="analysis-unconverged")
-    better = shifted({f: half[f] for f in kept}, two, 2 * two.vector - one.vector)
+    better = shifted({f: half[f] for f in smooth}, two, 2 * two.vector - one.vector)
     return {**half, **better}, float(np.abs(two.vector - one.vector).max(initial=0.0))

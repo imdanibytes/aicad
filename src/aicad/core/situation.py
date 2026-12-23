@@ -128,15 +128,19 @@ def _apart(phases: tuple, over: float, sim: str, source: str | None) -> None:
 @dataclass(frozen=True, init=False)
 class Sim:
     """A named situation (the module docstring): its givens, its `phases` (none: the one its givens describe) and,
-    in time, how long it runs (`over`, seconds)."""
+    in time, how long it runs (`over`, seconds) and what it begins from (`start`: the food at 4 °C, a switch on), where that
+    is not what its own givens settle to. `doing`: words for what the design does in it ("cooling"), for the limits that
+    hold only then (`limit(during=)`)."""
 
     name: str
     givens: tuple
     phases: tuple
     over: float | None
+    start: tuple
+    doing: tuple
     source: str | None = field(compare=False)
 
-    def __init__(self, name: str, *givens, phases=(), over=None):
+    def __init__(self, name: str, *givens, phases=(), over=None, start=(), doing=()):
         source = caller_source()
         if not isinstance(name, str) or not name:
             raise _bad(f"a sim's name says what happens, like \"hot day\", got {value_text(name)}", source)
@@ -153,12 +157,16 @@ class Sim:
             if (s.at is None) != (over is None):
                 raise _bad(f"sim {value_text(name)}: a phase's at= goes with the sim's over= (phase "
                            f"{value_text(s.name)})", source)
+        start = _flat(start, f"sim {value_text(name)}'s start", source)
+        if start and over is None:
+            raise _bad(f"sim {value_text(name)}: start= is what it begins from, for a sim in time (over=8 * hour)", source)
+        doing = (doing,) if isinstance(doing, str) else tuple(doing)
         if not givens and not phases and over is None:
             raise _bad(f"sim {value_text(name)} gives nothing: say what happens, given(self.room, temperature=35 * degC)", source)
         if over is not None:
             _apart(phases, over, name, source)
         for k, v in (("name", name), ("givens", _flat(givens, f"sim {value_text(name)}", source)), ("phases", phases),
-                     ("over", over), ("source", source)):
+                     ("over", over), ("start", start), ("doing", doing), ("source", source)):
             object.__setattr__(self, k, v)
 
     def _with(self, *phases) -> tuple:
@@ -175,7 +183,7 @@ class Sim:
         """A `Case` for each settled phase, in order; of a sim in time one, with its stages: from one phase's start or end
         to the next, the givens of those that hold there."""
         if self.over is None:
-            return [Case(label, givens, self.source) for label, givens in self.settled()]
+            return [Case(label, givens, self.source, doing=self.doing) for label, givens in self.settled()]
         spans = [(s, s.at, self.over if s.lasting is None else s.at + s.lasting) for s in self.phases]
         ends = sorted({x for _, a, b in spans for x in (a, b) if 0 < x < self.over} | {self.over})
         stages = []
@@ -183,7 +191,8 @@ class Sim:
             on = [s for s, start, end in spans if start <= a and b <= end]
             label = ": ".join([self.name, *([" and ".join(s.name for s in on)] if on else [])])
             stages.append((b, Case(label, self._with(*on), self.source)))
-        return [Case(self.name, self.givens, self.source, stages=tuple(stages))]
+        start = Case(f"{self.name}'s start", self.start, self.source) if self.start else None
+        return [Case(self.name, self.givens, self.source, stages=tuple(stages), start=start, doing=self.doing)]
 
 
 @dataclass(frozen=True, eq=False)
@@ -202,6 +211,8 @@ class Case:
     during: str = SERVICE
     tree: Callable | None = None
     stages: tuple = ()
+    start: "Case | None" = None  # what it begins from, where that is not what it settles to
+    doing: tuple = ()  # its sim's words for what the design does in it
     at: float | None = None  # a moment's: its time (s), in `whole`
     whole: "Case | None" = None
 
@@ -212,7 +223,12 @@ class Case:
 
     def every_given(self) -> tuple:
         """Every `Given` in it, at any time, once each."""
-        return tuple({id(g): g for c in (self, *(s for _, s in self.stages)) for g in c.givens}.values())
+        every = (self, *(s for _, s in self.stages), *(() if self.start is None else (self.start,)))
+        return tuple({id(g): g for c in every for g in c.givens}.values())
+
+    def reads(self, limit: "Requirement") -> bool:
+        """Whether `limit` holds in it."""
+        return limit.during == self.during or limit.during in self.doing
 
 
 @dataclass(frozen=True)
@@ -232,5 +248,5 @@ class Requirement(Record):
 
 def limit(subject, facet: str, *, at_least=None, at_most=None, during: str = SERVICE) -> Requirement:
     """Note, in a build(), that `facet` of `subject` (the part itself, a flow port or port of it, a child) must stay
-    within `at_least` and `at_most` whatever happens to the design (`during` its service; a kit reads its own words for its cases)."""
+    within `at_least` and `at_most` whatever happens to the design (`during` its service; only in the sims `doing` a word: "cooling"; or in a kit's own cases)."""
     return note(Requirement(subject, facet, at_least, at_most, during, source=caller_source()))

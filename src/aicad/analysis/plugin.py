@@ -68,6 +68,15 @@ def remembers(plugin) -> tuple:
         return ()
 
 
+def switches(plugin) -> tuple:
+    """Of what `plugin` remembers, what is one thing or another and jumps between them (a thermostat's on or off: its
+    `switches`): over a step in time whatever reads it sees it as it was at the start, and the step ends where it jumps."""
+    try:
+        return tuple(plugin.switches)
+    except AttributeError:
+        return ()
+
+
 def takes(plugin) -> frozenset:
     """The facets `plugin` writes and also takes as given (its `takes`): where a case gives one at some entities (a
     room's temperature, a held flow port's pressure), it solves the rest from them (`FacetView.given`). None unless it says so:

@@ -11,8 +11,8 @@ from dataclasses import replace
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.march import Stage, march
-from aicad.analysis.plugin import FacetCourse, SolvedOver
+from aicad.analysis.march import Stage, march, remembered, switched
+from aicad.analysis.plugin import FacetValue, SolvedOver
 from aicad.analysis.scheduler import run, schedule
 from aicad.analysis.store import _hash, canon
 from aicad.core.situation import SERVICE
@@ -149,7 +149,13 @@ class Backbone:
         token = active_case.set(case)
         try:
             plan = self._plan(wanted, plugins, fallbacks)
-            start = run(plan, self, store=self.store, given=self.given())
+            begins = {} if case.start is None or self._givens is None else self._givens(case.start)
+            held = {f: self._begun(f, begins, plan) for f in switched(plan)}
+            start = run(plan, self, store=self.store, given=self.given(), held=held or None)
+            for f in remembered(plan):  # as the sim says it starts, over what it would have settled to
+                said = {k: v for k, (v, _) in begins.get(f, {}).items() if f in held or k in start[f].values}
+                start[f] = replace(start[f], values={**start[f].values, **said},
+                                   bands={k: b for k, b in start[f].bands.items() if k not in said})
             stops = {t for p in plan.order if isinstance(p, SolvedOver) for t in p.moments()}
             stages = []
             for until, stage in case.stages:
@@ -159,5 +165,12 @@ class Backbone:
             course = march(stages, start, stops)
         finally:
             active_case.reset(token)
-        return {f: replace(v, course=FacetCourse(f, course.times, tuple(s[f] for s in course.states)))
-                for f, v in course.states[-1].items()}
+        return {f: replace(v, course=course.course(f)) for f, v in course.states[-1].items()}
+
+    @staticmethod
+    def _begun(facet: str, begins: Mapping, plan) -> FacetValue:
+        """How the switch `facet` stands when a sim in time starts."""
+        if not begins.get(facet):
+            raise AnalysisError(f"nothing says how {facet} stands at the start, and {plan.writers[facet][0].name} goes on from "
+                                f"it: Sim(..., start=given(..., {facet}=0))", code="bad-sim")
+        return FacetValue({k: v for k, (v, _) in begins[facet].items()}, "start")

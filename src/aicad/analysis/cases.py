@@ -184,7 +184,7 @@ def _named(declared: list, limits: list, root) -> Callable:
 def _problems(case: Case, root, read: set, named: Callable | None) -> list:
     """What is wrong with `case` on `root`'s design, where its checks read the facets `read` (`named`: `_named`)."""
     try:
-        for c in (case, *(stage for _, stage in case.stages)):
+        for c in (case, *(stage for _, stage in case.stages), *(() if case.start is None else (case.start,))):
             givens_on(root, c)
     except AicadError as err:
         return [str(err)]
@@ -255,6 +255,6 @@ def in_cases(declared: list) -> list:
                     added[id(part)] += [InCase(d, case, max((rests.level(f) for f in reads[id(d)]), key=lambda x: x.rank),
                                                source=d.source, function=d.function, runs_at=d.runs_at)
                                         for d in decls if reads[id(d)] & given and not d.across_cases]
-            for part, limit in ((p, x) for p, x in limits if id(p) in below and x.during == case.during):
+            for part, limit in ((p, x) for p, x in limits if id(p) in below and case.reads(x)):
                 added[id(part)].append(Within(limit, case, rests.level(limit.facet), source=limit.source))
     return [(added[id(p)], refused.get(id(p))) for p in parts]

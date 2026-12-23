@@ -34,7 +34,7 @@ def _at_worst(case, measure, badness) -> CheckResult:
             todo = (todo | read) - set(done)
     finally:
         case_moments.reset(token)
-    at = max(sorted(done), key=lambda t: badness(done[t]))
+    at = max(sorted(done, reverse=True), key=lambda t: badness(done[t]))
     got = done[at]
     of = f"the {len(done)} moments where what it reads turns or a stage ends"
     said = f"{_when(at)} into {case.label}, its worst of {of}" if any(badness(r) != badness(got) for r in done.values()) else \

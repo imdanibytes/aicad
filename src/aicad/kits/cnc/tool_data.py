@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, V, W, g, inch, mm, require, rpm, value_text
+from aicad.core.units import Quantity, V, W, g, inch, is_quantity, mm, require, rpm, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.core.sources import Factor
@@ -249,7 +249,7 @@ class EndMillSpec(_BoughtIn):
         number of 1 or more."""
         for name in ("shank", "d", "flute_l", "oal"):
             v = getattr(self, name)
-            if not (isinstance(v, Quantity) and v.dim == "length" and math.isfinite(v.value) and v.value > 0):
+            if not (is_quantity(v, "length") and v.value > 0):
                 return (f"EndMillSpec {self.name}: {name}= is a length over 0 from the maker's drawing "
                         f"({name}=6*mm), got {value_text(v)}")
         if isinstance(self.flutes, bool) or not isinstance(self.flutes, int) or self.flutes < 1:

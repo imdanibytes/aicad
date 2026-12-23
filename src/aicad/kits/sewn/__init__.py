@@ -45,7 +45,7 @@ from aicad.core.features import Extrude
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, SignedLength, mm, value_text
+from aicad.core.units import Length, Quantity, SignedLength, is_quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits import check_call
@@ -110,11 +110,11 @@ def _problem(panel) -> str | None:
     """Why a panel's sizes can't be sewn, or None."""
     for name in ("length", "width", "thickness"):
         q = getattr(panel, name)
-        if not (isinstance(q, Quantity) and q.dim == "length" and math.isfinite(q.value) and q.value > 0):
+        if not (is_quantity(q, "length") and q.value > 0):
             return f"{name}= is a length over 0, got {value_text(q)}"
     for name in ("hem", "allowance"):
         q = getattr(panel, name)
-        if not (isinstance(q, Quantity) and q.dim == "length" and math.isfinite(q.value) and q.value >= 0):
+        if not (is_quantity(q, "length") and q.value >= 0):
             return f"{name}= is a length of 0 or more, got {value_text(q)}"
     reach = sum(ri + panel.thickness.value for _, ri, _ in panel.sleeves)
     if reach >= panel.length.value - 1e-6:

@@ -11,11 +11,10 @@ Sources, read 2026-10-28:
   dealers' (typical).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
 from dataclasses import dataclass
 
 from aicad.cards._core import Source, sourced
-from aicad.core.units import Quantity, mm
+from aicad.core.units import Quantity, is_quantity, mm
 from aicad.errors import AicadError
 
 _HIWIN_MGN = "https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf"
@@ -56,7 +55,7 @@ class CutStock:
     def __post_init__(self):
         for name in ("longest", "minus", "plus"):
             v = getattr(self, name)
-            if not (isinstance(v, Quantity) and v.dim == "length" and math.isfinite(v.value) and v.value >= 0):
+            if not (is_quantity(v, "length") and v.value >= 0):
                 raise AicadError(f"CutStock {self.maker}: {name} is a length of 0mm or more, got {v!r}", code="bad-part")
         if self.longest.value <= 0:
             raise AicadError(f"CutStock {self.maker}: longest is the maker's longest piece, over 0mm", code="bad-part")

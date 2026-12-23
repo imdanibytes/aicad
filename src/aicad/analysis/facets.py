@@ -18,7 +18,7 @@ from aicad.kit import load_builtin
 
 # the entity kinds the core gives (a part's, its ports', a cable's) and those kept for kits to come; a kit adds its
 # own (`Kit.entities`), so the kinds are these and every registered kit's
-CORE_KINDS = ("part", "port", "cable", "member", "coordinate", "thing", "terminal")
+CORE_KINDS = ("part", "port", "cable", "member", "coordinate", "thing", "flow_port")
 KINDS = CORE_KINDS  # the old name: the core's alone (a kit's are in `Kit.entities`)
 MAPPINGS = ("consistent", "conservative")
 

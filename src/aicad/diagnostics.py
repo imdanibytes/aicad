@@ -230,7 +230,7 @@ STOPPING = frozenset({
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
     "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
-    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-mechanism",
+    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-record", "bad-connection", "bad-sim", "bad-mechanism",
     "not-a-check", "unsupported-check",
     # Python refused a call's arguments to aicad (an unknown keyword, a missing or extra argument): `Holes(..., on=)`
     "bad-call-args",

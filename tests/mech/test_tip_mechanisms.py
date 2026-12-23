@@ -10,7 +10,7 @@ import pytest
 
 from aicad import build_file
 from aicad.structure.kernel import stiffness_measured as tip
-from aicad.structure.kernel.stiffness_measured import Reading, band_of, free_at
+from aicad.structure.kernel.stiffness_measured import TipReading, band_of, free_at
 from tests.mech.test_tip_loop import IGNORE, ROUTER, STAGE
 
 TURNED = STAGE.replace("__main_part__ = TipStage", '''
@@ -71,8 +71,8 @@ def test_a_turned_stage_reads_what_the_stage_reads(project, monkeypatch):
 def test_a_mechanism_pose_makes_its_band_end_a_mechanism_never_dropped():
     """Pose 1 free at the soft end, poses 0 and 2 finite: the soft end is a mechanism (so the verdict straddles at
     best), named by its pose; the stiff end stands."""
-    readings = [Reading(p, e, 0, delta=1e-3 * (p + 1)) for p in range(3) for e in ("stiff", "soft")]
-    readings[3] = Reading(1, "soft", 0, free="a mechanism: base moves freely")
+    readings = [TipReading(p, e, 0, delta=1e-3 * (p + 1)) for p in range(3) for e in ("stiff", "soft")]
+    readings[3] = TipReading(1, "soft", 0, free="a mechanism: base moves freely")
     assert band_of(readings, 0, "soft") is None
     assert free_at(readings, 0, "soft").pose == 1
     assert band_of(readings, 0, "stiff") == (3e-3, 2) and free_at(readings, 0, "stiff") is None

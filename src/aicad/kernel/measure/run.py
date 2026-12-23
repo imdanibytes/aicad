@@ -581,15 +581,15 @@ def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], 
 
 
 def records_of(node: Built) -> list:
-    """F1: the records (`aicad.fab.declare.Record`: buy, step_note) `node`'s checks() yields, in order; its checks are
+    """F1: the records (`aicad.fab.declare.PackRecord`: buy, step_note) `node`'s checks() yields, in order; its checks are
     not run. A failing checks() is the build's to report, so its records before the failure are kept; but a record
     that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
-    from aicad.fab.declare import Record
+    from aicad.fab.declare import PackRecord
 
     items, refused = _yielded(node)
     if refused is not None:
         raise refused
-    return [r for r in items if isinstance(r, Record)]
+    return [r for r in items if isinstance(r, PackRecord)]
 
 
 def declared_of(node: Built, kind: type) -> list:
@@ -661,7 +661,7 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
                 f"checks() must yield check declarations like min_wall(), got {declared_by!r}", code="not-a-check",
                 source=part._source,
             )
-        from aicad.fab.declare import Record
+        from aicad.fab.declare import PackRecord
 
         items: list = []
         store = memo("records")  # F1: what it yields, by the part's id, so build_order's step notes and the relations
@@ -670,7 +670,7 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
             store[id(part)] = (part, items)  # the part kept: its id is not reused while the run lasts
         for decl in _flat(declared_by):
             items.append(decl)
-            if isinstance(decl, Record):
+            if isinstance(decl, PackRecord):
                 continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)
             if not isinstance(decl, Declaration):
                 raise ModelError(

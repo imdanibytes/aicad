@@ -103,7 +103,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part, PartPattern
 from aicad.core.sketch import Sketch
 from aicad.core.spine import Spine, cross, norm, square_to, unit
-from aicad.core.units import Length, Quantity, deg, mm, to_mm, value_text
+from aicad.core.units import Length, Quantity, deg, is_number, mm, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits import KitJoint, check_call, role_of
@@ -1064,8 +1064,7 @@ def tab(tab: Part, *, onto: Part, normal=(0, 0, 1), reason: str | None = None) -
         raise ModelError("weld.tab joins a plate part to a tube, not a Tool", code="bad-feature-args", source=source)
     _line(onto, "weld.tab", source)
     if not (isinstance(normal, (tuple, list)) and len(normal) == 3
-            and all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in normal)
-            and math.sqrt(_dot(normal, normal)) > 1e-9):
+            and all(is_number(c) for c in normal) and math.sqrt(_dot(normal, normal)) > 1e-9):
         raise ModelError(f"weld.tab normal= is the tab's plate normal in its own axes, three numbers like (0, 0, 1), "
                          f"got {value_text(normal)}", code="bad-feature-args", source=source)
     _, u, v, w = _frame_of(tab.__dict__.get("_placement"))

@@ -56,11 +56,10 @@ Carry-overs:
 - a socket's poles are checked per port, not summed over ports that share one block.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
 from dataclasses import dataclass
 
 from aicad.core.graph import ModelError
-from aicad.core.units import Quantity, value_text
+from aicad.core.units import Quantity, is_quantity, value_text
 from aicad.errors import caller_source
 
 ROLES = ("+", "-", "L", "N", "PE", "coil", "out", "in", "in+", "in-", "com", "no", "nc", "unused")
@@ -87,16 +86,14 @@ def _text(value: object, field: str, example: str, *, who: str = "Pin") -> None:
 
 def _volts(value: object, field: str, example: str, role: str, *, zero: bool = False) -> Quantity:
     """A level's volts, over 0 (`zero`: 0 or over, an input window's low end)."""
-    if not isinstance(value, Quantity) or value.dim != "voltage" or not math.isfinite(value.value) \
-            or value.value < 0 or (value.value == 0 and not zero):
+    if not is_quantity(value, "voltage") or value.value < 0 or (value.value == 0 and not zero):
         over = "0 or over" if zero else "over 0"
         raise _bad(f"Pin level of an {value_text(role)} pin is {example}, {field} a voltage {over}, got {value_text(value)}")
     return value
 
 
 def _amps(value: object, example: str) -> Quantity:
-    if not isinstance(value, Quantity) or value.dim != "current" or not math.isfinite(value.value) \
-            or value.value <= 0:
+    if not is_quantity(value, "current") or value.value <= 0:
         raise _bad(f"Pin level of an 'in+' pin is (volts, (i_min, i_max)[, i_typ]) like {example}, each current over "
                    f"0, got {value_text(value)}")
     return value

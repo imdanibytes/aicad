@@ -72,7 +72,7 @@ from pathlib import Path
 from aicad import materials as registry
 from aicad.materials import Material, Value
 from aicad.analysis.kits import material_properties
-from aicad.core.units import Quantity, mm
+from aicad.core.units import Quantity, is_number, mm
 from aicad.process import ANONYMOUS, PROCESSES, known, process_kinds, processes
 # `aicad.settings`' names, imported under private ones: `aicad.profile` gives neither
 from aicad.settings import PROJECT_FILE, ProfileError as _ProfileError, read_toml, section_names as _section_names
@@ -571,7 +571,7 @@ def _material_value(name: str, prop, raw: object, filename: str) -> Value:
     else:
         match = re.fullmatch(rf"({_NUMBER})\s*{re.escape(prop.unit)}", raw.strip()) if isinstance(raw, str) else None
         number = float(match.group(1)) if match is not None else raw
-        if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
+        if not is_number(number):
             unit = f" or \"{prop.example} {prop.unit}\"" if prop.unit not in ("", "1") else ""
             raise refused(filename, where, f"expected {prop.meaning}, in {prop.unit or 'no unit'}: a number like "
                                            f"{prop.example}{unit}, got {raw!r}")

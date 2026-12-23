@@ -44,7 +44,7 @@ from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.kernel.faces import area as face_area, centroid, edges_of, faces_of, is_planar, plane_normal
 from aicad.kernel.lint_common import _basis, tight_bounds, _to_local
-from aicad.core.vec import cross as _cross
+from aicad.core.vec import cross as _cross, hull as hull_of
 from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutions, _walk, aicad_errors_only
 from aicad.kernel.measure_expr import (
     AmbiguousMeasure, _dot, _Evaluator, _planes, _surface_text, _surface_type, _vector_text,
@@ -666,27 +666,6 @@ def _outline(faces: list) -> list[tuple]:
     return points
 
 
-def _hull(points: list[tuple]) -> list[tuple]:
-    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain)."""
-    points = sorted(set(points))
-    if len(points) < 3:
-        return points
-
-    def turn(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for p in points:
-        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 0:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(points):
-        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 0:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
-
-
 def _in_plane_extent(faces: list, shape, n: tuple) -> tuple[float, float]:
     """The two sides (mm), larger first, of the smallest-area rectangle in the plane with normal `n` that holds
     `faces` (`_in_plane_rectangle`)."""
@@ -701,7 +680,7 @@ def _in_plane_rectangle(faces: list, shape, n: tuple) -> tuple[tuple[float, floa
     tie, so it is deterministic. The sides are then the exact tight bounds of `shape` in that rectangle's frame, so
     a sampled arc never shortens them."""
     u, v = _basis(n)
-    hull = _hull([(_dot(p, u), _dot(p, v)) for p in _outline(faces)])
+    hull = hull_of([(_dot(p, u), _dot(p, v)) for p in _outline(faces)])
     best, direction = None, (1.0, 0.0)
     for a, b in zip(hull, hull[1:] + hull[:1]):
         length = math.hypot(b[0] - a[0], b[1] - a[1])

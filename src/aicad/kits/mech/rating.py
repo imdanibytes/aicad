@@ -32,7 +32,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import Extrude
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, N, Quantity, m, mm, require, s, um, value_text
+from aicad.core.units import Length, N, Quantity, is_number, m, mm, require, s, um, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STEELS, ShaftBeam, NotchResult, ShaftSteel,
@@ -170,7 +170,7 @@ def _material(value, what: str, source) -> GearMaterial:
 
 
 def _factor(value, what: str, low: float, source) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < low:
+    if not is_number(value) or value < low:
         raise GearError(f"{what} is a number of {low:g} or more, got {value_text(value)}", source=source)
     return float(value)
 
@@ -270,7 +270,7 @@ class Rating:
         self.width = require(width, "length", "Rating width", source)
         self.life = require(life, "time", "Rating life", source)
         for q, what in ((self.torque, "torque"), (self.speed, "speed"), (self.width, "width"), (self.life, "life")):
-            if not (math.isfinite(q.value) and q.value > 0):
+            if q.value <= 0:
                 raise GearError(f"Rating {what} is over 0, got {q}", source=source)
         self.material_a = _material(material, "Rating material", source)
         self.material_b = _material(material_b if material_b is not None else material, "Rating material_b", source)
@@ -457,7 +457,7 @@ def _limit(value, dim: str, what: str, source) -> float | None:
     if value is None:
         return None
     q = require(value, dim, what, source)
-    if not (math.isfinite(q.value) and q.value > 0):
+    if q.value <= 0:
         raise GearError(f"{what} is over 0, got {q}", source=source)
     return q.value
 

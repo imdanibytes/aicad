@@ -32,6 +32,7 @@ from aicad.core.units import Quantity
 from aicad.core.units import mm
 from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
+from aicad.core.vec import hull as hull_of
 from aicad.diagnostics import Diagnostic
 from aicad.diagnostics import WARNING
 from aicad.kernel.faces import FaceKey
@@ -706,28 +707,8 @@ def _width(points: list, direction: Vec | None, d: Vec) -> float:
         dots = [_dot(p, direction) for p in points]
         return max(dots) - min(dots)
     u, v = _basis(d)
-    hull = _hull(sorted({(_dot(p, u), _dot(p, v)) for p in points}))
+    hull = hull_of((_dot(p, u), _dot(p, v)) for p in points)
     return max((math.dist(a, b) for i, a in enumerate(hull) for b in hull[i + 1:]), default=0.0)
-
-
-def _hull(pts: list) -> list:
-    """The convex hull of sorted 2D points (Andrew's monotone chain)."""
-    if len(pts) < 3:
-        return pts
-
-    def turn(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for p in pts:
-        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 0:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(pts):
-        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 0:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
 
 
 def overhangs(shape, direction, limit: float, max_round: float, everything: bool = False, *, plate: float):
@@ -1071,7 +1052,7 @@ def _sphere_width(points: list, centre: Vec, d: Vec) -> float:
     edge rounds beside it."""
     u, v = _basis(d)
     flat = [(_dot(q, u), _dot(q, v)) for q in (tuple(a - b for a, b in zip(p, centre)) for p in points)]
-    hull = _hull(sorted(set(flat)))
+    hull = hull_of(flat)
     best = 0.0
     for x, y in flat:
         reach = math.hypot(x, y)

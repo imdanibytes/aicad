@@ -70,7 +70,7 @@ from dataclasses import dataclass
 from aicad import materials as registry
 from aicad.materials import Material, Value
 from aicad.core.graph import Node
-from aicad.core.units import Quantity
+from aicad.core.units import Quantity, is_number
 from aicad.core.vec import cross as _cross, dot as _dot, face_axes, unit as _unit
 from aicad.errors import AicadError, _plain
 from aicad.kit import KitError, load_builtin, loading
@@ -524,8 +524,7 @@ def material_of(part, profile, *, strict: bool = True) -> ResolvedValue:
 
 def _direction_ok(value: object) -> bool:
     return (isinstance(value, (tuple, list)) and len(value) == 3
-            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in value)
-            and any(value))
+            and all(is_number(v) for v in value) and any(value))
 
 
 def _shown_direction(value) -> str:
@@ -636,7 +635,7 @@ def mechanical_of(part, profile):
 
 
 def _temp_ok(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and -50 <= value <= 300
+    return is_number(value) and -50 <= value <= 300
 
 
 def service_temp_of(part, profile) -> ResolvedValue:

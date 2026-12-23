@@ -104,7 +104,7 @@ from aicad.fastener import designation as screw_designation
 from aicad.checks import short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part
-from aicad.core.units import Quantity, require, value_text
+from aicad.core.units import Quantity, is_number, require, value_text
 from aicad.errors import caller_source
 from aicad.traits import capable
 from aicad.kits.mech.linkage import Linkage, LinkageError, _mm, _point, _rot
@@ -152,7 +152,7 @@ def _bad(message: str, source) -> LinkageError:
 def _force(value, what: str, source) -> float:
     if isinstance(value, Quantity):
         return require(value, "force", what, source).value
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+    if is_number(value):
         return float(value)
     raise _bad(f"{what} is a force (N, or N as a number), got {value_text(value)}", source)
 
@@ -906,8 +906,7 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
     from aicad.structure.data import material as metal_of
 
     source = caller_source()
-    if friction is not None and (isinstance(friction, bool) or not isinstance(friction, (int, float))
-                                 or not math.isfinite(friction) or friction < 0):
+    if friction is not None and (not is_number(friction) or friction < 0):
         raise _bad(f"stands friction is the floor's grip on a foot, a number 0 or more (0.3), or None for feet blocked "
                    f"against floor stops, got {value_text(friction)}", source)
     if not isinstance(linkage, Linkage):

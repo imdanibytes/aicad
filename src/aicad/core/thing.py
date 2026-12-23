@@ -5,10 +5,10 @@ load is a thing without one.
         volume: float = 30.0
 
         def build(self):
-            self.air = Terminal("heat")
+            self.air = FlowPort("heat")
 
 A thing has a name (it is assigned in a build(), as a part is), values of its own (its class's attributes, given as
-keywords), terminals it connects by, records about it (`core.records`) and, from the kits, behaviour: an analysis
+keywords), flow ports it connects by, records about it (`core.noted`) and, from the kits, behaviour: an analysis
 asks for the things it knows. It has no shape, material, mass or place, so nothing that reads those ever sees it: a
 part's `children` are its parts, and `things_of` lists these.
 
@@ -19,11 +19,11 @@ from aicad.errors import caller_source
 
 
 class Held(Node):
-    """A named node a part or a thing holds that is neither a feature nor a part: a `Thing` or a `Terminal`."""
+    """A named node a part or a thing holds that is neither a feature nor a part: a `Thing` or a `FlowPort`."""
 
 
 class Thing(Held):
-    """The module's: subclass it, give its values as class attributes, and make its terminals in `build()`."""
+    """The module's: subclass it, give its values as class attributes, and make its flow ports in `build()`."""
 
     def __init__(self, **values):
         super().__init__()
@@ -41,7 +41,7 @@ class Thing(Held):
         object.__setattr__(self, "_built", True)
 
     def build(self) -> None:
-        """Its terminals: `self.inlet = Terminal("fluid")`. None by default."""
+        """Its flow ports: `self.inlet = FlowPort("fluid")`. None by default."""
 
     def __setattr__(self, name: str, value) -> None:
         if isinstance(value, Held):

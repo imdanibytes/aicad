@@ -4,18 +4,16 @@ width of the fabric roll the panels are cut from: `sewn-width` warns of a panel 
 of roll each takes.
 
 Light: imports `aicad.settings` and the units alone."""
-import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity, mm
+from aicad.core.units import Quantity, is_quantity, mm
 from aicad.settings import Settings, setting
 
 
 def _bad_roll(value) -> str | None:
     """Why a `[sewn] roll_width` is not one: a length over 0, at most 10m."""
-    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
-            not 0 < value.value <= 10000:
+    if not is_quantity(value, "length") or not 0 < value.value <= 10000:
         return "expected a length over 0 and at most 10m, like \"1524mm\" or \"60in\""
     return None
 

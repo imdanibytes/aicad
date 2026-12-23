@@ -10,19 +10,17 @@ sinks the face opposite: `mould-sink`) and `shutoff = "3deg"` (the draft of a st
 shut-offs, in the fab pack's mould pieces).
 
 Light: imports `aicad.settings` and the units alone."""
-import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity, deg, mm
+from aicad.core.units import Quantity, deg, is_number, mm
 from aicad.settings import (Settings, bad_draft, bad_length, bad_length_or_zero, bad_shrinkage, read_direction,
                             read_number, setting)
 
 
 def _bad_sink(value) -> str | None:
     """Why a `[mould] sink` is not one: a ratio over 0, at most 2 (Fabcon's is 0.6)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
-            not 0 < value <= 2:
+    if not is_number(value) or not 0 < value <= 2:
         return "expected a ratio more than 0, at most 2, like 0.6 (a rib or boss wall over 0.6 x the wall sinks)"
     return None
 

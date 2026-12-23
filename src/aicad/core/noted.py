@@ -41,7 +41,7 @@ def note(record: Record) -> Record:
 
     holder = _recording.get()
     if not isinstance(record, Record):
-        raise ModelError(f"note() takes an aicad.core.records.Record, got {type(record).__name__}",
+        raise ModelError(f"note() takes an aicad.core.noted.Record, got {type(record).__name__}",
                          code="bad-record", source=caller_source())
     if holder is None:
         raise ModelError(f"a {type(record).__name__} is noted in a build(), by the part it belongs to",

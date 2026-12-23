@@ -156,6 +156,26 @@ def _face_name(frame, n) -> str:
     return ("+" if v[k] > 0 else "-") + "XYZ"[k]
 
 
+LEAN = 0.05  # deg: a hole this near a shop axis is square to its face
+
+
+def _lean(frame, d) -> str:
+    """How far a hole drilled along `d` (part axes) leans from the shop axis it is called out along, and which way
+    its drill runs as it goes in: `12° off square toward -X`, or between two axes `toward 30° from +X to +Y`; "" for
+    one square to it (`LEAN`)."""
+    v = np.array(frame.rotation, float) @ np.asarray(d, float)
+    k = int(np.argmax(np.abs(v)))
+    across = [(abs(float(v[j])), ("+" if v[j] > 0 else "-") + "XYZ"[j]) for j in range(3) if j != k]
+    side = math.hypot(*(c for c, _ in across))
+    angle = math.degrees(math.atan2(side, abs(float(v[k]))))
+    if angle < LEAN:
+        return ""
+    turn = math.degrees(math.atan2(across[1][0], across[0][0]))
+    way = across[0][1] if turn < LEAN else across[1][1] if turn > 90 - LEAN else \
+        f"{round(turn, 2):g}° from {across[0][1]} to {across[1][1]}"
+    return f"{round(angle, 2):g}° off square toward {way}"
+
+
 def _setups(node, frame, profile) -> tuple:
     """`(body, cover)`: the part's `cnc_brep` body and its setup cover (indices into `cnc_brep.AXES`), the shop
     frame's up axis first (`shop_frame.setup_cover_of` makes both once per node)."""
@@ -229,6 +249,8 @@ def _cells_of(call: HoleCall) -> tuple:
         depth = f"thread {_g(call.thread_depth)}, drill {'thru' if call.depth is None else _g(call.depth)}"
     else:
         depth = "thru" if call.depth is None else _g(call.depth)
+    if call.lean:
+        depth += f", drilled {call.lean}"
     if call.slot is not None:
         w, free, axis = call.slot
         size = (f"slot {_g(w)} wide x {_g(w + free)} long along {axis} ({_g(free)} free), {call.clear_fit} fit for "
@@ -269,7 +291,8 @@ def _measure_path(holes, a) -> str:
 
 def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     """The rows of one `Holes` feature (no letters yet), sorted by face, x, y."""
-    from aicad.hole.kernel.hole_checks import hole_axes
+    from aicad.hole.kernel.drill_entry import entries
+    from aicad.hole.kernel.hole_checks import Rays, hole_axes
     from aicad.hole.kernel.holes import slot_vector
     from aicad.process import process_of
 
@@ -277,21 +300,24 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     resolved = spec.resolve(process_of(node.part, profile).value, profile) if spec is not None else None
     base = _call_of(holes, resolved, spec)
     if base.purpose in ("bore", "plain"):  # hardware-fits §1: a bore's class declared on it (`Part.fit`) is drawn
-        from dataclasses import replace
-
         from aicad.kits.mech.fits import declared
 
         made = declared(node.part, holes, shaft=False)  # its class or Tolerance, and its grades
         if made is not None:
             base = replace(base, purpose="bore", fit=made.cls, grades=made.grades,
                            nominal=base.nominal if base.nominal is not None else base.d)
-    out = []
+    out, rays = [], None
     for a in hole_axes(node, holes):
         n = tuple(-c + 0.0 for c in a.direction)
         slot = slot_vector(a, spec) if spec is not None else None
         call = base if slot is None else _slot_call(base, resolved, spec, _face_name(frame, slot[0])[1])
+        point, lean = a.point, _lean(frame, a.direction)
+        if lean:  # where its axis meets the face: a datum it is drilled from may stand clear of it
+            rays = rays or Rays(node.local_body.shape)
+            call = replace(call, lean=lean)
+            point = next((e.point for e in entries(rays, a, call.d / 2, holes.depth)), point)
         kind, size, depth, seat, fit = _cells_of(call)
-        x, y, z = frame.apply(a.point)
+        x, y, z = frame.apply(point)
         name = holes.name if a.index is None else f"{holes.name}[{a.index}]"
         feature = f"{name}[{a.number}]" if a.index is None else (
             name if len(holes.at) == 1 else f"{name} #{a.number}")

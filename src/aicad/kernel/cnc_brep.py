@@ -425,13 +425,18 @@ def _leaves_along(body: CncBody, pts, k: int) -> bool:
 def shares(body: CncBody, f: _Face) -> tuple:
     """The axes that reach face `f`, as one set per piece of it setups may share: the whole face's (`reached`) where one
     axis reaches it all, else each of its samples' (5 x 5: a ball, a dome's underside, a rounded handle, cut from
-    several sides). () where some of it is reached along none (an undercut), and where the part has no flat or round face to be
-    held by again for the next setup (`holds`). Made once per face."""
+    several sides). () where some of it is reached along none (an undercut), and where the part has no flat or round
+    face to be held by again for the next setup (`holds`). Made once per face."""
     if f.index not in body._shares:
         whole = reached(body, f)
-        pieces = (whole,) if whole else () if not holds(body) else tuple(dict.fromkeys(
-            tuple(k for k in range(len(AXES)) if _leaves_along(body, [s], k)) for s in samples(f.face, SHARED)))
-        body._shares[f.index] = pieces if all(pieces) else ()
+        pieces = {whole: None} if whole else {}
+        for sample in () if whole or not holds(body) else samples(f.face, SHARED):
+            found = tuple(k for k in range(len(AXES)) if _leaves_along(body, [sample], k))
+            if not found:  # an undercut there: the rest of the face can't undo it
+                pieces = {}
+                break
+            pieces[found] = None
+        body._shares[f.index] = tuple(pieces)
     return body._shares[f.index]
 
 

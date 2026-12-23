@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from aicad import Extrude, Loft, Part, Sketch, Spine, Sweep, deg, mm
+from aicad import Extrude, Loft, Part, Sketch, Spine, Sweep, build, deg, mm
 from aicad.core.graph import ModelError
 from aicad.core.sketch import InvalidSketchError
 from aicad.core.spine import transport
@@ -310,3 +310,45 @@ def test_a_sections_reach_counts_its_offset_and_its_turn(du, dv, turn):
     for sketch, points in outlines:
         far = max(math.hypot(x * c - y * s + du, x * s + y * c + dv) for x, y in points)
         assert sketch.at(du * mm, dv * mm, turn=turn * deg).reach() == pytest.approx(far, abs=2e-3), sketch.kind
+
+
+# --- a sweep that runs into itself (#294) ---------------------------------------------------------------------------
+
+
+def _swept(profile, spine):
+    class Tube(Part):
+        def build(self):
+            self.tube = Sweep(profile, spine)
+
+    return build(Tube())
+
+
+def _met(result) -> list:
+    return [d.message for d in result.diagnostics if d.level == "error"]
+
+
+EIGHT = [(0, 0), (30, 20), (60, 0), (30, -20), (-30, 20), (-60, 0), (-30, -20)]
+
+
+def test_a_figure_of_eight_runs_into_itself_and_one_that_climbs_over_does_not():
+    flat = Spine.spline([(x * mm, y * mm, 0 * mm) for x, y in EIGHT], closed=True)
+    [said] = _met(_swept(Sketch.circle(4 * mm), flat))
+    assert "it runs into itself: the spine passes" in said and "closer than the profile is wide" in said, said
+    over = [(x * mm, y * mm, z * mm) for (x, y), z in zip(EIGHT, (0, 6, 12, 12, 12, 6, 6))]
+    assert _met(_swept(Sketch.circle(4 * mm), Spine.spline([*over, (-10 * mm, -8 * mm, 0 * mm)]))) == []
+
+
+@pytest.mark.parametrize("gap, meets", [(7.9, True), (8.1, False)])
+def test_a_hairpins_legs_meet_when_nearer_than_the_tube_is_wide(gap, meets):
+    legs = [(0, 0), (0, 60), (30, 60), (30, 30), (gap, 30), (gap, 0)]
+    spine = Spine.lines([(x * mm, y * mm, 0 * mm) for x, y in legs], bend=5 * mm)
+    assert bool(_met(_swept(Sketch.circle(4 * mm), spine))) == meets
+
+
+@pytest.mark.parametrize("pitch, meets", [(1.5, False), (0.8, True)])
+def test_a_coiled_strip_is_read_across_its_thickness(pitch, meets):
+    """A 10 x 1 strip wound flat, `pitch` a turn: the turns are nearer than it is wide and clear all the same."""
+    turns = [(r * math.cos(a), r * math.sin(a)) for a in (k * math.pi / 6 for k in range(37))
+             for r in (20 + pitch * a / (2 * math.pi),)]
+    spine = Spine.spline([(x * mm, y * mm, 0 * mm) for x, y in turns])
+    assert bool(_met(_swept(Sketch.rect(1 * mm, 10 * mm), spine))) == meets

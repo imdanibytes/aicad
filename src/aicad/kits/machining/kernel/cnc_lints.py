@@ -337,7 +337,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
 def _entries(rays, part, h, name, d, read, source, faces) -> list[Diagnostic]:
     """`cnc-hole-entry` over `h`'s holes (`read`: each one's axis, whether it is blind and its depth): the worst one
     whose drill meets a leaning face, and the worst one with no room for a drill behind it."""
-    from aicad.kits.machining.kernel.drill_entry import entries
+    from aicad.hole.kernel.drill_entry import entries
 
     flat = h.spec is not None and any(s.role == "seat" and s.shape == "circle" for s in h.spec.segments)
     need = rules.drill_length(d)

@@ -117,7 +117,7 @@ def named_tags(feature) -> tuple:
     """The face tags a fillet or chamfer `feature` picks its edges by (`edges_of`, `edges_between`): the name a
     face carrying several tags goes by in its report (the rim of a body whose bosses' tops merged into its top is
     the body's top, as the feature named it). Empty for a feature that is not one (a kernel test's string)."""
-    refs = [getattr(feature, "edges_of", None), *(getattr(feature, "edges_between", None) or ())]
+    refs = [*(getattr(feature, "edges_of", None) or ()), *(getattr(feature, "edges_between", None) or ())]
     tags = []
     for ref in refs:
         try:

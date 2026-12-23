@@ -3,7 +3,7 @@ geometry happens in `aicad.kernel.evaluate`."""
 import dataclasses
 from typing import TYPE_CHECKING
 
-from aicad.core.graph import EncapsulationError, Feature, ModelError, PieceRef, Ref, SideRef, _paired
+from aicad.core.graph import EncapsulationError, Feature, ModelError, PieceRef, Ref, SideRef, WholeRef, _paired
 from aicad.core.part import Port, _recording
 from aicad.core.placement import Placeable, Placement, SelfPlaced, pattern_targets
 from aicad.core.sketch import InvalidSketchError, Sketch
@@ -1147,13 +1147,14 @@ class Cylinder(Placed):
 
 
 class _EdgeFeature(Feature):
-    """A feature on edges picked by faces: every edge of `edges_of`, or the
-    edges shared by the two face refs in `edges_between`. Faces: `faces` (all
+    """A feature on edges picked by faces: every edge of `edges_of` (a face
+    ref, a feature for all its faces, or a list of them, worked in one
+    operation), or the edges shared by the two face refs in `edges_between`. Faces: `faces` (all
     new faces); `between(a, b)` is the new face that replaced the a|b edge."""
 
     ROLES = ("faces",)
 
-    def __init__(self, edges_of: Ref | None, edges_between: tuple[Ref, Ref] | None):
+    def __init__(self, edges_of: "Ref | Feature | list | None", edges_between: tuple[Ref, Ref] | None):
         super().__init__()
         if type(self) is _EdgeFeature:
             raise ModelError("_EdgeFeature is a base class; use Fillet or Chamfer", code="bad-feature-args",
@@ -1167,19 +1168,21 @@ class _EdgeFeature(Feature):
             raise ModelError(f"{type(self).__name__} edges_between= is the two faces that share the edges, like "
                              f"(self.base.top, self.base.right), got {value_text(edges_between)}",
                              code="bad-feature-args", source=self._source)
-        self.edges_of, self.edges_between = edges_of, edges_between
+        self.edges_of = None if edges_of is None else _face_list(self, edges_of, f"{type(self).__name__} edges_of=")
+        self.edges_between = edges_between
 
     def between(self, a: Ref, b: Ref) -> Ref:
         return Ref(self, "face", (_face_ref(self, a), _face_ref(self, b)))
 
     def inputs(self) -> list[Ref]:
-        refs = [self.edges_of] if self.edges_of is not None else list(self.edges_between)
+        refs = self.edges_of if self.edges_of is not None else self.edges_between
         return [r for ref in refs for r in _face_refs(self, ref)]
 
 
 class Fillet(_EdgeFeature):
-    """Round edges: every edge of `edges_of`, or the edges shared by the two
-    face refs in `edges_between`. Faces: `faces` (all new faces);
+    """Round edges: every edge of `edges_of` (a face, a feature for all its
+    faces, or a list of them: rounded together, so their corners blend), or
+    the edges shared by the two face refs in `edges_between`. Faces: `faces` (all new faces);
     `between(a, b)` is the rounded face that replaced the a|b edge.
 
     `continuity="G1"` (the default) is a rolling ball of radius `r`: a
@@ -1210,7 +1213,7 @@ class Fillet(_EdgeFeature):
     `fillet-sharp` the sharp ones. Only a fillet that rounds no edge fails.
     `heal=False` fails on any edge OCCT cannot round, naming it."""
 
-    def __init__(self, r: "Quantity | tuple | list", edges_of: Ref | None = None,
+    def __init__(self, r: "Quantity | tuple | list", edges_of: "Ref | Feature | list | None" = None,
                  edges_between: tuple[Ref, Ref] | None = None, continuity: str = "G1", heal: bool = True):
         super().__init__(edges_of, edges_between)
         if not isinstance(heal, bool):
@@ -1253,7 +1256,7 @@ def _radius_law(r: object, source: str | None) -> tuple | None:
 
 class Chamfer(_EdgeFeature):
     """Bevel edges by `d` on both sides (an equal-distance chamfer): every
-    edge of `edges_of`, or the edges shared by the two face refs in
+    edge of `edges_of` (a face, a feature, or a list of them), or the edges shared by the two face refs in
     `edges_between`. Faces: `faces` (all new faces); `between(a, b)` is the
     bevel that replaced the a|b edge. A countersink is a chamfer between a
     plate's face and a hole's wall: `Chamfer(d, edges_between=(plate.top,
@@ -1261,27 +1264,29 @@ class Chamfer(_EdgeFeature):
     countersinks all of them: use one `Holes` per group of holes that should
     be treated alike."""
 
-    def __init__(self, d: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
+    def __init__(self, d: Quantity, edges_of: "Ref | Feature | list | None" = None,
+                 edges_between: tuple[Ref, Ref] | None = None):
         super().__init__(edges_of, edges_between)
         self.d = positive(d, "Chamfer d", self._source)
 
 
 class Shell(Feature):
-    """Hollow the body inward by `thickness`, open at `openings`.
+    """Hollow the body inward by `thickness`, open at `openings`, a face or
+    a list of them (a duct's two ends).
     Faces: `rim`; `inner(ref)` is the inner wall offset from `ref`."""
 
     ROLES = ("rim",)
 
-    def __init__(self, openings: Ref, thickness: Quantity):
+    def __init__(self, openings: "Ref | list[Ref]", thickness: Quantity):
         super().__init__()
-        self.openings = openings
+        self.openings = _face_list(self, openings, "Shell openings")
         self.thickness = positive(thickness, "Shell thickness", self._source)
 
     def inner(self, ref: Ref) -> Ref:
         return Ref(self, "inner", _face_ref(self, ref))
 
     def inputs(self) -> list[Ref]:
-        return _face_refs(self, self.openings)
+        return [r for ref in self.openings for r in _face_refs(self, ref)]
 
 
 class Split(Feature):
@@ -1318,9 +1323,10 @@ class Split(Feature):
 
 
 def _face_list(feature: Feature, faces: object, what: str) -> tuple:
-    """`faces` (a face ref, or a list of them) as a tuple of refs; anything
-    else (a port says why) is `bad-feature-args`, `what` naming the argument."""
-    items = faces if isinstance(faces, list) else [faces]
+    """`faces` (a face ref, a feature for every face it has, or a list of
+    them) as a tuple of refs; anything else (a port says why) is
+    `bad-feature-args`, `what` naming the argument."""
+    items = [WholeRef(f) if isinstance(f, Feature) else f for f in (faces if isinstance(faces, list) else [faces])]
     if not items or not all(isinstance(f, Ref) for f in items):
         for f in items:
             _face_refs(feature, f)  # a port says why; anything else is bad-feature-args

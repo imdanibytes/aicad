@@ -12,7 +12,8 @@ back out of those cells. Pure.
     the tables reads its plain name and is a gap (`fit not in the table: H7 at ⌀600`), as is a fit that is no ISO 286
     class; a press fit reads `⌀8 (press fit) ↧10`, its gap `press fit at ⌀8: give the interference on the drawing`;
     a split bore (`mech.split_bore`) adds what it is bored with: `⌀30 H7 (+0.021/0) THRU, bored with cap bolted on`;
-  - anything else (a plain `Holes(d)`, a nut trap, a panel cut) `⌀8 THRU`, its seats after it.
+  - anything else (a plain `Holes(d)`, a nut trap, a panel cut) `⌀8 THRU`, its seats after it;
+  - a hole off square to the shop axes adds which way its drill runs: `⌀8 THRU, drilled 12° off square toward -X`.
   `(text, gaps)`.
 - `hole_callouts(rows)`: the `HoleRow`s grouped by feature (their letter) and face, in table order, one `Callout`
   each, led to its lowest-numbered hole.
@@ -109,7 +110,8 @@ def hole_text(call, n: int = 1) -> tuple[str, list]:
             head = f"⌀{d} {deep}"
         if getattr(call, "shared", None):  # a split bore (`mech.split_bore`): machined with its other half on
             head = f"{head}, {call.shared}"
-    return count_text(n) + ", ".join([head] + seats), gaps
+    lean = [f"drilled {call.lean}"] if call.lean else []
+    return count_text(n) + ", ".join([head, *lean, *seats]), gaps
 
 
 @dataclass(frozen=True)

@@ -47,7 +47,8 @@ class HoleCall:
     `Holes` path, or `<clip path> mount`) and a bore's `nominal` size (its spec's, which a fit is drawn on, a shouldered
     bearing bore's its seat: M9 fix
    ; None for others). `shared`: a split bore's words, "bored with cap bolted on" (`mech.split_bore`, plan
-    rev 2 item 10), which its callout carries; None for others."""
+    rev 2 item 10), which its callout carries; None for others. `lean`: a hole off square to the shop axes, how far
+    and which way its drill runs, in words ("12° off square toward -X"); "" for a square one."""
 
     purpose: str
     kind: str
@@ -64,6 +65,7 @@ class HoleCall:
     nominal: float | None = None
     shared: str | None = None
     grades: int | None = None  # a graded bore's (`Part.fit(grades=)`): its callout adds `3 GRADES`
+    lean: str = ""
 
 
 def _mm(v: float) -> str:

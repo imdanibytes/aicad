@@ -1,5 +1,6 @@
 """How a Part's features apply to its body: one `_apply_<kind>` per feature kind, the batched patterns and the
 face selection they share. Split out of `evaluate`, which re-exports these names."""
+import dataclasses
 import math
 import time
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from aicad.core.features import (
     Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, Wrap, _EdgeFeature,
 )
 from aicad.core.directions import direction_name
-from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
+from aicad.core.graph import Feature, ModelError, Ref, SelectorRef, WholeRef
 from aicad.core.placement import Placement, instances
 from aicad.kernel.faces import (
     bounds, centroid, edges_of_keys, extent_along, faces_of, is_planar, plane_normal, shared_edges, smooth_edges,
@@ -137,11 +138,22 @@ def _concrete(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict)
 
 def _face(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict):
     ref = _concrete(body, ref, feature, roles)
+    if isinstance(ref, WholeRef):
+        return FaceSet(ref.tag, tuple(k for k, tags in body.table.faces.items()
+                                      if any(t.feature is ref.node for t in tags)), body.table.last_change.get(ref.tag))
     try:
         return resolve(body.table, ref.tag)
     except UnknownReferenceError as err:
         why = _why_no_face(lambda r: resolve(body.table, r.tag), ref).removeprefix("never produced ")
         raise UnknownReferenceError(err.ref, why) from None
+
+
+def _all_faces(body: TaggedShape | None, refs: tuple, feature: Feature, roles: dict) -> FaceSet:
+    """The faces of every one of `refs` as one set, each naming at least one."""
+    found = [_nonempty(_face(body, ref, feature, roles)) for ref in refs]
+    if len(found) == 1:
+        return found[0]
+    return dataclasses.replace(found[0], keys=tuple(dict.fromkeys(k for f in found for k in f)))
 
 
 def _flat_frame_on(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict) -> Frame:
@@ -1030,6 +1042,12 @@ def _apply_sweep(feature: Sweep, body: TaggedShape | None, datums: dict, roles: 
 
     sections = [(at, sweeps.scaled_section(_sketch_face_of(sk.kind, sk.dims, drawn(sk, frame), feature), frame, ku, kv))
                 for (at, sk, ku, kv), frame in zip(places, frames)]
+    met = spines.meets_itself(track, u0, [(at, sweeps.outline(sf, frame))
+                                          for (at, sf), frame in zip(sections, frames)])
+    if met is not None:
+        places = " and ".join(f"{s:.4g}mm (at {', '.join(f'{c:.4g}' for c in track.at(s)[0])})" for s in met)
+        raise KernelOpError(feature, f"{head}: it runs into itself: the spine passes {places} along it closer than the "
+                                     f"profile is wide; move the two stretches apart")
     new = sweeps.sweep(feature, track.wire, sections, closed=feature.along.closed, keyed=feature.keyed, track=track,
                        smooth=rail is not None, end=drawn(places[-1][1], last))
     if feature.cut:
@@ -1363,6 +1381,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     if isinstance(feature, Holes):
         # a face's flat frame, or a datum's own (D1: Holes.through(<a datum>), drilled from its plane along -n)
         frames = [_local_frame(body, datums, face, feature, roles) for face in feature.faces]
+        hole_offsets(feature, frames[0], on_plane=True)  # an xyz off its plane is refused here
         if isinstance(feature.faces[0], (Datum, DatumRef)):  # D1: from where it meets material
             from aicad.hole.kernel.holes import datum_start
 
@@ -1380,8 +1399,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return holes(body, frames, feature.r, at, feature, depth=feature.depth, through=feature.until, notes=notes)
     if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
-            named_edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
-            why = f"the edges of {feature.edges_of} meet their neighbours smoothly, so there is no corner to round"
+            named_edges = edges_of_keys(_all_faces(body, feature.edges_of, feature, roles))
+            why = f"the edges of {' and '.join(map(str, feature.edges_of))} meet their neighbours smoothly, so there is no corner to round"
         else:
             names = " and ".join(map(str, feature.edges_between))
             named_edges = shared_edges(*(_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between))
@@ -1399,7 +1418,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return fillet(body, edges, feature.r, feature, g2=feature.continuity == "G2", radii=feature.radii,
                       notes=notes, heal=feature.heal)
     if isinstance(feature, Shell):
-        return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature, notes)
+        return shell(body, _all_faces(body, feature.openings, feature, roles), feature.thickness, feature, notes)
     if isinstance(feature, Split):
         return _apply_split(feature, body, datums, roles)
     if isinstance(feature, Draft):

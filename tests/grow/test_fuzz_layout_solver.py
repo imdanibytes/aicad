@@ -76,3 +76,27 @@ def test_a_mirror_that_turns_the_loads_round_is_no_tie():
                                                     (1.0, "v", ("u+", "u-"))])
 def test_a_bearing_cap_does_not_depend_on_the_solver_s_route(sign, bolts, registers):
     assert_the_same_by_any_route(bearing_cap(sign, bolts, registers), IRON, None, range(3), 4000)
+
+
+def test_member_adding_ends_where_the_solver_rounds_its_duals(monkeypatch):
+    """A member of the working set a hair over the limit is the solver's rounding: with nothing to add for it, member
+    adding would solve the same programme again and again."""
+    monkeypatch.setattr(grow_layout, "DIRECT_LIMIT", 0)
+    solve, solves, noise = grow_layout.linprog, [], 0.0
+    rng = np.random.default_rng(0)
+
+    def linprog(*args, **kw):
+        res = solve(*args, **kw)
+        solves[-1] += 1
+        if res.x is not None:
+            res.eqlin.marginals = res.eqlin.marginals + noise * rng.standard_normal(len(res.eqlin.marginals))
+        return res
+
+    monkeypatch.setattr(grow_layout, "linprog", linprog)
+    members = []
+    for noise in (0.0, 1e-8):
+        solves.append(0)
+        out = grow_layout.layout(bearing_cap(1.0, "uv", ("u", "u")), IRON)
+        members.append([(m.a, m.b) for m in out.members])
+    assert members[1] == members[0]
+    assert solves[1] <= 2 * solves[0], solves

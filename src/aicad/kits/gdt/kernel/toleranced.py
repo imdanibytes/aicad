@@ -64,9 +64,7 @@ class Surfaces:
         flats = [(f, t) for f, t in faces if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane]
         if rounds and not (isinstance(target, Ref) and flats):
             return leaf, True, rounds
-        if flats:
-            return leaf, False, flats
-        raise _bad(f"{target} is neither flat nor a cylinder", target)
+        return leaf, False, flats or faces  # (a cone's or a freeform face's profile: `of` reads flats and rounds alone)
 
     def every(self, target) -> list:
         """Each surface `target` names: one, or a hole pattern's holes, which one tolerance holds each alone."""
@@ -87,6 +85,8 @@ class Surfaces:
     # --- flats -----------------------------------------------------------------------------------------
 
     def _flat(self, leaf, target, faces) -> tuple:
+        if BRepAdaptor_Surface(faces[0][0]).GetType() != GeomAbs_Plane:
+            raise _bad(f"{target} is neither flat nor a cylinder: a stack-up cannot read it", target)
         normal, at = facing(faces[0][0])
         for f, _ in faces[1:]:
             n, p = facing(f)

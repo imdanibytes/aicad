@@ -336,7 +336,7 @@ def plain_step(root, profile) -> tuple[bytes, XcafStats]:
 
 def _label_name(label) -> str:
     attr = TDataStd_Name()
-    if label.FindAttribute(TDataStd_Name.GetID_s(), attr):
+    if label.IsAttribute(TDataStd_Name.GetID_s()) and label.FindAttribute(TDataStd_Name.GetID_s(), attr):
         return TCollection_AsciiString(attr.Get()).ToCString()
     return ""
 

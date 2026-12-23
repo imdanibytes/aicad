@@ -58,6 +58,6 @@ def thawed(path: str) -> tuple:
     if found is None:
         raise AicadError(f"{path} cannot be read as STEP", code="bad-release")
     doc, reader = found
-    marks, _ = taken(doc, reader.ChangeReader().StepModel())
+    marks, _ = taken(doc, reader, path)
     (_, shape), = bodies(doc)
     return shape, tuple(*marks.values() or [()]), _PRODUCT.search(Path(path).read_text(encoding="latin-1")).group(2)

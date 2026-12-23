@@ -3,14 +3,18 @@ import re
 
 import pytest
 
-from aicad import Assembly, Cylinder, Length, Part, build, mm
+from aicad import Assembly, Cylinder, Extrude, Length, Part, Sketch, build, deg, mm
 from aicad.kernel import pmi
 from aicad.kernel.evaluate import Built
 from aicad.kernel.export import _with_bodies, export
 from aicad.kernel.step_source import project
 from aicad.kits import gdt
+from aicad.kits.gdt.kernel.step_marks import lines
+from aicad.pmi_text import DatumFace, ZoneMark
 from aicad.project import build_file
 from tests.gdt.rigs import Rig, Shaft
+
+A = DatumFace((1,), "A")
 
 
 @pytest.fixture(scope="module")
@@ -23,7 +27,7 @@ def rig(tmp_path_factory):
 
 def marks_in(path) -> list:
     doc, reader = pmi.read(path)
-    marks, notes = pmi.taken(doc, reader.ChangeReader().StepModel())
+    marks, notes = pmi.taken(doc, reader, path)
     assert notes == []
     return [set(m) for m in marks.values()]
 
@@ -111,6 +115,34 @@ def test_a_step_assembly_becomes_source_that_says_the_same(rig, tmp_path):
         assert [b for b in _box(now)] == pytest.approx([b for b in _box(was)], abs=1e-5)
         said, read = (sorted(re.sub(r"faces=\([^)]*\)", "", str(m)) for m in pmi.marks_of(n)) for n in (was, now))
         assert _apart(said) == _apart(read)
+
+
+def test_a_profile_on_a_cone_is_in_the_file(tmp_path):
+    class Nose(Part):
+        process, material = "cnc", "steel"
+
+        def build(self):
+            self.a = Extrude(Sketch.circle(10 * mm), 20 * mm, taper=5 * deg)
+            gdt.profile(self, self.a.side, 0.1 * mm)
+
+    built = build(Nose(), checks=False)
+    assert [(m.kind, m.t) for m in pmi.marks_of(built.built)] == [("profile", 0.1)]
+    out = export(built, "step", out_dir=tmp_path)["files"][0]["path"]
+    assert marks_in(out) == [set(pmi.marks_of(built.built))]
+
+
+@pytest.mark.parametrize("marks, kept, why", [
+    ([ZoneMark((0,), "position", 0.1, to=("B",))], 0, "datum B is not on the faces"),
+    ([ZoneMark((0,), "parallel", 0.1)], 0, "from no datums"),
+    ([ZoneMark((0,), "flat", 0.0)], 0, "a zone of no width"),
+    ([A, ZoneMark((0,), "position", 0.1, to=("A",), mmc=True)], 1, "held to at every size"),
+    ([A, ZoneMark((0,), "position", 0.3, to=("A",)), ZoneMark((0,), "position", 0.1, to=("A",))], 1, "the tighter is kept"),
+], ids=["datum elsewhere", "no datums", "no width", "no size", "twice"])
+def test_what_gdt_would_refuse_is_a_note(marks, kept, why):
+    notes = []
+    said = [x for x in lines(marks, lambda m: "f", notes) if not x.startswith(("from ", "gdt.datum"))]
+    assert len(said) == kept and why in notes[0]
+    assert not said or ("0.1*mm" in said[0] and "mmc" not in said[0])
 
 
 def _box(node):

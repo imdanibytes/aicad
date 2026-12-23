@@ -28,9 +28,10 @@ from aicad.errors import AicadError
 from aicad.kernel.export import _step, _write
 from aicad.kernel.face_place import face_place
 from aicad.kernel.faces import bore_of, faces_of, solids_of
-from aicad.kernel.pmi import DatumFace, SizeMark, entry, read, taken
+from aicad.kernel.pmi import entry, read, taken
 from aicad.kernel.xcaf import _label_name
 from aicad.kit.output_section import each
+from aicad.pmi_text import DatumFace, SizeMark
 
 VENDOR = "vendor"  # where each body's own STEP file goes
 GRIDS = (1, 3, 9, 27, 81)  # how finely a face is searched for a point on it
@@ -88,6 +89,9 @@ def _part_lines(solid, marks: list, file: str, notes: list) -> list:
         if isinstance(m, DatumFace) and len(on) > 1:
             notes.append(f"{file}: datum {m.letter} is made of {len(on)} surfaces: only the first is read")
             on = on[:1]
+        if isinstance(m, SizeMark) and (flat := [i for i in on if bore_of(faces[i]) is None]):
+            notes.append(f"{file}: a diameter on a face that is no cylinder, ⌀{num(m.value, 6)}: left out")
+            on = [i for i in on if i not in flat]
         singles += [type(m)((i,), *(getattr(m, f) for f in m.__match_args__[1:])) for i in on]
 
     def face(m) -> str:
@@ -97,14 +101,17 @@ def _part_lines(solid, marks: list, file: str, notes: list) -> list:
             named[i] = f"{word}_{sum(n.startswith(word) for n in named.values()) + 1}"
         return f'self.body.faces["{named[i]}"]'
 
-    said = []
+    said, sized = [], set()
     for m in singles:
-        if isinstance(m, SizeMark):
+        if isinstance(m, SizeMark) and m.faces in sized:
+            notes.append(f"{file}: a second size for one face, ⌀{num(m.value, 6)}: left out")
+        elif isinstance(m, SizeMark):
+            sized.add(m.faces)
             side = "hole" if bore_of(faces[m.faces[0]]) else "shaft"
             said.append(f"self.fit({face(m)}, Tolerance.{side}({num(m.upper, 6)}*mm, {num(m.lower, 6)}*mm))")
-    kits, rest = [], [m for m in singles if not isinstance(m, SizeMark)]
+    kits = []
     for lines in each("step_lines"):
-        got = lines(rest, face)
+        got = lines(singles, face, notes)
         kits += [x for x in got if x.startswith("from ")]
         said += [x for x in got if not x.startswith("from ")]
     points = ", ".join(f'"{n}": ({", ".join(f"{num(c, 6)}*mm" for c in _on(faces[i]))})' for i, n in named.items())
@@ -130,7 +137,7 @@ def project(path, out) -> dict:
     if found is None:
         raise AicadError(f"{path} cannot be read as STEP", code="bad-step-file")
     doc, reader = found
-    marks, notes = taken(doc, reader.ChangeReader().StepModel())
+    marks, notes = taken(doc, reader, path)
     shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     classes, files, blocks, imports, made = _Names(), [], [], set(), {}
     count = {"parts": 0, "assemblies": 0}

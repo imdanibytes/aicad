@@ -230,9 +230,11 @@ class Ref:
 
     def __str__(self) -> str:
         return str(self.tag)
+    def __repr__(self) -> str:  # a message quotes what it was given: a face by its name
+        return str(self)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class SideRef(Ref):
     """An operation's `side`: every side face, and subscriptable by a
     sketch edge key, `feature.side["+u"]` (a `Ref` with that `key`). The
@@ -242,7 +244,7 @@ class SideRef(Ref):
         return self.node._side(key, self.index)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class PieceRef(Ref):
     """A `Split`'s `below` or `above` (spec §3.4): every piece on that side
     of the plane (the plain tag), and callable with a face ref for the
@@ -263,7 +265,7 @@ def _shown_value(value: object) -> str:
     return f"a {type(value).__name__}" if isinstance(value, Node) else value_text(value)
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class SelectorRef(Ref):
     """A scoped world selector, `feat.face("-z")` (spec §3.4, §5.2): the
     one face role of `node` (of instance `index`, or of every instance of a

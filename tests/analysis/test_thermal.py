@@ -259,6 +259,11 @@ def _with(child, watts, stated=lambda self: self.extra):
     return net
 
 
+def test_heat_stated_on_a_liquid_is_refused_never_dropped():
+    net = _with(lambda: thermal.HeatMass(holds=4186.0), 20)
+    assert net.status == "fail" and "rig.extra 20W" in net.message and "thermal.HeatPath" in net.message
+
+
 def test_heat_stated_on_a_part_with_no_body_is_refused_never_dropped():
     net = _with(Bodiless, 2)
     assert not net.passed and net.code == "missing-input"

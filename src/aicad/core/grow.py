@@ -154,7 +154,7 @@ class GrowSupport:
     r: float = 0.0
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class KeepRef(Ref):
     """`grow.keep`: the side faces of every keep; `grow.keep[i]` those lying on keep i's outline."""
 

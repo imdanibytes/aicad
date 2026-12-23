@@ -2,10 +2,10 @@
 (`aicad.kit`, `aicad.kit.CORE`, the first kit loaded): `temperature`, `air`, `modulus` and `strength`, which
 aicad's own checks read, and what each is when no requested analysis writes it. Each fallback is a plugin like any other:
 `temperature` from a part's `service_temp` (25°C when none is declared) and a cable's `cables_ok(ambient=)`; `air` from
-`electrics_ok(ambient=)`; `modulus` and `strength` from `aicad.structure.data`'s figures at the part's `temperature`, solved or declared. Their solves are
-the reads their keys would make, so the facet store keeps none (`stored=False`). Their views (`service_temp`; the room
-figures `modulus` and `strength`; `heat`, the curves both fall by) are given on every analysis subtree too, so a kit's
-solve reads the core's fallbacks without declaring them.
+`electrics_ok(ambient=)`; `modulus` and `strength` from `aicad.structure.data`'s figures at the part's `temperature`,
+solved or declared. Their solves are the reads their keys would make, so the facet store keeps none (`stored=False`).
+Their views (`service_temp`; the room figures `modulus` and `strength`; `heat`, the curves both fall by) are given on
+every analysis subtree too, so a kit's solve reads the core's fallbacks without declaring them.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass

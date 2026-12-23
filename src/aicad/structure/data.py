@@ -287,6 +287,9 @@ def _cache() -> dict:
     return _BUILT
 
 
+UNSAID = Source("the material's own declaration", "its values", "typical", note="the declaration names no source")
+
+
 def figure(value, as_: str):
     """A registry `Value` as the `Sourced` stress (`as_` "stress", in MPa) or the `Factor` (`"factor"`) E1's objects
     hold, one object per value (so two materials reading one value, an extrusion and EN AW-6063, hold the same
@@ -294,8 +297,8 @@ def figure(value, as_: str):
     figures = _cache()["figures"]
     key = (value, as_)
     if key not in figures:
-        figures[key] = sourced(value.number * MPA, value.source) if as_ == "stress" else Factor(value.number,
-                                                                                                value.source)
+        source = value.source or UNSAID
+        figures[key] = sourced(value.number * MPA, source) if as_ == "stress" else Factor(value.number, source)
     return figures[key]
 
 

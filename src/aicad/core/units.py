@@ -386,6 +386,8 @@ mm2 = Quantity(1.0, "area")  # L1: an area, (3*mm) * (4*mm) == 12*mm2
 g = Quantity(1.0, "mass")  # G2b
 kg = 1000 * g
 s = Quantity(1.0, "time")
+minute = 60 * s
+hour = 60 * minute
 N = Quantity(1.0, "force")
 kN = 1000 * N  # the shed: building loads
 kPa = Quantity(0.001, "stress")  # a building's area load (snow 0.6*kPa), 1kN/m²
@@ -397,6 +399,26 @@ Hz = Quantity(1.0, "frequency")
 W = Quantity(1.0, "power")  # R1
 A = Quantity(1.0, "current")  # a cable's current, Cable(current=2.8*A)
 V = Quantity(1.0, "voltage")  # W3: volts, Power.out(48*V, 7.3*A); 48*V * 7.3*A is a power
+
+
+class Temperature:
+    """A temperature's scale: `110 * degF` is the plain °C number every temperature in aicad is. It has a zero of its
+    own, so it is no `Quantity`: a factor and an offset."""
+
+    def __init__(self, name: str, factor: float, zero: float):
+        self.name, self.factor, self.zero = name, factor, zero
+
+    def __rmul__(self, value) -> float:
+        if not is_number(value):
+            raise UnitError(f"a temperature is a number of {self.name}, got {value_text(value)}")
+        return (float(value) - self.zero) * self.factor
+
+    def __repr__(self) -> str:
+        return self.name
+
+
+degC = Temperature("degC", 1.0, 0.0)
+degF = Temperature("degF", 5 / 9, 32.0)
 
 
 class Length:

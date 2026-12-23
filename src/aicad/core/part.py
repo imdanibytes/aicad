@@ -17,6 +17,7 @@ from aicad.core.power import Power, PowerError
 from aicad.core.pattern import PatternMixin
 from aicad.core.placement import Placement
 from aicad.core.relations import Relation, below
+from aicad.core.thing import Held, hold
 from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Bound, Quantity, SignedLength, require, value_text
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.errors import ADDRESSING, AicadError, UnknownRoleError, caller_source, kit_recording, raised_where
@@ -540,6 +541,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_relations", [])  # W1: `relate()`'s relations, in order
         object.__setattr__(self, "_rests", [])  # W1: `rests()` steps, in order (`aicad.core.part_joints.Rest`)
+        object.__setattr__(self, "_records", [])  # `aicad.core.records.note`'s, in order
+        object.__setattr__(self, "_held", {})  # the things and terminals it names (`aicad.core.thing.Held`)
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
@@ -644,6 +647,11 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         keys (params, sources, the profile, project files read with
         `read_project_file()`), never on the environment, the clock or a file
         opened directly."""
+        return ()
+
+    def sims(self):
+        """What happens to the design (`aicad.core.situation`): override to yield `Sim`s, each a named situation of the
+        outside world every limit is read in. The default has none: it is checked at rest."""
         return ()
 
     def probes(self):
@@ -809,7 +817,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         for feature in self._features:
             object.__setattr__(feature, "_frozen", False)
         kits = [call.name for call in self.__dict__.get("_kit_calls", ())]
-        for name in [f._name for f in self._features] + [c.partition("[")[0] for c in self._children] + kits:
+        for name in [f._name for f in self._features] + [c.partition("[")[0] for c in self._children] + kits + list(self._held):
             self.__dict__.pop(name, None)
         object.__setattr__(self, "_kit_calls", [])
         object.__setattr__(self, "_features", [])
@@ -818,6 +826,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_relations", [])  # W1: `relate()`'s relations, in order
         object.__setattr__(self, "_rests", [])  # W1: `rests()` steps, in order (`aicad.core.part_joints.Rest`)
+        object.__setattr__(self, "_records", [])  # `aicad.core.records.note`'s, in order
+        object.__setattr__(self, "_held", {})  # the things and terminals it names (`aicad.core.thing.Held`)
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
@@ -926,6 +936,9 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
                     object.__setattr__(self, name, value)
                     after(value, self, name)
                     return
+        elif isinstance(value, Held) and not name.startswith("_"):
+            self._check_name(name, "thing", caller_source())
+            hold(self, name, value)
         elif (not name.startswith("_") and name not in self._param_specs and not isinstance(value, Node)
               and _recording.get() is not self):
             self._external[name] = value

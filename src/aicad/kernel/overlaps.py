@@ -204,7 +204,7 @@ def allowed(a, b) -> bool:
             if not isinstance(node, Part):  # a part pattern: no allow of its own
                 node = vars(node).get("_owner")
                 continue
-            if start is a and below(b, node) and CODE in node.allows:
+            if start is a and below(node, b) and CODE in node.allows:
                 return True
             for x in node.scoped_allows:
                 if x.code == CODE and covered(x, frozenset({a, b}), CODE):

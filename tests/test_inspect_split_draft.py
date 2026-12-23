@@ -195,6 +195,7 @@ def test_a_render_label_names_a_piece_by_its_source():
     result = build_file("parts/scene.py:Post", root=SCENE)
     (iso,) = render(result.built, views=("iso",), labels=True)
     texts = {entry.split("  ", 1)[-1].removeprefix("\u2013 ").removesuffix(" (not visible in this view)")
+             .removesuffix(" (in view, no room for a label)")
              for entry in iso.legend}
     assert texts == {
         "post.stock.start", "post.stock.end", "post.stock.side[-u]", "post.stock.side[-v]",

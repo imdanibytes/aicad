@@ -786,7 +786,10 @@ class AicadTools:
                      checks: Annotated[bool | None, Field(
                          description="false skips the model's checks for stl, 3mf or step (a large model's checks "
                                      "are most of its build); cables and fab refuse it (they read the checked "
-                                     "build)")] = None
+                                     "build)")] = None,
+                     fail_fast: Annotated[bool, Field(
+                         description="stop at the first failing check, which refuses the pack: the short checks "
+                                     "first, then the build orders, then the other long ones")] = False
                      ) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`) its cables' cut list
         and WireViz harness under <root>/out/cables/, or (`fab`) the whole fab pack under <root>/out/fab/. Refused
@@ -807,7 +810,7 @@ class AicadTools:
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each,
-                              checks=checks)
+                              checks=checks, fail_fast=fail_fast)
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 

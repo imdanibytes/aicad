@@ -89,7 +89,8 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `fail_fast` (`aicad build --fail-fast`, #62): the checks to measure run cheapest first (their last measured
     seconds, `check_pool.estimate`), the short ones in this process one by one, and stop at the first that fails (a
     replayed failure stops them before any is measured); the long ones left (`check_pool.SPLIT_MIN` or more) then
-    spread as usual. Where it stops, `(label, not_run)` is added to `stopped` (when given): the failed check's label
+    spread as usual, those most likely to refuse first (`Declaration.refuses_first`: the build orders, #18) and the
+    rest only once they passed. Where it stops, `(label, not_run)` is added to `stopped` (when given): the failed check's label
     and how many checks it left unmeasured, which are not in the results."""
     # one run's memos (`aicad.check_run`), and what it reports back: the forms above its level, the overlap checks
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
@@ -400,120 +401,120 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         measured[n, i] = result
         seconds[check_pool.time_key(label)] = result.seconds or 0.0
 
-    serial = recipe is None or check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum()
-    if fail_fast:  # cheapest first, one by one here, to the first failure (a replayed one stops them at once)
+    def pooled(todo: list, costs: list) -> None:
+        """`todo` (each cost in `costs`) measured by this process and check workers."""
+        # a long `Swept`, one task per sweep (C2): its pieces planned as tasks of their own, measured whole at the end
+        tasks: list = []
+        task_costs: list[float] = []
+        together: list = []  # each task's shared reading's key (`Declaration.shares`), measured in one process
+        for (n, i, label), cost in zip(todo, costs):
+            decl = decl_of(n, i)
+            shared = decl.shares()
+            count = len(getattr(decl, "sweeps", ())) if type(decl).__name__ == "Swept" else 0
+            if count > 1 and cost >= check_pool.SPLIT_MIN:
+                for k in range(count):
+                    tasks.append(check_pool.CheckTask(n, i, label, k, keys.get((n, i))))
+                    task_costs.append(check_pool.estimate(check_pool.piece_label(check_pool.time_key(label), k), "", times, cost / count))
+                    together.append(None)
+            else:
+                tasks.append(check_pool.CheckTask(n, i, label, None, keys.get((n, i))))
+                task_costs.append(cost)
+                together.append(shared)
+        processes = min(check_pool.wanted(), len({k if k is not None else ("task", t) for t, k in enumerate(together)}))
+        pieces: dict[tuple[int, int], dict] = {}  # (node, index) -> {piece: (result, reads, clean, seconds)}
+
+        def own(task, board: str | None = None) -> None:
+            if task.part is None:
+                whole(task.node, task.index, task.label, board)
+                return
+            node, (found, _), _ = declared[task.node]
+            _stage("checks", node.part, task.label, board)
+            pieces.setdefault((task.node, task.index), {})[task.part] = _measure_piece(
+                node, found[task.index], profile, on_error, found, mates(task.node), task.part)
+
+        pool = check_pool.Pool(recipe, tasks, check_pool.units(task_costs, together), processes - 1)
+        try:
+            for k in pool.board.tasks():
+                own(tasks[k], pool.board.path)
+            done, left = pool.collect()
+        except BaseException:
+            pool.kill()
+            raise
+        outer = verdicts._reads.get()
+        for task, d in done.items():
+            try:
+                if task.part is not None:
+                    piece = (pickle.loads(d.pickled), d.reads, d.clean, d.seconds)
+                else:
+                    got = verdicts.load_check(d.entry) if d.entry is not None else (pickle.loads(d.pickled), d.reads)
+            except Exception:  # builtin-ok: an outcome that does not read back: measured here
+                left.append(task)
+                continue
+            if task.part is not None:
+                pieces.setdefault((task.node, task.index), {})[task.part] = piece
+                continue
+            if got is None:  # its entry does not read back: measured here
+                left.append(task)
+                continue
+            result = dataclasses.replace(got[0], seconds=d.seconds)
+            if outer is not None:
+                outer.extend(d.reads)
+            if store is not None:
+                store.record(keys.get((task.node, task.index)), task.label, result, d.reads, d.clean)
+            measured[task.node, task.index] = result
+            seconds[check_pool.time_key(task.label)] = d.seconds
+        for task in left:  # a worker that failed: what it took measured here
+            own(task)
+        for (n, i), got in pieces.items():  # each split check whole, over its pieces
+            node, (found, _), _ = declared[n]
+            decl, label = found[i], _label(node, found[i])
+            split = check_pool.SplitCheck(_label(node, decl, own=True), None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
+            _stage("checks", node.part, label)
+            started = time.perf_counter()
+            result, reads, clean = _watched(node, lambda: _measure_split(node, decl, profile, on_error, found, mates(n),
+                                                                         split))
+            reads = [*reads, *(r for _, (_, rs, _, _) in sorted(got.items()) for r in rs)]
+            clean = clean and all(c for _, _, c, _ in got.values())
+            spent = time.perf_counter() - started + sum(s for _, _, _, s in got.values())
+            result = dataclasses.replace(result, seconds=spent)
+            if outer is not None:
+                outer.extend(reads)
+            if store is not None:
+                store.record(keys.get((n, i)), label, result, reads, clean)
+            measured[n, i] = result
+            seconds[check_pool.time_key(label)] = spent
+            seconds.update({check_pool.piece_label(check_pool.time_key(label), k): s for k, (_, _, _, s) in got.items()})
+
+    def spread(ks: list) -> None:
+        """The checks `ks` of `todo` measured: over the pool, or here in turn where they are short or it is off."""
+        if serial or sum(costs[k] for k in ks) < check_pool.minimum():
+            for k in ks:
+                whole(*todo[k])
+        elif ks:
+            pooled([todo[k] for k in ks], [costs[k] for k in ks])
+
+    serial, failed = recipe is None or check_pool.wanted() < 2, None
+    if fail_fast:  # the cheapest first, one by one here, to the first failure (a replayed one stops them at once)
         failed = next((_label(declared[n][0], declared[n][1][0][i]) for n, row in enumerate(slots) for i, hit in row
                        if hit is not None and hit.status == FAIL), None)
-        order = sorted(range(len(todo)), key=lambda k: (costs[k], k))
-        for k in order:
-            if failed is not None or (not serial and costs[k] >= check_pool.SPLIT_MIN):
-                break
-            n, i, label = todo[k]
-            whole(n, i, label)
-            if measured[n, i].status == FAIL:
-                failed = label
-        if failed is not None:
-            left = [(n, i) for n, i, _ in todo if (n, i) not in measured]
-            if stopped is not None:
-                stopped.append((failed, len(left)))
-            gone = set(left)
-            slots = [[(i, hit) for i, hit in row if (n, i) not in gone] for n, row in enumerate(slots)]
-            if recipe is not None:
-                check_pool.write_times(recipe.root_dir, seconds, set(seconds))
-            return _assembled(declared, slots, errors, measured)
-        rest = [k for k in order if (todo[k][0], todo[k][1]) not in measured]
-        todo, costs = [todo[k] for k in rest], [costs[k] for k in rest]
-        serial = serial or not todo or sum(costs) < check_pool.minimum()
-    if serial:
-        for n, i, label in todo:
-            whole(n, i, label)
-        if recipe is not None and fail_fast:
-            check_pool.write_times(recipe.root_dir, seconds, set(seconds))
-        return _assembled(declared, slots, errors, measured)
-
-    # a long `Swept`, one task per sweep (C2): its pieces planned as tasks of their own, measured whole at the end
-    tasks: list = []
-    task_costs: list[float] = []
-    together: list = []  # each task's shared reading's key (`Declaration.shares`), measured in one process
-    for (n, i, label), cost in zip(todo, costs):
-        decl = decl_of(n, i)
-        shared = decl.shares()
-        count = len(getattr(decl, "sweeps", ())) if type(decl).__name__ == "Swept" else 0
-        if count > 1 and cost >= check_pool.SPLIT_MIN:
-            for k in range(count):
-                tasks.append(check_pool.CheckTask(n, i, label, k, keys.get((n, i))))
-                task_costs.append(check_pool.estimate(check_pool.piece_label(check_pool.time_key(label), k), "", times, cost / count))
-                together.append(None)
-        else:
-            tasks.append(check_pool.CheckTask(n, i, label, None, keys.get((n, i))))
-            task_costs.append(cost)
-            together.append(shared)
-    processes = min(check_pool.wanted(), len({k if k is not None else ("task", t) for t, k in enumerate(together)}))
-    pieces: dict[tuple[int, int], dict] = {}  # (node, index) -> {piece: (result, reads, clean, seconds)}
-
-    def own(task, board: str | None = None) -> None:
-        if task.part is None:
-            whole(task.node, task.index, task.label, board)
-            return
-        node, (found, _), _ = declared[task.node]
-        _stage("checks", node.part, task.label, board)
-        pieces.setdefault((task.node, task.index), {})[task.part] = _measure_piece(
-            node, found[task.index], profile, on_error, found, mates(task.node), task.part)
-
-    pool = check_pool.Pool(recipe, tasks, check_pool.units(task_costs, together), processes - 1)
-    try:
-        for k in pool.board.tasks():
-            own(tasks[k], pool.board.path)
-        done, left = pool.collect()
-    except BaseException:
-        pool.kill()
-        raise
-    outer = verdicts._reads.get()
-    for task, d in done.items():
-        try:
-            if task.part is not None:
-                piece = (pickle.loads(d.pickled), d.reads, d.clean, d.seconds)
-            else:
-                got = verdicts.load_check(d.entry) if d.entry is not None else (pickle.loads(d.pickled), d.reads)
-        except Exception:  # builtin-ok: an outcome that does not read back: measured here
-            left.append(task)
-            continue
-        if task.part is not None:
-            pieces.setdefault((task.node, task.index), {})[task.part] = piece
-            continue
-        if got is None:  # its entry does not read back: measured here
-            left.append(task)
-            continue
-        result = dataclasses.replace(got[0], seconds=d.seconds)
-        if outer is not None:
-            outer.extend(d.reads)
-        if store is not None:
-            store.record(keys.get((task.node, task.index)), task.label, result, d.reads, d.clean)
-        measured[task.node, task.index] = result
-        seconds[check_pool.time_key(task.label)] = d.seconds
-    for task in left:  # a worker that failed: what it took measured here
-        own(task)
-    for (n, i), got in pieces.items():  # each split check whole, over its pieces
-        node, (found, _), _ = declared[n]
-        decl, label = found[i], _label(node, found[i])
-        split = check_pool.SplitCheck(_label(node, decl, own=True), None, {k: r for k, (r, _, _, _) in got.items() if r is not None})
-        _stage("checks", node.part, label)
-        started = time.perf_counter()
-        result, reads, clean = _watched(node, lambda: _measure_split(node, decl, profile, on_error, found, mates(n),
-                                                                     split))
-        reads = [*reads, *(r for _, (_, rs, _, _) in sorted(got.items()) for r in rs)]
-        clean = clean and all(c for _, _, c, _ in got.values())
-        spent = time.perf_counter() - started + sum(s for _, _, _, s in got.values())
-        result = dataclasses.replace(result, seconds=spent)
-        if outer is not None:
-            outer.extend(reads)
-        if store is not None:
-            store.record(keys.get((n, i)), label, result, reads, clean)
-        measured[n, i] = result
-        seconds[check_pool.time_key(label)] = spent
-        seconds.update({check_pool.piece_label(check_pool.time_key(label), k): s for k, (_, _, _, s) in got.items()})
-    check_pool.write_times(recipe.root_dir, seconds, {check_pool.time_key(_label(declared[n][0], declared[n][1][0][i]))
-                                                      for n, row in enumerate(slots) for i, _ in row})
+        late = [not decl_of(n, i).refuses_first for n, i, _ in todo]
+        order = sorted(range(len(todo)), key=lambda k: (costs[k] >= check_pool.SPLIT_MIN and late[k], costs[k], late[k], k))
+        alone = [k for k in order if serial or costs[k] < check_pool.SPLIT_MIN]
+        rest = [k for k in order if k not in alone]
+        for ks in (*([k] for k in alone), [k for k in rest if not late[k]], [k for k in rest if late[k]]):
+            if failed is None:
+                spread(ks)
+                failed = next((todo[k][2] for k in ks if measured[todo[k][:2]].status == FAIL), None)
+    else:
+        spread(list(range(len(todo))))
+    if recipe is not None and (fail_fast or sum(costs) >= check_pool.minimum()):
+        check_pool.write_times(recipe.root_dir, seconds, {check_pool.time_key(_label(declared[n][0], declared[n][1][0][i]))
+                                                          for n, row in enumerate(slots) for i, _ in row})
+    if failed is not None:
+        left = {(n, i) for n, i, _ in todo if (n, i) not in measured}
+        if stopped is not None:
+            stopped.append((failed, len(left)))
+        slots = [[(i, hit) for i, hit in row if (n, i) not in left] for n, row in enumerate(slots)]
     return _assembled(declared, slots, errors, measured)
 
 

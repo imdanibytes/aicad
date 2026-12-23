@@ -460,35 +460,6 @@ def _unused_code(d) -> str | None:
     return m.group(1) if m else None
 
 
-def _joined_screw_ids(bom, made, screw_ids: dict) -> dict:
-    """`screw_ids` with, for each BOM row's first instance, the fastener ids of every alike instance joined (`F1, F2`),
-    so a hole table that covers four brackets does not show the first one's screws only. A graph screw's hole is keyed
-    `(part, holes path, index, number)`, matched across instances by what follows the part; a clip's mount
-    `(host, clip path)` by the clip's order among the host's clips."""
-    by_part: dict = {}
-    for key, ident in screw_ids.items():
-        by_part.setdefault(key[0], []).append((key, ident))
-    out = dict(screw_ids)
-    for r in made:
-        members = bom.members[r.id]
-        rep = members[0]
-        if len(members) < 2:
-            continue
-        rest: dict = {}  # the key below the part -> ids over the members, in member order
-        for m in members:
-            clips = sorted(k for k, _ in by_part.get(m, ()) if len(k) == 2)
-            for key, ident in by_part.get(m, ()):
-                tail = ("clip", clips.index(key)) if len(key) == 2 else key[1:]
-                ids = rest.setdefault(tail, [])
-                if ident not in ids:
-                    ids.append(ident)
-        rep_clips = sorted(k for k, _ in by_part.get(rep, ()) if len(k) == 2)
-        for tail, ids in rest.items():
-            key = rep_clips[tail[1]] if tail[0] == "clip" else (rep, *tail)
-            out[key] = ", ".join(ids)
-    return out
-
-
 EXPLODE_FILE = "explode-iso.png"  # X1: the exploded view beside the build order
 EXPLODE_SIZE = (1600, 1200)  # px: room for the router's markers and its legend
 
@@ -654,7 +625,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         step("assembly STEP")
         write_xcaf(root, names, safe_path(tmp, f"{root_path}.step"), profile)
 
-        screw_ids = _joined_screw_ids(bom, made, screw_hole_ids(bom.screws, bom.clips, bom.fastener_ids))
+        screw_ids = screw_hole_ids(bom.screws, bom.clips, bom.fastener_ids, bom.members.values())
         step("hole tables")
         tables, hole_diags = pack_hole_rows(root, profile, screw_ids, only=set(reps))
         sections, hole_count = [], 0
@@ -674,10 +645,9 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                                   holes_md([], tolerance) + "\nNo machined part has a hole table.\n")
                .encode())
 
-        stock_ids = {r.designation: r.id for r in bom.rows if r.kind == "stock"}
         step("cut lists")
-        cuts, cut_diags, cut_gaps = cut_rows(result, stock_ids, profile)
-        cable_text = cables_tsv(result, stock_ids)
+        cuts, cut_diags, cut_gaps = cut_rows(result, bom.row_of, profile)
+        cable_text = cables_tsv(result, bom.row_of)
         _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
         _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 

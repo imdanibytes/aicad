@@ -7,7 +7,7 @@ treatment.
 A registry kits add to. The core's traits (`CORE`) are the ones its own checks read by name: the flexible bodies
 (`belt`, `cable`, `sheath`, the `member` between two ports), what a cable is clipped to or carried in (`clip`,
 `cable-carrier`, the drag chain's until it moves with its part), what a cable or a wire reads of the part it leaves
-(`lead`, `dc-motor`, `motor`), `seal`, `spring`, `foot` and `section`, and the two ends of a thread relation the
+(`lead`, `dc-motor`, `motor`), `seal`, `spring`, `retaining-ring`, `foot` and `section`, and the two ends of a thread relation the
 build finds (`threaded`, `nut`). A kit declares its own as `Kit(traits=...)`
 (the section's handler is `aicad.kit.trait_section`: one owner per trait name, a clash refused naming both), the machine roles
 among them (the mech kit's guides, screws, gears and drives, the cnc kit's T-slot frame and its head). A check of the
@@ -64,6 +64,8 @@ CAPABILITIES = {
     "meshes": "meshes with another meshing part: their overlap at the mesh is by design (parts-overlap leaves it out)",
     "goes-with-shaft": "jointed into its shaft's keyseat, it comes off with the shaft through the hub it also touches "
                        "(the build order)",
+    "sprung-ring": "a retaining ring: it goes along its shaft or bore to its groove held open (or closed) by circlip "
+                   "pliers, as its sprung_tube() (the build order)",
     "stock-bore": "its bore is its stock's, never a pocket (drawings; it provides bore)",
     "tube-member": "a tube placed along its legs (_weld_legs) with its wall (wall, wall_stations): a sling's rail and "
                    "a pin's plates skip it (mech.stands)",
@@ -87,6 +89,9 @@ CORE = {t.name: t for t in (
           "mech.CompressionSpring)"),
     Trait("cable-carrier", "carries cables (a drag chain): never a structural member; sheath, span and chain rules",
           "its chain spec"),
+    Trait("retaining-ring", "a circlip in its groove: the build order takes it along its shaft or bore past the end, "
+          "held sprung", "sprung_tube(): (inner radius, outer radius, length) mm along its own +z, as pliers hold it "
+          "to pass", frozenset({"sprung-ring"})),
     Trait("belt", "a timing belt round its pulleys: a flexible body solved after its owner, never a load-path member "
           "or a rigid block (holds, the stiffness loop, part states); its tension in sizing; cut to length",
           "spec (a belt spec)"),

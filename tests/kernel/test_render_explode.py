@@ -13,7 +13,7 @@ from aicad.kernel.build_order import orders_of
 from aicad.kernel.exploded import explode_nodes, exploded_bodies
 from aicad.kernel.faces import bounds
 from aicad.kernel.render import render
-from tests.test_build_order import Bench, _order
+from tests.test_build_order import Bench, Block, _order
 from tests.test_states import Slide
 
 
@@ -79,7 +79,7 @@ def test_each_body_moves_by_its_steps_offset(bench):
     [plan] = orders_of(bench)
     steps = {s.part: s for s in plan.steps}
     assert steps["lid"].supports == steps["bracket"].supports == ("base",)
-    [node], _, _ = explode_nodes(bench.built, plans=[plan])
+    [node], _ = explode_nodes(bench.built, plans=[plan])
     assert node.size == pytest.approx(120.0, abs=0.01)  # the base plate's length
     # the bracket's sweep up meets the base's box (between its posts) but covers little of it: it passes nothing
     assert steps["bracket"].passes == steps["lid"].passes == ()
@@ -111,12 +111,12 @@ def test_a_sub_assembly_moves_whole_then_its_own_plan_within(outer):
 
 
 def test_the_adapter_names_children_and_rotations_as_explode_wants(outer):
-    nodes, paths, flexible = explode_nodes(outer.built, result=outer)
+    nodes, paths = explode_nodes(outer.built, result=outer)
     by = {n.path: n for n in nodes}
     assert set(by) == {"outer", "outer.bench"}
     assert by["outer.bench"].children == ("base", "bracket", "lid", "top")
     assert [s.part for s in by["outer.bench"].steps] == ["base", "bracket", "lid"]
-    assert all(n.has_plan and n.passed for n in nodes) and flexible == set()
+    assert all(n.has_plan and n.passed for n in nodes) and not any(n.flexible for n in nodes)
     assert by["outer"].rotation == ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
     assert paths[id(outer.built.children["bench"].children["lid"])] == "outer.bench.lid"
 
@@ -270,7 +270,7 @@ def test_a_one_part_sub_assembly_is_its_own_base_not_reported():
     r = build(WithSolo(), level="heavy")
     plans = orders_of(r)
     assert "with_solo.solo" not in {p.node for p in plans}  # no order for one part
-    nodes, _, _ = explode_nodes(r.built, plans=plans, result=r)
+    nodes, _ = explode_nodes(r.built, plans=plans, result=r)
     solo = next(n for n in nodes if n.path == "with_solo.solo")
     assert solo.has_plan and solo.passed and [s.part for s in solo.steps] == ["piece"]
     world, skipped = offsets(nodes, 1.0)
@@ -320,3 +320,91 @@ def test_a_co_base_held_inside_an_earlier_parts_box_rides_with_it():
              "foot": box((200, 200, 0), (220, 220, 10))}  # apart from everything: still a co-base
     held = _held(steps, boxes)
     assert held[2].supports == ("apron",) and held[3].supports == () and held[:2] == steps[:2]
+
+
+class Cap(Block):
+    SIZE = (20, 20, 20)
+
+
+class Column(Block):
+    SIZE = (20, 20, 60)
+
+
+class Hood(Block):
+    SIZE = (20, 20, 10)
+
+
+class Stand(Assembly):
+    """A post with a cap on it."""
+
+    def build(self):
+        self.post = Column()
+        self.cap = Cap().at(0 * mm, 0 * mm, 60 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+class Hooded(Assembly):
+    """A hood on the stand's cap: it lifts off the stand, and the cap off its post at the stand's own level."""
+
+    def build(self):
+        self.stand = Stand()
+        self.hood = Hood().at(0 * mm, 0 * mm, 80 * mm)
+
+    def checks(self):
+        yield build_order(self)
+
+
+@pytest.mark.parametrize("factor", [0.5, 1.0, 2.0])
+def test_a_part_goes_past_what_a_sub_assembly_was_pulled_out_to(factor):
+    """#57: the hood's distance was worked out from the stand as placed, so the cap, pulled off inside the stand, was
+    drawn through it."""
+    r = build(Hooded(), level="heavy")
+    bodies = r.built.bodies()
+    moved, _, (found, unchecked) = exploded_bodies(r.built, bodies, factor, result=r, overlaps=True)
+    assert found == () and unchecked == ()
+    d = _shift(bodies, moved)
+    assert d["hooded.stand.cap"][2] > 0
+    assert d["hooded.hood"][2] > d["hooded.stand.cap"][2]
+
+
+def test_a_pair_the_build_order_proved_clear_is_never_measured():
+    """Straight along its own way off, a step's part meets nothing fitted before it: `crosses` isn't asked."""
+    from aicad.explode import ExplodeNode, ExplodeStep, cleared, offsets
+
+    up, out = (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)
+    boxes = {"a.tube": ((0, 0, 0), (50, 50, 50)), "a.rod": ((20, 20, 0), (30, 30, 60)),
+             "a.arm": ((30, 20, 20), (45, 30, 30))}
+    asked = []
+
+    def crosses(p, q, move):
+        asked.append((p, q))
+        return True
+
+    rod = ExplodeStep("rod", (), up, 20.0, ("tube",))
+    [node] = cleared([ExplodeNode("a", steps=(ExplodeStep("tube"), rod))], boxes, crosses)
+    assert asked == [] and node.steps[1].push == 0.0
+    # carried up by the rod, then out sideways: through the tube's wall, which nothing proved
+    arm = ExplodeStep("arm", (), out, 5.0, ("rod",))
+    [node] = cleared([ExplodeNode("a", steps=(ExplodeStep("tube"), rod, arm))], boxes, crosses)
+    assert set(asked) == {("a.arm", "a.tube"), ("a.arm", "a.rod")} or asked == [("a.arm", "a.tube")]
+    assert 30 + offsets([node])[0]["a.arm"][0] == pytest.approx(50 + gap(None))  # past the tube's far side
+
+
+def test_a_cable_in_an_opened_sub_assembly_hides_with_the_level_it_was_opened_into():
+    """#189: its path has one more name than its level, and depth 1 left it drawn."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from aicad.explode import ExplodeNode
+    from aicad.kernel import exploded
+
+    flex = SimpleNamespace(children={}, part=SimpleNamespace(path="root.sub.flex", kind="part"))
+    sub = SimpleNamespace(children={"flex": flex}, part=SimpleNamespace(path="root.sub", kind="assembly"))
+    root = SimpleNamespace(children={"sub": sub}, part=SimpleNamespace(path="root", kind="assembly"))
+    paths = {id(root): "root", id(sub): "root.sub", id(flex): "root.sub.flex"}
+    node = ExplodeNode("root", children=("sub.flex",), flexible=("sub.flex",))
+    with patch.object(exploded, "explode_nodes", return_value=([node], paths)):
+        for depth in (1, 2, None):
+            assert exploded_bodies(root, [(flex, SimpleNamespace(shape=None))], 1.0, depth)[0] == [], depth

@@ -1182,7 +1182,7 @@ ACTIONS: dict[str, ActionSpec] = {
     }, needs_build=True),
     "export": ActionSpec(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
-        "each": BOOL, "checks": CHECKS, "level": READ_LEVEL,
+        "each": BOOL, "checks": CHECKS, "level": READ_LEVEL, "fail_fast": BOOL,
     }, needs_build=True),
     "drawing": ActionSpec(_drawing, {
         **BUILD_PARAMS, "part": STRING_OR_NULL, "sheet": STRING_OR_NULL,

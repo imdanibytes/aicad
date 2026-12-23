@@ -33,6 +33,12 @@ its swept box meets that part's box, `clear` along its way off takes it past tha
 the board stays (or goes another way), past where the board goes when it goes the same way (the cover rides it). The legend and the build-order record keep the true
 travel.
 
+**Clear of each other** (`cleared`). The build order proved one thing: a part going straight along its way off meets
+none of the parts fitted before it, where they stand. So a drawn part is clear of an earlier one it has moved from by
+that way alone. Any other pair (one carried sideways first, a sub-assembly whose own parts were pulled out towards the
+next one) was never proved, and is looked at: when the two would be drawn through each other, the later step's part
+goes on along its way (`ExplodeStep.push`) until it is past the other.
+
 **Companions** (`joint()` alone) move with their step's part, by the same offset.
 
 **The base.** `build_order(base=)` names the child that stays put (the frame, when a part assembled on the bench goes
@@ -69,7 +75,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from numbers import Integral, Real
 
 from aicad.errors import AicadError
@@ -93,7 +99,8 @@ class ExplodeStep:
     how far (mm, >= 0) it goes to clear what remains, `supports` the names (parts or companions of earlier steps) it
     rests on and so rides on (`()`: none, a co-base that stays put unless it `passes` something; None: unknown), `extent` its size along its way
     off (mm, >= 0; None: unknown), `passes` `(name, clear)` pairs: the earlier parts its sweep passes and the distance
-    (mm) along its way off that clears each as placed (None: unknown)."""
+    (mm) along its way off that clears each as placed (None: unknown), `push` how much further it is shown (mm at
+    factor 1) so it isn't drawn through another part (`cleared` sets it)."""
 
     part: str
     companions: tuple = ()
@@ -102,6 +109,7 @@ class ExplodeStep:
     supports: tuple | None = None
     extent: float | None = None
     passes: tuple | None = None
+    push: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -209,7 +217,7 @@ def _checked(node) -> ExplodeNode:
         if st.extent is not None and (not _real(st.extent) or st.extent < 0):
             raise _bad(f"{what}'s extent must be a finite number >= 0 (mm) or None, not {st.extent!r}")
         steps.append(ExplodeStep(st.part, companions, u, float(st.travel), supports,
-                                 None if st.extent is None else float(st.extent), _passes(st.passes, what)))
+                                 None if st.extent is None else float(st.extent), _passes(st.passes, what), st.push))
     children = _names(node.children, f"{where}: children")
     flexible = _names(node.flexible, f"{where}: flexible")
     if children:
@@ -269,12 +277,18 @@ def shown(travel: float, extent: float | None, size: float | None) -> float:
     return c
 
 
-def _vectors(steps: tuple, flexible: set, size: float | None) -> tuple[dict, set]:
+def _stays(s: ExplodeStep) -> bool:
+    """A co-base: it rests on nothing fitted before it and passes nothing."""
+    return s.supports == () and not s.passes
+
+
+def _vectors(steps: tuple, flexible: set, size: float | None, push=None) -> tuple[dict, set]:
     """`({step index: offset}, still)`: each moving step's offset in the assembly's axes, in fitting order, and the
     steps that stay put (step 1, the co-bases). A step goes its own `c` along its way off from its carrier: of the
     earlier steps it rests on (any way, so long as they don't take it back against its own way) and the ones it
     passes that go its way, the one furthest along its way (then the furthest); a part it passes raises its own `c`
-    to clear it (the module docstring)."""
+    to clear it (the module docstring). `push(i, vec)`, when given, says how much further than its `vec[i]` step i
+    goes, before a later step rides on it; else its own `push` does."""
     vec: dict = {0: ZERO}
     still = {0}
 
@@ -284,7 +298,7 @@ def _vectors(steps: tuple, flexible: set, size: float | None) -> tuple[dict, set
     for i, s in enumerate(steps[1:], 1):
         if s.part in flexible or s.direction is None:
             continue
-        if s.supports == () and not s.passes:  # rests on nothing fitted before it, passes nothing: a co-base
+        if _stays(s):
             vec[i] = ZERO
             still.add(i)
             continue
@@ -296,7 +310,10 @@ def _vectors(steps: tuple, flexible: set, size: float | None) -> tuple[dict, set
             rides += [j for j in named(n) if j not in still and _same(steps[j].direction, u)]
             c = max(c, clear + gap(size))
         carrier = max((vec[j] for j in rides), key=lambda v: (_dot(v, u), _dot(v, v)), default=ZERO)
-        vec[i] = _add(carrier, tuple(x * c for x in u))
+        vec[i] = _add(carrier, tuple(x * (c + s.push) for x in u))
+        if push is not None:
+            more = push(i, vec)
+            vec[i] = _add(vec[i], tuple(x * more for x in u))
     return vec, still
 
 
@@ -348,6 +365,97 @@ def level_offsets(node: ExplodeNode) -> tuple[dict, list]:
     out.extend((n, FLEXIBLE) for n in names if n in flexible)
     out.extend((n, NO_STEP) for n in names if n not in named and n not in flexible)
     return local, sorted(set(out))
+
+
+def _reach(box: tuple, u: tuple) -> tuple[float, float]:
+    """The least and the greatest distance along `u` of a box `(lo, hi)`."""
+    lo, hi = box
+    ends = [(a * c, b * c) for a, b, c in zip(lo, hi, u)]
+    return sum(map(min, ends)), sum(map(max, ends))
+
+
+def _shifted(box: tuple, v: tuple) -> tuple:
+    return _add(box[0], v), _add(box[1], v)
+
+
+def cleared(nodes: Iterable[ExplodeNode], boxes: Mapping[str, tuple], crosses, factor: float = 1.0,
+            depth: int | None = None) -> list[ExplodeNode]:
+    """`nodes` with each step's `push` set so that no two parts are drawn through each other at `factor` (over 0;
+    the module docstring, "Clear of each other"). `boxes` `{path: (lo, hi)}`, the world box of every body drawn;
+    `crosses(p, q, move)` whether the body at p, moved by `move`, runs through the one at q as it stands (asked only
+    of a pair whose boxes meet and whose move from each other no build step proved clear)."""
+    by_path = {n.path: _checked(n) for n in nodes}
+    owned = {f"{n.path}.{c}" for n in by_path.values() for c in n.child_names()}
+
+    def spread(node: ExplodeNode, level: int) -> dict:
+        """`{body path: its move within `node`}` in the world's axes, `node`'s own steps pushed clear first."""
+        if depth is not None and level > depth:
+            return {p: ZERO for p in boxes if p.startswith(node.path + ".")}
+        inner = {}  # child name -> the bodies under it, each with its move within the child
+        for c in node.child_names():
+            path = f"{node.path}.{c}"
+            inner[c] = spread(by_path[path], level + 1) if path in by_path else {
+                p: ZERO for p in boxes if p == path or p.startswith(path + ".")}
+        if node.has_plan and node.passed and node.steps:
+            node = by_path[node.path] = _pushed(node, inner, boxes, crosses, factor)
+        local, _ = level_offsets(node)
+        moves = {}
+        for c, bodies in inner.items():
+            v = _scaled(node, local.get(c, ZERO), factor)
+            moves.update((p, _add(v, w)) for p, w in bodies.items())
+        return moves
+
+    for path in sorted(by_path):
+        if path not in owned:
+            spread(by_path[path], 1)
+    return list(by_path.values())
+
+
+def _scaled(node: ExplodeNode, v: tuple, factor: float) -> tuple:
+    """An offset in `node`'s axes at factor 1, in the world's at `factor`."""
+    return _rotate(node.rotation, tuple(x * factor for x in v))
+
+
+def _pushed(node: ExplodeNode, inner: dict, boxes: Mapping[str, tuple], crosses, factor: float) -> ExplodeNode:
+    """`node` with its steps' `push` set (`cleared`): each moving step's bodies, in fitting order, against those of
+    the steps before it and of every child that stays put."""
+    steps, flexible = node.steps, set(node.flexible)
+    stay = {n for i, s in enumerate(steps) if i == 0 or _stays(s) for n in (s.part, *s.companions)}
+    goes = {n: i for i, s in enumerate(steps) if s.direction is not None and s.part not in flexible
+            for n in (s.part, *s.companions) if n not in stay | flexible}  # the last step that moves it, as `level_offsets`
+    pushes = [0.0] * len(steps)
+
+    def push(i: int, vec: dict) -> float:
+        u = _rotate(node.rotation, steps[i].direction)
+        base = _scaled(node, vec[i], factor)
+        mine = [(p, _add(base, w)) for n, bodies in inner.items() if goes.get(n) == i for p, w in bodies.items()]
+        others = [(q, move, _shifted(boxes[q], move)) for n, bodies in inner.items()
+                  if n not in flexible and goes.get(n, -1) < i for q, w in bodies.items()
+                  for move in [_add(_scaled(node, vec[goes[n]] if n in goes else ZERO, factor), w)]]
+        further = 0.0
+
+        def hit():  # how much further takes the first body found drawn through another past it, else None
+            for p, w in mine:
+                w = _add(w, tuple(c * further for c in u))
+                box = _shifted(boxes[p], w)
+                for q, move, other in others:
+                    if any(min(box[1][k], other[1][k]) <= max(box[0][k], other[0][k]) for k in range(3)):
+                        continue
+                    apart = tuple(a - b for a, b in zip(w, move))
+                    along = _dot(apart, u)
+                    if along >= -1e-9 and all(abs(a - along * c) <= 1e-6 for a, c in zip(apart, u)):
+                        continue  # straight along its way off: the build order proved it
+                    if crosses(p, q, apart):
+                        return _reach(other, u)[1] - _reach(box, u)[0] + gap(node.size)
+            return None
+
+        while (more := hit()) is not None:
+            further += more
+        pushes[i] = further / factor
+        return pushes[i]
+
+    _vectors(tuple(replace(s, push=0.0) for s in steps), flexible, node.size, push)
+    return replace(node, steps=tuple(replace(s, push=d) for s, d in zip(steps, pushes)))
 
 
 def offsets(nodes: Iterable[ExplodeNode] | Mapping[str, ExplodeNode], factor: float = 1.0,

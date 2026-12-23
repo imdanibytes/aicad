@@ -546,12 +546,8 @@ def _left_out(node, decl, leaves: bool = True) -> frozenset:
 
     names = set()
     for p in decl.without:
-        unit = _child(node, p, decl)
-        if hasattr(p, "instances"):
-            names.update(unit.children)
-        else:
-            keys = _leaf_keys(node, p, decl)
-            names.update(keys if leaves else keys[:1])
+        _child(node, p, decl)  # refused unless the node can name it
+        names.update(_leaf_keys(node, p, decl) if leaves else [rel(node, i) for i in getattr(p, "instances", (p,))])
     return frozenset(names)
 
 

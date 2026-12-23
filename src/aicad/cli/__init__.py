@@ -366,7 +366,7 @@ def _build(args, name: str, **extra):
 
 
 def _finish(args, result, out: dict, root, lines) -> int:
-    """Print an action's text and, when the build is not ok, the build's
+    """Print an action's text and, when the build did not pass, the build's
     own text form after it; or its JSON, the output with the `build` block
     (`replies.build_summary`) next to it."""
 
@@ -374,9 +374,9 @@ def _finish(args, result, out: dict, root, lines) -> int:
         _print_json({**out, "build": build_summary(result.to_dict())})
     else:
         _print(lines)
-        if not result.ok:
+        if not result.passed:
             print(format_result(result, root=root))
-    return 1 if ("error" in out or not result.ok) else 0
+    return 1 if ("error" in out or not result.passed) else 0
 
 
 def _trace_call(args):
@@ -573,7 +573,8 @@ def _export_format(value: str) -> str:
 
 def cmd_export(args) -> int:
     built = _build(args, "export", format=args.format, part=args.part,
-                   out_dir=str(Path(args.out).resolve()) if args.out else None, each=args.each, checks=args.checks)
+                   out_dir=str(Path(args.out).resolve()) if args.out else None, each=args.each, checks=args.checks,
+                   fail_fast=args.fail_fast)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -1218,6 +1219,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--level", choices=LEVEL_NAMES, help="the check level its checks run at (aicad help levels; "
                      "default fast); --format fab runs heavy whatever is given, so a pack never ships on a coarse "
                      "pass")
+    cmd.add_argument("--fail-fast", action="store_true", help="stop at the first failing check, which refuses the "
+                     "pack: the short checks first, then the build orders, then the other long ones")
     cmd.add_argument("--part", help="export this part's subtree only: its path, full or relative to the root part")
     cmd.add_argument("--each", action="store_true", help="one file per part with a body, each in its print pose "
                      "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; a machined part "

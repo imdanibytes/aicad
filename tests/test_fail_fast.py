@@ -96,3 +96,21 @@ def test_each_task_is_in_one_unit_and_each_key_together(costs, keys):
     assert sorted(i for unit in order for i in unit) == list(range(len(costs)))
     for key in ("a", "b"):
         assert len([unit for unit in order if any(together[i] == key for i in unit)]) <= 1
+
+
+def test_the_build_orders_run_before_the_other_checks_of_their_cost():
+    """#18: a pack's export spent 99 minutes on its other checks before its build orders refused it."""
+    from aicad import Assembly, build_order
+
+    class Two(Assembly):
+        def build(self):
+            self.a, self.b = Clean(), Clean().at(100 * mm, 0 * mm, 0 * mm)
+            self.c = Clean().at(200 * mm, 0 * mm, 0 * mm)
+
+        def checks(self):
+            yield check("other", False)
+            yield build_order(self, order=[self.a, self.b, self.c])
+
+    result = build(Two(), level="heavy", fail_fast=True)
+    assert [c.name for c in result.checks if c.path == "two"] == ["other", "build_order"]
+    assert result.partial.stopped == "two: other" and result.checks[-1].passed

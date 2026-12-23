@@ -1,6 +1,6 @@
 """X1 Task 1 (spec §1): a build order's step carries the way it came off as a unit vector in the checking assembly's
 own axes (`Step.direction`, the reverse of its `way` words) and how far it was swept clear (`Step.travel`), from the
-`_Off` it was verified with; `_plain_plan` writes them, `orders_of` reads them back (a replayed plan too), and a step's
+way off it was verified with; `_plain_plan` writes them, `orders_of` reads them back (a replayed plan too), and a step's
 record from before X1 (10 fields) reads with no direction and no travel. The fix batch: a step's `supports` (the
 earlier steps anything joins it to) and `extent` (its size along its way off); a 12-field record reads without
 them. Review fixes: `supports` counts a contact only when the part rests on it along its way off (not plates
@@ -13,7 +13,8 @@ import pytest
 
 from aicad import Assembly, Box, Part, build, build_order, mm, xyz
 from aicad.kernel.access import _turn
-from aicad.kernel.build_order import _Off, _off_way, orders_of
+from aicad.kernel.build_order import _off_way, orders_of
+from aicad.kernel.states import Way
 from tests.test_build_order import Bench, _order
 
 AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
@@ -207,8 +208,7 @@ def test_two_levels_of_turns_compose():
 
 
 def test_no_body_or_already_off_has_no_direction():
-    assert _off_way(None, None) == (None, 0.0)
-    assert _off_way(None, _Off((), None, 0.0, "", None)) == (None, 0.0)  # try_off's "already off" record
+    assert _off_way(None, Way(None, 0.0, "", None)) == (None, 0.0)
 
 
 def test_the_record_round_trips_and_an_old_one_reads_with_defaults():

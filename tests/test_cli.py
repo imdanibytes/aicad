@@ -416,7 +416,8 @@ def test_render_out_dir_labels_and_part(enclosure, tmp_path, capsys):
     assert code == 0
     lines = out.splitlines()
     assert lines[0] == f"iso  800x600  {out_dir / 'enclosure.lid-iso.png'}"
-    assert lines[1:] == ["  1  enclosure.lid.plate.top", "  (+5 labelled faces not visible in this view)"]
+    assert lines[1:] == ["  1  enclosure.lid.plate.top", "  (+2 labelled faces in view, no room for a label)",
+                         "  (+3 labelled faces not visible in this view)"]
 
 
 def test_render_json_carries_paths_not_pngs(enclosure, capsys):

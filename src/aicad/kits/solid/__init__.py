@@ -19,53 +19,32 @@ Needs `pip install 'aicad[solid]'` (Netgen and PyAMG). Pure Python here: `aicad.
 from dataclasses import dataclass
 
 from aicad.analysis.facets import Facet, Reader
-from aicad.analysis.kits import Code
+from aicad.analysis.kits import Code, Solver
 from aicad.checks import Declaration, Measured, moved
-from aicad.core.declaration import check_part
 from aicad.core.graph import ModelError
-from aicad.core.part import Port
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
-from aicad.kits.mech.linkage import Linkage
+from aicad.kits.solid.asked import READS, Joined, joined_parts, number
+from aicad.kits.solid.steady import BUCKLING, MODE, SolidBuckling, BucklingSolve, SolidModes, ModeSolve, buckling, modes
+from aicad.kits.vibration import KIND
 from aicad.structure.fatigue import SURFACES
 
 
-# what a case says that loads the parts, or moves them
-READS = ("pressure", "force", "temperature", "turn", "travel", "speed", "travel_speed")
-
-
 @dataclass(frozen=True, eq=False)
-class StrongOk(Declaration):
+class StrongOk(Joined, Declaration):
     """`solid.strong_ok(*parts, ...)`: the function's own words. Heavy alone."""
 
     measured_by = Measured("aicad.kits.solid.kernel.strong:measure_strong")
 
-    parts: tuple = ()
-    moves_with: object = None
-    held: tuple = ()
-    preload: Quantity | None = None
     margin: float = 1.5
-    friction: float = 0.15
     endurance: Quantity | None = None
     surface: str | None = None
-    levels = ("heavy",)
     across_cases = True
-    keyed = False
     typical_seconds = 200.0
-
-    def facet_reads(self) -> tuple:
-        return tuple((name, None) for name in READS)
 
     def default_name(self) -> str:
         return f"solid.strong_ok({', '.join(p.name for p in self.parts)})"
-
-
-def _number(value, what: str, least: float, line) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not value >= least:
-        raise ModelError(f"solid.strong_ok {what} is a number of {least:g} or more, got {value_text(value)}",
-                         code="bad-check-args", source=line)
-    return float(value)
 
 
 def strong_ok(*parts, moves_with=None, held=(), preload=None, margin=1.5, friction=0.15, endurance=None,
@@ -79,32 +58,17 @@ def strong_ok(*parts, moves_with=None, held=(), preload=None, margin=1.5, fricti
     lowers their material's `endurance_strength`; or `endurance`, a figure for the parts as finished (`250 * MPa`), shot
     peened or tested. A screw's own is known."""
     line = caller_source()
-    if not parts:
-        raise ModelError("solid.strong_ok takes the parts whose stress is asked for: solid.strong_ok(self.arm, "
-                         "held=[self.arm.foot])", code="bad-check-args", source=line)
-    parts = tuple(check_part(p, "solid.strong_ok", line) for p in parts)
-    if moves_with is not None and not isinstance(moves_with, Linkage):
-        raise ModelError(f"solid.strong_ok(moves_with=) is a mech.Linkage, got {value_text(moves_with)}",
-                         code="bad-check-args", source=line)
-    held = tuple(held) if isinstance(held, (list, tuple)) else (held,)
-    if not all(isinstance(p, Port) and p.kind == "face" for p in held):
-        raise ModelError("solid.strong_ok(held=) is the face ports the parts are held by: held=[self.arm.foot]",
-                         code="bad-check-args", source=line)
-    if (moves_with is None) != bool(held):
-        raise ModelError("solid.strong_ok says how the parts are held: moves_with= the linkage they move with, or "
-                         "held= the faces that stand still, one of them", code="bad-check-args", source=line)
-    preload = None if preload is None else require(preload, "force", "solid.strong_ok preload", line)
+    asked = joined_parts("solid.strong_ok", parts, moves_with, held, preload, friction, line)
     endurance = None if endurance is None else require(endurance, "stress", "solid.strong_ok endurance", line)
     if surface is not None and (surface not in SURFACES or endurance is not None):
         raise ModelError(f"solid.strong_ok(surface=) is one of {', '.join(SURFACES)}, given without endurance=, which "
                          f"counts the surface already; got {value_text(surface)}", code="bad-check-args", source=line)
-    return moved(StrongOk(parts=parts, moves_with=moves_with, held=held, preload=preload, endurance=endurance,
-                          surface=surface, margin=_number(margin, "margin", 1.0, line), friction=_number(friction, "friction", 0.0, line),
-                          name=name, source=line, function="solid.strong_ok"), runs_at)
+    return moved(StrongOk(**asked, margin=number("solid.strong_ok", margin, "margin", 1.0, line), endurance=endurance,
+                          surface=surface, name=name, source=line, function="solid.strong_ok"), runs_at)
 
 
 KIT = register(Kit(
-    name="solid", module=__name__, requires=("mech",),
+    name="solid", module=__name__, requires=("mech", "vibration"),
     summary="the stress in solid parts by finite elements: bolted joints, loads from the design's own situations",
     # what a sim gives of a linkage: where its drive stands and how fast it goes (a pin's turn, a slide's travel)
     entities={"linkage": "aicad.kits.solid.kernel.running:linkages"},
@@ -114,7 +78,14 @@ KIT = register(Kit(
             Facet("turn", ("linkage",), "deg", means="where a linkage driven by a pin stands: its drive's turn"),
             Facet("travel", ("linkage",), "mm", means="where a linkage driven by a slide stands: its drive's travel"),
             Facet("speed", ("linkage",), "rpm", means="how fast a linkage driven by a pin turns"),
-            Facet("travel_speed", ("linkage",), "mm/s", means="how fast a linkage driven by a slide goes")),
+            Facet("travel_speed", ("linkage",), "mm/s", means="how fast a linkage driven by a slide goes"),
+            Facet(BUCKLING, (KIND,), "1", means="how many times a case's loads its solid parts carry before they buckle, "
+                                                "elastic and as drawn")),
+    plugins=(ModeSolve, BucklingSolve),
+    solvers=(Solver(SolidModes, "aicad.kits.solid.kernel.steady_solved:steady_plugin", writes=(MODE,), reads=(),
+                    plugins=("solid.modes",), kind=KIND, json_key="solid_modes"),
+             Solver(SolidBuckling, "aicad.kits.solid.kernel.steady_solved:steady_plugin", writes=(BUCKLING,), reads=READS,
+                    plugins=("solid.buckling",), kind=KIND, json_key="solid_buckling")),
     readers=(Reader("solid.strong_ok", ("pressure[port]", "force[port]", "temperature[part]", "turn[linkage]",
                                         "travel[linkage]", "speed[linkage]", "travel_speed[linkage]"),
                     "every sim's loads on the parts, from which it solves their stress"),),
@@ -124,4 +95,4 @@ KIT = register(Kit(
            Code("not-solved", "solid.strong_ok: a part could not be meshed, or the solve did not settle")),
 ))
 
-__all__ = ["KIT", "StrongOk", "strong_ok"]
+__all__ = ["KIT", "SolidBuckling", "SolidModes", "StrongOk", "buckling", "modes", "strong_ok"]

@@ -59,6 +59,8 @@ def test_structure_compares_strictly():
     assert same({"status": "pass", "n": 3, "x": None}, {"status": "pass", "n": 3, "x": None})
     with pytest.raises(AssertionError, match=r"checks\[1\] differs"):
         assert_entries("k", "checks", [{"m": "a 1"}, {"m": "b 2"}], [{"m": "a 1"}, {"m": "b 3"}])
+    with pytest.raises(AssertionError, match=r"(?s)checks\[0\] differs.*and 1 more:\n checks\[2\]: "):  # every one named
+        assert_entries("k", "checks", [{"m": "a 1"}, 5, "x"], [{"m": "a 2"}, 5, "y"])
     with pytest.raises(AssertionError, match="2 entries, golden 3"):
         assert_entries("k", "checks", [1, 2], [1, 2, 3])
 

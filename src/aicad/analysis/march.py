@@ -109,9 +109,12 @@ def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHist
             if not state[f].figures:
                 banded.setdefault(f, {}).update(dict.fromkeys(state[f].bands))
     swings = scheduler.round_swings(members, {f: tuple(keys) for f, keys in sorted(banded.items()) if keys})
+    jumps = any(switched(stage.plan) for stage in stages)
+    if jumps:  # two histories that switch apart are out of step, not in doubt: what is between them says nothing more
+        swings = [(swing[0], swing[-1]) for swing in swings]
     figures = sorted({name for state in alone.states for v in state.values() for name in v.figures})
     # not turning: what heats a thing faster cools it faster too, so the histories at a figure's two ends cross
-    turning = (True,) * len(swings) + (False,) * len(figures)
+    turning = (not jumps,) * len(swings) + (False,) * len(figures)
     swings += [tuple(scheduler.BandEnds(((scheduler.FIGURE, name, end),)) for end in (0, 1)) for name in figures]
     if not swings:
         return alone
@@ -119,21 +122,15 @@ def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHist
     def through(ends) -> TimeHistory:
         return _marched(stages, begun(ends), stops, ends)
 
-    def last(h):
-        return h if isinstance(h, str) else h.states[-1]
-
-    swung = [scheduler.both_ends(through, swing) for swing in swings]
-    together = [scheduler.at_end(through, ends) for ends in scheduler.corners(
-        swings, lambda: scheduler.leanings(alone.states[-1], [[last(h) for h in pair] for pair in swung]))]
+    swung = [[scheduler.at_end(through, ends) for ends in swing] for swing in swings]
+    together = [scheduler.at_end(through, ends) for ends in scheduler.corners(swings)]
     times = sorted({*alone.times, *(t for h in itertools.chain(*swung, together) if not isinstance(h, str) for t in h.times)})
-    jumps = any(switched(stage.plan) for stage in stages)  # two histories that switch apart are out of step, not in doubt
     own = {f for f in banded if banded[f]}
     states = []
     for t in times:
         here = {f: scheduler.bare(v) if f in own else v for f, v in alone.state_at(t).items()}
         then = [[h if isinstance(h, str) else h.state_at(t) for h in tried] for tried in (*swung, together)]
-        wide = scheduler.widened(here, then[:-1], then[-1], turning=not jumps and turning,
-                                 every=len(swings) <= scheduler.CORNERS)
+        wide = scheduler.widened(here, then[:-1], then[-1], turning)
         states.append({f: replace(v, figures=()) for f, v in wide.items()})  # counted, for whoever reads this course
     return TimeHistory(tuple(times), tuple(states))
 

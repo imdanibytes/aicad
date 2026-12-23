@@ -1,6 +1,6 @@
 """How a value's band grows through analyses that read it, against every combination of the errors tried one by one: each of
 a few formulas of one part has an error of its own, anywhere from -e to +e. A band holds the true range, or the value is
-doubted."""
+doubted: to the last digit where each formula says that it only rises with what it reads, else with a margin."""
 import itertools
 import math
 from dataclasses import dataclass, field
@@ -23,6 +23,7 @@ class Formula:
     writes: tuple
     formula: object = field(compare=False)
     error: float
+    rises: tuple = ()
     version: int = 1
     source: object = None
 
@@ -65,6 +66,12 @@ CASES = {
     "a quotient of a sum of four": ("sf", {
         "sa": ((), lambda: 3, 2), "sb": ((), lambda: 1.9, 1), "sc": ((), lambda: 2.3, 1.2), "sd": ((), lambda: 5.8, 1.6),
         "sf": (("sa", "sb", "sc", "sd"), lambda a, b, c, d: a * d / (b + c), 0)}, ()),
+    "a peak near one end": ("sb", {"sa": ((), lambda: 1, 1.5), "sb": (("sa",), lambda a: 10 / (abs(a) + 1), 0)}, ()),  # #325
+    "a peak at the edge": ("sb", {"sa": ((), lambda: 5.7, 6), "sb": (("sa",), lambda a: 1 / (a * a + 0.1), 0)}, ()),
+    "six that only count together": ("sf", {  # #326
+        "sa": ((), lambda: -1.9, 1.6), "sb": ((), lambda: 2.0, 1.7), "sc": ((), lambda: -0.3, 0.9),
+        "sd": ((), lambda: -1.1, 1.8), "se": ((), lambda: 2.0, 1.9), "sg": ((), lambda: 4.9, 0.5),
+        "sf": (tuple(f"s{n}" for n in "abcdeg"), lambda a, b, c, d, e, g: max(a + b - c - d - e, g), 0)}, ()),
     "a product of six": ("sf", {**{f"s{n}": ((), lambda: 5, 1) for n in "abcdeg"},
                                  "sf": (tuple(f"s{n}" for n in "abcdeg"), lambda *x: math.prod(x), 0)}, ()),
 }
@@ -81,17 +88,51 @@ def truth(formulas, what) -> tuple:
     return min(found), max(found)
 
 
+TURNS = ("a dip", "a resonance", "a peak near one end")
+STEEP = ("a peak at the edge",)
+MANY = ("a sum of six", "a product of six", "six that only count together")
+RISING = ("a sum", "the greater", "two errors in a loop where more means more", "a sum of six", "a product of six")
+
+
+def solved(name, says: bool):
+    what, formulas, loop = CASES[name]
+    plugins = [Formula(f"toy.{n}", tuple(Coupled(r, why="the toy's loop") if r in loop else r for r in reads), (n,), f, e,
+                       reads if says else ()) for n, (reads, f, e) in formulas.items()]
+    with scratch(formulas):
+        return run(schedule(plugins, wanted=[what]), Backbone({"part": [PART]}))[what], truth(formulas, what)
+
+
 @pytest.mark.parametrize("name", CASES)
 def test_a_band_holds_every_combination_of_errors(name):
-    what, formulas, loop = CASES[name]
-    plugins = [Formula(f"toy.{n}", tuple(Coupled(r, why="the toy's loop") if r in loop else r for r in reads), (n,), f, e)
-               for n, (reads, f, e) in formulas.items()]
-    with scratch(formulas):
-        got = run(schedule(plugins, wanted=[what]), Backbone({"part": [PART]}))[what]
-    low, high = truth(formulas, what)
-    if name in ("a dip", "a resonance"):
-        assert "turns" in got.doubts[PART]
-    elif name == "a product of six":
-        assert "further together" in got.doubts[PART]
-    else:
-        assert got.bands[PART] == pytest.approx((low, high), abs=2e-3) and not got.doubts
+    got, (low, high) = solved(name, says=False)
+    doubt = "turns" if name in TURNS else "too fast" if name in STEEP else "too many" if name in MANY else None
+    if doubt:
+        assert doubt in got.doubts[PART]
+        return
+    below, above = low - got.bands[PART][0], got.bands[PART][1] - high
+    assert not got.doubts and -2e-3 <= min(below, above) and max(below, above) <= 0.25 * (high - low)
+
+
+@pytest.mark.parametrize("name", RISING)
+def test_what_says_that_it_only_rises_is_bounded_by_its_ends(name):
+    """However many errors there are."""
+    got, bounds = solved(name, says=True)
+    assert got.bands[PART] == pytest.approx(bounds, abs=2e-3) and not got.doubts
+    assert not any("not proven" in str(a) for a in got.assumed)
+
+
+def test_a_range_that_was_only_tried_says_so():
+    got, _ = solved("a difference", says=False)
+    assert "not proven" in str(got.assumed[-1])
+
+
+@pytest.mark.parametrize("e", (0.3, 0.75, 1.5, 3))
+def test_a_peak_is_held_to_a_hundredth_wherever_it_is_in_the_band(e):
+    """`10 / (|x| + 1)` with its peak, 10, at every place across the band of x: steps show no more than that of a peak
+    just inside the edge."""
+    for at in range(-20, 21):
+        formulas = {"sa": ((), lambda at=at: at / 20 * e, e), "sb": (("sa",), lambda a: 10 / (abs(a) + 1), 0)}
+        with scratch(formulas):
+            got = run(schedule([Formula(f"toy.{n}", reads, (n,), f, d) for n, (reads, f, d) in formulas.items()],
+                               wanted=["sb"]), Backbone({"part": [PART]}))["sb"]
+        assert got.doubts or got.bands[PART][1] >= 9.9, at

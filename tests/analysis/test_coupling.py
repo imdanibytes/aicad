@@ -178,6 +178,7 @@ class Airy:
     version: int = 1
     source: object = None
     reads: tuple = ("toy_q",)
+    rises: tuple = ("toy_q",)
     writes: tuple = ("toy_t",)
 
     def solve(self, view):
@@ -195,6 +196,7 @@ class Leak:
     version: int = 1
     source: object = None
     reads: tuple = (Coupled("toy_t", why="a leak grows with temperature"),)
+    rises: tuple = ("toy_t",)
     writes: tuple = ("toy_q",)
 
     def solve(self, view):
@@ -219,4 +221,4 @@ def test_a_loop_with_no_settled_state_at_an_end_of_its_band_is_doubted():
         got = _leaky(1.0, 0.2, 0.1, 0.4)
         with pytest.raises(AnalysisError):
             _leaky(1.0, 0.1)
-    assert "at the high end" in got["toy_t"].doubts[A] and A in got["toy_t"].values
+    assert "there is no answer" in got["toy_t"].doubts[A] and A in got["toy_t"].values

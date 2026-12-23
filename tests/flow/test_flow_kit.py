@@ -105,9 +105,14 @@ def _wind(case, **how):
                 {"vane": Field(mesh, FILM * (skin - 75.0), "W/m²", "vane")}, {}, {}, {}, "a hand formula", 1, 0.0)
 
 
-def _built(monkeypatch, wind=_wind, **params):
+def _by_hand(monkeypatch, wind=_wind):
+    """`wind` in the solver's place, which need not be installed."""
     monkeypatch.setattr(coupled, "solve", wind)
     monkeypatch.setattr(coupled, "version", lambda: "by hand")
+
+
+def _built(monkeypatch, wind=_wind, **params):
+    _by_hand(monkeypatch, wind)
     result = build(Heater(**params), Profile(process="turn"), level="heavy")
     return {c.name: c for c in result.checks}
 
@@ -150,7 +155,7 @@ def test_push_heat_and_bending_settle_together(monkeypatch):
 def test_the_same_three_run_through_time(monkeypatch):
     """A cold vane in a hot wind: its skin far from the wall warms as a plate's does (Heisler's first term, z tan z
     = Bi), and it bends further as it softens."""
-    monkeypatch.setattr(coupled, "solve", _wind)
+    _by_hand(monkeypatch)
     node = build(Heater(), Profile(process="turn")).built
     past, warm, bent = node.part.checks()
     vane = PartKey(node.part.vane.path)

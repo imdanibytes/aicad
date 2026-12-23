@@ -30,7 +30,7 @@ class _OnRoute(Declaration):
 
 
 @dataclass(frozen=True, eq=False)
-class Made(_OnRoute):
+class FacesMade(_OnRoute):
     """`route_ok`'s first check: every face that isn't left as the blank had it is cut by some setup's tool."""
 
     measured_by = Measured("aicad.kits.making.kernel.route_checks:run_made")
@@ -40,7 +40,7 @@ class Made(_OnRoute):
 
 
 @dataclass(frozen=True, eq=False)
-class Held(_OnRoute):
+class SetupHolds(_OnRoute):
     """`route_ok`'s check of one setup's clamping: it stands on and clamps faces that are there, and holds the part
     against `safety` x the cutting force."""
 
@@ -54,7 +54,7 @@ class Held(_OnRoute):
 
 
 @dataclass(frozen=True, eq=False)
-class Stiff(_OnRoute):
+class SetupStiff(_OnRoute):
     """`route_ok`'s check of one setup's give: the part as it stands at the setup's end, and each tool, under the cut."""
 
     measured_by = Measured("aicad.kits.making.kernel.route_checks:run_stiff")
@@ -80,5 +80,5 @@ def route_ok(part, route: Route, *, safety: float = SAFETY) -> tuple:
         raise ModelError(f"route_ok safety= is a number, at least 1, got {value_text(safety)}", code="bad-route",
                          source=source)
     kw = {"part": part, "route": route, "source": source}
-    return (Made(**kw), *(Held(setup=s.name, safety=float(safety), **kw) for s in route.setups),
-            *(Stiff(setup=s.name, **kw) for s in route.setups if s.gives is not None))
+    return (FacesMade(**kw), *(SetupHolds(setup=s.name, safety=float(safety), **kw) for s in route.setups),
+            *(SetupStiff(setup=s.name, **kw) for s in route.setups if s.gives is not None))

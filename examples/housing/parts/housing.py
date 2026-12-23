@@ -1,5 +1,5 @@
 """A bearing housing sand cast in A356 aluminium and machined in three setups: aicad's process-chain example."""
-from aicad import Box, Cylinder, Fillet, Holes, M8, N, Part, hole, kN, mm
+from aicad import Box, Cylinder, Holes, M8, N, Part, hole, kN, mm
 from aicad.kits import making
 
 ER32 = ((50 * mm, 45 * mm), (63 * mm, 60 * mm))  # a collet nut, then the holder's flange
@@ -7,8 +7,8 @@ SLIM = ((28 * mm, 60 * mm), (50 * mm, 60 * mm))  # a slim ER16 extension
 
 FACE = making.mill("40mm face mill", d=40 * mm, flute=12 * mm, out=50 * mm, holder=ER32, force=500 * N, of="steel")
 BORE = making.mill("25mm end mill", d=25 * mm, flute=45 * mm, out=95 * mm, holder=ER32, force=500 * N)
-BOLT_DRILL = making.drill("11mm drill", d=11 * mm, flute=95 * mm, out=100 * mm, holder=SLIM, force=900 * N)
-TAP_DRILL = making.drill("6.8mm drill", d=6.8 * mm, flute=60 * mm, out=70 * mm, holder=SLIM, force=500 * N)
+BOLT_DRILL = making.twist_drill("11mm drill", d=11 * mm, flute=95 * mm, out=100 * mm, holder=SLIM, force=900 * N)
+TAP_DRILL = making.twist_drill("6.8mm drill", d=6.8 * mm, flute=60 * mm, out=70 * mm, holder=SLIM, force=500 * N)
 TAP = making.tap("M8 tap", d=8 * mm, flute=20 * mm, out=60 * mm, holder=SLIM, force=100 * N)
 
 

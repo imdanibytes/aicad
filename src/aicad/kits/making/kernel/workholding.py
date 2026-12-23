@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from aicad.kits.making.holding import Contact
+from aicad.kits.making.clamping import PressPoint
 from aicad.kits.making.route import AsCast, Vise
 
 WAYS = 8  # a contact patch is read at its furthest points in this many directions
@@ -44,7 +44,7 @@ def _place(run, k: int, i: int, n, at) -> tuple:
 
 def hold_of(run, k: int, stage) -> None:
     """Fill in `stage`'s clamps: `fixed`, `contacts`, `clamps`, `wrong` and `rough`."""
-    hold, turn, grid, h = stage.setup.hold, stage.turn, stage.grid, run.h
+    hold, turn, h = stage.setup.hold, stage.turn, run.h
     up = turn[2]
     cubes = run.blocks.middles() @ turn.T
     names = run.node.part.path
@@ -68,7 +68,7 @@ def hold_of(run, k: int, stage) -> None:
     if len(patch):
         stage.patches.append((patch @ turn, False))
         for p in _corners(patch, np.eye(3)[0], np.eye(3)[1]):
-            stage.contacts.append(Contact(tuple(np.array([p[0], p[1], floor]) @ turn), tuple(up), hold.friction))
+            stage.contacts.append(PressPoint(tuple(np.array([p[0], p[1], floor]) @ turn), tuple(up), hold.friction))
     if isinstance(hold, Vise):
         _vise(run, k, stage, hold, cubes, floor, names)
     else:
@@ -109,7 +109,7 @@ def _vise(run, k, stage, hold, cubes, floor, names) -> None:
         _stand(grid, centre, m, (hold.thick / 2, hold.width / 2), floor + hold.grip, stage.fixed)
         for p in _corners(touch, across, np.array([0.0, 0.0, 1.0])):
             on = p + (place - p @ m) * m
-            stage.contacts.append(Contact(tuple(on @ turn), tuple(-n), hold.friction, name))
+            stage.contacts.append(PressPoint(tuple(on @ turn), tuple(-n), hold.friction, name))
     if len(normals) == 2 and normals[0] @ normals[1] > -FLAT:
         stage.wrong.append(f"the jaws' faces {_said(hold.fixed, names)} and {_said(hold.moving, names)} aren't parallel "
                            f"and opposite")
@@ -123,7 +123,7 @@ def _straps(run, stage, hold, cubes, floor, names) -> None:
         p, way = turn @ np.asarray(at, float), turn @ np.asarray(away, float)
         flat = math.hypot(way[0], way[1])
         if flat < 0.5:
-            stage.wrong.append(f"strap {i + 1} leads off along the spindle, not across it")
+            stage.wrong.append(f"strap {i + 1} leads off up or down, not across the part")
             continue
         way = way / flat
         top, _ = _top(stage.start, grid, p)
@@ -136,7 +136,7 @@ def _straps(run, stage, hold, cubes, floor, names) -> None:
         foot = 8.0  # mm: the strap's nose past the point it presses at
         centre = p[:2] + way[:2] * (hold.length / 2 - foot)
         _stand(grid, centre, way, (hold.length / 2, hold.width / 2), max(top, p[2]) + hold.thick, stage.fixed)
-        stage.contacts.append(Contact(tuple(np.array([p[0], p[1], p[2]]) @ turn), tuple(-turn[2]), hold.friction,
+        stage.contacts.append(PressPoint(tuple(np.array([p[0], p[1], p[2]]) @ turn), tuple(-turn[2]), hold.friction,
                                       f"strap {i + 1}"))
         near = cubes[(np.abs(cubes[:, 2] - p[2]) <= 1.5 * h) & (np.hypot(*(cubes[:, :2] - p[:2]).T) <= foot)]
         stage.patches.append((near @ turn if len(near) else (p @ turn)[None], True))

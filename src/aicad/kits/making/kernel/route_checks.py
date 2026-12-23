@@ -1,4 +1,4 @@
-"""The making kit's checks measured (`aicad.kits.making.checks`), each off one run of the route (`run_of`)."""
+"""The making kit's checks measured (`aicad.kits.making.route_ok`), each off one run of the route (`run_of`)."""
 import math
 
 import numpy as np
@@ -7,8 +7,9 @@ from aicad.checks import FAIL, PASS
 from aicad.kernel.common import find_node
 from aicad.kernel.lint_common import _face_names
 from aicad.kernel.measure.base import _result
-from aicad.kits.making.holding import MOST, Hold
-from aicad.kits.making.kernel.run import CLEAR, LEFT, UNREAD, Run
+from aicad.kits.making.clamping import MOST, Clamping
+from aicad.kits.making.kernel.carried_out import CLEAR, LEFT, UNREAD, Run
+from aicad.kits.making.kernel.inside_corners import left_round
 from aicad.kits.making.removal import MAYBE, SURE, dilate, erode
 from aicad.kits.making.route import AsCast
 from aicad.kits.making.solid import Solid, lines
@@ -40,14 +41,13 @@ def _name(run, i: int) -> str:
     return _face_names(run.node)(run.faces[i]).removeprefix(run.node.part.path + ".")
 
 
-def _why(run, i: int, bad) -> str:
-    """What stops each setup's mills at the points `bad` of face `i`: the nearest to reaching it, in words."""
+def _why(run, bad) -> str:
+    """What stops each setup's mills at the points `bad` of a face: the nearest to reaching it, in words."""
     p, n = run.p[bad], run.pn[bad]
     pick = np.linspace(0, len(p) - 1, min(len(p), 40)).astype(int)
     p, n = p[pick], n[pick]
     best = None
     for stage in run.stages:
-        q = p @ stage.turn.T
         facing = n @ stage.turn[2]
         g = stage.grid
         level = facing > 0.95
@@ -117,15 +117,15 @@ def run_made(node, decl, call):
             unread.append(_name(run, i))
             continue
         place = run.p[bad[0]] if place is None else place
-        text = f"{_name(run, i)} isn't made: {_why(run, i, bad)}"
-        if could:
-            text += f"; too close to tell at fine={run.h:g}mm, {_finer(run)} reads it closer"
-        said.append(text)
+        said.append(f"whether {_name(run, i)} is made is too close to tell at fine={run.h:g}mm: {_finer(run)} reads it closer"
+                    if could else f"{_name(run, i)} isn't made: {_why(run, bad)}")
     for b in bores:
         place = b.at if place is None else place
         said.append(f"{b.name.removeprefix(run.node.part.path + '.')} isn't {'tapped' if b.drilled else 'drilled'}: "
-                    + (b.why[-1] if b.why else f"no setup has a Ø{(b.thread if b.drilled else b.d):g}mm "
-                                               f"{'tap' if b.drilled else 'drill'} along its axis"))
+                    + _why_bore(run, b))
+    for c, leaves, setup, tool in left_round(run):
+        place = c.at if place is None else place
+        said.append(_corner_said(run, c, leaves, setup, tool))
     scrap = _scrap(run)
     if scrap is not None and not said:
         place = scrap[1]
@@ -143,6 +143,16 @@ def run_made(node, decl, call):
     return _result(node, decl, PASS, text, warns="route-unread" if unread else None)
 
 
+def _corner_said(run, c, leaves, setup: str, tool) -> str:
+    where = (f"the r{c.r:g}mm corner {_name(run, c.a)}" if c.r else
+             f"the sharp inside corner of {_name(run, c.a)} and {_name(run, c.b)}")
+    if leaves is None:
+        return f"{where} isn't made: no setup looks along it or down on it"
+    return (f"{where} isn't made: {setup}'s {tool.name} leaves r{leaves:g}mm there"
+            + (", and no turning cutter leaves it sharp: round it" if not c.r and leaves == tool.d / 2 else
+               f", so a cutter that leaves r{c.r:g}mm or less"))
+
+
 def _bores_left(run) -> list:
     """The holes neither drilled nor swept by a mill, and those that want a tap and got none."""
     out = []
@@ -157,14 +167,25 @@ def _bores_left(run) -> list:
     return out
 
 
+def _why_bore(run, b) -> str:
+    """What stops the hole's drill, or its tap once it is drilled; with no drill of its size, what stops the mills."""
+    kind = "tap" if b.drilled else "drill"
+    if b.why[kind]:
+        return b.why[kind][-1]
+    none = f"no setup has a Ø{(b.thread if b.drilled else b.d):g}mm {kind} along its axis"
+    bad = np.flatnonzero(_on_bore(run.p, b) & ~run.done)
+    return f"{none}, and to mill it, {_why(run, bad)}" if len(bad) and not b.drilled else none
+
+
+def _on_bore(p, b):
+    """Which of the points `p` lie on or in the hole `b`."""
+    rel = p - b.at
+    return np.linalg.norm(rel - (rel @ b.way)[:, None] * b.way, axis=1) <= b.d / 2 + 0.1
+
+
 def _on_left_bore(run, i: int, bores) -> bool:
     p = run.p[run.pf == i]
-    for b in bores:
-        rel = p - b.at
-        t = rel @ b.way
-        if (np.linalg.norm(rel - t[:, None] * b.way, axis=1) <= b.d / 2 + 0.1).all():
-            return True
-    return False
+    return any(_on_bore(p, b).all() for b in bores)
 
 
 def _scrap(run) -> tuple | None:
@@ -221,7 +242,7 @@ def run_held(node, decl, call):
         return _result(node, decl, PASS, f"{decl.label}: it cuts nothing in this setup, so there is no force to hold",
                        warns=warns)
     ends = np.array(run.box).mean(axis=0)
-    hold = Hold(stage.contacts, stage.clamps, centre=tuple(ends))
+    hold = Clamping(stage.contacts, stage.clamps, centre=tuple(ends))
     margin, at, tool = min(((hold.margin(f, p), tuple(p), t) for f, p, t in loads), key=lambda r: r[0])
     shown = "over 100 x" if margin >= MOST / 100 else f"{margin:.1f} x"
     text = (f"{decl.label}: {shown} the {tool.tool.name}'s {tool.force:g}N at its worst point, friction "
@@ -330,7 +351,7 @@ def run_stiff(node, decl, call):
     if stage.wrong:
         return _result(node, decl, FAIL, f"{decl.label}: not read, as the setup doesn't hold the part", code="route-not-held")
     name, data = mechanical_of(run.node.part, call.profile)
-    young = getattr(getattr(data, "e", None), "value", None)
+    young = data.e.value if data is not None and data.e is not None else None
     if young is None:
         return _result(node, decl, FAIL, f"{decl.label}: {name} has no modulus here, so its give can't be read",
                        code="missing-input")

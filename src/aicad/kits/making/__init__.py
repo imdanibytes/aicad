@@ -11,16 +11,16 @@ route out on the part's body, each tool cutting only what it reaches with its sh
 stock left so far and the clamps, and the next setup starting from what the last one left. `aicad help making` has the
 checks. It writes no toolpaths: the shop's CAM does that."""
 from aicad.kit import Kit, register
-from aicad.kits.making.checks import Held, Made, Stiff, route_ok
-from aicad.kits.making.route import (AsCast, Block, Route, RouteTool, Setup, Straps, Vise, as_cast, block, drill, mill,
-                                     route, setup, straps, tap, vise)
+from aicad.kits.making.route import (AsCast, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_cast, block, mill,
+                                     route, setup, straps, tap, twist_drill, vise)
+from aicad.kits.making.route_ok import FacesMade, SetupHolds, SetupStiff, route_ok
 
-__all__ = ["AsCast", "Block", "Held", "Made", "Route", "RouteTool", "Setup", "Stiff", "Straps", "Vise", "as_cast",
-           "block", "drill", "mill", "route", "route_ok", "setup", "straps", "tap", "vise"]
+__all__ = ["AsCast", "FacesMade", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds", "SetupStiff", "Straps",
+           "Vise", "as_cast", "block", "mill", "route", "route_ok", "setup", "straps", "tap", "twist_drill", "vise"]
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/making.kit`
 KIT = register(Kit(
-    name="making", module=__name__,
+    name="making", module=__name__, requires=("cast",),
     summary="whether a part can be made by its stated route: tool and holder reach, setups, clamping, stiffness",
     warnings=("rough-datum", "route-unread"),
     stops=("bad-route", "route-gives", "route-not-held", "route-not-made")))

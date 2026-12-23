@@ -19,7 +19,7 @@ MOST = 1e4  # a factor past this reads as this
 
 
 @dataclass(frozen=True)
-class Contact:
+class PressPoint:
     """A place something touches the part: at `point`, pressing along `n` (into the part), with friction `mu`. `clamp`: the
     clamp whose force it carries a share of (None: a rest or a stop, which pushes back as needed)."""
 
@@ -33,7 +33,7 @@ def _wrench(force, at, about) -> np.ndarray:
     return np.concatenate([force, np.cross(np.asarray(at, float) - about, force)])
 
 
-def _pyramid(contact: Contact) -> np.ndarray:
+def _pyramid(contact: PressPoint) -> np.ndarray:
     """The edges of the contact's friction pyramid, each with 1N of normal force."""
     n = np.asarray(contact.n, float)
     a = np.cross(n, (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0))
@@ -43,7 +43,7 @@ def _pyramid(contact: Contact) -> np.ndarray:
     return np.array([n + contact.mu * (math.cos(t) * a + math.sin(t) * b) for t in turns])
 
 
-class Hold:
+class Clamping:
     """A part held at `contacts`, each named clamp tightened to its force in `clamps` (N), with the part's `weight` (a
     force vector, N) at `centre`."""
 

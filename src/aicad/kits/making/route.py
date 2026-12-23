@@ -1,6 +1,6 @@
 """What a part is made from and how, step by step: a `Route`, its blank, its setups, their tools and what holds the
 part in each. All of it is stated by the design; what each tool reaches, which face each setup makes, and what the
-part looks like between them is worked out (`aicad.kits.making.kernel.run`).
+part looks like between them is worked out (`aicad.kits.making.kernel.carried_out`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -10,7 +10,7 @@ from aicad.core.directions import direction, direction_name
 from aicad.core.graph import ModelError, Ref
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.making.removal import Tool
+from aicad.kits.making.removal import Cutter
 
 CODE = "bad-route"
 
@@ -61,7 +61,7 @@ class AsCast:
 
 
 @dataclass(frozen=True)
-class Block:
+class SawnBlock:
     """A sawn block round the part: `extra` (mm) past it on each side, by direction in the part's own axes."""
 
     extra: tuple  # ((-x, +x), (-y, +y), (-z, +z))
@@ -77,7 +77,7 @@ def as_cast(*, allowance, varies) -> AsCast:
     return AsCast(a, v, source)
 
 
-def block(extra=None, **sides) -> Block:
+def block(extra=None, **sides) -> SawnBlock:
     """`making.block(3*mm)`: the route starts from a rectangular block, `extra` past the part on every side; or by side,
     `making.block(3*mm, below=12*mm)`, `below` and `above` being -z and +z, `left` and `right` -x and +x, `front` and
     `back` -y and +y."""
@@ -88,7 +88,7 @@ def block(extra=None, **sides) -> Block:
         raise _bad(f"block takes {', '.join(names)}, got {', '.join(wrong)}", source)
     every = 0.0 if extra is None else _length(extra, "block extra", source, zero=True)
     v = [_length(sides[n], f"block {n}", source, zero=True) if n in sides else every for n in names]
-    return Block(((v[0], v[1]), (v[2], v[3]), (v[4], v[5])), source)
+    return SawnBlock(((v[0], v[1]), (v[2], v[3]), (v[4], v[5])), source)
 
 
 # --- tools ----------------------------------------------------------------------------------------------------------
@@ -96,10 +96,10 @@ def block(extra=None, **sides) -> Block:
 
 @dataclass(frozen=True)
 class RouteTool:
-    """A `Tool` and what its cut does to the part: `force` (N), the largest the cut puts across the part, and the
+    """A `Cutter` and what its cut does to the part: `force` (N), the largest the cut puts across the part, and the
     `young` modulus (N/mm²) of the tool itself."""
 
-    tool: Tool
+    tool: Cutter
     force: float
     young: float
     source: str | None = field(default=None, compare=False)
@@ -127,7 +127,7 @@ def _tool(kind: str, name: str, source, *, d, flute, out, holder, force, of, cor
     what = f"{kind} {name!r}"
     if of not in YOUNG:
         raise _bad(f"{what} of= is {' or '.join(map(repr, YOUNG))}, got {value_text(of)}", source)
-    tool = Tool(name, _length(d, f"{what} d", source), _length(flute, f"{what} flute", source),
+    tool = Cutter(name, _length(d, f"{what} d", source), _length(flute, f"{what} flute", source),
                 _length(out, f"{what} out", source), _steps(holder, what, source),
                 _length(corner, f"{what} corner", source, zero=True),
                 None if shank is None else _length(shank, f"{what} shank", source), kind, point)
@@ -147,8 +147,8 @@ def mill(name: str, *, d, flute, out, holder, force, corner=0 * mm, shank=None, 
                  corner=corner, shank=shank)
 
 
-def drill(name: str, *, d, flute, out, holder, force, of: str = "steel") -> RouteTool:
-    """`making.drill("6.8mm drill", d=6.8*mm, flute=69*mm, out=80*mm, holder=..., force=500*N)`: a drill or reamer: it
+def twist_drill(name: str, *, d, flute, out, holder, force, of: str = "steel") -> RouteTool:
+    """`making.twist_drill("6.8mm drill", d=6.8*mm, flute=69*mm, out=80*mm, holder=..., force=500*N)`: a drill or reamer: it
     makes the holes of its own diameter that lie along the setup's axis. `force` is its thrust."""
     return _tool("drill", name, caller_source(), d=d, flute=flute, out=out, holder=holder, force=force, of=of)
 
@@ -279,7 +279,7 @@ def setup(name: str, *, up, hold, tools, gives=None) -> Setup:
         raise _bad(f"setup {name!r} hold= is making.vise(...) or making.straps(...), got {value_text(hold)}", source)
     tools = tuple(tools) if isinstance(tools, (tuple, list)) else (tools,)
     if not tools or not all(isinstance(t, RouteTool) for t in tools):
-        raise _bad(f"setup {name!r} tools= is one or more of making.mill, making.drill and making.tap", source)
+        raise _bad(f"setup {name!r} tools= is one or more of making.mill, making.twist_drill and making.tap", source)
     return Setup(name, _way(up, f"setup {name!r} up", source), hold, tools,
                  None if gives is None else _length(gives, f"setup {name!r} gives", source), source)
 
@@ -289,7 +289,7 @@ def route(blank, *setups, fine=0.5 * mm, slack=None) -> Route:
     from and each setup in order. `fine` is the spacing the tools' reach is read at. `slack` is the material that may
     be left unread beside a face: 4 x `fine` unless given."""
     source = caller_source()
-    if not isinstance(blank, (AsCast, Block)):
+    if not isinstance(blank, (AsCast, SawnBlock)):
         raise _bad(f"route starts from making.as_cast(...) or making.block(...), got {value_text(blank)}", source)
     if not setups or not all(isinstance(s, Setup) for s in setups):
         raise _bad("route takes its setups after its blank, making.setup(...)", source)

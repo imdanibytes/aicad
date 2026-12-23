@@ -10,6 +10,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.TopAbs import TopAbs_REVERSED
 from OCP.gp import gp_Ax2, gp_Pnt, gp_Vec
 
+from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey, bounds, faces_of, plane_normal
 from aicad.kernel.nondestructive import nd_cut, nd_fuse
 from aicad.kernel.triangulate import face_triangles
@@ -91,8 +92,6 @@ def blocks_of(tris, pitch: float, box=None) -> tuple:
 
 def triangles(shape) -> tuple:
     """`(faces, tris, which)`: the body's faces, their triangles as one array, and the face each is on."""
-    from aicad.errors import AicadError
-
     faces = faces_of(shape)
     per = face_triangles(faces, deflection=DEFLECTION)
     if per is None:

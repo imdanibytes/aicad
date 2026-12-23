@@ -98,7 +98,7 @@ def erode(field_, r: float, h: float) -> np.ndarray:
 
 
 @dataclass(frozen=True)
-class Tool:
+class Cutter:
     """A cutter in its holder, sizes in mm from its tip up: cutting diameter `d` with end corner radius `corner` (d/2: a
     ball) over `flute`; a neck or shank of `shank` from there to the holder's face, `out` above the tip; then the
     holder, `((diameter, length), ...)` from its face up, its last step taken to go on up as the spindle's nose.
@@ -154,7 +154,7 @@ class Tool:
 
 
 @dataclass
-class Cut:
+class Pass:
     """What a tool did: `left`, the top of the material after it; `tip`, the lowest its tip went at each cell; `free`,
     the lowest its cutting end alone could go (no shank or holder, the material gone); `passes` it took."""
 
@@ -168,7 +168,7 @@ def _signs(sense: str) -> float:
     return 1.0 if sense == SURE else -1.0
 
 
-def tip_floor(tool: Tool, part, fixed, h: float, spread: float, sense: str = SURE, clear: float = 0.0) -> np.ndarray:
+def tip_floor(tool: Cutter, part, fixed, h: float, spread: float, sense: str = SURE, clear: float = 0.0) -> np.ndarray:
     """The lowest `tool`'s tip may go at each cell for its cutting end to miss the finished `part` and clear what is
     `fixed` (clamps, the table) by `clear` sideways. `spread`: how far a map's reading may lie from its cell's middle."""
     s = _signs(sense)
@@ -179,7 +179,7 @@ def tip_floor(tool: Tool, part, fixed, h: float, spread: float, sense: str = SUR
     return out
 
 
-def body_floor(tool: Tool, left, fixed, h: float, spread: float, sense: str = SURE, clear: float = 0.0) -> np.ndarray:
+def body_floor(tool: Cutter, left, fixed, h: float, spread: float, sense: str = SURE, clear: float = 0.0) -> np.ndarray:
     """The lowest `tool`'s tip may go for its shank and holder to clear the material `left` and what is `fixed`."""
     s = _signs(sense)
     out = np.full(left.shape, -np.inf)
@@ -189,7 +189,7 @@ def body_floor(tool: Tool, left, fixed, h: float, spread: float, sense: str = SU
     return out
 
 
-def cleared(tool: Tool, tip, h: float, spread: float, sense: str = SURE) -> np.ndarray:
+def cleared(tool: Cutter, tip, h: float, spread: float, sense: str = SURE) -> np.ndarray:
     """The height each cell is cut down to with the tip at `tip` over every cell."""
     s = _signs(sense)
     out = np.full(tip.shape, np.inf)
@@ -198,7 +198,7 @@ def cleared(tool: Tool, tip, h: float, spread: float, sense: str = SURE) -> np.n
     return out
 
 
-def mill(tool: Tool, part, left, fixed, h: float, spread: float, sense: str = SURE, clear: float = 0.0) -> Cut:
+def mill(tool: Cutter, part, left, fixed, h: float, spread: float, sense: str = SURE, clear: float = 0.0) -> Pass:
     """`tool` taken over the whole setup as deep as it may go: from the material `left`, in passes, down to `part`."""
     free = tip_floor(tool, part, fixed, h, spread, sense, clear)
     now, tip = left, None
@@ -210,7 +210,7 @@ def mill(tool: Tool, part, left, fixed, h: float, spread: float, sense: str = SU
         now = after
         if moved <= SETTLED:
             break
-    return Cut(now, tip, free, n)
+    return Pass(now, tip, free, n)
 
 
 def highest_within(field_, grid: Grid, xy, r: float) -> tuple:

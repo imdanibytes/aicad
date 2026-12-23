@@ -18,10 +18,15 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
+from aicad.core.features import Holes
+from aicad.hole.kernel.hole_checks import hole_axes
 from aicad.kernel.faces import FaceKey, bounds
+from aicad.kits.cast.kernel.cast_lints import machined_test
+from aicad.kits.making.kernel.workholding import hold_of
 from aicad.kits.making.kernel.shapes import blank_of, blocks_of, spread_over, triangles
 from aicad.kits.making.removal import MAYBE, SURE, Grid, cleared, highest_within, mill, under
 from aicad.kits.making.route import AsCast, Vise
+from aicad.process import process_of
 from aicad.refs.faceset import resolve
 
 CLEAR = 1.0  # mm: kept between a tool and a clamp
@@ -37,7 +42,7 @@ MADE, UNREAD, LEFT = "made", "unread", "left"
 class Bore:
     """One hole of the part's `Holes`: its axis in the part's axes, mouth to `depth`, its drill's diameter `d`, the
     `thread` tapped in it (its diameter, None: none), whether it goes `through`; `drilled` and `tapped` name the setup
-    that did it, `why` what stopped each tool that tried."""
+    that did it, `why` what stopped each drill and each tap that tried."""
 
     name: str
     at: np.ndarray
@@ -49,13 +54,13 @@ class Bore:
     through: bool
     drilled: str | None = None
     tapped: str | None = None
-    why: list = field(default_factory=list)
+    why: dict = field(default_factory=lambda: {"drill": [], "tap": []})
 
 
 @dataclass
 class Stage:
     """One setup carried out: its plane's `grid` and axes `turn`; the finished part and the clamps as height maps
-    (`part`, `fixed`); the material before and after (`start`, `left`); each mill's `(tool, Cut, what it
+    (`part`, `fixed`); the material before and after (`start`, `left`); each mill's `(tool, Pass, what it
     swept)`; `swept`, the lowest
     any mill swept at each cell; the `contacts` that hold the part, each clamp's force; `wrong`, what is amiss with how
     it is held; `rough`, whether it stands on a face still as the blank had it."""
@@ -81,9 +86,6 @@ class Run:
     """`route` carried out on `node`'s body (`sense`: `removal.SURE` or `MAYBE`)."""
 
     def __init__(self, node, route, profile, sense: str = SURE):
-        from aicad.kits.cast.kernel.cast_lints import machined_test
-        from aicad.kits.making.kernel.holds import hold_of
-
         self.node, self.route, self.sense = node, route, sense
         self.h, self.slack = route.fine, route.slack
         self.spacing = self.h / 3
@@ -121,7 +123,6 @@ class Run:
         self.by = np.full(len(first), -1)
         self.bored = np.zeros(len(first), bool)  # made by a drill
         self.stages = []
-        self.hold_of = hold_of
         for k, setup in enumerate(route.setups):
             self.stages.append(self._stage(k, setup))
         self.state = self._judged()
@@ -133,8 +134,6 @@ class Run:
         return self.keys[key]
 
     def _hole_faces(self) -> set:
-        from aicad.core.features import Holes
-
         return {key for key, tags in self.node.local_body.table.faces.items()
                 if any(isinstance(t.feature, Holes) for t in tags)}
 
@@ -154,10 +153,6 @@ class Run:
         return out
 
     def _bores(self, profile) -> list:
-        from aicad.core.features import Holes
-        from aicad.hole.kernel.hole_checks import hole_axes
-        from aicad.process import process_of
-
         out, table = [], self.node.local_body.table.faces
         for h in self.node.part.features:
             if not isinstance(h, Holes):
@@ -180,7 +175,7 @@ class Run:
                 if not len(wall):
                     continue
                 depth = float(wall.max())
-                tl = getattr(spec, "thread_length", None)
+                tl = spec.thread_length if thread is not None else None
                 out.append(Bore(a.name(h), at, way, depth, float(d), None if thread is None else float(thread),
                                 float(tl.value) if tl is not None else depth,
                                 not self.within(self.solid, at + (depth + 1.5 * self.h) * way)))
@@ -226,7 +221,7 @@ class Run:
             p = self.blocks.middles() @ turn.T
             start = grid.splat(p - (0, 0, self.blocks.reach))
         stage = Stage(setup, turn, grid, part, grid.empty(), start, start, grid.empty(np.inf), [], self.blocks)
-        self.hold_of(self, k, stage)
+        hold_of(self, k, stage)
         now = start
         for t in setup.tools:
             if t.tool.kind == "mill":
@@ -273,19 +268,19 @@ class Run:
             mouth, end = (b.at + b.depth * b.way, b.at + (b.depth - deep) * b.way) if far else (b.at, b.at + deep * b.way)
             m, e = stage.turn @ mouth, stage.turn @ end
             if tool.kind == "tap" and b.drilled is None:
-                b.why.append(f"{who} comes before its hole is drilled")
+                b.why[tool.kind].append(f"{who} comes before its hole is drilled")
                 continue
             r = tool.d / 2
             over, _ = highest_within(stage.part, grid, m[:2], r - self.spread)
             if over > m[2] + 2 * self.h:
-                b.why.append(f"{who} can't get to it past the part, which stands over it")
+                b.why[tool.kind].append(f"{who} can't get to it past the part, which stands over it")
                 continue
             if tool.kind == "drill" and tool.flute < deep - SAME:
-                b.why.append(f"{who} has {tool.flute:g}mm of flutes for a hole {deep:g}mm deep")
+                b.why[tool.kind].append(f"{who} has {tool.flute:g}mm of flutes for a hole {deep:g}mm deep")
                 continue
             low, _ = highest_within(stage.fixed, grid, m[:2], r)
             if low > e[2] - SAME:
-                b.why.append(f"{who} would meet a clamp or the table")
+                b.why[tool.kind].append(f"{who} would meet a clamp or the table")
                 continue
             short, on = 0.0, ""
             s = 1.0 if self.sense == SURE else -1.0
@@ -297,7 +292,7 @@ class Run:
                     if top - (e[2] + z) > short:
                         short, on = top - (e[2] + z), name
             if short > 0:
-                b.why.append(f"{who}'s holder meets {on}: it needs {math.ceil(short):g}mm more out of its holder "
+                b.why[tool.kind].append(f"{who}'s holder meets {on}: it needs {math.ceil(short):g}mm more out of its holder "
                              f"({tool.out + math.ceil(short):g}mm)")
                 continue
             if tool.kind == "tap":

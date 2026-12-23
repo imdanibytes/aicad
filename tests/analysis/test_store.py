@@ -174,12 +174,12 @@ def test_an_edit_that_leaves_the_temperatures_equal_re_solves_thermal_and_replay
     monkeypatch.setitem(facets.FACETS, "margin", Facet("margin", ("part",), "K"))
     monkeypatch.setattr(fs, "BUILTIN", (*fs.BUILTIN, __name__))  # the toy plugin stored, as a kit's would be
     first = _with_margin(_build(_outer(bay=_bay_with("first")), tmp_path), tmp_path)
-    assert counts["solves"]["toy.margin"] == 5  # on the temperatures, and at each end of each of its two bands
+    assert counts["solves"]["toy.margin"] == 9  # on the temperatures, at each end of each of its two bands, and at the four pairs of ends
     fs.reset_counts()
     second = _with_margin(_build(_outer(bay=_bay_with("second")), tmp_path), tmp_path)
     assert counts["solves"]["thermal.network"] >= 1  # its subtree's identity changed: re-solved
     assert second["temperature"].values == first["temperature"].values  # to equal temperatures
-    assert counts["solves"]["toy.margin"] == 0 and counts["replays"]["toy.margin"] == 5  # so downstream replays
+    assert counts["solves"]["toy.margin"] == 0 and counts["replays"]["toy.margin"] == 9  # so downstream replays
     assert second["margin"].values == first["margin"].values
 
 

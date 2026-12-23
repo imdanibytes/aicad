@@ -16,9 +16,10 @@ at its start). Everything else answers at once, at each step's end, coupled to t
   is halved until the moment is known to `SWITCH` of the whole time.
 
 Pure Python and numpy: never imports OCP or `aicad.kernel`."""
+import itertools
 import math
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -82,14 +83,18 @@ def switched(plan) -> tuple:
     return tuple(sorted(f for p in plan.order for f in switches(p) if p in plan.writers.get(f, (p,))))
 
 
-def march(stages, start: Mapping | None = None, stops=()) -> TimeHistory:
-    """The `stages` one after another from `start` (facet -> `FacetValue` of what is remembered; None: the first
-    stage's settled state), with a step ending at each of the `stops` (s). Each value's band is as wide as its whole
+def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHistory:
+    """The `stages` one after another from `start` (facet -> `FacetValue` of what is remembered; or what gives it with the
+    banded values at some `BandEnds`, None for as they are; None: the first stage's settled state), with a step ending at each
+    of the `stops` (s). Each value's band is as wide as its whole
     history swings where a banded value is at one end of its band from start to finish (`scheduler.round_swings`): what is
     not known is one figure, not another one every step."""
-    if start is None:
-        start = scheduler.run(stages[0].plan, stages[0].backbone, given=stages[0].given)
-    alone = _marched(stages, start, stops)
+    def begun(ends) -> Mapping:
+        if start is None:
+            return scheduler.run(stages[0].plan, stages[0].backbone, given=stages[0].given, bands=False, ends=ends)
+        return start(ends) if callable(start) else start
+
+    alone = _marched(stages, begun(None), stops)
     members = {p.name: p for stage in stages for p in stage.plan.order}.values()
     read = {read_name(r) for p in members for r in p.reads} | {f for p in members for f in remembers(p)}
     banded: dict = {}
@@ -99,22 +104,24 @@ def march(stages, start: Mapping | None = None, stops=()) -> TimeHistory:
     swings = scheduler.round_swings(members, {f: tuple(keys) for f, keys in sorted(banded.items()) if keys})
     if not swings:
         return alone
-    swung = []
-    for swing in swings:
-        swung.append([])
-        for ends in swing:
-            try:
-                swung[-1].append(_marched(stages, start, stops, ends))
-            except AnalysisError as err:
-                swung[-1].append(f"at one end of what it rests on there is no answer: {err.message}")
-    times = sorted({*alone.times, *(t for pair in swung for h in pair if not isinstance(h, str) for t in h.times)})
+
+    def through(ends) -> TimeHistory:
+        return _marched(stages, begun(ends), stops, ends)
+
+    def last(h):
+        return h if isinstance(h, str) else h.states[-1]
+
+    swung = [scheduler.both_ends(through, swing) for swing in swings]
+    together = [scheduler.at_end(through, ends) for ends in scheduler.corners(
+        swings, lambda: scheduler.leanings(alone.states[-1], [[last(h) for h in pair] for pair in swung]))]
+    times = sorted({*alone.times, *(t for h in itertools.chain(*swung, together) if not isinstance(h, str) for t in h.times)})
     jumps = any(switched(stage.plan) for stage in stages)  # two histories that switch apart are out of step, not in doubt
     own = {f for f in banded if banded[f]}
     states = []
     for t in times:
         here = {f: scheduler.bare(v) if f in own else v for f, v in alone.state_at(t).items()}
-        states.append(scheduler.widened(here, [[h if isinstance(h, str) else h.state_at(t) for h in pair] for pair in swung],
-                                        turning=not jumps))
+        then = [[h if isinstance(h, str) else h.state_at(t) for h in tried] for tried in (*swung, together)]
+        states.append(scheduler.widened(here, then[:-1], then[-1], turning=not jumps, every=len(swings) <= scheduler.CORNERS))
     return TimeHistory(tuple(times), tuple(states))
 
 
@@ -152,6 +159,8 @@ def _marched(stages, start: Mapping, stops, ends=None) -> TimeHistory:
             now = to if lasting == left else now + lasting
             if any(got[f].values != state[f].values for f in jump):
                 ahead, wall = START * span, None
+            elif wall is not None and now >= wall:  # it came to the edge of switching, and not over it
+                wall = None
             state = got
             times.append(now)
             states.append(state)

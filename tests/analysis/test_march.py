@@ -9,7 +9,7 @@ from scipy.integrate import solve_ivp
 
 from aicad.analysis import Backbone, Facet, FacetValue, PartKey, facets, scheduler
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.march import Stage, march
+from aicad.analysis.march import SWITCH, Stage, march
 from aicad.analysis.plugin import Coupled
 
 BLOCK = PartKey("rig.block")
@@ -60,6 +60,20 @@ class Heater:
         return {"power": FacetValue({BLOCK: self.watts / (1 + self.drop * (t - 20.0))}, self.name)}
 
 
+@dataclass(frozen=True)
+class Unsure:
+    """20 W, give or take a tenth."""
+
+    name: str = "toy.unsure"
+    version: int = 1
+    source: object = None
+    reads: tuple = ()
+    writes: tuple = ("power",)
+
+    def solve(self, view):
+        return {"power": FacetValue({BLOCK: 20.0}, self.name, bands={BLOCK: (18.0, 22.0)})}
+
+
 def stage(until, **heater):
     return Stage(until, scheduler.schedule([Warmth(), Heater(**heater)], wanted=["warmth"]),
                  Backbone({"part": [BLOCK]}))
@@ -94,6 +108,24 @@ def test_a_short_pulse_in_a_long_day_is_not_stepped_over():
 def test_it_starts_from_the_settled_state_and_stays_there():
     out = march([stage(1000.0, watts=20.0)])
     assert np.allclose(out.of("warmth", BLOCK), 30.0, atol=0.01) and len(out.times) < 12
+
+
+@pytest.mark.parametrize("off", [43.069, 33.9, 53.345, 42.127])
+def test_a_switch_found_on_the_edge_of_a_step_does_not_stop_time(off, monkeypatch):
+    monkeypatch.setitem(facets.FACETS, "running", Facet("running", ("part",), "1", tol=0.01))
+    plan = scheduler.schedule([Warmth(), Switched(300.0), Thermostat(25.0, off)], wanted=["warmth"])
+    start = {**at(30.0), "running": FacetValue({BLOCK: 1.0}, "start"), "power": FacetValue({BLOCK: 300.0}, "start")}
+    out = march([Stage(4000.0, plan, Backbone({"part": [BLOCK]}))], start)
+    late = 300.0 / 500.0 * SWITCH * 4000.0  # as far as it warms in the time a switch is found to
+    assert out.times[-1] == 4000.0 and off - 0.01 <= max(out.of("warmth", BLOCK)) <= off + late + 0.01
+
+
+def test_a_settled_start_is_as_unsure_as_what_settles_it_and_no_more():
+    plan = scheduler.schedule([Warmth(), Unsure()], wanted=["warmth"])
+    stages = [Stage(1000.0, plan, Backbone({"part": [BLOCK]}))]
+    settled = scheduler.run(plan, stages[0].backbone)["warmth"].bands[BLOCK]
+    first, last = (march(stages).states[i]["warmth"].bands[BLOCK] for i in (0, -1))
+    assert first == pytest.approx(settled, abs=0.01) and last == pytest.approx(settled, abs=0.01)
 
 
 def test_a_start_that_says_nothing_of_what_is_remembered_is_refused():

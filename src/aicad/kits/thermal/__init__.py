@@ -253,7 +253,7 @@ KIT = register(Kit(
                     plugins=("thermal.paths",))),
     flows=(HEAT,),
     facets=(Facet("conductance", ("thing",), "W/K", fallback="thermal.declared_conductance", tol=1e-4,
-                  means="how much heat a HeatPath passes for each degree between its ends; by default its own conductance="),
+                  means="how much heat a HeatPath passes for each degree between its ends; by default what it says it passes="),
             Facet("heat_flow", ("flow_port",), "W", mapping="conservative", tol=0.001,
                   means="the heat that passes into a thing at a heat flow port; thermal.paths")),
     fallbacks=(DeclaredConductance,),

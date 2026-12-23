@@ -17,6 +17,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
+- A medium or heavy build measures its checks lightest first and holds the heavier ones when one fails: a heat analysis, a full sweep or a build order no longer runs on a model a quick check has already failed. The build says what waits for which check (`heavy: 2 held until rig: gap(a, b) passes (...)`, `"held"` in the JSON), a held check has not passed, and `--only NAME` runs one all the same (`aicad help levels`).
 - A sub-assembly's drawing is named and numbered by its full path (`assembly_left.head.pdf`, `rig-ASM-left.head`), so two of one name no longer overwrite each other (#231).
 - `Dim.diameter(fit=, tol=)` with both is refused, as is a distance from a plane to an axis lying in it (#232).
 - The assembly drawing says which fasteners the model has none of (#54).

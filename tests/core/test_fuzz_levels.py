@@ -5,8 +5,9 @@ passing and some failing.
 Properties:
 - a heavier run covers a lighter one: every check a run measures at one level, a run at any heavier level measures
   too (none drops out going up);
-- the levels: each result's `level` is the form `aicad.levels.form_at` gives at the run's level, and every declared
-  check is measured or listed above it, never both;
+- the levels: each result's `level` is the form `aicad.levels.form_at` gives at the run's level, or, where a failure
+  at a lighter level held that form, at the level that failed; every declared check is measured or listed above it;
+- a check is held only by one that failed at a lighter level;
 - a replay is what was measured: after a heavy run on a fresh cache, a run at a lighter level gives, for each check, the
   result the heavy run measured (its heavy form standing in where its lighter form never ran), status and message;
 - a lighter level never invents a failure here: these toy forms measure alike, so a check that fails at a lighter
@@ -19,7 +20,7 @@ from hypothesis import strategies as st
 from aicad import Assembly, Box, Part, build, mm
 from aicad.cache import BuildCache
 from aicad.checks import MinWall, declares
-from aicad.levels import LEVELS, form_at
+from aicad.levels import LEVELS, form_at, parse
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,13 @@ def test_fuzz_a_heavier_run_covers_a_lighter_and_each_form_is_the_levels(a, b, c
         above = {(x.path, x.name) for x in result.above if x.name.startswith("w")}
         for key, decl in decls.items():
             form = form_at(decl, level)
+            waits = {x.held for x in result.above if (x.path, x.name) == key} - {None}
+            if waits:  # held: it has the form of the level that failed, if any
+                [label] = waits
+                failed = next(k for k in walls if label == f"{k[0]}: {k[1]}")
+                stage = parse(decls[failed].runs_at or walls[failed].level)
+                assert walls[failed].status == "fail" and stage < parse(decl.runs_at or form)
+                form = form_at(decl, stage)
             if form is None:
                 assert key not in walls and key in above
             else:

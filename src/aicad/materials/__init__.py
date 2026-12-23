@@ -52,6 +52,7 @@ from importlib import import_module
 
 from aicad.core.sources import Source
 from aicad.errors import AicadError
+from aicad.kit import every_kit, kits, want, want_where
 
 CORE = "core"  # the owner of the core's declarations
 PROJECT = "project"  # the owner of a project's own values (`[materials.<name>]`), and a new one's family
@@ -213,12 +214,10 @@ def core_index() -> _Index:
 
 
 def _all() -> _Index:
-    """The core's declarations and every registered kit's, in the kits' load order (the built-in kits loaded first;
-    while they load, those registered so far)."""
+    """The core's declarations and every loaded kit's, in the kits' load order. A read by name loads the kit that has it
+    first (`_along`)."""
     if _STATE["all"] is None:
-        from aicad.kit import kits
-
-        every = kits()  # loads the built-in kits first (each registration clears this again: `changed`)
+        every = kits()
         index = core_index().copy()
         for kit in every:
             index.add(kit.name, kit.properties, kit.models, kit.materials, kit.material_values)
@@ -268,19 +267,21 @@ def generation() -> int:
 
 
 def material(name: object, project: tuple = ()) -> Material | None:
-    """The material `name` declares (laid over by `project`'s), else None (the core's answered without loading the
-    kits)."""
+    """The material `name` declares (laid over by `project`'s), else None (the core's answered without loading a
+    kit)."""
     if not isinstance(name, str):
         return None
-    if project:
-        return _index(project).materials.get(name)
-    found = core_index().materials.get(name)
-    return found if found is not None else _all().materials.get(name)
+    found = None if project else core_index().materials.get(name)
+    if found is None:
+        want("material", name)
+        found = _index(project).materials.get(name)
+    return found
 
 
 def names(project: tuple = ()) -> tuple:
-    """Every registered material's name, in the registry's order (the core's first, then each kit's, then
+    """Every installed kit's material's name, in the registry's order (the core's first, then each kit's, then
     `project`'s own)."""
+    every_kit()
     return tuple(_index(project).materials)
 
 
@@ -289,26 +290,27 @@ def known(name: object, project: tuple = ()) -> bool:
     return material(name, project) is not None
 
 
-def _chain(name: str, index: _Index) -> list:
-    """`name` and the materials it extends, in order (a cycle stops where it repeats)."""
+def chain(name: object, project: tuple = ()) -> tuple:
+    """`name` and the materials it extends, in order (a cycle stops where it repeats): where `value` looks. The kit of
+    each is loaded."""
     out = []
     while isinstance(name, str) and name not in out:
         out.append(name)
-        found = index.materials.get(name)
+        found = material(name, project)
         name = found.extends if found is not None else None
-    return out
+    return tuple(out)
 
 
-def chain(name: object, project: tuple = ()) -> tuple:
-    """`name` and the materials it extends, in order: where `value` looks."""
-    return tuple(_chain(name, _index(project))) if isinstance(name, str) else ()
-
-
-def _key(index: _Index, name: str, prop: str, process) -> tuple | None:
+def _key(name: str, prop: str, process, project: tuple) -> tuple | None:
     """The key `value` reads `name`'s `prop` from: at each material along the chain, a project's own value first (it
     stands for the material whatever the process: `[materials.pla] modulus` over the fdm kit's coupons), then the one
-    for `process`, then the material's own."""
-    for each in _chain(name, index):
+    for `process`, then the material's own. The kits that give any of them are loaded."""
+    along = chain(name, project)
+    for each in along:
+        for kind in (process, None):
+            want("material value", said((each, kind, prop)))
+    index = _index(project)
+    for each in along:
         own = (each, None, prop)
         if own in index.values and index.owners.get(own) == PROJECT:
             return own
@@ -319,15 +321,10 @@ def _key(index: _Index, name: str, prop: str, process) -> tuple | None:
     return None
 
 
-def _lookup(index: _Index, name: str, prop: str, process) -> Value | None:
-    key = _key(index, name, prop, process)
-    return None if key is None else index.values[key]
-
-
 def where(name: object, prop: str, process: str | None = None, project: tuple = ()) -> tuple | None:
     """`(material, process or None, property)`: the key `value(name, prop, process, project)` is read from (its owner
     is `owner(*key)`), else None."""
-    return _key(_index(project), name, prop, process) if isinstance(name, str) else None
+    return _key(name, prop, process, project) if isinstance(name, str) else None
 
 
 def value(name: object, prop: str, process: str | None = None, project: tuple = ()) -> Value | None:
@@ -340,7 +337,8 @@ def value(name: object, prop: str, process: str | None = None, project: tuple = 
     core = core_index()
     if not project and process is None and name in core.materials and (name, None, prop) in core.values:
         return core.values[(name, None, prop)]
-    return _lookup(_index(project), name, prop, process)
+    key = _key(name, prop, process, project)
+    return None if key is None else _index(project).values[key]
 
 
 def project_source(name: str, prop: str) -> Source:
@@ -363,14 +361,17 @@ def processes_of(name: object, prop: str, project: tuple = ()) -> tuple:
         every.clear()
     kinds, key = every.setdefault(project, {}), (name, prop)
     if key not in kinds:
-        index = _index(project)
-        along = _chain(name, index)
+        along = chain(name, project)
+        for each in along:
+            want_where("material value", lambda said: said.startswith(f"{each}'s {prop} under "))
+        index, kinds = _index(project), every.setdefault(project, {})  # a kit loaded cleared what was kept
         kinds[key] = tuple(dict.fromkeys(k for (m, k, p) in index.values if k is not None and p == prop and m in along))
     return kinds[key]
 
 
 def given(prop: str, project: tuple = ()) -> tuple:
     """`(material, process or None)` of every value of `prop` given (not inherited), in declaration order."""
+    want_where("material value", lambda said: said.partition(" under ")[0].endswith(f"'s {prop}"))
     return tuple((m, k) for (m, k, p) in _index(project).values if p == prop)
 
 
@@ -380,20 +381,29 @@ def owner(name: str, prop: str | None = None, process: str | None = None, projec
     return _index(project).owners.get(("material", name) if prop is None else (name, process, prop))
 
 
+def prop(name: str) -> Property | None:
+    """The property `name`, the core's or the kit's that has it, else None."""
+    want("material property", name)
+    return _all().properties.get(name)
+
+
 def properties() -> dict:
-    """name -> `Property`, the core's and every kit's."""
+    """name -> `Property`, the core's and every installed kit's."""
+    want_where("material property", lambda name: True)
     return dict(_all().properties)
 
 
 def models() -> dict:
-    """name -> `Model`, the core's and every kit's."""
+    """name -> `Model`, the core's and every installed kit's."""
+    want_where("material model", lambda name: True)
     return dict(_all().models)
 
 
 def _model_of(model_name: str) -> Model:
+    want("material model", model_name)
     found = _all().models.get(model_name)
     if found is None:
-        raise MaterialError(f"no material model {model_name!r} (models: {', '.join(_all().models)})")
+        raise MaterialError(f"no material model {model_name!r} (models: {', '.join(models())})")
     return found
 
 
@@ -412,7 +422,7 @@ def model(name: str, model_name: str, process: str | None = None, project: tuple
     found = _model_of(model_name)
     lacking = missing(name, model_name, process, project)
     if lacking:
-        every = properties()
+        every = {p: prop(p) for p in lacking}
         lines = "; ".join(f"{p} = {every[p].example}" for p in lacking)
         under = f" under {process}" if process is not None else ""
         raise MaterialError(f"{name} has no {', '.join(lacking)}{under}, which the {model_name} model needs: give "
@@ -426,4 +436,4 @@ def model(name: str, model_name: str, process: str | None = None, project: tuple
 __all__ = ["CORE", "DENSITY_UNIT", "PROJECT", "Material", "MaterialError", "Model", "Property", "Value", "Values",
            "chain", "contributions", "core_declarations", "core_index", "dense", "density", "generation", "given",
            "known", "material", "missing", "model", "models", "names", "owner", "processes_of", "project_source",
-           "properties", "said", "value", "where"]
+           "prop", "properties", "said", "value", "where"]

@@ -35,9 +35,9 @@ def _kit_modules() -> list:
 def test_every_kit_that_exports_names_ships_help():
     missing = [m for m in _kit_modules() if kit_help.read(m) is None]
     assert not missing, f"kits without a help file (help.toml, or <kit>.help.toml beside a one-file kit): {missing}"
-    from aicad.kit import kits
+    from aicad.kit import every_kit
 
-    unhelped = [k.module for k in kits() if k.module.startswith("aicad.kits.") and kit_help.read(k.module) is None]
+    unhelped = [k.module for k in every_kit() if k.module.startswith("aicad.kits.") and kit_help.read(k.module) is None]
     assert not unhelped, f"analysis kits without a help file: {unhelped}"
     assert {h.module for h in kit_help.kits()} >= set(_kit_modules())
 

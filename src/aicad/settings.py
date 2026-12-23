@@ -48,6 +48,8 @@ from typing import ClassVar
 
 from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, mm, mm2, psi, um
 from aicad.errors import AicadError
+from aicad.kit import every_kit, installed, load, ready
+from aicad.core.named import Names
 from aicad.run_context import profile_reads as _reads
 
 PROJECT_FILE = "project.toml"  # the project's file, at its root (`aicad.profile.find_root`)
@@ -105,14 +107,13 @@ def import_project_kits(raw, root, filename: str) -> None:
     """`[project] kits = ["noise_kit"]`: the project's own kits (spec §2.8), modules found from the project's
     folder, each registering its `Kit` on import (its requirements loaded with it); imported before the sections are
     read, so their settings sections, material properties and export formats read as the built-in kits' do
-    (`aicad.profile.load_profile`, `aicad.tasks.read_tasks`). A built-in kit named there (`"wood"`) is passed over: it
-    loads with aicad."""
+    (`aicad.profile.load_profile`, `aicad.tasks.read_tasks`). An installed kit is named by its name (`"wood"`), which
+    settles which of two kits that own one name the project means."""
     if raw is None:
         return
     if not isinstance(raw, list) or not all(isinstance(m, str) and m for m in raw):
         raise refused(filename, "project.kits", f'expected a list of module names like kits = ["noise_kit"], got {raw!r}')
     import importlib
-    import importlib.util
     import sys
 
     where = str(Path(root).resolve())
@@ -124,10 +125,11 @@ def import_project_kits(raw, root, filename: str) -> None:
             try:
                 importlib.import_module(module)
             except ModuleNotFoundError as err:
-                if err.name == module and importlib.util.find_spec(f"aicad.kits.{module}") is not None:
-                    continue  # a built-in kit (`wood`, `mech`): loaded with aicad, nothing to import
+                if err.name == module and module in installed():
+                    load(module)
+                    continue
                 raise refused(filename, "project.kits", f"{module}: {type(err).__name__}: {err} (kits lists the "
-                              "project's own kit modules; the built-in kits load by themselves)") from None
+                              "project's own kit modules; an installed kit goes by its name: {', '.join(installed())})") from None
             except Exception as err:  # builtin-ok: whatever the kit's module raises is the project's to fix
                 raise refused(filename, "project.kits", f"{module}: {type(err).__name__}: {err}") from None
     finally:
@@ -370,15 +372,14 @@ def defaulted(cls) -> bool:
 
 # section -> its Settings class, every registered kit's, in the kits' load order (merged by `aicad.kit.settings_section`);
 # read it through `sections()`
-SETTINGS: dict = {}
+SETTINGS: dict = Names("settings section")
 _DEFAULTS: dict = {}  # class -> its defaults, made once
 
 
 def sections() -> dict:
-    """section -> its `Settings` class, every registered kit's in load order (the built-in kits loaded first)."""
-    from aicad.kit import load_builtin
-
-    load_builtin()
+    """section -> its `Settings` class, every loaded kit's in load order; one read by a name it lacks loads the kit that
+    has it."""
+    ready()
     return SETTINGS
 
 
@@ -390,6 +391,7 @@ def settings_class(section: str):
 def section_names() -> tuple:
     """The sections project.toml takes: [project], each kit's (`sections()`, in the registry's order), the core's
     others."""
+    every_kit()
     return (CORE[0], *sections(), *CORE[1:])
 
 

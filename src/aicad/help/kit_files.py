@@ -31,7 +31,7 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from aicad.errors import AicadError
-from aicad.kit import kits as registered_kits, per_registry
+from aicad.kit import every_kit, per_registry
 
 FORMAT = 1
 FILE = "help.toml"  # in a kit package
@@ -192,7 +192,7 @@ def gathered() -> tuple:
     `KitHelpError` for a built-in kit; a project's kit is left out instead. A core topic: see
     `aicad.help.pages.TOPICS`."""
     modules = list(builtin_modules())
-    modules += [k.module for k in registered_kits() if k.module not in modules]
+    modules += [k.module for k in every_kit() if k.module not in modules]
     out, refused, prefixes, topics = [], {}, {}, {}
     for module in modules:
         try:

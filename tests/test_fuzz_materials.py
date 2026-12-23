@@ -121,7 +121,7 @@ FUZZ = Source("fuzz", "a fuzz value", "typical")
 
 @given(first=POOL, second=POOL)
 def test_a_name_has_one_owner_named_with_the_other(first, second):
-    registry.load_builtin()
+    registry.every_kit()
     try:
         firsts = _taken(first)
         core_hit = any(firsts[w] & CORE[w] for w in firsts)

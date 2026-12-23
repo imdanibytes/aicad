@@ -73,7 +73,7 @@ def _checks(spec, **kw) -> dict:
 
 
 def test_the_kit_is_registered_with_its_topic_and_codes():
-    kit = next(k for k in registry.kits() if k.name == "cabinet")
+    kit = next(k for k in registry.every_kit() if k.name == "cabinet")
     from aicad.help.kit_files import of
 
     assert kit.module == "aicad.kits.cabinet" and not kit.facets

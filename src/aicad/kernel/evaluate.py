@@ -43,6 +43,7 @@ from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames
 from aicad.errors import AicadError
+from aicad.kit import outside
 from aicad.profile import active_profile, recording_reads
 from aicad.refs.faceset import (
     FaceSet, ReferenceDiagnostic, resolve,
@@ -1053,6 +1054,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         else:
             with span("cache.key"):
                 key = cache.key(part, recorded, memo)
+                keyed_with = outside()
     shared = shared_bodies(memo) if key is not None else None
     with span("cache.load"):
         local = shared_local(shared, ("shared", key), graph_paths(part)[1]) if shared is not None else None
@@ -1086,7 +1088,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         if local.body is not None:
             local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools,
                               local.drilled, local.points)
-        if key is not None:
+        if key is not None and outside() == keyed_with:  # a kit loaded since is not in its key
             with span("cache.store"):
                 cache.store(part, key, local)
     if shared is not None and ("shared", key) not in shared:

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.units import value_text
 from aicad.errors import caller_source
+from aicad.core.named import Names
 
 FREE = ("none", "turn", "slide", "lift", "screw")  # what a kind leaves the pair free to do
 
@@ -62,7 +63,7 @@ CORE = {k.name: k for k in (
                  "glued or bonded: no overlap, a glue line; joined, glued", ("glued to", "glued to")),
 )}
 
-KINDS: dict = dict(CORE)  # name -> RelationKind: the core's, then each registered kit's, in load order
+KINDS: dict = Names("relation kind", CORE)  # name -> RelationKind: the core's, then each registered kit's, in load order
 
 
 @dataclass(frozen=True, eq=False)
@@ -156,7 +157,7 @@ def check_relation(kind: str, fit: object, play: object, keep: object, *, how: s
     lift off (`free` "lift": `rests`); `play=` or `keep=`, which no check reads yet. Returns the kind."""
     found = KINDS.get(kind) if isinstance(kind, str) else None
     if found is None:
-        raise _bad(f"{how} kind={value_text(kind)} is no relation kind; the kinds: {', '.join(KINDS)}", path, source)
+        raise _bad(f"{how} kind={value_text(kind)} is no relation kind; the kinds: {', '.join(KINDS.every())}", path, source)
     if fit is not None and not found.takes_fit:
         takes = ", ".join(k.name for k in KINDS.values() if k.takes_fit)
         raise _bad(f"{how} kind=\"{kind}\" takes no fit (a fit is between rounds: {takes}); drop fit=", path, source)

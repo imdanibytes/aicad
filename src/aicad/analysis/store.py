@@ -41,6 +41,7 @@ from aicad.analysis.kits import kit_of_plugin
 from aicad.analysis.plugin import Coupled, FacetValue, declared_views, read_name
 from aicad.checks import Input
 from aicad.errors import AicadError
+from aicad.kit import outside
 
 FORMAT = 1
 SLOTS = 32  # the solves an entry keeps for a coupled plugin, newest last
@@ -360,6 +361,7 @@ class FacetStore:
         self.identity = identity
         # `(sentinel, dirs, suffixes)` of a cap shared with another store (the build cache's `gc_scope`); else its own
         self.shared = shared
+        self._kits = outside()  # those `base` holds
         self.replayed: list = []
         self.solved: list = []
         self._tracker = store_gc.Tracker()
@@ -401,7 +403,10 @@ class FacetStore:
 
     def put(self, key: str, plugin, written: Mapping, inputs: Mapping) -> None:
         """Store `written` under `key`, with the coupled inputs' values: a plugin with none keeps one slot, one with
-        some up to `SLOTS`, the newest last. Skipped for a value the store cannot keep."""
+        some up to `SLOTS`, the newest last. Skipped for a value the store cannot keep, and once a kit that `base`
+        lacks has loaded."""
+        if outside() != self._kits:
+            return
         try:
             coupled = {r.facet: inputs[r.facet] for r in plugin.reads if isinstance(r, Coupled) and r.facet in inputs}
             slots = []

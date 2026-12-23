@@ -13,9 +13,9 @@ from tests.architecture import source
 
 
 def _kits() -> dict:
-    from aicad.kit import kits
+    from aicad.kit import every_kit
 
-    return {k.name: k for k in kits() if k.name != "declared"}
+    return {k.name: k for k in every_kit() if k.name != "declared"}
 
 
 def _kit_of(module: str, kits: dict) -> str | None:

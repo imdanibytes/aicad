@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from aicad.core.units import is_number
 from aicad.errors import AicadError
-from aicad.kit import load_builtin
+from aicad.core.named import Names
 
 # the entity kinds the core gives (a part's, its ports', a cable's) and those kept for kits to come; a kit adds its
 # own (`Kit.entities`), so the kinds are these and every registered kit's
@@ -170,44 +170,7 @@ class Reader:
     modules: tuple = ()  # the modules that read them on its behalf (a test holds this list to the code's calls)
 
 
-class _Facets(dict):
-    """`FACETS`: name -> `Facet`, every registered kit's (`aicad.kit`), the built-in kits read in on first
-    use. A dict, so a test adds a facet of its own for a block (`monkeypatch.setitem(FACETS, ...)`)."""
-
-    def __getitem__(self, key):
-        load_builtin()
-        return super().__getitem__(key)
-
-    def __contains__(self, key):
-        load_builtin()
-        return super().__contains__(key)
-
-    def __iter__(self):
-        load_builtin()
-        return super().__iter__()
-
-    def __len__(self):
-        load_builtin()
-        return super().__len__()
-
-    def get(self, key, default=None):
-        load_builtin()
-        return super().get(key, default)
-
-    def keys(self):
-        load_builtin()
-        return super().keys()
-
-    def values(self):
-        load_builtin()
-        return super().values()
-
-    def items(self):
-        load_builtin()
-        return super().items()
-
-
-FACETS = _Facets()
+FACETS = Names("facet")  # name -> `Facet`, every loaded kit's; one it lacks is asked of the installed kits by name
 
 
 class _Readers:

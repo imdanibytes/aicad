@@ -5,6 +5,8 @@ Names are imported lazily (PEP 562), so `import aicad` and the pure layers
 use of `aicad.build`, `aicad.evaluate` or `aicad.Built` does."""
 from importlib import import_module
 
+import aicad.kit  # noqa: F401 - the registry, so that a name the core lacks is asked of the installed kits
+
 
 # name -> module it comes from
 _LAZY = {

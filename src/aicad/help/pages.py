@@ -11,7 +11,7 @@ from dataclasses import replace
 from importlib import import_module
 
 from aicad.analysis.kits import material_properties
-from aicad.kit import kits
+from aicad.kit import every_kit
 from aicad.help.kit_files import gathered, kits as kit_helps, of as kit_help_of, refuse
 
 from aicad.errors import ADDRESSING  # noqa: F401 - the end of every refusal that touches the page's rules
@@ -298,7 +298,7 @@ def _kit_material_lines() -> list:
     out = []
     for m in material_properties().values():
         # a kit's own property: its page; the core's: the page of each kit that gives the built-in materials theirs
-        readers = [k for k in kits() if k.name == m.owner or (m.owner == "core" and any(
+        readers = [k for k in every_kit() if k.name == m.owner or (m.owner == "core" and any(
             m.name in v.values or any(p == m.name for _, p in v.process_values) for v in k.material_values))]
         pages = []
         for kit in readers:
@@ -661,7 +661,7 @@ def topic_text(name: str) -> str:
 def _kit_names() -> dict:
     """kit module -> the kit's name (`Kit.name`), for the index's kit lines: a kit is named as it registers, not by
     its module ("clay kit", not "clay_kit kit")."""
-    return {k.module: k.name for k in kits()}
+    return {k.module: k.name for k in every_kit()}
 
 
 def load_project_kits(root=None) -> int | None:

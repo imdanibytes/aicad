@@ -27,6 +27,7 @@ from aicad.core.records import Record, all_records, note
 from aicad.core.thing import Held, held
 from aicad.core.units import value_text
 from aicad.errors import caller_source
+from aicad.core.named import Names
 
 
 @dataclass(frozen=True)
@@ -42,14 +43,11 @@ class Flow:
 
 
 CORE: dict = {}
-FLOWS: dict = dict(CORE)  # name -> Flow: the core's, then each registered kit's (`aicad.kit.flow_section`)
+FLOWS: dict = Names("connection", CORE)  # name -> Flow: the core's, then each registered kit's (`aicad.kit.flow_section`)
 
 
 def flow(name: str, source: str | None = None) -> Flow:
     """The registered kind `name`; `bad-connection` where no kit gives it."""
-    from aicad.kit import load_builtin
-
-    load_builtin()
     if name not in FLOWS:
         raise ModelError(f"no kind of connection {value_text(name)} (kinds: {', '.join(sorted(FLOWS)) or 'none'})",
                          code="bad-connection", source=source)

@@ -36,7 +36,7 @@ graphs = st.fixed_dictionaries({n: st.lists(st.sampled_from((*NAMES, "fzr_none")
 
 @given(graph=graphs, order=st.permutations(NAMES))
 def test_a_kit_registers_exactly_when_its_requirements_are_there(graph, order):
-    registry.load_builtin()
+    registry.every_kit()
     try:
         for name in order:
             kit = Kit(name=name, module=f"tests.fuzz.{name}", requires=graph[name])
@@ -79,17 +79,17 @@ def _reach(graph: dict, root: str):
 
 @given(graph=graphs, root=st.sampled_from(NAMES))
 def test_installed_kits_load_by_name_or_are_refused_for_a_missing_one_or_a_cycle(graph, root):
-    registry.load_builtin()
+    registry.every_kit()
     run = next(_RUN)
     module = {n: f"fzr_mod_{run}_{n}" for n in NAMES}
-    old_entries = registry._STATE["entries"]
+    old = registry.installed()
     with tempfile.TemporaryDirectory() as folder:
         for n in NAMES:
             (Path(folder) / f"{module[n]}.py").write_text(
                 f"from aicad.kit import Kit, register\nregister(Kit(name={n!r}, module=__name__, "
                 f"requires={graph[n]!r}))\n", encoding="utf-8")
         sys.path.insert(0, folder)
-        registry._STATE["entries"] = {**(old_entries or {}), **{n: module[n] for n in NAMES}}
+        registry._STATE["found"] = {**old, **module}
         try:
             want = _reach(graph, root)
             try:
@@ -102,7 +102,7 @@ def test_installed_kits_load_by_name_or_are_refused_for_a_missing_one_or_a_cycle
                 assert root in registry.KITS
                 assert _respects(list(registry.KITS))
         finally:
-            registry._STATE["entries"] = old_entries
+            registry._STATE["found"] = old
             sys.path.remove(folder)
             for n in NAMES:
                 sys.modules.pop(module[n], None)
@@ -111,7 +111,7 @@ def test_installed_kits_load_by_name_or_are_refused_for_a_missing_one_or_a_cycle
 
 @given(codes=st.lists(st.sets(st.sampled_from(("fzr-a", "fzr-b", "fzr-c")), max_size=2), min_size=2, max_size=4))
 def test_one_code_one_kit(codes):
-    registry.load_builtin()
+    registry.every_kit()
     owner: dict = {}
     try:
         for i, mine in enumerate(codes):

@@ -62,9 +62,9 @@ def _names(kit) -> set:
 
 @given(st.data())
 def test_one_name_one_kit_and_registering_is_undone(data):
-    registry.load_builtin()
+    registry.every_kit()
     before = _state()
-    taken = set().union(*(_names(k) for k in registry.kits()))
+    taken = set().union(*(_names(k) for k in registry.every_kit()))
     done = []
     try:
         for i in range(data.draw(st.integers(1, 4))):
@@ -89,7 +89,7 @@ def test_one_name_one_kit_and_registering_is_undone(data):
 
 @given(st.permutations(range(3)))
 def test_the_builtin_kits_keep_the_lists_order_whatever_order_they_register_in(order):
-    builtin = registry.kits()
+    builtin = registry.every_kit()
     want = (list(registry.KITS), list(facets.FACETS))
     for i in order:
         registry.register(builtin[i % len(builtin)])

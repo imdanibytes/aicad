@@ -50,7 +50,7 @@ def _split(kinds, sizes) -> dict:
 
 @given(split=splits, order=st.data())
 def test_kits_with_distinct_kinds_register_in_any_order_to_one_registry(split, order):
-    registry.load_builtin()
+    registry.every_kit()
     before = _state()
     names = list(split)
     kits = {n: _kit(n, split[n], codes=(f"{split[n][0]}-lint",)) for n in names}
@@ -91,7 +91,7 @@ def test_kits_with_distinct_kinds_register_in_any_order_to_one_registry(split, o
                                                                                                              "none")),
                                                                                        min_size=1, max_size=3))
 def test_a_kind_has_one_kit(mine, theirs):
-    registry.load_builtin()
+    registry.every_kit()
     first = _kit(NAMES[0], tuple(sorted(mine)))
     second = _kit(NAMES[1], tuple(sorted(theirs)))
     try:
@@ -117,7 +117,7 @@ def test_a_kind_has_one_kit(mine, theirs):
 @given(codes=st.lists(st.sets(st.sampled_from(("fzk-x", "fzk-y", "fzk-z")), min_size=1, max_size=2), min_size=2,
                       max_size=4))
 def test_a_lint_code_has_one_kit(codes):
-    registry.load_builtin()
+    registry.every_kit()
     owner: dict = {}
     names = [f"fzp{i}" for i in range(len(codes))]
     try:

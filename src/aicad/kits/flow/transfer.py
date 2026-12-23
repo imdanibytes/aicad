@@ -27,11 +27,11 @@ DIRECT = 60000  # the free points up to which the fluid mesh's movement is solve
 
 @dataclass(frozen=True, eq=False)
 class Attachment:
-    """`matrix` H (places, the part's points), `face` the part's surface face each place is on, and how far
-    `away` from that surface each place is, mm."""
+    """`matrix` H (places, the part's points), `shares` how much of each place is on each of the part's surface faces
+    (places, faces), and how far `away` from that surface each place is, mm."""
 
     matrix: csr_matrix
-    face: np.ndarray
+    shares: csr_matrix
     away: np.ndarray
 
     @property
@@ -47,9 +47,9 @@ class Attachment:
         """The places' `amounts` (forces, heat flows) on the part's points, their sum kept."""
         return self.matrix.T @ amounts
 
-    def by_face(self, amounts: np.ndarray, faces: int) -> np.ndarray:
-        """The places' `amounts` summed on each of the part's `faces` surface faces."""
-        return np.bincount(self.face, amounts, minlength=faces)
+    def by_face(self, amounts: np.ndarray) -> np.ndarray:
+        """The places' `amounts` summed on each of the part's surface faces."""
+        return self.shares.T @ amounts
 
 
 def _on_triangles(p, a, b, c) -> tuple:
@@ -100,7 +100,34 @@ def attach(places: np.ndarray, points: np.ndarray, triangles: np.ndarray, *, wit
         share = np.column_stack([x * (2 * x - 1), y * (2 * y - 1), z * (2 * z - 1), 4 * x * y, 4 * y * z, 4 * z * x])
     nodes = triangles[at]
     rows = np.repeat(np.arange(len(places)), nodes.shape[1])
-    return Attachment(csr_matrix((share.ravel(), (rows, nodes.ravel())), shape=(len(places), len(points))), at, best)
+    on = csr_matrix((np.ones(len(places)), (np.arange(len(places)), at)), shape=(len(places), len(triangles)))
+    return Attachment(csr_matrix((share.ravel(), (rows, nodes.ravel())), shape=(len(places), len(points))), on, best)
+
+
+SPLIT = 4  # each side of a fluid's face, cut into this many: 16 places a triangle
+
+
+def attach_faces(mesh: Mesh, patch: str, points: np.ndarray, triangles: np.ndarray, *, within: float) -> Attachment:
+    """Each face of the fluid's `patch` as one place, spread evenly over the part's surface it covers. One spot a face
+    would do for the sum alone: where the two meshes are about as fine, it puts one face's heat on a single point of
+    the part and none on the next."""
+    faces = mesh.patches[patch]
+    p = mesh.points
+    halves = [faces[:, :3]] if faces.shape[1] == 3 else [faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]]
+    spots = np.array([((i + s) / SPLIT, (j + s) / SPLIT) for s, top in ((1 / 3, 0), (2 / 3, 1))
+                      for i in range(SPLIT) for j in range(SPLIT - i - top)])
+    places, owner, size = [], [], []
+    for h in halves:
+        a, u, v = p[h[:, 0]], p[h[:, 1]] - p[h[:, 0]], p[h[:, 2]] - p[h[:, 0]]
+        places.append((a[:, None] + spots[:, :1] * u[:, None] + spots[:, 1:] * v[:, None]).reshape(-1, 3))
+        owner.append(np.repeat(np.arange(len(h)), len(spots)))
+        size.append(np.repeat(np.linalg.norm(np.cross(u, v), axis=1), len(spots)))
+    owner, size = np.concatenate(owner), np.concatenate(size)
+    fine = attach(np.concatenate(places), points, triangles, within=within)
+    mean = csr_matrix((size / np.bincount(owner, size)[owner], (owner, np.arange(len(owner)))))
+    away = np.zeros(len(faces))
+    np.maximum.at(away, owner, fine.away)
+    return Attachment((mean @ fine.matrix).tocsr(), (mean @ fine.shares).tocsr(), away)
 
 
 def edges(mesh: Mesh) -> np.ndarray:

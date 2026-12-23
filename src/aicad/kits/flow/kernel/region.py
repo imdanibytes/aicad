@@ -14,7 +14,7 @@ from OCP.gp import gp_Pnt
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Mesh
 from aicad.kits.flow.layers import layered
-from aicad.kits.flow.transfer import attach
+from aicad.kits.flow.transfer import attach, attach_faces
 from aicad.kits.fluid.kernel.fluid_checks import Chambers
 from aicad.kits.fluid.passages import INSET
 from aicad.kits.solid import elements as el
@@ -114,7 +114,6 @@ class Wetted:
 
 def wetted(node, name: str, fluid: Mesh, size: float) -> Wetted:
     """The part at `name` below `node`, meshed `size` mm fine and attached to the patch of `fluid` of its name."""
-    from aicad.analysis.mesh_geometry import face_centres
     from aicad.kits.fluid.kernel.fluid_checks import placed
 
     shape = next(s for b, s in placed(node, ()) if _named(node, b) == name)
@@ -127,4 +126,4 @@ def wetted(node, name: str, fluid: Mesh, size: float) -> Wetted:
     skin = np.unique(solid.tris)
     dry = skin[over[skin] > NEAR]
     return Wetted(name, solid, mesh, dry, nodes, attach(fluid.points[nodes], solid.points, solid.tris, within=0.05),
-                  attach(face_centres(fluid, name), solid.points, solid.tris, within=0.05))
+                  attach_faces(fluid, name, solid.points, solid.tris, within=0.05))

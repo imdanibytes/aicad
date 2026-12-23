@@ -109,9 +109,9 @@ class Case:
     """One flow problem. `clock` None asks for the settled flow. `turbulent` False solves it as laminar, which is only
     right where it is. `gravity` m/s². `start` (a `Flow` on a mesh of the same cells) is where the solve begins: it
     changes how long a settled solve takes and never its answer beyond `tolerance`, so it is not part of `digest`; a
-    `clock`ed case starts from it, so there it is. `steady` (a share) also takes a settled flow once the force on every
-    wall and the heat from it have stayed within that share of the largest over the last three rounds of iterations: a
-    turbulent flow round a blunt part goes on trembling in its wake long after what it does to the part is decided.
+    `clock`ed case starts from it, so there it is. `steady` (a share) also takes a settled flow once the force on each
+    wall and the heat from it have stayed within that share of their mean over three rounds of iterations, and gives
+    that mean: a turbulent flow round a blunt part goes on trembling in its wake long after what it does to the part is decided.
     None: only `tolerance` counts."""
 
     mesh: Mesh

@@ -287,13 +287,11 @@ def _group(comp: list, selected: dict, chosen: dict, undeclared: dict, fallbacks
 def _digest(plugin, inputs: dict) -> str:
     h = hashlib.sha256(f"{plugin.name}\0{plugin.version}".encode())
     for f in sorted(inputs):
-        h.update(f"\0{f}".encode())
-        for k in sorted(inputs[f].values):
-            h.update(f"\0{k.kind}:{k.path}={inputs[f].values[k]!r}".encode())
+        h.update(f"\0{f}={facet_store.value_digest(inputs[f])}".encode())
     return h.hexdigest()
 
 
-def run(plan: Schedule, backbone, store=None, *, plain: bool = False) -> dict:
+def run(plan: Schedule, backbone, store=None, *, plain: bool = False, now=None, last: dict | None = None) -> dict:
     """Each plugin of `plan` solved in order on `backbone`: facet -> `FacetValue`. A plugin that writes other than
     its `writes`, a key the backbone does not have or a value that is not finite is `bad-analysis`.
 
@@ -302,19 +300,23 @@ def run(plan: Schedule, backbone, store=None, *, plain: bool = False) -> dict:
     re-solved to equal values still replays (early cutoff).
 
     P7: a coupling group (`plan.groups`) is settled as one loop over its members (`solve_group`), by quasi-Newton steps
-    unless `plain` (repeated substitution: what the fuzz tests compare it to)."""
+    unless `plain` (repeated substitution: what the fuzz tests compare it to).
+
+    `now` (a `plugin.Step`) asks for the end of a step of time, not the settled state; nothing of it is stored. `last`,
+    kept from one such run to the next, is where each solve starts from."""
+    store = store if now is None else None
     out: dict = {}
     first = {g.members[0].name: g for g in plan.groups}
     inside = {p.name for g in plan.groups for p in g.members}
     for p in plan.order:
         if p.name in first:
-            out.update(solve_group(first[p.name], plan, out, backbone, plain=plain))
+            out.update(solve_group(first[p.name], plan, out, backbone, plain=plain, now=now, last=last))
         elif p.name not in inside:
-            _publish(p, *_solve_one(p, out, backbone, store), plan, out)
+            _publish(p, *_solve_one(p, out, backbone, store, last, now), plan, out)
     return out
 
 
-def _solve_one(p, out: dict, backbone, store, last: dict | None = None) -> tuple:
+def _solve_one(p, out: dict, backbone, store, last: dict | None = None, now=None) -> tuple:
     """`(written, digest)`: `p` solved (or replayed from `store`) on the facets in `out`. `last`, in a loop, keeps what
     each member wrote the sweep before."""
     inputs = {read_name(r): out[read_name(r)] for r in p.reads}
@@ -324,7 +326,7 @@ def _solve_one(p, out: dict, backbone, store, last: dict | None = None) -> tuple
         facet_store.counted("replays", p)
         store.replayed.append(p.name)
     else:
-        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name)))
+        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), now=now))
         facet_store.counted("solves", p)
         if store is not None:
             store.solved.append(p.name)
@@ -347,13 +349,17 @@ def _diff_unit(f: str) -> str:
     return "K" if unit == "°C" else unit
 
 
-def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, plain: bool = False) -> dict:
+def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, plain: bool = False, now=None,
+                last: dict | None = None) -> dict:
     """`group` settled (spec §2.4, `aicad.analysis.coupling`): facet -> `FacetValue` for every facet its members write
     (as `run` publishes them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every
     sweep, never replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier
     sweep's answer. Each is handed what it wrote the sweep before (`FacetView.last`), to start from."""
     x = {}
     for f in group.coupled:
+        if now is not None and f in now.before:
+            x[f] = now.before[f]
+            continue
         seed = group.seeds.get(f)
         if seed is None:
             x[f] = FacetValue({}, "start")
@@ -361,13 +367,13 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
         got = seed.solve(FacetView(backbone, out, seed))
         _check_written(seed, got, backbone)
         x[f] = got[f]
-    last: dict = {}  # each member's own last solution
+    last = {} if last is None else last  # each member's own last solution
 
     def sweep_on(x: dict) -> tuple:
         """`(every facet written, the coupled ones)` of one sweep on the coupled values `x`."""
         local = {**out, **x}
         for p in group.members:
-            _publish(p, *_solve_one(p, local, backbone, None, last), plan, local)
+            _publish(p, *_solve_one(p, local, backbone, None, last, now), plan, local)
         return local, {f: local[f] for f in group.coupled}
 
     history, moves = coupling.History(), []

@@ -10,7 +10,7 @@ a facet's value where its shape is `FIELD`:
 - `Reading`: one number taken from a field, with where it was read, its band and whether the mesh resolves it: a peak
   at a sharp inside corner grows as the mesh is refined, so it is no value.
 
-Both are immutable, and are stored and compared by their bytes. Pure Python and numpy: never imports OCP or
+Both are immutable, keyed by their bytes and kept by the facet store. Pure Python and numpy: never imports OCP or
 `aicad.kernel`."""
 import functools
 import hashlib
@@ -134,6 +134,35 @@ class _FieldShape(Shape):
 
     def flat(self, value) -> np.ndarray:
         return value.values.ravel()
+
+    def stacked(self, values: list) -> dict:
+        """Each field's numbers and words, and each mesh they are on once."""
+        out, meshes = {}, {v.mesh.digest: v.mesh for v in values}
+        order = list(meshes)
+        for i, digest in enumerate(order):
+            m = meshes[digest]
+            out[f"mesh{i}.points"] = m.points
+            out |= {f"mesh{i}.{what}.{j}.{name}": a for what, group in (("cells", m.cells), ("patches", m.patches))
+                    for j, (name, a) in enumerate(group.items())}
+        for i, v in enumerate(values):
+            out[f"field{i}.values"] = v.values
+            out[f"field{i}.words"] = np.array([str(order.index(v.mesh.digest)), v.unit, v.on])
+        return out
+
+    def unstacked(self, arrays: dict, count: int) -> list:
+        meshes: dict = {}
+
+        def mesh(i: str) -> Mesh:
+            if i not in meshes:
+                groups = {what: {k.split(".", 3)[3]: a for k, a in arrays.items() if k.startswith(f"mesh{i}.{what}.")}
+                          for what in ("cells", "patches")}
+                meshes[i] = Mesh(arrays[f"mesh{i}.points"], groups["cells"], groups["patches"])
+            return meshes[i]
+        out = []
+        for i in range(count):
+            on, unit, where = (str(x) for x in arrays[f"field{i}.words"])
+            out.append(Field(mesh(on), arrays[f"field{i}.values"], unit, where))
+        return out
 
     def like(self, value, numbers) -> Field:
         return Field(value.mesh, np.reshape(numbers, value.values.shape), value.unit, value.on)

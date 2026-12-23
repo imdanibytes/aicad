@@ -206,25 +206,38 @@ def _worst(log: str) -> float:
     return max(last.values(), default=0.0)
 
 
+def _agreed(looks: list) -> tuple:
+    """The last of `looks` with what it does to each wall their mean, and the most any of them is from it: the net force
+    on a wall or the net heat from it, as a share of all that wall's force or heat counted without its direction."""
+    worst, means = 0.0, {}
+    for kind in ("traction", "flux"):
+        means[kind] = {}
+        for name, first in getattr(looks[0], kind).items():
+            values = [getattr(f, kind)[name].values for f in looks]
+            mean = means[kind][name] = dataclasses.replace(first, values=np.mean(values, axis=0))
+            size = np.abs(mean.values) if mean.values.ndim == 1 else np.linalg.norm(mean.values, axis=1)
+            whole = max(total(dataclasses.replace(first, values=size)), 1e-300)
+            worst = max(worst, *(float(np.abs(total(dataclasses.replace(first, values=v - mean.values))).max()) / whole
+                                 for v in values))
+    return dataclasses.replace(looks[-1], **means), worst
+
+
 def _settled(folder: Path, case: Case, top: Topology, steps: int, cores: int, timeout: float) -> Flow:
     """The settled flow: by the program's own residuals, or, for a `steady` case, once nothing it does to a wall moves."""
     each = steps if case.steady is None else ROUND
-    seen, moved = [], np.inf
+    looks, moved = [], np.inf
     for end in range(each, steps + 1, each):
         (folder / "system" / "controlDict").write_text(head("dictionary", "controlDict") + control(case, end))
         log = _solver(folder, case, cores, timeout)
-        done = SETTLED.search(log)
         at = max((d for d in folder.iterdir() if d.name.isdigit()), key=lambda d: int(d.name))
         flow = _flow(at, case, top, int(at.name), _worst(log), None)
-        seen.append([np.concatenate([total(f) for f in flow.traction.values()]),
-                     np.array([total(f) for f in flow.flux.values()])])
-        if len(seen) >= ROUNDS:
-            last = [np.array(x) for x in zip(*seen[-ROUNDS:])]
-            moved = max(float(np.ptp(x, axis=0).max() / max(np.abs(x).max(), 1e-300)) for x in last if x.size)
-        if done:
+        if SETTLED.search(log):
             return flow
-        if case.steady is not None and moved <= case.steady:
-            return dataclasses.replace(flow, trembles=moved)
+        looks = [*looks, flow][-ROUNDS:]
+        if len(looks) == ROUNDS:
+            mean, moved = _agreed(looks)
+            if moved <= case.steady:
+                return dataclasses.replace(mean, trembles=moved)
     raise FlowError(f"{solver_of(case)} had not settled after {steps} iterations: its largest residual is "
                     f"{flow.residual:.2g} (asked for {case.tolerance:g})"
                     + ("" if case.steady is None else f", what it does to its walls still moves by {moved:.2g} of itself")

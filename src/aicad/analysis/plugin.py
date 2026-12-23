@@ -83,16 +83,29 @@ class Plugin(Protocol):
     def solve(self, view: "FacetView") -> dict: ...
 
 
+@dataclass(frozen=True)
+class Step:
+    """A step of time a solve is asked over (`aicad.analysis.march`): from `at` for `lasting` seconds, `before` the
+    remembered facets as they were at its start (facet -> `FacetValue`)."""
+
+    at: float
+    lasting: float
+    before: Mapping
+
+
 class FacetView:
     """What a plugin's `solve` sees (spec §2.3): the backbone's entities and declared attributes, and the facets it
     declared it reads. Reading any other facet raises `undeclared-read`, so the cache can trust `reads`."""
 
-    def __init__(self, backbone, facets: Mapping, plugin: Plugin, last: Mapping | None = None):
+    def __init__(self, backbone, facets: Mapping, plugin: Plugin, last: Mapping | None = None,
+                 now: Step | None = None):
         self._backbone = backbone
         self._facets = facets
         self._plugin = plugin
         self.last = last  # in a loop, what this plugin wrote the sweep before (facet -> FacetValue), else None: where a
         # slow solve may start from. It may change how long the solve takes, never its answer beyond its facets' tol.
+        self.now = now  # the step of time asked for, None for the settled state. A plugin that heeds it says which of its
+        # facets it `remembers`; every other one answers for the step's end as if it had settled there.
         self._reads = frozenset(read_name(r) for r in plugin.reads)
         views = declared_views(plugin)
         self._views = None if views is None else frozenset(views)

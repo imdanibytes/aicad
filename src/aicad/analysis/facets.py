@@ -12,6 +12,8 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 from aicad.core.units import is_number
 from aicad.errors import AicadError
 from aicad.kit import load_builtin
@@ -78,6 +80,16 @@ class Shape:
         for d in reversed(self.dims[1:]):
             numbers = [tuple(numbers[i:i + d]) for i in range(0, len(numbers), d)]
         return tuple(numbers)
+
+    def stacked(self, values: list) -> dict:
+        """`values` as arrays by name, for the facet store; `unstacked` gives them back."""
+        return {"value": np.array([self.flat(v) for v in values], dtype=float).reshape((len(values), *self.dims))}
+
+    def unstacked(self, arrays: dict, count: int) -> list:
+        raw = np.asarray(arrays["value"], dtype=float)
+        if raw.shape != (count, *self.dims):
+            raise ValueError(f"shape {self.name}: {raw.shape} for {count} values")
+        return [self.unflat(row.reshape(-1)) for row in raw]
 
     def like(self, value, numbers) -> object:
         """A value as `value` is, of the `numbers` that `flat` gives in order (a field's: on the same mesh)."""

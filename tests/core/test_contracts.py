@@ -217,3 +217,13 @@ def test_a_connection_out_of_the_design_is_refused():
 
     row = next(r for r in build(Leaky()).checks if r.status == "fail")
     assert row.code == "bad-connection" and "in no part of" in row.message
+
+
+def test_a_joints_mesh_says_whose_each_cell_is():
+    points = np.concatenate([_tet().points, _tet(2.0).points])
+    cells = {"tet4": [[0, 1, 2, 3], [4, 5, 6, 7]]}
+    mesh = FieldMesh(points, cells, bodies={"rod": [0], "cap": [1]})
+    assert mesh.digest != FieldMesh(points, cells).digest != FieldMesh(points, cells, bodies={"rod": [1], "cap": [0]}).digest
+    for bad in ({"rod": [0]}, {"rod": [0, 1], "cap": [1]}):
+        with pytest.raises(AnalysisError, match="each to one body"):
+            FieldMesh(points, cells, bodies=bad)

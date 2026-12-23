@@ -42,7 +42,7 @@ class Thing(Held):
         if unknown:
             known = sorted(k for c in type(self).__mro__ if issubclass(c, Thing) and c is not Thing
                            for k, v in vars(c).items() if not k.startswith("_") and not callable(v))
-            raise ModelError(f"{type(self).__name__} has no value {unknown[0]!r} (its values: "
+            raise ModelError(f"{type(self).__name__} has no value {value_text(unknown[0])} (its values: "
                              f"{', '.join(known) or 'none'})", code="bad-call-args", source=self._source)
         for name, value in values.items():
             _alike(self, name, value)

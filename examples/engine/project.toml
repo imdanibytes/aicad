@@ -8,6 +8,9 @@ material = "steel"
 # The rest are declared here.
 [materials.steel_42crmo4]
 density = "7.85g/cm3"      # the forged crankshaft and connecting rods (EN 10083-3 42CrMo4, quenched and tempered)
+modulus = 210000           # MPa; the yield and least tensile strength of its 40 to 100mm sections (as `ROD_E` and `ROD_YIELD`, bottom_end.py)
+yield_strength = 650
+ultimate_strength = 900
 
 [materials.steel_16mncr5]
 density = "7.85g/cm3"      # the case-hardened gudgeon pins (EN 10084 16MnCr5)

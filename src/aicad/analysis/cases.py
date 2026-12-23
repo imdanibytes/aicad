@@ -5,26 +5,28 @@ them as they do any other.
 - **At rest**: each part's own checks as they always were, and each limit (`Within`).
 - **In each case** of an assembly's sims: every check on it or below it whose answer rests on something given there (`InCase`:
   the same check, `run_context.active_case` being the case while it measures), and each limit again.
+  One that reads every case at once (`Declaration.across_cases`: the swing between two phases) is measured once.
 - **Of each case**, one check (`CaseHolds`) that it can be read: each given is of an entity that has such a facet, in
   its unit, and something reads it. A given nobody reads is a sim that says nothing.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, fields
 
 from aicad.analysis.facets import FACETS, facet_named
 from aicad.analysis.givens import givens_on, holder_of, own_key
 from aicad.analysis.kits import default_fallbacks, requested, solver_for, solvers
 from aicad.analysis.plugin import read_name
-from aicad.core.connect import FlowPort, junctions
+from aicad.core.connect import Connection, FlowPort, junctions
 from aicad.core.declaration import Declaration, Measured
 from aicad.core.graph import ModelError, Node, root_of
-from aicad.core.noted import records_of
+from aicad.core.noted import all_records, records_of
 from aicad.core.part import Port
-from aicad.core.situation import Case, Requirement, Sim
-from aicad.core.thing import held
+from aicad.core.situation import SERVICE, Case, Requirement, Sim
+from aicad.core.thing import Thing, held
 from aicad.core.units import value_text
 from aicad.errors import AicadError
-from aicad.levels import Level, parse, sits_at
+from aicad.levels import Level, forms, parse, sits_at
 
 
 def _in(label: str, case: Case | None) -> str:
@@ -39,10 +41,11 @@ class InCase(Declaration):
     keyed = False
     inner: Declaration
     case: Case
+    needs: Level = Level.FAST  # the level what it reads is solved at: under it, a stand-in would be read in its place
 
     @property
     def levels(self) -> tuple:
-        return self.inner.levels
+        return tuple(str(f) for f in forms(self.inner) if f >= self.needs) or (str(self.needs),)
 
     @property
     def analysis(self) -> bool:
@@ -165,14 +168,26 @@ def _holds(top, part) -> bool:
     return part is top or part.path.startswith(top.path + ".")
 
 
-def _problems(case: Case, root, read: set) -> list:
-    """What is wrong with `case` on `root`'s design, where its checks read the facets `read`."""
+def _named(declared: list, limits: list, root) -> Callable:
+    """Whether anything reads a value given of a thing or a flow port, which nothing finds unless it is named: by an
+    analysis or a check (`thermal.network(ambient=self.room)`), a connection, a limit, or an analysis that stands ready
+    for any design and reads the whole of it."""
+    ids = {id(limit.subject) for _, limit in limits}
+    ids |= {id(getattr(d, f.name)) for _, decls in declared for d in decls for f in fields(d)}
+    ids |= {id(x) for _, c in all_records(root, Connection) for end in (c.a, c.b) for x in (end, end._owner)}
+    standing = {f for _, s in solvers() if s.declaration is None for f in (FACETS if s.reads is None else s.reads)}
+    return lambda g: g.facet in standing or id(g.subject) in ids
+
+
+def _problems(case: Case, root, read: set, named: Callable | None) -> list:
+    """What is wrong with `case` on `root`'s design, where its checks read the facets `read` (`named`: `_named`)."""
     try:
         givens_on(root, case)
     except AicadError as err:
         return [str(err)]
-    return [f"nothing in the design reads {g.facet}, so giving {g.subject}'s changes nothing" for g in case.givens
-            if g.facet not in read]
+    return [f"nothing in the design reads {whose}, so giving it changes nothing" for g in case.givens
+            for whose in ([g.facet] if g.facet not in read else [f"{g.subject}'s {g.facet}"] if named is not None and
+                          isinstance(g.subject, (Thing, FlowPort)) and not named(g) else [])]
 
 
 def _checked(limit: Requirement, root) -> None:
@@ -219,22 +234,24 @@ def in_cases(declared: list) -> list:
              for _, decls in declared for d in decls}
     every = rests.on([limit.facet for _, limit in limits]).union(*reads.values())
     for part, limit in limits:
-        if limit.during == "service":
+        if limit.during == SERVICE:
             also = any(_holds(top, part) for top, _ in cases)
             added[id(part)].append(Within(limit, needs=rests.level(limit.facet), also=also, source=limit.source))
     for top, found in cases:
         root = root_of(top)
+        named = _named(declared, limits, root)
         below = {id(p) for p in parts if _holds(top, p)}
         for case in found:
-            problems = tuple(_problems(case, root, every))
+            problems = tuple(_problems(case, root, every, named))
             added[id(top)].append(CaseHolds(case, problems, source=case.source))
             if problems:
                 continue  # said once, not by every check
             given = {g.facet for g in case.givens}
             for part, decls in declared:
-                if id(part) in below:
-                    added[id(part)] += [InCase(d, case, source=d.source, function=d.function, runs_at=d.runs_at)
-                                        for d in decls if reads[id(d)] & given]
+                if id(part) in below and case.during == SERVICE:
+                    added[id(part)] += [InCase(d, case, max((rests.level(f) for f in reads[id(d)]), key=lambda x: x.rank),
+                                               source=d.source, function=d.function, runs_at=d.runs_at)
+                                        for d in decls if reads[id(d)] & given and not d.across_cases]
             for part, limit in ((p, x) for p, x in limits if id(p) in below and x.during == case.during):
                 added[id(part)].append(Within(limit, case, rests.level(limit.facet), source=limit.source))
     return [(added[id(p)], refused.get(id(p))) for p in parts]

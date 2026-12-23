@@ -12,6 +12,7 @@ from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.scheduler import run, schedule
 from aicad.analysis.store import _hash, canon
+from aicad.core.situation import SERVICE
 from aicad.run_context import active_case
 
 
@@ -97,7 +98,10 @@ class Backbone:
         return self._given[case]
 
     def standing(self) -> tuple:
-        """The plugins of the analyses that stand ready for any design (a kit's `Solver` with no declaration)."""
+        """The plugins of the analyses that stand ready for any design (a kit's `Solver` with no declaration), in service."""
+        case = active_case.get()
+        if case is not None and case.during != SERVICE:
+            return ()
         if self._standing is None or callable(self._standing):
             self._standing = () if self._standing is None else tuple(self._standing())
         return self._standing

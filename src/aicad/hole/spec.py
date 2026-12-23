@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.hole_base import HoleError, HoleSpecBase  # noqa: F401  (HoleError re-exported)
 from aicad.errors import caller_source
-from aicad.process import HoleRules, note_print_directions, processes
+from aicad.process import HoleRules, house_printer, note_print_directions, printer_settings, processes
 from aicad.profile import Profile, active_profile
 from aicad.run_context import note_inherited
 
@@ -102,8 +102,8 @@ class ResolvedSegment:
 class Resolved:
     """A `HoleSpec` for one process: its `segments`; `teardrop` True for a plain round bore where the process cuts
     teardrops (`HoleRules.teardrop`, FDM's: the kernel cuts it as a teardrop when its axis lies horizontal; a D there
-    turns flat up and clips a teardrop at its flat, `kernel.holes.hole_outline`); `max_overhang` the profile's (deg),
-    at which its sides rise; `fit_class` a machined bore's ISO 286 class; `lines`, the explanation; `thread` a
+    turns flat up and clips a teardrop at its flat, `kernel.holes.hole_outline`); `max_overhang` the printer's (deg),
+    at which its sides rise (None where the process cuts none); `fit_class` a machined bore's ISO 286 class; `lines`, the explanation; `thread` a
     modelled tapped hole's internal `ThreadForm` (G2a: the kernel cuts it after the bore), else None; `rules` the
     process's `HoleRules` (`aicad.process.Process.holes`), which the kernel reads for a teardrop's point and a nut
     trap's bridge."""
@@ -111,7 +111,7 @@ class Resolved:
     process: str
     segments: tuple[ResolvedSegment, ...]
     teardrop: bool
-    max_overhang: float
+    max_overhang: float | None
     fit_class: str | None
     lines: tuple[str, ...]
     thread: object = None
@@ -275,8 +275,9 @@ class HoleSpec(HoleSpecBase):
                 lines.append(f"  slot: toward {self.slot} out of the part, the pocket's across-flats wide, "
                              f"inset {mm_text(self.inset.value)}")
         lines += ["  sources:", *(f"    {source}" for source in self.sources)]
-        return Resolved(process, tuple(segments), teardrop, p.settings("fdm").max_overhang.value, fit_class, tuple(lines), slot=slot,
-                        rules=rules)
+        return Resolved(process, tuple(segments), teardrop,
+                        printer_settings(p).max_overhang.value if rules.teardrop else None, fit_class, tuple(lines),
+                        slot=slot, rules=rules)
 
     def _resolve_modelled(self, process: str, p: Profile, printed: bool) -> Resolved:
         """A modelled tapped hole (G2a spec §2.2): one round bore at the thread's internal root (D1, plus
@@ -304,7 +305,7 @@ class HoleSpec(HoleSpecBase):
         depth = self.depth
         lines.append(f"  depth: {'through' if depth is None else mm_text(depth.value) + ', blind'}")
         lines += ["  sources:", *(f"    {s}" for s in (spec.source, *((CLEARANCE,) if printed else ())))]
-        return Resolved(process, (bore,), False, p.settings("fdm").max_overhang.value, None, tuple(lines), thread=form,
+        return Resolved(process, (bore,), False, None, None, tuple(lines), thread=form,
                         rules=processes()[process].holes)
 
     def note_profile_reads(self) -> None:
@@ -330,15 +331,18 @@ def note_profile_reads(profile: Profile | None = None, *, thread: bool = False, 
     height, its bridge's; with `clamp`, a belt clamp's, `[fits] clearance`, G2b), so a part recording one holds them
     in its cache key (`aicad.cache`): its geometry depends on them."""
     p = profile if profile is not None else active_profile()
-    fdm = p.settings("fdm")
-    p.hole_allowance, fdm.max_overhang, p.process  # noqa: B018 (the reads are the point)
+    p.hole_allowance, p.process  # noqa: B018 (the reads are the point)
+    if house_printer() is not None:
+        printer_settings(p).max_overhang  # noqa: B018
+        if nut:
+            printer_settings(p).layer_height  # noqa: B018
     note_print_directions(p)
     note_inherited("process")
     note_inherited("print_direction")
     if thread:
         p.thread_clearance  # noqa: B018
     if nut:
-        p.nut_allowance, p.settings("fdm").layer_height  # noqa: B018
+        p.nut_allowance  # noqa: B018
     if clamp:
         p.fits  # noqa: B018
 

@@ -116,10 +116,13 @@ def _problem(panel) -> str | None:
         q = getattr(panel, name)
         if not (is_quantity(q, "length") and q.value >= 0):
             return f"{name}= is a length of 0 or more, got {value_text(q)}"
-    reach = sum(ri + panel.thickness.value for _, ri, _ in panel.sleeves)
+    # what lies on the panel's underside at each end: a sleeve's return leg, else the hem
+    legs = {end: ri + panel.thickness.value for end, ri, _ in panel.sleeves}
+    reach = sum(legs.get(end, panel.hem.value) for end in (0, 1))
     if reach >= panel.length.value - 1e-6:
-        return (f"its sleeves' return legs ({reach:.3g}mm in from its ends) meet across its {panel.length.value:.4g}mm "
-                f"length: lengthen the panel or sleeve smaller tubes")
+        what = "sleeves' return legs" if len(legs) == 2 else "sleeve's return leg and end hem" if legs else "end hems"
+        return (f"its {what} ({reach:.3g}mm in from its ends) meet across its {panel.length.value:.4g}mm "
+                f"length: lengthen the panel, or give it " + ("smaller tubes" if len(legs) == 2 else "a smaller hem"))
     if 2 * panel.hem.value >= panel.width.value:
         return f"its side hems ({panel.hem.value:g}mm each) meet across its {panel.width.value:g}mm width"
     return None

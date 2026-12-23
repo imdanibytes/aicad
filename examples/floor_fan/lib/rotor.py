@@ -100,12 +100,6 @@ class Rotor(Part):
             on=self.hub,
             reason="production fan-rotor moulds use a stepped axial shut-off parting surface following each pitched blade",
         )
-        self.allow(
-            "mould-sink",
-            on=self.hub,
-            reason="lint reads the hub wall as a thick rib standing on the 2.5mm blade; the blades actually project "
-                   "from the hub's rim wall with no opposing cosmetic face",
-        )
         self.axis_frame = Datum.frame(normal="+z")
         self.port("back", self.hub.side["back"])
         self.port("axis", self.axis_frame)

@@ -75,13 +75,15 @@ def _path_model(node, g, path: list, links: dict, info: dict, carried: list, hel
                 spare=()) -> tuple:
     """`(model, Path)`: the path's frame built, each member's along-the-layers and joints' zones read into `info`.
     `measure_holds` and belt_ok's frame rule share it."""
+    from aicad.process import printer_settings
+
     model = build_model(node, g, path, profile, links, carried, held, spare)
     for name, m in model.members.items():
         data, _, temp, why = info[name]
         info[name] = (data, _along_layers(node.children[name], m.axis, profile), temp, why)
         m.zones = _zones(model, name, m)
     others = {h.by: _material(node.children[h.by], g, h.by, profile)[:2] for h in held if h.rated}
-    fdm = profile.settings("fdm")
+    fdm = printer_settings(profile)
     return model, Path(path, info, fdm.walls * fdm.nozzle.value, fdm.infill, others)
 
 

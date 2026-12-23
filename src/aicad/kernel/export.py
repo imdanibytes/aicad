@@ -86,7 +86,7 @@ from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, vertices_of, volume_props
 from aicad.kernel.query import part_node
-from aicad.process import export_hooks, named, print_direction_of, process_of, processes
+from aicad.process import export_hooks, named, print_direction_of, printer_settings, process_of, processes
 from aicad.profile import Profile, find_root
 from aicad.timing import timed
 from aicad.kernel.common import compound as _compound, quiet
@@ -135,7 +135,7 @@ class ExportFailed(AicadError):
 def mesh_tolerance(profile: Profile) -> tuple[float, float]:
     """`(linear deflection mm, angular deflection rad)` for meshing under
     `profile`: a quarter of its layer height, and a constant angle."""
-    return profile.settings("fdm").layer_height.value / 4, ANGULAR_DEFLECTION
+    return printer_settings(profile).layer_height.value / 4, ANGULAR_DEFLECTION
 
 
 @timed("export")

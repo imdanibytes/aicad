@@ -19,21 +19,19 @@ import math
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-from OCP.Bnd import Bnd_Box
 from OCP.GeomAbs import (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_SurfaceOfRevolution,
                          GeomAbs_Torus)
-from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
 
 from aicad.kits.machining import turn_rules as rules
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
-from aicad.kernel.faces import FaceKey, faces_of, plane_normal
+from aicad.kernel.faces import FaceKey, extent_along, faces_of, plane_normal
 from aicad.kernel.common import findings_lint
+from aicad.kernel.triangulate import ANGLE, body_mesh
 
 CODES = ("turn-stock", "turn-off-axis", "turn-slender")
 PARALLEL = 1 - 1e-6  # |cos| of two directions this close: the same line's
 ON_AXIS = 0.01  # mm: an axis or a centre this near the turn axis is on it
+FARTHEST = 0.01  # mm: the chord error of the mesh that finds the point farthest from the turn axis
 
 
 def findings(node, profile) -> list[Diagnostic]:
@@ -203,17 +201,13 @@ def _off(p, axis) -> float:
 
 
 def _envelope(shape, axis) -> tuple[float, float]:
-    """`(diameter, length)`: twice the body's farthest reach from the turn axis and its extent along it, read from
-    its box turned so the axis is z (a cylinder's box is tight)."""
-    t = gp_Trsf()
-    q = gp_Quaternion(gp_Vec(*axis), gp_Vec(0, 0, 1))
-    t.SetRotation(q)
-    turned = BRepBuilderAPI_Transform(shape, t, True).Shape()
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(turned, box, False, False)
-    lo, hi = box.CornerMin(), box.CornerMax()
-    x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
-    return 2 * max(abs(x0), abs(x1), abs(y0), abs(y1)), z1 - z0
+    """`(diameter, length)`: twice the body's farthest reach from the turn axis, whichever way it lies, and its extent
+    along it. A mesh says which way the farthest point lies, the body's own geometry how far it reaches that way."""
+    lo, hi = extent_along(shape, (0.0, 0.0, 0.0), axis)
+    nodes, _, _ = body_mesh(shape, FARTHEST, ANGLE)
+    radial = nodes - np.outer(nodes @ axis, axis)
+    far = radial[int(np.argmax(np.einsum("ij,ij->i", radial, radial)))]
+    return 2 * extent_along(shape, (0.0, 0.0, 0.0), far / float(np.linalg.norm(far)))[1], hi - lo
 
 
 def _density(name) -> float | None:

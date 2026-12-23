@@ -76,6 +76,7 @@ LEAN = 0.5  # sin 30deg
 OFF = 1.0  # mm: how far off a face the shade rays start (less where the part lies nearer)
 ALONG = math.cos(math.radians(0.5))  # a pin's axis this near the pull runs along it
 PROBE = 0.5  # mm: how far past a corner (and past its fillet) the sink rays cross the standing feature and the wall
+SAME_WALL = 1.5  # x a wall's thickness: material deeper than this is not that wall running on
 SQUARE = 0.5  # |nA . nB| under this: a face standing on a wall (within 60deg of square)
 
 
@@ -419,6 +420,7 @@ def _bores(node, body, mould, is_machined, is_cored, inserted):
             continue
         u0, u1, _, _ = BRepTools.UVBounds_s(f.face)
         turn = u1 - u0
+        middle = s.Value((u0 + u1) / 2, 0.0)
         if kind == GeomAbs_Cone and turn < 2 * math.pi - 1e-6:
             continue  # a cone stands alone: a full turn or none
         a = np.array((ax.Direction().X(), ax.Direction().Y(), ax.Direction().Z()))
@@ -436,21 +438,44 @@ def _bores(node, body, mould, is_machined, is_cored, inserted):
             rs.append(float(np.linalg.norm(w - t * a)))
         if not ts:
             continue
-        found.append(([f], a, c, min(ts), max(ts), min(rs), f.hole, kind == GeomAbs_Cylinder, turn))
+        out = np.array((middle.X(), middle.Y(), middle.Z())) - c  # which way the face's middle looks from the axis
+        found.append(([f], a, c, min(ts), max(ts), min(rs), f.hole, kind == GeomAbs_Cylinder,
+                      [(min(ts), max(ts), out - float(out @ a) * a, turn)]))
     merged = []
-    for faces, a, c, lo, hi, r, hole, straight, turn in sorted(found, key=lambda g: g[3]):
+    for faces, a, c, lo, hi, r, hole, straight, arcs in sorted(found, key=lambda g: g[3]):
         for m in merged:  # a cylinder split in faces (a seam, a cross hole) is one bore; each cone its own pin
             if straight and m[7] and abs(float(m[1] @ a)) > 1 - 1e-9 and np.linalg.norm(m[2] - c) < 1e-4 and \
                     abs(m[5] - r) < 1e-3 and lo <= m[4] + 1e-4:
                 m[0].extend(faces)
                 m[4] = max(m[4], hi)
                 m[6] = m[6] or hole
-                m[8] += turn
+                m[8] += arcs
                 break
         else:
-            merged.append([list(faces), a, c, lo, hi, r, hole, straight, turn])
+            merged.append([list(faces), a, c, lo, hi, r, hole, straight, arcs])
     # a full turn round, its faces together (a cylinder split down a seam reads as one bore; part of one, as none)
-    return [m[:7] for m in merged if m[8] >= 2 * math.pi - 1e-6]
+    return [m[:7] for m in merged if _whole_turn(m[8], m[1])]
+
+
+def _whole_turn(arcs, axis) -> bool:
+    """Whether the faces of one bore, each `(lo, hi, the way its middle looks, turn)`, close a full turn round `axis`
+    at some depth."""
+    levels = sorted({t for lo, hi, _, _ in arcs for t in (lo, hi)})
+    x = arcs[0][2] / np.linalg.norm(arcs[0][2])
+    y = np.cross(axis, x)
+    for z in [(p + q) / 2 for p, q in zip(levels, levels[1:])]:
+        here = sorted((math.atan2(float(way @ y), float(way @ x)) - turn / 2, turn)
+                      for lo, hi, way, turn in arcs if lo <= z <= hi)
+        if not here:
+            continue
+        start = reach = here[0][0]
+        for a0, turn in [*here, *((a0 + 2 * math.pi, turn) for a0, turn in here)]:
+            if a0 > reach + 1e-6:
+                break
+            reach = max(reach, a0 + turn)
+        if reach - start >= 2 * math.pi - 1e-6:
+            return True
+    return False
 
 
 def _concave(f, a, c) -> bool:
@@ -703,6 +728,10 @@ def _junctions(node, body, moulded_ids, brep) -> list:
             beyond = mw - (across + 2 * r + 2 * PROBE) * ns - 0.5 * big_t * nw  # mid-wall, past the standing feature
             if body.inside(beyond) != TopAbs_IN:
                 continue  # the wall ends at it: an L corner
+            under = [body.first(mw - back * ns - 0.05 * nw, -nw)
+                     for back in (0.5 * across + r, across + 2 * r + 2 * PROBE)]
+            if all(deep is not None and deep > SAME_WALL * big_t for deep in under):
+                continue  # no wall runs on under it or past it: the thin one starts at its side (a blade on a hub)
             height = max((float((v - mw) @ nw) for v in _vertices(stand.face)), default=0.0)
             if length < big_t or height < 0.5 * big_t:
                 continue

@@ -85,7 +85,10 @@ def din_k_factor(r: float, t: float) -> float:
 
 
 def k_factor(r: float, t: float, profile) -> float:
-    """The K-factor of a bend: `[sheet] k_factor` when set, else DIN 6935's (`din_k_factor`)."""
+    """The K-factor of a bend: 0 for a fold flattened shut (`HEM`: a crushed fold is no air bend, so the shop's own
+    factor is not its), else `[sheet] k_factor` when set, else DIN 6935's (`din_k_factor`)."""
+    if r <= HEM_CLOSED * t + 1e-9:
+        return 0.0
     given = profile.settings("sheet").k_factor
     return float(given) if given is not None else din_k_factor(r, t)
 
@@ -139,6 +142,7 @@ UTS_SRC = Source("sheets' tensile strength", "5052-H32 230 N/mm²; a registered 
 DEFAULT_UTS = 400.0
 CORNER_GAP = (0.1, 1.0)  # mm, and thicknesses: a closed corner's gap, `CORNER`
 HEM_LEG = 4.0  # thicknesses, `HEM`
+HEM_CLOSED = 0.05  # thicknesses: a closed hem's inside radius as modelled
 HEM_GAP = 1.0  # thicknesses: an open hem's least inside gap, `HEM`
 EMBOSS_HEIGHT = 3.0  # thicknesses, `EMBOSS`
 EMBOSS_EDGE = 3.0  # thicknesses, `EMBOSS`

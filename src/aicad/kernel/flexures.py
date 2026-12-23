@@ -27,7 +27,7 @@ from aicad.kernel.frames import Frame
 from aicad.kernel.measure.distance import _xyz, solution_pairs
 from aicad.kernel.sketch import sketch_face
 from aicad.kits import flex
-from aicad.process import print_direction_of
+from aicad.process import print_direction_of, printer_settings
 from aicad.structure import flexure as fx
 from aicad.structure.data import Printed, allowable, cite
 
@@ -369,7 +369,7 @@ def _gaps(run: _Run, state) -> list:
 
 
 def _print(run: _Run) -> CheckResult:
-    fdm = run.profile.settings("fdm")
+    fdm = printer_settings(run.profile)
     nozzle, layer = fdm.nozzle.value, fdm.layer_height.value
     problems, notes = [], []
     for x in run.design.leaves:

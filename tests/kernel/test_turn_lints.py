@@ -63,3 +63,14 @@ def test_a_turned_parts_drawing_carries_the_general_tolerance():
     got = fields(result, node, row, bom, TURN)
     assert got["process"] == "turn" and got["tolerance"] == TURN.settings("cnc").tolerance == "ISO 2768-m"
     assert "turned from Ø32mm round bar" in row.stock
+
+
+def test_a_shaft_off_its_axis_is_read_to_its_farthest_point():
+    """#70: the envelope is the farthest point from the axis, not the box corners' or the seam's: an offset journal."""
+
+    class Offset(Part):  # Ø20 at (15, 20), 25 from the axis: 35 to its far side
+        def build(self):
+            self.body = Cylinder(10 * mm, 20 * mm).at(15 * mm, 20 * mm)
+
+    [d] = codes(Offset(), "turn-stock")
+    assert d.measured == "Ø70mm" and d.expected == "Ø75mm bar", d.message

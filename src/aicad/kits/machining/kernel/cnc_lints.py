@@ -57,10 +57,11 @@ SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wal
 EXITED = 0.05  # mm: a hole whose axis meets nothing until this far past its depth has no floor: it came out (#42)
 
 
-FORMAT = 7  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
+FORMAT = 8  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
 # finding's place (where a hole breaks out: `face_diag(place=)`); 5: a tap that comes out into air within its depth
 # read as through (#42); 6: a drilling's entry read on its entry face only (a hole cutting into a pocket open at its
-# mouth breaks out into it); 7: where a drill starts, tall walls
+# mouth breaks out into it); 7: a drilling out into air as deep as the material beside it (#215); 8: where a drill
+# starts, tall walls
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 # (`part.<attr>`: what the part inherits, `aicad.run_context.INHERITED`)
 LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials", "process", "part.material",
@@ -202,12 +203,11 @@ def _drilled(rays, a, r: float, seat: float, depth: float | None = None) -> tupl
     its axis; None for a through one there (no material to measure it by: `feature_findings` says so).
 
     A hole drilled `depth` deep (from the mouth) whose axis meets nothing until past that depth has no floor: it came
-    out into air within its depth and met no more material there, so it is through, `depth` deep (#42: a tap
-    through a crank's 14mm flange, the next cheek 28mm on across air), whatever the material beside it does."""
+    out into air within its depth (#42: a tap through a crank's 14mm flange, the next cheek 28mm on across air), so it
+    is through, as deep as the material beside it and never deeper than it was drilled."""
     axis = rays.params(a.at(1e-3), a.direction)
     floor = axis[0] + 1e-3 if axis else None
-    if depth is not None and floor is not None and floor > depth + EXITED:
-        return depth - seat, False, depth
+    out = depth is not None and floor is not None and floor > depth + EXITED  # nothing met within its depth
     run = None
     for k in range(4):
         angle = k * math.pi / 2
@@ -215,6 +215,9 @@ def _drilled(rays, a, r: float, seat: float, depth: float | None = None) -> tupl
         run = rays.run(start, a.direction)
         if run is not None:
             break
+    if out:
+        deep = depth if run is None else min(depth, seat + 1e-3 + run)
+        return deep - seat, False, deep
     if run is None:  # T10 m3: no material beside the bore: a blind hole's floor down its axis still reads it
         return (floor - seat, True, floor) if floor is not None and floor > seat + 1e-3 else None
     if floor is not None and floor <= seat + 1e-3 + run + 0.01:

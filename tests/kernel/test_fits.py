@@ -1,8 +1,11 @@
 """Interference and fit through exports (A1 spec §4): screw_fits on an exported part's holes, gap on its ports,
 threads_mate on its thread and tapped hole, each measured where the sub-assembly places it (turned too), and
 reading as the same check inside the sub-assembly does."""
+import math
+
 from aicad import M3_FLAT, Assembly, Box, Part, build, deg, fits, gap, mm, no_interference, screw_fits, threads_mate
 import pytest
+from aicad.core.graph import ModelError
 from aicad.profile import Profile
 from tests.holes.test_screw_fits import stack
 from tests.threads.test_mate import Clamp
@@ -255,3 +258,43 @@ def test_a_siblings_feature_is_refused_with_the_checks_own_advice():
     [c] = [c for c in build(Outer(), Profile(process="fdm")).checks if c.path == "outer.side"]
     assert c.status == "fail" and c.code == "encapsulation", c.message
     assert "is not a feature of a direct child of outer.side" in c.message, c.message
+
+
+@pytest.mark.parametrize("turn", [0, 30])
+@pytest.mark.parametrize("at, open_, words", [
+    ((0, 0), (), None),  # between the channel's walls and its back
+    ((0, 0), None, "toward +y"),
+    ((40, 0), (), "leaves the bounding box"),
+])
+def test_a_part_is_inside_with_walls_both_sides_along_two_axes(turn, at, open_, words):
+    """#49: a U of two side walls and a back, open to its front (+y) and top. A block between them is inside only with
+    the front named open; the reading is in the U's own axes, however it stands."""
+
+    class U(Part):
+        def build(self):
+            self.back = Box(40 * mm, 4 * mm, 20 * mm).at(0 * mm, -18 * mm, 0 * mm)
+            self.left = Box(4 * mm, 36 * mm, 20 * mm).at(-18 * mm, 0 * mm, 0 * mm)
+            self.right = Box(4 * mm, 36 * mm, 20 * mm).at(18 * mm, 0 * mm, 0 * mm)
+
+    class Block(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class Bay(Assembly):
+        def build(self):
+            c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+            self.u = U().at(0 * mm, 0 * mm, 0 * mm, turn=turn * deg)
+            self.block = Block().at((at[0] * c - at[1] * s) * mm, (at[0] * s + at[1] * c) * mm, 5 * mm,
+                                    turn=turn * deg)
+
+        def checks(self):
+            yield fits(self.block, inside=self.u, open=() if open_ is None else ("+y",))
+
+    (check,) = [c for c in build(Bay()).checks if c.name.startswith("fits")]
+    assert check.passed is (words is None), check.message
+    assert words is None or words in check.message, check.message
+
+
+def test_fits_refuses_an_open_side_that_is_none():
+    with pytest.raises(ModelError, match="fits open"):
+        fits(Box, Box, open=("front",))

@@ -83,7 +83,7 @@ class Rig(Assembly):
             for i, v in enumerate(self.valves):
                 want = max(LASH - CURVE.lift(self.cams.lobe_angle(i)), 0.0)
                 yield gap(getattr(self.camshaft, f"face_{i}"), v.face, at_least=max(want - 0.01, 0.0) * mm,
-                          at_most=(want + 0.01) * mm, name=f"lobe {i} to its bucket")
+                          at_most=(want + 0.01) * mm, nearest=True, name=f"lobe {i} to its bucket")
             return
         yield mech.turns_ok(self, self.cams)
         yield from self.cams.checks(speed=self.speed * rpm)

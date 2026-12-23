@@ -345,6 +345,11 @@ class Free:
     rho: float | None = None  # W2: its swept radius, the cable's or its bundle's (`cable.CablePlan.rhos`); None: the cable's
     extra: float = 0.0  # crossings spec §2: mm its humps add
 
+    def swept_radius(self, cable) -> float:
+        """What a sweep and a clearance read this span at (mm): its bundle's radius where its clips' cables share it,
+        else `cable`'s own."""
+        return self.rho if self.rho is not None else cable.spec.od.value / 2
+
     @property
     def length(self) -> float:
         if self.span is None:
@@ -368,6 +373,11 @@ class SolvedCable:
     @property
     def sections(self) -> tuple:
         return tuple(p for p in self.parts if isinstance(p, ChainSection))
+
+    @property
+    def swept_radii(self) -> dict:
+        """Each free span's tag (`pieces`') -> the radius it is swept and cleared at (`Free.swept_radius`)."""
+        return {f"span{f.index}": f.swept_radius(self.cable) for f in self.free}
 
     @property
     def free_length(self) -> float:
@@ -558,7 +568,7 @@ def cable_shape(solved: SolvedCable, free_only: bool = False, memo: dict | None 
     cable = solved.cable
     r = cable.spec.od.value / 2
     # W2 spec §5: a sweep (`free_only`) reads a span its clips' cables share as their bundle, D/2 round
-    swept = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None} if free_only else {}
+    swept = solved.swept_radii if free_only else {}
     builder, compound = BRep_Builder(), TopoDS_Compound()
     builder.MakeCompound(compound)
     tags, pipes = {}, []
@@ -703,10 +713,9 @@ class CableBody(FlexibleBody):
         from aicad.kernel.measure.distance import _Pieces, _Unit
         belt = bands.belts[name]
         shape, tags, pipes = cable_shape(solved, free_only=True, memo=None if fresh() else bands._pipes)
-        r = belt.spec.od.value / 2
         pieces = drawn(solved, free_only=True)  # one per pipe, in its order
-        rho = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None}  # a bundle's span
-        keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), rho.get(tag, r))
+        radii = solved.swept_radii
+        keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), radii[tag])
                 for tag, p in pieces]  # each pipe's own radius, as `cable_shape` draws it
         # W3 speed pass: a pipe drawn again (`cable_shape`'s memo) is measured as the unit made of it
         made = []

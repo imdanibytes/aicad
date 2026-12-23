@@ -131,6 +131,13 @@ A build at a level runs each check at its heaviest form at or below it. The rule
 may miss a problem, never invents one. A fast failure is real, so fix it at once; a fast pass means nothing found at
 fast. Only a heavy pass is a pass of the design.
 
+A heavier level waits for the lighter ones: a medium or heavy run measures the checks at fast first, then those at
+medium, then heavy. When one fails, the heavier forms are held, not measured (a sweep still gets the form of the level
+that failed), so an analysis never spends its time on a
+model a quick check has already failed: heavy: 2 held until gap(a, b) passes (thermal.network, build_order). A check
+that reads what an analysis solves waits with it. A held check has not passed. To run one all the same, name it
+(--only thermal), or aicad analyse FILE for the analyses.
+
 Running a level
   aicad build FILE [--level fast|medium|heavy]   fast by default; aicad test, and the reads with --checks (inspect,
                                                  measure, query, render, export, drawing), take it too; the MCP
@@ -162,11 +169,12 @@ The counts line says the level. The line under it names, for each heavier level,
                if it ran, and a current failure fails the build (its row says the form: FAIL turns [heavy]);
   out of date  a miss, with its last status and when, from the last-result index (.aicad/cache/checks-last.json);
   never run    no entry;
+  held         this run stopped before it, at the lighter check named;
   not cached   an analysis kit's check (or one the cache cannot key): never current, run it to know (the line adds
                aicad analyse FILE for the analyses).
 Exit 0 when every check passed at its level and every current result above it passed. The JSON adds "level" and
-"above": {"medium": {"current", "stale", "never", "uncached"?}, "heavy": {...}}; each check's row has its "level",
-the form it was measured at."""
+"above": {"medium": {"current", "stale", "never", "uncached"?}, "heavy": {...}}; a held one's row has "held", the check it
+waits for; each check's row has its "level", the form it was measured at."""
 
 
 __all__ = ["DEFAULT", "LEVELS", "Level", "NAMES", "above", "check_runs_at", "form_at", "forms", "levels_text", "lowest",

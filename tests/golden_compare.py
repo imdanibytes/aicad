@@ -149,14 +149,16 @@ def as_recorded(build_fn):
     """`build_fn` (`aicad.build` or `aicad.project.build_file`) as the goldens recorded a build before check levels:
     every check at its exact form (check level heavy) but those then deferred, `build_order` and the analysis kits'
     declarations, which the run leaves above its level as it did then (the build is whole, not partial: its
-    `unused-port` infos stand, as a plain build's did). A call's own `level=` wins. The run's choice of a form
-    (`kernel.measure.run._form`) is wrapped for the call: the build cache it uses must be its own (a copy of the
+    `unused-port` infos stand, as a plain build's did), and none held by another's failure, so a failing model's record
+    keeps every check. A call's own `level=` wins. The run's choice of a form and of its stage
+    (`kernel.measure.run._form`, `_stage_of`) are wrapped for the call: the build cache it uses must be its own (a copy of the
     project, as the goldens build)."""
     import functools
     from unittest import mock
 
     from aicad.fab.declare import BuildOrder
     from aicad.kernel.measure import run as measure_run
+    from aicad.levels import Level
 
     real = measure_run._form
 
@@ -165,7 +167,8 @@ def as_recorded(build_fn):
 
     def recorded(*args, **kwargs):
         kwargs.setdefault("level", "heavy")
-        with mock.patch.object(measure_run, "_form", deferred):
+        with mock.patch.object(measure_run, "_form", deferred), \
+                mock.patch.object(measure_run, "_stage_of", lambda *_: Level.FAST):
             return build_fn(*args, **kwargs)
 
     return functools.wraps(build_fn)(recorded)

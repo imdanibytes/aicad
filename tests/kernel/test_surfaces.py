@@ -145,3 +145,36 @@ def test_smooth_refuses_bad_arguments(kwargs, words):
 
     found = [c for c in _built(Bad()).checks if c.code == "bad-check-args"]
     assert found and words in found[0].message
+
+
+def _seam(gap=0.0, angle=0.0, jump=None):
+    here = (0.0, 0.0, 0.0)
+    return surfaces.Continuity((gap, here), (angle, here), None if jump is None else (jump, here), 1, 21)
+
+
+@pytest.mark.parametrize("seam, level", [
+    (_seam(gap=2.0), "apart"),  # alike normals do not join faces 2mm apart (#176)
+    (_seam(angle=30.0), "G0"), (_seam(angle=0.2), "G1"), (_seam(jump=0.25), "G1"), (_seam(jump=0.0), "G2"),
+])
+def test_a_seams_level_asks_the_one_before_it(seam, level):
+    assert seam.level() == level
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_seam_of_several_pairs_keeps_the_worst_of_each_and_what_was_not_read(order):
+    """#176: `max` dropped a NaN that came after a number, so a pair with no normal read as the others' angle."""
+    nan = float("nan")
+    worst = surfaces.joined([_seam(gap=2.0, jump=0.1), _seam(angle=0.2, jump=0.3)][::order])
+    assert (worst.gap[0], worst.angle[0], worst.jump[0], worst.edges) == (2.0, 0.2, 0.3, 2)
+    assert worst.unread() is None
+    assert surfaces.joined([_seam(angle=0.2), _seam(angle=nan)][::order]).unread() == "its normals"
+    assert surfaces.joined([_seam(jump=0.0), _seam()][::order]).level() == "G1"  # one pair's curvature not read
+
+
+@pytest.mark.parametrize("seam, words", [(_seam(gap=2.0), "stand 2mm apart"), (_seam(angle=float("nan")), "normals")])
+def test_smooth_and_continuity_fail_faces_apart_or_unread(monkeypatch, seam, words):
+    monkeypatch.setattr(surfaces, "continuity", lambda *a, **kw: seam)
+    first = build(Checked()).checks[0]
+    assert first.status == "fail" and words in first.message, first.message
+    out = measure(_built(Rounded()), "continuity(rounded.block.top, rounded.round.faces)")
+    assert out["error"]["code"] == "not-measurable" if "normals" in words else out["value"]["level"] == "apart"

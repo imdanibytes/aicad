@@ -59,6 +59,7 @@ several parts and no `__main_part__` as its `ambiguous-part` error.
 This is orchestration: it imports the kernel (lazily, per action), so the
 pure client never imports it."""
 import base64
+import dataclasses
 import os
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -68,7 +69,7 @@ from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
 from aicad.errors import AicadError, _plain
 from aicad.profile import PROJECT_FILE, Profile, cache_max_size, find_profile, find_root, using
 from aicad.replies import KINDS as INSPECT_KINDS  # what an inspected part lists (M6c §2), the `kinds` param
-from aicad.replies import FRAMES, MAX_FRAMES, MIN_FRAMES, annotate_tree
+from aicad.replies import FRAMES, MAX_FRAMES, MIN_FRAMES, annotate_tree, pose_suffix
 from aicad.timing import span
 from aicad.run_context import action_cache as ACTION_CACHE, on_test_file
 from aicad.fastener import designation as screw_designation
@@ -432,6 +433,16 @@ def _tree_index(tree: dict) -> dict:
     return out
 
 
+def _posed(result, params):
+    """`result` with its build at the request's `pose` (`kernel.measure.at_pose.at_pose`), nothing rebuilt; as built
+    without one, or where the build made no geometry (the action says so)."""
+    if params.get("pose") is None or result.built is None:
+        return result
+    from aicad.kernel.measure.at_pose import at_pose
+
+    return dataclasses.replace(result, built=at_pose(result.built, params["pose"]))
+
+
 def _measure(result, params) -> dict:
     """One expression: its reply (`{"expr", "value", "location"?}` or
     `{"expr", "error"}`). A list (friction 41): `{"results":
@@ -442,7 +453,7 @@ def _measure(result, params) -> dict:
     `all`), `aicad.kernel.measure.clearances`."""
     from aicad.kernel.measure_expr import clearances, measure
 
-    expr, motion = params["expr"], params.get("clearances")
+    result, expr, motion = _posed(result, params), params["expr"], params.get("clearances")
     if motion is not None:  # W2 (#63.3): every pair the motion's sweep would check, at the build pose
         if result.built is None:
             raise AicadError("the build failed, so nothing was evaluated to measure; fix its errors first",
@@ -491,7 +502,7 @@ def _render(result, params) -> dict:
         if params.get(key) is not None:
             raise AicadError(f"{key} shapes an animation: give animate (a motion port) or camera too",
                              code="bad-render-args")
-    explode, ran = params.get("explode", None), True
+    result, explode, ran = _posed(result, params), params.get("explode", None), True
     # every refusal before the build orders run: a refused request never waits for them (minutes, cold)
     check_args(part=part, views=params["views"], size=tuple(params["size"]), highlight=highlight,
                labels=params["labels"], section=params["section"], print_pose=params["print_pose"], explode=explode,
@@ -630,7 +641,8 @@ def _export(result, params) -> dict:
         from aicad.kernel.fab_export import NO_CHECKS
 
         return {"format": "fab", "error": {"code": "bad-export-args", "message": NO_CHECKS}}
-    out = export(result, params["format"], part=params["part"], out_dir=params["out_dir"], each=params["each"])
+    out = export(_posed(result, params), params["format"], part=params["part"], out_dir=params["out_dir"],
+                 each=params["each"], suffix=pose_suffix(params.get("pose")))
     error = out.get("error") if isinstance(out, dict) else None
     if error and error.get("code") == "unknown-path" and params["part"] is not None and result.built is not None:
         try:  # audit m18: the close matches among the paths --part takes, not every feature and face
@@ -1128,6 +1140,16 @@ def _passed(entry: dict) -> bool:
 
 SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600])
 
+POSE = Param(_optional(lambda v: _string(v) and bool(v.strip())), "must be a pose a check names (landing_pad), motion "
+             "ports' values (fold=90deg,x.travel=20mm), or null")
+
+
+def _unposed(params, *others) -> str | None:
+    """Why a request with a `pose` is refused: one of `others` is given too, which reads the model as built."""
+    given = [k for k in others if params[k]] if params["pose"] is not None else ()
+    return f"takes a 'pose' or {given[0]!r}, not both" if given else None
+
+
 ACTIONS: dict[str, ActionSpec] = {
     "build": ActionSpec(_build, {**BUILD_PARAMS, "checks": BOOL, "only": PREFIXES, "skip": PREFIXES,
                                  "fail_fast": BOOL, "on": PATHS, "level": LEVEL}, needs_build=True),
@@ -1146,11 +1168,11 @@ ACTIONS: dict[str, ActionSpec] = {
         # W2 (#63.3): a motion port's path (several comma-separated) whose sweep's pairs are listed, in place of expr
         "clearances": Param(_optional(lambda v: _string(v) and bool(v.strip())),
                             "must be a motion port's path (cycle, x.travel), several comma-separated, or null"),
-        "all": BOOL, "checks": CHECKS, "level": READ_LEVEL}, needs_build=True, refuse=lambda p: (
+        "all": BOOL, "pose": POSE, "checks": CHECKS, "level": READ_LEVEL}, needs_build=True, refuse=lambda p: (
             "needs an 'expr' string (or 'clearances', a motion port's path)" if p["expr"] is None and
             p["clearances"] is None else "takes an 'expr' or 'clearances', not both" if p["expr"] is not None and
             p["clearances"] is not None else "takes 'all' with 'clearances' only" if p["all"] and
-            p["clearances"] is None else None)),
+            p["clearances"] is None else _unposed(p, "clearances"))),
     "query": ActionSpec(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
         "view": Param(_string, "must be a view name", default="iso"), "size": SIZE, "checks": CHECKS,
@@ -1178,12 +1200,14 @@ ACTIONS: dict[str, ActionSpec] = {
                        "must be a list of part paths or null"),
         "format": Param(_optional(_string), "must be an animation format (gif, webp, mp4, webm) or null"),
         "camera": Param(_optional(_string), "must be \"orbit\", views to move between (iso,front,top), or null"),
-        "checks": CHECKS, "level": READ_LEVEL,
-    }, needs_build=True),
+        "pose": POSE, "checks": CHECKS, "level": READ_LEVEL,
+    }, needs_build=True, refuse=lambda p: _unposed(p, "explode", "print_pose", "animate", "camera", "field")),
     "export": ActionSpec(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
-        "each": BOOL, "checks": CHECKS, "level": READ_LEVEL,
-    }, needs_build=True),
+        "each": BOOL, "pose": POSE, "checks": CHECKS, "level": READ_LEVEL,
+    }, needs_build=True, refuse=lambda p: _unposed(p, "each") or (
+        "takes a 'pose' for stl, 3mf and step only" if p["pose"] is not None and
+        p["format"].lower() not in ("stl", "3mf", "step") else None)),
     "drawing": ActionSpec(_drawing, {
         **BUILD_PARAMS, "part": STRING_OR_NULL, "sheet": STRING_OR_NULL,
         "scale": Param(_optional(lambda v: _string(v) or (isinstance(v, (int, float)) and not isinstance(v, bool))),

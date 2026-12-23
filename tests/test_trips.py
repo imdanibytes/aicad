@@ -396,3 +396,32 @@ def test_a_rib_beside_the_line_names_its_offset_across_the_travel():
                              rib_y=1.5 * mm, rib_h=5.5 * mm, **SEEK)))
     assert check.status == "fail" and "struck off its line" in check.message, check.message
     assert "rib_part" in check.message and "1.25mm off its contact line" in check.message
+
+
+@pytest.mark.parametrize("touches", [
+    lambda u, line: line == 1 and u >= 0.5,  # only on the line its mount's error shifts
+    lambda u, line: abs(u - 1.2) < 0.1,  # only where the stop falls, between two samples
+])
+def test_a_sensor_touched_on_a_shifted_line_or_at_the_bound_is_touched(monkeypatch, touches):
+    """#207: "not touched" read the unshifted line at the samples only."""
+    from types import SimpleNamespace
+
+    from aicad.kits.mech.kernel import trips_measured as tm
+
+    at = [0.0]
+    lines = [((0.0, float(y), 0.0), (1.0, 0.0, 0.0)) for y in (0, 1)]
+    spec = SimpleNamespace(family="inductive", sa=4.0, sn=5.0, hysteresis=0.5, factors=(), name="s", origin=None,
+                           source="test")
+    decl = SimpleNamespace(label="trips", switch=SimpleNamespace(path="sw", adjusted=False, spec=spec), end="max",
+                           pull_off=2.0, seek_only=False,
+                           homing=SimpleNamespace(pull_off_words=lambda: "declared", pull_off_fix=str))
+    monkeypatch.setattr(tm, "_hard_stop", lambda *a, **kw: (None, "", "", [], False, []))
+    monkeypatch.setattr(tm, "_factor", lambda *a: (1.0, "steel"))
+    monkeypatch.setattr(tm, "_shifted", lambda *a: lines)
+    monkeypatch.setattr(tm, "_gap", lambda shape, origin, n: (
+        10.0 if at[0] < 0.5 else 0.0 if touches(at[0], round(origin.Y())) else 3.5))
+    status, message = tm._sensor(
+        None, decl, lines[0], [object()], [SimpleNamespace(name="t", _name="t", path="t", _owner=None)],
+        lambda u: (at.__setitem__(0, u), [None])[1], [0.0, 1.0, 2.0, 3.0], lambda u: u, 0.0, 0.7, 0.0, "test", [],
+        None, lambda node, decl, status, message, *a, **kw: (status, message), across=(0.0, 1.0, 0.0))
+    assert status == "fail" and "touches the sensor" in message, message

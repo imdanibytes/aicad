@@ -345,3 +345,22 @@ def test_a_part_rests_on_one_feature_of_another():
             rests(self.block, on=[self.base.pad])
 
     assert bounds(evaluate(Stack()).children["block"].body.shape)[2] == pytest.approx(8, abs=1e-3)
+
+
+def test_a_line_through_a_solid_crosses_where_material_begins_and_ends():
+    """#187, #207: raw hits were counted for in and out, and a graze of a cylinder's side (one hit) or a face boundary
+    met twice made air read as material and material as a gap."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Pnt
+
+    from aicad.kernel.faces import InSolid
+
+    halves = [BRepPrimAPI_MakeBox(gp_Pnt(x, -5, 0), gp_Pnt(x + 5, 5, 10)).Shape() for x in (-10, -5)]
+    seamed = InSolid(BRepAlgoAPI_Fuse(*halves).Shape())
+    assert seamed.crossings((-5.0, 0.0, 12.0), (0.0, 0.0, -1.0)) == pytest.approx([2.0, 12.0])  # down the seam
+    assert seamed.crossings((-20.0, 0.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([10.0, 20.0])
+    rod = InSolid(BRepPrimAPI_MakeCylinder(5.0, 10.0).Shape())
+    assert rod.crossings((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == []  # along its side
+    assert rod.hits((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([20.0], abs=1e-3)
+    assert rod.crossings((-20.0, 0.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([15.0, 25.0])

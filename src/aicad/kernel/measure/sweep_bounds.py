@@ -484,8 +484,7 @@ def cable_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
         solved = bands.solved(k, moves, key)
         shift = np.asarray(bands.shift(k, moves), dtype=float)
         left = bands.cleared(k, other.part, moves, key)
-        rho = {f"span{f.index}": f.rho for f in solved.free if f.rho is not None}
-        r = belt.spec.od.value / 2
+        radii = solved.swept_radii
         tx, ty = (None, moves.get(ko)) if other is y else (moves.get(ko), None)
         tx, ty = _lift(bands, x, y, *_allowed(bands, x, y, tx, ty))
         t = ty if other is y else tx
@@ -502,7 +501,7 @@ def cable_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
                 edge = edge.Moved(TopLoc_Location(_translation(shift)))
             box = Bnd_Box()
             BRepBndLib.Add_s(edge, box, False)
-            found.append((box.Distance(around) - rho.get(tag, r), len(found), edge, rho.get(tag, r),
+            found.append((box.Distance(around) - radii[tag], len(found), edge, radii[tag],
                           gp_Pnt(*(np.asarray(piece.start, dtype=float) + shift))))
         lo = math.inf
         for gap, _, edge, radius, _ in sorted(found, key=lambda f: f[:2]):
@@ -513,7 +512,7 @@ def cable_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
                 return None
             lo = min(lo, dist.Value() - radius)
         marks = [f[4] for f in found]
-        if around.IsVoid() or around.SquareExtent() <= (2 * max([r, *rho.values()])) ** 2 or unit.holds(marks, t):
+        if around.IsVoid() or around.SquareExtent() <= (2 * max(radii.values())) ** 2 or unit.holds(marks, t):
             return None  # a piece inside the unit, or a unit small enough to lie inside a pipe
         return lo - SWEPT_MARGIN
     return None

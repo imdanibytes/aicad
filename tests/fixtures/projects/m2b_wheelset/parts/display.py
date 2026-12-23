@@ -38,8 +38,8 @@ class Display(Assembly):
         yield no_interference(self.wheelset, self.left_rail)
         yield no_interference(self.wheelset, self.right_rail)
         # each flange runs just inside its railhead: close to the gauge face, never touching it
-        yield gap(self.wheelset.left_flange, self.left_rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
-        yield gap(self.wheelset.right_flange, self.right_rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
+        yield gap(self.wheelset.left_flange, self.left_rail.gauge, at_least=0.5 * mm, at_most=3 * mm, nearest=True)
+        yield gap(self.wheelset.right_flange, self.right_rail.gauge, at_least=0.5 * mm, at_most=3 * mm, nearest=True)
 
 
 __main_part__ = Display

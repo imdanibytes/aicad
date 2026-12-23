@@ -9,7 +9,8 @@ from aicad.analysis.help import analyses_text
 from aicad.help.pages import TOPICS, topic_text
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "aicad"
-READS = {"part_temperature", "cable_temperature", "cable_reading", "part_modulus", "service_temp"}
+READS = {"part_temperature", "cable_temperature", "cable_reading", "air_reading", "solved_reading", "part_modulus",
+         "service_temp", "material_at"}
 RULES = {"aicad.kernel.connections"}  # the shared service_temp rule: it reads for the modules that call it
 
 
@@ -20,7 +21,7 @@ def test_the_page_lists_the_registry():
     for f in FACETS.values():
         assert f"{f.name}[{'|'.join(f.per)}]  {f.unit}" in page
     for name in FALLBACKS:
-        assert f"{name} (v1)" in page
+        assert f"{name} (v{FALLBACKS[name].version})" in page
     for r in READERS:
         assert f"{r.check}: {', '.join(r.facets)}" in page
 

@@ -161,10 +161,10 @@ class _Leaf:
 
 def _flex_span(node, name: str, profile):
     """`(Span, peak value, peak words, note)` of a part the flex kit built, or None."""
+    from aicad.analysis.kernel.backbone_reader import material_at
     from aicad.kernel.flexures import _fibres, _frame
     from aicad.kernel.sketch import sketch_face
     from aicad.kits import flex
-    from aicad.process import mechanical_of
     from aicad.structure.flexure import ELEMENTS
 
     part = node.part
@@ -172,7 +172,7 @@ def _flex_span(node, name: str, profile):
     if design is None:
         return None
     travel = part.__dict__.get("_flex_travel", 0.0)
-    material, data = mechanical_of(part, profile)
+    material, data = material_at(part, profile)
     e = getattr(getattr(data, "e", None), "value", None)
     if name == "stress" and e is None:
         raise AicadError(f"--field stress: aicad has no stiffness for {part.path}'s material {material!r}, so its "

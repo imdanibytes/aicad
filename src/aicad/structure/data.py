@@ -17,7 +17,7 @@ The numbers come from docs/sources/research_notes/Frame strength for printed mac
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aicad import materials as registry
 from aicad.cards._core import Source, Sourced, sourced
@@ -99,11 +99,91 @@ FULL_INFILL = Source("definition", "a solid section keeps all of its strength", 
                      note="the definition: k_infill 1 at 100% infill")
 
 
+# --- heat --------------------------------------------------------------------------------------------------------------
+
+TEMP_FULL = 30.0  # °C below HDT: k_temp 1 at or below HDT − 30
+TEMP_NONE = 5.0  # °C below HDT: k_temp 0 at or above HDT − 5
+NEAR_HEAT = 20.0  # °C below HDT: printed-near-heat at or above HDT − 20
+STEPPER_TEMP = 50.0  # °C: a part touching a stepper's case (the research's 40–60°C, its middle)
+ROOM_TEMP = 25.0
+TEMP_SOURCE = Source("E1 research: Frame strength for printed machines", "k_temp", "typical", url=RESEARCH,
+                     note="assumed: the research's guesses (1 at 23°C, about 0.5 for PETG at 50–60°C, 0 for PLA at "
+                          "50°C or above) read as a ramp from HDT − 30°C to HDT − 5°C; PLA next to a motor is a known "
+                          "failure; Dogan 2022: printed specimens broke at 60°C in 3h (the research's notes say every "
+                          "one but PC, and elsewhere that nylon did not)")
+STEPPER_SOURCE = Source("E1 research: Frame strength for printed machines", "a stepper's case runs 40–60°C",
+                        "typical", url=RESEARCH, note="assumed: 50°C, the middle")
+HDT_STRESS = 0.45  # MPa: the load a sourced HDT is measured under (ISO 75-2, method B)
+HDT_STRAIN = 0.002  # the outer fibre's strain at it (ISO 75-2: the standard deflection of a flatwise bar)
+METAL_LIMIT = 100.0  # °C: a metal's highest use where its material gives no `max_service_temp`
+LIMIT_SOURCE = Source("aicad", "a metal with no max_service_temp of its own", "typical",
+                      note=f"assumed: its room figures hold to {METAL_LIMIT:g}°C; give the material a "
+                           f"max_service_temp to use it hotter")
+
+
+@dataclass(frozen=True)
+class Heat:
+    """How a material's room figures fall with its temperature: `strength` and `stiffness`, each `((°C, share), ...)`
+    read linearly between its points and flat beyond them; `gone` the words for where no strength is left."""
+
+    strength: tuple
+    stiffness: tuple
+    source: Source
+    gone: str
+
+    @staticmethod
+    def _share(curve: tuple, temp: float) -> float:
+        if temp <= curve[0][0]:
+            return curve[0][1]
+        for (t0, a), (t1, b) in zip(curve, curve[1:]):
+            if temp <= t1:
+                return a + (b - a) * (temp - t0) / (t1 - t0)
+        return curve[-1][1]
+
+    def strength_at(self, temp: float) -> float:
+        """k_temp: the share of its room strength it keeps at `temp` °C."""
+        return self._share(self.strength, temp)
+
+    def stiffness_at(self, temp: float) -> float:
+        """The share of its room modulus it keeps at `temp` °C (never 0: a frame of it still solves)."""
+        return self._share(self.stiffness, temp)
+
+
+class Heated:
+    """What `Printed` and `Metal` share: the room figures' `heat` curve, and the figures read at a temperature
+    (`k_temp`, the share of its strength kept: 1 as the registry gives a material)."""
+
+    @property
+    def warm(self) -> str:
+        """`k_temp` as a line names it beside a strength: "" at full strength."""
+        return f" x k_temp {self.k_temp.value:.2g}" if self.k_temp.value != 1.0 else ""
+
+    @property
+    def melted(self) -> bool:
+        """Whether heat leaves it no strength at all: aicad rates none of it."""
+        return self.k_temp.value <= 0
+
+    @property
+    def strength(self) -> Quantity:
+        """The strength it has at its temperature: `tensile` x `k_temp`."""
+        return self.tensile * self.k_temp.value
+
+    def warmed(self, k_temp: Factor, e: float | None = None):
+        """It with the share `k_temp` of its strength and the modulus `e` (MPa; None: as it is)."""
+        e = self.e if e is None or e == self.e.value else sourced(e * MPA, self.e.source)
+        return self if k_temp == self.k_temp and e is self.e else replace(self, k_temp=k_temp, e=e)
+
+    def at(self, temp: float):
+        """It at `temp` °C by its own `heat` curve."""
+        return self.warmed(Factor(self.heat.strength_at(temp), self.heat.source),
+                           self.e.value * self.heat.stiffness_at(temp))
+
+
 # --- printed materials ------------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
-class Printed:
+class Printed(Heated):
     """A printed material's data (spec §1): `e` its in-plane modulus and `e_ratio` the across-layer one's share (the
     lowest datasheet's: stiffness barely depends on direction); `s_xy` its in-plane tensile strength, `z_ratio` the
     datasheets' lowest across-layer share, `bond` the bond tests' band (record only), `k_across` the orientation
@@ -125,6 +205,7 @@ class Printed:
     tg: Factor | None
     creep: Factor | None
     mu: Factor | None
+    k_temp: Factor = Factor(1.0, TEMP_SOURCE)
 
     @property
     def tensile(self) -> Sourced:
@@ -134,13 +215,23 @@ class Printed:
     @property
     def s_z(self) -> Quantity:
         """The across-layer strength: σ_XY × the lower of `k_across` and the datasheets' `z_ratio` (spec §1: the
-        lower governs)."""
-        return self.s_xy * min(self.k_across.value, self.z_ratio.value)
+        lower governs), at its temperature."""
+        return self.strength * min(self.k_across.value, self.z_ratio.value)
 
     @property
     def compressive(self) -> Quantity:
-        """Its compressive strength, else its in-plane tensile strength (conservative: none sourced)."""
-        return self.s_c if self.s_c is not None else self.s_xy
+        """Its compressive strength, else its in-plane tensile strength (conservative: none sourced), at its
+        temperature."""
+        return (self.s_c if self.s_c is not None else self.s_xy) * self.k_temp.value
+
+    @property
+    def heat(self) -> Heat:
+        """Its strength whole up to HDT - 30°C and gone at HDT - 5°C, its modulus falling from the same start to what
+        the HDT test itself reads at the HDT, its stress over its strain."""
+        hdt = self.hdt.value
+        return Heat(((hdt - TEMP_FULL, 1.0), (hdt - TEMP_NONE, 0.0)),
+                    ((hdt - TEMP_FULL, 1.0), (hdt, min(1.0, HDT_STRESS / HDT_STRAIN / self.e.value))), TEMP_SOURCE,
+                    f"its HDT - {TEMP_NONE:g}°C")
 
 
 def _f(v: float, source: Source) -> Factor:
@@ -155,14 +246,24 @@ MU_ASSUMED = _f(0.1, Source("E1 research", "friction against steel", "typical", 
 
 
 @dataclass(frozen=True)
-class Metal:
+class Metal(Heated):
     """A metal on a frame's path (a steel rod, an aluminium extrusion): `e` and `yield_`, typical; `g` its shear
-    modulus where a maker gives it (R1: Hydro's 6063), else E/(2(1 + ν))."""
+    modulus where a maker gives it (R1: Hydro's 6063), else E/(2(1 + ν)); `limit` the highest temperature its figures
+    hold to (°C, its material's `max_service_temp`)."""
 
     name: str
     e: Sourced
     yield_: Sourced
     g: Sourced | None = None
+    limit: Factor = Factor(METAL_LIMIT, LIMIT_SOURCE)
+    k_temp: Factor = Factor(1.0, LIMIT_SOURCE)
+
+    @property
+    def heat(self) -> Heat:
+        """Its room figures whole up to `limit`, and no strength over it: aicad has no curve of a hot metal's, so it
+        rates none (a step, the safe side)."""
+        t = self.limit.value
+        return Heat(((t, 1.0), (t, 0.0)), ((t, 1.0),), self.limit.source, f"{t:g}°C")
 
     @property
     def tensile(self) -> Sourced:
@@ -186,6 +287,9 @@ def _cache() -> dict:
     return _BUILT
 
 
+UNSAID = Source("the material's own declaration", "its values", "typical", note="the declaration names no source")
+
+
 def figure(value, as_: str):
     """A registry `Value` as the `Sourced` stress (`as_` "stress", in MPa) or the `Factor` (`"factor"`) E1's objects
     hold, one object per value (so two materials reading one value, an extrusion and EN AW-6063, hold the same
@@ -193,8 +297,8 @@ def figure(value, as_: str):
     figures = _cache()["figures"]
     key = (value, as_)
     if key not in figures:
-        figures[key] = sourced(value.number * MPA, value.source) if as_ == "stress" else Factor(value.number,
-                                                                                                value.source)
+        source = value.source or UNSAID
+        figures[key] = sourced(value.number * MPA, source) if as_ == "stress" else Factor(value.number, source)
     return figures[key]
 
 
@@ -222,13 +326,16 @@ def _is_metal(name: str, project: tuple) -> bool:
                for m in (registry.material(n, project) for n in registry.chain(name, project)))
 
 
-def _metal(name: str, of: str, project: tuple = ()) -> Metal | None:
+def metal_figures(name: str, of: str, project: tuple = ()) -> Metal | None:
     """A `Metal` named `name` from the values of `of` (its own, or along its `extends` chain): E and yield, and G where
     given; None where it lacks E or yield."""
-    e, y, g = (registry.value(of, p, project=project) for p in ("modulus", "yield_strength", "shear_modulus"))
+    e, y, g, limit = (registry.value(of, p, project=project)
+                      for p in ("modulus", "yield_strength", "shear_modulus", "max_service_temp"))
     if e is None or y is None:
         return None
-    return Metal(name, figure(e, "stress"), figure(y, "stress"), None if g is None else figure(g, "stress"))
+    hold = Metal.limit if limit is None else figure(limit, "factor")
+    return Metal(name, figure(e, "stress"), figure(y, "stress"), None if g is None else figure(g, "stress"), hold,
+                 Factor(1.0, hold.source))
 
 
 def material(name: str, process: str | None = None, project: tuple = ()):
@@ -257,9 +364,9 @@ def material(name: str, process: str | None = None, project: tuple = ()):
             model, kind = found
             objects[key] = function(model.build)(name, registry.model(name, model.name, kind, project))
         elif name.startswith(EXTRUSION_PREFIX + "custom_"):
-            objects[key] = _metal(name, EXTRUSION_METAL)
+            objects[key] = metal_figures(name, EXTRUSION_METAL)
         else:
-            objects[key] = _metal(name, name, project) if _is_metal(name, project) else None
+            objects[key] = metal_figures(name, name, project) if _is_metal(name, project) else None
     objects[asked] = objects[key]
     return objects[key]
 
@@ -310,27 +417,6 @@ def infill_strength(infill: float) -> Factor:
     return Factor(_interp(INFILL_S, infill), INFILL_SOURCE if infill < 1.0 else FULL_INFILL)
 
 
-TEMP_FULL = 30.0  # °C below HDT: k_temp 1 at or below HDT − 30
-TEMP_NONE = 5.0  # °C below HDT: k_temp 0 at or above HDT − 5
-NEAR_HEAT = 20.0  # °C below HDT: printed-near-heat at or above HDT − 20
-STEPPER_TEMP = 50.0  # °C: a part touching a stepper's case (the research's 40–60°C, its middle)
-ROOM_TEMP = 25.0
-TEMP_SOURCE = Source("E1 research: Frame strength for printed machines", "k_temp", "typical", url=RESEARCH,
-                     note="assumed: the research's guesses (1 at 23°C, about 0.5 for PETG at 50–60°C, 0 for PLA at "
-                          "50°C or above) read as a ramp from HDT − 30°C to HDT − 5°C; PLA next to a motor is a known "
-                          "failure; Dogan 2022: printed specimens broke at 60°C in 3h (the research's notes say every "
-                          "one but PC, and elsewhere that nylon did not)")
-STEPPER_SOURCE = Source("E1 research: Frame strength for printed machines", "a stepper's case runs 40–60°C",
-                        "typical", url=RESEARCH, note="assumed: 50°C, the middle")
-
-
-def temperature_factor(printed: Printed, temp: float) -> Factor:
-    """k_temp at `temp` °C: 1 up to HDT − 30, falling linearly to 0 at HDT − 5 (assumed)."""
-    full, none = printed.hdt.value - TEMP_FULL, printed.hdt.value - TEMP_NONE
-    k = 1.0 if temp <= full else 0.0 if temp >= none else (none - temp) / (none - full)
-    return Factor(k, TEMP_SOURCE)
-
-
 SF_SHORT = _f(2.5, SAFETY)
 SF_SUSTAINED = _f(4.0, SAFETY)
 KINDS = ("sustained", "short")
@@ -359,6 +445,7 @@ class Allowable:
     sf: Factor
     along: bool
     metal: str = ""  # a metal's name: its allowable its typical yield / SF
+    gone: str = ""  # where heat leaves no strength (`Heat.gone`)
 
     @property
     def melted(self) -> bool:
@@ -379,12 +466,13 @@ class Allowable:
         source = getattr(self.strength, "source", None)
         strength = f"{self.strength.value:g}MPa" + (f" ({cite(source)})" if source is not None else "")
         sf = f"/ SF {self.sf.value:g} ({cite(self.sf.source)})"
+        heat = f"x k_temp {self.k_temp.value:.2g} ({cite(self.k_temp.source)}) "
         if self.metal:
-            return f"{self.value.value:.3g}MPa: yield {strength} {sf}"
+            return f"{self.value.value:.3g}MPa: yield {strength} {heat if self.k_temp.value != 1 else ''}{sf}"
         where = "along the layers" if self.along else "across the layers"
         return (f"{self.value.value:.3g}MPa: σ_XY {strength} x k_orient {self.k_orient.value:g} {where} "
                 f"({cite(self.k_orient.source)}) x k_infill {self.k_infill.value:.2g} ({cite(self.k_infill.source)}) "
-                f"x k_temp {self.k_temp.value:.2g} ({cite(self.k_temp.source)}) {sf}")
+                f"{heat}{sf}")
 
     def brief(self) -> str:
         """A message's short form: `18.8MPa along the layers (Prusament PETG ...'s 47MPa / SF 2.5, a design choice:
@@ -396,14 +484,17 @@ class Allowable:
             # the maker's, not typical
             who = "EN AW-6063 T5" if self.metal.startswith(EXTRUSION_PREFIX) else self.metal
             typical = "typical " if source is None or getattr(source, "kind", None) == "typical" else ""
+            if self.melted:
+                return (f"0MPa ({who}'s {typical}yield {self.strength.value:g}MPa holds to {self.gone}, "
+                        f"{cite(self.k_temp.source)}: hotter, aicad has no strength for it)")
             return (f"{self.value.value:.3g}MPa ({who}'s {typical}yield {self.strength.value:g}MPa / {sf}"
                     f"{': ' + cite(source) if source is not None else ''})")
         where = "along" if self.along else "across"
         of = f"{source.title}'s " if source is not None else ""
+        heat = f" x k_temp {self.k_temp.value:.2g}" if self.k_temp.value != 1.0 else ""
         if self.melted:
-            return (f"0MPa {where} the layers ({of}{self.strength.value:g}MPa, all of it lost by its HDT - "
-                    f"{TEMP_NONE:g}°C)")
-        return (f"{self.value.value:.3g}MPa {where} the layers ({of}{self.strength.value:g}MPa / {sf}: the record "
+            return (f"0MPa {where} the layers ({of}{self.strength.value:g}MPa, all of it lost by {self.gone})")
+        return (f"{self.value.value:.3g}MPa {where} the layers ({of}{self.strength.value:g}MPa{heat} / {sf}: the record "
                 f"names each term's source)")
 
 
@@ -420,18 +511,21 @@ def safety(kind: str, profile=None) -> Factor:
     return SF_SHORT if kind == "short" else SF_SUSTAINED
 
 
-def allowable(printed: Printed, along: bool, kind: str, *, infill: float = 1.0, temp: float = ROOM_TEMP,
-              profile=None) -> Allowable:
-    """The allowable stress of `printed` for a stress along (or across) its layers under a `kind` of load ("short" or
-    "sustained"), at `infill` (1.0: the walls carry the stress, the effective section has counted the infill) and
-    `temp` °C."""
-    k_orient = _f(1.0, PROPOSAL) if along else (printed.k_across if printed.k_across.value <= printed.z_ratio.value
-                                                else printed.z_ratio)
-    k_infill = infill_strength(infill)
-    k_temp = temperature_factor(printed, temp)
+def allowable(data, along: bool, kind: str, *, infill: float = 1.0, profile=None) -> Allowable:
+    """The allowable stress of `data` (a `Printed` or a `Metal`, at its temperature) under a `kind` of load ("short"
+    or "sustained"): a print's for a stress along (or across) its layers at `infill` (1.0: the walls carry the stress,
+    the effective section has counted the infill); a metal's its yield over the safety factor."""
     sf = safety(kind, profile)
-    value = printed.s_xy * k_orient.value * k_infill.value * k_temp.value / sf.value
-    return Allowable(value, printed.s_xy, k_orient, k_infill, k_temp, sf, along)
+    metal = isinstance(data, Metal)
+    if metal:
+        k_orient = k_infill = Factor(1.0, FULL_INFILL)
+    else:
+        k_orient = _f(1.0, PROPOSAL) if along else (data.k_across if data.k_across.value <= data.z_ratio.value else
+                                                    data.z_ratio)
+        k_infill = infill_strength(infill)
+    value = data.tensile * k_orient.value * k_infill.value * data.k_temp.value / sf.value
+    return Allowable(value, data.tensile, k_orient, k_infill, data.k_temp, sf, along or metal,
+                     data.name if metal else "", data.heat.gone)
 
 
 # --- the frame model -------------------------------------------------------------------------------------------------
@@ -458,6 +552,8 @@ def strut_load(e: float, i_min: float, area: float, length: float, k: float, s_y
     """The axial load a strut buckles at (N; MPa, mm⁴, mm², mm): Euler's π²EI/(KL)² at a slenderness KL/r at or over
     the transition π√(2E/S_y), Johnson's A·(S_y − (S_y·KL/r)²/(4π²E)) below it (MechaniCalc). The research's 324mm,
     8mm steel X rod pinned at both ends: 3.78kN."""
+    if s_y <= 0:  # heat left it no strength
+        return 0.0
     r = math.sqrt(i_min / area)
     slender = k * length / r
     if slender >= math.pi * math.sqrt(2 * e / s_y):

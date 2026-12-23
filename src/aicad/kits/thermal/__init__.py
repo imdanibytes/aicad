@@ -239,7 +239,7 @@ KIT = register(Kit(
     name="thermal", module=__name__,
     summary="a steady-state lumped thermal network of an assembly's parts, with bands; parts held under a limit",
     plugins=(ThermalNetwork,),
-    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "heat"),
+    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "air", "heat"),
                     plugins=("thermal.network",), tables=("temperature",), kind="part", json_key="networks",
                     absent="no thermal.network in any checks(): yield thermal.network(ambient=30) (aicad help "
                            "thermal)"),),

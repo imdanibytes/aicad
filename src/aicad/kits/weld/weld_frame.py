@@ -288,7 +288,7 @@ class TubeFrame:
 
 
 def _material(part, source):
-    from aicad.process import material_of
+    from aicad.process import material_of, service_temp_of
     from aicad.profile import active_profile
     from aicad.structure.data import metals
 
@@ -298,6 +298,11 @@ def _material(part, source):
     if metal is None:
         raise _err(f"weld.frame_checks: {part.path or part.name}'s material {value_text(name)} has no stiffness or "
                    f"strength data (metals: {', '.join(every)}): give the tube or the project one of them", source)
+    temp = service_temp_of(part, active_profile()).value
+    if metal.at(temp).melted:
+        raise _err(f"weld.frame_checks: {part.path or part.name} runs at {temp:g}°C, over the {metal.heat.gone} aicad's "
+                   f"figures for {name} hold to: a metal for that heat, or its max_service_temp in project.toml's "
+                   f"[materials.{name}]", source)
     e = metal.e.value
     g = metal.g.value if metal.g is not None else e / (2 * (1 + NU))
     return name, metal, e, g

@@ -152,6 +152,7 @@ from pathlib import Path
 from aicad import check_index, flexible, verdicts
 from aicad.errors import frame_kind as _kind
 from aicad.cache import Unkeyable, _canonical, _versions, check_dump, inherited, kit_sources, scalar_key
+from aicad.analysis.kits import read_through
 from aicad.check_run import covering, solved_near, solved_scope
 from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
 from aicad.core.datums import Datum, DatumRef, Origin
@@ -907,7 +908,7 @@ class CheckStore:
             return None, None
         if self._base is None:
             return None, "a kit's source changed since it was loaded, or imports dynamically"
-        for facet, part in decl.facet_reads():
+        for facet, part in read_through(decl.facet_reads()):
             found = solved_near(node.part.path, facet) if part is None else covering(part.path, facet)
             if found is not None and (part is None or solved_scope(part, facet) is not None):
                 # P4: a facet an analysis over parts outside this subtree solves in this run

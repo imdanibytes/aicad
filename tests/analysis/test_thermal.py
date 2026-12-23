@@ -235,3 +235,48 @@ def test_source_refuses_a_plain_number():
     result = build(Bad())
     assert any(d.code == "bad-check-args" and "like 2 * W" in d.message for d in result.diagnostics) or any(
         c.code == "bad-check-args" for c in result.checks)
+
+
+# --- heat that reaches no node (#290) -------------------------------------------------------------------------------
+
+
+class Bodiless(Part):
+    def build(self):
+        self.on_above = 5
+
+
+def _with(child, watts, stated=lambda self: self.extra):
+    class Rig(Assembly):
+        def build(self):
+            self.box = Block()
+            self.extra = child()
+
+        def checks(self):
+            yield thermal.source(stated(self), watts * W)
+            yield thermal.network(ambient=25)
+
+    [net] = [c for c in build(Rig(), only=["thermal"]).checks if c.name == "thermal.network"]
+    return net
+
+
+def test_heat_stated_on_a_part_with_no_body_is_refused_never_dropped():
+    net = _with(Bodiless, 2)
+    assert not net.passed and net.code == "missing-input"
+    assert "rig.extra 2W, a part with no body to give it off from" in net.message, net.message
+
+
+def test_a_part_with_no_body_and_no_heat_leaves_the_network_as_it_was():
+    net = _with(Bodiless, 0)
+    assert net.passed and "1 parts as nodes at 25°C ambient, 0W in all" in net.message, net.message
+
+
+class Two(Assembly):
+    def build(self):
+        self.a = Block().at(300 * mm, 0 * mm, 0 * mm)
+        self.b = Block().at(600 * mm, 0 * mm, 0 * mm)
+
+
+def test_heat_stated_on_an_assembly_of_parts_is_refused_never_dropped():
+    net = _with(Two, 3)
+    assert not net.passed and net.code == "missing-input"
+    assert "rig.extra 3W, an assembly of several nodes: state it on the part in it" in net.message, net.message

@@ -200,7 +200,8 @@ def electrics_text() -> str:
         "",
         HEADINGS[3],
         *_p("yield from electrics_ok(self, ambient=40, margin=None, rated=\"list\"): one record per rule per subject; "
-            "ambient is the bay's air in °C (40: an unvented electronics box). A machine with no port with power= is "
+            "ambient is the bay's air in °C (40: an unvented electronics box); where a thermal.network finds "
+            "the air round a supply hotter, it is derated at that. A machine with no port with power= is "
             "refused (bad-check-args), naming the parts that declare it.", "  "),
         *_p(f"supply, per source: every load at once (no diversity) against the supply's rating derated at ambient by "
             f"its curve (read by eye, labelled), with margin headroom: {MARGIN:.0%} by default ({JAMECO.title}: "

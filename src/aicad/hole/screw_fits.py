@@ -36,6 +36,10 @@ class ScrewFits(Declaration):
 
         return f"screw_fits({size_name(self.screw)}x{self.length.value:g})"
 
+    def facet_reads(self) -> tuple:
+        """Its plies' `strength` at their temperatures, where it is loaded."""
+        return (("strength", None),) if self.load is not None or self.shear is not None else ()
+
     def warn_flags(self) -> frozenset:
         """What its warning (`short-engagement`) flags: the into= holes, so `allow("short-engagement",
         on=self.taps, ...)` in the part that owns them (or `on=` that part, from its assembly) covers these screws

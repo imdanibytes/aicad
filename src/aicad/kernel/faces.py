@@ -1,10 +1,12 @@
 """Face identity and geometry queries over OpenCascade shapes."""
+from OCP.BOPTools import BOPTools_AlgoTools3D
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
@@ -14,8 +16,9 @@ from OCP.GeomAbs import (
     GeomAbs_Torus,
 )
 from OCP.GProp import GProp_GProps
-from OCP.gp import gp_Pnt
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
+from OCP.IntTools import IntTools_Context
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid, TopoDS_Vertex
 
@@ -391,15 +394,20 @@ class SafeIntersector:
 RAYS = ((0.6, 0.48, 0.64), (-0.48, 0.64, 0.6), (0.64, -0.6, 0.48))
 
 
+def point_inside(face) -> tuple | None:
+    """`(point, (u, v))`: a point OpenCascade finds inside `face`, however thin; None where it finds none."""
+    p, uv = gp_Pnt(), gp_Pnt2d()
+    if BOPTools_AlgoTools3D.PointInFace_s(face, p, uv, IntTools_Context()) != 0:
+        return None
+    return p, (uv.X(), uv.Y())
+
+
 def ray_inside(rays, p) -> bool | None:
     """Whether the point `p` lies inside the solid `rays` (an `IntCurvesFace_ShapeIntersector` loaded with it) holds:
     its crossings along each of `RAYS` counted (an odd count: inside). None when the three disagree, or a ray meets
     a face at its boundary or the point lies on a face: no clean count, for OCCT's solid classifier to decide. That
     classifier spends 0.27s a point on a skin a boolean cut slits into (the freeform mouse's shell, OCCT-471), where a
     ray takes about 1ms."""
-    from OCP.gp import gp_Dir, gp_Lin  # noqa: PLC0415
-    from OCP.TopAbs import TopAbs_IN as _IN  # noqa: PLC0415
-
     odd = set()
     for d in RAYS:
         rays.Perform(gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*d)), 0.0, 1e12)
@@ -407,7 +415,57 @@ def ray_inside(rays, p) -> bool | None:
             return None
         n = rays.NbPnt()
         for i in range(1, n + 1):
-            if rays.State(i) != _IN or rays.WParameter(i) < 1e-6:
+            if rays.State(i) != TopAbs_IN or rays.WParameter(i) < 1e-6:
                 return None
         odd.add(n % 2)
     return odd.pop() == 1 if len(odd) == 1 else None
+
+
+class InSolid:
+    """One solid asked where it is: whether it holds a point (`inside`) and where a line enters and leaves it
+    (`crossings`). Loaded once, so ask one of these for every point and line of a solid."""
+
+    def __init__(self, shape):
+        self.shape = shape
+        self.box = Bnd_Box()
+        BRepBndLib.Add_s(shape, self.box, False)
+        self.box.Enlarge(1e-3)
+        self.rays = SafeIntersector()
+        self.rays.Load(shape, 1e-7)
+        self._classifier = None  # made when a point's rays first give no clean count
+
+    def inside(self, p) -> bool:
+        """Whether the solid holds `p`: by its rays' crossings (`ray_inside`), else by OCCT's solid classifier. A point
+        off its box is outside, never asked (OCCT-045: a solid loaded as a hole in space calls every such point IN)."""
+        point = gp_Pnt(*map(float, p))
+        if self.box.IsOut(point):
+            return False
+        found = ray_inside(self.rays, p)
+        if found is not None:
+            return found
+        if self._classifier is None:
+            self._classifier = BRepClass3d_SolidClassifier(self.shape)
+        self._classifier.Perform(point, 1e-6)
+        return self._classifier.State() == TopAbs_IN
+
+    def hits(self, p, d, lo: float = -1e7, hi: float = 1e7, tol: float = 1e-6) -> list[float]:
+        """The parameters in [lo, hi] along the line through `p` along the unit vector `d` where it meets the solid's
+        skin, ascending, each once (a seam two faces share is met in both), a graze among them."""
+        line = gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*map(float, d)))
+        if self.box.IsOut(line):
+            return []
+        self.rays.Perform(line, lo, hi)
+        met: list[float] = []
+        for w in sorted(self.rays.WParameter(i) for i in range(1, self.rays.NbPnt() + 1)):
+            if not met or w - met[-1] > tol:
+                met.append(w)
+        return met
+
+    def crossings(self, p, d, lo: float = -1e7, hi: float = 1e7, tol: float = 1e-6) -> list[float]:
+        """Those of `hits` where the line passes between material and air, so they alternate: it enters at one and
+        leaves at the next. A graze along a cylinder's side and a seam are none: each stretch between two meetings is
+        asked at its middle, never counted."""
+        met = [w for w in self.hits(p, d, lo, hi, tol) if w - lo > tol and hi - w > tol]
+        ends = [lo, *met, hi]
+        within = [self.inside(tuple(c + (a + b) / 2 * e for c, e in zip(p, d))) for a, b in zip(ends, ends[1:])]
+        return [w for w, before, after in zip(met, within, within[1:]) if before != after]

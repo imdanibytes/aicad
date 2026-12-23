@@ -55,9 +55,9 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.kernel.faces import InSolid
 from aicad.kernel.nondestructive import BooleanFailed, shared_volume
 from aicad.checks import FAIL, PASS, Input, RigidSweep, Swept, short_name
 from aicad.core.graph import ModelError
@@ -90,32 +90,16 @@ def _q(v: float, dim: str = "length") -> Quantity:
 # --- the line ------------------------------------------------------------------------------------------------------
 
 
-class _Shape:
-    """A striker's placed shape and its box, which a line misses before it is cut (Bnd_Box.IsOut)."""
-
-    def __init__(self, shape):
-        self.shape, self.box = shape, Bnd_Box()
-        BRepBndLib.Add_s(shape, self.box, False)
-        self.box.Enlarge(1e-3)
-
-
 def _wrapped(shapes) -> list:
-    return [x if isinstance(x, _Shape) else _Shape(x) for x in shapes]
+    return [x if isinstance(x, InSolid) else InSolid(x) for x in shapes]
 
 
-def _hits(item: _Shape, origin, direction) -> list[float]:
-    """The parameters along the line through `origin` along `direction` (unit) where it crosses `item`'s shape,
-    sorted; none when the line misses its box."""
-    line = gp_Lin(origin, direction)
-    if item.box.IsOut(line):
-        return []
-    inter = BRepIntCurveSurface_Inter()
-    inter.Init(item.shape, line, 1e-7)
-    out = []
-    while inter.More():
-        out.append(inter.W())
-        inter.Next()
-    return sorted(out)
+def _hits(item: InSolid, origin, direction) -> tuple:
+    """`(met, inside)` of the line through `origin` along `direction` (unit): the parameters where it meets `item`'s
+    skin (a face it runs along the edge of among them), sorted; and `inside(w)`, whether the solid holds the line's
+    point there."""
+    p, d = (origin.X(), origin.Y(), origin.Z()), (direction.X(), direction.Y(), direction.Z())
+    return item.hits(p, d), lambda w: item.inside(tuple(c + w * e for c, e in zip(p, d)))
 
 
 def _moved_line(line, trsf: gp_Trsf | None):
@@ -125,12 +109,13 @@ def _moved_line(line, trsf: gp_Trsf | None):
     return origin.Transformed(trsf), n.Transformed(trsf)
 
 
-def _depth(ws, deepest: float) -> float | None:
-    """A depression from a shape's crossings: how far behind the tip the nearest crossing within `deepest` lies (0
+def _depth(hits, deepest: float) -> float | None:
+    """A depression from a shape's `_hits`: how far behind the tip the nearest it meets within `deepest` lies (0
     ahead of it), `deepest` when the shape holds the line's point there (through the switch); None: none within."""
-    if sum(1 for w in ws if w < -deepest) % 2:
+    met, inside = hits
+    if any(w < -deepest for w in met) and inside(-deepest):
         return deepest
-    near = [w for w in ws if w >= -deepest]
+    near = [w for w in met if w >= -deepest]
     return max(0.0, -near[0]) if near else None
 
 
@@ -156,20 +141,20 @@ SENSOR_BEHIND = 5.0  # mm: a target overlapping a sensor's face is read this far
 # past the sensor's own body, is no target)
 
 
-def _gap(item: _Shape, origin, n) -> float | None:
-    """A sensor's gap to `item` along its axis: 0 where it overlaps the face, else its nearest crossing ahead, None
-    for none."""
-    ws = _hits(item, origin, n)
-    if sum(1 for w in ws if -SENSOR_BEHIND <= w < -TOUCH) % 2:
+def _gap(item: InSolid, origin, n) -> float | None:
+    """A sensor's gap to `item` along its axis: 0 where it overlaps the face (met behind it, and holding it), else the
+    nearest it meets ahead, None for none."""
+    met, inside = _hits(item, origin, n)
+    if any(-SENSOR_BEHIND <= w < -TOUCH for w in met) and inside(0.0):
         return 0.0
-    ahead = [w for w in ws if w >= -TOUCH]
+    ahead = [w for w in met if w >= -TOUCH]
     return max(0.0, ahead[0]) if ahead else None
 
 
-def _blocked(item: _Shape, origin, n, half: float) -> bool:
+def _blocked(item: InSolid, origin, n, half: float) -> bool:
     """Whether `item` meets a slot sensor's beam, the segment `half` each side of its centre along `n`."""
-    ws = _hits(item, origin, n)
-    return any(abs(w) <= half for w in ws) or sum(1 for w in ws if -half - SENSOR_BEHIND <= w < -half) % 2 == 1
+    met, inside = _hits(item, origin, n)
+    return any(abs(w) <= half for w in met) or (any(-half - SENSOR_BEHIND <= w < -half for w in met) and inside(0.0))
 
 
 def _off_line(line, shapes, trsfs) -> float:
@@ -179,7 +164,7 @@ def _off_line(line, shapes, trsfs) -> float:
         origin, n = _moved_line(line, trsf)
         a, b = origin.Translated(_vec(n, -LINE)), origin.Translated(_vec(n, LINE))
         edge = BRepBuilderAPI_MakeEdge(a, b).Edge()
-        d = BRepExtrema_DistShapeShape(edge, shape.shape if isinstance(shape, _Shape) else shape)
+        d = BRepExtrema_DistShapeShape(edge, shape.shape if isinstance(shape, InSolid) else shape)
         if d.IsDone():
             best = min(best, d.Value())
     return best
@@ -191,7 +176,7 @@ def _short(line, shapes, trsfs) -> float | None:
     best = None
     for shape, trsf in zip(shapes, trsfs):
         origin, n = _moved_line(line, trsf)
-        ahead = [w for w in _hits(shape if isinstance(shape, _Shape) else _Shape(shape), origin, n) if w >= 0]
+        ahead = [w for w in _hits(shape if isinstance(shape, InSolid) else InSolid(shape), origin, n)[0] if w >= 0]
         if ahead:
             best = ahead[0] if best is None else min(best, ahead[0])
     return best
@@ -378,18 +363,15 @@ def _on_post(point, post) -> bool:
 def _post_free(node, decl, g, host: str, travel, need: float) -> str | None:
     """None where the switch's locating post (a D2HW's -C) can move `need` each way along `travel` in its host
     `host` (its hole slotted, or no post); else why not."""
-    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-    from OCP.TopAbs import TopAbs_IN
-
     post = _post_axis(node, decl)
     if post is None:
         return None
     o, n, d, length = post
-    shape = g.kids[host].shape
+    solid = InSolid(g.kids[host].shape)
     for share in (0.25, 0.5, 0.75):
         for k in (-1.0, 1.0):
             p = tuple(c + share * length * a + k * (need + d / 2) * t for c, a, t in zip(o, n, travel))
-            if BRepClass3d_SolidClassifier(shape, gp_Pnt(*p), 1e-6).State() == TopAbs_IN:
+            if solid.inside(p):
                 return (f"its {d:g}mm locating post sits in {host}'s plain hole, which pins it however its screws are "
                         f"slotted: make the post's hole a slot too, at least {_mm(d + 2 * need)} long along the "
                         f"travel {_pt(travel, 3)}")
@@ -412,15 +394,15 @@ def _slotted_mount(node, decl, g, name: str, motion, need: float, profile=None) 
     if not first:
         return False, ("no screw of its mount is found into a host, so nothing shows it can be set: screw it to a "
                        f"bracket through slots along the travel {_pt(travel, 3)}")
-    hosts = {sc.b if sc.a == name else sc.a for sc in first}
+    hosts = sorted({sc.b if sc.a == name else sc.a for sc in first})
     ok, said = _joint(node, first, travel, need)
-    host = next(iter(hosts))
     if ok:
-        blocked = _post_free(node, decl, g, host, travel, need)
+        blocked = next((why for host in hosts if (why := _post_free(node, decl, g, host, travel, need))), None)
         if blocked is None:
-            return True, f"its screws into {host} pass slots along the travel ({said})"
+            return True, f"its screws into {' and '.join(hosts)} pass slots along the travel ({said})"
         return False, blocked
     if len(hosts) == 1:
+        [host] = hosts
         nxt = [sc for sc in g.all_screws if host in (sc.a, sc.b) and not ({sc.a, sc.b} & own)]
         if nxt:
             far = nxt[0].b if nxt[0].a == host else nxt[0].a
@@ -1343,8 +1325,9 @@ def _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m,
         fails.append(("in time", f"its latest trip at {_mm(place(u_late))} plus the stopping distance d {_mm(d)} "
                                  f"runs past the hard stop at {_mm(place(u_stop))} ({hit})"))
     bound = min(u_stop, u_late + d)
-    touched = [u for u, g in zip(us, readings) if u <= bound + 1e-9 and not slot
-               and any(x is not None and x - t_m <= TOUCH for x in g)]
+    upto_bound = [*(u for u in us if u <= bound + 1e-9), bound]
+    touched = [] if slot else [u for u in upto_bound if any(x is not None and x - t_m <= TOUCH
+                                                            for k in k_all for x in gaps(u, k))]
     own = not room and any(p.startswith(decl.switch.path + ".") for p in (a, b))
     inputs.append(Input("room", _q(u_stop - u_late - d), "derived",  #
                         ("at least: no contact in the search past it" if room else

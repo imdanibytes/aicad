@@ -2,10 +2,14 @@
 are hobbed or shaped. Its teeth are read off the body (`gear-teeth`), a shoulder in the cutter's way is an error
 (`gear-runout`), a hub keyway a broach can't cut a warning (`gear-keyway`); the turned part's lints run too, but
 `turn-off-axis` no longer reads the teeth or the hub's keyways, while a shaft's milled keyseat still is one."""
+from types import SimpleNamespace
+
 import pytest
 
 from aicad import Cylinder, Datum, Extrude, Part, Sketch, build, deg, mm, sqrt
+from aicad.errors import AicadError
 from aicad.kits.machining import gear_rules as rules
+from aicad.kits.machining.kernel import gear_lints
 from aicad.kits import mech
 from aicad.profile import Profile
 
@@ -229,3 +233,28 @@ def test_a_hob_on_internal_teeth_is_refused():
     assert "a hob cuts external teeth only" in e.message
     [d] = codes(r, "gear-teeth")
     assert "internal teeth shaped" in d.message and "about m1.5" in d.message, d.message
+
+
+def test_a_hob_cuts_no_deeper_than_half_its_diameter():
+    """#214: past half the hob the run-out read shorter as the teeth got deeper; its arbor is in the blank there."""
+    assert rules.hob_runout(10.0, 50.0) == pytest.approx(20.0)
+    assert rules.hob_runout(25.0, 50.0) == pytest.approx(25.0)
+    with pytest.raises(AicadError, match="half the hob"):
+        rules.hob_runout(25.1, 50.0)
+    shallow = SimpleNamespace(gear_method="hob", hob_d=50 * mm, spec=None)
+    need, why = gear_lints.room(shallow, SimpleNamespace(depth=40.0, internal=False, teeth=20))
+    assert need == float("inf") and "arbor" in why
+
+
+def test_a_tooth_edge_with_a_point_on_the_reading_circle_is_counted_once():
+    """#214: one flank split in two edges at the circle, or a point sampled on it, is still one crossing."""
+    split = {"up": [(0.0, 8.0, 0.0), (0.0, 10.0, 0.1), (0.0, 12.0, 0.2)], "down": [(0.0, 12.0, 0.3), (0.0, 8.0, 0.4)]}
+    whole = {"tooth": [(0.0, 8.0, 0.0), (0.0, 10.0, 0.1), (0.0, 12.0, 0.2), (0.0, 10.0, 0.3), (0.0, 8.0, 0.4)]}
+
+    class Edge(str):
+        def IsSame(self, other):
+            return self == other
+
+    for edges in (split, whole):
+        body = SimpleNamespace(edges=lambda f, edges=edges: [Edge(e) for e in edges], _edge=edges.get)
+        assert gear_lints._count(body, [object()], 0.0, 10.0, 10.0) == 1

@@ -36,7 +36,9 @@ class BaseWeight(Part):
             Sketch.path(start=(0 * mm, 0 * mm))
             .line_to((165.0 * mm, 0 * mm), key="bottom")
             .line_to(((165.0 - d12) * mm, 12.0 * mm), key="rim_outer")
+            .fillet(2.0 * mm)
             .line_to(((145.0 + d6) * mm, 12.0 * mm), key="rim_top")
+            .fillet(2.0 * mm)
             .line_to((145.0 * mm, 6.0 * mm), key="rim_inner")
             .fillet(3.0 * mm)
             .line_to(((54.0 + 12.0 * math.tan(math.radians(2.0))) * mm, 6.0 * mm), key="web_top")
@@ -47,7 +49,7 @@ class BaseWeight(Part):
         )
         self.body = Revolve(profile.on(self.axial))
         self.machined(self.body.side["bottom"], self.body.side["hub_top"])
-        self.taps = Holes(hole.tapped(M6), 15.0 * mm, at=polar(4, BASE_BOLT_R * mm, start=45 * deg)).through(
+        self.taps = Holes(hole.tapped(M6, thread_length=12 * mm), 15.0 * mm, at=polar(4, BASE_BOLT_R * mm, start=45 * deg)).through(
             self.body.side["hub_top"]
         )
         self.port("top", self.body.side["hub_top"])

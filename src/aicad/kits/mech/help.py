@@ -343,6 +343,9 @@ _LINES = (
     "Spaces: checks over a family of poses or configurations (W2, aicad help mech.grid_ok, mech.every_ok)",
     "  mech.poses_ok(self, [shoulder, elbow], at=[{shoulder: 90*deg, elbow: 150*deg}], names=[\"folded\"])   named "
     "poses, each a static clash check of every pair turns_ok would sweep (a tied motion's value read through its tie)",
+    "    aicad render, measure and export --pose folded   the model at that pose, nothing rebuilt (or --pose "
+    "shoulder=90deg,elbow=150deg, motion ports' values); gap(a, b, at_least=, at=self.shoulder.to(90*deg)) reads a "
+    "gap there",
     "  mech.grid_ok(self, [shoulder, elbow], lines=4)   every point of a grid of their free coordinates (both ends, 4 "
     "intervals, where built): the cheap look at a space; turns_ok of the list proves each line continuously",
     "    each reports how many poses are clear and the closest pair with its pose; fast prunes as a sweep's samples "

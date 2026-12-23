@@ -55,6 +55,8 @@ class Declaration:
     typical_seconds: ClassVar[float | None] = None
     # whether a `--fail-fast` run measures it before the other long checks: the one most likely to refuse (build_order)
     refuses_first: ClassVar[bool] = False
+    # `((name, Moved), ...)`: the poses of its assembly a declaration names (`mech.poses_ok(names=)`), which `--pose` takes
+    posed = ()
 
     name: str | None = field(default=None, kw_only=True)
     source: str | None = field(default=None, kw_only=True)

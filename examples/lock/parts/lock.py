@@ -9,9 +9,10 @@ Intake:
   bolt (assumed: a euro-profile-sized cylinder's room, not its profile).
 - Code: six cuts, eight depths 0.5mm apart, neighbouring cuts at most four steps apart (MACS 4, assumed: keeps a
   beam's tilt under 25deg); the true key `KEY` is aicad's pick, every neighbour pair within MACS.
-- Process: the housing and the plug brass, turned and then wire-EDM cut inside; the key, followers, beams, fence,
-  clamp, pushers and tailpiece hardened stainless, wire-EDM cut, the beams' pins pressed ground dowels (assumed;
-  aicad has no wire-EDM process, so the CNC lints those parts read are allowed with that reason: issue #80).
+- Process: the housing and the plug brass, turned and then EDM cut inside; the key, followers, beams, fence,
+  clamp and shoes hardened stainless, wire-EDM cut (`process = "wire"`), the beams' pins pressed ground dowels; the
+  plug's keyway, cavity and pockets, the housing's reliefs and the tailpiece's notch are blind, so no wire passes
+  them: they are die-sunk (assumed; aicad has no die-sinking EDM, so the lints of the shop's cutter are allowed there).
 - Springs are bought and drawn as no body: each is a `buy` row, its rate and travel named.
 - Reviewed by another model (Gemini, via Daniel, 2026-12-03); what it found and what changed: the follower's tip was
   1.8mm wide on a 2mm land, 0.1mm from riding a flank under any axial key play (now 1.2mm, checked against 0.15mm of
@@ -304,11 +305,12 @@ def rod_y(part, name, x, z, r, y0, y1, cut=False):
     setattr(part, name, Extrude(Sketch.circle(r * mm).on(frame), (y1 - y0) * mm, cut=cut))
 
 
-EDM = "wire-EDM cut, as lock parts are (aicad has no wire-EDM process: issue #80)"
+SUNK = "die-sunk by an electrode: blind, so no wire passes it (aicad has no die-sinking EDM process)"
+WIRE_R = "the 0.15mm radius a 0.25mm wire leaves"
 
 
 class Plug(Part):
-    """The plug: a brass cylinder, turned, then wire-EDM cut inside: the keyway, the followers' guides through the
+    """The plug: a brass cylinder, turned, then die-sunk inside: the keyway, the followers' guides through the
     web, the beams' cavity over the ledge, the centre pins' slots through both walls, the fence's and the clamp's
     pockets (open to the back, where the fence and the clamp go in) and the pushers' bores."""
 
@@ -341,7 +343,7 @@ class Plug(Part):
         self.port("clamp_edge", self.clamp_edge_at)
         self.port("fence_edge", self.fence_edge_at)
         for code in ("cnc-undercut", "cnc-inside-corner", "cnc-pocket-depth"):
-            self.allow(code, reason=f"its inside is {EDM}")
+            self.allow(code, reason=f"its inside is {SUNK}")
 
 
 def cut_steps(part):
@@ -353,6 +355,7 @@ class Key(Part):
     """A key: a 1.9mm hardened stainless blank, wire-EDM cut: its top edge cut at six lands, `cut_1` (nearest the
     bow) to `cut_6` deep, and a round bow with a ring hole."""
 
+    process = "wire"
     material = "stainless_316"
     cut_1: SignedLength = KEY[0] * STEP * mm
     cut_2: SignedLength = KEY[1] * STEP * mm
@@ -368,19 +371,20 @@ class Key(Part):
         self.bow = Extrude(Sketch.circle(11 * mm).on(frame, offset=(6.25 * mm, 13.0 * mm)), KEY_T * mm)
         self.ring_at = Datum.frame(at=(-6.25 * mm, KEY_T / 2 * mm, 17.0 * mm), normal="+y")
         self.ring = Extrude(Sketch.circle(3.5 * mm).on(self.ring_at), KEY_T * mm, cut=True)
-        for code in ("cnc-setups", "cnc-stock"):
-            self.allow(code, reason=f"a key blank, {EDM}")
+        self.allow("wire-corner", reason=f"a land's ends keep {WIRE_R}: a follower's tip stands 0.4mm inside them")
 
 
 class Follower(Part):
     """A follower: a hardened stainless slider riding a land on its narrow tip, its pad carrying two beams' end
     pins. Its origin is its pad's middle."""
 
+    process = "wire"
     material = "stainless_316"
 
     def build(self):
         self.body = box(TIP_H - FOL_LEN, 0, -KEY_T / 2, KEY_T / 2, -FOL_W / 2, FOL_W / 2)
         self.tip = box(-FOL_LEN, TIP_H - FOL_LEN, -KEY_T / 2, KEY_T / 2, -TIP_W / 2, TIP_W / 2)
+        self.allow("wire-corner", reason=f"beside its tip's root stays {WIRE_R}; no key's land reaches it")
 
 
 BEAM_PROFILE = [(-HALF, -0.5), (-1.0, -0.5), (-0.8, -1.0), (0.8, -1.0), (1.0, -0.5), (HALF, -0.5), (HALF, 0.5),
@@ -393,6 +397,7 @@ class Beam(Part):
     Own axes: x up from the pins' line, y along the beam, z its thickness: the assembly lays it with axis="+y" and
     turns it by its tilt."""
 
+    process = "wire"
     material = "stainless_316"
 
     def build(self):
@@ -401,8 +406,8 @@ class Beam(Part):
         self.end_a = Cylinder(PIN_R * mm, BEAM_T * mm).at(0 * mm, -HALF * mm, -BEAM_T / 2 * mm)
         self.end_b = Cylinder(PIN_R * mm, BEAM_T * mm).at(0 * mm, HALF * mm, -BEAM_T / 2 * mm)
         self.gate = Cylinder(CPIN_R * mm, 2 * CPIN_Y * mm).at(0 * mm, 0 * mm, -CPIN_Y * mm)
-        for code in ("cnc-inside-corner", "cnc-setups"):
-            self.allow(code, reason=f"a plate {EDM}, its three pins pressed ground dowels")
+        self.allow("wire-path", on=self.gate, reason="a ground dowel, pressed into the plate the wire cuts")
+        self.allow("wire-corner", reason=f"the plate's hollows keep {WIRE_R}; nothing seats in them")
 
 
 class Fence(Part):
@@ -410,6 +415,7 @@ class Fence(Part):
     spring; its lug, out the back of the plug, meets the tailpiece's notch only when every hole has taken its pin.
     Built in the plug's axes, dropped."""
 
+    process = "wire"
     material = "stainless_316"
 
     def build(self):
@@ -417,6 +423,7 @@ class Fence(Part):
         self.lug = box(LUG_X[0], LUG_X[1], FENCE_IN, FENCE_IN + FENCE_T, LUG_Z[0], FENCE_Z[0])
         for i, (x, z) in enumerate(zip(TRUE_GATES, CENTRES)):
             rod_y(self, f"hole_{i}", x, z, HOLE_R, FENCE_IN, FENCE_IN + FENCE_T, cut=True)
+        self.allow("wire-corner", reason=f"its lug's root keeps {WIRE_R}, clear of the tailpiece's notch")
 
 
 class Clamp(Part):
@@ -424,6 +431,7 @@ class Clamp(Part):
     beam's shoe through that shoe's own spring. Built in the plug's axes, closed. (A single rigid bar, as first drawn,
     put the stack's whole force on the longest centre pin: Gemini's review, 2026-12-03.)"""
 
+    process = "wire"
     material = "stainless_316"
 
     def build(self):
@@ -435,6 +443,7 @@ class ClampShoe(Part):
     cavity's far wall, so each beam is clamped by its own spring whatever the others' pins measure. Built closed, its
     origin at its beam's z."""
 
+    process = "wire"
     material = "stainless_316"
 
     def build(self):
@@ -577,7 +586,7 @@ class ForcedPlug(PlugAssembly):
 
 class Housing(Part):
     """The housing: a brass cylinder, turned, with the plug's bore, a counterbore for its flange, and a relief in the
-    bore round each pusher's rest, ramped at its end (wire-EDM cut, or broached)."""
+    bore round each pusher's rest, ramped at its end (die-sunk)."""
 
     process = "turn"
 
@@ -594,7 +603,7 @@ class Housing(Part):
         self.clamp_ramp_top_at = ramp_datum(clamp_top)
         self.port("fence_ramp_foot", self.fence_ramp_foot_at)
         self.port("clamp_ramp_top", self.clamp_ramp_top_at)
-        self.allow("turn-off-axis", reason=f"the reliefs in its bore are {EDM}")
+        self.allow("turn-off-axis", reason=f"the reliefs in its bore are {SUNK}")
         self.axis_at = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         self.port("axis", self.axis_at)
 
@@ -637,7 +646,7 @@ class Tailpiece(Part):
         self.notch = box(LUG_X[0] - 0.15, LUG_X[1] + 0.15, FENCE_IN - 0.1, HUB_R + 0.1, -53.6, -50.5, cut=True)
         self.disc = Cylinder(12.0 * mm, 5.0 * mm).at(0 * mm, 0 * mm, -59.0 * mm)
         self.arm = box(0.0, 25.0, -2.0, 2.0, -64.0, -59.0)
-        self.allow("cnc-inside-corner", reason=f"the notch is {EDM}")
+        self.allow("cnc-inside-corner", reason=f"the notch is {SUNK}")
 
 
 class Lock(Assembly):

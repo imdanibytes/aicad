@@ -801,7 +801,7 @@ def _offered(plan, ask, fr, offers, names, made) -> None:
             plan.offered.append(cc.Near(f"{name}, the clip {who}'s span line offers", o.body, cc._box(o.body),
                                         holds=holds))
     for m in ask.members:
-        r = (fr.rho if fr.rho is not None else m.spec.od.value / 2) - cr.CONTACT.value
+        r = fr.swept_radius(m) - cr.CONTACT.value
         for pieces in made:
             shape = cc.pipes(pieces, r)
             if shape is not None:
@@ -854,7 +854,7 @@ def _check_offers(node, ask, view, fr, offers, limit, only=None) -> tuple:
     mine = {id(m) for m in ask.members}
     bodies = [n for n in ask.plan.offered if not n.pipe and not (n.holds & mine)]
     for m in ask.members:
-        r = fr.rho if fr.rho is not None else m.spec.od.value / 2
+        r = fr.swept_radius(m)
         skip = {id(c) for c in (*m.chains, *m.clips)}
         for k, pieces in made.items():
             met, _ = span_meets(node, m, pieces, r, (stops[k], stops[k + 1]), ask.motions, skip, units)

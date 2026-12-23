@@ -32,7 +32,7 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_Plane
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax3, gp_Dir, gp_Lin, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 
 from aicad.checks import FAIL, PASS, CheckResult, Input, short_name
@@ -43,7 +43,7 @@ from aicad.kits.sheet.features import Hem
 from aicad.kernel.common import compound
 from aicad.kernel.connections import Graph
 from aicad.kernel.fab_screws import head_at
-from aicad.kernel.faces import area, centroid, faces_of, plane_normal
+from aicad.kernel.faces import area, bounds_in, centroid, faces_of, plane_normal
 from aicad.kernel.measure.distance import solution_pairs
 from aicad.kernel.measure.static import cold_gap
 from aicad.kernel.nondestructive import nd_cut
@@ -80,11 +80,11 @@ def _pt(p) -> str:
     return "({:.1f}, {:.1f}, {:.1f})".format(*p)
 
 
-def _tight(shape) -> np.ndarray:
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(shape, box, False, False)
-    lo, hi = box.CornerMin(), box.CornerMax()
-    return np.array([[lo.X(), lo.Y(), lo.Z()], [hi.X(), hi.Y(), hi.Z()]])
+def _tight(shape, axes: np.ndarray) -> np.ndarray:
+    """`shape`'s tight box ((2, 3): min, max) along the rows of `axes`, each corner a point's distances along them."""
+    x, _, z = axes
+    return np.array(bounds_in(shape, gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(*map(float, z)), gp_Dir(*map(float, x))))
+                    ).reshape(2, 3)
 
 
 class _Item:
@@ -129,6 +129,20 @@ def _turned(node, d) -> np.ndarray:
     o, p = np.array(node.to_world((0.0, 0.0, 0.0))), np.array(node.to_world(tuple(d)))
     v = p - o
     return v / np.linalg.norm(v)
+
+
+def _leaf(node, builts, name: str, rule: str, faults):
+    """A door's bodies read in the product's own axes: `(shapes, axes, box, thin)`, `axes` the product's (rows, in the
+    model's), `box` the bodies' along them and `thin` the axis they are thinnest along; None, with a `rule` fault, for
+    a door with no body."""
+    shapes = _bodies(builts)
+    if not shapes:
+        faults.append((rule, builts[0].to_world((0.0, 0.0, 0.0)),
+                       f"{name} has no body to read: give it one, or leave it out of the style check"))
+        return None
+    axes = np.array([_turned(node, d) for d in np.eye(3)])
+    box = _tight(compound(shapes), axes)
+    return shapes, axes, box, int(np.argmin(box[1] - box[0]))
 
 
 def _basis(n: np.ndarray) -> tuple:
@@ -327,30 +341,30 @@ def _reveal_parts(node, r, faults) -> list:
         missing = r.a if not door else r.b
         raise ModelError(f"brand.reveal({r.label}): {short_name(missing)} is not below {node.part.path}",
                          path=node.part.path, code="not-a-child", source=r.source)
-    door_shapes, frame_shapes = _bodies(door), _bodies(frame)
-    box = _tight(compound(_bodies(door)))
-    ext = box[1] - box[0]
-    thin = int(np.argmin(ext))
+    frame_shapes = _bodies(frame)
+    leaf = _leaf(node, door, short_name(r.a), "brand-reveal", faults)
+    if leaf is None:
+        return []
+    door_shapes, axes, box, thin = leaf
     dfaces, ffaces = _planar(door_shapes), _planar(frame_shapes)
     readings = []
     for axis in range(3):
         if axis == thin:
             continue
         for sign in (1.0, -1.0):
-            e = np.zeros(3)
-            e[axis] = sign
+            e = sign * axes[axis]
             edge = sign * box[1 if sign > 0 else 0][axis]
             mine = [f for f, n, c, _ in dfaces if float(n @ e) > SQUARE and float(c @ e) >= edge - EDGE]
             theirs = [(f, c) for f, n, c, _ in ffaces if float(n @ e) < -SQUARE and float(c @ e) >= edge - 1e-6]
             side = _side_name(node, e)
             if not mine or not theirs:
-                faults.append(("brand-reveal", tuple(box.mean(0)),
+                faults.append(("brand-reveal", tuple(box.mean(0) @ axes),
                                f"reveal {r.label}: no face of {short_name(r.b)} faces {short_name(r.a)}'s {side} edge "
                                f"across a gap; give the reveal's two faces, brand.reveal(door.face, frame.face)"))
                 continue
             along = 3 - axis - thin  # the side's length runs along the third axis
             lo, hi = box[0][along], box[1][along]
-            beside = [(f, c) for f, c in theirs if _overlaps(_tight(f), along, lo, hi)]
+            beside = [(f, c) for f, c in theirs if _overlaps(_tight(f, axes), along, lo, hi)]
             if beside:
                 # the reveal is the gap seen from the front, across the side: from the door's outline to the nearest
                 # frame face beside it, whatever their depths (a bent door's edge is round, its flat flange face set
@@ -362,6 +376,11 @@ def _reveal_parts(node, r, faults) -> list:
                 continue
             dist = BRepExtrema_DistShapeShape(compound(mine), compound([f for f, _ in theirs]))
             dist.Perform()
+            if not dist.IsDone():
+                faults.append(("brand-reveal", tuple(box.mean(0) @ axes),
+                               f"reveal {r.label}: the gap on the {side} could not be measured; give the reveal's two "
+                               f"faces, brand.reveal(door.face, frame.face)"))
+                continue
             g = dist.Value()
             found = solution_pairs(dist)  # the same tied pair on every machine
             if found:
@@ -455,18 +474,18 @@ def _windows(node, decl, faults) -> list:
             missing = w.door if not door else w.glass
             raise ModelError(f"brand.window: {short_name(missing)} is not below {node.part.path}",
                              path=node.part.path, code="not-a-child", source=w.source)
-        box = _tight(compound(_bodies(door)))
-        ext = box[1] - box[0]
-        thin = int(np.argmin(ext))
-        door_area = float(np.prod(np.delete(ext, thin)))
-        e = np.zeros(3)
-        e[thin] = 1.0
+        leaf = _leaf(node, door, short_name(w.door), "brand-window", faults)
+        if leaf is None:
+            continue
+        door_shapes, axes, box, thin = leaf
+        door_area = float(np.prod(np.delete(box[1] - box[0], thin)))
+        e = axes[thin]
         faces = [(f, c, a) for f, n, c, a in _planar(_bodies(glass)) if abs(float(n @ e)) > SQUARE]
-        glass_area = _seen_through(max(faces, key=lambda fca: fca[2]), _bodies(door), e) if faces else 0.0
+        glass_area = _seen_through(max(faces, key=lambda fca: fca[2]), door_shapes, e) if faces else 0.0
         share = glass_area / door_area if door_area > 0 else 0.0
         want = decl.brand.window_share if w.share is None else w.share
         if share < want - 1e-9:
-            faults.append(("brand-window", tuple(box.mean(0)),
+            faults.append(("brand-window", tuple(box.mean(0) @ axes),
                            f"{short_name(w.glass)} is {share:.0%} of {short_name(w.door)}'s face "
                            f"({glass_area / 100:.0f} of {door_area / 100:.0f}cm², the glass seen through it), under {want:.0%}: enlarge the "
                            f"window to at least {want * door_area / 100:.0f}cm² (the cut is watched, not guessed)"))

@@ -17,21 +17,19 @@ import math
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-from OCP.Bnd import Bnd_Box
 from OCP.GeomAbs import (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_SurfaceOfRevolution,
                          GeomAbs_Torus)
-from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
 
 from aicad.kits.machining import turn_rules as rules
 from aicad.diagnostics import INFO, Diagnostic
-from aicad.kernel.faces import FaceKey, faces_of, plane_normal
+from aicad.kernel.faces import FaceKey, extent_along, faces_of, plane_normal
 from aicad.kernel.common import findings_lint
+from aicad.kernel.triangulate import ANGLE, body_mesh
 
 CODES = ("turn-stock", "turn-off-axis")
 PARALLEL = 1 - 1e-6  # |cos| of two directions this close: the same line's
 ON_AXIS = 0.01  # mm: an axis or a centre this near the turn axis is on it
+FARTHEST = 0.01  # mm: the chord error of the mesh that finds the point farthest from the turn axis
 
 
 def findings(node, profile) -> list[Diagnostic]:
@@ -50,11 +48,9 @@ def lint(code: str):
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel.lint_common import _face_names, _face_sources
-    from aicad.process import material_of, process_of, turn_axis_of
+    from aicad.process import material_of, turn_axis_of
 
     part, shape = node.part, node.local_body.shape
-    names, source = _face_names(node), _face_sources(node)
     axis = np.array(turn_axis_of(part, profile).value, float)
     axis = axis / float(np.linalg.norm(axis))
     out = []
@@ -79,7 +75,26 @@ def _made(node, profile) -> list[Diagnostic]:
                           f"{part.path}: Ø{diameter:.4g} x {length:.4g}mm turned about {_direction(axis)}, {stock}",
                           source=part._source, measured=f"Ø{diameter:.4g}mm",
                           expected=f"Ø{bar:g}mm bar" if bar is not None else "a bar"))
-    # turn-off-axis: a gear part's teeth and hub keyways are the gear lints' (`gear_lints.cut_faces`), not a second
+    return out + _off_axis(node, profile, axis)
+
+
+def step_findings(node, profile, made, step) -> list[Diagnostic]:
+    """`turn-off-axis` on the faces a turning step of a part takes to size (`aicad.process.Process.later`): the part's own
+    process makes the blank, so there is no bar."""
+    from aicad.process import turn_axis_of
+
+    axis = np.array(turn_axis_of(node.part, profile).value, float)
+    return _off_axis(node, profile, axis / float(np.linalg.norm(axis)), made.faces(step))
+
+
+def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:
+    """`turn-off-axis` over `node`'s faces, or `only` those of a step."""
+    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.process import process_of
+
+    part, out = node.part, []
+    names, source = _face_names(node), _face_sources(node)
+    # a gear part's teeth and hub keyways are the gear lints' (`gear_lints.cut_faces`), not a second
     # setup's
     skip = set()
     if process_of(part, profile).value == "gear":
@@ -87,8 +102,8 @@ def _made(node, profile) -> list[Diagnostic]:
 
         skip = cut_faces(node, profile)
     groups: dict = {}
-    for f in faces_of(shape):
-        if FaceKey(f) in skip or turned(f, axis, node):
+    for f in faces_of(node.local_body.shape):
+        if FaceKey(f) in skip or only is not None and FaceKey(f) not in only or turned(f, axis, node):
             continue
         key = source.flags(f)
         groups.setdefault(key, []).append(f)
@@ -150,17 +165,13 @@ def _off(p, axis) -> float:
 
 
 def _envelope(shape, axis) -> tuple[float, float]:
-    """`(diameter, length)`: twice the body's farthest reach from the turn axis and its extent along it, read from
-    its box turned so the axis is z (a cylinder's box is tight)."""
-    t = gp_Trsf()
-    q = gp_Quaternion(gp_Vec(*axis), gp_Vec(0, 0, 1))
-    t.SetRotation(q)
-    turned = BRepBuilderAPI_Transform(shape, t, True).Shape()
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(turned, box, False, False)
-    lo, hi = box.CornerMin(), box.CornerMax()
-    x0, y0, z0, x1, y1, z1 = lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
-    return 2 * max(abs(x0), abs(x1), abs(y0), abs(y1)), z1 - z0
+    """`(diameter, length)`: twice the body's farthest reach from the turn axis, whichever way it lies, and its extent
+    along it. A mesh says which way the farthest point lies, the body's own geometry how far it reaches that way."""
+    lo, hi = extent_along(shape, (0.0, 0.0, 0.0), axis)
+    nodes, _, _ = body_mesh(shape, FARTHEST, ANGLE)
+    radial = nodes - np.outer(nodes @ axis, axis)
+    far = radial[int(np.argmax(np.einsum("ij,ij->i", radial, radial)))]
+    return 2 * extent_along(shape, (0.0, 0.0, 0.0), far / float(np.linalg.norm(far)))[1], hi - lo
 
 
 def _density(name) -> float | None:

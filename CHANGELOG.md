@@ -7,6 +7,12 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 ### Added
 
 - `aicad export --fail-fast` (MCP `fail_fast=true`).
+- A part made in several steps: `machined(*faces, by=, step=, allowance=, varies=)` says the process, the name and the stock of each later step. Every step's process checks the faces it makes, a casting's machined faces included, which no machining lint read before (#7, #23). See [Parts made in several steps](docs/guide/steps.md).
+- A casting may give its own mould, `mould = Mould.two_plate(pull, parting=...)` with a stepped `Parting`, and name its loose pieces with `mould_slide(..., toward=)`, as a moulding does; `cast-draft` and `cast-undercut` read each face against the piece that forms it (#16). `Mould` and `Parting` are imported from `aicad.kits.formed`, no longer from `aicad.kits.mould`.
+- `process = "forge"`: closed-die forging, with its draft, undercut, web, rib and corner lints, its machined faces and drilled holes read by the shop's own, and each forging as the forge delivers it in the fab pack (`forgings/`). `[forge]` holds the forge's own figures (#6).
+- `process = "wire"`: wire EDM, for a whole part or a later step's faces (`machined(..., by="wire")`). It refuses a face no straight wire can pass (`wire-path`) and warns of a corner sharper than the wire leaves and of a gap or a start hole too small for it. `[wire]` holds the shop's own figures (#27).
+- `cast-look` (info) says where a casting reads as a set of boxes: sharp outside edges, bare flat slabs, sudden section changes; and the `designing-castings` skill leads a casting from its parting line to a review of its renders (#25).
+- The hole table lists a casting's cored holes, with the size each is cast at where it is bored after; one with no `Holes` feature is a row too, no longer an `unlisted-hole` (#22).
 - `process = "sla"`: resin printing (SLA, MSLA, DLP). It warns of a hole that would fill with supports (`sla-supports-inside`), a hollow that acts as a suction cup (`sla-suction-cup`), a layer that pulls hard on the film (`sla-large-layer`), an edge on the build plate with no room for the first layers' swelling (`sla-first-layers`) and a part too large for the printer (`sla-build-volume`), and names a better way up where there is one (`sla-orientation`). A project gives its own printer in `[sla]` and each resin's own limits in `[materials.<name>]`; the overhang and span defaults are Formlabs' for the Form 2, the area and bevel ones provisional. The fab pack gains `resin.md`. `aicad help resin` and [Resin printing](docs/guide/resin.md) have the rest.
 - Areas in `project.toml` and overrides: `"150mm2"`, `"9cm2"`.
 - `Process.material_limits`: the settings of a process's section that a material may give its own of, for a kit's process; `Property.check` refuses a bad value of one at its key.
@@ -16,8 +22,15 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - A part's drawing gives a swept feature by its path's points and its section, a draft by its angle and neutral plane, and a split by its plane (#24). A view with more than 12 cut-outs puts their positions and sizes in a table (#58).
 
+- `aicad render`, `measure` and `export` take `--pose` (`pose` over MCP): the model at a pose that `mech.poses_ok(names=)` names, or at motion ports' values (`fold=90deg,x.travel=20mm`), with its solids moved, its belts and cables solved again and nothing rebuilt (#55).
+- `gap(a, b, at=self.slide.to(40 * mm))` reads a gap at a position of a motion, a list of them together or a mechanism's pose, as `reach(at=)` does (#9).
+
 ### Changed
 
+- `aicad measure --clearances` measures only the pairs that can be among the nearest: a pair with a cable or a belt was always measured exactly, however far apart the two are (#39).
+- `fits(x, inside=)` passes a part only with `inside`'s material on both sides of it along two axes, and no longer one that lies in its bounding box's empty corner; `open=("+y",)` names a side open by design. The box and the sides are read in `inside`'s own axes, however it stands (#49).
+- `gap(at_most=)` holds over the whole width two faces face each other over, not at their nearest points alone: a tilted lid fails at its far edge, and a plate over a strip of another fails with the share that lies across from it. `nearest=True` keeps the nearest points, for a round side by a flat one (#50).
+- A medium or heavy build measures its checks lightest first and holds the heavier ones when one fails: a heat analysis, a full sweep or a build order no longer runs on a model a quick check has already failed. The build says what waits for which check (`heavy: 2 held until rig: gap(a, b) passes (...)`, `"held"` in the JSON), a held check has not passed, and `--only NAME` runs one all the same (`aicad help levels`).
 - A sub-assembly's drawing is named and numbered by its full path (`assembly_left.head.pdf`, `rig-ASM-left.head`), so two of one name no longer overwrite each other (#231).
 - `Dim.diameter(fit=, tol=)` with both is refused, as is a distance from a plane to an axis lying in it (#232).
 - The assembly drawing says which fasteners the model has none of (#54).
@@ -46,6 +59,24 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - The fab pack counts what a model has: cut parts that differ keep their own rows (#180), patterned screws and clips (#181), nuts and a bought part's own fasteners (#182), supplies of a sub-assembly and cables by the metre (#190). `DATA;` or `ENDSEC;` inside a name no longer cuts a STEP file short (#186).
 - `allow("parts-overlap")` without a part allows every pair below its assembly (#173), and `without=` a pattern of sub-assemblies leaves out all their parts (#178).
 - An exploded view sends a part further along its way off where it would be drawn through another, sub-assemblies included (#57), hides the cables of a sub-assembly its build order opened at any `--explode-depth` (#189), tells a part out of sight from one with no room for a marker, and breaks its legend between words (#269).
+- A casting's as-cast body has its drilled holes closed through the machining allowance, where each left a crater on a machined face (#128), and the allowance on its curved machined faces too (#23). One with many holes no longer comes out empty or in pieces (OCCT-1010).
+
+- A grown body comes out the same on every machine: its layout no longer follows the solver's route, which another processor changes (#314). Some grown bodies change a little, and one with several load cases is laid out in about half the time.
+- Sheet metal: a hole's width in the flat is its own lines' and arcs', so a round one as wide as the sheet is thick no longer warns (#74); a closed hem folds flat whatever `[sheet] k_factor` is, and a point a hair short of a bend's start no longer lands a turn away (#138); `Embosses` takes `angle=90*deg`, `xyz` points and its `radius`, and its hollow keeps the sheet's thickness on a sloped wall (#119).
+- Machining: `turn-stock` reads a shaft off its axis to its farthest point (#70); a hob no deeper than half its diameter, and a gear's teeth are counted where an edge ends on the reading circle (#214); a through hole facing a distant wall is as deep as the material beside it (#215).
+- Moulds: a face whose shadow OpenCascade can't sweep fails its mould half and is a gap in the fab pack, where the half was cut to trap the part (#135); a bore's faces must close a full turn at one depth (#140); a blade on a hub is no longer read as a wall under a rib (#261).
+- `fdm.plate_extent` reads a turned cylinder at its own diameter (#71), and `fdm.split` refuses a `pitch` or `overlap` that is not above 0 (#136).
+- `sewn.panel` refuses hems at its two ends that overlap (#73).
+- The core no longer reads `[fdm]`, `[cnc]` and `[cast]` by name: a part of no process builds with those kits out, and a setting no kit has is refused as `bad-kit` (#92). A material that `extends` one the project gives a density takes it (#102).
+- The brand style check reads doors and windows along the product's own axes, and a door with no body is a fault instead of a crash (#141).
+- `turns_ok` over several slides sweeps a cable's span that its bundle shares at the bundle's radius; it used the cable's own, and passed a part inside the bundle (#175).
+- `smooth()` fails, and `continuity()` reads `apart`, where two faces stand more than 0.01mm apart, however alike their normals; a reading that is no number is `not-measurable` instead of being dropped (#176).
+- `turns` checks a cable's or belt's reading of 0mm again wherever the reading comes from, and a touch that does not count no longer hides the closest pair (#184, #185).
+- A sweep's messages name the axis its pairs lie side by side along instead of "the linkage's plane normal", and a part with a motion of its own is no longer told to go in `carried=` or `rides=`: sweep the two motions together, or tie them (#11).
+- `turns_ok` over several slides takes a spring between them, re-solved over both (#193).
+- `before_ok` moves a port that a sub-assembly forwards with the part that declares it (#206).
+- `trips_ok` reads "not touched" at every mount error and where the axis stops, takes no graze of a round flag for its inside, and checks every host a slotted mount is screwed into (#207). The overhang and port lints read through a seam the same way (#187).
+- `angle()` and `.axis` take cylinders a millionth of a radian apart for one axis whichever way each points (#188).
 - `aicad run --json` says so (`no-record`) when a step's process ends without a readable record, instead of a failed step with no reason (#116).
 - A shape's triangles for the spin, linkage and plate checks are the same wherever it stands, as every other check's have been since #163.
 - `meshes_ok`, `turns` and the other gear checks refuse an angle that is NaN or infinite.

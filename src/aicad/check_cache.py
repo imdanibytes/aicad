@@ -754,12 +754,13 @@ def _operands(node, decl: Declaration) -> list | None:
     and `fits`' two; for `gap`, each face end's placed owner (`_face_owner`: a port forwarding a child's face, or a
     face of the checking part's own `Cut`, is that child's) and each datum or frame end's owner (its frame is
     evaluated from its owner's tree). None for any other check, for a datum or frame of the checking part itself
-    (offset from a child's face, perhaps: read off a part below it), or an end this cannot place (the wide key)."""
+    (offset from a child's face, perhaps: read off a part below it), or an end this cannot place (the wide
+    key), nor for a gap at a position."""
     if isinstance(decl, NoInterference):
         return [decl.a, decl.b]
     if isinstance(decl, Fits):
         return [decl.x, decl.inside]
-    if not isinstance(decl, Gap):
+    if not isinstance(decl, Gap) or decl.at is not None:  # what a motion moves is read off its frames
         return None
     out = []
     for end in (decl.a, decl.b):

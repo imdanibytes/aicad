@@ -18,8 +18,8 @@ from aicad import skills
 from aicad.cli import main
 
 ROOT = Path(__file__).parents[1]
-NAMES = ["building-mechanisms", "designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics",
-         "machining-parts", "making-joints", "mounting-and-bracing", "working-to-a-standard"]  # D1 Task 9: mechanisms
+NAMES = ["building-mechanisms", "designing-an-object", "designing-castings", "designing-for-fdm", "fitting-parts",
+         "housing-electronics", "machining-parts", "making-joints", "mounting-and-bracing", "working-to-a-standard"]  # D1 Task 9: mechanisms
 # M2d Task 9: read by name for a standard with no card; the skills that point to it. M2e Task 4: also listed when a
 # part follows a spec card or names one (card-available), as its own example (a NEMA 17 plate) does since M2e Task 10
 POINTED_TO = {"working-to-a-standard": ["designing-an-object", "designing-for-fdm", "machining-parts"]}
@@ -28,6 +28,8 @@ WOODS = ["pine", "oak", "plywood", "mdf", "birch", "beech", "maple", "walnut", "
 CHECK_IDS = {
     "designing-an-object": ["intake", "options", "pieces", "loads", "skills-answered", "checks-pass", "measured",
                             "explained"],
+    "designing-castings": ["pull", "draft", "walls", "sections", "inside-corners", "outside-edges", "slabs", "machined",
+                           "cores", "look"],
     "making-joints": ["corner-joint", "plywood-corner", "bottom-groove", "shelf-housed", "back-rebated",
                       "depth-limit", "sliding-lid", "hinged-lid", "front-rail"],
     "mounting-and-bracing": ["load-stated", "arm-under-shelf", "brace-below", "arm-length", "wall-fixing",
@@ -67,6 +69,7 @@ MATCHES = {
     # M2d Task 9
     "designing-for-fdm": skills.Match(processes=("fdm",)),
     "machining-parts": skills.Match(processes=("cnc",)),
+    "designing-castings": skills.Match(processes=("cast",)),
     # D1 Task 9
     "building-mechanisms": skills.Match(kits=("mech",), hardware=("motor", "linear_bearing", "lead_screw", "flange_nut",
                                                                   "rod", "rail", "carriage", "shaft_support",

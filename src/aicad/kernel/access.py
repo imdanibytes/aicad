@@ -15,6 +15,7 @@ from OCP.Bnd import Bnd_Box
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
+from aicad import flexible
 from aicad.kernel.nondestructive import nd_common
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError
@@ -35,8 +36,8 @@ from aicad.kernel.measure import (
     _measured,
     _result,
     _step_moves,
-    rides_hint,
 )
+from aicad.kernel.measure.sweep_hints import rides_hint
 from aicad.kits.mech.kernel.sizing_measured import child_depth
 from aicad.kernel.settle import settled
 from aicad.kernel.measure.grid import _trsf_key
@@ -484,10 +485,9 @@ def _moved_belts(node, moves, cables: bool = True) -> list:
     """The belts and cables among the units below `node` (A1, by path) whose holders `moves` moves (G2b: a belt's
     wraps and clamps' parts; W1: a cable's ends' and clips' parts and its chains): their bodies change. `cables`
     False: the belts only (reach leaves the cables out, `_cables`)."""
-    from aicad.kits.mech.checks import _deformable, _held_by
-
-    return [u.part for u in _units_of(node).values() if _deformable(u.part) and (cables or not has(u.part, "cable"))
-            and any(rel(node, p) in moves for p in _held_by(u.part))]
+    return [u.part for u in _units_of(node).values() if flexible.held(u.part)
+            and (cables or not has(u.part, "cable"))
+            and any(rel(node, p) in moves for p in flexible.holders(u.part))]
 
 
 def _cables(node, decl) -> frozenset:
@@ -497,30 +497,6 @@ def _cables(node, decl) -> frozenset:
     if decl.cables:
         return frozenset()
     return frozenset(k for k, u in _units_of(node).items() if has(u.part, "cable"))
-
-
-def positions_named(node, decl) -> None:
-    """Refuse a position (`decl.at`: a `Moved`, or each of `any_of`'s) that reaches past an export (A1 final fixes,
-    each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a
-    direct child, as `turns` refuses one (`mech.checks._children`: an unexported motion names its export; a Slide of
-    this assembly's on a grandchild is refused), a swing of this assembly's own turning about a part's port that part
-    named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
-    (`_child`). Only then are the moved units read without the export rule (`_step_moves`)."""
-    from aicad.access import AnyOf
-    from aicad.kits.mech.checks import _children, own_axis
-
-    at = decl.at
-    for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
-        vouched = set()
-        for m in moved.motions:
-            named = (*m.moving, *getattr(m, "chains", ()))  # an exported slide carries its drag chains
-            _children(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
-            for p in own_axis(node.part, m):
-                _child(node, p, decl)
-            vouched.update(id(p) for p in named)
-        for unit, _ in moved.moves:
-            if id(unit) not in vouched:
-                _child(node, unit, decl)
 
 
 def measure_reach(node, decl, profile):
@@ -726,7 +702,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     hint = ""
     if decl.at is not None and hit.move is None and (bands is None or rel(node, hit.unit.part) not in bands):
         # in the way where it stayed: a part left out of carried= (P2)
-        hint = rides_hint(hit.unit, [u for k, u in _units_of(node).items() if k in moves], decl.at.label)
+        hint = rides_hint(node, hit.unit, [u for k, u in _units_of(node).items() if k in moves], decl.at.label)
     sat = f" (its head on {head.seat})" if head.seat else ""
     # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
     offered = offer() if offer is not None else None
@@ -741,9 +717,27 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
                     {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted, keys)
 
 
-def name_reach(node, decl, call) -> None:
-    """The motions a `reach`'s position comes from, exported as turns' are (`positions_named`)."""
-    positions_named(node, decl)
+def name_position(node, decl, call) -> None:
+    """Refuse a position a check is read at (`decl.at` of a `gap` or a `reach`: a `Moved`, or each of `any_of`'s) that
+    reaches past an export (A1 final fixes): each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a direct child, as `turns` refuses one (`mech.checks._children`: an unexported motion names its export; a Slide of
+    this assembly's on a grandchild is refused), a swing of this assembly's own turning about a part's port that part
+    named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
+    (`resolve`). Only then are the moved units read without the export rule (`_step_moves`)."""
+    from aicad.access import AnyOf
+    from aicad.kits.mech.checks import _children, own_axis
+
+    at = decl.at
+    for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
+        vouched = set()
+        for m in moved.motions:
+            named = (*m.moving, *getattr(m, "chains", ()))  # an exported slide carries its drag chains
+            _children(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
+            for p in own_axis(node.part, m):
+                resolve(node, p, decl)
+            vouched.update(id(p) for p in named)
+        for unit, _ in moved.moves:
+            if id(unit) not in vouched:
+                resolve(node, unit, decl)
 
 
 def run_reach(node, decl, call):

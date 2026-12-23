@@ -108,7 +108,7 @@ def test_the_build_orders_run_before_the_other_checks_of_their_cost():
             self.c = Clean().at(200 * mm, 0 * mm, 0 * mm)
 
         def checks(self):
-            yield check("other", False)
+            yield check("other", False, runs_at="heavy")
             yield build_order(self, order=[self.a, self.b, self.c])
 
     result = build(Two(), level="heavy", fail_fast=True)

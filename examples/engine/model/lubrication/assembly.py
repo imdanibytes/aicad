@@ -41,7 +41,7 @@ from model.lubrication.pump import (
 from model.lubrication.sump import TOP, DrainNut, Sump, SumpGasket, bolt_points
 
 HOUSING_BOLT = 50.0     # ISO 4017 M8 x 50: the housing's 31 and the plate's 5, 14 into the block
-SUMP_BOLT = 12.0        # ISO 4017 M6 x 12: the flange and the gasket, 9.5 into the 12mm thread (block or housing)
+SUMP_BOLT = 12.0        # ISO 4017 M6 x 12: the flange and the gasket, 9.5 into the 11mm thread (12 in the housing)
 PICKUP_BOLT = 20.0      # ISO 4017 M6 x 20: the flange's 5, 15 into the housing's foot (2.5d in aluminium)
 
 

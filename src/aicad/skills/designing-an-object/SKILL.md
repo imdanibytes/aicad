@@ -65,7 +65,7 @@ names one; otherwise read it by name).
    `hole.insert()`: `aicad help holes`), `fit()` or a `Plug`
    (`fitting-parts`), boards in cases
    (`housing-electronics`), brackets and hooks (`mounting-and-bracing`),
-   printed parts (`designing-for-fdm`), machined parts (`machining-parts`),
+   printed parts (`designing-for-fdm`), machined parts (`machining-parts`), castings (`designing-castings`),
    and a standard's sizes (`working-to-a-standard`).
    Declare a port wherever the object carries or is carried, with its load:
    `self.port("seat", self.body.side["seat"], load="down")`. The load

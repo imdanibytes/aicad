@@ -297,6 +297,7 @@ class _FakeGround:
     def __init__(self, n):
         self.length, self.st, self.sc = np.ones(n), np.ones(n), np.ones(n)
         self.cost, self.images, self.orbit = np.ones(n), [np.arange(n)], np.arange(n)  # no symmetry: each its own orbit
+        self.xy, self.mi, self.mj = np.zeros((2 * n, 2)), np.arange(n), np.arange(n, 2 * n)  # no two members meet
 
 
 class _FakeLP:

@@ -43,18 +43,20 @@ The method, in order:
    one case, interior point with crossover for several). Above `DIRECT_LIMIT` candidates, member adding (Gilbert and
    Tyas 2003): solve on the short members (several cases: on them and the members carrying force in each case's own
    optimum), read each candidate's virtual strain from the equilibrium duals, add those that break the optimality
-   criterion by more than `ADD_TOL` (largest first, with the rest of their orbits), until none does or `ADD_STALL`
-   rounds in a row gain nothing (degenerate duals can keep naming members that do not lower the volume).
+   criterion by more than `ADD_TOL` (largest first, with the rest of their orbits), until none does under the last
+   duals or under the mean of the duals since the volume last fell, either of which proves the volume the least over
+   every candidate: which members were added on the way does not show in the answer.
    The programme is degenerate (many layouts share the least volume; the simplex returns whichever vertex it reaches
-   first), so the answer is made the brief's (`_Programme.solve`, `unique`): the programme is solved over symmetric
-   layouts only (one variable per orbit, `_reduction`; a programme with a symmetry has a symmetric optimum, and its
-   vertices are sparse, a few whole orbits); each member's cost carries a jitter of up to `JITTER`, a fixed generic
-   function of where it lies in the brief's frame (`_jitter`: the same on a member's images, and on a moved brief's
-   moved members), which breaks the ties that are not symmetries; what is left goes to the least sum of squared
-   member volumes within `TIE` of the least (`_tie_break`, by an interior point, `_qp`), strictly convex so one
-   answer. Least squares alone was the spec's first plan; it spreads force over every equal path (the bearing cap
-   gained 16 members at their least width and 40% sized volume), so the jitter picks the sparse vertex first. The
-   least volume is then exact to `JITTER` (1e-6), not 1e-9.
+   first, another on another processor), so the answer is made the brief's (`_Programme.solve`, `unique`): the
+   programme is solved over symmetric layouts only (one variable per orbit, `_reduction`; a programme with a symmetry
+   has a symmetric optimum, and its vertices are sparse, a few whole orbits); each member's cost carries a jitter of
+   up to `JITTER`, a fixed generic function of where it lies in the brief's frame (`_jitter`: the same on a member's
+   images, and on a moved brief's moved members; its compression's apart from its tension's, or a brief whose mirror
+   turns its loads round would tie with itself), and so does what a case's force on it costs where the case does not
+   govern it. That breaks the ties that are not symmetries by far more per unit of force than the solver's tolerance,
+   so one vertex is left. (A least-squares tie-break after it, over the layouts within 1e-9 of the least volume,
+   undid this: a tie between small forces lies within it.) The least volume is then exact to `JITTER` (1e-6), not
+   1e-9.
 3. **Fewer members** where `min_member` binds: a member thinner than it costs its least area, so the sized volume is
    not linear; reweighted re-solves (`_fewer`) trade many thin members for fewer, keeping the set with the least sized
    volume. A heuristic: the result is a good layout, not a proven optimum, once min_member binds.
@@ -86,7 +88,6 @@ from dataclasses import dataclass
 
 import numpy as np
 import scipy.sparse as sp
-import scipy.sparse.linalg  # noqa: F401  (sp.linalg.splu)
 import shapely
 from scipy.optimize import linprog, lsq_linear
 from scipy.sparse.csgraph import connected_components
@@ -111,11 +112,6 @@ DROP_COST = 0.02        # unless the rest then needs this much more plastic volu
 MERGE = 0.35            # nodes closer than this times the spacing merge, a cluster into its centroid
 ANISO = 1e-6            # a second moment whose principal values differ by less than this fraction is isotropic
 POLAR_MIN = 0.5         # a polar lattice's ring is laid only where its points are at least this x spacing apart
-FACE_TOL = 1e-9         # a variable whose reduced cost passes this (scaled) is off the programme's optimal face
-TIE = 1e-9              # the tie-break keeps the least volume to this fraction
-TIE_EPS = 1e-6          # and adds this x (the largest member cost)^2 x each force squared: strictly convex
-START = 1e-2            # the tie-break's interior point starts this far inside the vertex's bounds
-QP_ITERS = 80           # the tie-break's interior point gives up after this many steps (the vertex stands)
 JITTER = 1e-6           # each member's cost is raised by up to this fraction, a canonical function of where it lies
 SAGITTA = 0.05          # a member may stray this times the spacing out of the space or into avoid: a chord of a bore
 FEWER_STEPS = (4.0, 2.0, 1.0, 0.5, 0.25, 0.1)  # toward fewer members: the continuation's widths
@@ -123,10 +119,10 @@ FEWER_FIXED = (10.0, 0.05, 8)                 # and the fixed reweighting's K, E
 CORNER_DEG = 30.0       # a boundary vertex turning more than this is sampled as a node
 METHOD = "highs-ds"     # one case: HiGHS dual simplex (its vertex duals steer member adding well)
 METHOD_CASES = "highs-ipm"  # several: HiGHS interior point then crossover, faster on the area form; both deterministic
-FACE_ITER = 20          # x (rows + columns): the simplex iterations `_tie_break`'s face test may take
 HIGHS = {"primal_feasibility_tolerance": 1e-10, "dual_feasibility_tolerance": 1e-10}  # equilibrium held tight
-ADD_TOL = 1e-4          # member adding stops when no candidate beats the criterion by this (volume within it)
-ADD_STALL = 3           # or when this many rounds in a row gain less than ADD_TOL
+LP_ITER = 2             # a solve gives way to the other method past this many steps x (rows + columns); most take under 1
+ADD_TOL = 1e-8          # member adding stops when no candidate beats the criterion by this: well under JITTER
+SEED_TOL = 1e-4         # and by this where the answer only seeds or steers another solve
 DIGITS = 9              # forces and reactions are rounded to this many digits of the largest load
 POLISH_RCOND = 1e-7     # the polish leaves alone what only a near-mechanism (a node's members all but collinear) closes
 
@@ -752,7 +748,13 @@ class _Ground:
             ang = np.degrees(np.arctan2(self.unit[:, 1], self.unit[:, 0]))
             at = np.array([rules.at(float(a))[:2] for a in ang]).reshape(-1, 2)
             self.st, self.sc = at[:, 0] / rules.tension, at[:, 1] / rules.tension
-        self.cost = 1.0 + JITTER * _jitter(self.frame, xy, self.mi, self.mj, self.h)
+        # each member's cost per length and, with several cases, what a case's force on it costs beside its area: a
+        # JITTER of its volume, itself jittered by its whole size, since equal ways differ by nothing else. A push is
+        # jittered apart from a pull: where the material is as strong both ways, a mirror that turns the loads round
+        # gives the same volume with every pull a push, and a member and its image share a jitter
+        jitter = _jitter(self.frame, xy, self.mi, self.mj, self.h)
+        self.cost, self.push = 1.0 + JITTER * jitter, 1.0 + JITTER * (1.0 - jitter)
+        self.spare, self.push_spare = (JITTER * self.length * (1.0 + j) for j in (jitter, 1.0 - jitter))
 
     def bmat(self, idx) -> sp.csr_matrix:
         """Equilibrium columns of members `idx`: freedoms x members (B f = load, tension +)."""
@@ -780,165 +782,16 @@ class _Trouble(GrowError):
 
 def _linprog(cost, problem, method):
     """HiGHS on the programme by `method`; where it stops for a reason other than solved or infeasible (numerical
-    trouble on a badly scaled set), once more by the other method (dual simplex <-> interior point)."""
-    res = linprog(cost, method=method, options=HIGHS, **problem)
+    trouble on a badly scaled set, or more than `LP_ITER` steps a row and column: on a degenerate programme the simplex
+    can stall for hours), once more by the other method (dual simplex <-> interior point)."""
+    limit = {**HIGHS, "maxiter": LP_ITER * (len(cost) + len(problem["b_eq"]))}
+    res = linprog(cost, method=method, options=limit, **problem)
     if res.status not in (0, 2):
         other = METHOD_CASES if method == METHOD else METHOD
         again = linprog(cost, method=other, options=HIGHS, **problem)
         if again.status in (0, 2):
             return again
     return res
-
-
-def _qp(H, A, lo, hi, lb, ub, iters=QP_ITERS, start=None):
-    """min 1/2 x H x subject to lo <= A x <= hi (each row an equality, lo = hi, or bounded above only) and
-    lb <= x <= ub (each variable free or bounded on one side): x, or None where it does not converge.
-
-    A primal-dual interior point method (path following, Mehrotra's predictor and corrector), its Newton systems
-    solved sparse and lightly regularised (rows may repeat one another: an equilibrium row of a node no face member
-    reaches is empty). An interior point keeps every symmetry of the programme to round-off at each step, where an
-    active set picks among ties. (HiGHS's own QP, as scipy 1.18 ships it, came back with NaN on some of these
-    programmes and cycled on others.)"""
-    A = sp.csr_matrix(A)
-    lo, hi, lb, ub = (np.asarray(v, float) for v in (lo, hi, lb, ub))
-    m, n = A.shape
-    # x = shift + sign * z: a lower bound l gives z = x - l >= 0, an upper u gives z = u - x >= 0, else free
-    low, up = np.isfinite(lb), ~np.isfinite(lb) & np.isfinite(ub)
-    sign = np.where(up, -1.0, 1.0)
-    shift = np.where(low, lb, np.where(up, ub, 0.0))
-    S = sp.diags(sign)
-    eq = lo == hi
-    ineq = ~eq & np.isfinite(hi)
-    rhs = np.where(eq, lo, hi) - A @ shift
-    AS = (A @ S).tocsr()
-    k = int(ineq.sum())
-    # slacks for the inequality rows: [AS  E] [z; s] = rhs, s >= 0
-    E = sp.csr_matrix((np.ones(k), (np.flatnonzero(ineq), np.arange(k))), shape=(m, k))
-    rows = eq | ineq
-    M = sp.hstack([AS, E]).tocsr()[rows]
-    b = rhs[rows]
-    used = np.diff(M.indptr) > 0
-    if np.abs(b[~used]).max(initial=0.0) > 0:
-        return None
-    M, b = M[used], b[used]
-    Q = sp.block_diag([S @ sp.csr_matrix(H) @ S, sp.csr_matrix((k, k))]).tocsr()
-    q = np.concatenate([S @ (sp.csr_matrix(H) @ shift), np.zeros(k)])   # the shift's linear term
-    pos = np.concatenate([low | up, np.ones(k, bool)])                   # z >= 0 here, free elsewhere
-    big = max(float(abs(Q).data.max(initial=0.0)), float(abs(M).data.max(initial=0.0)), 1.0)
-    delta, rho = 1e-10 * big, 1e-12 * big
-    if start is None:
-        z = np.where(pos, 1.0, 0.0)
-    else:
-        # from a feasible point (the simplex's vertex), moved inside its bounds
-        x = np.asarray(start, float)
-        z = np.concatenate([sign * (x - shift), (np.where(eq, lo, hi) - A @ x)[ineq]])
-        z = np.where(pos, np.maximum(z, 0.0), z)
-        z = np.where(pos, z + START * max(float(np.abs(z).max(initial=0.0)), 1.0), z)
-    w = np.where(pos, START * big, 0.0)
-    y = np.zeros(len(b))
-    scale_b = max(float(np.abs(b).max(initial=0.0)), 1.0)
-    reg = sp.diags(np.where(pos, 0.0, delta))
-    for _ in range(iters):
-        rd = Q @ z + q - M.T @ y - w           # dual residual
-        rp = b - M @ z                          # primal residual
-        mu = float(z[pos] @ w[pos]) / max(int(pos.sum()), 1)
-        size = max(scale_b, float(np.abs(z).max(initial=0.0)))
-        if np.abs(rp).max(initial=0.0) <= 1e-10 * size and np.abs(rd).max(initial=0.0) <= 1e-10 * big and \
-                mu <= 1e-12 * big:
-            return shift + sign * z[:n]
-        d = np.where(pos, w / np.where(pos, z, 1.0), 0.0)
-        K = sp.bmat([[Q + sp.diags(d) + reg, -M.T], [-M, -rho * sp.identity(len(b))]], format="csc")
-        try:
-            lu = sp.linalg.splu(K)
-        except RuntimeError:
-            return None
-
-        dz, dy, dw = _newton(lu, pos, z, w, rd, rp, 0.0)
-        a_aff = min(_reach(pos, z, dz), _reach(pos, w, dw))
-        mu_aff = float((z + a_aff * dz)[pos] @ (w + a_aff * dw)[pos]) / max(int(pos.sum()), 1)
-        sigma = (mu_aff / mu) ** 3 if mu > 0 else 0.0
-        dz, dy, dw = _newton(lu, pos, z, w, rd, rp, sigma * mu, dz * dw)
-        a = 0.99 * min(_reach(pos, z, dz), _reach(pos, w, dw))
-        z, y, w = z + a * dz, y + a * dy, w + a * dw
-        z[pos] = np.maximum(z[pos], 1e-300)
-        w[pos] = np.maximum(w[pos], 1e-300)
-    return None
-
-
-def _newton(lu, pos, z, w, rd, rp, sigma_mu, second=None):
-    """One interior-point direction (dz, dy, dw) from the factored Newton system `lu`: the complementarity aimed at
-    `sigma_mu`, less Mehrotra's second-order term `second` (the predictor's dz dw) where given."""
-    comp = np.where(pos, sigma_mu - z * w, 0.0)
-    if second is not None:
-        comp = comp - np.where(pos, second, 0.0)
-    zs = np.where(pos, z, 1.0)
-    # dw = (comp - W dz) / Z folded in: (Q + D) dz - M^T dy = -rd + comp / z
-    sol = lu.solve(np.concatenate([-rd + np.where(pos, comp / zs, 0.0), -rp]))
-    dz, dy = sol[:len(z)], sol[len(z):]
-    return dz, dy, np.where(pos, (comp - w * dz) / zs, 0.0)
-
-
-def _reach(pos, v, dv) -> float:
-    """The longest step (at most 1) along `dv` that keeps `v` at or above 0 where `pos`."""
-    neg = pos & (dv < 0)
-    return min(1.0, float((-v[neg] / dv[neg]).min(initial=np.inf)))
-
-
-def _tie_break(res, cost, A_eq, b_eq, A_ub, b_ub, bounds, volume, forced) -> np.ndarray:
-    """The unique layout among the least-volume ones (spec §5b): over the programme's optimal face (the variables
-    whose reduced cost in `res` passes `FACE_TOL` are zero in every optimum, and are held so), with the volume kept
-    within `TIE` of the least, the least sum of squared member volumes (`volume` @ x, each member's) plus `TIE_EPS`
-    of each force variable (`forced`) squared: strictly convex, so one optimum, which inherits every symmetry of the
-    programme. Skipped (a small LP shows no variable at a bound can leave it) where the face is the one point `res.x`;
-    else `_qp`, and where that fails or comes back off the programme, the simplex's own vertex `res.x`."""
-    x0 = np.asarray(res.x, float)
-    best = float(res.fun)
-    lb = np.array([-np.inf if b[0] is None else b[0] for b in bounds], float)
-    ub = np.array([np.inf if b[1] is None else b[1] for b in bounds], float)
-    d = np.asarray(res.lower.marginals, float)
-    top = max(float(np.abs(cost).max(initial=0.0)), 1e-300)
-    on = ~((lb == 0) & np.isinf(ub) & (d > FACE_TOL * top))
-    cols = np.flatnonzero(on)
-    rows, lo, hi = [A_eq[:, cols]], [b_eq], [b_eq]
-    if A_ub is not None:
-        rows.append(A_ub[:, cols])
-        lo.append(np.full(A_ub.shape[0], -np.inf))
-        hi.append(b_ub)
-    # x0 is a basic optimum: its variables off their bounds have independent columns. Where none of the face's
-    # variables at a bound can leave it while the volume stays least (a small LP), the face is the one point x0
-    size = max(float(np.abs(x0).max(initial=0.0)), 1e-300)
-    xc, lc, uc = x0[cols], lb[cols], ub[cols]
-    at_low, at_up = xc - lc <= 1e-12 * size, uc - xc <= 1e-12 * size
-    if not (at_low | at_up).any():
-        return x0
-    A_face = sp.vstack(rows[:1] + [sp.csr_matrix(cost[cols].reshape(1, -1))] + rows[1:]).tocsr()
-    # bounded (`FACE_ITER`): on a degenerate face HiGHS's simplex can stall without end (the engine mount with its
-    # roll transfer); unfinished, the test says nothing and the QP below finds the unique point anyway
-    limit = {**HIGHS, "maxiter": FACE_ITER * (A_face.shape[0] + len(cols))}
-    test = linprog(np.where(at_low, -1.0, 0.0) + np.where(at_up & ~at_low, 1.0, 0.0), method=METHOD, options=limit,
-                   A_eq=rows[0], b_eq=b_eq, bounds=list(zip(np.where(np.isfinite(lc), lc, None),
-                                                            np.where(np.isfinite(uc), uc, None))),
-                   A_ub=A_face[len(b_eq):], b_ub=np.concatenate([[best * (1 + 1e-12) + 1e-300]] + hi[1:]))
-    if test.status == 0:
-        move = np.where(at_low, test.x - lc, 0.0) + np.where(at_up & ~at_low, uc - test.x, 0.0)
-        if float(move.max(initial=0.0)) <= 1e-7 * size:
-            return x0
-    V = volume[:, cols]
-    w = float(np.abs(volume.data).max(initial=1.0))
-    H = (2 * (V.T @ V) + sp.diags(np.where(forced[cols], 2 * TIE_EPS * w * w, 2e-12 * w * w))).tocsc()
-    rows.append(sp.csr_matrix(cost[cols].reshape(1, -1)))
-    lo.append([-np.inf])
-    hi.append([best * (1 + TIE)])
-    x = _qp(H, sp.vstack(rows).tocsr(), np.concatenate(lo), np.concatenate(hi), lb[cols], ub[cols], start=x0[cols])
-    if x is None:
-        return x0
-    full = np.zeros(len(x0))
-    full[cols] = np.clip(x, lb[cols], ub[cols])
-    scale = max(float(np.abs(b_eq).max(initial=0.0)), float(np.abs(full).max(initial=0.0)), 1.0)
-    if np.abs(A_eq @ full - b_eq).max(initial=0.0) > 1e-8 * scale or cost @ full > best * (1 + 1e-7) + 1e-12 or \
-            (A_ub is not None and (A_ub @ full - b_ub).max(initial=0.0) > 1e-8 * scale):
-        return x0
-    return full
 
 
 def _solved(res) -> bool:
@@ -963,9 +816,10 @@ class _Programme:
         self.F = g.F if cases is None else g.F[list(cases)]
         self.cases = len(self.F)
 
-    def solve(self, idx, weight=None, unique=True, tie=True):
+    def solve(self, idx, weight=None, unique=True):
         """(areas, forces cases x members, duals cases x freedoms) on members `idx`, or None when infeasible; each
-        member's cost is its length times `weight` (1 by default) and its jitter (`g.cost`).
+        member's cost is its length times `weight` (1 by default) and its jitter (`g.cost`, and with
+        one case `g.push` for its compression).
 
         Per case each force splits into tension t >= 0 and compression c >= 0 (f = t - c). One case: minimise
         sum L (t / st + c / sc) with B (t - c) + R r = F. Several: an area a per member with t / st + c / sc <= a in
@@ -975,25 +829,19 @@ class _Programme:
         `unique` (spec §5b): the answer is the brief's, not the solver's. Where the brief has a symmetry and `idx`
         holds whole orbits, the programme is solved over the symmetric layouts only (one variable per orbit of the
         forces, `_reduction`): every least-volume programme with a symmetry has a symmetric optimum, and its vertex
-        is a sparse one, a few whole orbits. The jitter breaks the ties that are not symmetries, and what is left of
-        the least volume's degeneracy goes to `_tie_break` (least sum of squared member volumes): one answer, whatever
-        vertex the simplex reached. The duals are then the symmetric programme's (member adding reads the plain
-        programme's, `unique=False`). `tie=False` skips the tie-break (the jittered symmetric vertex stands: the
-        fewer-members heuristic's inner re-solves, whose answers only steer it)."""
+        is a sparse one, a few whole orbits. The jitter breaks the ties that are not symmetries. The duals are then
+        the symmetric programme's (member adding reads the plain programme's, `unique=False`)."""
         g, C, n = self.g, self.cases, len(idx)
         nr = g.R.shape[1]
         B = g.bmat(idx)
-        plain = g.length[idx]
+        plain = g.length[idx] if weight is None else g.length[idx] * weight
         L = plain * g.cost[idx]
-        L = L if weight is None else L * weight
         st, sc = g.st[idx], g.sc[idx]
         if C == 1:
             A_eq = sp.hstack([B, -B, g.R]).tocsr()
-            cost = np.concatenate([L / st, L / sc, np.zeros(nr)])
+            cost = np.concatenate([L / st, plain * g.push[idx] / sc, np.zeros(nr)])
             bounds = [(0, None)] * (2 * n) + g.rbounds
             A_ub = b_ub = None
-            volume = sp.hstack([sp.diags(plain / st), sp.diags(plain / sc), sp.csr_matrix((n, nr))]).tocsr()
-            forced = np.concatenate([np.ones(2 * n, bool), np.zeros(nr, bool)])
             starts = [0]
         else:
             # variables: a (n), then per case t (n), c (n), r (nr)
@@ -1007,26 +855,20 @@ class _Programme:
                                      sp.csr_matrix((g.ndof, width - col - 2 * n - nr))]))
                 ub.append(sp.hstack([-eye, sp.csr_matrix((n, col - n)), over_t, over_c,
                                      sp.csr_matrix((n, width - col - 2 * n))]))
-            # a case's forces cost a `JITTER` of their own volume: a case that does not govern a member leaves its
-            # force free within the area, and this picks one way, the brief's, through that freedom
-            spare = np.concatenate([JITTER * L / st, JITTER * L / sc, np.zeros(nr)])
+            # a case that does not govern a member leaves its force free within the area: `g.spare`, a small cost on
+            # the forces themselves, picks one way, the brief's, through that freedom
+            spare = np.concatenate([g.spare[idx] / st, g.push_spare[idx] / sc, np.zeros(nr)])
             cost = np.concatenate([L, np.tile(spare, C)])
             bounds = [(0, None)] * n
             for _ in range(C):
                 bounds += [(0, None)] * (2 * n) + g.rbounds
             A_ub, A_eq, b_ub = sp.vstack(ub).tocsr(), sp.vstack(eq).tocsr(), np.zeros(C * n)
-            volume = sp.hstack([sp.diags(plain), sp.csr_matrix((n, width - n))]).tocsr()
-            forced = np.ones(width, bool)
-            forced[:n] = False
-            for col in starts:
-                forced[col + 2 * n:col + 2 * n + nr] = False
         P = self._reduction(idx, starts, nr) if unique else None
         b_eq = (g.F_even if P is not None else self.F).reshape(-1)
         if P is not None:
             # one variable per orbit; the reactions stay as they are
             cost, A_eq = P.T @ cost, (A_eq @ P).tocsr()
             A_ub = (A_ub @ P).tocsr() if A_ub is not None else None
-            volume, forced = (volume @ P).tocsr(), (abs(P).T @ forced.astype(float)) > 0
             full_bounds, bounds = bounds, [None] * P.shape[1]
             for v, k in zip(*P.nonzero()):
                 bounds[k] = full_bounds[v]
@@ -1039,8 +881,6 @@ class _Programme:
                 return None
             return self.solve(idx, weight, unique=False)   # the symmetric programme refused: (round-off) the plain one
         x = res.x
-        if unique and tie:
-            x = _tie_break(res, cost, A_eq, b_eq, A_ub, b_ub, bounds, volume, forced)
         if P is not None:
             x = P @ x
         forces = np.empty((C, n))
@@ -1086,7 +926,7 @@ class _Programme:
 
     def solve_adding(self, unique=True):
         """The optimum over every candidate: directly at most `DIRECT_LIMIT`, else by member adding, which adds
-        whole orbits of the brief's symmetry (its working set stays symmetric); the last set solved `unique`."""
+        whole orbits of the brief's symmetry (its working set stays symmetric) and solves the last set `unique`."""
         g = self.g
         total = len(g.mi)
         everything = np.arange(total)
@@ -1119,26 +959,32 @@ class _Programme:
                 self._name_unreachable()
             radius *= 2
         limit = max(50, total // 20)
-        best, still = math.inf, 0
-        for self.rounds in range(200):
-            areas, forces, duals = out
-            volume = float(g.length[chosen] @ areas)
-            if volume < best * (1 - ADD_TOL):
-                best, still = volume, 0
-            else:
-                still += 1
-            if still >= ADD_STALL:
-                return chosen, (self.solve(chosen)[1] if unique else forces)
+
+        def strain(duals):
+            if self.cases == 1:
+                e = g.elongation(duals[0])
+                return np.maximum(g.st * e / g.cost, -g.sc * e / g.push) / g.length
             crit = np.zeros(total)
-            for c in range(self.cases):
-                e = g.elongation(duals[c])
-                crit += g.st * np.maximum(e, 0.0) + g.sc * np.maximum(-e, 0.0)
-            crit /= g.length
-            member = np.zeros(total, bool)
-            member[chosen] = True
-            viol = np.flatnonzero(~member & (crit > 1.0 + ADD_TOL))
-            if len(viol) == 0:
-                return chosen, (self.solve(chosen)[1] if unique else forces)
+            for y in duals:
+                e = g.elongation(y)
+                crit += np.maximum(np.maximum(g.st * e - g.spare, -g.sc * e - g.push_spare), 0.0)
+            return crit / (g.length * g.cost)
+
+        least, since = math.inf, []
+        for self.rounds in range(200):
+            _, forces, duals = out
+            # the mean of the duals since the volume last fell carries the loads at this volume as each of them does:
+            # where no candidate beats the criterion under it, this volume is the least of all (weak duality). At a
+            # degenerate optimum each round's own duals name a few more members, on and on; their mean soon names none
+            volume = float((self.F * duals).sum())   # what the loads do through them: the programme's own cost
+            if volume < least * (1 - ADD_TOL):
+                least, since = volume, []
+            since.append(duals)
+            crit = strain(duals)
+            if min(crit.max(), strain(np.mean(since, axis=0)).max()) <= 1.0 + (ADD_TOL if unique else SEED_TOL):
+                return chosen, (self.solve(chosen)[1] if unique and len(g.images) > 1 else forces)
+            crit[chosen] = 0.0
+            viol = np.flatnonzero(crit > 1.0 + ADD_TOL)
             order = np.lexsort((viol, -crit[viol]))[:max(limit, len(chosen) // 10)]
             chosen = _whole(g, np.sort(np.concatenate([chosen, viol[order]])))
             out = self.solve(chosen, unique=False)
@@ -1211,9 +1057,9 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
     not linear (every member used costs at least its least area), so it is approached by re-solving with each member's
     cost per unit area weighted by its last area (reweighted L1, Candes, Wakin and Boyd 2008): two schedules, a
     continuation 1 + exp(-a / (d least)) / d over `FEWER_STEPS` widths d and a fixed 1 + K least / (a + EPS least)
-    (`FEWER_FIXED`), each over every candidate (several cases: those joining two of the nodes the plain optimum uses),
-    keeping the member set whose sized volume is least. Skipped where the plain optimum's sized volume is within 1% of
-    its plastic volume (min_member barely binds)."""
+    (`FEWER_FIXED`), each over the candidates with an end on a node the plain optimum uses (several cases: with
+    both), keeping the member set whose sized volume is least. Skipped where the plain optimum's sized volume is within
+    1% of its plastic volume (min_member barely binds)."""
     if least <= 0 or len(chosen) == 0:
         return chosen, forces
     g = lp.g
@@ -1227,14 +1073,16 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
     best = (start, chosen[used], forces[:, used])
     if best[0] <= 1.01 * float((g.length[chosen] * a0).sum()):
         return chosen, forces
-    pool = chosen
-    if lp.cases > 1:
-        # several cases solve slowly: only the candidates among the nodes the plain optimum uses (may drop a node,
-        # never add one)
-        nodes = np.zeros(len(g.xy), bool)
-        nodes[g.mi[chosen[used]]] = nodes[g.mj[chosen[used]]] = True
-        inner = nodes[g.mi[chosen]] & nodes[g.mj[chosen]]
-        pool, a0 = chosen[inner], a0[inner]
+    # among the candidates that touch the nodes the plain optimum uses, never `chosen` alone (which members member
+    # adding came by is the solver's route, not the brief's): with an end on one, so a node may come or go, or (several
+    # cases, which solve slowly) both, so a node may only go
+    nodes = np.zeros(len(g.xy), bool)
+    nodes[g.mi[chosen[used]]] = nodes[g.mj[chosen[used]]] = True
+    ends = nodes[g.mi].astype(int) + nodes[g.mj]
+    pool = np.flatnonzero(ends >= (2 if lp.cases > 1 else 1))
+    plain = np.zeros(len(g.length))
+    plain[chosen[used]] = a0[used]
+    a0 = plain[pool]
     k, eps, rounds = FEWER_FIXED
     schedules = ([lambda a, d=d: 1.0 + np.exp(-a / (d * least)) / d for d in FEWER_STEPS],
                  [lambda a: 1.0 + k * least / (a + eps * least)] * rounds)
@@ -1242,7 +1090,7 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
         a = a0
         for weight in schedule:
             try:
-                out = lp.solve(pool, weight(a), tie=False)
+                out = lp.solve(pool, weight(a))
             except _Trouble:
                 out = None
             if out is None:
@@ -1261,7 +1109,8 @@ def _fewer(lp: _Programme, chosen, forces, least: float):
         out = None
     if out is None:
         return chosen, forces
-    now = _by_orbit(g, best[1], _areas(lp, best[1], out[1]), "mean") > 0
+    a = _by_orbit(g, best[1], _areas(lp, best[1], out[1]), "mean")
+    now = a > 1e-6 * a.max()
     if sized(best[1][now], out[1][:, now]) < start * (1 - 1e-9):
         return best[1], out[1]
     return chosen, forces

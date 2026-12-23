@@ -4,10 +4,12 @@ y ±20, z 0..20) in a two-plate mould along +z, and a ring round z (r 80 to 100,
 in a segmented mould."""
 import math
 
+import numpy as np
 import pytest
 
 from aicad import Box, Datum, Extrude, Fillet, Loft, Part, Revolve, Shell, Sketch, build, deg, mm
-from aicad.kits.mould import Mould
+from aicad.kits.formed import Mould
+from aicad.kits.mould.kernel.mould_lints import _whole_turn
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile
 
@@ -392,3 +394,17 @@ def test_a_plastic_moulding_cites_plastic_sources_and_rubber_rubbers():
     assert "Plastic Injection Molding" in plastic_draft.message and "Silicone" not in plastic_draft.message
     [rubber_draft] = codes(Upright(), "mould-draft")
     assert "Liquid Silicone Rubber" in rubber_draft.message
+
+
+def test_a_bore_s_faces_close_a_turn_only_where_they_cover_it():
+    """#140: two faces over the same 200deg summed past a full turn and read as a bore."""
+    z = np.array([0.0, 0.0, 1.0])
+
+    def arc(lo, hi, middle, turn):
+        m = math.radians(middle)
+        return lo, hi, np.array([math.cos(m), math.sin(m), 0.0]), math.radians(turn)
+
+    assert not _whole_turn([arc(0, 10, 0, 200), arc(0, 10, 0, 200)], z)
+    assert not _whole_turn([arc(0, 10, 0, 180), arc(10, 20, 180, 180)], z)  # two halves, one above the other
+    assert _whole_turn([arc(0, 10, 0, 180), arc(0, 10, 180, 180)], z)
+    assert _whole_turn([arc(0, 10, 30, 200), arc(5, 20, 210, 200)], z)  # overlapping at 5 to 10

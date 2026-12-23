@@ -41,13 +41,12 @@ from aicad.kernel.faces import centroid
 from aicad.kernel.faces import faces_of
 from aicad.kernel.faces import is_planar
 from aicad.kernel.faces import plane_normal
-from aicad.kernel.faces import SafeIntersector
+from aicad.kernel.faces import InSolid, SafeIntersector
 from aicad.kernel.faces import ShapeMap
 from aicad.kernel.lint_common import (Vec, _EPS, _OPPOSITE_BINS, _basis, diag, flags_of, _is_bridge_layer,
                                       _is_clamp_tooth, _is_clip_face, _mount_cut_of, _roof_span, tight_bounds,
                                       _to_local, _unit, _wide_roof_text)
-from aicad.kernel.port_lints import _Classifier
-from aicad.process import print_direction_of, print_setting
+from aicad.process import print_direction_of, print_setting, printer_settings
 from aicad.profile import Profile
 from bisect import bisect_left
 from bisect import bisect_right
@@ -118,7 +117,7 @@ def thin_walls(shape, limit: float, reach: float | None = None):
                     continue
                 mw = (w_a + w_b) / 2
                 if classifier is None:
-                    classifier = _Classifier(shape)
+                    classifier = InSolid(shape)
                 # the overlap's centre first, then a grid over it: a hole at the centre (a plate with a bore) leaves
                 # the wall round it, which the first point inside the solid finds
                 for mu, mv in _overlap_points(ox0, oy0, ox1, oy1):
@@ -1188,10 +1187,11 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
     from aicad.hole.kernel.holes import CLIP_BRIDGE_MAX
 
     diags = []
-    limit, max_round = profile.settings("fdm").max_overhang, profile.settings("fdm").max_round_top
+    printer = printer_settings(profile)
+    limit, max_round = printer.max_overhang, printer.max_round_top
     direction = print_direction_of(part, profile).value
     for found in overhangs(shape, direction, limit.value, max_round.value,
-                           plate=profile.settings("fdm").layer_height.value):
+                           plate=printer.layer_height.value):
         if _is_clip_face(source, found.face):
             continue  # M6a: a teardrop's clip is a short bridge (Decision 13)
         mount = _mount_cut_of(source, found.face)
@@ -1226,15 +1226,16 @@ def _build_volume(shape, part: Part, profile: Profile) -> list[Diagnostic]:
     axis. Does not try other orientations that might fit."""
     x0, y0, z0, x1, y1, z1 = tight_bounds(shape)
     size = (x1 - x0, y1 - y0, z1 - z0)
-    limit = tuple(q.value for q in profile.settings("fdm").build_volume)
+    volume = printer_settings(profile).build_volume
+    limit = tuple(q.value for q in volume)
     over = [axis for axis, s, lim in zip("xyz", size, limit) if s > lim + _EPS]
     if not over:
         return []
     measured = tuple(s * mm for s in size)
-    expected = Bound("<=", tuple(profile.settings("fdm").build_volume))
+    expected = Bound("<=", tuple(volume))
     return [diag(
         WARNING, "exceeds-build-volume", part,
         f"body is {' x '.join(map(str, measured))}, larger than the build volume "
-        f"{' x '.join(map(str, profile.settings("fdm").build_volume))} along {', '.join(over)}",
+        f"{' x '.join(map(str, volume))} along {', '.join(over)}",
         measured=measured, expected=expected, location=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
     )]

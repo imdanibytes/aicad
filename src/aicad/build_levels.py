@@ -16,7 +16,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.mass import nodes
 from aicad.levels import NAMES as LEVELS
 
-ABOVE_FORMAT = 2  # the stored forms above a build's level (`store_above`); 2: each with its run's own keys, unkeyed
+ABOVE_FORMAT = 3  # the stored forms above a build's level (`store_above`); 3: each with the check it is held by
 
 
 def on_paths(chosen: CheckFilter, built: Built) -> CheckFilter:
@@ -78,6 +78,7 @@ class AboveCheck:
     at: float | None = None
     result: CheckResult | None = field(default=None, repr=False)
     analysis: bool = False
+    held: str | None = None  # the failed check it waits for (`check_run.Above.held`)
 
     @property
     def failed(self) -> bool:
@@ -106,7 +107,7 @@ def resolved_above(cache, part: Part, above: list) -> list[AboveCheck]:
     out = []
     for a in above:
         if a.unkeyed:
-            out.append(AboveCheck(a.level, a.form, a.path, a.label, "uncached", analysis=a.analysis))
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "uncached", analysis=a.analysis, held=a.held))
             continue
         key, result = _held(cache, a.keys)
         if result is not None:
@@ -118,21 +119,21 @@ def resolved_above(cache, part: Part, above: list) -> list[AboveCheck]:
                 continue
             seen.add(key)
             out.append(AboveCheck(a.level, a.form, a.path, a.label, "current", result.status, result=result,
-                                  analysis=a.analysis))
+                                  analysis=a.analysis, held=a.held))
             continue
         last = check_index.entry(index, root, a.path, a.label, a.form)
         if last is not None:
             out.append(AboveCheck(a.level, a.form, a.path, a.label, "stale", last["status"], last["at"],
-                                  analysis=a.analysis))
+                                  analysis=a.analysis, held=a.held))
         else:
-            out.append(AboveCheck(a.level, a.form, a.path, a.label, "never", analysis=a.analysis))
+            out.append(AboveCheck(a.level, a.form, a.path, a.label, "never", analysis=a.analysis, held=a.held))
     return out
 
 
 def above_dict(above: list) -> dict:
     """`BuildResult.to_dict()`'s `"above"`: by level, `{"current": [{"path", "name", "form", "status"}], "stale":
     [{"path", "name", "form", "status", "at"}], "never": [{"path", "name", "form"}], "uncached": [{"path", "name",
-    "form"}]}`, a failed current entry with its `message`; a level with nothing above is left out, and so is
+    "form"}]}`, a failed current entry with its `message`, one a lighter failure held with that check's label, `held`; a level with nothing above is left out, and so is
     `"uncached"` when empty."""
     out: dict = {}
     for a in sorted(above, key=lambda a: LEVELS.index(a.level)):  # lightest first
@@ -141,6 +142,8 @@ def above_dict(above: list) -> dict:
             row["status"] = a.status
         if a.state == "stale":
             row["at"] = a.at
+        if a.held is not None:
+            row["held"] = a.held
         if a.failed and a.result is not None:
             row["message"] = a.result.message
         out.setdefault(a.level, {"current": [], "stale": [], "never": []}).setdefault(a.state, []).append(row)

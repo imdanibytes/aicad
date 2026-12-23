@@ -30,7 +30,7 @@ from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.parts.data import FINGERS, HAND_D, HAND_L, PH1, PH2, RATCHETS, hand_socket, key_for, socket_for
 from aicad.parts.data import hex_key as _parts_key, screwdriver as _parts_driver
-from aicad.mechanism import Posed, together
+from aicad.mechanism import position, together
 from aicad.core.graph import bad_check_args as _bad
 
 TILT_STEPS = 12  # azimuths a ball-end key's tilts are tried at (and the default tool's, to name one in a fix)
@@ -331,7 +331,7 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
     riders too) are left out of the tool's way and off the head's seat: they go in after the screws are driven, and a
     key pushes one aside; `cables=True` puts them in, for a screw driven with them fitted ("with cables"). Drag
     chains and clips are parts fitted before the cables: they stay in the way."""
-    from aicad.checks import Moved, Reach
+    from aicad.checks import Reach
     from aicad.core.features import Holes
     from aicad.core.part import Port
 
@@ -367,16 +367,8 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
     if tool is not None and not isinstance(tool, TOOLS):
         raise _bad(f"reach tool= is hex_key(), ball_key(), screwdriver() or thumb_screw(knob_d), or None for each "
                    f"screw's own, got {value_text(tool)}", source)
-    if isinstance(at, Posed):  # E2: a mechanism's pose (`Mech.poses()`)
-        at = at.moved
-    if isinstance(at, (list, tuple)):  # G2b: several positions together
-        if not at or not all(isinstance(m, Moved) for m in at):
-            raise _bad(f"reach at= takes a position, slide.to(70*mm), or a list of them, [x.to(105*mm), "
-                       f"y.to(0*mm)], got {value_text(at)}", source)
-        at = together(at)
-    if at is not None and not isinstance(at, (Moved, AnyOf)):
-        raise _bad(f"reach at= takes a position, slide.to(70*mm) (a Moved), a list of them, or any_of([...]), got "
-                   f"{value_text(at)}", source)
+    if at is not None and not isinstance(at, AnyOf):
+        at = position(at, "reach at= (or any_of([...]))", source)
     if not isinstance(cables, bool):
         raise _bad(f"reach cables= is True or False (True: the cables in the tool's way, fitted before the screws "
                    f"are driven), got {value_text(cables)}", source)

@@ -42,7 +42,8 @@ lifter cut round the part 0.5% over size, and the stepped parting surface; `moul
 against the block's, the slide's depth, the lifter's ejector stroke and the core pins. Not modelled: the lid, gates,
 ejector pins, cooling."""
 from aicad import Datum, Extrude, Fillet, Part, Shell, Sketch, deg, mm
-from aicad.kits.mould import Mould, Parting, Rib
+from aicad.kits.formed import Mould, Parting
+from aicad.kits.mould import Rib
 
 L, W, H = 100.0, 70.0, 40.0  # the box's outside at the rim
 WALL = 3.0

@@ -11,9 +11,14 @@ Light: imports `aicad.settings` and the units alone."""
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity, deg, mm
+from aicad.core.units import Quantity, deg, is_number, mm
 from aicad.settings import (Settings, bad_draft, bad_length, bad_length_or_zero, bad_shrinkage, read_direction,
                             read_number, setting)
+
+
+def bad_slab(value) -> str | None:
+    """Why a `[cast] slab` is not one: a number of wall thicknesses, 1 or more."""
+    return None if is_number(value) and value >= 1 else "expected a number of wall thicknesses, 1 or more, like 20.0"
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,10 @@ class CastSettings(Settings):
         unit="angle", check=bad_draft)
     fillet: Quantity = setting(3 * mm, '"3mm"', "cast-inside-corner: a sharp inside corner, or a fillet under this, warns",
                                unit="length", check=bad_length_or_zero)
+    corner: Quantity = setting(2 * mm, '"2mm"', "cast-look: a sharp outside edge, or a round under this, is counted",
+                               unit="length", check=bad_length_or_zero)
+    slab: float = setting(20.0, "20.0", "cast-look: a flat wall clear for more than this many times its thickness is counted",
+                          read=read_number, check=bad_slab)
     allowance: Quantity = setting(
         3 * mm, '"3mm"', "what each face marked Part.machined() is cast proud by, in the fab pack's as-cast STEP",
         unit="length", check=bad_length_or_zero)

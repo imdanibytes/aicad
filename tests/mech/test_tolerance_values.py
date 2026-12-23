@@ -291,6 +291,15 @@ def test_the_oil_hole_meets_the_feed_and_the_tang_its_notch():
     assert not [d for d in r.diagnostics if "overlap" in d.code], [d.message for d in r.diagnostics]
 
 
+def test_a_cast_housings_notch_is_machined_with_its_bore():
+    class CastHousing(FedHousing):
+        process = "cast"
+
+    r = build(CastHousing(), checks=False)
+    assert [m.target for m in r.built.part.machining] == [r.built.part.notch]
+    assert not [d for d in r.diagnostics if d.code in ("cnc-inside-corner", "unused-allow") and d.suppressed_reason is None]
+
+
 def test_a_hole_at_the_crown_misses_a_feed_off_it():
     class Crown(FedMain):
         spec = mech.BearingShellSpec(50 * mm, 20 * mm, 2 * mm, oil_hole=5 * mm, tang=True)

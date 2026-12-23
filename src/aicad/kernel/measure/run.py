@@ -12,8 +12,9 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
 from aicad.analysis.kernel.compose import requested, solve
 from aicad.analysis.kernel.stored import facet_store_for
-from aicad.check_run import Above, CheckRun, current, memo, running
-from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
+from aicad.analysis.kits import read_through
+from aicad.check_run import Above, CheckRun, covering, current, memo, running, solved_near
+from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
                           short_name)
 from aicad.core.graph import EncapsulationError, ModelError
@@ -22,7 +23,7 @@ from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
 from aicad.core.units import Bound, mm
 from aicad.kit import function
-from aicad.levels import DEFAULT, above as forms_above, form_at, lowest, parse
+from aicad.levels import DEFAULT, Level, above as forms_above, form_at, lowest, parse
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import rel, resolve
@@ -32,7 +33,7 @@ from aicad.run_context import facet_inputs
 from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
 from aicad.kernel.measure.distance import _part_distance, _xyz, solution_pairs
-from aicad.kernel.measure.static import _fits, _gap, _max_overhang, _min_wall, _no_interference, _smooth, _stack_check
+from aicad.kernel.measure.static import _fits, _max_overhang, _min_wall, _no_interference, _smooth, _stack_check
 from aicad.kernel.measure.grid import _rigid_sweep, _swept
 
 
@@ -117,7 +118,6 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
 
 def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store, check_run: CheckRun, run,
                 work, parallel, fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
-    results: list[CheckResult] = []
     fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
         declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
@@ -128,19 +128,12 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
                                                    [n.part.path for n, (found, _), _ in declared for _ in found],
                                                    [form_at(d, run.level) is not None
                                                     for _, (found, _), _ in declared for d in found])
-        # P4: the analyses the selected checks read, solved here (and stored) before any check is measured, however
-        # the run measures them (#284); a check worker registers them alone (its readers hit the facet store)
+        # P4: the analyses the selected checks read, solved by `_spread` (and stored) as their stage starts, before its
+        # checks are measured; a check worker registers them alone (its readers hit the facet store)
         check_run.solves = _requested_solves(declared, wants, run, profile)
-        if work is None:
-            _solve_first(check_run.solves)
         if work is not None:  # a check worker (`workers.serve`): its tasks alone, then it ends
-            _work(declared, profile, on_error, store, *work)
-        if parallel is not None or fail_fast:
-            return _spread(declared, profile, on_error, wants, store, run, parallel, fail_fast, stopped)
-        for node, found, _ in declared:
-            _stage("checks", node.part)
-            results += _run_part(node, profile, on_error, found, wants, store, run=run)
-    return results
+            _work(declared, profile, on_error, store, run, *work)
+        return _spread(declared, profile, on_error, wants, store, run, parallel, fail_fast, stopped)
 
 
 def _requested_solves(declared: list, wants, run, profile: Profile) -> list:
@@ -177,13 +170,18 @@ def _solve_first(solves: list) -> None:
             _CHECKING.reset(token)
 
 
+def _named(decl: Declaration, label: str, run: CheckRun) -> bool:
+    """Whether `--only` names `decl`, by its label or the function that declared it."""
+    named = run.named
+    return named is not None and (named(label) or (decl.function is not None and named(decl.function)))
+
+
 def _form(decl, label: str, run: CheckRun):
     """The form this run measures `decl` (labelled `label`) at (`aicad.levels.form_at` at the run's level), or None
     when it has none there and `--only` names neither it nor the function that declared it (`--only vibration`
     runs an analysis kit's declarations); named, its lightest form."""
     form = form_at(decl, run.level)
-    named = run.named
-    if form is None and named is not None and (named(label) or (decl.function is not None and named(decl.function))):
+    if form is None and _named(decl, label, run):
         form = lowest(decl)
     return form
 
@@ -198,17 +196,9 @@ def _kept(node: Built, decl, label: str, run: CheckRun, store, declared: list) -
     if run.above is not None:
         own: tuple | None = None  # the run's own form's keys, then its heavier forms' (`Above.own`), read once
         for level, higher in forms_above(decl, run.level, form):
-            keys = ()
-            if store is not None:
-                token = _CHECKING.set(node.part)
-                try:
-                    key = store.key(node, decl, declared, higher, note=False)
-                    if own is None:
-                        mine = store.key(node, decl, declared, form, note=False) if form is not None else None
-                        own = () if mine is None else (mine, *store.heavier(mine))
-                finally:
-                    _CHECKING.reset(token)
-                keys = () if key is None else (key, *store.heavier(key))
+            keys = _form_keys(node, decl, declared, store, higher)
+            if own is None:
+                own = _form_keys(node, decl, declared, store, form) if form is not None else ()
             run.above.append(Above(str(level), str(higher), node.part.path, label, keys, own or (),
                                    unkeyed=store is not None and not keys, analysis=bool(decl.analysis)))
     return form is not None
@@ -216,7 +206,7 @@ def _kept(node: Built, decl, label: str, run: CheckRun, store, declared: list) -
 
 def _watched(node: Built, run: Callable[[], object]) -> tuple[object, list, bool]:
     """`(run(), reads, clean)`: a measurement of a check of `node`, as `CheckStore.measure` watches a keyed one (the
-    project files it read; whether no user code ran inside it), under `_CHECKING` as `_run_part` sets it, stored
+    project files it read; whether no user code ran inside it), under `_CHECKING` as `_declared` sets it, stored
     nowhere."""
     from aicad import verdicts
     from aicad.check_cache import _WATCH
@@ -277,7 +267,7 @@ def _measure_piece(node: Built, decl: Declaration, profile: Profile, on_error: O
     return result, reads, clean, time.perf_counter() - started
 
 
-def _work(declared: list, profile: Profile, on_error: OnError, store, shared: tuple, writer) -> None:
+def _work(declared: list, profile: Profile, on_error: OnError, store, run, shared: tuple, writer) -> None:
     """A check worker's part of the run (`check_pool`; `shared`: its tasks and the board it takes them from): each
     task's declaration found as the parent found it (the same label
     at the same place and, keyed, the same check-cache key: the same tree, declaration and siblings; else the worker
@@ -297,6 +287,7 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, shared: tu
         if node is None or task.index >= len(found) or _label(node, found[task.index]) != task.label:
             leave(6, f"{task.label}: this worker's tree does not declare it (was a source saved during the build?)")
         decl = found[task.index]
+        run.forms[id(decl)] = task.form
         if task.key is not None and (store is None or store.key(node, decl, found) != task.key):
             leave(6, f"{task.label}: this worker's tree differs (was a source saved during the build?)")
         node_mates = mates.setdefault(task.node, {d: None for d in found if isinstance(d, ThreadsMate)})
@@ -313,15 +304,62 @@ def _work(declared: list, profile: Profile, on_error: OnError, store, shared: tu
     leave(0)
 
 
+def _stage_of(node: Built, decl: Declaration, run: CheckRun) -> Level:
+    """The stage of a run that measures `decl` (`_spread`): its `runs_at`, else the level of the form it is
+    measured at; or the stage of an analysis it reads a facet of (`Declaration.facet_reads`, `read_through`), if heavier."""
+    read = [covering(part.path, facet) if part is not None else solved_near(node.part.path, facet)
+            for facet, part in read_through(decl.facet_reads())]
+    return max([parse(d.runs_at if d.runs_at is not None else run.form_of(d)) for d in (decl, *(found[1] for found in read if found is not None))],
+               key=lambda level: level.rank)
+
+
+def _hold(node: Built, decl: Declaration, label: str, declared: list, run: CheckRun, store, waits: str,
+          reached: Level) -> bool:
+    """`decl`, held by the failure of `waits` in the stage `reached`: each form a heavier stage would have measured is
+    added to the run's `above`, and the run's form of it becomes the one a run at `reached` measures. False where it has
+    none there, or it is held for an analysis it reads: then it is not measured."""
+    form = run.form_of(decl)
+    light = form_at(decl, reached)
+    if light == form:
+        light = None
+    levels = [(x, f) for x, f in forms_above(decl, reached, light) if x <= run.level] or [(form, form)]
+    if run.above is not None:
+        own = _form_keys(node, decl, declared, store, light) if light is not None else ()
+        for level, higher in levels:
+            keys = _form_keys(node, decl, declared, store, higher)
+            run.above.append(Above(str(level), str(higher), node.part.path, label, keys, own, store is not None and not keys,
+                                   bool(decl.analysis), waits))
+    if light is not None:
+        run.forms[id(decl)] = light
+    return light is not None
+
+
+def _form_keys(node: Built, decl: Declaration, declared: list, store, form) -> tuple:
+    """`decl`'s check-cache key at `form` and at each heavier form (`Above.keys`); () where the cache keys none."""
+    if store is None:
+        return ()
+    token = _CHECKING.set(node.part)
+    try:
+        key = store.key(node, decl, declared, form, note=False)
+    finally:
+        _CHECKING.reset(token)
+    return () if key is None else (key, *store.heavier(key))
+
+
 def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, run, recipe,
             fail_fast: bool = False, stopped: list | None = None) -> list[CheckResult]:
-    """`run_checks` over this process and check workers (`check_pool`, spec §2): every check kept as `_run_part_checks`
-    keeps it, replayed where `store` holds it, and the rest taken longest first by whichever process is free, a long
+    """`run_checks` over this process and check workers (`check_pool`, spec §2): every check the run keeps
+    (`_kept`), replayed where `store` holds it, and the rest taken longest first by whichever process is free, a long
     `Swept` as one task per sweep (`check_pool.SplitCheck`, spec §7); this process measures beside the workers, then
     takes their results (stored as `store.measure` stores them), measures what no worker finished, and
-    measures each split check whole over its pieces. The results in `_run_part_checks`' order. Serial (each node's
+    measures each split check whole over its pieces. The results in declared order (`_assembled`). Serial (each node's
     checks measured in turn) when the checks left are estimated under `check_pool.minimum()`, or with no `recipe` (no
-    workers: `fail_fast` in a serial run). `fail_fast`: see `run_checks`."""
+    workers: a serial run). `fail_fast`: see `run_checks`.
+
+    The checks go in stages, lightest first (`_stage_of`): a stage starts once every check before it passed, so an
+    analysis never runs on a model a cheaper check has already failed. What a failure holds is added to the run's
+    `above` (but a check `--only` names, which runs all the same), naming the check it waits for (`Above.held`), and measured at the form a run at the failed check's level
+    measures, where it has one: a heavy run stopped at fast says all that a fast one does (`_hold`)."""
     import pickle
 
     from aicad import verdicts
@@ -330,9 +368,24 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     slots: list[list] = []  # per node: (index, replayed result or None), in order
     errors: list = []
     todo: list[tuple[int, int, str]] = []  # (node, index, label) to measure
+    stages: dict[tuple[int, int], Level] = {}
     keys: dict[tuple[int, int], str | None] = {}
+
+    def replayed(n: int, i: int, label: str) -> CheckResult | None:
+        """The stored result of the check at the run's form of it (its key kept in `keys`), None for none."""
+        if store is None:
+            return None
+        node, (found, _), _ = declared[n]
+        with span("check.key"):
+            keys[n, i] = key = store.key(node, found[i], found)
+        if key is None:
+            return None
+        with span("check.replay"):
+            return store.load(key, label)
+
     for n, (node, (found, error), names) in enumerate(declared):
         part = node.part
+        _stage("checks", part)
         overlap_checks = memo("overlap_checks")
         if overlap_checks is not None:
             overlap_checks += [d for d in found if isinstance(d, (NoInterference, ThreadsMate))]
@@ -347,14 +400,10 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
                 continue
             if not _kept(node, decl, name, run, store, found):
                 continue
-            label, hit = _label(node, decl), None
-            if store is not None:
-                with span("check.key"):
-                    keys[n, i] = key = store.key(node, decl, found)
-                if key is not None:
-                    with span("check.replay"):
-                        hit = store.load(key, label)
+            label = _label(node, decl)
+            hit = replayed(n, i, label)
             row.append((i, hit))
+            stages[n, i] = _stage_of(node, decl, run)
             if hit is None:
                 todo.append((n, i, label))
         slots.append(row)
@@ -363,9 +412,6 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
     def decl_of(n: int, i: int) -> Declaration:
         return declared[n][1][0][i]
 
-    times = check_pool.read_times(recipe.root_dir) if recipe is not None else {}
-    costs = [check_pool.estimate(check_pool.time_key(label), type(decl_of(n, i)).__name__, times, type(decl_of(n, i)).typical_seconds)
-             for n, i, label in todo]
     measured: dict[tuple[int, int], CheckResult] = {}
     seconds: dict[str, float] = {}
     mates_of: dict[int, dict] = {}
@@ -396,8 +442,40 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         measured[n, i] = result
         seconds[check_pool.time_key(label)] = result.seconds or 0.0
 
-    def pooled(todo: list, costs: list) -> None:
-        """`todo` (each cost in `costs`) measured by this process and check workers."""
+    def take(todo: list) -> str | None:
+        """Measure `todo` over this process and the workers; the label of the failure `fail_fast` stopped at, if any."""
+        times = check_pool.read_times(recipe.root_dir) if recipe is not None else {}
+        costs = [check_pool.estimate(check_pool.time_key(label), type(decl_of(n, i)).__name__, times, type(decl_of(n, i)).typical_seconds)
+                 for n, i, label in todo]
+        serial = recipe is None or check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum()
+        if fail_fast:  # cheapest first, one by one here, to the first failure (a replayed one stops them at once)
+            failed = (failed_before(None) or (None,))[0]
+            late = [not decl_of(n, i).refuses_first for n, i, _ in todo]
+            order = sorted(range(len(todo)), key=lambda k: (costs[k] >= check_pool.SPLIT_MIN and late[k], costs[k], late[k], k))
+            for k in order:
+                if failed is not None or (not serial and costs[k] >= check_pool.SPLIT_MIN):
+                    break
+                n, i, label = todo[k]
+                whole(n, i, label)
+                if measured[n, i].status == FAIL:
+                    failed = label
+            if failed is not None:
+                if recipe is not None:
+                    check_pool.write_times(recipe.root_dir, seconds, set(seconds))
+                return failed
+            rest = [k for k in order if (todo[k][0], todo[k][1]) not in measured]
+            todo, costs = [todo[k] for k in rest], [costs[k] for k in rest]
+            first = [t for t in todo if decl_of(*t[:2]).refuses_first]
+            if 0 < len(first) < len(todo):
+                return take(first) or take([t for t in todo if t not in first])
+            serial = serial or not todo or sum(costs) < check_pool.minimum()
+        if serial:
+            for n, i, label in todo:
+                whole(n, i, label)
+            if recipe is not None and fail_fast:
+                check_pool.write_times(recipe.root_dir, seconds, set(seconds))
+            return None
+
         # a long `Swept`, one task per sweep (C2): its pieces planned as tasks of their own, measured whole at the end
         tasks: list = []
         task_costs: list[float] = []
@@ -408,11 +486,11 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
             count = len(getattr(decl, "sweeps", ())) if type(decl).__name__ == "Swept" else 0
             if count > 1 and cost >= check_pool.SPLIT_MIN:
                 for k in range(count):
-                    tasks.append(check_pool.CheckTask(n, i, label, k, keys.get((n, i))))
+                    tasks.append(check_pool.CheckTask(n, i, label, k, keys.get((n, i)), run.form_of(decl)))
                     task_costs.append(check_pool.estimate(check_pool.piece_label(check_pool.time_key(label), k), "", times, cost / count))
                     together.append(None)
             else:
-                tasks.append(check_pool.CheckTask(n, i, label, None, keys.get((n, i))))
+                tasks.append(check_pool.CheckTask(n, i, label, None, keys.get((n, i)), run.form_of(decl)))
                 task_costs.append(cost)
                 together.append(shared)
         processes = min(check_pool.wanted(), len({k if k is not None else ("task", t) for t, k in enumerate(together)}))
@@ -479,42 +557,51 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
             measured[n, i] = result
             seconds[check_pool.time_key(label)] = spent
             seconds.update({check_pool.piece_label(check_pool.time_key(label), k): s for k, (_, _, _, s) in got.items()})
-
-    def spread(ks: list) -> None:
-        """The checks `ks` of `todo` measured: over the pool, or here in turn where they are short or it is off."""
-        if serial or sum(costs[k] for k in ks) < check_pool.minimum():
-            for k in ks:
-                whole(*todo[k])
-        elif ks:
-            pooled([todo[k] for k in ks], [costs[k] for k in ks])
-
-    serial, failed = recipe is None or check_pool.wanted() < 2, None
-    if fail_fast:  # the cheapest first, one by one here, to the first failure (a replayed one stops them at once)
-        failed = next((_label(declared[n][0], declared[n][1][0][i]) for n, row in enumerate(slots) for i, hit in row
-                       if hit is not None and hit.status == FAIL), None)
-        late = [not decl_of(n, i).refuses_first for n, i, _ in todo]
-        order = sorted(range(len(todo)), key=lambda k: (costs[k] >= check_pool.SPLIT_MIN and late[k], costs[k], late[k], k))
-        alone = [k for k in order if serial or costs[k] < check_pool.SPLIT_MIN]
-        rest = [k for k in order if k not in alone]
-        for ks in (*([k] for k in alone), [k for k in rest if not late[k]], [k for k in rest if late[k]]):
-            if failed is None:
-                spread(ks)
-                failed = next((todo[k][2] for k in ks if measured[todo[k][:2]].status == FAIL), None)
-    else:
-        spread(list(range(len(todo))))
-    if recipe is not None and (fail_fast or sum(costs) >= check_pool.minimum()):
         check_pool.write_times(recipe.root_dir, seconds, {check_pool.time_key(_label(declared[n][0], declared[n][1][0][i]))
                                                           for n, row in enumerate(slots) for i, _ in row})
-    if failed is not None:
-        left = {(n, i) for n, i, _ in todo if (n, i) not in measured}
-        if stopped is not None:
-            stopped.append((failed, len(left)))
-        slots = [[(i, hit) for i, hit in row if (n, i) not in left] for n, row in enumerate(slots)]
+        return None
+
+    def failed_before(level: Level | None) -> tuple[str, Level] | None:
+        """The first check of a stage lighter than `level` (None: of any) that failed, replayed or measured, and its
+        stage, else None."""
+        for n, row in enumerate(slots):
+            for i, hit in row:
+                got = hit if hit is not None else measured.get((n, i))
+                if (level is None or stages[n, i] < level) and got is not None and got.status == FAIL:
+                    return _label(declared[n][0], decl_of(n, i)), stages[n, i]
+        return None
+
+    for level in sorted({stages[n, i] for n, i, _ in todo}, key=lambda x: x.rank):
+        waits = failed_before(level)
+        held = [] if waits is None else [(n, i, label) for n, i, label in todo if stages[n, i] >= level
+                                         and not _named(decl_of(n, i), declared[n][2][i], run)]
+        if held:
+            lighter = []
+            hits: dict = {(n, i): None for n, i, _ in held}
+            for n, i, label in held:
+                node, (found, _), names = declared[n]
+                if _hold(node, found[i], names[i], found, run, store, *waits):
+                    hits[n, i] = replayed(n, i, label)
+                    lighter.append((n, i, label))
+            gone = hits.keys() - {(n, i) for n, i, _ in lighter}
+            slots = [[(i, hit or hits.get((n, i))) for i, hit in row if (n, i) not in gone] for n, row in enumerate(slots)]
+            batch = [t for t in lighter if hits[t[0], t[1]] is None]
+        else:
+            _solve_first([x for x in run.solves if _stage_of(x[0], x[1], run) == level])
+            batch = [t for t in todo if stages[t[0], t[1]] == level]
+        failed = take(batch) if batch else None
+        if failed is not None:
+            gone = {(n, i) for n, row in enumerate(slots) for i, hit in row if hit is None and (n, i) not in measured}
+            if stopped is not None:
+                stopped.append((failed, len(gone - {(n, i) for n, i, _ in held})))  # the held are counted in `above`
+            slots = [[(i, hit) for i, hit in row if (n, i) not in gone] for n, row in enumerate(slots)]
+        if held or failed is not None:
+            break
     return _assembled(declared, slots, errors, measured)
 
 
 def _assembled(declared: list, slots: list, errors: list, measured: dict) -> list[CheckResult]:
-    """`_spread`'s results in `_run_part_checks`' order: each node's kept checks (replayed or measured), flagged, then
+    """`_spread`'s results in declared order: each node's kept checks (replayed or measured), flagged, then
     its `checks()`' failure."""
     results: list[CheckResult] = []
     for n, (row, error) in enumerate(zip(slots, errors)):
@@ -553,19 +640,6 @@ def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[st
     if isinstance(err, AicadError):
         message = _own_message(err, check_path)
     return message, source, code
-
-
-def _run_part(node: Built, profile: Profile, on_error: OnError, found=None, wants=None,
-              store=None, run: CheckRun | None = None) -> list[CheckResult]:
-    """`node`'s checks: those its `checks()` declares, or `found` (`_declared`'s, made earlier), each that `wants`
-    keeps (all without it) and the run's level measures (`_kept`), through the check cache's `store` (when given);
-    and its `checks()`' failure. `run`: `run_checks`' `CheckRun` (None: a fast run of its own)."""
-    token = _CHECKING.set(node.part)  # A1: names below a direct child read as paths from here (`short_name`)
-    try:
-        declared, error = found if found is not None else _declare(node, on_error)
-        return _run_part_checks(node, profile, on_error, declared, error, wants, store, run)
-    finally:
-        _CHECKING.reset(token)
 
 
 def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], tuple | None], list[str]]:
@@ -694,34 +768,6 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
     return declared, error
 
 
-def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared: list[Declaration],
-                     error: tuple | None, wants=None, store=None, run: CheckRun | None = None) -> list[CheckResult]:
-    part = node.part
-    run = run if run is not None else CheckRun()
-    narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
-    mates = {d: None for d in declared if isinstance(d, ThreadsMate)}  # each measured once, a failing pair's hint
-
-    def kept(decl) -> bool:
-        if wants is not None and not wants(decl.label, decl.function, part.path):
-            return False
-        return _kept(node, decl, decl.label, run, store, declared)  # check levels: run at this level, or above it
-
-    overlap_checks = memo("overlap_checks")  # `parts-overlap` reads its findings again by these
-    if overlap_checks is not None:  # (`overlaps.measured_by_checks`)
-        overlap_checks += [d for d in declared if isinstance(d, (NoInterference, ThreadsMate))]
-    mated = memo("mates")
-    if mated is not None:
-        mated += [(d.screw.owner, d.nut.owner) for d in declared if isinstance(d, ThreadsMate)]
-    _held_flat(declared)
-    # what is not run is still declared: a min_wall's narrower ones, holds' joints and belt_ok's moves read them all
-    results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))
-               for decl in declared if kept(decl)]
-    if error is not None:
-        message, source, code = error
-        results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
-    return results
-
-
 def _flagged(decl: Declaration, result: CheckResult) -> CheckResult:
     """`result` with what its warning flags (`CheckResult.flags`, from `decl.warn_flags()`: a screw_fits' into=
     holes), so `allow(code, on=)` narrows it; set here, after a run or a replay, since the check cache stores none."""
@@ -730,27 +776,6 @@ def _flagged(decl: Declaration, result: CheckResult) -> CheckResult:
     from dataclasses import replace
 
     return replace(result, flags=decl.warn_flags())
-
-
-def _run_cached(node: Built, decl: Declaration, profile: Profile, on_error: OnError, narrow: list,
-                mates: dict, declared: list, store) -> CheckResult:
-    """`decl`'s result: replayed from `store` (the check cache) when it holds its key, else measured
-    (`_run_declared`) and stored."""
-    from aicad.check_cache import label_of
-
-    label = label_of(node, decl)
-    if store is None:
-        _stage("checks", node.part, label)
-        return _run_declared(node, decl, profile, on_error, narrow, mates, declared)
-    with span("check.key"):
-        key = store.key(node, decl, declared)
-    if key is not None:
-        with span("check.replay"):
-            hit = store.load(key, label)
-        if hit is not None:
-            return hit
-    _stage("checks", node.part, label)
-    return store.measure(key, label, lambda: _run_declared(node, decl, profile, on_error, narrow, mates, declared))
 
 
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
@@ -953,10 +978,6 @@ def run_min_wall(node: Built, decl: MinWall, call: MeasureCall) -> CheckResult:
 
 def run_max_overhang(node: Built, decl: MaxOverhang, call: MeasureCall) -> CheckResult:
     return _max_overhang(node, decl, call.profile)
-
-
-def run_gap(node: Built, decl: Gap, call: MeasureCall) -> CheckResult:
-    return _gap(node, decl)
 
 
 def run_smooth(node: Built, decl: Smooth, call: MeasureCall) -> CheckResult:

@@ -11,6 +11,8 @@ uv run aicad query   parts/enclosure.py "faces(enclosure.lid, normal=-z)" --rend
 uv run aicad render  parts/enclosure.py --views iso,top --section xz:0 --labels
 uv run aicad render  parts/chair.py --animate folding --views front  # a GIF a view: a motion port's range, out and back
 uv run aicad render  parts/engine.py --animate cycle --section xz:0 --ghost head  # every frame cut, the head see-through
+uv run aicad render  parts/drone.py --pose landing_pad --views iso   # at a pose its checks name; also on measure and export
+uv run aicad measure parts/drone.py --pose fold=90deg "bbox(drone)"  # or at a motion port's value
 uv run aicad export  parts/enclosure.py --format stl --part lid      # refused while errors remain
 uv run aicad export  parts/router.py --format stl --no-checks         # skip the checks for stl, 3mf, step
 uv run aicad export  parts/router.py --format step                   # an assembly's STEP: a product per part class, an instance per placement

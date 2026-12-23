@@ -25,7 +25,7 @@ from aicad.check_run import CheckRun, running
 from aicad.checks import _CHECKING
 from aicad.kernel.mass import MassReader
 from aicad.kernel.measure import aicad_errors_only
-from aicad.kernel.measure.run import _declared, _run_declared
+from aicad.kernel.measure.run import _declared, _run_declared, refused_checks
 from aicad.kit import function, kits
 from aicad.profile import using
 from aicad.project import build_file, resolve_target
@@ -103,7 +103,9 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
         for node in built_nodes(built):
             if node.part.kind == "tool":
                 continue
-            (declared, _), _ = _declared(node, aicad_errors_only)
+            (declared, error), _ = _declared(node, aicad_errors_only)
+            if error is not None:  # what it had not yet declared was never solved
+                out.results.append(refused_checks(node.part, error))
             ours = [d for d in declared if d.analysis]
             token = _CHECKING.set(node.part)
             try:

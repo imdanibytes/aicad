@@ -733,9 +733,14 @@ def _run_part_checks(node: Built, profile: Profile, on_error: OnError, declared:
     results = [_flagged(decl, _run_cached(node, decl, profile, on_error, narrow, mates, declared, store))
                for decl in declared if kept(decl)]
     if error is not None:
-        message, source, code = error
-        results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
+        results.append(refused_checks(part, error))
     return results
+
+
+def refused_checks(part: Part, error: tuple) -> CheckResult:
+    """The failure of `part`'s checks() itself (`_declare`'s error)."""
+    message, source, code = error
+    return CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code)
 
 
 def _flagged(decl: Declaration, result: CheckResult) -> CheckResult:

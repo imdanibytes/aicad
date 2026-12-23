@@ -1,4 +1,4 @@
-"""Random pairs of tilted bodies: does `no_interference` agree with counted points on whether they overlap?
+"""Random pairs of tilted bodies: does `no_interference` agree with the bodies' own inequalities on whether they overlap?
 
     python stress/clashes.py [--count 100] [--seed 1]"""
 import argparse
@@ -42,13 +42,27 @@ def body(rng):
     return type("Rod", (Rod,), {"size": (rng.uniform(2, 15), rng.uniform(5, 50))})
 
 
-def inside(kind, p):
+def excess(kind, p):
+    """How far each point is outside a body of `kind` (negative: inside), read from the inequalities."""
     x, y, z = p.T
     if issubclass(kind, Brick):
         a, b, c = kind.size
-        return (abs(x) < a / 2) & (abs(y) < b / 2) & (z > 0) & (z < c)
+        return np.max([abs(x) - a / 2, abs(y) - b / 2, -z, z - c], axis=0)
     r, h = kind.size
-    return (np.hypot(x, y) < r) & (z > 0) & (z < h)
+    return np.max([np.hypot(x, y) - r, -z, z - h], axis=0)
+
+
+def deepest(one, two, at, n, sample):
+    """The least a point is outside the worse of the two bodies: under zero, they overlap. Points are drawn round the
+    best ones so far, in a shrinking cloud, so a sliver is found too."""
+    turn, (x, y, z) = np.array(axes(n)), corner(two)
+    p, width = (sample.random((60_000, 3)) * 2 - 1) * (x, y, z / 2) + (0, 0, z / 2), 5.0
+    for _ in range(35):
+        worse = np.maximum(excess(two, p), excess(one, np.array(at) + p @ turn))
+        best = p[np.argsort(worse)[:100]]
+        p = np.concatenate([best, (best[:, None] + sample.normal(0, width, (100, 200, 3))).reshape(-1, 3)])
+        width *= 0.65
+    return worse.min()
 
 
 def corner(kind):
@@ -69,25 +83,22 @@ def main():
         n = tuple(float(x) for x in n / np.linalg.norm(n))
         pair = type("Pair", (Pair,), dict(a=one, b=two, at=at, normal=n))()
         result = build(pair, level="fast")
-        x, y, z = corner(two)
-        local = (sample.random((400_000, 3)) * 2 - 1) * (x, y, z / 2) + (0, 0, z / 2)
-        u, v, w = axes(n)
-        world = np.array(at) + local @ np.array([u, v, w])
-        both = inside(two, local) & inside(one, world)
-        volume = both.mean() * 8 * x * y * z / 2
+        depth = deepest(one, two, at, n, sample)
         ok = result.ok
-        want = not both.any()
+        want = depth > 0
         key = "agree" if ok == want else f"DISAGREE ok={ok}"
         said[key] += 1
         if ok != want:
-            print(i, key, f"counted overlap {volume:.2f}mm3", [d.message[:160] for d in result.diagnostics][:2], one.size, two.size, flush=True)
+            print(i, key, f"depth {-depth:.4f}mm", [d.message[:160] for d in result.diagnostics][:2], one.size, two.size, flush=True)
     print(dict(said))
 
 
 def axes(n):
-    """u, v, n of `Datum.frame(normal=n)` by the rule in `aicad help frames`: v is +z laid on the plane, u = v x n."""
+    """u, v, n of `Datum.frame(normal=n)` by its own rule: v is +z laid on the plane, or +y within 26 degrees of
+    the z axis, and u = v x n."""
     n = np.array(n)
-    v = np.array([0, 0, 1]) - n[2] * n
+    toward = np.array([0, 1, 0]) if abs(n[2]) > 0.9 else np.array([0, 0, 1])
+    v = toward - (toward @ n) * n
     v /= np.linalg.norm(v)
     return np.cross(v, n), v, n
 

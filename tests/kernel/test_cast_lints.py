@@ -314,3 +314,9 @@ def test_a_machined_edge_stays_crisp():
             self.machined(self.block.end)
 
     assert codes(Faced(), "cast-look") == []
+
+
+@pytest.mark.parametrize("over, warns", [(0.005, False), (0.05, True)])
+def test_a_draft_is_read_to_a_hundredth_of_a_degree(over, warns):  # a freeform wall's surface holds its taper to 0.005
+    asked = Profile(process="cast", material="grey_iron", sections={"cast": {"draft": (2 + over) * deg}})
+    assert bool(codes(Drafted(), "cast-draft", asked)) is warns

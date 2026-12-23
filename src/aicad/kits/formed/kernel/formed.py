@@ -40,6 +40,9 @@ from aicad.kernel.made import Made, cored_test
 # OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
 # fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
 FREEFORM_RADIUS = 0.02
+# and a tapered freeform wall's by a surface whose angle reads within 0.005deg of the taper (the engine's grown main caps:
+# 0.995deg of a 1deg taper); a draft is read to twice that
+DRAFT_READS = 0.01  # deg
 
 
 @dataclass(frozen=True)
@@ -102,7 +105,7 @@ class Formed:
         read = readings(self.body, self.shaped, self.mould, brep, way_of or self.action_of)
         mould, least, out = self.mould.describe(self.what), float(self.settings.draft.value), []
         found = [(self.subject([by_index[i].face]), (d, by_index[i], piece)) for i, (d, _, piece) in read.items()
-                 if d is not None and d < least - 1e-6]
+                 if d is not None and d < least - DRAFT_READS]
         for group in self.grouped(found):
             angle, f, piece = min(group, key=lambda g: g[0])
             faces = [g[1].face for g in group]

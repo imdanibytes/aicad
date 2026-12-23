@@ -93,7 +93,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 
 from aicad.errors import AicadError
 from aicad.kernel.nondestructive import nd_common, nd_cut
-from aicad.kernel.faces import FaceKey, SafeIntersector, faces_of, plane_normal, ray_inside
+from aicad.kernel.faces import FaceKey, SafeIntersector, faces_of, plane_normal, point_inside, ray_inside
 from aicad.kernel.common import bnd_box as _box
 
 AXES = ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
@@ -384,7 +384,7 @@ def _chords(body: CncBody, fa: _Face, fb: _Face, sign: float, band=None, axis=No
 
 def samples(face, n: int = GRID) -> list:
     """Up to n x n points inside `face` (a UV grid classified against its own boundary) with the outward normal at
-    each; a finer grid when none lands on it."""
+    each; a finer grid when none lands on it, and one point of its own where none does still."""
     from OCP.TopAbs import TopAbs_IN as IN
 
     u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
@@ -400,7 +400,10 @@ def samples(face, n: int = GRID) -> list:
                         out.append((p, nn))
         if out:
             return out
-    return []
+    # a thin ring or a sliver the grid steps over: one point OpenCascade finds inside it
+    found = point_inside(face)
+    p, nn = _normal_uv(face, *found[1]) if found else (None, None)
+    return [] if nn is None else [(p, nn)]
 
 
 def reached(body: CncBody, f: _Face) -> tuple:

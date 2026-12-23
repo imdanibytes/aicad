@@ -13,7 +13,6 @@ and named."""
 import math
 from functools import cached_property
 
-from OCP.BOPTools import BOPTools_AlgoTools3D
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex
@@ -21,13 +20,12 @@ from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Intersection, GeomAbs_Plane
-from OCP.IntTools import IntTools_Context
-from OCP.gp import gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
+from OCP.gp import gp_Lin, gp_Vec
 
 from aicad.core.features import Holes, _EdgeFeature
 from aicad.core.part_joints import allow_covers
 from aicad.kernel.cnc_brep import _normal_uv
-from aicad.kernel.faces import FaceKey, faces_of, plane_normal, volume
+from aicad.kernel.faces import FaceKey, faces_of, plane_normal, point_inside, volume
 from aicad.kernel.nondestructive import BooleanFailed, nd_close, nd_fuse
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.op_guards import TOOL_NOISE, _require_sound, _shape_or_raise
@@ -236,10 +234,10 @@ def _in_line(shape, face, kept: list) -> list:
     was added in line with it."""
     out = []
     for f in faces_of(shape):
-        p = _inside_point(f)
-        if p is None or not _same_surface(f, face):
+        found = point_inside(f)
+        if found is None or not _same_surface(f, face):
             continue
-        if not any(_same_surface(k, face) and _gap(k, p) < ON for k in kept):
+        if not any(_same_surface(k, face) and _gap(k, found[0]) < ON for k in kept):
             out.append(f)
     return out
 
@@ -261,11 +259,6 @@ def _same_surface(a, b) -> bool:
 
 def _off(axis, p) -> float:
     return gp_Lin(axis).Distance(p)
-
-
-def _inside_point(face):
-    p, uv = gp_Pnt(), gp_Pnt2d()
-    return p if BOPTools_AlgoTools3D.PointInFace_s(face, p, uv, IntTools_Context()) == 0 else None
 
 
 def _gap(face, p) -> float:

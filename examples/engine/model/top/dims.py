@@ -22,6 +22,7 @@ GROOVE_W = 5.0
 GROOVE_DEPTH = 3.2
 GROOVE_Y = 89.0         # the side grooves' middles
 GROOVE_X = 185.5        # the end grooves'
+GROOVE_CORNER = 10.5    # its corners' middle radius: round the head's valley's 8
 CORD = 4.0              # the cord's free section (drawn squeezed: CORD_DRAWN wide, GROOVE_DEPTH tall)
 CORD_DRAWN = 3.9       # its section's area kept: 3.9 wide by 3.2
 CORD_SQUEEZE = (0.15, 0.30)   # the static elastomer gasket's squeeze range asked (ISO 3601-2's static 15 to 30%)

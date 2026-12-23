@@ -22,15 +22,16 @@ SHAFT_FRONT = FACE_BACK - FACE           # -254: flush with the pulley's front
 IMPELLER = (58.0, 6.0, 4.0)  # its disc's diameter, thickness; its vanes' height (toward the plate)
 IMPELLER_FRONT = CAVITY_FRONT + 1.0      # -203: 1mm off the cavity's front wall
 OUTLET = (-34.0, 150.0)  # (y, z): the outlet hole in the plate (over the cavity's rim) and the block's inlet
-# drilling into the jacket: clear (3mm) of the block's front oil riser at y -48
+# drilling into the jacket: clear (3mm) of the block's front oil riser at y -45.8
 OUTLET_D = 14.0
 EAR = (-142.0, -80.0, 127.0, 163.0)     # the inlet's ear off the flange's side: y, y, z, z
 POCKET = (-136.0, -88.0, 131.0, 159.0)  # its pocket, machined from the back face into the cavity's side
 INLET = (-122.0, 145.0)  # the inlet spigot, forward (-x) from the ear, past the belt's side
 INLET_FRONT = -240.0
 SPIGOT = (28.0, 22.0)   # the hose spigots' outside and bore
-PUMP_BOLTS = ((-53.8, 183.2), (-83.5, 110.7), (-41.3, 112.6))   # M6 through the housing's flange and the plate: on
-# a 39.5 radius at 75, 240 and -55deg (the second into the block's PUMP_LUG), clear of the cavity, the ear's pocket and the outlet's gland
+PUMP_BOLTS = ((-53.8, 183.2), (-83.5, 110.7), (-36.1, 117.1))   # M6 through the housing's flange and the plate: on
+# a 39.5 radius at 75, 240 and -45deg (the second into the block's PUMP_LUG), clear of the cavity, the ear's pocket, the
+# outlet's gland and the block's front oil riser
 PUMP_TEETH = 24
 
 # the thermostat's housing on the head's rear face over the exhaust gallery's mouth

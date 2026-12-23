@@ -13,21 +13,24 @@ the same with u and v changed over, whichever crosses fewer of the surface's pie
 
 What a boolean did to a body's volume is read the same way from what it changed (`of_change`): a face it left alone, and
 an edge it left alone of a face it trimmed, add as much before as after."""
+import math
 from dataclasses import dataclass
 
 import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.collections import Array1_double, IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.Geom2d import Geom2d_Line
 from OCP.Geom2dAdaptor import Geom2dAdaptor_Curve
 from OCP.GeomAbs import (
     GeomAbs_BSplineSurface, GeomAbs_Circle, GeomAbs_CN, GeomAbs_Cone, GeomAbs_Cylinder,
     GeomAbs_Ellipse, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_SurfaceOfExtrusion, GeomAbs_SurfaceOfRevolution,
     GeomAbs_Torus,
 )
-from OCP.gp import gp_Mat, gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
+from OCP.gp import gp_Dir2d, gp_Mat, gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
+from OCP.Precision import Precision
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
-from OCP.TopExp import TopExp_Explorer
+from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
@@ -54,6 +57,19 @@ class Properties:
 
     def MatrixOfInertia(self) -> gp_Mat:
         return gp_Mat(*map(float, (np.trace(self.second) * np.eye(3) - self.second).ravel()))
+
+
+@dataclass(frozen=True)
+class _Line:
+    """A line in a parameter plane, known by where it starts and which way it runs."""
+
+    u: float
+    v: float
+    du: float
+    dv: float
+
+    def curve(self) -> Geom2d_Line:
+        return Geom2d_Line(gp_Pnt2d(self.u, self.v), gp_Dir2d(self.du, self.dv))
 
 
 def _gauss(order: int) -> tuple[np.ndarray, np.ndarray]:
@@ -202,7 +218,7 @@ def _along(curve, first: float, last: float, forward: bool, across: np.ndarray, 
     weight times -du, `across` values of u. `gauss` as `_gauss` gives it."""
     points = []
     p, d = gp_Pnt2d(), gp_Vec2d()
-    curve = Geom2dAdaptor_Curve(curve, first, last)
+    curve = Geom2dAdaptor_Curve(curve.curve() if isinstance(curve, _Line) else curve, first, last)
     sign = 1 if forward != turned else -1
 
     def height(t):
@@ -247,13 +263,37 @@ def _bounding(faces: list) -> list:
     counts = {}
     for face, times in faces:
         flat = TopoDS.Face(face.Oriented(TopAbs_FORWARD))
+        met, vertices = {}, ShapeMap()  # each vertex's number: where the curves that end there do, and those that start
         for edge in _each(flat, TopAbs_EDGE, TopoDS.Edge):
             if edge.Orientation() in (TopAbs_FORWARD, TopAbs_REVERSED):  # one inside the face bounds nothing
                 first, last = BRep_Tool.Range_s(edge, flat)
-                key = (BRep_Tool.CurveOnSurface_s(edge, flat, first, last), first, last,
-                       edge.Orientation() == TopAbs_FORWARD)
+                curve, forward = BRep_Tool.CurveOnSurface_s(edge, flat, first, last), edge.Orientation() == TopAbs_FORWARD
+                key = (curve, first, last, forward)
                 counts[key] = counts.get(key, 0) + times
+                for t, vertex, starts in ((first, TopExp.FirstVertex_s(edge), forward),
+                                          (last, TopExp.LastVertex_s(edge), not forward)):
+                    p = curve.Value(t)
+                    met.setdefault(vertices.Add(vertex), ([], []))[starts].append((p.X(), p.Y()))
+        for gap in _gaps(met.values(), BRepAdaptor_Surface(flat)):
+            counts[gap] = counts.get(gap, 0) + times
     return [(*key, times) for key, times in counts.items() if times]
+
+
+def _gaps(met, adaptor) -> list:
+    """The lines that close a face's outline where one of its curves ends short of the next one's start, as `_bounding`
+    gives a curve: OCCT lets them stand apart by the vertex's tolerance (0.07mm on a mouse's shell). `met`: of each
+    vertex, where curves end and where curves start. Across a seam the two are a period apart, which is no gap."""
+    periods = (adaptor.UPeriod() if adaptor.IsUPeriodic() else 0.0, adaptor.VPeriod() if adaptor.IsVPeriodic() else 0.0)
+    out = []
+    for ends, starts in met:
+        starts = list(starts)
+        for end in ends[:len(starts)]:
+            start = min(starts, key=lambda p: math.dist(p, end))
+            starts.remove(start)
+            gap = [b - a - (period and period * round((b - a) / period)) for a, b, period in zip(end, start, periods)]
+            if (long := math.hypot(*gap)) > Precision.PConfusion_s():
+                out.append((_Line(*end, gap[0] / long, gap[1] / long), 0.0, long, True))
+    return out
 
 
 def _over(faces: list, about: np.ndarray, volume: bool) -> np.ndarray:

@@ -4,14 +4,18 @@ from collections import Counter
 
 import numpy as np
 import pytest
-from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
+from OCP.BRep import BRep_Builder
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeVertex, BRepBuilderAPI_NurbsConvert
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepPrimAPI import (
     BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeSphere, BRepPrimAPI_MakeTorus,
 )
+from OCP.Geom import Geom_CylindricalSurface
 from OCP.Geom2d import Geom2d_Line
-from OCP.gp import gp_Ax2, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d
+from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d
 from OCP.GProp import GProp_GProps
+from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
+from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Wire
 
 from aicad import Extrude, Part, Sketch, mm
 from aicad.kernel import integrals
@@ -123,3 +127,30 @@ def test_an_edge_is_cut_at_a_knot_wherever_along_it_the_knot_falls():
         points = integrals._along(line, 0.0, 1.0, True, np.array([knot]), False, integrals._gauss(integrals.ORDER))
         assert len(points) == 2 * integrals.ORDER
         assert sum(w for _, v, w in points if v < knot) == pytest.approx(knot, rel=1e-12)
+
+
+@pytest.mark.parametrize("corners", [
+    [(0.0, 0.0), (1.0, 0.0), (1.0, 5.0), (0.95, 5.0), (0.0, 5.0)],  # short of the corner along u
+    [(0.0, 0.0), (1.0, 0.0), (1.0, 4.9), (1.0, 5.0), (0.0, 5.0)],  # and along v
+])
+def test_an_outline_with_a_gap_at_a_corner_is_closed_there(corners):
+    """OCCT lets a face's curves end short of one another within the corner's tolerance: a mouse's shell, one of whose
+    faces was open by 0.07mm, read 1.8mm3 heavy where the outline was not closed. Here the curve from the third corner
+    to the fourth is missing."""
+    surface = Geom_CylindricalSurface(gp_Ax3(), 10.0)
+    builder, wire, face = BRep_Builder(), TopoDS_Wire(), TopoDS_Face()
+    builder.MakeWire(wire)
+    builder.MakeFace(face, surface, 1e-7)
+    vertices = [BRepBuilderAPI_MakeVertex(surface.Value(*c)).Vertex() for c in corners]
+    vertices[3] = vertices[2]
+    for i in (0, 1, 3, 4):
+        (a, b), (c, d) = corners[i], corners[(i + 1) % 5]
+        long = np.hypot(c - a, d - b)
+        edge = BRepBuilderAPI_MakeEdge(Geom2d_Line(gp_Pnt2d(a, b), gp_Dir2d(c - a, d - b)), surface, 0.0, long).Edge()
+        bare = TopoDS.Edge(edge.EmptyCopied())
+        builder.Add(bare, vertices[i].Oriented(TopAbs_FORWARD))
+        builder.Add(bare, vertices[(i + 1) % 5].Oriented(TopAbs_REVERSED))
+        builder.Range(bare, 0.0, long)
+        builder.Add(wire, bare)
+    builder.Add(face, wire)
+    assert integrals.of_area(face, (0.0, 0.0, 0.0)).size == pytest.approx(50.0, rel=1e-12)

@@ -21,6 +21,8 @@ SAME = 1e-4  # mm: radii this near are one radius
 STEPS = (0.25, 0.75, 2.0)  # of the radius, along a centre line each way from where it meets the other, and the first
 # from its ends. Never the meeting itself: two that start at one point meet on their ends' faces, neither in nor out
 OFF = 0.9  # of the radius: how far off a centre line, from the other, a point is taken
+ALONG = 0.4  # of the stretch two parallel lines share: not halfway, where a part's own faces often lie
+ANGLE = 1e-9  # rad: lines this near one direction are parallel
 CLEAR = 1e-2  # mm: a point nearer than this to a body's skin says nothing
 
 
@@ -39,7 +41,7 @@ def _rounds(shapes) -> list[tuple]:
 
 def _centre_lines(rounds, others) -> list[tuple]:
     """`(radius, edge, box)` of each of `rounds` with one of `others` of its radius: its centre line, as long as it."""
-    radii = [r for r, _ in others]
+    radii = {r for r, _ in others}
     out = []
     for r, s in rounds:
         if not any(abs(r - q) <= SAME for q in radii):
@@ -67,6 +69,18 @@ def _along(edge):
     if curve.GetType() == GeomAbs_Line:
         return curve, curve.Line(), 1.0
     return curve, curve.Circle(), 1 / curve.Circle().Radius()
+
+
+def _shared(edge, other) -> list[tuple] | None:
+    """Of two straight parallel centre lines (a hole and its own drill's), a point on the first where they run side by
+    side, if they do: they meet at no one place, so one point tells whether a boolean kept the two. None: not such."""
+    (curve, a, _), (across, b, _) = _along(edge), _along(other)
+    if not (isinstance(a, gp_Lin) and isinstance(b, gp_Lin) and a.Direction().IsParallel(b.Direction(), ANGLE)):
+        return None
+    ends = sorted(ElCLib.Parameter_s(a, across.Value(u)) for u in (across.FirstParameter(), across.LastParameter()))
+    lo, hi = max(ends[0], curve.FirstParameter()), min(ends[1], curve.LastParameter())
+    p = curve.Value(lo + ALONG * (hi - lo))
+    return [(p.X(), p.Y(), p.Z())] if hi > lo else []
 
 
 def _beside(edge, other, met: list, r: float) -> list[tuple]:
@@ -101,6 +115,10 @@ def crossings(ones, others) -> list[tuple]:
         (r, ea, _), (q, eb, _) = lines_a[i], lines_b[j]
         near = BRepExtrema_DistShapeShape(ea, eb) if abs(r - q) <= SAME else None
         if near is not None and near.IsDone() and near.Value() <= r / 2:
+            beside = _shared(ea, eb)
+            if beside is not None:
+                found += beside
+                continue
             each = range(1, near.NbSolution() + 1)
             found += _beside(ea, eb, [near.PointOnShape1(k) for k in each], r)
             found += _beside(eb, ea, [near.PointOnShape2(k) for k in each], r)
@@ -110,7 +128,10 @@ def crossings(ones, others) -> list[tuple]:
 def held(shapes, points) -> list[bool]:
     """Whether a solid of `shapes` holds each of `points`."""
     solids = [InSolid(s) for shape in shapes for s in solids_of(shape)]
-    return [any(s.inside(p) for s in solids) for p in points]
+    out = [False] * len(points)
+    for i, j in bnd_meeting([Bnd_Box(gp_Pnt(*p), gp_Pnt(*p)) for p in points], [s.box for s in solids]):
+        out[i] = out[i] or solids[j].inside(points[i])
+    return out
 
 
 def clear_of(shapes, p) -> bool:

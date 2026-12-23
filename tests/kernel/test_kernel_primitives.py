@@ -2,6 +2,7 @@
 fails what reads it, one solid-acceptance rule, a try's tools dropped with it, a body asked for before it is made."""
 import gzip
 import math
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ from aicad import (
 )
 from aicad.catalog import M5
 from aicad.core.graph import AicadError, ModelError
-from aicad.kernel import boolean, feature_apply, nondestructive, op_guards, ops, split_bores
+from aicad.kernel import boolean, equal_rounds, feature_apply, nondestructive, op_guards, ops, split_bores
 from aicad.kernel.envelope import _envelope
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import InSolid, bounds, bounds_in, faces_of, solids_of, sound_solid, volume
@@ -30,6 +31,7 @@ from aicad.kernel.frames import face_frame
 from aicad.kernel.nest import NestItem, nest
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import TagTable
+from tests.helpers import counted
 
 
 def near(a, b, tol=1e-6):
@@ -433,3 +435,17 @@ def test_a_point_is_placed_by_the_lines_that_meet_no_edge(tmp_path):
     held = InSolid(solids_of(tray)[0])
     assert all(held.inside((x, y, z)) for x in (-26.5, 26.5) for y in (-24, 24) for z in (3, 5, 7))
     assert not held.inside((26.5, -24, 9)) and not held.inside((0, 0, 5))
+
+
+def test_a_drilled_plate_is_checked_against_its_drills_once_a_hole(monkeypatch):
+    """OCCT-1110's check, on a plate less its own drills: a hole and its drill share one centre line, so one point
+    each says whether the boolean kept them, and only the drill whose box holds it is asked. Points about every place
+    and every drill asked of each made 2,500 holes take over ten minutes."""
+    plate = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 60, 60, 2).Shape()
+    drills = [BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(5 + 10 * i, 5 + 10 * j, -1), gp_Dir(0, 0, 1)), 1.5, 4).Shape()
+              for i in range(6) for j in range(6)]
+    drilled = nondestructive.nd_cut(plate, *drills).Shape()
+    steps = Counter()
+    counted(monkeypatch, steps, equal_rounds.InSolid, "inside")
+    assert volume(nondestructive.nd_common(drilled, *drills).Shape()) == pytest.approx(0, abs=1e-6)
+    assert steps["inside"] == 2 * 36  # the plate and the one drill, a hole; nothing left to ask in the empty result

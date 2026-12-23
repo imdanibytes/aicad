@@ -52,6 +52,12 @@ def _enc(v):
     raise TypeError(type(v))
 
 
+def _of_then(data, recorded) -> dict | None:
+    """`data` in the fields the recording has: `k_temp` and a metal's `limit` came after it."""
+    got = _enc(data)
+    return got if got is None or recorded is None else {k: got[k] for k in recorded}
+
+
 def _probe(name: str, kind: str) -> Part:
     class Probe(Part):
         material = name
@@ -80,11 +86,11 @@ def test_every_mechanical_of_is_unchanged_field_by_field_under_every_process():
     recorded, profile = _recorded(), Profile()
     for name, want in recorded["mech"].items():
         if name in SPECIAL:
-            assert [name, _enc(d.material(name))] == want, name
+            assert [name, _of_then(d.material(name), want[1])] == want, name
             continue
         for kind in processes():
-            assert [*mechanical_of(_probe(name, kind), profile)[:1], _enc(mechanical_of(_probe(name, kind),
-                                                                                  profile)[1])] == want, (name, kind)
+            title, data = mechanical_of(_probe(name, kind), profile)
+            assert [title, _of_then(data, want[1])] == want, (name, kind)
 
 
 def test_the_printed_and_the_metals_keep_their_order_and_objects():

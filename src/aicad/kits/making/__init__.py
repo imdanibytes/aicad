@@ -10,6 +10,7 @@ The design states the blank, the setups, the tools with their holders, and what 
 route out on the part's body, each tool cutting only what it reaches with its shank and holder clear of the part, the
 stock left so far and the clamps, and the next setup starting from what the last one left. `aicad help making` has the
 checks. It writes no toolpaths: the shop's CAM does that."""
+from aicad.analysis.facets import Reader
 from aicad.kit import Kit, register
 from aicad.kits.making.route import (AsCast, AsFormed, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_cast, as_formed, block, mill,
                                      route, setup, straps, tap, twist_drill, vise)
@@ -26,6 +27,8 @@ __all__ = ["AsCast", "AsFormed", "AsWelded", "FacesMade", "FilletWeld", "Route",
 KIT = register(Kit(
     name="making", module=__name__, requires=("cast",),
     summary="whether a part can be made by its stated route: tool and holder reach, setups, clamping, stiffness",
+    readers=(Reader("route_ok: stiffness", ("modulus[part]",), "how far the part gives under the cut and the clamps, by its "
+                    "modulus at the setup's own temperature", ("aicad.kits.making.kernel.route_checks",)),),
     warnings=("rough-datum", "route-unread"),
     stops=("bad-route", "route-gives", "route-not-held", "route-not-made",
            "weld-not-reached")))

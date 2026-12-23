@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from aicad.core.graph import ModelError, bad_feature_args
 from aicad.core.sketch import Sketch
 from aicad.core.sketch_path import _cross, _dot
-from aicad.core.units import mm, require, to_mm
+from aicad.core.units import mm, require, to_mm, value_text
 from aicad.errors import caller_source
 
 TOL = 1e-9  # mm: a relation holds
@@ -110,7 +110,7 @@ class Constrained:
     def _segment(self, s) -> None:
         if s.key is not None:
             if any(o.key == s.key for o in self.segments):
-                raise bad_feature_args(f"two segments are called {s.key!r}: each names a face", caller_source())
+                raise bad_feature_args(f"two segments are called {value_text(s.key)}: each names a face", caller_source())
             self.segments.append(s)
 
     # --- what must hold --------------------------------------------------------------------------

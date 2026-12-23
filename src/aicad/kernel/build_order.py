@@ -308,7 +308,7 @@ class _Off:
     `way` off, and the positions its screws were reached in (each in one at least: `screws_at`)."""
 
     screws: tuple
-    way: S.Way
+    way: S.WayOff
     screws_at: tuple = ()
 
 
@@ -346,7 +346,7 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
     name = S.mover_name(node, part) if name is None else name
     movers = S._keys(node, part, decl) if movers is None else movers
     if movers and movers <= left:
-        return Try(True, movers, "already off (it came off with an earlier part)", (), _Off((), S.Way(None, 0.0, "", None)))
+        return Try(True, movers, "already off (it came off with an earlier part)", (), _Off((), S.WayOff(None, 0.0, "", None)))
     comps = S._companions(node, g, movers, left, ctx.apart)
     gone = movers | comps
     screws = [s for s in S._holding(g, gone, left) if not S._empty(s, decl)]
@@ -1210,7 +1210,7 @@ def _held(boxes, steps, done) -> list:
     return out
 
 
-def _off_way(node, w: S.Way) -> tuple:
+def _off_way(node, w: S.WayOff) -> tuple:
     """X1: `(direction, travel)` of a step's way off `w`: its world direction turned into `node`'s axes, made a unit
     vector (rigid placements keep it one; rounding off) of plain floats (a sweep's way may be numpy's, which the check
     cache cannot store), and its sweep's length; `(None, 0.0)` with no body to sweep or already off."""

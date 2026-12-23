@@ -788,9 +788,7 @@ class AicadTools:
                                      "are most of its build); cables and fab refuse it (they read the checked "
                                      "build)")] = None,
                      fail_fast: Annotated[bool, Field(
-                         description="stop at the first failing check, which refuses the pack: the short checks "
-                                     "first, then the build orders, then the other long ones")] = False
-                     ) -> CallToolResult:
+                         description="stop at the first failing check, which refuses the pack")] = False) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`) its cables' cut list
         and WireViz harness under <root>/out/cables/, or (`fab`) the whole fab pack under <root>/out/fab/. Refused
         (`export-blocked`) while the build has errors, and for `cables` while a `cables_ok` line fails, for `fab`

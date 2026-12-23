@@ -6,6 +6,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Added
 
+- `aicad export --fail-fast` (MCP `fail_fast=true`).
 - `process = "sla"`: resin printing (SLA, MSLA, DLP). It warns of a hole that would fill with supports (`sla-supports-inside`), a hollow that acts as a suction cup (`sla-suction-cup`), a layer that pulls hard on the film (`sla-large-layer`), an edge on the build plate with no room for the first layers' swelling (`sla-first-layers`) and a part too large for the printer (`sla-build-volume`), and names a better way up where there is one (`sla-orientation`). A project gives its own printer in `[sla]` and each resin's own limits in `[materials.<name>]`; the overhang and span defaults are Formlabs' for the Form 2, the area and bevel ones provisional. The fab pack gains `resin.md`. `aicad help resin` and [Resin printing](docs/guide/resin.md) have the rest.
 - Areas in `project.toml` and overrides: `"150mm2"`, `"9cm2"`.
 - `Process.material_limits`: the settings of a process's section that a material may give its own of, for a kit's process; `Property.check` refuses a bad value of one at its key.
@@ -39,6 +40,12 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `build_order` is much faster where parts sit in close bores: a part held round a rod is only tried along it, and a way that is blocked as the parts stand is no longer walked (#20). It takes a circlip off sprung over its shaft or into its bore (#279), a part `joint()`ed to a stuck one by its own way (#42), and a screw in a blind or short thread only as far as it is engaged (#21).
+- `aicad export --format fab` runs the build orders before the other long checks, and takes `--fail-fast` (#18).
+- A screw through several plies has its head on the outer one, across a clevis's gap too, unless the head fits in that gap (#177, #251), and a ring that does not go round its post does not slide on it (#252).
+- The fab pack counts what a model has: cut parts that differ keep their own rows (#180), patterned screws and clips (#181), nuts and a bought part's own fasteners (#182), supplies of a sub-assembly and cables by the metre (#190). `DATA;` or `ENDSEC;` inside a name no longer cuts a STEP file short (#186).
+- `allow("parts-overlap")` without a part allows every pair below its assembly (#173), and `without=` a pattern of sub-assemblies leaves out all their parts (#178).
+- An exploded view sends a part further along its way off where it would be drawn through another, sub-assemblies included (#57), hides the cables of a sub-assembly its build order opened at any `--explode-depth` (#189), tells a part out of sight from one with no room for a marker, and breaks its legend between words (#269).
 - `aicad run --json` says so (`no-record`) when a step's process ends without a readable record, instead of a failed step with no reason (#116).
 - A shape's triangles for the spin, linkage and plate checks are the same wherever it stands, as every other check's have been since #163.
 - `meshes_ok`, `turns` and the other gear checks refuse an angle that is NaN or infinite.

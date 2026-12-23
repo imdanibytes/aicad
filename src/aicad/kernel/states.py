@@ -1084,7 +1084,7 @@ def screws_reached(node, flat, decl, profile, screws, positions, left: frozenset
 
 
 @dataclass(frozen=True)
-class Way:
+class WayOff:
     """How a part comes off (`way_out`): along the world `direction` (None: it has no body to sweep), `travel` mm,
     clear of the guides it rides (`along`, their names), in the position `at`; `lift` a compound way's first leg
     (`(world d1, mm)`), `press` a `press.Press`, a part held pressed into its spring meanwhile."""
@@ -1099,7 +1099,7 @@ class Way:
 
 def way_out(node, decl, g, gone: frozenset, left: frozenset, screws, positions, walks=None, compound: bool = False,
             declared=None) -> tuple:
-    """`(way, tried, broke)`: the `Way` the units `gone` come off together, those in `left` off already, at the first
+    """`(way, tried, broke)`: the `WayOff` the units `gone` come off together, those in `left` off already, at the first
     of `positions` one is clear in; else None, with each way `tried` (`(d, _sweep's hit, position)`) and why a
     position could not be measured (`broke`). `declared`: the one way (world) tried. `compound`: where no straight way
     is clear, one in two legs or past a part pressed into its spring."""
@@ -1115,7 +1115,7 @@ def way_out(node, decl, g, gone: frozenset, left: frozenset, screws, positions, 
         mine = [sprung(b) if b.key in rings else b for b in bodies if b.key in gone]
         others = [b for b in bodies if b.key not in gone]
         if not mine:
-            return Way(None, 0.0, "", at), tried, broke
+            return WayOff(None, 0.0, "", at), tried, broke
         remaining = [k for k in g.kids if k not in gone and k not in left]
         ways = _candidates(node, g, gone, remaining, screws, declared, guided=ride)
         frees = free_ways(g, gone, remaining)
@@ -1132,20 +1132,20 @@ def way_out(node, decl, g, gone: frozenset, left: frozenset, screws, positions, 
         for d, length, past, along in plans:
             hit = _sweep(mine, past, d, length, walks)
             if hit is None:
-                return Way(d, length, along, at), tried, broke
+                return WayOff(d, length, along, at), tried, broke
             here.append((d, hit))
         tried += [(d, hit, at) for d, hit in here]
         if compound and not ride and declared is None:
             two = _two_legs(mine, others, here, ways)
             if two is not None:
                 d1, h, d, length = two
-                return Way(d, length, "", at, (d1, h)), tried, broke
+                return WayOff(d, length, "", at, (d1, h)), tried, broke
             from aicad.kernel.press import pressed
 
             got = pressed(mine, others, here, plans)
             if got is not None:
                 press, d, length, lift = got
-                return Way(d, length, "", at, lift, press), tried, broke
+                return WayOff(d, length, "", at, lift, press), tried, broke
     return None, tried, broke
 
 

@@ -12,6 +12,8 @@ from OCP.gp import gp_Pnt
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Mesh
 from aicad.kernel.evaluate import port_frame
+from aicad.kernel.faces import solids_of
+from aicad.kernel.nondestructive import nd_split
 from aicad.kits.flow.coupled import MeshedPart, Grid, Wet
 from aicad.kits.flow.layers import layered
 from aicad.kits.flow.transfer import attach, attach_faces
@@ -79,16 +81,29 @@ def _opening(node, openings, room, spot) -> str | None:
     return None
 
 
+def _marked(shape, others):
+    """`shape` with the edges of `others` drawn on it where they touch it, so a mesh of it has points along the line
+    where what holds it ends: a ragged end, not the same on its two sides, tilts a warm part as it grows."""
+    touching = [o for o in others if (d := BRepExtrema_DistShapeShape(shape, o)).IsDone() and d.Value() < NEAR]
+    if not touching:
+        return shape
+    solids = solids_of(nd_split(shape, *touching).Shape())
+    if len(solids) != 1:
+        raise AnalysisError(f"a part and what touches it overlap: cut at their contact it falls into {len(solids)} pieces")
+    return solids[0]
+
+
 def wetted(node, name: str, fluid: Mesh, size: float) -> tuple:
     """`(MeshedPart, Wet)`: the part at `name` below `node`, meshed `size` mm fine, and how the patch of `fluid` of its name
     meets it."""
-    shape = next(s for b, s in placed(node, ()) if _named(node, b) == name)
+    bodies = {_named(node, b): s for b, s in placed(node, ())}
+    shape = _marked(bodies.pop(name), bodies.values())
     solid = mesh_bodies([shape], [Sizing(size=size, per_edge=2)])
     mesh = Mesh(solid.points, {"tet10": solid.tets}, {"skin": solid.tris})
     faces = fluid.patches[name]
     nodes = np.unique(faces)
-    # the part's points no fluid face covers: a fluid patch's triangles are the part's own surface
-    skin = np.unique(solid.tris)
-    dry = skin[attach(solid.points[skin], fluid.points, faces[:, :3], within=np.inf).away > NEAR]
+    # held: the part's faces no fluid face covers (a fluid patch's triangles are the part's own surface), their edges too
+    middles = solid.points[solid.tris[:, :3]].mean(axis=1)
+    dry = np.unique(solid.tris[attach(middles, fluid.points, faces[:, :3], within=np.inf).away > NEAR])
     return MeshedPart(solid, mesh, dry), Wet(mesh, nodes, attach(fluid.points[nodes], solid.points, solid.tris, within=0.05),
                                        attach_faces(fluid, name, solid.points, solid.tris, within=0.05))

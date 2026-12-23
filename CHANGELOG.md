@@ -6,6 +6,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Added
 
+- A part made in several steps: `machined(*faces, by=, step=, allowance=, varies=)` says the process, the name and the stock of each later step. Every step's process checks the faces it makes, a casting's machined faces included, which no machining lint read before (#7, #23). See [Parts made in several steps](docs/guide/steps.md).
+- The hole table lists a casting's cored holes, with the size each is cast at where it is bored after; one with no `Holes` feature is a row too, no longer an `unlisted-hole` (#22).
 - `process = "sla"`: resin printing (SLA, MSLA, DLP). It warns of a hole that would fill with supports (`sla-supports-inside`), a hollow that acts as a suction cup (`sla-suction-cup`), a layer that pulls hard on the film (`sla-large-layer`), an edge on the build plate with no room for the first layers' swelling (`sla-first-layers`) and a part too large for the printer (`sla-build-volume`), and names a better way up where there is one (`sla-orientation`). A project gives its own printer in `[sla]` and each resin's own limits in `[materials.<name>]`; the overhang and span defaults are Formlabs' for the Form 2, the area and bevel ones provisional. The fab pack gains `resin.md`. `aicad help resin` and [Resin printing](docs/guide/resin.md) have the rest.
 - Areas in `project.toml` and overrides: `"150mm2"`, `"9cm2"`.
 - `Process.material_limits`: the settings of a process's section that a material may give its own of, for a kit's process; `Property.check` refuses a bad value of one at its key.
@@ -38,6 +40,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `aicad.core.graph.BODY_FEATURES`: a feature class says itself whether it makes a body.
 
 ### Fixed
+
+- A casting's as-cast body has its drilled holes closed through the machining allowance, where each left a crater on a machined face (#128), and the allowance on its curved machined faces too (#23). One with many holes no longer comes out empty or in pieces (OCCT-1010).
 
 - Sheet metal: a hole's width in the flat is its own lines' and arcs', so a round one as wide as the sheet is thick no longer warns (#74); a closed hem folds flat whatever `[sheet] k_factor` is, and a point a hair short of a bend's start no longer lands a turn away (#138); `Embosses` takes `angle=90*deg`, `xyz` points and its `radius`, and its hollow keeps the sheet's thickness on a sloped wall (#119).
 - Machining: `turn-stock` reads a shaft off its axis to its farthest point (#70); a hob no deeper than half its diameter, and a gear's teeth are counted where an edge ends on the reading circle (#214); a through hole facing a distant wall is as deep as the material beside it (#215).

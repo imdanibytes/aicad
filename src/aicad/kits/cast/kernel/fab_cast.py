@@ -33,12 +33,8 @@ def as_cast(node, profile) -> tuple:
     from aicad.kernel.lint_common import _face_names
 
     names = _face_names(node)
-    shape, grown, filled, failed = Made(node, profile).body_after(0, _allowance(profile))
+    shape, grown, filled, failed = Made(node, profile).body_after(0)
     return shape, grown, filled, sorted({names(f) for f in failed})
-
-
-def _allowance(profile) -> float:
-    return float(profile.settings("cast").allowance.value)
 
 
 def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
@@ -50,7 +46,7 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     if node.local_body is None or process_of(node.part, profile).value != "cast":
         return [], set()
     shrink = float(profile.settings("cast").shrinkage)
-    return [f"{'; '.join(said_steps(node, profile, _allowance(profile)))}; holes drilled from solid; all other surfaces "
+    return [f"{'; '.join(said_steps(node, profile))}; holes drilled from solid; all other surfaces "
             "as cast",
             f"CAST: sand cast, pattern {shrink * 100:g}% over size (castings.md); inside corners r >= "
             f"{float(profile.settings('cast').fillet.value):g}mm unless shown"], set()
@@ -76,7 +72,7 @@ def write_castings(root, rows, members, out: Path, profile) -> tuple[list, str, 
     for node in _nodes(root):
         by_path.setdefault(node.part.path, node)
     files, gaps = [], []
-    allowance = _allowance(profile)
+    allowance = float(profile.settings("cast").allowance.value)
     shrink = float(profile.settings("cast").shrinkage)
     lines = ["# Castings", "",
              "Each cast part as the foundry pours it: the part as machined, each machined face grown by its "
@@ -103,7 +99,7 @@ def write_castings(root, rows, members, out: Path, profile) -> tuple[list, str, 
         pull = pull_direction_of(node.part, profile).value
         lines += [f"## {row.id} {row.designation}", "",
                   f"- material: {row.material}; pull direction {tuple(round(c, 3) + 0.0 for c in pull)} in its own axes",
-                  *(f"- {line}" for line in said_steps(node, profile, allowance)),
+                  *(f"- {line}" for line in said_steps(node, profile)),
                   f"- drilled: {filled} bore{'s' if filled != 1 else ''} cast solid",
                   f"- as cast: `{DIR}/{stem}.step`",
                   f"- pattern: `{DIR}/{pattern_stem}.step`, {1 + shrink:g} x the casting", ""]

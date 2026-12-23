@@ -3,7 +3,7 @@
 `Made(node, profile)` reads the finished body once: `Made.steps`, the part's steps; `Made.of(face)`, the later steps that
 take the face to size, in order, each with its mark (none: the first step's, as cast); `Made.faces(step)`.
 
-`Made.body_after(k, allowance)` works back from the finished body to the one after step `k`: what the later steps drill
+`Made.body_after(k)` works back from the finished body to the one after step `k`: what the later steps drill
 is taken out of it, the faces round it closing over (a hole is never filled with a solid of its own: a plug's flat end
 stands proud of a curved mouth), and each face they take to size grown by the sum of their allowances. A face is grown
 as OpenCascade thickens it, whatever its surface, and what the growth of one face adds in line with another grows with
@@ -32,6 +32,7 @@ from aicad.kernel.nondestructive import BooleanFailed, nd_close, nd_fuse
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.op_guards import TOOL_NOISE, _require_sound, _shape_or_raise
 from aicad.kernel.tagged import KernelOpError
+from aicad.process import allowance_of
 from aicad.steps import drilled_holes, steps_of
 
 TINY = 1e-6  # mm: an allowance under this grows nothing
@@ -61,7 +62,7 @@ class Made:
     """The steps of `node`'s part and the faces of its finished body (in its own axes) each makes."""
 
     def __init__(self, node, profile):
-        self.node, self.steps = node, steps_of(node.part, profile)
+        self.node, self.steps, self.allowance = node, steps_of(node.part, profile), allowance_of(node.part, profile)
         self._table = node.local_body.table.faces
         self._drilled = {id(h) for h in drilled_holes(node.part)}
 
@@ -95,22 +96,22 @@ class Made:
         """The `FaceKey`s of the faces `step` takes to size."""
         return {key for key, made in self.by_face.items() if any(s is step for s, _ in made)}
 
-    def stock(self, face, k: int, allowance: float) -> float | None:
-        """What stands on `face` (mm) after step `k` for the later ones to take off, `allowance` where a mark gives
-        none; None for a hole a later step drills from solid."""
+    def stock(self, face, k: int = 0) -> float | None:
+        """What stands on `face` (mm) after step `k` for the later ones to take off, the first process's own allowance
+        where a mark gives none; None for a hole a later step drills from solid."""
         later = [(s, m) for s, m in self.by_face[FaceKey(face)] if self.steps.index(s) > k]
         tags = self._table.get(FaceKey(face), ())
         if later and self._is_drilled(tags):
             return None
-        return sum(allowance if m.allowance is None else m.allowance for _, m in later)
+        return sum(self.allowance if m.allowance is None else m.allowance for _, m in later)
 
-    def body_after(self, k: int, allowance: float) -> tuple:
+    def body_after(self, k: int) -> tuple:
         """`(shape, grown, filled, failed)`: the body after step `k` (the module's docstring), how many faces were
         grown and hole walls filled, and the finished body's faces that could not be."""
         whole = self.node.local_body.shape
         shut, takes = [], []
         for face in faces_of(whole):
-            stock = self.stock(face, k, allowance)
+            stock = self.stock(face, k)
             if stock is None or stock > TINY and _grown_shut(face, stock):
                 shut.append(face)
             elif stock > TINY:
@@ -120,7 +121,7 @@ class Made:
         except BooleanFailed:
             shape, failed = whole, list(shut)
         filled = len(shut) - len(failed)
-        kept = [f for f in faces_of(whole) if self.stock(f, k, allowance) == 0]
+        kept = [f for f in faces_of(whole) if self.stock(f, k) == 0]
         grown = 0
         # the bores first, then the outside: the flat faces then grow with the bores' new mouths in them
         for face, stock in sorted(takes, key=lambda t: BRepAdaptor_Surface(t[0]).GetType() == GeomAbs_Plane):
@@ -133,7 +134,7 @@ class Made:
         return shape, grown, filled, failed
 
 
-def said_steps(node, profile, allowance: float) -> list[str]:
+def said_steps(node, profile) -> list[str]:
     """Each later step of `node`'s part in words, for its drawing and its fab pack: `MACHINED: drag.start, slot, each cast
     3mm proud`, the faces it takes to size by what stands on each before it. A feature whose every face is alike (a slot,
     a seat) is named once, any other face by its own name, in the body's order."""
@@ -145,7 +146,7 @@ def said_steps(node, profile, allowance: float) -> list[str]:
     for i, step in enumerate(made.steps[1:]):
         how: dict = {}  # name -> (what stands on the face, give or take, whether the first step left it), or None
         for face, name in faces:
-            steps, stands = made.of(face), made.stock(face, i, allowance)
+            steps, stands = made.of(face), made.stock(face, i)
             mark = next((m for s, m in steps if s is step), None)
             how[name] = None if not stands or mark is None else (stands, mark.varies, steps[0][0] is step)
         alike: dict = {}

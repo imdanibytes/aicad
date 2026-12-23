@@ -508,12 +508,10 @@ def tang_notch(part, name: str, shell, *, at=(0 * mm, 0 * mm, 0 * mm), turn=0 * 
     setattr(part, f"{name}_at", frame)
     cut = Extrude(Sketch.rect((x1 - x0) * mm, (y1 - y0) * mm).on(frame), (w + 2 * TANG_CLEAR + TANG_RUN_OUT) * mm, cut=True)
     setattr(part, name, cut)
-    process = part.process  # a machined housing: the notch's square corners are the slot cutter's
-    made = None if process is None else processes().get(process)
-    if made is None or "cnc-inside-corner" in made.lints:
-        part.allow("cnc-inside-corner", on=cut, reason="a tang notch is cut by a side-and-face cutter across the "
-                                                       "split face: its square corners are the cutter's")
-    if made is not None and any(lint.startswith(("cast-", "mould-")) for lint in made.lints):
+    part.allow("cnc-inside-corner", on=cut, reason="a tang notch is cut by a side-and-face cutter across the split "
+                                                   "face: its square corners are the cutter's")
+    made = processes().get(part.process)
+    if made is not None and not made.later:
         part.machined(cut)  # a cast or moulded housing's notch is machined after, with its bore
     return cut
 

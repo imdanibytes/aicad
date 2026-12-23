@@ -63,6 +63,7 @@ class HoleCall:
     feature: str = ""
     nominal: float | None = None
     shared: str | None = None
+    cast: float | None = None  # a cored hole's diameter as cast, where a later step bores it to `d`
     grades: int | None = None  # a graded bore's (`Part.fit(grades=)`): its callout adds `3 GRADES`
 
 

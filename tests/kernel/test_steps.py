@@ -5,9 +5,11 @@ from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_IN
 
-from aicad import Box, Cylinder, Extrude, Holes, M6, Part, Sketch, build, hole, mm
+from aicad import Box, Cylinder, Extrude, Holes, M6, Part, Sketch, build, hole, mm, xyz
 from aicad.kernel.faces import bounds, faces_of, is_valid, solids_of, volume
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.steps import Made, said_steps
+from aicad.kernel.shop_frame import shop_frame
 from aicad.profile import Profile
 from aicad.steps import steps_of
 
@@ -18,9 +20,9 @@ def _errors(part) -> list:
     return [d for d in build(part, CAST, checks=False).diagnostics if d.level == "error"]
 
 
-def _after(part, k=0, allowance=3.0):
+def _after(part, k=0):
     node = build(part, CAST, checks=False).built
-    shape, _, _, failed = Made(node, CAST).body_after(k, allowance)
+    shape, _, _, failed = Made(node, CAST).body_after(k)
     assert is_valid(shape) and len(solids_of(shape)) == 1 and not failed
     return node, shape
 
@@ -76,9 +78,9 @@ def test_the_steps_are_in_the_order_build_names_them_the_drilling_in_the_shops_f
 
 def test_the_drawing_says_each_steps_faces_and_what_stands_on_them():
     node = build(Journal(), CAST, checks=False).built
-    assert said_steps(node, CAST, 3.0) == [
+    assert said_steps(node, CAST) == [
         "TURN: journal.side, each cast 2.3mm proud", "GROUND: journal.side, each left 0.3 ±0.1mm proud"]
-    assert said_steps(build(Pierced(), CAST, checks=False).built, CAST, 3.0) == ["MACHINED: holes alone"]
+    assert said_steps(build(Pierced(), CAST, checks=False).built, CAST) == ["MACHINED: holes alone"]
 
 
 @pytest.mark.parametrize("said, words", [
@@ -210,8 +212,48 @@ def test_growing_a_crossed_bore_leaves_the_part_itself_as_it_was():
 
     node = build(Crossed(), CAST, checks=False).built
     size, faces = volume(node.local_body.shape), len(faces_of(node.local_body.shape))
-    first, *_ = Made(node, CAST).body_after(0, 2.0)
-    again, *_ = Made(node, CAST).body_after(0, 2.0)
+    first, *_ = Made(node, CAST).body_after(0)
+    again, *_ = Made(node, CAST).body_after(0)
     assert is_valid(first) and volume(first) > size and volume(first) == pytest.approx(volume(again), rel=1e-12)
     assert volume(node.local_body.shape) == size and len(faces_of(node.local_body.shape)) == faces
-    assert bounds(first)[5] - bounds(first)[2] == pytest.approx(62, abs=1e-6)
+    assert bounds(first)[5] - bounds(first)[2] == pytest.approx(63, abs=1e-6)
+
+
+def _hole_rows(part) -> tuple:
+    r = build(part, CAST, checks=False)
+    assert not [d for d in r.diagnostics if d.level == "error"], r.diagnostics
+    return hole_rows(r.built, shop_frame(r.built, r.profile), r.profile, {})
+
+
+def test_a_cored_hole_is_listed_as_cast_and_a_bored_one_with_its_cast_size():
+    class Hub(Part):
+        def build(self):
+            self.body = Box(60 * mm, 60 * mm, 30 * mm)
+            self.way = Holes(12 * mm, at=[xyz(x=-18 * mm, y=0 * mm)]).through(self.body.top)
+            self.bore = Holes(20 * mm, at=[xyz(x=12 * mm, y=0 * mm)]).through(self.body.top)
+            self.cored(self.way, self.bore)
+            self.machined(self.bore, allowance=2 * mm)
+
+    rows, found = _hole_rows(Hub())
+    assert not found
+    assert {r.feature: (r.kind, r.size, r.depth) for r in rows} == {
+        "way[0]": ("cored", "Ø12", "thru"), "bore[0]": ("cored", "Ø20, cast Ø16", "thru")}
+
+
+def test_a_bore_a_core_forms_is_listed_with_no_holes_feature():
+    class Housing(Part):
+        said = True
+
+        def build(self):
+            self.body = Box(60 * mm, 60 * mm, 30 * mm)
+            self.room = Extrude(Sketch.circle(15 * mm).on(self.body.top), 20 * mm, cut=True)
+            if self.said:
+                self.cored(self.room)
+
+    class Unsaid(Housing):
+        said = False
+
+    [row], found = _hole_rows(Housing())
+    assert not found and (row.kind, row.size, row.depth, row.face) == ("cored", "Ø30", "20", "+Z")
+    rows, [d] = _hole_rows(Unsaid())
+    assert not rows and d.code == "unlisted-hole"

@@ -328,10 +328,10 @@ class BlockCasting(Part):
         py, pz = spring_post()  # its tap 4mm short of cylinder 1's bore
         self.spring_post_tap = Holes(hole.tapped(M8, thread_length=17 * mm), depth=19 * mm).through(
             frame(self, "spring_post_at", BLOCK_FRONT, py, pz, "-x"))
-        # the sump's bolts, up into the skirt under the bulkheads
+        # the sump's bolts, up into the skirt under the bulkheads, 1mm short of the exhaust mount's lower tap
         sump_taps_at_f, sump_taps_at_o = pattern(self, "sump_taps_at", (0, 0, SUMP_Z), "-z",
             [(x, s * SUMP_BOLT_Y, SUMP_Z) for x in SUMP_BOLTS_X[1:] for s in (1, -1)])
-        self.sump_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=15 * mm, at=sump_taps_at_o).through(sump_taps_at_f)
+        self.sump_taps = Holes(hole.tapped(M6, thread_length=11 * mm), depth=14 * mm, at=sump_taps_at_o).through(sump_taps_at_f)
         # the oil pressure switch's port, into the gallery
         self.switch_at = Datum.frame(at=(SWITCH_X * mm, SWITCH_FACE * mm, GALLERY_Z * mm), normal="-y")
         self.switch_port = Holes(hole.tapped(thread.metric(SWITCH_THREAD), thread_length=10 * mm), depth=14 * mm).through(

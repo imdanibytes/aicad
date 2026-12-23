@@ -647,6 +647,13 @@ def pull_direction_of(part, profile) -> ResolvedValue:
     return ResolvedValue(tuple(float(c) for c in value), _origin(part, where))
 
 
+def allowance_of(part, profile) -> float:
+    """What `part`'s own process leaves on a face for a later step that gives no figure of its own (mm): its section's
+    `allowance` (`[cast] allowance`), 0 for a process whose section has none."""
+    process = processes().get(process_of(part, profile, strict=False).value)
+    return float(profile.settings(process.settings).allowance.value) if process in _declaring("allowance") else 0.0
+
+
 def turn_axis_of(part, profile) -> ResolvedValue:
     """`part`'s effective turn axis (a turned or gear part's, or a wound part's winding axis, through its own origin): its class's `turn_axis`, else its
     nearest ancestor's, else +z, as three floats in the part's own axes; a bad value is `bad-profile` at the class

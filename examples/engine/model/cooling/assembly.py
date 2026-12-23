@@ -8,6 +8,7 @@ from aicad import Angle, Assembly, deg, mm
 from aicad.kits import fluid, mech
 from aicad.parts import LipSeal, Screw
 from model.cooling.dims import (
+    COVER_T,
     BOSS_FRONT,
     CAVITY_FRONT,
     OUTLET,
@@ -17,7 +18,6 @@ from model.cooling.dims import (
     PUMP_Z,
     SHAFT_FRONT,
     STAT_BACK,
-    STAT_BODY,
     STAT_BOLTS,
     STAT_Y,
     STAT_Z,
@@ -32,14 +32,14 @@ from model.cooling.pump import (
     WaterPumpHousing,
     WaterPumpPlate,
 )
-from model.cooling.thermostat import STAT_GLAND, Thermostat, ThermostatHousing
+from model.cooling.thermostat import COVER_AT, COVER_GLAND, STAT_GLAND, OutletCover, Thermostat, ThermostatHousing
 from model.dims import BLOCK_FRONT
 from model.head.dims import WATER_Y, WATER_Z
 from model.lubrication.assembly import plug
 from model.timing.dims import CRANK_TEETH
 
 PUMP_BOLT = 35.0        # ISO 4017 M6 x 35: the housing's 20 and the plate's 4, 11 into the block
-STAT_BOLT = 45.0        # ISO 4017 M6 x 45: the housing's 34, 11 into the head
+STAT_BOLT = 50.0        # ISO 4017 M6 x 50: the housing's 31 and the cover's 8, 11 into the head
 GALLERY_PLUG = "DIN 908 M14x1.5"
 
 
@@ -71,18 +71,20 @@ class Cooling(Assembly):
         # the thermostat on the head's rear face; the intake gallery's front mouth plugged
         self.stat_housing = ThermostatHousing()
         self.thermostat = Thermostat()
-        self.ride(self.thermostat, on=self.stat_housing)  # dropped into its housing's recess, then bolted on with it
+        self.outlet_cover = OutletCover()
+        self.ride(self.thermostat, on=self.stat_housing)  # dropped into its chamber, then bolted on with it
         self.stat_ring = fluid.ORing(STAT_GLAND, 0 * mm).at(STAT_BACK * mm, STAT_Y * mm, STAT_Z * mm, axis="-x")
-        end = STAT_BACK + STAT_BODY
+        self.cover_ring = fluid.ORing(COVER_GLAND, 0 * mm).at(COVER_AT * mm, STAT_Y * mm, STAT_Z * mm, axis="-x")
+        end = COVER_AT + COVER_T
         self.stat_bolts = [Screw("ISO 4017 M6", length=STAT_BOLT * mm).at(end * mm, y * mm, z * mm, axis="-x")
                            for y, z in STAT_BOLTS]
         self.gallery_ring, self.gallery_plug = plug(GALLERY_PLUG, (BLOCK_FRONT, WATER_Y, WATER_Z), "+x", (-1, 0, 0))
-        for ring in (self.outlet_ring, self.stat_ring):
+        for ring in (self.outlet_ring, self.stat_ring, self.cover_ring):
             self.allow("parts-overlap", on=ring, reason="an O-ring drawn squeezed: it overlaps both faces it seals by "
                        "its squeeze")
         self.port("pump", self.pump)
         self.port("inlet", self.pump_housing.mouth)
-        self.port("outlet", self.stat_housing.mouth)
+        self.port("outlet", self.outlet_cover.mouth)
 
     def checks(self):
         yield mech.fits_ok(self)

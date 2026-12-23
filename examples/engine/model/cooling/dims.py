@@ -36,10 +36,11 @@ PUMP_TEETH = 24
 # the thermostat's housing on the head's rear face over the exhaust gallery's mouth
 STAT_Y, STAT_Z = -46.0, 209.0     # the head's exhaust water gallery (model/head/dims.py WATER_Y, WATER_Z)
 STAT_BACK = BLOCK_REAR            # 188: the head's rear face
-STAT_BODY = 34.0        # the housing's body along +x
+STAT_BODY = 31.0        # the housing's body along +x, its chamber open at the end
+COVER_T = 8.0           # the cover's plate over it
 STAT_NECK = 8.0         # its back: the gallery's Ø12 on through it, an O-ring face gland round the mouth
-STAT_CHAMBER = 36.0     # the thermostat's chamber (cored), from the neck to the spigot's bore
-STAT_OUT = 30.0         # the outlet spigot past the body
-STAT_OUTLINE = ((-74.0, 186.0), (-14.0, 186.0), (-14.0, 250.0), (-74.0, 250.0))  # its back face, (y, z)
+STAT_CHAMBER = 36.0     # the thermostat's chamber (cored), from the neck to the cover
+STAT_OUT = 33.0         # the outlet spigot's end past the body, the cover's plate in it
+STAT_OUTLINE = ((-74.0, 184.0), (-14.0, 184.0), (-14.0, 250.0), (-74.0, 250.0))  # its back face, (y, z)
 STAT_BOLTS = ((-22.0, 238.0), (-56.0, 240.0))
 PRESSURE = 1.4          # bar: the cooling system's cap (gauge), the glands' and the walls' pressure

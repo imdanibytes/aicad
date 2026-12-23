@@ -70,6 +70,7 @@ JAW_TOP = 85  # the jaws' top
 WAYS = 42  # the ways' top: the moving jaw slides on it
 LIP = 14  # the lips' underside, the body's parting line: the keeper plates slide under it
 SLOT = 24  # half the slot's width between the lips
+SLOT_R = 8  # its corners: a 16mm end mill's, down its 42mm; the thrust collar's Ø28 still bears on the flat between them
 FOOT = 40  # half the opening between the rails' feet, under the lips
 SCREW_Z = 28  # the screw's axis
 PLATE_Z = 66  # the jaw plates' middle: they run from 47 to 85
@@ -134,7 +135,8 @@ class Body(Part):
         self.lips = Fillet(e * mm, edges_between=(self.under.side, self.under.start))
         self.parting = Fillet(e * mm, edges_between=(self.cope.side, self.drag.end))
         # machined: the slot between the lips (and the seat and thrust faces at its ends), the seat above the ways
-        self.slot = Extrude(rect(SEAT, END, -SLOT, SLOT, WAYS), WAYS * mm, cut=True)
+        self.slot = Extrude(outline([(SEAT, -SLOT), (END, -SLOT), (END, SLOT), (SEAT, SLOT)], SLOT_R, WAYS), WAYS * mm,
+                            cut=True)
         self.seat = Extrude(rect(SEAT, SEAT + 10, -W / 2, W / 2, JAW_TOP), (JAW_TOP - WAYS) * mm, cut=True)
         self.face = Extrude(rect(FRONT - 1, FRONT, -W / 2 - LUG, W / 2 + LUG, WAYS), WAYS * mm, cut=True)
         self.machined(self.drag.start, self.cope.end, self.slot, self.seat, self.face)

@@ -8,7 +8,7 @@ import math
 from OCP.gp import gp_Dir, gp_Pnt
 
 from aicad.checks import FAIL, PASS
-from aicad.core.part import Port
+from aicad.core.part import Port, port_origin
 from aicad.core.units import deg, mm
 from aicad.kernel.evaluate import placed_direction, port_frame
 from aicad.kernel.measure import _motion_trsf, _result
@@ -27,9 +27,10 @@ def _unit_motion(moved, part):
 
 
 def _point(node, ev):
-    """The event's point as built (world) and the part it is on."""
+    """The event's point as built (world) and the part it is on (a forwarded port's: the part that declares it, which
+    is what moves)."""
     if isinstance(ev.point, Port):
-        return port_frame(node, ev.point).origin, ev.point.owner
+        return port_frame(node, ev.point).origin, port_origin(ev.point).owner
     return node.frame_of(ev.point.origin).origin, ev.point
 
 
@@ -42,7 +43,7 @@ def reading(node, ev):
     if ev.plane is not None:
         pf = port_frame(node, ev.plane)
         o0, n0 = pf.origin, (pf.n if ev.along is None else placed_direction(node, ev.along))
-        owner = ev.plane.owner
+        owner = port_origin(ev.plane).owner
     else:
         o0 = node.frame_of(node.part.origin).origin if node.placement is not None else (0.0, 0.0, 0.0)
         n0, owner = placed_direction(node, ev.along), None

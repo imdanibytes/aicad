@@ -4,8 +4,8 @@ little as one that passes everything). Each family puts the flaw where a check t
 would miss it: a plate's wall round holes anywhere, a hole's sliver to the edge at any angle, a tube, a pin, a knife
 edge; two parts overlapping by a thousandth of a millimetre along any axis.
 
-Families a check still misses are kept here as strict xfails naming their issue: fixing the check turns them into
-passes, and the strict xfail then fails until its mark is taken off.
+A family a check still misses is kept here as a strict xfail naming its issue: fixing the check turns it into a
+pass, and the strict xfail then fails until its mark is taken off.
 
     uv run pytest tests/test_fuzz_bad_designs.py --hypothesis-profile=fuzz   # the long hunt"""
 import math
@@ -308,10 +308,9 @@ def test_a_hole_that_comes_out_into_another_has_its_wall(share):
     assert wall.status == "pass", wall.message
 
 
-# --- what the checks still miss (strict xfails: each turns into a pass when its issue is fixed) -------------------
+# --- fits and gap: a part beside its container, faces near at one edge only -----------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="#49: fits() reads only the container's bounding box")
 @given(st.floats(2, 6), st.floats(12, 25))
 def test_fits_refuses_a_part_outside_an_l_but_inside_its_box(size, at):
     """A block in the empty corner of an L (two bars meeting at a corner): inside the L's bounding box, touching
@@ -334,7 +333,6 @@ def test_fits_refuses_a_part_outside_an_l_but_inside_its_box(size, at):
     assert check.status == "fail", check.message
 
 
-@pytest.mark.xfail(strict=True, reason="#50: gap(at_most=) bounds the smallest distance only")
 @given(st.floats(0.05, 0.5))
 def test_gap_at_most_refuses_faces_close_at_one_edge_only(near):
     """A plate over another, offset so their faces overlap along a strip at one edge only: `near` apart over the

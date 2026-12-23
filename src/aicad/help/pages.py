@@ -90,7 +90,7 @@ _LINES = (
     "  (self.port(\"pen\", self.gantry.head.pen) is refused, naming the one-level form). A pattern's export is",
     "  indexed a level up (self.mid.posts[1]).",
     "  A machine placing the axes names them through the child (self.x.carriage, self.x.travel) in any check:",
-    "  no_interference, gap, screw_fits, threads_mate, reach (at=self.x.travel.to(40 * mm)), belt_ok, drives, sag,",
+    "  no_interference, gap (at=self.x.travel.to(40 * mm)), screw_fits, threads_mate, reach (at= too), belt_ok, drives, sag,",
     "  lifts, holds and turns, alone or together:",
     "    " + SNIPPETS[11],
     "  drives, sag, lifts and belt_ok are measured in the lowest sub-assembly holding the part and the motion, and",

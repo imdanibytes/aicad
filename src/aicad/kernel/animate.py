@@ -39,26 +39,17 @@ import threading
 from dataclasses import dataclass, field, replace
 from io import BytesIO
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
-from OCP.TopLoc import TopLoc_Location
-from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from PIL import Image, ImageFont
 
-from aicad import flexible
-from aicad.cables.kernel.sheath_bodies import lay, sheath_shape
-from aicad.cables.kernel.solve import Free
-from aicad.cables.path import moved_piece
-from aicad.cables.sheaths import is_sheath
-from aicad.checks import RigidSweep
 from aicad.errors import AicadError
+from aicad.kernel.measure.at_pose import HeldBodies, placed
 from aicad.mechanism import Mech, motion_named
 from aicad.kernel.render import (
     FONT_SIZE, MARGIN, _bodies, _camera, _draw_view, _removed_plus, _require_crossing, check_args, view_direction,
 )
 from aicad.kernel.render_scene import BAD_ARGS_CODE, _scene, _section_args, ghost_bodies
-from aicad.kernel.units import rel, units
 from aicad.replies import FRAMES, MAX_FRAMES, MIN_FRAMES
 from aicad.timing import timed
 from aicad.kernel.common import np_unit as _unit
@@ -124,106 +115,12 @@ def _frame_moves(built, motions, t: float, stub) -> tuple:
     return moved.label, _step_moves(built, stub, moved.moves)
 
 
-class _Held:
-    """The held bodies below `built` (`aicad.flexible.held`), re-solved at a frame's moves by their re-solvers, as a
-    sweep's band solver re-solves them (`sweep_bands._Bands`, a pose's: an open belt's length is not held), each where
-    the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built; each rolled body a frame rolls,
-    built where its roll puts it; and each sheath over cables a frame re-solves (`aicad.cables.sheaths`), laid again on them there (issue #97: drawn as built, a moving clip's
-    sheath stood where the clip is built at every frame)."""
-
-    def __init__(self, built):
-        from aicad.kernel.measure.sweep_bands import _Bands
-
-        self.labels: dict = {}
-        parts = tuple(b.part for b in units(built).values() if flexible.held(b.part))
-        self.decl = RigidSweep(name="animate", belts=parts, between=lambda t: (self.labels.get(t, ""), ()))
-        self.bands = _Bands(built, self.decl, hold=False)
-        self.holders = {name: {rel(built, h) for h in flexible.body(b).holders(self.bands, b)}
-                        for name, b in self.bands.belts.items()}
-        self.sheaths = {rel(built, n.part): n.part for n, _ in built.bodies() if is_sheath(n.part)}
-
-    def shapes(self, moves: dict, label: str, t: float) -> dict:
-        """`{path: shape}` of each held body whose holders `moves` moves, re-solved there, of each rolled body it
-        rolls, where its roll puts it, and of each sheath over a re-solved cable, laid on them there (in the world)."""
-        from aicad.kernel.measure.sweep_bands import _BandBroken
-
-        self.labels[t] = label
-        out = {}
-        for name, held in self.holders.items():
-            if not any(k == h or k.startswith(h + ".") or h.startswith(k + ".") for k in moves for h in held):
-                continue
-            try:
-                unit, trsf = self.bands.placed(name, moves, ("t", t))
-            except _BandBroken as broke:
-                raise AicadError(f"animate: {broke.message}", code=broke.code or BAD_ARGS_CODE) from None
-            out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
-        for name in moves.rolls:  # a drag chain its slide rolls, where its roll puts it
-            if name in self.bands.rolled:
-                try:
-                    unit, trsf = self.bands.placed(name, moves, ("t", t))
-                except _BandBroken as broke:
-                    raise AicadError(f"animate: {broke.message}", code=broke.code or BAD_ARGS_CODE) from None
-                out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
-        for name, sheath in self.sheaths.items():
-            members = {rel(self.bands.node, m): m for m in sheath.members}
-            if any(k in out for k in members):
-                out[name] = self._sheath(sheath, members, moves, ("t", t))
-        return out
-
-    def _sheath(self, sheath, members: dict, moves: dict, key):
-        """A sheath (`aicad.cables.sheaths`) over cables a frame re-solves, laid again on their solves there as a
-        still lays it (`sheath_bodies.lay`): its clip's straight where the frame puts the clip, a span's its members'
-        span; each member's solve placed as `_Bands.placed` places its unit (one solved before up to a translation,
-        moved by it; one its holders all carry, moved with them)."""
-        solved = {}
-        for name, cable in members.items():
-            if name not in self.bands.belts:
-                continue
-            got = self.bands.solved(name, moves, key)
-            trsf = self.bands.carried(name, moves)
-            if trsf is None and not self.bands.kept(name, moves):
-                shift = self.bands.shift(name, moves)
-                if any(abs(c) > 1e-12 for c in shift):
-                    trsf = gp_Trsf()
-                    trsf.SetTranslation(gp_Vec(*shift))
-            if trsf is not None:
-                def move(p, trsf=trsf):
-                    q = gp_Pnt(*p).Transformed(trsf)
-                    return q.X(), q.Y(), q.Z()
-
-                got = replace(got, parts=tuple(
-                    replace(p, pieces=tuple(moved_piece(x, move) for x in p.pieces)) if isinstance(p, Free) else p
-                    for p in got.parts))
-            solved[id(cable)] = got
-        return sheath_shape(lay(sheath, solved, self.bands.node, moves))[0]
-
-
-def frame_bodies(built, motions, t: float, bodies=None, held: "_Held | None" = None) -> list:
+def frame_bodies(built, motions, t: float, held: "HeldBodies | None" = None) -> list:
     """The `(node, body)` of every body of `built` at fraction `t` of the motions' ranges (`_frame_moves`): each moved
-    unit's shape moved there, each held body its holders move re-solved there (`_Held`), the rest as built."""
-    held = _Held(built) if held is None else held
+    unit's shape moved there, each held body its holders move re-solved there (`HeldBodies`), the rest as built."""
+    held = HeldBodies(built) if held is None else held
     label, moves = _frame_moves(built, motions, t, held.decl)
-    return _placed(built, _bodies(built) if bodies is None else bodies, moves, held.shapes(moves, label, t))
-
-
-def _placed(built, bodies, moves, solved=None) -> list:
-    """`bodies` with each one a frame moves placed there: its shape moved (`Moved`), a held body re-solved there
-    its `solved` shape (`{path: shape}`), the rest as built."""
-    out = []
-    for node, body in bodies:
-        key = rel(built, node.part)
-        if solved and key in solved:
-            out.append((node, SimpleNamespace(shape=solved[key])))
-            continue
-        trsf = moves.get(key)
-        while trsf is None and "." in key:  # a body below a moved unit moves with it
-            key = key.rsplit(".", 1)[0]
-            trsf = moves.get(key)
-        if trsf is None:
-            out.append((node, body))
-        else:
-            out.append((node, SimpleNamespace(shape=body.shape.Moved(TopLoc_Location(trsf)))))
-    return out
+    return _bodies(placed(built, moves, held.shapes(moves, label, t)))
 
 
 # --- the camera ------------------------------------------------------------------------------------------------------
@@ -520,8 +417,8 @@ def animate(result, motions=None, *, views=("iso",), size=(800, 600), frames: in
         captions = [f"{pname} {made[k][0]:.2f}{unit}" for k in order]
         spans = [(pname, made[0][0], made[-1][0], unit)]
     elif found:
-        held = _Held(built)
-        poses = [frame_bodies(built, found, k / (frames - 1), bodies, held) for k in range(frames)]
+        held = HeldBodies(built)
+        poses = [frame_bodies(built, found, k / (frames - 1), held) for k in range(frames)]
         order = list(range(frames)) + list(range(frames - 2, 0, -1))  # out and back: the ends are not shown twice
         captions = [", ".join(f"{m} {a + k / (frames - 1) * (b - a):.1f}{u}" for m, a, b, u in spans) for k in order]
     else:  # a camera path round the build as built: one pose, `frames` camera stops each way

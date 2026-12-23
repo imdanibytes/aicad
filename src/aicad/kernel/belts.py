@@ -419,9 +419,6 @@ class BeltBody(FlexibleBody):
 
     shared = True  # a solve at its holders' moves alike up to a common translation is that solve moved
 
-    def holders(self, bands, belt) -> tuple:
-        return (*belt.wrap_parts, *belt.clamp_owners)
-
     def kept(self, bands, belt, moves: dict) -> bool:
         """Whether `moves` leave `belt` as built (W2 §2.4): no clamp's owner moved, and each wrap's belt frame where
         it was, its centre and axis (a pulley turned about its own axis by a crank or a cam's tie).

@@ -616,3 +616,39 @@ def test_a_members_bisection_bound_is_its_own_ends_speed():
     # unit its own rate
     bands.members = {"m": SimpleNamespace(ends=())}
     assert band_scale(bands, slow, "m", "rigid", {"rigid"}, {"rigid": 3.0}) == pytest.approx(own + 3.0)
+
+
+@pytest.mark.parametrize("post, passed", [(None, True), ((30, 40, 20), True), ((32, 14, 20), False)])
+def test_a_spring_between_two_slides_is_swept_over_their_box(post, passed):
+    """#193: a box of slides took every flexible part that is no cable for a belt, and asked the spring its wraps. Now
+    each says what holds it: re-solved over both slides, it meets a post only their far corner brings it to."""
+
+    class Pin(Part):
+        def build(self):
+            self.body = Cylinder(2 * mm, 20 * mm)
+            self.hook_f = Datum.frame(at=(0 * mm, 0 * mm, 15 * mm), normal="+z")
+            self.port("hook", self.hook_f)
+
+    class Block(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class TwoSlides(Assembly):
+        def build(self):
+            self.a = Block()
+            self.b = Block().at(60 * mm, 0 * mm, 0 * mm)
+            self.pin_a = Pin().at(0 * mm, 0 * mm, 10 * mm)
+            self.pin_b = Pin().at(60 * mm, 0 * mm, 10 * mm)
+            self.spring = mech.ExtensionSpring(mech.ExtensionSpec(1.6 * mm, 12 * mm, 30, initial_stress=80.0),
+                                               self.pin_a.hook, self.pin_b.hook, pin=4 * mm)
+            if post is not None:
+                self.post = Block().at(*(c * mm for c in post))
+            self.sx = mech.Slide(self.a, along=(1, 0, 0), range=(0 * mm, 10 * mm), carried=[self.pin_a])
+            self.sy = mech.Slide(self.b, along=(0, 1, 0), range=(0 * mm, 10 * mm), carried=[self.pin_b])
+
+        def checks(self):
+            yield mech.turns_ok(self, [self.sx, self.sy])
+
+    (check,) = build(TwoSlides()).checks
+    assert check.passed is passed, check.message
+    assert passed or ("spring" in check.message and "post" in check.message), check.message

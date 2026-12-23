@@ -48,7 +48,8 @@ def _box(shape) -> np.ndarray:
 @pytest.mark.parametrize("motion", list(POSES))
 def test_each_frame_draws_the_held_bodies_where_the_still_does(root, router, motion):
     from aicad.cables.kernel.solve import solve_cable
-    from aicad.kernel.animate import _Held, _frame_moves, frame_bodies
+    from aicad.kernel.animate import _frame_moves, frame_bodies
+    from aicad.kernel.measure.at_pose import HeldBodies
     from aicad.kernel.render import _bodies
     from aicad.kernel.render_scene import _scene
     from aicad.kernel.units import rel
@@ -57,8 +58,8 @@ def test_each_frame_draws_the_held_bodies_where_the_still_does(root, router, mot
 
     param, ts = POSES[motion]
     found = motion_named(router.part, motion, what="animate", code="bad-render-args")
-    held, bodies = _Held(router), _bodies(router)
-    frames = [frame_bodies(router, [found], t, bodies, held) for t in ts]
+    held = HeldBodies(router)
+    frames = [frame_bodies(router, [found], t, held) for t in ts]
     meshes: dict = {}
     scenes = [_scene(f, set(), None, False, meshes=meshes) for f in frames]
     for t, frame, scene in zip(ts, frames, scenes):

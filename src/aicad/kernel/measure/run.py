@@ -15,7 +15,7 @@ from aicad.analysis.kernel.compose import solve
 from aicad.analysis.kernel.stored import facet_store_for
 from aicad.analysis.kits import read_through, requested
 from aicad.check_run import Above, CheckRun, covering, current, memo, running, solved_near
-from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
+from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
                           short_name)
 from aicad.core.graph import EncapsulationError, ModelError
@@ -34,7 +34,7 @@ from aicad.run_context import facet_doubts, facet_inputs
 from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
 from aicad.kernel.measure.distance import _part_distance, _xyz, solution_pairs
-from aicad.kernel.measure.static import _fits, _gap, _max_overhang, _min_wall, _no_interference, _smooth, _stack_check
+from aicad.kernel.measure.static import _fits, _max_overhang, _min_wall, _no_interference, _smooth, _stack_check
 from aicad.kernel.measure.grid import _rigid_sweep, _swept
 
 
@@ -1001,10 +1001,6 @@ def run_min_wall(node: Built, decl: MinWall, call: MeasureCall) -> CheckResult:
 
 def run_max_overhang(node: Built, decl: MaxOverhang, call: MeasureCall) -> CheckResult:
     return _max_overhang(node, decl, call.profile)
-
-
-def run_gap(node: Built, decl: Gap, call: MeasureCall) -> CheckResult:
-    return _gap(node, decl)
 
 
 def run_smooth(node: Built, decl: Smooth, call: MeasureCall) -> CheckResult:

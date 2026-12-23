@@ -644,3 +644,18 @@ def test_freeform_areas_and_face_centres_are_exact(filleted_d):
     for entry in listed:
         got = (entry["area"]["value"], [c["value"] for c in entry["center"]])
         assert any(got == (pytest.approx(a, abs=1e-9), pytest.approx(c, abs=1e-9)) for a, c in exact), got
+
+
+@pytest.mark.parametrize("drift", [0.6e-6, 0.9e-6, 1.1e-6])
+def test_two_axes_a_hair_apart_are_one_axis(drift):
+    """#188: each axis took its sign from its first part over a tolerance, so two axes 1e-6rad apart on either side of
+    it read as opposite, and as two axes."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    from aicad.kernel.measure_expr import _axis
+
+    rods = [BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(x, y, 0.0)), 5.0, 10.0).Shape()
+            for x, y in ((1.5e-6, -1.0), (drift, -1.0), (-drift, 1.0))]
+    axis = _axis([f for rod in rods for f in faces_of(rod) if _is_cylinder(f)], "rods")
+    assert (axis[0], abs(axis[1]), axis[2]) == pytest.approx((0.0, 1.0, 0.0), abs=1e-5)

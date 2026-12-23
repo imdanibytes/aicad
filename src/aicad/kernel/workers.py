@@ -3,7 +3,8 @@ place holds how a worker is given its work, how its results come back, how it en
 
 - `Workers`: the parent's side. A worker's files are in the run's own folder: what it was given (written before it
   starts, so a worker that dies at once cannot spoil the hand-over), its results and its stderr.
-- `serve`: the worker's side: the target built again from the build cache, with the pool's own variable (`order`) set
+- `serve`: the worker's side: the kits its parent has loaded (a design read by other kits is another design, and its
+  stored results are keyed so), then the target built again from the build cache, with the pool's own variable (`order`) set
   to `(what it was given, its Writer, the root's line)`; the pool's work ends the process where it is done.
 
 A result is read whole or not at all (its length goes first), and a whole one holds whatever its worker did next: a
@@ -25,6 +26,7 @@ from pathlib import Path
 
 from aicad.cache import BuildCache
 from aicad.client import signal_name, worker_returncode
+from aicad.kit import load, loaded
 from aicad.project import build_file
 from aicad.worker import quiet_fatal_signals
 
@@ -39,7 +41,7 @@ class PoolWorker:
 
     def __init__(self, module: str, base: Path, recipe, given, env: dict):
         self.base, self._read = base, 0
-        base.with_suffix(".given").write_bytes(pickle.dumps((recipe, given)))
+        base.with_suffix(".given").write_bytes(pickle.dumps((recipe, given, loaded())))
         with open(base.with_suffix(".stderr"), "wb") as err:  # its stdin stays open: it ends when that closes
             self.proc = subprocess.Popen([sys.executable, "-m", module, str(base)], stdin=subprocess.PIPE,
                                          stdout=subprocess.DEVNULL, stderr=err, env=env, cwd=recipe.cwd)
@@ -179,7 +181,9 @@ def serve(order) -> None:
     faulthandler.enable()
     try:
         base = Path(sys.argv[1])
-        recipe, given = pickle.loads(base.with_suffix(".given").read_bytes())
+        recipe, given, names = pickle.loads(base.with_suffix(".given").read_bytes())
+        for name in names:
+            load(name)
         order.set((given, Writer(base), recipe.call_source))  # this process's alone: it ends with the build
         cache = BuildCache(recipe.cache_dir, max_size=recipe.max_size)
         result = build_file(recipe.target, overrides=recipe.overrides, profile=recipe.profile, root=recipe.root,

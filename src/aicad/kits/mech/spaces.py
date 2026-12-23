@@ -63,7 +63,7 @@ class Poses(Declaration):
     a range end (`mech.Linkage(rides=)`, `RigidSweep.bears`), each `(sweep index, pair index, poses)`: the indices of
     the poses at which the motion it bears for stands at an end of its range, where the pair is forgiven touching or
     within `sweep_steps.BEAR` (as `turns_ok` forgives it there); `what` the words for the family ("pose", "grid
-    point"). Measured by `aicad.kits.mech.kernel.poses_measured`."""
+    point"); `posed` `(name, Moved)` of each pose given a name. Measured by `aicad.kits.mech.kernel.poses_measured`."""
 
     measured_by = Measured("aicad.kits.mech.kernel.poses_measured:run_poses")
     levels = ("fast", "heavy")
@@ -72,6 +72,7 @@ class Poses(Declaration):
     bears: tuple = ()
     what: str = "pose"
     title: str = "poses"
+    posed: tuple = ()
 
     def default_name(self) -> str:
         return self.title
@@ -148,39 +149,6 @@ def _mech(self, motions, source) -> Mech:
     return Mech(self, posed, source=source)
 
 
-def _free_values(mech: Mech, pose, k: int, source) -> tuple:
-    """Free values `q` for `pose` (`{motion: value}`): each motion's value read back through its tie to its free
-    coordinate (`value = ratio * q + phase`), every free coordinate not named where it is built. Refused: a motion not
-    among the mechanism's, a value of the wrong unit, two values of one free coordinate that disagree, a value past its
-    range."""
-    if not isinstance(pose, dict):
-        raise _bad(f"poses at=: each pose is a dict of motion to value ({{self.shoulder: 90*deg}}), got "
-                   f"{value_text(pose)} (pose {k + 1})", source)
-    q = list(mech.built)
-    given = {}
-    for motion, value in pose.items():
-        i = next((i for i, kind in enumerate(mech.kinds) if kind.motion is motion), None)
-        if i is None or not mech.kinds[i].coordinates():
-            raise _bad(f"poses at=: pose {k + 1} names {value_text(motion)}, which is no motion of these (or of their "
-                       f"ties): give the motions it names in poses_ok's list", source)
-        c = mech.kinds[i].coordinates()[0]
-        dim = "angle" if c.unit == "deg" else "length"
-        if not isinstance(value, Quantity) or value.dim != dim:
-            raise _bad(f"poses at=: pose {k + 1} gives {c.name} {value_text(value)}, expected {'an' if dim == 'angle' else 'a'} "
-                       f"{dim} (its coordinate is in {c.unit})", source)
-        (f, r, p), = mech._map[i]
-        v = value.value if r is None else (value.value - p) / r
-        lo, hi = mech.coordinates[f].lo, mech.coordinates[f].hi
-        if not lo - 1e-9 <= v <= hi + 1e-9:
-            raise _bad(f"poses at=: pose {k + 1} puts {mech.coordinates[f].name} at {v:g}{mech.coordinates[f].unit}, "
-                       f"outside its range {lo:g} to {hi:g}{mech.coordinates[f].unit}", source)
-        if f in given and abs(given[f] - v) > 1e-9:
-            raise _bad(f"poses at=: pose {k + 1} puts {mech.coordinates[f].name} at {given[f]:g} and at {v:g} (two "
-                       f"motions of one tied family that disagree)", source)
-        given[f] = q[f] = v
-    return tuple(q)
-
-
 def _labelled(mech: Mech, qs, names) -> tuple:
     """Each pose's label (its name, then where its free coordinates stand), each unique."""
     out, seen = [], set()
@@ -214,7 +182,8 @@ def _poses(self, motions, qs, names, what: str, title: str, allow, source) -> Po
     mech = _mech(self, motions, source)
     bases, bearing = _pairs_of(self, motions, allow, source)
     labels = _labelled(mech, qs, names)
-    steps = tuple((label, mech.moves(q).moves) for label, q in zip(labels, qs))
+    moved = [mech.moves(q) for q in qs]
+    steps = tuple((label, m.moves) for label, m in zip(labels, moved))
     bears = []
     for g, i, a, b in bearing:
         f = _bearer(mech, a, b)
@@ -222,7 +191,8 @@ def _poses(self, motions, qs, names, what: str, title: str, allow, source) -> Po
         if ends:
             bears.append((g, i, ends))
     sweeps = tuple(dataclasses.replace(base, steps=steps, name=title) for base in bases)
-    return Poses(sweeps=sweeps, bears=tuple(bears), what=what, title=title, source=source)
+    return Poses(sweeps=sweeps, bears=tuple(bears), what=what, title=title, source=source,
+                 posed=() if names is None else tuple(zip(names, moved)))
 
 
 def _checking(self, what: str, source) -> None:
@@ -255,7 +225,7 @@ def poses_ok(self, motions, at, names=None, *, allow=None, name: str | None = No
         raise _bad(f"poses_ok names=: a name for each of the {len(at)} poses, got {value_text(names)}", source)
     try:
         mech = _mech(self, listed, source)
-        qs = [_free_values(mech, pose, k, source) for k, pose in enumerate(at)]
+        qs = [mech.standing(pose, f"poses at=: pose {k + 1}", source) for k, pose in enumerate(at)]
     except MechanismError as err:
         raise _bad(f"poses_ok: {err}", source) from None
     title = name if name is not None else f"poses({', '.join(c.name for c in mech.coordinates)})"

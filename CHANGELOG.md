@@ -17,8 +17,14 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 - A part's drawing gives a swept feature by its path's points and its section, a draft by its angle and neutral plane, and a split by its plane (#24). A view with more than 12 cut-outs puts their positions and sizes in a table (#58).
 
+- `aicad render`, `measure` and `export` take `--pose` (`pose` over MCP): the model at a pose that `mech.poses_ok(names=)` names, or at motion ports' values (`fold=90deg,x.travel=20mm`), with its solids moved, its belts and cables solved again and nothing rebuilt (#55).
+- `gap(a, b, at=self.slide.to(40 * mm))` reads a gap at a position of a motion, a list of them together or a mechanism's pose, as `reach(at=)` does (#9).
+
 ### Changed
 
+- `aicad measure --clearances` measures only the pairs that can be among the nearest: a pair with a cable or a belt was always measured exactly, however far apart the two are (#39).
+- `fits(x, inside=)` passes a part only with `inside`'s material on both sides of it along two axes, and no longer one that lies in its bounding box's empty corner; `open=("+y",)` names a side open by design. The box and the sides are read in `inside`'s own axes, however it stands (#49).
+- `gap(at_most=)` holds over the whole width two faces face each other over, not at their nearest points alone: a tilted lid fails at its far edge, and a plate over a strip of another fails with the share that lies across from it. `nearest=True` keeps the nearest points, for a round side by a flat one (#50).
 - A medium or heavy build measures its checks lightest first and holds the heavier ones when one fails: a heat analysis, a full sweep or a build order no longer runs on a model a quick check has already failed. The build says what waits for which check (`heavy: 2 held until rig: gap(a, b) passes (...)`, `"held"` in the JSON), a held check has not passed, and `--only NAME` runs one all the same (`aicad help levels`).
 - A sub-assembly's drawing is named and numbered by its full path (`assembly_left.head.pdf`, `rig-ASM-left.head`), so two of one name no longer overwrite each other (#231).
 - `Dim.diameter(fit=, tol=)` with both is refused, as is a distance from a plane to an axis lying in it (#232).
@@ -42,6 +48,14 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `turns_ok` over several slides sweeps a cable's span that its bundle shares at the bundle's radius; it used the cable's own, and passed a part inside the bundle (#175).
+- `smooth()` fails, and `continuity()` reads `apart`, where two faces stand more than 0.01mm apart, however alike their normals; a reading that is no number is `not-measurable` instead of being dropped (#176).
+- `turns` checks a cable's or belt's reading of 0mm again wherever the reading comes from, and a touch that does not count no longer hides the closest pair (#184, #185).
+- A sweep's messages name the axis its pairs lie side by side along instead of "the linkage's plane normal", and a part with a motion of its own is no longer told to go in `carried=` or `rides=`: sweep the two motions together, or tie them (#11).
+- `turns_ok` over several slides takes a spring between them, re-solved over both (#193).
+- `before_ok` moves a port that a sub-assembly forwards with the part that declares it (#206).
+- `trips_ok` reads "not touched" at every mount error and where the axis stops, takes no graze of a round flag for its inside, and checks every host a slotted mount is screwed into (#207). The overhang and port lints read through a seam the same way (#187).
+- `angle()` and `.axis` take cylinders a millionth of a radian apart for one axis whichever way each points (#188).
 - `aicad run --json` says so (`no-record`) when a step's process ends without a readable record, instead of a failed step with no reason (#116).
 - A shape's triangles for the spin, linkage and plate checks are the same wherever it stands, as every other check's have been since #163.
 - `meshes_ok`, `turns` and the other gear checks refuse an angle that is NaN or infinite.

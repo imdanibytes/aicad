@@ -9,3 +9,4 @@
 ### Removed
 
 - `aicad.kernel.faces.EXACT_EPS`: volumes are integrated by `aicad.kernel.integrals`, which bounds its own error.
+- `aicad.kernel.measure.run.run_gap`: `aicad.kernel.measure.at_pose.run_gap`, which reads a gap at a pose too.

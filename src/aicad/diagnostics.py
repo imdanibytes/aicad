@@ -263,6 +263,8 @@ STOPPING = frozenset({
     "bad-follows",
     # bad arguments to `aicad.kernel.render.render` (a view, size, section or highlight)
     "bad-render-args",
+    # `pose=` of `render`, `measure` and `export` (`aicad.kernel.measure.at_pose`): a pose no check names, a motion's bad value
+    "bad-pose",
     # `render --animate --format mp4|webm` with no ffmpeg to encode it (`aicad.kernel.animate`)
     "needs-encoder",
     # a dotted path that names no part, feature, face or port (`aicad.paths.resolve`)

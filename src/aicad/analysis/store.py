@@ -39,7 +39,7 @@ from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import facet_named, shape_of
 from aicad.analysis.kits import kit_of_plugin
 from aicad.analysis.field_mesh import Field, FieldMesh
-from aicad.analysis.plugin import Coupled, FacetValue, declared_views, read_name
+from aicad.analysis.plugin import Coupled, FacetValue, declared_views, kinds_of, read_name
 from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.kit import outside
@@ -164,8 +164,8 @@ def _within(module: str, package: str) -> bool:
     return module == package or module.startswith(package + ".")
 
 
-def entities_digest(backbone) -> str:
-    return _hash([[k, [e.path for e in backbone.entities(k)]] for k in backbone.kinds()])
+def entities_digest(backbone, kinds) -> str:
+    return _hash([[k, [e.path for e in backbone.entities(k)]] for k in kinds])
 
 
 def plugin_key(base: str, plugin, inputs: Mapping, backbone, inside: tuple = ()) -> str:
@@ -178,7 +178,7 @@ def plugin_key(base: str, plugin, inputs: Mapping, backbone, inside: tuple = ())
                 [[f, facet_named(f).version, value_digest(inputs[f])] for f in sorted(set(inputs) - set(reads))],
                 [[f, facet_named(f).version] for f in sorted(plugin.writes)],
                 [[v, backbone.digest(v)] for v in sorted(plugin.views)],
-                entities_digest(backbone)]
+                entities_digest(backbone, kinds_of(plugin))]
     return _hash(material)
 
 

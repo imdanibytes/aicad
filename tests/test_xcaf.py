@@ -206,7 +206,8 @@ def test_two_cables_of_one_spec_on_different_routes_are_two_products(tmp_path):
     declaration's, the same for two cables of one spec, so `_same_body` called them alike and the assembly STEP drew
     Y's cable with X's body (both 23840.8mm³ read back). Each is now its own product, read back at its own volume."""
     from aicad.cache import BuildCache
-    from aicad.kernel.export import _same_body, volume_props
+    from aicad.kernel.export import _same_body
+    from aicad.kernel.faces import exact_volume
     from aicad.parts import Cable
     from tests.mech.test_body import Stub
 
@@ -226,7 +227,7 @@ def test_two_cables_of_one_spec_on_different_routes_are_two_products(tmp_path):
     stats = write_xcaf(r.built, {"two.one": "C01 CF9_4X05 cable", "two.two": "C01 CF9_4X05 cable"},
                        tmp_path / "two.step", r.profile)
     assert ("C01 CF9_4X05 cable", 2) not in stats.shared, stats
-    vols = {n: round(volume_props(c.local_body.shape).Mass(), 1) for n, c in (("one", one), ("two", two))}
+    vols = {n: round(exact_volume(c.local_body.shape), 1) for n, c in (("one", one), ("two", two))}
     assert vols["one"] != vols["two"], vols
 
 

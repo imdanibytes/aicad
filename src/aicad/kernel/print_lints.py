@@ -41,12 +41,11 @@ from aicad.kernel.faces import centroid
 from aicad.kernel.faces import faces_of
 from aicad.kernel.faces import is_planar
 from aicad.kernel.faces import plane_normal
-from aicad.kernel.faces import SafeIntersector
+from aicad.kernel.faces import InSolid, SafeIntersector
 from aicad.kernel.faces import ShapeMap
 from aicad.kernel.lint_common import (Vec, _EPS, _OPPOSITE_BINS, _basis, diag, flags_of, _is_bridge_layer,
                                       _is_clamp_tooth, _is_clip_face, _mount_cut_of, _roof_span, tight_bounds,
                                       _to_local, _unit, _wide_roof_text)
-from aicad.kernel.port_lints import _Classifier
 from aicad.process import print_direction_of, print_setting
 from aicad.profile import Profile
 from bisect import bisect_left
@@ -118,7 +117,7 @@ def thin_walls(shape, limit: float, reach: float | None = None):
                     continue
                 mw = (w_a + w_b) / 2
                 if classifier is None:
-                    classifier = _Classifier(shape)
+                    classifier = InSolid(shape)
                 # the overlap's centre first, then a grid over it: a hole at the centre (a plate with a bore) leaves
                 # the wall round it, which the first point inside the solid finds
                 for mu, mv in _overlap_points(ox0, oy0, ox1, oy1):

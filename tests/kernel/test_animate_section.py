@@ -132,13 +132,14 @@ def test_a_body_off_the_plane_is_not_cut(rig, monkeypatch):
 
 def test_the_cut_scene_keeps_only_the_kept_side(rig):
     # every frame's drawn points lie on the kept side of the plane (the view's side removed)
-    from aicad.kernel.animate import _Held, frame_bodies
+    from aicad.kernel.animate import frame_bodies
+    from aicad.kernel.measure.at_pose import HeldBodies
     from aicad.mechanism import motion_named
 
     motion = motion_named(rig.built.part, "travel", what="test", code="x")
-    held = _Held(rig.built)
+    held = HeldBodies(rig.built)
     for t in (0.0, 0.4, 1.0):
-        bodies = frame_bodies(rig.built, [motion], t, None, held)
+        bodies = frame_bodies(rig.built, [motion], t, held)
         for plus in (True, False):
             scene = RS._scene(bodies, set(), (1, 5.0, plus), False)
             y = scene.vertices[:, 1]

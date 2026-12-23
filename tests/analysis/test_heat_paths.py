@@ -137,8 +137,18 @@ def test_a_path_that_passes_less_than_nothing_is_refused():
             connect(self.water.skin, self.leak.a)
             connect(self.leak.b, self.room.air)
 
-    got = rows(Backwards())["backwards.water temperature at most 100 °C"]
-    assert got.status == "fail" and "backwards.leak passes -3 W/K" in got.message
+    got = [d for d in build(Backwards()).diagnostics if d.level == "error"]
+    assert [d.code for d in got] == ["bad-call-args"] and "HeatPath passes -3 W/K" in got[0].message
+
+
+def test_a_path_uncertain_by_more_than_all_of_it_is_refused():
+    class Vague(Bath):
+        def build(self):
+            super().build()
+            self.leak = thermal.HeatPath(passes=3.0, within=-0.5)
+
+    got = [d for d in build(Vague()).diagnostics if d.level == "error"]
+    assert [d.code for d in got] == ["bad-call-args"] and "within=-0.5" in got[0].message
 
 
 def test_what_a_start_does_not_name_settles_in_the_sims_own_room():

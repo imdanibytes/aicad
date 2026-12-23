@@ -32,6 +32,7 @@ from aicad.kernel.common import xyz_array as _v
 
 GRID = 9  # samples a side over a face's parameters (`curvature`)
 EDGE_SAMPLES = 21  # samples along an edge (`continuity`), its ends included
+GAP, ANGLE, JUMP = 0.01, 1.0, 0.01  # mm, deg, 1/mm: a seam within these is G0; G0 and G1; G0, G1 and G2
 FLAT = 1e-9  # 1/mm: a curvature this small is none (a radius past 1000km)
 
 
@@ -154,6 +155,38 @@ class Continuity:
     edges: int
     samples: int
 
+    def unread(self) -> str | None:
+        """What of it is no number (a NaN is under no bound and over none): "its gap", "its normals", "its curvature";
+        None when every reading is one. An absent `jump` is no curvature read, which only G2 asks."""
+        read = (("its gap", self.gap), ("its normals", self.angle), ("its curvature", self.jump))
+        return next((what for what, r in read if r is not None and not math.isfinite(r[0])), None)
+
+    def level(self) -> str:
+        """"G2", "G1", "G0" or "apart": each asks the one before it (faces that stand apart meet in no way, however
+        alike their normals)."""
+        if not self.gap[0] <= GAP:
+            return "apart"
+        if not self.angle[0] <= ANGLE:
+            return "G0"
+        return "G2" if self.jump is not None and self.jump[0] <= JUMP else "G1"
+
+
+def _worse(worst: tuple | None, value: float, here) -> tuple:
+    """The worse of two readings, each `(value, point)`: the larger, and a NaN over any number."""
+    return (value, here) if worst is None or not (value <= worst[0] or math.isnan(worst[0])) else worst
+
+
+def joined(found: list) -> Continuity:
+    """Several face pairs' readings as one seam's: the worst of each, `jump` None when any pair's was not read."""
+    worst: dict = {}
+    for c in found:
+        for what in ("gap", "angle", "jump"):
+            if getattr(c, what) is not None:
+                worst[what] = _worse(worst.get(what), *getattr(c, what))
+    if any(c.jump is None for c in found):
+        worst["jump"] = None
+    return Continuity(**worst, edges=sum(c.edges for c in found), samples=sum(c.samples for c in found))
+
 
 def _across(face, edge, t: float, surface, curve2d, tangent) -> tuple[np.ndarray, np.ndarray | None, float | None]:
     """At the edge's parameter `t` in `face`: the point, the outward normal, and the normal curvature along the
@@ -199,17 +232,12 @@ def continuity(fa, fb, edges=None, samples: int = EDGE_SAMPLES) -> Continuity | 
             pb, nb, kb = _across(fb, edge, t, sb, cb, tangent)
             count += 1
             here = tuple(float(c) for c in (pa + pb) / 2)
-            g = float(np.linalg.norm(pa - pb))
-            if gap is None or g > gap[0]:
-                gap = (g, here)
+            gap = _worse(gap, float(np.linalg.norm(pa - pb)), here)
             if na is not None and nb is not None:
                 a = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(na, nb))))))
-                if angle is None or a > angle[0]:
-                    angle = (a, here)
+                angle = _worse(angle, a, here)
             if ka is not None and kb is not None:
-                j = abs(ka - kb)
-                if jump is None or j > jump[0]:
-                    jump = (j, here)
+                jump = _worse(jump, abs(ka - kb), here)
     if gap is None:
         return None
     return Continuity(gap, angle if angle is not None else (float("nan"), gap[1]), jump, len(edges), count)

@@ -53,6 +53,8 @@ class Declaration:
     # s: its cost before it has been measured once (`check_pool.estimate`: the parallel plan, `--fail-fast`'s
     # cheapest first); None: its type's default there
     typical_seconds: ClassVar[float | None] = None
+    # `((name, Moved), ...)`: the poses of its assembly a declaration names (`mech.poses_ok(names=)`), which `--pose` takes
+    posed = ()
 
     name: str | None = field(default=None, kw_only=True)
     source: str | None = field(default=None, kw_only=True)

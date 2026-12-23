@@ -165,8 +165,8 @@ def test_turns_sweeps_the_links_through_the_range():
     assert sweep.passed, sweep.message
     assert "crank at -20deg to crank at 40deg" in sweep.message
     # the chair's review: the layers proved apart along the normal are counted under their own reason
-    assert re.search(r"; \d+ pairs side by side along the linkage's plane normal, proved apart at once", sweep.message), \
-        sweep.message
+    assert re.search(r"; \d+ pairs side by side along z, which nothing here moves along, proved apart at once",
+                     sweep.message), sweep.message
 
 
 def test_turns_finds_the_crank_hitting_a_post():

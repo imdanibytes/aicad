@@ -126,9 +126,6 @@ class MemberBody(FlexibleBody):
 
     shared = False
 
-    def holders(self, bands, member) -> tuple:
-        return tuple(port_origin(p).owner for p in member.ends)
-
     def solve(self, bands, name: str, moves: dict, key):
         member = bands.belts[name]
         ends = tuple(end_of(bands.node, p, moves) for p in member.ends)

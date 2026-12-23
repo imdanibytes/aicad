@@ -62,3 +62,16 @@ def hull(points, flat: float = 0.0) -> list:
         return out[:-1]
 
     return chain(pts) + chain(reversed(pts))
+
+
+def calipers(points) -> list:
+    """`(across, along)` of 2D `points` at each edge of their convex hull: their extent square to it and along it. The
+    least width is the least `across`, the least rectangle round them one of these (the rotating calipers' rule); []
+    for fewer than 3 points not in a line."""
+    h = hull(points)
+    out = []
+    for a, b in zip(h, h[1:] + h[:1]) if len(h) >= 3 else ():
+        u = unit((b[0] - a[0], b[1] - a[1]))
+        along, across = [dot(p, u) for p in h], [u[0] * p[1] - u[1] * p[0] for p in h]
+        out.append((max(across) - min(across), max(along) - min(along)))
+    return out

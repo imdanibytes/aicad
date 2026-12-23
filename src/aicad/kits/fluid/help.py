@@ -39,7 +39,7 @@ _LINES = (
     "self.head_ring: down})   parts shifted first (move a part's O-rings with it): a valve shut on its seat",
     "  yield fluid.walls_ok(inlet, outlet, pressure=15 * fluid.bar, safety=4)   each wetted metal part: a ray from each "
     "wetted spot through its wall; where it comes out in the air, Lamé's hoop stress (a turned face) or a clamped "
-    "plate's (anything else), against the yield / safety",
+    "plate's by its own shape (anything else: a round face, or the rectangle round it, Roark), against the yield / safety",
     "  yield fluid.walls_ok(inlet, outlet, pressure=10 * fluid.bar, cycles=1e6)   also cycled 0 to the pressure (10^3 "
     "cycles or more): each wall's stress times Kt (3 at a cross-drilled port or an off-axis hole through a flat "
     "wall, Peterson; at a thread's root, free or under its mating part, the joint's end load (p inside the part's "

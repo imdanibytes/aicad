@@ -43,9 +43,10 @@ from OCP.gp import gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_
 
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
 from aicad.errors import AicadError
-from aicad.kernel.faces import edges_of, faces_of, vertices_of
-from aicad.structure.sections import (CONVEX, THIN, StationSection, _basis, effective, hull, hull_area, make, principal,
-                                     torsion, wall_circuit, walls)
+from aicad.kernel.faces import FaceKey, edges_of, faces_of
+from aicad.core.vec import calipers
+from aicad.structure.sections import (CONVEX, THIN, StationSection, _basis, effective, hull_area, make, principal,
+                                     rectangle_shear, torsion, wall_circuit, walls)
 from aicad.kernel.common import wires as _wires
 
 # numeric tolerances (design choice: sampling and geometry tolerances, not sourced engineering data)
@@ -79,33 +80,66 @@ def _length(shape) -> float:
 
 
 def breakpoints(shape, axis) -> list[float]:
-    """The heights along the unit `axis` where a section can change: every vertex's and every edge's tight extent
-    (a horizontal hole's top and bottom), in the axis' frame, sorted, those within `MERGE` merged."""
+    """The heights along the unit `axis` where a section can change: every edge's tight extent (its ends, a horizontal
+    hole's top and bottom) and every ball's, in the axis' frame, sorted, those within `MERGE` merged. A seam is no edge of the body's:
+    a hole's, half way up it, is where its parameters start, and nothing changes there."""
+    return _heights(shape, axis)[0]
+
+
+def _heights(shape, axis) -> tuple[list[float], list[float]]:
+    """`(breakpoints, waists)`: `breakpoints`' heights, and those at the middle of each closed curve across the axis (a
+    hole's rim), where the section it cuts is least."""
     trsf = gp_Trsf()
     trsf.SetTransformation(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(*axis)))
     local = BRepBuilderAPI_Transform(shape, trsf, True).Shape()
-    hs = [BRep_Tool.Pnt_s(v).Z() for v in vertices_of(local)]
-    for e in edges_of(local):
+    seams = {FaceKey(e) for f in faces_of(local) for e in edges_of(f) if BRep_Tool.IsClosed_s(e, f)}
+    edges = [e for e in edges_of(local) if FaceKey(e) not in seams and not BRep_Tool.Degenerated_s(e)]
+    bounds = {FaceKey(e) for e in edges}
+    unbounded = [f for f in faces_of(local) if not any(FaceKey(e) in bounds for e in edges_of(f))]  # a ball, a ring
+    hs, waists = [], []
+    for e in (*edges, *unbounded):
         box = Bnd_Box()
         BRepBndLib.AddOptimal_s(e, box, False, False)
-        hs += [box.CornerMin().Z(), box.CornerMax().Z()]
-    hs.sort()
-    out: list[float] = []
-    for h in hs:
-        if not out or h - out[-1] > MERGE:
-            out.append(h)
-    return out
+        lo, hi = box.CornerMin().Z(), box.CornerMax().Z()
+        hs += [lo, hi]
+        if hi - lo > MERGE and BRep_Tool.IsClosed_s(e):
+            waists.append((lo + hi) / 2)
+
+    def merged(values):
+        out: list[float] = []
+        for h in sorted(values):
+            if not out or h - out[-1] > MERGE:
+                out.append(h)
+        return out
+
+    return merged(hs), merged(waists)
 
 
 def stations(shape, axis, n: int = 10) -> list[tuple[float, float]]:
     """`(s, w)`: a station at the middle of each interval between breakpoints, each interval longer than the span / n
-    cut into equal parts, and the length `w` it stands for: every piece of a box-built part, however thin, has one."""
-    bp = breakpoints(shape, axis)
+    cut into equal parts, and the length `w` it stands for: every piece of a box-built part, however thin, has one. A
+    hole's middle, where it leaves the least section, has one of its own, as wide as the others there or as the room
+    round it."""
+    bp, waists = _heights(shape, axis)
     step = (bp[-1] - bp[0]) / n
     out = []
-    for a, b in zip(bp, bp[1:]):
+
+    def cut(a, b):
         k = max(1, math.ceil((b - a) / step - 1e-9))
-        out += [(a + (b - a) * (i + 0.5) / k, (b - a) / k) for i in range(k)]
+        out.extend((a + (b - a) * (i + 0.5) / k, (b - a) / k) for i in range(k))
+
+    for a, b in zip(bp, bp[1:]):
+        for h in waists:
+            half = min(step / 2, h - a, b - h)
+            if half > MERGE:
+                if h - half - a > MERGE:
+                    cut(a, h - half)
+                    a = h - half
+                end = h + half if b - h - half > MERGE else b
+                out.append(((a + end) / 2, end - a))
+                a = end
+        if b - a > MERGE:
+            cut(a, b)
     return out
 
 
@@ -752,15 +786,7 @@ def _rectangle(face, area: float, normal) -> bool:
         return False
     a, b = _basis(normal)
     pts = np.array(_boundary(face))
-    h = np.asarray(hull(np.c_[pts @ a, pts @ b]), float)
-    if len(h) < 4:
-        return False
-    least = math.inf
-    for i in range(len(h)):
-        e = h[(i + 1) % len(h)] - h[i]
-        u = e / np.linalg.norm(e)
-        along, across = h @ u, h @ np.array((-u[1], u[0]))
-        least = min(least, float((along.max() - along.min()) * (across.max() - across.min())))
+    least = min((across * along for across, along in calipers(np.c_[pts @ a, pts @ b])), default=math.inf)
     return abs(least - area) <= RECTANGLE * area
 
 
@@ -831,9 +857,13 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
     # the class rule's J is read only where it is used (an exact case, or the fallback): an open wall's read round its
     # loop (`_wall`) cost the router's tip loop about 6s that the solve would discard
     cw = shear_centre = None
+    twist = 0.0
     if kind == "round":
         j, j_source = rule_j(), rule
+        twist = circle_out[0] / 2
     elif kind == "solid" and _rectangle(face, area, normal):
+        short = math.sqrt(12 * i2 / area)
+        twist = rule_j() * rectangle_shear(area / short, short)
         j, j_source = rule_j(), "Roark's rectangle (a plain rectangle: exact enough)"
     else:
         from aicad.structure.kernel.warping import solve_section
@@ -848,7 +878,7 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
             shear_centre = tuple(float(v) for v in c + np.asarray(solved.shear_centre))
     sec = make(area, c, normal, S, kind, j, area_eff, S_eff, _boundary(face), len(inner),
                [p for w in inner for p in _boundary(w)])
-    return replace(sec, core=how, j_source=j_source, cw=cw, shear_centre=shear_centre)
+    return replace(sec, core=how, j_source=j_source, cw=cw, shear_centre=shear_centre, twist=twist)
 
 
 def _unread(name: str, source: str | None, walls_t: float, centre, normal) -> AicadError:

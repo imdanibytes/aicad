@@ -232,7 +232,7 @@ STRESS_NOISE = 1e-6  # MPa: a bending stress under this across a section is a so
 
 def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     """`(σ_eq, gradient depth, the Kt it took)`: the largest von Mises stress over the section's boundary (normal from
-    N and the two moments on the effective section, `kt` times it on a hole's edge; shear 1.5V/A + T·t/J), and the
+    N and the two moments on the effective section, `kt` times it on a hole's edge; shear 1.5V/A + T·c/J, c the section's `shear_arm`), and the
     section's extent along the bending gradient."""
     N, Vy, Vz, T, My, Mz = forces
     x, y, z = (np.asarray(a, float) for a in axes)
@@ -251,8 +251,7 @@ def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
     at_hole = kt * max((sigma(p, q) for p, q in sec.hole_edge), default=0.0)
     took = kt if at_hole > best else 1.0
     best = max(best, at_hole)
-    thin = sec.thinnest  # the outline's least width, any way (fuzz B7: not along the principal axes, a square's any)
-    tau = 1.5 * math.hypot(Vy, Vz) / sec.area_eff + abs(T) * thin / sec.j
+    tau = 1.5 * math.hypot(Vy, Vz) / sec.area_eff + abs(T) * sec.shear_arm / sec.j
     grad = M1 * f / sec.i1_eff - M2 * e1 / sec.i2_eff
     # the depth along the bending gradient where it bends; where its moment is rounding next to what else it carries
     # (a station at a moment's zero, or none), or where the bending stress itself is under `STRESS_NOISE` (a member

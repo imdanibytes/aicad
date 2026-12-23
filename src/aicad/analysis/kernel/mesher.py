@@ -2,8 +2,8 @@
 triangles curved onto the body's true faces and numbered by them (`faces_of`), so a load on a feature's face finds
 its triangles. A mesh is taken only once it is checked against the body: its volume, and each face's area.
 
-A body Netgen refuses is tried again finer at its narrow places, then finer all over. One it cannot mesh at all is a
-`MeshRefused` that names the faces it could not cover."""
+A body Netgen refuses is tried again finer at its narrow places, then finer all over, then from its drawn skin
+(`_by_its_skin`). One it cannot mesh at all is a `MeshRefused` that says why, and at which faces."""
 import json
 import subprocess
 import sys
@@ -14,10 +14,13 @@ from pathlib import Path
 
 import numpy as np
 from OCP.BRepTools import BRepTools
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from aicad.kernel.faces import area, faces_of, volume
-from aicad.analysis.elements import TetMesh
+from aicad.kernel.triangulate import face_triangles
+from aicad.analysis.elements import EDGES, TET4, TetMesh, gradients, shape_slopes
 from aicad.structure.frame import _cores
 
 CHILD = Path(__file__).parent.parent / "netgen_child.py"
@@ -25,6 +28,8 @@ TIMEOUT = 600  # s, one body
 AREA_OUT = 0.05  # a face's meshed area may differ by this share of its own: more is a face the mesher left out
 FLAT_OUT = 0.5  # the same of flat triangles
 VOLUME_OUT = 0.02
+WELD = 1e-3  # mm: two corners of a drawn skin nearer than this are one
+DEFLECTION = 0.05  # mm: how far a drawn skin's triangles may stand off the body
 
 
 class MeshRefused(RuntimeError):
@@ -39,7 +44,8 @@ class MeshRefused(RuntimeError):
 class Sizing:
     """`size` (mm) the largest element; `grading` how fast they grow (0 to 1); `curvature` elements a curve's radius;
     `per_edge` the least elements along an edge; `near` elements across a narrow place (0: not asked); `points`
-    `(x, y, z, size)` where it is to be finer."""
+    `(x, y, z, size)` where it is to be finer; `drawn` meshed from its drawn skin at once (`_by_its_skin`): far fewer
+    elements on a body full of small faces, for how it moves and not for its stress at them."""
 
     size: float
     grading: float = 0.3
@@ -47,13 +53,17 @@ class Sizing:
     per_edge: float = 1.0
     near: float = 0.0
     points: tuple = ()
+    drawn: bool = False
 
 
-def _run(shape, sizing: Sizing, surface_only: bool = False) -> dict:
+def _run(shape, sizing: Sizing, surface_only: bool = False, skin: np.ndarray | None = None) -> dict:
     with tempfile.TemporaryDirectory(prefix="aicad-mesh-") as folder:
         brep, asked, out = (Path(folder) / n for n in ("body.brep", "asked.json", "out.npz"))
         BRepTools.Write_s(shape, str(brep))
-        asked.write_text(json.dumps({"brep": str(brep), **sizing.__dict__, "surface_only": surface_only}))
+        asked.write_text(json.dumps({"brep": str(brep), **sizing.__dict__, "surface_only": surface_only,
+                                     "skin": None if skin is None else str(Path(folder) / "skin.npy")}))
+        if skin is not None:
+            np.save(Path(folder) / "skin.npy", skin)
         try:
             done = subprocess.run([sys.executable, "-P", str(CHILD), str(asked), str(out)], capture_output=True,
                                   text=True, timeout=TIMEOUT, cwd=folder)
@@ -120,29 +130,112 @@ def _crossed(points, tris, tri_face) -> list:
     return out
 
 
+def _straightened(points, tets):
+    """`points` with the edges straight of every tet that bending onto the body's faces turned inside out: a curve it
+    cannot follow, on a face finer than its element. The face it leaves is checked with the rest (`_uncovered`)."""
+    ends, slopes = np.array(EDGES), shape_slopes(np.concatenate([TET4[0], np.eye(4)[:, 1:]]))
+    points = points.copy()
+    todo = np.arange(len(tets))
+    while len(todo):
+        turn = np.linalg.det(np.einsum("mai,qaj->mqij", points[tets[todo]], slopes, optimize=True))
+        todo = todo[(turn <= 0).any(axis=1)]
+        bad = tets[todo]
+        middles = points[bad[:, ends]].mean(axis=2)
+        if np.allclose(points[bad[:, 4:]], middles):
+            break  # straight already: the tet itself is, and is refused
+        points[bad[:, 4:]] = middles
+        todo = np.flatnonzero(np.isin(tets, bad[:, 4:]).any(axis=1))
+    return points
+
+
+def _sound(shape, got: dict) -> dict:
+    """The mesh `got`, no tet of it inside out and as big as the body; `MeshRefused` otherwise."""
+    got["points"] = _straightened(got["points"], got["tets"])
+    try:
+        size = float(gradients(got["points"][got["tets"]], *TET4)[1].sum())
+    except ValueError as err:
+        raise MeshRefused(str(err)) from None
+    whole = volume(shape)
+    if abs(size - whole) > VOLUME_OUT * whole:
+        raise MeshRefused(f"the mesh is not the body: {size:.4g} of {whole:.4g}mm³")
+    return got
+
+
 def mesh_body(shape, sizing: Sizing) -> dict:
     """`shape` (one solid) meshed: `points`, `tets`, `tris`, `tri_face`, checked against it; `MeshRefused` otherwise."""
+    if sizing.drawn:
+        return _by_its_skin(shape, sizing)
     tried = (sizing, replace(sizing, near=2.0), replace(sizing, size=sizing.size / 2, near=2.0))
     why = None
     for each in tried:
         try:
-            got = _run(shape, each)
+            got = _sound(shape, _run(shape, each))
         except MeshRefused as err:
             why = err
             continue
-        body = TetMesh(got["points"], got["tets"], got["tris"], got["tri_face"], np.zeros(len(got["tets"]), int),
-                       np.zeros(len(got["tris"]), int))
-        whole = volume(shape)
-        try:
-            out = abs(body.volume() - whole) > VOLUME_OUT * whole
-        except ValueError as err:
-            why = MeshRefused(str(err))
-            continue
         left = _uncovered(shape, got["points"], got["tris"], got["tri_face"])
-        if not out and not left:
+        if not left:
             return got
-        why = MeshRefused(f"the mesh is not the body: {body.volume():.4g} of {whole:.4g}mm³", tuple(left))
-    raise _why(shape, tried[-1]) or why
+        why = MeshRefused(f"{len(left)} of its faces are not covered", tuple(left))
+    try:
+        return _by_its_skin(shape, sizing)
+    except MeshRefused as err:
+        raise _why(shape, tried[-1]) or err or why from None
+
+
+def _by_its_skin(shape, sizing: Sizing) -> dict:
+    """`shape` meshed from its drawn triangles, where Netgen cannot mesh its faces: a face too small for an element is
+    swallowed by its neighbours, which a mesh made face by face cannot do. Each triangle of the mesh is given to the
+    face it lies on; a face so swallowed has none (`TetMesh.on` refuses a load on it)."""
+    drawn = face_triangles(faces_of(shape), deflection=min(DEFLECTION, sizing.size / 100))
+    if drawn is None:
+        raise MeshRefused("OpenCascade cannot draw all of its faces")
+    got = _sound(shape, _run(shape, sizing, skin=_closed(np.concatenate(drawn))))
+    got["tri_face"] = _faces_under(got["points"][got["tris"][:, :3]].mean(axis=1), drawn, sizing.size)
+    return got
+
+
+def _closed(skin: np.ndarray) -> np.ndarray:
+    """The triangles (k, 3, 3) of a drawn `skin`, corners within `WELD` made one and those with no area left out;
+    `MeshRefused` where they do not close round a body: Netgen would never end."""
+    points, at = np.unique(skin.reshape(-1, 3), axis=0, return_inverse=True)
+    pairs = cKDTree(points).query_pairs(WELD, output_type="ndarray")
+    _, one = connected_components(coo_matrix((np.ones(len(pairs)), pairs.T), shape=(len(points),) * 2), directed=False)
+    _, first = np.unique(one, return_index=True)
+    tris = one[at.ravel()].reshape(-1, 3)
+    tris = tris[(tris != np.roll(tris, 1, axis=1)).all(axis=1)]
+    _, sides = np.unique(np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1), axis=0,
+                         return_counts=True)
+    if (sides != 2).any():
+        raise MeshRefused(f"its drawn skin is open at {int((sides != 2).sum())} edges")
+    return points[first][tris]
+
+
+def _faces_under(points: np.ndarray, drawn: list, size: float) -> np.ndarray:
+    """The number of the face nearest each point, `drawn` each face's triangles."""
+    owner = np.repeat(np.arange(len(drawn)), [len(t) for t in drawn])
+    corners = np.concatenate(drawn)
+    middle = corners.mean(axis=1)
+    reach = np.linalg.norm(corners - middle[:, None], axis=2).max(axis=1)
+    small = reach <= size
+    tree, big = cKDTree(middle[small]), np.flatnonzero(~small)
+    names, out = np.flatnonzero(small), np.empty(len(points), int)
+    for i, near in enumerate(tree.query_ball_point(points, 1.5 * size) if len(names) else [[]] * len(points)):
+        some = np.concatenate([names[near], big]).astype(int)
+        out[i] = owner[some[_apart(points[i], corners[some]).argmin()]]
+    return out
+
+
+def _apart(p: np.ndarray, corners: np.ndarray) -> np.ndarray:
+    """How far point `p` is from each flat triangle of `corners` (k, 3, 3)."""
+    a, edges = corners, np.roll(corners, -1, axis=1) - corners
+    n = np.cross(edges[:, 0], edges[:, 1])
+    n /= np.maximum(np.linalg.norm(n, axis=1), 1e-300)[:, None]
+    to = p - a
+    along = np.clip(np.einsum("kij,kij->ki", to, edges) / np.maximum((edges ** 2).sum(axis=2), 1e-300), 0, 1)
+    rim = np.linalg.norm(to - along[..., None] * edges, axis=2).min(axis=1)
+    within = (np.einsum("kij,kj->ki", np.cross(edges, to), n) >= 0).all(axis=1)
+    return np.where(within, np.abs(np.einsum("kj,kj->k", to[:, 0], n)), rim)
 
 
 def _why(shape, sizing: Sizing) -> MeshRefused | None:

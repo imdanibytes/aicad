@@ -11,14 +11,12 @@ import scipy.sparse as sp
 from scipy.linalg import cho_factor, cho_solve
 from scipy.sparse.linalg import LinearOperator, lobpcg
 
+from aicad.analysis.elements import NotSolved
+
 TOL = 1e-8
 MOST = 1500  # iterations
 FAR = 1000.0  # times the load: a buckling further off is none
 BALANCED = 3e-3  # a mode's imbalance: its eigenvalue is out by the square of this
-
-
-class NotSolved(RuntimeError):
-    """The solver stopped short of its tolerance."""
 
 
 class _Coarsest:

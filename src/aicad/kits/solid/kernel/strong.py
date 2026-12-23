@@ -11,7 +11,7 @@ from aicad.kits.solid.kernel.joint import read_bodies
 from aicad.analysis.kernel.mesher import MeshRefused
 from aicad.kits.solid.kernel.running import LoadReader, built_of, cases_of, under
 from aicad.kits.solid.kernel.study import SWING, matters, study
-from aicad.kits.solid.solving import NotSolved
+from aicad.analysis.elements import NotSolved
 
 
 def _stress_area(d: float, pitch: float) -> float:

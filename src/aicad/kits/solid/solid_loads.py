@@ -18,7 +18,7 @@ class PressureLoad:
     pressure: float
 
     def forces(self, mesh, density) -> np.ndarray:
-        on = np.flatnonzero((mesh.tri_body == self.body) & np.isin(mesh.tri_face, self.faces))
+        on = mesh.on(self.body, self.faces)
         _, normals, areas = el.surface(mesh, mesh.tris[on])
         return el.surface_forces(mesh, mesh.tris[on], -self.pressure * normals, areas)
 
@@ -32,7 +32,7 @@ class ForceLoad:
     force: tuple
 
     def forces(self, mesh, density) -> np.ndarray:
-        on = np.flatnonzero((mesh.tri_body == self.body) & np.isin(mesh.tri_face, self.faces))
+        on = mesh.on(self.body, self.faces)
         _, normals, areas = el.surface(mesh, mesh.tris[on])
         return el.surface_forces(mesh, mesh.tris[on], np.asarray(self.force) / areas.sum() + 0 * normals, areas)
 

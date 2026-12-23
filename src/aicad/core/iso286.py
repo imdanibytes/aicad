@@ -65,6 +65,9 @@ def num(x: float, places: int = 4) -> str:
     return "0" if text in ("-0", "") else text
 
 
+T_REF = 20.0  # °C: the temperature a size and its limits hold at (ISO 1)
+
+
 def signed(x: float, places: int = 4) -> str:
     """A deviation with its sign: `+0.015`, `-0.005`, and `0` bare."""
     text = num(x, places)

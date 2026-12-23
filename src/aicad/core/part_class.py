@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from aicad.core.directions import DIRECTIONS, direction, direction_name
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
+from aicad.core.options import Count, Flag
 from aicad.core.units import QUANTITY_PARAMS, Quantity, value_text
 
 if TYPE_CHECKING:
@@ -74,7 +75,7 @@ def _snake(name: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
-_MARKERS = {m.__name__: m for m in QUANTITY_PARAMS}
+_MARKERS = {**{m.__name__: m for m in QUANTITY_PARAMS}, Count.name: Count, Flag.name: Flag}
 
 
 def _by_name(annotation: object) -> object:

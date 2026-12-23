@@ -77,6 +77,7 @@ class LipSeal(_Bought):
     (h11, `self.fit(self.journal, "h11")` on the shaft)."""
 
     material = "nbr"
+    expansion = (12e-6, 10.8e-6, 13e-6)  # its outside grows as its steel case does, under a thin rubber cover (assumed)
     spec: LipSealSpec = lip_seal("DIN 3760 A 25x40x7")
 
     def __init__(self, name=None, **params):

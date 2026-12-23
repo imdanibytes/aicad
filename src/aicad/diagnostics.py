@@ -190,6 +190,7 @@ def scopable() -> tuple:
 # named when `allow()` refuses one: the core's own; a kit's are its `Kit(stops=...)` (`stopping()`: a gear refused at
 # its line, `bad-gear`, is the mech kit's).
 STOPPING = frozenset({
+    "bad-motion",  # a mechanism that cannot be assembled or moved (`aicad.mechanism.spatial`)
     "invalid-solid", "no-effect", "feature-failed", "encapsulation", "port-mismatch", "reference-cardinality",
     "not-planar", "model-error", "unknown-role", "unknown-param", "duplicate-name", "unit-mismatch",
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
@@ -229,7 +230,8 @@ STOPPING = frozenset({
     # a part's build() read its owner (values flow parent -> child through params)
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
-    "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
+    "not-a-child", "bad-feature-args", "needs-body", "two-bodies", "body-left-apart", "sketch-free",
+    "sketch-conflict", "sketch-flipped", "unknown-variant", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-record", "bad-connection", "bad-sim", "limit-broken", "not-shown", "bad-mechanism",
     "not-a-check", "unsupported-check",
     # Python refused a call's arguments to aicad (an unknown keyword, a missing or extra argument): `Holes(..., on=)`

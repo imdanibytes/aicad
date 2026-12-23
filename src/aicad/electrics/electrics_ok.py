@@ -118,6 +118,14 @@ class ElectricsRule(Declaration):
 
         return [d for d in declared if isinstance(d, CableRule) and d.rule == "current"]
 
+    def facet_reads(self) -> tuple:
+        """The facets it reads (P4: the check cache leaves it unkept in a run that solves one): the `air` round its
+        source for the supply rule, any source's for the volts rule (the supply it names), and each cable's
+        `temperature` for the rated rule."""
+        if self.rule == "supply":
+            return (("air", port_origin(self.subject).owner),)
+        return {"volts": (("air", None),), "rated": (("temperature", None),)}.get(self.rule, ())
+
     def warn_flags(self) -> frozenset:
         """What its warning flags: its subject port, so `allow("driver-current", on=self.board, ...)` (or on= that
         port) in the assembly that holds the board covers that board's outputs only."""

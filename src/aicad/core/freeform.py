@@ -70,6 +70,24 @@ def _ring(value, i: int, source: str | None) -> tuple[Vec, ...]:
     return pts
 
 
+def _run(run, rings: tuple, wall, source: str | None) -> tuple[int, int]:
+    """The `run=` of a Skin: its first and last ring's index."""
+    whole = isinstance(run, (tuple, list)) and len(run) == 2 and \
+        all(isinstance(i, int) and not isinstance(i, bool) for i in run)
+    if not whole or not 0 <= run[0] < run[1] < len(rings):
+        raise _args(f"Skin run= is the first and last ring to build, (i, j) with 0 <= i < j <= {len(rings) - 1}, got "
+                    f"{value_text(run)}", source)
+    if wall is not None:
+        raise _args("a run of a Skin has no wall: take the smaller run away from the larger instead", source)
+    if any(len(r) == 1 for r in rings):
+        raise _args("a run is of a Skin through rings, with no tip at either end", source)
+    for i in run:
+        if not _flat(rings[i]):
+            raise _args(f"Skin ring {i} ends the run but does not lie in a plane, so it cannot be capped: make it flat",
+                        source)
+    return tuple(run)
+
+
 def _guide(value, j: int, source: str | None) -> tuple[Vec, ...]:
     """Guide `j` of a `Skin.network` as its points."""
     what = f"Skin.network guide {j}"
@@ -129,6 +147,10 @@ class Skin(SelfPlaced, Feature):
     ("start" or "end") with an opening at that capped end (module); every constructor takes them (a blob no
     `open=`: its ends are tips).
 
+    `run=(i, j)` builds the stretch from ring i to ring j alone, of the one skin through all the rings: two runs that
+    meet at a ring carry on into each other with no crease, where two skins that only share a ring meet at one. It is
+    how a passage that would run through itself is made (a volute past its own start): each run its own `Skin`.
+
     Constructors: `Skin.radial` (a radius formula about +z), `Skin.surface` (a point formula), `Skin.blob` (a
     smooth union of balls, capsules and ellipsoids). Faces: `side`, and `start` and `end` where that end is capped;
     hollow, `inner` (the inside, its caps too) and, open, `rim`.
@@ -138,7 +160,7 @@ class Skin(SelfPlaced, Feature):
     ROLES = ("start", "end", "side", "inner", "rim")
 
     def __init__(self, rings: list, *, wall: Quantity | None = None, open: str | None = None, cut: bool = False,
-                 how: str | None = None):
+                 how: str | None = None, run: tuple[int, int] | None = None):
         super().__init__()
         src = self._source
         if not isinstance(rings, (list, tuple)):
@@ -155,7 +177,7 @@ class Skin(SelfPlaced, Feature):
         if len({len(r) for r in loops}) > 1:
             listed = ", ".join(f"ring {i}: {len(r)}" for i, r in enumerate(made) if len(r) > 1)
             raise _args(f"every Skin ring but a tip has the same number of points, so they line up ({listed})", src)
-        for i in (0, len(made) - 1):
+        for i in (0, len(made) - 1) if run is None else ():
             if len(made[i]) > 1 and not _flat(made[i]):
                 raise _args(f"Skin ring {i} is an end ring but does not lie in a plane, so it cannot be capped: "
                             f"make it flat, or end at a point (a tip)", src)
@@ -165,6 +187,7 @@ class Skin(SelfPlaced, Feature):
         if not isinstance(cut, bool):
             raise _args(f"Skin cut= must be True or False, got {value_text(cut)}", src)
         self.rings = made
+        self.run = None if run is None else _run(run, made, wall, src)
         self.cut = cut
         self.how = how or f"rings {len(made)}"
         self.wall, self.open, self.inset_rings = None, open, None

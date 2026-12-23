@@ -94,6 +94,7 @@ def standing(node):
     case = active_case.get()
     if case is None or case.tree is None:
         return node
+    case = case.whole or case  # it stands as it does the whole time
     kept = memo("backbone")
     key = ("standing", id(case), id(node))
     if kept is None:

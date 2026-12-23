@@ -29,11 +29,12 @@ import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.analysis.facets import Reader
+from aicad.analysis.facets import Facet, Reader
 from aicad.materials import Property
-from aicad.analysis.kits import Code, Solver, Table
+from aicad.analysis.kits import Code, KitView, Solver, Table
 from aicad.kit import Kit, register
 from aicad.analysis.records import Stated
+from aicad.kits.thermal.thermal_paths import HEAT, DeclaredConductance, HeatMass, HeatPath, HeatPaths, Insulation
 from aicad.kits.thermal.thermal_data import FREE_AIR_H, VALUES as THERMAL_VALUES, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
 from aicad.checks import _CHECKING, Declaration, Measured, moved
@@ -83,14 +84,14 @@ class HeatSource(Stated):
 
 
 def source(part, watts) -> HeatSource:
-    """The heat `part` gives off in use, in `checks()`: `yield thermal.source(self.drv_x, 4 * W)`. A record, never a
+    """The heat `part` (or a thing with no shape: a tank of water) gives off in use, in `checks()`: `yield thermal.source(self.drv_x, 4 * W)`. A record, never a
     check: `electrics.losses` adds it to the part's I²R and pass-through loss (its value in `aicad analyse --facet
     heat`). Use it where a part draws power and aicad has no loss figure for it (a motor, a driver set by share=)."""
     line = caller_source()
     if _CHECKING.get() is None:
         raise ModelError("thermal.source(...) goes in checks(): yield thermal.source(self.part, 2 * W)",
                          code="bad-check-args", source=line)
-    target = check_part(part, "thermal.source", line)
+    target = part if isinstance(part, Thing) else check_part(part, "thermal.source", line)
     if not isinstance(watts, Quantity) or watts.dim != "power" or not watts.value >= 0:
         raise ModelError(f"thermal.source({short_name(target)}, watts) takes a power of 0 or more, like 2 * W, got "
                          f"{value_text(watts)}", code="bad-check-args", source=line)
@@ -238,15 +239,26 @@ def temps_ok(part, *, below, network: str | None = None, name: str | None = None
 
 
 _KERNEL = "aicad.kits.thermal.kernel.thermal_reader"
+_PATHS = "aicad.kits.thermal.kernel.paths_reader"
 
 KIT = register(Kit(
     name="thermal", module=__name__,
     summary="a steady-state lumped thermal network of an assembly's parts, with bands; parts held under a limit",
-    plugins=(ThermalNetwork,),
-    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "heat"), reads=("heat",),
+    plugins=(ThermalNetwork, HeatPaths),
+    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "air", "heat"), reads=("heat",),
                     plugins=("thermal.network",), tables=("temperature",), kind="part", json_key="networks",
                     absent="no thermal.network in any checks(): yield thermal.network(ambient=30) (aicad help "
-                           "thermal)"),),
+                           "thermal)"),
+             Solver(None, f"{_PATHS}:paths_plugin", writes=("temperature", "heat_flow"), reads=("heat", "conductance"),
+                    plugins=("thermal.paths",))),
+    flows=(HEAT,),
+    facets=(Facet("conductance", ("thing",), "W/K", fallback="thermal.declared_conductance", tol=1e-4,
+                  means="how much heat a HeatPath passes for each degree between its ends; by default its own conductance="),
+            Facet("heat_flow", ("flow_port",), "W", mapping="conservative", tol=0.001,
+                  means="the heat that passes into a thing at a heat flow port; thermal.paths")),
+    fallbacks=(DeclaredConductance,),
+    views=(KitView("heat_conductances", f"{_PATHS}:heat_conductances"),
+           KitView("heat_nodes", f"{_PATHS}:heat_nodes", keyed="identity"), KitView("heat_links", f"{_PATHS}:heat_links")),
     readers=(Reader("thermal.temps_ok", ("temperature[part]",),
                     "each leaf of the part under below= °C across the band thermal.network solved (P3)"),),
     codes=(Code("too-hot", "thermal.temps_ok: a part over its limit across its band"),
@@ -262,5 +274,5 @@ KIT = register(Kit(
            "(aicad help thermal).",
 ))
 
-__all__ = ["KIT", "Convection", "Enclosure", "FREE_AIR", "HeatSource", "NetworkAnalysis", "TempsOk", "convection",
+__all__ = ["KIT", "Convection", "Enclosure", "FREE_AIR", "HeatMass", "HeatPath", "HeatSource", "Insulation", "NetworkAnalysis", "TempsOk", "convection",
            "enclosure", "network", "source", "temps_ok"]

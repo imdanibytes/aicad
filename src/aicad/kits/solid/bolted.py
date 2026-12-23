@@ -24,15 +24,15 @@ class BoltedJoint:
     strains: list
 
     def copied(self) -> "BoltedJoint":
-        """The joint as it stands, to load on its own: its meetings' push is no longer this one's."""
-        new = {id(m): replace(m, push=m.push.copy(), drag=m.drag.copy(), slid=m.slid.copy()) for m in self.model.meetings}
-        model = replace(self.model, meetings=[new[id(m)] for m in self.model.meetings])
+        """The joint as it stands, to load on its own: its contacts' push is no longer this one's."""
+        new = {id(m): replace(m, push=m.push.copy(), drag=m.drag.copy(), slid=m.slid.copy()) for m in self.model.contacts}
+        model = replace(self.model, contacts=[new[id(m)] for m in self.model.contacts])
         model.__dict__["k"] = self.model.k  # the same bodies' stiffness, worked out once
         return BoltedJoint(model, [new[id(m)] for m in self.clamps], self.strains)
 
     def scaled(self, state: SolidState, by: float) -> SolidState:
         """`state` at `by` times the screws' pull: surfaces that touch as drawn push in proportion to it."""
-        for m in self.model.meetings:
+        for m in self.model.contacts:
             m.push, m.drag, m.slid = m.push * by, m.drag * by, m.slid * by
         return SolidState(state.u * by, state.stress * by, state.given * by)
 
@@ -54,7 +54,7 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
     threaded = {(s.screw, s.into): s for s in bolted}
     of = [np.flatnonzero(mesh.tri_body == i) for i in range(n)]
     skins = [mesh.points[np.unique(mesh.tris[t])] for t in of]
-    meetings, at = [], {}
+    contacts, at = [], {}
     for a in range(n):
         for b in range(a + 1, n):
             if not _boxes_meet(skins[a], skins[b]):
@@ -69,7 +69,7 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
                         bonded=(first, then) in threaded, name=f"{bodies[first].name} on {bodies[then].name}")
             if made is not None:
                 at[frozenset((a, b))] = made
-                meetings.append(made)
+                contacts.append(made)
     fast = np.zeros((len(mesh.points), 3), bool)
     for body, face in held:
         fast[mesh.tris[mesh.on(body, (face,))]] = True
@@ -78,7 +78,7 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
         if clamp is None or frozenset((s.screw, s.into)) not in at:
             raise NotSolved(f"{bodies[s.screw].name} does not bear on {bodies[s.through].name}, or is not in "
                             f"{bodies[s.into].name}'s thread, as drawn")
-    return BoltedJoint(SolidModel(mesh, elastic, density, fast, meetings), clamps,
+    return BoltedJoint(SolidModel(mesh, elastic, density, fast, contacts), clamps,
                        [_shank(mesh, s, clamp) for s, clamp in zip(bolted, clamps)])
 
 

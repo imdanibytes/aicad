@@ -238,7 +238,7 @@ def test_every_export_failed_names_a_fix():
     tree = ast.parse(inspect.getsource(xcaf))
     raised = [n for n in ast.walk(tree) if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)
               and getattr(n.exc.func, "id", None) == "ExportFailed"]
-    assert len(raised) == 6, len(raised)
+    assert len(raised) == 7, len(raised)
     for n in raised:
         text = ast.unparse(n.exc.args[0])
         assert "_FIX_WRITE" in text or "_FIX_READ" in text, text

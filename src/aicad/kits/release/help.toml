@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "release"
+
+[[topic]]
+name = "release"
+page = "aicad.kits.release.help:release_text"
+summary = "part numbers and revisions: a released part stays as released, a new revision does wherever the old one did"
+resource = "part numbers, released files and what a change to a released part breaks (the text of aicad help release)"

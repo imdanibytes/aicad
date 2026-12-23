@@ -1,0 +1,4 @@
+# A bearing housing cast in A356 and machined in three setups: the route states the tools and clamps, aicad checks them.
+[project]
+process = "cast"
+material = "aluminium_a356"

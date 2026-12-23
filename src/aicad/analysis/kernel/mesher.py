@@ -23,7 +23,7 @@ from scipy.spatial import cKDTree
 
 from aicad.kernel.faces import area, faces_of, volume
 from aicad.kernel.triangulate import face_triangles
-from aicad.analysis.elements import EDGES, TET4, Sizing, TetMesh, gradients, shape_slopes
+from aicad.analysis.elements import EDGES, TET4, NotSolved, Sizing, TetMesh, gradients, shape_slopes
 from aicad.structure.frame import _cores
 
 CHILD = Path(__file__).parent.parent / "netgen_child.py"
@@ -140,7 +140,7 @@ def _sound(shape, got: dict) -> dict:
     got["points"] = _straightened(got["points"], got["tets"])
     try:
         size = float(gradients(got["points"][got["tets"]], *TET4)[1].sum())
-    except ValueError as err:
+    except NotSolved as err:
         raise MeshRefused(str(err)) from None
     whole = volume(shape)
     if abs(size - whole) > VOLUME_OUT * whole:

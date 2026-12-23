@@ -185,7 +185,10 @@ KIT = register(Kit(
              Solver(WarmsAnalysis, f"{_KERNEL}:warms_plugin", writes=HeatInside.writes, plugins=(HeatInside.name,),
                     declared=True),
              Solver(BendsOk, f"{_KERNEL}:bends_plugin", writes=Bends.writes, plugins=(Bends.name,), declared=True)),
-    codes=(Code("bends-too-far", "flow.bends_ok: a part the fluid bends by more than its limit"),),
+    codes=(Code("bends-too-far", "flow.bends_ok: a part the fluid bends by more than its limit"),
+           Code("flow-failed", "flow.past: the flow solver stopped on this case"),
+           Code("flow-unsettled", "flow.past: the flow or its forces had not settled in the steps given"),
+           Code("no-flow-solver", "flow.past: OpenFOAM is not installed here")),
 ))
 
 

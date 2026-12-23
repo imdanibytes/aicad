@@ -1,8 +1,10 @@
 """Sims and limits as a build checks them: every check that rests on what a sim gives runs again in it, and a limit nothing
 can show is a failure."""
+import math
+
 import pytest
 
-from aicad import Assembly, Box, Datum, N, Part, Sim, Thing, W, build, degC, given, limit, mm
+from aicad import Assembly, Box, Datum, N, Part, Sim, Thing, W, build, degC, given, hour, limit, minute, mm
 from aicad.core.graph import ModelError
 from aicad.core.situation import Case, Phase
 from aicad.kits import thermal
@@ -280,3 +282,54 @@ def test_a_case_of_a_process_is_not_solved_by_how_the_design_serves():
     got = rows(Cut(), level="heavy")
     assert got["cut.bar temperature at most 22.0 in 'op10'"].status == "pass"
     assert not any("op10" in name for name in got if "limit" not in name and "temps_ok" in name)
+
+
+class Block(Part):
+    """An aluminium block, 100 x 60 x 40 mm: 0.24 kg, 0.031 m² of surface."""
+
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(100 * mm, 60 * mm, 40 * mm)
+
+
+class Warming(Assembly):
+    """A block with a heater in it, in a room."""
+
+    def build(self):
+        self.block, self.room = Block(), Room()
+        limit(self.block, "temperature", at_most=35 * degC)
+
+    def checks(self):
+        yield thermal.source(self.block, 0.0 * W)
+        yield thermal.network(ambient=self.room)
+        yield thermal.temps_ok(self.block, below=40)
+
+    def sims(self):
+        yield Sim("a hot spell", given(self.room, temperature=21 * degC), over=10 * hour, phases=[
+            Phase("oven opened", given(self.room, temperature=60 * degC), at=1 * hour, lasting=self.spell)])
+
+    spell = 10 * minute
+
+
+def test_a_sim_in_time_is_read_at_its_worst():
+    """The room is hot for ten minutes: the block, slow to warm, never gets near it; left three hours, it does."""
+    short, long = rows(Warming(), level="heavy"), rows(type("Long", (Warming,), {"spell": 3 * hour})(), level="heavy")
+    name = "{}.block temperature at most 35.0 in 'a hot spell'"
+    got = short[name.format("warming")]
+    assert got.status == "pass" and "1h10m into a hot spell, its worst" in got.message, got.message
+    holds, sheds = 0.24 * 2.7 * 880, 0.0248 * (5.0 + 4 * 0.09 * 5.670374419e-8 * 333.15 ** 3)  # J/K; W/K, h and radiation
+    assert got.measured == pytest.approx(60 - 39 * math.exp(-600 * sheds / holds), abs=0.02)
+    late = long[name.format("long")]
+    assert late.status == "fail" and "4h00m into" in late.message
+    assert [r.status for n, r in long.items() if "temps_ok" in n] == ["pass", "fail"]
+
+
+def test_how_fast_a_part_of_an_unknown_material_warms_is_not_guessed():
+    class Odd(Warming):
+        def build(self):
+            super().build()
+            self.block.material = "carbide"
+
+    got = next(r for n, r in rows(Odd(), level="heavy").items() if n.startswith("odd.block temperature") and "in '" in n)
+    assert got.status == "fail" and got.code == "not-shown" and "specific_heat" in got.message

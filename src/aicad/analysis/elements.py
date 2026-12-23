@@ -180,7 +180,7 @@ def gradients(corners: np.ndarray, at: np.ndarray, weights: np.ndarray) -> tuple
     jac = np.einsum("mai,qaj->mqij", corners, slopes, optimize=True)
     det = np.linalg.det(jac)
     if not (det > 0).all():
-        raise ValueError(f"{int((det <= 0).any(axis=1).sum())} tets are turned inside out")
+        raise NotSolved(f"{int((det <= 0).any(axis=1).sum())} tets are turned inside out")
     return np.einsum("qaj,mqji->mqai", slopes, np.linalg.inv(jac), optimize=True), det * weights
 
 

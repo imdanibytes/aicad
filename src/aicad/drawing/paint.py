@@ -124,7 +124,7 @@ def text_items(t: Text) -> list:
     x = {"start": 0.0, "middle": -total / 2, "end": -total}[t.anchor]
     turn = _turn(t.at, t.angle)
     h = t.height * metrics.CAP_HEIGHT
-    out = []
+    out, uprights = [], []
     for kind, value in pieces:
         if kind == "text":
             w = metrics.width(value, t.height)
@@ -132,8 +132,15 @@ def text_items(t: Text) -> list:
             x += w
         else:
             sym = symbols.symbol(value, h, x, 0.0)
-            out += symbol_items(sym, turn)
+            if value == "upright":
+                uprights.append(x + sym.width / 2)
+            else:
+                out += symbol_items(sym, turn)
             x += symbols.advance(next(c for c, n in symbols.SYMBOL_CHARS.items() if n == value)) * h
+    if uprights:  # a tolerance frame or a datum's box: its uprights, and the two rules from first to last
+        low, high = (y * h for y in symbols.FRAMED)
+        lines = [((x, low), (x, high)) for x in uprights] + [((uprights[0], y), (uprights[-1], y)) for y in (low, high)]
+        out += [Stroke(Poly((turn(a), turn(b)), "thin"), round(h * SYMBOL_STROKE, 6)) for a, b in lines]
     return out
 
 

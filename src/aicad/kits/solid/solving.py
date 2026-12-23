@@ -124,6 +124,10 @@ class System:
         """`v` with no part along the rigid movements of a body held by nothing."""
         return v if self.null is None else v - self.null @ (self.null.T @ v)
 
+    def _each(self, product) -> LinearOperator:
+        """A matrix that is only its `product` with vectors, one or several side by side."""
+        return LinearOperator((self.size, self.size), matvec=product, matmat=product)
+
     def solve(self, f: np.ndarray, tol: float | None = None) -> np.ndarray:
         """The movements of the free freedoms under `f` (3n,), the held ones 0, to `tol` of `f` left unbalanced."""
         tol = self.tol if tol is None else tol
@@ -154,8 +158,7 @@ class System:
         rng = np.random.default_rng(0)  # the same start every run, so the same digits
         x = self.precondition @ (rng.standard_normal((self.size, count + 4)) * self.free[:, None])
         stiff = b if largest else a
-        m = LinearOperator((self.size, self.size), matvec=lambda v: self.precondition @ np.asarray(v).ravel(),
-                           matmat=lambda v: self.precondition @ v)
+        m = self._each(lambda v: self.precondition @ np.asarray(v))
         for _ in range(12):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
@@ -184,7 +187,14 @@ class System:
         """The load factors nearest above 0 at which the body buckles, `kg` the stress stiffness of the load: smallest
         first (infinite past `FAR`: the load does not push it toward buckling), and their shapes."""
         d = sp.diags_array(self.free.astype(float))
-        values, shapes = self._eigen(-(d @ kg @ d).tocsr(), self.k, count, largest=True, least=1 / FAR)
+        kg = -(d @ kg @ d).tocsr()
+        if self.null is None:
+            values, shapes = self._eigen(kg, self.k, count, largest=True, least=1 / FAR)
+        else:  # a rigid movement takes no strain, so no measure of it: it is stiffened, and the load kept off it
+            stiff = float(self.k.diagonal().mean())
+            values, shapes = self._eigen(self._each(lambda v: self._clear(kg @ self._clear(v))),
+                                         self._each(lambda v: self.k @ v + stiff * (self.null @ (self.null.T @ v))),
+                                         count, largest=True, least=1 / FAR)
         return np.array([1 / v if v > 1 / FAR else np.inf for v in values]), shapes
 
 

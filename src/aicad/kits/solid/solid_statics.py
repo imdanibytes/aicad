@@ -44,13 +44,13 @@ class SolidState:
 @dataclass(eq=False)
 class SolidModel:
     """`mesh`; each tet's `elastic` matrix (m, 6, 6) in MPa and `density` (m,) in tonne/mm³; the freedoms `held`
-    (n, 3), bool; the `meetings` of its bodies (`joints.ContactPair`), which keep their push between settlings."""
+    (n, 3), bool; the `contacts` of its bodies (`joints.ContactPair`), which keep their push between settlings."""
 
     mesh: el.TetMesh
     elastic: np.ndarray
     density: np.ndarray
     held: np.ndarray
-    meetings: list = field(default_factory=list)
+    contacts: list = field(default_factory=list)
 
     @cached_property
     def k(self):
@@ -62,7 +62,7 @@ class SolidModel:
 
     @cached_property
     def alone(self) -> System:
-        """The system with no meetings in it: one for every load put on the model."""
+        """The system with no contacts in it: one for every load put on the model."""
         return self._system(self.k)
 
     def _system(self, k) -> System:
@@ -74,33 +74,33 @@ class SolidModel:
     @one_thread
     def settle(self, force: np.ndarray, given: np.ndarray | None = None, start: SolidState | None = None) -> SolidState:
         """The model in balance under node forces `force` (n, 3) and the strains it is `given` (m, 4, 6), from
-        `start`: the movements and stresses, its meetings' push updated."""
+        `start`: the movements and stresses, its contacts' push updated."""
         given = np.zeros((len(self.mesh.tets), 4, 6)) if given is None else given
         asked = force + el.strain_forces(self.mesh, self.stress_of(given))
         u = np.zeros(3 * len(self.mesh.points)) if start is None else start.u.ravel().copy()
         free = ~self.held.ravel()
         solves, system, was, over = 0, None, None, 0.0
-        for _ in range(ROUNDS if self.meetings else 1):
+        for _ in range(ROUNDS if self.contacts else 1):
             for _ in range(STEPS):
-                pushes = [m.forces(u) for m in self.meetings]
+                pushes = [m.forces(u) for m in self.contacts]
                 left = (asked.ravel() + sum(pushes) - self.k @ u) * free
                 size = max([np.linalg.norm(asked), *(np.linalg.norm(p) for p in pushes)])
                 if np.linalg.norm(left) <= BALANCED * size and solves:
                     break
-                now = [m.state(u) for m in self.meetings]
+                now = [m.state(u) for m in self.contacts]
                 trace = max(TRACE * 0.1 ** solves, TRACE_LEFT)
-                if not self.meetings:
+                if not self.contacts:
                     system = self.alone
                 elif trace > TRACE_LEFT or any((a != b).any() or (a == 1).any() for a, b in zip(now, was)):
                     system, was = self._system(self._joined(u, trace)), now
-                u = u + self._as_far_as_helps(u, system.solve(left, ROUGH if self.meetings else None), asked, left, free)
+                u = u + self._as_far_as_helps(u, system.solve(left, ROUGH if self.contacts else None), asked, left, free)
                 solves += 1
-                if not self.meetings:
+                if not self.contacts:
                     break
             else:
                 raise NotSolved(f"the joints had not settled after {STEPS} steps: "
                                 f"{np.linalg.norm(left) / size:.1e} of the load unbalanced")
-            over = max((m.settle(u) for m in self.meetings), default=0.0)
+            over = max((m.settle(u) for m in self.contacts), default=0.0)
             if over <= OVERLAP * float(np.abs(u).max()):
                 break
         else:
@@ -110,19 +110,19 @@ class SolidModel:
 
     def _as_far_as_helps(self, u, step, asked, left, free):
         """`step`, halved while the whole of it leaves more unbalanced than there was."""
-        if not self.meetings:
+        if not self.contacts:
             return step
         was = np.linalg.norm(left)
         for _ in range(4):
             v = u + step
-            if np.linalg.norm((asked.ravel() + sum(m.forces(v) for m in self.meetings) - self.k @ v) * free) < was:
+            if np.linalg.norm((asked.ravel() + sum(m.forces(v) for m in self.contacts) - self.k @ v) * free) < was:
                 return step
             step = step / 2
         return step
 
     def _joined(self, u: np.ndarray, trace: float = 0.0):
         """The stiffness with every meeting as it stands at `u`, `trace` of its springs left where they are open."""
-        return self.k + sum(m.tangent(u, trace) for m in self.meetings) if self.meetings else self.k
+        return self.k + sum(m.tangent(u, trace) for m in self.contacts) if self.contacts else self.k
 
     @one_thread
     def modes(self, count: int, state: SolidState | None = None) -> tuple:

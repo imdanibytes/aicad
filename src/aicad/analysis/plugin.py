@@ -244,6 +244,13 @@ class TimeStep:
     before: Mapping
 
 
+def kinds_of(plugin) -> tuple:
+    """The entity kinds `plugin` may look among: those its facets are given per. The rest of the model is none of its
+    business, nor its key's: a kit it never heard of adds kinds of its own (an antenna) by being loaded."""
+    names = {*map(read_name, plugin.reads), *plugin.writes}
+    return tuple(sorted({kind for name in names for kind in facet_named(name).per}))
+
+
 class FacetView:
     """What a plugin's `solve` sees (spec §2.3): the backbone's entities and declared attributes, and the facets it
     declared it reads. Reading any other facet raises `undeclared-read`, so the cache can trust `reads`."""
@@ -263,11 +270,20 @@ class FacetView:
         self._views = None if views is None else frozenset(views)
 
     def entities(self, kind: str) -> tuple:
-        """The backbone's keys of `kind` ("part", "cable", ...), sorted."""
+        """The backbone's keys of `kind` ("part", "cable", ...), sorted; one its facets are not given per is refused
+        (`undeclared-read`)."""
+        self._look_among(kind)
         return self._backbone.entities(kind)
 
+    def _look_among(self, kind: str) -> None:
+        if kind not in (kinds := kinds_of(self._plugin)):
+            raise AnalysisError(f"{self._plugin.name} looked among the {kind}s, which none of the facets it reads or "
+                                f"writes is given per ({', '.join(kinds)})", source=self._plugin.source,
+                                code="undeclared-read")
+
     def has(self, key: EntityKey) -> bool:
-        """Whether `key` is an entity of the model."""
+        """Whether `key` is an entity of the model, of a kind it may look among (`entities`)."""
+        self._look_among(key.kind)
         return self._backbone.has(key)
 
     def attribute(self, name: str) -> Mapping:

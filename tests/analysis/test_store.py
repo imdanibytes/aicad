@@ -350,6 +350,35 @@ def test_under_the_check_pool_workers_never_solve(tmp_path, monkeypatch):
     assert statuses["thermal.temps_ok(top)"] == "pass" and len(statuses) == 5, statuses
 
 
+def test_workers_never_solve_whatever_else_their_parent_has_loaded(tmp_path, monkeypatch):
+    from aicad.kit import load
+
+    load("rf")  # antennas: a kind of entity no thermal solve looks among
+    test_under_the_check_pool_workers_never_solve(tmp_path, monkeypatch)
+
+
+def test_a_solve_is_keyed_by_the_kinds_it_may_look_among():
+    from aicad.analysis import AnalysisError, Backbone, CableKey
+
+    @dataclass(frozen=True)
+    class Level:
+        name = "toy.level"
+        version = 1
+        reads = ()
+        writes = ("temperature",)
+        views = ()
+        source = None
+
+    few, more = {"part": [PartKey("a")], "cable": ()}, {"part": [PartKey("a")], "cable": (), "gadget": [PartKey("a")]}
+    keys = [fs.plugin_key("base", Level(), {}, Backbone(e)) for e in (few, more, {**few, "part": [PartKey("b")]})]
+    assert keys[0] == keys[1] != keys[2]
+    view = FacetView(Backbone(more), {}, Level())
+    assert view.entities("part") == (PartKey("a"),) and not view.has(CableKey("c"))
+    with pytest.raises(AnalysisError) as err:
+        view.entities("gadget")
+    assert err.value.code == "undeclared-read"
+
+
 # --- review fixes: bad bands, numbers as floats, damaged entries, views, the covering network, one cap -------------
 
 

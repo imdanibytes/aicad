@@ -9,9 +9,11 @@
 
 ### Removed
 
+- `aicad.process.note_print_directions`: a hole reads its own part's print direction (`HoleSpec.read_profile`).
 - `aicad.core.boolean.meetings_of` and `aicad.analysis.kernel.compose.requested` (now `aicad.analysis.kits.requested`).
 - `aicad.kit.load_builtin`, `aicad.kit.builtin_files`, `aicad.kit.builtin_modules`, `aicad.kit.entry_kits` and `aicad.traits.load`: `installed()` gives every kit's module, `load(name)` loads one kit, and reading a trait loads its own.
 
 ### Fixed
 
+- A build, and each worker process it shares its work with, finds what is stored whichever other kits its process has loaded.
 - An installed kit's package can be imported before anything else of aicad (`KitError: ... registers no kit of that name`).

@@ -28,6 +28,7 @@ The guide's pages in reading order: the first part, the two classes everything i
 - [Frame strength](frame-strength.md): `holds_ok()`, a printed frame's loads checked as a frame of beams, and `fdm.split`.
 - [Ball screws and a router](router.md): ball-screw axes, spindles and cutters, the cut force, the working area and the feet.
 - [Cable runs](cables.md): a machine's cables through drag chains and clips, checked, cut to length and drawn as a harness.
+- [A whole system](systems.md): rooms, liquids and rules that have no shape, what passes between things, the situations a design must live through and the limits it holds to.
 - [Electrics](electrics.md): supplies, drivers and switches, power on ports, the current through every link, and the wiring to the pin.
 
 ## Outputs and tools

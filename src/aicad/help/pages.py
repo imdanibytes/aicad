@@ -536,6 +536,10 @@ _CORE_TOPICS = (
      "the analysis layer: its facets, their writers and fallbacks, the checks that read them, and the kits",
      ("the analysis layer: facets (temperature, modulus), their writers and fallbacks, and the checks that read them "
       "(the text of aicad help analyses)")),
+    ("sims", "aicad.help.systems:sims_text",
+     "a whole system: things with no shape, connections, sims (what happens) and limits (what must hold)",
+     ("a design as a whole system: Thing, FlowPort and connect, Sim, Phase and given, limit (the text of aicad help "
+      "sims)")),
     ("sim", "aicad.sim:sim_text",
      "simulation mode: probes (a part's probes()), aicad sim's sweeps of a pose, load or size, the CSV and chart",
      ("simulation mode: a part's probes(), aicad sim's sweeps of a pose, load or size, the CSV and chart (the text "

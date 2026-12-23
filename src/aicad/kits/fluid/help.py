@@ -46,8 +46,8 @@ _LINES = (
     "largest wetted radius) over the root's annulus times 1 + 2 sqrt(h/rho)) as amplitude and mean, Goodman against "
     "the endurance figure by Marin (surface=\"machined\", \"ground\", \"hot_rolled\", \"as_forged\"; size in "
     "bending; load) on Basquin's line from 0.9 Sut (bending; 0.75 in tension) at 10^3 cycles, with "
-    "fatigue_safety=1.5; brass, steel, steel_4130, stainless_316, aluminium_6061 (aicad.kits.fluid.fatigue."
-    "ENDURANCE, typical); brass and aluminium have no knee and are held flat past their figures' 10^8 and 5 x 10^8 "
+    "fatigue_safety=1.5; brass, steel, steel_4130, stainless_316, aluminium_6061 (typical), or a "
+    "material a project gives an endurance_strength, endurance_cycles and ultimate_strength; brass and aluminium have no knee and are held flat past their figures' 10^8 and 5 x 10^8 "
     "cycles",
     "",
     "Flat seals (a hose washer, a gasket, a diaphragm's rim)",

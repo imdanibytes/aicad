@@ -1,17 +1,18 @@
 """`solid.strong_ok` measured: the parts and their screws read from the build, the design's situations as loads, the
 stresses solved, and each part's highest held to its limit."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from aicad.analysis.cases import sims_of
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
 from aicad.kernel.measure.base import _result
 from aicad.kits.solid.solid_fatigue import screw_amplitude
-from aicad.kits.solid.kernel.joint import read_bodies
 from aicad.analysis.kernel.mesher import MeshRefused
-from aicad.kits.solid.kernel.running import LoadReader, built_of, cases_of, under
+from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint, under
 from aicad.kits.solid.kernel.study import SWING, matters, study
 from aicad.analysis.elements import NotSolved
+from aicad.structure.fatigue import metal, surface_factor
 
 
 def _stress_area(d: float, pitch: float) -> float:
@@ -21,34 +22,23 @@ def _stress_area(d: float, pitch: float) -> float:
 
 def read(node, decl, profile) -> dict:
     """What `study` is asked: the bodies, the screws, the cases."""
-    parts = list(decl.parts)
-    holders = {id(p.owner): p.owner for p in parts}
-    if len(holders) != 1:
-        raise ModelError("solid.strong_ok's parts are children of one assembly", code="bad-check-args")
-    [holder] = holders.values()
-    lk = decl.moves_with
-    link = None if lk is None else next((k for k in lk.links if all(under(built_of(node, k), p) for p in parts)), None)
-    if lk is not None and link is None:
-        raise ModelError(f"solid.strong_ok's parts are not all in one link of {lk.name}", code="bad-check-args")
-    frame = built_of(node, holder if link is None else link)
-    bodies, bolted = read_bodies(built_of(node, holder if len(parts) > 1 else parts[0]), parts, profile, frame,
-                                 None if decl.endurance is None else decl.endurance.value)
-    order = [next(p for p in parts if p.path == b.name) for b in bodies]
-    if bolted and decl.preload is None:
-        raise ModelError(f"solid.strong_ok: {len(bolted)} screws join these parts: say what each is tightened to pull "
-                         f"(preload=20000 * N)", code="bad-check-args")
-    reader = LoadReader(node, frame, order, profile, lk, link)
-    held = tuple((i, f) for p in decl.held for i, faces in [_held(reader, p)] for f in faces)
-    running = cases_of(reader, node.part.sims())
-    return {"bodies": bodies, "bolted": bolted, "held": held, "running": running,
-            "pulls": [decl.preload.value for _ in bolted]}
+    asked = read_joint(node, decl, profile, "solid.strong_ok", None if decl.endurance is None else decl.endurance.value)
+    bodies = asked.bodies
+    if decl.surface is not None:
+        screws = {s.screw for s in asked.bolted}
+        bodies = [b if i in screws else _finished(b, decl.surface) for i, b in enumerate(bodies)]
+    return {"bodies": bodies, "bolted": asked.bolted, "held": asked.held, "pulls": asked.pulls,
+            "running": cases_of(asked.reader, sims_of(node.part))}
 
 
-def _held(reader, port):
-    on = reader._numbers(port)
-    if on is None:
-        raise ModelError(f"solid.strong_ok(held=): {port} is not on one of its parts", code="bad-check-args")
-    return on
+def _finished(body, surface: str):
+    """`body` with what its metal bears reversed without end, finished as `surface`."""
+    figures = metal(body.material)
+    if figures is None:
+        raise ModelError(f"{body.name}: its material {body.material} has no endurance_strength, endurance_cycles and "
+                         f"ultimate_strength to read its fatigue by; give them in project.toml, under "
+                         f"[materials.{body.material}]", code="unknown-material")
+    return replace(body, endurance=figures.endurance * surface_factor(surface, figures.ultimate))
 
 
 def solved(node, decl, profile) -> tuple:
@@ -129,7 +119,10 @@ def verdict(node, decl, ask, out):
                and matters(out.bodies[p.body], name, p.reading.value, decl.margin)]
     inputs = [Input(f"loads: {k}", "; ".join(v) or "none", "derived", "this assembly's sims() and the build") for k, v
               in ask["running"].said.items()]
-    inputs += [Input("not read", u, "assumed", "a given no load here takes") for u in ask["running"].unread]
+    sims = [case.sim for case in ask["running"].cases]
+    if len(set(sims)) < len(sims) and decl.endurance is None and decl.surface is None:
+        inputs.append(Input("fatigue", "not read for the parts, only for their screws: say surface= or endurance=",
+                            "assumed", "nothing says how the parts are finished"))
     inputs += [Input("assumed", a, "assumed", "aicad") for a in sorted({a for b in out.bodies for a in b.assumed})]
     inputs += [Input(f"screws' pull: {k}", ", ".join(f"{f / 1000:.1f}kN" for f in forces), "derived", "the solve")
                for k, forces in out.clamps.items() if forces]

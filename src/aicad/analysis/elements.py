@@ -41,6 +41,10 @@ class Sizing:
         """The same with its largest element in mm alone, on a body of mean thickness `wall`."""
         return replace(self, size=min(self.size, self.walls * wall), walls=np.inf)
 
+    def finer(self, points: tuple = (), share: float = 1.0) -> "Sizing":
+        """The same, finer at `points` too, its largest element `share` of this one's."""
+        return replace(self, size=self.size * share, walls=self.walls * share, points=(*self.points, *points))
+
 
 def finest(asked) -> Sizing:
     """The mesh that serves every reader of `asked` (`Sizing`s): the finest of each thing any of them asks."""

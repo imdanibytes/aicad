@@ -13,7 +13,7 @@ from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
 from aicad.analysis.facets import FACETS, AnalysisError, Facet, facet_named
 from aicad.core.connect import FlowPort
 from aicad.core.graph import Node, root_of, walk
-from aicad.core.part import Part, Port
+from aicad.core.part import Part, Port, port_origin
 from aicad.core.situation import Subject
 from aicad.core.thing import Thing, things_of
 from aicad.core.units import value_text
@@ -40,7 +40,7 @@ def own_key(subject, spec: Facet) -> EntityKey | None:
     if _kits_own(subject):
         kinds = {subject.entity[0]: EntityKey(*subject.entity)}
     elif isinstance(subject, Port):
-        kinds = {"port": PortKey(str(subject))}
+        kinds = {"port": PortKey(str(port_origin(subject)))}  # one an assembly passes on is the part's own
     elif isinstance(subject, FlowPort):
         kinds = {"flow_port": EntityKey("flow_port", subject.path)}
     elif isinstance(subject, Thing):

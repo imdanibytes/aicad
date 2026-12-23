@@ -28,7 +28,7 @@ from aicad.kernel.fillet_heal import concave
 from aicad.kernel.history import shapes_of
 from aicad.kernel.nondestructive import nd_cut
 from aicad.materials import value
-from aicad.kits.solid import FIRST
+from aicad.kits.solid.asked import FIRST
 from aicad.kits.solid.peaks import CORNER
 from aicad.traits import has
 from aicad.process import material_of, project_materials
@@ -63,14 +63,14 @@ class SolidBody:
     made: object = None
     into: tuple = ()
 
-    def meshed(self, points: tuple) -> TetMesh:
-        """Its mesh in the frame of `shape`, finer at `points`: the part's own (`made`), put there by `into`, or, of a
+    def meshed(self, points: tuple = (), share: float = 1.0) -> TetMesh:
+        """Its mesh in the frame of `shape`, finer at `points`, its elements at most `share` of the first mesh's: the part's own (`made`), put there by `into`, or, of a
         body no part is (a screw cut where its thread sits), one of its own."""
         if self.made is None:
-            return one_body(self.shape, replace(FIRST, points=points))
+            return one_body(self.shape, FIRST.finer(points, share))
         turn, shift = self.into
         own = tuple((*map(float, (np.array(p[:3]) - shift) @ turn), p[3]) for p in points)
-        got = self.made.finer(own).el
+        got = self.made.finer(own, share).el
         return replace(got, points=got.points @ turn.T + shift)
 
 

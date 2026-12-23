@@ -20,8 +20,9 @@ from aicad import (
 )
 from aicad.core.graph import ModelError
 from aicad.kits import fluid
-from aicad.kits.fluid import fatigue
+from aicad.kits.fluid.wall_notches import root_radius, thread_kt
 from aicad.profile import Profile
+from aicad.structure import fatigue
 
 from .test_passages import Pipe
 
@@ -57,9 +58,9 @@ def test_marin_basquin_and_goodman_by_hand():
 
 def test_a_thread_roots_kt_by_hand():
     # G3/4: Whitworth depth 0.640327P over its root radius 0.137329P: 1 + 2 sqrt(4.663) = 5.32
-    assert fatigue.thread_kt(thread.pipe("G3/4")) == pytest.approx(1 + 2 * math.sqrt(0.640327 / 0.137329))
+    assert thread_kt(thread.pipe("G3/4")) == pytest.approx(1 + 2 * math.sqrt(0.640327 / 0.137329))
     # M36x1.5: depth 5/8 x 0.866 x 1.5 = 0.812 over 0.125 x 1.5 = 0.1875: 1 + 2 sqrt(4.33) = 5.16
-    assert fatigue.thread_kt(thread.metric("M36x1.5")) == pytest.approx(1 + 2 * math.sqrt(5 / 8 * math.sqrt(3) / 2 / 0.125))
+    assert thread_kt(thread.metric("M36x1.5")) == pytest.approx(1 + 2 * math.sqrt(5 / 8 * math.sqrt(3) / 2 / 0.125))
     assert fatigue.cycles_text(1e6) == "10^6" and fatigue.cycles_text(2.5e5) == "2.5e+05"
 
 
@@ -245,5 +246,5 @@ def test_an_unknown_thread_family_has_no_root_radius():
     from aicad.thread.spec import ThreadError, ThreadSpec
 
     with pytest.raises(ThreadError, match="no root radius for ACME1, a thread of family .acme."):
-        fatigue.root_radius(ThreadSpec("ACME1", "acme", 25 * mm, 5 * mm))
-    assert fatigue.root_radius(thread.trapezoidal("Tr10x2")) == pytest.approx(0.125)  # R1 = 0.5 x a_c 0.25
+        root_radius(ThreadSpec("ACME1", "acme", 25 * mm, 5 * mm))
+    assert root_radius(thread.trapezoidal("Tr10x2")) == pytest.approx(0.125)  # R1 = 0.5 x a_c 0.25

@@ -5,5 +5,5 @@ prefix = "solid"
 [[topic]]
 name = "solid"
 page = "aicad.kits.solid.help:solid_text"
-summary = "stress in solid parts by finite elements: solid.strong_ok, bolted joints, loads from sims()"
+summary = "stress in solid parts by finite elements: solid.strong_ok, bolted joints, natural frequency, buckling, loads from sims()"
 resource = "stress in solid parts by finite elements (the text of aicad help solid)"

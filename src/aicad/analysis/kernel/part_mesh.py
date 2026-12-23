@@ -138,9 +138,10 @@ class PartMesh:
         """The same as fields are kept on it: `skin` every boundary triangle."""
         return FieldMesh(self.el.points, {"tet10": self.el.tets}, {"skin": self.el.tris})
 
-    def finer(self, points: tuple) -> "PartMesh":
-        """The same body, finer at `points` `(x, y, z, size)` too, in the part's own axes; the same one each time."""
-        sizing = replace(self.sizing, points=(*self.sizing.points, *points))
+    def finer(self, points: tuple = (), share: float = 1.0) -> "PartMesh":
+        """The same body, finer at `points` `(x, y, z, size)` too, in the part's own axes, its largest element `share` of
+        this mesh's; the same one each time."""
+        sizing = self.sizing.finer(points, share)
         if sizing == self.sizing:
             return self
         return self._kept.setdefault(sizing, PartMesh(self.drawn, sizing, self.placement, self._kept))

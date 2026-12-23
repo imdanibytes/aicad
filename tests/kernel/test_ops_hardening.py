@@ -3,7 +3,7 @@ merge fallback, and derived-face sources."""
 import pytest
 
 from aicad.kernel import faces, op_guards, ops
-from aicad.kernel.faces import edges_of_keys, exact_volume, faces_of, is_planar, volume
+from aicad.kernel.faces import edges_of_keys, exact_volume, faces_of, is_planar, middle, volume
 from aicad.kernel.ops import cylinder, fuse
 from aicad.kernel.blend_ops import fillet
 from aicad.kernel.op_guards import _shape_or_raise, box, cut
@@ -303,6 +303,7 @@ def test_a_tool_on_a_pipe_tee_saddle_is_right(op, size):
     t = box("t", size, size, size, at=(x - size / 2, y - size / 2, z - size / 2))
     result = op(tee, t, "t")
     (assert_fused if op is fuse else assert_cut)(tee, t, result)
-    exact = exact_volume(result.shape) - exact_volume(tee.shape)  # forced exact: the default path is off here
+    about = middle(t.shape)  # one point: the pipes meet within a tolerance, and what the gap leaves out cancels
+    exact = exact_volume(result.shape, about) - exact_volume(tee.shape, about)
     expected = exact_volume(t.shape) - _common(tee.shape, t.shape) if op is fuse else -_common(tee.shape, t.shape)
     assert exact == pytest.approx(expected, abs=1e-6)

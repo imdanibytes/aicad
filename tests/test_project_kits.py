@@ -144,3 +144,18 @@ def test_help_outside_a_project_knows_no_project_kit(monkeypatch, capsys, tmp_pa
     assert "glow-size" not in capsys.readouterr().out
 
 
+
+
+def test_a_projects_kit_leaves_with_it(glow_project, tmp_path):
+    """The next project built in the process has none of the last one's kit, whose modules its load drops: a kit left
+    behind ran its solvers in the next design, and failed for want of its own module."""
+    build_file("parts/lamp.py", root=glow_project)
+    assert "glow" in registry.KITS
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "project.toml").write_text("", encoding="utf-8")
+    (other / "lamp.py").write_text(_PART, encoding="utf-8")
+    assert build_file("lamp.py", root=other).ok
+    assert "glow" not in registry.KITS
+    build_file("parts/lamp.py", root=glow_project)
+    assert "glow" in registry.KITS  # and back with its project

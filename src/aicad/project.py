@@ -155,12 +155,14 @@ _loaded: set[str] = set()
 
 
 def _purge() -> None:
-    """Drop every module this loader imported from `sys.modules`."""
+    """Drop every module this loader imported from `sys.modules`, and the kits they registered: a project's own kit
+    is that project's, and its solvers would run in the next design with no module behind them."""
     protected = _protected()
-    for name in sorted(_loaded):
-        module = sys.modules.get(name)
-        if module is not None and not any(_under(f, protected) for f in _module_files(module)):
-            del sys.modules[name]
+    dropped = {name for name in _loaded if (module := sys.modules.get(name)) is not None
+               and not any(_under(f, protected) for f in _module_files(module))}
+    for name in dropped:
+        del sys.modules[name]
+    kit.restore({name: k for name, k in kit.KITS.items() if k.module not in dropped})
     _loaded.clear()
     _file_data.clear()
     _import_reads.clear()

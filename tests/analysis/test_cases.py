@@ -158,7 +158,7 @@ class Warm(Assembly):
 
     def build(self):
         self.block, self.room = Bar(), Room()
-        limit(self.block, "temperature", at_most=90 * degC)
+        limit(self.block, "temperature", at_most=70 * degC)
 
     def checks(self):
         yield thermal.source(self.block, 0.5 * W)
@@ -171,7 +171,7 @@ class Warm(Assembly):
 
 def test_a_solved_facet_follows_the_room_from_sim_to_sim():
     got = rows(Warm(), level="heavy")
-    label = "warm.block temperature at most 90.0"
+    label = "warm.block temperature at most 70.0"
     rest, hot = got[label], got[f"{label} in 'heatwave'"]
     assert hot.measured - rest.measured == pytest.approx(39, abs=6)  # radiation sheds a little more from a warm room
     assert rest.status == "pass" and hot.status == "fail" and "thermal.network" in hot.message
@@ -181,12 +181,12 @@ def test_a_solved_facet_follows_the_room_from_sim_to_sim():
 def test_a_limit_is_left_to_the_level_its_analysis_runs_at():
     result = build(Warm())
     assert not [r for r in result.checks if "temperature at most" in r.name]
-    assert {"warm.block temperature at most 90.0"} <= {a["name"] for a in result.to_dict()["above"]["heavy"]["never"]}
+    assert {"warm.block temperature at most 70.0"} <= {a["name"] for a in result.to_dict()["above"]["heavy"]["never"]}
 
 
 def test_two_analyses_that_solve_one_value_are_refused_by_what_reads_it():  # #289
     got = rows(type("Warm", (Warm,), {"networks": 2})(), level="heavy")
-    row = got["warm.block temperature at most 90.0"]
+    row = got["warm.block temperature at most 70.0"]
     assert row.status == "fail" and row.code == "facet-two-writers" and "make each situation a Sim" in row.message
 
 
@@ -195,7 +195,7 @@ def test_a_sim_cannot_give_what_an_analysis_solves():
         def sims(self):
             yield Sim("held", given(self.block, temperature=60 * degC))
 
-    row = rows(Both(), level="heavy")["both.block temperature at most 90.0 in 'held'"]
+    row = rows(Both(), level="heavy")["both.block temperature at most 70.0 in 'held'"]
     assert row.status == "fail" and row.code == "bad-sim" and "give the room's" in row.message
 
 

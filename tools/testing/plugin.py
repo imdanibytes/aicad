@@ -42,6 +42,8 @@ SITE = Path(__file__).resolve().parent / "site"
 SLOW_SECONDS = 10.0       # a test this slow is `slow`
 SLOW_FILE_SECONDS = 60.0  # and so is every test of a file this slow: deselecting only its slow test would move
                           # the module fixture's setup (a router build, say) onto the next test
+# the tiers a change is tested at, by the most seconds a test file may have been recorded at (None: no limit)
+TIERS = {"quick": SLOW_SECONDS, "merge": SLOW_FILE_SECONDS, "full": None}
 KINDS = ("run", "read", "list")
 BLAS_THREADS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
 TEST_ROOTS = {"tests": "toplevel"}
@@ -55,7 +57,7 @@ GROUPS = {
     # unit tests are not budgets)
     "budget": "a timing or size budget measured in fresh subprocesses (tests/budgets/, tools/budgets.py); "
               "AICAD_BUDGETS=router adds the router's",
-    "golden": "an example's recorded golden (test_unchanged, tests/examples/test_*golden*.py): run locally, not on CI",
+    "golden": "an example's recorded golden (test_unchanged, tests/examples/test_*golden*.py): on CI, the full tier's alone",
 }
 
 

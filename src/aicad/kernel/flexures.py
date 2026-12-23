@@ -34,7 +34,13 @@ from aicad.structure.data import Printed, allowable, cite
 NEAR = 3.0  # mm: pieces whose boxes stand further apart than this are not measured
 TOUCH = 1e-3  # mm: pieces this close touch
 STOP_MEETS = 0.05  # mm: a closed stop's two pieces stand no further apart than this (its gap is theirs)
+TIE = 1e-6  # two readings closer than this share are one: the first leaf, or state, of a symmetric mechanism is named
 _SOLVES: dict = {}
+
+
+def _more(value: float, than: float) -> bool:
+    """Whether `value` is over `than` by more than a solve's last digits, which another machine turns round (`TIE`)."""
+    return value > than * (1 + TIE)
 
 
 def _solve(design, e: float, travel: float, stops: tuple = (), start=None):
@@ -210,11 +216,11 @@ def _stress(run: _Run) -> CheckResult:
             if state is None:
                 continue
             s, at = _peak(x, state.leaves[x.name], kt)
-            if s > peak[0]:
+            if _more(s, peak[0]):
                 peak = (s, label, at)
         lines.append(f"{x.name} {peak[0]:.3g}MPa {peak[1]} {_where(peak[2])} (Kt {x.kt:.2f}"
                      f"{(', an ' if x.notch[0] == 'elliptical' else ', a ') + x.notch[0] + ' notch' if x.notch else ''})")
-        if peak[0] / limit > worst[0]:
+        if _more(peak[0] / limit, worst[0]):
             worst = (peak[0] / limit, x.name, how)
         if peak[0] > limit:
             problems.append(f"{x.name} {peak[0]:.3g}MPa {peak[1]} (allowable {limit:.3g}MPa {where})")
@@ -259,7 +265,7 @@ def _fatigue(run: _Run) -> CheckResult:
             for (a1, b1), (a2, b2) in zip(f1, f2):
                 for p, q in ((a1, a2), (b1, b2)):
                     amp = rules.reversed_amplitude(abs(p - q) / 2, (p + q) / 2, su)
-                    if amp > worst[0]:
+                    if _more(amp, worst[0]):
                         worst = (amp, x.name, label)
     shown = f"{worst[0]:.3g}MPa ({worst[1]}, {worst[2]})"
     if found is None:
@@ -289,12 +295,12 @@ def _buckling(run: _Run) -> CheckResult:
         cap = rules.euler(run.e, leaf.inertia, leaf.length)
         most = (0.0, "")
         for label, state in run.states():
-            if state is not None and -state.leaves[x.name].n_min > most[0]:
+            if state is not None and _more(-state.leaves[x.name].n_min, most[0]):
                 most = (-state.leaves[x.name].n_min, label)
         if most[0] <= 0:
             continue
         ratio = most[0] * rules.BUCKLE_SAFETY / cap
-        if ratio > worst[0]:
+        if _more(ratio, worst[0]):
             worst = (ratio, x.name)
         lines.append(f"{x.name} {most[0]:.3g}N {most[1]} of its {cap:.3g}N"
                      f"{' (its thinnest section, ' + cite(rules.NOTCH_BUCKLING) + ')' if x.varying else ''}")

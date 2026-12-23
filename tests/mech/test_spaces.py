@@ -104,8 +104,8 @@ def test_a_clear_grid_names_its_closest_pair_and_pose(level):
 
 
 def test_the_two_forms_agree_on_the_closest_reading():
-    fast = checks(rig(clear=True, lines=4), "fast")["grid(upper, fore)"]
-    heavy = checks(rig(clear=True, lines=4), "heavy")["grid(upper, fore)"]
+    name = "grid(upper, fore)"  # named: this rig's poses fail, and the grid's heavy form would wait for them
+    [fast], [heavy] = (build(rig(clear=True, lines=4), level=level, only=[name]).checks for level in ("fast", "heavy"))
     assert fast.closest[:2] == heavy.closest[:2] and fast.closest[3] == heavy.closest[3]
     assert float(fast.closest[2].value) == pytest.approx(float(heavy.closest[2].value), abs=1e-9)
     assert "every pair read exactly" in heavy.message and "pairs past the margin skipped" in fast.message

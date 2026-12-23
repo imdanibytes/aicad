@@ -370,3 +370,43 @@ def test_any_partition_gives_the_serial_results(edits, data):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+HELD = """from dataclasses import dataclass
+
+from aicad import Box, Part, checks, mm
+from aicad.checks import MinWall, declares
+
+
+@dataclass(frozen=True)
+class GradedWall(MinWall):
+    levels = ("fast", "heavy")
+
+
+@declares
+def graded(t, *, name=None):
+    return GradedWall(t, name=name)
+
+
+class Machine(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 5 * mm)
+
+    def checks(self):
+        yield checks.min_wall(6 * mm)
+        for k in range(4):
+            yield graded(1 * mm, name=f"w{k}")
+"""
+
+
+def test_a_held_check_is_measured_at_its_lighter_form_by_a_worker_too(tmp_path, spread):
+    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "machine.py").write_text(HELD)
+    cache = BuildCache(tmp_path / ".aicad" / "cache")
+    result = build_file("parts/machine.py", root=tmp_path, cache=cache, spread=True, level="heavy")
+    assert [(c.name, c.status, c.level) for c in result.checks if c.name.startswith("w")] == [
+        (f"w{k}", "pass", "fast") for k in range(4)]
+    assert {a.name for a in result.above if a.held} == {f"w{k}" for k in range(4)}
+    done, left, failed = spread[-1]
+    assert done and not left and not failed

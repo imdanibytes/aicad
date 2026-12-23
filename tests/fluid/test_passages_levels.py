@@ -99,12 +99,19 @@ def test_a_sealed_chamber_passes_every_level_fast_saying_what_it_did_not_read():
         assert got[level]["walls"].status == "pass" and got[level]["walls"].level == "medium"
 
 
+def _named_leak():
+    """The leaking pipe's `passages` alone, at heavy (`--only passages`)."""
+    return build(Pipe(ring=0 * mm), Profile(process="turn"), level="heavy", only="passages")
+
+
 def test_no_invented_failure_a_leak_only_the_chambers_find():
     """Without its O-rings the plug's 0.05mm gap lets the water out: fast (the probes are clear) passes; medium and
-    heavy fail, heavy with the trail's waypoints, each on a part, out to the air."""
+    heavy fail. The heavy form waits for `walls`, which fails at medium; named, it gives the trail's waypoints, each on
+    a part, out to the air."""
     got = levels(ring=0 * mm)
+    assert got["heavy"]["passages"].level == "medium"  # held: the form of the level that failed
     assert got["fast"]["passages"].status == "pass", got["fast"]["passages"].message
-    medium, heavy = got["medium"]["passages"], got["heavy"]["passages"]
+    medium, heavy = got["medium"]["passages"], _named_leak().checks[0]
     for check in (medium, heavy):
         assert check.status == "fail" and "opening inlet's chamber reaches the outside air" in check.message
     assert medium.measured is None and "its trail:" not in medium.message
@@ -123,8 +130,8 @@ def test_no_invented_failure_a_leak_only_the_chambers_find():
 def test_the_text_form_summarises_a_heavy_trail_never_dumping_its_waypoints():
     """The failed row's detail line names the trail's waypoint count and what they lie on; the waypoints themselves
     stay in the JSON (`measured`)."""
-    result = build(Pipe(ring=0 * mm), Profile(process="turn"), level="heavy")
-    [heavy] = [c for c in result.checks if c.name == "passages"]
+    result = _named_leak()
+    [heavy] = result.checks
     text = format_result(result)
     parts = list(dict.fromkeys(part for _, part in heavy.measured))
     assert f"trail: {len(heavy.measured)} waypoints through {and_list(parts)}" in text, text

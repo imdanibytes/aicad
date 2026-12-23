@@ -55,7 +55,7 @@ from aicad.check_run import covering
 from aicad.core.grow import Grow
 from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
 from aicad.grow import check_plane, flange
-from aicad.grow.form import region_polygon, taper_allowance
+from aicad.grow.form import FIT, region_polygon, taper_allowance
 from aicad.grow.symmetry import _parse_fixes
 from aicad.kernel.faces import bounds, faces_of, volume_props
 from aicad.kernel.frames import Frame
@@ -75,7 +75,8 @@ from aicad.structure.frame import Beam, BeamFrame, Tie, Unsolved, solve
 
 SAMPLES = 9          # chords read along each member's middle
 LEVELS = 4           # depths the body is sectioned at: the middles of this many equal slices of its thickness
-DEFLECTION = 0.005   # mm: a section's edges sampled this close
+DEFLECTION = 1e-4    # mm: a section's edges sampled this close, well under the digits printed: where the points fall
+#                      follows a curve's knots, and OCCT cuts one curve into more or fewer on another machine
 MIDDLE = (0.25, 0.75)  # the stretch of a member read, as fractions of its length (clear of the joins)
 AT_NODE = 1e-6       # mm: two members' ends this near are one node
 AT_LINE = 1e-9       # mm: a piece of a chord this near a member's line holds it
@@ -388,9 +389,9 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
         found = [r for r in readings if math.isfinite(r.margins[c])]
         if found:
             low = least[c] = min(r.margins[c] for r in found)
-            # both edges of a width are read to `DEFLECTION`: margins nearer than that (mirrored members') are equal,
-            # and the first is named, on every machine
-            worst[c] = next(r.index for r in found if (r.margins[c] - low) * r.width <= 2 * DEFLECTION * low)
+            # both edges of a member are drawn to `FIT`: margins nearer than that (mirrored members') are equal, and the
+            # first is named, on every machine
+            worst[c] = next(r.index for r in found if (r.margins[c] - low) * r.width <= 2 * FIT * low)
     return GrownReading(tuple(readings), tuple(least), tuple(worst), tuple(unread))
 
 

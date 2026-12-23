@@ -54,14 +54,16 @@ class Casing(Part):
         rings = []
         for k in range(12):
             turn = math.radians(30 + 30 * k)
-            r = throat * math.sqrt((k + 1.5) / 12.5)
+            r = throat * math.sqrt((k + 4.5) / 15.5)  # its area grows evenly, from nearly a third at the tongue
             at, out = base + 0.75 * r, (math.cos(turn), math.sin(turn))
             rings.append(_ring((at * out[0], at * out[1]), out, r + more))
         across = base + 0.75 * throat
         for f in (0.35, 0.7, 1.0):
             r = throat + (end - throat) * f
             rings.append(_ring((across, f * self.lift / mm), (1.0, 0.0), r + more))
-        self.across = across * mm
+        self.throat_r = throat * mm
+        if not more:  # the core runs on through the flange
+            rings.append(_ring((across, (self.lift + 2 * self.wall) / mm + 5), (1.0, 0.0), end))
         return rings[:LAST], rings[LAST - 1:]
 
     def build(self):
@@ -73,6 +75,7 @@ class Casing(Part):
         self.water = Extrude(Sketch.circle(base).on(self.low), self.width).apart()
         self.passage = Skin(round_wheel).within(self.water)
         self.throat = Skin(neck).within(self.water)
+        self.inflow = Extrude(Sketch.circle(self.inlet / 2).on(self.water.end), 3 * self.wall + 0.45 * self.inlet + 5 * mm)
         self.tongue = Fillet(3 * mm, edges_between=(self.passage.side, self.throat.side))
 
         # the casting round it
@@ -81,7 +84,8 @@ class Casing(Part):
         self.case = Extrude(Sketch.circle(base + t).on(self.under), self.width + 2 * t)
         self.volute = Skin(round_wheel)
         self.neck = Skin(neck)
-        self.back = Extrude(Sketch.circle(base + 2.6 * t).on(self.case.start), 1.6 * t)
+        # its studs stay clear of the passage behind it
+        self.back = Extrude(Sketch.circle(base + 2.6 * t).on(self.case.start), self.throat_r - self.width / 2 + 1.5 * t)
         self.nozzle = Extrude(Sketch.circle(self.inlet / 2 + t).on(self.case.end), 0.45 * self.inlet)
         self.suction = Extrude(Sketch.circle(self.inlet / 2 + 45 * mm).on(self.nozzle.end), 2 * t)
         self.discharge = Extrude(Sketch.circle(self.outlet / 2 + 45 * mm).on(self.neck.end), 2 * t)
@@ -93,15 +97,12 @@ class Casing(Part):
             self.tap = Extrude(Sketch.circle(13 * mm).on(top), until="next")
 
         # rounded as a casting is
-        self.shoulder = Fillet((0.8 * mm, 0.6 * t), edges_between=(self.volute.side, self.case.end))
         self.root = Fillet(0.6 * t, edges_between=(self.nozzle.side, self.case.end))
         self.collar = Fillet(0.6 * t, edges_between=(self.suction.start, self.nozzle.side))
         self.cuff = Fillet(0.6 * t, edges_between=(self.discharge.start, self.neck.side))
 
         # hollowed, then machined
         self.casing = Combine(self.water, how="cut")
-        self.eye = Holes(self.inlet).through(self.suction.end)
-        self.mouth = Holes(self.outlet).through(self.discharge.end)
         self.opening = Holes(self.impeller + 4 * mm).through(self.back.end)
         half = 180 * deg / self.bolts
         self.suction_bolts = Holes(18 * mm, at=polar(self.bolts, self.inlet / 2 + 30 * mm, start=half)).through(self.suction.end)

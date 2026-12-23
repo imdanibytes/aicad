@@ -94,7 +94,7 @@ def triangles(shape) -> tuple:
     faces = faces_of(shape)
     per = face_triangles(faces, deflection=DEFLECTION)
     if per is None:
-        raise AicadError("the part's faces can't be meshed, so its route can't be read", code="invalid-solid")
+        raise AicadError("the part's faces can't be meshed, so its route can't be read", code="feature-failed")
     return faces, np.concatenate(per), np.repeat(np.arange(len(faces)), [len(p) for p in per])
 
 

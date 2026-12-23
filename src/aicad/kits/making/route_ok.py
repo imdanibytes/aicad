@@ -16,8 +16,8 @@ SAFETY = 2.0  # x: the cutting force the hold must take, over the largest of the
 
 
 @dataclass(frozen=True, eq=False)
-class _OnRoute(Declaration):
-    """A check of one part's route; the checks of one route share the run (`shares`)."""
+class _OnRoute:
+    """What every check of one part's route has beside `Declaration`; the checks of one route share the run (`shares`)."""
 
     levels = ("medium",)
     reads_world = False
@@ -31,7 +31,7 @@ class _OnRoute(Declaration):
 
 
 @dataclass(frozen=True, eq=False)
-class FacesMade(_OnRoute):
+class FacesMade(_OnRoute, Declaration):
     """`route_ok`'s first check: every face that isn't left as the blank had it is cut by some setup's tool."""
 
     measured_by = Measured("aicad.kits.making.kernel.route_checks:run_made")
@@ -41,7 +41,7 @@ class FacesMade(_OnRoute):
 
 
 @dataclass(frozen=True, eq=False)
-class SetupHolds(_OnRoute):
+class SetupHolds(_OnRoute, Declaration):
     """`route_ok`'s check of one setup's clamping: it stands on and clamps faces that are there, and holds the part
     against `safety` x the cutting force."""
 
@@ -55,7 +55,7 @@ class SetupHolds(_OnRoute):
 
 
 @dataclass(frozen=True, eq=False)
-class SetupStiff(_OnRoute):
+class SetupStiff(_OnRoute, Declaration):
     """`route_ok`'s check of one setup's give: the part as it stands at the setup's end, and each tool, under the cut."""
 
     measured_by = Measured("aicad.kits.making.kernel.route_checks:run_stiff")
@@ -69,7 +69,7 @@ class SetupStiff(_OnRoute):
 
 
 @dataclass(frozen=True, eq=False)
-class Welded(_OnRoute):
+class Welded(_OnRoute, Declaration):
     """`route_ok`'s check of one step of a weldment: the torch gets to each seam past the parts there by then."""
 
     measured_by = Measured("aicad.kits.making.kernel.weld_checks:run_welded")

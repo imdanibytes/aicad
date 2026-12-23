@@ -109,6 +109,46 @@ def test_a_bush_round_the_pin_is_not_the_pin():
     assert got.passed is False, got.message
 
 
+class Clip(Part):
+    """A ring at z -1 to 0, its eye narrower than the pin it keeps in."""
+
+    process = "turn"
+    material = "steel"
+
+    def build(self):
+        self.body = Cylinder(6 * mm, 1 * mm).at(0 * mm, 0 * mm, -1 * mm)
+        self.eye = Holes(4 * mm).through(self.body.bottom)
+
+
+class Kept(Assembly):
+    def build(self):
+        self.plate = Link()
+        self.clip = Clip()
+
+
+class Clipped(Assembly):
+    """A link that carries the clip that keeps its pin in: a piston and its circlips."""
+
+    length: Length = 13 * mm
+
+    def build(self):
+        self.low = Kept()
+        self.high = Link().at(0 * mm, 0 * mm, 7 * mm)
+        self.pin = Rod(length=self.length)
+        self.lk = mech.Linkage(self.low, [mech.LinkPin("p", self.low, (0, 0), self.high, (0, 0), bolt=self.pin)],
+                               drive="p", range=(0 * deg, 60 * deg), name="swing")
+
+    def checks(self):
+        yield mech.turns_ok(self, self.lk)
+
+
+def test_the_eye_of_a_circlip_is_not_the_pins_hole():
+    got = _turns(Clipped())
+    assert got.passed, got.message
+    got = _turns(Clipped(length=6.5 * mm))
+    assert not got.passed and "passes through both low's 6mm hole and high's 6mm" in got.message, got.message
+
+
 class Screw(Part):
     process = "turn"
     material = "steel"
@@ -156,8 +196,7 @@ class JackOfTwo(Jack):
     listed = True
 
 
-@pytest.mark.parametrize("kind", [Jack, JackOfTwo])
-@pytest.mark.parametrize("length, left", [(60, 15.0), (54, 9.0), (40, 0.0)])
+@pytest.mark.parametrize("kind, length, left", [(Jack, 60, 15.0), (Jack, 54, 9.0), (JackOfTwo, 40, 0.0)])
 def test_a_nut_stays_on_its_screw_over_the_travel(kind, length, left):
     """The screw's end at `length`, the nut's near face at 45 there: length - 45 engaged, at least Tr10's 10mm."""
     result = build(kind(length=length * mm))

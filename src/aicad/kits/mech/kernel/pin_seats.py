@@ -7,8 +7,8 @@ trusted over the bolt it names.
   never a washer, a sleeve between the links, or a bush in one of them. Where none does, nothing joins the two. Where a
   link's own journal turns inside one of them (a crank in its bearing shells) that link is the pin, and there is nothing
   to read (None).
-- **A link's hole** is its tightest round bore on the axis, over all its parts (both walls of a tube, both ears of a
-  fork). A link with none on the axis (a stud welded on, a splined hole) is reached where the pin comes within `SLIDE`
+- **A link's hole** is its tightest round bore on the axis that a body of `bolt=` goes in, over all its parts (both
+  walls of a tube, both ears of a fork; not the eye of a circlip that keeps the pin in). A link with none on the axis (a stud welded on, a splined hole) is reached where the pin comes within `SLIDE`
   of it, and the text says it has no hole there.
 - **The rule**: the pin fills at least half of `min(the hole's length, the pin's diameter)` in each link (aicad's
   judgement: a pin bears over its whole hole, EN 1993-1-8 3.13, up to a diameter or so of a deep one; a chamfered end
@@ -129,10 +129,11 @@ def seats(nodes, linkage, pin) -> tuple | None:
                          for j in journals for faces in rounds.values()):
         return None
     bores = []  # per link: its hole's runs along the axis
+    slimmest = min(r for faces in rounds.values() for r, _, _ in faces) - TOUCH
     for _, parts in links:
         found = [f for n in parts for f in _on(n, point, normal, False)]
-        least = min((r for r, _, _ in found), default=0.0)
-        bores.append(_joined((lo, hi) for r, lo, hi in found if r <= least + 1e-3))
+        least = min((r for r, _, _ in found if r >= slimmest), default=min((r for r, _, _ in found), default=0.0))
+        bores.append(_joined((lo, hi) for r, lo, hi in found if abs(r - least) <= 1e-3))
 
     def reaches(k, runs, parts) -> bool:
         if runs:

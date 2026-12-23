@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "making"
+
+[[topic]]
+name = "making"
+page = "aicad.kits.making.making_help:making_text"
+summary = "whether a part can be made by its route: tools and holders, setups, clamps, give under the cut, weld order"
+resource = "routes: a blank, setups with their tools and clamps, and making.route_ok's checks (the text of aicad help making)"

@@ -231,20 +231,14 @@ def field_names() -> tuple:
     return (*sorted(_FIELDS), *(f"{s}.{k}" for s, cls in sections().items() for k in keys(cls)))
 
 
-def gives(profile: Profile, name: str) -> bool:
-    """Whether a read of `name` (`section.key`, a field, or `part.<attr>`) is one a stored result is keyed by: all but
-    those of a kit section at its defaults, which are its kit's source, keyed itself. Not noted as a read."""
-    section, dot, _ = name.partition(".")
-    return not dot or section not in sections() or section in object.__getattribute__(profile, "sections")
-
-
 def held_names(profile: Profile) -> tuple:
-    """The fields of `profile` that are not a section's defaults: its own, and each section's the project gives. The
-    same whichever kits happen to be loaded."""
+    """The fields of `profile` that are not a section's defaults: its own, and each setting of a section the project
+    gives another value (a default is its kit's source, keyed itself). The same whichever kits happen to be loaded."""
     from aicad.settings import keys
 
-    held = object.__getattribute__(profile, "sections")
-    return (*sorted(_FIELDS), *(f"{s}.{k}" for s, settings in held.items() for k in keys(type(settings))))
+    own = object.__getattribute__
+    return (*sorted(_FIELDS), *(f"{section}.{key}" for section, given in own(profile, "sections").items()
+                                for key in keys(type(given)) if own(given, key) != own(defaults(section), key)))
 
 
 def read_value(profile: Profile, name: str):

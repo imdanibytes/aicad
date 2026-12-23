@@ -838,7 +838,7 @@ def above_text(above, root=None, target: str | None = None, overrides=None) -> s
     (`BuildResult.above`), and the command that runs it: `medium: 2 current (passed); heavy: 3 out of date (turns:
     last passed 2h ago; coolant, oil: last failed 2h ago):` then `  aicad build --level heavy` (and, with an
     analysis kit's check left to run, `; the analyses: aicad analyse FILE`); an analysis kit's checks, which the
-    check cache never keys, are `not cached`; None when nothing is above the level. Where the project at `root` has
+    check cache never keys, are `not cached`; those a lighter check's failure held are `held until gap(a, b) passes`; None when nothing is above the level. Where the project at `root` has
     the plain task of that level for the target built (`target`, `BuildResult.target`), and the build had no
     `overrides`: `aicad run verify --async` (a job) for heavy, `aicad run check` for medium (`aicad.tasks.level_run`)."""
     if not above:
@@ -854,6 +854,10 @@ def above_text(above, root=None, target: str | None = None, overrides=None) -> s
             failed = [a for a in current if a.failed]
             how = "passed" if not failed else f"{len(failed)} failed: {_names(a.name for a in failed)}"
             cells.append(f"{len(current)} current ({how})")
+        held = [a for a in items if a.held is not None and a.state != "current"]
+        if held:
+            cells.append(f"{len(held)} held until {held[0].held} passes ({_names(a.name for a in held)})")
+        items = [a for a in items if a.held is None]
         stale = [a for a in items if a.state == "stale"]
         if stale:
             groups: dict[str, list] = {}
@@ -868,7 +872,7 @@ def above_text(above, root=None, target: str | None = None, overrides=None) -> s
         uncached = [a for a in items if a.state == "uncached"]  # an analysis kit's: the cache keys none
         if uncached:
             cells.append(f"{len(uncached)} not cached ({_names(a.name for a in uncached)})")
-        if stale or never or uncached:
+        if held or stale or never or uncached:
             runs = level
         said.append(f"{level}: " + ", ".join(cells))
     line = "; ".join(said)

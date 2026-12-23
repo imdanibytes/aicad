@@ -266,6 +266,10 @@ class Holes(Feature):
         self.faces: tuple = ()  # one face ref per instance
         self.pattern = False
 
+    def read_profile(self, profile) -> None:
+        if self.spec is not None:
+            self.spec.read_profile(self.owner, profile)
+
     def through(self, face: "Ref | list[Ref]") -> "Holes":
         """Drill into `face`: one planar face, or several (a list, or a
         pattern's set role), which makes this a pattern of that many

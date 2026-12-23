@@ -54,7 +54,7 @@ mates are re-applied on every build, which is cheap. Entries are
   under another is keyed at what it computed with. A field only
   the lints read (`fdm.min_wall`, `fdm.max_round_top`, `fdm.layer_height`,
   `fdm.build_volume`) is not keyed, so changing it misses nothing; `fdm.max_overhang`
-  and `fdm.print_direction` are also read by a spec hole (`note_profile_reads`),
+  and `fdm.print_direction` are also read by a spec hole (`note_profile_reads`, `HoleSpec.read_profile`),
   so a part with a `Holes(HoleSpec)` keys them and no other part does; a child's reads are in its own key;
 - `versions`: aicad's version and a digest of the source bytes of the aicad
   package files that can change a result (the engine, the checks and the
@@ -411,7 +411,7 @@ def check_dump(profile: Profile, materials: bool = True) -> list[list[object]]:
 
 def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
     """`[name, canonical value]` of the profile fields in `read` (a kit section's as `section.key`; None: all the
-    project gives, `aicad.profile.held_names`, a section at its defaults being its kit's source, keyed itself), sorted
+    project gives, `aicad.profile.held_names`, a default being its kit's source, keyed itself), sorted
     by name. With `part`,
     also what it inherits of `read`'s `part.<attr>` names (`aicad.run_context.INHERITED`): its own value, else its nearest
     ancestor's, None where none declares it (`Unkeyable` when it is not plain data). A field and what is laid over it

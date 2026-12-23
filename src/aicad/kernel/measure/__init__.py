@@ -72,7 +72,7 @@ from aicad.kernel.measure.sweep_bands import _BandBroken, _Bands, _allowed
 from aicad.kernel.measure.sweep_bounds import SWEPT_MARGIN
 from aicad.kernel.measure.grid import grid_lines
 from aicad.kernel.measure.run import (_child, _declare, _exported, declared_of, _home, _reported, _run_declared,
-                                      _run_part, name_fits, name_pair, name_stack, name_sweep, records_of, run_apart,
+                                      name_fits, name_pair, name_stack, name_sweep, records_of, run_apart,
                                       run_check, run_checks, run_fits, run_gap, run_max_overhang, run_min_wall,
                                       run_no_interference, run_part_distance, run_refused, run_rigid_sweep, run_smooth,
                                       run_stack_check, run_swept, run_threads_mate)

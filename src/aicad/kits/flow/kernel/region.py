@@ -4,8 +4,6 @@ the openings lead to. Nobody draws it, so it cannot disagree with the parts.
 
 Its patches are named by what they touch: an opening's name, a part's path (relative to the assembly) where that part
 is asked for by itself, and `walls` for every other part."""
-from dataclasses import dataclass
-
 import numpy as np
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
@@ -13,30 +11,16 @@ from OCP.gp import gp_Pnt
 
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Mesh
+from aicad.kernel.evaluate import port_frame
+from aicad.kits.flow.coupled import Body, Grid, Wet
 from aicad.kits.flow.layers import layered
 from aicad.kits.flow.transfer import attach, attach_faces
-from aicad.kits.fluid.kernel.fluid_checks import Chambers
+from aicad.kits.fluid.kernel.fluid_checks import Chambers, placed
 from aicad.kits.fluid.passages import INSET
-from aicad.kits.solid import elements as el
 from aicad.kits.solid.kernel.mesher import Sizing, mesh_bodies
 
 WALLS = "walls"
 NEAR = 1e-3  # mm: a face this near a body lies on it
-
-
-@dataclass(frozen=True)
-class Grid:
-    """How finely the fluid is meshed: `size` mm at most away from the parts, `at_parts` on the ones asked for by name,
-    and `layers` wedges along every wall, the first `first` mm thick."""
-
-    size: float
-    at_parts: float
-    first: float
-    layers: int = 6
-
-    def finer(self, by: float) -> "Grid":
-        """The same grid with every length divided by `by`, its layers as thick together."""
-        return Grid(self.size / by, self.at_parts / by, self.first / by, round(self.layers * by ** 0.7))
 
 
 def _gap(point, shape) -> float:
@@ -87,8 +71,6 @@ def fluid_mesh(node, openings, parts, grid: Grid) -> Mesh:
 
 
 def _opening(node, openings, room, spot) -> str | None:
-    from aicad.kernel.evaluate import port_frame
-
     for o in openings:
         f = port_frame(node, o.port).frame
         away = spot - np.array(f.origin)
@@ -97,33 +79,16 @@ def _opening(node, openings, room, spot) -> str | None:
     return None
 
 
-@dataclass(frozen=True, eq=False)
-class Wetted:
-    """A part in the fluid: its own mesh `solid`, the same as a `Mesh` with its surface as the patch `skin`, the points
-    of it that the fluid does not touch (`dry`: where it is held), and its two attachments to the fluid's patch `name`:
-    by the patch's `points` (their numbers in `nodes`) and by its `faces`."""
-
-    name: str
-    solid: el.Mesh
-    mesh: Mesh
-    dry: np.ndarray
-    nodes: np.ndarray
-    points: object
-    faces: object
-
-
-def wetted(node, name: str, fluid: Mesh, size: float) -> Wetted:
-    """The part at `name` below `node`, meshed `size` mm fine and attached to the patch of `fluid` of its name."""
-    from aicad.kits.fluid.kernel.fluid_checks import placed
-
+def wetted(node, name: str, fluid: Mesh, size: float) -> tuple:
+    """`(Body, Wet)`: the part at `name` below `node`, meshed `size` mm fine, and how the patch of `fluid` of its name
+    meets it."""
     shape = next(s for b, s in placed(node, ()) if _named(node, b) == name)
     solid = mesh_bodies([shape], [Sizing(size=size, per_edge=2)])
     mesh = Mesh(solid.points, {"tet10": solid.tets}, {"skin": solid.tris})
     faces = fluid.patches[name]
     nodes = np.unique(faces)
     # the part's points no fluid face covers: a fluid patch's triangles are the part's own surface
-    over = attach(solid.points, fluid.points, faces[:, :3], within=np.inf).away
     skin = np.unique(solid.tris)
-    dry = skin[over[skin] > NEAR]
-    return Wetted(name, solid, mesh, dry, nodes, attach(fluid.points[nodes], solid.points, solid.tris, within=0.05),
-                  attach_faces(fluid, name, solid.points, solid.tris, within=0.05))
+    dry = skin[attach(solid.points[skin], fluid.points, faces[:, :3], within=np.inf).away > NEAR]
+    return Body(solid, mesh, dry), Wet(mesh, nodes, attach(fluid.points[nodes], solid.points, solid.tris, within=0.05),
+                                       attach_faces(fluid, name, solid.points, solid.tris, within=0.05))

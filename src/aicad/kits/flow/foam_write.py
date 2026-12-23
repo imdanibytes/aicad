@@ -192,6 +192,9 @@ def _boundary(field: str, b, case: Case) -> str:
         if t is not None:
             return f"type fixedValue; value {_value(t, KELVIN)};"
         if wall and b.flux is not None:
+            if carried(case):
+                return (f"type externalWallHeatFluxTemperature; mode flux; q {_value(b.flux)}; kappaMethod fluidThermo; "
+                        f"value {_value(case.fluid.reference + KELVIN)};")
             return f"type fixedGradient; gradient {_value(np.asarray(b.flux) / case.fluid.conductivity)};"
         return "type zeroGradient;"
     if field == "k":
@@ -216,7 +219,8 @@ CARRIED = {"p": "1 -1 -2 0 0 0 0", "alphat": "1 -1 -1 0 0 0 0"}  # where the den
 
 
 def fields_of(case: Case) -> tuple:
-    return ("U", "p", *(("T", "alphat") if case.thermal else ()), *(("p_rgh",) if case.buoyant else ()),
+    return ("U", "p", *(("T",) if case.thermal else ()),
+            *(("alphat",) if case.buoyant or case.thermal and case.turbulent else ()), *(("p_rgh",) if case.buoyant else ()),
             *(("k", "omega", "nut") if case.turbulent else ()))
 
 

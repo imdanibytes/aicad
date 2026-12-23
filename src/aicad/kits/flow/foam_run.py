@@ -142,8 +142,8 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
         t_wall = None
         if case.thermal:
             t_wall = _spread(got["T"][1].get(name, 0.0), n)
-            if name not in got["T"][1]:
-                t_wall = cell["T"][own]
+            if name not in got["T"][1]:  # a given gradient is all the file says
+                t_wall = cell["T"][own] + (0.0 if getattr(b, "flux", None) is None else b.flux) * gap / fluid.conductivity
             surface[name] = Field(mesh, t_wall - KELVIN, "°C", name)
         if not isinstance(b, Wall):
             continue
@@ -155,9 +155,10 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
         drag = np.broadcast_to(fluid.kinematic + nu_t, n)[:, None] * slip / gap[:, None]
         traction[name] = Field(mesh, (p[:, None] * normal + fluid.density * drag) * 1e-6, "N/mm²", name)
         if case.thermal:
-            a_t = _spread(got["alphat"][1].get(name, 0.0), n) * (1.0 if carried(case) else fluid.density)
+            a_t = _spread(got["alphat"][1].get(name, 0.0) if "alphat" in got else 0.0, n) * (1.0 if carried(case) else fluid.density)
             k = fluid.conductivity + a_t * fluid.heat_capacity
-            flux[name] = Field(mesh, k * (t_wall - cell["T"][own]) / gap, "W/m²", name)
+            given = k * (t_wall - cell["T"][own]) / gap if b.flux is None else np.broadcast_to(b.flux, n)
+            flux[name] = Field(mesh, given, "W/m²", name)
     return Flow(velocity=Field(mesh, cell["U"], "m/s", "cells"),
                 pressure=Field(mesh, pressure_in(case, cell[pressure]), "Pa", "cells"),
                 temperature=Field(mesh, cell["T"] - KELVIN, "°C", "cells") if case.thermal else None,

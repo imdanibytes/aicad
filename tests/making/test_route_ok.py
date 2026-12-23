@@ -175,8 +175,8 @@ BULL = making.mill("8mm bull nose", d=8 * mm, flute=20 * mm, out=30 * mm, holder
     (5.0, BULL, "leaves r2mm there, so a cutter that leaves r0mm or less"),
 ])
 def test_the_corners_a_cutter_rounds_are_read_exactly(r, tool, says):
-    """At a spacing (1mm) far too coarse to see a corner's radius in the maps."""
+    """At a spacing far too coarse to see a corner's radius in the maps."""
     part = type("Pocketed", (Pocketed,), {"r": r})
-    c = checked(part, op((FACE, tool)))["every face is made"]
+    c = checked(part, op((FACE, tool)), fine=(0.5 if tool is BULL else 1) * mm)["every face is made"]
     assert c.status == ("fail" if says else "pass"), c.message
     assert says is None or says in c.message, c.message

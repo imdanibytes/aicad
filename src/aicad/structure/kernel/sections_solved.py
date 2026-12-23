@@ -45,7 +45,7 @@ from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey, edges_of, faces_of
 from aicad.core.vec import calipers
-from aicad.structure.sections import (CONVEX, THIN, StationSection, _basis, effective, hull_area, make, principal,
+from aicad.structure.sections import (CONVEX, THIN, HoleRim, StationSection, _basis, effective, hull_area, make, principal,
                                      rectangle_shear, torsion, wall_circuit, walls)
 from aicad.kernel.common import wires as _wires
 
@@ -877,7 +877,7 @@ def region(face, normal, walls_t: float = 0.0, phi: float = 1.0, name: str = "",
             j, cw, j_source = solved.j, solved.cw, solved.source
             shear_centre = tuple(float(v) for v in c + np.asarray(solved.shear_centre))
     sec = make(area, c, normal, S, kind, j, area_eff, S_eff, _boundary(face), len(inner),
-               [p for w in inner for p in _boundary(w)])
+               [HoleRim(tuple(map(tuple, _boundary(w))), (0.0, 0.0, 0.0)) for w in inner])
     return replace(sec, core=how, j_source=j_source, cw=cw, shear_centre=shear_centre, twist=twist)
 
 

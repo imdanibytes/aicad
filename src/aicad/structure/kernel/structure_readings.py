@@ -230,9 +230,9 @@ NOISE = 1e-9  # a moment under this share of a station's other actions (N·mm) i
 STRESS_NOISE = 1e-6  # MPa: a bending stress under this across a section is a solve's rounding (tolerance)
 
 
-def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
+def _stress(sec, axes, forces) -> tuple[float, float, float]:
     """`(σ_eq, gradient depth, the Kt it took)`: the largest von Mises stress over the section's boundary (normal from
-    N and the two moments on the effective section, `kt` times it on a hole's edge; shear 1.5V/A + T·c/J, c the section's `shear_arm`), and the
+    N and the two moments on the effective section, on a hole's edge its `HoleRim`'s Kt times it; shear 1.5V/A + T·c/J, c the section's `shear_arm`), and the
     section's extent along the bending gradient."""
     N, Vy, Vz, T, My, Mz = forces
     x, y, z = (np.asarray(a, float) for a in axes)
@@ -248,7 +248,8 @@ def _stress(sec, axes, forces, kt: float = 1.0) -> tuple[float, float, float]:
         return abs(N / sec.area_eff + M1 * float(r @ f) / sec.i1_eff - M2 * float(r @ e1) / sec.i2_eff)
 
     best = max((sigma(p, q) for p, q in sec.edge), default=0.0)
-    at_hole = kt * max((sigma(p, q) for p, q in sec.hole_edge), default=0.0)
+    rate = [float((M1 * f / sec.i1_eff - M2 * e1 / sec.i2_eff) @ e) for e in (e1, e2)]
+    at_hole, kt = max((rim.stress(N / sec.area_eff, rate) for rim in sec.rims), default=(0.0, 1.0))
     took = kt if at_hole > best else 1.0
     best = max(best, at_hole)
     tau = 1.5 * math.hypot(Vy, Vz) / sec.area_eff + abs(T) * sec.shear_arm / sec.j
@@ -360,7 +361,7 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> _Read
             reads += [(h, t, g, False) for h, t, at in ((s0, 0.0, mb.ends[0]), (s1, 1.0, mb.ends[1])) for g in at]
             for at, t, g, own in reads:
                 forces = _forces_at(fe, t)
-                sigma, depth, kt = _stress(g.section, axes, forces, d.KT_HOLE.value)
+                sigma, depth, kt = _stress(g.section, axes, forces)
                 if own:
                     squeezed[g.s] = (g.w, max(squeezed.get(g.s, (0.0, 0.0))[1], -forces[0]))
                 # a joint's or a contact's Saint-Venant zone is the joint check's; a load's or a support's is read,

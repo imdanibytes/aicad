@@ -7,6 +7,7 @@ import pytest
 
 from aicad import (Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Load, N, Part, Sketch, Support, build,
                    deg, holds_ok, mm)
+from aicad.structure.data import hole_kt
 
 
 YIELD = {"steel_s355": 355, "aluminium_6061": 276}
@@ -72,8 +73,17 @@ def _read(part, force=(0, 0, 0), moment=(0, 0, 0)):
 
 @pytest.mark.parametrize("hole", [4, 8, 14, 20, 30, 36])
 def test_a_strips_hole_takes_kt_on_the_least_section_whatever_its_width(hole):
+    """Pulled: Heywood's Kt on the net section, 2 + (1 - d/W)³, a fit of its own to the same charts. Bent out of its
+    plane: Reissner's for a sheet, 1.79 where the hole is wide beside its thickness, less as it takes the width."""
     sigma, _, said = _read(Strip(hole=hole * mm), force=(1000, 0, 0))
-    assert sigma == pytest.approx(3 * 1000 / ((60 - hole) * 4), rel=0.01), said
+    assert sigma == pytest.approx((2 + (1 - hole / 60) ** 3) * 1000 / ((60 - hole) * 4), rel=0.02), said
+
+
+def test_a_wide_hole_in_a_bent_sheet_concentrates_less_than_in_a_pulled_one():
+    pulled, bent = hole_kt(22, 50, 5)
+    assert pulled == pytest.approx(2 + (1 - 22 / 50) ** 3, rel=0.02)
+    assert 1.3 < bent < 1.79 and hole_kt(1, 1000, 100) == pytest.approx((3, 3), rel=0.01)
+    assert hole_kt(100, 1e5, 1)[1] == pytest.approx((5 + 3 * 0.3) / (3 + 0.3), rel=0.01)  # the thin sheet's
 
 
 @pytest.mark.parametrize("part, shear", [(Rod, 16 / (math.pi * 10 ** 3)), (Square, 1 / (0.208 * 10 ** 3))])

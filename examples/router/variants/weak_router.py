@@ -16,7 +16,7 @@ typical 0.1·I: its closed joint cells untested) and X's single rail's roll; alo
 shaft, fab gaps 2026-11-08) and then the feet's joints (R3: the base a plate superelement, its stiff end where it is
 screwed, no longer R2's x0.284 plate band). At the soft end, both pivots free, the beam rolls on them: Y's and Z's soft
 ends are a mechanism. The design moves replace rotations with axial paths: `TwoZRails` (Z back on two rails) lowers the
-band a little (X 195µm, Y 631µm); the strong router's closed U beam on two rails between plate uprights screwed face to
+band a little (X 196µm, Y 631µm); the strong router's closed U beam on two rails between plate uprights screwed face to
 face (`parts/router.py`) is the move that counts (Y 74.7 to 484µm, a straddle the spindle's nose and the cutter decide).
 First built in the feasibility study (its 192 lines, 90 of them copies of `Stage` and `Router`, here the `OneRail` mixin
 and `WeakRouter.build`).

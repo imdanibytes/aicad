@@ -93,7 +93,9 @@ CARRIED = ("pairs", "belts", "followers", "clear", "slack", "code", "fix", "apar
 TERMS = ("clear", "slack", "code", "fix", "apart_code", "apart_fix", "fix_for", "allow")  # a line's own: one sweep each
 POSED = ("steps", "between", "ts", "stroke", "swing", "grid", "planar", "turning", "straight", "rest_t", "slide",
          "bent", "tied")  # how the sweep moves between its samples and words for it: the poses make their own steps
-LEFT = ("pressed",)  # a limit switch's actuator against what presses it: pressed by design at a pose, `trips_ok`'s
+# a limit switch's actuator against what presses it: pressed by design at a pose, `trips_ok`'s; a linkage's pins and a
+# slide's screw in its nut: held as built and over the travel, `turns_ok`'s
+LEFT = ("pressed", "joints")
 REFUSED = ("engaged", "slack_along", "belt_links", "resolve")  # a gear mesh's bounds, a belt's run direction: refused
 DECLARATION = ("name", "source", "function", "runs_at")  # the check's own
 

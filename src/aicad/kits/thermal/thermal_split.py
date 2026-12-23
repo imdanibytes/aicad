@@ -4,9 +4,9 @@ A lumped node says one temperature for a whole part. That holds while heat cross
 number h·(V/A)/k says only whether it crosses its thickness: a bar heated at its end has a small one and a steep fall
 along it. So the network is solved, the heat through each contact read, and from those flows, for each part:
 
-- **Its fall along each of its body's axes** (`_fall`): the heat enters and leaves where its contacts are, its own is
-  given off through its volume and the air takes the rest off its skin; what passes each section, over k·(the
-  section's area), is the fall. A part whose largest is over `BIOT` of its rise (and over `LEAST` K) becomes slabs
+- **Its fall along each of its body's axes** (`_fall`): the heat that comes in at some of its contacts goes out at the
+  others and off its skin; what passes each section, over k·(the section's area), is the fall. Heat of its own is not
+  counted (`_through`): one number says nothing of where in a motor or a supply it arises. A part whose largest is over `BIOT` of its rise (and over `LEAST` K) becomes slabs
   along that axis, `STATIONS` or a half or a quarter of them.
 - **The crowding at each contact** (`_crowding`): heat from a patch smaller than the part spreads out through its
   thickness behind it (Lee, Song, Au & Moran's closed form, `spreading`), so the part is hotter there than round it. A
@@ -25,18 +25,18 @@ import numpy as np
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.core.vec import dot
-from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, Patch, Slabs, ThermalLink
+from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, Slabs, ThermalLink
 
 BIOT = 0.1  # the lumped model's usual limit (a part under it is isothermal within about 5%)
 LEAST = 1.0  # K: a smaller fall is not worth a node
 STATIONS = 20  # the slabs a body is read in along each axis (`Slabs`); a part is split into these, 10 or 5
-SPLITS = ((0.25, 5), (0.5, 10), (math.inf, STATIONS))  # (the most fall as a share of the rise, the slabs for it)
+SPLITS = ((0.25, 5), (1.0, 10), (math.inf, STATIONS))  # (the most fall as a share of the rise, the slabs for it)
 ROUNDS = 8  # of splitting and solving again: each only adds nodes
 ALONG = 0.7  # |cos|: a contact facing along the axis a part is split on meets its slab at the end, not on its side
 
 
 @dataclass(frozen=True)
-class Split:
+class HeatSplit:
     """How the parts are split: `slabs` part key -> `(its axis's index in its body, how many)`, `crowded` the contacts
     with a node of their own in one part, `(link key, the patch's index, 0 or 1: which side)` -> its resistance, K/W."""
 
@@ -60,15 +60,23 @@ def spreading(area: float, base: float, depth: float, k: float, sink: float) -> 
     return 0.5 * (1.0 - eps) ** 1.5 * phi / (math.sqrt(math.pi) * k * a)
 
 
-def _fall(slabs: Slabs, k: float, given: list, own: float) -> float:
-    """The most the temperature differs, K, between two places along `slabs`' axis: `given` the heat into the body
-    `(slab, W)`, `own` its own (by volume), the rest off its skin (by surface)."""
+def _through(given: list, own: float) -> list:
+    """`given`, the heat into a part `[(where, W)]`, as what passes through it: what leaves, less its share of the
+    part's `own`."""
+    into = sum(w for _, w in given if w > 0)
+    share = into / (into + own) if into > 0 else 0.0
+    return [(where, w if w > 0 else w * share) for where, w in given]
+
+
+def _fall(slabs: Slabs, k: float, given: list) -> float:
+    """The most the temperature differs, K, between two places along `slabs`' axis: `given` the heat into the body,
+    `(an even share of it at each of these slabs, W)`, the rest off its skin (by surface)."""
     v, s = np.array(slabs.volumes), np.array(slabs.surfaces)
     if v.sum() <= 0 or s.sum() <= 0:
         return 0.0
-    q = own * v / v.sum()
-    for i, w in given:
-        q[i] += w
+    q = np.zeros(len(v))
+    for at, w in given:
+        np.add.at(q, at, w / len(at))
     q -= q.sum() * s / s.sum()
     passing = np.cumsum(q)[:-1]
     half = np.where(v > 0, slabs.pitch ** 2 / (2 * k * np.where(v > 0, v, 1.0)), 0.0)  # K/W: half a slab's
@@ -76,7 +84,7 @@ def _fall(slabs: Slabs, k: float, given: list, own: float) -> float:
     return float(falls.max() - falls.min())
 
 
-def _crowding(node, patch: Patch, side: int, sharing: int, watts: float, rise: float, along: int | None) -> float:
+def _crowding(node, patch: TouchArea, side: int, sharing: int, watts: float, rise: float, along: int | None) -> float:
     """The resistance, K/W, `watts` meet spreading out in `node`'s body from `patch` (`side`: the first or the second
     of its two parts; `sharing`: how many contacts share the face), `rise` the body's over the ambient, `along` the
     axis it is split on. The heat spreads into the body's narrower width across the patch, squared at most: further
@@ -104,10 +112,11 @@ def _splittable(node) -> bool:
     return node.of is None and not node.cable and node.conductivity is not None and bool(node.body)
 
 
-def _more(split: Split, nodes: dict, links: dict, heat: dict, temps: dict, watts: dict, ambient: float, air) -> Split:
+def _more(split: HeatSplit, nodes: dict, links: dict, heat: dict, temps: dict, watts: dict, ambient: float, air,
+          at: dict) -> HeatSplit:
     """`split` with what `temps` (each part's, its nodes' mean) and `watts` (the heat through each contact, `(link
     key, patch index)` -> W from its first part to its second) show is not at one temperature split too (`air`:
-    `refine`'s); the same `split` where all are."""
+    `refine`'s; `at`: each contact's points' slabs in its body, by axis); the same `split` where all are."""
     slabs, crowded = dict(split.slabs), dict(split.crowded)
     by: dict = {}  # part key -> [(link key, patch index, side, heat into it, W)]
     for (key, j), w in watts.items():
@@ -119,20 +128,18 @@ def _more(split: Split, nodes: dict, links: dict, heat: dict, temps: dict, watts
             continue
         rise = abs(temps[k] - ambient)
         limit = max(LEAST, BIOT * rise)
-        meets = by.get(k, [])
+        meets, own = by.get(k, []), heat.get(k, 0.0)
+        passing = _through([(m[:3], m[3]) for m in meets] + [(step[:3], step[3]) for step in air(k, temps)], own)
+        meets = [(*where, w) for where, w in passing[:len(meets)]]
         falls = []
-        for s in node.body:
-            given = []
-            for key, j, _, w in meets:
-                points = links[key].patches[j].points
-                given += [(s.at(p), w / len(points)) for p in points]
-            for way, lo, hi, w in air(k, temps):
-                lined = dot(s.axis, way)
-                if abs(lined) > ALONG:
-                    sense = math.copysign(1.0, lined)
-                    beside = [i for i in range(STATIONS) if lo <= sense * s.centre(i) <= hi]
-                    given += [(i, w / len(beside)) for i in beside]
-            falls.append(_fall(s, node.conductivity, given, heat.get(k, 0.0)))
+        for i, s in enumerate(node.body):
+            given = [(at[key, j, side][i], w) for key, j, side, w in meets]
+            for (way, lo, hi), w in passing[len(meets):]:
+                sense = dot(s.axis, way)
+                beside = [n for n in range(STATIONS) if lo <= math.copysign(1.0, sense) * s.centre(n) <= hi]
+                if abs(sense) > ALONG and beside:
+                    given.append((beside, w))
+            falls.append(_fall(s, node.conductivity, given))
         i, had = slabs.get(k, (max(range(3), key=falls.__getitem__), 0))
         if falls[i] > limit:
             n = next(n for most, n in SPLITS if falls[i] <= most * max(rise, LEAST))
@@ -146,7 +153,7 @@ def _more(split: Split, nodes: dict, links: dict, heat: dict, temps: dict, watts
             r = _crowding(node, patch, side, max(sharing, 1), w, rise, slabs[k][0] if k in slabs else None)
             if abs(w) * r > limit:
                 crowded[key, j, side] = r
-    return Split(slabs, crowded)
+    return HeatSplit(slabs, crowded)
 
 
 def _slabs(k, node, i: int, n: int, placed: list) -> dict:
@@ -162,7 +169,7 @@ def _slabs(k, node, i: int, n: int, placed: list) -> dict:
             for j in range(n) if s.volumes[j] > 0}
 
 
-def applied(split: Split, nodes: dict, links: dict) -> tuple:
+def applied(split: HeatSplit, nodes: dict, links: dict) -> tuple:
     """`(nodes, links, carried)` with `split`'s parts and contacts as nodes of their own (each `of` its part);
     `carried` what each contact is now: `[(link key, patch index, node, node, W/K)]`."""
     placed = {k: [0.0] * n for k, (_, n) in split.slabs.items()}
@@ -174,10 +181,10 @@ def applied(split: Split, nodes: dict, links: dict) -> tuple:
             i, n = split.slabs[k]
             s = nodes[k].body[i].merged(n)
             for j, patch in enumerate(link.patches):
-                where[key, j, side] = [s.at(p) for p in patch.points]
+                where[key, j, side] = s.near(patch.points)
                 if link.family != CONDUCTOR:
-                    for at in where[key, j, side]:
-                        placed[k][at] += patch.area / len(patch.points)
+                    for a in where[key, j, side]:
+                        placed[k][a] += patch.area / len(patch.points)
     out_nodes, out_links, segments = {}, {}, {}
     for k, node in nodes.items():
         if k not in split.slabs:
@@ -250,7 +257,9 @@ def refine(nodes: dict, links: dict, heat: dict, ambient: float, solve, air=lamb
     same ones where none is. `heat` part key -> W; `solve(nodes, links)` their temperatures, °C (and any
     air's); `air(part key, temperatures)` the heat into a part from air that warms along its way: `[(the way, from, to,
     W)]`."""
-    split = Split({}, {})
+    at = {(key, j, side): tuple(s.near(patch.points) for s in nodes[k].body) for key, link in links.items()
+          for j, patch in enumerate(link.patches) for side, k in enumerate(key[:2])}
+    split = HeatSplit({}, {})
     now = applied(split, nodes, links)
     for _ in range(ROUNDS):
         solved = solve(*now[:2])
@@ -263,11 +272,11 @@ def refine(nodes: dict, links: dict, heat: dict, ambient: float, solve, air=lamb
         watts: dict = {}
         for key, j, a, b, g in now[2]:
             watts[key, j] = watts.get((key, j), 0.0) + g * (solved[a] - solved[b])
-        found = _more(split, nodes, links, heat, temps, watts, ambient, air)
+        found = _more(split, nodes, links, heat, temps, watts, ambient, air, at)
         if found == split:
             break
         split, now = found, applied(found, nodes, links)
     return split, now[0], now[1]
 
 
-__all__ = ["BIOT", "STATIONS", "Split", "applied", "refine", "spreading"]
+__all__ = ["BIOT", "STATIONS", "HeatSplit", "applied", "refine", "spreading"]

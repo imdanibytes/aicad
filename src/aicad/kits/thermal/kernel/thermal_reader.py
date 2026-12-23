@@ -42,7 +42,7 @@ from aicad.kits.thermal.thermal_data import (
 )
 from aicad.kits.thermal.kernel.thermal_bodies import BodyReader
 from aicad.kits.thermal.thermal_network import BAND_COVERS, MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, ThermalNetwork
-from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, Patch, ThermalLink, ThermalNode
+from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode
 from aicad.process import material_of, project_materials
 from aicad.traits import has
 
@@ -281,7 +281,7 @@ def _relink(splits: dict, links: dict, raw: dict, unit_of: dict) -> None:
             if other == split.key:
                 continue
             onto = other if other not in splits else splits[other].segs[splits[other].at(point)]
-            _join(links, split.segs[i], onto, ThermalLink(split.g_end, WIRE, CONDUCTOR, (Patch(
+            _join(links, split.segs[i], onto, ThermalLink(split.g_end, WIRE, CONDUCTOR, (TouchArea(
                 split.g_end, (tuple(x * 1e-3 for x in point),)),)),
                   f"{split.said} into {path.rpartition('.')[2]}, half a segment")
 

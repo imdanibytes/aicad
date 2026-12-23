@@ -10,7 +10,7 @@ from aicad import Assembly, Box, Part, W, build, mm
 from aicad.analysis.entity_keys import EntityKey, PartKey
 from aicad.kits import thermal
 from aicad.kits.thermal.thermal_network import AIR_RHO_CP, SIGMA, flows, in_a_row, solve_network
-from aicad.kits.thermal.thermal_nodes import Patch, Slabs, ThermalAir, ThermalLink, ThermalNode
+from aicad.kits.thermal.thermal_nodes import TouchArea, Slabs, ThermalAir, ThermalLink, ThermalNode
 from aicad.kits.thermal.thermal_split import STATIONS, refine, spreading
 
 H = 10.0
@@ -165,7 +165,7 @@ def _solver(q, airs=()):
 def test_a_part_at_one_temperature_is_left_whole():
     a, b = PartKey("m.a"), PartKey("m.b")
     nodes = {a: _block(0.1, 0.1, 0.01, k=160.0, contact=0.01), b: _block(0.1, 0.1, 0.01, k=160.0, contact=0.01)}
-    patch = Patch(0.01, tuple((x, y, 0.01) for x in (0.02, 0.05, 0.08) for y in (0.02, 0.05, 0.08)), (0.0, 0.0, 1.0),
+    patch = TouchArea(0.01, tuple((x, y, 0.01) for x in (0.02, 0.05, 0.08) for y in (0.02, 0.05, 0.08)), (0.0, 0.0, 1.0),
                   (0.01, 0.01))
     links = {(a, b, "metal"): ThermalLink(0.01, (4560.0,) * 3, "metal", (patch,))}
     split, after, joined = refine(nodes, links, {a: 5.0}, AMBIENT, _solver({a: 5.0}))
@@ -176,7 +176,7 @@ def test_a_split_keeps_the_heat_the_skin_and_the_balance():
     hot, bar = PartKey("m.hot"), PartKey("m.bar")
     nodes = {hot: _block(0.01, 0.01, 0.01, k=380.0, contact=1e-4), bar: _block(0.5, 0.01, 0.01, contact=1e-4)}
     links = {(hot, bar, "metal"): ThermalLink(1e-4, (4560.0,) * 3, "metal", (
-        Patch(1e-4, ((0.0, 0.005, 0.005),), (1.0, 0.0, 0.0), (0.01, 0.5)),))}
+        TouchArea(1e-4, ((0.0, 0.005, 0.005),), (1.0, 0.0, 0.0), (0.01, 0.5)),))}
     q = {hot: 20.0, bar: 1.0}
     split, after, joined = refine(nodes, links, q, AMBIENT, _solver(q))
     assert split.slabs == {bar: (0, STATIONS)}

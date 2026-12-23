@@ -1324,12 +1324,11 @@ class Split(Feature):
 
 def _face_list(feature: Feature, faces: object, what: str) -> tuple:
     """`faces` (a face ref, a feature for every face it has, or a list of
-    them) as a tuple of refs; anything else (a port says why) is
-    `bad-feature-args`, `what` naming the argument."""
-    items = [WholeRef(f) if isinstance(f, Feature) else f for f in (faces if isinstance(faces, list) else [faces])]
-    if not items or not all(isinstance(f, Ref) for f in items):
-        for f in items:
-            _face_refs(feature, f)  # a port says why; anything else is bad-feature-args
+    them) as a tuple of refs; anything else is `bad-feature-args`, `what`
+    naming the argument (a port when the feature is named: `_face_refs`)."""
+    items = [WholeRef(f) if isinstance(f, Feature) and f._makes_body else f
+             for f in (faces if isinstance(faces, list) else [faces])]
+    if not items or not all(isinstance(f, (Ref, Port)) for f in items):
         raise ModelError(
             f"{what} must be a face reference like self.base.side[\"+u\"], or a list of them, got "
             f"{value_text(faces)}", path=feature.path, code="bad-feature-args", source=feature._source,

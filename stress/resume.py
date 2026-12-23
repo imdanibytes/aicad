@@ -11,7 +11,7 @@ from collections import Counter
 from aicad import Box, Chamfer, Choice, Count, Cylinder, Extrude, Fillet, Holes, Length, Part, Shell, SignedLength, Sketch, mm
 from aicad.cache import BuildCache
 from aicad.errors import AicadError
-from aicad.kernel import steps
+from aicad.kernel import timeline as steps
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import faces_of, volume_props
 

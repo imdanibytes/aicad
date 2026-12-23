@@ -22,6 +22,9 @@ from aicad.refs.tags import Tag, TagTable
 from aicad.thread.spec import FOOT, ThreadError, ThreadForm
 
 PRINTED_THREAD_SMALL = "printed-thread-small"
+# mm: how far under the core's radius a lead-in's cone starts at the end face. The first OCCT cuts whole: its cut of a
+# cone from a helical tooth misses the tooth at some of these and not at others (OCCT-950), which the guard reads
+UNDER = (0.05, 0.015, 0.03, 0.005)
 
 
 def form_for(feature, *, external: bool, notes: list | None = None) -> ThreadForm:
@@ -123,25 +126,33 @@ def join_cone(body: TaggedShape | None, cone: TaggedShape, feature, *, analytic:
 def _cone_ring(base: Frame, at: float, direction: float, r_in: float, r_out: float, depth: float, proud: float):
     """The material outside a 45deg cone at axial position `at` of `base`'s axis, opening toward `direction`
     (+1: +n), from radius `r_in` at the face to `r_out` `depth` in: a cylinder starting `proud` outside the face
-    less the cone, which starts 0.5mm outside it (primitives: no helical tool)."""
+    less the cone, which starts 0.5mm outside it, or at its apex where that is nearer (a thread under about M1.5;
+    primitives: no helical tool)."""
     n = tuple(direction * c for c in base.n)
-    ax = gp_Ax2(gp_Pnt(*(o + (at - 0.5 * direction) * c for o, c in zip(base.origin, base.n))), gp_Dir(*n))
+    out = min(0.5, r_in)
+    ax = gp_Ax2(gp_Pnt(*(o + (at - out * direction) * c for o, c in zip(base.origin, base.n))), gp_Dir(*n))
     at_cylinder = gp_Ax2(gp_Pnt(*(o + (at - proud * direction) * c for o, c in zip(base.origin, base.n))),
                          gp_Dir(*n))
     cylinder = BRepPrimAPI_MakeCylinder(at_cylinder, r_out + 0.5, depth + proud).Shape()
-    cone = BRepPrimAPI_MakeCone(ax, r_in - 0.5, r_in + depth, depth + 0.5).Shape()
+    cone = BRepPrimAPI_MakeCone(ax, r_in - out, r_in + depth, depth + out).Shape()
     return nd_cut(cylinder, cone).Shape()
 
 
 def bevel(body: TaggedShape, feature, frame: Frame, form: ThreadForm, *, on_body: bool = False) -> TaggedShape:
-    """A `Thread`'s 45deg lead-ins: at each end, everything outside the cone from 0.05mm under the core's radius
+    """A `Thread`'s 45deg lead-ins: at each end, everything outside the cone from `UNDER` the core's radius
     at the face to the crest, `bevel`. The cutter stands 0.5mm proud of a free end; at a start with the body's
     material under it (`on_body`: a head the thread stands on, `.on()` or `.at()`) it starts at the face, so it
     never grooves the body under the thread."""
-    depth = form.crest_r - form.root_r + 0.05
     for at, direction, proud in ((0.0, 1.0, 0.0 if on_body else 0.5), (feature.length, -1.0, 0.5)):
-        ring = _cone_ring(frame, at, direction, form.root_r - 0.05, form.crest_r, depth, proud)
-        body = op_guards.cut(body, _tagged(ring, Tag(feature, "bevel")), feature)
+        for under in UNDER:
+            ring = _cone_ring(frame, at, direction, form.root_r - under, form.crest_r,
+                              form.crest_r - form.root_r + under, proud)
+            try:
+                body = op_guards.cut(body, _tagged(ring, Tag(feature, "bevel")), feature)
+                break
+            except KernelOpError:
+                if under == UNDER[-1]:
+                    raise
     return body
 
 

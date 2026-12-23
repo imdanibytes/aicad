@@ -43,6 +43,9 @@ PT_HEAD = Source("PT K30 to K50 pan heads (dk, k)", "dk 5.6 to 9.2mm, k 1.3 to 2
                       "not read. k 1.3mm at K30 matches the third, likely a countersunk head's; a pan head's is more "
                       "like 2 to 2.4mm (ISO 7045's M3 2.4mm). Check EJOT's WN 1452 sheet before a head's height "
                       "matters (a counterbore's depth, a reach's stand-off)")
+PT_DRIVE = Source("EJOT PT WN 1452 (Bossard's and Böllhoff's listings)", "a pan head with a hexalobular socket (Torx)",
+                  "public", url="https://www.bossard.com/my-en/eshop/direct-assembly-screws-for-plastics/ejot-pt/p/20138",
+                  note="read 2026-12-22; the cross recess is another works standard's")
 SINK = Source("a boss's wall against the wall it stands on", "at most about 60% of the nominal wall, else it sinks "
               "on the face behind it; core the boss, or stand it on ribs", "typical",
               note="the moulders' common rule (Protolabs and Fabcon give 40 to 60% for ribs and bosses): a "
@@ -72,7 +75,7 @@ DEFAULT_PLASTIC = "ABS"  # hole.pilot's 0.8·d before this table: EJOT's ABS row
 @dataclass(frozen=True)
 class PlasticScrew(Bolt):
     """A thread-forming screw for plastics (EJOT PT-style, `PT_K30`): a `Bolt` (its d, pan head `head_d` x `head_h`
-    bearing like a socket head, its thread's `pitch`) with its `standard` (the head's works standard), its stock
+    bearing like a socket head, its `drive` Torx (`PT_DRIVE`), its thread's `pitch`) with its `standard` (the head's works standard), its stock
     `lengths` (mm) and no nut (`nut_af`, `nut_h` None). `hole.pilot(PT_K30, "forming", material=...)` sizes its hole
     and boss; the fab pack names it `PT K30x10 (EJOT WN 1452 pan head)`."""
 
@@ -107,7 +110,7 @@ def _screw(name: str, d: float, src: Source) -> PlasticScrew:
     lengths = tuple(float(v) for v in _LENGTHS if 1.5 * d - 1e-9 <= v <= 12 * d + 1e-9)  # assumed: 1.5d to 12d
     head = PT_HEAD if d in _HEAD else src
     return PlasticScrew(name=name, d=sourced(d * mm, EJOT_PT), head_d=sourced(dk * mm, head),
-                        head_h=sourced(k * mm, head), nut_af=None, nut_h=None, pitch=sourced(pitch * mm, src),
+                        head_h=sourced(k * mm, head), nut_af=None, nut_h=None, pitch=sourced(pitch * mm, src), drive="hexalobular",  # PT_DRIVE
                         source=str(IRWIN_PT), lengths=lengths)
 
 

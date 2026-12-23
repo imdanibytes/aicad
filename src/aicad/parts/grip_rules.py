@@ -198,7 +198,7 @@ def judge(spec, length: float, stack: GripStack, pivot: bool = False) -> GripVer
     if bad:
         where = (f"{designation(spec, fit)} fits, the {'longest' if kind_of(spec) == 'chicago' and not pivot else 'shortest'}"
                  f" stock length that does" if fit is not None else
-                 _none_fits(spec, stack, pivot))
+                 none_fits(spec, stack, pivot))
         return GripVerdict(False, f"{head}; {'; '.join(bad)}: {where}", fit, grip)
     if fit is not None and fit < length - TOL and kind_of(spec) != "blind":
         return GripVerdict(False, f"{head}; {'; '.join(good)}; but it is long: {designation(spec, fit)} fits too, "
@@ -206,7 +206,12 @@ def judge(spec, length: float, stack: GripStack, pivot: bool = False) -> GripVer
     return GripVerdict(True, f"{head}; {'; '.join(good)}", fit, grip)
 
 
-def _none_fits(spec, stack: GripStack, pivot: bool) -> str:
+def none_fits(spec, stack: GripStack, pivot: bool) -> str:
+    """Why no stock length of `spec` fits `stack`: none of its lengths does, or aicad has no stock lengths for it."""
+    if not spec.lengths:
+        least = "" if stack.nut is None else f" (at least {_mm(stack.nut + stack.nut_h + 2 * spec.pitch.value)}, two " \
+                                             f"pitches past its nut)"
+        return f"aicad has no stock lengths for {spec.name}: give the length it is sold in, length=...{least}"
     lengths = ", ".join(f"{l:g}" for l in spec.lengths)
     hint = ""
     if kind_of(spec) == "hex" and spec.thread_length is not None and pivot:

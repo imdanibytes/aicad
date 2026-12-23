@@ -122,6 +122,7 @@ def test_a_half_blind_dovetail_keeps_its_lap():
 def test_dovetail_options():
     # a softwood's tails slope 1:6, a hardwood's 1:8
     assert "1:6" in build(_drawer(), PINE).checks[0].message
+    assert "1:6" in build(_drawer(), Profile(process="wood", material="spf")).checks[0].message  # #142: read as a hardwood
     assert "1:7" in build(_drawer(slope="1:7"), OAK).checks[0].message
     assert "1:5" in build(_drawer(slope=(2, 10)), OAK).checks[0].message
     result = build(_drawer(count=2, slope=6), OAK)

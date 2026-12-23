@@ -1352,6 +1352,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_900.py`: a 5mm rod with a 1.5mm-pitch tooth and its bevel ring, in both modes.
 
+### OCCT-950: a 45° lead-in's cut from a helical thread removes nothing, at one start radius and not at the next
+
+- **Operation / API:** `BRepAlgoAPI_Cut` of a cylinder-less-cone ring from a rod with a helical tooth fused on.
+- **Class:** wrong geometry (silent).
+- **Symptom:** an M1.6 thread's lower lead-in, its cone starting 0.05mm under the core's radius at the end face, removes nothing and the cut reports success; started 0.04mm under, it removes the tooth's corner (0.0057mm³).
+- **Trigger:** `Thread(bevel=True)` on M1.6, M1.8 and M2 (and so a modelled screw that small), refused by the boolean guard: "the cut left material inside the tool". Which radius misses changes with the thread: on M16 x 11.7 it is 0.03 and 0.025, on #0-80 x 3.3 0.04 and 0.025.
+- **Cause:** not traced. The cone passes through or near the tooth's foot, which is sunk 0.05mm under the core, where the tooth's end cap meets the end face. Converting the ring to NURBS, turning its seam and changing its cylinder don't help.
+- **aicad's handling:** `thread/kernel/threads.py` `bevel` cuts the ring from the first start radius in `UNDER` whose cut the boolean guard reads as whole; all lie within the 0.05mm the tooth is sunk, so the lead-in is the same to 0.05mm.
+- **Status:** worked around.
+- **Found:** the fastener and thread fixes (2026-12-22, #123).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_950.py`: an M1.6 rod and the two rings.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1460,3 +1473,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-800 | `MakeFillet` of a root edge ending less than the radius from a step (a block nearly flush with its flange's side) is not done | misleading error | worked around | `test_occt_800.py` (aicad's way round: `kernel/fillet_heal.py`, rolled with a `fillet-rolled` note) |
 | OCCT-870 | `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor; `BRepMesh_IncrementalMesh` covers it ten times over | wrong geometry (silent) | handled (avoided) | `test_occt_870.py` (aicad's guard: `kernel/measure/triangles.py` `mesh_of` meshes whole faces) |
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
+| OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |

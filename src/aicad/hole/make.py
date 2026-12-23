@@ -69,7 +69,7 @@ def _thread_bolt(t, seat, source: str | None) -> Bolt:
                            f"Holes(d)", source=source)
     if seat is not None:
         raise HoleError(f"hole.clearance: a {seat} seats a screw's head, and {t.label} names only its thread: pass "
-                        f'the screw, hole.clearance(fastener.screw("{t.designation} socket"), seat={seat!r})',
+                        f'the screw, hole.clearance(fastener.screw("{t.spelled} socket"), seat={seat!r})',
                         source=source)
     size = t.size if t.family == "unified" else f"M{round(t.major_d.value, 6):g}"
     try:
@@ -106,14 +106,16 @@ def _is_multiple(x: float, step: float) -> bool:
 
 def designation(bolt: Bolt) -> str:
     """A thread's designation, judged from the bolt's data and never its name: `M3x0.5` for a metric size (d in
-    whole tenths of a mm, a pitch in 0.05mm steps), the name of the catalog's inch bolt of the same d and pitch
-    plus ` UNC` (`6-32 UNC`), else the neutral `d 3.17mm x P 0.93mm`."""
+    whole tenths of a mm, a pitch in 0.05mm steps), a unified thread's (`6-32 UNC`) for a d and pitch ASME B1.1
+    lists, else the neutral `d 3.17mm x P 0.93mm`."""
     d, pitch = bolt.d.value, bolt.pitch.value
     if _is_multiple(d, 0.1) and _is_multiple(pitch, 0.05):
         return f"M{d:g}x{pitch:g}"
-    twin = next((b for b in ITEMS if isinstance(b, Bolt) and b.d == bolt.d and b.pitch == bolt.pitch), None)
-    if twin is not None:
-        return f"{twin.name} UNC"
+    inch = fastener.thread_sizes.unified_of(d, pitch)
+    if inch is not None:
+        from aicad.thread.spec import unified
+
+        return unified("{}-{}".format(*inch)).designation
     return f"d {mm_text(d)} x P {mm_text(pitch)}"
 
 

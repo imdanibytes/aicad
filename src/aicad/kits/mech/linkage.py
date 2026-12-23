@@ -966,7 +966,7 @@ class Linkage(Exported):
 RATE_MARGIN = 1.25  # a sampled rate's margin: between samples a link may turn faster than the chord says
 RATE_DEPTH = 12  # halvings of one of `rates`' intervals at most (1/64 of the range down to 1/262144)
 RATE_FLOOR = 1e-3  # `rates`: a rate under this fraction of the linkage's fastest agrees with any other
-SINGULAR = 1e-15  # `_solve`: a column's length left over, relative, that is rounding alone
+ROUNDING = 1e-15  # `_solve`: a column's length left over, relative, that is rounding alone
 TOGGLE_NEAR = 1e-3  # the closure Jacobian's conditioning under which `rates` refuses a range: a toggle too near
 
 
@@ -983,7 +983,7 @@ def _solve(a: list, b: list):
             row[c], row[p] = row[p], row[c]
         v = [row[c] for row in m[c:]]
         size = math.hypot(*v)
-        if size <= SINGULAR * max(diagonal, default=0.0):
+        if size <= ROUNDING * max(diagonal, default=0.0):
             return None, 0.0
         diagonal.append(size)
         v[0] += math.copysign(size, v[0])

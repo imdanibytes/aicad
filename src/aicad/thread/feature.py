@@ -53,7 +53,7 @@ class Thread(Feature, SinglePlacement):
                                   f"{spec.useful_length.value:g}mm of useful thread to make up "
                                   f"({'the gauge length and the fitting allowance' if spec.family == 'iso7' else 'L2'})",
                                   source=src)
-        least = 2 * spec.pitch.value + (2 * spec.depth.value if bevel else 0.0)
+        least = spec.least_length(bevel)
         if self.length < least - 1e-9:
             lead = " and its two lead-ins" if bevel else ""
             article = "an" if spec.label.startswith("M") else "a"

@@ -9,7 +9,6 @@ from aicad.fastener import metric as _metric
 from aicad.fastener.table import INCH, FastenerError
 
 METRIC_SIZE = re.compile(r"M(\d+(?:\.\d+)?)")
-GAUGE = re.compile(r"#?(\d+)")
 
 
 def is_metric(size: str) -> bool:
@@ -25,6 +24,23 @@ def d_of(size: str) -> float:
     if is_metric(size):
         return float(METRIC_SIZE.fullmatch(size).group(1))
     return _inch.UNIFIED.row(size)["d"]
+
+
+def unified_size(text: str) -> str:
+    """The ASME B1.1 size `text` writes: as given where the table lists it ("1/4", "1" one inch, "#1" the gauge), else
+    the gauge it is without its mark ("10" is "#10"). A size the table lacks comes back as given, for `pitches` to
+    refuse."""
+    text = text.strip()
+    return f"#{text}" if not _inch.UNIFIED.has(text) and _inch.UNIFIED.has(f"#{text}") else text
+
+
+def unified_of(d: float, pitch: float) -> tuple[str, int] | None:
+    """`(size, threads per inch)` of the unified thread `d` across at `pitch` (mm), or None: ASME B1.1 lists none."""
+    for size in _inch.UNIFIED.sizes:
+        if abs(d_of(size) - d) < 1e-6:
+            coarse, fines = pitches(size)
+            return next(((size, round(n)) for n in (coarse, *fines) if n and abs(INCH / n - pitch) < 1e-6), None)
+    return None
 
 
 def metric_sizes() -> tuple:

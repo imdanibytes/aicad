@@ -282,10 +282,10 @@ class HoleSpec(HoleSpecBase):
         """A modelled tapped hole (G2a spec §2.2): one round bore at the thread's internal root (D1, plus
         `[fits] thread` a side where the process's threads are `printed`, FDM's), never a teardrop; the thread itself
         is `Resolved.thread`, which the kernel cuts after the bore (`kernel.threads.tapped_threads`)."""
-        from aicad.thread.spec import CLEARANCE, FLOOR_D, ThreadError, thread_of
+        from aicad.thread.spec import CLEARANCE, FLOOR_D, SCREWS, ThreadError, thread_of
 
         spec = self.thread_spec if self.thread_spec is not None else thread_of(self.item)
-        if printed and spec.family == "metric" and spec.major_d.value < FLOOR_D - 1e-9:
+        if printed and spec.family in SCREWS and spec.major_d.value < FLOOR_D - 1e-9:
             raise ThreadError(_floor_where_printed(self.item, spec))
         form = spec.form(external=False, process=process, profile=p)
         bore = ResolvedSegment("circle", 2 * form.root_r, None, "wall")
@@ -420,7 +420,7 @@ def _tapped_where_modelled(item, spec: HoleSpec) -> str:
 
 
 def _floor_where_printed(item, thread) -> str:
-    """The refusal of a tapped metric hole below M5 where the process prints its threads (`ThreadRules.printed`,
+    """The refusal of a hole tapped for a screw below M5's diameter where the process prints its threads (`ThreadRules.printed`,
     FDM's; G2a spec §2.1, `bad-thread`), naming the insert of its
     diameter when the catalog has one and the machine-screw pilot."""
     return (f"{thread.label}: printed threads below M5 do not hold; use {_insert_for(item)} or a pilot, "

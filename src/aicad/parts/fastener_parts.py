@@ -99,15 +99,6 @@ def _drive_cut(part: Part, spec: Bolt, top: float) -> list:
     return []
 
 
-def _thread_spec(spec: Bolt):
-    """The `ThreadSpec` a screw's modelled thread is: ISO metric, or unified (UNC/UNF) for an inch screw."""
-    form = spec.form
-    if form is not None and form.unit == "inch":
-        tpi = round(25.4 / spec.pitch.value)
-        return thread.unified(f"{form.size.lstrip('#')}-{tpi}")
-    return thread.metric(f"M{spec.d.value:g}x{spec.pitch.value:g}")
-
-
 class _Hardware(Part):
     """What every piece of standard hardware shares: bought (`process = "none"`), steel, one BOM row by its
     designation and size (`sold_by_size`: a screw's `length` is part of its designation, not a stock length to
@@ -212,6 +203,12 @@ class Screw(_Fastener):
                                 source=source) from None
         elif not self.length.value > 0:
             raise PartError(f"Screw length must be positive, got {self.length}", source=source)
+        if self.modelled:
+            room, least = self.length.value - self._shank_start(), self.thread_spec().least_length(bevel=True)
+            if room < least - 1e-9:
+                raise PartError(f"Screw(\"{self.spec.name}\", {self.length}, thread=True): its {max(room, 0.0):.3g}mm "
+                                f"shank is too short to model a thread on (two pitches and its two lead-ins, "
+                                f"{least:.3g}mm): a longer screw, or leave thread=True out", source=source)
 
     @property
     def finish(self) -> str:
@@ -292,7 +289,7 @@ class Screw(_Fastener):
                                            (-(form.oval or 0.0) if head == "oval" and form is not None else 0.0))):
             setattr(self, f"drive_{i}" if i else "drive", cut)
         if thread_len is not None:
-            self.threads = thread.Thread(_thread_spec(s), thread_len * mm, bevel=True).at(0 * mm, 0 * mm, plain_end * mm)
+            self.threads = thread.Thread(self.thread_spec(), thread_len * mm, bevel=True).at(0 * mm, 0 * mm, plain_end * mm)
         self.ports_on_axis()
         self.thread_start = Datum.frame(at=(0 * mm, 0 * mm, self.thread_span()[0] * mm), normal="+z")
 
@@ -307,7 +304,8 @@ class Screw(_Fastener):
         return min(0.6 * p + 0.05, 0.3 * r)
 
     def _modelled_length(self) -> float | None:
-        """Its modelled thread's length (mm): ISO's `b`, or all of it less a run-out under the head; None unmodelled."""
+        """Its modelled thread's length (mm): ISO's `b`, or all of it less a run-out under the head (less of one on a
+        shank too short for it: `__init__` holds every shank to the least thread); None unmodelled."""
         if not self.modelled:
             return None
         s, L, z0 = self.spec, self.length.value, self._shank_start()
@@ -315,11 +313,11 @@ class Screw(_Fastener):
         b = s.b(L)
         run_out = 2.5 * p if s.head != "none" else self._tip()  # a set screw threaded from its chamfer
         thread_len = min(L - z0 - run_out, b) if b is not None else L - z0 - run_out
-        return max(thread_len, min(2 * p, L - z0))
+        return max(thread_len, self.thread_spec().least_length(bevel=True))
 
     def thread_spec(self):
         """Its thread (`ThreadSpec`), modelled or not; None for a screw with no pitch (no machine thread)."""
-        return None if self.spec.pitch is None else _thread_spec(self.spec)
+        return None if self.spec.pitch is None else thread.thread_of(self.spec)
 
     def thread_span(self) -> tuple[float, float]:
         """Where its thread runs along its own z (mm), to its end: its modelled `Thread`'s span, else the drawing's
@@ -411,7 +409,8 @@ class Stud(_Hardware):
 class Nut(_Hardware):
     """Any standard nut (`Nut("ISO 7040 M8")` a nyloc, `Nut("ISO 4032 M8")`, `Nut("M8 flange nut")`, `Nut("DIN 1587
     M10")` a cap nut, `Nut("3/8-16 nyloc")`, or its spec): its bearing face at z = 0, its height along +z, its
-    thread's bore through (a cap nut's to its dome; `thread=True` models the thread, tapped). Ports `face` (n −z, its
+    thread's bore through (a cap nut's to its dome); `thread=True` models the thread, tapped (a true helix; a nyloc's
+    over its hex, its insert's bore plain). Ports `face` (n −z, its
     hardware the spec) and `axis` (n +z)."""
 
     hardware_kind = "nut"
@@ -441,7 +440,7 @@ class Nut(_Hardware):
 
     def thread_spec(self):
         """Its thread (`ThreadSpec`), tapped or not."""
-        return _thread_spec(self.spec.thread)
+        return thread.thread_of(self.spec.thread)
 
     def thread_span(self) -> tuple[float, float]:
         """Where its thread runs along its own z (mm): from its bearing face over its thread's least height `m`."""
@@ -491,17 +490,20 @@ class Nut(_Hardware):
                     pts.append((rd * math.cos(t), hex_h + rise * math.sin(t)))
                 pts.append((0.0, h))
                 self.dome = _turned(self, pts)
-        if style == "cap":
-            depth = min(0.8 * h, h - 1.0)
+        depth = min(0.8 * h, h - 1.0) if style == "cap" else None
+        if self.modelled:  # tapped from its bearing face: a nyloc's thread ends where its insert starts
+            threaded = hole.tapped(self.thread_spec(), modelled=True,
+                                   thread_length=hex_h * mm if style == "nyloc" else None)
+            self.bore = Holes(threaded, None if depth is None else depth * mm).through(
+                _frame(self, "bore_frame", 0.0, "-z"))
+        elif style == "cap":
             frame = _frame(self, "bore_frame", 0.0, "-z")
             self.bore = Extrude(Sketch.circle(d / 2 * mm).on(frame), depth * mm, cut=True)
-        elif self.modelled:
-            self.bore = Holes(hole.tapped(_thread_spec(s.thread))).through(top)
         else:
             self.bore = Holes(d * mm).through(top)
         if style == "nyloc":  # the insert's bore, drawn at the thread's d (it grips the thread's flanks)
-            frame = _frame(self, "collar_frame", 0.0, "-z")
-            self.collar_bore = Extrude(Sketch.circle(d / 2 * mm).on(frame), h * mm, cut=True)
+            frame = _frame(self, "collar_frame", h, "+z")
+            self.collar_bore = Extrude(Sketch.circle(d / 2 * mm).on(frame), (h - hex_h) * mm, cut=True)
         self.face_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="-z")
         self.axis_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+z")
         self.port("face", self.face_frame, hardware=s)

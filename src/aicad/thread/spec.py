@@ -111,9 +111,10 @@ _NPT = re.compile(_SIZE + r"(?:\s*-\s*(\d+(?:\.\d+)?))?(?:\s*NPT)?")
 _NH = re.compile(_SIZE + r"(?:\s*-\s*(\d+(?:\.\d+)?))?(?:\s*NH)?")
 WHITWORTH = ("pipe", "iso7")  # the families of the 55deg Whitworth form
 SIXTY = ("metric", "nh", "unified")  # the families of ISO 68-1's basic profile (NH's and UN's American form the same)
+SCREWS = ("metric", "unified")  # the families screws come in: a print holds none below M5's diameter
 SEALING = ("iso7", "npt")  # the sealing pipe threads: never printed
 CALLS = {"iso7": "pipe"}  # a family's constructor, where it is not the family's own name
-_UNIFIED = re.compile(r"#?(\d+-\d+/\d+|\d+/\d+|\d+)\s*-\s*(\d+)(?:\s*(UNC|UNF|UNEF|UN))?", re.IGNORECASE)
+_UNIFIED = re.compile(r"(\d+-\d+/\d+|\d+/\d+|#?\d+)\s*-\s*(\d+)(?:\s*(UNC|UNF|UNEF|UN))?", re.IGNORECASE)
 _TRAPEZOIDAL = re.compile(r"Tr\s*(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)")
 
 
@@ -280,10 +281,19 @@ class ThreadSpec:
         return self.taper > 0
 
     @property
+    def spelled(self) -> str:
+        """Its designation as a call reads it back: a gauge keeps its mark (`"#1-64 UNC"`: 1in is `"1-8 UNC"`)."""
+        return f"#{self.designation}" if self.size.startswith("#") else self.designation
+
+    @property
     def call(self) -> str:
         """How it is made: `thread.pipe("R3/4")`, `thread.npt("3/4-14 NPT")`."""
         hand = ', hand="left"' if self.hand == "left" else ""
-        return f'thread.{CALLS.get(self.family, self.family)}("{self.designation}"{hand})'
+        return f'thread.{CALLS.get(self.family, self.family)}("{self.spelled}"{hand})'
+
+    def least_length(self, bevel: bool = False) -> float:
+        """The shortest `Thread` of it (mm): two pitches, and with `bevel` its two 45deg lead-ins."""
+        return 2 * self.pitch.value + (2 * self.depth.value if bevel else 0.0)
 
     @property
     def thread_angle(self) -> Quantity:
@@ -404,7 +414,7 @@ class ThreadSpec:
     def form(self, external: bool = True, *, process: str, profile: Profile | None = None) -> ThreadForm:
         """The thread a `process` part gets (G2a spec §2.1): where its threads are printed (FDM:
         `aicad.process.ThreadRules.printed`) the basic outline moved `[fits] thread` in (external) or out (internal), a
-        metric thread below M5 refused (`bad-thread`) and M5 warned; elsewhere the basic outline and the tolerance
+        screw's thread below M5's diameter refused (`bad-thread`) and M5 warned; elsewhere the basic outline and the tolerance
         class for the drawing (6g/6H metric, 7e/7H Tr, typical)."""
         source = caller_source()
         self.check_foot(source)
@@ -418,7 +428,7 @@ class ThreadSpec:
                               f"print use a G thread sealed by an O-ring or a flat gasket "
                               f'(thread.pipe("G{self.size}"), aicad help fluid), or a brass threaded insert, or make '
                               f'the part machined (process = "cnc")', source=source)
-        if printed and self.family == "metric" and d < FLOOR_D - 1e-9:
+        if printed and self.family in SCREWS and d < FLOOR_D - 1e-9:
             raise ThreadError(f"{self.label}: printed threads below M5 do not hold; use hole.insert(...) or a pilot "
                               f"(hole.pilot(...)) for a screw into a print, and buy the screw", source=source)
         c = self.clearance(process=process, profile=p).value
@@ -443,7 +453,7 @@ class ThreadSpec:
         else:
             tolerance = "7e" if external else "7H"
         warning = (f"{self.label} prints, but M6 and up print reliably ({FDM_FLOOR})"
-                   if printed and self.family == "metric" and d < RELIABLE_D - 1e-9 else None)
+                   if printed and self.family in SCREWS and d < RELIABLE_D - 1e-9 else None)
         return ThreadForm(self, external, big + shift, big - self.depth.value + shift, c, points, tolerance, warning)
 
     def profile(self, external: bool = True, *, process: str, profile: Profile | None = None) -> Sketch:
@@ -646,17 +656,21 @@ def mate_fault(screw: ThreadSpec, nut: ThreadSpec) -> str | None:
 
 
 def thread_of(bolt) -> ThreadSpec:
-    """A catalog `Bolt`'s thread: metric when its data are a metric size (d in tenths of a mm, a pitch in 0.05mm
-    steps, as `hole.designation` judges, which this asks); an inch screw, or a part that is no threaded bolt, is
-    `bad-thread` (UNF, BSP and NPT are later)."""
+    """A `Bolt`'s thread, judged from its data and never its name: metric when they are a metric size (d in tenths of a
+    mm, a pitch in 0.05mm steps, as `hole.designation` judges, which this asks), unified when ASME B1.1 lists its d at
+    its pitch; any other, or a part that is no threaded bolt, is `bad-thread`."""
     from aicad.catalog import Bolt
     from aicad.hole.make import designation  # here: aicad.hole will import this package
 
     source = caller_source()
     name = getattr(bolt, "name", None) or value_text(bolt)
-    if not isinstance(bolt, Bolt) or bolt.pitch is None or _METRIC.fullmatch(designation(bolt)) is None:
-        raise ThreadError(f"{name} is not a metric thread: aicad models ISO metric and trapezoidal threads "
-                          f"(UNF, BSP and NPT are later); use hole.insert(...) or a pilot", source=source)
+    threaded = isinstance(bolt, Bolt) and bolt.pitch is not None
+    inch = fastener_threads.unified_of(bolt.d.value, bolt.pitch.value) if threaded else None
+    if inch is not None:
+        return unified("{}-{}".format(*inch))
+    if not threaded or _METRIC.fullmatch(designation(bolt)) is None:
+        raise ThreadError(f"{name} is not a metric or unified thread, the threads a screw has here (ISO 261, ASME "
+                          f"B1.1); use hole.insert(...) or a pilot", source=source)
     spec = ThreadSpec(designation(bolt), "metric", bolt.d, bolt.pitch, "right", f"{ISO_68_1}; {ISO_262}")
     spec.check_foot(source)
     return spec
@@ -701,8 +715,7 @@ def unified(name: str, hand: str = "right") -> ThreadSpec:
     if m is None:
         raise ThreadError(f'a unified thread is named like "1/4-20", "#10-32" or "1-1/2-6 UNC", got '
                           f"{value_text(name)}", source=source)
-    raw, tpi = m.group(1), int(m.group(2))
-    size = f"#{raw}" if "/" not in raw and raw != "1" and int(raw) <= 12 else raw
+    size, tpi = fastener_threads.unified_size(m.group(1)), int(m.group(2))
     try:
         coarse, fines = fastener_threads.pitches(size)
     except AicadError as err:
@@ -714,7 +727,7 @@ def unified(name: str, hand: str = "right") -> ThreadSpec:
     d = fastener_threads.d_of(size)
     row = UNF.get(size) if series == "UNF" else None
     drill = None if row is None else round(row[2] * INCH, 6) * mm
-    spec = ThreadSpec(f"{raw}-{tpi} {series}", "unified", round(d, 6) * mm, round(INCH / tpi, 6) * mm, hand,
+    spec = ThreadSpec(f"{size.lstrip('#')}-{tpi} {series}", "unified", round(d, 6) * mm, round(INCH / tpi, 6) * mm, hand,
                       f"{ISO_68_1}; {ASME_B1_1}", drill=drill, size=size)
     spec.check_foot(source)
     return spec

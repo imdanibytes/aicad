@@ -13,7 +13,6 @@ from hypothesis import strategies as st
 from aicad import fastener
 from aicad.fastener import INCH, FastenerError
 from aicad.fastener import thread_sizes as th
-from aicad.fastener.table import COUNTS
 
 SCREWS = [(f.standard, s) for f in fastener.families("screw") for s in f.sizes]
 NUTS = [(f.standard, s) for f in fastener.families("nut") for s in f.sizes]
@@ -111,5 +110,5 @@ def test_an_inch_row_is_its_inches_in_mm_and_counts_stay(fam, data):
     row = fam.table.row(size)
     for column, value in raw.items():
         if isinstance(value, (int, float)) and value is not None:
-            scale = 1 if column in COUNTS else INCH
+            scale = 1 if column in fam.table.counts else INCH
             assert abs(row[column] - value * scale) < 1e-9, (fam.standard, size, column)

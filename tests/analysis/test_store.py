@@ -13,12 +13,14 @@ import functools
 from dataclasses import dataclass
 from typing import ClassVar
 
+import numpy as np
 import pytest
 
 from aicad import A, Assembly, Box, Part, V, W, build, cables_ok, mm
 from aicad.kits import thermal
 from aicad.analysis import Facet, FacetValue, PartKey, facets
 from aicad.analysis import store as fs
+from aicad.analysis.mesh import FIELD, Field, Mesh
 from aicad.analysis.plugin import FacetView
 from aicad.cache import BuildCache
 from tests.analysis.test_thermal import Block
@@ -413,12 +415,12 @@ def test_a_damaged_entry_is_a_miss_never_a_partial_replay(tmp_path, monkeypatch)
     with np.load(path, allow_pickle=False) as f:
         whole = dict(f)
     value = next(n for n in whole if n.endswith(".v.value"))
-    band = next(n for n in whole if n.endswith(".b.low.value"))
+    band = next(n for n in whole if n.endswith(".b.value"))
     kinds = next(n for n in whole if n.endswith(".v.kind"))
     for name, damaged in [(value, whole[value][:1]),  # fewer values than keys
                           (value, np.concatenate([whole[value], [1.0]])),  # more
-                          (band, whole[band][:0]),  # a band without its low end
-                          (band, np.zeros((1, 3))),  # an end of another shape
+                          (band, whole[band].reshape(1, -1)),  # not a row of ends
+                          (band, np.zeros((1, 3))),  # three ends
                           (kinds, whole[kinds][:1])]:  # fewer kinds than paths
         np.savez(path, **{**whole, name: damaged})
         assert store.get(key, plugin, temps) is None, name
@@ -426,28 +428,6 @@ def test_a_damaged_entry_is_a_miss_never_a_partial_replay(tmp_path, monkeypatch)
     assert store.get(key, plugin, temps) is None
     store.put(key, plugin, written, temps)  # a damaged entry is written over, never raises
     assert store.get(key, plugin, temps)["margin"].values == written["margin"].values
-
-
-def test_a_field_is_kept_with_its_mesh_and_compared_place_by_place():
-    import numpy as np
-
-    from aicad.analysis.mesh import FIELD, Field, Mesh
-
-    mesh = Mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], {"tet4": [[0, 1, 2, 3]]}, {"a.left": [[0, 1, 2]]})
-    warm = Field(mesh, [20.0, 21.0, 22.0, 23.0], "degC")
-    load = Field(mesh, [[1.0, 2.0, 3.0]], "N", "a.left")
-    fv = FacetValue({PartKey("m.a"): warm, PartKey("m.b"): load}, "toy")
-    back = fs.unpack(fs.pack("x", fv, FIELD), "x", FIELD)
-    assert back.values == dict(fv.values) and fs.value_digest(back) == fs.value_digest(fv)
-    assert back.values[PartKey("m.a")].mesh.digest == mesh.digest
-
-    def but(values):
-        return FacetValue({**fv.values, PartKey("m.a"): Field(mesh, values, "degC")}, "toy")
-    assert fs.distance(fv, but([20.0, 21.0, 22.5, 23.0])) == 0.5
-    assert fs.value_digest(but([20.0, 21.0, 22.5, 23.0])) != fs.value_digest(fv)
-    other = Mesh(np.asarray(mesh.points) * 2, mesh.cells, mesh.patches)
-    assert fs.distance(fv, FacetValue({**fv.values, PartKey("m.a"): Field(other, warm.values, "degC")}, "toy")) \
-        == float("inf")
 
 
 def test_the_store_s_own_faults_are_misses(tmp_path, monkeypatch):
@@ -544,3 +524,21 @@ def test_the_facet_store_and_the_build_cache_share_one_cap(tmp_path, capsys):
     store.after_run()
     assert (facet_dir / "b3.npz").exists()  # never the entry stored last
     assert len(list(cache.dir.iterdir())) + len(list(facet_dir.iterdir())) <= 3
+
+
+def test_fields_over_a_mesh_are_kept_and_compared_by_their_arrays(tmp_path):
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
+    mesh = Mesh(points, {"tet4": [[0, 1, 2, 3]]}, {"arm.b.left": [[0, 2, 3]]}, {"arm": [0]})
+    fv = FacetValue({PartKey("a"): Field(mesh, np.arange(24.0).reshape(4, 6), "MPa"),
+                     PartKey("b"): Field(mesh, [7.0], "MPa", on="arm.b.left")}, "solid")
+    np.savez(tmp_path / "entry.npz", **fs.npz_store.arrays(fs.pack("w0", fv, FIELD)))
+    got = fs.unpack(fs.npz_store.load(tmp_path / "entry.npz"), "w0", FIELD)
+    assert got.values == fv.values and fs.value_digest(got) == fs.value_digest(fv)
+    kept = got.values[PartKey("a")].mesh
+    assert kept is got.values[PartKey("b")].mesh  # one mesh, stored once
+    assert dict(kept.patches).keys() == {"arm.b.left"} and kept.bodies["arm"].tolist() == [0]
+    a = FacetValue({PartKey("a"): Field(mesh, [1.0, 2.0, 3.0, 4.0], "MPa")}, "solid")
+    near = FacetValue({PartKey("a"): Field(mesh, [1.0, 2.0, 3.0, 4.25], "MPa")}, "solid")
+    moved = FacetValue({PartKey("a"): Field(Mesh(points + 1, mesh.cells), [1.0, 2.0, 3.0, 4.0], "MPa")}, "solid")
+    assert fs.distance(a, near) == 0.25 and fs.distance(a, moved) == float("inf")
+    assert fs.value_digest(a) != fs.value_digest(near)

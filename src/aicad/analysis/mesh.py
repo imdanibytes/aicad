@@ -10,7 +10,7 @@ a facet's value where its shape is `FIELD`:
 - `Reading`: one number taken from a field, with where it was read, its band and whether the mesh resolves it: a peak
   at a sharp inside corner grows as the mesh is refined, so it is no value.
 
-Both are immutable, keyed by their bytes and kept by the facet store. Pure Python and numpy: never imports OCP or
+Both are immutable, and are stored and compared by their bytes. Pure Python and numpy: never imports OCP or
 `aicad.kernel`."""
 import functools
 import hashlib
@@ -24,6 +24,9 @@ from aicad.analysis.facets import AnalysisError, Shape
 
 CELLS = {"tri3": 3, "tri6": 6, "quad4": 4, "tet4": 4, "tet10": 10, "hex8": 8, "hex20": 20, "wedge6": 6, "pyramid5": 5,
          "line2": 2}  # each cell type's points; another solver's own polyhedra are a kit's to split into these
+
+
+GROUPS = ("cells", "patches", "bodies")
 
 
 def _frozen(a, dtype) -> np.ndarray:
@@ -49,6 +52,7 @@ class Mesh:
     points: np.ndarray
     cells: Mapping
     patches: Mapping = field(default_factory=dict)
+    bodies: Mapping = field(default_factory=dict)
 
     def __post_init__(self):
         points = _frozen(self.points, np.float64)
@@ -62,14 +66,19 @@ class Mesh:
         for what, v in (*cells.items(), *patches.items()):
             if v.size and (v.min() < 0 or v.max() >= len(points)):
                 raise AnalysisError(f"a mesh's {what!r} names a point it does not have")
+        bodies = {k: _frozen(v, np.int64) for k, v in sorted(self.bodies.items())}
+        count = sum(len(v) for v in cells.values())
+        if bodies and not np.array_equal(np.sort(np.concatenate([v.ravel() for v in bodies.values()])),
+                                         np.arange(count)):
+            raise AnalysisError(f"a mesh's bodies share out its {count} cells, each to one body")
         for name, value in (("points", points), ("cells", MappingProxyType(cells)),
-                            ("patches", MappingProxyType(patches))):
+                            ("patches", MappingProxyType(patches)), ("bodies", MappingProxyType(bodies))):
             object.__setattr__(self, name, value)
 
     @functools.cached_property
     def digest(self) -> str:
-        return _digest(self.points, *self.cells.values(), *self.patches.values(),
-                       words=("mesh", *self.cells, "|", *self.patches))
+        return _digest(self.points, *self.cells.values(), *self.patches.values(), *self.bodies.values(),
+                       words=("mesh", *self.cells, "|", *self.patches, "|", *self.bodies))
 
     def size(self, on: str) -> int:
         """How many values a field `on` it has: "points", "cells" or a patch's name."""
@@ -135,35 +144,6 @@ class _FieldShape(Shape):
     def flat(self, value) -> np.ndarray:
         return value.values.ravel()
 
-    def stacked(self, values: list) -> dict:
-        """Each field's numbers and words, and each mesh they are on once."""
-        out, meshes = {}, {v.mesh.digest: v.mesh for v in values}
-        order = list(meshes)
-        for i, digest in enumerate(order):
-            m = meshes[digest]
-            out[f"mesh{i}.points"] = m.points
-            out |= {f"mesh{i}.{what}.{j}.{name}": a for what, group in (("cells", m.cells), ("patches", m.patches))
-                    for j, (name, a) in enumerate(group.items())}
-        for i, v in enumerate(values):
-            out[f"field{i}.values"] = v.values
-            out[f"field{i}.words"] = np.array([str(order.index(v.mesh.digest)), v.unit, v.on])
-        return out
-
-    def unstacked(self, arrays: dict, count: int) -> list:
-        meshes: dict = {}
-
-        def mesh(i: str) -> Mesh:
-            if i not in meshes:
-                groups = {what: {k.split(".", 3)[3]: a for k, a in arrays.items() if k.startswith(f"mesh{i}.{what}.")}
-                          for what in ("cells", "patches")}
-                meshes[i] = Mesh(arrays[f"mesh{i}.points"], groups["cells"], groups["patches"])
-            return meshes[i]
-        out = []
-        for i in range(count):
-            on, unit, where = (str(x) for x in arrays[f"field{i}.words"])
-            out.append(Field(mesh(on), arrays[f"field{i}.values"], unit, where))
-        return out
-
     def like(self, value, numbers) -> Field:
         return Field(value.mesh, np.reshape(numbers, value.values.shape), value.unit, value.on)
 
@@ -172,6 +152,28 @@ class _FieldShape(Shape):
 
     def magnitude(self, value) -> float:
         return float(np.abs(value.values).max(initial=0.0))
+
+    def pack(self, values: list) -> dict:
+        """The fields' arrays, each mesh among them once (a stress and a displacement are on one)."""
+        meshes = {v.mesh.digest: v.mesh for v in values}
+        out = {"meshes": len(meshes)}
+        for i, mesh in enumerate(meshes.values()):
+            out[f"mesh{i}.points"] = mesh.points
+            for group in GROUPS:
+                named = getattr(mesh, group)
+                out[f"mesh{i}.{group}"] = np.array(list(named), dtype=str)
+                out |= {f"mesh{i}.{group}{j}": a for j, a in enumerate(named.values())}
+        for i, v in enumerate(values):
+            out |= {f"{i}.value": v.values, f"{i}.on": np.array([v.unit, v.on]),
+                    f"{i}.mesh": list(meshes).index(v.mesh.digest)}
+        return out
+
+    def unpack(self, data: Mapping, count: int) -> list:
+        meshes = [Mesh(data[f"mesh{i}.points"], *({str(k): data[f"mesh{i}.{group}{j}"] for j, k in
+                                                   enumerate(data[f"mesh{i}.{group}"])} for group in GROUPS))
+                  for i in range(int(data["meshes"]))]
+        return [Field(meshes[int(data[f"{i}.mesh"])], data[f"{i}.value"], *map(str, data[f"{i}.on"]))
+                for i in range(count)]
 
     def cell(self, value, band) -> str:
         v = value.values

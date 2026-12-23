@@ -16,7 +16,7 @@ kept on disk across runs, under a key of everything its solve could read, so a s
   within its facet's `tol` of the asked one (GEMSEO's tolerance cache, R§4 pitfall 4: exact floats never hit inside a
   loop).
 - **An entry** holds each written facet's values, origins, bands, missing entries and assumptions; values are floats
-  in their facet's shape (`facets.Shape`: a number, a vec3, an n-d grid), a field also with its mesh.
+  in their facet's shape (`facets.Shape`: a number, a vec3, an n-d grid).
 - **Only kits' plugins are stored** (`storable`: a plugin of aicad's own modules, or of a registered kit's module,
   that declares the views it reads: the source of both is in `base`). A plugin of no
   kit is user code, whose source no key sees: it is solved every run.
@@ -85,7 +85,7 @@ def reset_counts() -> None:
 
 def canon(value) -> object:
     """`value` as JSON-able plain data, by value and type: numbers (a float by its repr), strings, None, tuples,
-    lists, sets, dicts, entity keys, meshes and fields by their digests, and frozen dataclasses by their fields; `FacetUnkeyable` for anything else."""
+    lists, sets, dicts, entity keys and frozen dataclasses by their fields; `FacetUnkeyable` for anything else."""
     if value is None or isinstance(value, (bool, str)):
         return value
     if isinstance(value, int):
@@ -94,14 +94,14 @@ def canon(value) -> object:
         return ["f", repr(value)]
     if isinstance(value, EntityKey):
         return ["k", value.kind, value.path]
-    if isinstance(value, (Field, Mesh)):
-        return ["m", type(value).__name__, value.digest]
     if isinstance(value, (tuple, list)):
         return ["t" if isinstance(value, tuple) else "l", [canon(v) for v in value]]
     if isinstance(value, (set, frozenset)):
         return ["s", sorted((canon(v) for v in value), key=_sort_key)]
     if isinstance(value, Mapping):
         return ["d", sorted(([canon(k), canon(v)] for k, v in value.items()), key=_sort_key)]
+    if isinstance(value, (Mesh, Field)):  # its arrays' bytes, hashed once
+        return ["a", type(value).__name__, value.digest]
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         kind = type(value)
         return ["o", f"{kind.__module__}.{kind.__qualname__}",
@@ -189,11 +189,12 @@ def distance(asked: FacetValue, stored: FacetValue) -> float:
     worst = 0.0
     for a, b in [*((asked.values[k], stored.values[k]) for k in asked.values),
                  *((asked.bands[k], stored.bands[k]) for k in asked.bands)]:
-        if isinstance(a, Field) or isinstance(b, Field):
-            if type(a) is not type(b) or (a.mesh.digest, a.on, a.unit) != (b.mesh.digest, b.on, b.unit):
+        if isinstance(a, Field) and isinstance(b, Field):
+            if (a.mesh.digest, a.unit, a.on) != (b.mesh.digest, b.unit, b.on):
                 return float("inf")
             a, b = a.values, b.values
-        a, b = np.atleast_1d(np.asarray(_number(a), float)), np.atleast_1d(np.asarray(_number(b), float))
+        else:
+            a, b = np.atleast_1d(np.asarray(_number(a), float)), np.atleast_1d(np.asarray(_number(b), float))
         if a.shape != b.shape:
             return float("inf")
         if a.size:
@@ -242,20 +243,19 @@ def _input_value(value) -> tuple:
 
 
 def pack(prefix: str, fv: FacetValue, shape="scalar") -> dict:
-    """`fv` as arrays under `prefix` (`unpack` reads it back): its values and the two ends of its bands
-    as its facet's `shape` stacks them (`facets.Shape.stacked`)."""
+    """`fv` as arrays under `prefix` (`unpack` reads it back): its values `(keys, *dims)` and bands `(keys, 2, *dims)`
+    by its facet's `shape` (`facets.shape_of`: a number, a vec3, an n-d grid, a field over a mesh)."""
     form = shape_of(shape)
     out: dict = {f"{prefix}.writer": fv.writer + END}
     keys = sorted(fv.values)
     out |= _keys(f"{prefix}.v", keys)
-    out |= {f"{prefix}.v.{n}": a for n, a in form.stacked([fv.values[k] for k in keys]).items()}
+    out |= {f"{prefix}.v.{name}": a for name, a in form.pack([fv.values[k] for k in keys]).items()}
     okeys = sorted(fv.origins)
     out |= _keys(f"{prefix}.o", okeys)
     out[f"{prefix}.o.text"] = _texts(fv.origins[k] for k in okeys)
     bkeys = sorted(fv.bands)
     out |= _keys(f"{prefix}.b", bkeys)
-    for end, side in enumerate(("low", "high")):
-        out |= {f"{prefix}.b.{side}.{n}": a for n, a in form.stacked([fv.bands[k][end] for k in bkeys]).items()}
+    out |= {f"{prefix}.b.{name}": a for name, a in form.pack([end for k in bkeys for end in fv.bands[k]]).items()}
     mkeys = sorted(fv.missing)
     out |= _keys(f"{prefix}.m", mkeys)
     out[f"{prefix}.m.text"] = _texts(fv.missing[k] for k in mkeys)
@@ -291,12 +291,8 @@ def _same(*lengths) -> None:
         raise _Damaged(f"columns of {lengths} rows")
 
 
-def _values(data: dict, prefix: str, form, count: int) -> list:
-    """The `count` values of shape `form` that `Shape.stacked` made arrays of under `prefix`."""
-    try:
-        return form.unstacked({n[len(prefix) + 1:]: a for n, a in data.items() if n.startswith(prefix + ".")}, count)
-    except (ValueError, KeyError) as e:
-        raise _Damaged(f"values that do not fit their keys: {e}") from None
+def _under(data: dict, prefix: str) -> dict:
+    return {k.removeprefix(prefix): v for k, v in data.items() if k.startswith(prefix)}
 
 
 def unpack(data: dict, prefix: str, shape="scalar") -> FacetValue:
@@ -304,12 +300,13 @@ def unpack(data: dict, prefix: str, shape="scalar") -> FacetValue:
     together (a different count, a value of another shape)."""
     form = shape_of(shape)
     keys = _read_keys(data, f"{prefix}.v")
-    values = dict(zip(keys, _values(data, f"{prefix}.v", form, len(keys))))
+    values = dict(zip(keys, form.unpack(_under(data, f"{prefix}.v."), len(keys))))
     okeys, otexts = _read_keys(data, f"{prefix}.o"), _column(data, f"{prefix}.o.text")
     _same(len(okeys), len(otexts))
     origins = dict(zip(okeys, otexts))
     bk = _read_keys(data, f"{prefix}.b")
-    bands = dict(zip(bk, zip(*(_values(data, f"{prefix}.b.{side}", form, len(bk)) for side in ("low", "high")))))
+    ends = form.unpack(_under(data, f"{prefix}.b."), 2 * len(bk))
+    bands = dict(zip(bk, zip(ends[::2], ends[1::2])))
     mkeys, mtexts = _read_keys(data, f"{prefix}.m"), _column(data, f"{prefix}.m.text")
     _same(len(mkeys), len(mtexts))
     missing = dict(zip(mkeys, mtexts))

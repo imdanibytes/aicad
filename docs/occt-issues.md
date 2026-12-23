@@ -1271,6 +1271,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** candidate: the repro is a cylinder, a box and two calls.
 - **Repro test:** `tests/occt/test_occt_870.py`: the notched side is valid, its pieces' areas add up, one piece is invalid and the worst mesh is over twice its piece's area.
 
+### OCCT-1050: `BRepMesh_IncrementalMesh` draws no triangle on a face whose thin hole touches its edge at a corner
+
+- **Operation / API:** `BRepMesh_IncrementalMesh(face, deflection, False, 0.3, False)`, its triangles read with `BRep_Tool.Triangulation_s`.
+- **Class:** missing result (reported only by `GetStatusFlags`).
+- **Symptom:** a valid face gets no triangulation at all, at any deflection tried (0.01 to 1mm); the status is 6 (self-intersecting wire, failure), and the body's mesh is open where the face should be.
+- **Trigger:** `tests/occt/data/occt_1050_face.brep.gz`: a face of an r 40mm cylinder with one triangular hole, 0.23mm wide and 3mm long, whose corner is a corner of the face's own outline. Its mirror image beside it is drawn. The engine example's cylinder head as cast has five such faces of 976, slivers left where two cuts nearly meet.
+- **Cause:** unknown. A like face built of straight curves on the same cylinder is drawn.
+- **aicad's handling:** the solid kit's mesher (`kits/solid/kernel/mesher.py` `_closed`) refuses a body whose drawn skin is open, and `kernel/triangulate.py` `face_triangles` gives no mesh, so the measures read such a body exactly.
+- **Status:** partially handled: such a body is never solved on a holed mesh, but it cannot be solved at all until the slivers are taken off it.
+- **Found:** the solid kit, meshing the engine's castings (2026-12-23).
+- **Upstream:** candidate: the repro is a saved face and one call.
+- **Repro test:** `tests/occt/test_occt_1050.py`: the face is valid, is drawn without its hole, and has no triangle with it at three deflections.
+
 ## L. Fillets (BRepFilletAPI_MakeFillet)
 
 ### OCCT-140: `BRepFilletAPI_MakeFillet` of a concave edge that ends on a sharp concave vertical corner is done but not a valid solid
@@ -1474,3 +1487,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-870 | `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor; `BRepMesh_IncrementalMesh` covers it ten times over | wrong geometry (silent) | handled (avoided) | `test_occt_870.py` (aicad's guard: `kernel/measure/triangles.py` `mesh_of` meshes whole faces) |
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
+| OCCT-1050 | `BRepMesh_IncrementalMesh` draws no triangle on a valid face whose thin hole touches its edge at a corner | missing result | partially handled | `test_occt_1050.py` (aicad's guard: `kits/solid/kernel/mesher.py` `_closed` refuses a body whose drawn skin is open) |

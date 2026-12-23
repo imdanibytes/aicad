@@ -16,7 +16,6 @@ from aicad.analysis.elements import NotSolved
 TOL = 1e-8
 MOST = 1500  # iterations
 FAR = 1000.0  # times the load: a buckling further off is none
-WORN = 3.0
 BALANCED = 3e-3  # a mode's imbalance: its eigenvalue is out by the square of this
 
 
@@ -103,12 +102,9 @@ def _diagonal_blocks(k) -> np.ndarray:
 
 class System:
     """A matrix `k` (3n by 3n) with some of its freedoms `held` (a bool mask, (3n,)), ready to solve: `solve(f)`,
-    `modes(m, count)`, `buckling(kg, count)`. `near`: the rigid movements (3n, 6); `corners`: the mesh's. `like`: a system
-    solved a moment ago whose matrix is nearly this one (a joint a step earlier): its preconditioner, most of what a
-    system costs, serves this one too until it is `worn`."""
+    `modes(m, count)`, `buckling(kg, count)`. `near`: the rigid movements (3n, 6); `corners`: the mesh's."""
 
-    def __init__(self, k, held: np.ndarray, near: np.ndarray, corners: tuple, tol: float = TOL,
-                 like: "System | None" = None):
+    def __init__(self, k, held: np.ndarray, near: np.ndarray, corners: tuple, tol: float = TOL):
         self.free = ~held
         self.size = len(held)
         k = k.tobsr((3, 3))
@@ -120,16 +116,9 @@ class System:
         left = np.linalg.svd(near[held], full_matrices=True)
         still = left[2][int((left[1] > 1e-9 * max(left[1].max(initial=0.0), 1e-300)).sum()):] if held.any() else np.eye(6)
         self.null = np.linalg.qr(near @ still.T)[0] if len(still) else None
-        fresh = like is None or like.worn
-        self.precondition = _TwoGrids(self.k, near, corners, self.free) if fresh else like.precondition
+        self.precondition = _TwoGrids(self.k, near, corners, self.free)
         self.tol = tol
         self.iterations = 0
-        self.fresh = None if fresh else like.fresh  # the iterations of the first solve its preconditioner was made for
-
-    @property
-    def worn(self) -> bool:
-        """Whether its solves take so many more iterations than the first did that a new preconditioner is cheaper."""
-        return self.fresh is not None and self.iterations > WORN * self.fresh
 
     def _clear(self, v):
         """`v` with no part along the rigid movements of a body held by nothing."""
@@ -152,8 +141,7 @@ class System:
         p, rz = z.copy(), float(r @ z)
         for count in range(MOST):
             if np.linalg.norm(r) <= tol * size:
-                self.iterations = count
-                self.fresh = count if self.fresh is None else self.fresh
+                self.iterations += count
                 return self._clear(x)
             kp = self._clear(self.k @ p)  # a joint's two sides are not quite in one place: turning it takes a little
             step = rz / float(p @ kp)

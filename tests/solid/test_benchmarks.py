@@ -172,7 +172,7 @@ def test_hertz_ball_on_a_flat():
     top = theirs[mesh.points[mesh.tris[theirs]][:, :, 2].min(axis=1) > -1e-9]
     touch = pair(mesh, under, top, reach=0.2, modulus=E)
     held = held_planes(mesh, x=0, y=0, z=-8)
-    m = model(mesh, held, meetings=[touch])
+    m = model(mesh, held, contacts=[touch])
     state = m.settle(pulled(mesh, on(mesh, near(2, r)), (0, 0, -force / 4 / (math.pi * r * r / 4))))
     assert -touch.carried()[2] == pytest.approx(-force / 4, rel=1e-3)
     middle = np.hypot(touch.points[:, 0], touch.points[:, 1]) < a / 3
@@ -187,7 +187,7 @@ def test_friction_holds_up_to_coulomb_s_limit(share, slides):
     touch = pair(mesh, np.flatnonzero(mesh.tri_body == 1), np.flatnonzero(mesh.tri_body == 0), reach=0.01, modulus=E,
                  mu=0.2)
     held = np.repeat(near(2, 0)(mesh.points)[:, None], 3, axis=1)
-    m = model(mesh, held, meetings=[touch])
+    m = model(mesh, held, contacts=[touch])
     # sideways at the joint's own height, so nothing tips
     force = pulled(mesh, on(mesh, near(2, 16)), (0, 0, -20))
     side = on(mesh, lambda p: np.abs(p[:, 0] - 3) < 1e-6)

@@ -54,6 +54,7 @@ class CheckRun:
     mass: object = None
     facets: object = None  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None for none
     solves: list = field(default_factory=list)  # P4: the analyses this run solves, `(node, decl, solve)` each
+    meshes: dict = field(default_factory=dict)  # a part's path -> how fine a mesh each declared check needs of it
     level: str = "fast"
     named: object = None  # `CheckFilter.names`, or None
     forms: dict = field(default_factory=dict)  # id(declaration) -> the form it is measured at

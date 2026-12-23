@@ -7,8 +7,8 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad.kernel.faces import faces_of, is_planar, plane_normal
-from aicad.kits.solid.elements import NotSolved
-from aicad.kits.solid.kernel.mesher import Sizing, _crossed, _straightened, mesh_bodies
+from aicad.analysis.elements import NotSolved
+from aicad.analysis.kernel.mesher import Sizing, _crossed, _straightened, mesh_bodies
 from tests.solid.shapes import box, meshed, solid
 
 

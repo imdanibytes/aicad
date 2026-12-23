@@ -20,6 +20,7 @@ from aicad.kernel.faces import area, centroid, faces_of, is_planar, plane_normal
 from aicad.kernel.mass import mass_inertia, nodes
 from aicad.kits.mech.forces import LinkWeight, linkage_forces
 from aicad.kits.mech.linkage import Drawn, Linkage
+from aicad.kits.solid.kernel.joint import read_bodies
 from aicad.kits.solid.kernel.study import SolidCase
 from aicad.kits.solid.solid_loads import ForceLoad, Moving, PinLoad, PressureLoad
 from aicad.run_context import active_case
@@ -94,7 +95,7 @@ class LoadReader:
             out[id(link)] = LinkWeight(grams * 1e-6, (c[0], c[1]), float(n @ np.asarray(inertia) @ n) * 1e-6)
         return out
 
-    def _numbers(self, port) -> tuple | None:
+    def numbers(self, port) -> tuple | None:
         """`(body, faces)` by number where `port` is on one of the parts, else None."""
         owner, faces = _faces(self.node, port)
         i = next((i for i, p in enumerate(self.parts) if owner.part is p), None)
@@ -130,7 +131,7 @@ class LoadReader:
     def _case(self, sim: str, name: str, givens) -> tuple:
         loads, said, elsewhere = [], [], []
         for g in (g for g in givens if isinstance(g.subject, Port) and g.facet in ("pressure", "force")):
-            on, value = self._numbers(g.subject), facet_named(g.facet).value_of(g.value)
+            on, value = self.numbers(g.subject), facet_named(g.facet).value_of(g.value)
             if on is None:
                 if self.lk is not None:
                     elsewhere.append((g, value))
@@ -195,6 +196,49 @@ class LoadReader:
         return out
 
 
+@dataclass(eq=False)
+class AskedJoint:
+    """What an analysis of the kit is asked about (`asked.Joined`), read from the build: `bodies` and `bolted`
+    (`kernel.joint.read_bodies`), each screw's `pulls` (N), the faces `held` (each `(body, face)`), their `friction`, and
+    the `reader` of the cases' loads on them."""
+
+    bodies: list
+    bolted: list
+    pulls: list
+    held: tuple
+    friction: float
+    reader: LoadReader
+
+
+def read_joint(node, decl, profile, where: str, endurance: float | None = None) -> AskedJoint:
+    """`decl`'s parts in the evaluated assembly `node` that asks; `where` names it in a refusal."""
+    parts = list(decl.parts)
+    holders = {id(p.owner): p.owner for p in parts}
+    if len(holders) != 1:
+        raise ModelError(f"{where}'s parts are children of one assembly", code="bad-check-args")
+    [holder] = holders.values()
+    lk = decl.moves_with
+    link = None if lk is None else next((k for k in lk.links if all(under(built_of(node, k), p) for p in parts)), None)
+    if lk is not None and link is None:
+        raise ModelError(f"{where}'s parts are not all in one link of {lk.name}", code="bad-check-args")
+    frame = built_of(node, holder if link is None else link)
+    bodies, bolted = read_bodies(built_of(node, holder if len(parts) > 1 else parts[0]), parts, profile, frame, endurance)
+    order = [next(p for p in parts if p.path == b.name) for b in bodies]
+    if bolted and decl.preload is None:
+        raise ModelError(f"{where}: {len(bolted)} screws join these parts: say what each is tightened to pull "
+                         f"(preload=20000 * N)", code="bad-check-args")
+    reader = LoadReader(node, frame, order, profile, lk, link)
+    held = tuple((i, f) for p in decl.held for i, faces in [_held(reader, p, where)] for f in faces)
+    return AskedJoint(bodies, bolted, [decl.preload.value for _ in bolted], held, decl.friction, reader)
+
+
+def _held(reader: LoadReader, port, where: str) -> tuple:
+    on = reader.numbers(port)
+    if on is None:
+        raise ModelError(f"{where}(held=): {port} is not on one of its parts", code="bad-check-args")
+    return on
+
+
 def cases_of(reader: LoadReader, sims) -> Running:
     """Every settled phase of `sims`, as cases; the design at rest, where there is none."""
     out = Running([], {})
@@ -205,4 +249,4 @@ def cases_of(reader: LoadReader, sims) -> Running:
     return out
 
 
-__all__ = ["LoadReader", "Running", "built_of", "cases_of", "linkages", "under"]
+__all__ = ["AskedJoint", "LoadReader", "Running", "built_of", "cases_of", "linkages", "read_joint", "under"]

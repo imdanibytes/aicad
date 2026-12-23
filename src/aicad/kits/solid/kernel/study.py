@@ -3,13 +3,14 @@ tightened, each state's loads put on it, its peaks read, then meshed finer where
 until the peaks stand still."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 
 import numpy as np
 
-from aicad.kits.solid import elements as el
+from aicad.analysis import elements as el
 from aicad.kits.solid.bolted import FRICTION, joined, loaded, tighten
 from aicad.kits.solid.solid_fatigue import used
-from aicad.kits.solid.kernel.mesher import Sizing, mesh_bodies
+from aicad.analysis.kernel.mesher import in_parallel, side_by_side
 from aicad.kits.solid.peaks import highest, hot, settled, unread
 from aicad.kits.solid.solid_statics import one_thread, per_tet, thermal_strain
 from aicad.structure.frame import _cores
@@ -18,8 +19,6 @@ TIGHT = "tightened"
 SWING = "through "  # a sim's name after it: the share of its endless strength each body uses in it, not a stress
 MESHES = 4
 MORE = 2.0  # a stress no mesh has settled may be this many times what it reads: under its limit by that, it is passed
-COARSE = 1.0  # the largest element, in mean wall thicknesses
-CURVED = 1.0  # elements a curve's radius on the first mesh: the finer ones add what the stress asks for
 
 
 @dataclass(eq=False)
@@ -63,8 +62,7 @@ def _heat(mesh, bodies, rises) -> np.ndarray | None:
 
 def _solved(ask, points) -> Study:
     bodies, bolted = ask["bodies"], ask["bolted"]
-    mesh = mesh_bodies([b.shape for b in bodies],
-                       [Sizing(size=COARSE * b.wall, curvature=CURVED, points=p) for b, p in zip(bodies, points)])
+    mesh = side_by_side(in_parallel([partial(b.meshed, tuple(p)) for b, p in zip(bodies, points)]))
     joint = joined(mesh, bodies, bolted, ask["mu"], ask["held"])
     apart = unread(mesh, bodies, joint, ask["held"])
     start = tighten(joint, bodies, bolted, ask["pulls"]) if bolted else None

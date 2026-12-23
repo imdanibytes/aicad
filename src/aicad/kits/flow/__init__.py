@@ -22,6 +22,7 @@ settled answer is kept until something it depends on changes.
 Pure Python: the kernel side is `aicad.kits.flow.kernel`."""
 from dataclasses import dataclass
 
+from aicad.analysis.elements import Sizing
 from aicad.analysis.facets import Facet
 from aicad.analysis.kits import Code, Solver
 from aicad.analysis.field_mesh import FIELD
@@ -65,6 +66,9 @@ class FlowAnalysis(Declaration):
     levels = ("heavy",)
     analysis = True
     keyed = False
+
+    def meshes(self) -> tuple:
+        return tuple((p, Sizing(size=self.solid_size.value, per_edge=2)) for p in self.around)
 
     def default_name(self) -> str:
         return f"flow.past({', '.join(p.path.rsplit('.', 1)[-1] for p in self.around)})"

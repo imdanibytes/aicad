@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Holes, MPa, N, Part, Phase, Sim, build, deg, given, hole, mm, rpm
+from aicad import Assembly, Box, Datum, Holes, Hz, MPa, N, Part, Phase, Sim, build, deg, given, hole, limit, mm, rpm
 from aicad.catalog import M8
 from aicad.kits import mech, solid
 from aicad.kits.solid.kernel import study
@@ -213,3 +213,44 @@ def test_a_lid_pulled_with_less_than_its_screw_s_clamp_stays_down_and_the_screw_
 def test_screws_that_join_the_parts_need_their_clamp_said():
     result = build(type("Rig", (Bolted,), {"preload": None})(), level="heavy", only=["strong"])
     assert "preload=" in str(result.checks[0].message if result.checks else result.diagnostics)
+
+
+class Strut(Arm):
+    """A long thin bar pushed along its length."""
+
+    def build(self):
+        self.bar = Box(200 * mm, 12 * mm, 8 * mm)
+        self.port("root", self.bar.left)
+        self.port("tip", self.bar.right)
+
+
+E_STEEL, STRUT_I, STRUT_A = 200000.0, 12 * 8 ** 3 / 12, 96
+EULER = math.pi ** 2 * E_STEEL * STRUT_I / (4 * 200 ** 2)
+NOTE = 1.87510 ** 2 / (2 * math.pi) * math.sqrt(E_STEEL * STRUT_I / (7.85e-9 * STRUT_A * 200 ** 4))
+
+
+class Pushed(Assembly):
+    least_hz, least_factor = 0.9 * NOTE, 0.9 * EULER / 1000
+
+    def build(self):
+        self.strut = Strut()
+        limit(self, "first_mode", at_least=self.least_hz * Hz)
+        limit(self, "buckling_factor", at_least=self.least_factor)
+
+    def sims(self):
+        for load in (1000, 2000):
+            yield Sim(f"{load}N", given(self.strut.tip, force=(-load * N, 0 * N, 0 * N)))
+
+    def checks(self):
+        yield solid.modes(self.strut, held=[self.strut.root], name="rings")
+        yield solid.buckling(self.strut, held=[self.strut.root], name="buckles")
+
+
+def test_a_struts_first_note_and_buckling_load_are_limits_a_design_states():
+    result = build(Pushed(), level="heavy")
+    got = {c.name: c for c in result.checks}
+    assert got["rings"].measured == pytest.approx(NOTE, rel=0.02), got
+    assert got["buckles in '1000N'"].measured == pytest.approx(EULER / 1000, rel=0.02), got
+    assert got["buckles in '2000N'"].measured == pytest.approx(EULER / 2000, rel=0.02), got
+    broken = {c.name for c in result.checks if not c.passed}
+    assert broken == {n for n in got if "buckling_factor" in n and "2000N" in n}, [(c.name, c.message) for c in result.checks]

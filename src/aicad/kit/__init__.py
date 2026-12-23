@@ -682,6 +682,11 @@ def kits() -> tuple:
     return tuple(KITS.values())
 
 
+def loaded() -> tuple:
+    """The installed kits that are loaded, by name in load order: what another process loads to read a design alike."""
+    return tuple(k.name for k in kits() if k.name in installed())
+
+
 def outside() -> tuple:
     """The loaded kits that are not aicad's own, by module: what a stored result is keyed by beside aicad's source
     (`aicad.cache.kit_sources`). One made while they changed was keyed without the kit that loaded: never stored."""

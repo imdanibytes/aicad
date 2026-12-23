@@ -45,7 +45,7 @@ from aicad.kernel.serialize import graph_paths, prune_frames, share_local, share
 from aicad.kernel.tagged import KernelOpError, LocalBody, SavedStep, TaggedShape, ToolBox, drop_tilted_frames
 from aicad.errors import AicadError
 from aicad.kit import outside
-from aicad.profile import active_profile, gives, recording_reads
+from aicad.profile import active_profile, recording_reads
 from aicad.refs.faceset import (
     FaceSet, ReferenceDiagnostic, resolve,
 )
@@ -1134,8 +1134,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
             local = _own_body(part, timeline)
         from aicad.cache import profile_reads  # when called: aicad.cache imports this package
 
-        unkeyed = [] if key is None else [n for n in reads - profile_reads(part, recorded) if gives(recorded, n)]
-        if unkeyed:  # stored, it would outlive them
+        if key is not None and (unkeyed := reads - profile_reads(part, recorded)):  # stored, it would outlive them
             key = shared = None
             if stats is not None:
                 stats.setdefault("uncacheable", []).append((part, f"its features read {', '.join(sorted(unkeyed))}, "

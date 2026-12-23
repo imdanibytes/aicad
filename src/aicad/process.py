@@ -578,17 +578,6 @@ def _printers(key: str) -> list:
             and key in declared(settings_class(p.settings))]
 
 
-def note_print_directions(profile) -> None:
-    """Read the `print_direction` of each printer the project sets up, so a part recording what its body is made from
-    holds them all in its cache key: which one it is read with is its process's (`print_setting`), noted beside them.
-    One the project says nothing of has its default, whichever kits happen to be loaded."""
-    from aicad.profile import gives
-
-    for process in _printers("print_direction"):
-        if gives(profile, f"{process.settings}.print_direction"):
-            profile.settings(process.settings).print_direction  # noqa: B018 (the read is the point)
-
-
 def print_direction_of(part, profile) -> ResolvedValue:
     """`part`'s effective print direction (L1 spec §7): its class's `print_direction`, else its nearest ancestor's,
     else its printer's (`print_setting`: `[fdm] print_direction`, or its own process's section's), as a tuple of three floats in the part's own axes: an ancestor's is

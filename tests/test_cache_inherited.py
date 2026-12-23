@@ -91,7 +91,7 @@ def test_a_check_is_keyed_by_every_value_its_process_inherits():
 def test_a_body_that_read_more_than_its_key_holds_is_not_stored(monkeypatch):
     monkeypatch.setattr(Grow, "read_profile", lambda self, profile: None)
     cache, stats = BuildCache(), {"hits": [], "misses": []}
-    with using(CNC.with_settings("cnc", cutter=8 * mm)):  # the project's own: a default is its kit's source, keyed
+    with using(CNC):
         evaluate(Bracket(), cache, stats=stats)
         evaluate(Bracket(), cache, stats=stats)
     assert stats["hits"] == [] and len(stats["misses"]) == 2

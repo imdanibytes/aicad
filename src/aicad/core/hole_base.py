@@ -19,3 +19,7 @@ class HoleSpecBase:
     def note_profile_reads(self) -> None:
         """Read the profile fields this spec's evaluation uses, so a part recording it holds them in its cache key."""
         raise NotImplementedError  # builtin-ok: abstract; HoleSpec overrides it
+
+    def read_profile(self, part, profile) -> None:
+        """Read what its evaluation reads of `profile` for `part` alone (`Feature.read_profile`)."""
+        raise NotImplementedError  # builtin-ok: abstract; HoleSpec overrides it

@@ -21,16 +21,8 @@ def paths_plugin(sub) -> HeatPaths | None:
     return HeatPaths() if _paths(sub) else None
 
 
-def _passes(path: HeatPath) -> tuple:
-    got, within = float(path.passes), float(path.within)
-    if not got >= 0 or not 0 <= within < 1:
-        raise ModelError(f"{path.path} passes {got:g} W/K, within {within:g} of it: 0 or more, within a share under 1", path=path.path,
-                         code="bad-call-args", source=path._source)
-    return got, within
-
-
 def heat_conductances(sub) -> tuple:
-    return {EntityKey("thing", p.path): (_passes(p), f"{type(p).__name__} {p.path}'s own")
+    return {EntityKey("thing", p.path): ((float(p.passes), float(p.within)), f"{type(p).__name__} {p.path}'s own")
             for p in _paths(sub)}, {}
 
 

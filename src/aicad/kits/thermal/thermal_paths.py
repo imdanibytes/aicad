@@ -42,6 +42,10 @@ class HeatPath(Thing):
     def build(self):
         self.a = FlowPort("heat")
         self.b = FlowPort("heat")
+        if not self.passes >= 0 or not 0 <= self.within < 1:
+            raise ModelError(f"{self.path} passes {self.passes:g} W/K, within={self.within:g} of it: passes= is 0 or more, and within= "
+                             "a share from 0 to under 1 (0.2: a fifth either way)", path=self.path, code="bad-call-args",
+                             source=self._source)
 
 
 class Insulation(HeatPath):

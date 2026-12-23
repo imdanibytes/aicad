@@ -80,6 +80,11 @@ def _material(part, profile):
     return made
 
 
+def capacity(built, profile) -> float | None:
+    """What warms `built` by a degree, J/K (`_holds`)."""
+    return _holds(built, _area_volume(built.shape)[1] if built.solids() else 0.0, profile)
+
+
 def _holds(built, volume: float, profile) -> float | None:
     """What warms `built` (a part, or a unit of several, of `volume` mm³) by a degree, J/K: each body's own material; None
     where one gives no specific heat or density."""

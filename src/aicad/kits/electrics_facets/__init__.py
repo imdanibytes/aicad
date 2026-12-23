@@ -215,6 +215,9 @@ class ElectricLosses:
                 continue
             values[key] = float(sum(parts))
             origins[key] = " + ".join(words) if words else "draws no power: 0W"
+        for key, (watts, line) in stated.items():
+            if key.kind == "thing":
+                values[key], origins[key] = float(watts), f"stated {float(watts):g}W ({line})"
         return {"heat": FacetValue(values, self.name, origins, (), "", missing)}
 
 
@@ -238,7 +241,7 @@ KIT = register(Kit(
                     "cables_ok reads it"),
         Facet("resistance", ("cable",), "Ω", fallback="electrics.resistance",
               means="a cable's loop resistance at 20°C, out and back over its length (IEC 60228 class 5 per km)"),
-        Facet("heat", ("part",), "W", mapping="conservative", fallback="electrics.losses", total=True,
+        Facet("heat", ("part", "thing"), "W", mapping="conservative", fallback="electrics.losses", total=True,
               means="the heat a part gives off in use: a cable's I²R over the cores that carry its current, a pass-through's (1 − η)/η × its output (a "
                     "supply's or a Power.into(efficiency=)'s), plus any thermal.source(part, W) stated; a powered part "
                     "with no loss figure has none until it is stated (missing-input)"),

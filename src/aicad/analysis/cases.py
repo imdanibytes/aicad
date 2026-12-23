@@ -198,12 +198,12 @@ def _checked(limit: Requirement, root) -> None:
     try:
         spec = facet_named(limit.facet)
         if isinstance(limit.subject, (Node, Port)) and root_of(holder_of(limit.subject)) is not root:
-            raise ModelError(f"{limit.subject} is not in {root.path}")
+            raise ModelError(f"{limit.subject} is not in {root.path}", code="bad-sim")
         if own_key(limit.subject, spec) is None:
-            raise ModelError(f"{limit.facet} is of a {' or a '.join(spec.per)}, and {limit.subject} is none")
+            raise ModelError(f"{limit.facet} is of a {' or a '.join(spec.per)}, and {limit.subject} is none", code="bad-sim")
         ends = [spec.value_of(v) for v in (limit.at_least, limit.at_most) if v is not None]
         if len(ends) == 2 and any(a > b for a, b in zip(*map(spec.form.flat, ends))):
-            raise ModelError(f"at_least={value_text(limit.at_least)} is over at_most={value_text(limit.at_most)}")
+            raise ModelError(f"at_least={value_text(limit.at_least)} is over at_most={value_text(limit.at_most)}", code="bad-sim")
     except AicadError as err:
         raise ModelError(f"limit({limit.subject}, {limit.facet!r}): {err}", code="bad-sim", source=limit.source) from None
 

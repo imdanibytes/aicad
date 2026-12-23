@@ -19,8 +19,9 @@ A process `kind` has one owner: two kits declaring one kind are refused naming b
 and so is a kit declaring the core's own (`aicad.process.CORE`: `none`). So has an export format (`Process.exports`):
 another kit's, or one of the core's (`aicad.process.EXPORT_FORMATS`: `stl`, `3mf`, `step`, `cables`, `fab`), is
 refused naming it. One process at most is `in_house`, and it gives its `reach` (`aicad.process.reach_of` reads a part of
-no process with it): a second, in the kit or another, is refused naming both. So is a second `default_when_given` (the
-project's process where its section is given), which needs its `settings`. So has a diagnostic code: a kit's
+no process with it): a second, in the kit or another, is refused naming both. So is a second `house_printer` (its
+settings read a part no printer of its own makes) or `default_when_given` (the project's process where its section is
+given), each of which needs its `settings`. So has a diagnostic code: a kit's
 lint codes (its processes' `lint_infos`, and the body lints they list that the core does not implement) and its
 `warnings` and `stops` are its, refused to another kit (an analysis kit's `Code` among them) naming the kit, and to the core
 (`aicad.diagnostics.core_codes()`). The registries keep the kits' entries in the kits' load order (each kit's in its
@@ -53,7 +54,7 @@ def _strings(value) -> bool:
 # `reach` and `gear_backlash` (checked on their own)
 _TEXT = ("kind", "description", "colour", "unframed")  # a string
 _FLAGS = ("in_house", "printed", "plate", "own_axes", "tolerance", "print_pose", "turned", "unlisted_holes",
-          "extruded", "default_when_given")  # a bool
+          "extruded", "house_printer", "default_when_given")  # a bool
 _NAMES = ("settings", "lints_module", "pack", "part_file")  # a string or None
 _HOOKS = ("blank", "part_check", "drawing", "view", "bom", "build", "tapping", "families", "grow")  # a "module:function" or None
 _CODES = ("lints", "scopable", "errors")  # a tuple of codes
@@ -93,6 +94,8 @@ def _field_problem(p: Process) -> str | None:
             return f"{name} is an aicad.process.{kind.__name__} of True or False fields"
     if p.in_house and p.reach is None:
         return "in_house needs its reach (an aicad.process.CutterReach): a part of shop \"self\" is cut with it"
+    if p.house_printer and p.settings is None:
+        return "house_printer needs its settings section: a part no printer of its own makes is read with it"
     if p.default_when_given and p.settings is None:
         return "default_when_given needs its settings section: the project's process where that section is given"
     return None
@@ -174,6 +177,7 @@ def core_clash(kit) -> str | None:
 
 # the flags one process at most has, across every kit: flag -> why
 _ONE = {"in_house": "one process makes a part of shop \"self\"",
+        "house_printer": "one printer's settings read a part no printer of its own makes",
         "default_when_given": "one process is the project's where its section is given"}
 
 

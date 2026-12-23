@@ -56,7 +56,7 @@ from aicad.drawing.decl import Auto, Detail, Dim, Note, Section, mm, refused
 from aicad.drawing.sheet import BAND, DetailMark, Item
 from aicad.drawing.lint import undimensioned, undimensioned_body
 from aicad.errors import AicadError
-from aicad.process import drawing_hooks, named, process_of, processes
+from aicad.process import drawing_hooks, named, process_of, processes, shop_settings
 from aicad.drawing.kernel.drawing_auto import (
     auto_dims,
     body_needs,
@@ -172,7 +172,7 @@ def fields(result, node, row, bom, profile) -> dict:
         "material": row.material,
         "process": row.process,
         "mass": mass_text(mass_and_centre([node], profile)[0]),
-        "tolerance": profile.settings("cnc").tolerance if processes()[row.process].tolerance else "",
+        "tolerance": shop_settings(profile).tolerance if processes()[row.process].tolerance else "",
         "revision": revision(getattr(result, "root", None)),
         "version": f"aicad {_version()}",
     }

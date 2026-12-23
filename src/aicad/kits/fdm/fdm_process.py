@@ -13,7 +13,7 @@ FDM = Process("fdm", "FDM 3D printing (fused filament)", "fdm",
               holes=HoleRules(allowance=True, teardrop=True, roof=True),
               # a printed thread: modelled, [fits] thread a side, M5 its floor
               threads=ThreadRules(modelled=True, printed=True),
-              extruded=True,
+              extruded=True, house_printer=True,
               # a project.toml with an [fdm] section and no [project] process is an fdm project (projects written
               # before processes existed keep their lints)
               default_when_given=True,

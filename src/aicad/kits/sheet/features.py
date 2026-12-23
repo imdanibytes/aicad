@@ -220,13 +220,11 @@ class Corner(Feature):
 class Hem(Flange):
     """A hem (spec 2026-10-28 §2): the sheet's edge folded flat back onto it, 180deg, its leg `length` long past the
     fold. `gap` is an open hem's inside gap (its inside radius `gap / 2`); `gap=0` a closed, flattened hem, modelled
-    with an inside radius of 0.05 x the thickness (`HEM_CLOSED`). Its faces are a flange's; the `sheet-hem` lint reads
+    with an inside radius of 0.05 x the thickness (`sheet_rules.HEM_CLOSED`). Its faces are a flange's; the `sheet-hem` lint reads
     its leg and gap."""
     REFERENCE = ("a 180deg flange folded flat onto the sheet: sheet.Hem(self.base.side[\"+u\"], 6*mm, "
                  "toward=self.base.end) is closed (flattened), gap= opens it; the sheet-hem lint reads its leg and "
                  "gap")
-
-    HEM_CLOSED = 0.05  # thicknesses: a closed hem's inside radius as modelled
 
     def __init__(self, edge: Ref, length: Quantity, *, toward: Ref, gap: Quantity = 0 * mm):
         src = caller_source()
@@ -234,7 +232,7 @@ class Hem(Flange):
         super().__init__(edge, length, toward=toward, angle=180 * deg, radius=(g / 2) * mm if g > 0 else 1 * mm)
         self.gap = g
         if g == 0:
-            self.radius = None  # the kernel's: HEM_CLOSED x the thickness
+            self.radius = None  # the kernel's: `sheet_rules.HEM_CLOSED` x the thickness
 
     @property
     def closed(self) -> bool:
@@ -276,8 +274,8 @@ def _form_at(at, what: str, src) -> list:
 class Embosses(Feature):
     """Bosses pressed out of a planar face of a sheet (spec 2026-10-28 §3), one at each `at` (as `Holes` takes them):
     round (`d`, the base's diameter) or rectangular (`size=(l, w)`, l along the face's u), rising `height` from the
-    face (negative: pressed into it), their walls at `angle` to the face, the sheet's thickness all round; `radius`
-    rounds a rectangle's corners in plan. Faces: `top` and `wall`. A form: the flat pattern leaves it out of the blank
+    face (negative: pressed into it), their walls at `angle` to the face (90deg: upright), the sheet's thickness all round;
+    `radius` rounds a rectangle's corners in plan. Faces: `top` and `wall`. A form: the flat pattern leaves it out of the blank
     and marks its base's outline."""
     REFERENCE = ("bosses pressed out of a planar face (a form, left out of the blank): d= round or size=(l, w), "
                  "height out of the face (negative: into it), walls at angle (60deg), at= as Holes; faces top, wall")

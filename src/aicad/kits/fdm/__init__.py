@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 
 from aicad.core.graph import ModelError
 from aicad.core.part import Assembly, Part
-from aicad.core.units import mm, require, value_text
+from aicad.core.units import mm, positive, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits import KitJoint
@@ -52,6 +52,13 @@ class _Block:
     round: bool
     z0: float
     z1: float
+
+    def reach(self) -> tuple[float, float]:
+        """How far it reaches from its centre along x and y, turned as it is."""
+        if self.round:
+            return self.hx, self.hx
+        c, s = abs(math.cos(math.radians(self.turn))), abs(math.sin(math.radians(self.turn)))
+        return c * self.hx + s * self.hy, s * self.hx + c * self.hy
 
     def covers(self, px: float, py: float) -> bool:
         dx, dy = px - self.x, py - self.y
@@ -98,11 +105,8 @@ def plate_extent(part: Part, source=None) -> tuple:
                    f"extent=((x0, y0, z0), (x1, y1, z1)) in its own axes", source)
     lo, hi = [math.inf] * 3, [-math.inf] * 3
     for b in blocks:
-        c, s = math.cos(math.radians(b.turn)), math.sin(math.radians(b.turn))
-        for dx in (-b.hx, b.hx):
-            for dy in (-b.hy, b.hy):
-                for i, v in enumerate((b.x + c * dx - s * dy, b.y + s * dx + c * dy)):
-                    lo[i], hi[i] = min(lo[i], v), max(hi[i], v)
+        for i, (at, reach) in enumerate(zip((b.x, b.y), b.reach())):
+            lo[i], hi[i] = min(lo[i], at - reach), max(hi[i], at + reach)
         lo[2], hi[2] = min(lo[2], b.z0), max(hi[2], b.z1)
     return tuple(lo), tuple(hi)
 
@@ -464,7 +468,7 @@ def split(part, at, *, seam: str = "lap", screws=None, pitch=30 * mm, overlap=No
     if not isinstance(screw, Bolt):
         raise _bad(f"fdm.split screws is a screw like M3_FLAT (a flat head lies flush), got {value_text(screws)}",
                    source)
-    pitch = require(pitch, "length", "fdm.split pitch", source).value
+    pitch = positive(pitch, "fdm.split pitch", source)
     cuts = [at] if isinstance(at, PartPoint) else list(at)
     planes = ([], [])
     for c in cuts:
@@ -494,7 +498,7 @@ def split(part, at, *, seam: str = "lap", screws=None, pitch=30 * mm, overlap=No
             raise _bad(f"fdm.split at {'xy'[axis]}={', '.join(f'{v:g}' for v in values)}mm: each plane must cut the "
                        f"part, which runs {lo[axis]:g} to {hi[axis]:g}mm along {'xy'[axis]}", source)
     thick = hi[2] - lo[2]
-    o = 3 * thick if overlap is None else require(overlap, "length", "fdm.split overlap", source).value
+    o = 3 * thick if overlap is None else positive(overlap, "fdm.split overlap", source)
     d = screw.d.value
     # each side of a cut, its lap's half and (a dovetail) its key: the side that takes the key alternates
     need = o / 2 + (KEY_LENGTH * d if seam == "dovetail" else 0.0)

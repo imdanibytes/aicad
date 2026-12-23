@@ -60,11 +60,11 @@ def hob_for(module: float) -> float:
 
 def hob_runout(depth: float, hob_d: float, helix_deg: float = 0.0) -> float:
     """The length (mm) along the gear's axis a hob of outside diameter `hob_d` cutting teeth `depth` deep runs out
-    past their end: sqrt(depth (hob_d - depth)) / cos(helix). Grows with the depth (up to half the hob), the hob and
-    the helix."""
-    if not (0 < depth < hob_d) or not (0 <= abs(helix_deg) < 90):
-        raise AicadError(f"a hob's run-out takes a tooth depth over 0 and under the hob's diameter and a helix under "
-                         f"90deg, got {depth!r}, Ø{hob_d!r}, {helix_deg!r}deg", code="bad-gear")
+    past their end: sqrt(depth (hob_d - depth)) / cos(helix). Grows with the depth, the hob and the helix. The teeth
+    are no deeper than half the hob: deeper, its arbor would be in the blank."""
+    if not (0 < depth <= hob_d / 2) or not (0 <= abs(helix_deg) < 90):
+        raise AicadError(f"a hob's run-out takes a tooth depth over 0 and up to half the hob's diameter and a helix "
+                         f"under 90deg, got {depth!r}, Ø{hob_d!r}, {helix_deg!r}deg", code="bad-gear")
     return math.sqrt(depth * (hob_d - depth)) / math.cos(math.radians(helix_deg))
 
 

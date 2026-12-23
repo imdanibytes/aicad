@@ -25,7 +25,7 @@ from aicad.check_run import CheckRun, running
 from aicad.checks import _CHECKING
 from aicad.kernel.mass import MassReader
 from aicad.kernel.measure.run import _declared, _run_declared, refused_checks
-from aicad.kit import function, kits
+from aicad.kit import every_kit, function, kits
 from aicad.profile import using
 from aicad.project import build_file, resolve_target
 
@@ -74,9 +74,9 @@ class Analysed:
 
 
 def _model_facets(built, profile) -> dict:
-    """Every kit's `model` facets on the root, in kit order."""
+    """Every installed kit's `model` facets on the root, in kit order: a model has them whichever kits it names."""
     out: dict = {}
-    for kit in kits():
+    for kit in every_kit():
         if kit.model is not None:
             out.update(function(kit.model)(built, profile))
     return out

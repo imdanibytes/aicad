@@ -35,6 +35,7 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.drawing.model import Arc, Poly, Seg, box_of, moved
 from aicad.kits.sheet import sheet_rules as rules
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, plane_normal
@@ -93,12 +94,23 @@ class Form:
     kind: str = "louvre"
 
 
+@dataclass(frozen=True)
+class FlatHole:
+    """A hole of a flat: its outline as a `ring` polygon (inscribed: for areas and distances), the `features` whose
+    faces wall it, `where`, a 3D point on its wall, and its `width`, the least distance across it (a circle's diameter,
+    a slot's width) read from its own lines and arcs (`_width`)."""
+
+    ring: object
+    features: tuple
+    where: tuple | None
+    width: float
+
+
 @dataclass
 class Flat:
     """A sheet-metal part's flat pattern (the module's docstring). `edges` are `aicad.drawing.model` lines (`Seg`,
     `Arc`, `Poly`) of kind `visible`; `polygon` the blank as a shapely geometry (its holes are its interiors);
-    `holes` each hole as `(ring polygon, the features whose faces wall it, a 3D point on its wall)`; `frame` the
-    fixed face's frame, `shift` the 2D move to (0, 0)."""
+    `holes` each hole (`FlatHole`); `frame` the fixed face's frame, `shift` the 2D move to (0, 0)."""
 
     thickness: float
     edges: list
@@ -240,14 +252,19 @@ class _Bend:
         w = np.asarray(p, float) - self.o
         z = float(w @ self.a)
         radial = w - z * self.a
-        alpha = math.atan2(float(radial @ self.t0), float(radial @ self.u0))
-        if alpha < -1e-9:
-            alpha += 2 * math.pi
-        alpha = max(0.0, alpha)
+        alpha = _past(math.atan2(float(radial @ self.t0), float(radial @ self.u0)), self.rho)
         q = self.o + self.rho * self.u0 + z * self.a + alpha * (self.ri + self.k * self.t) * self.t0
         return _apply(self.trsf, q)
 
     t: float = 0.0
+
+
+def _past(angle: float, rho: float) -> float:
+    """`angle` (rad, from a bend's start) as its turn on from there, 0 to a full turn: a point a hair (`TOL`, along an
+    arc of radius `rho`) short of the start is at it, not a turn round."""
+    if angle < 0:
+        return 0.0 if -angle * rho <= TOL else angle + 2 * math.pi
+    return angle
 
 
 def _thickness(shape, fixed) -> float:
@@ -408,8 +425,6 @@ def unfold(node, profile) -> Flat:
         if worst is not None:
             c = worst.centroid
             overlap_at = (c.x, c.y)
-    from aicad.drawing.model import box_of, moved
-
     x0, y0, x1, y1 = box_of(edges)  # the cut's own extremes, not the snapped polygons'
     shift = (-x0, -y0)
 
@@ -491,7 +506,7 @@ def _edge_points(edge, n_full: int) -> list:
     if kind == GeomAbs_Line:
         n = 1
     elif kind == GeomAbs_Circle:
-        n = max(2, int(math.ceil(abs(last - first) / (2 * math.pi) * n_full)))
+        n = 2 * max(1, math.ceil(abs(last - first) / (4 * math.pi) * n_full))  # even: its middle is one (`_mid`)
     else:
         n = SAMPLES
     params = [first + (last - first) * i / n for i in range(n + 1)]
@@ -503,8 +518,6 @@ def _edge_points(edge, n_full: int) -> list:
 def _prim(edge, face, mapped, exact: bool):
     """`edge` on the flat: a `Seg` or an `Arc` where it maps exactly (a planar face's line or circle), else a `Poly`
     (a `Seg` when it develops straight: a bend's edges)."""
-    from aicad.drawing.model import Arc, Poly, Seg
-
     curve = BRepAdaptor_Curve(edge)
     kind = curve.GetType()
     first, last = curve.FirstParameter(), curve.LastParameter()
@@ -553,7 +566,7 @@ def _wall_features(edge, face, ancestors, shapes_of, tags) -> tuple:
 
 
 def _holes(union, hole_walls) -> list:
-    """Each hole of the flat: `(ring polygon, the features its walls carry)`."""
+    """Each hole of the flat (`FlatHole`)."""
     from shapely.geometry import Point, Polygon
 
     from shapely.strtree import STRtree
@@ -565,21 +578,40 @@ def _holes(union, hole_walls) -> list:
     for g in geoms:
         for ring in g.interiors:
             poly = Polygon(ring)
-            features, points = {}, []
+            features, points, prims = {}, [], []
             near = tree.query(poly.buffer(1e-3)) if tree is not None else []
             for i in sorted(int(j) for j in near):
                 prim, walls, at = hole_walls[i]
                 if ring.distance(mids[i]) < 1e-3:
                     features.update((id(w), w) for w in walls)
                     points.append(at)
+                    prims.append(prim)
             where = tuple(float(c) for c in np.mean(points, axis=0)) if points else None
-            out.append((poly, tuple(sorted(features.values(), key=str)), where))
+            out.append(FlatHole(poly, tuple(sorted(features.values(), key=str)), where, _width(poly, prims)))
     return out
 
 
-def _mid(prim) -> tuple:
-    from aicad.drawing.model import Arc, Poly, Seg
+def _width(poly, prims) -> float:
+    """The least distance between two parallel lines a hole lies between, read square to each side of its convex hull
+    (one of them holds it for an outline of straight sides and round ones alike) from its own `prims`: `poly`, its
+    polygon, cuts an arc's crowns off."""
+    hull = np.asarray(poly.convex_hull.exterior.coords, float)
+    sides = np.diff(hull, axis=0)
+    lengths = np.linalg.norm(sides, axis=1)
+    normals = np.stack((sides[:, 1], -sides[:, 0]), axis=1)[lengths > TOL] / lengths[lengths > TOL, None]
+    return min((_reach(prims, hull, n) + _reach(prims, hull, -n) for n in normals), default=0.0)
 
+
+def _reach(prims, hull, n) -> float:
+    """How far a hole reaches along the unit `n`: its polygon's corners, and each arc's crown where the arc has one
+    that way."""
+
+    turn = math.degrees(math.atan2(n[1], n[0]))
+    crowns = [float(np.dot(p.c, n)) + p.r for p in prims if isinstance(p, Arc) and (turn - p.a0) % 360 <= p.a1 - p.a0]
+    return max(float((hull @ n).max()), *crowns) if crowns else float((hull @ n).max())
+
+
+def _mid(prim) -> tuple:
     if isinstance(prim, Seg):
         return ((prim.a[0] + prim.b[0]) / 2, (prim.a[1] + prim.b[1]) / 2)
     if isinstance(prim, Arc):
@@ -622,12 +654,12 @@ def _form_shapes(feature, frame, t: float) -> list:
     of each form of `feature` on the face `frame` is on: a louvre's box and slit, an emboss's base (a circle as a
     polygon, or its rectangle), a collar's outside circle."""
     from aicad.kits.sheet.features import Embosses, Louvres
-    from aicad.kits.sheet.kernel.sheet_features import _louvre_frame, _offsets, collar_sizes
+    from aicad.kits.sheet.kernel.sheet_features import _louvre_frame, _offsets, collar_sizes, rounded_rect
 
     out = []
     if isinstance(feature, Louvres):
         w, length = feature.width, feature.length
-        for du, dv in feature.at:
+        for du, dv in _offsets(feature, frame):
             o, x, y, z = _louvre_frame(frame, feature.opening, du, dv)
             corners = [o + sx * w / 2 * x + sy * length / 2 * y for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
             out.append((o, z, corners, (1, 2), o, "louvre"))
@@ -636,8 +668,8 @@ def _form_shapes(feature, frame, t: float) -> list:
     for du, dv in _offsets(feature, frame):
         o = np.asarray(frame.point(du, dv), float)
         if isinstance(feature, Embosses) and feature.size is not None:
-            lu, lv = feature.size[0] / 2, feature.size[1] / 2
-            corners = [o + su * lu * u + sv * lv * v for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            corners = [o + a * u + b * v for p, _, mid in rounded_rect(*feature.size, feature.radius or 0.0)
+                       for a, b in (p, *(() if mid is None else (mid,)))]
             out.append((o, z, corners, None, o, "emboss"))
             continue
         if isinstance(feature, Embosses):

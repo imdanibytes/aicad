@@ -39,7 +39,7 @@ from aicad.kernel.walls import (
     second_wall_notes, wall_end,
 )
 from aicad.cables.clip_rules import BRIDGE_SPAN
-from aicad.process import print_direction_of, process_of
+from aicad.process import print_direction_of, printer_settings, process_of
 from aicad.refs.tags import Tag, TagTable
 from aicad.thread.spec import ThreadError
 from aicad.core.vec import dot as _dot
@@ -208,7 +208,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
                 tool = slotted_tool(feature, f, centre, segments, blind, i, outline)
             elif feature.spec.purpose == "nut_trap":
                 tool = nut_trap_tool(feature, f, centre, segments, blind, i, resolved, direction,
-                                     profile.settings("fdm").layer_height.value)
+                                     printer_settings(profile).layer_height.value)
             elif outline.toward is not None:
                 tool = _prism_tool(feature, f, centre, segments, blind, i, outline)
             else:

@@ -4,10 +4,11 @@ A union finds where two bodies' skins cross. Where the added solid lies on the b
 it tangentially (a round, `kernel.marched`), its skins do not cross but coincide and touch, and OCCT's union looks
 for the crossing for minutes, or fails. Nothing is unknown there: the shared faces are given. So each
 face of the body the solid lies on is split along the solid's edges, one face at a time, what the solid covers is
-dropped from both, and the rest is sewn. It is a union only where the solid lies wholly outside the body and every
-shared face of it wholly on the body's skin; anything else is refused (None), for a boolean to do."""
+dropped from both, and the rest is sewn; a face of the solid that runs on past the body's keeps what does. It is a
+union only where the solid lies wholly outside the body; one that does not close is refused (None)."""
 from collections.abc import Hashable
 
+from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Sewing
 from OCP.gp import gp_Pnt
 from OCP.ShapeFix import ShapeFix_Solid
@@ -32,34 +33,55 @@ def _lies_on(face, others: list) -> list:
     return [f for f in others if distance(vertex, f) < ON]
 
 
+def _area(face) -> float:
+    return surface_props(face).Mass()
+
+
+def _pieces(face, others: list) -> list:
+    """`face` split along the edges of `others`, faces of its own surface."""
+    return faces_of(nd_split(face, *(e for f in others for e in edges_of(f))).Shape())
+
+
+def _within(face, others: list) -> bool:
+    """Whether every edge of `face` lies on `others`, so none of it is off them."""
+    def on(edge) -> bool:
+        curve = BRepAdaptor_Curve(edge)
+        a, b = curve.FirstParameter(), curve.LastParameter()
+        return all(min(distance(BRepBuilderAPI_MakeVertex(curve.Value(a + (b - a) * i / 16)).Vertex(), f)
+                       for f in others) < ON for i in range(17))
+    return all(on(e) for e in edges_of(face))
+
+
 def pasted(body: TaggedShape, solid: TaggedShape, feature: Hashable) -> TaggedShape | None:
     """`body` and `solid` joined along the faces they share (see the module docstring); None when they do not simply
     meet along faces."""
     skin, added = faces_of(body.shape), faces_of(solid.shape)
-    shared = [(t, on) for t in added if (on := _lies_on(t, skin))]
-    if not shared:
-        return None
-    cover = [t for t, _ in shared]
     kept: list[tuple] = []  # (face, tags)
-    covered = 0.0
-    touched = {FaceKey(f): f for _, on in shared for f in on}
+    covers: dict = {}  # a face of the body: the solid's faces, or pieces of them, that lie on it
     try:
+        for t in added:
+            tags = solid.table.faces.get(FaceKey(t), frozenset())
+            on = _lies_on(t, skin)
+            for piece in [t] if not on or _within(t, on) else _pieces(t, on):
+                for f in (under := _lies_on(piece, on)):
+                    covers.setdefault(FaceKey(f), []).append(piece)
+                if not under:
+                    kept.append((piece, tags))
+        if not covers:
+            return None
+        covered = 0.0
         for f in skin:
-            tags = body.table.faces.get(FaceKey(f), frozenset())
-            if FaceKey(f) not in touched:
-                kept.append((f, tags))
-                continue
-            for piece in faces_of(nd_split(f, *(e for t in cover for e in edges_of(t))).Shape()):
-                if _lies_on(piece, cover):
-                    covered += surface_props(piece).Mass()
+            tags, cover = body.table.faces.get(FaceKey(f), frozenset()), covers.get(FaceKey(f))
+            for piece in _pieces(f, cover) if cover else [f]:
+                if cover and _lies_on(piece, cover):
+                    covered += _area(piece)
                 else:
                     kept.append((piece, tags))
     except BooleanFailed:
         return None
-    slack = SEW * sum(edge_length(e) for t in cover for e in edges_of(t))
-    if abs(covered - sum(surface_props(t).Mass() for t in cover)) > slack:
-        return None  # part of a shared face lies off the body's skin
-    kept += [(t, solid.table.faces.get(FaceKey(t), frozenset())) for t in added if not any(t.IsSame(c) for c in cover)]
+    laid = [t for cover in covers.values() for t in cover]
+    if abs(covered - sum(map(_area, laid))) > SEW * sum(edge_length(e) for t in laid for e in edges_of(t)):
+        return None
     sewing = BRepBuilderAPI_Sewing(SEW)
     for f, _ in kept:
         sewing.Add(f)

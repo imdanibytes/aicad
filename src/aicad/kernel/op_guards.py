@@ -255,6 +255,11 @@ def _box(shape, optimal: bool = False) -> tuple:
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
 
 
+def _around(boxes: list) -> tuple[list, list]:
+    """The least and the greatest corner of `boxes` together."""
+    return [min(b[k] for b in boxes) for k in range(3)], [max(b[k + 3] for b in boxes) for k in range(3)]
+
+
 def _seen_past(shape, lo: list, hi: list, said: float) -> float:
     """How far points of `shape`'s faces, their mesh's corners, lie past the box `lo` to `hi`: all of them on it, so
     never more than it truly reaches. What its box `said` where it does not mesh."""
@@ -273,24 +278,24 @@ def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
     """`feature-failed` when the result `after` reaches past the bounds of
     the body `before` (a cut can only remove) or, for a fuse, of the body
     and the tool together, by more than `BOUNDS_GAP` beyond its own
-    tolerance: a gain away from the tool, caught cheaply. The loose bounds
-    of `before` and `tool` hold them; the result's loose bounds are read
-    first, and its tight ones only when those reach outside. The tight ones
+    tolerance: a gain away from the tool, caught cheaply. Loose bounds
+    are read first, and tight ones only when the result's reach outside. The tight ones
     overshoot a freeform face trimmed off square (0.02mm on a pump's throat
     cut at its flange), so the face's own points have the last word."""
-    boxes = [_box(before)] + ([_box(tool)] if what == "fuse" else [])
-    lo = [min(b[k] for b in boxes) for k in range(3)]
-    hi = [max(b[k + 3] for b in boxes) for k in range(3)]
+    held = [before, tool] if what == "fuse" else [before]
+    boxes = [_box(s) for s in held]
 
     def past(r):
+        lo, hi = _around(boxes)
         return max(max(lo[k] - r[k], r[k + 3] - hi[k]) for k in range(3))
 
     if past(_box(after)) <= 0:
         return
+    boxes += [_box(s, optimal=True) for s in held]  # a freeform face's loose bounds can lie inside its tight ones
     allowed = BOUNDS_GAP + ShapeAnalysis_ShapeTolerance().Tolerance(after, 1)
     beyond = past(_box(after, optimal=True))
     if beyond > allowed:
-        beyond = _seen_past(after, lo, hi, beyond)
+        beyond = _seen_past(after, *_around(boxes), beyond)
     if beyond > allowed:
         where = "the body and the tool" if what == "fuse" else "the body"
         raise KernelOpError(feature, f"boolean {what} failed: the result reaches {beyond:.3g}mm outside {where}")

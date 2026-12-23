@@ -101,7 +101,7 @@ class Workpiece:
             marks = [machined_test(b.node) for b in self.bodies]
             faces = holes | {i for i, f in enumerate(self.faces) if marks[int(self.owner[i])](f)}
         else:
-            faces = {i for what, _ in self.node.part.machined_faces for i in self.named(what)}
+            faces = {i for m in self.node.part.machining for i in self.named(m.target)}
             holes = {i for i in faces if self.of_holes(i)}
         made = {t.feature for i in holes for t in
                 self.bodies[int(self.owner[i])].node.local_body.table.faces.get(FaceKey(self.faces[i]), ())

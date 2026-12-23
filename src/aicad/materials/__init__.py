@@ -301,6 +301,13 @@ def chain(name: object, project: tuple = ()) -> tuple:
     return tuple(out)
 
 
+def family(name: object, project: tuple = ()) -> str | None:
+    """The family `name` is of ("metal", "plastic", ...), a project's own new material that of the nearest registered
+    one it extends; None where nothing says."""
+    found = (material(each, project) for each in chain(name, project))
+    return next((m.family for m in found if m is not None and m.family != PROJECT), None)
+
+
 def _key(name: str, prop: str, process, project: tuple) -> tuple | None:
     """The key `value` reads `name`'s `prop` from: at each material along the chain, a project's own value first (it
     stands for the material whatever the process: `[materials.pla] modulus` over the fdm kit's coupons), then the one

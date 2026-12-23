@@ -11,6 +11,6 @@ __all__: list = []
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/cast.kit`
 KIT = register(Kit(
-    name="cast", module=__name__, requires=("machining",),
+    name="cast", module=__name__, requires=("formed",),
     summary="casting: the cast process (sand cast, machined where marked), its lints, blanks and the fab pack's cast/",
     processes=PROCESSES, settings=SETTINGS))

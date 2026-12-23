@@ -28,6 +28,12 @@ AICAD_SHRINKAGE = Source("the pattern maker's contraction rule for grey iron", "
                          "typical", note="the traditional pattern maker's rule for cast iron; a foundry's own figure "
                                          "for the alloy and the section replaces it ([cast] shrinkage)")
 
+AICAD_LOOK = Source("aicad's casting style", "every outside edge the mould forms rounded to half the least wall, no flat wall "
+                    "clear for more than 20 times its thickness, no step in section over 2:1", "typical",
+                    note="a design choice, but for the section change, which is Engineers Edge's: a project's own style "
+                         "goes in [cast] corner and slab")
+SECTION = 2.0  # a wall this many times the one it steps to wants a wedge (`ENGINEERS_EDGE`)
+
 IRONS = ("grey_iron",)  # the cast irons the Bowmanville guide's figures are for (a material extending one counts)
 
 
@@ -50,6 +56,7 @@ def fillet_citation(material: str | None, project: tuple = ()) -> str:
 
 # the [cast] defaults (`aicad.profile.Profile.cast_*`) and the source each is read from
 DEFAULTS = {"min_wall": BOWMANVILLE, "draft": ENGINEERS_EDGE, "fillet": AICAD_FILLET, "allowance": BOWMANVILLE,
+            "corner": AICAD_LOOK, "slab": AICAD_LOOK,
             "shrinkage": AICAD_SHRINKAGE}
 
 

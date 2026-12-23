@@ -365,7 +365,7 @@ class Housing(Part):
         rim_y = ((WALL_A[0] + WALL_A[1]) / 2, (WALL_B[0] + WALL_B[1]) / 2)
         self.cover_taps = Holes(hole.tapped(M6, thread_length=12 * mm), depth=16 * mm,
                                 at=[xyz(x=x * mm, y=y * mm) for x in COVER_X for y in rim_y]).through(self.body.end)
-        self.feet = Holes(hole.tapped(M8, thread_length=10 * mm), depth=12 * mm,
+        self.feet = Holes(hole.tapped(M8, thread_length=10 * mm), depth=14 * mm,
                           at=[xyz(x=x * mm, y=y * mm) for x in (x0 + grow + 12, x1 - grow - 12) for y in (-46, 34)]
                           ).through(self.body.start)
 

@@ -12,7 +12,9 @@ body gets the body lints of its own effective process
 (`aicad.process.process_of`): `processes()[kind].lints` names them and
 `body_lints()` runs them, so a part whose process is `"none"`, `"sls"` or
 `"cnc"` gets none yet, while an FDM sibling of the same shape gets all
-three. A body lint's `path` is the part that
+three. A part made in steps (`aicad.steps`: a casting's machined faces) gets
+its first process's on the whole body and each later step's own on the faces
+that step takes to size (`step_findings`). A body lint's `path` is the part that
 owns the body. Its `source` is the line that created the feature behind the
 flagged face(s), e.g. `self.lip = Box(...)`: of every tag on those faces, the
 feature latest in the part's timeline (so a shell's thin walls point at the
@@ -52,9 +54,8 @@ from aicad.kernel import overlaps as _overlaps
 from aicad.kernel import rests as _rests
 from aicad.kernel import thread_engagement as _engagement
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.faces import (centroid, shells_of, solids_of,
-                               volume_props)
-from aicad.process import process_of, processes
+from aicad.kernel.faces import centroid, shells_of, solids_of, volume_props
+from aicad.process import processes
 from aicad.profile import Profile
 from aicad.timing import span
 from aicad.traits import has
@@ -62,6 +63,7 @@ from aicad.kernel.lint_common import (Vec, _evaluation_notes, _face_names, _face
                                      _nut_flange_loads, _placed, tight_bounds, _walk)
 from aicad.kernel.port_lints import _listed, _openings, _port_lints, _unstated_loads, _unsupported_loads
 from aicad.kernel.print_lints import _build_volume, _overhang, _thin_wall
+from aicad.kernel.made import Made
 
 
 def lint(built: Built, profile: Profile) -> list[Diagnostic]:
@@ -87,12 +89,14 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
 
 
 def body_findings(node: Built, profile: Profile, lints: dict) -> list[Diagnostic]:
-    """The body lints (`lints`, `body_lints()`) of `node`'s own body as modelled, for its process, located in the
+    """The body lints (`lints`, `body_lints()`) of `node`'s own body as modelled, for its process and each later step's, located in the
     part's own frame: the same for every copy of a part but for the paths they name."""
     if node.local_body is None or node.part.kind == "tool":  # a Tool only cuts: no lints
         return []
-    codes = processes()[process_of(node.part, profile).value].lints
-    if not codes:
+    made = Made(node, profile)
+    first, *later = made.steps
+    codes = processes()[first.process].lints
+    if not codes and not later:
         return []
     shape, part = node.local_body.shape, node.part
     names, sources = _face_names(node), _face_sources(node)
@@ -100,6 +104,10 @@ def body_findings(node: Built, profile: Profile, lints: dict) -> list[Diagnostic
     for code in codes:
         with span(f"lint.{code}"):
             found += lints[code](shape, part, names, sources, profile)
+    modules = _lints_modules() if later else {}
+    for step in later:  # the faces it takes to size, read by its own process's rules
+        with span(f"lint.step.{step.process}"):
+            found += modules[step.process].step_findings(node, profile, made, step)
     return found
 
 

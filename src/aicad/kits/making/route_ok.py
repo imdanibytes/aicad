@@ -92,7 +92,7 @@ def route_ok(part, route: Route, *, safety: float = SAFETY) -> tuple:
     if isinstance(safety, bool) or not isinstance(safety, (int, float)) or not safety >= 1:
         raise ModelError(f"route_ok safety= is a number, at least 1, got {value_text(safety)}", code="bad-route",
                          source=source)
-    if isinstance(route.blank, AsFormed) and not part.machined_faces:
+    if isinstance(route.blank, AsFormed) and not part.machining:
         raise ModelError(f"{part.path} marks no face to be cut after it is formed: self.machined(...) in its build() names them",
                          code="bad-route", path=part.path, source=source)
     kw = {"part": part, "route": route, "source": source}

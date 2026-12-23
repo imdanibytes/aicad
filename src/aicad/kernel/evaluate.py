@@ -946,8 +946,8 @@ def _own_body(part: Part, timeline=None, until=None) -> LocalBody | SavedStep:
     """`part`'s own features, run in timeline order: its local body, the
     frames of its datums, each computed when the timeline reaches it, and
     the boxes of each feature's tools (`ops.tool_boxes`). With a `timeline`
-    (`kernel.steps.Timeline`), from the last step it has saved; `until` a
-    feature, the `SavedStep` once that one was done (`kernel.steps.body_after`)."""
+    (`kernel.timeline.Timeline`), from the last step it has saved; `until` a
+    feature, the `SavedStep` once that one was done (`kernel.timeline.body_after`)."""
     body = None  # the part's body
     apart: dict = {}  # the bodies beside it, by the feature each started with (`aicad.core.multibody`)
     homes: dict = {}  # which of them each feature went into (None: the part's)
@@ -1031,8 +1031,8 @@ def _own_body(part: Part, timeline=None, until=None) -> LocalBody | SavedStep:
 
 
 def _timeline(part: Part, cache, profile, memo: dict):
-    """`part`'s saved steps in `cache` (`kernel.steps`); None for a part whose timeline has nothing to save."""
-    from aicad.kernel.steps import Timeline  # steps imports aicad.cache, which imports this package
+    """`part`'s saved steps in `cache` (`kernel.timeline`); None for a part whose timeline has nothing to save."""
+    from aicad.kernel.timeline import Timeline  # timeline imports aicad.cache, which imports this package
 
     if len(part.features) < 2 or isinstance(part, Assembly):
         return None

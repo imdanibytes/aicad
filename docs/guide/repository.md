@@ -10,10 +10,11 @@ src/aicad/
                  OpenCascade (a package or kit keeps its own in a kernel/ folder of its own)
   kit/           the Kit contract and its registry; one *_section.py per section a kit declares (processes,
                  materials, settings, traits, relations, catalogue)
-  kits/          the domain kits (mech, wood, sheet, fluid, flex, weld, mould, composite, flow, cabinet, ...), each
-                 registered through the one Kit contract, its help in help.toml beside its code; builtin_kits/ lists them
+  kits/          the domain kits (mech, wood, sheet, cut, weld, formed, cast, forge, mould, composite, flow, cabinet, ...),
+                 each registered through the one Kit contract, its help in help.toml beside its code; builtin_kits/ lists them
   analysis/      the analysis layer: analyses as plugins
-  materials/     the materials registry; process.py: the processes and their hooks
+  materials/     the materials registry; process.py: the processes and their hooks;
+                 steps.py: the steps a part is made in, one process after another
   catalog/       bolts, heat-set inserts, bearings, shafts, panel parts, connectors; clearance(), insert_hole(), fit()
   library/       the parts catalog over every source of parts (aicad help catalog); catalogue_search.py: one search over
                  every catalogue

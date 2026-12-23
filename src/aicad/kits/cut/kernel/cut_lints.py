@@ -176,7 +176,7 @@ def stock_text(d: dict) -> str:
     return f"{d['t']:g}mm {d['material']} plate, {d['method']} cut (kerf {d['kerf']:g}mm)"
 
 
-def _features(flags) -> frozenset:
+def features_of(flags) -> frozenset:
     """The features a face's flags name (its tags', or both sets' of a `FlagSets`): one finding per feature, not per
     face role (a pocket's four sides together)."""
     out = set()
@@ -209,7 +209,7 @@ def _made(node, profile) -> list[Diagnostic]:
     names, source = _face_names(node), _face_sources(node)
     groups: dict = {}
     for f, why in faces_off_profile(node.local_body.shape, top, n, t):
-        groups.setdefault(_features(source.flags(f)), []).append((f, why))
+        groups.setdefault(features_of(source.flags(f)), []).append((f, why))
     for found in groups.values():
         faces = [f for f, _ in found]
         text = " and ".join(dict.fromkeys(names(f) for f in faces))

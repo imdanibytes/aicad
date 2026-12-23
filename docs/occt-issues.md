@@ -1378,6 +1378,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_950.py`: an M1.6 rod and the two rings.
 
+### OCCT-1010: thickening a face rewrites the body that holds it
+
+- **Operation / API:** `BRepOffset_MakeOffset.Initialize(face, ...)` with `Thickening`, then `MakeOffsetShape()`.
+- **Class:** wrong geometry (silent).
+- **Symptom:** the thickened layer is right, but the face it was made from, and so the body that shares it, is changed in place. The body still reads as valid, and the next boolean of it is wrong: a box joined onto its far side adds 596mm³ for 500 and the result is invalid, and an engine's cylinder head came out of its fuses empty (volume 0).
+- **Trigger:** the wall of a hole that crosses another (a combustion chamber and its valves' pockets), so its edges are intersection curves. A plain bore's wall is left as it was.
+- **Cause:** not traced further than that the face's own data differ after the call.
+- **aicad's handling:** `kernel/made.py` `_layer` thickens a copy of the face (`BRepBuilderAPI_Copy`).
+- **Status:** handled (avoided).
+- **Found:** the as-cast body of the engine's cylinder head (2026-12-23, #128).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1010.py`: a block with a bore two leaning holes cross, their walls thickened, and copies of them.
+
 ### OCCT-1030: a union with a body that runs through itself loses both bodies and reports success
 
 - **Operation / API:** `BRepAlgoAPI_Fuse` of a cylinder with a solid from `BRepOffsetAPI_ThruSections` that passes through itself.
@@ -1587,6 +1600,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 | OCCT-870 | `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor; `BRepMesh_IncrementalMesh` covers it ten times over | wrong geometry (silent) | handled (avoided) | `test_occt_870.py` (aicad's guard: `kernel/measure/triangles.py` `mesh_of` meshes whole faces) |
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
+| OCCT-1010 | `BRepOffset_MakeOffset` rewrites the face it thickens, and so the body that holds it: its next boolean is wrong | wrong geometry (silent) | handled (avoided) | `test_occt_1010.py` (aicad's guard: `kernel/made.py` `_layer`; `tests/kernel/test_made.py`) |
 | OCCT-1030 | A union with a body that runs through itself loses both bodies and reports success | wrong geometry (silent) | handled | `test_occt_1030.py` (aicad's guard: `kernel/embedded.py` `require_apart`) |
 | OCCT-1031 | `MakeFillet` along a spline skin's edge works at one radius in eight | misleading error | handled | `test_occt_1031.py` (aicad's way round: `kernel/marched.py`; `tests/kernel/test_marched.py`) |
 | OCCT-1032 | The splitter finds nothing where an outline lies in a freeform face | wrong geometry (detected) | handled | `test_occt_1032.py` (aicad's way round: `kernel/paste.py`; `tests/kernel/test_paste.py`) |

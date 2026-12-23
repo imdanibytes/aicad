@@ -134,8 +134,8 @@ def test_an_assembly_marks_what_is_machined_once_its_parts_are_joined():  # #309
             self.machined(self.a.b.top)
 
     whole = made(Welded.build, Assembly)
-    assert [str(t) for t, _ in whole.machined_faces] == [str(whole.a.b.top)]
-    assert whole.a.machined_faces == []  # the block alone is cut to size without it
+    assert [str(m.target) for m in whole.machining] == [str(whole.a.b.top)]
+    assert whole.a.machining == []  # the block alone is cut to size without it
 
     other = Block()
 

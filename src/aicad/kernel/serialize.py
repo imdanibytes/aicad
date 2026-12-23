@@ -406,7 +406,7 @@ def dump_tagged(
     and its features' `tools` boxes, `drilled` frames and resolved `points` as bytes
     (see the module docstring); `None` (a part with no body of its own) is
     stored too. `consumed` keeps the frames of tags no face carries any more, which a step inside a timeline
-    (`kernel.steps`) hands on to the features after it.
+    (`kernel.timeline`) hands on to the features after it.
     Raises `cache-mismatch` if a tag's feature or a datum has no path, or
     the tag table does not cover exactly the shape's faces."""
     header, solids = _header(ts, path_of, datums, roles, notes, tools, drilled, points, consumed)

@@ -3,14 +3,16 @@ gives the sources), an `aicad.settings.Settings` declared by the kit's `Kit(sett
 `Profile.settings("cut")`: `method = "laser"` ("waterjet" or "plasma"), what the cut lints read the least hole and
 the thickest plate for; `kerf = "0.2mm"` (else the method's typical), which `cut.md` names (the shop offsets its path
 by half of it) and no hole may be narrower than; `thickest = { steel = "12mm" }`, the thickest plate the shop cuts,
-by material name or family (steel, stainless, aluminium, brass), over the method's typical: `(name, length)` pairs.
+by material name or family (steel, stainless, aluminium, brass), over the method's typical: `(name, length)` pairs;
+and `[wire]`, wire EDM (`WireSettings`).
 
 Light: imports `aicad.settings` and the units alone."""
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity, is_quantity
-from aicad.settings import Settings, read_quantity, refused, setting
+from aicad.core.units import Quantity, deg, is_quantity, mm
+from aicad.settings import (Settings, bad_draft, bad_length, bad_length_or_zero, read_quantity, refused,
+                            setting)
 
 METHODS = ("laser", "waterjet", "plasma")  # aicad.kits.cut.cut_rules.METHODS (a test keeps them one)
 
@@ -68,4 +70,23 @@ class CutSettings(Settings):
         read=_read_thickest, check=_bad_thickest)
 
 
-SETTINGS = (CutSettings,)  # the kit's `settings`
+@dataclass(frozen=True)
+class WireSettings(Settings):
+    """`[wire]`: wire EDM (`aicad.kits.cut.wire_rules` gives the sources): the wire, its spark gap, how far it leans and
+    the least hole it is threaded through."""
+
+    section: ClassVar[str] = "wire"
+    help: ClassVar[str] = ("wire EDM, read on the faces a wire cuts (the wire lints, aicad help lints; the fab pack's wire.md);\n"
+                           "each default on its source in aicad.kits.cut.wire_rules: a shop's own figures go here")
+
+    wire: Quantity = setting(0.25 * mm, '"0.25mm"', "the wire's diameter (0.1 to 0.3mm): wire-corner's radius is half of it "
+                                                    "and the gap", unit="length", check=bad_length)
+    gap: Quantity = setting(0.025 * mm, '"0.025mm"', "the spark gap each side of the wire", unit="length",
+                            check=bad_length_or_zero)
+    taper: Quantity = setting(30 * deg, '"30deg"', "wire-path: the most the wire leans from its face's middle line, 0 to "
+                                                   "30deg", unit="angle", check=bad_draft)
+    start_hole: Quantity = setting(1 * mm, '"1mm"', "wire-narrow: the least hole an inside profile's wire is threaded "
+                                                    "through", unit="length", check=bad_length)
+
+
+SETTINGS = (CutSettings, WireSettings)  # the kit's `settings`

@@ -1,0 +1,4 @@
+# A grey iron machine foot, sand cast, its base and its seat machined.
+[project]
+process = "cast"
+material = "grey_iron"

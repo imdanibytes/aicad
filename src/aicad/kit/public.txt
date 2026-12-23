@@ -35,6 +35,7 @@ aicad.materials
 aicad.process
 aicad.profile
 aicad.settings
+aicad.steps
 aicad.traits
 
 # an analysis
@@ -46,12 +47,14 @@ aicad.analysis.plugin
 aicad.check_run
 
 # reading a built body
+aicad.kernel.cnc_brep
 aicad.kernel.common
 aicad.kernel.connections
 aicad.kernel.evaluate
 aicad.kernel.export
 aicad.kernel.faces
 aicad.kernel.lint_common
+aicad.kernel.made
 aicad.kernel.measure
 aicad.kernel.measure.base
 aicad.kernel.measure.run

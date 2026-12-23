@@ -4,6 +4,7 @@ cast along +z unless stated."""
 import pytest
 
 from aicad import Box, Datum, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
+from aicad.kits.formed import Mould
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile
 
@@ -182,7 +183,7 @@ def test_a_slot_needs_a_core_and_an_open_shape_does_not():
             self.foot = Extrude(Sketch.rect(60 * mm, 40 * mm).at(0 * mm, 0 * mm, -10 * mm), 4 * mm, taper=2 * deg)
 
     found = codes(Bridge(), "cast-undercut")  # the block's underside, the foot's top, the wall's sides: in the slots
-    assert len(found) == 3 and all("cannot form" in d.message for d in found)
+    assert len(found) == 3 and all("cannot draw" in d.message for d in found)
 
 
 def test_thin_cast_wall():
@@ -221,12 +222,13 @@ def test_a_cast_lint_is_allowed_on_its_feature():
 
 
 def test_the_drawing_names_what_is_machined():
-    from aicad.kits.cast.kernel.fab_cast import drawing_notes, machined_names
+    from aicad.kits.cast.kernel.fab_cast import drawing_notes
 
     node = build(MachinedSides(), CAST).built
-    assert sorted(machined_names(node)) == ["block.back", "block.front", "block.left", "block.right"]
     [machined, cast], covered = drawing_notes(None, node, None, None, CAST)
-    assert machined.startswith("MACHINED: block.") and "3mm proud" in machined and "1% over size" in cast
+    named = machined.removeprefix("MACHINED: ").partition(", each cast 3mm proud")[0]
+    assert sorted(named.split(", ")) == ["block.back", "block.front", "block.left", "block.right"]
+    assert "1% over size" in cast
     assert covered == set()
     cnc = Profile(process="cnc")
     assert drawing_notes(None, build(MachinedSides(), cnc).built, None, None, cnc) == ([], set())
@@ -236,3 +238,85 @@ def test_cast_parts_are_machined_for_the_pack():
     from aicad.process import machined
 
     assert machined(Upright(), CAST)
+
+
+# --- the mould's own parting and its loose pieces (`aicad.kits.formed`) -----------------------------------------------------
+
+
+def test_a_castings_own_parting_decides_each_faces_half():
+    class High(Drafted):  # parted at its top: its sides lean back from the half drawn against the pull
+        mould = Mould.two_plate("+z", parting=20 * mm)
+
+    assert codes(High(), "cast-undercut") and codes(High(), "cast-draft")
+
+    class Low(Drafted):
+        mould = Mould.two_plate("+z", parting=0 * mm)
+
+    assert not codes(Low(), "cast-undercut") and not codes(Low(), "cast-draft")
+
+
+def test_a_loose_piece_draws_what_the_cope_and_the_drag_cannot():
+    class Slotted(Part):
+        piece = True
+
+        def build(self):
+            self.block = Extrude(Sketch.rect(60 * mm, 40 * mm), 20 * mm, taper=2 * deg)
+            self.at_ = Datum.frame(at=(40 * mm, 0 * mm, 10 * mm), normal=(1, 0, 0))
+            self.pocket = Extrude(Sketch.rect(12 * mm, 8 * mm).on(self.at_), 25 * mm, taper=2 * deg, cut=True)
+            if self.piece:
+                self.mould_slide(self.pocket, toward="+x", name="loose piece")
+
+    class Unsaid(Slotted):
+        piece = False
+
+    assert [d.subject for d in codes(Unsaid(), "cast-undercut")] == [("pocket",)]
+    assert not codes(Slotted(), "cast-undercut") and not codes(Slotted(), "cast-draft")
+
+
+def test_a_mould_that_is_none_is_refused_at_its_line():
+    class Bad(Drafted):
+        mould = "+z"
+
+    [d] = [d for d in build(Bad(), CAST).diagnostics if d.level == "error"]
+    assert d.code == "bad-profile" and "Mould.two_plate" in d.message
+
+
+class Box100(Part):
+    """A lid of plain boxes: a 120 x 100 slab 4mm thick, a 20mm block standing on it."""
+
+    def build(self):
+        self.slab = Extrude(Sketch.rect(120 * mm, 100 * mm), 4 * mm, taper=2 * deg)
+        self.block = Extrude(Sketch.rect(10 * mm, 10 * mm).at(45 * mm, 35 * mm, 4 * mm), 16 * mm, taper=2 * deg)
+
+
+class Dressed(Part):
+    """A block 60 x 40 x 20, its outside edges rounded."""
+
+    def build(self):
+        self.block = Extrude(Sketch.rounded_rect(60 * mm, 40 * mm, 5 * mm), 20 * mm, taper=2 * deg)
+        self.round = Fillet(2 * mm, edges_of=self.block.end)
+
+
+def test_a_casting_of_boxes_says_so_once():
+    [d] = codes(Box100(), "cast-look")
+    assert d.level == "info" and "1 flat slab with no rib" in d.message and "1 sudden section change" in d.message
+    assert "4mm to 20mm" in d.message and "outside edges sharp" in d.message
+
+
+def test_a_dressed_casting_is_left_alone():
+    assert codes(Dressed(), "cast-look") == []
+
+
+def test_a_machined_edge_stays_crisp():
+    class Faced(Dressed):
+        def build(self):
+            self.block = Extrude(Sketch.rounded_rect(60 * mm, 40 * mm, 5 * mm), 20 * mm, taper=2 * deg)
+            self.machined(self.block.end)
+
+    assert codes(Faced(), "cast-look") == []
+
+
+@pytest.mark.parametrize("over, warns", [(0.005, False), (0.05, True)])
+def test_a_draft_is_read_to_a_hundredth_of_a_degree(over, warns):  # a freeform wall's surface holds its taper to 0.005
+    asked = Profile(process="cast", material="grey_iron", sections={"cast": {"draft": (2 + over) * deg}})
+    assert bool(codes(Drafted(), "cast-draft", asked)) is warns

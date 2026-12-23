@@ -89,7 +89,7 @@ GALLERY_PLUG = "DIN 908 M14x1.5"
 FEED_D = 7.0            # the feeds from the gallery to each main bore's crown (the upper shell's oil hole)
 # the head's oil: from the gallery a cross drilling at each end of the block (in from the boss's face, plugged there,
 # through the gallery) to a riser up through the deck under the gasket's hole and the head's riser
-RISERS = ((-180.0, -48.0), (180.0, 48.0))  # (x, y): model/head/dims.py OIL_RISER
+RISERS = ((-180.0, -45.8), (180.0, 45.8))  # (x, y): model/head/dims.py OIL_RISER
 RISER_Z = 80.0          # the cross drillings' height (through the gallery's 70.5 to 81.5)
 RISER_D = 8.0
 RISER_PLUG = "DIN 908 M10x1"

@@ -13,6 +13,7 @@ The targets are a first cut of the long-term shape, not a contract: revise a tar
 entry) when the plan changes. The convention for check names (P2-2's three styles) is not codified yet: it waits on
 Daniel's pick.
 """
+from collections import Counter
 import ast
 import importlib
 import json
@@ -127,13 +128,17 @@ def test_module_names_are_unique():
 
 def test_each_process_lives_in_one_package():
     """A process's own modules (its rules, lints, fab writer, part check, blank) share a package below `aicad` that is
-    not `aicad.kernel`: `aicad.<domain>.<process>`, say."""
+    not `aicad.kernel`: `aicad.<domain>.<process>`, say. A module several processes name (`aicad.kits.formed.mould`) is
+    shared, not one's own."""
     from aicad.process import processes
 
     mods = s.modules()
+    own = {kind: {p.lints_module, p.pack, *(f.split(":")[0] for f in (p.part_check, p.blank) if f)}
+           for kind, p in processes().items()}
+    uses = Counter(name for names in own.values() for name in names)
     bad = []
-    for kind, p in processes().items():
-        named = {p.lints_module, p.pack, *(f.split(":")[0] for f in (p.part_check, p.blank) if f)}
+    for kind, names in own.items():
+        named = {name for name in names if uses[name] == 1}
         if f"aicad.{kind}_rules" in mods:
             named.add(f"aicad.{kind}_rules")
         named.discard(None)

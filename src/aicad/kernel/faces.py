@@ -18,8 +18,8 @@ from OCP.GeomAbs import (
     GeomAbs_Torus,
 )
 from OCP.GProp import GProp_GProps
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d
 from OCP.IntTools import IntTools_Context
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid, TopoDS_Vertex
@@ -422,6 +422,14 @@ class SafeIntersector:
 # the rays `ray_inside` counts crossings along: three directions off every axis, so no two meet a face of a part
 # built square to its axes edge-on
 RAYS = ((0.6, 0.48, 0.64), (-0.48, 0.64, 0.6), (0.64, -0.6, 0.48))
+
+
+def point_inside(face) -> tuple | None:
+    """`(point, (u, v))`: a point OpenCascade finds inside `face`, however thin; None where it finds none."""
+    p, uv = gp_Pnt(), gp_Pnt2d()
+    if BOPTools_AlgoTools3D.PointInFace_s(face, p, uv, IntTools_Context()) != 0:
+        return None
+    return p, (uv.X(), uv.Y())
 
 
 def ray_inside(rays, p) -> bool | None:

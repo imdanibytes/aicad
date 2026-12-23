@@ -7,6 +7,7 @@ orders less stiff than a VMC (the research); an info stays an info.
 Wood and MDF read the plastics column (labelled assumed: the research gives metal and plastic only).
 
 Pure Python: never imports OCP or `aicad.kernel`. The kernel reads the geometry (`aicad.kits.machining.kernel.cnc_lints`)."""
+from aicad import materials
 from aicad.cards._core import Source, sourced
 from aicad.core.units import mm
 from aicad.core.grow_types import GrowRules
@@ -46,6 +47,7 @@ THREAD_MIN = sourced(6 * mm, HUBS)  # M6 recommended: an info below it (M1 feasi
 
 SHOPS = ("send-out", "self")
 METALS = ("aluminium", "steel", "stainless", "brass")
+WOODEN = ("wood", "timber", "board")  # the registry's families read by the plastic column
 WOODS = ("pine", "oak", "plywood", "mdf", "hdf", "hardboard")
 
 
@@ -77,12 +79,14 @@ def material_family(material: str) -> str | None:
     return None
 
 
-def material_column(material: str | None) -> tuple[str, bool]:
-    """`(column, assumed)`: "metal" for a metal, else "plastic" (wood and MDF too, `assumed` True)."""
-    name = material or ""
-    if name.startswith(METALS):
-        return "metal", False
-    return "plastic", name in WOODS
+def material_column(material: str | None, project: tuple = ()) -> tuple[str, bool]:
+    """`(column, assumed)` by the material's registered family (`aicad.materials.family`, `project`'s own materials laid
+    over; one no family is known of, by its name: `material_family`): "metal" for a metal, else "plastic" (a wood, a
+    timber and a board too, `assumed` True)."""
+    family = materials.family(material, project)
+    if family is None and material_family(material or "") in METALS:
+        family = "metal"
+    return ("metal", False) if family == "metal" else ("plastic", family in WOODEN)
 
 
 def graded(fails_recommended: bool, fails_feasible: bool, shop: str) -> str | None:
@@ -203,7 +207,7 @@ def grow_rules(part, profile, plane):
     cnc = profile.settings("cnc")
     cutter = float(cnc.cutter.value) if cnc.cutter is not None else GROW_CUTTER.value
     depth = plane.thickness or 0.0
-    column, _ = material_column(material_of(part, profile).value)
+    column, _ = material_column(material_of(part, profile).value, tuple(profile.materials.values()))
     gap = max(cutter, depth / reach_of(part, profile).ratio)
     tension, compression, modulus = strengths_of(part, profile)
     return GrowRules(min_member=WALLS[column][0].value, min_gap=gap, inside_r=corner_need(depth, cutter),

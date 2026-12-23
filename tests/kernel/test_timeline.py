@@ -1,13 +1,13 @@
-"""A part's saved steps (`aicad.kernel.steps`): an edit runs only what follows it, and builds what a cold build does."""
+"""A part's saved steps (`aicad.kernel.timeline`): an edit runs only what follows it, and builds what a cold build does."""
 import pytest
 
 from aicad import Box, Combine, Cylinder, Holes, Length, Part, mm
 from aicad.cache import BuildCache
 from aicad.core.graph import ModelError
-from aicad.kernel import steps
+from aicad.kernel import timeline
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import faces_of, volume_props
-from aicad.kernel.steps import body_after
+from aicad.kernel.timeline import body_after
 from aicad.run_context import on_feature
 
 
@@ -39,7 +39,7 @@ def _ran(part, cache):
 
 @pytest.fixture(autouse=True)
 def every_step(monkeypatch):
-    monkeypatch.setattr(steps, "EVERY", 0.0)
+    monkeypatch.setattr(timeline, "EVERY", 0.0)
 
 
 def test_an_edit_runs_only_what_follows_it():

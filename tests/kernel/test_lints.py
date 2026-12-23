@@ -437,8 +437,10 @@ def test_each_registered_lint_matches_its_implementation():
             "hole-edge", "parts-overlap", "thread-engagement", "rests-on-edge",
             # the vise example: the casting lints
             "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
+            # the forging lints
+            "wire-path", "wire-corner", "wire-narrow", "wire-stock", "forge-draft", "forge-undercut", "forge-thin-wall", "forge-rib", "forge-inside-corner", "forge-outside-corner",
             # the tire example: the moulding lints
-            "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
+            "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt", "cast-look",
             # mould tooling: core pins, sink, ribs
             "mould-core-pin", "mould-sink", "mould-rib",
             # the vise's gaps: the turning lints

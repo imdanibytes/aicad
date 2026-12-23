@@ -90,6 +90,16 @@ CASES = {  # name -> (formulas, what is read, what is read round a loop)
     "two errors from outside against each other in a loop": (
         {"sa": ((), lambda: 10, 1), "sb": ((), lambda: 3, 1), "sc": (("sa", "sb", "sd"), lambda a, b, d: a - b + 0.5 * d, 0),
          "sd": (("sc",), lambda c: c, 0)}, "sc", ("sd",)),
+    "a product, as of a voltage and a current": (
+        {"sa": ((), lambda: 5, 1), "sb": ((), lambda: 3, 1), "sc": (("sa", "sb"), lambda a, b: a * b, 0)}, "sc", ()),
+    "a quotient, as of heat over a conductance": (
+        {"sa": ((), lambda: 60, 20), "sb": ((), lambda: 2, 1), "sc": (("sa", "sb"), lambda a, b: a / b, 0)}, "sc", ()),
+    "two errors that matter only together": (
+        {"sa": ((), lambda: 0, 1), "sb": ((), lambda: 0, 1), "sc": (("sa", "sb"), lambda a, b: a * b, 0)}, "sc", ()),
+    "the greater of two": (
+        {"sa": ((), lambda: 0, 1), "sb": ((), lambda: 0.5, 1), "sc": (("sa", "sb"), lambda a, b: max(a, b), 0)}, "sc", ()),
+    "a step that only both together cross": (
+        {"sa": ((), lambda: 1, 1), "sb": ((), lambda: 1, 1), "sc": (("sa", "sb"), lambda a, b: 10.0 * (a + b > 3.5), 0)}, "sc", ()),
 }
 
 

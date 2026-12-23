@@ -528,3 +528,18 @@ def test_a_box_across_a_jump_of_the_cables_shape_is_proved_where_it_is_far():
     of them on its side (a first cut, cutting every such cell down to its floor, read 696 poses in 52s here)."""
     [turns] = build(Cramped()).checks
     assert turns.passed and "proved apart over the whole box" in turns.message, turns.message
+
+
+def test_a_touch_that_does_not_count_drops_no_later_pair(monkeypatch):
+    """#185: a pair read at 0mm that is no clearance (at or under `clear`) was taken as the least so far, and every
+    pair still to read was dropped as farther than it."""
+    from aicad.kernel.measure import sweep
+    from aicad.kernel.measure.sweep_steps import Sample
+
+    touch, far = (Sample("", a, b, d, (0, 0, 0)) for a, b, d in (("p1", "p2", 0.0), ("p3", "p4", 2.5)))
+    later = [sweep._Later(a=s.a, b=s.b, bound=bound, whole=lambda: None, read=lambda s=s: s)
+             for s, bound in ((touch, 0.0), (far, 2.0))]
+    monkeypatch.setattr(sweep, "_resting", lambda *a: None)
+    per_step, meshed = [later], []
+    sweep._settle(None, per_step, clear=0.5, meshed=meshed)
+    assert far in per_step[0] and not meshed

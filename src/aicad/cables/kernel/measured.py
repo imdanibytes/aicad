@@ -535,7 +535,7 @@ def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
     from aicad.cables.path import spans
 
     cable = decl.cable
-    r = fr.rho if fr.rho is not None else cable.spec.od.value / 2
+    r = fr.swept_radius(cable)
     moves = f.moves[fr.index]
     seated = [(u, [id(u.part) in x for x in sat]) for u, _ in _obstacles(node) if any(id(u.part) in x for x in sat)]
     if not seated:
@@ -601,7 +601,7 @@ def _clear(node, decl, f: Facts):
         moved = [_stop_motions(node, s) for s in ends]
         rigid = moved[0] if moved[0] == moved[1] else None
         sat = [{id(p) for p, _ in seats(node, s[1])} if s[0] == "port" else set() for s in ends]
-        r = fr.rho if fr.rho is not None else cable.spec.od.value / 2  # W2: a shared span read as its bundle
+        r = fr.swept_radius(cable)  # W2: a shared span read as its bundle
         found, n = span_meets(node, cable, fr.pieces, r, sat, rigid, own_chains, units)
         pairs += n
         if found is not None:

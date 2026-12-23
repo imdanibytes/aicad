@@ -45,6 +45,7 @@ turn). Several free coordinates are `mixed`'s lines, each moving its whole famil
 is refused (`_one_mover`). The pass names the ties once (`RigidSweep.tied`, `Mech.ties_text`)."""
 import math
 
+from aicad import flexible
 from aicad.checks import Composed, Planar, RigidSweep, Swept, short_name
 from aicad.core.graph import bad_check_args as _bad
 from aicad.kits.mech.checks import (
@@ -52,7 +53,6 @@ from aicad.kits.mech.checks import (
     _also,
     _as_axes,
     _belt_pairs,
-    _held_by,
     _leaves,
     _moving_belts,
     _named,
@@ -337,7 +337,7 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
     for belt, c in _belt_pairs(assembly, belts, kind_rides(mech.kinds)):
         if all((id(belt), id(c)) in t for t in touching):  # touching by design along every coordinate (a pin's bolt)
             continue
-        held = _leaves(_held_by(belt))
+        held = _leaves(flexible.holders(belt))
         r = frozenset(f for f, fam in enumerate(fams)
                       if any(on(c)[i] is not None or any(on(h)[i] is not None for h in held) for i in fam))
         if r:
@@ -464,7 +464,7 @@ def _along(assembly, family, riders, followers=(), *, steps=None, also=None, nam
     for belt, c in _belt_pairs(assembly, belts, kind_rides((*mech.kinds, *followers))):
         if (id(belt), id(c)) in touching:  # touching by design (a held body listed as a pin's bolt)
             continue
-        if any(on(c)[i] is not None or any(on(h)[i] is not None for h in _leaves(_held_by(belt))) for i in fam):
+        if any(on(c)[i] is not None or any(on(h)[i] is not None for h in _leaves(flexible.holders(belt))) for i in fam):
             pairs.append((belt, c))
     if not pairs:
         raise _bad(family[0].empty, source)

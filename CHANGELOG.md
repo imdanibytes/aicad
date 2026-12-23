@@ -39,6 +39,13 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `turns_ok` over several slides sweeps a cable's span that its bundle shares at the bundle's radius; it used the cable's own, and passed a part inside the bundle (#175).
+- `smooth()` fails, and `continuity()` reads `apart`, where two faces stand more than 0.01mm apart, however alike their normals; a reading that is no number is `not-measurable` instead of being dropped (#176).
+- `turns` checks a cable's or belt's reading of 0mm again wherever the reading comes from, and a touch that does not count no longer hides the closest pair (#184, #185).
+- `turns_ok` over several slides takes a spring between them, re-solved over both (#193).
+- `before_ok` moves a port that a sub-assembly forwards with the part that declares it (#206).
+- `trips_ok` reads "not touched" at every mount error and where the axis stops, takes no graze of a round flag for its inside, and checks every host a slotted mount is screwed into (#207). The overhang and port lints read through a seam the same way (#187).
+- `angle()` and `.axis` take cylinders a millionth of a radian apart for one axis whichever way each points (#188).
 - `aicad run --json` says so (`no-record`) when a step's process ends without a readable record, instead of a failed step with no reason (#116).
 - A shape's triangles for the spin, linkage and plate checks are the same wherever it stands, as every other check's have been since #163.
 - `meshes_ok`, `turns` and the other gear checks refuse an angle that is NaN or infinite.

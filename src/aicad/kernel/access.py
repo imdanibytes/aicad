@@ -15,6 +15,7 @@ from OCP.Bnd import Bnd_Box
 from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
+from aicad import flexible
 from aicad.kernel.nondestructive import nd_common
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError
@@ -470,10 +471,9 @@ def _moved_belts(node, moves, cables: bool = True) -> list:
     """The belts and cables among the units below `node` (A1, by path) whose holders `moves` moves (G2b: a belt's
     wraps and clamps' parts; W1: a cable's ends' and clips' parts and its chains): their bodies change. `cables`
     False: the belts only (reach leaves the cables out, `_cables`)."""
-    from aicad.kits.mech.checks import _deformable, _held_by
-
-    return [u.part for u in _units_of(node).values() if _deformable(u.part) and (cables or not has(u.part, "cable"))
-            and any(rel(node, p) in moves for p in _held_by(u.part))]
+    return [u.part for u in _units_of(node).values() if flexible.held(u.part)
+            and (cables or not has(u.part, "cable"))
+            and any(rel(node, p) in moves for p in flexible.holders(u.part))]
 
 
 def _cables(node, decl) -> frozenset:

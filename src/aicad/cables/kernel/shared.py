@@ -8,6 +8,7 @@ import math
 
 import numpy as np
 
+from aicad import flexible
 from aicad.check_run import memo as run_memo
 from aicad.core.part import port_origin
 from aicad.kernel.evaluate import Built
@@ -131,7 +132,7 @@ def _obstacles(node: Built) -> list:
                     moving, rolling = motions_of(part, node.part)
                     moved = None if rolling else moving
                 elif has(part, "belt"):
-                    held = {_motions(node, p) for p in (*part.wrap_parts, *part.clamp_owners)}
+                    held = {_motions(node, p) for p in flexible.holders(part)}
                     moved = next(iter(held)) if len(held) == 1 else None
                 else:
                     moved = _motions(node, part)

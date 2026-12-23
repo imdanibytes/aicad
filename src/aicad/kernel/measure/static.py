@@ -713,8 +713,8 @@ def _gap(node: Built, decl: Gap) -> CheckResult:
 
 
 def _smooth(node: Built, decl: Smooth) -> CheckResult:
-    """How the two face sets meet along the edges they share (`surfaces.continuity`, the mouse): the largest angle
-    between their normals against `angle` and, at G2, the largest curvature jump against `jump`; located at the
+    """How the two face sets meet along the edges they share (`surfaces.continuity`, the mouse): their
+    gap within `surfaces.GAP`, the largest angle between their normals against `angle` and, at G2, the largest curvature jump against `jump`; located at the
     worse reading. Faces that share no edge fail `not-measurable`."""
     from aicad.kernel import surfaces
 
@@ -723,15 +723,21 @@ def _smooth(node: Built, decl: Smooth) -> CheckResult:
     if not found:
         return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} share no edge, so there is no seam to "
                        "read; name two faces that meet (aicad measure continuity(a, b))", code="not-measurable")
-    angle = max(found, key=lambda c: c.angle[0]).angle
-    jumps = [c.jump for c in found if c.jump is not None]
-    jump = max(jumps, key=lambda j: j[0]) if jumps else None
+    seam = surfaces.joined(found)
+    if (unread := seam.unread()) is not None:
+        return _result(node, decl, FAIL, f"{decl.label}: {unread} could not be read along the seam of {decl.a} and "
+                       f"{decl.b}", code="not-measurable")
+    gap, angle, jump = seam.gap, seam.angle, seam.jump
     limit = float(decl.angle.value)
     problems, where = [], None
+    if gap[0] > surfaces.GAP:
+        problems.append(f"the faces stand {gap[0]:.3g}mm apart at their shared edge (expected <= {surfaces.GAP:g}mm) "
+                        f"near {_local_text(node, gap[1])}")
+        where = gap[1]
     if not angle[0] <= limit + 1e-9:
         problems.append(f"their normals meet at {angle[0]:.3g}deg (expected <= {limit:g}deg: not tangent) near "
                         f"{_local_text(node, angle[1])}")
-        where = angle[1]
+        where = where or angle[1]
     if decl.level == "G2":
         if jump is None:
             problems.append("its curvature could not be read along the seam")

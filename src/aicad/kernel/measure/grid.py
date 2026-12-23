@@ -415,7 +415,6 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     cable, other = (a, b) if _is_cable(a) else (b, a)
     speed = [_speed(grid, a, i) + _speed(grid, b, i) for i in range(m)]
     others = [_speed(grid, other, i) for i in range(m)]
-    r = cable.spec.od.value / 2
 
     def pose(p):
         at, _, _ = grid.line(0, tuple(p[1:]))
@@ -524,7 +523,8 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         times faster than its pipe's faces), less its radius; 0 when a point of it lies inside the other."""
         from aicad.cables.kernel.solve import _edge, drawn
 
-        piece = drawn(solves[p][0], free_only=True)[i][1]
+        tag, piece = drawn(solves[p][0], free_only=True)[i]
+        r = solves[p][0].swept_radii[tag]
         key = (piece, r, id(uo), _trsf_key(to))  # W3 speed pass: the same piece against the same other, placed alike
         hit = None if fresh() else gaps.get(key)
         if hit is not None and hit[0] is uo:
@@ -576,6 +576,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 v = q[1] - here[j][1]
                 past[j] = [np.maximum(x, np.linalg.norm(t - v - p, axis=1)) for x, p, t in zip(past[j], points, there)]
         jumps = len(chords) > 1
+        radii = solves[c][0].swept_radii  # a span its bundle shares is swept at the bundle's radius
         reach = sum(v * w for v, w in zip(speed, h))
         spare = sum(o * w for o, w in zip(others, h))
         hit = None if fresh() else poses.get(c)
@@ -595,14 +596,14 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 ux, uy, tx, ty = _pair_units(units, bands, x, y, moves, ("p", c), whole=True)
                 uo, to = (uy, ty) if x.part is cable else (ux, tx)
                 box = uo.box_at(to)
-                far = min([far, *(float(np.min(_box_distances(pts, box))) for shape in shapes
+                far = min([far, *(float(np.min(_box_distances(pts, box))) - radii[f"span{s_}"] for shape in shapes
                                   for s_, pts in zip(spans, shape) if len(pts) and s_ not in skip[j])])
             # a point between two read lies within half their spacing of one of them (as below)
             half = max((float(np.max(np.linalg.norm(np.diff(pts, axis=0), axis=1))) / 2 for shape in shapes
                         for pts in shape if len(pts) > 1), default=0.0)
             forget()
-            if far - half - r - spare - 2 * MOTION_SAFETY * reach > clear:
-                return True, None, far - r - clear, jumps
+            if far - half - spare - 2 * MOTION_SAFETY * reach > clear:
+                return True, None, far - clear, jumps
             bands._solved[(name, ("p", c))] = solves[c][0]
             drawn_at(c)
         tags = [tag for tag, _ in drawn(solves[c][0], free_only=True)]  # each pipe's span, as the sweep unit holds
@@ -623,7 +624,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 if past[j] is not None:  # the slides shift the other whole: the cable's motion past it, if less
                     move = np.minimum(move, MOTION_SAFETY * past[j][k_])
                 move = np.maximum(move[:-1], move[1:])  # a point between two read moves as far as either at most
-                gaps = _box_distances(pts, box) - r
+                gaps = _box_distances(pts, box) - radii[f"span{s_}"]
                 half = np.linalg.norm(np.diff(pts, axis=0), axis=1) / 2  # ... and lies within this of one of them
                 floor = min(uc.parts[i].box_at(tc).Distance(box) for i in mine)
                 for d in (0.0, floor, None):

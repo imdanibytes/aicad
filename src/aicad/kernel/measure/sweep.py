@@ -185,7 +185,8 @@ def _settle(node: Built, per_step: list, clear: float, meshed: list | None) -> N
             heapq.heappush(later, (bound, k, i, True))  # its meshes' own distance first: most are far past `least`
             continue
         sample = per_step[k][i] = per_step[k][i].read()
-        least = min(least, sample.distance)
+        if counts(sample):
+            least = min(least, sample.distance)
     for step in per_step:
         if meshed is not None:
             meshed.extend((s.a, s.b) for s in step if isinstance(s, _Later))

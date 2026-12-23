@@ -16,10 +16,10 @@ from hypothesis import strategies as st
 
 from aicad import mm
 from aicad.kits import mech
-from aicad.kits.fluid import fatigue
+from aicad.structure import fatigue
 
 WIRES = st.sampled_from(sorted(mech.spring.FATIGUE))
-METALS = st.sampled_from(sorted(fatigue.ENDURANCE))
+METALS = st.sampled_from(["steel", "steel_4130", "stainless_316", "aluminium_6061", "brass"])
 SURFACES = st.sampled_from(sorted(fatigue.SURFACES))
 
 
@@ -76,7 +76,7 @@ def _safety(metal, cycles, surface, kt, p, r_i, t, plate):
         sigma, load = p * (r_o ** 2 + r_i ** 2) / (r_o ** 2 - r_i ** 2), "tension"
     half = kt * sigma / 2
     strength = fatigue.fatigue_strength(metal, cycles, surface=surface, t=t, load=load)
-    return fatigue.goodman_safety(half, half, strength, fatigue.ultimate(metal))
+    return fatigue.goodman_safety(half, half, strength, fatigue.metal(metal).ultimate)
 
 
 @given(METALS, st.floats(3, 10), SURFACES, st.floats(1, 6), st.floats(0.01, 50), st.floats(1, 100),
@@ -95,4 +95,4 @@ def test_the_fatigue_strength_never_rises_with_the_cycles(metal, surface, t, loa
     a = fatigue.fatigue_strength(metal, few, surface=surface, t=t, load=load)
     b = fatigue.fatigue_strength(metal, many, surface=surface, t=t, load=load)
     assert a >= b * (1 - 1e-12)
-    assert b <= fatigue.F_LOW[load] * fatigue.ultimate(metal) + 1e-9
+    assert b <= fatigue.F_LOW[load] * fatigue.metal(metal).ultimate + 1e-9

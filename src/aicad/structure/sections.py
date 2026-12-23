@@ -10,9 +10,9 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from aicad.core.vec import hull
+from aicad.core.vec import calipers, hull
 
-# THIN, GAP: numeric tolerances (design choice: classification thresholds, not sourced engineering data)
+# THIN, CONVEX: numeric tolerances (design choice: classification thresholds, not sourced engineering data)
 THIN = 30.0  # a single loop, not convex, with perimeter²/area over this is a thin open wall (a 4:1 rectangle is 25)
 CONVEX = 0.95  # a single loop filling this share of its convex hull is convex: Roark's rectangle at any aspect
 
@@ -21,6 +21,14 @@ def roark_rectangle(a: float, b: float) -> float:
     """J of a solid a x b rectangle (Roark: ab³/3 − 0.21b⁴ + 0.0175b⁸/a⁴, a the long side; a square's 0.1406a⁴)."""
     a, b = max(a, b), min(a, b)
     return a * b ** 3 / 3 - 0.21 * b ** 4 + 0.0175 * b ** 8 / a ** 4
+
+
+def rectangle_shear(a: float, b: float) -> float:
+    """The greatest torsional shear in a solid a x b rectangle per unit torque, at its long sides' middles (Roark's
+    Formulas for Stress and Strain, table 10.1 case 4: 3/(ab²) times a series in b/a, a the long side)."""
+    a, b = max(a, b), min(a, b)
+    r = b / a
+    return 3 / (a * b * b) * (1 + 0.6095 * r + 0.8865 * r ** 2 - 1.8023 * r ** 3 + 0.91 * r ** 4)
 
 
 def open_thin(perimeter: float, area: float) -> float:
@@ -121,18 +129,8 @@ def hull_area(points) -> float:
 
 
 def least_width(points) -> float:
-    """The least width of 2D `points` over every direction: the convex hull's, which is across one of its edges (the
-    rotating calipers' rule); 0 for fewer than 3 points not in a line."""
-    h = np.asarray(hull(points), float)
-    if len(h) < 3:
-        return 0.0
-    best = math.inf
-    for i in range(len(h)):
-        e = h[(i + 1) % len(h)] - h[i]
-        size = float(np.hypot(*e))
-        if size > 0:
-            best = min(best, float(np.abs((h - h[i]) @ np.array((-e[1], e[0])) / size).max()))
-    return best
+    """The least width of 2D `points` over every direction (`calipers`); 0 for fewer than 3 points not in a line."""
+    return min((across for across, _ in calipers(points)), default=0.0)
 
 
 def _basis(n) -> tuple[np.ndarray, np.ndarray]:
@@ -173,7 +171,8 @@ class StationSection:
     section's sources as text (R1: the section's, its J's). R3 (spec §2): `j_source`, how its J was found in words (the
     kernel's warping solve with its mesh, an exact rule, or the class rule and why the solve failed; "" where no slice
     chose it); `cw` its warping constant (mm⁶) and `shear_centre` (a point, world, like `centre`), both the solve's,
-    None where nothing solved it."""
+    None where nothing solved it. `twist` (mm): its greatest torsional shear is T·twist/J, exact where its J is by a
+    formula (a round's outer radius, a rectangle's by `rectangle_shear`); 0 where none is known (`shear_arm`)."""
 
     area: float
     centre: tuple
@@ -197,6 +196,7 @@ class StationSection:
     j_source: str = ""
     cw: float | None = None
     shear_centre: tuple | None = None
+    twist: float = 0.0
 
     def extent(self, direction) -> float:
         """The region's width along the in-plane `direction` (unit): its depth for a bending that strains along it."""
@@ -207,9 +207,15 @@ class StationSection:
 
     @functools.cached_property
     def thinnest(self) -> float:
-        """Its least width over every in-plane direction (its outline's convex hull's): the torsion stress's t. Not
-        its width along e1 or e2: a square's principal axes are any (fuzz B7: turned 45deg it read t x√2)."""
+        """Its least width over every in-plane direction (its outline's convex hull's). Not its width along e1 or e2:
+        a square's principal axes are any (fuzz B7: turned 45deg it read t x√2)."""
         return least_width(self.edge) if len(self.edge) >= 3 else min(self.extent(self.e1), self.extent(self.e2))
+
+    @property
+    def shear_arm(self) -> float:
+        """The length c its torsional shear T·c/J is read at: `twist` where a formula gives it, else its least width
+        (a thin wall's T·t/J with t the whole outline's: high on any other section, so it errs safe)."""
+        return self.twist or self.thinnest
 
     @functools.cached_property
     def deepest(self) -> float:
@@ -300,13 +306,17 @@ def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S
                    pq(hole_points))
 
 
-GAP = 10.0  # mm: a piece's boundary point this near another piece's lies on the edge of the hole between them
+def facing(piece, others) -> np.ndarray:
+    """The boundary points of `piece` (n x 3) that face the `others` across the gap between them, however wide: each
+    the nearest to some point of theirs."""
+    d = np.linalg.norm(np.asarray(others)[:, None, :] - np.asarray(piece)[None, :, :], axis=2)
+    return np.asarray(piece)[np.unique(d.argmin(axis=1))]
 
 
 def composite(sections: list, normal) -> StationSection:
-    """Several regions of one station as one section: areas summed, S about their joint centroid, J summed
-    (conservative: each piece twists alone); each piece's boundary points within `GAP` of another piece's are the
-    hole's edge (Kt). One section is itself."""
+    """The regions a hole splits one station into, as one section: areas summed, S about their joint centroid, J summed
+    (conservative: each piece twists alone, so each takes its J's share of the torque and `shear_arm` is the largest);
+    the boundary points of each piece that face another are the hole's edge (Kt). One section is itself."""
     if len(sections) == 1:
         return sections[0]
     A = sum(s.area for s in sections)
@@ -323,11 +333,10 @@ def composite(sections: list, normal) -> StationSection:
     pieces = [np.array(world(s, s.edge)) for s in sections]
     gap = []
     for i, mine in enumerate(pieces):
-        others = np.vstack([o for k, o in enumerate(pieces) if k != i])
-        near = np.min(np.linalg.norm(mine[:, None, :] - others[None, :, :], axis=2), axis=1) < GAP
-        gap += list(mine[near])
+        gap += list(facing(mine, np.vstack([o for k, o in enumerate(pieces) if k != i])))
     holes = [p for s in sections for p in world(s, s.hole_edge)]
     made = make(A, c, normal, S, "composite", sum(s.j for s in sections), A_eff, S_eff,
                 [p for piece in pieces for p in piece], sum(s.holes for s in sections) + len(sections) - 1,
                 gap + holes)
-    return replace(made, j_source="the sum of its pieces' J (each twisting alone)")
+    return replace(made, j_source="the sum of its pieces' J (each twisting alone)",
+                   twist=max(s.shear_arm for s in sections))

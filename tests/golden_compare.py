@@ -119,13 +119,15 @@ def same(got, want) -> bool:
 
 def assert_entries(key: str, part: str, got: list, want: list, limit: int = 4000) -> None:
     """Each of `got[part]`'s entries (check results, diagnostics) the same as the golden's, item by item, then the
-    same count: the first that differs is shown whole (cut at `limit`) with how it differs."""
+    same count: every one that differs is named with how, as the engine's golden takes 50 minutes to read again, and
+    the first is shown whole (cut at `limit`)."""
     import json
 
-    for i, (a, b) in enumerate(zip(got, want)):
-        found = mismatch(a, b)
-        assert found is None, (f"{key} {part}[{i}] differs ({found[:600]}):\n got  {json.dumps(a)[:limit]}\n"
-                               f" want {json.dumps(b)[:limit]}")
+    found = [(i, how) for i, (a, b) in enumerate(zip(got, want)) if (how := mismatch(a, b)) is not None]
+    if found:
+        first, more = found[0][0], "".join(f"\n {part}[{i}]: {how[:600]}" for i, how in found[1:])
+        raise AssertionError(f"{key} {part}[{first}] differs ({found[0][1][:600]}):\n got  {json.dumps(got[first])[:limit]}\n"
+                             f" want {json.dumps(want[first])[:limit]}" + (f"\nand {len(found) - 1} more:{more}" if more else ""))
     assert len(got) == len(want), f"{key} {part}: {len(got)} entries, golden {len(want)}"
 
 

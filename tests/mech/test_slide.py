@@ -151,6 +151,25 @@ def test_a_part_left_off_carried_names_carried():
         check.message
 
 
+def test_a_part_with_a_motion_of_its_own_is_not_told_to_be_carried():
+    """#11: the nut has a slide of its own, which this stroke leaves where it is built: it is no passenger of the
+    carriage, so the failure says to sweep the two together or tie them."""
+    class Timed(Glide):
+        def build(self):
+            super().build()
+            self.feed = mech.Slide(self.nut, along="+z", range=(0 * mm, 60 * mm))
+
+        def checks(self):
+            yield mech.turns_ok(self, mech.Slide(self.carriage, along="+z", range=(0 * mm, 60 * mm),
+                                              carried=[self.bearings], rides=[self.rods, self.screw]))
+
+    [check] = build(Timed()).checks
+    assert check.status == "fail" and "timed.carriage and timed.nut touch or overlap" in check.message, check.message
+    assert "nut does not move at carriage at 0mm, and has a motion of its own: sweep the two motions together" in \
+        check.message, check.message
+    assert "carried=" not in check.message and "rides=" not in check.message, check.message
+
+
 def test_a_genuine_obstacle_names_no_carried_hint():
     """After-probe P2: a stop the carriage runs into, apart from it where it is built, is not one it carries."""
     [check] = build(Stopped()).checks

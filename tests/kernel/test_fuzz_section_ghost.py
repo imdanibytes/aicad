@@ -9,7 +9,8 @@ from hypothesis import strategies as st
 
 from aicad import build
 from aicad.kernel import render_scene as RS
-from aicad.kernel.animate import _Held, frame_bodies
+from aicad.kernel.animate import frame_bodies
+from aicad.kernel.measure.at_pose import Held
 from aicad.mechanism import motion_named
 from tests.kernel.test_animate_section import Rig
 
@@ -35,8 +36,8 @@ def test_a_side_is_never_misjudged(lo, size, axis, offset, plus):
 def posed():
     result = build(Rig())
     motion = motion_named(result.built.part, "travel", what="test", code="x")
-    held = _Held(result.built)
-    return {t: frame_bodies(result.built, [motion], t, None, held) for t in (0.0, 0.3, 0.5, 0.8, 1.0)}
+    held = Held(result.built)
+    return {t: frame_bodies(result.built, [motion], t, held) for t in (0.0, 0.3, 0.5, 0.8, 1.0)}
 
 
 @given(t=st.sampled_from((0.0, 0.3, 0.5, 0.8, 1.0)), axis=st.integers(0, 2), offset=st.floats(-45, 45),

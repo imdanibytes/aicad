@@ -32,6 +32,8 @@ Every hook but the held body's `solve` and `unit` and the rolled body's `place` 
 says nothing."""
 from dataclasses import dataclass
 
+from aicad import flexible
+
 
 @dataclass(frozen=True)
 class Resting:
@@ -58,7 +60,7 @@ class FlexibleBody:
         raise NotImplementedError(f"{type(self).__name__} re-solves no held body")  # builtin-ok: a kit's bug
 
     def holders(self, bands, part) -> tuple:
-        return ()
+        return flexible.holders(part)
 
     def kept(self, bands, part, moves: dict) -> bool:
         return False

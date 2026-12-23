@@ -255,6 +255,11 @@ class Belt(Part):
         return tuple(p for w in self._wraps for p in w.parts)
 
     @property
+    def holders(self) -> tuple:
+        """What moves it: its wraps' parts and what holds each clamp (`aicad.flexible.holders`)."""
+        return (*self.wrap_parts, *self.clamp_owners)
+
+    @property
     def end_owners(self) -> tuple:
         return tuple(dict.fromkeys(p.owner for p in self._ends)) if self._ends else ()
 

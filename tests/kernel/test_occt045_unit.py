@@ -65,3 +65,36 @@ def test_a_point_outside_a_solids_box_is_never_inside_it(pair, monkeypatch):
     assert not base.holds(screw.points)
     value, _ = screw.distance(base)
     assert value == pytest.approx(GAP, abs=1e-6)
+
+
+def test_a_kept_piece_reading_says_it_was_held_whoever_asked_first():
+    """#184: the first reader of a piece did not ask whether the reading rested on a containment, and the kept reading
+    then told the next one, who did ask, that it had not."""
+    from OCP.gp import gp_Ax1, gp_Trsf
+
+    from aicad.kernel.measure import distance
+
+    class Box_:
+        def Distance(self, other):
+            return 0.0
+
+    class Piece:
+        def box_at(self, trsf):
+            return Box_()
+
+        def distance(self, other, mine, theirs, near, mark):
+            if mark is not None:
+                mark.append(True)
+            return 0.0, [((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))]
+
+    pieces = object.__new__(distance._Pieces)
+    pieces.parts, pieces.keys = [Piece()], [((0.0, 0.0, 0.0), "p0")]
+    other = type("Other", (), {"box_at": lambda self, trsf: Box_()})()
+    turned = gp_Trsf()
+    turned.SetRotation(gp_Ax1(), 0.3)
+    for at in (None, turned):
+        other.__dict__.clear()
+        pieces.distance(other, at, at)
+        held: list = []
+        pieces.distance(other, at, at, held=held)
+        assert held == [True]

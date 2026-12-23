@@ -147,7 +147,7 @@ INTERNAL_CODE = WorkerError.code  # the worker could not serve the request: it w
 # The codes that mean the request itself was wrong (`isError`). Everything else (a failed build or failed
 # checks, `needs-body`, `not-measurable`, `export-blocked`, a crash, timeout or cancel) is a normal result.
 REQUEST_ERRORS = frozenset({"bad-expression", "bad-query", "unknown-path", "bad-render-args", "bad-export-args",
-                            "bad-drawing-args", "bad-target", "bad-catalog", BAD_REQUEST_CODE})
+                            "bad-pose", "bad-drawing-args", "bad-target", "bad-catalog", BAD_REQUEST_CODE})
 UNKNOWN_CHECK = "unknown-check"  # a build's `only` or `skip` prefix that starts no check's name: the request's
 # Build errors that are the request's when they name one of its `overrides`.
 OVERRIDE_ERRORS = frozenset({"bad-override", "unknown-param", "unit-mismatch"})
@@ -268,7 +268,9 @@ Size = Annotated[list[Pixels] | None, Field(min_length=2, max_length=2,
 Out = Annotated[str | None, Field(description="the directory files are written to (default: <root>/out)")]
 Part = Annotated[str | None, Field(description="a sub-part's dotted path, full or relative to the root part, "
                                                "e.g. lid")]
-
+Pose = Annotated[str | None, Field(
+    description="the model at a pose of its motions, nothing rebuilt: a pose a check names (mech.poses_ok(names=)), or "
+                "motion ports' values (fold=90deg,x.travel=20mm); a file written says it (<part>-<pose>-iso.png)")]
 
 
 class CompareOption(TypedDict):
@@ -584,8 +586,8 @@ class AicadTools:
                 description="in place of expr: a motion port's path (cycle, x.travel; several comma-separated, "
                             "swept as one list): every pair its sweep would check, at the build pose, nearest "
                             "first")] = None,
-            all_pairs: Annotated[bool, Field(description="with clearances: every pair, not the nearest 20")] = False
-            ) -> CallToolResult:
+            all_pairs: Annotated[bool, Field(description="with clearances: every pair, not the nearest 20")] = False,
+            pose: Pose = None) -> CallToolResult:
         """Measure one or more expressions on a fresh build: a value with units, and where it was measured.
         Functions: distance(a, b) (the nearest distance between two parts or faces: what a gap() check reads),
         angle(a, b), bbox(x), volume(x), area(x), mass(x); a path's property (.volume, .area, .center (the
@@ -604,7 +606,7 @@ class AicadTools:
         the nearest 20 and a count of the rest with the least they can be apart (`all_pairs`: every pair).
         Structured: `{"clearances": {"motion", "check", "clear", "pairs": [{"a", "b", "distance", "flag"?}], "of",
         "more"?: {"count", "at_least"}}}`."""
-        params = self._params(file, overrides, root, debug, expr=expr, checks=checks,
+        params = self._params(file, overrides, root, debug, expr=expr, checks=checks, pose=pose,
                               **({"clearances": clearances} if clearances is not None else {}),
                               **({"all": True} if all_pairs else {}))
         return await self._building("measure", file, root, params, lambda out, _: measure_text(out))
@@ -710,7 +712,7 @@ class AicadTools:
                             "mechanism's leaf stress (MPa) or deflection (mm) at the pose it is built in; written "
                             "as <part>-<field>-<view>.png. Not with explode, labels or print_pose")] = None,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False,
-            checks: RunChecks = None) -> CallToolResult:
+            checks: RunChecks = None, pose: Pose = None) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
         Use it to check what you built looks right; `highlight` and `labels` show where faces are. With `part`,
         `print_pose` draws that part alone in its print pose, written to <root>/out/<part>-print-<view>.png.
@@ -732,13 +734,13 @@ class AicadTools:
                 return self._refused(f"section {section_error(section)}")
             cut.update({"flip": True} if flip else {})
         params = self._params(file, overrides, root, debug, views=views, part=part, size=size, highlight=highlight,
-                              labels=labels, section=cut, print_pose=print_pose, checks=checks,
+                              labels=labels, section=cut, print_pose=print_pose, checks=checks, pose=pose,
                               explode=explode, explode_depth=explode_depth, steps=steps, show_flexible=show_flexible,
                               **{k: v for k, v in (("animate", animate), ("frames", frames), ("format", format),
                                                    ("camera", camera), ("field", field), ("ghost", ghost)) if v})
 
         def images(output, tree, project):
-            directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
+            directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part, pose), []
             for shown in output.get("animations", ()):
                 png = shown.pop("png")
                 path = directory / animation_file(name, shown["view"], shown["format"], shown["camera"], cut,
@@ -786,8 +788,7 @@ class AicadTools:
                      checks: Annotated[bool | None, Field(
                          description="false skips the model's checks for stl, 3mf or step (a large model's checks "
                                      "are most of its build); cables and fab refuse it (they read the checked "
-                                     "build)")] = None
-                     ) -> CallToolResult:
+                                     "build)")] = None, pose: Pose = None) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`) its cables' cut list
         and WireViz harness under <root>/out/cables/, or (`fab`) the whole fab pack under <root>/out/fab/. Refused
         (`export-blocked`) while the build has errors, and for `cables` while a `cables_ok` line fails, for `fab`
@@ -802,12 +803,11 @@ class AicadTools:
         products, 300 instances, 413 KB`), then triangles, warnings and failed checks; with `each`, a line per
         file naming its part, count and triangles. Structured: `{"format", "files": [{"path" (absolute),
         "bytes", "format", "part", "products"?, "instances"?}], ...}`, and with `each` `"each": true`, each file's `count`
-        and `triangles` (a machined file's `"process": "cnc"`), and `"skipped": [{"part", "process", "why"}]`:
-        a bought-in part (process none) beside parts that are made is not written."""
+        and `triangles` (a machined file's `"process": "cnc"`), and `"skipped": [{"part", "process", "why"}]`."""
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each,
-                              checks=checks)
+                              checks=checks, pose=pose)
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 

@@ -329,3 +329,31 @@ def test_a_shared_spans_clear_failure_names_the_bundles_half():
     result = build(type("In", (MovingShared,), {"clip_x": -20.0})())
     clear = {c.name: c for c in result.checks}["cables_ok(sp): clear"]
     assert not clear.passed and "put the stop's port its bundle's D/2 (8mm) off it" in clear.message, clear.message
+
+
+class Post(Part):
+    process = "cnc"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 140 * mm)
+
+
+@pytest.mark.parametrize("off, passed", [(6.0, False), (9.0, True)])
+def test_a_box_of_slides_clears_a_shared_span_at_the_bundles_radius(off, passed):
+    """#175: a post that comes `off` from the shared span's axis, on a slide of its own. The bundle is 8mm round and
+    either cable alone 4.5mm at most: the box of both slides bounded the span by the cable's own radius and passed
+    a post 6mm off."""
+
+    class Beside(MovingShared):
+        def build(self):
+            super().build()
+            self.post = Post().at(20 * mm, 60 * mm, 2 * mm)
+            self.across = mech.Slide(self.post, along="+y", range=((off + 5 - 60) * mm, 0 * mm), at=0 * mm)
+
+        def checks(self):
+            yield mech.turns_ok(self, [self.slide, self.across])
+
+    check = next(c for c in build(Beside(), level="heavy").checks if c.name.startswith("turns("))
+    assert check.passed is passed, check.message
+    assert passed or "post" in check.message, check.message

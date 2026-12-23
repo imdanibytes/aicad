@@ -20,7 +20,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import fresh, rel
 from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _own_message, _result, _unit_of, _units
-from aicad.kernel.measure.distance import _extrema, _midpoint, _node_axis, _pairs, _unit
+from aicad.kernel.measure.distance import _TIE_DIGITS, _extrema, _midpoint, _node_axis, _pairs, _unit
 from aicad.kernel.measure.sweep import (
     _broken, _cable_hint, _cable_moved, _cable_points, MOTION_SAFETY, _motion_trsf, REFINE, _rolled_units, Sample,
     _step_moves, _sweep_with_bands, _turns,
@@ -415,7 +415,6 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     cable, other = (a, b) if _is_cable(a) else (b, a)
     speed = [_speed(grid, a, i) + _speed(grid, b, i) for i in range(m)]
     others = [_speed(grid, other, i) for i in range(m)]
-    r = cable.spec.od.value / 2
 
     def pose(p):
         at, _, _ = grid.line(0, tuple(p[1:]))
@@ -524,7 +523,8 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         times faster than its pipe's faces), less its radius; 0 when a point of it lies inside the other."""
         from aicad.cables.kernel.solve import _edge, drawn
 
-        piece = drawn(solves[p][0], free_only=True)[i][1]
+        tag, piece = drawn(solves[p][0], free_only=True)[i]
+        r = solves[p][0].swept_radii[tag]
         key = (piece, r, id(uo), _trsf_key(to))  # W3 speed pass: the same piece against the same other, placed alike
         hit = None if fresh() else gaps.get(key)
         if hit is not None and hit[0] is uo:
@@ -576,6 +576,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 v = q[1] - here[j][1]
                 past[j] = [np.maximum(x, np.linalg.norm(t - v - p, axis=1)) for x, p, t in zip(past[j], points, there)]
         jumps = len(chords) > 1
+        radii = solves[c][0].swept_radii  # a span its bundle shares is swept at the bundle's radius
         reach = sum(v * w for v, w in zip(speed, h))
         spare = sum(o * w for o, w in zip(others, h))
         hit = None if fresh() else poses.get(c)
@@ -595,14 +596,14 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 ux, uy, tx, ty = _pair_units(units, bands, x, y, moves, ("p", c), whole=True)
                 uo, to = (uy, ty) if x.part is cable else (ux, tx)
                 box = uo.box_at(to)
-                far = min([far, *(float(np.min(_box_distances(pts, box))) for shape in shapes
+                far = min([far, *(float(np.min(_box_distances(pts, box))) - radii[f"span{s_}"] for shape in shapes
                                   for s_, pts in zip(spans, shape) if len(pts) and s_ not in skip[j])])
             # a point between two read lies within half their spacing of one of them (as below)
             half = max((float(np.max(np.linalg.norm(np.diff(pts, axis=0), axis=1))) / 2 for shape in shapes
                         for pts in shape if len(pts) > 1), default=0.0)
             forget()
-            if far - half - r - spare - 2 * MOTION_SAFETY * reach > clear:
-                return True, None, far - r - clear, jumps
+            if far - half - spare - 2 * MOTION_SAFETY * reach > clear:
+                return True, None, far - clear, jumps
             bands._solved[(name, ("p", c))] = solves[c][0]
             drawn_at(c)
         tags = [tag for tag, _ in drawn(solves[c][0], free_only=True)]  # each pipe's span, as the sweep unit holds
@@ -623,7 +624,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 if past[j] is not None:  # the slides shift the other whole: the cable's motion past it, if less
                     move = np.minimum(move, MOTION_SAFETY * past[j][k_])
                 move = np.maximum(move[:-1], move[1:])  # a point between two read moves as far as either at most
-                gaps = _box_distances(pts, box) - r
+                gaps = _box_distances(pts, box) - radii[f"span{s_}"]
                 half = np.linalg.norm(np.diff(pts, axis=0), axis=1) / 2  # ... and lies within this of one of them
                 floor = min(uc.parts[i].box_at(tc).Distance(box) for i in mine)
                 for d in (0.0, floor, None):
@@ -650,8 +651,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                                     while len(pipes) > READINGS:
                                         del pipes[next(iter(pipes))]
                             value, where = exact[c][key]
-                            if nearest is None or value < nearest[0]:
-                                nearest = (value, label, where, x.part.path, y.part.path)
+                            nearest = _nearer(nearest, (value, label, where, x.part.path, y.part.path))
                             if value <= clear:
                                 forget()
                                 return False, Sample(label, x.part.path, y.part.path, value, where), -math.inf, jumps
@@ -697,7 +697,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             h2 = tuple(w / 3 if k == i else w for k, w in enumerate(h))
             for off in (-2 * h2[i], 0.0, 2 * h2[i]):
                 child = tuple(round(x + off, 9) if k == i else x for k, x in enumerate(c))
-                heapq.heappush(heap, (margin, child, h2))
+                heapq.heappush(heap, (round(margin, _TIE_DIGITS), child, h2))  # as near: the lower pose first
     return None, nearest, cells, count, jumped
 
 
@@ -845,8 +845,7 @@ def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared:
         if failure is not None:
             return failure
         cells, poses, jumped = cells + read, poses + solved, jumped + jumps
-        if near is not None and (nearest is None or near[0] < nearest[0]):
-            nearest = near
+        nearest = _nearer(nearest, near)
     if not bent:
         return ""
     said = (f"; {len(bent)} pair{'' if len(bent) == 1 else 's'} with a cable these slides bend proved apart over the "
@@ -884,6 +883,12 @@ def _slide_lines(node: Built, decl: RigidSweep, grid, i: int, a, b, units: dict,
     if not here and gaps is not None and s:
         gaps.append(grid_gap(slide, ia, ib, s))
     return here
+
+
+def _nearer(*readings) -> tuple | None:
+    """The least of `readings` (`(distance, ...)`, None for none): of two as near as `_TIE_DIGITS` tells (a symmetric
+    machine's, at mirrored poses), the first, never the one a machine's rounding left less."""
+    return min((r for r in readings if r is not None), key=lambda r: round(r[0], _TIE_DIGITS), default=None)
 
 
 def _never_text(never: int, across: str, nearest) -> str:

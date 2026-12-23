@@ -33,6 +33,7 @@ from typing import ClassVar
 
 from aicad.core.declaration import (_CHECKING, Check, Declaration, Measured, StackCheck, _not_a_tool,  # noqa: F401
                                     check_part, mass, moved, read_at, short_name, weighed)
+from aicad.core.directions import DIRECTIONS
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.relations import below
@@ -463,6 +464,7 @@ class Fits(Declaration):
     x: Part = None
     inside: Part = None
     margin: Quantity = 0 * mm
+    open: tuple[str, ...] = ()
 
     def default_name(self) -> str:
         return f"fits({short_name(self.x)}, {short_name(self.inside)})"
@@ -482,16 +484,19 @@ def _face_name(face: "Port | Ref") -> str:
 
 @dataclass(frozen=True, eq=False)
 class Gap(Declaration):
-    measured_by = Measured("aicad.kernel.measure:run_gap")
+    measured_by = Measured("aicad.kernel.measure.at_pose:run_gap", names="aicad.kernel.access:name_position")
     reads_world = False
 
     a: "Port | Ref" = None
     b: "Port | Ref" = None
     at_least: Quantity | None = None
     at_most: Quantity | None = None
+    nearest: bool = False
+    at: Moved | None = None
 
     def default_name(self) -> str:
-        return f"gap({_face_name(self.a)}, {_face_name(self.b)})"
+        at = "" if self.at is None else f" at {self.at.label}"
+        return f"gap({_face_name(self.a)}, {_face_name(self.b)}){at}"
 
 
 @dataclass(frozen=True, eq=False)
@@ -806,7 +811,7 @@ class Reach(Declaration):
     `cables` whether the cables are in the tool's way (False: fitted last and pushed aside, left out).
     Measured on the placed assembly (`kernel.access`)."""
 
-    measured_by = Measured("aicad.kernel.access:run_reach", names="aicad.kernel.access:name_reach")
+    measured_by = Measured("aicad.kernel.access:run_reach", names="aicad.kernel.access:name_position")
     # check levels: fast reads each screw's first tool piece straight in (`kernel.access.fast_reach`); heavy the
     # whole approach (the hand, a ball-end key's tilts, the fixes, the `without=` state verified)
     levels = ("fast", "heavy")
@@ -919,10 +924,14 @@ def apart(a: Part, b: Part, at_least: Quantity, *, name: str | None = None) -> A
 
 
 @declares
-def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None = None) -> Fits:
-    """Direct child `x` lies within `inside`'s bounding box, does not
-    interfere with it, and stays at least `margin` away from every face of
-    `inside`. Only intended contact is left out: the port faces of `inside`
+def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, open: tuple[str, ...] = (),
+         name: str | None = None) -> Fits:
+    """Direct child `x` lies inside `inside`, does not interfere with it, and
+    stays at least `margin` away from every face of it. Inside is within its
+    bounding box, with its material beyond at least half of `x` on both sides
+    along at least two of its own axes: a tray's four walls, a tube's bore.
+    `open=("+y",)` names sides open by design (a case with no front, a
+    channel's two ends); they count as closed. Only intended contact is left out: the port faces of `inside`
     that `x` is mated to (the standoff top a board rests on), and faces `x`
     touches only where it touches those (the standoff's sides, along its top
     edge). Any other face `x` touches is 0mm away, so a board pressed
@@ -933,9 +942,11 @@ def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None =
     pattern: each instance must fit."""
     source = caller_source()
     require(margin, "length", "fits margin", source)
-    return Fits(
-        check_part(x, "fits x", source), check_part(inside, "fits inside", source), margin, name=name, source=source
-    )
+    if not isinstance(open, (tuple, list)) or any(side not in DIRECTIONS for side in open):
+        raise ModelError(f'fits open: expected sides of `inside` like ("+y",), got {value_text(open)}',
+                         code="bad-check-args", source=source)
+    return Fits(check_part(x, "fits x", source), check_part(inside, "fits inside", source), margin, tuple(open),
+                name=name, source=source)
 
 
 def _gap_face(value: object, what: str, source: str | None) -> "Port | Ref":
@@ -958,27 +969,40 @@ def _gap_face(value: object, what: str, source: str | None) -> "Port | Ref":
 
 @declares
 def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, at_most: Quantity | None = None,
-        name: str | None = None) -> Gap:
-    """The smallest distance between `a` and `b`, as placed, is at least
-    `at_least` and at most `at_most` (give one or both). Each end is a face
+        nearest: bool = False, at=None, name: str | None = None) -> Gap:
+    """`a` and `b`, as placed, are at least `at_least` apart at their nearest
+    and at most `at_most` at their widest (give one or both). The widest is
+    read where the two faces lie across from each other, which at least half
+    of one of them must; `nearest=True` holds `at_most` to the nearest
+    points alone (a round side against a flat one, a face near only an edge
+    of the other). Faces that do not face each other (a board's top and the
+    side of its groove, a socket's mouth and the outside it is let into) are
+    read at their nearest points. Each end is a face
     port of a direct child (`self.wheel.flange`, forwarded ports too), a
-    datum or frame port (its infinite plane: the distance from the other
-    end's nearest point, along its normal, on either side: it has no sign,
+    datum or frame port (its infinite plane: the distance along its normal,
+    on either side: it has no sign,
     so a face 1mm above the plane and one 1mm below both read 1mm; between
     two parallel planes, their separation), or a face or datum of the
     checking part itself
     (`self.base.top`); a child's face named other than through a port is
-    `encapsulation`. Touching faces are 0mm apart. A failure names the
+    `encapsulation`. `at=` reads it at a position of the parts' motions
+    instead of as placed: `at=slide.to(70*mm)`, a list of them together, or
+    a mechanism's pose (`Mech(...).poses()`), with all that motion moves
+    where it stands there. Touching faces are 0mm apart. A failure names the
     nearest points (in the checking part's frame) and the face each lies
     on."""
+    from aicad.mechanism import position
+
     source = caller_source()
     if at_least is None and at_most is None:
         raise ModelError("gap: give at_least or at_most (or both)", code="bad-check-args", source=source)
     for bound, what in ((at_least, "gap at_least"), (at_most, "gap at_most")):
         if bound is not None:
             require(bound, "length", what, source)
-    return Gap(_gap_face(a, "gap a", source), _gap_face(b, "gap b", source), at_least, at_most, name=name,
-               source=source)
+    if nearest and at_most is None:
+        raise ModelError("gap: nearest= says how at_most is read; give at_most", code="bad-check-args", source=source)
+    return Gap(_gap_face(a, "gap a", source), _gap_face(b, "gap b", source), at_least, at_most, bool(nearest),
+               None if at is None else position(at, "gap at=", source), name=name, source=source)
 
 
 SMOOTH_LEVELS = ("G1", "G2")

@@ -123,7 +123,7 @@ def _spans(node, cable, f) -> list:
         moved = [_stop_motions(node, s) for s in (fr.stop_a, fr.stop_b)]
         if moved[0] != moved[1]:
             continue
-        r = fr.rho if fr.rho is not None else cable.spec.od.value / 2
+        r = fr.swept_radius(cable)
         shape = pipes(fr.pieces, r - cr.CONTACT.value)
         if shape is not None:
             out.append((moved[0], Near(f"{cable.name}'s span {fr.index} ({fr.a} to {fr.b}), which it doesn't hold",

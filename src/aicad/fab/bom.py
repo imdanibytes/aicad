@@ -41,12 +41,6 @@ class Row:
 WIRING_GROUP = "wiring"
 
 
-def key(r: Row) -> tuple:
-    """A bought or stock row's key among the BOM's writers: its kind and designation, and its colour where it has one
-    (a red and a white brick of one design are two rows)."""
-    return (r.kind, r.designation, r.colour) if r.colour else (r.kind, r.designation)
-
-
 def ids(rows) -> list[Row]:
     """`rows` with ids by kind in the order given: P (made), B (bought), F (fasteners), C (stock by length), R
     (reference parts, not supplied), numbered from 01, two digits and three past 99."""

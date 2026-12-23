@@ -102,6 +102,7 @@ class BuildOrder(Declaration):
     at: object = None
     default: bool = False
     base: object = None  # the child its exploded views keep still (a Part); None: step 1
+    refuses_first = True
     levels = ("heavy",)  # a class attribute, not a field: run at heavy (the pack's level) or by --only
 
     def default_name(self) -> str:

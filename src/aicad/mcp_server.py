@@ -786,17 +786,17 @@ class AicadTools:
                                                              "pattern instances are one file; bought-in parts "
                                                              "(process none) beside made ones skipped")] = False,
                      checks: Annotated[bool | None, Field(
-                         description="false skips the model's checks for stl, 3mf or step (a large model's checks "
-                                     "are most of its build); cables and fab refuse it (they read the checked "
-                                     "build)")] = None, pose: Pose = None) -> CallToolResult:
+                         description="false skips the model's checks for stl, 3mf or step (a large model's checks are "
+                                     "most of its build); cables and fab refuse it (they read the checked build)")] = None, pose: Pose = None,
+                     fail_fast: Annotated[bool, Field(description="stop at the first failing check")] = False) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`), or (`cables`) its cables' cut list
         and WireViz harness under <root>/out/cables/, or (`fab`) the whole fab pack under <root>/out/fab/. Refused
         (`export-blocked`) while the build has errors, and for `cables` while a `cables_ok` line fails, for `fab`
         while any check fails (a failing `build_order` with its own message); `fab` also refuses `part`, `each` and
         `checks=false`. It builds at the heavy check level (`build_order` and the full sweeps: minutes on a large
-        model; what is current replays from the check cache), so a pack never ships on a coarse pass. `each`: per-piece print files,
-        and a machined part's STEP. `step` of an assembly is structured (M6c): a product per part class and body,
-        named `<Class> <first instance path>`, an instance per placement named by its path, a product per
+        model; what is current replays from the check cache), so a pack never ships on a coarse pass. `each`:
+        per-piece print files, and a machined part's STEP. `step` of an assembly is structured (M6c): a product per
+        part class and body, named `<Class> <first instance path>`, an instance per placement named by its path, a product per
         alike sub-assembly, so a pattern stores its body once; a single part's STEP is flat, a product per solid.
 
         Returns `wrote /abs/out/enclosure.stl  27484 bytes` (a structured STEP: `wrote /abs/out/m.step: 14
@@ -807,7 +807,7 @@ class AicadTools:
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each,
-                              checks=checks, pose=pose)
+                              checks=checks, pose=pose, fail_fast=fail_fast)
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 

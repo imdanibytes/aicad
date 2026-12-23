@@ -1,6 +1,7 @@
 """F1 Task 7 (spec §4): the cut list's rails (E at each end against HIWIN's bounds), ball screws (journals by THK's
 shape), extrusions (end taps per end, ends=), and the cables with ids and contacts."""
 import dataclasses
+from types import SimpleNamespace
 
 import pytest
 
@@ -77,7 +78,7 @@ def test_a_ball_screws_journals_follow_thks_shape_and_a_lone_screw_mates_nothing
             self.screw = BallScrew("SFU1204", length=400 * mm)
 
     r = build(Lone(), checks=False)
-    rows, _, _ = cut_rows(r, {"SFU1204 ball screw 400mm": "C09"}, r.profile)
+    rows, _, _ = cut_rows(r, {"lone.screw": SimpleNamespace(id="C09")}, r.profile)
     [s] = rows
     assert s.id == "C09" and s.length == "400"
     assert s.end_a == "BF10: K, Ø8 h7 x 10, snap-ring groove Ø7.6 x 0.9 at 7.9; no BF10 touches it in the model"
@@ -110,7 +111,31 @@ def test_a_belt_is_bought_by_its_length_in_the_bom_and_the_cut_list():
         bom = bom_build(r, r.profile)
         [row] = [x for x in bom.rows if x.designation.startswith("GT2_6")]
         assert (row.kind, row.designation, row.qty) == ("stock", desig, 1), row
-        rows, _, gaps = cut_rows(r, {desig: row.id}, r.profile)
+        rows, _, gaps = cut_rows(r, bom.row_of, r.profile)
         [cut] = [x for x in rows if x.designation == desig]
         assert (cut.id, cut.end_a, cut.end_b, cut.stock) == (row.id, ends, ends, stock), cut
         assert bool([g for g in gaps if desig in g.what]) == (stock == "gap: see GAPS.md"), gaps
+
+
+def test_parts_of_one_length_cut_differently_are_two_rows_with_their_own_ids():
+    """#180: the rows were grouped by designation alone and read from the first part, so another colour's id was
+    overwritten and another part's access holes were left out."""
+    from aicad.kernel.fab_bom import bom_build
+
+    class Black(Extrusion):
+        colour = "black"
+
+    class Three(Assembly):
+        def build(self):
+            self.plain = Extrusion("HFS5-2040", length=400 * mm, ends=(None, None))
+            self.black = Black("HFS5-2040", length=400 * mm, ends=(None, None)).at(0 * mm, 0 * mm, 50 * mm)
+            self.tapped = Black("HFS5-2040", length=400 * mm, ends=("tap", None)).at(0 * mm, 0 * mm, 100 * mm)
+
+    r = build(Three(), checks=False)
+    assert r.ok, str(r)
+    bom = bom_build(r, r.profile)
+    rows, _, _ = cut_rows(r, bom.row_of, r.profile)
+    plain, black = (bom.row_of[f"three.{k}"].id for k in ("plain", "black"))
+    assert plain != black == bom.row_of["three.tapped"].id
+    assert [(c.id, c.end_a[:6], c.note) for c in rows] == [(plain, "none", ""), (black, "none", ""),
+                                                           (black, "M5 tap", "")], rows

@@ -20,7 +20,7 @@ from aicad.checks import (FAIL, PASS, CheckResult, Composed, Declaration, Planar
                           Spin, short_name)
 from aicad.core.directions import direction_name
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import Part, port_origin
+from aicad.core.part import Part, PartPattern, port_origin
 from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
@@ -1162,13 +1162,16 @@ def _second_reading(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None
 def _leaf_keys(node: Built, part, decl: Declaration) -> list[str]:
     """The keys (`rel`) that `part`, moved by a motion or named in `without=`, stands for among `node`'s units
     (`kernel.units.units`): its own first, then for a sub-assembly each unit below it (A1: D1's `Slide(self.cover)`
-    of a cover assembly moves the cover's parts, and `reach(without=[self.cover])` leaves them out)."""
+    of a cover assembly moves the cover's parts, and `reach(without=[self.cover])` leaves them out). A part pattern
+    stands for each of its instances'."""
     return list(memoised("leaf_keys", node, part, lambda: tuple(_leaf_keys_of(node, part, decl))))
 
 
 def _leaf_keys_of(node: Built, part, decl: Declaration) -> list[str]:
     from aicad.kernel.units import units
 
+    if isinstance(part, PartPattern):
+        return [k for instance in part.instances for k in _leaf_keys(node, instance, decl)]
     key = rel(node, part)
     if getattr(part, "kind", None) != "assembly":
         return [key]

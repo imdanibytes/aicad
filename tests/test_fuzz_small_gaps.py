@@ -9,7 +9,6 @@ from hypothesis import strategies as st
 
 from aicad import catalog
 from aicad.colour import ColourError, parse, rgb
-from aicad.fab.bom import Row, key
 from aicad.cables import clip_rules as clr
 from aicad.cables.clip_catalogue import CLIPS
 
@@ -51,11 +50,3 @@ def test_a_tapped_mount_is_drilled_past_its_thread_or_through(name, wall):
     assert thread - 1e-9 <= drilled <= wall + 1e-9
     assert drilled - thread >= 0.5 * d - 1e-9 or abs(drilled - wall) < 1e-9
     assert abs(drilled - wall) < 1e-9 or wall - drilled >= 1.5 - 1e-9  # no skin under Hubs' wall
-
-
-@given(st.text(min_size=1, max_size=10), st.lists(st.sampled_from(["", "Red", "White"]), min_size=1, max_size=5))
-def test_the_bom_keys_two_colours_apart_and_one_as_before(designation, colours):
-    rows = [Row("", "bought", designation, 1, "each", "none", "", "", "", "", "", colour=c) for c in colours]
-    keys = {key(r) for r in rows}
-    assert len(keys) == len(set(colours))
-    assert key(Row("", "bought", designation, 1, "each", "none", "", "", "", "", "")) == ("bought", designation)

@@ -63,7 +63,7 @@ def test_the_guide_is_the_threads_axis_and_none_off_it():
 
     node, rod, nut = _units(Screwed())
     got = screwed(node, rod, nut)
-    assert got is not None and abs(abs(got[0][2]) - 1) < 1e-9 and got[1] is rod
+    assert got is not None and abs(abs(got[0].axis[2]) - 1) < 1e-9 and got[1] is rod
     assert screwed(node, nut, rod) == (got[0], rod)
     node, rod, nut = _units(type("Off", (Screwed,), {"offset": 2.0})())
     assert screwed(node, rod, nut) is None

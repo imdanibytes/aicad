@@ -97,3 +97,29 @@ def test_where_the_writer_breaks_a_quoted_string_does_not_matter(f, name, data):
     wrapped = text[:cut] + data.draw(st.sampled_from(["\n", "\r\n"])) + text[cut:]
     assert canonical_tail(wrapped) == canonical_tail(text)
     assert f"'{name}'" in canonical_tail(wrapped)
+
+
+def test_a_name_holding_the_section_marks_is_kept_whole():
+    """#186: `DATA;` and `ENDSEC;` were found inside quoted names, and the file was cut there."""
+    from aicad.fab.canon import share_values
+    from aicad.fab.step_count import count
+
+    text = """ISO-10303-21;
+HEADER;
+/* DATA; in a comment */
+FILE_NAME('plate ENDSEC; DATA; it''s v1','2026-01-01',(''),(''),'','','');
+ENDSEC;
+DATA;
+#1 = STYLED_ITEM('color',(#2),#3);
+#2 = PRESENTATION_STYLE_ASSIGNMENT(());
+#3 = PRODUCT('bracket ENDSEC; v2','bracket ENDSEC; v2','',(#4));
+#4 = CARTESIAN_POINT('',(0.,0.,0.));
+#5 = CARTESIAN_POINT('',(0.,0.,0.));
+ENDSEC;
+END-ISO-10303-21;
+"""
+    head = text[:text.index("#1")]
+    for done, points in ((canonical_tail(text), 2), (share_values(text), 1)):
+        assert done.startswith(head.rstrip()) and done.endswith("ENDSEC;\nEND-ISO-10303-21;\n")
+        assert "PRODUCT('bracket ENDSEC; v2','bracket ENDSEC; v2','',(#" in done and done.count("CARTESIAN_POINT") == points
+        assert count(done).products == ("bracket ENDSEC; v2",)

@@ -63,7 +63,7 @@ What a picture shows:
   place (an assembly with no passing plan, a step with no way off, a
   cable or belt), and `overlaps` the pairs of parts it draws through each
   other that did not overlap as built (`overlaps_unchecked` the pairs OCCT
-  could not check), said rather than moved apart. `explode=0` is one rule:
+  could not check): what no part's own way off takes clear. `explode=0` is one rule:
   nothing moves, nothing is hidden, nothing is listed; without `steps` it
   is the plain picture byte for byte (with them, the legend says there is
   nothing to number). With `section` or `print_pose`, or `highlight` when
@@ -84,7 +84,8 @@ What a picture shows:
   for a step that stays put, `N  <sub>  ..., fitted whole after its own
   steps` for a sub-assembly's own step, so every step number has a line;
   then `\u2013 N  <part> (not visible in this view)` for each moved one
-  with no room for a marker; a view that moved nothing says `no moved
+  behind others or out of the picture and `... (in view, no room for a label)` for
+  one in view that a marker does not fit on; a view that moved nothing says `no moved
   parts to number`. A step marker's `number` is a string (`"12"`), a face
   label's an int. It takes no `labels`.
 
@@ -166,6 +167,7 @@ MARKER_GAP = 2 * MARKER_RADIUS + 1  # the least distance between two marker cent
 LABEL_MIN_PIXELS = 40  # a face needs this many visible pixels for a marker...
 LABEL_MIN_DEPTH = 6  # ...and a pixel at least this far (px) inside its outline
 NOT_VISIBLE = "(not visible in this view)"
+NO_ROOM = "(in view, no room for a label)"  # in view, but too thin, small or crowded for a marker
 NO_STEPS = "no moved parts to number"  # X1: steps=True on a view that moved nothing (explode=0, no passing plan)
 
 
@@ -189,8 +191,9 @@ class RenderedView:
 
     With `labels`, `markers` are the numbered markers drawn on faces and
     `legend` the lines of the legend panel, as drawn: `"3  bracket.base.top"`
-    per marker, then `"\u2013 <tag> (not visible in this view)"` for each
-    labelled face that got no marker. With `debug`, `face_ids` is the
+    per marker, then `"\u2013 <tag> (not visible in this view)"` or
+    `"\u2013 <tag> (in view, no room for a label)"` for each labelled face that got
+    no marker. With `debug`, `face_ids` is the
     (height, width) array of which face each pixel shows (-1: background),
     in the numbering `LabelMarker.face` uses. With `explode`,
     `not_exploded` is `((path, why), ...)`: the children left in place, and
@@ -810,23 +813,30 @@ def deepest_spots(groups: np.ndarray, order, gap: int, min_pixels: int = LABEL_M
     return out
 
 
+def _unmarked(groups: np.ndarray, group: int) -> str:
+    """Why `group` (`deepest_spots`') got no marker: nothing of it is in view, or a marker did not fit on what is."""
+    return NO_ROOM if (groups == group).any() else NOT_VISIBLE
+
+
 def _labels(scene: _Scene, ids: np.ndarray) -> tuple[tuple, tuple]:
     """`(markers, legend)`: a numbered marker for each labelled face with
     room for one, at its visible pixel deepest inside its own outline (the
     next deepest if that would overlap an earlier marker), in face order;
-    then a `not visible` legend line for each other labelled tag."""
+    then a legend line for each other labelled tag, saying why it has none
+    (`_unmarked`)."""
     order = [i for i, record in enumerate(scene.faces) if record.label]
     markers: list[LabelMarker] = []
-    hidden: list[str] = []
+    hidden: dict[str, str] = {}
     for i, spot in zip(order, deepest_spots(ids, order, MARKER_GAP)):
         record = scene.faces[i]
         if spot is None:
-            hidden.append(record.label)
+            if hidden.get(record.label) != NO_ROOM:
+                hidden[record.label] = _unmarked(ids, i)
             continue
         markers.append(LabelMarker(len(markers) + 1, record.label, *spot, i))
     shown = {m.text for m in markers}
-    unseen = list(dict.fromkeys(t for t in hidden if t not in shown))
-    legend = [f"{m.number}  {m.text}" for m in markers] + [f"\u2013 {t} {NOT_VISIBLE}" for t in unseen]
+    legend = [f"{m.number}  {m.text}" for m in markers] + [f"\u2013 {t} {why}" for t, why in hidden.items()
+                                                          if t not in shown]
     return tuple(markers), tuple(legend)
 
 
@@ -849,8 +859,8 @@ def _step_labels(scene: _Scene, ids: np.ndarray, font) -> tuple[tuple, tuple]:
     """`(markers, legend)` of an exploded view's steps (`steps=True`): a marker numbered as its step (`3`, `2.3`) on
     each step unit with room for one, at its visible pixel deepest inside the unit's own outline (all its bodies'),
     in step order, clear of the markers before it; a legend line `N  <part>  <way off>` each, and one with no marker
-    for each legend-only unit (`N  <part>  stays (base)`), in number order, then `– N  <part> (not visible in this
-    view)` for the units with no room for a marker."""
+    for each legend-only unit (`N  <part>  stays (base)`), in number order, then `– N  <part> <why>`
+    (`_unmarked`) for the units with none."""
     body_unit = np.array([scene.body_units[f.body] for f in scene.faces] + [-1], dtype=np.int64)
     units = np.where(ids >= 0, body_unit[ids], -1)
     gap = 2 * _marker_radius(max((u.number for u in scene.steps), key=len, default="0"), font) + 1
@@ -864,13 +874,14 @@ def _step_labels(scene: _Scene, ids: np.ndarray, font) -> tuple[tuple, tuple]:
             continue
         spot = spots[i]
         if spot is None:
-            unseen.append(u)
+            unseen.append((u, _unmarked(units, i)))
             continue
         markers.append(LabelMarker(u.number, u.path, *spot, -1))
         shown.append(u)
     shown.sort(key=lambda u: _number_key(u.number))
-    unseen.sort(key=lambda u: _number_key(u.number))
-    legend = [f"{u.number}  {u.text}" for u in shown] + [f"\u2013 {u.number}  {u.path} {NOT_VISIBLE}" for u in unseen]
+    unseen.sort(key=lambda u: _number_key(u[0].number))
+    legend = [f"{u.number}  {u.text}" for u in shown] + [f"\u2013 {u.number}  {u.path} {why}"
+                                                            for u, why in unseen]
     return tuple(markers), tuple(legend)
 
 
@@ -934,16 +945,26 @@ def _widths(font) -> _Widths:
 
 
 def _wrap(text: str, width: float, font) -> list[str]:
-    """`text` broken into lines no wider than `width` (continuations indented)."""
-    widths = _widths(font)
+    """`text` broken between words into lines no wider than `width` (continuations indented); a word too long for a
+    line of its own is broken where the line ends."""
+    widths, indent = _widths(font), "    "
     lines, line, length = [], "", 0.0
     for ch in text:
         added = length + widths.step(line, ch)
-        if line and added > width:
-            lines.append(line)
-            line = "    "
+        if line.strip() and added > width:
+            head, _, word = line.rpartition(" ")
+            if ch == " ":  # the line ends with a whole word
+                head, word = line, ""
+            elif not head.strip() or widths.length(indent + word + ch) > width:
+                head, word = line, ""
+            lines.append(head.rstrip())
+            line = indent + word
+            if ch == " ":
+                ch = ""
             length = widths.length(line)
-            added = length + widths.step(line, ch)
+            added = length + (widths.step(line, ch) if ch else 0.0)
+        elif lines and ch == " " and line == indent:
+            continue  # the second of two spaces, at a break
         line += ch
         length = added
     return lines + [line]

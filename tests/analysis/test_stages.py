@@ -104,3 +104,30 @@ def test_checks_named_together_do_not_hold_each_other(solved):
     result = build(Rig(apart=1 * mm), level="heavy", only="gap,thermal")
     assert {c.name: c.passed for c in result.checks} == {"gap(a.right, b.left)": False, "thermal.network": True}
     assert solved == ["thermal.network"] and not [a for a in result.above if a.held]
+
+
+def test_a_replayed_failure_stops_fail_fast_before_a_held_check_is_measured_at_its_lighter_form(tmp_path):
+    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "bar.py").write_text("""from dataclasses import dataclass
+
+from aicad import Box, Part, min_wall, mm
+from aicad.checks import MinWall
+
+
+@dataclass(frozen=True)
+class Graded(MinWall):
+    levels = ("fast", "heavy")
+
+
+class Bar(Part):
+    def build(self):
+        self.body = Box(200 * mm, 20 * mm, 10 * mm)
+
+    def checks(self):
+        yield min_wall(50 * mm, name="first")
+        yield Graded(5 * mm, name="second")
+""")
+    for level in ("fast", "heavy"):  # the heavy run replays the fast one's failure
+        result = build_file("bar.py:Bar", root=tmp_path, level=level, fail_fast=True, cache=BuildCache(tmp_path / "cache"))
+        assert [(c.name, c.status) for c in result.checks] == [("first", "fail")]
+        assert result.partial.stopped == "bar: first" and result.partial.of == 2

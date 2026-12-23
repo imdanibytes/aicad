@@ -444,21 +444,29 @@ def test_an_unallowed_unlisted_hole_counts_as_one_warning_and_a_gap(tmp_path):
     assert [g["where"] for g in reply["gaps"] if "Holes(" in g["what"]] and reply["warnings"] == 1, reply
 
 
-def test_the_for_column_joins_the_ids_of_every_alike_instance(table):
-    from aicad.kernel.fab_export import _joined_screw_ids
+def test_the_for_column_joins_the_ids_of_every_alike_instance():
+    """#181: a hole is the same hole in every alike part by its place in the part: its Holes below the part (each
+    instance's path is its own), a clip's by its mouth, however many clips each instance holds."""
+    from types import SimpleNamespace as N
 
-    class Bom:
-        members = {"P1": ["a.x1", "a.x2"], "P2": ["a.y"]}
+    from aicad.catalog import M3
+    from aicad.hole.kernel.fab_holes import screw_hole_ids
+    from aicad.kernel.fab_screws import ScrewRow, designation_of
 
-    class Row:
-        def __init__(self, id):
-            self.id = id
+    def screw(length, *holes):
+        return ScrewRow(M3, length, M3.head, "a", "b", 1, None, None, "derived", "", (), holes=holes)
 
-    ids = {("a.x1", "h", None, 0): "F1", ("a.x2", "h", None, 0): "F2", ("a.x2", "h", None, 1): "F1",
-           ("a.x1", "c1"): "F3", ("a.x2", "c9"): "F4", ("a.y", "h", None, 0): "F5"}
-    got = _joined_screw_ids(Bom, [Row("P1"), Row("P2")], ids)
-    assert got[("a.x1", "h", None, 0)] == "F1, F2" and got[("a.x1", "h", None, 1)] == "F1"
-    assert got[("a.x1", "c1")] == "F3, F4" and got[("a.y", "h", None, 0)] == "F5"
+    def clip(length, host, name, x):
+        return ScrewRow(M3, length, M3.head, name, host, 1, None, None, "clip", "", (),
+                        N(host=host, point=(x, 0.0, 0.0)))
+
+    rows = [screw(6.0, ("a.x[0]", "a.x[0].h", None, 0), ("a.y", "a.y.h", None, 0)),
+            screw(8.0, ("a.x[1]", "a.x[1].h", None, 0), ("a.x[1]", "a.x[1].h", None, 1))]
+    clips = [clip(10.0, "a.x[0]", "a.c0", 5.0), clip(12.0, "a.x[1]", "a.c1", 5.0), clip(12.0, "a.x[1]", "a.c2", 9.0)]
+    ids = {designation_of(r): f"F{int(r.length)}" for r in [*rows, *clips]}
+    got = screw_hole_ids(rows, clips, ids, [["a.x[0]", "a.x[1]"], ["a.y"]])
+    assert got[("a.x[0]", "a.x[0].h", None, 0)] == "F6, F8" and got[("a.x[0]", "a.x[0].h", None, 1)] == "F8"
+    assert got[("a.x[0]", "a.c0")] == "F10, F12" and got[("a.y", "a.y.h", None, 0)] == "F6"
 
 
 def test_the_swap_renames_the_old_pack_aside_and_a_failed_swap_restores_it(pack, tmp_path, monkeypatch):

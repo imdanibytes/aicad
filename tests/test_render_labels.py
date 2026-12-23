@@ -87,6 +87,7 @@ def test_the_drafted_post_keeps_its_piece_labels():
     result = build_file("parts/scene.py:Post", root=SCENE)
     (iso,) = render(result.built, views=("iso",), labels=True)
     texts = {entry.split("  ", 1)[-1].removeprefix("– ").removesuffix(" (not visible in this view)")
+             .removesuffix(" (in view, no room for a label)")
              for entry in iso.legend}
     assert "post.split.below[post.stock.side[+u]] (+3)" in texts
     assert "post.split.above[post.stock.side[+v]] (+2)" in texts

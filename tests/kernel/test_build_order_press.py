@@ -5,6 +5,8 @@ them). A valve spring compressor holds the retainer down its spring, off the col
 (`kernel.press`); then the retainer and the spring lift off, and the stem drops out."""
 import math
 
+import pytest
+
 from aicad import (
     Assembly,
     Box,
@@ -47,6 +49,7 @@ class Plate(Part):
         self.body = Box(60 * mm, 60 * mm, 10 * mm)
         self.hole_at = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm), normal="+z")
         self.hole = Holes(6.2 * mm).through(self.hole_at)
+        self.port("seat", self.hole_at)
         if self.pocket.value > 0:
             r = self.pocket.value
             wall = Sketch.path(start=(r * mm, 9 * mm))
@@ -73,6 +76,8 @@ class Retainer(Part):
 
     def build(self):
         _revolved(self, [(4.3, TOP), (12, TOP), (12, TOP - 2.5), (8.5, TOP - 2.5), (8.5, TOP - 7), (3.5, TOP - 7)])
+        self.under = Datum.frame(at=(0 * mm, 0 * mm, (10 + INSTALLED) * mm), normal="-z")
+        self.port("seat", self.under)
 
 
 class Collet(Part):
@@ -104,9 +109,12 @@ class Valve(Assembly):
     def build(self):
         self.plate = self._at(Plate(pocket=self.pocket * mm), 0.0)
         self.stem = self._at(Stem(drop=self.drop * mm, groove=self.collet * mm), 0.0)
-        self.spring = self._at(Spring(length=(INSTALLED - self.drop) * mm), 10.0)
         self.retainer = self._at(Retainer(), -self.drop)
+        self.spring = self._spring()
         self.collets = [self._at(Collet(length=self.collet * mm), -self.drop, t) for t in (0, 180)]
+
+    def _spring(self):
+        return self._at(Spring(length=(INSTALLED - self.drop) * mm), 10.0)
 
     def checks(self):
         yield build_order(self)
@@ -123,14 +131,22 @@ class RelatedValve(Valve):
             relate(collet, self.stem, "rests", along=(0.0, -side * c, -side * s))
 
 
+class SprungValve(Valve):
+    """The set with its spring a member drawn between the plate and the retainer, as the engine's valves are (#20)."""
+
+    def _spring(self):
+        return mech.SpringBetween(SPRING, self.plate.seat, self.retainer.seat)
+
+
 def _order(cls):
     r = build(cls(), level="heavy")
     [c] = [c for c in r.checks if c.name.startswith("build_order") and c.path == r.built.part.path]
     return r, c
 
 
-def test_the_collets_go_in_with_the_retainer_held_down_its_spring():
-    r, c = _order(Valve)
+@pytest.mark.parametrize("valve", [Valve, SprungValve])
+def test_the_collets_go_in_with_the_retainer_held_down_its_spring(valve):
+    r, c = _order(valve)
     assert c.passed, c.message
     [plan] = [p for p in orders_of(r) if p.node == r.built.part.path]
     steps = [s.part for s in plan.steps]
@@ -149,7 +165,7 @@ def test_the_collets_go_in_with_the_retainer_held_down_its_spring():
 
 def test_a_spring_at_its_shortest_presses_no_further_and_frees_nothing():
     """The same set drawn with the spring at its shortest working length, the stem's groove where the collets then
-    sit: it squeezes no further (`squeeze()` 0), so the collets stay locked and no order is found."""
+    sit: it squeezes no further (it is at its `shortest`), so the collets stay locked and no order is found."""
 
     class Tight(Valve):
         drop = INSTALLED - float(SPRING.shortest.value)

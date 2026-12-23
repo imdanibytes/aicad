@@ -19,8 +19,10 @@ moved by their world offsets, for an exploded render.
   below `explode_depth`) drawn riding with that assembly. A zero offset leaves the body as it is (the same object).
   Factor 0 is one rule: nothing moves, nothing is hidden (cables and belts drawn), nothing is listed (no
   `not_exploded`, no overlaps, no step units).
+  `explode.cleared` first sends a part further along its way off where it would be drawn through another
+  (`_crosses`, on the bodies themselves).
 - **The overlaps** (`new_overlaps`, `exploded_bodies(overlaps=True)`): the pairs of drawn bodies that overlap in the
-  exploded view and did not as built, said rather than moved apart.
+  exploded view and did not as built, for what its own way off cannot take clear.
 - **The steps** (`step_units`, `steps=True`): each build step's part (with its companions) a `StepUnit`, numbered as
   the fab pack's `build-order.md` numbers it (`number_steps`: one run across the tree, sub-assemblies first; without
   `numbers`, by its index path down the plans, `2.3`); a sub-assembly pulled apart by its own plan is numbered
@@ -36,6 +38,7 @@ from dataclasses import dataclass, replace
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.gp import gp_Trsf, gp_Vec
+from OCP.TopLoc import TopLoc_Location
 
 from aicad.kernel.nondestructive import BooleanFailed, shared_volume
 from aicad.explode import (
@@ -46,6 +49,7 @@ from aicad.explode import (
     _checked,
     _vectors,
     level_offsets,
+    cleared,
     offsets,
     rebase,
 )
@@ -138,15 +142,15 @@ def _below_named(b, name: str):
     return b
 
 
-def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
-    """`(nodes, paths, flexible)`: the `ExplodeNode`s of `built`'s subtree (the module docstring), `{id(Built): its
-    explode path}` for every node in it, and the explode paths of the flexible children. `plans` the `Plan`s (None:
+def explode_nodes(built, plans=None, result=None) -> tuple[list, dict]:
+    """`(nodes, paths)`: the `ExplodeNode`s of `built`'s subtree (the module docstring) and `{id(Built): its explode
+    path}` for every node in it. `plans` the `Plan`s (None:
     `orders_of(result)`); `result` also gives the failed `build_order` checks."""
     if plans is None:
         plans = orders_of(result) if result is not None else []
     by_node = {p.node: p for p in plans}
     failed = _failed(result) if result is not None else set()
-    nodes, paths, flexible = [], {}, set()
+    nodes, paths = [], {}
 
     def walk(b, path) -> Bnd_Box:
         """`b`'s subtree's nodes added; its world bounding box returned (a tool's left out, as `Built.bodies`)."""
@@ -160,11 +164,11 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         names = tuple(k for k, c in every.items() if bought(c.part))  # not a weld cope's cutter
         soft = {k for k, c in every.items() if _is_last(c.part)} | set(plan.last if plan is not None else ())
         soft &= set(names)
-        flexible.update(f"{path}.{k}" for k in soft)
         steps = () if plan is None else tuple(
             ExplodeStep(s.part, tuple(s.companions), None if s.direction is None else tuple(float(c) for c in s.direction),
                         float(s.travel), None if s.supports is None else tuple(s.supports),
-                        None if s.extent is None else float(s.extent), s.passes)
+                        None if s.extent is None else float(s.extent), s.passes,
+                        straight=s.straight)
             for s in plan.steps)
         alone = [k for k in names if k not in soft]
         if plan is None and b.part.path not in failed and len(alone) == 1:  # no order to give one part: its base
@@ -190,7 +194,7 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict, set]:
         return box
 
     walk(built, built.part.path)
-    return nodes, paths, flexible
+    return nodes, paths
 
 
 def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, show_flexible=False, steps=False,
@@ -206,15 +210,10 @@ def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, 
     body (`numbers`, `ids`: `step_units`'). At factor 0 there are no units. `overlaps`: also, last, the pairs of
     drawn bodies that overlap in the exploded view but did not as built and the pairs OCCT could not check,
     `(overlaps, unchecked)` (`new_overlaps`)."""
-    nodes, paths, flexible = explode_nodes(built, plans, result)
-    world, skipped = offsets(nodes, factor, depth)
-    if factor == 0:
-        skipped = [(p, why) for p, why in skipped if why != FLEXIBLE]
-    top = built.part.path.count(".")
-
-    def exploded(path: str) -> bool:  # the assembly at `path` is pulled apart at its own level
-        return depth is None or path.count(".") - top + 1 <= depth
-
+    nodes, paths = explode_nodes(built, plans, result)
+    # the cables and belts of the assemblies pulled apart at their own level: an opened sub-assembly is no level
+    levels = {n.path: 1 + sum(n.path.startswith(m.path + ".") for m in nodes) for n in nodes}
+    loose = {f"{n.path}.{k}" for n in nodes if depth is None or levels[n.path] <= depth for k in n.flexible}
     hidden = set()  # ids of the Builts in a hidden flexible child's subtree
 
     def mark(b):
@@ -223,8 +222,7 @@ def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, 
             mark(c)
 
     def find(b):
-        path = paths[id(b)]
-        if path in flexible and exploded(path.rsplit(".", 1)[0]):
+        if paths[id(b)] in loose:
             mark(b)
             return
         for c in b.children.values():
@@ -232,16 +230,20 @@ def exploded_bodies(built, bodies, factor, depth=None, plans=None, result=None, 
 
     if factor != 0 and not show_flexible:
         find(built)
+    bodies = [(node, body) for node, body in bodies if id(node) not in hidden]
+    if factor != 0:
+        shapes = {paths[id(node)]: body.shape for node, body in bodies}
+        boxes = {p: box for p, shape in shapes.items() if (box := _bounds(shape)) is not None}
+        nodes = cleared(nodes, boxes, lambda p, q, move: _crosses(shapes[p], shapes[q], move), factor, depth)
+    world, skipped = offsets(nodes, factor, depth)
+    if factor == 0:
+        skipped = [(p, why) for p, why in skipped if why != FLEXIBLE]
     out, drawn = [], []
     for node, body in bodies:
-        if id(node) in hidden:
-            continue
         v = world.get(paths[id(node)], (0.0, 0.0, 0.0))
         was = body
         if any(v):
-            t = gp_Trsf()
-            t.SetTranslation(gp_Vec(*v))
-            body = moved(body, t)
+            body = moved(body, _shift(v))
         out.append((node, body))
         drawn.append((paths[id(node)], was, body, v))
     crossed = []
@@ -305,10 +307,22 @@ def _common(a, b) -> float | None:
         return None
 
 
+def _shift(v) -> gp_Trsf:
+    t = gp_Trsf()
+    t.SetTranslation(gp_Vec(*v))
+    return t
+
+
+def _crosses(a, b, move) -> bool:
+    """Whether shape `a` moved by `move` runs through `b` and did not as built (one OCCT cannot say: no)."""
+    now = _common(a.Moved(TopLoc_Location(_shift(move))), b)
+    return now is not None and now > OVERLAP and (_common(a, b) or 0.0) <= OVERLAP
+
+
 def new_overlaps(drawn, unchecked: list | None = None) -> tuple:
     """X1: `((path, path), ...)`, sorted: the pairs of drawn bodies (`(path, as built, as drawn, offset)` each) whose
     common volume in the exploded view is over `OVERLAP` mm³ and was not as built, so a part shown through another
-    is said, not hidden (offsets are per level: a part pulled off at one level can land in one moved at another).
+    is said, not hidden (what `explode.cleared` could not part).
     Only pairs moved apart from each other are tested (the same offset keeps what was), boxes first. A pair whose
     common volume OCCT cannot compute is added to `unchecked` (when given), never taken as no overlap."""
     boxes = [_bounds(after.shape) for _, _, after, _ in drawn]

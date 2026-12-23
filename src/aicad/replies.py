@@ -26,6 +26,7 @@ import json
 import os
 import re
 import textwrap
+from collections import Counter
 from pathlib import Path
 
 from aicad.library.lookup_kinds import own_of
@@ -1059,15 +1060,15 @@ def animation_text(shown: dict, path) -> str:
 
 def legend_text(legend: list[str], steps: bool = False) -> list[str]:
     """A view's legend, indented: its numbered markers, then how many
-    labelled faces are not visible in this view (`--json` lists them); an
-    exploded view's steps (X1 `--steps`) every line, the steps not visible
-    in it too (a build's steps are few, and each is one to fit)."""
+    labelled faces have none, by why (`--json` lists them); an exploded
+    view's steps (X1 `--steps`) every line, the steps with no marker too (a
+    build's steps are few, and each is one to fit)."""
     if steps:
         return [f"  {entry}" for entry in legend]
     hidden = [entry for entry in legend if entry.startswith("\u2013 ")]
     lines = [f"  {entry}" for entry in legend if entry not in hidden]
-    if hidden:
-        lines.append(f"  (+{_count(len(hidden), 'labelled face')} not visible in this view)")
+    for why, count in sorted(Counter(entry[entry.rindex("(") + 1:-1] for entry in hidden).items()):
+        lines.append(f"  (+{_count(count, 'labelled face')} {why})")
     return lines
 
 

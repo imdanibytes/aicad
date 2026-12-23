@@ -22,6 +22,8 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from aicad.fab.canon import data_span
+
 COUNTED = ("PRODUCT", "NEXT_ASSEMBLY_USAGE_OCCURRENCE", "MANIFOLD_SOLID_BREP")
 OWN_BODY = "(own body)"  # a part with children's own body, as a component of its assembly product
 
@@ -115,9 +117,8 @@ def _decode(name: str) -> str:
 
 def count(text: str) -> StepCount:
     """`text` (a STEP file's) counted: see the module docstring. A file with no DATA section counts nothing."""
-    begin = text.find("DATA;")
-    end = text.rfind("ENDSEC;")
-    data = text[begin + len("DATA;"):end] if begin >= 0 and end > begin else ""
+    span = data_span(text)
+    data = "" if span is None else text[slice(*span)]
     entities: Counter = Counter()
     products: dict[str, str] = {}  # entity id -> name
     formations: dict[str, str] = {}  # formation id -> product id

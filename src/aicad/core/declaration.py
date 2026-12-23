@@ -53,6 +53,8 @@ class Declaration:
     # s: its cost before it has been measured once (`check_pool.estimate`: the parallel plan, `--fail-fast`'s
     # cheapest first); None: its type's default there
     typical_seconds: ClassVar[float | None] = None
+    # whether a `--fail-fast` run measures it before the other long checks: the one most likely to refuse (build_order)
+    refuses_first: ClassVar[bool] = False
     # `((name, Moved), ...)`: the poses of its assembly a declaration names (`mech.poses_ok(names=)`), which `--pose` takes
     posed = ()
 

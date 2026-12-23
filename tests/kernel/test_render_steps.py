@@ -38,7 +38,7 @@ def test_the_bench_legend_lists_each_moved_step_and_its_way_off(bench):
         assert 0 <= m.x < iso.width - 150 and 0 <= m.y < iso.height  # on the model, left of the legend panel
     # seen from the front the 5mm bracket edge-on has no room for a marker: listed, after the numbered lines
     assert front.legend == ("1  base  stays (base)", "3  lid (with top)  off along +z, 16mm",
-                            "\u2013 2  bracket (not visible in this view)")
+                            "\u2013 2  bracket (in view, no room for a label)")
 
 
 @pytest.fixture(scope="module")
@@ -92,11 +92,11 @@ def test_a_turned_sub_assemblys_way_off_reads_in_the_worlds_axes():
     assert car.endswith("off along +y, 127.7mm"), car  # its own +x, turned 90 degrees about z
 
 
-def test_a_part_with_no_room_for_a_marker_is_listed_not_visible(bench):
+def test_a_part_with_no_room_for_a_marker_is_listed_as_in_view(bench):
     [v] = render(bench, views="iso", size=(48, 36), explode=1.0, steps=True)
     assert v.markers == ()
-    assert v.legend == ("1  base  stays (base)", "– 2  bracket (not visible in this view)",
-                        "– 3  lid (not visible in this view)")
+    assert v.legend == ("1  base  stays (base)", "– 2  bracket (in view, no room for a label)",
+                        "– 3  lid (in view, no room for a label)")
 
 
 def test_two_renders_are_byte_identical(bench):

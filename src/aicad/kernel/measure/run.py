@@ -90,7 +90,8 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     `fail_fast` (`aicad build --fail-fast`, #62): the checks to measure run cheapest first (their last measured
     seconds, `check_pool.estimate`), the short ones in this process one by one, and stop at the first that fails (a
     replayed failure stops them before any is measured); the long ones left (`check_pool.SPLIT_MIN` or more) then
-    spread as usual. Where it stops, `(label, not_run)` is added to `stopped` (when given): the failed check's label
+    spread as usual, those most likely to refuse first (`Declaration.refuses_first`: the build orders, #18) and the
+    rest only once they passed. Where it stops, `(label, not_run)` is added to `stopped` (when given): the failed check's label
     and how many checks it left unmeasured, which are not in the results."""
     # one run's memos (`aicad.check_run`), and what it reports back: the forms above its level, the overlap checks
     # P4: the facet store beside the check cache (`.aicad/facets`), its views keyed by the check cache's identities
@@ -448,9 +449,9 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
                  for n, i, label in todo]
         serial = recipe is None or check_pool.wanted() < 2 or not todo or sum(costs) < check_pool.minimum()
         if fail_fast:  # cheapest first, one by one here, to the first failure (a replayed one stops them at once)
-            failed = next((_label(declared[n][0], declared[n][1][0][i]) for n, row in enumerate(slots) for i, hit in row
-                           if hit is not None and hit.status == FAIL), None)
-            order = sorted(range(len(todo)), key=lambda k: (costs[k], k))
+            failed = (failed_before(None) or (None,))[0]
+            late = [not decl_of(n, i).refuses_first for n, i, _ in todo]
+            order = sorted(range(len(todo)), key=lambda k: (costs[k] >= check_pool.SPLIT_MIN and late[k], costs[k], late[k], k))
             for k in order:
                 if failed is not None or (not serial and costs[k] >= check_pool.SPLIT_MIN):
                     break
@@ -464,6 +465,9 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
                 return failed
             rest = [k for k in order if (todo[k][0], todo[k][1]) not in measured]
             todo, costs = [todo[k] for k in rest], [costs[k] for k in rest]
+            first = [t for t in todo if decl_of(*t[:2]).refuses_first]
+            if 0 < len(first) < len(todo):
+                return take(first) or take([t for t in todo if t not in first])
             serial = serial or not todo or sum(costs) < check_pool.minimum()
         if serial:
             for n, i, label in todo:
@@ -557,12 +561,13 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
                                                           for n, row in enumerate(slots) for i, _ in row})
         return None
 
-    def failed_before(level: Level) -> tuple[str, Level] | None:
-        """The first check of a stage lighter than `level` that failed, replayed or measured, and its stage, else None."""
+    def failed_before(level: Level | None) -> tuple[str, Level] | None:
+        """The first check of a stage lighter than `level` (None: of any) that failed, replayed or measured, and its
+        stage, else None."""
         for n, row in enumerate(slots):
             for i, hit in row:
                 got = hit if hit is not None else measured.get((n, i))
-                if stages[n, i] < level and got is not None and got.status == FAIL:
+                if (level is None or stages[n, i] < level) and got is not None and got.status == FAIL:
                     return _label(declared[n][0], decl_of(n, i)), stages[n, i]
         return None
 
@@ -580,16 +585,17 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
                     lighter.append((n, i, label))
             gone = hits.keys() - {(n, i) for n, i, _ in lighter}
             slots = [[(i, hit or hits.get((n, i))) for i, hit in row if (n, i) not in gone] for n, row in enumerate(slots)]
-            take([t for t in lighter if hits[t[0], t[1]] is None])
-            break
-        _solve_first([x for x in run.solves if _stage_of(x[0], x[1], run) == level])
-        batch = [t for t in todo if stages[t[0], t[1]] == level]
-        failed = take(batch)
+            batch = [t for t in lighter if hits[t[0], t[1]] is None]
+        else:
+            _solve_first([x for x in run.solves if _stage_of(x[0], x[1], run) == level])
+            batch = [t for t in todo if stages[t[0], t[1]] == level]
+        failed = take(batch) if batch else None
         if failed is not None:
-            gone = {(n, i) for n, i, _ in todo if (n, i) not in measured}
+            gone = {(n, i) for n, row in enumerate(slots) for i, hit in row if hit is None and (n, i) not in measured}
             if stopped is not None:
-                stopped.append((failed, len(gone)))
+                stopped.append((failed, len(gone - {(n, i) for n, i, _ in held})))  # the held are counted in `above`
             slots = [[(i, hit) for i, hit in row if (n, i) not in gone] for n, row in enumerate(slots)]
+        if held or failed is not None:
             break
     return _assembled(declared, slots, errors, measured)
 

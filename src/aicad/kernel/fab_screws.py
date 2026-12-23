@@ -366,8 +366,8 @@ def _length_diag(level: str, s, where: str, message: str, source=None):
 
 def screw_rows(root, profile, diags: list | None = None,
                placed_on: dict | None = None) -> tuple[list[ScrewRow], list[FabGap]]:
-    """Every graph screw below `root` (a `Built`) with its length (spec §1.3), one `ScrewRow` per joint and size in
-    graph order, and a `FabGap` for each joint whose screws no stock length fits. With `diags` (the fab pack's, Decisions
+    """Every graph screw below `root` (a `Built`) with its length (spec §1.3), one `ScrewRow` per joint, size and what it goes into,
+    in graph order, and a `FabGap` for each joint whose screws no stock length fits. With `diags` (the fab pack's, Decisions
     4 and 5) each finding is a `fab-screw-length` diagnostic appended there instead: a warning where no stock length
     fits (no `FabGap`: the pack lists it in GAPS through the model's allows), an info where the derived length is short
     or a declared one differs from it. A screw on a placed bolt's axis (`grip.placed_axes`) is that bolt, its own BOM
@@ -425,7 +425,7 @@ def screw_rows(root, profile, diags: list | None = None,
             say(INFO, s, where, f"{bolt.name}x{got.length:g} is {got.note}; fix: a deeper tap or hole for a full "
                                 f"engagement, screw_fits({bolt.name}, <length>, through=..., into=...) for a length "
                                 f"you choose, or allow('fab-screw-length', reason=...) if it holds")
-        key = (a, b, bolt.name, length, bolt.head)
+        key = (a, b, bolt.name, length, bolt.head, got.goes_into)  # one with a nut beyond is another row
         row = rows.get(key)
         keys = hole_keys(root, s)
         if row is None:

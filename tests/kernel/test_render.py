@@ -192,7 +192,7 @@ def test_legend_lists_exact_tag_strings(bracket):
         assert list(view.legend[:len(view.markers)]) == [f"{m.number}  {m.text}" for m in view.markers]
     assert f"{_marker(iso, L_FACE + ' (+1)').number}  {L_FACE} (+1)" in iso.legend
     assert f"{_marker(top, FILLET + ' (+1)').number}  {FILLET} (+1)" in top.legend
-    assert f"\u2013 {FILLET} (+1) (not visible in this view)" in iso.legend
+    assert f"\u2013 {FILLET} (+1) (in view, no room for a label)" in iso.legend
 
 
 def test_hidden_faces_are_listed_as_not_visible(bracket):
@@ -230,18 +230,28 @@ def test_legend_widths_are_pillows_own():
         for i in range(1, len(text) + 1):
             assert widths.length(text[:i]) == draw.textlength(text[:i], font=font), text[:i]
 
-    def wrapped(text, width):  # the per-prefix wrap it replaces
-        lines, line = [], ""
-        for ch in text:
-            if line and draw.textlength(line + ch, font=font) > width:
-                lines.append(line)
-                line = "    "
-            line += ch
-        return lines + [line]
-
     for text in texts:
         for width in (5, 40, 90, 200, 1000):
-            assert _wrap(text, width, font) == wrapped(text, width)
+            lines = _wrap(text, width, font)
+            assert "".join("".join(lines).split()) == "".join(text.split())  # nothing lost
+            if width > 5:
+                assert all(widths.length(line) <= width for line in lines)
+
+
+def test_a_legend_line_breaks_between_words():
+    """#269: a long step line left one letter, the `s` of `steps`, on a line of its own."""
+    from PIL import ImageFont
+
+    from aicad.kernel.render import FONT_SIZE, _widths, _wrap
+
+    font = ImageFont.load_default(size=FONT_SIZE)
+    text = "20  head.fan_unit  off along +z, 441mm, fitted whole after its own steps"
+    full = _widths(font).length(text)
+    for width in range(130, int(full) + 1):
+        lines = _wrap(text, width, font)
+        assert " ".join(line.strip() for line in lines).split() == text.split(), width
+        assert all(line.startswith("    ") and line.strip() for line in lines[1:])
+    assert _wrap("1  " + "x" * 60, 100, font)[0].startswith("1  x")  # one long word: broken where the line ends
 
 
 def test_no_labels_means_no_legend(bracket):

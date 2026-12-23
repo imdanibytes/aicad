@@ -1,13 +1,16 @@
 """How a build order's sweep reads a unit's body (`_envelope`: a modelled thread filled to a tube, a coil spring as the
-tube it fills, `_tube`). Out of `kernel.states` (its size); a made screw in its tapped hole is a thread relation
+tube it fills, `_tube`; a retaining ring held open or closed on its way, `sprung`). Out of `kernel.states` (its size); a made screw in its tapped hole is a thread relation
 (`kernel.related.screwed`)."""
+from dataclasses import replace
 
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
+from OCP.TopLoc import TopLoc_Location
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad.core.part_fields import optional
 from aicad.core.units import as_mm as _mm
 from aicad.kernel.access import _turn
+from aicad.kernel.common import bnd_box
 from aicad.kernel.nondestructive import nd_cut, nd_fuse
 from aicad.thread.kernel.threads import cone_radii
 
@@ -55,6 +58,19 @@ def _envelope(unit, shape):
         out = nd_fuse(out, nd_cut(crest, core).Shape()).Shape()
     unit.__dict__["_sweep_envelope"] = out
     return out
+
+
+def sprung(body):
+    """`body` (a `kernel.states._Body`) of a retaining ring (`sprung-ring`, `aicad.traits`) as it is held on its way to
+    its groove or out of it: its `sprung_tube()` (`(inner radius, outer radius, length)` mm along its own +z), made
+    once and kept on the unit."""
+    unit = body.unit
+    tube = unit.__dict__.get("_sprung")
+    if tube is None:
+        tube = _tube(unit.to_world((0.0, 0.0, 0.0)), _turn((0.0, 0.0, 1.0), unit.placement), *unit.part.sprung_tube())
+        unit.__dict__["_sprung"] = tube
+    placed = tube if body.trsf is None else tube.Moved(TopLoc_Location(body.trsf))
+    return replace(body, shape=placed, box=bnd_box(placed), base=tube)
 
 
 def _tube(origin, axis, inner: float, outer: float, length: float):

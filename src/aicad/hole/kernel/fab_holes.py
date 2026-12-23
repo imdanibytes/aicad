@@ -550,19 +550,36 @@ def pack_hole_rows(root, profile, screw_ids, frames=None, only=None) -> tuple[di
     return tables, found
 
 
-def screw_hole_ids(rows, clips, ids) -> dict:
+def screw_hole_ids(rows, clips, ids, members=()) -> dict:
     """Each hole instance a screw uses, mapped to that screw's BOM id: `rows` (`fab_screws.screw_rows`) and `clips`
     (`clip_screws`), `ids` a fastener designation's id ("ISO 4762 M5x16" to "F3"). The key is `(part path, Holes
-    path, pattern index, number)` for a graph screw's holes, `(host path, clip path)` for a clip's mount."""
+    path, pattern index, number)` for a graph screw's holes, `(host path, clip path)` for a clip's mount. `members`:
+    the paths of the parts each made BOM row covers, whose one hole table is the first's, so each of its holes gets
+    the ids of every alike part's hole in the same place, joined ("F1, F2")."""
     from aicad.kernel.fab_screws import designation_of
 
-    out = {}
+    out: dict = {}
+    at: dict = {}  # part path -> {a hole's place in it: its key}; the place is the same in every alike part
     for r in rows:
         ident = ids.get(designation_of(r))
-        if ident is not None:
-            out.update({key: ident for key in r.holes})
+        for key in r.holes if ident is not None else ():
+            path, holes, *which = key
+            out[key] = ident
+            at.setdefault(path, {})[(holes.removeprefix(path), *which)] = key
     for c in clips:
         ident = ids.get(designation_of(c))
         if ident is not None and c.hole is not None:
-            out[(c.hole.host, c.path_a)] = ident
+            key = (c.hole.host, c.path_a)
+            out[key] = ident
+            at.setdefault(c.hole.host, {})[tuple(round(x, 3) + 0.0 for x in c.hole.point)] = key
+    each = dict(out)
+    for first, *others in members:
+        places = dict(at.get(first, {}))
+        for m in others:
+            for place, (path, *key) in at.get(m, {}).items():
+                if isinstance(place[0], str):  # a Holes of its own: the first part has the same one, its screw or not
+                    places.setdefault(place, (first, first + place[0], *key[1:]))
+        for place, key in places.items():
+            found = dict.fromkeys(each[at[m][place]] for m in (first, *others) if place in at.get(m, {}))
+            out[key] = ", ".join(found)
     return out

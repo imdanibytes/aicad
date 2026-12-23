@@ -1204,7 +1204,7 @@ ACTIONS: dict[str, ActionSpec] = {
     }, needs_build=True, refuse=lambda p: _unposed(p, "explode", "print_pose", "animate", "camera", "field")),
     "export": ActionSpec(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
-        "each": BOOL, "pose": POSE, "checks": CHECKS, "level": READ_LEVEL,
+        "each": BOOL, "pose": POSE, "checks": CHECKS, "level": READ_LEVEL, "fail_fast": BOOL,
     }, needs_build=True, refuse=lambda p: _unposed(p, "each") or (
         "takes a 'pose' for stl, 3mf and step only" if p["pose"] is not None and
         p["format"].lower() not in ("stl", "3mf", "step") else None)),

@@ -21,7 +21,7 @@ from aicad.core.relations import KINDS, below, end_part
 from aicad.core.vec import dot as _dot
 from aicad.kernel.access import BLOCK
 from aicad.kernel.connections import Touch
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.nondestructive import BooleanFailed, nd_common
 from aicad.kernel.overlaps import accepted, explaining, left_past, zones_of
 from aicad.kernel.related import relations
 from aicad.kernel.units import fresh, unit_of
@@ -178,22 +178,37 @@ class StartOverlap:
     def __init__(self, node):
         self.node = node
         self._why: dict = {}  # (id(part a), id(part b)) -> True (explained whole), False, or the zones (world)
-        self._cut: dict = {}  # the two bodies as placed -> whether they block
+        self._shared: dict = {}  # the two bodies as placed -> the volume they share (mm³)
+        self._cut: dict = {}  # the two bodies as placed -> the box of the overlap that blocks them, None: none does
+        self._out: dict = {}  # the two bodies as placed and a way -> whether the way draws them apart
 
     def blocks(self, mover, other, d=None) -> bool:
         """Whether `mover`, swept along unit vector `d` (None: any way), is blocked by `other` as they stand."""
-        if mover.key is None or other.key is None or not _tight_overlap(mover, other):  # the desk: as it stands
+        if mover.key is None or other.key is None:  # the desk: as it stands
             return False
-        a, b = mover.unit.part, other.unit.part
-        way = None if d is None else tuple(round(c, 9) for c in d)
-        key = (placed_key(mover), placed_key(other), way) if kept(mover) and kept(other) else None
-        if key is not None and key in self._cut:
-            return self._cut[key]
-        found = left_past(mover.shape, other.shape, ()) > BLOCK and not self._explained(mover, other, a, b) and \
-            not (d is not None and _withdraws(mover.shape, other.shape, d))
-        if key is not None:
-            self._cut[key] = found
-        return found
+        pair = _pair(mover, other)
+        box = _made(self._cut, pair and frozenset(pair), lambda: self._blocking(mover, other))
+        if box is None or d is None:
+            return box is not None
+        way = None if pair is None else (*pair, tuple(round(c, 9) for c in d))
+        return not _made(self._out, way, lambda: _withdraws(mover.shape, other.shape, d, box))
+
+    def shared(self, mover, other) -> float:
+        """The volume (mm³) the two share as they stand, read once whichever is swept and whatever the way."""
+        pair = _pair(mover, other)
+        return _made(self._shared, pair and frozenset(pair), lambda: left_past(mover.shape, other.shape, ()))
+
+    def _blocking(self, mover, other) -> Bnd_Box | None:
+        """The tight box of what the two share as they stand, where it is over `BLOCK` and nothing explains it."""
+        if not _tight_overlap(mover, other) or self.shared(mover, other) <= BLOCK or \
+                self._explained(mover, other, mover.unit.part, other.unit.part):
+            return None
+        box = Bnd_Box()
+        try:
+            BRepBndLib.AddOptimal_s(nd_common(mover.shape, other.shape).Shape(), box, False, False)
+        except BooleanFailed:  # no way is known to draw them apart
+            box.SetWhole()
+        return box
 
     def _explained(self, mover, other, a, b) -> bool:
         k = (id(a), id(b)) if id(a) < id(b) else (id(b), id(a))
@@ -219,12 +234,24 @@ class StartOverlap:
         return True if zones is None else zones or False
 
 
-def _withdraws(sa, sb, d) -> bool:
+def _pair(mover, other) -> tuple | None:
+    """The two bodies as placed (`placed_key`), None where either is no unit's own (nothing of them is kept)."""
+    return (placed_key(mover), placed_key(other)) if kept(mover) and kept(other) else None
+
+
+def _made(kept_: dict, key, make):
+    """`kept_[key]`, made by `make()` where it isn't there yet; `key` None: made each time."""
+    if key is None:
+        return make()
+    if key not in kept_:
+        kept_[key] = make()
+    return kept_[key]
+
+
+def _withdraws(sa, sb, d, box: Bnd_Box) -> bool:
     """Whether shape `sa` (world), moved along unit vector `d` by the depth along `d` of what it shares with `sb` (its
-    tight box's, plus `START_TOUCH`), shares no more than `BLOCK` with `sb`: the move draws it out of the overlap."""
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(nd_common(sa, sb).Shape(), box, False, False)
-    if box.IsVoid():
+    tight `box`'s, plus `START_TOUCH`), shares no more than `BLOCK` with `sb`: the move draws it out of the overlap."""
+    if box.IsVoid() or box.IsWhole():
         return False
     lo, hi = box.CornerMin(), box.CornerMax()
     ends = [_dot(d, (x, y, z)) for x in (lo.X(), hi.X()) for y in (lo.Y(), hi.Y()) for z in (lo.Z(), hi.Z())]

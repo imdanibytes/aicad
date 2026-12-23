@@ -4,7 +4,7 @@ Each leg stands in a socket on the base, slides, and ends in a ball under the pl
 freedoms and the legs six drives: no plane, chain or formula describes it, and the frame, screws and nuts round it
 are what a real machine carries. `moves()` says what the joints are; what drives them is a run's.
 
-50 stations are 11,000 bodies of 25 different parts."""
+50 stations are 11,000 bodies of 26 definitions (parts and sub-assemblies that differ)."""
 import math
 
 from aicad import Assembly, Box, Datum, Extrude, Holes, Part, Revolve, Sketch, hole, mm

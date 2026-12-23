@@ -87,10 +87,12 @@ class FacetView:
     """What a plugin's `solve` sees (spec §2.3): the backbone's entities and declared attributes, and the facets it
     declared it reads. Reading any other facet raises `undeclared-read`, so the cache can trust `reads`."""
 
-    def __init__(self, backbone, facets: Mapping, plugin: Plugin):
+    def __init__(self, backbone, facets: Mapping, plugin: Plugin, last: Mapping | None = None):
         self._backbone = backbone
         self._facets = facets
         self._plugin = plugin
+        self.last = last  # in a loop, what this plugin wrote the sweep before (facet -> FacetValue), else None: where a
+        # slow solve may start from. It may change how long the solve takes, never its answer beyond its facets' tol.
         self._reads = frozenset(read_name(r) for r in plugin.reads)
         views = declared_views(plugin)
         self._views = None if views is None else frozenset(views)

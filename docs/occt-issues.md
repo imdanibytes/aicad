@@ -1378,6 +1378,32 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_1110.py`: the two bends at 13 shifts.
 
+### OCCT-1111: a round boss that touches a wall along its seam is not taken off by the body it was joined to
+
+- **Operation / API:** `BRepAlgoAPI_Cut` of a cylinder by a solid whose faces hold the same cylinder.
+- **Class:** wrong geometry (silent).
+- **Symptom:** a Ø8 x 6mm boss is joined to a plate and the wall it touches. An equal boss cut by the joined body is left whole (302mm³), done and without an error; it should leave nothing.
+- **Trigger:** the boss's seam lies on the line where it touches the wall. With the seam on its far side the cut is right, and so is a cut of the very boss joined, whose faces the body shares.
+- **Cause:** not traced. That line is the boss's seam and an edge four faces of the joined body share.
+- **aicad's handling:** the check that a join kept all of its tool is such a cut. `kernel/nondestructive.py` `_run` finds points of the boss left that must be gone (OCCT-1110's check) and makes the cut again with the tool moved, which leaves 0.004mm³; `kernel/ops.py` `fuse` refuses a merged result its check can't read, and keeps the unmerged one.
+- **Status:** worked around.
+- **Found:** a printed tray's four standoffs, joined one at a time after their one join was refused (2026-12-23, #321).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1111.py`: the seam on the wall and away from it.
+
+### OCCT-1112: `BRepClass3d_SolidClassifier` calls a point deep in a round boss outside the solid
+
+- **Operation / API:** `BRepClass3d_SolidClassifier(shape, point, tol)`.
+- **Class:** wrong result (silent).
+- **Symptom:** in a valid tray with four bosses, each touching a wall, points on the axes of two are OUT at every height, 4mm from the nearest face; 1mm to the side they are IN.
+- **Trigger:** the plane of the point and the line the boss touches the wall along, where that line is the boss's seam. The same tray made by plain booleans in one go is read right.
+- **Cause:** not traced; by its answers, the classifier's own line runs through that edge.
+- **aicad's handling:** `kernel/faces.py` `ray_inside` counts crossings along three lines that each meet no edge, taken from six directions, and asks the classifier only when fewer than three are clean or they disagree. It used to ask as soon as one of three met an edge, which a direction in round numbers does on a part in round numbers (5mm along it is 4mm across: the boss's rim).
+- **Status:** handled (avoided).
+- **Found:** with OCCT-1111 (2026-12-23, #321).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1112.py`, on the stored tray.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1488,3 +1514,5 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
 | OCCT-1110 | Two rounds of one radius whose centre lines meet lose their intersection in a `Common`, a cut or a join, which reports success | wrong geometry (silent) | worked around | `test_occt_1110.py` (aicad's guard: `kernel/nondestructive.py` `_run`; `tests/kernel/test_kernel_primitives.py`) |
+| OCCT-1111 | A round boss that touches a wall along its seam is left whole by a cut with the body it was joined to, which reports success | wrong geometry (silent) | worked around | `test_occt_1111.py` (aicad's guard: `kernel/nondestructive.py` `_run`; `tests/kernel/test_kernel_primitives.py`) |
+| OCCT-1112 | `BRepClass3d_SolidClassifier` calls a point 4mm deep in a round boss outside the solid | wrong result (silent) | handled (avoided) | `test_occt_1112.py` (aicad's way round: `kernel/faces.py` `ray_inside`; `tests/kernel/test_kernel_primitives.py`) |

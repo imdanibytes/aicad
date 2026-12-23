@@ -1,6 +1,8 @@
 """The kernel's shared primitives, each on the smallest model that shows what it is for: a boolean that did not finish
 fails what reads it, one solid-acceptance rule, a try's tools dropped with it, a body asked for before it is made."""
+import gzip
 import math
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,10 +21,10 @@ from aicad import (
 )
 from aicad.catalog import M5
 from aicad.core.graph import AicadError, ModelError
-from aicad.kernel import boolean, feature_apply, nondestructive, op_guards, split_bores
+from aicad.kernel import boolean, feature_apply, nondestructive, op_guards, ops, split_bores
 from aicad.kernel.envelope import _envelope
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import bounds, bounds_in, faces_of, sound_solid, volume
+from aicad.kernel.faces import InSolid, bounds, bounds_in, faces_of, solids_of, sound_solid, volume
 from aicad.kernel.fillet_heal import extended
 from aicad.kernel.frames import face_frame
 from aicad.kernel.nest import NestItem, nest
@@ -404,3 +406,30 @@ def test_a_line_through_a_solid_crosses_where_material_begins_and_ends():
     assert rod.crossings((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == []  # along its side
     assert rod.hits((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([20.0], abs=1e-3)
     assert rod.crossings((-20.0, 0.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([15.0, 25.0])
+
+
+def test_a_join_whose_merged_faces_cannot_be_checked_keeps_them_apart():
+    """OCCT-1111: the check of a join is a boolean too. One OpenCascade can't make refuses the result it was to check,
+    as a wrong one does, and the join falls back to its faces unmerged; it isn't the join that failed."""
+    ones, checked = [op_guards.box(name, 10.0, 10.0, 10.0, at=(x, 0, 0)) for name, x in (("a", 0), ("b", 10))], []
+
+    def sound(before, tool, after, feature, what):
+        checked.append(len(faces_of(after)))
+        if len(checked) == 1:
+            raise nondestructive.BooleanFailed("cut one shape by another")
+
+    joined = ops.fuse(*ones, "b", sound=sound)
+    assert checked == [6, 10] and len(faces_of(joined.shape)) == 10
+
+
+def test_a_point_is_placed_by_the_lines_that_meet_no_edge(tmp_path):
+    """OCCT-1112: a line that meets an edge says nothing, so another is taken; OCCT's classifier, asked instead, calls
+    this point 4mm deep in a tray's boss outside it. Its line in round numbers meets the boss's rim."""
+    data = Path(__file__).parents[1] / "occt" / "data" / "occt_1112_tray.brep.gz"
+    file = tmp_path / "tray.brep"
+    file.write_bytes(gzip.decompress(data.read_bytes()))
+    tray = TopoDS_Compound()
+    assert BRepTools.Read_s(tray, str(file), BRep_Builder())
+    held = InSolid(solids_of(tray)[0])
+    assert all(held.inside((x, y, z)) for x in (-26.5, 26.5) for y in (-24, 24) for z in (3, 5, 7))
+    assert not held.inside((26.5, -24, 9)) and not held.inside((0, 0, 5))

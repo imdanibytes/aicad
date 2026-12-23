@@ -8,7 +8,8 @@ polynomials most of them are.
 
 A body's volume is the flux of a field through its faces (the divergence theorem), so all that is asked is integrals of
 functions g(u, v) over each face's part of its parameter plane. That part is bounded by the edges' curves in the plane,
-so by Green's theorem the integral is that of G(u, v), g integrated along u from a fixed line, times dv along them."""
+so by Green's theorem the integral is that of G(u, v), g integrated along u from a fixed line, times dv along them; or
+the same with u and v changed over, whichever crosses fewer of the surface's pieces (a fillet has hundreds one way)."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -185,9 +186,10 @@ def _surface(face):
             _breaks(adaptor.NbVIntervals, adaptor.VIntervals, TURN if bends[1] else None))
 
 
-def _outline(face, across: np.ndarray):
+def _outline(face, across: np.ndarray, turned: bool):
     """Gauss points along the outline of `face` (taken forward) in its parameter plane: u, v and the weight times
-    dv, each edge cut where its curve's pieces meet and where it crosses one of `across`, values of v."""
+    dv, each edge cut where its curve's pieces meet and where it crosses one of `across`, values of v. `turned`: v, u
+    and the weight times -du, `across` values of u."""
     points = []
     face = TopoDS.Face(face.Oriented(TopAbs_FORWARD))
     explorer = TopExp_Explorer(face, TopAbs_EDGE)
@@ -199,10 +201,10 @@ def _outline(face, across: np.ndarray):
             continue  # an edge inside the face bounds nothing
         first, last = BRep_Tool.Range_s(edge, face)
         curve = Geom2dAdaptor_Curve(BRep_Tool.CurveOnSurface_s(edge, face, first, last), first, last)
-        sign = 1 if edge.Orientation() == TopAbs_FORWARD else -1
+        sign = 1 if (edge.Orientation() == TopAbs_FORWARD) != turned else -1
 
         def height(t):
-            return curve.Value(t).Y()
+            return curve.Value(t).X() if turned else curve.Value(t).Y()
         bends = curve.GetType() in (GeomAbs_Circle, GeomAbs_Ellipse)
         cuts = list(_breaks(curve.NbIntervals, curve.Intervals, TURN if bends else None))
         for a, b in list(zip(cuts, cuts[1:])):
@@ -219,8 +221,9 @@ def _outline(face, across: np.ndarray):
         for a, b in zip(cuts, cuts[1:]):
             for x, w in zip(_X, _W):
                 curve.D1(a + (b - a) * x, p, d)
-                if d.Y():
-                    points.append((p.X(), p.Y(), sign * w * (b - a) * d.Y()))
+                (u, v), rise = ((p.Y(), p.X()), d.X()) if turned else ((p.X(), p.Y()), d.Y())
+                if rise:
+                    points.append((u, v, sign * w * (b - a) * rise))
     return np.array(points).reshape(-1, 3).T
 
 
@@ -228,7 +231,10 @@ def _of_face(face, origin: np.ndarray, volume: bool) -> np.ndarray:
     """What `face` adds to its body's volume, first moments and second ones (10 numbers), or its own area and first
     moments (4), about `origin`."""
     at, us, vs = _surface(face)
-    u, v, w = _outline(face, vs)
+    turned = len(us) > len(vs)
+    if turned:
+        us, vs = vs, us
+    u, v, w = _outline(face, vs, turned)
     # each point's line from the first u to its own, cut where the surface's pieces meet
     low = np.broadcast_to(us[:-1], (len(u), len(us) - 1)).copy()
     high = np.minimum(us[1:], u[:, None])
@@ -240,7 +246,8 @@ def _of_face(face, origin: np.ndarray, volume: bool) -> np.ndarray:
     size = max(AT_ONCE // ORDER, 1)
     for k in range(0, len(which), size):
         n, a, b = which[k:k + size], start[k:k + size], long[k:k + size]
-        x, xu, xv = at((a[:, None] + b[:, None] * _X).ravel(), np.repeat(v[n], ORDER))
+        along, fixed = (a[:, None] + b[:, None] * _X).ravel(), np.repeat(v[n], ORDER)
+        x, xu, xv = at(fixed, along) if turned else at(along, fixed)
         weight = ((w[n] * b)[:, None] * _W).ravel()
         x = x - origin
         normal = np.cross(xu, xv) * weight[:, None]

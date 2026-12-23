@@ -47,7 +47,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from aicad.fab.gaps import FabGap
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut, nd_fuse
-from aicad.kernel.steps import Made, cored_test
+from aicad.kernel.made import Made, cored_test
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.tagged import KernelOpError
 from aicad.errors import AicadError

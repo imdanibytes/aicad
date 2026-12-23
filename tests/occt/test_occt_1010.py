@@ -26,7 +26,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 ENTRY = "OCCT-1010"
-GUARD = "kernel/steps.py `_layer` (thickens a copy of the face)"
+GUARD = "kernel/made.py `_layer` (thickens a copy of the face)"
 
 BORE, HOLE, LEAN = 40.0, 13.5, math.radians(20)
 

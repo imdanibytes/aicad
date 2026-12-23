@@ -41,7 +41,7 @@ from aicad.core.grow import Grow
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.common import findings_lint
-from aicad.kernel.steps import Made, cored_test
+from aicad.kernel.made import Made, cored_test
 from aicad.kits.machining.kernel.turn_lints import _direction
 from aicad.kernel.cnc_brep import _normal_uv, _v
 from aicad.kernel.cnc_brep import first_sample as _point

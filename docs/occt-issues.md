@@ -1372,7 +1372,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** the thickened layer is right, but the face it was made from, and so the body that shares it, is changed in place. The body still reads as valid, and the next boolean of it is wrong: a box joined onto its far side adds 596mm³ for 500 and the result is invalid, and an engine's cylinder head came out of its fuses empty (volume 0).
 - **Trigger:** the wall of a hole that crosses another (a combustion chamber and its valves' pockets), so its edges are intersection curves. A plain bore's wall is left as it was.
 - **Cause:** not traced further than that the face's own data differ after the call.
-- **aicad's handling:** `kernel/steps.py` `_layer` thickens a copy of the face (`BRepBuilderAPI_Copy`).
+- **aicad's handling:** `kernel/made.py` `_layer` thickens a copy of the face (`BRepBuilderAPI_Copy`).
 - **Status:** handled (avoided).
 - **Found:** the as-cast body of the engine's cylinder head (2026-12-23, #128).
 - **Upstream:** not reported.
@@ -1487,4 +1487,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-870 | `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor; `BRepMesh_IncrementalMesh` covers it ten times over | wrong geometry (silent) | handled (avoided) | `test_occt_870.py` (aicad's guard: `kernel/measure/triangles.py` `mesh_of` meshes whole faces) |
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
-| OCCT-1010 | `BRepOffset_MakeOffset` rewrites the face it thickens, and so the body that holds it: its next boolean is wrong | wrong geometry (silent) | handled (avoided) | `test_occt_1010.py` (aicad's guard: `kernel/steps.py` `_layer`; `tests/kernel/test_steps.py`) |
+| OCCT-1010 | `BRepOffset_MakeOffset` rewrites the face it thickens, and so the body that holds it: its next boolean is wrong | wrong geometry (silent) | handled (avoided) | `test_occt_1010.py` (aicad's guard: `kernel/made.py` `_layer`; `tests/kernel/test_steps.py`) |

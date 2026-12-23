@@ -1,5 +1,5 @@
 """A part made in several steps (`aicad.steps`): what `machined()` takes and refuses, the steps in order, whose lints
-read which face, and the body as it stood after a step (`aicad.kernel.steps.Made.body_after`)."""
+read which face, and the body as it stood after a step (`aicad.kernel.made.Made.body_after`)."""
 import pytest
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.gp import gp_Pnt
@@ -8,7 +8,7 @@ from OCP.TopAbs import TopAbs_IN
 from aicad import Box, Cylinder, Extrude, Holes, M6, Part, Sketch, build, hole, mm, xyz
 from aicad.kernel.faces import bounds, faces_of, is_valid, solids_of, volume
 from aicad.hole.kernel.fab_holes import hole_rows
-from aicad.kernel.steps import Made, said_steps
+from aicad.kernel.made import Made, said_steps
 from aicad.kernel.shop_frame import shop_frame
 from aicad.profile import Profile
 from aicad.steps import steps_of

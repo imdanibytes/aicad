@@ -212,7 +212,7 @@ class Process:
     - `blank_only`: it makes a blank (a casting, a forging): its parts' `Holes` are drilled in the shop's machining step
       after it (`aicad.steps.steps_of`), but for those a core forms (`Part.cored()`).
     - `later`: it can work on a part another process made (`Part.machined(by=)`): its `lints_module` has `step_findings(node,
-      profile, made, step)`, its findings on the faces of that `aicad.steps.Step` alone (`made`, the `aicad.kernel.steps.Made`).
+      profile, made, step)`, its findings on the faces of that `aicad.steps.ProcessStep` alone (`made`, the `aicad.kernel.made.Made`).
     - `gear_backlash`: each gear's tooth thinning where it is the project's process and `[fits] gear_backlash` is
       unset (`aicad.profile.gear_backlash_for`); None: 0.1mm, FDM's (the machining kit's cnc gives 0.05mm).
     - `holes`: a `HoleRules`, how its parts' spec holes are made beyond their nominal sizes (a printed allowance, a

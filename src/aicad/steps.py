@@ -9,10 +9,10 @@ Each later step is said by the faces it makes, inside `build()`:
 
 `steps_of(part, profile)` gives them in order, each with a `name` of its own ("the part after this step"). A face may be
 in several: each takes its own `allowance` off, so what stands on it after a step is the sum of the later ones'
-(`Step.mark_of`). A blank's `Holes` (`Process.blank_only`) are drilled in the shop's machining step without being named;
+(`ProcessStep.mark_of`). A blank's `Holes` (`Process.blank_only`) are drilled in the shop's machining step without being named;
 one that `cored()` names is the blank's, and one both cored and machined is cast under size, then bored.
 
-`aicad.kernel.steps` reads which step made each face of a body, and works the body after a step back from it.
+`aicad.kernel.made` reads which step made each face of a body, and works the body after a step back from it.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
@@ -23,7 +23,7 @@ MACHINED = "machined"  # the shop's own machining step
 
 
 @dataclass(frozen=True, eq=False)
-class Step:
+class ProcessStep:
     """One step of a part's making: its own `name`, its `process`'s kind, and the `marks` it takes to size (none for
     the first, which makes every face no later step does). `drills`: the blank's `Holes` that no mark names are its."""
 
@@ -33,7 +33,7 @@ class Step:
     drills: bool = False
 
 
-def steps_of(part, profile) -> tuple[Step, ...]:
+def steps_of(part, profile) -> tuple[ProcessStep, ...]:
     """`part`'s steps, in the order they are done: its process's, then each `machined()` step in the order `build()`
     first names it, the holes drilled in a blank last where no step of the shop's machine is named."""
     kind = process_of(part, profile).value
@@ -46,7 +46,7 @@ def steps_of(part, profile) -> tuple[Step, ...]:
     if processes()[kind].blank_only and drilled_holes(part):
         drills = next((name for name, (by, _) in named.items() if by == shop), MACHINED)
         named.setdefault(drills, (shop, []))
-    return (Step(kind, kind), *(Step(name, by, tuple(marks), name == drills) for name, (by, marks) in named.items()))
+    return (ProcessStep(kind, kind), *(ProcessStep(name, by, tuple(marks), name == drills) for name, (by, marks) in named.items()))
 
 
 def drilled_holes(part) -> list:

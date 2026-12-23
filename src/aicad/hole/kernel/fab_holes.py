@@ -23,7 +23,7 @@ from aicad.diagnostics import WARNING, Diagnostic
 from aicad.fab.tables import HoleCall, HoleRow
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.lint_common import feature_faces
-from aicad.kernel.steps import Made, cored_test
+from aicad.kernel.made import Made, cored_test
 from aicad.core.vec import dot as _dot
 from aicad.traits import has
 

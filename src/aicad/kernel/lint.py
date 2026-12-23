@@ -67,7 +67,7 @@ from aicad.kernel.lint_common import (Vec, _evaluation_notes, _face_names, _face
                                      _nut_flange_loads, _placed, tight_bounds, _walk)
 from aicad.kernel.port_lints import _listed, _openings, _port_lints, _unstated_loads, _unsupported_loads
 from aicad.kernel.print_lints import _build_volume, _overhang, _thin_wall
-from aicad.kernel.steps import Made
+from aicad.kernel.made import Made
 
 
 def lint(built: Built, profile: Profile) -> list[Diagnostic]:

@@ -5,7 +5,7 @@ A casting whose deck is milled, a shaft turned and then ground: how a part says 
 A part's `process` is its first step. It makes the blank. Each later step is said inside `build()` by the faces it takes to size, with `self.machined(...)`. The model is always the finished part: aicad works the blank back from it.
 
 ```python
-from aicad import Box, Chamfer, Draft, Fillet, Holes, M6, Part, deg, hole, mm, xyz
+from aicad import Box, Draft, Holes, M6, Part, deg, hole, mm, xyz
 
 
 class Foot(Part):
@@ -16,7 +16,7 @@ class Foot(Part):
 
     def build(self):
         self.body = Box(80 * mm, 50 * mm, 30 * mm)
-        self.sides = Draft(self.body.left, self.body.right, self.body.front, self.body.back, angle=2 * deg,
+        self.sides = Draft([self.body.left, self.body.right, self.body.front, self.body.back], angle=2 * deg,
                            neutral=self.body.bottom)
         self.bore = Holes(24 * mm).through(self.body.top)
         self.cored(self.bore)

@@ -3,7 +3,7 @@ before the machinist's work, `castings/<id>-<part>-as-cast.step` in the part's o
 casting is: its pull direction, the faces machined after casting with the `[cast] allowance` the casting carries
 there, and the holes drilled in it.
 
-**The as-cast body** is the part as it stood after its first step (`aicad.kernel.steps.Made.body_after`): each face a
+**The as-cast body** is the part as it stood after its first step (`aicad.kernel.made.Made.body_after`): each face a
 later step takes to size grown by what its steps take off (`[cast] allowance` where `machined()` gives none), and each
 hole it drills cast solid. **The pattern** (`castings/<id>-<part>-pattern.step`) is that casting scaled up about the
 part's origin by `[cast] shrinkage` (the pattern maker's contraction rule, 1% for grey iron by default): the metal
@@ -16,7 +16,7 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.fab.gaps import FabGap
-from aicad.kernel.steps import Made, said_steps
+from aicad.kernel.made import Made, said_steps
 from aicad.core.graph import walk as _nodes
 
 DIR = "castings"

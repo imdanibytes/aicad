@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 from aicad import Box, Extrude, Part, Sketch, build, deg, mm
 from aicad.kernel.faces import volume_props
 from aicad.kits.cast.kernel.fab_cast import as_cast, pattern_of
-from aicad.kernel.steps import TINY
+from aicad.kernel.made import TINY
 from aicad.profile import Profile
 
 BAND = 0.05  # deg or mm: cases this near the line are not judged

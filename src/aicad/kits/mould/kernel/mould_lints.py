@@ -60,7 +60,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 from aicad.core.part_joints import allow_covers
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.kits.cast.kernel.cast_lints import _corners, _walls
-from aicad.kernel.steps import Made, cored_test
+from aicad.kernel.made import Made, cored_test
 from aicad.kernel.faces import FaceKey
 from aicad.kits.mould.mould_rules import AICAD_PIECES, ENVALIOR_HOLES, FABCON_RULES as FABCON_IM, PIN_BLIND, PIN_SMALL, RIB_TALL, RIB_THIN, cited
 from aicad.kits.mould.rib import Rib

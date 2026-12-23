@@ -456,6 +456,7 @@ class RfPattern:
     source: str | None = None
     name: ClassVar[str] = "rf.pattern"
     version: ClassVar[int] = 1
+    carries_bands: ClassVar[bool] = True
     writes: ClassVar[tuple] = ("pattern", "gain", "beamwidth", "sidelobe", "pointing")
     views: ClassVar[tuple] = ("rf_arrays",)
 
@@ -474,6 +475,7 @@ class RfPatch:
     source: str | None = None
     name: ClassVar[str] = "rf.patch"
     version: ClassVar[int] = 1
+    carries_bands: ClassVar[bool] = True
     writes: ClassVar[tuple] = ("f_res",)
     views: ClassVar[tuple] = ("rf_arrays",)
 
@@ -521,11 +523,12 @@ KIT = register(Kit(
     plugins=(RfPattern, RfPatch),
     views=(KitView("rf_arrays", f"{_KERNEL}:arrays"),),
     solvers=(Solver(PatternAnalysis, f"{_KERNEL}:pattern_plugin",
-                    writes=("pattern", "gain", "beamwidth", "sidelobe", "pointing"), plugins=("rf.pattern",),
+                    writes=("pattern", "gain", "beamwidth", "sidelobe", "pointing"), reads=("temperature", "shift"),
+                    plugins=("rf.pattern",),
                     tables=("gain", "beamwidth", "sidelobe", "pointing", "pattern"), kind="antenna",
                     json_key="rf_patterns",
                     absent="no rf.pattern in any checks(): yield rf.pattern(self.antenna) (aicad help rf)"),
-             Solver(PatchAnalysis, f"{_KERNEL}:patch_plugin", writes=("f_res",), plugins=("rf.patch",),
+             Solver(PatchAnalysis, f"{_KERNEL}:patch_plugin", writes=("f_res",), reads=("temperature", "strain"), plugins=("rf.patch",),
                     tables=("f_res",), kind="antenna", json_key="rf_patches",
                     absent="no rf.patch in any checks(): yield rf.patch(self.antenna) (aicad help rf)")),
     readers=(Reader("rf.beam_ok", ("gain[antenna]", "beamwidth[antenna]", "sidelobe[antenna]", "pointing[antenna]"),

@@ -65,7 +65,7 @@ class ChainSpec(_BoughtIn):
         p = require(given, "length", f"{self.name} length pitch", source).value
         k = self.k.value if self.k is not None else math.pi * self.r.value + 2 * p
         links = (s / 2 + k) / p if s > 0 and p > 0 else math.nan
-        if not (math.isfinite(s) and math.isfinite(p) and math.isfinite(links)):  # (fuzz B17): no overflow
+        if not math.isfinite(links):  # (fuzz B17): no overflow
             raise PartError(f"ChainSpec {self.name}: its stroke and pitch are finite lengths over 0, its links a "
                             f"finite count, got {stroke} and {given}", source=source)
         return Quantity(math.ceil(links - 1e-9) * p, "length")

@@ -46,10 +46,24 @@ def test_infill_and_heat_factors():
     assert d.core_stiffness(0.4).value == pytest.approx(1084 / 1924)
     assert d.infill_strength(0.2).value == pytest.approx(23.43 / 43.56)  # ~0.54 at 20% (the research's 0.55)
     petg, pla = d.material("petg"), d.material("pla")
-    assert d.temperature_factor(petg, 25).value == 1.0
-    assert d.temperature_factor(pla, 50).value == 0.0  # PLA at 50°C: do not use
-    assert d.temperature_factor(petg, 50).value == pytest.approx(0.52)  # ~0.5 at 50–60°C
-    assert "assumed" in d.temperature_factor(petg, 50).source.note
+    assert petg.at(25) is petg and petg.k_temp.value == 1.0
+    assert pla.at(50).k_temp.value == 0.0 and pla.at(50).melted  # PLA at 50°C: do not use
+    assert petg.at(50).k_temp.value == pytest.approx(0.52)  # ~0.5 at 50–60°C
+    assert "assumed" in petg.at(50).k_temp.source.note
+    warm = petg.at(50)  # every strength it has falls together, and its stiffness on its own curve
+    assert warm.s_z.value == pytest.approx(0.52 * petg.s_z.value)
+    assert warm.compressive.value == pytest.approx(0.52 * petg.compressive.value)
+    assert petg.at(68).e.value == pytest.approx(225) == petg.at(200).e.value < warm.e.value < petg.e.value
+
+
+def test_a_metal_keeps_its_room_figures_to_its_highest_use_and_has_none_over_it():
+    alu = d.material("aluminium_6061")
+    assert alu.limit.value == 170 and "6061-T6" in alu.limit.source.title
+    assert alu.at(170) is alu and alu.at(171).melted and alu.at(171).e == alu.e
+    hot = d.allowable(alu.at(300), True, "short")
+    assert hot.use(1.0) == float("inf") and "holds to 170°C" in hot.brief() and "x k_temp 0" in hot.text()
+    assert "k_temp" not in d.allowable(alu, True, "short").text()
+    assert d.Metal("mine", alu.e, alu.yield_).at(101).melted  # no max_service_temp: assumed to 100°C
 
 
 def test_struts_buckle_by_euler_and_johnson():
@@ -234,9 +248,7 @@ def test_an_allowables_text_names_each_terms_source():
 
 
 def test_a_metals_allowable_is_its_yield_over_the_safety_factor():
-    from aicad.structure.kernel.structure_readings import _metal_allowable
-
-    text = _metal_allowable(d.material("steel"), "sustained", None).text()
+    text = d.allowable(d.material("steel"), True, "sustained").text()
     assert text == ("62.5MPa: yield 250MPa (Engineering ToolBox, typical, assumed) / SF 4 (E1 research: Frame "
                     "strength for printed machines, typical, design choice)")
     assert "layers" not in text and "infill" not in text

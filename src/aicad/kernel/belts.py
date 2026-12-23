@@ -118,11 +118,6 @@ class Solved:
         """"teeth" or "back": the side of the belt wrap `i` runs on."""
         return "teeth" if self.belt.wraps[i].sense == self.tooth_side else "back"
 
-    def spans3(self) -> list[tuple[tuple, tuple]]:
-        """Each span's ends in the assembly's frame, in belt order."""
-        return [(self.plane.to3(s.start), self.plane.to3(s.end)) for s in self.path.spans]
-
-
 def _key(node: Built, port) -> str:
     """The moves key of what holds `port` (W1 feasibility): its own part's or assembly's path below
     `node`, a forwarded port followed down to the port it re-exposes (its owner as given, the forwarding assembly,

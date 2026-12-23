@@ -24,7 +24,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from typing import NamedTuple
 
-from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.linkage import LinkageError
 
@@ -40,7 +40,7 @@ def _value(x, dimension: str, what: str, source) -> float:
     """A number (deg or mm) or a quantity of `dimension`, as a float in deg or mm."""
     if isinstance(x, Quantity):
         return require(x, dimension, what, source).value
-    if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x):
+    if is_number(x):
         return float(x)
     raise LinkageError(f"{what} is a {dimension} (or a number of {'deg' if dimension == 'angle' else 'mm'}), got "
                        f"{value_text(x)}", source=source)

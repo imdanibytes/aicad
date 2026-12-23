@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from aicad.checks import Declaration, Measured, check_part, short_name
 from aicad.core.part import Part, PartPattern
-from aicad.core.units import Quantity, force_text, require, value_text
+from aicad.core.units import Quantity, force_text, is_number, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.core.graph import bad_check_args as _bad
@@ -151,7 +151,7 @@ def _supply_volts(supply, source: str | None = None) -> float | None:
     given = supply
     if isinstance(supply, Quantity) and supply.dim == "voltage":
         supply = supply.value
-    if isinstance(supply, bool) or not isinstance(supply, (int, float)) or not math.isfinite(supply) or not supply > 0:
+    if not is_number(supply) or not supply > 0:
         raise _bad(f"drives supply is the driver's supply in volts, a plain number like 48 (supply=48) or "
                    f"48*V, finite and over 0, got {value_text(given)}", source)
     return float(supply)
@@ -241,18 +241,18 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
         raise _bad(f"drives load is a mech.Train (a belt or lead-screw link driving a Slide) or a mech.Slide with "
                    f"via=, got {value_text(load)}", source)
     accel = require(accel, "acceleration", "drives accel", source)
-    if not (math.isfinite(accel.value) and accel.value >= 0):  # B3: a sign slip passed a failing axis
+    if accel.value < 0:  # B3: a sign slip passed a failing axis
         raise _bad(f"drives accel is the slide's peak acceleration, a finite size of 0 or more (accel=2000*mm/s**2), "
                    f"got {accel}", source)
     speed = require(speed, "speed", "drives speed", source)
-    if not (math.isfinite(speed.value) and speed.value >= 0):
+    if speed.value < 0:
         raise _bad(f"drives speed is the slide's top speed, a finite size of 0 or more (speed=200*mm/s), got {speed}",
                    source)
     if safety is not None and (isinstance(safety, bool) or not isinstance(safety, (int, float)) or safety < 1):
         raise _bad(f"drives safety is a factor of 1 or more (Oriental: 1.5 to 2), got {value_text(safety)}", source)
     if friction is not None:
         friction = require(friction, "force", "drives friction", source)
-        if not (math.isfinite(friction.value) and friction.value >= 0):
+        if friction.value < 0:
             raise _bad(f"drives friction is the guides' drag, a finite force of 0N or more (friction=5*N), got "
                        f"{friction}", source)
     supply = _supply_volts(supply, source)
@@ -272,12 +272,12 @@ def drives_ok(motor, load, *, accel, speed, safety=None, via=None, closed_loop=F
                        f"gas spring's F1 extended and F2 compressed: counter=(50*N, 65*N)), got {value_text(counter)}",
                        source)
         counter, counter_hi = (require(c, "force", "drives counter", source) for c in counter)
-        if not (math.isfinite(counter_hi.value) and counter_hi.value >= counter.value):
+        if counter_hi.value < counter.value:
             raise _bad(f"drives counter=(least, most): the most is a finite force no less than the least, got "
                        f"({counter}, {counter_hi})", source)
     if counter is not None:
         counter = require(counter, "force", "drives counter", source)
-        if not (math.isfinite(counter.value) and counter.value >= 0):
+        if counter.value < 0:
             raise _bad(f"drives counter is the counterbalance's lift along the slide, a finite force of 0N or more "
                        f"(counter=10*N), got {counter}", source)
     current, current_by = set_current(motor)

@@ -6,13 +6,12 @@ part's solid needs it, filled and labelled "assumed:" in its field's `Source` no
 from a drawing's unlabelled numbers.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source
 from aicad.core.pins import Pin
-from aicad.core.units import value_text
+from aicad.core.units import is_number, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _refuse
 from aicad.parts.data import pin_source
@@ -94,7 +93,7 @@ class InletSpec(_ElecSpec):
         self._base_checks("InletSpec", src)
         for name in ("amps", "volts", "depth", "panel"):
             v = getattr(self, name)
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0:
+            if not is_number(v) or v <= 0:
                 raise PartError(f"InletSpec {self.name}: {name} is a number over 0, got {value_text(v)}", source=src)
 
     @property

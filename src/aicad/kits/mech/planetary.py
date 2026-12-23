@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 from aicad.checks import declares
 from aicad.core.pattern import Pose
-from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import CONTACT_MIN, KHK_DIFFERENCE, KHK_RING_TEETH, Mesh
 from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, check_of, printed
@@ -379,8 +379,7 @@ class Planetary:
         takes it: an FDM gear is held to the nozzle (its top land, `min_top_land` no lower)."""
         source = caller_source()
         fdm = printed("Planetary.options", ("sun", "planet", "ring"), None, None, process)
-        if not (isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and math.isfinite(ratio)
-                and ratio > 2):
+        if not (is_number(ratio) and ratio > 2):
             raise GearError(f"Planetary.options ratio must be a number above 2 (the ring is larger than the sun, so "
                             f"1 + ring/sun > 2), got {value_text(ratio)}", source=source)
         if not _whole(planets) or planets < 1:
@@ -395,7 +394,7 @@ class Planetary:
                             source=source)
         for m in modules:
             require(m, "length", "Planetary.options module", source)
-            if not (m.value > 0 and math.isfinite(m.value)):
+            if m.value <= 0:
                 raise GearError(f"Planetary.options modules must be more than 0mm, got {m}", source=source)
         _check_lengths(modules[0], ring_wall, source)
         if fits_in is not None:
@@ -468,11 +467,11 @@ class Planetary:
 
 def _check_lengths(module, ring_wall, source) -> None:
     require(module, "length", "Planetary module", source)
-    if not (module.value > 0 and math.isfinite(module.value)):
+    if module.value <= 0:
         raise GearError(f"Planetary module must be more than 0mm, got {module}: give a module like 1.5*mm",
                         source=source)
     require(ring_wall, "length", "Planetary ring_wall", source)
-    if not (ring_wall.value >= 0 and math.isfinite(ring_wall.value)):
+    if ring_wall.value < 0:
         raise GearError(f"Planetary ring_wall must be 0mm or more, got {ring_wall}", source=source)
 
 

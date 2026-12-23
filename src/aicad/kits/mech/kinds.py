@@ -197,7 +197,7 @@ class SlideKind(_Kind):
         if over is None:
             return s.lo, s.hi
         p1 = s.at + require(over, "length", "turns over", source).value
-        if not (math.isfinite(p1) and p1 != s.at):
+        if p1 == s.at:
             raise _bad(f"turns over: a slide's stroke is a length other than 0 (negative: the other way), got "
                        f"{value_text(over)}", source)
         why = s.outside(p1, f"turns over: {short_name(s.part)} at")

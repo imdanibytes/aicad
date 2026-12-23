@@ -3,12 +3,14 @@ moments come from the kernel's exact face integration (`aicad.structure.kernel.s
 torsion constant by the slice's class (Roark's rectangle for a solid, Σbt³/3 for a thin open wall, Bredt for a
 closed cell, πd⁴/32 for a round), the walls-plus-infill effective section (spec §1: E·I_eff = E·(I − (1 − φ)·I_core),
 the core the region inside the walls) and several regions of one station taken as one (a member a hole splits for a
-moment). mm, mm², mm⁴. Pure: numpy only."""
+moment). mm, mm², mm⁴. Pure: never imports OCP."""
 import functools
 import math
 from dataclasses import dataclass, replace
 
 import numpy as np
+
+from aicad.core.vec import hull
 
 # THIN, GAP: numeric tolerances (design choice: classification thresholds, not sourced engineering data)
 THIN = 30.0  # a single loop, not convex, with perimeter²/area over this is a thin open wall (a 4:1 rectangle is 25)
@@ -108,27 +110,6 @@ def bredt(area: float, enclosed: float, median: float, circuit: float | None = N
 def round_j(d_out: float, d_in: float = 0.0) -> float:
     """J of a round bar or tube: π(D⁴ − d⁴)/32 (exact: only for a circle is J the polar moment)."""
     return math.pi * (d_out ** 4 - d_in ** 4) / 32
-
-
-def hull(points) -> list:
-    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain); fewer than 3 points as they are."""
-    pts = sorted(set((float(x), float(y)) for x, y in points))
-    if len(pts) < 3:
-        return pts
-
-    def cross(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for p in pts:
-        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(pts):
-        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
 
 
 def hull_area(points) -> float:

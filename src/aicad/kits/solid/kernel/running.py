@@ -16,7 +16,7 @@ from aicad.kernel.mass import mass_inertia, nodes
 from aicad.kits.mech.forces import LinkWeight, linkage_forces
 from aicad.kits.mech.linkage import Linkage
 from aicad.kits.solid.kernel.study import SolidCase
-from aicad.kits.solid.loads import PinLoad, Moving, PressureLoad, ForceLoad
+from aicad.kits.solid.solid_loads import PinLoad, Moving, PressureLoad, ForceLoad
 
 DRAWN_AT = 20.0  # °C: the temperature the model is drawn at (ISO 1)
 
@@ -192,14 +192,14 @@ class LoadReader:
 
 
 def cases_of(reader: LoadReader, sims) -> Running:
-    """Every settled state of `sims`, as cases."""
+    """Every settled state of `sims`, as cases; at rest where there are none."""
     out = Running([], {}, [])
-    for sim in sims:
-        for name, givens in sim.settled():
-            case, said, left = reader.case(sim.name, name, givens)
-            out.cases.append(case)
-            out.said[name] = said
-            out.unread += [f"{name}: {g.facet} of {g.subject}" for g in left]
+    states = [(sim.name, *state) for sim in sims or () for state in sim.settled()]
+    for sim, name, givens in states or [("at rest", "at rest", ())]:
+        case, said, left = reader.case(sim, name, givens)
+        out.cases.append(case)
+        out.said[name] = said
+        out.unread += [f"{name}: {g.facet} of {g.subject}" for g in left]
     return out
 
 

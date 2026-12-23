@@ -1,5 +1,5 @@
 """What a solver and a check read of a mesh's shape: its faces' areas and centres, its cells' volumes and centres, a
-field's total, mean and largest value (`aicad.analysis.mesh` has the mesh and the field themselves).
+field's total, mean and largest value (`aicad.analysis.field_mesh` has the mesh and the field themselves).
 
 A patch's faces are its rows: three corners a triangle, four a quad (a triangle among quads names its last corner
 twice), six a second-order triangle (its corners first). They go round anticlockwise seen from outside, so
@@ -9,7 +9,7 @@ Pure Python and numpy: never imports OCP or `aicad.kernel`."""
 import numpy as np
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Field, Mesh, Reading
+from aicad.analysis.field_mesh import Field, FieldMesh, Reading
 
 # cell type -> its faces' corners, each anticlockwise seen from outside the cell
 SIDES = {
@@ -26,12 +26,12 @@ def corners(faces: np.ndarray) -> np.ndarray:
     return faces[:, :3] if faces.shape[1] in (3, 6) else faces
 
 
-def _patch(mesh: Mesh, name: str) -> np.ndarray:
+def _patch(mesh: FieldMesh, name: str) -> np.ndarray:
     mesh.size(name)  # refuses a name it does not have
     return corners(mesh.patches[name])
 
 
-def face_vectors(mesh: Mesh, name: str) -> np.ndarray:
+def face_vectors(mesh: FieldMesh, name: str) -> np.ndarray:
     """Each face of patch `name`: its area times its outward normal (n, 3), mm² (a warped quad's: its two triangles')."""
     p = mesh.points[_patch(mesh, name)]
     out = np.zeros((len(p), 3))
@@ -40,7 +40,7 @@ def face_vectors(mesh: Mesh, name: str) -> np.ndarray:
     return out
 
 
-def face_centres(mesh: Mesh, name: str) -> np.ndarray:
+def face_centres(mesh: FieldMesh, name: str) -> np.ndarray:
     """Each face's centre of area, mm."""
     p = mesh.points[_patch(mesh, name)]
     centre, area = np.zeros((len(p), 3)), np.zeros(len(p))
@@ -51,7 +51,7 @@ def face_centres(mesh: Mesh, name: str) -> np.ndarray:
     return centre / area[:, None]
 
 
-def cell_shapes(mesh: Mesh) -> tuple:
+def cell_shapes(mesh: FieldMesh) -> tuple:
     """`(volumes, centres)` of its cells, mm³ and mm: each cut into tets from its middle to its faces' triangles."""
     volumes, centres = [np.zeros(0)], [np.zeros((0, 3))]
     for kind, nodes in mesh.cells.items():
@@ -96,6 +96,6 @@ def most(field: Field) -> Reading:
     return Reading(float(size[i]), field.unit, tuple(float(x) for x in places(field)[i]))
 
 
-def moved(mesh: Mesh, displacement: np.ndarray) -> Mesh:
+def moved(mesh: FieldMesh, displacement: np.ndarray) -> FieldMesh:
     """`mesh` with each point moved by its row of `displacement`, mm."""
-    return Mesh(mesh.points + displacement, mesh.cells, mesh.patches)
+    return FieldMesh(mesh.points + displacement, mesh.cells, mesh.patches)

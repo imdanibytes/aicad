@@ -1,12 +1,11 @@
 """The terminal blocks and sockets a device's wires land on (`Socket`, `socket()`): screw and lever terminals, PCB
 headers, each with its datasheet (W3). The core's: the devices kit's catalogue
 (`aicad.kits.devices.device_catalogue`) reads them, and `aicad.parts` sells them."""
-import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source
-from aicad.core.units import value_text
+from aicad.core.units import is_number, value_text
 from aicad.errors import caller_source
 from aicad.cables import catalogue as cd
 from aicad.cables.catalogue import awg_mm2
@@ -147,17 +146,14 @@ class Socket(_BoughtIn):
         for what, example, lo in (("rating", "rating=16.0", 0), ("volts", "volts=300", 0), ("pitch", "pitch=5.08", 0),
                                   ("at", "at=2.5", 0), ("ferrule_max", "ferrule_max=2.5", 0)):
             v = getattr(self, what)
-            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
-                                  or v <= lo):
+            if v is not None and (not is_number(v) or v <= lo):
                 raise PartError(f"Socket {self.name}: {what} is a number over 0 ({example}), or None: not published; "
                                 f"got {value_text(v)}", source=source)
             if v is not None:
                 object.__setattr__(self, what, float(v))
         w = self.wire
         if w is not None:
-            ok = (isinstance(w, (tuple, list)) and len(w) == 2 and all(
-                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in w)
-                and 0 < w[0] <= w[1])
+            ok = (isinstance(w, (tuple, list)) and len(w) == 2 and all(is_number(v) for v in w) and 0 < w[0] <= w[1])
             if not ok:
                 raise PartError(f"Socket {self.name}: wire is the core sections it clamps, (low, high) in mm² with "
                                 f"0 < low <= high (wire=(0.14, 1.5)), or None: not published; got {value_text(w)}",
@@ -219,8 +215,7 @@ class Socket(_BoughtIn):
         elif terminal is not None and not isinstance(terminal, cd.Terminal):
             raise PartError(f"holds: a terminal is a Terminal like TERMINALS[\"FERRULE_15\"], its catalogue name, or "
                             f"None for a bare core, got {value_text(terminal)}")
-        if mm2 is not None and (isinstance(mm2, bool) or not isinstance(mm2, (int, float)) or not math.isfinite(mm2)
-                                or mm2 <= 0):
+        if mm2 is not None and (not is_number(mm2) or mm2 <= 0):
             raise PartError(f"holds: mm2 is the core's section, a number over 0 (mm2=1.5), or None: unknown; got "
                             f"{value_text(mm2)}")
         why = self._why(terminal, mm2)

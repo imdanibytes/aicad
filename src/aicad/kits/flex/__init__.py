@@ -121,7 +121,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, _recording
 from aicad.core.placement import Placement
 from aicad.core.sketch import Sketch
-from aicad.core.units import MPa, N, Quantity, mm, require, to_mm, value_text
+from aicad.core.units import MPa, N, Quantity, is_number, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.structure import flexure as fx
@@ -146,7 +146,7 @@ def _point(p, what: str) -> tuple:
 
 def _unit(v, what: str) -> tuple:
     if (not isinstance(v, (tuple, list)) or len(v) != 2
-            or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in v)):
+            or not all(is_number(c) for c in v)):
         raise _bad(f"{what} is a direction (x, y) of plain numbers, like (0, -1), got {value_text(v)}")
     n = math.hypot(*v)
     if n < 1e-9:
@@ -944,10 +944,10 @@ def pose_value(drive: FlexDrive, pose, what: str = "flex.make pose", source=None
 
 def material_modulus(part, source=None) -> float:
     """The part's printed material's modulus (MPa), refused when aicad has none."""
-    from aicad.process import mechanical_of
+    from aicad.process import mechanical_at
     from aicad.profile import active_profile
 
-    material, data = mechanical_of(part, active_profile())
+    material, data = mechanical_at(part, active_profile())
     if data is None:
         raise ModelError(f"the flex kit: aicad has no stiffness for {material!r}, which a load= drive's pose needs: "
                          f"give the part a printed material it has (aicad help materials)", code="feature-failed",
@@ -1032,6 +1032,10 @@ class FlexCheck(Declaration):
     def default_name(self) -> str:
         return f"flex {self.kind}"
 
+    def facet_reads(self) -> tuple:
+        """The part's `strength` and `modulus` at its temperature."""
+        return (("strength", None), ("modulus", None))
+
 
 @declares(many=True)
 def checks(part, *, cycles: float = 1e5, grip=(), safety: float | None = None) -> tuple:
@@ -1066,7 +1070,7 @@ def probes(part, *, leaves=None) -> tuple:
     `yield from flex.probes(self)`; swept with `aicad sim parts/x.py --sweep travel=-2mm..2mm` (or the crank's
     `turn=-14deg..14deg`, a load's `push=0N..5N`)."""
     from aicad import flex_rules as rules
-    from aicad.process import mechanical_of
+    from aicad.process import mechanical_at
     from aicad.profile import active_profile
     from aicad.core.probes import probe
 
@@ -1081,7 +1085,7 @@ def probes(part, *, leaves=None) -> tuple:
     if unknown:
         raise ModelError(f"flex.probes leaves: no leaf {', '.join(map(repr, unknown))} (leaves: {', '.join(names)})",
                          code="bad-probe", source=source)
-    material, data = mechanical_of(part, active_profile())
+    material, data = mechanical_at(part, active_profile())
     if data is None:
         raise ModelError(f"flex.probes: aicad has no stiffness for {material!r}: give the part a printed material it "
                          f"has (aicad help materials)", code="bad-probe", source=source)

@@ -268,7 +268,7 @@ KIT = register(Kit(
                         "load direction at its worst pose (R3's lumped model; the band Dunkerley's and Rayleigh's "
                         "bounds)"),),
     plugins=(ModesSolve,),
-    solvers=(Solver(ModesAnalysis, f"{_KERNEL}:modes_plugin", writes=("first_mode",), plugins=("vibration.modes",),
+    solvers=(Solver(ModesAnalysis, f"{_KERNEL}:modes_plugin", writes=("first_mode",), reads=("modulus",), plugins=("vibration.modes",),
                     tables=("first_mode",), kind=KIND, json_key="modes", declared=True,
                     absent="no vibration.modes in any checks(): yield vibration.modes(of=<a stiffness check>) "
                            "(aicad help vibration)"),),

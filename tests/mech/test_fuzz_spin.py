@@ -29,7 +29,7 @@ from OCP.TopLoc import TopLoc_Location
 from aicad import Box, deg, mm
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import solids_of
-from aicad.kits.mech.kernel.spin_measured import SpinAxis, envelope, mesh
+from aicad.kits.mech.kernel.spin_measured import SpinAxis, envelope, meshed
 from tests.mech.test_spin import Wheel
 
 FUZZ = settings.default.max_examples >= 1000
@@ -98,7 +98,7 @@ def test_the_envelope_holds_the_rotor_at_every_angle(blades, lug, drawn, angles,
     shape, rng = rotor(blades, lug), np.random.default_rng(seed)
     for angle in angles:
         moved = shape.Moved(TopLoc_Location(axis.turn(angle)))
-        nodes, _ = mesh(moved)
+        nodes = meshed(moved)[0]
         points = np.concatenate([nodes, _inside_points(moved, 40, rng)])
         loc = axis.local(points)
         d = prof.gap(np.hypot(loc[:, 0], loc[:, 1]), loc[:, 2])

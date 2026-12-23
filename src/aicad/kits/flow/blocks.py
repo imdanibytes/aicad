@@ -1,7 +1,7 @@
-"""A mesh drawn by hand for a flow in a plane: four-sided blocks whose cells follow their edges (`Plan`), one cell thick.
+"""A mesh drawn by hand for a flow in a plane: four-sided blocks whose cells follow their edges (`BlockPlan`), one cell thick.
 It is what a benchmark needs, whose published figures come from grids of this kind: every cell is where you put it.
 
-    plan = Plan()
+    plan = BlockPlan()
     plan.line("a", "b", (0, 0), (100, 0), 40)          # 40 cells along it
     ...
     plan.quad("a", "b", "c", "d")                      # its corners, anticlockwise; each side a line drawn before
@@ -13,7 +13,7 @@ import math
 import numpy as np
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Mesh
+from aicad.analysis.field_mesh import FieldMesh
 
 
 def spaced(n: int, first: float = 1.0, last: float = 1.0) -> np.ndarray:
@@ -23,7 +23,7 @@ def spaced(n: int, first: float = 1.0, last: float = 1.0) -> np.ndarray:
     return np.concatenate([[0.0], np.cumsum(sizes) / sizes.sum()])
 
 
-class Plan:
+class BlockPlan:
     """Lines and blocks in the xy plane, mm."""
 
     def __init__(self):
@@ -67,8 +67,8 @@ class Plan:
         return ((1 - v) * s[None] + v * n[None] + (1 - u) * w[:, None] + u * e[:, None]
                 - (1 - u) * (1 - v) * s[0] - u * (1 - v) * s[-1] - (1 - u) * v * n[0] - u * v * n[-1])
 
-    def mesh(self, patches: dict, thickness: float = 1.0, flat: str = "flat") -> Mesh:
-        """The blocks as one `Mesh`, `thickness` mm deep and one cell thick: `patches` names the outside sides
+    def mesh(self, patches: dict, thickness: float = 1.0, flat: str = "flat") -> FieldMesh:
+        """The blocks as one `FieldMesh`, `thickness` mm deep and one cell thick: `patches` names the outside sides
         (`{"wall": [("a", "b"), ...]}`), and the front and back are the patch `flat`."""
         points, quads, base = [], [], 0
         for q in self.quads:
@@ -102,14 +102,14 @@ class Plan:
                     rows.append((a, b, b + n, a + n))
             named[name] = np.array(rows)
         named[flat] = np.concatenate([quads[:, ::-1], quads + n])
-        return Mesh(solid, {"hex8": np.hstack([quads, quads + n])}, named)
+        return FieldMesh(solid, {"hex8": np.hstack([quads, quads + n])}, named)
 
 
-def round_channel(size: float, *, length: float, flag: float = 0.0) -> Plan:
+def round_channel(size: float, *, length: float, flag: float = 0.0) -> BlockPlan:
     """The channel of Schäfer and Turek's cylinder (1996) and of Turek and Hron's flag (2006): 410 high, a Ø100 cylinder
     at (200, 200), `length` long, and behind it a flag 20 thick to x = 600 where `flag` is over 0. `size` is the cells'
     size at the cylinder, mm. Its sides are named by their corners: see `ROUND` for its patches."""
-    p = Plan()
+    p = BlockPlan()
     c, r, box = (200.0, 200.0), 50.0, 100.0
     at = {f"{x}{y}": (px, py) for x, px in zip("ABCDE", (0.0, 100.0, 300.0, 600.0, length))
           for y, py in zip("012345", (0.0, 100.0, 190.0, 210.0, 300.0, 410.0))}
@@ -120,8 +120,8 @@ def round_channel(size: float, *, length: float, flag: float = 0.0) -> Plan:
     def cells(mm, coarser=1.0):
         return max(2, round(mm / (size * coarser)))
     around, side, thick = cells(math.pi * r / 2), cells(60), max(4, cells(20))
-    out = cells(box - r, 2.2)
-    grow = (1.0, 4.0)
+    out = cells(box - r)
+    grow = (1.0, 5.0)
     # the ring round the cylinder
     p.arc("sw", "se", c, r, 225, 315, around)
     p.arc("nw", "sw", c, r, 135, 225, 2 * side + thick)

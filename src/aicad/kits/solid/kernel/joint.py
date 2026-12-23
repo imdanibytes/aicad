@@ -28,7 +28,7 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.nondestructive import nd_cut
 from aicad.materials import value
 from aicad.kits.solid.peaks import CORNER
-from aicad.parts import Screw
+from aicad.traits import has
 from aicad.process import material_of, project_materials
 
 NEEDS = ("modulus", "yield_strength")
@@ -116,9 +116,11 @@ def _holds(shape, point) -> bool:
 def _class_yield(part) -> float | None:
     """A metric screw's yield by its property class (ISO 898-1: 8.8 is 800MPa at 0.8), else None: its part's own
     material is only what it weighs."""
-    if not isinstance(part, Screw) or part.spec.form is None:
+    try:
+        grade = part.spec.form.grade if has(part, "threaded") else ""
+    except AttributeError:  # a thread of a kit's own, or a card's screw with no form
         return None
-    whole, dot, share = part.spec.form.grade.partition(".")
+    whole, dot, share = grade.partition(".")
     return int(whole) * 100 * int(share) / 10 if dot and whole.isdigit() and share.isdigit() else None
 
 

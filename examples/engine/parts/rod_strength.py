@@ -30,7 +30,7 @@ from aicad import (
     N,
     Part,
     Sim,
-    State,
+    Phase,
     deg,
     given,
     mm,
@@ -111,10 +111,10 @@ class RodStrength(Assembly):
             link.at(x * mm, u * mm, v * mm, turn=turn * deg, axis="+x")
 
     def sims(self):
-        yield Sim("one turn", states=[
-            State("firing", given(self.cycle, turn=0 * deg, speed=FIRED_AT * rpm),
+        yield Sim("one turn", phases=[
+            Phase("firing", given(self.cycle, turn=0 * deg, speed=FIRED_AT * rpm),
                   given(self.piston.crown, pressure=PEAK_PRESSURE * MPa)),
-            State("redline, valves open", given(self.cycle, turn=360 * deg, speed=REDLINE * rpm))])
+            Phase("redline, valves open", given(self.cycle, turn=360 * deg, speed=REDLINE * rpm))])
 
     def checks(self):
         yield solid.strong_ok(self.rod.rod, self.rod.cap, *self.rod.bolts, moves_with=self.cycle,

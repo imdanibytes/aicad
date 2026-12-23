@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import cKDTree
 
-from aicad.analysis.mesh import Reading
+from aicad.analysis.field_mesh import Reading
 
 CORNER = 1 / 8  # of a body's mean thickness: how near a sharp corner its stress is the corner's own
 SETTLED = 0.05  # a peak that moves by less than this share from one mesh to the finer one is resolved

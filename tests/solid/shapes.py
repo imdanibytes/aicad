@@ -7,7 +7,7 @@ from OCP.gp import gp_Pnt
 from aicad.kernel.faces import solids_of
 from aicad.kits.solid import elements as el
 from aicad.kits.solid.kernel.mesher import Sizing, mesh_bodies
-from aicad.kits.solid.statics import SolidModel
+from aicad.kits.solid.solid_statics import SolidModel
 
 
 def box(a, b):

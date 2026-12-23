@@ -12,6 +12,8 @@ from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.scheduler import run, schedule
 from aicad.analysis.store import _hash, canon
+from aicad.core.situation import SERVICE
+from aicad.run_context import active_case
 
 
 class Backbone:
@@ -20,7 +22,8 @@ class Backbone:
     raised (re-raised for that key alone, so one bad part never fails another's check)."""
 
     def __init__(self, entities: Mapping[str, Callable | Iterable], attributes: Mapping[str, Callable] | None = None, *,
-                 digests: Mapping[str, Callable] | None = None, store=None):
+                 digests: Mapping[str, Callable] | None = None, store=None,
+                 givens: Callable | None = None, standing: Callable | None = None):
         self._entities = dict(entities)
         self._keys: dict = {}
         self._providers = dict(attributes or {})
@@ -28,6 +31,9 @@ class Backbone:
         self._digests: dict = {}
         self._attributes: dict = {}
         self._solved: dict = {}
+        self._givens = givens
+        self._given: dict = {}
+        self._standing = standing
         self.store = store  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None
 
     def provide(self, name: str, provider: Callable, digest: Callable | None = None) -> None:
@@ -83,13 +89,30 @@ class Backbone:
         """The refusal `name`'s value for `key` raised, else None."""
         return self._read(name)[1].get(key)
 
+    def given(self) -> Mapping:
+        """What is given in the case being measured (`run_context.active_case`), facet -> {key: (value, words)}: the case's
+        givens, and the values the model's things state of themselves, which hold at rest too."""
+        case = active_case.get()
+        if case not in self._given:
+            self._given[case] = {} if self._givens is None else self._givens(case)
+        return self._given[case]
+
+    def standing(self) -> tuple:
+        """The plugins of the analyses that stand ready for any design (a kit's `Solver` with no declaration), in service."""
+        case = active_case.get()
+        if case is not None and case.during != SERVICE:
+            return ()
+        if self._standing is None or callable(self._standing):
+            self._standing = () if self._standing is None else tuple(self._standing())
+        return self._standing
+
     def solve(self, wanted, plugins=(), fallbacks: Mapping | None = None) -> dict:
         """The facets `wanted` (names) as `schedule` and `run` give them, solved once per run for each ask (the
         plugins and fallbacks compared by value: their setups). A refusal is kept as a result is (P7: twenty readers
-        of a coupling group that did not converge share its one solve)."""
+        of a coupling group that did not converge share its one solve), each case of a sim its own."""
         fallbacks = dict(fallbacks or {})
         wanted = (wanted,) if isinstance(wanted, str) else wanted
-        ask = (tuple(sorted(set(wanted))), tuple(plugins), tuple(sorted(fallbacks.items(), key=lambda kv: kv[0])))
+        ask = (active_case.get(), tuple(sorted(set(wanted))), tuple(plugins), tuple(sorted(fallbacks.items(), key=lambda kv: kv[0])))
         try:
             hash(ask)
         except TypeError:
@@ -97,7 +120,9 @@ class Backbone:
                                 "(@dataclass(frozen=True)) of hashable fields", code="bad-analysis") from None
         if ask not in self._solved:
             try:
-                self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks), self, store=self.store)
+                self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks,
+                                                  standing=self.standing(), given=self.given()), self,
+                                         store=self.store, given=self.given())
             except AnalysisError as err:
                 self._solved[ask] = err
         got = self._solved[ask]

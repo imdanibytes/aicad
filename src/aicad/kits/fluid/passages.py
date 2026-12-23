@@ -13,14 +13,13 @@ air, read as a thick cylinder (Lamé) under `pressure` and held against its mate
 drilled port's, a thread root's) against its material's fatigue strength by Goodman's line (`aicad.kits.fluid.fatigue`).
 
 Pure Python: never imports OCP or aicad.kernel."""
-import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.checks import Declaration, Measured, check_part, declares
 from aicad.core.graph import ModelError
 from aicad.core.part import Port
-from aicad.core.units import Quantity, bar, require, value_text  # noqa: F401 (bar re-exported)
+from aicad.core.units import Quantity, bar, is_number, require, value_text  # noqa: F401 (bar re-exported)
 from aicad.errors import caller_source
 from aicad.kits.fluid.fatigue import FATIGUE_SAFETY, LOW, SURFACES, cycles_text
 
@@ -149,6 +148,10 @@ class Walls(Declaration):
         cycled = f", {cycles_text(self.cycles)} cycles" if self.cycles is not None else ""
         return f"walls at {self.pressure.value * 10:g}bar{cycled}"
 
+    def facet_reads(self) -> tuple:
+        """The walls' parts' `strength` at their temperatures."""
+        return (("strength", None),)
+
 
 @declares
 def passages_ok(*openings: Opening, joined=None, apart=(), vents=(), moved=None, name: str | None = None) -> Passages:
@@ -200,8 +203,7 @@ def walls_ok(*openings: Opening, pressure, safety: float = 4.0, cycles=None, sur
     if not (isinstance(safety, (int, float)) and not isinstance(safety, bool) and safety >= 1):
         raise ModelError(f"walls safety is a number, at least 1, got {value_text(safety)}", code="bad-check-args",
                          source=source)
-    if cycles is not None and not (isinstance(cycles, (int, float)) and not isinstance(cycles, bool)
-                                   and math.isfinite(cycles) and cycles >= LOW):
+    if cycles is not None and not (is_number(cycles) and cycles >= LOW):
         raise ModelError(f"walls cycles= is the number of times the pressure comes and goes, 10^3 or more (fewer is "
                          f"a static load: leave it out), got {value_text(cycles)}", code="bad-check-args",
                          source=source)

@@ -8,10 +8,10 @@ import numpy as np
 
 from aicad.kits.solid import elements as el
 from aicad.kits.solid.bolted import FRICTION, joined, loaded, tighten
-from aicad.kits.solid.fatigue import used
+from aicad.kits.solid.solid_fatigue import used
 from aicad.kits.solid.kernel.mesher import Sizing, mesh_bodies
 from aicad.kits.solid.peaks import highest, hot, settled, unread
-from aicad.kits.solid.statics import one_thread, per_tet, thermal_strain
+from aicad.kits.solid.solid_statics import one_thread, per_tet, thermal_strain
 from aicad.structure.frame import _cores
 
 TIGHT = "tightened"

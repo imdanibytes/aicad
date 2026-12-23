@@ -2,7 +2,7 @@
 theory, and the stresses it must refuse to read."""
 import pytest
 
-from aicad import Assembly, Box, Datum, Holes, MPa, N, Part, Sim, State, build, given, hole, mm
+from aicad import Assembly, Box, Datum, Holes, MPa, N, Part, Phase, Sim, build, given, hole, mm
 from aicad.catalog import M8
 from aicad.kits import solid
 from aicad.kits.solid.kernel import study
@@ -71,7 +71,7 @@ class Shaken(Rig):
     endurance = 200
 
     def sims(self):
-        yield Sim("shaken", states=[State(way, given(self.arm.tip, force=(0 * N, 0 * N, by * LOAD * N)))
+        yield Sim("shaken", phases=[Phase(way, given(self.arm.tip, force=(0 * N, 0 * N, by * LOAD * N)))
                                     for way, by in (("down", -1), ("up", 1))])
 
     def checks(self):

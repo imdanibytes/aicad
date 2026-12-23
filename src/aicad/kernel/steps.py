@@ -124,7 +124,7 @@ class Timeline:
     @classmethod
     def of(cls, part: Part, cache, profile, memo: dict | None = None) -> "Timeline":
         keys = step_keys(part, profile, memo)
-        slot = _digest("steps-of", type(part).__module__, type(part).__qualname__, part.path)
+        slot = _digest("steps kept", type(part).__module__, type(part).__qualname__, part.path)
         last = json.loads(cache.get(slot) or b"{}")
         before = last.get("keys", [])
         ports = sorted(str(port.ref) for port in part.ports.values() if port.via is None and port.kind == "face")

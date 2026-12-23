@@ -57,7 +57,7 @@ from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
 from aicad.grow import check_plane, flange
 from aicad.grow.form import region_polygon, taper_allowance
 from aicad.grow.symmetry import _parse_fixes
-from aicad.kernel.faces import bounds, faces_of, volume_props
+from aicad.kernel.faces import bounds, faces_of, exact_volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.grow.apply import (
     Grown,
@@ -465,7 +465,7 @@ def run_grown_ok(node, decl, call):
     sections = body_sections(node.local_body.shape, g.plane, g.brief.thickness, depths=depths)
     reading = read(g.layout, g.region, g.brief, g.rules, sections=sections, weights=weights, depths=depths)
     drawn, envelope = volumes(g)
-    body = volume_props(node.local_body.shape).Mass()  # the part's body as built: every feature after the Grow counted
+    body = exact_volume(node.local_body.shape)  # the part's body as built: every feature after the Grow counted
     density = density_of(node, call.profile)
     mass = (f"mass {body * density / 1000:.4g}g as built, against the envelope's {envelope * density / 1000:.4g}g"
             if density else f"volume {body:.0f}mm3 as built, against the envelope's {envelope:.0f}mm3")
@@ -599,5 +599,5 @@ def how_of(node, feature) -> dict | None:
     if not isinstance(feature, Grow):
         return None
     profile = active_profile()
-    built = volume_props(node.local_body.shape).Mass() if node.local_body is not None else None
+    built = exact_volume(node.local_body.shape) if node.local_body is not None else None
     return grown_how(built_grown(node, feature, profile), density_of(node, profile), built)

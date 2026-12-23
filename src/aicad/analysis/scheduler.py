@@ -22,6 +22,7 @@ gives the rest where the design asked for none. A total (`Facet.total`: heat) is
 Pure Python: never imports OCP or `aicad.kernel`."""
 import hashlib
 import heapq
+import itertools
 from collections.abc import Mapping
 import math
 from dataclasses import dataclass, replace
@@ -34,6 +35,7 @@ from aicad.analysis import coupling, store as facet_store
 from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, carries_bands, finite, one_way, read_name, remembers, takes
 from aicad.checks import Input
 
+CORNERS = 5  # bands whose every combination of ends is tried; of more, a few (`leanings`)
 CAP = 50  # sweeps a coupling group may take (assumed, spec §5 item 9)
 
 
@@ -365,22 +367,23 @@ def run(plan: Schedule, backbone, store=None, *, plain: bool = False, given: Map
     for u in _units(plan):
         if isinstance(u, CouplingGroup):
             got, mine = _group_solved(ask, u, out, wrote, ends)
-            swung = [_at_ends(lambda e: (_group_solved(ask, u, out, wrote, e), e), swing)
-                     for swing in (_swings(u, out | got) if bands else ())]
-            if swung:  # each member's own band moves the loop too, so it is counted there, not again on its value
-                got = widened({f: bare(v) for f, v in got.items()},
-                               [[x if isinstance(x, str) else {f: bare(x[1].of(f, v)) for f, v in x[0][0].items()}
-                                 for x in ends] for ends in swung])
-                mine = {n: widened(m, [[x if isinstance(x, str) else x[0][1][n] for x in ends] for ends in swung])
-                        for n, m in mine.items()}
+            swings = _swings(u, out | got) if bands else []
+            if swings:  # each member's own band moves the loop too, so it is counted there, not again on its value
+                def moved(e: BandEnds) -> dict:
+                    settled, own = _group_solved(ask, u, out, wrote, e)
+                    return {("", f): bare(e.of(f, v)) for f, v in settled.items()} | {
+                        (n, f): v for n, m in own.items() for f, v in m.items()}
+                wide = spread({("", f): bare(v) for f, v in got.items()} | {(n, f): v for n, m in mine.items() for f, v in m.items()},
+                              swings, moved)
+                got = {f: wide["", f] for f in got}
+                mine = {n: {f: wide[n, f] for f in m} for n, m in mine.items()}
             out |= got
             for name, own in mine.items():
                 for f, value in own.items():
                     wrote.setdefault(f, {})[name] = value
         else:
             got, digest = _alone(ask, u, out, ends)
-            got = widened(got, [_at_ends(lambda e: _alone(ask, u, out, e)[0], swing)
-                                 for swing in (_swings(u, out) if bands else ())])
+            got = spread(got, _swings(u, out) if bands else [], lambda e: _alone(ask, u, out, e)[0])
             _publish(u, got, digest, plan, out, backbone, ask.given, wrote)
     return out
 
@@ -464,15 +467,58 @@ def round_swings(members, banded: Mapping) -> list:
     return [tuple(BandEnds(((f, k, end),)) for end in (0, 1)) for f, keys in banded.items() for k in keys]
 
 
-def _at_ends(solve, swing: tuple) -> list:
-    """What `solve(ends)` gives with the bands at each end of `swing`: the words of why, where there is no answer."""
-    got = []
-    for word, ends in zip(("low", "high"), swing):
-        try:
-            got.append(solve(ends))
-        except AnalysisError as err:
-            got.append(f"at the {word} end of what it rests on there is no answer: {err.message}")
-    return got
+def both_ends(solve, swing: tuple) -> list:
+    """What `solve` gives at each end of `swing`, its answer or the words of why there is none."""
+    return [at_end(solve, ends, f"at the {word} end") for word, ends in zip(("low", "high"), swing)]
+
+
+def at_end(solve, ends: "BandEnds", where: str = "at one end of all"):
+    """What `solve(ends)` gives, or the words of why there is no answer there."""
+    try:
+        return solve(ends)
+    except AnalysisError as err:
+        return f"{where} of what it rests on there is no answer: {err.message}"
+
+
+def spread(got: dict, swings: list, solve) -> dict:
+    """What a unit wrote (`got`) with each band as wide as `solve(ends)` gives where what it rests on moves (`swings`): each
+    alone, then all of them together (`corners`), for two errors may multiply."""
+    swung = [both_ends(solve, swing) for swing in swings]
+    together = [at_end(solve, ends) for ends in corners(swings, lambda: leanings(got, swung))]
+    return widened(got, swung, together, every=len(swings) <= CORNERS)
+
+
+def corners(swings: list, lean) -> list:
+    """The `BandEnds` to try with every one of `swings` moved: each combination of up to `CORNERS` of them; of more, those
+    `lean()` picks (`leanings`)."""
+    if len(swings) < 2:
+        return []
+    ways = itertools.product((0, 1), repeat=len(swings)) if len(swings) <= CORNERS else lean()
+    return [BandEnds(tuple(m for swing, way in zip(swings, ends) for m in swing[way].moved)) for ends in ways]
+
+
+def leanings(got: dict, swung: list) -> list:
+    """The ends to try together where there are too many combinations: for the entity of each facet that all of them move the
+    furthest, every swing at the end that raises it, and every one at the end that lowers it."""
+    picks = []
+    for f, value in got.items():
+        form, best = _spec(f).form, None
+        for k in value.values:
+            rows = [[e if isinstance(e, str) else e[f].values.get(k) for e in ends] for ends in swung]
+            if any(e is None or isinstance(e, str) for row in rows for e in row):
+                continue
+            by = np.array([np.asarray(form.flat(high), float) - np.asarray(form.flat(low), float) for low, high in rows])
+            place = int(np.abs(by).sum(axis=0).argmax())
+            if best is None or np.abs(by[:, place]).sum() > best[0]:
+                best = np.abs(by[:, place]).sum(), tuple(int(d > 0) for d in by[:, place])
+        if best is not None and best[0] > 0:
+            picks += [best[1], tuple(1 - way for way in best[1])]
+    return list(dict.fromkeys(picks))
+
+
+def _spec(f):
+    """The facet `f` names: its name, or `(whose, its name)`."""
+    return facet_named(f if isinstance(f, str) else f[1])
 
 
 def bare(value: FacetValue) -> FacetValue:
@@ -480,15 +526,43 @@ def bare(value: FacetValue) -> FacetValue:
     return replace(value, bands={k: (value.values[k],) * 2 for k in value.bands})
 
 
-def widened(got: dict, swung: list, turning: bool = True) -> dict:
-    """What a unit wrote (`got`: facet -> `FacetValue`) with each band widened by how far it moves at the two ends of each
-    band it reads (`swung`, `_at_ends` of each), one added to another: they may all go the same way. A value with no answer there, or that is beyond both of its ends, is doubted: it
-    turns between them, and how far it goes is not known (`turning`)."""
+def widened(got: dict, swung: list, together: list = (), turning: bool = True, every: bool = True) -> dict:
+    """What a unit wrote (`got`: facet -> `FacetValue`) with each band as wide as what it rests on moves it: `swung`, what
+    it is at the two ends of each band alone, and `together`, with all of them at an end at once, in `every` combination or in
+    a few. Of every combination, the band is what they span; of a few, how far each alone moves it, one added to another, and
+    a value that goes a tenth beyond that where they are all moved is doubted, for the others were not tried. So is one with
+    no answer at an end, or that is beyond both of its ends (`turning`): it turns between them, and how far it goes is not
+    known."""
     out = got
     for ends in swung:
-        out = {f: _swung(facet_named(f), v, got[f], [e if isinstance(e, str) else e.get(f) for e in ends], turning)
+        out = {f: _swung(_spec(f), v, got[f], [e if isinstance(e, str) else e.get(f) for e in ends], turning)
                for f, v in out.items()}
-    return out
+    return {f: _spanned(_spec(f), v, got[f], [e if isinstance(e, str) else e.get(f) for e in together], every)
+            for f, v in out.items()} if together else out
+
+
+def _spanned(spec, value: FacetValue, alone: FacetValue, tried: list, every: bool) -> FacetValue:
+    """`value`, widened by each of what it rests on alone, by what it is with all of them moved (`tried`)."""
+    form = spec.form
+    bands, doubts = dict(value.bands), dict(value.doubts)
+    for k, v in value.values.items():
+        why = next((e for e in tried if isinstance(e, str)), None)
+        if why is None and any(e is None or k not in e.values for e in tried):
+            why = "it has no value where all it rests on is at an end"
+        if why is not None:
+            doubts.setdefault(k, why)
+            continue
+        reach = [[np.asarray(form.flat(x), float) for x in e.bands.get(k, (e.values[k],) * 2)] for e in tried]
+        added = [np.asarray(form.flat(x), float) for x in bands.get(k, (v, v))]
+        within = [np.asarray(form.flat(x), float) for x in alone.bands.get(k, (v, v))] if every else added
+        low, high = np.minimum.reduce([within[0], *(r[0] for r in reach)]), np.maximum.reduce([within[1], *(r[1] for r in reach)])
+        slack = np.maximum(spec.tol, 0.1 * (added[1] - added[0]))
+        if not every and ((low < added[0] - slack) | (high > added[1] + slack)).any():
+            doubts.setdefault(k, "what it rests on moves it further together than one by one, in more ways than were tried")
+        if k in bands or (low < high).any():
+            bands[k] = (form.like(v, low), form.like(v, high))
+        doubts |= {k: e.doubts[k] for e in tried if k in e.doubts and k not in doubts}
+    return replace(value, bands=bands, doubts=doubts)
 
 
 def _swung(spec, value: FacetValue, alone: FacetValue, ends: list, turning: bool) -> FacetValue:
@@ -564,7 +638,7 @@ def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None 
             store.put(key, p, got, inputs)
     if last is not None:
         last[p.name] = got
-    return got, _digest(p, inputs)
+    return got, "" if now is not None else _digest(p, inputs)  # a step on the way is kept nowhere
 
 
 def _publish(p, got: dict, digest: str, plan: Schedule, out: dict, backbone, given: Mapping, wrote: dict) -> None:

@@ -13,7 +13,7 @@ from aicad import Part, Skin, mm
 from aicad.core.blob import _smin, field, rings
 from aicad.core.inset import inset
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import is_valid, solids_of, volume_props
+from aicad.kernel.faces import is_valid, solids_of, exact_volume
 
 def examples(n: int) -> int:
     """`n` under the ci profile (each example a build), the profile's own count under fuzz."""
@@ -46,7 +46,7 @@ def test_a_fourier_radial_skin_holds_its_integral(r0, terms, bulge, height):
     k = 200
     expected = height / (3 * k) * sum((1 if j in (0, k) else 4 if j % 2 else 2) * slice_area(j / k)
                                       for j in range(k + 1))
-    assert volume_props(shape, exact=True).Mass() == pytest.approx(expected, rel=4e-3)
+    assert exact_volume(shape) == pytest.approx(expected, rel=4e-3)
 
 
 @given(a=st.floats(10, 40), b=st.floats(10, 40), wall=st.floats(0.5, 3), lean=st.floats(-0.3, 0.3))

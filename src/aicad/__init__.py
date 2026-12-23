@@ -32,7 +32,7 @@ _LAZY = {
     **dict.fromkeys(("Datum",), "aicad.core.datums"),
     **dict.fromkeys(("Choice", "Count", "Flag"), "aicad.core.options"),
     "Constrained": "aicad.core.constrain",
-    **dict.fromkeys(("build_variants", "variant"), "aicad.variants"),
+    "build_variants": "aicad.variants", "variant": "aicad.core.part_sizes",
     **dict.fromkeys(("Combine", "Knit", "Offset", "Surface", "Thicken", "Trim"), "aicad.core.multibody"),
     **dict.fromkeys(("Tolerance",), "aicad.core.iso286"),  # tolerance values: a size's limit deviations
     **dict.fromkeys(("Cut", "Tool", "meeting"), "aicad.core.boolean"),

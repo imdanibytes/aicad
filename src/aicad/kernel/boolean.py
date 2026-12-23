@@ -35,10 +35,10 @@ from aicad.core.boolean import (Cut, MadeFrame, Meeting, MeetingFrame, RegionGeo
                                 slab_count)
 from aicad.core.graph import ModelError
 from aicad.errors import AicadError
-from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, volume_props
+from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, exact_volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.ops import _cut, moved
-from aicad.kernel.op_guards import _guard_volume, _kernel_errors, _noise
+from aicad.kernel.op_guards import _kernel_errors, _noise
 from aicad.kernel.serialize import prune_frames, share_local, shared_local
 from aicad.kernel.tagged import KernelOpError, LocalBody
 from aicad.refs.tags import Tag
@@ -114,7 +114,7 @@ def _earlier_overlap(target, shape, cut: Cut) -> list[str]:
     paths = []
     for (other, _), boxes in target.tools.items():
         if isinstance(other, Cut) and other is not cut and boxes and boxes[0].solid is not None:
-            if shared_volume(boxes[0].solid, shape) > _noise(_guard_volume(shape)):
+            if shared_volume(boxes[0].solid, shape) > _noise(exact_volume(shape)):
                 paths.append(other.path)
     return paths
 
@@ -244,10 +244,10 @@ def _reaches(target, tool) -> bool:
     if a.IsOut(b):
         return False
     common = shared_volume(target, tool)
-    tool_volume = _guard_volume(tool)
+    tool_volume = exact_volume(tool)
     if common > _noise(tool_volume):
         return True
-    return common > _noise(min(tool_volume, _guard_volume(target)))
+    return common > _noise(min(tool_volume, exact_volume(target)))
 
 
 def removed_region(built, cut: Cut):
@@ -262,10 +262,9 @@ def removed_region(built, cut: Cut):
 
 
 def removed_volume(built, cut: Cut) -> float | None:
-    """The volume `cut` removed (mm3; exact on analytic shapes, else to
-    `faces.EXACT_EPS`), or None when it was not applied."""
+    """The volume `cut` removed (mm3), or None when it was not applied."""
     region = removed_region(built, cut)
-    return None if region is None else max(volume_props(region).Mass(), 0.0)
+    return None if region is None else max(exact_volume(region), 0.0)
 
 
 def _target_node(built, cut: Cut):
@@ -437,7 +436,7 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
     names = (meeting.a.name, meeting.b.name)
     with _kernel_errors(meeting, "meeting failed"):
         overlap = nd_common(a_shape, b_shape).Shape()
-        volume = volume_props(overlap).Mass() if faces_of(overlap) else 0.0
+        volume = exact_volume(overlap) if faces_of(overlap) else 0.0
         if volume > OVERLAP_MIN:
             kind, region = "overlap", overlap
             area = sum(surface_props(f).Mass() for f in faces_of(overlap))

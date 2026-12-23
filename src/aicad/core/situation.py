@@ -191,7 +191,8 @@ class Sim:
             on = [s for s, start, end in spans if start <= a and b <= end]
             label = ": ".join([self.name, *([" and ".join(s.name for s in on)] if on else [])])
             stages.append((b, Case(label, self._with(*on), self.source)))
-        start = Case(f"{self.name}'s start", self.start, self.source) if self.start else None
+        begun = {(id(g.subject), g.facet): g for g in (*self.givens, *self.start)}  # its start over what holds all through
+        start = Case(f"{self.name}'s start", tuple(begun.values()), self.source) if self.start else None
         return [Case(self.name, self.givens, self.source, stages=tuple(stages), start=start, doing=self.doing)]
 
 

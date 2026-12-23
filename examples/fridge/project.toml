@@ -1,0 +1,5 @@
+# A small refrigerator: its cold circuit, its heat and its thermostat, solved through a day.
+[project]
+kits = ["refrigeration"]
+process = "sheet"
+material = "steel"

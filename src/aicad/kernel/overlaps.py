@@ -63,7 +63,7 @@ from aicad.core.part import Part
 from aicad.allows import covered
 from aicad.core.relations import KINDS, Relation, below, end_part
 from aicad.kernel.envelope import _tube
-from aicad.kernel.faces import volume_props
+from aicad.kernel.faces import exact_volume
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
 from aicad.kernel.measure import PlacedPairs, _loose_box, _overlap, _volume, declared_of
 from aicad.kernel.related import relations, resolve
@@ -233,7 +233,7 @@ def left_past(sa, sb, zones) -> float:
             shape = nd_cut(shape, *zones).Shape()
     except BooleanFailed:
         return math.inf
-    return max(volume_props(shape).Mass(), 0.0)
+    return max(exact_volume(shape), 0.0)
 
 
 def _ran_past(bounds, parts) -> str:

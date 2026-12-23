@@ -15,7 +15,7 @@ dataclass value's fields with their values (a nested one by its path, `torque.ho
 names. `exported()` lists every exported name, for `aicad help --find` and the close names.
 
 Pure Python: importing it, and every page of a name in a pure module, never loads OCP or the kernel (the names of
-`aicad._build`, `aicad.project` and `aicad.kernel` do, when asked for: `exported(pure=True)` leaves them out)."""
+`aicad._build`, `aicad.variants`, `aicad.project` and `aicad.kernel` do, when asked for: `exported(pure=True)` leaves them out)."""
 import dataclasses
 import difflib
 import inspect
@@ -41,7 +41,7 @@ NAMESPACES = (
     ("cards", "aicad.cards", None),
 )
 # aicad's own names from modules that load the kernel when imported
-_KERNEL_MODULES = ("aicad._build", "aicad.project", "aicad.kernel")
+_KERNEL_MODULES = ("aicad._build", "aicad.variants", "aicad.project", "aicad.kernel")
 WIDTH = 118  # a signature wraps under this many characters
 MEMBER_WIDTH = 150  # a member's or a value's line is cut at this many
 

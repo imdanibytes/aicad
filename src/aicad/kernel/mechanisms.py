@@ -11,7 +11,7 @@ from OCP.TopLoc import TopLoc_Location
 from aicad.core.noted import records_of
 from aicad.kernel import overlaps
 from aicad.kernel.boxes import overlapping_pairs
-from aicad.kernel.faces import volume_props
+from aicad.kernel.faces import exact_volume
 from aicad.kernel.mass import mass_inertia
 from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.occurrences import Definition, boxes_in, inverted, overlapping_pairs_of, trsf_of
@@ -53,7 +53,7 @@ def mechanism(d: Definition, profile, *, drives: dict | None = None, load=None, 
     """The mechanism the joints of `d`'s own build() make. `drives`: a joint's name -> a function of time (s) giving
     its coordinate past where it was built (m or rad), its rate and its second rate."""
     notes = records_of(d.part, Moves)
-    named = {end._name for m in notes for end in (m.a, m.b) if end is not d.part}
+    named = {end.name for m in notes for end in (m.a, m.b) if end is not d.part}
     movers = tuple(name for name in d.names if name in named)
     at = {name: i for i, name in enumerate(movers)}
     bodies, x = [], []
@@ -66,7 +66,7 @@ def mechanism(d: Definition, profile, *, drives: dict | None = None, load=None, 
     for k, m in enumerate(notes):
         frame = d.built.frame_of(m.at)
         origin, axes = np.array(frame.origin) * 1e-3, np.array([frame.u, frame.v, frame.n]).T
-        a, b = at.get(m.a._name), at.get(m.b._name)
+        a, b = at.get(m.a.name), at.get(m.b.name)
         name = m.name or f"{m.kind} {k}"
         joints.append(SpatialJoint(name, m.kind, a, b, origin - (0 if a is None else x[a]), axes,
                             origin - (0 if b is None else x[b]), axes, drive=drives.pop(name, None)))
@@ -94,7 +94,7 @@ def clashes(m: MovingAssembly, times, states, *, least: float = 1.0) -> tuple[li
                 booleans += 1
                 shape = nd_common(*(leaf.built.local_body.shape.Moved(_location(place))
                                     for leaf, place in ((da, pa), (db, pb)))).Shape()
-                volume = volume_props(shape).Mass()
+                volume = exact_volume(shape)
                 if volume > least:
                     out.append(Clash(float(t), ".".join((a, *p)), ".".join((b, *q)), volume))
     return out, booleans

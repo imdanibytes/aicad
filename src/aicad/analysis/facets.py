@@ -158,7 +158,8 @@ class Facet:
     `shape` ("scalar", "vec3", `("array", (n, m))` or a kit's: `shape_of`), its `mapping` ("consistent": temperature,
     a shift; "conservative": a power, a force; R§1 preCICE), the `fallback` writer's name (used when no requested
     plugin writes it; None: none, a reader then refuses with `missing-input`), `tol` (equality within a coupling group,
-    P7) and `version` (in every cache key: a changed meaning bumps it)."""
+    P7) and `version` (in every cache key: a changed meaning bumps it). `span`: the least and the most a value given of it can be
+    (how far a door is open: 0 to 1), where there is such a thing."""
 
     name: str
     per: tuple
@@ -170,6 +171,7 @@ class Facet:
     version: int = 1
     means: str = ""
     total: bool = False  # what an entity has of it is every writer's added up (heat: its losses and its friction)
+    span: tuple = (-math.inf, math.inf)
 
     def __post_init__(self):
         if not isinstance(self.per, tuple) or not self.per or not all(isinstance(k, str) and k for k in self.per) \
@@ -197,6 +199,8 @@ class Facet:
             raise AnalysisError(f"{self.name} is a {self.form.name} in {self.unit}, got {value_text(value)}")
         if self.unit == "°C" and min(self.form.flat(got)) < ABSOLUTE_ZERO:
             raise AnalysisError(f"{self.name} is over {ABSOLUTE_ZERO:g}°C, got {value_text(value)}")
+        if not self.span[0] <= min(self.form.flat(got)) <= max(self.form.flat(got)) <= self.span[1]:
+            raise AnalysisError(f"{self.name} is from {self.span[0]:g} to {self.span[1]:g}, got {value_text(value)}")
         return got
 
 

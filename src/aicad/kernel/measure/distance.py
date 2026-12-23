@@ -27,7 +27,7 @@ from aicad.checks import FAIL, PASS, CheckResult, PartDistance
 from aicad.timing import timed
 from aicad.core.units import mm
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import edges_of, faces_of, plane_normal, solids_of, vertices_of, volume_props
+from aicad.kernel.faces import edges_of, faces_of, plane_normal, signed_volume, solids_of, vertices_of, volume_props
 from aicad.kernel.measure.base import _EPS, _KernelFailure, _result, _shape, _units
 from aicad.kernel.common import compound as _compound
 from aicad.kernel.common import bnd_box as _loose_box  # noqa: F401  (re-exported)
@@ -557,11 +557,7 @@ def _outward(shape):
     (OCCT-045): a classifier reads an inside-out solid as a hole in space, everything outside it IN, and
     `BRepExtrema_DistShapeShape` reads 0 to anything outside it; a sweep read two solids 168mm apart as touching."""
     solids = solids_of(shape)
-    flipped = []
-    for solid in solids:
-        props = GProp_GProps()
-        BRepGProp.VolumeProperties_s(solid, props)
-        flipped.append(props.Mass() < 0)
+    flipped = [signed_volume(solid) < 0 for solid in solids]
     if not any(flipped):
         return shape
     builder, out = BRep_Builder(), TopoDS_Compound()

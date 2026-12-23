@@ -14,7 +14,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Shell
 
 from aicad.core.multibody import Combine, Offset, Surface, Thicken, Trim
 from aicad.core.graph import ModelError
-from aicad.kernel.faces import FaceKey, faces_of, is_planar, shells_of, solids_of, sound_solid, volume_props
+from aicad.kernel.faces import FaceKey, faces_of, is_planar, shells_of, solids_of, sound_solid, exact_volume
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import nd_common, nd_cut, nd_split
@@ -196,8 +196,8 @@ def trim(body: TaggedShape, sheet: TaggedShape, keep: str, feature) -> TaggedSha
         if not sound_solid(shape):
             raise KernelOpError(feature, f"{head}: the result is not a valid solid")
         table = propagate(body.table.union(sheet.table), op, shape, feature)
-        lost = sum(volume_props(p).Mass() for p in pieces) - volume_props(body.shape).Mass()
-        if abs(lost) > _noise(volume_props(body.shape).Mass()):
+        lost = sum(exact_volume(p) for p in pieces) - exact_volume(body.shape)
+        if abs(lost) > _noise(exact_volume(body.shape)):
             raise KernelOpError(feature, f"{head}: the pieces are {lost:.3g}mm3 off the body they came from")
     return _named_after(shape, table, {**body.frames, **sheet.frames}, feature, head)
 
@@ -221,9 +221,9 @@ def combine(body: TaggedShape, tool: TaggedShape, how: str, feature) -> TaggedSh
             if not solids_of(op.Shape()):
                 raise KernelOpError(feature, f"{head}: the two bodies share nothing", code="no-effect")
             shape = _shape_or_raise(op, feature, head, build=False)
-            whole = volume_props(body.shape).Mass()
-            rest = volume_props(nd_cut(body.shape, tool.shape).Shape()).Mass()
-            off = volume_props(shape).Mass() + rest - whole
+            whole = exact_volume(body.shape)
+            rest = exact_volume(nd_cut(body.shape, tool.shape).Shape())
+            off = exact_volume(shape) + rest - whole
             if abs(off) > _noise(whole):
                 raise KernelOpError(feature, f"{head}: what they share and what is left are {off:.3g}mm3 off the body")
         table = propagate(body.table.union(tool.table), op, shape, feature)

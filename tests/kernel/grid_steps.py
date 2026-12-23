@@ -13,13 +13,13 @@ def assert_grid_steps(monkeypatch, make):
         part, steps = make(n), Counter()
         with monkeypatch.context() as patch:
             counted(patch, steps, nondestructive, "_run", "intersected")
-            counted(patch, steps, op_guards, "_require_sound", "_guard_volume")
+            counted(patch, steps, op_guards, "_require_sound", "exact_volume")
             counted(patch, steps, feature_apply, "_instance_frame", "fuse", "extrude_cut")
             return part, evaluate(part), steps
 
     _, _, few = built(5)
     part, result, many = built(10)
     grew = many - few
-    assert grew == {"_instance_frame": 75, "_guard_volume": grew["_guard_volume"]}, (few, many)
-    assert grew["_guard_volume"] <= 2 * 75, (few, many)
+    assert grew == {"_instance_frame": 75, "exact_volume": grew["exact_volume"]}, (few, many)
+    assert grew["exact_volume"] <= 2 * 75, (few, many)
     return part, result

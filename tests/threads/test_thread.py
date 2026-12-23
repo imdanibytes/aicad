@@ -78,12 +78,12 @@ def test_twenty_turns_are_swept_once_and_guarded_as_a_few_are(monkeypatch):
         out = Counter()
         with monkeypatch.context() as patch:
             counted(patch, out, helix, "swept_tool", "helix_wire")
-            counted(patch, out, op_guards, "_guard_volume")
+            counted(patch, out, op_guards, "exact_volume")
             assert is_valid(evaluate(part).body.shape)
         return out
 
     few, many = steps(Four()), steps(Rod())
-    assert few == {"swept_tool": 1, "helix_wire": 4, "_guard_volume": 3}
+    assert few == {"swept_tool": 1, "helix_wire": 4, "exact_volume": 3}
     assert many == {**few, "helix_wire": 20}
 
 

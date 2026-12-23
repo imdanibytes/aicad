@@ -12,7 +12,7 @@ from dataclasses import replace
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.march import Stage, march, remembered, switched
-from aicad.analysis.plugin import FacetValue, SolvedOver
+from aicad.analysis.plugin import FacetValue, SolvedOver, takes
 from aicad.analysis.scheduler import run, schedule
 from aicad.analysis.store import _hash, canon
 from aicad.core.situation import SERVICE
@@ -126,8 +126,7 @@ class Backbone:
                                 "(@dataclass(frozen=True)) of hashable fields", code="bad-analysis") from None
         if ask not in self._solved:
             try:
-                self._solved[ask] = self._in_time(case, wanted, plugins, fallbacks) if case is not None and case.stages else \
-                    run(self._plan(wanted, plugins, fallbacks), self, store=self.store, given=self.given())
+                self._solved[ask] = self._settled(case, wanted, plugins, fallbacks)
             except AnalysisError as err:
                 self._solved[ask] = err
         got = self._solved[ask]
@@ -143,19 +142,39 @@ class Backbone:
     def _plan(self, wanted, plugins, fallbacks):
         return schedule(plugins, wanted=wanted, fallbacks=fallbacks, standing=self.standing(), given=self.given())
 
-    def _in_time(self, case, wanted, plugins, fallbacks) -> dict:
+    def _settled(self, case, wanted, plugins, fallbacks) -> dict:
+        """What `solve` keeps of one ask: another's, where the same analyses answer both."""
+        token = active_case.set(case)
+        try:
+            plan = self._plan(wanted, plugins, fallbacks)
+            same = (case, plan.order, tuple((f, tuple(p.name for p in ws)) for f, ws in sorted(plan.writers.items()) if len(ws) > 1))
+            if same not in self._solved:
+                self._solved[same] = self._in_time(case, plan, wanted, plugins, fallbacks) \
+                    if case is not None and case.stages else run(plan, self, store=self.store, given=self.given())
+            return self._solved[same]
+        finally:
+            active_case.reset(token)
+
+    def _in_time(self, case, plan, wanted, plugins, fallbacks) -> dict:
         """Each facet at the end of `case`, with its `course` through it: from what the case's own givens settle to, its
         stages one after another, a step ending wherever one did of an analysis it reads."""
         token = active_case.set(case)
         try:
-            plan = self._plan(wanted, plugins, fallbacks)
             begins = {} if case.start is None or self._givens is None else self._givens(case.start)
             held = {f: self._begun(f, begins, plan) for f in switched(plan)}
-            start = run(plan, self, store=self.store, given=self.given(), held=held or None)
-            for f in remembered(plan):  # as the sim says it starts, over what it would have settled to
-                said = {k: v for k, (v, _) in begins.get(f, {}).items() if f in held or k in start[f].values}
-                start[f] = replace(start[f], values={**start[f].values, **said},
-                                   bands={k: b for k, b in start[f].bands.items() if k not in said})
+            given = dict(self.given())  # with what it begins from held there, where an analysis can hold it
+            for f in set(remembered(plan)) & set(begins) - set(held):
+                if any(f in takes(p) for p in plan.writers[f]):
+                    given[f] = {**given.get(f, {}), **begins[f]}
+
+            def start(ends) -> dict:
+                """As the sim says it starts, and the rest settled round it, with what is banded at `ends`."""
+                out = run(plan, self, store=self.store, given=given, held=held or None, bands=False, ends=ends)
+                for f in remembered(plan):
+                    said = {k: v for k, (v, _) in begins.get(f, {}).items() if f in held or k in out[f].values}
+                    out[f] = replace(out[f], values={**out[f].values, **said},
+                                     bands={k: b for k, b in out[f].bands.items() if k not in said})
+                return out
             stops = {t for p in plan.order if isinstance(p, SolvedOver) for t in p.moments()}
             stages = []
             for until, stage in case.stages:

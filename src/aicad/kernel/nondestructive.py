@@ -24,7 +24,7 @@ from OCP.TopAbs import TopAbs_COMPOUND
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Iterator
 
 from aicad.errors import AicadError
-from aicad.kernel.faces import volume_props
+from aicad.kernel.faces import exact_volume
 
 
 class BooleanFailed(AicadError):
@@ -209,4 +209,4 @@ def nd_each(kind: str, shapes, other) -> Boolean:
 
 def shared_volume(a, b) -> float:
     """The volume (mm³) `a` and `b` share, exact on freeform faces."""
-    return max(volume_props(nd_common(a, b).Shape()).Mass(), 0.0)
+    return max(exact_volume(nd_common(a, b).Shape()), 0.0)

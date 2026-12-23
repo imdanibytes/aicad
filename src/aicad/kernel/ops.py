@@ -24,7 +24,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 from aicad.kernel import explain, walls
 from aicad.kernel.faces import (
     FaceKey, bounds, centroid, edges_of, extent_along, faces_of, is_planar, solids_of,
-    volume, volume_props, sound_solid,
+    volume, exact_volume, sound_solid,
 
 )
 from aicad.kernel.frames import Frame, face_frame
@@ -34,7 +34,7 @@ from aicad.kernel.sketch import SketchFace, closing_depth
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable
 from .op_guards import (
-    Vec, _box, _common_volume, _earlier_meeting, _explained, _guard_volume, _instance_effects,
+    Vec, _box, _common_volume, _earlier_meeting, _explained, _instance_effects,
     _kernel_errors, _new, _no_effect, _noise, _note_tool, _require_each_effect, _require_positive, _require_sound,
     _require_within, _shape_or_raise, _tool_volumes, cut,
 )
@@ -1105,7 +1105,7 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
             if _no_effect("cut", effects[n], volumes[n], before):
                 err = KernelOpError(feature, "cut had no effect", code="no-effect")
                 err.tool_index = n
-                err.overlap = _common_volume(before, tool.shape) > _noise(_guard_volume(tool.shape))
+                err.overlap = _common_volume(before, tool.shape) > _noise(exact_volume(tool.shape))
                 raise err
         groups = [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]
         tool = groups[0] if len(groups) == 1 else compound(groups)
@@ -1118,13 +1118,13 @@ def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape,
             raise err
         if len(pieces) > 1:
             err = KernelOpError(feature, f"the cut leaves {len(pieces)} pieces", code="invalid-solid")
-            err.pieces = [volume_props(p).Mass() for p in pieces]
+            err.pieces = [exact_volume(p) for p in pieces]
             raise err
         if not sound_solid(shape):
             raise KernelOpError(feature, "boolean cut failed: result is not a valid solid")
         _require_within(before, tool.shape, shape, feature, "cut")
         removed = nd_common(before, tool.shape).Shape()
-        material = _guard_volume(removed)
+        material = exact_volume(removed)
         defect = _common_volume(shape, op.taken(tool.shape))
         if defect > _noise(material):
             raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tools "

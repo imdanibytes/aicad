@@ -67,7 +67,7 @@ class InCase(Declaration):
         return self.inner.facet_reads()
 
     def shares(self) -> object:
-        return self.inner.shares()
+        return self.inner.shares() or (("case", id(self.case)) if self.case.stages else None)
 
 
 @dataclass(frozen=True, eq=False)
@@ -89,11 +89,21 @@ class Within(Declaration):
     def facet_reads(self) -> tuple:
         return ((self.limit.facet, None),)
 
+    def shares(self) -> object:
+        """In a sim that runs in time, its history: every limit in it reads the one."""
+        return ("case", id(self.case)) if self.case is not None and self.case.stages else None
+
     def default_name(self) -> str:
         got = self.limit
-        ends = [f"{word} {value_text(v)}" for word, v in (("at least", got.at_least), ("at most", got.at_most))
+        spec = FACETS.get(got.facet)
+        ends = [f"{word} {_figure(v, spec)}" for word, v in (("at least", got.at_least), ("at most", got.at_most))
                 if v is not None]
         return _in(f"{got.subject} {got.facet} {' and '.join(ends)}", self.case)
+
+
+def _figure(value, spec) -> str:
+    """A limit's end as it is said: a plain number (a temperature) to six figures, in its facet's unit."""
+    return f"{value:.6g} {spec.unit}".removesuffix(" 1") if isinstance(value, float) and spec is not None else value_text(value)
 
 
 @dataclass(frozen=True, eq=False)
@@ -170,12 +180,11 @@ def _holds(top, part) -> bool:
     return part is top or part.path.startswith(top.path + ".")
 
 
-def _named(declared: list, limits: list, root) -> Callable:
+def _named(declared: list, root) -> Callable:
     """Whether anything reads a value given of a thing or a flow port, which nothing finds unless it is named: by an
-    analysis or a check (`thermal.network(ambient=self.room)`), a connection, a limit, or an analysis that stands ready
-    for any design and reads the whole of it."""
-    ids = {id(limit.subject) for _, limit in limits}
-    ids |= {id(getattr(d, f.name)) for _, decls in declared for d in decls for f in fields(d)}
+    analysis or a check (`thermal.network(ambient=self.room)`), a connection, or an analysis that stands ready for any
+    design and reads the whole of it. A limit on it does not count: that reads back what was given."""
+    ids = {id(getattr(d, f.name)) for _, decls in declared for d in decls for f in fields(d)}
     ids |= {id(x) for _, c in all_records(root, Connection) for end in (c.a, c.b) for x in (end, end._owner)}
     standing = {f for _, s in solvers() if s.declaration is None for f in (FACETS if s.reads is None else s.reads)}
     return lambda g: g.facet in standing or id(g.subject) in ids
@@ -240,9 +249,17 @@ def in_cases(declared: list) -> list:
         if limit.during == SERVICE:
             also = any(_holds(top, part) for top, _ in cases)
             added[id(part)].append(Within(limit, needs=rests.level(limit.facet), also=also, source=limit.source))
+    for part, limit in limits:
+        said = {limit.during: [w for top, found in cases if _holds(top, part) for c in found for w in (c.during, *c.doing)]}
+        if limit.during != SERVICE and limit.during not in said[limit.during]:
+            words = ", ".join(value_text(w) for w in dict.fromkeys(said[limit.during]) if w != SERVICE)
+            refused[id(part)] = ModelError(
+                f"limit({limit.subject}, {limit.facet!r}, during={limit.during!r}) is read in no sim: "
+                f"{f'the sims are doing {words}' if words else 'none is doing anything, Sim(..., doing=...)'}",
+                path=part.path, code="bad-sim", source=limit.source)
     for top, found in cases:
         root = root_of(top)
-        named = _named(declared, limits, root)
+        named = _named(declared, root)
         below = {id(p) for p in parts if _holds(top, p)}
         for case in found:
             problems = tuple(_problems(case, root, every, named))

@@ -121,7 +121,6 @@ class HeatPaths:
     writes: ClassVar[tuple] = ("temperature", "heat_flow")
     takes: ClassVar[tuple] = ("temperature",)
     remembers: ClassVar[tuple] = ("temperature",)
-    rises: ClassVar[tuple] = ("heat", "temperature")
     views: ClassVar[tuple] = ("heat_nodes", "heat_links")
 
     def solve(self, view) -> dict:

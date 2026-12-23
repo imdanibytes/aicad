@@ -120,13 +120,19 @@ def test_a_wall_known_within_a_tenth_gives_a_band():
             self.wall = Wall(area=1 * m * m, thickness=5 * mm, conductivity=0.03)
             connect(self.block.skin, self.water.skin, self.wall.a)
             connect(self.wall.b, self.room.air)
-            limit(self.water, "temperature", at_most=30.5 * degC)  # 30, or 31.1 through the poorest wall
+            limit(self.water, "temperature", at_most=30.5 * degC)  # 30, or 31.1 through the poorest wall: 31.3 with what is allowed for between the places tried
 
         def checks(self):
             yield thermal.source(self.water, 60 * W)
 
     got = rows(Banded())["banded.water temperature at most 30.5 °C"]
-    assert got.status == "pass" and got.warns == "limit-band" and "31.1" in got.message
+    assert got.status == "pass" and got.warns == "limit-band" and "to 31.3)" in got.message
+
+
+def test_the_flow_out_of_an_end_falls_as_more_flows_in_so_it_is_not_said_to_rise_with_heat():
+    from aicad.analysis.plugin import one_way
+    from aicad.kits.thermal.thermal_paths import HeatPaths
+    assert "heat_flow" in HeatPaths.writes and one_way(HeatPaths()) == (frozenset(), frozenset())
 
 
 def test_a_path_that_passes_less_than_nothing_is_refused():

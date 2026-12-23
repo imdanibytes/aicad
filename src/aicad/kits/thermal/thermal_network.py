@@ -468,7 +468,7 @@ class ThermalNetwork:
     writes: ClassVar[tuple] = ("temperature", "mean_temperature", "air")
     starts_as: ClassVar[dict] = {"mean_temperature": "temperature"}
     remembers: ClassVar[tuple] = ("mean_temperature",)  # what heat a part holds, wherever in it that is
-    rises: ClassVar[tuple] = ("heat", "temperature")  # the module's: G is an M-matrix, so no source cools a node
+    rises: ClassVar[tuple] = ("heat", "temperature", "mean_temperature")  # the module's: G is an M-matrix, so no source cools a node
     takes: ClassVar[tuple] = ("temperature",)
 
     def _around(self, view, nodes) -> float:

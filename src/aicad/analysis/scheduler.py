@@ -37,7 +37,8 @@ from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, ba
 from aicad.checks import Input
 
 FIGURE = ""  # in `BandEnds`, where a facet's name is: what moves is a figure its writer names
-CORNERS = 5  # bands whose every combination of ends is tried; of more, a few (`leanings`)
+CORNERS = 5  # bands whose every combination of ends is tried; what rests on more is doubted
+STEPS = 8  # even: how many a band is read across in where nothing says which way it counts (`tried`)
 CAP = 50  # sweeps a coupling group may take (assumed, spec §5 item 9)
 
 
@@ -418,8 +419,9 @@ def _alone(ask: _Ask, p, out: dict, ends: "BandEnds | None" = None) -> tuple:
 
 @dataclass(frozen=True)
 class BandEnds:
-    """Which banded values are read at which end of their band: `moved`, `(facet, its entity or None for all, 0 or 1)`, or
-    `(FIGURE, a writer's own figure, 0 or 1)` (`FacetValue.figures`)."""
+    """Which banded values are read where in their band: `moved`, `(facet, its entity or None for all, a place)`, the place 0
+    at the low end, 0.5 at the value itself, 1 at the high end; or `(FIGURE, a writer's own figure, 0 or 1)`
+    (`FacetValue.figures`)."""
 
     moved: tuple
 
@@ -429,16 +431,25 @@ class BandEnds:
         return {name: end for f, name, end in self.moved if f == FIGURE}
 
     def of(self, facet: str, value: FacetValue) -> FacetValue:
-        """`value` (of `facet`) with those moved at their ends, a band no more."""
-        at = {k: end for f, only, end in self.moved if f == facet for k in value.bands if only is None or k == only}
+        """`value` (of `facet`) with those moved at their places, a band no more."""
+        at = {k: place for f, only, place in self.moved if f == facet for k in value.bands if only is None or k == only}
         if not at:
             return value
-        return replace(value, values={**value.values, **{k: value.bands[k][end] for k, end in at.items()}},
+        form = facet_named(facet).form
+
+        def there(k, place):
+            end = value.bands[k][place > 0.5]
+            if place in (0, 1):
+                return end
+            here, end, part = form.flat(value.values[k]), form.flat(end), abs(2 * place - 1)
+            return form.like(value.values[k], [a + part * (b - a) for a, b in zip(here, end)])
+        return replace(value, values={**value.values, **{k: there(k, place) for k, place in at.items()}},
                        bands={k: b for k, b in value.bands.items() if k not in at})
 
 
 def _swings(unit, out: dict) -> list:
-    """What moves apart from the rest of the banded values `unit` reads: `(its BandEnds at one end, at the other)` each.
+    """What moves apart from the rest of the banded values `unit` reads: its `BandEnds` at one end and at the other, where a
+    plugin says which way it counts, for then those bound it; else at each place across it (`tried`).
     What a plugin says it only `rises` or only `falls` with moves together, each to the end that raises it, and a loop
     whose members only rise with one another as one; every other value on its own, for nothing says which way each one
     counts, and two moved together may cancel."""
@@ -457,7 +468,7 @@ def _swings(unit, out: dict) -> list:
             for end in (0, 1) if out[f].bands else ():
                 together[end].append((f, None, end if f in rises else 1 - end))
         else:
-            apart += [tuple(BandEnds(((f, k, end),)) for end in (0, 1)) for k in out[f].bands]
+            apart += [tried(f, k) for k in out[f].bands]
     return [*([tuple(BandEnds(tuple(t)) for t in together)] if together[0] else []), *apart]
 
 
@@ -470,58 +481,37 @@ def round_swings(members, banded: Mapping) -> list:
         return []
     if all(reads <= rises for reads, rises, _ in ways):
         return [tuple(BandEnds(tuple((f, None, end) for f in banded)) for end in (0, 1))]
-    if all(reads <= rises | falls for reads, rises, falls in ways):
-        return [tuple(BandEnds(((f, None, end),)) for end in (0, 1)) for f in banded]
-    return [tuple(BandEnds(((f, k, end),)) for end in (0, 1)) for f, keys in banded.items() for k in keys]
+    if all(reads <= rises | falls for reads, rises, falls in ways):  # what rises and falls with one thing by two ways may turn
+        return [tried(f, None) for f in banded]
+    return [tried(f, k) for f, keys in banded.items() for k in keys]
 
 
-def both_ends(solve, swing: tuple) -> list:
-    """What `solve` gives at each end of `swing`, its answer or the words of why there is none."""
-    return [at_end(solve, ends, f"at the {word} end") for word, ends in zip(("low", "high"), swing)]
+def tried(f: str, only) -> tuple:
+    """The swing of a band that nothing says the way of: read at even steps from its low end to its high, but at its value."""
+    return tuple(BandEnds(((f, only, n / STEPS),)) for n in range(STEPS + 1) if 2 * n != STEPS)
 
 
-def at_end(solve, ends: "BandEnds", where: str = "at one end of all"):
+def at_end(solve, ends: "BandEnds"):
     """What `solve(ends)` gives, or the words of why there is no answer there."""
     try:
         return solve(ends)
     except AnalysisError as err:
-        return f"{where} of what it rests on there is no answer: {err.message}"
+        return f"within the band of what it rests on there is no answer: {err.message}"
 
 
 def spread(got: dict, swings: list, solve) -> dict:
     """What a unit wrote (`got`) with each band as wide as `solve(ends)` gives where what it rests on moves (`swings`): each
     alone, then all of them together (`corners`), for two errors may multiply."""
-    swung = [both_ends(solve, swing) for swing in swings]
-    together = [at_end(solve, ends) for ends in corners(swings, lambda: leanings(got, swung))]
-    return widened(got, swung, together, every=len(swings) <= CORNERS)
+    swung = [[at_end(solve, ends) for ends in swing] for swing in swings]
+    return widened(got, swung, [at_end(solve, ends) for ends in corners(swings)])
 
 
-def corners(swings: list, lean) -> list:
-    """The `BandEnds` to try with every one of `swings` moved: each combination of up to `CORNERS` of them; of more, those
-    `lean()` picks (`leanings`)."""
-    if len(swings) < 2:
+def corners(swings: list) -> list:
+    """The `BandEnds` with every one of `swings` at an end, in each combination; none of more than `CORNERS` (`widened`)."""
+    if not 2 <= len(swings) <= CORNERS:
         return []
-    ways = itertools.product((0, 1), repeat=len(swings)) if len(swings) <= CORNERS else lean()
-    return [BandEnds(tuple(m for swing, way in zip(swings, ends) for m in swing[way].moved)) for ends in ways]
-
-
-def leanings(got: dict, swung: list) -> list:
-    """The ends to try together where there are too many combinations: for the entity of each facet that all of them move the
-    furthest, every swing at the end that raises it, and every one at the end that lowers it."""
-    picks = []
-    for f, value in got.items():
-        form, best = _spec(f).form, None
-        for k in value.values:
-            rows = [[e if isinstance(e, str) else e[f].values.get(k) for e in ends] for ends in swung]
-            if any(e is None or isinstance(e, str) for row in rows for e in row):
-                continue
-            by = np.array([np.asarray(form.flat(high), float) - np.asarray(form.flat(low), float) for low, high in rows])
-            place = int(np.abs(by).sum(axis=0).argmax())
-            if best is None or np.abs(by[:, place]).sum() > best[0]:
-                best = np.abs(by[:, place]).sum(), tuple(int(d > 0) for d in by[:, place])
-        if best is not None and best[0] > 0:
-            picks += [best[1], tuple(1 - way for way in best[1])]
-    return list(dict.fromkeys(picks))
+    return [BandEnds(tuple(m for ends in way for m in ends.moved))
+            for way in itertools.product(*((swing[0], swing[-1]) for swing in swings))]
 
 
 def _spec(f):
@@ -534,69 +524,93 @@ def bare(value: FacetValue) -> FacetValue:
     return replace(value, bands={k: (value.values[k],) * 2 for k in value.bands})
 
 
-def widened(got: dict, swung: list, together: list = (), turning: bool | tuple = True, every: bool = True) -> dict:
+def widened(got: dict, swung: list, together: list = (), turning: bool | tuple = True) -> dict:
     """What a unit wrote (`got`: facet -> `FacetValue`) with each band as wide as what it rests on moves it: `swung`, what
-    it is at the two ends of each band alone, and `together`, with all of them at an end at once, in `every` combination or in
-    a few. Of every combination, the band is what they span; of a few, how far each alone moves it, one added to another, and
-    a value that goes a tenth beyond that where they are all moved is doubted, for the others were not tried. So is one with
-    no answer at an end, or that is beyond both of its ends (`turning`, for all of `swung` or each): it turns between them,
-    and how far it goes is not known."""
-    out = got
-    for ends, turning in zip(swung, turning if isinstance(turning, tuple) else (turning,) * len(swung)):
-        out = {f: _swung(_spec(f), v, got[f], [e if isinstance(e, str) else e.get(f) for e in ends], turning)
-               for f, v in out.items()}
-    return {f: _spanned(_spec(f), v, got[f], [e if isinstance(e, str) else e.get(f) for e in together], every)
-            for f, v in out.items()} if together else out
+    it is at each place of each band alone, its ends first and last, and `together`, with all of them at an end at once in
+    every combination. What is in between is allowed for (`_between`). A value is doubted that has no answer somewhere, that
+    is beyond both of its ends (`turning`, for all of `swung` or each), for how far it turns is not known, or that rests on
+    too many bands for every combination to be tried: how far each moves it alone says nothing of what two do."""
+    turning = turning if isinstance(turning, tuple) else (turning,) * len(swung)
+    untried = len(swung) > 1 and not together
+    said = (TRIED,) if any(len(at) > 2 for at in swung) else ()
+    out = {}
+    for f, value in got.items():
+        form, slack = _spec(f).form, _spec(f).tol
+        bands, doubts = dict(value.bands), dict(value.doubts)
+
+        def flat(x) -> np.ndarray:
+            return np.asarray(form.flat(x), float)
+
+        for k, v in value.values.items():
+            tried = [e if isinstance(e, str) else e.get(f) for e in (*itertools.chain(*swung), *together)]
+            why = next((e for e in tried if isinstance(e, str)), None)
+            if why is None and any(e is None or k not in e.values for e in tried):
+                why = "it has no value somewhere in the band of what it rests on"
+            if why is not None:
+                doubts.setdefault(k, why)
+                continue
+
+            def reach(e) -> np.ndarray:
+                return np.array([flat(x) for x in e.bands.get(k, (e.values[k],) * 2)])
+
+            here, own = flat(v), reach(value)
+            alone, beyond = np.zeros_like(own), np.zeros_like(own)
+            for at, turns in zip(swung, turning):
+                places = [reach(e[f]) for e in at]
+                moved = np.array([own, *places]) - own
+                alone += [np.minimum(moved[:, 0].min(axis=0), 0), np.maximum(moved[:, 1].max(axis=0), 0)]
+                if len(places) > 2:
+                    half = len(places) // 2
+                    beyond += _between(np.array([*places[:half], own, *places[half:]]))
+                if turns and (why := _hidden(here, [flat(e[f].values[k]) for e in at], slack)):
+                    doubts.setdefault(k, why)
+            if together:
+                ways = np.array([own, *(reach(e[f]) for e in together)])
+                low, high = np.array([ways[:, 0].min(axis=0), ways[:, 1].max(axis=0)]) + beyond
+            else:
+                low, high = own + alone + beyond
+            if untried:
+                doubts.setdefault(k, f"it rests on {len(swung)} values that each have a band, too many to try together")
+            if k in bands or (low < high).any():
+                bands[k] = (form.like(v, low), form.like(v, high))
+            for e in tried:
+                if k in e.doubts:
+                    doubts.setdefault(k, e.doubts[k])
+        out[f] = replace(value, bands=bands, doubts=doubts, assumed=(*value.assumed, *said))
+    return out
 
 
-def _spanned(spec, value: FacetValue, alone: FacetValue, tried: list, every: bool) -> FacetValue:
-    """`value`, widened by each of what it rests on alone, by what it is with all of them moved (`tried`)."""
-    form = spec.form
-    bands, doubts = dict(value.bands), dict(value.doubts)
-    for k, v in value.values.items():
-        why = next((e for e in tried if isinstance(e, str)), None)
-        if why is None and any(e is None or k not in e.values for e in tried):
-            why = "it has no value where all it rests on is at an end"
-        if why is not None:
-            doubts.setdefault(k, why)
-            continue
-        reach = [[np.asarray(form.flat(x), float) for x in e.bands.get(k, (e.values[k],) * 2)] for e in tried]
-        added = [np.asarray(form.flat(x), float) for x in bands.get(k, (v, v))]
-        within = [np.asarray(form.flat(x), float) for x in alone.bands.get(k, (v, v))] if every else added
-        low, high = np.minimum.reduce([within[0], *(r[0] for r in reach)]), np.maximum.reduce([within[1], *(r[1] for r in reach)])
-        slack = np.maximum(spec.tol, 0.1 * (added[1] - added[0]))
-        if not every and ((low < added[0] - slack) | (high > added[1] + slack)).any():
-            doubts.setdefault(k, "what it rests on moves it further together than one by one, in more ways than were tried")
-        if k in bands or (low < high).any():
-            bands[k] = (form.like(v, low), form.like(v, high))
-        doubts |= {k: e.doubts[k] for e in tried if k in e.doubts and k not in doubts}
-    return replace(value, bands=bands, doubts=doubts)
+TRIED = Input("range", f"tried at {STEPS} even steps across each band that nothing says the way of, not proven: it holds if "
+              f"nothing changes over twice as fast as in its longest step", "derived", "aicad.analysis.scheduler")
+TURNS = "it turns within the band of what it rests on, so its ends do not bound it"
+STEEP = "it changes too fast in one place within the band of what it rests on for its steps to show how far it goes"
 
 
-def _swung(spec, value: FacetValue, alone: FacetValue, ends: list, turning: bool) -> FacetValue:
-    """`value`, widened so far, by what it does at two more `ends`, against `alone`, before any."""
-    form = spec.form
-    bands, doubts = dict(value.bands), dict(value.doubts)
-    for k, v in value.values.items():
-        why = next((e for e in ends if isinstance(e, str)), None)
-        if why is None and any(e is None or k not in e.values for e in ends):
-            why = "it has no value at one end of what it rests on"
-        if why is not None:
-            doubts.setdefault(k, why)
-            continue
-        here, there = np.asarray(form.flat(v), float), [np.asarray(form.flat(e.values[k]), float) for e in ends]
-        own = [np.asarray(form.flat(x), float) for x in bands.get(k, (v, v))]
-        base = [np.asarray(form.flat(x), float) for x in alone.bands.get(k, (v, v))]
-        reach = [[np.asarray(form.flat(x), float) for x in e.bands.get(k, (e.values[k],) * 2)] for e in ends]
-        low = own[0] + np.minimum(0.0, np.minimum(*(r[0] for r in reach)) - base[0])
-        high = own[1] + np.maximum(0.0, np.maximum(*(r[1] for r in reach)) - base[1])
-        slack = np.maximum(spec.tol, 1e-9 * np.abs(here))
-        if turning and ((here > np.maximum(*there) + slack) | (here < np.minimum(*there) - slack)).any():
-            doubts.setdefault(k, "it turns within the band of what it rests on, so its ends do not bound it")
-        if k in bands or (low < high).any():
-            bands[k] = (form.like(v, low), form.like(v, high))
-        doubts |= {k: e.doubts[k] for e in ends if k in e.doubts and k not in doubts}
-    return replace(value, bands=bands, doubts=doubts)
+def _hidden(here: np.ndarray, there: list, slack: float) -> str | None:
+    """Why what a value is at places evenly across a band (`there`, and `here` in their middle) does not bound it: one is
+    beyond both ends, or its longest step is over twice those beside it, so a finer look may find a longer one."""
+    half, slack = len(there) // 2, np.maximum(slack, 1e-9 * np.abs(here))
+    across = np.array([*there[:half], here, *there[half:]])
+    low, high = np.minimum(across[0], across[-1]) - slack, np.maximum(across[0], across[-1]) + slack
+    if ((across < low) | (across > high)).any():
+        return TURNS
+    if len(there) == 2:
+        return None
+    steps = np.abs(np.diff(across, axis=0))
+    beside = np.maximum(np.vstack([steps[1:], steps[:1] * 0]), np.vstack([steps[:1] * 0, steps[:-1]]))
+    longest = steps.argmax(axis=0)[None]
+    long, near = np.take_along_axis(steps, longest, 0), np.take_along_axis(beside, longest, 0)
+    return STEEP if ((long > slack) & (long > 2 * near)).any() else None
+
+
+def _between(places: np.ndarray) -> np.ndarray:
+    """How far under its lowest and over its highest a value may be between the evenly spaced `places` it was worked out at
+    (each its low and high there), if it changes nowhere more than twice as fast as from one of them to the next where it
+    changes the most: from two places as high as each other it then climbs no further than that step, and comes back."""
+    steps = np.abs(np.diff(places, axis=0)).max(axis=0)
+    middles = (places[1:] + places[:-1]) / 2
+    return np.array([np.minimum(middles[:, 0].min(axis=0) - steps[0] - places[:, 0].min(axis=0), 0),
+                     np.maximum(middles[:, 1].max(axis=0) + steps[1] - places[:, 1].max(axis=0), 0)])
 
 
 def _group_solved(ask: _Ask, group: "CouplingGroup", out: dict, wrote: dict, ends: BandEnds | None = None) -> tuple:

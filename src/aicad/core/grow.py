@@ -437,6 +437,10 @@ class GrownOk(Declaration):
     def default_name(self) -> str:
         return f"grown_ok({self.grow.name})"
 
+    def facet_reads(self) -> tuple:
+        """The part's `strength` and `modulus` at its temperature."""
+        return (("strength", None), ("modulus", None))
+
 
 def grown_checks(part) -> list:
     """A `GrownOk` for each `Grow` among `part`'s own features, in timeline order, sourced at its line: what the

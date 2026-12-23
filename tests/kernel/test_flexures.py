@@ -71,6 +71,14 @@ def test_a_long_travel_overstresses_and_tires_the_leaves():
     assert not c["flex fatigue"].passed
 
 
+def test_a_hot_guide_is_rated_at_its_temperature():
+    """#287: the leaves were rated at the room's strength whatever the part's `service_temp`."""
+    p = part()
+    type(p).service_temp = 60
+    c = checks(build(p, PETG))
+    assert not c["flex stress"].passed and "k_temp" in c["flex stress"].message, c["flex stress"].message
+
+
 def test_a_short_life_passes_where_a_long_one_fails():
     assert checks(build(part(travel=5.0, cycles=1e4), PETG))["flex fatigue"].passed
     long = checks(build(part(travel=5.0, cycles=1e7), PETG))["flex fatigue"]

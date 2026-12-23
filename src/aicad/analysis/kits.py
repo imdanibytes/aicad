@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from aicad.analysis import facets as _facets
 from aicad import materials as registry
 from aicad.analysis.facets import CORE_KINDS, AnalysisError, Facet, Reader, Shape
+from aicad.analysis.plugin import read_name
 from aicad.kit import function, kits, per_registry
 
 RESERVED_VIEWS = ("leaf",)  # the core's own backbone views (`aicad.analysis.kernel.subtree`)
@@ -125,9 +126,10 @@ error = AnalysisError
 
 
 def has_analysis(kit) -> bool:
-    """Whether `kit` declares anything of this section (the `aicad help analyses` list of kits)."""
+    """Whether `kit` adds to what is solved (the `aicad help analyses` list of kits); one that only has checks reading
+    others' facets (`readers`) does not."""
     return bool(kit.facets or kit.shapes or kit.entities or kit.fallbacks or kit.plugins or kit.views or kit.model
-                or kit.solvers or kit.readers or kit.codes or kit.tables or kit.asking)
+                or kit.solvers or kit.codes or kit.tables or kit.asking)
 
 
 def invalid(kit) -> str | None:
@@ -252,6 +254,19 @@ def default_fallbacks(names=None) -> dict:
         if (names is None or name in names) and f.fallback in classes:
             out[name] = classes[f.fallback]()
     return out
+
+
+def read_through(facets) -> tuple:
+    """`(facet, part or None)` pairs (`Declaration.facet_reads`') with what each facet's fallback reads, and those
+    theirs: a check that reads `strength` reads `temperature` through it."""
+    out, todo = {}, list(facets)
+    while todo:
+        name, part = pair = todo.pop(0)
+        if pair not in out:
+            out[pair] = None
+            fallback = default_fallbacks((name,)).get(name)
+            todo.extend((read_name(r), part) for r in (() if fallback is None else fallback.reads))
+    return tuple(out)
 
 
 def views() -> tuple:

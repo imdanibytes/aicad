@@ -24,6 +24,7 @@ threaded joint's stripping under a pressure's end load), `bar` and `lpm` (a litr
 holds the cycled walls' figures and formulas (Marin, Basquin, Goodman, a port's and a thread root's Kt). Springs are
 `mech.CompressionSpring` (its `fatigue_checks` for a cycled one) and `mech.CoilSpring`; pipe threads
 `thread.pipe("G3/4")`."""
+from aicad.analysis.facets import Reader
 from aicad.kit import Kit, register
 from aicad.kits.fluid.diaphragm import Diaphragm, DiaphragmSpec, diaphragm
 from aicad.kits.fluid.flow import Element, Line, fitting, holes, orifice, pipe
@@ -96,4 +97,6 @@ __all__ = [
 KIT = register(Kit(
     name="fluid", module=__name__, requires=("mech",),
     summary="sealed passages and pressure: O-ring glands, passages and walls, springs, pipe threads",
+    readers=(Reader("fluid.walls_ok", ("strength[part]",), "a metal wall's yield at its part's temperature",
+                    ("aicad.kits.fluid.kernel.fluid_checks",)),),
     stops=("bad-seal",)))  # an O-ring or a gland refused at its line

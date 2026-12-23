@@ -11,6 +11,7 @@ import numpy as np
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, mm, record_text
 from aicad.errors import AicadError
+from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.kernel.connections import graph
 from aicad.kernel.frame_model import BOUNDS, build_model
 from aicad.kernel.loads import (belt_name, units_of)
@@ -43,20 +44,29 @@ def _service_temp(part, g, name: str, profile) -> tuple[float, str]:
     return temp, _TEMP_WHY[why]
 
 
-def _path_info(node, path: list, g, profile) -> tuple[dict, str]:
-    """The path parts' data, by name `(data, None, temp, why)` (`along` set once their members are built), and "" ; or
-    `({}, why)` naming the first part with no stiffness or strength data."""
-    from aicad.process import mechanical_of
+def _material(b, g, name: str, profile) -> tuple:
+    """`(material name, data, temp, why)`: a part's data at its temperature (`backbone_reader.material_at`), its
+    strength at a stepper's where it touches one; the data None where aicad has none."""
 
+    mat, data = material_at(b.part, profile)
+    temp, why = _service_temp(b.part, g, name, profile)
+    if data is not None and why == _TEMP_WHY["stepper"]:
+        data = data.warmed(data.at(temp).k_temp)
+    return mat, data, temp, why
+
+
+def _path_info(node, path: list, g, profile) -> tuple[dict, str]:
+    """The path parts' data at their temperatures, by name `(data, None, temp, why)` (`along` set once their members
+    are built), and "" ; or
+    `({}, why)` naming the first part with no stiffness or strength data."""
     info = {}
     for name in path:
         b = node.children[name]
-        mat, data = mechanical_of(b.part, profile)
+        mat, data, temp, why = _material(b, g, name, profile)
         if data is None:
             known = ", ".join([*d.printed(), *d.metals()])
             return {}, (f"{name} is {mat}, which has no stiffness or strength data in aicad ({known}): leave it off "
                         f"the path, or make it of one of these")
-        temp, why = _service_temp(b.part, g, name, profile)
         info[name] = (data, None, temp, why)
     return info, ""
 
@@ -65,14 +75,14 @@ def _path_model(node, g, path: list, links: dict, info: dict, carried: list, hel
                 spare=()) -> tuple:
     """`(model, Path)`: the path's frame built, each member's along-the-layers and joints' zones read into `info`.
     `measure_holds` and belt_ok's frame rule share it."""
-    from aicad.process import mechanical_of, printer_settings
+    from aicad.process import printer_settings
 
     model = build_model(node, g, path, profile, links, carried, held, spare)
     for name, m in model.members.items():
         data, _, temp, why = info[name]
         info[name] = (data, _along_layers(node.children[name], m.axis, profile), temp, why)
         m.zones = _zones(model, name, m)
-    others = {h.by: mechanical_of(node.children[h.by].part, profile) for h in held if h.rated}
+    others = {h.by: _material(node.children[h.by], g, h.by, profile)[:2] for h in held if h.rated}
     fdm = printer_settings(profile)
     return model, Path(path, info, fdm.walls * fdm.nozzle.value, fdm.infill, others)
 
@@ -578,7 +588,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         if isinstance(data, d.Printed) and temp >= data.hdt.value - d.NEAR_HEAT:
             warns.append(("printed-near-heat", f"{name} is {data.name} at {temp:g}°C ({why}), within "
                                                f"{d.NEAR_HEAT:g}°C of its {data.hdt.value:g}°C HDT: its allowable "
-                                               f"falls to x{d.temperature_factor(data, temp).value:.2g} (PLA next to "
+                                               f"falls to x{data.k_temp.value:.2g} (PLA next to "
                                                f"a motor is a known failure): ABS or ASA, or keep it off the motor"))
     for r in readings:
         if r.sol is None:
@@ -743,7 +753,7 @@ def _strut(model, name: str, m, solved: list, path: Path, profile) -> list:
     if worst[0] <= 0 or worst[1] is None or not m.groups:
         return []
     data = path.info[name][0]
-    s_y = (data.s_xy if isinstance(data, d.Printed) else data.yield_).value
+    s_y = data.strength.value
     # its weaker bending stiffness and its area integrated over its length, as its beams' compliance is (the largest
     # region at each station: a strut is its main section, not a sliver a pocket leaves)
     mains = [(st[0].w, max((g.section for g in st), key=lambda sc: sc.area)) for st in m.groups]

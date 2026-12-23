@@ -20,7 +20,13 @@ METAL_UNKNOWN = ("metal on metal: capacity unknown (the screw's own strength, it
 
 def _sc(m) -> str:
     """Where a printed material's compressive strength comes from."""
-    return "σ_c, Amza 2021" if m.s_c is not None else "its σ_XY for σ_c: none sourced"
+    return ("σ_c, Amza 2021" if m.s_c is not None else "its σ_XY for σ_c: none sourced") + (
+        f", at its temperature{m.warm}" if m.warm else "")
+
+
+def _use(load: float, capacity: float) -> float:
+    """`load` as a share of `capacity`: infinite where heat leaves none."""
+    return load / capacity if capacity > 0 else math.inf
 
 
 @dataclass(frozen=True)
@@ -113,8 +119,8 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
     walls round the hole, the ring beyond them on infill (`data.infill_strength`), x a week's creep when sustained; a
     countersunk head's cone by its projected area, the wedge's splitting not rated). Shear: friction, μ x the clamp (the least of T/(K·d) at the torque cap, the pull-out and the head's
     bearing: the plastic limits it) x a week's creep, less the pull, else the shank's bearing (σ_c x d x t). Pull and
-    shear together: (P/Pa)² + (V/Va)² ≤ 1 (design choice). Each ÷ the safety factor; each line names its
-    sources."""
+    shear together: (P/Pa)² + (V/Va)² ≤ 1 (design choice). Each ÷ the safety factor, and each at its part's
+    temperature (`k_temp`, with the strength it goes with); each line names its sources."""
     from aicad.hole.checks import size_name
 
     # a share of float noise (a seam's pull of 1e-8N) is none: no line for it, and it governs nothing (the final
@@ -132,7 +138,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
         return ScrewRating(0.0, "", [], METAL_UNKNOWN)
     cap = d.capacity(kind if kind != "clearance" else "nut_trap", size,
                      (printed_into or printed_through).name if mats else "petg", slot)
-    pull_cap = cap.pull * boss if (cap.pull is not None and printed_into is not None and kind != "clearance") else None
+    pull_cap = cap.pull * boss * printed_into.k_temp.value if (cap.pull is not None and printed_into is not None and kind != "clearance") else None
     head = None
     if printed_through is not None:
         found = (getattr(screw, "clearances", None) or {}).get("normal")
@@ -154,7 +160,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
                 unknown = f"{cap.note}: capacity unknown"
             else:
                 allow = pull_cap * (creep.value if case_kind == "sustained" else 1.0) / sf.value
-                tension.append((share.tension / allow, "pull-out"))
+                tension.append((_use(share.tension, allow), "pull-out"))
                 crept = (f" x{creep.value:g} creep (derived: a week of clamp loss, Amza, read as a pull-out derating)"
                          if case_kind == "sustained" else "")
                 walled = ""
@@ -164,13 +170,13 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
                               f"first, not rated; the research: wall thickness governs an embedded nut at high loads, "
                               f"Ongul 2024)")
                 lines.append(f"pull-out {_n(share.tension)} against {_n(cap.pull)} ({cap.source.title}, "
-                             f"{cap.source.kind}{'; ' + cap.note if cap.note else ''}) x{boss:.2g} boss (SPIROL)"
+                             f"{cap.source.kind}{'; ' + cap.note if cap.note else ''}) x{boss:.2g} boss (SPIROL){printed_into.warm}"
                              f"{crept} / {_sf(sf)} = {_n(allow)}{walled}")
         if head is not None:
             creep = printed_through.creep if printed_through.creep is not None else d.CREEP_ASSUMED
             held = creep.value if case_kind == "sustained" else 1.0
             allow = head[0] * held / sf.value
-            tension.append((share.tension / allow, "head bearing"))
+            tension.append((_use(share.tension, allow), "head bearing"))
             beyond = (f", {head[2]:.3g}mm² of it beyond the walls on x{head[3].value:.2g} infill (Krawulski's share, "
                       f"assumed for compression)" if head[2] > 0 else "")
             cone = " (a countersunk cone: its projected area; the wedge's splitting not rated)" \
@@ -217,7 +223,7 @@ def rate(share: Share, *, kind: str, screw, into, through, case_kind: str, profi
             lines.append(f"shear {_n(share.shear)} past friction's {_n(slip)}{': ' + clamp_text if clamp_text else ''}"
                          f"; no printed ply at the screw, so the shank's bearing is not rated")
         else:
-            shear.append((share.shear / bearing, "shank bearing"))
+            shear.append((_use(share.shear, bearing), "shank bearing"))
             t_text = ", ".join(f"{t:.3g}mm" for _, t in plies)
             lines.append(f"shear {_n(share.shear)} past friction's {_n(slip)}{': ' + clamp_text if clamp_text else ''}"
                          f"; the shank bears on the plies, {_n(bearing)} ({sc} x d {dia:g}mm x t "

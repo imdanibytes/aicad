@@ -21,12 +21,13 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
 from aicad import flex_rules as rules
+from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.frames import Frame
 from aicad.kernel.measure.distance import _xyz, solution_pairs
 from aicad.kernel.sketch import sketch_face
 from aicad.kits import flex
-from aicad.process import mechanical_of, print_direction_of, printer_settings
+from aicad.process import print_direction_of, printer_settings
 from aicad.structure import flexure as fx
 from aicad.structure.data import Printed, allowable, cite
 
@@ -58,7 +59,7 @@ class _Run:
         self.node, self.decl, self.profile = node, decl, call.profile
         self.part = node.part
         self.design = flex.design_of(self.part)
-        name, data = mechanical_of(self.part, call.profile)
+        name, data = material_at(self.part, call.profile)
         self.material, self.data = name, data
         self.e = data.e.value if data is not None else None
         self.model = self.design.model(self.e or flex.NOMINAL_E)
@@ -208,8 +209,8 @@ def _stress(run: _Run) -> CheckResult:
             how = a.brief() if not run.decl.safety else f"{limit:.3g}MPa (SF {run.decl.safety:g}, given)"
         else:
             sf = run.decl.safety or 2.5
-            limit = run.data.yield_.value / sf
-            how = f"{limit:.3g}MPa ({run.material}'s yield {run.data.yield_.value:g}MPa / SF {sf:g})"
+            limit = run.data.strength.value / sf
+            how = f"{limit:.3g}MPa ({run.material}'s yield {run.data.yield_.value:g}MPa{run.data.warm} / SF {sf:g})"
         peak = (0.0, "", 0.0)
         for label, state in run.states():
             if state is None:

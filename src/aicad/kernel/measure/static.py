@@ -19,9 +19,11 @@ from aicad.checks import FAIL, PASS, CheckResult, Fits, Gap, MaxOverhang, MinWal
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.core.part import PartPattern, Port
+from aicad.core.vec import dot
 from aicad.core.units import Bound, Quantity, mm
 from aicad.diagnostics import coord_text
 from aicad.errors import AicadError
+from aicad.kernel.cnc_brep import normal_at
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import resolve
 from aicad.kernel.history import shapes_of
@@ -34,6 +36,7 @@ from aicad.profile import Profile
 from aicad.refs.tags import face_label, most_specific
 from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _local_bodies, _local_text,
                                        _measured, _mm_text, _placed_bodies, _result, _shape, _units)
+from aicad.kernel.measure.across import FACING, across, closed_sides, vertex_at
 from aicad.kernel.measure.distance import _common, _compound, _loose_box, _pairs, _solutions
 
 
@@ -563,16 +566,19 @@ class FramesMeet(Exception):
     """Two frames that are not parallel: their planes meet, so there is no distance between them."""
 
 
-def plane_distance(frame, shape) -> tuple[float, tuple]:
-    """The distance from `frame`'s unbounded plane to `shape` (0 when the shape crosses it), and the two closest
-    points (on the plane, on the shape): measured against a square of the plane large enough that every point of
-    the shape projects inside it (moved here from `measure_expr`, L1, so gap() reads it too)."""
+def _plane_face(frame, shape):
+    """`frame`'s plane as a square of it large enough that every point of `shape` projects inside it."""
     b = tight_bounds(shape)
     lo, hi = b[:3], b[3:]
     centre = [(l + h) / 2 for l, h in zip(lo, hi)]
     reach = math.dist(lo, hi) + math.dist(centre, frame.origin) + 1.0
-    plane = BRepBuilderAPI_MakeFace(gp_Pln(frame.ax3()), -reach, reach, -reach, reach).Face()
-    value, pairs = _solutions(plane, shape)
+    return BRepBuilderAPI_MakeFace(gp_Pln(frame.ax3()), -reach, reach, -reach, reach).Face()
+
+
+def plane_distance(frame, shape) -> tuple[float, tuple]:
+    """The distance from `frame`'s unbounded plane to `shape` (0 when the shape crosses it), and the two closest
+    points (on the plane, on the shape)."""
+    value, pairs = _solutions(_plane_face(frame, shape), shape)
     return value, pairs[0]
 
 
@@ -586,6 +592,8 @@ def frame_separation(a, b) -> tuple[float, tuple]:
     return abs(d), (tuple(a.origin), tuple(p + d * c for p, c in zip(a.origin, n)))
 
 
+ENCLOSED = 0.5  # `fits`: a side is closed where `inside` stands beyond this share of the part; `gap(at_most=)`: two
+# faces face each other over their width where this share of one lies across from the other
 _ON_FACE = 1e-6  # mm: a point this close to a face lies on it
 
 
@@ -652,6 +660,37 @@ def gap_points(node: Built, decl) -> tuple:
     return value, p, q, where_a, where_b
 
 
+def _facing(node: Built, decl: Gap, p, q) -> tuple | None:
+    """`(share, value, p, q, where_a, where_b)` of what of either end lies across from the other
+    (`across`), of the one more of which does, or lies closer where at least `ENCLOSED` of both does; None where the
+    two do not face each other at their nearest points `p` and `q`, with no gap between them that has a width: a
+    board's top and the side of its groove, a socket's mouth and the outside it is let into. Two planes are as far
+    apart everywhere."""
+    (ka, a, na), (kb, b, nb) = (_gap_end(node, end, decl) for end in (decl.a, decl.b))
+    if ka == kb == "plane":
+        return None
+
+    def normals(kind, end, at):
+        if kind == "plane":
+            return [end.n, tuple(-c for c in end.n)]
+        there = [f for f in end[0] if BRepExtrema_DistShapeShape(vertex_at(at), f).Value() <= _ON_FACE]
+        return [n for n in (normal_at(f, at) for f in there) if n is not None]
+
+    if not any(dot(m, n) < -FACING for m in normals(ka, a, p) for n in normals(kb, b, q)):
+        return None
+    sa, sb = (None if kind == "plane" else _compound(end[0]) for kind, end in ((ka, a), (kb, b)))
+    read = [] if sa is None else [across(sa, _plane_face(b, sa) if sb is None else sb, sb is None)]
+    if sb is not None:
+        found = across(sb, _plane_face(a, sb) if sa is None else sa, sa is None)
+        read.append(found._replace(p=found.q, q=found.p))
+    most = min((r for r in read if r.share >= ENCLOSED), key=lambda r: r.distance, default=None)
+    share, value, p, q = most or max(read, key=lambda r: r.share)
+    if most is None:
+        return share, None, None, None, na, nb
+    return (share, value, p, q, na if ka == "plane" else face_at(p, *a, na),
+            nb if kb == "plane" else face_at(q, *b, nb))
+
+
 @dataclass(frozen=True)
 class _Ends:
     a: object
@@ -686,18 +725,30 @@ def cold_gap(node: Built, a, b, *, label: str = "cold_gap", source: str | None =
 
 
 def _gap(node: Built, decl: Gap) -> CheckResult:
-    """The smallest distance between the two ends (faces, or a plane: L1), against the bounds; located at the
-    midpoint of the closest pair; a failure names the nearest points and the face each lies on."""
+    """The distance between the two ends (faces, or a plane: L1) at their nearest against `at_least`, and at their
+    widest where they face each other (`_facing`; `nearest=`: at their nearest) against `at_most`. Located at the
+    midpoint of the pair the verdict is read at; a failure names its two points and the face each lies on."""
     try:
         value, p, q, where_a, where_b = gap_points(node, decl)
     except FramesMeet:
         return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} are not parallel planes: they meet, "
                        "so there is no gap between them; gap() to a plane needs a parallel plane or a face: measure "
                        "angle(a, b), or gap two faces", code="not-measurable")
-    value = 0.0 if value <= _EPS else value
+    value, reads, also, problems, hint = 0.0 if value <= _EPS else value, "nearest", "", [], ""
+    if decl.at_most is not None and not decl.nearest and value <= decl.at_most.value + _EPS and (
+            decl.at_least is None or value >= decl.at_least.value - _EPS):
+        wide = _facing(node, decl, p, q)
+        hint = "; where only the nearest points are meant (a round side, an edge), give nearest=True"
+        if wide is not None and wide[1] is None:
+            problems.append(f"but at most about {100 * wide[0]:.0f}% of either lies across from the other")
+        elif wide is not None and wide[1] > value + _EPS:
+            also = f" at its widest, {value * mm} at its nearest"
+            if decl.at_least is None or wide[1] > decl.at_most.value + _EPS:
+                (value, p, q, where_a, where_b), reads = wide[1:], "farthest"
+            else:
+                also = f" at its nearest, {wide[1] * mm} at its widest"
     location = tuple((i + j) / 2 for i, j in zip(p, q))
     measured = value * mm
-    problems = []
     if decl.at_least is not None and value < decl.at_least.value - _EPS:
         problems.append(f"expected >= {decl.at_least}")
     if decl.at_most is not None and value > decl.at_most.value + _EPS:
@@ -706,10 +757,10 @@ def _gap(node: Built, decl: Gap) -> CheckResult:
     expected = bounds[0] if len(bounds) == 1 else " and ".join(map(str, bounds))
     if problems:
         joint = ", and" if where_a.startswith("the ") and " and " in where_a else " and"  # after an edge's own "and"
-        where = f"nearest points {_local_text(node, p)} on {where_a}{joint} {_local_text(node, q)} on {where_b}"
-        return _result(node, decl, FAIL, f"{decl.label} is {measured}, {'; '.join(problems)}; {where}", measured,
-                       expected, location=location, said=True)
-    return _result(node, decl, PASS, f"{decl.label} is {measured}", measured, expected, location=location)
+        where = f"{reads} points {_local_text(node, p)} on {where_a}{joint} {_local_text(node, q)} on {where_b}{hint}"
+        return _result(node, decl, FAIL, f"{decl.label} is {measured}{also}, {'; '.join(problems)}; {where}",
+                       measured, expected, location=location, said=True)
+    return _result(node, decl, PASS, f"{decl.label} is {measured}{also}", measured, expected, location=location)
 
 
 def _smooth(node: Built, decl: Smooth) -> CheckResult:
@@ -761,25 +812,40 @@ def _radii(jump: float) -> str:
     return f"as a {1 / jump:.3g}mm round meets a flat face"
 
 
+def _not_enclosed(decl: Fits, path: str, beyond: dict) -> list[str]:
+    """What keeps a part from being inside `path`, from `closed_sides`: it is inside where both sides are closed, or
+    declared `open=`, along two axes (a tray's four walls, a tube's bore)."""
+    left = [side for side, share in beyond.items() if share < ENCLOSED and side not in decl.open]
+    if sum(f"+{axis}" not in left and f"-{axis}" not in left for axis in "xyz") >= 2:
+        return []
+    return [f"is not inside {path}, which has nothing beyond " + ", ".join(
+        f"{100 * (1 - beyond[side]):.0f}% of it toward {side}" for side in left) +
+        f" (in {path}'s axes); a part is inside with material on both sides of it along two axes: move it in, or name "
+        "the sides meant to be open: open=(" + ", ".join(f'"{side}"' for side in left) + ")"]
+
+
 def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
-    """Bounding box, interference, then the clearance to the faces of
-    `inside` that `x` does not touch (see `aicad.checks.fits`), for each
-    unit of `x` (a pattern's instances): the measured clearance is the
-    smallest, and each unit that fails is named."""
+    """The bounding box and the walls round it (both in `inside`'s own axes), interference, then the clearance to
+    the faces of `inside` that `x` does not touch (see `aicad.checks.fits`), for each unit of `x` (a pattern's
+    instances): the measured clearance is the smallest, and each unit that fails is named."""
     ins = _shape(inside)
-    ib = tight_bounds(ins)
+    own_ins = _in_frame_of(inside, ins)
+    ib = tight_bounds(own_ins)
     faces = [named for built, body in _placed_bodies(inside) for named in _named_faces(built, body)]
     expected = Bound(">=", decl.margin)
     clear, location, failures = None, None, []
     for unit in _units(x):
         xs = _shape(unit)
-        xb = tight_bounds(xs)
+        own_xs = _in_frame_of(inside, xs)
+        xb = tight_bounds(own_xs)
         outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
         overlap, where = _common(xs, ins)
         own = _clearance(xs, faces, _jointed_faces(node, unit, inside))
         problems = []
         if outside:
             problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")
+        else:
+            problems += _not_enclosed(decl, inside.part.path, closed_sides(own_xs, own_ins))
         if overlap > _EPS:
             problems.append(f"interferes with {inside.part.path} by {_volume(overlap)}")
         if own is not None and own[0] < decl.margin.value - _EPS:

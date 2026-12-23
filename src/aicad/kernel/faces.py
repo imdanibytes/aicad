@@ -438,7 +438,7 @@ class InSolid:
         self._classifier.Perform(point, 1e-6)
         return self._classifier.State() == TopAbs_IN
 
-    def meetings(self, p, d, lo: float = -1e7, hi: float = 1e7, tol: float = 1e-6) -> list[float]:
+    def hits(self, p, d, lo: float = -1e7, hi: float = 1e7, tol: float = 1e-6) -> list[float]:
         """The parameters in [lo, hi] along the line through `p` along the unit vector `d` where it meets the solid's
         skin, ascending, each once (a seam two faces share is met in both), a graze among them."""
         line = gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*map(float, d)))
@@ -452,10 +452,10 @@ class InSolid:
         return met
 
     def crossings(self, p, d, lo: float = -1e7, hi: float = 1e7, tol: float = 1e-6) -> list[float]:
-        """Those of `meetings` where the line passes between material and air, so they alternate: it enters at one and
+        """Those of `hits` where the line passes between material and air, so they alternate: it enters at one and
         leaves at the next. A graze along a cylinder's side and a seam are none: each stretch between two meetings is
         asked at its middle, never counted."""
-        met = [w for w in self.meetings(p, d, lo, hi, tol) if w - lo > tol and hi - w > tol]
+        met = [w for w in self.hits(p, d, lo, hi, tol) if w - lo > tol and hi - w > tol]
         ends = [lo, *met, hi]
         within = [self.inside(tuple(c + (a + b) / 2 * e for c, e in zip(p, d))) for a, b in zip(ends, ends[1:])]
         return [w for w, before, after in zip(met, within, within[1:]) if before != after]

@@ -250,16 +250,16 @@ class SpiceRack(Assembly):
             yield no_interference(jar, self.rail_low)
             yield no_interference(jar, self.rail_high)
         # jars: 3mm to spare each, and the end jars clear the sides
-        yield gap(self.low_jars[0].wall, self.left.inside, at_least=1 * mm, at_most=6 * mm)
-        yield gap(self.low_jars[-1].wall, self.right.inside, at_least=1 * mm, at_most=6 * mm)
-        yield gap(self.high_jars[0].wall, self.left.inside, at_least=1 * mm, at_most=6 * mm)
-        yield gap(self.high_jars[-1].wall, self.right.inside, at_least=1 * mm, at_most=6 * mm)
+        yield gap(self.low_jars[0].wall, self.left.inside, at_least=1 * mm, at_most=6 * mm, nearest=True)
+        yield gap(self.low_jars[-1].wall, self.right.inside, at_least=1 * mm, at_most=6 * mm, nearest=True)
+        yield gap(self.high_jars[0].wall, self.left.inside, at_least=1 * mm, at_most=6 * mm, nearest=True)
+        yield gap(self.high_jars[-1].wall, self.right.inside, at_least=1 * mm, at_most=6 * mm, nearest=True)
         for jar in self.low_jars:  # jar lift: the headroom above a jar is at least the rail's height
             yield gap(jar.crown, self.middle.underside, at_least=self.rail_h, at_most=40 * mm)
-            yield gap(jar.wall, self.rail_low.inside, at_least=1 * mm, at_most=6 * mm)
+            yield gap(jar.wall, self.rail_low.inside, at_least=1 * mm, at_most=6 * mm, nearest=True)
         for jar in self.high_jars:
             yield gap(jar.crown, self.top.underside, at_least=self.rail_h, at_most=40 * mm)
-            yield gap(jar.wall, self.rail_high.inside, at_least=1 * mm, at_most=6 * mm)
+            yield gap(jar.wall, self.rail_high.inside, at_least=1 * mm, at_most=6 * mm, nearest=True)
         yield check("each shelf is wide enough for six jars (6 x 45mm, 2mm to spare each)",
                     self.inner >= PER_SHELF * (JAR_D + 2 * mm))
         yield check("a shelf holds 6 x 150g jars: 18mm pine spans up to about 750mm (typical); this spans 290mm",

@@ -99,7 +99,7 @@ def _hits(item: InSolid, origin, direction) -> tuple:
     skin (a face it runs along the edge of among them), sorted; and `inside(w)`, whether the solid holds the line's
     point there."""
     p, d = (origin.X(), origin.Y(), origin.Z()), (direction.X(), direction.Y(), direction.Z())
-    return item.meetings(p, d), lambda w: item.inside(tuple(c + w * e for c, e in zip(p, d)))
+    return item.hits(p, d), lambda w: item.inside(tuple(c + w * e for c, e in zip(p, d)))
 
 
 def _moved_line(line, trsf: gp_Trsf | None):

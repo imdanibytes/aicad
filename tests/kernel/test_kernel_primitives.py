@@ -362,5 +362,5 @@ def test_a_line_through_a_solid_crosses_where_material_begins_and_ends():
     assert seamed.crossings((-20.0, 0.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([10.0, 20.0])
     rod = InSolid(BRepPrimAPI_MakeCylinder(5.0, 10.0).Shape())
     assert rod.crossings((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == []  # along its side
-    assert rod.meetings((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([20.0], abs=1e-3)
+    assert rod.hits((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([20.0], abs=1e-3)
     assert rod.crossings((-20.0, 0.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([15.0, 25.0])

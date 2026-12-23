@@ -1,13 +1,14 @@
 """`gap(a, b, at_least=, at_most=)` (M2b Task 8 fix round 1): a part test on
 the placed distance between two faces, each a face port of a direct child
-(or, for a part, a face of its own). It passes when the smallest distance
-lies within the bounds; it reports the distance as measured, the bounds as
-expected, and the midpoint of the closest pair as its location. Naming a
+(or, for a part, a face of its own). It passes when the smallest distance is
+`at_least`'s and the widest, where the faces face each other, `at_most`'s
+(#50); it reports the distance as measured, the bounds as expected, and the
+midpoint of the pair it is read at as its location. Naming a
 child's face other than through a port is `encapsulation`, as for every
 check."""
 import pytest
 
-from aicad import Assembly, Box, Datum, Part, build, deg, gap, mm
+from aicad import Assembly, Box, Datum, Extrude, Part, Sketch, build, deg, gap, mm
 from aicad.core.graph import ModelError
 
 
@@ -106,3 +107,61 @@ def test_the_ports_a_gap_measures_from_count_as_used():
     result = build(Pair(at_least=1 * mm))
     unused = sorted(d.path for d in result.diagnostics if d.code == "unused-port")
     assert unused == ["pair.a.base", "pair.a.left", "pair.a.mark", "pair.b.base", "pair.b.mark", "pair.b.right"]
+
+
+class Plate(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 2 * mm)
+        self.port("top", self.body.top)
+        self.port("bottom", self.body.bottom)
+
+
+def lid(at, **bounds):
+    """A plate at `at` (mm) over another whose top is at z 2, `gap` between their faces."""
+
+    class Seat(Assembly):
+        def build(self):
+            self.seat = Plate()
+            self.lid = Plate().at(*(c * mm for c in at))
+
+        def checks(self):
+            yield gap(self.seat.top, self.lid.bottom, **bounds)
+
+    return only_check(build(Seat()))
+
+
+@pytest.mark.parametrize("at, bounds, passed, words", [
+    ((0, 0, 3), {"at_least": 1 * mm, "at_most": 1 * mm}, True, "is 1mm"),
+    ((4, 0, 3), {"at_most": 1 * mm}, True, "is 1mm"),  # past the seat's edge at one end: 1mm where it lies over it
+    ((19, 0, 3), {"at_most": 1 * mm}, False, "% of either lies across from the other"),
+    ((19, 0, 3), {"at_most": 1 * mm, "nearest": True}, True, "is 1mm"),
+])
+def test_at_most_holds_over_the_width_two_faces_face_each_other_over(at, bounds, passed, words):
+    c = lid(at, **bounds)
+    assert c.passed is passed and words in c.message, c.message
+
+
+def test_at_most_reads_a_tilted_lids_far_edge():
+    """#50: a lid 1mm up at one edge and 3mm at the other passed `at_most=2mm` on its near edge."""
+
+    class Wedge(Part):
+        def build(self):
+            outline = (Sketch.path(start=(-10 * mm, 1 * mm)).line_to((10 * mm, 3 * mm), key="under")
+                       .line_to((10 * mm, 5 * mm)).line_to((-10 * mm, 5 * mm)).close())
+            self.plane = Datum.frame(at=(0 * mm, 10 * mm, 0 * mm), normal="-y")
+            self.body = Extrude(outline.on(self.plane), 20 * mm)
+            self.port("under", self.body.side["under"])
+
+    class Lidded(Assembly):
+        def build(self):
+            self.seat = Plate().at(0 * mm, 0 * mm, -2 * mm)
+            self.lid = Wedge()
+
+        def checks(self):
+            for most in (2 * mm, 3 * mm):
+                yield gap(self.seat.top, self.lid.under, at_least=1 * mm, at_most=most)
+
+    tight, loose = build(Lidded()).checks
+    assert not tight.passed and "1mm at its nearest" in tight.message, tight.message
+    assert tight.measured.value == pytest.approx(3.0, abs=0.05)
+    assert loose.passed, loose.message

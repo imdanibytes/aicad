@@ -10,7 +10,7 @@ from scipy.integrate import solve_ivp
 from aicad.analysis import Backbone, Facet, FacetValue, PartKey, facets, scheduler
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.march import SWITCH, Stage, march
-from aicad.analysis.plugin import Coupled
+from aicad.analysis.plugin import Coupled, FacetCourse
 
 BLOCK = PartKey("rig.block")
 AIR = 20.0
@@ -195,3 +195,17 @@ def test_what_is_not_known_of_a_heater_does_not_grow_with_every_switch(monkeypat
     out = switching(2000.0, band=0.1)
     late = [s["warmth"].bands[BLOCK] for t, s in zip(out.times, out.states) if t > 500]
     assert min(low for low, _ in late) > 39.9 and max(high for _, high in late) < 45.1
+
+
+def test_a_level_stretch_has_one_moment_whatever_its_last_digits():
+    """A value that stays level turns nowhere: rounding, which differs between machines, must not add a moment to read."""
+    times = (0.0, 1.0, 2.0, 3.0, 4.0)
+
+    def course(*values):
+        return FacetCourse("warmth", times, tuple(FacetValue({BLOCK: v}, "a room") for v in values))
+
+    for up in (0, 1, 2, 3):  # one of the level moments a digit above the others, or below
+        for by in (1e-13, -1e-13):
+            level = [35.0 + (by if i == up else 0.0) for i in range(4)]
+            assert course(*level, 30.0).extremes() == {0.0, 4.0}
+    assert course(35.0, 35.0, 35.001, 35.0, 30.0).extremes() == {2.0, 4.0}  # a turn is still found

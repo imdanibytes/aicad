@@ -126,6 +126,7 @@ class FacetValue:
 
 
 MANY = 6  # the numbers of a value (a vector, a tensor) whose extremes in time are each looked for
+LEVEL = 1e-9  # of a number's largest in its course: a change this small is the solve's rounding, not a turn
 
 
 @dataclass(frozen=True)
@@ -137,7 +138,8 @@ class FacetCourse:
     values: tuple
 
     def extremes(self) -> set:
-        """The times at which any one of its numbers, or of its bands' ends, is its least or its most."""
+        """The times at which any one of its numbers, or of its bands' ends, is its least or its most: the first of
+        them where it stays level (`LEVEL`), whichever its last digits favour on this machine."""
         out, flat = set(), facet_named(self.facet).form.flat
         for k in self.values[-1].values:
             held = [i for i, v in enumerate(self.values) if k in v.values]
@@ -146,7 +148,9 @@ class FacetCourse:
                                  for i in held])
                 if rows.shape[1] > MANY:  # a field: by its largest, not each of its thousands of numbers
                     rows = np.abs(rows).max(axis=1, keepdims=True)
-                out |= {self.times[held[i]] for i in (*rows.argmin(axis=0), *rows.argmax(axis=0))}
+                level = LEVEL * np.abs(rows).max(axis=0)
+                least, most = rows <= rows.min(axis=0) + level, rows >= rows.max(axis=0) - level
+                out |= {self.times[held[i]] for i in (*least.argmax(axis=0), *most.argmax(axis=0))}
         return out
 
     def at(self, time: float) -> FacetValue:

@@ -1211,37 +1211,47 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
     run = current()
     reader = None if run is None else run.mass
     plates: dict = {}  # (id(pin), id(link)) -> [PinPlate]
+    ds = {id(p): {None: p.d} for p in linkage.pins if p.d is not None}  # id(pin) -> its diameter, in each id(link)
+    spread: dict = {}  # (id(pin), id(link)) -> how much more a tab bears where the pin fills part of its hole
     if reader is not None:
         from aicad.process import named
 
-        pin_plates = named("aicad.hole.kernel.hole_edge:pin_plates")  # the kernel's, by name: this layer never imports it
+        # the kernel's, by name: this layer never imports it
+        pin_plates = named("aicad.hole.kernel.hole_edge:pin_plates")
+        seats, fault = (named(f"aicad.kits.mech.kernel.pin_seats:{f}") for f in ("seats", "fault"))
 
         for pin in linkage.pins:
-            if pin.d is None:
+            found = _in_build(lambda: seats(reader.nodes, linkage, pin)) or ()
+            why = fault(pin, found)
+            if why is not None:
+                return check_of(f"{label}: pins", False, fix=why, note=why)
+            if found:  # the bolt's own diameter, not the typed one
+                ds[id(pin)] = {None: min(s.d for s in found), **{id(s.link): s.d for s in found}}
+                spread.update({(id(pin), id(s.link)): s.t / s.filled for s in found})
+            if id(pin) not in ds:
                 continue
             u, v = linkage.pin_point(pin)
             for link in (pin.a, pin.b):
                 tubes = [p for top in linkage.members(link) for p in _parts_under(top) if capable(p, "tube-member")]
-                try:
-                    plates[(id(pin), id(link))] = pin_plates(reader, linkage.members(link), linkage.frame,
-                                                             linkage.origin, linkage.world(u, v), linkage.n, pin.d,
-                                                             skip=tubes)
-                except ModelError:  # a part of no build: its tabs are not read
-                    plates[(id(pin), id(link))] = []
+                plates[(id(pin), id(link))] = _in_build(lambda: pin_plates(
+                    reader, linkage.members(link), linkage.frame, linkage.origin, linkage.world(u, v), linkage.n,
+                    ds[id(pin)][None], skip=tubes)) or []
     built = linkage.solve(linkage.at)
     worst = None
     for pin in linkage.pins:
-        if pin.d is None:
+        if id(pin) not in ds:
             continue
+        d = ds[id(pin)][None]
         for k, got in enumerate(gots):
             g = got[("pin", id(pin))]
             share = 1 if both else sides
             r = math.hypot(g[0], g[1]) / share
-            shear = r / (math.pi * pin.d ** 2 / 4)
+            shear = r / (math.pi * d ** 2 / 4)
             f_ub, bolt = _bolt_grade(pin)
             allow_shear = 0.6 * f_ub / GAMMA_M2
             items = [(shear / allow_shear, f"shear {shear:.3g}MPa against {allow_shear:.3g}MPa{bolt}")]
             for link, sign in ((pin.a, -1.0), (pin.b, 1.0)):
+                d_here = ds[id(pin)].get(id(link), d)
                 p_local = pin.pa if link is pin.a else pin.pb
                 f = solved[k][1].poses[id(link)][2]
                 force = _rot(-f, (sign * g[0] / share, sign * g[1] / share))  # on this link, in its own frame
@@ -1250,25 +1260,25 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
                         continue
                     if not _near(m, p_local, m.od):
                         continue
-                    items += _tube_at_pin(m, p_local, force, pin.d, yield_, f_u, f_ub)
+                    items += _tube_at_pin(m, p_local, force, d_here, yield_, f_u, f_ub)
                 found = plates.get((id(pin), id(link)), [])
                 mine = [pl for pl in found if not (both and ((k == 0 and pl.across < -1e-6)
                                                              or (k == 1 and pl.across > 1e-6)))]
                 total_t = sum(pl.hole.t for pl in mine)
                 fb = _rot(built[id(link)][2], force)  # the force as built, in the plane's axes
                 along = tuple(fb[0] * a + fb[1] * b for a, b in zip(linkage.u, linkage.v))
-                size = math.hypot(*fb)
+                size = math.hypot(*fb) * spread.get((id(pin), id(link)), 1.0)
                 for pl in mine:
-                    items.append(_tab_at_pin(pl, along, size * pl.hole.t / total_t, pin.d, linkage.n, f_u, f_ub,
+                    items.append(_tab_at_pin(pl, along, size * pl.hole.t / total_t, d_here, linkage.n, f_u, f_ub,
                                              yield_))
             ratio, _ = max(items, key=lambda x: x[0])
             if worst is None or ratio > worst[0]:
                 worst = (ratio, pin, r, items, names[k])
     if worst is None:
-        return check_of(f"{label}: pins", True, note="no pin with a diameter (Pin(d=)) to read")
+        return check_of(f"{label}: pins", True, note="no pin with a diameter (LinkPin(bolt=) or d=) to read")
     ratio, pin, r, items, side = worst
     text = (f"pin {pin.name} ({short_name(pin.a)} on {short_name(pin.b)}){side_of(side)}, {_kn(r)} a side on a "
-            f"Ø{pin.d:g}mm pin: " + "; ".join(t for _, t in items))
+            f"Ø{ds[id(pin)][None]:.4g}mm pin: " + "; ".join(t for _, t in items))
     if reader is None:
         text += "; its tabs not read (outside a build)"
     elif not any(plates.values()):
@@ -1276,6 +1286,14 @@ def _pins(linkage, gots, solved, names, both: bool, sides: int, material: str, y
     return check_of(f"{label}: pins", ratio <= 1.0, f"{ratio:.3g}", "<= 1",
                     fix=f"{text}: a larger pin, a thicker or wider tab, or a sleeve in the tube",
                     note=f"most loaded: {text}")
+
+
+def _in_build(read):
+    """`read()`, None where a part it reads is in no build (its bodies are not read)."""
+    try:
+        return read()
+    except ModelError:
+        return None
 
 
 def _bolt_grade(pin) -> tuple:

@@ -153,6 +153,7 @@ class MotionKind(Protocol):
     def leaves(self, parts) -> tuple: ...  # `parts` as such units (a sub-assembly: its own parts)
     def base(self) -> tuple: ...  # the units it moves relative to (a linkage's ground, a slide's rails), or ()
     def anchored(self) -> tuple: ...  # units that stay with its base (a linkage's parts carried on its ground)
+    def joints(self) -> tuple: ...  # what joins its bodies, `(reading, motion)` each (`RigidSweep.joints`)
     def check_args(self, given: dict, source) -> None: ...
     def sweep(self, assembly, *, others=(), steps=None, over=None, also=None, allow=None, name=None,
               source=None): ...
@@ -528,8 +529,10 @@ class Mech:
         if not self.kinds:
             raise MechanismError("sweep: a mechanism of no motions")
         first, *others = self.kinds[:self.given]
-        return first.sweep(self.assembly, others=tuple(others), steps=steps, over=over, also=also, allow=allow,
+        made = first.sweep(self.assembly, others=tuple(others), steps=steps, over=over, also=also, allow=allow,
                            name=name, source=self.source)
+        joints = tuple(j for k in self.kinds for j in k.joints())
+        return made.joined(joints) if joints else made
 
 
 def together(moveds) -> Moved:

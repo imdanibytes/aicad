@@ -1,10 +1,12 @@
 """`threads_mate` (G2a spec §2.3): a check declaration for an assembly's checks(). Pure Python: the kernel measures
 it (`aicad.thread.kernel.thread_checks`)."""
+from aicad.check_run import current
 from aicad.checks import ThreadsMate, declares
 from aicad.core.features import Holes
 from aicad.core.graph import ModelError
-from aicad.core.units import require, value_text
+from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
+from aicad.process import named
 from aicad.thread.feature import Thread
 
 
@@ -40,3 +42,24 @@ def threads_mate(screw, nut, *, engagement=None, name: str | None = None) -> Thr
             raise ModelError(f"threads_mate engagement is more than 0mm, got {engagement}", code="bad-check-args",
                              source=source)
     return ThreadsMate(screw=screw, nut=nut, engagement=engagement, name=name, source=source)
+
+
+def engaged(screw, nut, over=None) -> Quantity:
+    """The length of thread `screw` engages in `nut` (parts or their thread features: `self.screw.thread`,
+    `self.jaw.nut`), read from the evaluated model inside `checks()`: as built, or the least over the range of the
+    motion `over` (a `mech.Slide`, a `mech.Swing`, ...): what a strength check of the pair rates
+    (`thread.clamp_checks(engaged=thread.engaged(self.screw.thread, self.jaw.nut, over=slide))`). `bad-check-args`
+    outside a build's checks, or for two that share no thread where they are built."""
+    source, run = caller_source(), current()
+    if run is None or run.mass is None:
+        raise ModelError("thread.engaged(...) reads the evaluated model: call it inside checks() while a build runs",
+                         code="bad-check-args", source=source)
+    if over is not None and not hasattr(over, "kinematics"):
+        raise ModelError(f"thread.engaged over= is a motion (a mech.Slide), got {value_text(over)}",
+                         code="bad-check-args", source=source)
+    found = named("aicad.kernel.thread_travel:least_engaged")(run.mass, screw, nut, over)
+    if found is None:
+        raise ModelError(f"thread.engaged: {value_text(screw)} and {value_text(nut)} share no thread where they are "
+                         f"built: one thread, on one axis, the one inside the other", code="bad-check-args",
+                         source=source)
+    return Quantity(found, "length")

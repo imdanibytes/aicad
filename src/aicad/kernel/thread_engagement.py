@@ -53,7 +53,7 @@ def lint(built) -> list[Diagnostic]:
 def _finding(e, male, female) -> tuple | None:
     """`(message, engaged, expected, where along the axis)` of one thread relation's fault, None when it engages
     enough."""
-    d, pitch, label = e.spec.major_d.value, e.spec.pitch.value, e.spec.label
+    pitch, label = e.spec.pitch.value, e.spec.label
     engaged, tapped = e.length, e.tapped
     allow = (f"; or allow('{CODE}', on=<the child holding either>, reason=...) where it is meant")
     if has(female, "nut"):
@@ -74,12 +74,8 @@ def _finding(e, male, female) -> tuple | None:
                     f">= {tapped:g}mm, its end a pitch past the far face" if not cap else f">= {tapped:g}mm",
                     min(e.reach, tapped))
         return None
-    own = male.thread_least() if callable(getattr(male, "thread_least", None)) else None
-    needs = ENGAGE * d if own is None else own
-    least = min(needs, tapped)
+    least, held = least_of(e, male)
     if engaged < least - TOL:
-        held = (f"the hole's {tapped:.2f}mm thread" if least < needs else f"its own least, {own:g}mm"
-                if own is not None else f"{ENGAGE:g}·d, Nord-Lock's least in steel")
         return (f"{male.path} engages {engaged:.2f}mm of {label} in {_hole(e)}, under the "
                 f"{least:.2f}mm it needs ({held}): run it {least - engaged:.2f}mm deeper (a longer thread, the part "
                 f"seated further in), or tap the hole deeper{allow}", engaged, f">= {least:g}mm", e.end)
@@ -91,6 +87,16 @@ def _finding(e, male, female) -> tuple | None:
                 f"thread {e.reach - tapped:.1f}mm shorter, or the hole tapped (and drilled) deeper{allow}", e.reach,
                 f"<= {tapped:g}mm", tapped)
     return None
+
+
+def least_of(e, male) -> tuple[float, str]:
+    """The least thread (mm) `male` engages in `e`, and where that comes from: `ENGAGE`·d or the part's own least, or
+    the whole tapped thread where it is shorter."""
+    own = male.thread_least() if callable(getattr(male, "thread_least", None)) else None
+    needs = ENGAGE * e.spec.major_d.value if own is None else own
+    if e.tapped < needs:
+        return e.tapped, f"the hole's {e.tapped:.2f}mm thread"
+    return needs, f"its own least, {own:g}mm" if own is not None else f"{ENGAGE:g}·d, Nord-Lock's least in steel"
 
 
 def _hole(e) -> str:
@@ -109,4 +115,4 @@ def measured_by_mates(diagnostics: list, mates: list) -> list:
                                            and any(_pair_under(*d.flags, a, b) for a, b in mates))]
 
 
-__all__ = ["CODE", "ENGAGE", "lint", "measured_by_mates"]
+__all__ = ["CODE", "ENGAGE", "lint", "least_of", "measured_by_mates"]

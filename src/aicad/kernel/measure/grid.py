@@ -115,6 +115,14 @@ def _formed(result: CheckResult, form: str, lead: str) -> CheckResult:
     return dataclasses.replace(result, message=f"{result.message} ({form}: found at a sampled pose)")
 
 
+def _threaded(node: Built, decl: RigidSweep, result: CheckResult) -> CheckResult:
+    """A passing sweep's threads, held over its travel (`kernel.thread_travel`, which reads the relations: they read this
+    package)."""
+    from aicad.kernel.thread_travel import over_sweep
+
+    return over_sweep(node, decl, result) if result.passed else result
+
+
 def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form: str = HEAVY) -> CheckResult:
     """`_sweep_with_bands`, after the kernel resolves a belt train's direction (G2b fix round 1 I1,
     `RigidSweep.resolve`: each link's sign measured, `kernel.belts.belt_direction`, named at the message's end), and
@@ -123,7 +131,8 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
     before it swept). Two slides' rectangle (`decl.grid`) is `_grid_sweep`'s; `shared` is its lines' store of
     bands (`_Bands`)."""
     if decl.grid is not None:
-        return _grid_sweep(node, decl) if form == HEAVY else _coarse_grid(node, decl, form)
+        result = _grid_sweep(node, decl) if form == HEAVY else _coarse_grid(node, decl, form)
+        return _threaded(node, decl, result)
     note = ""
     if decl.resolve is not None:
         from aicad.kernel.belts import belt_direction
@@ -160,6 +169,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
         return _broken(node, decl, broke, note)
     if broken is not None and result.status == PASS:
         return _broken(node, decl, broken, note)
+    result = _threaded(node, decl, result)
     return dataclasses.replace(result, message=result.message + note) if note else result
 
 

@@ -81,7 +81,7 @@ BAR = 18  # the handle bar's: its distance out from the face
 END = 170  # the end block's inner face (x): the screw's thrust face
 BACK, FRONT = -45, 195  # the body's ends (x)
 LUG = 28  # the base flange's reach past the body's sides
-NUT_FACE, NUT_LEN = 60, 50  # the moving jaw's nut: its face (x, in the jaw's axes) and its engaged length
+NUT_FACE, NUT_LEN = 60, 50  # the moving jaw's nut: its face (x, in the jaw's axes) and its drilled depth
 COLLAR_D = (28 + 16) / 2  # the thrust collar's bearing face on the end block: its mean diameter (Ø28 on a Ø16 bore)
 KNOB = 82 + 7  # a knob's middle, out from the screw's axis along the bar
 HAND, PEAK = 300 * N, 600 * N  # a firm one-handed pull on a knob, and both hands or a body leaned on the bar (assumed)
@@ -302,7 +302,8 @@ class Vise(Assembly):
         The longest free length in compression is at the smallest opening (1mm): the collar's face to the nut's."""
         torque, peak = HAND * KNOB * mm, PEAK * KNOB * mm
         yield from thread.clamp_checks(TR16, torque=torque, rated=RATED, peak=peak, collar=COLLAR_D * mm,
-                                       engaged=NUT_LEN * mm, free_length=(END - (1 + NUT_FACE)) * mm, ends="pinned",
+                                       engaged=thread.engaged(self.screw.thread, self.jaw.nut, over=self.slide()),
+                                       free_length=(END - (1 + NUT_FACE)) * mm, ends="pinned",
                                        screw=Screw.material, nut="grey_iron")
         force = thread.clamp_force(TR16, torque=peak, collar=COLLAR_D * mm)
         iron = strength_of("grey_iron").yield_  # EN-GJL-250's Rp0.1, standing for a yield grey iron does not have

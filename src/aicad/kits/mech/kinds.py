@@ -45,6 +45,7 @@ from aicad.kits.mech.train import pair_relation
 from aicad.mechanism import Body, Coordinate, MechanismError, Rate
 
 ALL = ("mesh", "crank", "sun", "planets", "ring", "over")
+PINS = "aicad.kits.mech.kernel.pin_seats:held"  # a linkage's pins, read by the kernel by name
 
 
 def _refuse(given: dict, names, text: str, source) -> None:
@@ -104,6 +105,9 @@ class _Kind:
         return ()
 
     def bearing(self) -> tuple:
+        return ()
+
+    def joints(self) -> tuple:
         return ()
 
     # the one builder's data (`sweep_build.build`): its pair sections in order (every kind's places "belts", its held
@@ -380,6 +384,10 @@ class LinkageKind(_Kind):
         """Its `rides` pairs, each way round: swept, but forgiven at the run of touching samples at a range end
         (`RigidSweep.bears`)."""
         return tuple(p for x, y in self.motion.rides for a, b in _pairs(x, y) for p in ((a, b), (b, a)))
+
+    def joints(self) -> tuple:
+        """Its pins with a `bolt=`, held to both their links (`pin_seats.held`)."""
+        return ((PINS, self.motion),) if any(p.bolts for p in self.motion.pins) else ()
 
     def check_args(self, given: dict, source) -> None:
         _refuse(given, (*ALL, "allow"), "turns of a linkage takes no {what}: it sweeps the whole range (Linkage "

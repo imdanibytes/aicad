@@ -20,6 +20,7 @@ A pair at or under its own line's `clear` is `touch`, one whose solids, placed a
 boolean, run on those alone)."""
 
 import heapq
+import math
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
@@ -31,7 +32,7 @@ from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.measure.base import _shape, _unit_of
-from aicad.kernel.measure.distance import _box_gap, _Pieces, _pairs, _unit
+from aicad.kernel.measure.distance import _Pieces, _pairs, _unit
 from aicad.kernel.measure.sweep_bands import _Bands, _pair_units
 from aicad.kernel.nondestructive import shared_volume
 from aicad.kernel.units import rel
@@ -130,9 +131,13 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
     for i, (x, y, sweep) in enumerate(pairs):
         if any(_shape_or_none(b) is None for b in (x, y)):  # nothing to meet: not one of the pairs listed or counted
             continue
-        # a re-solved body's boxes are those of its solve, a cable's its pieces' (its box as built says nothing)
-        heap.append((_box(x, boxes).Distance(_box(y, boxes)) if held(x, y, sweep) is None else _box_gap(*placed(i)),
-                     BOXES, i))
+        sides = [[_box(x, boxes)], [_box(y, boxes)]]
+        if held(x, y, sweep) is not None:  # a re-solved body's boxes are its solve's (as built they say nothing)
+            ux, uy, tx, ty = placed(i)
+            sides = [side if u is _unit(units, b) and t is None else
+                     [v.box_at(t) for v in (u.parts if isinstance(u, _Pieces) else [u])]
+                     for side, b, u, t in zip(sides, (x, y), (ux, uy), (tx, ty))]
+        heap.append((min((p.Distance(q) for p in sides[0] for q in sides[1]), default=math.inf), BOXES, i))
     heapq.heapify(heap)
     want = len(heap) if every else max(limit, 1)
     read = []  # (distance, i), exact, nearest first: each popped exact is no farther than any bound left

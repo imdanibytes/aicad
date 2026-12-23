@@ -20,7 +20,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import fresh, rel
 from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _own_message, _result, _unit_of, _units
-from aicad.kernel.measure.distance import _extrema, _midpoint, _node_axis, _pairs, _unit
+from aicad.kernel.measure.distance import _TIE_DIGITS, _extrema, _midpoint, _node_axis, _pairs, _unit
 from aicad.kernel.measure.sweep import (
     _broken, _cable_hint, _cable_moved, _cable_points, MOTION_SAFETY, _motion_trsf, REFINE, _rolled_units, Sample,
     _step_moves, _sweep_with_bands, _turns,
@@ -651,8 +651,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                                     while len(pipes) > READINGS:
                                         del pipes[next(iter(pipes))]
                             value, where = exact[c][key]
-                            if nearest is None or value < nearest[0]:
-                                nearest = (value, label, where, x.part.path, y.part.path)
+                            nearest = _nearer(nearest, (value, label, where, x.part.path, y.part.path))
                             if value <= clear:
                                 forget()
                                 return False, Sample(label, x.part.path, y.part.path, value, where), -math.inf, jumps
@@ -846,8 +845,7 @@ def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared:
         if failure is not None:
             return failure
         cells, poses, jumped = cells + read, poses + solved, jumped + jumps
-        if near is not None and (nearest is None or near[0] < nearest[0]):
-            nearest = near
+        nearest = _nearer(nearest, near)
     if not bent:
         return ""
     said = (f"; {len(bent)} pair{'' if len(bent) == 1 else 's'} with a cable these slides bend proved apart over the "
@@ -885,6 +883,14 @@ def _slide_lines(node: Built, decl: RigidSweep, grid, i: int, a, b, units: dict,
     if not here and gaps is not None and s:
         gaps.append(grid_gap(slide, ia, ib, s))
     return here
+
+
+def _nearer(*readings) -> tuple | None:
+    """The least of `readings` (`(distance, pose, ...)`, None for none): of two as near as `_TIE_DIGITS` tells (a
+    symmetric machine's, at mirrored poses), the first by its pose's words, never the one a machine's rounding left
+    less."""
+    return min((r for r in readings if r is not None), key=lambda r: (round(r[0], _TIE_DIGITS), *r[1:2], *r[3:]),
+               default=None)
 
 
 def _never_text(never: int, across: str, nearest) -> str:

@@ -689,7 +689,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     hint = ""
     if decl.at is not None and hit.move is None and (bands is None or rel(node, hit.unit.part) not in bands):
         # in the way where it stayed: a part left out of carried= (P2)
-        hint = rides_hint(hit.unit, [u for k, u in _units_of(node).items() if k in moves], decl.at.label)
+        hint = rides_hint(node, hit.unit, [u for k, u in _units_of(node).items() if k in moves], decl.at.label)
     sat = f" (its head on {head.seat})" if head.seat else ""
     # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
     offered = offer() if offer is not None else None

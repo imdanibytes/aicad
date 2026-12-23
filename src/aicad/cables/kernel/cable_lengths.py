@@ -641,8 +641,7 @@ def _current(node, decl, f: Facts):
     room = getattr(decl, "ambient", 40)
     ambient, solved = cable_reading(cable, room)
     at = ""
-    if solved is not None:  # the rating's text gives it to one decimal, rounded up (never cooler than solved)
-        ambient = math.ceil(ambient * 10 - 1e-9) / 10
+    if solved is not None:
         at = f"; rated at {ambient:g}°C: {solved}"
     amps, origin = cable_current(node, cable)
     root = cable

@@ -342,7 +342,7 @@ def measure_network(node, decl, call):
     found = solved(node, decl, call)
     temps, heat = found["temperature"], found["heat"]
     parts = {k: t for k, t in temps.values.items() if k.kind == "part"}
-    total = sum(heat.values.get(k, 0.0) for k in parts)
+    total = sum(heat.values.values())  # every one on a node: the solve refuses a stray
     hot = sorted(parts, key=lambda k: -parts[k])[:3]
     shown = ", ".join(f"{_rel(node, k)} {parts[k]:.1f}°C ({temps.bands[k][0]:.1f} to {temps.bands[k][1]:.1f})"
                       for k in hot)

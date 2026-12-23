@@ -14,8 +14,9 @@ Each pair's limits (`pair`): the largest clearance and the largest interference,
 transition, interference). It passes when that is the kind the pair asks for: a bearing's rotating inner ring a
 transition or interference (the makers' k5/k6/m6 for normal loads, JTEKT's table named beside it), its stationary
 outer ring a clearance or transition, a hub on a keyed seat a transition, anything else a clearance unless the
-shaft's `fit(needs=)` says. A bearing on a diameter with no declared fit is a finding ("no fit declared"), as is a
-declared fit whose bore has no class. Measured by `aicad.kits.mech.kernel.fits_measured`.
+shaft's `fit(needs=)` says. It is read as made, at 20°C, and in use where its parts have a temperature (a
+`thermal.network`'s, else a `service_temp`): a hub that grows off its shaft when warm fails. A bearing on a diameter with
+no declared fit is a finding ("no fit declared"), as is a declared fit whose bore has no class. Measured by `aicad.kits.mech.kernel.fits_measured`.
 
 `keyseat(self, "key", d=25*mm, z0=2*mm, z1=18*mm)` mills DIN 6885-1's keyseat for `d` on +y of the part's own z
 axis: the cut feature `<name>`, its floor frame `<name>_floor` (and `<name>_at`, on the diameter), the port
@@ -66,6 +67,10 @@ class Pair:
         if self.max_clearance <= 1e-12:
             return "interference"
         return "transition"
+
+    def grown(self, bore: float) -> "Pair":
+        """The fit once the bore has grown `bore` mm past the shaft (negative: the shaft past it)."""
+        return Pair(round(self.max_clearance + bore, 6), round(self.max_interference - bore, 6))
 
     def text(self) -> str:
         """`a transition fit, 0.004mm clear to 0.020mm tight`."""
@@ -129,15 +134,22 @@ class FitsOk(Declaration):
 
     measured_by = Measured("aicad.kits.mech.kernel.fits_measured:run_fits_ok")
 
+    material_reads = ("expansion",)
+
     def default_name(self) -> str:
         return "fits_ok"
+
+    def facet_reads(self) -> tuple:
+        """The `temperature` of any part among its children: a fit is read in use as well as made."""
+        return (("temperature", None),)
 
 
 @declares
 def fits_ok(self, *, name: str | None = None) -> FitsOk:
     """Each declared fit of this assembly's parts (`self.fit(feature, "k6")`) against the bore it sits in, and each
     bearing's rings against their seats, the pairs found by the children's coaxial touches: its largest clearance
-    and interference, its kind, and whether that is the kind the pair asks for (the module docstring). In
+    and interference, its kind, and whether that is the kind the pair asks for (the module docstring), as made and at
+    the parts' temperatures. In
     `checks()`: `yield mech.fits_ok(self)`."""
     from aicad.checks import _CHECKING
 

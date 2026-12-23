@@ -27,6 +27,7 @@ from aicad.core.connect import Flow, FlowPort
 from aicad.core.graph import ModelError
 from aicad.core.thing import Thing
 from aicad.core.units import Quantity, mm
+from aicad.kits.thermal.thermal_network import heat_home
 
 HEAT = Flow("heat", across=("temperature",), through=("heat_flow",),
             help="two things at one temperature where they meet, and the heat that passes between them")
@@ -124,12 +125,9 @@ class HeatPaths:
         links = [link for link, _ in view.attribute("heat_links").values()]
         heat, through, given = view.read("heat"), view.read("conductance").values, view.given("temperature")
         n = len(nodes)
-        g, q, held = np.zeros((n, n)), np.zeros(n), {}
+        g, q, held = np.zeros((n, n)), self._sources(nodes, heat), {}
         for i, node in enumerate(nodes):
             for k in node.keys:
-                if k in heat.missing:
-                    raise AnalysisError(f"{self.name}: {heat.missing[k]}", path=k.path, code="missing-input")
-                q[i] += heat.values.get(k, 0.0)
                 if k in given:
                     if abs(held.get(i, given[k]) - given[k]) > 1e-9:
                         raise AnalysisError(f"{k} is given {given[k]:g}°C and what it is joined to {held[i]:g}°C",
@@ -162,6 +160,23 @@ class HeatPaths:
             passing |= {link.ends[0]: w, link.ends[1]: -w}
         said = Input("heat paths", f"{len(nodes)} junctions, {len(links)} paths", "declared", "connect() (aicad help thermal)")
         return {"temperature": FacetValue(values, self.name, assumed=(said,)), "heat_flow": FacetValue(passing, self.name)}
+
+    def _sources(self, nodes: list, heat) -> np.ndarray:
+        """Each junction's heat, W. A heat known and over 0, or not known, that reaches no junction is refused: the
+        temperatures would be solved without it."""
+        homes = {k: i for i, node in enumerate(nodes) for k in node.keys}
+        q = np.zeros(len(nodes))
+        for k in (*heat.values, *heat.missing):
+            home = heat_home(k, homes)
+            if k in heat.missing:
+                raise AnalysisError(f"{self.name}: {heat.missing[k]}", path=k.path, code="missing-input")
+            if home is not None:
+                q[homes[home]] += heat.values[k]
+            elif heat.values[k] > 0:
+                raise AnalysisError(f"{self.name}: the {heat.values[k]:g}W of {k} reach no junction: give it a "
+                                    f"FlowPort(\"heat\") and connect it to what it warms", path=k.path, source=self.source,
+                                    code="missing-input")
+        return q
 
     def _determined(self, g, held: dict, nodes: list) -> None:
         """Refuse a junction with no way to one whose temperature is known: it warms for ever, or could be at any."""

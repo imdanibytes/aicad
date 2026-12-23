@@ -265,7 +265,7 @@ def test_a_solved_band_over_cables_ok_s_ambient_decides_and_the_rating_says_so(t
     rated = re.search(r"CF9_4X05 rated ([\d.]+)A at ([\d.]+)°C", hot.message)
     assert rated and float(rated[2]) == used and float(rated[1]) < 10, hot.message  # warmer: rated lower
     [temp] = [i for i in hot.inputs if i.name == "temperature"]
-    assert temp.value == f"{hi:.1f}°C" and temp.provenance == "derived"
+    assert temp.value == f"{used:.1f}°C" and temp.provenance == "derived"
 
 
 def test_aicad_cache_lists_and_clears_the_facet_store(tmp_path, capsys):

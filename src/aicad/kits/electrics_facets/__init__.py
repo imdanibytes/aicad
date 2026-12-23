@@ -165,10 +165,11 @@ def through_loss(eta: float, out_watts: float) -> float:
 @dataclass(frozen=True)
 class ElectricLosses:
     """`heat[part]` (`electrics.losses`, the fallback writer of `heat`): I²R per cable, pass-through losses and stated
-    heats, per leaf part. Each value's origin says how it was found; a part with none says why and how to state it."""
+    heats, per leaf part (and per assembly a heat is stated on). Each value's origin
+    says how it was found; a part with none says why and how to state it."""
 
     name: ClassVar[str] = "electrics.losses"
-    version: ClassVar[int] = 3
+    version: ClassVar[int] = 4
     reads: ClassVar[tuple] = ("current", "resistance")
     rises: ClassVar[tuple] = ("current", "resistance")
     writes: ClassVar[tuple] = ("heat",)
@@ -215,8 +216,8 @@ class ElectricLosses:
                 continue
             values[key] = float(sum(parts))
             origins[key] = " + ".join(words) if words else "draws no power: 0W"
-        for key, (watts, line) in stated.items():
-            if key.kind == "thing":
+        for key, (watts, line) in stated.items():  # stated on an assembly: its own entry, never dropped
+            if key not in values:
                 values[key], origins[key] = float(watts), f"stated {float(watts):g}W ({line})"
         return {"heat": FacetValue(values, self.name, origins, (), "", missing)}
 

@@ -21,6 +21,13 @@ class Heater(Part):
         self.skin = FlowPort("heat")
 
 
+class Lamp(Part):
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 20 * mm)
+
+
 class Bath(Assembly):
     """A heater in a tank of water, insulated from the room: 6 W/K out."""
 
@@ -86,3 +93,17 @@ def test_a_design_joined_to_nothing_whose_temperature_is_known_is_refused():
 
     got = rows(Lone())["lone.a temperature at most 30.0"]
     assert got.status == "fail" and "connect it, through a HeatPath, to a room" in got.message
+
+
+def test_heat_that_reaches_no_junction_is_refused():
+    class Leaky(Bath):
+        def build(self):
+            super().build()
+            self.lamp = Lamp().at(300 * mm, 0 * mm)
+
+        def checks(self):
+            yield from super().checks()
+            yield thermal.source(self.lamp, 5 * W)
+
+    got = rows(Leaky())["leaky.water temperature at most 100.0"]
+    assert got.status == "fail" and "the 5W of leaky.lamp reach no junction" in got.message

@@ -276,15 +276,15 @@ def test_a_supervised_build_has_one_record_written_by_its_child(project, tmp_pat
     assert (record["command"], record["ok"], record["exit"]) == ("build", True, 0)
 
 
-@pytest.mark.parametrize("kind, code", [("hang", "kernel-timeout"), ("crash", "kernel-crash")])
-def test_a_build_the_parent_stopped_or_saw_crash_has_one_record(project, tmp_path, kind, code):
+@pytest.mark.parametrize("kind, code, limit", [("hang", "kernel-timeout", "3"), ("crash", "kernel-crash", "60")])
+def test_a_build_the_parent_stopped_or_saw_crash_has_one_record(project, tmp_path, kind, code, limit):
     from tests.test_cli_timeout import CRASH, HANG, PYTHON_LOOP
 
     source = HANG.format(loop=PYTHON_LOOP.replace('open(os.environ["HANG_PID_FILE"], "w").write(str(os.getpid()))\n'
                                                   '        ', "")) if kind == "hang" else CRASH
     (project / "parts" / "bad.py").write_text(source)
     log = tmp_path / "trace.jsonl"
-    done = _script(project, log, "build", "parts/bad.py", "--timeout", "3")
+    done = _script(project, log, "build", "parts/bad.py", "--timeout", limit)  # a crash ends on its own
     assert done.returncode != 0
     [record] = records(log)
     assert (record["command"], record["ok"], record["exit"]) == ("build", False, done.returncode)

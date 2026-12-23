@@ -11,15 +11,15 @@ subtree (`subtree.analysis_backbone`) of the declaration's plugin and every plug
   with every facet's fallback where no plugin writes it (`kits.default_fallbacks`), solved once per run on the
   backbone (`Backbone.solve`): facet -> `FacetValue`, the facets of every plugin solved.
 - `solved(node, decl, call)`: `solve` as a check's measure function calls it (`call.declared`, `call.profile`).
-- `requested(decl, declared)`: the declarations a selected one solves before the checks spread
-  (`kernel.measure.run`): its own `depends_on`, transitively, those a kit solves.
 
 Kernel side: plugins are made on the evaluated subtree."""
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kernel.subtree import analysis_backbone
 from aicad.analysis.kits import default_fallbacks, solver_for
 from aicad.analysis.plugin import read_name
+from aicad.check_run import memo
 from aicad.kit import function
+from aicad.run_context import active_case
 
 
 def _label(decl) -> str:
@@ -87,10 +87,24 @@ def needed(node, decl, profile, declared) -> list:
     return [d for d, _ in plugins(node, decl, profile, declared, analysis_backbone(node, profile))]
 
 
+def standing(node):
+    """`node` as it stands in the case being measured (`Case.tree`), made once a run: itself, where the case says nothing."""
+    case = active_case.get()
+    if case is None or case.tree is None:
+        return node
+    kept = memo("backbone")
+    key = ("standing", id(case), id(node))
+    if kept is None:
+        return case.tree(node)
+    if key not in kept:
+        kept[key] = (case, node, case.tree(node))
+    return kept[key][2]
+
+
 def solve(node, decl, profile, declared=()) -> dict:
-    """`decl` (a kit's `Solver` declaration) solved on `node`'s subtree with the plugins it needs (`plugins`):
+    """`decl` (a kit's `Solver` declaration) solved on `node`'s subtree, as it stands in the case (`standing`), with the plugins it needs (`plugins`):
     facet -> `FacetValue`."""
-    declared = list(declared)
+    declared, node = list(declared), standing(node)
     backbone = analysis_backbone(node, profile)
     found = plugins(node, decl, profile, declared, backbone)
     wanted = tuple(dict.fromkeys(f for d, _ in found for f in solver_for(d).writes))
@@ -100,17 +114,3 @@ def solve(node, decl, profile, declared=()) -> dict:
 def solved(node, decl, call) -> dict:
     """`solve` from a check's measure function (`call`: its `MeasureCall`)."""
     return solve(node, decl, call.profile, call.declared)
-
-
-def requested(decl, declared) -> list:
-    """`decl` and what it depends on (`depends_on`, transitively), those a kit solves, each once, `decl`'s first."""
-    out, seen, todo = [], set(), [decl]
-    while todo:
-        d = todo.pop(0)
-        if id(d) in seen:
-            continue
-        seen.add(id(d))
-        if solver_for(d) is not None:
-            out.append(d)
-        todo.extend(d.depends_on(declared))
-    return out

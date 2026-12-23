@@ -52,6 +52,7 @@ class Loop(Assembly):
         connect(self.pump.outlet, self.coil.inlet)
         connect(self.coil.outlet, self.pump.inlet)
         connect(self.pump.skin, self.coil.skin, self.room.air)
+        limit(self.room.air, "temperature", at_most=50 * degC)  # at rest nothing gives it: the sim does
 
     def sims(self):
         yield Sim("hot day", given(self.room.air, temperature=110 * degF))
@@ -59,7 +60,9 @@ class Loop(Assembly):
 
 def test_a_thing_with_no_shape_belongs_to_a_design_and_no_reader_of_shapes_sees_it():
     result = build(Loop())
-    assert result.ok, result.diagnostics
+    assert not result.diagnostics
+    assert {r.name for r in result.checks if r.code == "not-shown"} == {  # nothing here solves a pressure
+        f"loop.{x}.outlet tc.pressure at most 1.4MPa in 'hot day'" for x in ("pump", "coil")}
     loop = result.built.part
     assert set(loop.children) == {"pump", "coil"}
     [room] = things_of(loop)
@@ -129,7 +132,7 @@ def test_a_kits_record_is_kept_by_the_part_that_notes_it_and_dropped_with_its_re
 def test_limits_are_on_the_part_and_sims_only_say_what_is_outside():
     loop = Loop()
     limits = all_records(loop, Requirement)
-    assert [(h.path, x.subject.path) for h, x in limits] == [("loop.pump", "loop.pump.outlet"),
+    assert [(h.path, x.subject.path) for h, x in limits] == [("loop", "loop.room.air"), ("loop.pump", "loop.pump.outlet"),
                                                              ("loop.coil", "loop.coil.outlet")]
     [sim] = loop.sims()
     [(name, [g])] = sim.settled()
@@ -172,3 +175,45 @@ def test_a_field_is_an_array_over_a_mesh_kept_by_its_bytes():
 def test_the_temperature_scales():
     assert 212 * degF == pytest.approx(100.0) and -40 * degF == pytest.approx(-40 * degC)
     assert analysis_kits.CORE_KINDS[-2:] == ("thing", "flow_port")
+
+
+@pytest.mark.parametrize("make, why", [
+    (lambda: Sim("s", over=0 * hour), "more than 0"),
+    (lambda: Sim("s", over=1 * hour, phases=[Phase("late", at=2 * hour)]), "past the end"),
+    (lambda: Sim("s", over=1 * hour, phases=[Phase("long", at=0 * hour, lasting=2 * hour)]), "past the end"),
+    (lambda: Sim("s", phases=[Phase("p", lasting=2 * hour)]), "from its at="),
+])
+def test_a_phase_outside_its_sim_is_refused(make, why):
+    with pytest.raises(ModelError, match=why):
+        make()
+
+
+def test_two_phases_that_give_one_thing_at_one_time_are_refused():
+    room = Room()
+    phases = [Phase("a", given(room, temperature=1), at=0 * hour), Phase("b", given(room, temperature=2), at=1 * hour)]
+    with pytest.raises(ModelError, match="at the same time"):
+        Sim("s", phases=phases, over=2 * hour)
+
+
+def test_a_things_value_is_like_its_classs_own_and_no_instance_shares_one():
+    with pytest.raises(ModelError, match="Room.volume is like 30"):
+        Room(volume="lots")
+    with pytest.raises(ModelError, match="make it a tuple"):
+        type("Shared", (Thing,), {"names": []})
+
+
+def test_a_flow_port_states_only_what_its_kind_lets_it():
+    with pytest.raises(ModelError, match="states fluid, not 'fliud'"):
+        FlowPort("tc-fluid", fliud="water")
+
+
+def test_a_connection_out_of_the_design_is_refused():
+    outside = Room()
+
+    class Leaky(Assembly):
+        def build(self):
+            self.pump = Pump()
+            connect(self.pump.skin, outside.air)
+
+    row = next(r for r in build(Leaky()).checks if r.status == "fail")
+    assert row.code == "bad-connection" and "in no part of" in row.message

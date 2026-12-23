@@ -27,6 +27,7 @@ from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
 from aicad.core.sources import Source
+from aicad.core.thing import Thing
 from aicad.errors import AicadError
 from aicad.kernel.connections import graph
 from aicad.kernel.evaluate import port_frame
@@ -297,7 +298,8 @@ def _air(enc, j: int, scope: str) -> Air:
 def _plugin(node, decl) -> ThermalNetwork:
     f = decl.convection.figure
     scope = node.part.path
-    return ThermalNetwork(scope, decl.ambient, (f.nominal, f.low, f.high), decl.convection.text, source=decl.source,
+    ambient = EntityKey("thing", decl.ambient.path) if isinstance(decl.ambient, Thing) else decl.ambient
+    return ThermalNetwork(scope, ambient, (f.nominal, f.low, f.high), decl.convection.text, source=decl.source,
                           airs=tuple(_air(e, j, scope) for j, e in enumerate(decl.enclosures)))
 
 
@@ -330,7 +332,8 @@ def measure_network(node, decl, call):
     caveat = f"; not isothermal (Biot over 0.1): {biot.value}" if biot is not None else ""
     coupled = next((i for i in temps.assumed if i.name == "coupled"), None)
     caveat += f"; coupled: {coupled.value}" if coupled is not None else ""
-    msg = (f"{len(parts)} parts as nodes at {decl.ambient:g}°C ambient, {total:.3g}W in all; hottest: {shown}; the "
+    ambient = next(i.value for i in temps.assumed if i.name == "ambient")
+    msg = (f"{len(parts)} parts as nodes at {ambient} ambient, {total:.3g}W in all; hottest: {shown}; the "
            f"bands cover {BAND_COVERS}{caveat}")
     twice = analysis_backbone(node, call.profile).attribute("stated_twice")
     if twice:

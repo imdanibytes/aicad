@@ -62,6 +62,10 @@ class FlowPort(Held):
         self.at = at
         self.flow = flow
         self.stated = stated
+        unknown = sorted(set(stated) - set(self.kind.same))
+        if unknown:
+            raise ModelError(f"a {self.flow} flow port states {' and '.join(self.kind.same) or 'nothing'}, not "
+                             f"{unknown[0]!r}", code="bad-connection", source=self._source)
 
     @property
     def kind(self) -> Flow:
@@ -138,6 +142,11 @@ def junctions(root, kind: str) -> list:
 
     for _, c in all_records(root, Connection):
         if c.a.flow == kind:
+            outside = next((t for t in (c.a, c.b) if t not in top), None)
+            if outside is not None:
+                raise ModelError(f"connect() joins {outside}, which is in no part of {root.path}: assign what it is of to "
+                                 f"the design (self.room = Room())", path=root.path, code="bad-connection",
+                                 source=c.source)
             top[find(c.b)] = find(c.a)
     found: dict = {}
     for t in ends:

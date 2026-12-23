@@ -14,7 +14,7 @@ part's `children` are its parts, and `things_of` lists these.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.graph import ModelError, Node, walk
-from aicad.core.units import value_text
+from aicad.core.units import Quantity, is_number, value_text
 from aicad.errors import caller_source
 
 
@@ -27,6 +27,13 @@ class Held(Node):
 class Thing(Held):
     """The module's: subclass it, give its values as class attributes, and make its flow ports in `build()`."""
 
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        shared = next((k for k, v in vars(cls).items() if not k.startswith("_") and isinstance(v, (list, dict, set))), None)
+        if shared is not None:
+            raise ModelError(f"{cls.__name__}.{shared} would be shared by every {cls.__name__}: make it a tuple",
+                             code="bad-call-args")
+
     def __init__(self, **values):
         super().__init__()
         self._held: dict = {}
@@ -38,6 +45,7 @@ class Thing(Held):
             raise ModelError(f"{type(self).__name__} has no value {unknown[0]!r} (its values: "
                              f"{', '.join(known) or 'none'})", code="bad-call-args", source=self._source)
         for name, value in values.items():
+            _alike(self, name, value)
             object.__setattr__(self, name, value)
         self.build()
         object.__setattr__(self, "_built", True)
@@ -52,6 +60,20 @@ class Thing(Held):
             raise ModelError(f"{self.path}.{name} is fixed once made: give it as {type(self).__name__}({name}=...), got "
                              f"{value_text(value)}", path=self.path, code="frozen-part", source=caller_source())
         object.__setattr__(self, name, value)
+
+
+def _alike(thing: Thing, name: str, value) -> None:
+    """Refuse a `value` that is no such thing as the class's own: another dimension, or another type."""
+    own = getattr(type(thing), name)
+    if isinstance(own, Quantity):
+        fits = isinstance(value, Quantity) and value.dim == own.dim
+    elif is_number(own):
+        fits = is_number(value)
+    else:
+        fits = own is None or isinstance(value, type(own))
+    if not fits:
+        raise ModelError(f"{type(thing).__name__}.{name} is like {value_text(own)}, got {value_text(value)}",
+                         code="bad-call-args", source=thing._source)
 
 
 def hold(holder, name: str, value: Held) -> None:

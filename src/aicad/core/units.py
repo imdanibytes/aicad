@@ -119,6 +119,32 @@ def _of_exps(base_value: float, exps: tuple, computed: str) -> "Quantity | float
     return Quantity(base_value, "L{} M{} T{} A{}".format(*exps[:4]) + (f" I{exps[4]}" if exps[4] else ""))
 
 
+# the units a facet's value may be in (`in_unit`): one of each in base units (mm, g, s, deg, A), with its exponents
+_WRITTEN = {**{d[3]: (d[1], d[0]) for d in _DIMS.values()}, **{d[2]: (d[1], d[0]) for d in _DIMS.values()},
+            "kg": (1e3, _exps("mass")), "m": (1e3, _exps("length")), "m²": (1e6, _exps("area")),
+            "m³": (1e9, _exps("volume")), "min": (60.0, _exps("time")), "h": (3600.0, _exps("time")),
+            "Pa": (1.0, _exps("stress")), "kPa": (1e3, _exps("stress")), "bar": (1e5, _exps("stress")),
+            "kW": (1e12, _exps("power")), "J": (1e9, _exps("torque")), "kJ": (1e12, _exps("torque")),
+            "kN": (1e9, _exps("force")), "s²": (1.0, (0, 0, 2, 0, 0))}
+
+
+def in_unit(value: "Quantity", unit: str) -> float:
+    """`value` as a number of `unit`, as a facet writes it: `kg/s`, `kJ/kg`, `MPa`, `m³/h`. `unit-mismatch` where it is of
+    another dimension, or `unit` is none aicad writes (a temperature is a plain number of °C)."""
+    scale, exps = 1.0, (0, 0, 0, 0, 0)
+    for k, part in enumerate([unit] if unit in _WRITTEN else unit.split("/")):
+        sign = -1 if k else 1
+        for word in [part] if part in _WRITTEN else part.strip("()").split("·"):
+            if word not in _WRITTEN:
+                raise UnitError(f"{value_text(value)} for a value in {unit}: give a plain number of {unit}")
+            factor, of = _WRITTEN[word]
+            scale *= factor ** sign
+            exps = tuple(a + sign * b for a, b in zip(exps, of))
+    if exps != _exps(value.dim):
+        raise UnitError(f"{value_text(value)} is no value in {unit}")
+    return value.value * _scale(value.dim) / scale
+
+
 def _angled(a: tuple, b: tuple, exps: tuple) -> bool:
     """Whether two dimensions may not combine into `exps` (angle kept apart): an angle never meets a length or a mass,
     and with a time it makes an angle (`rpm * s`), an angular speed (`deg / s`, `deg * Hz`) or a time (`deg / rpm`),

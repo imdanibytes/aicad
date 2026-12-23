@@ -97,8 +97,8 @@ KIT = register(Kit(
     name="declared", module=__name__,
     summary="the core's facets: a part's or a cable's temperature, and a part's modulus and strength at it",
     facets=(
-        Facet("temperature", ("part", "cable"), "°C", fallback="declared.temperature", tol=0.01,
-              means="a part's or a cable's temperature in use; by default a part's service_temp (25°C when none is "
+        Facet("temperature", ("part", "cable", "thing", "flow_port"), "°C", fallback="declared.temperature", tol=0.01,
+              means="a part's, a cable's, a thing's (a room's) or a flow port's temperature in use; by default a part's service_temp (25°C when none is "
                     "declared) and a cable's cables_ok(ambient=)"),
         Facet("modulus", ("part",), "MPa", fallback="declared.modulus",
               means="a part's Young's modulus; by default its material's in aicad.structure.data (aicad help "

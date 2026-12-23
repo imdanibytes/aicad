@@ -45,7 +45,7 @@ WARM = {"temperature": DeclaredTemperature(), "modulus": DeclaredModulus(), "str
 
 def test_the_registry_has_temperature_and_modulus_with_fallbacks():
     t, e = FACETS["temperature"], FACETS["modulus"]
-    assert t.per == ("part", "cable") and t.unit == "°C" and t.fallback == "declared.temperature"
+    assert t.per == ("part", "cable", "thing", "flow_port") and t.unit == "°C" and t.fallback == "declared.temperature"
     assert e.per == ("part",) and e.unit == "MPa" and e.fallback == "declared.modulus"
     with pytest.raises(AnalysisError, match="no facet 'no_such_facet'") as err:
         facet_named("no_such_facet")
@@ -132,7 +132,7 @@ def test_a_facet_nothing_writes_is_a_missing_input():
 
 
 @pytest.mark.parametrize("values, why", [
-    ({PartKey("a.z"): 1.0}, "is no part/cable of the model"),
+    ({PartKey("a.z"): 1.0}, "is no part/cable/thing/flow_port of the model"),
     ({PartKey("a.x"): float("nan")}, "not a finite scalar"),
     ({PortKey("a.p"): 1.0}, "is no part/cable"),
 ])

@@ -84,9 +84,12 @@ class Solver:
     (its list in `aicad analyse --json`) and `absent` (said for a facet in `tables` asked for when no such
     declaration ran). `declared`: its plugin maker also takes the declarations of the same checks() as a fifth
     argument (a solve that reads another check's arguments: the vibration kit's modes read a `stiffness_ok`'s loop and
-    its `screw_fits` torques). The core solves it (`aicad.analysis.kernel.compose.solve`)."""
+    its `screw_fits` torques). With `declaration` None it stands ready for any design: its plugin (`"module:function"` of the
+    whole design's `Subtree`, None where the design has nothing for it) solves wherever something reads what it writes,
+    in a run at `level` or a heavier one, and nothing in checks() asks for it. `reads`: the facets its plugins may read (None: it does not say, so any), which
+    tell what a value rests on before anything is solved (`analysis.cases`). The core solves it (`aicad.analysis.kernel.compose.solve`)."""
 
-    declaration: type
+    declaration: type | None
     plugin: str
     writes: tuple
     plugins: tuple = ()
@@ -95,6 +98,8 @@ class Solver:
     json_key: str = ""
     absent: str = ""
     declared: bool = False
+    level: str = "fast"
+    reads: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -161,10 +166,10 @@ def invalid(kit) -> str | None:
         if f.fallback is not None and f.fallback not in fallbacks:
             return f"its facet {f.name!r}'s fallback {f.fallback} is none of its fallbacks"
     for s in kit.solvers:
-        if not isinstance(s.declaration, type) or not isinstance(s.plugin, str) or ":" not in s.plugin:
-            return "a solver's declaration is a class, its plugin 'module:function'"
+        if not isinstance(s.declaration, (type, type(None))) or not isinstance(s.plugin, str) or ":" not in s.plugin:
+            return "a solver's declaration is a class or None, its plugin 'module:function'"
         if not isinstance(s.writes, tuple) or not s.writes or not set(s.tables) <= set(s.writes):
-            return f"solver {s.declaration.__name__}: writes is a tuple of facets, its tables some of them"
+            return f"solver {s.plugin}: writes is a tuple of facets, its tables some of them"
     for kind in kit.entities:
         if kind in CORE_KINDS:
             return f"its entity kind {kind!r} is the core's ({', '.join(CORE_KINDS)})"
@@ -216,7 +221,7 @@ def refs(kit, every: dict) -> str | None:
     for s in kit.solvers:
         bad = sorted(set(s.writes) - known)
         if bad:
-            return f"solver {s.declaration.__name__} writes {bad[0]!r}, no kit's facet"
+            return f"solver {s.plugin} writes {bad[0]!r}, no kit's facet"
     for t in kit.tables:
         if t.facet not in known:
             return f"its table {t.facet!r} is no kit's facet"
@@ -293,12 +298,28 @@ def _find_solver(kind: type) -> Solver | None:
                 return s
     # a declaration made before its kit's module was reloaded: its class by name
     names = {(c.__module__, c.__qualname__) for c in kind.__mro__}
-    return next((s for _, s in pairs if (s.declaration.__module__, s.declaration.__qualname__) in names), None)
+    return next((s for _, s in pairs if s.declaration is not None and
+                 (s.declaration.__module__, s.declaration.__qualname__) in names), None)
 
 
 def solver_for(decl) -> Solver | None:
     """The `Solver` of `decl`'s class (a declaration that solves facets on its subtree), else None."""
     return _find_solver(type(decl))
+
+
+def requested(decl, declared) -> list:
+    """`decl` and what it depends on (`depends_on`, transitively), those a kit solves, each once, `decl`'s
+    first: what a run that measures `decl` solves before its checks spread (`kernel.measure.run`)."""
+    out, seen, todo = [], set(), [decl]
+    while todo:
+        d = todo.pop(0)
+        if id(d) in seen:
+            continue
+        seen.add(id(d))
+        if solver_for(d) is not None:
+            out.append(d)
+        todo.extend(d.depends_on(declared))
+    return out
 
 
 def codes() -> tuple:

@@ -10,8 +10,10 @@ from dataclasses import dataclass
 
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
-from aicad.analysis.kernel.compose import requested, solve
+from aicad.analysis.cases import in_cases
+from aicad.analysis.kernel.compose import solve
 from aicad.analysis.kernel.stored import facet_store_for
+from aicad.analysis.kits import requested
 from aicad.check_run import Above, CheckRun, current, memo, running
 from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
@@ -119,7 +121,7 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
     results: list[CheckResult] = []
     fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
-        declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
+        declared = _with_cases([(node, *_declared(node, on_error)) for node in _walk(built)], on_error)
         # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
         # and the checking part's path (`--on engine.lubrication` keeps the checks declared there and below)
         wants = None if select is None else select([label for _, _, labels in declared for label in labels],
@@ -140,6 +142,21 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
             _stage("checks", node.part)
             results += _run_part(node, profile, on_error, found, wants, store, run=run)
     return results
+
+
+def _with_cases(declared: list, on_error: OnError) -> list:
+    """`declared` (`run_checks`' rows) with what the design's sims and limits add to each part's (`analysis.cases`), a
+    sims() that failed reported as a checks() that does."""
+    out = []
+    for (node, (found, error), names), (more, refused) in zip(declared, in_cases([(n.part, f) for n, (f, _), _ in declared])):
+        if refused is not None:
+            error = error or _handled(on_error, refused, node.part.path)
+        token = _CHECKING.set(node.part)
+        try:
+            out.append((node, ([*found, *more], error), [*names, *(d.label for d in more)]))
+        finally:
+            _CHECKING.reset(token)
+    return out
 
 
 def _requested_solves(declared: list, wants, run, profile: Profile) -> list:

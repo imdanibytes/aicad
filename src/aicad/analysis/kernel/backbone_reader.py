@@ -16,20 +16,17 @@ the scheduler, so a requested analysis replaces the fallback without the check c
   (`Kit.views`), so any kit's solve reads the core's fallbacks without declaring them.
 
 A fallback that reads another facet (`modulus` and `strength` read `temperature`) reads what this run solves of it
-where an analysis covers the part (`_reads_of`, `SolvedOver`), so a solved temperature reaches every check through it.
+where an analysis covers the part (`_writers`, `SolvedOver`), so a solved temperature reaches every check through it.
 
 Its entities and views are an analysis's own (`subtree.backbone_of`): a kit's kinds and views that read evaluated
 bodies are read from the run's evaluated tree, on first use."""
-from collections.abc import Callable
-from dataclasses import dataclass, field
-
 from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.fallbacks import DeclaredModulus, DeclaredTemperature
 from aicad.analysis.kernel.subtree import Subtree, backbone_of
 from aicad.analysis.kits import default_fallbacks
-from aicad.analysis.plugin import FacetValue, declared_views, read_name
+from aicad.analysis.plugin import FacetValue, SolvedOver, declared_views, read_name
 from aicad.check_run import covering, memo
 from aicad.checks import Input
 from aicad.core.graph import root_of
@@ -135,73 +132,48 @@ def note_assumed(inputs) -> None:
         read.extend(inputs)
 
 
-@dataclass(frozen=True)
-class SolvedOver:
-    """The writer in scope of a `facet` that a fallback reads: what an analysis this run solves gives (`solved`), laid
-    over the facet's own fallback `under` (None: it has none) where the analysis holds no value."""
-
-    facet: str
-    under: object
-    analysis: int  # the analysis's identity in the run: one solve of the readers per analysis
-    solved: Callable = field(compare=False)
-    version = 1
-    source = None
-
-    @property
-    def name(self) -> str:
-        return f"solved.{self.facet}"
-
-    @property
-    def writes(self) -> tuple:
-        return (self.facet,)
-
-    @property
-    def reads(self) -> tuple:
-        return () if self.under is None else self.under.reads
-
-    @property
-    def views(self) -> tuple:
-        return () if self.under is None else declared_views(self.under)
-
-    def solve(self, view) -> dict:
-        own = FacetValue({}, self.name) if self.under is None else self.under.solve(view)[self.facet]
-        got = self.solved()[self.facet]
-        return {self.facet: FacetValue({**own.values, **got.values}, self.name, {**own.origins, **got.origins})}
-
-
-def _reads_of(fallback, path: str) -> dict:
-    """The writers of the facets `fallback` reads, and of those theirs read: each facet's own fallback, or what an
-    analysis this run solves gives over it where one covers `path` (`SolvedOver`)."""
-    out: dict = {}
-    todo = [read_name(r) for r in fallback.reads]
+def _writers(facet: str, fallback, backbone, path: str) -> tuple:
+    """`(plugins, fallbacks)` to solve `facet` with where no analysis of the run gives the entity at `path` one: the
+    facet's `fallback`, and for each facet it, or an analysis that stands ready for any design, reads, that one's own
+    fallback and what an analysis this run solves gives over it (`SolvedOver`)."""
+    plugins, fallbacks = {}, {} if fallback is None else {facet: fallback}
+    todo, seen = [facet], {facet}
     while todo:
         name = todo.pop()
-        if name in out:
-            continue
-        own, found = default_fallbacks((name,)).get(name), covering(path, name)
-        writer = own if found is None else SolvedOver(name, own, id(found[2]), found[2])
-        if writer is not None:
-            out[name] = writer
-            todo.extend(read_name(r) for r in writer.reads)
-    return out
+        if name != facet:
+            fallbacks |= default_fallbacks((name,))
+            found = covering(path, name)
+            if found is not None:
+                plugins[name] = SolvedOver(name, id(found[2]), found[2])
+        for writer in (fallbacks.get(name), *(p for p in backbone.standing() if name in p.writes)):
+            for r in () if writer is None else writer.reads:
+                if read_name(r) not in seen:
+                    seen.add(read_name(r))
+                    todo.append(read_name(r))
+    return tuple(plugins.values()), fallbacks
 
 
-def _value(backbone, facet: str, key, fallbacks: dict) -> tuple:
-    laid = tuple(w for w in fallbacks.values() if isinstance(w, SolvedOver))
-    fv = backbone.solve((facet,), plugins=laid,
-                        fallbacks={f: w for f, w in fallbacks.items() if w not in laid})[facet]
+def _value(backbone, facet: str, key, fallback) -> FacetValue:
+    """`facet` solved on `backbone` with `fallback` under it (None: it has none), holding a value for `key`; a refusal of
+    the entity's own value raised again, else `missing-input`."""
+    laid, fallbacks = _writers(facet, fallback, backbone, key.path)
+    if fallback is None and facet not in backbone.given() and not any(facet in p.writes for p in backbone.standing()):
+        raise AnalysisError(f"{facet}[{key}]: nothing solves it here and it has no fallback", path=key.path,
+                            code="missing-input")
+    fv = backbone.solve((facet,), plugins=laid, fallbacks=fallbacks)[facet]
     if key in fv.values:
         for writer in laid:  # what it was read from, where an analysis solved that
             if key in (got := writer.solved()[writer.facet]).values:
                 note_assumed(got.assumed)
-        if fv.writer != fallbacks[facet].name:  # a fallback's value is the reader's own argument, in its own words
+        if fallback is None or fv.writer != fallback.name:  # a fallback's value is the reader's own argument, in its words
             note_assumed(fv.assumed)
-        return fv.values[key], fv.origins.get(key, fv.writer)
+        return fv
     for view in dict.fromkeys(v for w in fallbacks.values() for v in declared_views(w) or ()):
         err = backbone.attribute_error(view, key) if backbone.has(key) else None
         if err is not None:
             raise _fresh(err)
-    raise AnalysisError(f"{facet}[{key}]: {fv.writer} wrote no value for it", path=key.path, code="missing-input")
+    raise AnalysisError(fv.missing.get(key) or f"{facet}[{key}]: {fv.writer} wrote no value for it", path=key.path,
+                        code="missing-input")
 
 
 def part_temperature(part, profile) -> tuple:
@@ -247,35 +219,33 @@ def cable_reading(cable, ambient: float, profile=None) -> tuple:
     return facet(cable, "temperature", DeclaredTemperature(ambient), profile, kind="cable")[0], None
 
 
-def _entity(entity, kind: str | None) -> tuple:
-    """`(part, key)`: a part's `PartKey` (its `EntityKey` of `kind` where given: a kit's kind at the part's path, as
-    an assembly's first mode), a port's `PortKey` (its owner's tree)."""
-    if isinstance(entity, Port):
-        return entity.owner, PortKey(str(entity))
-    return entity, PartKey(entity.path) if kind is None else EntityKey(kind, entity.path)
-
-
-def facet(entity, name: str, fallback=None, profile=None, kind: str | None = None) -> tuple:
-    """The facet `name` of `entity` (a part or a port) as a check reads it (spec §2.6, §2.8): `(value, origin)`. An
-    analysis requested in this run that solves `name` and whose scope holds the entity gives its value (its
-    assumptions go to the check's record; `covering`); else `fallback` (a fallback writer; None: the facet's own,
-    `kits.default_fallbacks`) on the model's backbone. `missing-input` where neither has a value; a refusal of the
-    entity's own value raised again. A check that reads it says so (`Declaration.facet_reads`), so the check cache
-    leaves it unkept in a run that solves it."""
-    profile = profile if profile is not None else active_profile()
-    part, key = _entity(entity, kind)
+def reading(key: EntityKey, name: str, part, profile, fallback=None) -> FacetValue:
+    """The facet `name` holding a value for `key`, an entity of `part`'s tree, as this run knows it (spec §2.6, §2.8): what
+    an analysis requested in this run gives whose scope holds the entity (`covering`; its assumptions go to the check's
+    record), else what the analyses that stand ready for any design and `fallback` (a fallback writer; None: the facet's
+    own) give on the model's backbone, in the case being measured. `missing-input` where none has a value."""
     found = covering(key.path, name)
     if found is not None:
         solved = found[2]()[name]
         if key in solved.values:
             note_assumed(solved.assumed)
-            return solved.values[key], solved.origins.get(key, solved.writer)
+            return solved
     if fallback is None:
         fallback = default_fallbacks((name,)).get(name)
-    if fallback is None:
-        raise AnalysisError(f"{name}[{key}]: nothing solves it here and it has no fallback", path=key.path,
-                            code="missing-input")
-    return _value(backbone_for(part, profile), name, key, {name: fallback, **_reads_of(fallback, key.path)})
+    return _value(backbone_for(part, profile), name, key, fallback)
+
+
+def facet(entity, name: str, fallback=None, profile=None, kind: str | None = None) -> tuple:
+    """`(value, origin)` of the facet `name` of `entity` (a part, a port, or with `kind` a kit's kind at a part's path) as a
+    check reads it (`reading`). A check that reads it says so (`Declaration.facet_reads`): the check cache leaves it
+    unkept in a run that solves it, and it is measured again in every sim."""
+    profile = profile if profile is not None else active_profile()
+    if isinstance(entity, Port):
+        part, key = entity.owner, PortKey(str(entity))
+    else:
+        part, key = entity, PartKey(entity.path) if kind is None else EntityKey(kind, entity.path)
+    got = reading(key, name, part, profile, fallback)
+    return got.values[key], got.origins.get(key, got.writer)
 
 
 def part_modulus(part, profile) -> tuple | None:

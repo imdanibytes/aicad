@@ -71,6 +71,7 @@ class Stage:
     swept: np.ndarray
     cuts: list
     before: object
+    drilled: list = field(default_factory=list)  # (point, way, radius, from, to), the part's axes
     contacts: list = field(default_factory=list)
     patches: list = field(default_factory=list)  # (points, whether held every way or only along the spindle)
     clamps: dict = field(default_factory=dict)
@@ -104,7 +105,6 @@ class Run:
         self.skin = max(stock, self.slack + 2 * self.h)  # mm: left on the faces a setup isn't there to make
         self.needed = faces if faces is not None else self._all_but_bare_sides()
         self.bores = self._bores(drilled, profile)
-        self.cylinders = []  # (point, way, radius, from, to) drilled so far, the part's axes
         # a lattice of the faces to judge them by, one point a cube of `fine`
         mine = np.flatnonzero(np.isin(self.on, list(self.needed)))
         at = np.rint((self.points[mine] - self.box[0]) / self.h).astype(np.int64) + 1
@@ -214,16 +214,10 @@ class Run:
         def gone(p):
             q = p @ turn.T
             i, j, ok = grid.cells(q)
-            out = ok & (q[:, 2] - reach >= np.where(ok, over[np.clip(j, 0, grid.ny - 1), np.clip(i, 0, grid.nx - 1)],
+            return ok & (q[:, 2] - reach >= np.where(ok, over[np.clip(j, 0, grid.ny - 1), np.clip(i, 0, grid.nx - 1)],
                                                     np.inf))
-            for at, way, r, a, b in self.cylinders:
-                rel = p - at
-                t = rel @ way
-                off = np.linalg.norm(rel - t[:, None] * way, axis=1)
-                out |= (off + reach <= r) & (t - reach >= a) & (t + reach <= b)
-            return out
 
-        self.blocks = self.blocks.drop(gone)
+        self.blocks = self.blocks.drop(gone, stage.drilled)
         return stage
 
     def _bored(self, stage, t, now):
@@ -276,7 +270,7 @@ class Run:
                 continue
             b.drilled = stage.setup.name
             out = self.slack + SAME if b.through else 0.0  # it breaks through, past what stock is left there
-            self.cylinders.append((b.at, b.way, r, *((-out, FAR) if far else (-FAR, b.depth + out))))
+            stage.drilled.append((b.at, b.way, r, *((-out, FAR) if far else (-FAR, b.depth + out))))
             yy, xx = np.mgrid[0:grid.ny, 0:grid.nx]
             hit = np.hypot(grid.x0 + xx * grid.h - m[0], grid.y0 + yy * grid.h - m[1]) <= r - s * self.spread
             now = np.where(hit, np.minimum(now, e[2]), now)
@@ -296,7 +290,7 @@ class Run:
 
     def _mark(self, k: int, stage) -> None:
         got = self.swept(stage, self.p, self.pn, self.slack if self.sense == SURE else SAME)
-        for at, way, r, a, b in self.cylinders:
+        for at, way, r, a, b in stage.drilled:
             rel = self.p - at
             t = rel @ way
             off = np.linalg.norm(rel - t[:, None] * way, axis=1)

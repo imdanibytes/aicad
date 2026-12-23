@@ -252,13 +252,26 @@ class Blocks:
         p[:, 2] += self.reach
         return maximum_filter(grid.splat(p), 2 * int(math.ceil(self.reach / grid.h)) + 1)
 
-    def drop(self, gone) -> "Blocks":
-        """These cubes without those `gone` says are wholly cut away (called with the middles of the full ones)."""
+    def drop(self, gone, drilled=()) -> "Blocks":
+        """These cubes without those `gone` says are wholly cut away (called with the middles of the full ones), nor
+        those wholly inside a round hole of `drilled`: `(a point of its axis, its way, radius, from, to)`."""
         full = self.full.copy()
         where = np.argwhere(full)
         out = gone(self.origin + self.pitch * where)
         w = where[out]
         full[w[:, 0], w[:, 1], w[:, 2]] = False
+        far = self.pitch * math.hypot(*self.full.shape)
+        for at, way, r, a, b in drilled:
+            ends = np.array([at + min(max(t, -far), far) * way for t in (a, b)])
+            lo, hi = ((v - self.origin) / self.pitch for v in (ends.min(axis=0) - r, ends.max(axis=0) + r))
+            lo, hi = np.maximum(np.floor(lo).astype(int), 0), np.minimum(np.ceil(hi).astype(int) + 1, full.shape)
+            if (hi <= lo).any():
+                continue
+            box = full[tuple(slice(i, j) for i, j in zip(lo, hi))]
+            rel = self.origin + self.pitch * (np.moveaxis(np.indices(box.shape), 0, -1) + lo) - at
+            t = rel @ way
+            off = np.sqrt(np.maximum(np.einsum("...i,...i", rel, rel) - t * t, 0.0))
+            box[(off + self.reach <= r) & (t - self.reach >= a) & (t + self.reach <= b)] = False
         return Blocks(self.origin, self.pitch, full)
 
 

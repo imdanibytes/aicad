@@ -22,6 +22,7 @@ from aicad.parts.nut_data import NutSpec, WasherSpec
 from aicad.parts.fastener_data import (SLEEVES, BlindRivetSpec, ChicagoScrewSpec, RivetSpec, ShoulderBoltSpec,
                                        SleeveSpec, any_spec, blind_rivet, chicago_screw, rivet, shoulder_bolt, sleeve)
 from aicad.parts.fastener_parts import Nut, Screw, Washer, _Fastener, _Hardware
+from aicad.thread import thread_of
 
 MAX_NUT_WASHERS = 4  # Pivot(nut_washers="auto")'s most washers packed under a nut
 SEAT = 0.05  # mm: between the items of a stack Pivot lays out (touching faces are left 0.05mm apart, so no check
@@ -33,6 +34,8 @@ class ShoulderBolt(_Fastener):
     below z = 0, the shoulder to `length`, its thread beyond. Ports `head` (n −z), `axis` (n +z) and `seat` (the
     shoulder's end, n +z: where its nut seats)."""
 
+    traits = frozenset({"threaded"})  # `aicad.traits`: in a tapped hole of its thread, a thread relation
+    modelled = False  # its thread drawn at its major diameter, the drawing's
     spec: ShoulderBoltSpec = shoulder_bolt("ISO 7379 10 M8")
     length: Length = 40 * mm
 
@@ -48,6 +51,14 @@ class ShoulderBolt(_Fastener):
         self.ports_on_axis()
         self.seat_frame = Datum.frame(at=(0 * mm, 0 * mm, self.length), normal="+z")
         self.port("seat", self.seat_frame)
+
+    def thread_spec(self):
+        """Its thread (`ThreadSpec`), past its shoulder."""
+        return thread_of(self.spec.thread)
+
+    def thread_span(self) -> tuple[float, float]:
+        """Where its thread runs along its own z (mm): from its shoulder's end to its tip."""
+        return self.length.value, self.length.value + self.spec.thread_length.value
 
 
 class ChicagoScrew(_Fastener):
@@ -261,8 +272,9 @@ class Pivot(Assembly):
         if given is not None:
             fit = given  # a length you give is built as given; grip_ok() says whether it fits
         if fit is None:
-            raise PartError(f"Pivot({spec.name}): {gr.judge(spec, spec.lengths[-1], stack, True).message}",
-                            source=source)
+            why = gr.judge(spec, spec.lengths[-1], stack, True).message if spec.lengths else \
+                gr.none_fits(spec, stack, True)
+            raise PartError(f"Pivot({spec.name}): {why}", source=source)
         self.length = fit * mm
         if kind == "shoulder":  # its nut seats on the shoulder's end
             self.items = tuple(i if i.kind != "nut" else _Item("nut", self.head_z + self.length.value, i.spec)

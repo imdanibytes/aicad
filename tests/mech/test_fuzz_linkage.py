@@ -18,10 +18,12 @@ The oracles:
 import math
 import os
 
+import pytest
 from hypothesis import Phase, assume, given, settings
 from hypothesis import strategies as st
 
 from aicad import Box, N, Part, deg, mm
+from aicad.kits.mech.linkage import LinkageError
 from aicad.kits import mech
 
 FUZZ = settings.default.max_examples >= 1000
@@ -70,6 +72,18 @@ def _build(g, a, b, c, start, side, **kw):
                                mech.LinkPin("d", coupler, D, rocker, D), mech.LinkPin("b", rocker, B, ground, B)],
                       drive="a", range=(-170 * deg, 170 * deg), **kw)
     return lk, (ground, crank, coupler, rocker), (A, B, C, D)
+
+
+@given(st.floats(-12, -6), st.sampled_from((1, -1)))
+def test_a_linkage_built_a_hair_off_its_toggle_is_refused(exponent, side):
+    """Its coupler and rocker in line but for `10^exponent` mm: the Jacobian's conditioning is under `SINGULAR`, where
+    rounding alone turns the pins (#142: a second `SINGULAR` further down the module let these through)."""
+    ground, crank, coupler, rocker = Block(), Block(), Block(), Block()
+    A, B, C, D = (0.0, 0.0), (200.0, 0.0), (0.0, 50.0), (100.0, 25.0 + side * 10 ** exponent)
+    with pytest.raises(LinkageError, match="toggle"):
+        mech.Linkage(ground, [mech.LinkPin("a", ground, A, crank, A), mech.LinkPin("c", crank, C, coupler, C),
+                              mech.LinkPin("d", coupler, D, rocker, D), mech.LinkPin("b", rocker, B, ground, B)],
+                     drive="a", range=(-5 * deg, 5 * deg))
 
 
 @examples(25)

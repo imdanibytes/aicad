@@ -1,7 +1,7 @@
 """screw_fits pairs before it counts (W1, relations spec §5.2, #64.5): each through hole pairs with its coaxial into
 hole and the into holes with no screw are left, so a bracket screwed to one of a block's four taps passes; a through
 hole with no coaxial into hole fails, naming it."""
-from aicad import M6, Assembly, Box, Holes, Part, build, hole, mm, screw_fits, xyz
+from aicad import M6, UNC1_4_20, Assembly, Box, Holes, Part, build, fastener, hole, mm, screw_fits, thread, xyz
 
 XS = (-15, -5, 5, 15)
 
@@ -43,6 +43,46 @@ def check(xs, at: float):
 
     [c] = [c for c in build(Stack()).checks if c.name.startswith("screw_fits")]
     return c
+
+
+def _joint(screw, tapped, seat=None, seated_for=None):
+    class Low(Part):
+        process, material = "cnc", "steel"
+
+        def build(self):
+            self.body = Box(30 * mm, 30 * mm, 20 * mm)
+            self.taps = Holes(hole.tapped(tapped), 15 * mm).through(self.body.top)
+
+    class Lid(Part):
+        process, material = "cnc", "steel"
+
+        def build(self):
+            self.plate = Box(30 * mm, 30 * mm, 10 * mm)
+            self.screws = Holes(hole.clearance(seated_for or screw, **({"seat": seat} if seat else {}))).through(
+                self.plate.top)
+
+    class Joint(Assembly):
+        def build(self):
+            self.low, self.lid = Low(), Lid().at(0 * mm, 0 * mm, 20 * mm)
+
+        def checks(self):
+            yield screw_fits(screw, 20 * mm, through=self.lid.screws, into=self.low.taps)
+
+    [c] = [c for c in build(Joint()).checks if c.name.startswith("screw_fits") or c.name == "checks"]
+    return c
+
+
+def test_a_head_no_seat_is_made_for_is_a_failed_check_not_a_crash():
+    """#124: a button head over a counterbore looked its seat up in a table that has none."""
+    c = _joint(fastener.screw("ISO 7380-1 M6"), M6, seat="counterbore", seated_for=M6)
+    assert c.status == "fail" and c.code == "bad-check-args"
+    assert "its head on the face" in c.message, c.message
+
+
+def test_an_inch_screw_fits_the_unified_thread_of_its_size_and_no_other_pitch():
+    assert _joint(UNC1_4_20, thread.unified("1/4-20")).passed
+    c = _joint(UNC1_4_20, thread.unified("1/4-28"))
+    assert not c.passed and 'thread.unified("1/4-20")' in c.message, c.message
 
 
 def test_one_through_hole_into_one_of_four_taps_passes():

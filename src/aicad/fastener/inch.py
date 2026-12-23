@@ -37,7 +37,7 @@ UNIFIED = StandardTable('ASME B1.1', 'Unified inch screw threads (UNC/UNF)', ('d
     '1-1/4': (1.25, 7.0, 12.0),
     '1-3/8': (1.375, 6.0, 12.0),
     '1-1/2': (1.5, 6.0, 12.0),
-}, _UNIFIED_SRC, inch=True,
+}, _UNIFIED_SRC, inch=True, counts=('unc', 'unf'),
     notes='d = basic major diameter (#n: 0.060 + 0.013 n). #0 has no UNC (null). Threads per inch stored as floats.')
 
 _CLEARANCE_SRC = Source('from memory (no page read: the web-fetch budget ran out before a clearance-hole page loaded)', 'all rows', 'typical', url='',
@@ -280,7 +280,7 @@ PAN = StandardTable('ASME B18.6.3 pan', 'Type I cross recessed (Phillips) pan he
     '1/4': (0.492, 0.175, 3.0),
     '5/16': (0.615, 0.218, 4.0),
     '3/8': (0.74, 0.261, 4.0),
-}, _PAN_SRC, inch=True,
+}, _PAN_SRC, inch=True, counts=('recess',),
     notes="Phillips pan heads are taller than slotted (H1 vs H). The page does not print 'max' explicitly over A and H1; the first of each pair was read as max.")
 
 _FLAT_SRC = Source('AFT Fasteners: 82 degree flat head machine screws', 'all rows: A max, H max, Phillips driver', 'maker', url='https://www.aftfasteners.com/82-degree-flat-head-machine-screws-dimensions-specifications/',
@@ -297,7 +297,7 @@ FLAT = StandardTable('ASME B18.6.3 flat', '82 deg flat countersunk head machine 
     '1/4': (0.477, 0.153, 3.0),
     '5/16': (0.597, 0.191, 4.0),
     '3/8': (0.717, 0.23, 4.0),
-}, _FLAT_SRC, inch=True,
+}, _FLAT_SRC, inch=True, counts=('recess',),
     notes="CAUTION on A: both pages print A max = 0.262 for #6, but H 0.083 with an 82 deg cone needs a sharp diameter near 0.279 ((0.279-0.138)/2/tan41 = 0.081). The same Spaenaur chart gives the OVAL head (same countersunk geometry) A max 0.172/0.199/0.225/0.252/0.279/0.332/0.385/0.438/0.507/0.635/0.762 for #2..3/8. So 0.262 etc. is very likely the edge-rounded/absolute value and the oval column the theoretical sharp max. For a countersink cone use the sharp values (see 'ASME B18.6.3 oval' A); this is an inference, not printed on a flat-head page.")
 
 _OVAL_SRC = Source('Spaenaur Catalog 14 p.R10 inch head dimension chart (ASME B18.6.3-2013)', 'A max and overall head height max', 'maker', url='https://cdn.shopify.com/s/files/1/0791/0201/7855/files/Screws-Head-Dimensions-Chart-Inch-R9-to-R10_db3c39ab-cee8-4aa3-8f06-d5af0463ea6e.pdf',
@@ -314,7 +314,7 @@ OVAL = StandardTable('ASME B18.6.3 oval', '82 deg oval countersunk head machine 
     '1/4': (0.507, 0.153, 0.079, 3.0),
     '5/16': (0.635, 0.191, 0.099, 4.0),
     '3/8': (0.762, 0.23, 0.117, 4.0),
-}, _OVAL_SRC, inch=True,
+}, _OVAL_SRC, inch=True, counts=('recess',),
     notes="O (raised/oval height max) is DERIVED: total head height max minus H max (both read): total #2 .080, #3 .092, #4 .104, #5 .116, #6 .128, #8 .152, #10 .176, #12 .200, 1/4 .232, 5/16 .290, 3/8 .347. The standard's own O max column was not read. Spot-check #6: A 0.279, H 0.083, total 0.128 OK.")
 
 _WASHER_N_SRC = Source('Engineers Edge: flat plain ANSI Type A washer size table', 'all rows: ID, OD, thickness basic', 'public', url='https://engineersedge.com/plain_washers.htm',

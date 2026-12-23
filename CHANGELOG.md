@@ -39,6 +39,14 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `insert wall` and `pilot wall` find a thin place wherever it is: besides their even rays they aim at each nearby face's and edge's nearest point, so a narrow slot, groove or slit between the rays no longer passes (#51).
+- `Holes(at=)` refuses the same position twice (`bad-feature-args`): two holes there were drilled as one and counted as two (#76).
+- `Nut(thread=True)` has its thread: every style is tapped, where the bore was left plain (#121). A short countersunk stock screw models its thread, one too short for any is refused at its line (#126), and M1 to M2 threads get their lead-ins (#123, OCCT-950).
+- Inch fasteners: a socket's depth in inches was read as mm (#118); `#1-64` is a No. 1 screw and `1-8` a 1in one, in `Screw`, `thread.unified` and `ThreadSpec.call` alike (#122); an inch screw's own thread is modelled, tapped (`hole.tapped(UNC1_4_20)`) and matched by `screw_fits` against `thread.unified(...)` (#124). On a print they are held to the same 5mm floor as metric ones.
+- A fastener's designation is no longer half read: `RH` is right-hand (#120), a left-hand one is refused instead of made right-hand, and a standard aicad has no table of (`"ISO 14583 M4"`) is refused instead of read as a socket head cap screw.
+- `screw_fits` with a button or pan head over a counterbore fails with its reason instead of a `KeyError` (#124), and `Pivot` asks for a length where a screw has no stock lengths instead of failing on an empty list (#125).
+- A Torx screw is reached with a screwdriver, not a hex key, and the `PT_K..` screws for plastics say theirs is Torx, so `build_order` takes them (#278). A `ShoulderBolt` in its tapped hole is a thread relation, not a `parts-overlap` (#280).
+- A linkage built or driven within rounding of a toggle is refused again: a second constant of the same name had switched the limit off. `spf` is a softwood for dovetails too, and each catalogue row has a name of its own (a ball nut is `NUT_1204`) and says how it is imported (#142).
 - The time limit of a command counts from when OpenCascade has loaded, as documented: on a busy machine a short `--timeout` could run out while it loaded, and a part that would have crashed or built was reported as `kernel-timeout`.
 - Drawings keep a shallow depth in wood (1.5mm was written 2) and give a pocket's real outline: round, slotted, with rounded corners or three-cornered (#58). A thread cut short is dimensioned at the length left (#233).
 - Balloons on an assembly drawing keep their spacing all the way round (#228), holes too close together are found whatever lies between them (#229), and the sheet keeps the better of the two layouts it tries (#230).

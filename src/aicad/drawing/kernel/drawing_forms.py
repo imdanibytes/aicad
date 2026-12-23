@@ -3,11 +3,13 @@
 from dataclasses import replace
 
 import numpy as np
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.gp import gp_Pnt, gp_Vec
 
+from aicad.core.features import Draft, Split, Sweep
 from aicad.drawing import callouts as calls
 from aicad.drawing.dimension import TableMark
 from aicad.drawing.kernel.drawing_auto import AXES, EDGE_VIEWS, SIZE_VIEWS, feature_faces, size_text
-
 
 SECTIONS = {"circle": "⌀{d}", "rect": "{du} × {dv}", "ellipse": "ellipse {du} × {dv}", "slot": "slot {width} × {length}"}
 
@@ -39,8 +41,6 @@ def sweeps(a, node) -> None:
     along one path share it), the section on a callout naming the path (`4× ⌀38 along paths 1-4`: those alike share
     it), in the view that shows the most of the path. A section that is more than a few sizes, or follows a guide, is
     not sized: the lint names it."""
-    from aicad.core.features import Sweep
-
     paths: dict = {}  # spine -> the sweeps along it
     for f in node.part.features:
         if isinstance(f, Sweep):
@@ -88,9 +88,6 @@ def _plane_at(a, ref):
 
 def _leans(a, node, f) -> list:
     """`[(point, normal)]` in the shop frame at the middle of each face `f` made."""
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.gp import gp_Pnt, gp_Vec
-
     out = []
     for face in feature_faces(node, f):
         srf, p, du, dv = BRepAdaptor_Surface(face), gp_Pnt(), gp_Vec(), gp_Vec()
@@ -105,8 +102,6 @@ def _leans(a, node, f) -> list:
 def drafts(a, node) -> None:
     """Each `Draft` by its angle and its neutral plane (`2× draft 1.5°, narrowing from Z 12`; a negative one widens), on
     a leader to one of its faces, in a view across its lean."""
-    from aicad.core.features import Draft
-
     for f in node.part.features:
         if not isinstance(f, Draft):
             continue
@@ -129,8 +124,6 @@ def drafts(a, node) -> None:
 
 def splits(a, node) -> None:
     """Each `Split`'s plane, by its ordinate."""
-    from aicad.core.features import Split
-
     for f in node.part.features:
         if not isinstance(f, Split):
             continue

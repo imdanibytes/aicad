@@ -62,7 +62,7 @@ HIWIN_NUT_K = Source("Hiwin ballscrew catalogue S99TE22, p.43", "nut stiffness K
                      url="https://hiwin.com/wp-content/uploads/Ballscrew-Catalog.pdf")
 REFLECTED = Source("R2 research: carriage and screw stiffness", "a coupler's torsional stiffness in series along the "
                    "screw, k_θ·(2π/l)²", "typical", url=STIFFNESS_NOTE, note="derived")
-STEEL_E = 2.06e5  # MPa: THK's E for a screw shaft (THK_SERIES)
+STEEL_E = 2.06e5  # MPa: THK's E for a screw shaft (THK_SERIES), and a bearing steel's (typical)
 KGF = 9.80665  # N
 
 # the Hiwin rolled nut of the same size as a catalogue screw, (its K in N/mm, its C in N): HIWIN_NUT_K
@@ -321,7 +321,6 @@ BALL_SOURCE = Source("KBC bearing catalogue, 'Bearing Preload' (Eq. 10-1, Table 
                      "value of 5')", "typical", url="https://promshop.info/cataloguespdf/kbc10.pdf",
                      note="rigid rings, no clearance: a bearing's play is apart from it; the constant turned to N "
                           "(derived), the radial form for a deep-groove bearing's 0 contact angle")
-STEEL_E = 206000.0  # N/mm²: the shaft's (a bearing steel's, typical)
 
 
 def ball_bearing_deflection(balls: int, ball_d: float, radial: float) -> float:

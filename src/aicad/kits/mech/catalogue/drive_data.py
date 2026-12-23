@@ -51,8 +51,8 @@ GATES_FLANGE = _gates("pp. 62-63: flange both sides on spans of 12 x the small s
 GATES_ALIGN = Source("Gates Light Power & Precision Drive Design Manual", "p. 64: misalignment, angular and parallel "
                      "combined, at most 1/4", "typical", url=_GATES,
                      note="assumed: the unit of Gates' \"1/4\" is degrees (the PDF's glyph is ambiguous)")
-GATES_2MR = Source("Gates 2MR belt lengths", "the LP&P 2MR length table and the PowerGrip GT2 manual p. 151",
-                   "maker", url=_GATES)
+GATES_2MR_SOURCE = Source("Gates 2MR belt lengths", "the LP&P 2MR length table and the PowerGrip GT2 manual p. 151",
+                          "maker", url=_GATES)
 GATES_T15 = _gates("p. 72, Table 15: 2MGT GT3 overall thickness 1.52mm")
 GT2_PROFILE = Source("the GT2 2mm profile", "pitch 2mm; pitch diameter = teeth x 2mm / pi", "standard",
                      url="https://github.com/nophead/NopSCADlib/blob/master/vitamins/pulley.scad",

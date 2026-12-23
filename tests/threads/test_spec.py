@@ -105,11 +105,9 @@ def test_nut_hex_is_iso_4032():
         thread.nut_hex(thread.trapezoidal("Tr10x2"))
 
 
-def test_a_catalog_bolt_gives_its_thread_and_an_inch_one_is_refused():
+def test_a_catalog_bolt_gives_its_thread_metric_or_inch():
     assert thread.thread_of(M3).designation == "M3x0.5"
-    with pytest.raises(ThreadError) as exc:
-        thread.thread_of(UNC6_32)
-    assert "not a metric thread" in exc.value.message
+    assert thread.thread_of(UNC6_32) == thread.unified("#6-32")
 
 
 def test_fits_thread_reads_from_project_toml(tmp_path):
@@ -200,8 +198,8 @@ def test_an_unknown_process_is_refused_like_a_hole_does():
 
 def test_thread_of_refuses_what_is_not_a_threaded_bolt():
     from aicad import WOOD_6
-    _refused(lambda: thread.thread_of(WOOD_6), "not a metric thread")
-    _refused(lambda: thread.thread_of("M3"), "not a metric thread")
+    _refused(lambda: thread.thread_of(WOOD_6), "not a metric or unified thread")
+    _refused(lambda: thread.thread_of("M3"), "not a metric or unified thread")
 
 
 def test_the_trapezoidal_tolerance_classes_and_fdm_forms():

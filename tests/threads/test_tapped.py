@@ -4,7 +4,7 @@ below M5 refused, M5 warned; modelled=False keeps M6a's refusal on FDM."""
 import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-from aicad import M3, M5, M6, UNC6_32, build, hole, mm, thread
+from aicad import M3, M5, M6, UNC1_4_20, UNC6_32, build, hole, mm, thread
 from aicad.hole import HoleError
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, solids_of
@@ -76,10 +76,11 @@ def test_modelled_false_keeps_m6as_refusal_on_fdm():
     assert "hole.tapped(M6, modelled=False) is cosmetic" in exc.value.message
 
 
-def test_an_inch_screw_cannot_be_modelled():
+def test_an_inch_screw_is_held_to_the_same_printed_floor_as_a_metric_one():
     with pytest.raises(ThreadError) as exc:
         hole.tapped(UNC6_32).resolve("fdm", FDM)
-    assert "not a metric thread" in exc.value.message
+    assert "printed threads below M5 do not hold" in exc.value.message
+    assert hole.tapped(UNC1_4_20).resolve("fdm", FDM).thread is not None
 
 
 def test_a_blind_tapped_hole_has_one_countersink():

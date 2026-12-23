@@ -9,6 +9,8 @@ from hypothesis import strategies as st
 
 from aicad import build, mm, thread
 from aicad.drawing.kernel.drawing_auto import thread_designation
+from aicad.fastener.inch import UNIFIED
+from aicad.fastener.thread_sizes import d_of, pitches, unified_of
 from aicad.profile import Profile
 from aicad.thread import UNF, ThreadError
 from aicad.thread.kernel.thread_checks import class_clearance
@@ -30,7 +32,8 @@ def test_the_oil_filters_thread():
     assert thread_designation(t, "2A") == "3/4-16 UNF-2A"
 
 
-@pytest.mark.parametrize("name, words", [("3/4-14 UNF", "gives 3/4 10, 16"), ("1 1/4-12", 'named like "1/4-20"')])
+@pytest.mark.parametrize("name, words", [("3/4-14 UNF", "gives 3/4 10, 16"), ("1 1/4-12", 'named like "1/4-20"'),
+                                         ("1-64", "1-64: ASME B1.1 gives 1 8, 12")])
 def test_unknown_names_are_refused(name, words):
     with pytest.raises(ThreadError, match=words):
         thread.unified(name)
@@ -57,6 +60,24 @@ def test_every_row_is_a_sixty_degree_thread_with_its_drill_inside_the_basic_mino
     assert t.minor_d.value - 1e-6 <= t.tap_drill.value < t.pitch_d.value
     assert 0 < class_clearance(t)[2] < 0.03 * p
     assert thread.unified(t.designation, hand=hand) == t
+
+
+@pytest.mark.parametrize("name, d", [("#1-64", 0.073), ("#1-72", 0.073), ("1-8", 1.0), ("1-12", 1.0),
+                                     ("10-32", 0.19), ("#10-32", 0.19), ("1-1/2-6 UNC", 1.5)])
+def test_a_gauge_and_an_inch_of_one_number_are_told_apart_and_its_call_reads_back(name, d):
+    t = thread.unified(name)
+    assert t.major_d.value == pytest.approx(d * INCH)
+    assert eval(t.call, {"thread": thread}) == t
+
+
+@pytest.mark.parametrize("size", UNIFIED.sizes)
+def test_a_screws_thread_is_the_unified_one_of_its_size(size):
+    coarse, fines = pitches(size)
+    for tpi in (coarse, *fines):
+        if tpi:
+            assert unified_of(d_of(size), INCH / tpi) == (size, tpi)
+            t = thread.unified(f"{size}-{tpi:g}")
+            assert (t.major_d.value, t.pitch.value) == pytest.approx((d_of(size), INCH / tpi))
 
 
 def test_a_coarse_thread_takes_the_allowance_formula_and_d_minus_p():

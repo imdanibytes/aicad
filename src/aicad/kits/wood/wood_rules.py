@@ -522,7 +522,7 @@ TENONS_MEET = Source("two tenons meeting in one leg", "mitre their ends, or shor
                      "them; tenons closer than about 0.5mm, or overlapping, cannot both seat", "typical",
                      note="aicad's choice (from memory of common practice)")
 
-SOFTWOODS = frozenset({"douglas_fir", "pine", "white_pine"})  # the softwoods of `species_names()`
+SOFTWOODS = frozenset({"douglas_fir", "pine", "white_pine", "spf"})  # dovetails at 1:6, read as C24; else a hardwood
 DOVETAIL_SLOPE = {"hardwood": 8.0, "softwood": 6.0}  # run per unit rise: 1:8, 1:6, `DOVETAILS`
 DOVETAIL_SLOPES = (5.0, 9.0)  # 1:5 to 1:9, `DOVETAILS`
 DOVETAIL_PIN_MIN = 3.0  # mm at a pin's narrow end, `DOVETAILS`
@@ -570,7 +570,6 @@ STRENGTH_CLASSES = {
     "C24": (14.5, 21.0, 11000.0, 0.4, 2.5, 370.0),
     "D30": (18.0, 24.0, 11000.0, 0.6, 5.3, 730.0),
 }
-SOFTWOODS = ("pine", "douglas_fir", "white_pine", "spf")  # read as C24; every other wood kit species as D30
 ROUTER = 6.35  # mm, `AICAD_ROUTER`
 
 

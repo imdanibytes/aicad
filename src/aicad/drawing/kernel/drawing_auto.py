@@ -19,8 +19,9 @@ yields `Auto(False)`. Kernel. Each is a plain record (as `kernel.drawing_dims`' 
   Every hole's table id (`A1`) is printed beside it.
 - **Pockets** (`kind` `size`; `cut_items`): each instance of a cutting `Extrude` (a pattern's `pk[0]`, `pk[1]`, ...).
   A blind one: its depth from the face it opens on (the floor's `.normal` reply in `basis`, the floor's point there,
-  `depth` along it) in a view that shows it true, one for all those from one face to one floor, and its floor's two corners (`bbox(<instance>.end)`) by ordinates in the view that sees it end on, which locate it
-  and give its plan sizes (dimensioned once). A through cut (`depth=None`, a cut-out): its walls'
+  `depth` along it) in a view that shows it true, one for all those from one face to one floor, and its plan's two
+  corners (its walls', which stand clear of a floor with filleted edges) by ordinates in the view that sees it end on,
+  which locate it and give its plan sizes (dimensioned once). A through cut (`depth=None`, a cut-out): its walls'
   corners (`bbox(<instance>)`), seen end on along the normal of the face its sketch is on. A round or slotted outline
   is a callout at its centres, a prism's its corners (`kernel.drawing_regions`). In a view with more than
   `place.DENSE` of them a table gives each one's corner and size (`kind` `cut-out` its record). A view missing is a
@@ -39,8 +40,10 @@ gives a declared dimension's keys (the holes and instances it names, along its o
 from dataclasses import replace
 
 import numpy as np
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 
 from aicad.drawing import callouts as calls
+from aicad.core.features import Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Split, Sweep
 from aicad.core import iso286 as tolerance
 from aicad.drawing.dimension import CalloutMark, CutOutMark, DimMark, LabelMark, OrdinateMark
 from aicad.errors import AicadError
@@ -89,7 +92,6 @@ def _pt(p) -> tuple:
 
 class _View:
     """One drawn view's axes: its 2D coordinates of a shop point, and the shop axes along its x and y."""
-
     def __init__(self, name):
         self.name = name
         self.axes = view_axes(*VIEWS[name])
@@ -109,7 +111,6 @@ class _View:
 
 class _Auto:
     """The records and marks being gathered for one part."""
-
     def __init__(self, result, node, frame, drawn, places: int = 3):
         self.result, self.node, self.frame, self.places = result, node, frame, places
         self.shop = _Shop(node, frame)
@@ -348,7 +349,6 @@ def cut_items(result, node, frame, parent=None, skip=()) -> tuple[list, list]:
     (`drawing_regions.outline`); one neither reads (or whose region's boolean fails) is noted and has `k` None, and one whose tool
     removes nothing inside the blank is `shape` "outside", which needs nothing."""
     from aicad.core.boolean import Cut
-    from aicad.core.features import Extrude, Holes
     from aicad.drawing.kernel.drawing_regions import RegionError, region_items, wall_outline
     from aicad.cables.clips import MountCut
 
@@ -587,8 +587,6 @@ def solid_items(result, node, frame) -> tuple[list, list]:
     "feature", "lo", "hi" (its box in the shop frame: the faces of it the body keeps, `bbox(<item>)`), "round"
     (a whole straight round's, `_round_r`: `(k, d)`, its axis' shop axis and its diameter; else None)}`. One `measure` finds no face of is
     noted and left out (the body lint then names it)."""
-    from aicad.core.features import Extrude, Holes, Loft, Revolve
-
     a = _Auto(result, node, frame, ())
     out, notes = [], []
     for f in node.part.features:
@@ -620,8 +618,6 @@ def body_needs(items, node) -> dict:
     of it located and sized along each shop axis, by its two faces' ordinates (`corner <i> x lo`, `... hi`) or by its
     size and location (`sized <i> x` with `located <i> x`: a cylinder's diameter and its axis); a `Sweep` by its path
     and its section."""
-    from aicad.core.features import Sweep
-
     out: dict = {f.path: (_any(f.path, "located"), _any(f.path, "sized")) for f in node.part.features
                  if isinstance(f, Sweep) and not f.cut}
     for it in items:
@@ -637,11 +633,9 @@ def _inner(a: _Auto, it, X) -> None:
     planar face of its own square to a shop axis that lies inside its box (not on its two faces there, nor the
     blank's), by its ordinate along that axis in the view that shows the axis true. A `Revolve`'s are its turned
     profile's (`_turned`)."""
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
     from OCP.GeomAbs import GeomAbs_Plane
 
-    from aicad.core.features import Revolve
     from aicad.kernel.lint_common import tight_bounds
 
     f = next((x for x in a.node.part.features if x.path == it["feature"]), None)
@@ -771,7 +765,6 @@ def turned_faces(node, frame, f):
     that line, `cylinders` `[(diameter, z0, z1)]` (their extent along `k`), `planes` the positions along `k` of the
     planes, `ends` `(lo, hi, tip_lo, tip_hi)` the box of all its faces (its widest diameter) and of its cones',
     spheres' and tori's (a dome's or a cone's deepest point; infinite where it has none); else None."""
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
     from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 
@@ -840,7 +833,6 @@ def _turned(a: _Auto, node) -> None:
     (`kits.fluid.Gland.section`, its sketch's `kit` "fluid") gets its floor's ISO 3601-2 fit (h9 in a piston, H9 in a
     bore) and its width's +0.25/0. A profile whose axis is off the blank's (a turned bore in a plate) has its centre
     located by ordinates in a view seeing it end on."""
-    from aicad.core.features import Revolve
     from aicad.core import iso286 as tol
     from aicad.kits.fluid.seals import GROOVE_FIT, GROOVE_WIDTH_TOL
 
@@ -951,7 +943,6 @@ def _edge_faces(a: _Auto, node, f) -> list:
     """`[(shop point, long axis)]`: each face `f` made, a point on it (its parameters' middle, which a view seeing
     its edge end on draws on the arc or bevel) and the shop axis it runs along (its box's longest side)."""
     from OCP.Bnd import Bnd_Box
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepBndLib import BRepBndLib
 
     out = []
@@ -973,7 +964,6 @@ def _edge_faces(a: _Auto, node, f) -> list:
 
 
 def _edges(a: _Auto, node) -> None:
-    from aicad.core.features import Chamfer, Fillet
 
     for f in node.part.features:
         if not isinstance(f, (Fillet, Chamfer)):
@@ -1021,19 +1011,20 @@ def _thread_span(length: float, start, end, site):
     """`(p, q, u)`: where a thread `length` long starts and ends on its axis in the body, and its unit direction, from
     its `start` face's point, its `end` face's `(point, direction)` and its core (`site`), each None where the body has
     none; None with neither an end face nor a core. A face it lost is its `length` from the other where the core still
-    reaches there (its lead-in takes `LEAD_FOOT` off the core), else where the core stops."""
-    from aicad.thread.kernel.threads import LEAD_FOOT
+    reaches there (its lead-in takes up to `max(UNDER)` off the core), else where the core stops."""
+    from aicad.thread.kernel.threads import UNDER
 
     if end is None and site is None:
         return None
+    foot = max(UNDER)
     q, u = end if end is not None else (None, np.array(site.axis, float))
     core = None if site is None else (np.array(site.start, float), site.end())
     if start is None and end is None:
         p, q = core
-        return p, (p + length * u if abs(site.length - length) <= 3 * LEAD_FOOT else q), u
+        return p, (p + length * u if abs(site.length - length) <= 3 * foot else q), u
 
     def lost(whole, at):
-        return whole if core is None or abs(float(np.dot(whole - at, u))) <= 2 * LEAD_FOOT else at
+        return whole if core is None or abs(float(np.dot(whole - at, u))) <= 2 * foot else at
     p = start if start is not None else lost(q - length * u, core and core[0])
     q = q if q is not None else lost(p + length * u, core[1])
     return p, q, u
@@ -1180,12 +1171,12 @@ def features(node, parent, rows, cuts) -> list:
     """The manufacturing features spec §10's lint (`drawing.lint`) asks of, as `lint.Feature`s, in feature order:
     each `Holes` (each hole located along the two shop axes square to its axis, and sized), each cutting `Extrude`
     instance of `cuts` (`cut_items`), each fillet, chamfer and `Draft`, each `Split`, each cutting `Sweep`
-    (`drawing_forms`), each cutting `Revolve` (its profile, `_turned`) and external `Thread`, then each `Cut` of the part in its `parent` assembly that is no clip's mount (dimensioned from
+    (`drawing_forms`), each cutting `Revolve` (its profile, `_turned`) and external `Thread`, then each `Cut` of
+    the part in its `parent` assembly that is no clip's mount (dimensioned from
     the region it removes, `drawing_regions`, when `cuts` holds it), each cut the drawing dimensions nothing of by
     itself (a `Loft`, a `HelicalSweep`, a `Shell`: `auto` False), and the clip mounts of `rows`
     last (at the part's line)."""
     from aicad.core.boolean import Cut
-    from aicad.core.features import Chamfer, Draft, Fillet, Holes, Revolve, Split, Sweep
     from aicad.drawing.lint import LintFeature
     from aicad.cables.clips import MountCut
     from aicad.core.flats import WrenchFlats

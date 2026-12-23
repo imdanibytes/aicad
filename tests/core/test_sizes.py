@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Holes, Layup, Length, Part, SignedLength, build, check, deg, gap, mm, s
+from aicad import Assembly, Box, Holes, Layup, Length, Part, SignedLength, build, check, deg, gap, mm, s, xyz
 from aicad.core.graph import ModelError
 from aicad.core.part import ParamError
 from aicad.core.units import UnitError, require
@@ -99,3 +99,11 @@ def test_holes_at_no_position_are_refused():
     with pytest.raises(ModelError, match="at") as err:
         Holes(4 * mm, at=[])
     assert err.value.code == "bad-feature-args"
+
+
+def test_holes_at_one_position_twice_are_refused():
+    """#76: they were drilled as one and counted as two."""
+    for at in ([(0 * mm, 5 * mm), (0 * mm, 5 * mm)], [xyz(x=3 * mm, y=0 * mm), (1 * mm, 1 * mm), xyz(x=3 * mm, y=0 * mm)]):
+        with pytest.raises(ModelError, match="two holes in one place are one hole") as err:
+            Holes(4 * mm, at=at)
+        assert err.value.code == "bad-feature-args"

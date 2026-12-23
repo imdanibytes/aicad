@@ -11,12 +11,12 @@ passes, and the strict xfail then fails until its mark is taken off.
 import math
 
 import pytest
-from hypothesis import assume, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
-from aicad import Box, Cylinder, Extrude, Holes, Part, Sketch, apart, build, fits, gap, hole, min_wall, mm
-from aicad import no_interference
-from aicad.catalog import M3_HEATSET
+from aicad import Box, Chamfer, Cylinder, Datum, Extrude, Holes, Part, Revolve, Sketch, apart, build, fits, gap, hole
+from aicad import min_wall, mm, no_interference
+from aicad.catalog import M3, M3_HEATSET
 
 LIMIT = 1.0  # mm: every min_wall family's limit
 BAND = 0.03  # mm: a wall this near the limit is neither (the rays' refinement reads a curved wall to about 0.01mm)
@@ -199,6 +199,115 @@ def test_apart_fails_exactly_under_its_distance(g, at_least, axis):
     assert check.measured.value == pytest.approx(g, abs=1e-6)
 
 
+# --- insert wall and pilot wall: thin places between their even rays -----------------------------------------------
+
+
+@given(st.floats(0.1, 0.25), st.floats(0.2, 0.6), st.integers(0, 35))
+def test_insert_wall_finds_a_narrow_slot_between_its_even_rays(width, wall, ray):
+    """A slot `width` mm wide cut in from the side toward an M3 insert's hole, ending `wall` mm from its bore, aimed
+    halfway between two of the check's even rays."""
+    r = M3_HEATSET.hole_d.value / 2 + 0.1  # printed: [fits] hole on the diameter
+    angle = math.radians(10 * ray + 5)
+    reach = 10 - r - wall  # the slot runs from `wall` off the bore out past the boss's side
+
+    class Boss(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Cylinder(10 * mm, 10 * mm)
+            self.holes = Holes(hole.insert(M3_HEATSET), at=[(0 * mm, 0 * mm)]).through(self.body.top)
+            c, d = (math.cos(angle), math.sin(angle)), (-math.sin(angle), math.cos(angle))  # along, across
+            corners = [(r + wall + a * (reach + 1), b * width / 2) for a, b in ((0, -1), (1, -1), (1, 1), (0, 1))]
+            slot = Sketch.polygon(points=[((x * c[0] + y * d[0]) * mm, (x * c[1] + y * d[1]) * mm)
+                                          for x, y in corners]).on(self.body.top)
+            self.slot = Extrude(slot, 10 * mm, cut=True)
+
+    checks = {c.name: c for c in build(Boss()).checks}
+    insert = checks["holes: insert wall"]
+    assert insert.status == "fail", insert.message
+    assert insert.measured.value == pytest.approx(wall, abs=0.01), insert.message
+
+
+@given(st.floats(0.1, 0.25), st.floats(0.15, 0.85), st.floats(0.2, 0.6))
+def test_insert_wall_finds_a_groove_at_any_depth(width, share, wall):
+    """A groove `width` mm tall turned round an M3 insert's boss to `wall` mm off its bore, its middle at `share` of the
+    hole's depth: the check's even rays read four depths."""
+    r = M3_HEATSET.hole_d.value / 2 + 0.1  # printed: [fits] hole on the diameter
+    z = 10 - share * (M3_HEATSET.depth.value + 1)  # the hole starts at the boss's top, 10mm up
+
+    class Boss(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Cylinder(8 * mm, 10 * mm)
+            self.holes = Holes(hole.insert(M3_HEATSET), at=[(0 * mm, 0 * mm)]).through(self.body.top)
+            self.axis = Datum.axial("+z")
+            ring = [(r + wall, z - width / 2), (9, z - width / 2), (9, z + width / 2), (r + wall, z + width / 2)]
+            self.groove = Revolve(Sketch.polygon(points=[(x * mm, y * mm) for x, y in ring]).on(self.axis), cut=True)
+
+    [insert] = [c for c in build(Boss()).checks if c.name == "holes: insert wall"]
+    assert insert.status == "fail", insert.message
+    assert insert.measured.value == pytest.approx(wall, abs=0.01), insert.message
+
+
+@given(st.floats(0.1, 0.25), st.floats(0.1, 0.25), st.floats(0.2, 0.8), st.floats(0, 360))
+@example(width=0.25, height=0.25, share=0.5, turn=4.0)
+def test_insert_wall_finds_a_slit_into_the_bore(width, height, share, turn):
+    """A slit `width` x `height` mm from the boss's side right into the bore, at any angle and depth: 0mm of wall."""
+    z = 10 - share * (M3_HEATSET.depth.value + 1)
+
+    class Boss(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Cylinder(6 * mm, 10 * mm)
+            self.holes = Holes(hole.insert(M3_HEATSET), at=[(0 * mm, 0 * mm)]).through(self.body.top)
+            self.level = Datum.frame(at=(0 * mm, 0 * mm, (z - height / 2) * mm), normal="+z")
+            c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+            corners = [(x * c - y * s, x * s + y * c)
+                       for x, y in ((1, -width / 2), (8, -width / 2), (8, width / 2), (1, width / 2))]
+            self.slit = Extrude(Sketch.polygon(points=[(x * mm, y * mm) for x, y in corners]).on(self.level),
+                                height * mm, cut=True)
+
+    [insert] = [c for c in build(Boss()).checks if c.name == "holes: insert wall"]
+    assert insert.status == "fail" and insert.measured.value == 0, insert.message
+
+
+@given(st.floats(1.7, 4))
+def test_insert_wall_passes_a_boss_with_a_wall_to_spare(wall):
+    """The same boss whole, chamfered at its mouth and its rim: its wall read as built, no aimed ray finding less."""
+    r = M3_HEATSET.hole_d.value / 2 + 0.1  # printed: [fits] hole on the diameter
+
+    class Boss(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Cylinder((r + wall) * mm, 10 * mm)
+            self.holes = Holes(hole.insert(M3_HEATSET), at=[(0 * mm, 0 * mm)]).through(self.body.top)
+            self.lead = Chamfer(0.4 * mm, edges_between=(self.body.top, self.holes.wall))
+            self.rim = Chamfer(0.4 * mm, edges_between=(self.body.top, self.body.side))
+
+    [insert] = [c for c in build(Boss()).checks if c.name == "holes: insert wall"]
+    assert insert.status == "pass", insert.message
+    assert insert.measured.value == pytest.approx(wall, abs=0.02), insert.message
+
+
+@given(st.floats(0.3, 1.1))
+def test_a_hole_that_comes_out_into_another_has_its_wall(share):
+    """A pilot set for a grub screw that meets a cross bore at `share` of its depth: the bore is its open end, no thin
+    wall (the plotter's pen clamp)."""
+    class Clamp(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(30 * mm, 30 * mm, 30 * mm)
+            self.pilot = Holes(hole.pilot(M3, kind="forming"), 10 * mm).through(self.body.right)
+            self.cross = Holes(12 * mm, at=[(15 * mm - (10 * share + 6) * mm, 0 * mm)]).through(self.body.top)
+
+    [wall] = [c for c in build(Clamp()).checks if c.name == "pilot: pilot wall"]
+    assert wall.status == "pass", wall.message
+
+
 # --- what the checks still miss (strict xfails: each turns into a pass when its issue is fixed) -------------------
 
 
@@ -247,29 +356,3 @@ def test_gap_at_most_refuses_faces_close_at_one_edge_only(near):
 
     (check,) = build(Stack()).checks
     assert check.status == "fail", check.message
-
-
-@pytest.mark.xfail(strict=True, reason="#51: insert wall and pilot wall read 36 rays round a hole, 10deg apart")
-@given(st.floats(0.1, 0.25), st.floats(0.2, 0.6), st.integers(0, 35))
-def test_insert_wall_finds_a_narrow_slot_between_its_rays(width, wall, ray):
-    """A slot `width` mm wide cut in from the side toward an M3 insert's hole, ending `wall` mm from its bore, aimed
-    halfway between two of the check's rays."""
-    r = M3_HEATSET.hole_d.value / 2
-    angle = math.radians(10 * ray + 5)
-    reach = 10 - r - wall  # the slot runs from `wall` off the bore out past the boss's side
-
-    class Boss(Part):
-        process = "fdm"
-
-        def build(self):
-            self.body = Cylinder(10 * mm, 10 * mm)
-            self.holes = Holes(hole.insert(M3_HEATSET), at=[(0 * mm, 0 * mm)]).through(self.body.top)
-            c, d = (math.cos(angle), math.sin(angle)), (-math.sin(angle), math.cos(angle))  # along, across
-            corners = [(r + wall + a * (reach + 1), b * width / 2) for a, b in ((0, -1), (1, -1), (1, 1), (0, 1))]
-            slot = Sketch.polygon(points=[((x * c[0] + y * d[0]) * mm, (x * c[1] + y * d[1]) * mm)
-                                          for x, y in corners]).on(self.body.top)
-            self.slot = Extrude(slot, 10 * mm, cut=True)
-
-    checks = {c.name: c for c in build(Boss()).checks}
-    insert = checks["holes: insert wall"]
-    assert insert.status == "fail", insert.message

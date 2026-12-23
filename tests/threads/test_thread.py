@@ -9,7 +9,7 @@ from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
-from aicad import Part, Thread, build, mm
+from aicad import Part, Thread, build, mm, thread
 from aicad.kernel import helix, op_guards
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, solids_of, volume
@@ -109,6 +109,19 @@ def test_a_bevel_cuts_45deg_lead_ins_at_both_ends():
         for at in (z, 15 - z):
             assert _beyond(shape, at, cone - 0.02) > 0, (at, cone)  # material within 0.02mm of the cone
             assert _beyond(shape, at, cone + 0.003) < 1e-9, (at, cone)  # none beyond it (the slab's own 0.001)
+
+
+@pytest.mark.parametrize("size", ["M1", "M1.4", "M1.6", "M1.8", "M2"])
+def test_the_smallest_threads_get_their_lead_ins(size):
+    """#123: a core under 0.5mm in radius put the lead-in's cone past its apex, and OCCT's cut missed others (OCCT-950)."""
+    class Tiny(Part):
+        process = "none"
+
+        def build(self):
+            self.thread = Thread(thread.metric(size), 5 * mm, bevel=True)
+
+    built = evaluate(tiny := Tiny())
+    assert is_valid(built.body.shape) and len(built.faces(tiny.thread.bevel)) >= 2
 
 
 class _Cutters:

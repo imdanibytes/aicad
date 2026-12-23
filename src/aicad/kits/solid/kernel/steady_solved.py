@@ -1,13 +1,15 @@
 """`solid.modes` and `solid.buckling` solved: the parts meshed twice, their screws tightened, each case's loads put on
 them, and the lowest natural frequency or buckling factor read on both meshes."""
+from functools import partial
+
 import numpy as np
 
 from aicad.analysis.kernel.compose import solved
 from aicad.checks import PASS
 from aicad.kernel.measure.base import _result
 from aicad.kits.solid.bolted import joined, loaded, tighten
-from aicad.kits.solid.elements import NotSolved
-from aicad.kits.solid.kernel.mesher import MeshRefused, Sizing, mesh_bodies
+from aicad.analysis.elements import NotSolved
+from aicad.analysis.kernel.mesher import MeshRefused, in_parallel, side_by_side
 from aicad.kits.solid.kernel.running import read_joint
 from aicad.kits.solid.kernel.study import _heat
 from aicad.kits.solid.solving import FAR
@@ -15,12 +17,12 @@ from aicad.kits.solid.steady import BUCKLING, MODE, BucklingSolve, SolidModes, M
 from aicad.kits.vibration import structure_key
 from aicad.run_context import active_case
 
-SIZES = (1.0, 0.7)  # the elements of the two meshes, in mean wall thicknesses
+SHARES = (1.0, 0.7)  # the elements of the two meshes, as shares of the first mesh's
 
 
-def _on_a_mesh(asked, size: float, of_mode: bool, case) -> float:
-    """The figure on a mesh of `size`: the lowest frequency (Hz), or the factor on `case`'s loads."""
-    mesh = mesh_bodies([b.shape for b in asked.bodies], [Sizing(size=size * b.wall) for b in asked.bodies])
+def _on_a_mesh(asked, share: float, of_mode: bool, case) -> float:
+    """The figure on a mesh whose elements are `share` of the first's: the lowest frequency (Hz), or the factor on `case`'s loads."""
+    mesh = side_by_side(in_parallel([partial(b.meshed, share=share) for b in asked.bodies]))
     joint = joined(mesh, asked.bodies, asked.bolted, asked.friction, asked.held)
     start = tighten(joint, asked.bodies, asked.bolted, asked.pulls) if asked.bolted else None
     if of_mode:
@@ -37,7 +39,7 @@ def _figures(node, decl, profile) -> tuple:
     if not of_mode and not case.loads and not any(case.rises):
         return (None, None, "nothing loads the parts here"), ""
     try:
-        coarse, fine = (_on_a_mesh(asked, size, of_mode, case) for size in SIZES)
+        coarse, fine = (_on_a_mesh(asked, share, of_mode, case) for share in SHARES)
     except (MeshRefused, NotSolved) as err:
         return (None, None, f"not solved: {err}"), ""
     words = "; ".join(said) or "the parts as built" + (", tightened" if asked.bolted else "")

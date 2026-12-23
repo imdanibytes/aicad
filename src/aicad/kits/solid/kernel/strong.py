@@ -8,10 +8,10 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
 from aicad.kernel.measure.base import _result
 from aicad.kits.solid.solid_fatigue import screw_amplitude
-from aicad.kits.solid.kernel.mesher import MeshRefused
+from aicad.analysis.kernel.mesher import MeshRefused
 from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint, under
 from aicad.kits.solid.kernel.study import SWING, matters, study
-from aicad.kits.solid.elements import NotSolved
+from aicad.analysis.elements import NotSolved
 from aicad.structure.fatigue import metal, surface_factor
 
 

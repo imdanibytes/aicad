@@ -1,4 +1,4 @@
-"""A body meshed in ten-node tetrahedra by Netgen (`aicad.kits.solid.netgen_child`, a process of its own), its boundary
+"""A body meshed in ten-node tetrahedra by Netgen (`aicad.analysis.netgen_child`, a process of its own), its boundary
 triangles curved onto the body's true faces and numbered by them (`faces_of`), so a load on a feature's face finds
 its triangles. A mesh is taken only once it is checked against the body: its volume, and each face's area.
 
@@ -9,18 +9,21 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import numpy as np
+from OCP.BRepGProp import BRepGProp
 from OCP.BRepTools import BRepTools
+from OCP.GProp import GProp_GProps
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from aicad.kernel.faces import area, faces_of, volume
 from aicad.kernel.triangulate import face_triangles
-from aicad.kits.solid.elements import EDGES, TET4, TetMesh, gradients, shape_slopes
+from aicad.analysis.elements import EDGES, TET4, Sizing, TetMesh, gradients, shape_slopes
 from aicad.structure.frame import _cores
 
 CHILD = Path(__file__).parent.parent / "netgen_child.py"
@@ -38,22 +41,6 @@ class MeshRefused(RuntimeError):
     def __init__(self, why: str, faces: tuple = ()):
         super().__init__(why)
         self.faces = faces
-
-
-@dataclass(frozen=True)
-class Sizing:
-    """`size` (mm) the largest element; `grading` how fast they grow (0 to 1); `curvature` elements a curve's radius;
-    `per_edge` the least elements along an edge; `near` elements across a narrow place (0: not asked); `points`
-    `(x, y, z, size)` where it is to be finer; `drawn` meshed from its drawn skin at once (`_by_its_skin`): far fewer
-    elements on a body full of small faces, for how it moves and not for its stress at them."""
-
-    size: float
-    grading: float = 0.3
-    curvature: float = 2.0
-    per_edge: float = 1.0
-    near: float = 0.0
-    points: tuple = ()
-    drawn: bool = False
 
 
 def _run(shape, sizing: Sizing, surface_only: bool = False, skin: np.ndarray | None = None) -> dict:
@@ -161,8 +148,16 @@ def _sound(shape, got: dict) -> dict:
     return got
 
 
+def wall(shape) -> float:
+    """The mean thickness of `shape` (mm): twice its volume over its skin."""
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(shape, props)
+    return 2 * volume(shape) / props.Mass()
+
+
 def mesh_body(shape, sizing: Sizing) -> dict:
     """`shape` (one solid) meshed: `points`, `tets`, `tris`, `tri_face`, checked against it; `MeshRefused` otherwise."""
+    sizing = sizing.on(wall(shape))
     if sizing.drawn:
         return _by_its_skin(shape, sizing)
     tried = (sizing, replace(sizing, near=2.0), replace(sizing, size=sizing.size / 2, near=2.0))
@@ -256,15 +251,31 @@ def _why(shape, sizing: Sizing) -> MeshRefused | None:
                        f"with almost no angle between them", tuple(dict.fromkeys(f for pair in pairs for f in pair)))
 
 
+def side_by_side(meshes: list) -> TetMesh:
+    """`meshes` (one body each) in one `TetMesh`, no point shared between two bodies."""
+    start = np.cumsum([0] + [len(m.points) for m in meshes])
+    return TetMesh(np.concatenate([m.points for m in meshes]),
+                   np.concatenate([m.tets + s for m, s in zip(meshes, start)]),
+                   np.concatenate([m.tris + s for m, s in zip(meshes, start)]),
+                   np.concatenate([m.tri_face for m in meshes]),
+                   np.concatenate([np.full(len(m.tets), i) for i, m in enumerate(meshes)]),
+                   np.concatenate([np.full(len(m.tris), i) for i, m in enumerate(meshes)]))
+
+
+def in_parallel(makers: list) -> list:
+    """What each of `makers` (a body's mesh each, made in Netgen's own process) gives, at once."""
+    with ThreadPoolExecutor(max_workers=max(1, min(_cores(), len(makers)))) as pool:
+        return list(pool.map(lambda make: make(), makers))
+
+
+def one_body(shape, sizing: Sizing) -> TetMesh:
+    """`mesh_body` as a `TetMesh`."""
+    got = mesh_body(shape, sizing)
+    return TetMesh(got["points"], got["tets"], got["tris"], got["tri_face"], np.zeros(len(got["tets"]), int),
+                   np.zeros(len(got["tris"]), int))
+
+
 def mesh_bodies(shapes: list, sizings: list) -> TetMesh:
     """`shapes` (one solid each) meshed side by side and put in one `TetMesh`, no point shared between two bodies.
     A triangle's `tri_face` is its face's number in its own body (`faces_of`)."""
-    with ThreadPoolExecutor(max_workers=max(1, min(_cores(), len(shapes)))) as pool:
-        got = list(pool.map(mesh_body, shapes, sizings))
-    start = np.cumsum([0] + [len(g["points"]) for g in got])
-    return TetMesh(np.concatenate([g["points"] for g in got]),
-                np.concatenate([g["tets"] + s for g, s in zip(got, start)]),
-                np.concatenate([g["tris"] + s for g, s in zip(got, start)]),
-                np.concatenate([g["tri_face"] for g in got]),
-                np.concatenate([np.full(len(g["tets"]), i) for i, g in enumerate(got)]),
-                np.concatenate([np.full(len(g["tris"]), i) for i, g in enumerate(got)]))
+    return side_by_side(in_parallel([partial(one_body, *both) for both in zip(shapes, sizings)]))

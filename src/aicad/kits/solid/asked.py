@@ -2,6 +2,7 @@
 what their screws are tightened to (`Joined`), checked at the line that asks (`joined_parts`)."""
 from dataclasses import dataclass
 
+from aicad.analysis.elements import Sizing
 from aicad.core.declaration import check_part
 from aicad.core.graph import ModelError
 from aicad.core.part import Port
@@ -10,6 +11,8 @@ from aicad.kits.mech.linkage import Linkage
 
 # what a case says that loads the parts, or moves them
 READS = ("pressure", "force", "temperature", "turn", "travel", "speed", "travel_speed")
+# the first mesh of a part: a solve that needs a finer one makes it from that (`PartMesh.finer`)
+FIRST = Sizing(walls=1.0, curvature=1.0)
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -24,6 +27,9 @@ class Joined:
     friction: float = 0.15
     levels = ("heavy",)
     keyed = False
+
+    def meshes(self) -> tuple:
+        return tuple((p, FIRST) for p in self.parts)
 
     def facet_reads(self) -> tuple:
         return tuple((name, None) for name in READS)

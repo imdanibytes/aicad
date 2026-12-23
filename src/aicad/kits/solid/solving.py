@@ -11,7 +11,7 @@ import scipy.sparse as sp
 from scipy.linalg import cho_factor, cho_solve
 from scipy.sparse.linalg import LinearOperator, lobpcg
 
-from aicad.kits.solid.elements import NotSolved
+from aicad.analysis.elements import NotSolved
 
 TOL = 1e-8
 MOST = 1500  # iterations

@@ -406,6 +406,21 @@ def test_only_what_the_build_order_proved_is_taken_as_clear():
         assert offsets([node])[0]["a.car"][0] == pytest.approx(want), steps
 
 
+def test_a_part_that_comes_off_in_two_moves_is_looked_at():
+    """Its last move was swept from where its first left it, not from its place (the PC case's supply, lifted off the
+    base and then slid out over a standoff, was drawn through the standoff)."""
+    from aicad.explode import ExplodeNode, ExplodeStep, cleared, offsets
+
+    boxes = {"a.base": ((0, 0, 0), (100, 50, 2)), "a.post": ((40, 0, 2), (45, 10, 10)),
+             "a.supply": ((60, 0, 4), (100, 50, 60))}
+    for straight in (True, False):
+        out = ExplodeStep("supply", (), (-1.0, 0.0, 0.0), 45.0, ("base",), straight=straight)
+        [node] = cleared([ExplodeNode("a", steps=(ExplodeStep("base", ("post",)), out))], boxes,
+                         lambda p, q, move: q == "a.post")
+        moved = -offsets([node])[0]["a.supply"][0]
+        assert moved == pytest.approx(45.0 if straight else 100 - 40 + gap(None))
+
+
 def test_a_cable_in_an_opened_sub_assembly_hides_with_the_level_it_was_opened_into():
     """#189: its path has one more name than its level, and depth 1 left it drawn."""
     from types import SimpleNamespace

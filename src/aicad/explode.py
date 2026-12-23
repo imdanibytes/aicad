@@ -35,7 +35,8 @@ travel.
 
 **Clear of each other** (`cleared`). The build order proved one thing: a part going straight along its way off meets
 none of the parts fitted before it, where they stand, for its `travel`. So a drawn part is clear of an earlier one it
-has moved from by that way alone, no further. Any other pair (one carried sideways first, a sub-assembly whose own
+has moved from by that way alone, no further. Any other pair (one carried sideways first, one that comes off in two
+moves or past a part held pressed (`ExplodeStep.straight` False), a sub-assembly whose own
 parts were pulled out towards the next one, a part fitted later that stays put in the way) was never proved, and is
 looked at: when the two would be drawn through each other, the later step's part goes on along its way
 (`ExplodeStep.push`) until it is past the other.
@@ -101,7 +102,8 @@ class ExplodeStep:
     rests on and so rides on (`()`: none, a co-base that stays put unless it `passes` something; None: unknown), `extent` its size along its way
     off (mm, >= 0; None: unknown), `passes` `(name, clear)` pairs: the earlier parts its sweep passes and the distance
     (mm) along its way off that clears each as placed (None: unknown), `push` how much further it is shown (mm at
-    factor 1) so it isn't drawn through another part (`cleared` sets it)."""
+    factor 1) so it isn't drawn through another part (`cleared` sets it), `straight` whether the build order proved
+    `travel` clear from its place as built (not after a first move, nor past a part held pressed)."""
 
     part: str
     companions: tuple = ()
@@ -111,6 +113,7 @@ class ExplodeStep:
     extent: float | None = None
     passes: tuple | None = None
     push: float = 0.0
+    straight: bool = True
 
 
 @dataclass(frozen=True)
@@ -217,8 +220,8 @@ def _checked(node) -> ExplodeNode:
         supports = None if st.supports is None else _names(st.supports, f"{what}'s supports")
         if st.extent is not None and (not _real(st.extent) or st.extent < 0):
             raise _bad(f"{what}'s extent must be a finite number >= 0 (mm) or None, not {st.extent!r}")
-        steps.append(ExplodeStep(st.part, companions, u, float(st.travel), supports,
-                                 None if st.extent is None else float(st.extent), _passes(st.passes, what), st.push))
+        steps.append(replace(st, companions=companions, direction=u, travel=float(st.travel), supports=supports,
+                             extent=None if st.extent is None else float(st.extent), passes=_passes(st.passes, what)))
     children = _names(node.children, f"{where}: children")
     flexible = _names(node.flexible, f"{where}: flexible")
     if children:
@@ -445,7 +448,7 @@ def _pushed(node: ExplodeNode, inner: dict, boxes: Mapping[str, tuple], crosses,
                         continue
                     apart = tuple(a - b for a, b in zip(w, move))
                     along = _dot(apart, u)
-                    if before and -1e-9 <= along <= steps[i].travel + 1e-6 and all(abs(a - along * c) <= 1e-6 for a, c in zip(apart, u)):
+                    if before and steps[i].straight and -1e-9 <= along <= steps[i].travel + 1e-6 and all(abs(a - along * c) <= 1e-6 for a, c in zip(apart, u)):
                         continue  # straight along its way off, no further than the build order proved it
                     if crosses(p, q, apart):
                         return _reach(other, u)[1] - _reach(box, u)[0] + gap(node.size)

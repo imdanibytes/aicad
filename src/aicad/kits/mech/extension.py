@@ -413,6 +413,11 @@ class SpringBetween(Part):
         return self._spec
 
     @property
+    def shortest(self) -> float | None:
+        """A compression spring's shortest working length (mm), as `CoilSpring.shortest`; None for one that pulls."""
+        return None if isinstance(self._spec, ExtensionSpec) else self._spec.shortest.value
+
+    @property
     def ends(self) -> tuple:
         return self._ends
 

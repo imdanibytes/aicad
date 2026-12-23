@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 from aicad.core.part_fields import optional
 from aicad.core.vec import dot as _dot
-from aicad.kernel.access import _turn
 from aicad.kernel.common import bnd_box as _box
+from aicad.kernel.connections import _round_faces
 from aicad.kernel.measure import _extrema
 from aicad.kernel.envelope import _tube
 from aicad.kernel.states import LIFT_BACK, STEP, _Body, _moved, _span, _sweep, _two_legs
@@ -28,23 +28,19 @@ class Press:
 
 
 def spring_ends(body: _Body) -> tuple | None:
-    """`(origin, axis, inner, outer, length, squeeze)` of a spring's body (a part that gives `sweep_tube()` and
-    `squeeze()`: `mech.CoilSpring`) where it stands (its scene move too), world; None for any other body."""
+    """`(origin, axis, inner, outer, length, squeeze)` of a compression spring's body (a part that gives `shortest`, its
+    shortest working length: `mech.CoilSpring`, `mech.SpringBetween`) where it stands, world: read off the tube a
+    sweep reads it as (`kernel.envelope`, a member's own body), `squeeze` how much shorter it goes; None for any other
+    body."""
     part = getattr(body.unit, "part", None)
-    if part is None:  # the desk
+    shortest = None if part is None else optional(part, "shortest")  # no part: the desk
+    if shortest is None:
         return None
-    tube_of, squeeze = optional(part, "sweep_tube"), optional(part, "squeeze")
-    if not callable(tube_of) or not callable(squeeze):
-        return None
-    from OCP.gp import gp_Pnt
-
-    inner, outer, length = tube_of()
-    o = gp_Pnt(*map(float, body.unit.to_world((0.0, 0.0, 0.0))))
-    a = _turn((0.0, 0.0, 1.0), body.unit.placement)
-    if body.trsf is not None:
-        o = o.Transformed(body.trsf)
-        a = _turn(a, body.trsf)
-    return (o.X(), o.Y(), o.Z()), a, inner, outer, length, float(squeeze())
+    walls = _round_faces(body.shape)
+    o, a, _, (lo, hi), _ = walls[0]
+    radii = [r for _, _, r, _, _ in walls]
+    origin = tuple(float(c) for c in o + lo * a)
+    return origin, tuple(float(c) for c in a), min(radii), max(radii), hi - lo, max(hi - lo - shortest, 0.0)
 
 
 def rests_on_spring(body: _Body, spring: _Body, ends) -> tuple | None:
@@ -72,7 +68,7 @@ def pressed(mine: list, others: list, tried: list, plans: list):
     """A way out where no straight one is clear, with one of the parts in its way pressed into the spring it rests on
     (GitHub #73): `(Press, d, length, lift)`, else None. Each obstacle the straight sweeps met (`tried`'s `(d, (where,
     mover, obstacle))`) that rests on a spring's end (`rests_on_spring`) is swept into the spring as far as the
-    spring squeezes (`squeeze()`, to its shortest working length) or until it meets anything but the spring, the
+    spring squeezes (to its `shortest` working length) or until it meets anything but the spring, the
     spring's tube shortened by as much; then each of `plans`' ways (`(d, length, past, along)`) is swept again past it
     there, then in two legs (`_two_legs`: `lift` its `(d1, mm)`, else None). A valve's collets come out of its stem's
     groove with the retainer pressed down its spring, off their cone (the bench's valve spring compressor), and up out

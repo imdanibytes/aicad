@@ -46,8 +46,8 @@ OPTIONAL: dict[str, OptionalField] = {
     "solved_by_owner": OptionalField(False, "the kernel builds its body after its owner's members (a solved part)"),
     "sweep_tube": OptionalField(None, "a method giving `(inner radius, outer radius, length)` mm along the part's own +z: "
                                 "the tube a build order's sweep reads it as (a coil spring, `kernel.envelope._envelope`)"),
-    "squeeze": OptionalField(None, "a method giving how far (mm) a spring's ends may be pressed together from as drawn "
-                             "(`kernel.press`: a part on it held pressed while another goes on)"),
+    "shortest": OptionalField(None, "a compression spring's shortest working length (mm), which a part on it may be "
+                              "held pressed down to while another goes on (`kernel.press`)"),
     "flexible": OptionalField(None, "how a sweep re-solves its body at each pose (`aicad.flexible.Flexible`): a "
                               "belt, a cable, a sheath, a drag chain"),
 }

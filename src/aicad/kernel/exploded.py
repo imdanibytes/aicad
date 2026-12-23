@@ -167,7 +167,8 @@ def explode_nodes(built, plans=None, result=None) -> tuple[list, dict]:
         steps = () if plan is None else tuple(
             ExplodeStep(s.part, tuple(s.companions), None if s.direction is None else tuple(float(c) for c in s.direction),
                         float(s.travel), None if s.supports is None else tuple(s.supports),
-                        None if s.extent is None else float(s.extent), s.passes)
+                        None if s.extent is None else float(s.extent), s.passes,
+                        straight=s.straight)
             for s in plan.steps)
         alone = [k for k in names if k not in soft]
         if plan is None and b.part.path not in failed and len(alone) == 1:  # no order to give one part: its base

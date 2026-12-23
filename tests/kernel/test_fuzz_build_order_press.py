@@ -1,6 +1,6 @@
 """Fuzz GitHub #73's invariant: a valve's collets come out with its retainer held pressed down its spring exactly
 when the spring squeezes past the collets' length (the retainer then clear of their cone), never pressed further than
-the spring's shortest working length (`CoilSpring.squeeze()`), and the order found verifies; leant and in a pocket
+the spring's shortest working length (`CoilSpring.shortest`), and the order found verifies; leant and in a pocket
 round the spring, the collets still come out with the retainer held (in two legs where the pocket stops a straight
 way). The spring drawn shorter (the retainer and collets lower) squeezes less. W1 (#76.1): the collets are related
 to their stem (`RelatedValve`: each rests on it, settled in along the radius), so a collet of any length comes off

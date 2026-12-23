@@ -217,7 +217,8 @@ class Step:
     or an older record), and `passes` the steps fitted before it whose boxes its swept box meets, each `(part, the
     distance along its way off that clears that part's box as placed, mm)` (`_passes`; None: an older record), so an
     exploded view never leaves it through or around one. `how` how it goes on, in a few words ("screwed into body",
-    "slid onto rail_y", "nailed to floor", a `step_note`'s `how=`; "": nothing more than its way and screws), `_how`."""
+    "slid onto rail_y", "nailed to floor", a `step_note`'s `how=`; "": nothing more than its way and screws), `_how`. `straight` whether
+    `travel` was swept from its place as built: not after a first move, nor past a part held pressed."""
 
     part: str
     pose: str
@@ -235,13 +236,15 @@ class Step:
     extent: float | None = None
     passes: tuple | None = None
     how: str = ""
+    straight: bool = True
 
     def plain(self) -> tuple:
         return (self.part, self.pose, tuple(tuple(s) for s in self.screws), self.tool, tuple(self.fitted),
                 tuple(self.notes), tuple(self.companions), self.way, self.words, tuple(self.screws_at),
                 None if self.direction is None else tuple(self.direction), self.travel,
                 None if self.supports is None else tuple(self.supports), self.extent,
-                None if self.passes is None else tuple((n, float(c)) for n, c in self.passes), self.how)
+                None if self.passes is None else tuple((n, float(c)) for n, c in self.passes), self.how,
+                *(() if self.straight else (False,)))
 
 
 @dataclass(frozen=True)
@@ -296,7 +299,7 @@ def _step_of(s) -> Step:
                 supports=tuple(s[12]) if len(s) > 12 and s[12] is not None else None,
                 extent=None if e is None else float(e),
                 passes=tuple((n, float(c)) for n, c in s[14]) if len(s) > 14 and s[14] is not None else None,
-                how=s[15] if len(s) > 15 else "")
+                how=s[15] if len(s) > 15 else "", straight=len(s) <= 16)
 
 
 # --- the step ------------------------------------------------------------------------------------------------------
@@ -912,6 +915,11 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
         return sum(k not in riders for k in plan.stuck or ())
 
     found = plan()
+    if found.stuck is not None:  # no straight order: ways out in two legs too (lifted, then slid)
+        ctx.compound = True
+        again = plan()
+        if again.stuck is None or len(again.stuck) < len(found.stuck):
+            found = again
     if found.stuck is not None:  # a host stuck with what is jointed to it: each of those by its own way (#42)
         own |= {k for k in fused if k in found.stuck and riders[k] in found.stuck}
         ctx.apart = frozenset(u for k in own for m in (k, riders[k]) for u in keys[m])
@@ -921,11 +929,6 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
         else:
             own.clear()
             ctx.apart = frozenset()
-    if found.stuck is not None:  # no straight order: ways out in two legs too (lifted, then slid)
-        ctx.compound = True
-        again = plan()
-        if again.stuck is None or len(again.stuck) < len(found.stuck):
-            found = again
     if found.stuck is not None:
         for members in glue_ups(node.part, sorted(found.stuck)):
             name = GLUE_UP + " + ".join(members)
@@ -1174,7 +1177,7 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         ext = None if off is None else _extent(boxes, r.gone, off)
         by = () if off is None else _passes(boxes, r.gone, [d for d in done if not d[1] & rides], off, travel)
         steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(said), tuple(comps), way, words,
-                          at, off, travel, ups, ext, by, how))
+                          at, off, travel, ups, ext, by, how, w.lift is None and w.press is None))
         fitted += [k, *comps]
         done.append((k, r.gone, off, travel))
     steps = _held(boxes, steps, done)

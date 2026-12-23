@@ -138,6 +138,8 @@ class Crankshaft(Part):
             setattr(self, f"oil_{i + 1}", Holes(OIL_HOLE * mm, depth=depth * mm).through(at))
             self.allow("cnc-hole-depth", on=getattr(self, f"oil_{i + 1}"), reason="a crank's oil drilling is "
                        "gun-drilled, pin to main in one pass: about 11 x its diameter")
+            self.allow("cnc-hole-entry", on=getattr(self, f"oil_{i + 1}"), reason="it leans 46deg to its pin's "
+                       "surface: drilled in a jig, through a hardened bushing that holds the drill up to the pin")
         # each feeding main cross drilled through its middle (the pin's drilling ends in it), so the drilling takes oil
         # from the upper shell's groove whichever way its pin points
         for i in (0, 1, 3, 4):

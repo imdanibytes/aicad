@@ -83,6 +83,8 @@ def _entry(axis, r, way, starts, down, turns) -> DrillStart:
             lo, hi = sorted((way * a, way * b))
             if hi <= level + TOUCH:
                 room = min(room, level - hi)  # it stands behind the mouth
-            elif lo < level - 2 * r or (way == 1 and hi <= TOUCH and hi - lo > 2 * r):
-                room = 0.0  # closed over (a sliver a leaning face leaves in the mouth is the drill's to cut)
+            elif lo < level - 2 * r or ((hi <= TOUCH if way == 1 else a > -TOUCH) and hi - lo > 2 * r):
+                # closed over: from the far end by the metal left between it and the mouth (a drilling that ends in a
+                # cross drilling); a sliver a leaning face leaves in the mouth is the drill's to cut
+                room = 0.0
     return DrillStart(math.degrees(math.acos(max(-1.0, min(1.0, lean)))), max(room, 0.0), axis.at(way * mouth))

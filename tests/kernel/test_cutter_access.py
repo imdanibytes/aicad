@@ -162,6 +162,23 @@ def test_a_drill_starts_in_the_face_most_of_it_meets(off, level):
     assert levels(Shoulder, "cnc-hole-entry", off=off) == level
 
 
+class Feed(Part):  # drilled down from a 45deg face into a cross drilling; past that, solid metal to the bottom
+    def build(self):
+        self.end = Datum.frame(at=(-30 * mm, 0 * mm, 0 * mm), normal="+x")
+        points = [(-40, 0), (40, 0), (40, 10), (-40, 90)]
+        self.body = Extrude(Sketch.polygon(points=[(y * mm, z * mm) for y, z in points]).on(self.end), 60 * mm)
+        self.side = Datum.frame(at=(-30 * mm, 0 * mm, 25 * mm), normal="-x")
+        self.cross = Holes(8 * mm).through(self.side)
+        self.mouth = Datum.frame(at=(0 * mm, 0 * mm, 50 * mm), normal="+z")
+        self.hole = Holes(6 * mm, depth=25 * mm).through(self.mouth)
+
+
+def test_a_drilling_that_ends_in_another_is_read_from_its_mouth_only():
+    """It has no bottom, so it is no blind hole; the square face its axis meets past the cross drilling is no end."""
+    [d] = found(Feed, "cnc-hole-entry")
+    assert float(d.measured.removesuffix("deg")) == pytest.approx(45, abs=1), d.message
+
+
 class CrossHole(Part):
     off = 0
 

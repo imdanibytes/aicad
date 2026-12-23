@@ -6,12 +6,12 @@ it, unless every back edge in it is declared `Coupled`; two writers of one facet
 lines.
 
 A strongly connected component whose loops all pass a `Coupled` read is a **coupling group** (P7, spec §2.4): `run`
-solves it as one Gauss-Seidel over the whole group (never as chained pairs), its members in the order their one-way
-reads give (ties by name), on the vector of its coupled facets (those read through a `Coupled` edge inside it), each
-sweep's step relaxed by Aitken's factor (ω₀ = `OMEGA0`, clamped to `OMEGA`). It has converged when every coupled
+settles it as one loop over the whole group (never as chained pairs), its members in the order their one-way
+reads give (ties by name), on the vector of its coupled facets (those read through a `Coupled` edge inside it), by
+quasi-Newton steps (`aicad.analysis.coupling`). It has converged when every coupled
 value moved by no more than its facet's `tol`; the last sweep's values are published, each with a "coupled" input
-naming the group, its sweeps and its residual. At `CAP` sweeps, or when the residual grows on `GROWING` sweeps in a
-row, it is refused with `analysis-unconverged` naming the group, its last residuals and the worst value: a reader never
+naming the group, its sweeps and its residual. At `CAP` sweeps, or in a state a small push runs away from, it is
+refused with `analysis-unconverged` naming the group, its last residuals and the worst value: a reader never
 sees a half-solved value. The first sweep starts each coupled facet at its fallback's values where a fallback that
 reads nothing is given (`temperature`: each part's service_temp), else at none.
 
@@ -24,14 +24,11 @@ from dataclasses import dataclass, replace
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError, facet_named
-from aicad.analysis import store as facet_store
+from aicad.analysis import coupling, store as facet_store
 from aicad.analysis.plugin import Coupled, FacetValue, FacetView, band_ok, finite, read_name
 from aicad.checks import Input
 
 CAP = 50  # sweeps a coupling group may take (assumed, spec §5 item 9)
-GROWING = 3  # sweeps in a row whose residual grows: diverging, stopped early
-OMEGA0 = 0.5  # Aitken's first relaxation factor (assumed)
-OMEGA = (0.05, 1.0)  # its clamp: never past a full step, so a runaway (loop gain over 1) is reported, not "solved"
 
 
 @dataclass(frozen=True)
@@ -296,7 +293,7 @@ def _digest(plugin, inputs: dict) -> str:
     return h.hexdigest()
 
 
-def run(plan: Schedule, backbone, store=None, *, aitken: bool = True) -> dict:
+def run(plan: Schedule, backbone, store=None, *, plain: bool = False) -> dict:
     """Each plugin of `plan` solved in order on `backbone`: facet -> `FacetValue`. A plugin that writes other than
     its `writes`, a key the backbone does not have or a value that is not finite is `bad-analysis`.
 
@@ -304,21 +301,22 @@ def run(plan: Schedule, backbone, store=None, *, aitken: bool = True) -> dict:
     not solved, and one solved is stored. Its key is made from its inputs' value digests, so one whose upstream
     re-solved to equal values still replays (early cutoff).
 
-    P7: a coupling group (`plan.groups`) is solved as one Gauss-Seidel over its members (`solve_group`), with
-    Aitken's relaxation unless `aitken` is False (plain Gauss-Seidel: what the fuzz tests compare it to)."""
+    P7: a coupling group (`plan.groups`) is settled as one loop over its members (`solve_group`), by quasi-Newton steps
+    unless `plain` (repeated substitution: what the fuzz tests compare it to)."""
     out: dict = {}
     first = {g.members[0].name: g for g in plan.groups}
     inside = {p.name for g in plan.groups for p in g.members}
     for p in plan.order:
         if p.name in first:
-            out.update(solve_group(first[p.name], plan, out, backbone, aitken=aitken))
+            out.update(solve_group(first[p.name], plan, out, backbone, plain=plain))
         elif p.name not in inside:
             _publish(p, *_solve_one(p, out, backbone, store), plan, out)
     return out
 
 
-def _solve_one(p, out: dict, backbone, store) -> tuple:
-    """`(written, digest)`: `p` solved (or replayed from `store`) on the facets in `out`."""
+def _solve_one(p, out: dict, backbone, store, last: dict | None = None) -> tuple:
+    """`(written, digest)`: `p` solved (or replayed from `store`) on the facets in `out`. `last`, in a loop, keeps what
+    each member wrote the sweep before."""
     inputs = {read_name(r): out[read_name(r)] for r in p.reads}
     key = None if store is None else store.key(p, inputs, backbone)
     got = None if key is None else store.get(key, p, inputs)
@@ -326,13 +324,15 @@ def _solve_one(p, out: dict, backbone, store) -> tuple:
         facet_store.counted("replays", p)
         store.replayed.append(p.name)
     else:
-        got = p.solve(FacetView(backbone, out, p))
+        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name)))
         facet_store.counted("solves", p)
         if store is not None:
             store.solved.append(p.name)
         _check_written(p, got, backbone)
         if key is not None:
             store.put(key, p, got, inputs)
+    if last is not None:
+        last[p.name] = got
     return got, _digest(p, inputs)
 
 
@@ -342,68 +342,16 @@ def _publish(p, got: dict, digest: str, plan: Schedule, out: dict) -> None:
             out[f] = replace(got[f], writer=p.name, inputs_digest=digest)
 
 
-def _numbers(value: FacetValue, shape) -> dict:
-    """key -> its value's numbers (`Shape.flat`)."""
-    return {k: shape.flat(v) for k, v in value.values.items()}
-
-
-def _step(x: FacetValue, new: FacetValue, shape, omega: float) -> FacetValue:
-    """`new` relaxed toward from `x`: each value `x + ω·(new − x)` (a key `x` has not: `new`'s), each band moved with
-    its value (so it still holds it)."""
-    values, bands = dict(new.values), dict(new.bands)
-    for k, v in new.values.items():
-        if k not in x.values:
-            continue
-        a, b = shape.flat(x.values[k]), shape.flat(v)
-        moved = [ai + omega * (bi - ai) for ai, bi in zip(a, b)]
-        values[k] = shape.unflat(moved)
-        if k in new.bands:
-            lo, hi = (shape.flat(e) for e in new.bands[k])
-            shift = [m - bi for m, bi in zip(moved, b)]
-            bands[k] = (shape.unflat([e + d for e, d in zip(lo, shift)]), shape.unflat([e + d for e, d in zip(hi, shift)]))
-    return replace(new, values=values, bands=bands)
-
-
-def _residual(x: dict, new: dict) -> tuple:
-    """`(r, norm, worst)`: each coupled number's move `new − x` by `(facet, key, index)` (inf where only one of them has
-    a value: a key come or gone), the largest move over its facet's `tol`, and that one's `(facet, key, move)`."""
-    r, norm, worst = {}, 0.0, None
-    for f in sorted(new):
-        spec = facet_named(f)
-        shape, tol = spec.form, spec.tol
-        was, now = _numbers(x[f], shape), _numbers(new[f], shape)
-        for k in sorted({*was, *now}, key=str):
-            both = k in was and k in now
-            for i, b in enumerate(now.get(k) or was[k]):
-                d = b - was[k][i] if both else math.inf
-                r[(f, k, i)] = d
-                if abs(d) / tol > norm or worst is None:
-                    norm, worst = max(norm, abs(d) / tol), (f, k, d)
-    return r, norm, worst
-
-
-def _aitken(omega: float, r_prev: dict, r: dict) -> float:
-    """Aitken's next factor (spec §2.4): −ω·(r_prev·(r − r_prev))/|r − r_prev|², clamped to `OMEGA`; `OMEGA0` again
-    where the two residuals are not over the same numbers (a value came or went) or did not change."""
-    if set(r) != set(r_prev) or any(math.isinf(v) for v in (*r.values(), *r_prev.values())):
-        return OMEGA0
-    dr = {k: r[k] - r_prev[k] for k in r}
-    den = sum(d * d for d in dr.values())
-    if den == 0:
-        return OMEGA0
-    w = -omega * sum(r_prev[k] * dr[k] for k in r) / den
-    return min(max(w, OMEGA[0]), OMEGA[1])
-
-
 def _diff_unit(f: str) -> str:
     unit = facet_named(f).unit
     return "K" if unit == "°C" else unit
 
 
-def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, aitken: bool = True) -> dict:
-    """`group` solved (spec §2.4): facet -> `FacetValue` for every facet its members write (as `run` publishes
-    them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every sweep, never
-    replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier sweep's answer."""
+def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, plain: bool = False) -> dict:
+    """`group` settled (spec §2.4, `aicad.analysis.coupling`): facet -> `FacetValue` for every facet its members write
+    (as `run` publishes them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every
+    sweep, never replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier
+    sweep's answer. Each is handed what it wrote the sweep before (`FacetView.last`), to start from."""
     x = {}
     for f in group.coupled:
         seed = group.seeds.get(f)
@@ -413,38 +361,70 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, ai
         got = seed.solve(FacetView(backbone, out, seed))
         _check_written(seed, got, backbone)
         x[f] = got[f]
-    omega, r_prev, history = OMEGA0, None, []
-    for sweep in range(1, CAP + 1):
+    last: dict = {}  # each member's own last solution
+
+    def sweep_on(x: dict) -> tuple:
+        """`(every facet written, the coupled ones)` of one sweep on the coupled values `x`."""
         local = {**out, **x}
         for p in group.members:
-            _publish(p, *_solve_one(p, local, backbone, None), plan, local)
-        new = {f: local[f] for f in group.coupled}
-        r, norm, worst = _residual(x, new)
-        history.append((norm, worst))
+            _publish(p, *_solve_one(p, local, backbone, None, last), plan, local)
+        return local, {f: local[f] for f in group.coupled}
+
+    history, moves = coupling.History(), []
+    at = coupling.Layout(x)
+    for sweep in range(1, CAP + 1):
+        local, new = sweep_on(x)
+        to = coupling.Layout(new)
+        r, norm, worst = coupling.residual(at, to)
+        moves.append((norm, worst))
+        if r is None:
+            history = coupling.History()  # a value came or went: what was learnt is of another vector
+        else:
+            history.add(at.vector, to.vector)
         if norm <= 1.0:
+            runaway = None if plain else _runaway(history, new, to, sweep_on)
+            if runaway is not None:
+                raise _unsettled(group, moves, f"it is diverging (a loop gain over 1, a runaway): pushed from the "
+                                               f"state where its members agree, it goes {runaway:.3g} times as far")
             f, k, d = worst if worst is not None else (group.coupled[0], None, 0.0)
             nothing = "" if worst is not None else ", nothing coupled to solve"
             said = Input("coupled", f"{group.label}: {sweep} sweep{'s' if sweep > 1 else ''}, residual "
                                     f"{abs(d):.2g}{_diff_unit(f)} (tol {facet_named(f).tol:g}){nothing}", "derived",
-                         "Gauss-Seidel over the group with Aitken relaxation (aicad help analyses)" if aitken else
-                         "Gauss-Seidel over the group")
+                         "substitution over the group" if plain else
+                         "interface quasi-Newton over the group (aicad help analyses)")
             written = {f for p in group.members for f in p.writes if plan.writers.get(f, p) is p}
             return {f: replace(local[f], assumed=(*local[f].assumed, said)) for f in sorted(written)}
-        growing = len(history) > GROWING and all(history[-i][0] > history[-i - 1][0] for i in range(1, GROWING + 1))
-        if growing:
-            break
-        omega = (OMEGA0 if r_prev is None else _aitken(omega, r_prev, r)) if aitken else 1.0
-        x = {f: _step(x[f], new[f], facet_named(f).form, omega) for f in group.coupled}
-        r_prev = r
-    f, k, d = history[-1][1]
-    last = ", ".join(f"{abs(h[1][2]):.3g}" if not math.isinf(h[1][2]) else "none" for h in history[-3:])
-    why = (f"its residual grew on {GROWING} sweeps in a row (diverging: a loop gain over 1, a runaway)" if growing
-           else f"it was still moving at the cap of {CAP} sweeps")
-    raise AnalysisError(f"coupling group {group.label}: not converged after {len(history)} sweeps: {why}; the last "
-                        f"residuals {last} {_diff_unit(f)}, the largest at {f}[{k.path}] (tol {facet_named(f).tol:g}): "
-                        f"no value of the group is used; weaken the loop (less heat, a larger conductor, more cooling) "
-                        f"or read the facet one way", path=k.path, source=group.members[0].source,
-                        code="analysis-unconverged")
+        if r is None:
+            x = new
+        else:
+            x = coupling.shifted(new, to, to.vector if plain else history.step())
+        at = coupling.Layout(x)
+    raise _unsettled(group, moves, f"it was still moving at the cap of {CAP} sweeps")
+
+
+def _runaway(history, settled: dict, layout, sweep_on) -> float | None:
+    """How many times as far a push comes back from the `settled` state, where that is over 1 (measured by one more
+    sweep, and only where the sweeps so far say it may be); else None."""
+    gain, way = history.gain()
+    if gain < coupling.SUSPECT:
+        return None
+    push = coupling.PUSH * way
+    _, answer = sweep_on(coupling.shifted(settled, layout, layout.vector + push))
+    answer = coupling.Layout(answer)
+    if answer.named != layout.named:
+        return None
+    back = coupling.came_back(push, answer.vector - layout.vector)
+    return back if back > 1.0 else None
+
+
+def _unsettled(group: CouplingGroup, moves: list, why: str) -> AnalysisError:
+    f, k, d = moves[-1][1]
+    last = ", ".join(f"{abs(m[1][2]):.3g}" if not math.isinf(m[1][2]) else "none" for m in moves[-3:])
+    return AnalysisError(f"coupling group {group.label}: not converged after {len(moves)} sweeps: {why}; the last "
+                         f"residuals {last} {_diff_unit(f)}, the largest at {f}[{k.path}] (tol {facet_named(f).tol:g}): "
+                         f"no value of the group is used; weaken the loop (less heat, a larger conductor, more "
+                         f"cooling) or read the facet one way", path=k.path, source=group.members[0].source,
+                         code="analysis-unconverged")
 
 
 def _check_written(p, got, backbone) -> None:

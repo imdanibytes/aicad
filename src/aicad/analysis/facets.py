@@ -79,6 +79,10 @@ class Shape:
             numbers = [tuple(numbers[i:i + d]) for i in range(0, len(numbers), d)]
         return tuple(numbers)
 
+    def like(self, value, numbers) -> object:
+        """A value as `value` is, of the `numbers` that `flat` gives in order (a field's: on the same mesh)."""
+        return self.unflat(numbers)
+
     def band_ok(self, band) -> bool:
         """Whether `band` is `(low, high)`: two values of this shape, low at or under high at every place."""
         return (isinstance(band, tuple) and len(band) == 2 and all(self.valid(b) for b in band)

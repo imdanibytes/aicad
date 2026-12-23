@@ -135,6 +135,9 @@ class _FieldShape(Shape):
     def flat(self, value) -> np.ndarray:
         return value.values.ravel()
 
+    def like(self, value, numbers) -> Field:
+        return Field(value.mesh, np.reshape(numbers, value.values.shape), value.unit, value.on)
+
     def band_ok(self, band) -> bool:
         return False  # a field's band is its readings'
 

@@ -331,22 +331,25 @@ def _apart(p, n: int) -> np.ndarray:
 
 
 def gives(run, k: int, young: float) -> list:
-    """`[(total, part's, tool's, point index, tool)]` over the setup's milled faces: the part's give along the face's
-    normal under the last mill to cut there, and that mill's own."""
+    """`[(total, part's, tool's, point index, tool)]` over the setup's milled faces: the most the
+    part gives along the face's normal, whichever way the force points, under the mill that cuts it to size, the first to get there, and that mill's own."""
     stage = run.stages[k]
     mine = np.flatnonzero((run.by == k) & ~run.bored)
-    last = np.full(len(mine), -1)
-    for m, (_, _, swept) in enumerate(stage.cuts):
-        last[run.swept(stage, run.p[mine], run.pn[mine], run.slack, swept)] = m
-    mine, last = mine[last >= 0], last[last >= 0]
+    by = np.full(len(mine), -1)
+    for m, (_, _, swept) in reversed(list(enumerate(stage.cuts))):
+        by[run.swept(stage, run.p[mine], run.pn[mine], run.slack, swept)] = m
+    mine, by = mine[by >= 0], by[by >= 0]
     if not len(mine):
         return []
     model, out = model_of(run, k, young), []
     for i in _apart(run.p[mine], SPOTS):
-        t = stage.cuts[last[i]][0]
+        t = stage.cuts[by[i]][0]
         p, n = run.p[mine[i]], run.pn[mine[i]]
         node = model.near(p)
-        u = float(abs(model.moved(node, -t.force * n)[node[0]] @ n))
+        # by reciprocity, how far a push any way moves this point along n is how far a push along n moves it that way:
+        # so one solve gives the worst way for the cut's force to point
+        d = stage.turn @ model.moved(node, n)[node[0]]
+        u = t.force * float(math.hypot(d[0], d[1]) + LIFT * abs(d[2]))
         bend = _bend(t) if abs(n @ stage.turn[2]) < 0.95 else 0.0  # a face square to the spindle: pushed along it
         out.append((u + bend, u, bend, int(mine[i]), t))
     return out

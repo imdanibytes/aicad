@@ -186,3 +186,10 @@ def test_the_corners_a_cutter_rounds_are_read_exactly(r, tool, says):
     c = checked(part, op((FACE, tool)), fine=(0.5 if tool is BULL else 1) * mm)["every face is made"]
     assert c.status == ("fail" if says else "pass"), c.message
     assert says is None or says in c.message, c.message
+
+
+def test_a_lighter_tool_listed_later_does_not_excuse_the_one_that_cut_the_face():
+    heavy = making.mill("16mm end mill", d=16 * mm, flute=40 * mm, out=45 * mm, holder=HOLDER, force=200 * N)
+    light = making.mill("12mm end mill", d=12 * mm, flute=40 * mm, out=45 * mm, holder=HOLDER, force=5 * N)
+    c = checked(Fin, op((heavy, light), gives=0.05 * mm), level="heavy")["op10 is stiff enough"]
+    assert c.status == "fail" and "16mm end mill" in c.message, c.message

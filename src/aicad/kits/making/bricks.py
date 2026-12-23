@@ -51,7 +51,7 @@ def lines(marks, lo: float, hi: float, size: float, least: float) -> np.ndarray:
     return np.r_[np.concatenate(out), hi]
 
 
-class Solid:
+class Bricks:
     """The bricks of the grid `(xs, ys, zs)` where `full[i, j, k]`, of one material, held at the nodes `fixed`
     names: `[(points, axes)]`, each node nearest a point held along those axes (0, 1, 2). Only the piece the held
     nodes are on is kept."""

@@ -1,9 +1,9 @@
-"""Clamping under friction (`aicad.kits.making.clamping`) and a part's give (`making.solid`), against hand formulas."""
+"""Clamping under friction (`aicad.kits.making.clamping`) and a part's give (`making.bricks`), against hand formulas."""
 import numpy as np
 import pytest
 
 from aicad.kits.making.clamping import Clamping, PressPoint
-from aicad.kits.making.solid import Solid
+from aicad.kits.making.bricks import Bricks
 
 
 def in_a_vise(force=1000.0, mu=0.2):
@@ -44,7 +44,7 @@ def test_a_cantilever_gives_what_beam_theory_says():
     e, nu, length, b, t = 70_000.0, 0.33, 60.0, 20.0, 3.0
     xs, ys, zs = np.linspace(0, length, 21), np.linspace(0, b, 8), np.linspace(0, t, 3)
     root = np.array([(0, y, z) for y in ys for z in zs])
-    solid = Solid(xs, ys, zs, np.ones((20, 7, 2), bool), e, nu, [(root, (0, 1, 2))])
+    solid = Bricks(xs, ys, zs, np.ones((20, 7, 2), bool), e, nu, [(root, (0, 1, 2))])
     tip = solid.near(np.array([(length, y, z) for y in ys for z in zs]))
     down = -solid.moved(tip, np.tile([0, 0, -50 / len(tip)], (len(tip), 1)))[tip, 2].mean()
     beam = 50 * length ** 3 / 3 / e / (b * t ** 3 / 12)
@@ -57,7 +57,7 @@ def test_a_push_on_a_patch_gives_the_same_on_a_finer_grid():
     for size in (3.0, 1.5):
         a, z = np.arange(0, 36.1, size), np.arange(0, 12.1, size)
         full = np.ones((len(a) - 1, len(a) - 1, len(z) - 1), bool)
-        solid = Solid(a, a, z, full, 70000, 0.33, [(np.array([[x, y, 0.0] for x in a for y in a]), (0, 1, 2))])
+        solid = Bricks(a, a, z, full, 70000, 0.33, [(np.array([[x, y, 0.0] for x in a for y in a]), (0, 1, 2))])
         at, down = np.array([18.0, 18.0, 12.0]), np.array([0.0, 0.0, -1000.0])
         patch.append(solid.pushed(solid.around(at, 8.0), down)[2])
         point.append(solid.pushed(solid.near(at), down)[2])

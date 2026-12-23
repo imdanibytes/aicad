@@ -1,8 +1,8 @@
 """`making.route_ok` on small parts: a route that works, and routes each wrong in one known way."""
 import pytest
 
-from aicad import M5, Box, Draft, Extrude, Fillet, Holes, N, Part, Sketch, build, deg, hole, kN, mm
-from aicad.kits import making
+from aicad import M5, Assembly, Box, Draft, Extrude, Fillet, Holes, N, Part, Sketch, W, build, deg, hole, kN, mm
+from aicad.kits import making, thermal
 
 HOLDER = ((40 * mm, 60 * mm),)
 SLIM = ((14 * mm, 60 * mm),)
@@ -139,6 +139,29 @@ def test_a_thin_wall_gives_under_the_cut(part, status):
     assert c.status == status, c.message
     if status == "fail":
         assert c.code == "route-gives" and "leave more stock behind it" in c.message, c.message
+
+
+class PlasticFin(ThickFin):
+    material = "abs"  # a metal's modulus is the same hot or cold in aicad's data; a plastic's falls
+
+
+def test_a_part_is_cut_cold_however_hot_it_runs():
+    """The design works out that the fin runs hot; its setup reads it at the shop's temperature."""
+    long = making.mill("16mm end mill", d=16 * mm, flute=40 * mm, out=45 * mm, holder=HOLDER, force=200 * N)
+    ways = {}
+    for watts in (0.1, 20):
+        class Machine(Assembly):
+            def build(self):
+                self.fin = PlasticFin()
+
+            def checks(self):
+                yield thermal.source(self.fin, watts * W)
+                yield thermal.network(ambient=20)
+                yield from making.route_ok(self.fin, making.route(making.block(above=2 * mm), op(
+                    (FACE, long), gives=0.5 * mm)(self.fin), fine=1 * mm))
+
+        ways[watts] = {c.name: c for c in build(Machine(), level="heavy").checks}["op10 is stiff enough"]
+    assert ways[20].status == "pass" and ways[20].message == ways[0.1].message, ways
 
 
 class Cover(Part):

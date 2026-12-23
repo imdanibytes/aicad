@@ -20,7 +20,7 @@ from scipy.spatial import cKDTree
 
 from aicad.kits.making.kernel.shapes import blocks_of, spread_over
 from aicad.kits.making.kernel.workholding import hold_of
-from aicad.kits.making.removal import MAYBE, SURE, Grid, cleared, highest_within, mill, under
+from aicad.kits.making.removal import MAYBE, SURE, HeightGrid, cleared, highest_within, mill, under
 from aicad.kits.making.route import SawnBlock, Vise
 
 CLEAR = 1.0  # mm: kept between a tool and a clamp
@@ -53,7 +53,7 @@ class Bore:
 
 
 @dataclass
-class Stage:
+class SetupDone:
     """One setup carried out: its plane's `grid` and axes `turn`; `mine`, the faces it may make; the finished part and the clamps as height maps
     (`part`, `fixed`); the material before and after (`start`, `left`); each mill's `(tool, Pass, what it
     swept)`; `swept`, the lowest
@@ -63,7 +63,7 @@ class Stage:
     setup: object
     turn: np.ndarray
     mine: set
-    grid: Grid
+    grid: HeightGrid
     part: np.ndarray
     fixed: np.ndarray
     start: np.ndarray
@@ -177,12 +177,12 @@ class Run:
         at = int(np.flatnonzero(self.on == i)[0])
         return i, self.normals[at], self.points[at]
 
-    def _stage(self, k: int, setup) -> Stage:
+    def _stage(self, k: int, setup) -> SetupDone:
         turn = self._turn(setup)
         ends = np.array([[(self.box[i][0], self.box[j][1], self.box[m][2]) for m in (0, 1)] for j in (0, 1)
                          for i in (0, 1)]).reshape(-1, 3) @ turn.T
         widest = max(max([t.tool.d / 2] + [r for r, _, _ in t.tool.body()]) for t in setup.tools)
-        grid = Grid.over(ends.min(axis=0), ends.max(axis=0), widest + max(t.tool.d for t in setup.tools) / 2 + 2 * self.h,
+        grid = HeightGrid.over(ends.min(axis=0), ends.max(axis=0), widest + max(t.tool.d for t in setup.tools) / 2 + 2 * self.h,
                          self.h)
         mine = self.needed if setup.makes is None else {i for what in setup.makes for i in self.piece.named(what)}
         part = grid.splat(self.points @ turn.T)
@@ -195,7 +195,7 @@ class Run:
         else:
             p = self.blocks.middles() @ turn.T
             start = grid.splat(p - (0, 0, self.blocks.reach))
-        stage = Stage(setup, turn, mine, grid, part, grid.empty(), start, start, grid.empty(np.inf), [], self.blocks)
+        stage = SetupDone(setup, turn, mine, grid, part, grid.empty(), start, start, grid.empty(np.inf), [], self.blocks)
         hold_of(self, k, stage)
         now = start
         for t in setup.tools:

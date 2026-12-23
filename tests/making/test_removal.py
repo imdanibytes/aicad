@@ -5,7 +5,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad.kits.making.removal import MAYBE, SURE, Blocks, Cutter, Grid, cleared, highest_within, mill, tip_floor
+from aicad.kits.making.removal import MAYBE, SURE, Blocks, Cutter, HeightGrid, cleared, highest_within, mill, tip_floor
 
 H = 0.5
 SPREAD = H * 2 ** -0.5  # the maps below are made cell by cell, so a reading is at most half a cell's diagonal away
@@ -17,7 +17,7 @@ def cutter(d=10.0, out=30.0, holder=((40.0, 50.0),), flute=20.0, corner=0.0):
 
 def pocket(width, deep, across=60.0):
     """A block's top at z = 0 with a square pocket `width` wide and `deep` in its middle: `(grid, height map, inside)`."""
-    grid = Grid.over((-across / 2, -across / 2), (across / 2, across / 2), 30.0, H)
+    grid = HeightGrid.over((-across / 2, -across / 2), (across / 2, across / 2), 30.0, H)
     x = grid.x0 + H * np.arange(grid.nx)
     y = grid.y0 + H * np.arange(grid.ny)
     out = np.maximum(np.abs(x)[None, :], np.abs(y)[:, None])
@@ -78,7 +78,7 @@ def test_a_ball_nose_leaves_its_radius_in_a_corner():
 @pytest.mark.parametrize("x, r, height", [(14.0, 5.0, 10.0), (16.0, 5.0, 0.0), (0.0, 5.0, 10.0), (29.0, 20.0, 10.0),
                                           (31.0, 20.0, 0.0)])
 def test_a_tip_rides_on_the_highest_thing_under_its_disc(x, r, height):
-    grid = Grid.over((-40, -40), (40, 40), 25.0, H)
+    grid = HeightGrid.over((-40, -40), (40, 40), 25.0, H)
     top = grid.box((-10, -10, 0), (10, 10, 10), grid.box((-40, -40, -1), (40, 40, 0), grid.empty()))
     j, i = int(round(-grid.y0 / H)), int(round((x - grid.x0) / H))
     tool = cutter(d=2 * r)
@@ -100,7 +100,7 @@ def test_the_material_seen_from_another_side_is_never_too_low():
     full[5:10, 5:10, 5:15] = True
     blocks = Blocks(np.zeros(3), 1.0, full)
     turn = np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]])  # looked at along +x
-    grid = Grid.over((0, 0), (20, 20), 3.0, 0.5)
+    grid = HeightGrid.over((0, 0), (20, 20), 3.0, 0.5)
     top = blocks.top(turn, grid)
     assert highest_within(top, grid, (7.0, 10.0), 0.4)[0] >= 9.5
     assert highest_within(top, grid, (1.0, 10.0), 0.4)[0] == -np.inf

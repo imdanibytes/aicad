@@ -28,7 +28,7 @@ PASSES = 200
 
 
 @dataclass(frozen=True)
-class Grid:
+class HeightGrid:
     """The cells of a setup's plane: the first cell's middle at `(x0, y0)`, `nx` by `ny` of them, `h` apart."""
 
     x0: float
@@ -38,7 +38,7 @@ class Grid:
     h: float
 
     @classmethod
-    def over(cls, lo, hi, margin: float, h: float) -> "Grid":
+    def over(cls, lo, hi, margin: float, h: float) -> "HeightGrid":
         """The grid that covers the box from `lo` to `hi` (its x and y) and `margin` round it."""
         x0, y0 = float(lo[0]) - margin, float(lo[1]) - margin
         return cls(x0, y0, int(math.ceil((hi[0] + margin - x0) / h)) + 1, int(math.ceil((hi[1] + margin - y0) / h)) + 1,
@@ -213,7 +213,7 @@ def mill(tool: Cutter, part, left, fixed, h: float, spread: float, sense: str = 
     return Pass(now, tip, free, n)
 
 
-def highest_within(field_, grid: Grid, xy, r: float) -> tuple:
+def highest_within(field_, grid: HeightGrid, xy, r: float) -> tuple:
     """`(height, (row, column))` of the highest cell of `field_` within `r` of the point `xy` (-inf: none)."""
     n = int(math.ceil(r / grid.h)) + 1
     i, j, _ = grid.cells(np.asarray(xy, float))
@@ -246,7 +246,7 @@ class Blocks:
         """The middles of the cubes that may hold material."""
         return self.origin + self.pitch * np.argwhere(self.full)
 
-    def top(self, turn, grid: Grid) -> np.ndarray:
+    def top(self, turn, grid: HeightGrid) -> np.ndarray:
         """The highest material over each cell of a setup turned by `turn` (rows its axes): never too low."""
         p = self.middles() @ np.asarray(turn).T
         p[:, 2] += self.reach
@@ -275,6 +275,6 @@ class Blocks:
         return Blocks(self.origin, self.pitch, full)
 
 
-def under(left, grid: Grid, reach: float) -> np.ndarray:
+def under(left, grid: HeightGrid, reach: float) -> np.ndarray:
     """`left` as a cube `reach` from middle to corner must clear it: the highest within `reach` of each cell."""
     return maximum_filter(left, 2 * int(math.ceil(reach / grid.h)) + 1)

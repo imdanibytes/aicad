@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 
+from aicad.analysis.kernel.backbone_reader import part_modulus
 from aicad.checks import FAIL, PASS
 from aicad.kernel.common import find_node
 from aicad.kernel.measure.base import _result
@@ -11,8 +12,9 @@ from aicad.kits.making.kernel.carried_out import CLEAR, LEFT, UNREAD, Run
 from aicad.kits.making.kernel.inside_corners import left_round
 from aicad.kits.making.kernel.piece import Workpiece
 from aicad.kits.making.removal import MAYBE, SURE, dilate, erode
-from aicad.kits.making.solid import Solid, lines
-from aicad.process import mechanical_of
+from aicad.kits.making.setup_case import SetupCase, setup_case
+from aicad.kits.making.bricks import Bricks, lines
+from aicad.run_context import active_case
 
 SHOWN = 3  # faces a message tells apart
 LIFT = 0.3  # x the cutting force across: along the spindle, either way (a milling cutter's axial share, typical)
@@ -214,6 +216,11 @@ def _stage(run, name: str) -> tuple:
     return next((k, s) for k, s in enumerate(run.stages) if s.setup.name == name)
 
 
+def _case(node, decl, run, k: int, stage) -> SetupCase:
+    part = find_node(node, decl.part).part
+    return setup_case(stage.setup, part, stage, _loads(run, k, stage), standing(run, k))
+
+
 def _loads(run, k: int, stage) -> list:
     """`[(force, point, tool)]`: each cut this setup makes, at the furthest points it makes it."""
     out, up = [], stage.turn[2]
@@ -245,13 +252,13 @@ def run_held(node, decl, call):
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(stage.wrong)}", code="route-not-held")
     rough = [said for said, way in stage.rough if k > 0 and run.makes_along(k, way)]
     warns = "rough-datum" if rough else None
-    loads = _loads(run, k, stage)
-    if not loads:
+    case = _case(node, decl, run, k, stage)
+    if not case.cuts:
         return _result(node, decl, PASS, f"{decl.label}: it cuts nothing in this setup, so there is no force to hold",
                        warns=warns)
     ends = np.array(run.box).mean(axis=0)
-    hold = Clamping(stage.contacts, stage.clamps, centre=tuple(ends))
-    margin, at, tool = min(((hold.margin(f, p), tuple(p), t) for f, p, t in loads), key=lambda r: r[0])
+    hold = Clamping(case.contacts, case.clamps, centre=tuple(ends))
+    margin, at, tool = min(((hold.margin(f, p), tuple(p), t) for f, p, t in case.cuts), key=lambda r: r[0])
     shown = "over 100 x" if margin >= MOST / 100 else f"{margin:.1f} x"
     text = (f"{decl.label}: {shown} the {tool.tool.name}'s {tool.force:g}N at its worst point, friction "
             f"{stage.setup.hold.friction:g}")
@@ -291,12 +298,12 @@ def standing(run, k: int):
     return inside
 
 
-def model_of(run, k: int, young: float) -> Solid:
-    """The part at the end of setup `k` as bricks, held where the setup holds it."""
+def model_of(run, k: int, inside, young: float) -> Bricks:
+    """The part at the end of setup `k` as bricks where there is material (`inside`: points -> bool), held where the
+    setup holds it."""
     lo, hi = run.box
     flat = np.abs(run.tri_n) > 1 - 1e-9
     marks = [np.unique(run.tris[flat[:, a], 0, a].round(4)) for a in range(3)]
-    inside = standing(run, k)
     size = max(float((hi - lo).max()) / 40, 1.0)
     while True:
         axes = [lines(marks[a], lo[a], hi[a], size, max(size / 4, 0.8)) for a in range(3)]
@@ -311,7 +318,7 @@ def model_of(run, k: int, young: float) -> Solid:
     stage = run.stages[k]
     along = int(np.argmax(np.abs(stage.turn[2])))
     fixed = [(p[:: max(len(p) // 400, 1)], (0, 1, 2) if every else (along,)) for p, every in stage.patches]
-    return Solid(*axes, full, young, POISSON, fixed)
+    return Bricks(*axes, full, young, POISSON, fixed)
 
 
 def _bend(t) -> float:
@@ -331,7 +338,7 @@ def _apart(p, n: int) -> np.ndarray:
     return np.array(pick)
 
 
-def gives(run, k: int, young: float) -> list:
+def gives(run, k: int, inside, young: float) -> list:
     """`[(total, part's, tool's, point index, tool)]` over the setup's milled faces: the most the
     part gives along the face's normal, whichever way the force points, under the mill that cuts it to size, the first to get there, and that mill's own."""
     stage = run.stages[k]
@@ -342,7 +349,7 @@ def gives(run, k: int, young: float) -> list:
     mine, by = mine[by >= 0], by[by >= 0]
     if not len(mine):
         return []
-    model, out = model_of(run, k, young), []
+    model, out = model_of(run, k, inside, young), []
     for i in _apart(run.p[mine], SPOTS):
         t = stage.cuts[by[i]][0]
         p, n = run.p[mine[i]], run.pn[mine[i]]
@@ -360,13 +367,16 @@ def run_stiff(node, decl, call):
     k, stage = _stage(run, decl.setup)
     if stage.wrong:
         return _result(node, decl, FAIL, f"{decl.label}: not read, as the setup doesn't hold the part", code="route-not-held")
-    # its figure at room temperature, where it is cut, not at the temperature it runs at in service
-    name, data = mechanical_of(run.piece.bodies[0].node.part, call.profile)
-    young = data.e.value if data is not None and data.e is not None else None
+    case = _case(node, decl, run, k, stage)
+    token = active_case.set(case)
+    try:
+        young = part_modulus(run.piece.bodies[0].node.part, call.profile)
+    finally:
+        active_case.reset(token)
     if young is None:
-        return _result(node, decl, FAIL, f"{decl.label}: {name} has no modulus here, so its give can't be read",
+        return _result(node, decl, FAIL, f"{decl.label}: its material has no modulus here, so its give can't be read",
                        code="missing-input")
-    rows = gives(run, k, float(young))
+    rows = gives(run, k, case.stands, float(young[0]))
     limit = stage.setup.gives
     if not rows:
         return _result(node, decl, PASS, f"{decl.label}: no mill makes a face in this setup")

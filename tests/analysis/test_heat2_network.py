@@ -19,13 +19,11 @@ from aicad.errors import AicadError
 from aicad.kits.thermal.thermal_network import (
     AIR_RHO_CP,
     SIGMA,
-    ThermalAir,
-    ThermalLink,
     ThermalNetwork,
-    ThermalNode,
     flows,
     solve_network,
 )
+from aicad.kits.thermal.thermal_nodes import ThermalAir, ThermalLink, ThermalNode
 
 KELVIN = 273.15
 WIRE = (1.0, 1.0, 1.0)
@@ -207,6 +205,7 @@ def test_an_enclosure_in_a_model_reports_its_air_and_more_flow_cools():
 @pytest.mark.parametrize("kw, why", [
     ({"flow": 0}, "a sealed box"),
     ({"flow": -1}, "flow=\\) is the air through it"),
+    ({"walls": Board(), "along": "+z"}, "give the flow too"),
     ({"flow": 5, "convection": 10}, "convection=\\) takes"),
 ])
 def test_bad_enclosures_are_refused(kw, why):

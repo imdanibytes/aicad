@@ -1,0 +1,120 @@
+"""The data of a `thermal.network`: its nodes (`ThermalNode`, `ThermalAir`), its links (`ThermalLink`) and where they
+touch (`Patch`), and a body's shape as the network reads it (`Slabs`). `kernel.thermal_reader` reads them off the
+model, `thermal_split` splits the parts that are not at one temperature, `thermal_network` solves.
+
+Lengths in m, areas in m², volumes in m³. Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass, replace
+
+from aicad.core.vec import dot
+
+CONDUCTOR = "conductor"  # the family of a link along solid material: its area is its conductance, W/K
+WIRE = (1.0, 1.0, 1.0)  # and its conductance per area this
+
+
+@dataclass(frozen=True)
+class Slabs:
+    """A body read in `STATIONS` equal slabs along `axis` (a unit vector) from `lo`, each `pitch` thick: the `volumes`
+    in them and the `surfaces` on them."""
+
+    axis: tuple
+    lo: float
+    pitch: float
+    volumes: tuple
+    surfaces: tuple
+
+    @property
+    def length(self) -> float:
+        return self.pitch * len(self.volumes)
+
+    def merged(self, n: int) -> "Slabs":
+        """In `n` slabs (a whole share of what it has)."""
+        by = len(self.volumes) // n
+        return replace(self, pitch=self.pitch * by,
+                       volumes=tuple(sum(self.volumes[i * by:(i + 1) * by]) for i in range(n)),
+                       surfaces=tuple(sum(self.surfaces[i * by:(i + 1) * by]) for i in range(n)))
+
+    def at(self, point) -> int:
+        """The slab holding `point`, or the nearest with any of the body in it."""
+        x = (dot(self.axis, point) - self.lo) / self.pitch
+        return min((i for i, v in enumerate(self.volumes) if v > 0), key=lambda i: abs(i + 0.5 - x))
+
+    def centre(self, i: int) -> float:
+        return self.lo + (i + 0.5) * self.pitch
+
+
+@dataclass(frozen=True)
+class Patch:
+    """Where two parts touch: its `area`, `points` spread evenly over it, the `normal` of its plane, and how deep the
+    first and the second part are behind it (`depth`; None: not read, as at a wire's end)."""
+
+    area: float
+    points: tuple
+    normal: tuple | None = None
+    depth: tuple = (None, None)
+
+
+@dataclass(frozen=True)
+class ThermalNode:
+    """One leaf part: its `area` (m², its whole surface), `exposed` (m², less its contacts), `emissivity`
+    `(nominal, low, high)`, `conductivity` (W/(m·K), None: not known), `length` (m, its volume over its area: the
+    Biot number's length), `cable` (it is a cable: temperature[cable] too), and its `body` along each of its three
+    axes (`Slabs`; empty: not read, so it is never split)."""
+
+    area: float
+    exposed: float
+    emissivity: tuple
+    conductivity: float | None
+    length: float
+    cable: bool = False
+    of: object = None  # heat round two: the part (its key) this node is a segment of; None: a part's own node
+    share: float = 1.0  # a segment's share of its part's heat
+    body: tuple = ()
+    reach: tuple | None = None  # a split part's slab: (its axis's index in `body`, from, to)
+
+    def along(self, axis: tuple) -> list:
+        """Its skin along `axis`: `[(from, to, the share of it there)]` (a body not read: none)."""
+        way = max(range(len(self.body)), key=lambda i: abs(dot(self.body[i].axis, axis)), default=None)
+        if way is None:
+            return []
+        s = self.body[way]
+        sense = 1.0 if dot(s.axis, axis) > 0 else -1.0
+        if self.reach is not None and self.reach[0] == way:
+            spans = [(self.reach[1], self.reach[2], 1.0)]
+        else:
+            whole = sum(s.surfaces) or 1.0
+            spans = [(s.lo + i * s.pitch, s.lo + (i + 1) * s.pitch, a / whole) for i, a in enumerate(s.surfaces)]
+        return [(*sorted((sense * x, sense * y)), share) for x, y, share in spans]
+
+
+@dataclass(frozen=True)
+class ThermalAir:
+    """An enclosure's inside air (heat round two): the node keys of the parts inside it (`members`), of its `walls`,
+    its `flow` through it (m³/s: ρ·c_p·V̇ to the ambient), the inside convection `h` `(nominal, low, high)` W/(m²·K),
+    and its own node `key`. Where the way the air runs is known, an enclosure is several in a row: each takes its air
+    from the one `after` which it comes (a key), `box` is the enclosure they make up, and `shares` how much of each
+    node's skin is in this one."""
+
+    key: object
+    members: tuple
+    walls: tuple
+    flow: float
+    h: tuple
+    after: object = None
+    box: object = None
+    shares: dict | None = None
+    span: tuple | None = None  # and from where to where along the way it runs, m
+
+
+@dataclass(frozen=True)
+class ThermalLink:
+    """A contact between two nodes: `area` (m²), its `conductance` per area `(nominal, low, high)`, W/(m²·K), its
+    `family` ("metal", "polymer", "unknown": `thermal_data.joint_family`; the band moves each family's joints
+    together) and where it is (`patches`, sharing its area)."""
+
+    area: float
+    conductance: tuple
+    family: str = "metal"
+    patches: tuple = ()
+
+
+__all__ = ["CONDUCTOR", "WIRE", "Patch", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode"]

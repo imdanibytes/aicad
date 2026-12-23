@@ -6,6 +6,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Added
 
+- `thermal.enclosure(along="+z")`: the way the air runs through a box, so a part sees the air as warm as what it has passed: a fan ahead of a heater is in the room's air, one behind it in the heater's. Without it, `thermal.temps_ok` says that the order was not read (#305).
 - `cnc-tall-wall`, `turn-slender` and `cnc-hole-entry`: a wall too tall for its thickness, a turned part too long for its diameter, and a hole whose drill starts on a steep face or has no room to get in (#298, #299).
 - `Fillet`, `Chamfer` and `Shell` take several faces: `edges_of=[a, b]`, `Shell([self.body.top, self.body.bottom], 2 * mm)` is a duct open at both ends (#301).
 - `thread.engaged(screw, nut, over=slide)`: the least length of thread the two keep, for a strength check.
@@ -58,6 +59,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `before_ok` moves a port that a sub-assembly forwards with the part that declares it (#206).
 - `trips_ok` reads "not touched" at every mount error and where the axis stops, takes no graze of a round flag for its inside, and checks every host a slotted mount is screwed into (#207). The overhang and port lints read through a seam the same way (#187).
 - `angle()` and `.axis` take cylinders a millionth of a radian apart for one axis whichever way each points (#188).
+- **`thermal.network` reads the fall in temperature along a part.** A long bar with a heater on its end, or a plate with a small hot part on it, was one temperature, its average, so a part at 420°C passed a 200°C limit. A part that is not at one temperature is now split, and `temps_ok` reads its hottest place (#292).
 - **Strength checks read the section a part really has.** `holds_ok` counts the stress at a hole's edge at any width (one over about 10mm was left out) (#291), gives a round, tubular or rectangular bar its own twisting stress (a round one was rated at twice its value) (#308), and reads a bar the same however it is drawn in its own axes (#304). `fluid.walls_ok` rates a rectangular wall as a rectangle, not as a round plate (#293).
 - **A linkage's pins are read as built.** `turns_ok` fails a pin whose `bolt=` does not fill its hole in both links (#311), and `stands_ok` rates it at the bolt's own diameter, refusing a `d=` that disagrees (#310).
 - **A thread is read over its whole travel.** `turns_ok` fails a screw that runs out of its nut within the slide's range, and says the least thread it keeps (#312).

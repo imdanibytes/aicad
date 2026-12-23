@@ -24,7 +24,7 @@ from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors
 from aicad.core.graph import ModelError
 from aicad.kits import flow, fluid
 from aicad.kits.flow import coupled
-from aicad.kits.flow.case import Flow
+from aicad.kits.flow.case import FlowResult
 from aicad.kits.flow.kernel.region import fluid_mesh
 from aicad.profile import Profile
 
@@ -92,7 +92,7 @@ def _wind(case, **how):
     toward = np.maximum(0.0, s_[:, 2] / np.linalg.norm(s_, axis=1))
     skin = np.broadcast_to(case.boundaries["vane"].temperature, len(s_))
     traction = np.outer(toward * push, [0, 0, 1.0])
-    return Flow(Field(mesh, np.tile([0, 0, 10.0], (cells, 1)), "m/s", "cells"), Field(mesh, np.zeros(cells), "Pa", "cells"),
+    return FlowResult(Field(mesh, np.tile([0, 0, 10.0], (cells, 1)), "m/s", "cells"), Field(mesh, np.zeros(cells), "Pa", "cells"),
                 Field(mesh, np.full(cells, 75.0), "°C", "cells"), {"vane": Field(mesh, traction, "N/mm²", "vane")},
                 {"vane": Field(mesh, FILM * (skin - 75.0), "W/m²", "vane")}, {}, {}, {}, "a hand formula", 1, 0.0)
 

@@ -139,7 +139,7 @@ def edges(mesh: Mesh) -> np.ndarray:
     return np.unique(np.sort(np.concatenate(out), axis=1), axis=0)
 
 
-class Follower:
+class MeshFollower:
     """A fluid's mesh that follows its boundary: its points as a net of springs, each as stiff as its edge is short
     (1/length², so the thin cells at a wall move with it and the large ones far off give way). `flat` patches slide in
     their own plane; the points on every other patch go where they are told."""

@@ -307,7 +307,7 @@ def run(plan: Schedule, backbone, store=None, *, plain: bool = False, now=None, 
     P7: a coupling group (`plan.groups`) is settled as one loop over its members (`solve_group`), by quasi-Newton steps
     unless `plain` (repeated substitution: what the fuzz tests compare it to).
 
-    `now` (a `plugin.Step`) asks for the end of a step of time, not the settled state; nothing of it is stored. `last`,
+    `now` (a `plugin.TimeStep`) asks for the end of a step of time, not the settled state; nothing of it is stored. `last`,
     kept from one such run to the next, is where each solve starts from."""
     store = store if now is None else None
     out: dict = {}
@@ -395,15 +395,15 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
             _publish(p, *_solve_one(p, local, backbone, None, last, now), plan, local)
         return local, {f: local[f] for f in group.coupled}
 
-    history, moves = coupling.History(), []
-    at = coupling.Layout(x)
+    history, moves = coupling.SweepHistory(), []
+    at = coupling.FacetVector(x)
     for sweep in range(1, CAP + 1):
         local, new = sweep_on(x)
-        to = coupling.Layout(new)
+        to = coupling.FacetVector(new)
         r, norm, worst = coupling.residual(at, to)
         moves.append((norm, worst))
         if r is None:
-            history = coupling.History()  # a value came or went: what was learnt is of another vector
+            history = coupling.SweepHistory()  # a value came or went: what was learnt is of another vector
         else:
             history.add(at.vector, to.vector)
         if norm <= 1.0:
@@ -423,7 +423,7 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
             x = new
         else:
             x = coupling.shifted(new, to, to.vector if plain else history.step())
-        at = coupling.Layout(x)
+        at = coupling.FacetVector(x)
     raise _unsettled(group, moves, f"it was still moving at the cap of {CAP} sweeps")
 
 
@@ -435,7 +435,7 @@ def _runaway(history, settled: dict, layout, sweep_on) -> float | None:
         return None
     push = coupling.PUSH * way
     _, answer = sweep_on(coupling.shifted(settled, layout, layout.vector + push))
-    answer = coupling.Layout(answer)
+    answer = coupling.FacetVector(answer)
     if answer.named != layout.named:
         return None
     back = coupling.came_back(push, answer.vector - layout.vector)

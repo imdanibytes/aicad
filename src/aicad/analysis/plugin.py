@@ -84,7 +84,7 @@ class Plugin(Protocol):
 
 
 @dataclass(frozen=True)
-class Step:
+class TimeStep:
     """A step of time a solve is asked over (`aicad.analysis.march`): from `at` for `lasting` seconds, `before` the
     remembered facets as they were at its start (facet -> `FacetValue`)."""
 
@@ -98,7 +98,7 @@ class FacetView:
     declared it reads. Reading any other facet raises `undeclared-read`, so the cache can trust `reads`."""
 
     def __init__(self, backbone, facets: Mapping, plugin: Plugin, last: Mapping | None = None,
-                 now: Step | None = None):
+                 now: TimeStep | None = None):
         self._backbone = backbone
         self._facets = facets
         self._plugin = plugin

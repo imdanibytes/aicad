@@ -6,7 +6,7 @@ import pytest
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors, moved
 from aicad.kits.flow.layers import layered
-from aicad.kits.flow.transfer import Follower, attach, attach_faces
+from aicad.kits.flow.transfer import MeshFollower, attach, attach_faces
 from tests.flow.shapes import FACES, block
 
 FINE, COARSE = block((7, 5, 3), (10, 10, 4)), block((3, 4, 2), (10, 10, 4))
@@ -53,7 +53,7 @@ def test_the_mesh_follows_its_boundary_and_no_cell_turns_over():
     moves = np.zeros_like(FINE.points)
     lid = np.unique(FINE.patches["lid"])
     moves[lid, 2] = -1.5 * np.sin(np.pi * FINE.points[lid, 0] / 10)
-    got = Follower(FINE, flat=sides).follow(moves)
+    got = MeshFollower(FINE, flat=sides).follow(moves)
     assert np.allclose(got[lid], moves[lid]) and cell_shapes(moved(FINE, got))[0].min() > 0
 
 

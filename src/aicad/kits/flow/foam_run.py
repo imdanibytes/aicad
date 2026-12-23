@@ -1,9 +1,9 @@
-"""Running OpenFOAM on a `Case`: a separate program, found on this machine (`program`), run in a folder of its own that is
-deleted after, its result read back as a `Flow` on the case's own mesh.
+"""Running OpenFOAM on a `FlowCase`: a separate program, found on this machine (`program`), run in a folder of its own that is
+deleted after, its result read back as a `FlowResult` on the case's own mesh.
 
-- **It never half-answers.** A settled solve that has not met `Case.tolerance`, a program that stops with an error or runs
+- **It never half-answers.** A settled solve that has not met `FlowCase.tolerance`, a program that stops with an error or runs
   past its time, or a result that is not finite is refused with a code and what the program said.
-- **The answer names its maker**: the program and its version are in the `Flow` and belong in any key it is kept under
+- **The answer names its maker**: the program and its version are in the `FlowResult` and belong in any key it is kept under
   (`version`).
 - **Wall loads are read as the solver has them**: a wall face's pressure is its own boundary value, and its shear and heat
   come from the first cell's values across the distance to it, the same differences the solver balanced.
@@ -23,7 +23,7 @@ import numpy as np
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Field
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors, total
-from aicad.kits.flow.case import Case, Flat, Flow, Wall
+from aicad.kits.flow.case import FlowCase, FlatSide, FlowResult, WallSide
 from aicad.kits.flow.foam_write import (
     KELVIN,
     Topology,
@@ -120,7 +120,7 @@ def _spread(value, n: int) -> np.ndarray:
     return a
 
 
-def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: float, time: float | None) -> Flow:
+def _flow(folder: Path, case: FlowCase, top: Topology, iterations: int, residual: float, time: float | None) -> FlowResult:
     mesh, fluid = case.mesh, case.fluid
     got = {name: _read(folder / name, mesh.patches) for name in (*fields_of(case), "phi")}
     cell = {name: _spread(v[0], mesh.size("cells"))[top.rank] for name, v in got.items() if name != "phi"}
@@ -131,7 +131,7 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
     traction, flux, surface, through = {}, {}, {}, {}
     for name, b in case.boundaries.items():
         n = len(mesh.patches[name])
-        if isinstance(b, Flat) or not n:
+        if isinstance(b, FlatSide) or not n:
             continue
         s = face_vectors(mesh, name)
         area = np.linalg.norm(s, axis=1)
@@ -143,9 +143,9 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
         if case.thermal:
             t_wall = _spread(got["T"][1].get(name, 0.0), n)
             if name not in got["T"][1]:  # a given gradient is all the file says
-                t_wall = cell["T"][own] + (0.0 if getattr(b, "flux", None) is None else b.flux) * gap / fluid.conductivity
+                t_wall = cell["T"][own] + (0.0 if b.flux is None else b.flux) * gap / fluid.conductivity
             surface[name] = Field(mesh, t_wall - KELVIN, "°C", name)
-        if not isinstance(b, Wall):
+        if not isinstance(b, WallSide):
             continue
         nu_t = _spread(got["nut"][1].get(name, 0.0), n) if case.turbulent else 0.0
         u_wall = _spread(got["U"][1].get(name, np.zeros(3)), n)
@@ -159,7 +159,7 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
             k = fluid.conductivity + a_t * fluid.heat_capacity
             given = k * (t_wall - cell["T"][own]) / gap if b.flux is None else np.broadcast_to(b.flux, n)
             flux[name] = Field(mesh, given, "W/m²", name)
-    return Flow(velocity=Field(mesh, cell["U"], "m/s", "cells"),
+    return FlowResult(velocity=Field(mesh, cell["U"], "m/s", "cells"),
                 pressure=Field(mesh, pressure_in(case, cell[pressure]), "Pa", "cells"),
                 temperature=Field(mesh, cell["T"] - KELVIN, "°C", "cells") if case.thermal else None,
                 traction=traction, flux=flux, surface_temperature=surface, through=through,
@@ -167,8 +167,8 @@ def _flow(folder: Path, case: Case, top: Topology, iterations: int, residual: fl
                 solver=f"{solver_of(case)}, {version()}", iterations=iterations, residual=residual, time=time)
 
 
-def solve(case: Case, *, cores: int = 1, steps: int = 3000, timeout: float = 3600.0, each=None):
-    """`case` solved: its settled `Flow`, or, with a `clock`, its `Flow` at each kept time in a tuple (`each(flow)`'s
+def solve(case: FlowCase, *, cores: int = 1, steps: int = 3000, timeout: float = 3600.0, each=None):
+    """`case` solved: its settled `FlowResult`, or, with a `clock`, its `FlowResult` at each kept time in a tuple (`each(flow)`'s
     value of each in its place, where `each` is given: a long run's fields need not all be held). `steps` is the most
     iterations a settled solve may take, `cores` how many processes share it."""
     top = topology(case.mesh)
@@ -189,7 +189,7 @@ def solve(case: Case, *, cores: int = 1, steps: int = 3000, timeout: float = 360
         return tuple(out)
 
 
-def _solver(folder: Path, case: Case, cores: int, timeout: float) -> str:
+def _solver(folder: Path, case: FlowCase, cores: int, timeout: float) -> str:
     """The case's program run on `folder`, its results put together: what it said."""
     app = program(solver_of(case))
     if cores == 1:
@@ -225,7 +225,7 @@ def _agreed(looks: list) -> tuple:
     return dataclasses.replace(looks[-1], **means), worst
 
 
-def _settled(folder: Path, case: Case, top: Topology, steps: int, cores: int, timeout: float) -> Flow:
+def _settled(folder: Path, case: FlowCase, top: Topology, steps: int, cores: int, timeout: float) -> FlowResult:
     """The settled flow: by the program's own residuals, or, for a `steady` case, once nothing it does to a wall moves."""
     each = steps if case.steady is None else ROUND
     looks, moved = [], np.inf

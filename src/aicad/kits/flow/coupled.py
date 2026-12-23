@@ -16,10 +16,10 @@ from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Field, Mesh
 from aicad.analysis.mesh_geometry import face_vectors, moved
 from aicad.analysis.plugin import Coupled, FacetValue
-from aicad.kits.flow.case import Case, Flow, Fluid, Inlet, Outlet, Wall
+from aicad.kits.flow.case import FlowCase, FlowResult, Fluid, Inlet, Outlet, WallSide
 from aicad.kits.flow.conduct import Solid
 from aicad.kits.flow.foam_run import solve, version
-from aicad.kits.flow.transfer import Attachment, Follower
+from aicad.kits.flow.transfer import Attachment, MeshFollower
 from aicad.kits.solid import elements as el
 from aicad.kits.solid import statics
 
@@ -45,7 +45,7 @@ class Grid:
 
 
 @dataclass(frozen=True, eq=False)
-class Body:
+class MeshedPart:
     """A part as the solves see it: its solid mesh `el`, the same as a `Mesh` whose surface is the patch `skin`, and
     the points of it `held` where the air does not reach."""
 
@@ -66,7 +66,7 @@ class Wet:
 
 
 @dataclass(frozen=True, eq=False)
-class Space:
+class FluidSpace:
     """The air's `mesh` as drawn, and how it meets each part (`wet`: `PartKey` -> `Wet`), whose patch bears its name."""
 
     mesh: Mesh
@@ -102,12 +102,12 @@ class FlowPast:
     def views(self) -> tuple:
         return (self.space,)
 
-    def _before(self, last) -> Flow | None:
+    def _before(self, last) -> FlowResult | None:
         if last is None:
             return None
         v, p, t, e = (last[f].values.get(self.scope) for f in AIR)
         k, omega, nut = e.values.T
-        return Flow(v, p, t, {}, {}, {}, {}, {"k": k, "omega": omega, "nut": nut,
+        return FlowResult(v, p, t, {}, {}, {}, {}, {"k": k, "omega": omega, "nut": nut,
                                               "alphat": nut * self.fluid.density / 0.85}, "", 0, 0.0)
 
     def solve(self, view):
@@ -117,14 +117,14 @@ class FlowPast:
         for k, wet in space.wet.items():
             if k in move:
                 moves[wet.nodes] = wet.points.out(move[k].values)
-        now = moved(mesh, Follower(mesh, flat=(self.inlet, self.outlet)).follow(moves))
+        now = moved(mesh, MeshFollower(mesh, flat=(self.inlet, self.outlet)).follow(moves))
         first = self.warm if self.walls is None else self.walls + 0.9 * (self.warm - self.walls)
         at = {k: skins[k] if k in skins else Field(wet.body, np.full(len(wet.body.points), first), "°C")
               for k, wet in space.wet.items()}
         skin = {k: wet.faces.out(at[k].values) for k, wet in space.wet.items()}
-        walls = {n: Wall(temperature=self.walls) for n in now.patches}
-        case = Case(now, self.fluid, {
-            **walls, **{space.names[k]: Wall(temperature=t) for k, t in skin.items()},
+        walls = {n: WallSide(temperature=self.walls) for n in now.patches}
+        case = FlowCase(now, self.fluid, {
+            **walls, **{space.names[k]: WallSide(temperature=t) for k, t in skin.items()},
             self.inlet: Inlet(velocity=tuple(self.speed * x for x in self.way), temperature=self.warm),
             self.outlet: Outlet()}, turbulent=self.turbulent, tolerance=1e-5, steady=STEADY,
             start=self._before(view.last))

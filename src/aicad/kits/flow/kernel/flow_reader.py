@@ -12,7 +12,7 @@ from aicad.core.units import mm
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.measure.base import _result
 from aicad.kits.flow import FlowAnalysis
-from aicad.kits.flow.coupled import Bends, FlowPast, HeatInside, Space
+from aicad.kits.flow.coupled import Bends, FlowPast, HeatInside, FluidSpace
 from aicad.kits.flow.kernel.region import fluid_mesh, wetted
 from aicad.materials import value
 from aicad.process import material_of, project_materials
@@ -72,7 +72,7 @@ def _views(node, decl, backbone) -> tuple:
     def digest():
         who = identity(node)
         return None if who is None else f"{words}:{who}"
-    backbone.provide(space, lambda: ({scope: (Space(made()["mesh"], {k: w for k, (_, w) in made()["met"].items()},
+    backbone.provide(space, lambda: ({scope: (FluidSpace(made()["mesh"], {k: w for k, (_, w) in made()["met"].items()},
                                                     {_key(p): _below(node, p) for p in decl.around}), "")}, {}), digest)
     backbone.provide(bodies, lambda: ({k: (b, "") for k, (b, _) in made()["met"].items()}, {}), digest)
     return space, bodies

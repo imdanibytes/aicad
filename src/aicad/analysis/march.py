@@ -20,9 +20,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad.analysis import scheduler
-from aicad.analysis.coupling import Layout, shifted
+from aicad.analysis.coupling import FacetVector, shifted
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.plugin import Step
+from aicad.analysis.plugin import TimeStep
 
 START = 1e-3  # of a stage: the first step, before anything says how fast it changes
 SAFE, GROW, SHRINK = 0.9, 4.0, 0.2  # the next step aims under its error, and changes by no more than this at once
@@ -40,7 +40,7 @@ class Stage:
 
 
 @dataclass(frozen=True)
-class History:
+class TimeHistory:
     """What happened: `times` (s) and every facet at each (`states`: facet -> `FacetValue`), the start first."""
 
     times: tuple
@@ -60,7 +60,7 @@ def remembered(plan) -> tuple:
     return tuple(sorted(f for p in plan.order for f in getattr(p, "remembers", ()) if plan.writers.get(f, p) is p))
 
 
-def march(stages, start: Mapping | None = None) -> History:
+def march(stages, start: Mapping | None = None) -> TimeHistory:
     """The `stages` one after another from `start` (facet -> `FacetValue` of what is remembered; None: the first
     stage's settled state)."""
     state = dict(scheduler.run(stages[0].plan, stages[0].backbone) if start is None else start)
@@ -91,16 +91,16 @@ def march(stages, start: Mapping | None = None) -> History:
             if len(times) > STEPS:
                 raise AnalysisError(f"{STEPS} steps had only come to {now:g}s of {stages[-1].until:g}s",
                                     code="analysis-unconverged")
-    return History(tuple(times), tuple(states))
+    return TimeHistory(tuple(times), tuple(states))
 
 
 def _step(stage: Stage, state: Mapping, kept: tuple, at: float, lasting: float, last: dict) -> tuple:
     """`(every facet after the step, its error in tols)`."""
     def over(start: Mapping, at: float, lasting: float) -> dict:
-        return scheduler.run(stage.plan, stage.backbone, now=Step(at, lasting, {f: start[f] for f in kept}), last=last)
+        return scheduler.run(stage.plan, stage.backbone, now=TimeStep(at, lasting, {f: start[f] for f in kept}), last=last)
     whole = over(state, at, lasting)
     half = over(over(state, at, lasting / 2), at + lasting / 2, lasting / 2)
-    one, two = Layout({f: whole[f] for f in kept}), Layout({f: half[f] for f in kept})
+    one, two = FacetVector({f: whole[f] for f in kept}), FacetVector({f: half[f] for f in kept})
     if one.named != two.named:
         raise AnalysisError(f"at {at:g}s what the model remembers comes or goes", code="analysis-unconverged")
     if not kept:

@@ -13,7 +13,7 @@ from scipy.spatial import cKDTree
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Mesh
 from aicad.analysis.mesh_geometry import cell_shapes
-from aicad.kits.flow.transfer import Follower
+from aicad.kits.flow.transfer import MeshFollower
 
 
 def _normals(points, triangles) -> np.ndarray:
@@ -63,7 +63,7 @@ def layered(mesh: Mesh, walls: tuple, *, first: float, count: int, grow: float =
         across = way[both] - np.outer(way[both] @ up, up)
         way[both] = across / np.maximum(np.linalg.norm(across, axis=1), 1e-12)[:, None]
     # the inside follows: free but on the walls, an opening's own points kept in its plane
-    net = Follower(mesh, flat=tuple(others))
+    net = MeshFollower(mesh, flat=tuple(others))
     nodes = np.flatnonzero(on_wall)
     tets, whole = mesh.cells["tet4"], cell_shapes(mesh)[0]
     share, beside = np.ones(len(mesh.points)), cKDTree(mesh.points[nodes])

@@ -12,7 +12,7 @@ from OCP.gp import gp_Pnt
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Mesh
 from aicad.kernel.evaluate import port_frame
-from aicad.kits.flow.coupled import Body, Grid, Wet
+from aicad.kits.flow.coupled import MeshedPart, Grid, Wet
 from aicad.kits.flow.layers import layered
 from aicad.kits.flow.transfer import attach, attach_faces
 from aicad.kits.fluid.kernel.fluid_checks import Chambers, placed
@@ -80,7 +80,7 @@ def _opening(node, openings, room, spot) -> str | None:
 
 
 def wetted(node, name: str, fluid: Mesh, size: float) -> tuple:
-    """`(Body, Wet)`: the part at `name` below `node`, meshed `size` mm fine, and how the patch of `fluid` of its name
+    """`(MeshedPart, Wet)`: the part at `name` below `node`, meshed `size` mm fine, and how the patch of `fluid` of its name
     meets it."""
     shape = next(s for b, s in placed(node, ()) if _named(node, b) == name)
     solid = mesh_bodies([shape], [Sizing(size=size, per_edge=2)])
@@ -90,5 +90,5 @@ def wetted(node, name: str, fluid: Mesh, size: float) -> tuple:
     # the part's points no fluid face covers: a fluid patch's triangles are the part's own surface
     skin = np.unique(solid.tris)
     dry = skin[attach(solid.points[skin], fluid.points, faces[:, :3], within=np.inf).away > NEAR]
-    return Body(solid, mesh, dry), Wet(mesh, nodes, attach(fluid.points[nodes], solid.points, solid.tris, within=0.05),
+    return MeshedPart(solid, mesh, dry), Wet(mesh, nodes, attach(fluid.points[nodes], solid.points, solid.tris, within=0.05),
                                        attach_faces(fluid, name, solid.points, solid.tris, within=0.05))

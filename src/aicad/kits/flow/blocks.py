@@ -1,7 +1,7 @@
-"""A mesh drawn by hand for a flow in a plane: four-sided blocks whose cells follow their edges (`Plan`), one cell thick.
+"""A mesh drawn by hand for a flow in a plane: four-sided blocks whose cells follow their edges (`BlockPlan`), one cell thick.
 It is what a benchmark needs, whose published figures come from grids of this kind: every cell is where you put it.
 
-    plan = Plan()
+    plan = BlockPlan()
     plan.line("a", "b", (0, 0), (100, 0), 40)          # 40 cells along it
     ...
     plan.quad("a", "b", "c", "d")                      # its corners, anticlockwise; each side a line drawn before
@@ -23,7 +23,7 @@ def spaced(n: int, first: float = 1.0, last: float = 1.0) -> np.ndarray:
     return np.concatenate([[0.0], np.cumsum(sizes) / sizes.sum()])
 
 
-class Plan:
+class BlockPlan:
     """Lines and blocks in the xy plane, mm."""
 
     def __init__(self):
@@ -105,11 +105,11 @@ class Plan:
         return Mesh(solid, {"hex8": np.hstack([quads, quads + n])}, named)
 
 
-def round_channel(size: float, *, length: float, flag: float = 0.0) -> Plan:
+def round_channel(size: float, *, length: float, flag: float = 0.0) -> BlockPlan:
     """The channel of Schäfer and Turek's cylinder (1996) and of Turek and Hron's flag (2006): 410 high, a Ø100 cylinder
     at (200, 200), `length` long, and behind it a flag 20 thick to x = 600 where `flag` is over 0. `size` is the cells'
     size at the cylinder, mm. Its sides are named by their corners: see `ROUND` for its patches."""
-    p = Plan()
+    p = BlockPlan()
     c, r, box = (200.0, 200.0), 50.0, 100.0
     at = {f"{x}{y}": (px, py) for x, px in zip("ABCDE", (0.0, 100.0, 300.0, 600.0, length))
           for y, py in zip("012345", (0.0, 100.0, 190.0, 210.0, 300.0, 410.0))}

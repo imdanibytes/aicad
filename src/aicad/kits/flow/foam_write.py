@@ -1,4 +1,4 @@
-"""A `Case` as the files OpenFOAM reads: its mesh (`poly_mesh`), its boundary and starting values, its schemes. Pure
+"""A `FlowCase` as the files OpenFOAM reads: its mesh (`poly_mesh`), its boundary and starting values, its schemes. Pure
 Python and numpy; nothing here runs a program.
 
 The mesh is written cell for cell, so a result reads straight back onto it: cells are only renumbered to keep
@@ -13,7 +13,7 @@ from scipy.sparse.csgraph import reverse_cuthill_mckee
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.mesh import Mesh
 from aicad.analysis.mesh_geometry import SIDES, corners
-from aicad.kits.flow.case import Case, Flat, Inlet, Mirror, Outlet, Wall
+from aicad.kits.flow.case import FlowCase, FlatSide, Inlet, Mirror, Outlet, WallSide
 
 KELVIN = 273.15
 PRANDTL_T = 0.85  # how much better eddies carry momentum than heat, near a wall
@@ -113,7 +113,7 @@ def _list(values) -> str:
     return f"{len(v)}\n(\n{body}\n)\n"
 
 
-def poly_mesh(folder: Path, case: Case, top: Topology) -> None:
+def poly_mesh(folder: Path, case: FlowCase, top: Topology) -> None:
     """`case.mesh` in `folder` (constant/polyMesh), in metres."""
     folder.mkdir(parents=True, exist_ok=True)
     mesh = case.mesh
@@ -123,7 +123,7 @@ def poly_mesh(folder: Path, case: Case, top: Topology) -> None:
     (folder / "faces").write_text(head("faceList", "faces") + f"{len(rows)}\n(\n" + "\n".join(rows) + "\n)\n")
     (folder / "owner").write_text(head("labelList", "owner") + _list(top.owner))
     (folder / "neighbour").write_text(head("labelList", "neighbour") + _list(top.neighbour))
-    kinds = {Flat: "empty", Wall: "wall", Mirror: "symmetry"}
+    kinds = {FlatSide: "empty", WallSide: "wall", Mirror: "symmetry"}
     rows = [f"{name} {{ type {kinds.get(type(case.boundaries[name]), 'patch')}; nFaces {len(p)}; "
             f"startFace {top.starts[name]}; }}" for name, p in mesh.patches.items()]
     (folder / "boundary").write_text(head("polyBoundaryMesh", "boundary") + f"{len(rows)}\n(\n" + "\n".join(rows)
@@ -149,29 +149,29 @@ def _eddies(b: Inlet) -> tuple:
     return k, np.sqrt(k) / (C_MU ** 0.25 * b.scale * 1e-3)
 
 
-def carried(case: Case) -> bool:
+def carried(case: FlowCase) -> bool:
     """Whether the flow carries heat that does not change it: OpenFOAM's Boussinesq solvers do not settle on tetrahedra
     with a flow through them, so such a case goes to its solver of fluids with a density of their own, held constant."""
     return case.thermal and not case.buoyant
 
 
-def pressure_out(case: Case, pascals):
+def pressure_out(case: FlowCase, pascals):
     """A gauge pressure (Pa) as the case's program counts it."""
     return np.asarray(pascals) + ATMOSPHERE if carried(case) else np.asarray(pascals) / case.fluid.density
 
 
-def pressure_in(case: Case, value):
+def pressure_in(case: FlowCase, value):
     """The gauge pressure (Pa) of a program's `value`."""
     return value - ATMOSPHERE if carried(case) else value * case.fluid.density
 
 
-def _boundary(field: str, b, case: Case) -> str:
+def _boundary(field: str, b, case: FlowCase) -> str:
     """What `field` does at the boundary `b`, in OpenFOAM's words."""
-    if isinstance(b, Flat):
+    if isinstance(b, FlatSide):
         return "type empty;"
     if isinstance(b, Mirror):
         return "type symmetry;"
-    wall, inlet = isinstance(b, Wall), isinstance(b, Inlet)
+    wall, inlet = isinstance(b, WallSide), isinstance(b, Inlet)
     calculated = f"type calculated; value {_value(0.0)};"
     if field == "U":
         if inlet:
@@ -188,7 +188,7 @@ def _boundary(field: str, b, case: Case) -> str:
             return f"type fixedValue; value {_value(b.pressure / case.fluid.density)};"
         return f"type fixedFluxPressure; rho rhok; value {_value(0.0)};"
     if field == "T":
-        t = getattr(b, "temperature", None)
+        t = b.temperature
         if t is not None:
             return f"type fixedValue; value {_value(t, KELVIN)};"
         if wall and b.flux is not None:
@@ -218,16 +218,16 @@ DIMENSIONS = {"U": "0 1 -1 0 0 0 0", "p": "0 2 -2 0 0 0 0", "p_rgh": "0 2 -2 0 0
 CARRIED = {"p": "1 -1 -2 0 0 0 0", "alphat": "1 -1 -1 0 0 0 0"}  # where the density is in the equations
 
 
-def fields_of(case: Case) -> tuple:
+def fields_of(case: FlowCase) -> tuple:
     return ("U", "p", *(("T",) if case.thermal else ()),
             *(("alphat",) if case.buoyant or case.thermal and case.turbulent else ()), *(("p_rgh",) if case.buoyant else ()),
             *(("k", "omega", "nut") if case.turbulent else ()))
 
 
-def _starting(case: Case) -> dict:
+def _starting(case: FlowCase) -> dict:
     """Each field's cell values to begin from: `case.start`'s, else its first inlet's."""
     inlets = [b for b in case.boundaries.values() if isinstance(b, Inlet)]
-    warm = [t for b in case.boundaries.values() if (t := getattr(b, "temperature", None)) is not None]
+    warm = [t for b in case.boundaries.values() if (t := b.temperature) is not None]
     out = {"U": np.atleast_2d(inlets[0].velocity).mean(axis=0) if inlets else np.zeros(3), "p": pressure_out(case, 0.0), "p_rgh": 0.0,
            "T": (float(np.mean([np.mean(t) for t in warm])) if warm else case.fluid.reference) + KELVIN,
            "nut": 0.0, "alphat": 0.0}
@@ -243,7 +243,7 @@ def _starting(case: Case) -> dict:
     return out
 
 
-def control(case: Case, steps: int) -> str:
+def control(case: FlowCase, steps: int) -> str:
     """The program's own settings: a settled solve goes on from the last iteration written, up to `steps`."""
     app = solver_of(case)
     c = case.clock
@@ -257,7 +257,7 @@ def control(case: Case, steps: int) -> str:
             f"runTimeModifiable false;\n")
 
 
-def _schemes(case: Case) -> str:
+def _schemes(case: FlowCase) -> str:
     """Second order in space (and in time): a first-order scheme's own smearing reads as viscosity."""
     ahead = "bounded " if case.clock is None else ""
     time = "steadyState" if case.clock is None else "backward"
@@ -272,7 +272,7 @@ def _schemes(case: Case) -> str:
             f"snGradSchemes {{ default corrected; }}\nwallDist {{ method meshWave; }}\n")
 
 
-def _solution(case: Case) -> str:
+def _solution(case: FlowCase) -> str:
     p = "p_rgh" if case.buoyant else "p"
     tol = case.tolerance
     solvers = (f'solvers {{ "({p}|{p}Final)" {{ solver GAMG; smoother DICGaussSeidel; tolerance {tol / 100!r}; '
@@ -293,7 +293,7 @@ def _solution(case: Case) -> str:
             f"residualControl {{ {p} {tol!r}; U {tol!r};{heat}{eddies} }} }}\n" + relax)
 
 
-def solver_of(case: Case) -> str:
+def solver_of(case: FlowCase) -> str:
     """The OpenFOAM program that solves `case`."""
     if carried(case):
         return "rhoSimpleFoam" if case.clock is None else "rhoPimpleFoam"
@@ -301,7 +301,7 @@ def solver_of(case: Case) -> str:
             (True, True): "buoyantBoussinesqPimpleFoam"}[case.buoyant, case.clock is not None]
 
 
-def write_case(folder: Path, case: Case, top: Topology, *, steps: int = 3000, cores: int = 1) -> None:
+def write_case(folder: Path, case: FlowCase, top: Topology, *, steps: int = 3000, cores: int = 1) -> None:
     """Everything OpenFOAM reads for `case`, in `folder`."""
     poly_mesh(folder / "constant" / "polyMesh", case, top)
     f = case.fluid

@@ -157,7 +157,7 @@ def test_a_value_that_comes_or_goes_between_sweeps_is_not_converged():
     both, one = FacetValue({a: 50.0, b: 90.0}, "w"), FacetValue({a: 50.0}, "w")
     with scratch(["toy_t"]):
         for x, new in ((both, one), (one, both)):
-            r, norm, worst = coupling.residual(coupling.Layout({"toy_t": x}), coupling.Layout({"toy_t": new}))
+            r, norm, worst = coupling.residual(coupling.FacetVector({"toy_t": x}), coupling.FacetVector({"toy_t": new}))
             assert r is None and norm == float("inf") and worst[1] == b
-        same = coupling.Layout({"toy_t": both})
+        same = coupling.FacetVector({"toy_t": both})
         assert coupling.residual(same, same)[1] == 0

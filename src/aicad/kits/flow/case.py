@@ -1,6 +1,6 @@
-"""A flow problem, declared: a `Case` is a mesh of the fluid, the `Fluid` in it, and what happens at each patch of its
-boundary (`Inlet`, `Outlet`, `Wall`, `Mirror`, `Flat`). It says nothing of how it is solved; `aicad.kits.flow.foam_run`
-hands it to a solver, a separate program, and gives back a `Flow`.
+"""A flow problem, declared: a `FlowCase` is a mesh of the fluid, the `Fluid` in it, and what happens at each patch of its
+boundary (`Inlet`, `Outlet`, `WallSide`, `Mirror`, `FlatSide`). It says nothing of how it is solved; `aicad.kits.flow.foam_run`
+hands it to a solver, a separate program, and gives back a `FlowResult`.
 
 Lengths are mm, as everywhere in aicad; velocities m/s, pressures Pa, temperatures °C, heat flux W/m², traction N/mm²
 (MPa: what a stress solver takes). Pure Python and numpy: never imports OCP or `aicad.kernel`."""
@@ -50,6 +50,8 @@ def _held(value):
 
 
 class _Boundary:
+    temperature = flux = None  # nothing is said of either, unless a boundary has it as a field
+
     def __post_init__(self):
         for f in dataclasses.fields(self):
             object.__setattr__(self, f.name, _held(getattr(self, f.name)))
@@ -74,7 +76,7 @@ class Outlet(_Boundary):
 
 
 @dataclass(frozen=True, eq=False)
-class Wall(_Boundary):
+class WallSide(_Boundary):
     """The fluid sticks to it, at `velocity` m/s (None: still). Heat: held at `temperature` °C, or fed `flux` W/m² into
     the fluid, or neither (insulated); each a number or one per face."""
 
@@ -89,7 +91,7 @@ class Mirror(_Boundary):
 
 
 @dataclass(frozen=True, eq=False)
-class Flat(_Boundary):
+class FlatSide(_Boundary):
     """The front and back of a mesh one cell thick: a two-dimensional flow."""
 
 
@@ -105,9 +107,9 @@ class Clock:
 
 
 @dataclass(frozen=True, eq=False)
-class Case:
+class FlowCase:
     """One flow problem. `clock` None asks for the settled flow. `turbulent` False solves it as laminar, which is only
-    right where it is. `gravity` m/s². `start` (a `Flow` on a mesh of the same cells) is where the solve begins: it
+    right where it is. `gravity` m/s². `start` (a `FlowResult` on a mesh of the same cells) is where the solve begins: it
     changes how long a settled solve takes and never its answer beyond `tolerance`, so it is not part of `digest`; a
     `clock`ed case starts from it, so there it is. `steady` (a share) also takes a settled flow once the force on each
     wall and the heat from it have a mean, over many looks, that no longer drifts by more than that share, and gives
@@ -122,7 +124,7 @@ class Case:
     clock: Clock | None = None
     tolerance: float = 1e-6
     steady: float | None = None
-    start: "Flow | None" = None
+    start: "FlowResult | None" = None
 
     def __post_init__(self):
         object.__setattr__(self, "boundaries", dict(self.boundaries))
@@ -137,7 +139,7 @@ class Case:
     @property
     def thermal(self) -> bool:
         """Whether any boundary says a temperature or a flux."""
-        return any(getattr(b, n, None) is not None for b in self.boundaries.values() for n in ("temperature", "flux"))
+        return any(not (b.temperature is None and b.flux is None) for b in self.boundaries.values())
 
     @property
     def buoyant(self) -> bool:
@@ -161,8 +163,8 @@ class Case:
 
 
 @dataclass(frozen=True, eq=False)
-class Flow:
-    """A solved `Case`: `velocity` m/s and `pressure` Pa (gauge, less gravity's own ρgh in a buoyant case) in each cell,
+class FlowResult:
+    """A solved `FlowCase`: `velocity` m/s and `pressure` Pa (gauge, less gravity's own ρgh in a buoyant case) in each cell,
     `temperature` °C or None, and at each patch its `traction` on the wall (N/mm², pressure and shear), its heat
     `flux` into the fluid (W/m²) and its `surface_temperature` °C. `time` s (None: settled). `solver` names the program
     and its version, `iterations` how many it took, `residual` its last largest one."""
@@ -196,7 +198,7 @@ class Flow:
         """The heat the fluid takes from `patches`, W."""
         return float(sum(total(self.flux[p]) for p in patches)) * 1e-6
 
-    def onto(self, mesh: Mesh) -> "Flow":
+    def onto(self, mesh: Mesh) -> "FlowResult":
         """This flow's cell values carried to `mesh` (each cell's from the four nearest, by distance): where a solve on
         a finer mesh of the same space begins. It is a guess, not a result: it has nothing on any patch."""
         far, near = cKDTree(cell_shapes(self.velocity.mesh)[1]).query(cell_shapes(mesh)[1], k=4)

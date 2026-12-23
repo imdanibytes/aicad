@@ -320,7 +320,7 @@ def test_the_checks_stage_is_reported_as_each_part_declares_and_again_as_its_kep
         return [s for s in seen if s[0] == "checks"]
 
     each = [("checks", "pair"), ("checks", "pair.a"), ("checks", "pair.b")]
-    assert stages() == each
+    assert stages() == each + each
     assert stages(only="reach") == each + each
 
 

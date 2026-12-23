@@ -119,31 +119,26 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
     results: list[CheckResult] = []
     fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
-        if select is None and work is None and parallel is None and not fail_fast:
-            for node in _walk(built):
-                _stage("checks", node.part)
-                results += _run_part(node, profile, on_error, store=store, run=run)
-        else:
-            declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
-            # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
-            # and the checking part's path (`--on engine.lubrication` keeps the checks declared there and below)
-            wants = None if select is None else select([label for _, _, labels in declared for label in labels],
-                                                       [d.function for _, (found, _), _ in declared for d in found],
-                                                       [n.part.path for n, (found, _), _ in declared for _ in found],
-                                                       [form_at(d, run.level) is not None
-                                                        for _, (found, _), _ in declared for d in found])
-            # P4: the analyses the selected checks read, solved here (and stored) before the checks spread, so a
-            # check worker replays them; a worker registers them alone (its readers hit the facet store)
-            check_run.solves = _requested_solves(declared, wants, run, profile)
-            if work is None:
-                _solve_first(check_run.solves)
-            if work is not None:  # a check worker (`workers.serve`): its tasks alone, then it ends
-                _work(declared, profile, on_error, store, *work)
-            if parallel is not None or fail_fast:
-                return _spread(declared, profile, on_error, wants, store, run, parallel, fail_fast, stopped)
-            for node, found, _ in declared:
-                _stage("checks", node.part)
-                results += _run_part(node, profile, on_error, found, wants, store, run=run)
+        declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
+        # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
+        # and the checking part's path (`--on engine.lubrication` keeps the checks declared there and below)
+        wants = None if select is None else select([label for _, _, labels in declared for label in labels],
+                                                   [d.function for _, (found, _), _ in declared for d in found],
+                                                   [n.part.path for n, (found, _), _ in declared for _ in found],
+                                                   [form_at(d, run.level) is not None
+                                                    for _, (found, _), _ in declared for d in found])
+        # P4: the analyses the selected checks read, solved here (and stored) before any check is measured, however
+        # the run measures them (#284); a check worker registers them alone (its readers hit the facet store)
+        check_run.solves = _requested_solves(declared, wants, run, profile)
+        if work is None:
+            _solve_first(check_run.solves)
+        if work is not None:  # a check worker (`workers.serve`): its tasks alone, then it ends
+            _work(declared, profile, on_error, store, *work)
+        if parallel is not None or fail_fast:
+            return _spread(declared, profile, on_error, wants, store, run, parallel, fail_fast, stopped)
+        for node, found, _ in declared:
+            _stage("checks", node.part)
+            results += _run_part(node, profile, on_error, found, wants, store, run=run)
     return results
 
 

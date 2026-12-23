@@ -49,6 +49,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `aicad run --json` says so (`no-record`) when a step's process ends without a readable record, instead of a failed step with no reason (#116).
 - A shape's triangles for the spin, linkage and plate checks are the same wherever it stands, as every other check's have been since #163.
 - `meshes_ok`, `turns` and the other gear checks refuse an angle that is NaN or infinite.
+- A heavy build started from Python (`aicad.build(..., level="heavy")`) gives its checks the temperatures and other values its analyses solve, as the command line does; it rated a part in 60°C air at 25°C (#284).
 - `insert wall` and `pilot wall` find a thin place wherever it is: besides their even rays they aim at each nearby face's and edge's nearest point, so a narrow slot, groove or slit between the rays no longer passes (#51).
 - `Holes(at=)` refuses the same position twice (`bad-feature-args`): two holes there were drilled as one and counted as two (#76).
 - `Nut(thread=True)` has its thread: every style is tapped, where the bore was left plain (#121). A short countersunk stock screw models its thread, one too short for any is refused at its line (#126), and M1 to M2 threads get their lead-ins (#123, OCCT-950).

@@ -10,7 +10,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad import Assembly, Box, Part, W, build, mm
+from aicad import Assembly, Box, N, Part, W, build, mm, structure
 from aicad.kits import thermal
 from aicad.analysis import PartKey
 from aicad.analysis.entity_keys import EntityKey
@@ -344,3 +344,28 @@ def test_a_jacket_touching_the_part_its_cable_ends_in_only_adds_a_path():
     wires = {k: lk for k, lk in both.items() if k[2] == "conductor"}
     hot = [solve_network(nodes, x, {dev: 10.0}, 25.0, 5.0)[dev] for x in (both, wires)]
     assert hot[0] <= hot[1]
+
+
+def test_a_build_from_python_reads_the_solved_temperature_as_the_command_line_does():
+    """#284: the plain serial run (`aicad.build`, no selection, no workers) registers the analyses it solves too, so a
+    PETG arm in 60°C air is rated at 60°C, not at its declared 25°C."""
+    class Block(Part):
+        process, material = "fdm", "petg"
+
+        def build(self):
+            self.b = Box(200 * mm, 20 * mm, 20 * mm)
+            self.port("root", self.b.left)
+            self.port("tip", self.b.right)
+
+    class Arm(Assembly):
+        def build(self):
+            self.arm = Block()
+
+        def checks(self):
+            yield thermal.source(self.arm, 0 * W)
+            yield thermal.network(ambient=60)
+            yield structure.holds_ok(self.arm, loads=[structure.Load(self.arm.tip, (0 * N, 0 * N, -10 * N))],
+                                     supports=[structure.Support(self.arm.root, "fixed")])
+
+    (held,) = [c for c in build(Arm(), level="heavy").checks if c.name.startswith("holds")]
+    assert held.status == "fail" and "2.03MPa over its 1.41MPa" in held.message

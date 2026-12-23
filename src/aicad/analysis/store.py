@@ -167,10 +167,10 @@ def entities_digest(backbone) -> str:
     return _hash([[k, [e.path for e in backbone.entities(k)]] for k in backbone.kinds()])
 
 
-def plugin_key(base: str, plugin, inputs: Mapping, backbone) -> str:
+def plugin_key(base: str, plugin, inputs: Mapping, backbone, inside: tuple = ()) -> str:
     """The exact key of `plugin`'s solve on `backbone` with `inputs` (facet -> FacetValue): its `Coupled` reads left
-    out (compared within tolerance on lookup)."""
-    coupled = {r.facet for r in plugin.reads if isinstance(r, Coupled)}
+    out (compared within tolerance on lookup), and those of facets its coupling group writes itself (`inside`)."""
+    coupled = {r.facet for r in plugin.reads if isinstance(r, Coupled)} | set(inside)
     reads = sorted({read_name(r) for r in plugin.reads})
     material = ["facet-entry", FORMAT, base, plugin.name, int(plugin.version), setup_of(plugin),
                 [[f, facet_named(f).version, "coupled" if f in coupled else value_digest(inputs[f])] for f in reads],
@@ -380,6 +380,31 @@ class FacetStore:
             return plugin_key(self.base, plugin, inputs, backbone)
         except Exception:  # builtin-ok: a key that cannot be made is a miss: the plugin is solved, as without a store
             return None
+
+    def group_key(self, group, inputs: Mapping, backbone) -> str | None:
+        """The key of a coupling group's settled answer: its members', each by what it reads from outside the group;
+        None where any of them is not stored."""
+        if self.directory is None or not all(storable(p) for p in group.members):
+            return None
+        try:
+            return _hash(["group", [plugin_key(self.base, p, inputs, backbone, group.writes) for p in group.members]])
+        except Exception:  # builtin-ok: a key that cannot be made is a miss: the group is solved, as without a store
+            return None
+
+    def group(self, key: str) -> dict | None:
+        """The settled facets `put_group` kept under `key`, else None."""
+        try:
+            data = npz_store.load(self._path(key))
+            slots = decode(data) if data is not None else None
+            return slots[0][0] if slots else None
+        except Exception:  # builtin-ok: a lookup that fails is a miss
+            return None
+
+    def put_group(self, key: str, settled: Mapping) -> None:
+        try:
+            npz_store.save(self._path(key), encode([(dict(settled), {})]), self._tracker, "a facet store entry")
+        except Exception:  # builtin-ok: a value the store cannot keep, or a store that fails: not stored
+            pass
 
     def get(self, key: str, plugin, inputs: Mapping) -> dict | None:
         """The written facets stored under `key` whose coupled inputs are each within their facet's `tol` of

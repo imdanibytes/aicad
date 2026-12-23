@@ -44,6 +44,11 @@ class CouplingGroup:
     def label(self) -> str:
         return " ⇄ ".join(p.name for p in self.members)
 
+    @property
+    def writes(self) -> tuple:
+        """Every facet its members write."""
+        return tuple(sorted({f for p in self.members for f in p.writes}))
+
 
 @dataclass(frozen=True)
 class Schedule:
@@ -310,10 +315,24 @@ def run(plan: Schedule, backbone, store=None, *, plain: bool = False, now=None, 
     inside = {p.name for g in plan.groups for p in g.members}
     for p in plan.order:
         if p.name in first:
-            out.update(solve_group(first[p.name], plan, out, backbone, plain=plain, now=now, last=last))
+            out.update(_group_solved(first[p.name], plan, out, backbone, store, plain=plain, now=now, last=last))
         elif p.name not in inside:
             _publish(p, *_solve_one(p, out, backbone, store, last, now), plan, out)
     return out
+
+
+def _group_solved(group: CouplingGroup, plan: Schedule, out: dict, backbone, store, **how) -> dict:
+    """`solve_group`'s answer, or the one `store` kept of the same members on the same inputs."""
+    key = None if store is None else store.group_key(group, out, backbone)
+    got = None if key is None else store.group(key)
+    for p in group.members if store is not None else ():
+        facet_store.counted("solves" if got is None else "replays", p)
+        (store.solved if got is None else store.replayed).append(p.name)
+    if got is None:
+        got = solve_group(group, plan, out, backbone, **how)
+        if key is not None:
+            store.put_group(key, got)
+    return got
 
 
 def _solve_one(p, out: dict, backbone, store, last: dict | None = None, now=None) -> tuple:
@@ -353,7 +372,7 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
                 last: dict | None = None) -> dict:
     """`group` settled (spec §2.4, `aicad.analysis.coupling`): facet -> `FacetValue` for every facet its members write
     (as `run` publishes them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every
-    sweep, never replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier
+    sweep, never replayed one by one from the facet store (the settled group is, whole: `_group_solved`): a `Coupled` read's tolerance lookup would hand a sweep an earlier
     sweep's answer. Each is handed what it wrote the sweep before (`FacetView.last`), to start from."""
     x = {}
     for f in group.coupled:

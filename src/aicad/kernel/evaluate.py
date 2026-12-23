@@ -1125,9 +1125,11 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         with span("cache.wait"):
             if pending.wait(key):
                 hit, local = cache.load(part, key)  # still a miss of this build's: it was built for it
+    timeline = _timeline(part, cache, recorded, memo) if key is not None and not hit else None
+    if timeline is not None and timeline.again(key):  # still a miss: its source changed, not what it tells the kernel
+        hit, local = cache.load(part, key)
     if not hit:
         started = time.process_time()
-        timeline = _timeline(part, cache, recorded, memo) if key is not None else None
         with recording_reads() as reads:
             local = _own_body(part, timeline)
         from aicad.cache import profile_reads  # when called: aicad.cache imports this package
@@ -1147,6 +1149,8 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         if key is not None and outside() == keyed_with:  # a kit loaded since is not in its key
             with span("cache.store"):
                 cache.store(part, key, local)
+                if timeline is not None:
+                    timeline.kept(key)
     if shared is not None and ("shared", key) not in shared:
         share_local(shared, ("shared", key), local, graph_paths(part)[0])
     return local, key

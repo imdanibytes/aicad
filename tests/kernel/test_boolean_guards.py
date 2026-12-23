@@ -21,7 +21,7 @@ from aicad import Box, Extrude, Part, Sketch, mm
 from aicad.kernel import feature_apply
 from aicad.kernel import nondestructive, op_guards, ops
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import exact_volume
+from aicad.kernel.faces import exact_volume, middle
 from aicad.kernel.ops import compound, fuse
 from aicad.kernel.op_guards import box, cut
 from aicad.kernel.tagged import KernelOpError, TaggedShape
@@ -385,8 +385,8 @@ def test_the_guard_volumes_read_tool_sized_freeform_shapes_well_within_the_noise
     worst = 0.0
     for x, y, z in [(29.32, 12.21, 28.09), (29.79, 12.27, 27.15), (-28.13, 8.96, 1.46)]:
         t = box("t", s, s, s, at=(x - s / 2, y - s / 2, z - s / 2)).shape
-        parts = [exact_volume(p) for p in (BRepAlgoAPI_Cut(t, body.shape).Shape(),
-                                           BRepAlgoAPI_Common(body.shape, t).Shape())]
+        parts = [exact_volume(p, middle(t)) for p in (BRepAlgoAPI_Cut(t, body.shape).Shape(),
+                                                      BRepAlgoAPI_Common(body.shape, t).Shape())]
         assert all(0.05 * s ** 3 < v < 0.95 * s ** 3 for v in parts)
         worst = max(worst, abs(sum(parts) - s ** 3) / s ** 3)
     assert worst < 0.1 * op_guards.TOOL_NOISE

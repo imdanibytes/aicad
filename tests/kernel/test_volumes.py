@@ -1,5 +1,7 @@
 """Volumes, masses and inertias of freeform shapes: OCCT's adaptive integration is wrong by percents on a plate with a
 spline outline (OCCT-781), so aicad integrates them itself (`kernel.integrals`)."""
+from collections import Counter
+
 import numpy as np
 import pytest
 from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
@@ -13,10 +15,13 @@ from OCP.GProp import GProp_GProps
 from aicad import Extrude, Part, Sketch, mm
 from aicad.kernel import integrals
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import exact_volume, faces_of, is_analytic, surface_props, volume_props
-from aicad.kernel.nondestructive import nd_common
+from aicad.kernel.faces import (
+    exact_volume, faces_of, is_analytic, middle, surface_props, volume_props,
+)
+from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.op_guards import box
 from aicad.kernel.ops import cut, cylinder
+from tests.helpers import counted
 
 OUTLINE = [(40, -30), (90, -62), (150, -66), (190, -35), (196, 5), (175, 38), (120, 44), (60, 26)]
 
@@ -58,7 +63,7 @@ def test_an_inertia_is_a_plates(paddle):
     BRepPrimAPI_MakeSphere(gp_Pnt(40, 0, 0), 12).Shape(), BRepPrimAPI_MakeTorus(30, 8).Shape(),
     BRepPrimAPI_MakeCone(20, 5, 30).Shape()])
 def test_an_analytic_shape_reads_as_occt_reads_it(shape):
-    theirs, ours = GProp_GProps(), integrals.of_volume(shape)
+    theirs, ours = GProp_GProps(), integrals.of_volume(shape, middle(shape))
     BRepGProp.VolumeProperties_s(shape, theirs)
     assert ours.Mass() == pytest.approx(theirs.Mass(), rel=1e-12)
     a, b = theirs.CentreOfMass(), ours.CentreOfMass()
@@ -67,7 +72,7 @@ def test_an_analytic_shape_reads_as_occt_reads_it(shape):
     size = want.Value(1, 1)
     assert all(abs(want.Value(i, j) - got.Value(i, j)) < 1e-10 * size for i in (1, 2, 3) for j in (1, 2, 3))
     BRepGProp.SurfaceProperties_s(shape, theirs, 1e-12)
-    assert integrals.of_area(shape).Mass() == pytest.approx(theirs.Mass(), rel=1e-9)
+    assert integrals.of_area(shape, middle(shape)).Mass() == pytest.approx(theirs.Mass(), rel=1e-9)
 
 
 def test_the_same_cylinder_as_splines_reads_the_same_across_its_seam():
@@ -78,3 +83,32 @@ def test_the_same_cylinder_as_splines_reads_the_same_across_its_seam():
     wedge = BRepPrimAPI_MakeCylinder(turned, 30, 40, 2.0).Shape()
     piece = nd_common(round_, wedge).Shape()
     assert exact_volume(piece) == pytest.approx(2.0 / 2 * 100 * 40, rel=1e-7)
+
+
+def test_shapes_cut_from_one_another_add_up_about_one_point():
+    """OCCT meets freeform faces within an edge's tolerance (1.6e-5mm here, 0.07mm on a mouse's shell). What a gap
+    leaves out of a volume grows with its distance from the point it is reckoned about, so the parts of a body add up
+    about one point: about a middle of its own each, these are 1.2e-5mm3 off."""
+    whole, tool = (BRepBuilderAPI_NurbsConvert(s.shape).Shape() for s in (
+        cylinder("a", 20, 100), cylinder("b", 19.5, 60, at=(0, 0, 50), axis=(1, 0, 0))))
+    left, taken, about = nd_cut(whole, tool).Shape(), nd_common(whole, tool).Shape(), middle(tool)
+    assert abs(exact_volume(left, about) + exact_volume(taken, about) - exact_volume(whole, about)) < 1e-8
+
+
+def test_what_a_boolean_changed_is_read_from_what_it_changed(monkeypatch):
+    """A pocket in one corner of a plate of many holes: only the pocket's own edges are integrated, however many the
+    rest, and the change is the body's own."""
+    plate = box("p", 200, 200, 10)
+    for i in range(6):
+        for j in range(6):
+            plate = cut(plate, cylinder("h", 5, 20, at=(20 + 30 * i, 20 + 30 * j, -5)), f"h{i}{j}")
+    tool = box("t", 20, 20, 5, at=(35, 35, 6))
+    after = nd_cut(plate.shape, tool.shape).Shape()
+    about = middle(tool.shape)
+    steps = Counter()
+    counted(monkeypatch, steps, integrals, "_along")
+    got = integrals.of_change(plate.shape, after, about)
+    walked = steps["_along"]
+    assert got == pytest.approx(exact_volume(after) - exact_volume(plate.shape), abs=1e-6)
+    whole = sum(1 for f in faces_of(after) for _ in integrals._bounding([(f, 1)]))
+    assert walked < whole / 5

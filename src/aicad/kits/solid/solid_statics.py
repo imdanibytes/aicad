@@ -65,8 +65,8 @@ class SolidModel:
         """The system with no meetings in it: one for every load put on the model."""
         return self._system(self.k)
 
-    def _system(self, k) -> System:
-        return System(k, self.held.ravel(), self.near, self.mesh.corners)
+    def _system(self, k, like: System | None = None) -> System:
+        return System(k, self.held.ravel(), self.near, self.mesh.corners, like=like)
 
     def stress_of(self, strain: np.ndarray) -> np.ndarray:
         return np.einsum("mij,mqj->mqi", self.elastic, strain, optimize=True)
@@ -92,7 +92,7 @@ class SolidModel:
                 if not self.meetings:
                     system = self.alone
                 elif trace > TRACE_LEFT or any((a != b).any() or (a == 1).any() for a, b in zip(now, was)):
-                    system, was = self._system(self._joined(u, trace)), now
+                    system, was = self._system(self._joined(u, trace), system), now
                 u = u + self._as_far_as_helps(u, system.solve(left, ROUGH if self.meetings else None), asked, left, free)
                 solves += 1
                 if not self.meetings:

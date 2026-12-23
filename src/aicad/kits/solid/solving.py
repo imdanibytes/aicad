@@ -16,6 +16,7 @@ from aicad.kits.solid.elements import NotSolved
 TOL = 1e-8
 MOST = 1500  # iterations
 FAR = 1000.0  # times the load: a buckling further off is none
+WORN = 3.0
 BALANCED = 3e-3  # a mode's imbalance: its eigenvalue is out by the square of this
 
 
@@ -102,9 +103,12 @@ def _diagonal_blocks(k) -> np.ndarray:
 
 class System:
     """A matrix `k` (3n by 3n) with some of its freedoms `held` (a bool mask, (3n,)), ready to solve: `solve(f)`,
-    `modes(m, count)`, `buckling(kg, count)`. `near`: the rigid movements (3n, 6); `corners`: the mesh's."""
+    `modes(m, count)`, `buckling(kg, count)`. `near`: the rigid movements (3n, 6); `corners`: the mesh's. `like`: a system
+    solved a moment ago whose matrix is nearly this one (a joint a step earlier): its preconditioner, most of what a
+    system costs, serves this one too until it is `worn`."""
 
-    def __init__(self, k, held: np.ndarray, near: np.ndarray, corners: tuple, tol: float = TOL):
+    def __init__(self, k, held: np.ndarray, near: np.ndarray, corners: tuple, tol: float = TOL,
+                 like: "System | None" = None):
         self.free = ~held
         self.size = len(held)
         k = k.tobsr((3, 3))
@@ -116,13 +120,24 @@ class System:
         left = np.linalg.svd(near[held], full_matrices=True)
         still = left[2][int((left[1] > 1e-9 * max(left[1].max(initial=0.0), 1e-300)).sum()):] if held.any() else np.eye(6)
         self.null = np.linalg.qr(near @ still.T)[0] if len(still) else None
-        self.precondition = _TwoGrids(self.k, near, corners, self.free)
+        fresh = like is None or like.worn
+        self.precondition = _TwoGrids(self.k, near, corners, self.free) if fresh else like.precondition
         self.tol = tol
         self.iterations = 0
+        self.fresh = None if fresh else like.fresh  # the iterations of the first solve its preconditioner was made for
+
+    @property
+    def worn(self) -> bool:
+        """Whether its solves take so many more iterations than the first did that a new preconditioner is cheaper."""
+        return self.fresh is not None and self.iterations > WORN * self.fresh
 
     def _clear(self, v):
         """`v` with no part along the rigid movements of a body held by nothing."""
         return v if self.null is None else v - self.null @ (self.null.T @ v)
+
+    def _each(self, product) -> LinearOperator:
+        """A matrix that is only its `product` with vectors, one or several side by side."""
+        return LinearOperator((self.size, self.size), matvec=product, matmat=product)
 
     def solve(self, f: np.ndarray, tol: float | None = None) -> np.ndarray:
         """The movements of the free freedoms under `f` (3n,), the held ones 0, to `tol` of `f` left unbalanced."""
@@ -137,7 +152,8 @@ class System:
         p, rz = z.copy(), float(r @ z)
         for count in range(MOST):
             if np.linalg.norm(r) <= tol * size:
-                self.iterations += count
+                self.iterations = count
+                self.fresh = count if self.fresh is None else self.fresh
                 return self._clear(x)
             kp = self._clear(self.k @ p)  # a joint's two sides are not quite in one place: turning it takes a little
             step = rz / float(p @ kp)
@@ -154,8 +170,7 @@ class System:
         rng = np.random.default_rng(0)  # the same start every run, so the same digits
         x = self.precondition @ (rng.standard_normal((self.size, count + 4)) * self.free[:, None])
         stiff = b if largest else a
-        m = LinearOperator((self.size, self.size), matvec=lambda v: self.precondition @ np.asarray(v).ravel(),
-                           matmat=lambda v: self.precondition @ v)
+        m = self._each(lambda v: self.precondition @ np.asarray(v))
         for _ in range(12):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
@@ -184,7 +199,14 @@ class System:
         """The load factors nearest above 0 at which the body buckles, `kg` the stress stiffness of the load: smallest
         first (infinite past `FAR`: the load does not push it toward buckling), and their shapes."""
         d = sp.diags_array(self.free.astype(float))
-        values, shapes = self._eigen(-(d @ kg @ d).tocsr(), self.k, count, largest=True, least=1 / FAR)
+        kg = -(d @ kg @ d).tocsr()
+        if self.null is None:
+            values, shapes = self._eigen(kg, self.k, count, largest=True, least=1 / FAR)
+        else:  # a rigid movement takes no strain, so no measure of it: it is stiffened, and the load kept off it
+            stiff = float(self.k.diagonal().mean())
+            values, shapes = self._eigen(self._each(lambda v: self._clear(kg @ self._clear(v))),
+                                         self._each(lambda v: self.k @ v + stiff * (self.null @ (self.null.T @ v))),
+                                         count, largest=True, least=1 / FAR)
         return np.array([1 / v if v > 1 / FAR else np.inf for v in values]), shapes
 
 

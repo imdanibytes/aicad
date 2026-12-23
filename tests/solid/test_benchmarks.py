@@ -138,6 +138,16 @@ def test_a_strut_buckles_at_euler_s_load():
     assert factor[0] * 96 == pytest.approx(math.pi ** 2 * E * 12 * 8 ** 3 / 12 / (4 * length ** 2), rel=0.01)
 
 
+def test_a_strut_held_by_nothing_buckles_at_euler_s_load_between_its_ends():
+    """Pressed at both ends alike, as a pin would: its rigid movements are left out and it bows as if pinned."""
+    length = 200.0
+    mesh = meshed(box((0, 0, 0), (length, 12, 8)), size=5)
+    m = model(mesh, np.zeros_like(mesh.points, bool))
+    state = m.settle(pulled(mesh, on(mesh, near(0, length)), (-1, 0, 0)) + pulled(mesh, on(mesh, near(0, 0)), (1, 0, 0)))
+    factor, _ = m.buckling(state)
+    assert factor[0] * 96 == pytest.approx(math.pi ** 2 * E * 12 * 8 ** 3 / 12 / length ** 2, rel=0.02)
+
+
 def test_a_pull_never_buckles():
     mesh = meshed(box((0, 0, 0), (100, 12, 8)), size=6)
     m = model(mesh, np.repeat(near(0, 0)(mesh.points)[:, None], 3, axis=1))

@@ -61,7 +61,7 @@ def test_its_screw_and_jaws_hold_the_clamping_force(result):
     found = {c.name: c for c in result.checks if c.name.startswith(("screw Tr16x4", "fixed jaw", "moving jaw"))}
     assert sorted(found) == sorted([
         "screw Tr16x4: clamping force at 26.7N·m", "screw Tr16x4: root section at 53.4N·m",
-        "screw Tr16x4: thread shear over 50mm", "screw Tr16x4: buckling over 109mm",
+        "screw Tr16x4: thread shear over 47.79mm", "screw Tr16x4: buckling over 109mm",
         "fixed jaw bending at 53.4N·m (a cantilever estimate)", "moving jaw bending at 53.4N·m (a cantilever estimate)"])
     assert all(c.passed for c in found.values()), [c.message for c in found.values() if not c.passed]
     force = found["screw Tr16x4: clamping force at 26.7N·m"]

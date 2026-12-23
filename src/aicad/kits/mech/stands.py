@@ -69,7 +69,7 @@ supported) under what sits on it (a `Push` whose point is on it, a crossing slin
 a sling's pull, the same stress against the same limit; `buckling`: each tube in compression against EN 1993-1-1
 6.3.1's flexural buckling resistance chi A f_y / `safety` (Euler's N_cr = pi^2 E I / L^2 with L the length between
 the forces holding it, k = 1 between pins; `curve` "c", Table 6.2's for cold-formed hollow sections, a stockist's
-welded or drawn tube; "a" for hot-finished); `pins`: each pin (`Pin(d=)`) in shear across the gap between its links
+welded or drawn tube; "a" for hot-finished); `pins`: each pin (its `bolt`'s diameter as built, or `LinkPin(d=)`) in shear across the gap between its links
 (0.6 f_ub / 1.25, EN 1993-1-8 Table 3.4, `f_ub` read from the property class of the pin's bolt, a `Pivot`'s
 fastener, or an 8.8's 800MPa); in each tube it passes (through both
 walls, along the plane's normal): each wall's bearing (1.5 f_y, a pin's, its Table 3.10), each wall's tear-out

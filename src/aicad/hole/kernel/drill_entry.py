@@ -1,5 +1,5 @@
-"""Where a drilled hole starts (the `cnc-hole-entry` lint, and a leaning hole's place on its drawing): how far the face its drill meets leans from square, and what stands
-in the drill's way behind it. Both are read on the finished body, by lines along the hole's axis.
+"""Where a drilled hole starts (the `cnc-hole-entry` lint, and a leaning hole's place on its drawing): how far the
+face its drill meets leans from square, and what stands in the drill's way behind it. Both are read on the finished body, by lines along the hole's axis.
 
 Beside the bore, eight lines cross the material the drill goes through: the face each one enters by is a piece of the
 face the drill meets, and the mean of their normals is that face's direction there (a cross hole through a bar's middle
@@ -19,7 +19,7 @@ TOUCH = 1e-3  # mm
 
 
 @dataclass(frozen=True)
-class Entry:
+class DrillStart:
     """One hole's start from one end: the `tilt` (deg) of the face the drill meets, the free length behind it
     (`room`, mm; inf with nothing there, 0 where the hole never comes out) and the `point` it starts at."""
 
@@ -37,8 +37,8 @@ def _material(rays, point, direction) -> list:
             if rays.inside(tuple(p + (a[0] + b[0]) / 2 * d for p, d in zip(point, direction)))]
 
 
-def entries(rays, axis, r: float, depth: float | None) -> list[Entry]:
-    """The `Entry` from the hole's mouth and, where it comes out (`depth` None), from its far end: `axis` a `HoleAxis`
+def entries(rays, axis, r: float, depth: float | None) -> list[DrillStart]:
+    """The `DrillStart` from the hole's mouth and, where it comes out (`depth` None), from its far end: `axis` a `HoleAxis`
     of radius `r`."""
     turns = [2 * math.pi * k / ROUND for k in range(ROUND)]
     end = math.inf if depth is None else depth
@@ -54,7 +54,7 @@ def entries(rays, axis, r: float, depth: float | None) -> list[Entry]:
     return [near, _entry(axis, r, -1, [m[-1][1::2] if m else None for m in beside], down, turns)]
 
 
-def _entry(axis, r, way, starts, down, turns) -> Entry:
+def _entry(axis, r, way, starts, down, turns) -> DrillStart:
     """The start from the mouth (`way` 1) or from the far end (-1): `starts` the `(distance, face)` each line beside
     the bore goes in by (None where it meets nothing), `down` the material along the axis, then along each of
     `turns`."""
@@ -72,4 +72,4 @@ def _entry(axis, r, way, starts, down, turns) -> Entry:
                 room = min(room, level - hi)  # it stands behind the mouth
             elif lo < level - 2 * r or (way == 1 and hi <= TOUCH and hi - lo > 2 * r):
                 room = 0.0  # closed over (a sliver a leaning face leaves in the mouth is the drill's to cut)
-    return Entry(math.degrees(math.acos(max(-1.0, min(1.0, lean)))), max(room, 0.0), axis.at(way * mouth))
+    return DrillStart(math.degrees(math.acos(max(-1.0, min(1.0, lean)))), max(room, 0.0), axis.at(way * mouth))

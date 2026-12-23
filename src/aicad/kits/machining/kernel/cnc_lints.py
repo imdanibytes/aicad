@@ -44,6 +44,7 @@ from aicad.core.vec import dot as _dot
 from aicad.process import process_of
 from aicad.traits import capable
 from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as _FACES
+from aicad.hole.kernel.drill_entry import entries
 from aicad.hole.kernel.hole_edge import _count
 from aicad.kernel.cnc_brep import first_sample as _at
 
@@ -59,8 +60,7 @@ EXITED = 0.05  # mm: a hole whose axis meets nothing until this far past its dep
 FORMAT = 7  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
 # finding's place (where a hole breaks out: `face_diag(place=)`); 5: a tap that comes out into air within its depth
 # read as through (#42); 6: a drilling's entry read on its entry face only (a hole cutting into a pocket open at its
-# mouth breaks out into it); 7: where a
-# drill starts, tall walls
+# mouth breaks out into it); 7: where a drill starts, tall walls
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 # (`part.<attr>`: what the part inherits, `aicad.run_context.INHERITED`)
 LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials", "process", "part.material",
@@ -337,8 +337,6 @@ def feature_findings(node, profile) -> list[Diagnostic]:
 def _entries(rays, part, h, name, d, read, source, faces) -> list[Diagnostic]:
     """`cnc-hole-entry` over `h`'s holes (`read`: each one's axis, whether it is blind and its depth): the worst one
     whose drill meets a leaning face, and the worst one with no room for a drill behind it."""
-    from aicad.hole.kernel.drill_entry import entries
-
     flat = h.spec is not None and any(s.role == "seat" and s.shape == "circle" for s in h.spec.segments)
     need = rules.drill_length(d)
     leaning, blocked = [], []

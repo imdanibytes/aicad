@@ -39,7 +39,7 @@ features_made: ContextVar[list | None] = ContextVar("made", default=None)
 # constructed it. A part records after the user's `build()` has returned, so below that frame the stack
 # holds only aicad's caller (the CLI, a worker, a test), never the user's file.
 kit_record: ContextVar[tuple | None] = ContextVar("_kit_record", default=None)
-# The part whose checks() run (`kernel.measure._run_part` sets it while it declares and measures them;
+# The part whose checks() run (`kernel.measure.run` sets it while it declares and measures them;
 # `core.declaration`).
 checking_part: ContextVar = ContextVar("aicad_checking", default=None)
 

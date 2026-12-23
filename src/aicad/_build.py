@@ -542,7 +542,7 @@ def _verdicts(part: Part, built: Built, profile: Profile, debug: bool, checking:
         return diagnostics, checks, linted, None
     skipped = sum(r and not chosen.wants(n, f, p)
                   for n, f, p, r in zip(chose["names"], chose["functions"], chose["paths"], chose["runs"]))
-    left = sum(n for _, n in stopped)
+    left = sum(n for _, n in stopped) + sum(a.held is not None for a in above or ())
     return diagnostics, checks, linted, Partial(chosen, len(checks), len(checks) + skipped + left,
                                                 tuple(chose["names"]), tuple(chose["functions"]),
                                                 stopped[0][0] if stopped else None)

@@ -45,7 +45,7 @@ uv run python tools/affected_tests.py --tier merge --run
 gh workflow run ci.yml --ref <branch> -f tier=full
 ```
 
-`--base last-full` counts what changed from the commit that last passed the full tier, which is the one the published test map was recorded at. A night that fails publishes no map, so what it covered is run again the next night: fix a failed night before anything else. A test file you changed, or one with no recorded time yet, runs at every tier.
+`--base last-full` counts what changed from the commit that last passed the full tier, which is the one the published test map was recorded at. A night that fails publishes no map, so what it covered is run again the next night: fix a failed night before anything else. A test file you changed, or one with no recorded time yet, runs at every tier, but the examples' goldens only at `full`.
 
 **Affected tests.** `tools/affected_tests.py` compares your branch with `master` and picks the test files your change can affect. Then it runs them in parallel with pytest-xdist:
 

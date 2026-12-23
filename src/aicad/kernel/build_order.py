@@ -221,7 +221,7 @@ class Step:
     distance along its way off that clears that part's box as placed, mm)` (`_passes`; None: an older record), so an
     exploded view never leaves it through or around one. `how` how it goes on, in a few words ("screwed into body",
     "slid onto rail_y", "nailed to floor", a `step_note`'s `how=`; "": nothing more than its way and screws), `_how`. `straight` whether
-    `travel` was swept from its place as built: not after a first move, nor past a part held pressed."""
+    `travel` was swept from its place as built: not in a position of `at=`, after a first move or past a part held pressed."""
 
     part: str
     pose: str
@@ -1198,7 +1198,7 @@ def _plan(node, decl, ctx, found: Greedy, last, seconds) -> Plan:
         ext = None if off is None else _extent(boxes, r.gone, off)
         by = () if off is None else _passes(boxes, r.gone, [d for d in done if not d[1] & rides], off, travel)
         steps.append(Step(k, pose, joints, tools, tuple(fitted), tuple(said), tuple(comps), way, words,
-                          at, off, travel, ups, ext, by, how, w.lift is None and w.press is None))
+                          at, off, travel, ups, ext, by, how, w.at is None and w.lift is None and w.press is None))
         fitted += [k, *comps]
         done.append((k, r.gone, off, travel))
     steps = _held(boxes, steps, done)

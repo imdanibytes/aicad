@@ -652,7 +652,8 @@ def scene(node, decl, at, left=frozenset()):
         # `_Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
         # no motions of its own, so a stand-in with those three (and `source`, for a chain refused at it) serves;
         # `hold=False` says it is a pose, not a stroke
-        pose = SimpleNamespace(belts=belts, steps=[("as placed" if at is None else at.label, ())], between=None, source=decl.source)
+        pose = SimpleNamespace(belts=belts, steps=[("as placed" if at is None else at.label, ())], between=None,
+                               source=decl.source)
         # one for every scene with these units moved so (a build order reads a few, thousands of times): the bodies
         # it solves are then the same ones, and what is measured of them is kept
         made = vars(node).setdefault("_scene_bands", {})

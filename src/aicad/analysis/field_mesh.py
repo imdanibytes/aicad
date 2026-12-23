@@ -1,7 +1,7 @@
 """Meshes and fields: a result that varies over a body, as arrays. One form for every solver (solid stress, heat, flow),
 a facet's value where its shape is `FIELD`:
 
-- `Mesh`: its `points` (n x 3, mm, float64), its `cells` by type (`{"tet10": (m, 10) ints}`), and its `patches`: name
+- `FieldMesh`: its `points` (n x 3, mm, float64), its `cells` by type (`{"tet10": (m, 10) ints}`), and its `patches`: name
   -> the faces of the mesh on one face of the model, keyed by that face's own reference (`"arm.b.left"`), never by a
   face number, so a load stays where it was put after an edit. Two bodies share no point: a joint's two sides keep
   their own values. `digest` stands for all of it.
@@ -46,7 +46,7 @@ def _digest(*arrays, words=()) -> str:
 
 
 @dataclass(frozen=True, eq=False)
-class Mesh:
+class FieldMesh:
     """The module docstring's. `patches`: name -> an (k, corners) int array of the mesh's faces there."""
 
     points: np.ndarray
@@ -93,10 +93,10 @@ class Mesh:
 
 @dataclass(frozen=True, eq=False)
 class Field:
-    """`values`: one row for each of `mesh`'s points, cells (in `Mesh.cells`' order) or a patch's faces (`on`): a number
+    """`values`: one row for each of `mesh`'s points, cells (in `FieldMesh.cells`' order) or a patch's faces (`on`): a number
     (n,), a vector (n, 3) or a symmetric tensor (n, 6: xx, yy, zz, xy, yz, zx), in `unit`."""
 
-    mesh: Mesh
+    mesh: FieldMesh
     values: np.ndarray
     unit: str
     on: str = "points"
@@ -169,7 +169,7 @@ class _FieldShape(Shape):
         return out
 
     def unpack(self, data: Mapping, count: int) -> list:
-        meshes = [Mesh(data[f"mesh{i}.points"], *({str(k): data[f"mesh{i}.{group}{j}"] for j, k in
+        meshes = [FieldMesh(data[f"mesh{i}.points"], *({str(k): data[f"mesh{i}.{group}{j}"] for j, k in
                                                    enumerate(data[f"mesh{i}.{group}"])} for group in GROUPS))
                   for i in range(int(data["meshes"]))]
         return [Field(meshes[int(data[f"{i}.mesh"])], data[f"{i}.value"], *map(str, data[f"{i}.on"]))

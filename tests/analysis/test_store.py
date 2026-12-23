@@ -20,7 +20,7 @@ from aicad import A, Assembly, Box, Part, V, W, build, cables_ok, mm
 from aicad.kits import thermal
 from aicad.analysis import Facet, FacetValue, PartKey, facets
 from aicad.analysis import store as fs
-from aicad.analysis.mesh import FIELD, Field, Mesh
+from aicad.analysis.field_mesh import FIELD, Field, FieldMesh
 from aicad.analysis.plugin import FacetView
 from aicad.cache import BuildCache
 from tests.analysis.test_thermal import Block
@@ -174,12 +174,12 @@ def test_an_edit_that_leaves_the_temperatures_equal_re_solves_thermal_and_replay
     monkeypatch.setitem(facets.FACETS, "margin", Facet("margin", ("part",), "K"))
     monkeypatch.setattr(fs, "BUILTIN", (*fs.BUILTIN, __name__))  # the toy plugin stored, as a kit's would be
     first = _with_margin(_build(_outer(bay=_bay_with("first")), tmp_path), tmp_path)
-    assert counts["solves"]["toy.margin"] == 1
+    assert counts["solves"]["toy.margin"] == 3  # on the temperatures, and at each end of their bands
     fs.reset_counts()
     second = _with_margin(_build(_outer(bay=_bay_with("second")), tmp_path), tmp_path)
     assert counts["solves"]["thermal.network"] >= 1  # its subtree's identity changed: re-solved
     assert second["temperature"].values == first["temperature"].values  # to equal temperatures
-    assert counts["solves"]["toy.margin"] == 0 and counts["replays"]["toy.margin"] == 1  # so downstream replays
+    assert counts["solves"]["toy.margin"] == 0 and counts["replays"]["toy.margin"] == 3  # so downstream replays
     assert second["margin"].values == first["margin"].values
 
 
@@ -528,7 +528,7 @@ def test_the_facet_store_and_the_build_cache_share_one_cap(tmp_path, capsys):
 
 def test_fields_over_a_mesh_are_kept_and_compared_by_their_arrays(tmp_path):
     points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
-    mesh = Mesh(points, {"tet4": [[0, 1, 2, 3]]}, {"arm.b.left": [[0, 2, 3]]}, {"arm": [0]})
+    mesh = FieldMesh(points, {"tet4": [[0, 1, 2, 3]]}, {"arm.b.left": [[0, 2, 3]]}, {"arm": [0]})
     fv = FacetValue({PartKey("a"): Field(mesh, np.arange(24.0).reshape(4, 6), "MPa"),
                      PartKey("b"): Field(mesh, [7.0], "MPa", on="arm.b.left")}, "solid")
     np.savez(tmp_path / "entry.npz", **fs.npz_store.arrays(fs.pack("w0", fv, FIELD)))
@@ -539,6 +539,6 @@ def test_fields_over_a_mesh_are_kept_and_compared_by_their_arrays(tmp_path):
     assert dict(kept.patches).keys() == {"arm.b.left"} and kept.bodies["arm"].tolist() == [0]
     a = FacetValue({PartKey("a"): Field(mesh, [1.0, 2.0, 3.0, 4.0], "MPa")}, "solid")
     near = FacetValue({PartKey("a"): Field(mesh, [1.0, 2.0, 3.0, 4.25], "MPa")}, "solid")
-    moved = FacetValue({PartKey("a"): Field(Mesh(points + 1, mesh.cells), [1.0, 2.0, 3.0, 4.0], "MPa")}, "solid")
+    moved = FacetValue({PartKey("a"): Field(FieldMesh(points + 1, mesh.cells), [1.0, 2.0, 3.0, 4.0], "MPa")}, "solid")
     assert fs.distance(a, near) == 0.25 and fs.distance(a, moved) == float("inf")
     assert fs.value_digest(a) != fs.value_digest(near)

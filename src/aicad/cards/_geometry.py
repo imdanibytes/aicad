@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from aicad.core.units import Quantity
 from aicad.core.vec import add, cross, dot, norm, scale, sub  # noqa: F401  (re-exported for the card rules)
+from aicad.core.vec import hull as hull_of
 
 Vec = tuple[float, float, float]
 _EPS = 1e-9  # mm: below this a length is nothing (coincident points, collinear corners)
@@ -112,24 +113,6 @@ def countersinks_text(seats: Sequence[dict]) -> str:
 
 # --- the rectangle a hole pattern lies on --------------------------------------------------------------------------
 
-def _hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """The 2D convex hull's corners, counter-clockwise, points on its edges left out (Andrew's monotone chain)."""
-    pts = sorted(set(points))
-    if len(pts) < 3:
-        return pts
-
-    def turn(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for chain, seq in ((lower, pts), (upper, reversed(pts))):
-        for p in seq:
-            while len(chain) >= 2 and turn(chain[-2], chain[-1], p) <= _EPS:
-                chain.pop()
-            chain.append(p)
-    return lower[:-1] + upper[:-1]
-
-
 def rectangle_corners(points: Sequence[Vec]) -> list[Vec] | None:
     """The four points at the corners of the rectangle the (coplanar) `points` lie on, counter-clockwise about the
     plane's normal, or None for fewer than four points, collinear ones, or no four distinct corners.
@@ -152,7 +135,7 @@ def rectangle_corners(points: Sequence[Vec]) -> list[Vec] | None:
     e1, normal = scale(e1, 1 / norm(e1)), scale(normal, 1 / norm(normal))
     e2 = cross(normal, e1)
     flat = [(dot(sub(p, middle), e1), dot(sub(p, middle), e2)) for p in pts]
-    hull = _hull(flat)
+    hull = hull_of(flat, _EPS)
     if len(hull) < 3:
         return None
     best = None

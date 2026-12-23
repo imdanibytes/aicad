@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Field
+from aicad.analysis.field_mesh import Field
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors, total
 from aicad.kits.flow.case import FlowCase, FlatSide, FlowResult, WallSide
 from aicad.kits.flow.foam_write import (

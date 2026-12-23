@@ -1,0 +1,282 @@
+"""Sims and limits as a build checks them: every check that rests on what a sim gives runs again in it, and a limit nothing
+can show is a failure."""
+import pytest
+
+from aicad import Assembly, Box, Datum, N, Part, Sim, Thing, W, build, degC, given, limit, mm
+from aicad.core.graph import ModelError
+from aicad.core.situation import Case, Phase
+from aicad.kits import thermal
+from aicad.structure import Load, Support, holds_ok
+
+
+class Bar(Part):
+    material = "petg"
+
+    def build(self):
+        self.body = Box(60 * mm, 10 * mm, 5 * mm)
+
+
+OUTSIDE = Bar()
+
+
+class Beam(Part):
+    process, material = "fdm", "petg"
+
+    def build(self):
+        self.body = Box(100 * mm, 10 * mm, 10 * mm)
+        self.held = Datum.frame(at=(-50 * mm, 0 * mm, 5 * mm), normal="-x")
+        self.free = Datum.frame(at=(50 * mm, 0 * mm, 5 * mm), normal="+x")
+        self.port("root", self.held)
+        self.port("tip", self.free)
+
+
+class Room(Thing):
+    temperature = 21 * degC
+
+
+class Bench(Assembly):
+    top = 60
+
+    def build(self):
+        self.bar = Bar()
+        limit(self.bar, "temperature", at_most=self.top * degC)
+
+
+def rows(asm, **kw):
+    return {r.name: r for r in build(asm, **kw).checks}
+
+
+def test_a_limit_is_read_at_rest_and_in_every_phase_of_every_sim():
+    class Summer(Bench):
+        def sims(self):
+            yield Sim("day", phases=[Phase("noon", given(self.bar, temperature=80 * degC)),
+                                     Phase("night", given(self.bar, temperature=10 * degC))])
+
+    got = rows(Summer())
+    label = "summer.bar temperature at most 60.0"
+    assert {name: r.status for name, r in got.items() if name.startswith(label)} == {
+        label: "pass", f"{label} in 'day: noon'": "fail", f"{label} in 'day: night'": "pass"}
+    broken = got[f"{label} in 'day: noon'"]
+    assert broken.code == "limit-broken" and broken.measured == 80.0 and "given in 'day: noon'" in broken.message
+
+
+def test_a_limit_on_a_facet_nothing_gives_is_not_shown():
+    class Loop(Bench):
+        def build(self):
+            super().build()
+            limit(self.bar, "strain", at_most=0.001)
+
+    [row] = [r for r in build(Loop()).checks if "strain" in r.name]
+    assert row.status == "fail" and row.code == "not-shown" and "nothing solves it here" in row.message
+
+
+@pytest.mark.parametrize("values, why", [
+    ({"temperature": 80 * mm}, "give a plain number of °C"),
+    ({"warmth": 3}, "no facet 'warmth'"),
+    ({"first_mode": 40}, "nothing in the design reads first_mode"),
+    ({"strain": 0.1}, "nothing in the design reads strain"),
+])
+def test_a_sim_the_design_cannot_answer_is_said_once(values, why):
+    class Odd(Bench):
+        def sims(self):
+            yield Sim("odd", given(self.bar, **values))
+
+    got = rows(Odd())
+    assert got["sim 'odd'"].status == "fail" and got["sim 'odd'"].code == "bad-sim" and why in got["sim 'odd'"].message
+    assert not any("in 'odd'" in name for name in got)
+
+
+def test_a_given_of_an_assembly_holds_below_it_and_the_nearest_wins():
+    class Two(Assembly):
+        def build(self):
+            self.a, self.b = Bar(), Bar().at(x=0 * mm, y=20 * mm)
+            limit(self, "temperature", at_most=60 * degC)
+
+        def sims(self):
+            yield Sim("oven", given(self, temperature=70 * degC), given(self.a, temperature=20 * degC))
+            yield Sim("all fine", given(self, temperature=30 * degC))
+
+    got = rows(Two())
+    broken = got["two temperature at most 60.0 in 'oven'"]
+    assert broken.status == "fail" and "two is 70" in broken.message or "two.b is 70" in broken.message
+    assert got["two temperature at most 60.0 in 'all fine'"].status == "pass"
+
+
+def test_a_things_own_value_is_what_it_has_at_rest_and_a_sim_gives_another():
+    class House(Assembly):
+        def build(self):
+            self.bar, self.room = Bar(), Room()
+            limit(self.room, "temperature", at_most=30 * degC)
+
+        def sims(self):
+            yield Sim("heatwave", given(self.room, temperature=41 * degC))
+
+    got = rows(House())
+    assert got["house.room temperature at most 30.0"].measured == 21.0
+    assert got["house.room temperature at most 30.0 in 'heatwave'"].status == "fail"
+
+
+def test_a_design_check_that_rests_on_a_given_facet_runs_again_in_each_sim():
+    class Arm(Assembly):
+        def build(self):
+            self.bar, self.room = Beam(), Room()
+            limit(self.room, "temperature", at_most=50 * degC)
+
+        def checks(self):
+            yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2 * N), kind="short"),
+                           supports=Support(self.bar.root, "fixed"), name="arm holds")
+
+        def sims(self):
+            yield Sim("sun", given(self, temperature=75 * degC))
+            yield Sim("mild", given(self.room, temperature=25 * degC))
+
+    got = rows(Arm())
+    assert got["arm holds"].status == "pass" and got["arm holds in 'sun'"].status == "fail"
+    assert got["arm holds in 'mild'"].status == "pass"
+
+
+@pytest.mark.parametrize("make, why", [
+    (lambda s: limit(s.bar, "temperature", at_least=50 * degC, at_most=10 * degC), "is over at_most"),
+    (lambda s: limit(s.bar, "temperature", at_most=-400 * degC), "is over -273"),
+    (lambda s: limit(s.bar, "temprature", at_most=40 * degC), "no facet 'temprature'"),
+    (lambda s: limit(OUTSIDE, "temperature", at_most=40 * degC), "is not in odd"),
+])
+def test_a_limit_nothing_could_be_read_against_is_refused_at_its_line(make, why):
+    class Odd(Assembly):
+        def build(self):
+            self.bar = Bar()
+            make(self)
+
+    result = build(Odd())
+    [row] = [r for r in result.checks if r.status == "fail"]
+    assert row.code == "bad-sim" and why in row.message and "test_cases.py" in row.source
+
+
+class Warm(Assembly):
+    """A 0.5W block in a room, its temperature solved."""
+
+    networks = 1
+
+    def build(self):
+        self.block, self.room = Bar(), Room()
+        limit(self.block, "temperature", at_most=70 * degC)
+
+    def checks(self):
+        yield thermal.source(self.block, 0.5 * W)
+        for k in range(self.networks):
+            yield thermal.network(ambient=self.room, name=f"net{k}")
+
+    def sims(self):
+        yield Sim("heatwave", given(self.room, temperature=60 * degC))
+
+
+def test_a_solved_facet_follows_the_room_from_sim_to_sim():
+    got = rows(Warm(), level="heavy")
+    label = "warm.block temperature at most 70.0"
+    rest, hot = got[label], got[f"{label} in 'heatwave'"]
+    assert hot.measured - rest.measured == pytest.approx(39, abs=6)  # radiation sheds a little more from a warm room
+    assert rest.status == "pass" and hot.status == "fail" and "thermal.network" in hot.message
+    assert "60°C ambient" in got["net0 in 'heatwave'"].message
+
+
+def test_a_limit_is_left_to_the_level_its_analysis_runs_at():
+    result = build(Warm())
+    assert not [r for r in result.checks if "temperature at most" in r.name]
+    assert {"warm.block temperature at most 70.0"} <= {a["name"] for a in result.to_dict()["above"]["heavy"]["never"]}
+
+
+def test_two_analyses_that_solve_one_value_are_refused_by_what_reads_it():  # #289
+    got = rows(type("Warm", (Warm,), {"networks": 2})(), level="heavy")
+    row = got["warm.block temperature at most 70.0"]
+    assert row.status == "fail" and row.code == "facet-two-writers" and "make each situation a Sim" in row.message
+
+
+def test_a_sim_cannot_give_what_an_analysis_solves():
+    class Both(Warm):
+        def sims(self):
+            yield Sim("held", given(self.block, temperature=60 * degC))
+
+    row = rows(Both(), level="heavy")["both.block temperature at most 70.0 in 'held'"]
+    assert row.status == "fail" and row.code == "bad-sim" and "give the room's" in row.message
+
+
+def test_a_case_may_have_the_design_stand_another_way():
+    """A manufacturing step's body, a raised arm: the case's own tree is what its checks are measured on."""
+    seen = []
+
+    class Thin(Bench):
+        def sims(self):
+            cool = given(self.bar, temperature=30 * degC)
+            half = Case("half made", cool, tree=lambda node: seen.append(node) or node)
+            yield type("Route", (Sim,), {"cases": lambda s: [half]})("route", cool)
+
+        def checks(self):
+            yield thermal.network(ambient=20)
+
+    build(Thin(), level="heavy")
+    assert seen
+
+
+class Toasty(Assembly):
+    """A bar with 0.2 W in it, in a room."""
+
+    around = None
+
+    def build(self):
+        self.bar, self.room = Bar(), Room()
+
+    def checks(self):
+        yield thermal.source(self.bar, 0.2 * W)
+        yield thermal.network(ambient=self.room if self.around is None else self.around)
+        yield thermal.temps_ok(self.bar, below=90)
+
+
+def test_a_room_given_that_nothing_names_is_a_sim_that_says_nothing():
+    class Typed(Toasty):
+        around = 25
+
+        def sims(self):
+            yield Sim("hot room", given(self.room, temperature=80 * degC))
+
+    got = rows(Typed(), level="heavy")["sim 'hot room'"]
+    assert got.status == "fail" and "nothing in the design reads typed.room's temperature" in got.message
+
+
+def test_a_check_in_a_sim_is_left_to_the_level_its_temperature_is_solved_at():
+    class Held(Toasty):
+        def build(self):
+            super().build()
+            self.arm = Beam().at(0 * mm, 40 * mm)
+
+        def checks(self):
+            yield from super().checks()
+            yield holds_ok(self.arm, loads=Load(self.arm.tip, (0 * N, 0 * N, -2 * N), kind="short"),
+                           supports=Support(self.arm.root, "fixed"), name="arm holds")
+
+        def sims(self):
+            yield Sim("oven", given(self.room, temperature=78 * degC))
+
+    fast, heavy = rows(Held(), level="fast"), rows(Held(), level="heavy")
+    assert "arm holds" in fast and "arm holds in 'oven'" not in fast
+    assert heavy["arm holds in 'oven'"].status == "fail"
+
+
+def test_a_sim_that_gives_nothing_is_refused():
+    with pytest.raises(ModelError, match="gives nothing"):
+        Sim("quiet")
+
+
+def test_a_case_of_a_process_is_not_solved_by_how_the_design_serves():
+    """A part is cut at the shop's temperature, whatever its own network says it runs at."""
+    class Cut(Toasty):
+        def build(self):
+            super().build()
+            limit(self.bar, "temperature", at_most=22 * degC, during="making")
+
+        def sims(self):
+            cool = given(self.bar, temperature=20 * degC)
+            yield type("Route", (Sim,), {"cases": lambda s: [Case("op10", cool, during="making")]})("route", cool)
+
+    got = rows(Cut(), level="heavy")
+    assert got["cut.bar temperature at most 22.0 in 'op10'"].status == "pass"
+    assert not any("op10" in name for name in got if "limit" not in name and "temps_ok" in name)

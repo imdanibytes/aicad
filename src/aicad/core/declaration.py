@@ -86,6 +86,10 @@ class Declaration:
         None: any part of its checking assembly (a loop's members, read as it measures)."""
         return ()
 
+    # whether it reads every case of its assembly's sims at once (the swing between two phases, a life over them all):
+    # measured once, not again in each (`aicad.analysis.cases`)
+    across_cases: ClassVar[bool] = False
+
     def shares(self) -> object:
         """A key (hashable) for a reading this check makes that another check of the run may make too (a kit's
         costly model of the assembly, read once per process): the parallel checks (`check_pool.plan`) measure the

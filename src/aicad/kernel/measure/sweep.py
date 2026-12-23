@@ -445,11 +445,6 @@ def _piece_at(piece, f):
     return centre - piece.radius * np.cos(a) * side + piece.radius * np.sin(a) * t
 
 
-def _piece_points(piece, n: int):
-    """`n` points along a cable piece's centre line at even fractions of it, (n, 3)."""
-    return _piece_at(piece, np.linspace(0.0, 1.0, n))
-
-
 def _span_points(free, n: int):
     """`n` points along a free span's centre line (its pieces as solved; its chord when it can't turn) at even
     fractions of its whole length, (n, 3): the same fractions at any pose, so a point is matched across a change of

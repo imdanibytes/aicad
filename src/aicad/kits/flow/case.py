@@ -13,7 +13,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Field, Mesh
+from aicad.analysis.field_mesh import Field, FieldMesh
 from aicad.analysis.mesh_geometry import cell_shapes, total
 
 
@@ -116,7 +116,7 @@ class FlowCase:
     that mean: a turbulent flow round a blunt part goes on trembling in its wake long after what it does to the part is decided.
     None: only `tolerance` counts."""
 
-    mesh: Mesh
+    mesh: FieldMesh
     fluid: Fluid
     boundaries: Mapping
     turbulent: bool = False
@@ -198,7 +198,7 @@ class FlowResult:
         """The heat the fluid takes from `patches`, W."""
         return float(sum(total(self.flux[p]) for p in patches)) * 1e-6
 
-    def onto(self, mesh: Mesh) -> "FlowResult":
+    def onto(self, mesh: FieldMesh) -> "FlowResult":
         """This flow's cell values carried to `mesh` (each cell's from the four nearest, by distance): where a solve on
         a finer mesh of the same space begins. It is a guess, not a result: it has nothing on any patch."""
         far, near = cKDTree(cell_shapes(self.velocity.mesh)[1]).query(cell_shapes(mesh)[1], k=4)

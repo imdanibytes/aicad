@@ -6,11 +6,10 @@ by half of it) and no hole may be narrower than; `thickest = { steel = "12mm" }`
 by material name or family (steel, stainless, aluminium, brass), over the method's typical: `(name, length)` pairs.
 
 Light: imports `aicad.settings` and the units alone."""
-import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity
+from aicad.core.units import Quantity, is_quantity
 from aicad.settings import Settings, read_quantity, refused, setting
 
 METHODS = ("laser", "waterjet", "plasma")  # aicad.kits.cut.cut_rules.METHODS (a test keeps them one)
@@ -20,8 +19,7 @@ def _bad_kerf(value) -> str | None:
     """Why a `[cut] kerf` is not one: a length over 0, at most 5mm (None: the method's typical)."""
     if value is None:
         return None
-    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
-            not 0 < value.value <= 5:
+    if not is_quantity(value, "length") or not 0 < value.value <= 5:
         return "expected a length over 0 and at most 5mm, like \"0.2mm\""
     return None
 
@@ -34,8 +32,7 @@ def _bad_thickest(value) -> str | None:
     """Why a `[cut] thickest` is not one: `(name, length over 0)` pairs."""
     if not isinstance(value, tuple) or any(
             not (isinstance(pair, tuple) and len(pair) == 2 and isinstance(pair[0], str)
-                 and isinstance(pair[1], Quantity) and pair[1].dim == "length" and math.isfinite(pair[1].value)
-                 and pair[1].value > 0) for pair in value):
+                 and is_quantity(pair[1], "length") and pair[1].value > 0) for pair in value):
         return _THICKEST_TEXT
     return None
 

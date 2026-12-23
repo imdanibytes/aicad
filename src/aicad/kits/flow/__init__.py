@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 from aicad.analysis.facets import Facet
 from aicad.analysis.kits import Code, Solver
-from aicad.analysis.mesh import FIELD
+from aicad.analysis.field_mesh import FIELD
 from aicad.checks import Declaration, Measured, moved
 from aicad.core.declaration import check_part
 from aicad.core.graph import ModelError
@@ -160,7 +160,7 @@ def _facet(name: str, per: str, unit: str, means: str, **how) -> Facet:
 
 
 KIT = register(Kit(
-    name="flow", module=__name__, requires=("fluid",),
+    name="flow", module=__name__, requires=("fluid", "solid"),
     summary="air or another fluid past parts, solved in detail; what it does to them: push, heat, bending",
     facets=(_facet("load", "part", "N", "the force at each point of a part's mesh; flow.past", mapping="conservative"),
             _facet("heat_in", "part", "W", "the heat into each point of a part's mesh; flow.past", mapping="conservative"),

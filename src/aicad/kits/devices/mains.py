@@ -285,9 +285,6 @@ class DinRail(Part):
     pitch: Length = 80 * mm
 
     def build(self):
-        if not isinstance(self.length, Quantity) or self.length.value <= 0:
-            raise PartError(f"DinRail: length is how long it is (length=100*mm), got {self.length!r}",
-                            source=caller_source())
         self.body = Box(self.length, 35 * mm, 7.5 * mm)
         at = [xyz(x=u * self.pitch / 2, y=0 * mm) for u in (-1, 1)]
         # the rail's 1mm base is all a screw clamps: its head sits down in the hat's channel, a counterbore here

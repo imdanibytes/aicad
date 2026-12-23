@@ -11,7 +11,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import reverse_cuthill_mckee
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Mesh
+from aicad.analysis.field_mesh import FieldMesh
 from aicad.analysis.mesh_geometry import SIDES, corners
 from aicad.kits.flow.case import FlowCase, FlatSide, Inlet, Mirror, Outlet, WallSide
 
@@ -50,7 +50,7 @@ def _keys(faces) -> np.ndarray:
     return np.ascontiguousarray(s).view([("", s.dtype)] * 4).ravel()
 
 
-def topology(mesh: Mesh) -> Topology:
+def topology(mesh: FieldMesh) -> Topology:
     """`mesh`'s faces, owners and neighbours; `bad-analysis` for a boundary face no patch has, or two do."""
     faces, cells, base = [], [], 0
     for kind, nodes in mesh.cells.items():

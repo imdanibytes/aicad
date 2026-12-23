@@ -256,6 +256,7 @@ def start_job(args, root: Path, steps: list, targets: list[str]) -> int:
     return 0
 
 
+NO_RECORD = "no-record"  # a step whose process ended without saying what it did
 REFUSED = "bad-request"  # a step's build the request validation refuses (the MCP server's `BAD_REQUEST_CODE`)
 
 
@@ -438,6 +439,9 @@ def _supervised_step(args, task, target: str, root: Path, limit: float | None, b
             reply = None
         if isinstance(reply, dict):
             record["build"], record["error"] = reply.get("build"), reply.get("error")
+            return code, record
+    record["error"] = {"code": NO_RECORD,
+                       "message": f"the step ended with exit code {code} and left no readable record"}
     return code, record
 
 

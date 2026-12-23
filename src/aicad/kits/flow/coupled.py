@@ -13,7 +13,7 @@ import numpy as np
 
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Field, Mesh
+from aicad.analysis.field_mesh import Field, FieldMesh
 from aicad.analysis.mesh_geometry import face_vectors, moved
 from aicad.analysis.plugin import Coupled, FacetValue
 from aicad.kits.flow.case import FlowCase, FlowResult, Fluid, Inlet, Outlet, WallSide
@@ -21,7 +21,7 @@ from aicad.kits.flow.conduct import Solid
 from aicad.kits.flow.foam_run import solve, version
 from aicad.kits.flow.transfer import Attachment, MeshFollower
 from aicad.kits.solid import elements as el
-from aicad.kits.solid import statics
+from aicad.kits.solid import solid_statics
 
 STEADY = 0.01  # the share a trembling flow's mean may still drift by
 STEPS = 6000
@@ -46,11 +46,11 @@ class Grid:
 
 @dataclass(frozen=True, eq=False)
 class MeshedPart:
-    """A part as the solves see it: its solid mesh `el`, the same as a `Mesh` whose surface is the patch `skin`, and
+    """A part as the solves see it: its solid mesh `el`, the same as a `FieldMesh` whose surface is the patch `skin`, and
     the points of it `held` where the air does not reach."""
 
-    el: el.Mesh
-    mesh: Mesh
+    el: el.TetMesh
+    mesh: FieldMesh
     held: np.ndarray
 
 
@@ -59,7 +59,7 @@ class Wet:
     """How the air's mesh meets a part, whose own mesh is `body`: the air's points on it (`nodes`) and its faces there,
     each attached to the part."""
 
-    body: Mesh
+    body: FieldMesh
     nodes: np.ndarray
     points: Attachment
     faces: Attachment
@@ -69,7 +69,7 @@ class Wet:
 class FluidSpace:
     """The air's `mesh` as drawn, and how it meets each part (`wet`: `PartKey` -> `Wet`), whose patch bears its name."""
 
-    mesh: Mesh
+    mesh: FieldMesh
     wet: dict
     names: dict
 
@@ -90,7 +90,7 @@ class FlowPast:
     walls: float | None
     turbulent: bool
     cores: int = field(default=1, compare=False)
-    program: str = field(default_factory=version)
+    program: str = field(default_factory=lambda: version())
     source: str | None = field(default=None, compare=False)
     name = "flow.past"
     version = 1
@@ -248,12 +248,12 @@ class Bends:
             body = view.attribute(self.bodies)[k][0]
             mesh, warmed = body.el, view["temperature_inside"].values.get(k)
             warm = np.full(len(mesh.points), self.drawn) if warmed is None else warmed.values
-            each = statics.at_gauss(mesh, warm)
+            each = solid_statics.at_gauss(mesh, warm)
             stiff = softened(self.modulus, each.mean(axis=1))[:, None, None] * el.isotropic(1.0, self.poisson)[None]
             held = np.zeros((len(mesh.points), 3), bool)
             held[body.held] = True
-            model = statics.Model(mesh, stiff, np.zeros(len(mesh.tets)), held)
-            grown = statics.thermal_strain(np.full(len(mesh.tets), self.expansion), each - self.drawn)
+            model = solid_statics.SolidModel(mesh, stiff, np.zeros(len(mesh.tets)), held)
+            grown = solid_statics.thermal_strain(np.full(len(mesh.tets), self.expansion), each - self.drawn)
             state = model.settle(np.array(view["load"].values[k].values), grown)
             moves[k] = Field(body.mesh, state.u, "mm")
         return {"movement": FacetValue(moves, self.name)}

@@ -3,7 +3,7 @@ draft by its angle and neutral plane, a face split by its plane; and pockets by 
 out, a round, slotted, rounded or three-cornered outline, many of them in a table)."""
 import pytest
 
-from aicad import Box, Cylinder, Draft, Extrude, Fillet, Part, Sketch, Split, Sweep, Thread, build, deg, mm, thread
+from aicad import Box, Cylinder, Datum, Draft, Extrude, Fillet, Part, Sketch, Split, Sweep, Thread, build, deg, mm, thread
 from aicad.core.spine import Spine
 from aicad.drawing.kernel.drawing import part_drawing
 from aicad.drawing.lint import BODY_CODE, CODE
@@ -130,6 +130,39 @@ def test_a_pocket_is_sized_by_its_walls_not_its_blended_floor():
     at = {(r["edge"], r["value"]) for r in sheet.auto if r["kind"] == "ordinate" and "blended.pocket" in r["sized"]}
     assert {round(v, 3) for e, v in at if e == "bottom"} == {30.0, 70.0}
     assert {round(v, 3) for e, v in at if e == "left"} == {15.0, 45.0}
+
+
+class Lapped(Made):
+    """An end lapped by a tool far larger than the part, from inside it outward and from above it down."""
+
+    outward = True
+
+    def build(self):
+        self.block = Box(100 * mm, 60 * mm, 10 * mm)
+        if self.outward:
+            self.lap = Extrude(Sketch.rect(900 * mm, 900 * mm).at(484 * mm, 0 * mm, 5 * mm), 900 * mm, cut=True)
+        else:
+            self.above = Datum.offset(self.block.top, 390 * mm)
+            self.lap = Extrude(Sketch.rect(900 * mm, 900 * mm).on(self.above, offset=(484 * mm, 0 * mm)), 395 * mm, cut=True)
+
+
+@pytest.mark.parametrize("outward", [True, False])
+def test_a_cut_is_as_deep_as_the_blank_not_as_its_tool(outward):
+    sheet, _ = drawn(type("Lapped", (Lapped,), {"outward": outward}))
+    assert not lost(sheet) and sheet.scale == "1:1"
+    assert max(r["value"] for r in sheet.auto) == pytest.approx(100.0)
+    assert [r["value"] for r in sheet.auto if r.get("what") == "depth"] == [pytest.approx(5.0)]
+
+
+class Leaning(Made):
+    def build(self):
+        self.block = Box(60 * mm, 60 * mm, 30 * mm)
+        self.pocket = Extrude(Sketch.circle(10 * mm).on(self.block.top), 20 * mm, cut=True, taper=2 * deg)
+
+
+def test_a_drafted_pockets_note_says_its_walls_lean():
+    sheet, _ = drawn(Leaning)
+    assert [n for n in sheet.notes if "walls lean 2°" in n]
 
 
 class Lattice(Made):

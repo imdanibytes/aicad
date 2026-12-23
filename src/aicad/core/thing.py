@@ -5,25 +5,34 @@ load is a thing without one.
         volume: float = 30.0
 
         def build(self):
-            self.air = Terminal("heat")
+            self.air = FlowPort("heat")
 
 A thing has a name (it is assigned in a build(), as a part is), values of its own (its class's attributes, given as
-keywords), terminals it connects by, records about it (`core.records`) and, from the kits, behaviour: an analysis
+keywords), flow ports it connects by, records about it (`core.noted`) and, from the kits, behaviour: an analysis
 asks for the things it knows. It has no shape, material, mass or place, so nothing that reads those ever sees it: a
 part's `children` are its parts, and `things_of` lists these.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.graph import ModelError, Node, walk
-from aicad.core.units import value_text
+from aicad.core.units import Quantity, is_number, value_text
 from aicad.errors import caller_source
 
 
 class Held(Node):
-    """A named node a part or a thing holds that is neither a feature nor a part: a `Thing` or a `Terminal`."""
+    """A named node a part or a thing holds that is neither a feature nor a part: a `Thing` or a `FlowPort`."""
+
+    _held: dict = {}  # what it holds itself, by name: nothing, but for a `Thing`
 
 
 class Thing(Held):
-    """The module's: subclass it, give its values as class attributes, and make its terminals in `build()`."""
+    """The module's: subclass it, give its values as class attributes, and make its flow ports in `build()`."""
+
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        shared = next((k for k, v in vars(cls).items() if not k.startswith("_") and isinstance(v, (list, dict, set))), None)
+        if shared is not None:
+            raise ModelError(f"{cls.__name__}.{shared} would be shared by every {cls.__name__}: make it a tuple",
+                             code="bad-call-args")
 
     def __init__(self, **values):
         super().__init__()
@@ -33,15 +42,16 @@ class Thing(Held):
         if unknown:
             known = sorted(k for c in type(self).__mro__ if issubclass(c, Thing) and c is not Thing
                            for k, v in vars(c).items() if not k.startswith("_") and not callable(v))
-            raise ModelError(f"{type(self).__name__} has no value {unknown[0]!r} (its values: "
+            raise ModelError(f"{type(self).__name__} has no value {value_text(unknown[0])} (its values: "
                              f"{', '.join(known) or 'none'})", code="bad-call-args", source=self._source)
         for name, value in values.items():
+            _alike(self, name, value)
             object.__setattr__(self, name, value)
         self.build()
         object.__setattr__(self, "_built", True)
 
     def build(self) -> None:
-        """Its terminals: `self.inlet = Terminal("fluid")`. None by default."""
+        """Its flow ports: `self.inlet = FlowPort("fluid")`. None by default."""
 
     def __setattr__(self, name: str, value) -> None:
         if isinstance(value, Held):
@@ -50,6 +60,20 @@ class Thing(Held):
             raise ModelError(f"{self.path}.{name} is fixed once made: give it as {type(self).__name__}({name}=...), got "
                              f"{value_text(value)}", path=self.path, code="frozen-part", source=caller_source())
         object.__setattr__(self, name, value)
+
+
+def _alike(thing: Thing, name: str, value) -> None:
+    """Refuse a `value` that is no such thing as the class's own: another dimension, or another type."""
+    own = getattr(type(thing), name)
+    if isinstance(own, Quantity):
+        fits = isinstance(value, Quantity) and value.dim == own.dim
+    elif is_number(own):
+        fits = is_number(value)
+    else:
+        fits = own is None or isinstance(value, type(own))
+    if not fits:
+        raise ModelError(f"{type(thing).__name__}.{name} is like {value_text(own)}, got {value_text(value)}",
+                         code="bad-call-args", source=thing._source)
 
 
 def hold(holder, name: str, value: Held) -> None:
@@ -69,7 +93,7 @@ def held(root, kind: type = Held) -> list:
         node = todo.pop(0)
         if isinstance(node, kind):
             out.append(node)
-        todo.extend(getattr(node, "_held", {}).values())
+        todo.extend(node._held.values())
     return out
 
 

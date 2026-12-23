@@ -5,7 +5,6 @@ electrical ports and their pins. Every value is a `Sourced` value with its `Sour
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import dataclasses
-import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -13,7 +12,7 @@ from aicad.cards._core import Source, sourced
 from aicad.catalog import M3, Bolt
 from aicad.core.pins import Pin
 from aicad.core.power import Power
-from aicad.core.units import A, Quantity, V, mm, value_text
+from aicad.core.units import A, Quantity, V, is_quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse, _s, pin_source
 
@@ -82,8 +81,7 @@ class BoardPort:
             raise PartError(f"BoardPort name is the port's name, a Python identifier (name=\"x_limit\"), got "
                             f"{value_text(self.name)}", source=src)
         at = self.at
-        if not (isinstance(at, tuple) and len(at) == 2 and all(isinstance(v, Quantity) and v.dim == "length"
-                                                               and math.isfinite(v.value) for v in at)):
+        if not (isinstance(at, tuple) and len(at) == 2 and all(is_quantity(v, "length") for v in at)):
             raise PartError(f"BoardPort {self.name}: at is its connector's centre (x, y) from the board's lower-left "
                             f"corner, two lengths (at=(86.3*mm, 56.6*mm)), got {value_text(at)}", source=src)
         if self.facing not in _FACINGS:

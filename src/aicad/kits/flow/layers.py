@@ -11,7 +11,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Mesh
+from aicad.analysis.field_mesh import FieldMesh
 from aicad.analysis.mesh_geometry import cell_shapes
 from aicad.kits.flow.transfer import MeshFollower
 
@@ -41,7 +41,7 @@ THINNER = 0.7  # what the layers near such a tet keep of their thickness, a roun
 ROUNDS = 25
 
 
-def layered(mesh: Mesh, walls: tuple, *, first: float, count: int, grow: float = 1.25) -> Mesh:
+def layered(mesh: FieldMesh, walls: tuple, *, first: float, count: int, grow: float = 1.25) -> FieldMesh:
     """`mesh` (tets) with `count` layers of wedges on the patches `walls`, the first `first` mm thick. The other patches
     are flat, and take the layers' edges."""
     heights = first * np.concatenate([[0.0], np.cumsum(grow ** np.arange(count))])
@@ -73,7 +73,7 @@ def layered(mesh: Mesh, walls: tuple, *, first: float, count: int, grow: float =
             inner = its[~on_wall[its]]
             move[inner] -= np.outer(move[inner] @ up, up)
         pulled = mesh.points + move
-        tight = cell_shapes(Mesh(pulled, {"tet4": tets}, {}))[0] < TIGHT * whole
+        tight = cell_shapes(FieldMesh(pulled, {"tet4": tets}, {}))[0] < TIGHT * whole
         if not tight.any():
             break
         near = beside.query_ball_point(mesh.points[tets[tight]].mean(axis=1), 1.5 * heights[-1])
@@ -97,7 +97,7 @@ def layered(mesh: Mesh, walls: tuple, *, first: float, count: int, grow: float =
         quads = [np.column_stack([rows[k + 1][sides[:, 1]], rows[k + 1][sides[:, 0]], rows[k][sides[:, 0]],
                                   rows[k][sides[:, 1]]]) for k in range(count)]
         patches[n] = np.concatenate([faces[:, [0, 1, 2, 2]], *quads])
-    out = Mesh(points, {**mesh.cells, "wedge6": wedges}, patches)
+    out = FieldMesh(points, {**mesh.cells, "wedge6": wedges}, patches)
     volumes = cell_shapes(out)[0]
     if volumes.min() <= 0:
         raise AnalysisError(f"no room for {count} layers {heights[-1]:.3g}mm thick on the walls: "

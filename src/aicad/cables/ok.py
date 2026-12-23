@@ -10,7 +10,7 @@ from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.graph import ModelError, is_below
 from aicad.core.part import Assembly, port_origin
 from aicad.core.part_class import build_name
-from aicad.core.units import value_text
+from aicad.core.units import is_number, value_text
 from aicad.traits import has
 from aicad.errors import caller_source
 
@@ -607,9 +607,8 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
     except ModelError:
         raise ModelError(f"cables_ok down is gravity in this assembly's axes (\"-z\", or a vector), got "
                          f"{value_text(down)}", code="bad-check-args", source=source) from None
-    import math
 
-    if isinstance(ambient, bool) or not isinstance(ambient, (int, float)) or not math.isfinite(ambient):
+    if not is_number(ambient):
         raise ModelError(f"cables_ok ambient is the room's temperature in °C, a plain number (ambient=40), got "
                          f"{value_text(ambient)}", code="bad-check-args", source=source)
     motions = tuple(motion_of(m, "cables_ok by", source) for m in (by if isinstance(by, (list, tuple)) else [by]))

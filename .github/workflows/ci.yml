@@ -6,12 +6,20 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      tier:
+        description: "merge: affected, quick files only; full: all that is affected, and the goldens; everything"
+        type: choice
+        options: [everything, full, merge]
+        default: everything
   schedule:
-    - cron: "17 3 * * *"  # nightly, on pull requests and by hand
+    - cron: "17 3 * * 1-6"  # nightly: the full tier
+    - cron: "17 3 * * 0"  # Sunday: every test, as the map the tiers pick from is a record, not a proof
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # a new push to a pull request replaces its run; master's finishes (it publishes the test map), the newest push next
+  # the nightly run neither waits for master's pushes nor is replaced by one
+  group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' && 'nightly' || 'change' }}
+  # a new push to a pull request replaces its run; master's finishes, the newest push next
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -56,11 +64,18 @@ jobs:
           "$BIN/aicad" mcp serve --help > /dev/null
 
   tests:
-    # a pull request: the test files its change can affect (tools/affected_tests.py, from the test map), slow ones
-    # too; master, nightly and by hand: every test file, recording each shard's map as an artifact that publish-map
-    # merges and pushes to the test-map branch after master passes. Time-sharded from the map across 20 runners.
+    # Time-sharded from the test map across 20 runners, by tier (CONTRIBUTING.md, "Tests"):
+    # a pull request: the test files its change can affect (tools/affected_tests.py), slow ones too;
+    # a push to master (merge): those everything since the last full pass can affect, each under 60s;
+    # nightly (full): all of those however slow, the examples and their goldens too; Sundays and by hand: every test.
+    # A nightly or by-hand run on master records each shard's map; publish-map pushes them to the test-map branch when
+    # all pass, which is what marks a full pass: after a failed night, what it covered stays dirty.
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    env:
+      TIER: ${{ github.event_name == 'push' && 'merge' || github.event_name == 'schedule' && (github.event.schedule == '17 3 * * 0' && 'everything' || 'full') || inputs.tier }}
+      SHARD: --shard ${{ matrix.shard }} --total 20 --run
+      RECORD: --record --record-out shard-map-${{ matrix.shard }}.jsonl
     strategy:
       fail-fast: false
       matrix:
@@ -74,12 +89,18 @@ jobs:
       - run: uv run python tools/test_map.py fetch --optional  # a fork has none: every test runs
       - name: The tests the change can affect
         if: github.event_name == 'pull_request'
-        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --affected --base "origin/$GITHUB_BASE_REF" --run -- -m "not budget and not golden" -q
+        run: uv run python tools/shard_tests.py $SHARD --affected --base "origin/$GITHUB_BASE_REF" -- -m "not budget and not golden" -q
+      - name: The merge tier
+        if: github.event_name != 'pull_request' && env.TIER == 'merge'
+        run: uv run python tools/shard_tests.py $SHARD --affected --tier merge --base last-full -- -m "not budget and not golden" -q
+      - name: The full tier, each file in a process of its own, recording the map
+        if: github.event_name != 'pull_request' && env.TIER == 'full'
+        run: uv run python tools/shard_tests.py $SHARD $RECORD --affected --tier full --base last-full -- -m "not budget" -q
       - name: Every test, each file in a process of its own, recording the map
-        if: github.event_name != 'pull_request'
-        run: uv run python tools/shard_tests.py --shard ${{ matrix.shard }} --total 20 --run --record --record-out "shard-map-${{ matrix.shard }}.jsonl" -- -m "not budget and not golden" -q
+        if: github.event_name != 'pull_request' && env.TIER == 'everything'
+        run: uv run python tools/shard_tests.py $SHARD $RECORD -- -m "not budget and not golden" -q
       - name: Upload shard test map
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master' && env.TIER != 'merge'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-map-${{ matrix.shard }}
@@ -88,7 +109,7 @@ jobs:
 
   publish-map:
     needs: tests
-    if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    if: success() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.tier != 'merge' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write

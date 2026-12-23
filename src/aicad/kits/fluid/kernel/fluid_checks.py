@@ -61,6 +61,7 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 
+from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, solids_of
@@ -70,7 +71,6 @@ from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.units import resolve
 from aicad.kits.fluid import fatigue
 from aicad.kits.fluid.passages import CAP, INSET, PROBE, chambers_key
-from aicad.process import mechanical_of
 from aicad.profile import active_profile
 from aicad.traits import has
 from aicad.core.graph import walk as _all
@@ -956,7 +956,7 @@ def run_walls(node: Built, decl, call) -> CheckResult:
     for built, shape in ch.bodies:
         if has(built.part, "seal", "spring"):
             continue
-        name, metal = mechanical_of(built.part, profile)
+        name, metal = material_at(built.part, profile)
         if metal is None or not hasattr(metal, "yield_"):
             continue
         threads = _Threads(built, shape)
@@ -966,13 +966,14 @@ def run_walls(node: Built, decl, call) -> CheckResult:
         if not walls:
             continue
         sigma, t, point, how = max(walls, key=lambda w: w[0])[:4]
-        allow = metal.yield_.value / decl.safety
+        allow = metal.strength.value / decl.safety
         rows.append(f"{part} {t:.2f}mm at {_local_text(node, point)} ({how}): {sigma:.1f}MPa against {allow:.0f}MPa "
-                    f"({name} {metal.yield_.value:g}MPa / {decl.safety:g})")
+                    f"({name} {metal.yield_.value:g}MPa{metal.warm} / {decl.safety:g})")
         if sigma > allow:
             faults.append(f"{part}'s wall is {t:.2f}mm at {_local_text(node, point)} ({how}): {sigma:.1f}MPa at "
-                          f"{p * 10:g}bar, over its {allow:.0f}MPa ({name} yield / {decl.safety:g}): a thicker wall")
-        ratio = sigma / allow
+                          f"{p * 10:g}bar, over its {allow:.0f}MPa ({name} yield{metal.warm} / {decl.safety:g}): "
+                          + ("a thicker wall" if allow > 0 else f"{name} holds to {metal.heat.gone}, so one for the heat"))
+        ratio = sigma / allow if allow > 0 else math.inf
         if worst is None or ratio > worst[0]:
             worst = (ratio, point)
         if decl.cycles is None:

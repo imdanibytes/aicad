@@ -61,7 +61,7 @@ radial share: under the 20N); at the aluminium point, a 6061 slot 0.125mm deep (
 The cutter (R2 fix G1: chosen from tip_ok's own output; wood against 0.1mm at 20N, µm from the stiff end to the soft).
 The Onsrud 63-620 at 0.04mm a tooth reads X 85.7 to 504, Y 74.7 to 484, Z 24.3 to 48, the spindle's nose the first
 term. At three times that feed rate, 0.12mm a turn: the Onsrud at 0.12mm a tooth peaks at 49.1N (x2.75) and reads X
-94.6 to 570, Y 83.6 to 550; the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective
+94.6 to 570, Y 83.5 to 550; the #201 (Router(end_mill=C3D_201)), 45.5mm out, at 0.04mm a tooth cuts on one effective
 tooth under the DC52's 0.05mm and peaks at 49.1N too: X 139 to 853, Y 128 to 833; under 20µm of runout (a better
 collet) its three flutes all cut, 16.4N: X 113 to 676, Y 103 to 657. X and Y fail with the #201 even at their stiff
 ends, whatever its runout: its longer stickout tilts the nose further. So the choice rests on the stickout, and the

@@ -27,7 +27,7 @@ def occt_version() -> str:
 
 
 FIXED = ("OCCT-037 appears fixed in this OCCT version ({}): re-check the guard at "
-         "src/aicad/kernel/export.py:_step (and _step_settings) and the catalog entry")
+         "src/aicad/kernel/export.py:step_bytes (and _step_settings) and the catalog entry")
 
 SNIPPET = """
 import os, sys, tempfile

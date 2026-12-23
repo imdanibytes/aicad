@@ -13,7 +13,7 @@ import math
 import numpy as np
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Mesh
+from aicad.analysis.field_mesh import FieldMesh
 
 
 def spaced(n: int, first: float = 1.0, last: float = 1.0) -> np.ndarray:
@@ -67,8 +67,8 @@ class BlockPlan:
         return ((1 - v) * s[None] + v * n[None] + (1 - u) * w[:, None] + u * e[:, None]
                 - (1 - u) * (1 - v) * s[0] - u * (1 - v) * s[-1] - (1 - u) * v * n[0] - u * v * n[-1])
 
-    def mesh(self, patches: dict, thickness: float = 1.0, flat: str = "flat") -> Mesh:
-        """The blocks as one `Mesh`, `thickness` mm deep and one cell thick: `patches` names the outside sides
+    def mesh(self, patches: dict, thickness: float = 1.0, flat: str = "flat") -> FieldMesh:
+        """The blocks as one `FieldMesh`, `thickness` mm deep and one cell thick: `patches` names the outside sides
         (`{"wall": [("a", "b"), ...]}`), and the front and back are the patch `flat`."""
         points, quads, base = [], [], 0
         for q in self.quads:
@@ -102,7 +102,7 @@ class BlockPlan:
                     rows.append((a, b, b + n, a + n))
             named[name] = np.array(rows)
         named[flat] = np.concatenate([quads[:, ::-1], quads + n])
-        return Mesh(solid, {"hex8": np.hstack([quads, quads + n])}, named)
+        return FieldMesh(solid, {"hex8": np.hstack([quads, quads + n])}, named)
 
 
 def round_channel(size: float, *, length: float, flag: float = 0.0) -> BlockPlan:

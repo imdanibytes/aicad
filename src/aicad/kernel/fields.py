@@ -16,7 +16,7 @@ A point is a leaf's when it lies within the leaf's half thickness of the bent ce
 body's when it lies in (or within `tol` of) one of the body's moved outline sketches. A face of the part that is
 neither (a cut's wall far inside a body is still inside it) has no value and is drawn grey.
 
-`field_of(built, name, profile)` reads the field over the rendered subtree: a `Field` with one `PartField` per part it
+`field_of(built, name, profile)` reads the field over the rendered subtree: a `Painted` with one `PartField` per part it
 colours, and its range (0 to the largest value of any node or body corner, so every view shares one scale)."""
 import math
 from dataclasses import dataclass, field
@@ -49,7 +49,7 @@ class PartField:
 
 
 @dataclass(frozen=True)
-class Field:
+class Painted:
     """A field over the rendered parts: `name`, `unit`, `spans` (one per part), its range `lo` to `hi`, `peak` (where
     the largest value is, in words) and `note` (what it reads)."""
 
@@ -161,10 +161,10 @@ class _Leaf:
 
 def _flex_span(node, name: str, profile):
     """`(Span, peak value, peak words, note)` of a part the flex kit built, or None."""
+    from aicad.analysis.kernel.backbone_reader import material_at
     from aicad.kernel.flexures import _fibres, _frame
     from aicad.kernel.sketch import sketch_face
     from aicad.kits import flex
-    from aicad.process import mechanical_of
     from aicad.structure.flexure import ELEMENTS
 
     part = node.part
@@ -172,7 +172,7 @@ def _flex_span(node, name: str, profile):
     if design is None:
         return None
     travel = part.__dict__.get("_flex_travel", 0.0)
-    material, data = mechanical_of(part, profile)
+    material, data = material_at(part, profile)
     e = getattr(getattr(data, "e", None), "value", None)
     if name == "stress" and e is None:
         raise AicadError(f"--field stress: aicad has no stiffness for {part.path}'s material {material!r}, so its "
@@ -263,7 +263,7 @@ def _where(leaf: _Leaf, k: int) -> str:
     return "at its root" if k in (0, last) else f"{k / last:.0%} along it"
 
 
-def field_of(built, name: str, profile=None) -> Field:
+def field_of(built, name: str, profile=None) -> Painted:
     """The field `name` over `built`'s subtree (`NAMES`); `bad-render-args` naming what gives one when no part in it
     has it."""
     from aicad.kernel.mass import nodes
@@ -287,5 +287,5 @@ def field_of(built, name: str, profile=None) -> Field:
                          f"kit built (flex.make)", code=BAD_ARGS_CODE)
     hi, where = max(peaks, key=lambda p: p[0])
     unit = UNITS[name]
-    return Field(name, unit, tuple(spans), 0.0, hi if hi > 0 else 1.0, f"peak {hi:.3g}{unit}: {where}",
+    return Painted(name, unit, tuple(spans), 0.0, hi if hi > 0 else 1.0, f"peak {hi:.3g}{unit}: {where}",
                  "; ".join(notes))

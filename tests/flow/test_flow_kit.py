@@ -23,8 +23,8 @@ from aicad import (
     s,
 )
 from aicad.analysis import Backbone, FacetValue, PartKey, scheduler
+from aicad.analysis.field_mesh import Field
 from aicad.analysis.march import Stage, march
-from aicad.analysis.mesh import Field
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors
 from aicad.core.graph import ModelError
 from aicad.kits import flow, fluid
@@ -105,6 +105,7 @@ def _wind(case, **how):
 
 def _built(monkeypatch, wind=_wind, **params):
     monkeypatch.setattr(coupled, "solve", wind)
+    monkeypatch.setattr(coupled, "version", lambda: "by hand")
     result = build(Heater(**params), Profile(process="turn"), level="heavy")
     return {c.name: c for c in result.checks}
 

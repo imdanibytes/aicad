@@ -4,8 +4,8 @@ Its setup is its own frozen fields, held by value (the cache keys it by them, P4
 `reads` marks a declared back edge: a loop solved on purpose (P7), never one that happens by accident.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 
 from aicad.analysis.entity_keys import EntityKey
@@ -35,6 +35,33 @@ def declared_views(plugin) -> tuple | None:
     return tuple(views)
 
 
+def carries_bands(plugin) -> bool:
+    """Whether `plugin` works out its own bands from those of what it reads (its `carries_bands`); one that does not is
+    solved again at each end of them (`scheduler.run`)."""
+    try:
+        return bool(plugin.carries_bands)
+    except AttributeError:
+        return False
+
+
+def remembers(plugin) -> tuple:
+    """The facets a plugin that heeds `FacetView.now` writes and solves over them as they were (`Plugin.remembers`)."""
+    try:
+        return tuple(plugin.remembers)
+    except AttributeError:
+        return ()
+
+
+def takes(plugin) -> frozenset:
+    """The facets `plugin` writes and also takes as given (its `takes`): where a case gives one at some entities (a
+    room's temperature, a held flow port's pressure), it solves the rest from them (`FacetView.given`). None unless it says so:
+    a case that gives what an analysis solves is then refused."""
+    try:
+        return frozenset(plugin.takes)
+    except AttributeError:
+        return frozenset()
+
+
 def read_name(read) -> str:
     """A `reads` entry's facet name: the string, or a `Coupled`'s facet."""
     return read.facet if isinstance(read, Coupled) else read
@@ -57,6 +84,9 @@ class FacetValue:
     # P3: each value's band, key -> (low, high), where its writer solved one over its assumed parameters' ranges (a
     # vec3's, P5: ((low x, y, z), (high x, y, z)))
     bands: Mapping = field(default_factory=dict)
+    # the keys whose value is outside what its writer's model covers, each with why (a flow too fast for the formula, a
+    # cell too coarse): the value stands, but no limit is shown to hold by it (`not-shown`)
+    doubts: Mapping = field(default_factory=dict)
 
     def of(self, key: EntityKey):
         """`key`'s value, else `missing-input`: why its writer has none (`missing`), else naming the writer."""
@@ -66,6 +96,23 @@ class FacetValue:
             why = self.missing.get(key)
             raise AnalysisError(why if why is not None else f"{key}: {self.writer} wrote no value for it",
                                 path=key.path, code="missing-input") from None
+
+
+class Doubted(dict):
+    """A facet's values as a check reads them: one that is doubted (`FacetValue.doubts`) is told to `tell(key, why)` when it is
+    read by its key."""
+
+    def __init__(self, values: Mapping, doubts: Mapping, tell: Callable):
+        super().__init__(values)
+        self._doubts, self._tell = doubts, tell
+
+    def __getitem__(self, key):
+        if key in self._doubts:
+            self._tell(key, self._doubts[key])
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
 
 
 @runtime_checkable
@@ -84,6 +131,35 @@ class Plugin(Protocol):
 
 
 @dataclass(frozen=True)
+class SolvedOver:
+    """What an analysis this run solves gives of a `facet` (`solved`), as the writer in scope of a solve of its own: laid
+    over what the facet's others write there."""
+
+    facet: str
+    analysis: int  # the analysis's identity in the run: one solve of the readers per analysis
+    solved: Callable = field(compare=False)
+    version = 1
+    reads = ()
+    source = None
+
+    @property
+    def name(self) -> str:
+        return f"solved.{self.facet}"
+
+    @property
+    def writes(self) -> tuple:
+        return (self.facet,)
+
+    @property
+    def takes(self) -> tuple:
+        return (self.facet,)  # its own solve was given it
+
+    def solve(self, view) -> dict:
+        got = self.solved()[self.facet]
+        return {self.facet: replace(got, values={k: v for k, v in got.values.items() if view.has(k)})}
+
+
+@dataclass(frozen=True)
 class TimeStep:
     """A step of time a solve is asked over (`aicad.analysis.march`): from `at` for `lasting` seconds, `before` the
     remembered facets as they were at its start (facet -> `FacetValue`)."""
@@ -98,12 +174,13 @@ class FacetView:
     declared it reads. Reading any other facet raises `undeclared-read`, so the cache can trust `reads`."""
 
     def __init__(self, backbone, facets: Mapping, plugin: Plugin, last: Mapping | None = None,
-                 now: TimeStep | None = None):
+                 given: Mapping | None = None, now: TimeStep | None = None):
         self._backbone = backbone
         self._facets = facets
         self._plugin = plugin
         self.last = last  # in a loop, what this plugin wrote the sweep before (facet -> FacetValue), else None: where a
         # slow solve may start from. It may change how long the solve takes, never its answer beyond its facets' tol.
+        self._given = given or {}
         self.now = now  # the step of time asked for, None for the settled state. A plugin that heeds it says which of its
         # facets it `remembers`; every other one answers for the step's end as if it had settled there.
         self._reads = frozenset(read_name(r) for r in plugin.reads)
@@ -135,6 +212,14 @@ class FacetView:
         return self._facets[facet]
 
     __getitem__ = read
+
+    def given(self, facet: str) -> Mapping:
+        """What the case gives of `facet`, one the plugin declares it `takes`: key -> value, none at rest but a thing's
+        own values."""
+        if facet not in takes(self._plugin):
+            raise AnalysisError(f"{self._plugin.name} asks what is given of {facet!r}, which it does not declare: add it "
+                                f"to its takes", source=self._plugin.source, code="undeclared-read")
+        return {k: v for k, (v, _) in self._given.get(facet, {}).items()}
 
 
 def finite(value, shape) -> bool:

@@ -10,7 +10,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.gp import gp_Pnt
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Mesh
+from aicad.analysis.field_mesh import FieldMesh
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import solids_of
 from aicad.kernel.nondestructive import nd_split
@@ -34,7 +34,7 @@ def _named(node, built) -> str:
     return built.part.path[len(node.part.path) + 1:]
 
 
-def fluid_mesh(node, openings, parts, grid: Grid) -> Mesh:
+def fluid_mesh(node, openings, parts, grid: Grid) -> FieldMesh:
     """The fluid of `node` between `openings`, `parts` (their paths below `node`) each a patch of its own."""
     room = Chambers(node, openings, ())
     inside = {room.where(p) for p in room.probes.values()}
@@ -61,7 +61,7 @@ def fluid_mesh(node, openings, parts, grid: Grid) -> Mesh:
         if name is None:
             name = next((_named(node, b) for s, b in bodies if _gap(on, s) < NEAR), WALLS)
         patches.setdefault(name, []).append(back[mine])
-    mesh = Mesh(got.points[used], {"tet4": tets.reshape(corners.shape)},
+    mesh = FieldMesh(got.points[used], {"tet4": tets.reshape(corners.shape)},
                 {n: np.concatenate(f) for n, f in patches.items()})
     missing = {o.name for o in openings} - set(mesh.patches)
     if missing:
@@ -93,13 +93,13 @@ def _marked(shape, others):
     return solids[0]
 
 
-def wetted(node, name: str, fluid: Mesh, size: float) -> tuple:
+def wetted(node, name: str, fluid: FieldMesh, size: float) -> tuple:
     """`(MeshedPart, Wet)`: the part at `name` below `node`, meshed `size` mm fine, and how the patch of `fluid` of its name
     meets it."""
     bodies = {_named(node, b): s for b, s in placed(node, ())}
     shape = _marked(bodies.pop(name), bodies.values())
     solid = mesh_bodies([shape], [Sizing(size=size, per_edge=2)])
-    mesh = Mesh(solid.points, {"tet10": solid.tets}, {"skin": solid.tris})
+    mesh = FieldMesh(solid.points, {"tet10": solid.tets}, {"skin": solid.tris})
     faces = fluid.patches[name]
     nodes = np.unique(faces)
     # held: the part's faces no fluid face covers (a fluid patch's triangles are the part's own surface), their edges too

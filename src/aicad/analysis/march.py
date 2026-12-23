@@ -22,7 +22,7 @@ import numpy as np
 from aicad.analysis import scheduler
 from aicad.analysis.coupling import FacetVector, shifted
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.plugin import TimeStep
+from aicad.analysis.plugin import TimeStep, remembers
 
 START = 1e-3  # of a stage: the first step, before anything says how fast it changes
 SAFE, GROW, SHRINK = 0.9, 4.0, 0.2  # the next step aims under its error, and changes by no more than this at once
@@ -57,7 +57,7 @@ class TimeHistory:
 
 def remembered(plan) -> tuple:
     """The facets `plan`'s chosen writers remember."""
-    return tuple(sorted(f for p in plan.order for f in getattr(p, "remembers", ()) if plan.writers.get(f, p) is p))
+    return tuple(sorted(f for p in plan.order for f in remembers(p) if p in plan.writers.get(f, (p,))))
 
 
 def march(stages, start: Mapping | None = None) -> TimeHistory:

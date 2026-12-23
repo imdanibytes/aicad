@@ -147,19 +147,17 @@ import os
 import sys
 import threading
 import types
-from decimal import Decimal
-from fractions import Fraction
-from pathlib import Path, PurePath
+from pathlib import Path
 
 from aicad import check_index, flexible, verdicts
 from aicad.errors import frame_kind as _kind
-from aicad.cache import Unkeyable, _canonical, _versions, check_dump, inherited, kit_sources
+from aicad.cache import Unkeyable, _canonical, _versions, check_dump, inherited, kit_sources, scalar_key
+from aicad.analysis.kits import read_through
 from aicad.check_run import covering, solved_near, solved_scope
 from aicad.checks import Check, CheckResult, Declaration, Fits, Gap, NoInterference, Refused
 from aicad.core.datums import Datum, DatumRef, Origin
 from aicad.core.graph import Node, Ref
 from aicad.core.part import Part, PartPattern, Port, source_of
-from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE
 from aicad.levels import DEFAULT, form_at, forms, lowest
 from aicad.process import material_of
@@ -256,26 +254,9 @@ def _canon(value, ctx: _Context) -> object:
     kind = type(value)
     if value is None:
         return None
-    if kind is bool:
-        return ["bool", value]
-    if kind is int:
-        return ["int", str(value)]
-    if kind is float:
-        return ["float", repr(value)]
-    if kind is str:
-        return ["str", value]
-    if kind is bytes:
-        return ["bytes", value.hex()]
-    if kind is complex:
-        return ["complex", repr(value)]
-    if kind is Quantity:
-        return ["quantity", repr(float(value.value)), value.dim]
-    if kind in (Decimal, Fraction):
-        return [kind.__name__.lower(), str(value)]
-    if kind is range:
-        return ["range", value.start, value.stop, value.step]
-    if isinstance(value, PurePath) and kind.__module__.startswith("pathlib"):
-        return ["path", kind.__name__, str(value)]
+    scalar = scalar_key(value)
+    if scalar is not None:
+        return scalar
     if isinstance(value, enum.Enum):
         return ["enum", f"{kind.__module__}.{kind.__qualname__}", value.name, _canon(value.value, ctx)]
     if isinstance(value, type):
@@ -924,7 +905,7 @@ class CheckStore:
             return None, None
         if self._base is None:
             return None, "a kit's source changed since it was loaded, or imports dynamically"
-        for facet, part in decl.facet_reads():
+        for facet, part in read_through(decl.facet_reads()):
             found = solved_near(node.part.path, facet) if part is None else covering(part.path, facet)
             if found is not None and (part is None or solved_scope(part, facet) is not None):
                 # P4: a facet an analysis over parts outside this subtree solves in this run

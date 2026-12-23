@@ -18,7 +18,7 @@ from scipy.sparse.linalg import cg, splu
 from scipy.spatial import cKDTree
 
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.mesh import Mesh
+from aicad.analysis.field_mesh import FieldMesh
 from aicad.analysis.mesh_geometry import SIDES, corners
 
 NEAR = 12  # the faces looked at for each place: those whose centres are nearest
@@ -126,7 +126,7 @@ def attach(places: np.ndarray, points: np.ndarray, triangles: np.ndarray, *, wit
 SPLIT = 4  # each side of a fluid's face, cut into this many: 16 places a triangle
 
 
-def attach_faces(mesh: Mesh, patch: str, points: np.ndarray, triangles: np.ndarray, *, within: float) -> Attachment:
+def attach_faces(mesh: FieldMesh, patch: str, points: np.ndarray, triangles: np.ndarray, *, within: float) -> Attachment:
     """Each face of the fluid's `patch` as one place, spread evenly over the part's surface it covers. One spot a face
     would do for the sum alone: where the two meshes are about as fine, it puts one face's heat on a single point of
     the part and none on the next."""
@@ -149,7 +149,7 @@ def attach_faces(mesh: Mesh, patch: str, points: np.ndarray, triangles: np.ndarr
     return Attachment((mean @ fine.matrix).tocsr(), (mean @ fine.shares).tocsr(), away)
 
 
-def edges(mesh: Mesh) -> np.ndarray:
+def edges(mesh: FieldMesh) -> np.ndarray:
     """Each edge of the mesh's cells once, (n, 2)."""
     out = []
     for kind, nodes in mesh.cells.items():
@@ -163,7 +163,7 @@ class MeshFollower:
     (1/length², so the thin cells at a wall move with it and the large ones far off give way). `flat` patches slide in
     their own plane; the points on every other patch go where they are told."""
 
-    def __init__(self, mesh: Mesh, flat: tuple = ()):
+    def __init__(self, mesh: FieldMesh, flat: tuple = ()):
         e = edges(mesh)
         length = np.linalg.norm(mesh.points[e[:, 0]] - mesh.points[e[:, 1]], axis=1)
         n = len(mesh.points)

@@ -626,10 +626,11 @@ def surface_step(shape, name: str) -> bytes:
     from OCP.StepBasic import StepBasic_Product
     from OCP.TCollection import TCollection_HAsciiString
 
-    from aicad.kernel.export import STEP_TIME_STAMP, ExportFailed, _scratch, _step_settings
+    from aicad.kernel.export import _REPORT, STEP_TIME_STAMP, ExportFailed, _scratch, _step_settings
+    from aicad.kernel.step_body import unwritten, writable
 
     with quiet(), _step_settings():
-        writer = STEPControl_Writer()
+        writer, shape = STEPControl_Writer(), writable(shape)
         if writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone:
             raise ExportFailed(f"{name}: STEP transfer failed")
         model = writer.Model()
@@ -644,9 +645,12 @@ def surface_step(shape, name: str) -> bytes:
         try:
             if writer.Write(file) != IFSelect_RetDone:
                 raise ExportFailed(f"{name}: STEPControl_Writer failed")
-            return Path(file).read_bytes()
+            data = Path(file).read_bytes()
         finally:
             os.unlink(file)
+    if wrong := unwritten(data.decode("latin-1"), [shape]):
+        raise ExportFailed(f"{name}: {wrong}; {_REPORT}")
+    return data
 
 
 def _undercut_depth(node, acts, mould) -> float:

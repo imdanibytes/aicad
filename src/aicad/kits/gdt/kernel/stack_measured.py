@@ -11,7 +11,7 @@ from aicad.core.iso286 import num, signed
 from aicad.core.units import Bound, mm
 from aicad.kernel.measure.base import _result
 from aicad.kits.gdt import LOCATES, TURNS, WORDS, tolerances
-from aicad.kits.gdt.kernel.surfaces import Surfaces
+from aicad.kits.gdt.kernel.toleranced import Surfaces
 from aicad.kits.gdt.zones import Jammed, Loose, Mate, Stacked, Wanted, Zone, aimed, packs, stacked, unfilled
 
 APART = 0.001  # mm: two mated surfaces drawn further apart than this are not together
@@ -90,7 +90,8 @@ def conditions(node, near) -> tuple:
         for t in tols:
             if t.kind in (*LOCATES, *TURNS):
                 to = tuple(tuple(found.of(marks[letter].target) for letter in d.split("-")) for d in t.to)
-                zones.append(Zone(_words(t, part), found.of(t.target), t.t, to, t.kind in TURNS, t.mmc, t.shift))
+                zones += [Zone(_words(t, part), on, t.t, to, t.kind in TURNS, t.mmc, t.shift)
+                          for on in found.every(t.target)]
     return zones, mates, found, reached
 
 

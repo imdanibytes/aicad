@@ -1367,9 +1367,55 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 
 ---
 
-## Quirks that are handled and not defects
+### OCCT-1080: `STEPCAFControl_Writer` gives a geometric tolerance's width in metres when the file holds no dimension
 
-Behaviours that read like bugs but are documented OCCT semantics aicad had to learn (all handled): `GC_MakeArcOfCircle` through three points within `Precision::Confusion` has no result and its `Value()` raises (kept as a numbered entry, OCCT-047, like OCCT-044's documented placement, because it was found as a failure and has its own trigger test); `BRepBuilderAPI_MakeWire` copies every edge after the first, so `Edge()` is not `IsSame` the input (`milestone-2a-spike.md`); `BRepPrimAPI_MakeBox` face names differ from aicad's (its "Front" is local +X) (`ops.py`, M0 results); a shell reports a removed opening as *modified into* the rim; coplanar faces merge only after `ShapeUpgrade_UnifySameDomain`; `DraftAngle` reports a drafted face as `Generated`, sets an absolute angle from the pull direction (not added to the face's tilt); a positive OCCT draft angle moves a face on the n side into the material; `GeomAbs_Arc` shell joins insert a rounded inner face at a concave edge; Python iteration over OCCT lists is quadratic, so every list is read through `kernel.history.shapes_of`. `BRepExtrema_DistShapeShape` is slow against a planar face with many edges whose box holds the other shape: about 1.9s per planet against a 12/15/42 module 1.5 ring's two 253-edge end faces, classifying points against them, which is why `kernel/measure.py` `_divided` cuts large faces into pieces once per check before a `RigidSweep` or `PartDistance` measures (0.08s per pair, the same distance; G1 Task 6). `BRepOffsetAPI_MakePipeShell` with an auxiliary spine that turns back (a herringbone's helix, right hand then left) approximates every face swept after the kink (degree 10 by 12 spans in place of the exact cubic: 0.44s to build, each volume read 1.26s against 0.03s), whether the guide is two edges or one C0 B-spline; `sweeps._herringbone` sweeps one half and sews on its mirror in the middle plane instead (0.1s, every face exact; G2a Task 1). A boolean of a helical sweep with the body it was just fused into, whose flanks coincide with the tool's, is slow: `BRepAlgoAPI_Cut(tool, result)` (the boolean guard's defect reading) took 12.4s of an M10x30 thread's 13.5s; the helical guard reads the material from a fresh `Common(body, tool)` instead (`helix._material`, about 1s) and compares the body's change with it (OCCT-043). The solids of one argument group of a boolean are never intersected with each other (OCCT's documented precondition): a compound of per-turn sweeps touching at their caps, fused into a body, kept every cap between turns as a face inside the solid (39 `ends` faces for 2), so `helix._sewn` sews the turns into one solid first (G2a Task 2 fix round 1). `BRepExtrema_DistShapeShape` between two faces of a helical gear's teeth (twisted B-spline faces from `Extrude(..., twist=)`) takes about 40ms a pair, and their boxes overlap their neighbours' across every tooth space: the thin-wall lint ran it on 2487 pairs of the reducer's 67-tooth wheel (100s, nothing found), so `cnc_brep._near` first bounds each freeform pair's distance from below by samples and skips the pairs past the line (402 left; the wheel's lint 116s to 24s).
+- **Operation / API:** `STEPCAFControl_Writer` with `SetDimTolMode(True)`, AP242, unit mm.
+- **Class:** wrong result (silent).
+- **Symptom:** a zone 0.1mm wide is written as 0.1 of a new `SI_UNIT($,.METRE.)`: 100mm to whoever reads the file, OpenCascade's own reader included.
+- **Trigger:** a document with a geometric tolerance and no dimension. With one, the width takes that one's unit and is right.
+- **aicad's handling:** `kernel/pmi.py` `finished` writes the millimetre, and every file with tolerances is read back and compared before it is handed over (`lost`).
+- **Status:** worked around.
+- **Found:** writing tolerances to STEP (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1080.py`: a box with one parallel face.
+
+### OCCT-1081: `STEPCAFControl_Writer` takes the datums of one letter on two parts for one datum
+
+- **Operation / API:** `STEPCAFControl_Writer` with `SetDimTolMode(True)`, AP242.
+- **Class:** wrong result (silent).
+- **Symptom:** the file holds one `DATUM`, of the first product; the second part's tolerance refers to a face of the first.
+- **Trigger:** two parts in one document, each with a datum of the same letter: any toleranced assembly, as every part starts at A.
+- **aicad's handling:** `kernel/pmi.py` `put` names each part's datums apart and `finished` takes the names off again in the file's text; the file is read back and compared (`lost`).
+- **Status:** worked around.
+- **Found:** writing tolerances to STEP (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1081.py`: two boxes, a datum A each.
+
+### OCCT-1082: a dimension's lower limit goes to STEP with its sign turned, and comes back with none
+
+- **Operation / API:** `XCAFDimTolObjects_DimensionObject.SetLowerTolValue` through `STEPCAFControl_Writer`; `GetLowerTolValue` after `STEPCAFControl_Reader`.
+- **Class:** wrong result (silent).
+- **Symptom:** a k6 shaft's +0.015/+0.002 is written +0.015/-0.002; a file's 0/-0.013 reads back 0/0.013, and one with both limits below nominal (20 -0.01/-0.03) as 10.015 with none. Written and read by OpenCascade alone, the two cancel for a shaft above nominal and hide each other.
+- **Trigger:** any plus-minus tolerance whose lower limit is not 0.
+- **Cause:** the document holds how far below nominal the lower limit lies, without a sign of its own, and the reader takes the magnitude.
+- **aicad's handling:** `kernel/pmi.py` `put` gives it the limit with its sign turned, and `_bounds` reads the size and its limits from the STEP model, not the document.
+- **Status:** worked around.
+- **Found:** reading back the reducer's fits (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1082.py`: a rod, written and read.
+
+### OCCT-1083: the STEP writer leaves out, silently, every face bounded by an offset curve
+
+- **Operation / API:** `STEPControl_Writer::Transfer` and `Write` (and `STEPCAFControl_Writer`) of a shape with an edge on a `Geom_OffsetCurve`.
+- **Class:** wrong result (silent).
+- **Symptom:** both calls return `IFSelect_RetDone` and the faces on that edge are not in the file: `Extrude(Sketch.ellipse(30 * mm, 18 * mm), 20 * mm, taper=2 * deg)` was exported as its flat start face alone, 1 face of 3, a body of no volume to whoever read it.
+- **Trigger:** a drafted ellipse (its far edge is the ellipse's offset); any edge of a curve STEP has no word for.
+- **Cause:** AP214 and AP242 topology takes no offset curve for an edge; the writer drops the face and gives no status.
+- **aicad's handling:** `kernel/step_body.py`: `writable` makes such an edge a spline within 1e-6mm on the copy that is written, and `unwritten` counts the faces of every STEP file against the body's, so whatever else the writer cannot say is an `export-failed` and never a file.
+- **Status:** worked around.
+- **Found:** a released part that did not read back as itself (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1083.py`: a prism on an ellipse's offset, 0 of 3 faces; `tests/test_step.py::test_a_drafted_ellipse_is_written_whole`.
 
 ---
 
@@ -1474,3 +1520,7 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-870 | `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor; `BRepMesh_IncrementalMesh` covers it ten times over | wrong geometry (silent) | handled (avoided) | `test_occt_870.py` (aicad's guard: `kernel/measure/triangles.py` `mesh_of` meshes whole faces) |
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
+| OCCT-1080 | `STEPCAFControl_Writer` gives a geometric tolerance's width in metres when the file holds no dimension | wrong result (silent) | worked around | `test_occt_1080.py` (aicad's way round: `kernel/pmi.py` `finished`, `lost`) |
+| OCCT-1081 | `STEPCAFControl_Writer` takes the datums of one letter on two parts for one datum | wrong result (silent) | worked around | `test_occt_1081.py` (aicad's way round: `kernel/pmi.py` `put`, `finished`, `lost`) |
+| OCCT-1082 | A dimension's lower limit goes to STEP with its sign turned, and comes back with none | wrong result (silent) | worked around | `test_occt_1082.py` (aicad's way round: `kernel/pmi.py` `put`, `_bounds`, `lost`) |
+| OCCT-1083 | The STEP writer leaves out, silently, every face bounded by an offset curve | wrong result (silent) | worked around | `test_occt_1083.py` (aicad's guard: `kernel/step_body.py`) |

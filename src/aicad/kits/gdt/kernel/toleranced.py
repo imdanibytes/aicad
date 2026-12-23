@@ -1,14 +1,9 @@
 """The gdt kit's surfaces read off a built tree: what a tolerance, a datum, a relation or a check names, as a
 `zones.Surface`, one object for one place on one part however it was named."""
-import math
-
 import numpy as np
-from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepGProp import BRepGProp_Face
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepTools import BRepTools
-from OCP.GCPnts import GCPnts_UniformDeflection
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
-from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref, walk
 from aicad.core.iso286 import limits
@@ -17,12 +12,11 @@ from aicad.core.part_class import same_target
 from aicad.core.part_joints import allow_covers
 from aicad.core.relations import end_part
 from aicad.kernel.common import xyz_array
-from aicad.kernel.faces import edges_of
+from aicad.kernel.face_place import face_place, facing, outline
+from aicad.kernel.pmi import faces_named
 from aicad.kits.gdt.zones import Surface
 
 SAME = 1e-6  # mm: two planes or axes this close are one
-WAYS = 16  # directions a face's outline is read in: fewer points hold a tilt less, so the answer errs wide
-OUTLINE = 0.05  # mm: how far a curved edge's points may leave it
 
 
 def leaves(node) -> dict:
@@ -56,38 +50,46 @@ class Surfaces:
             raise _bad(f"{target} is on no part with a body below {self.node.part.path}", target)
         return found
 
-    def _faces(self, leaf, target) -> list:
-        """`(face, its tags)` for each face `target` names on the placed body."""
-        table = leaf.body.table.faces
-        if isinstance(target, Ref):
-            return [(key.face, table.get(key, ())) for key in leaf.faces(target)]
-        return [(key.face, tags) for key, tags in table.items() if any(allow_covers(target, t) for t in tags)]
-
-    def of(self, target) -> Surface:
+    def meant(self, target) -> tuple:
+        """`(its part's node, whether it is a round, [(face, its tags)])`: the faces a tolerance of `target` is on. A
+        feature with a round is meant by it (a cylinder's side, not its ends); a face named by its role is itself."""
         target = place_of(target)
         if not isinstance(target, (Feature, FeatureInstance, Ref)):
             raise _bad(f"{target} is a whole part: name the face or round of it that is meant", target)
         leaf = self.leaf(target)
-        faces = self._faces(leaf, target)
+        faces = faces_named(leaf, target)
         if not faces:
             raise _bad(f"{target} has no face left on the finished part", target)
         rounds = [(f, t) for f, t in faces if BRepAdaptor_Surface(f).GetType() == GeomAbs_Cylinder]
         flats = [(f, t) for f, t in faces if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane]
         if rounds and not (isinstance(target, Ref) and flats):
-            found = self._round(leaf, target, rounds)
-        elif flats:
-            found = self._flat(leaf, target, flats)
-        else:
-            raise _bad(f"{target} is neither flat nor a cylinder", target)
-        key, surface = found
+            return leaf, True, rounds
+        if flats:
+            return leaf, False, flats
+        raise _bad(f"{target} is neither flat nor a cylinder", target)
+
+    def every(self, target) -> list:
+        """Each surface `target` names: one, or a hole pattern's holes, which one tolerance holds each alone."""
+        leaf, is_round, faces = self.meant(target)
+        if not is_round:
+            return [self.of(target)]
+        apart: dict = {}
+        for face, tags in faces:
+            apart.setdefault(tuple(np.round(face_place(face)[1], 6)), []).append((face, tags))
+        return [self._made.setdefault(*self._round(leaf, place_of(target), group)) for group in apart.values()]
+
+    def of(self, target) -> Surface:
+        target = place_of(target)
+        leaf, is_round, faces = self.meant(target)
+        key, surface = self._round(leaf, target, faces) if is_round else self._flat(leaf, target, faces)
         return self._made.setdefault(key, surface)
 
     # --- flats -----------------------------------------------------------------------------------------
 
     def _flat(self, leaf, target, faces) -> tuple:
-        normal, at = _facing(faces[0][0])
+        normal, at = facing(faces[0][0])
         for f, _ in faces[1:]:
-            n, p = _facing(f)
+            n, p = facing(f)
             if n @ normal < 1 - 1e-9 or abs((p - at) @ normal) > SAME:
                 raise _bad(f"{target} has flat faces in several planes: name one (self.body.top)", target)
         points = outline([f for f, _ in faces], normal)
@@ -113,7 +115,7 @@ class Surfaces:
                            f"self.body.side)", target)
             _, _, v0, v1 = BRepTools.UVBounds_s(f)
             spans += [float((p + v * d - at) @ axis) for v in (v0, v1)]
-            n, on = _facing(f)
+            n, on = facing(f)
             inner = bool(n @ (on - at - ((on - at) @ axis) * axis) < 0)
         lo, hi = min(spans), max(spans)
         # a round two features share (a turned seat beside a run of one diameter) is each one's own length of it
@@ -142,29 +144,3 @@ class Surfaces:
         fit = next((f for f in mine if same_target(f.target, target)), None) or \
             next((f for f in mine if any(allow_covers(f.target, t) for t in tags)), None)
         return None if fit is None else limits(fit.cls, d)
-
-
-def _facing(face) -> tuple:
-    """`(outward normal, point)` at the middle of a face."""
-    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
-    p, n = gp_Pnt(), gp_Vec()
-    BRepGProp_Face(face).Normal((u0 + u1) / 2, (v0 + v1) / 2, p, n)
-    n = xyz_array(n)
-    return n / np.linalg.norm(n), xyz_array(p)
-
-
-def outline(faces, normal) -> np.ndarray:
-    """The outermost points of coplanar `faces`, one for each of `WAYS` directions in their plane."""
-    points = []
-    for face in faces:
-        for edge in edges_of(face):
-            curve = BRepAdaptor_Curve(edge)
-            walked = GCPnts_UniformDeflection(curve, OUTLINE)
-            points += [xyz_array(walked.Value(i + 1)) for i in range(walked.NbPoints())]
-    points = np.array(points)
-    u = np.cross(normal, np.eye(3)[int(np.argmin(np.abs(normal)))])
-    u /= np.linalg.norm(u)
-    v = np.cross(normal, u)
-    turns = np.arange(WAYS) * 2 * math.pi / WAYS
-    far = (points @ np.array([u, v]).T) @ np.array([np.cos(turns), np.sin(turns)])
-    return points[sorted(set(np.argmax(np.round(far, 9), axis=0)))]

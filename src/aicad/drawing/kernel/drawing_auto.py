@@ -28,6 +28,7 @@ yields `Auto(False)`. Kernel. Each is a plain record (as `kernel.drawing_dims`' 
   `not placed` note.
 - **Sweeps, drafts and splits** (`kernel.drawing_forms`): a path's points in a table (`kind` `path`) and its section on
   a callout; a draft's angle and neutral plane on one; a split's plane by an ordinate.
+- **What a kit adds** (`Kit(drawing_marks=...)`, `aicad.kit.output_section`): a keyseat's width and depth, a tolerance.
 - **Fillets and chamfers** (`kind` `edge`): one callout each (`4× R3`, `C1`), its count the edges it rounds (one
   face each; the edges of an `edges_of` face are one closed loop, `C1`), in the first drawn view of `EDGE_VIEWS`
   that sees one of its edges end on (where its arc or bevel is drawn), its leader to a point of that edge's face.
@@ -51,6 +52,7 @@ from aicad.drawing.kernel.drawing_dims import ORTHO, _Shop
 from aicad.drawing.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.drawing.place import DENSE
 from aicad.kernel.measure_expr import measure
+from aicad.kit.output_section import each
 from aicad.kits.mech.fits import declared
 from aicad.traits import has
 from aicad.drawing.kernel.drawing_dims import _vec
@@ -184,14 +186,14 @@ class _Auto:
                                         ref=("auto", len(self.records) - 1)))
 
     def callout(self, view: str, point, text: str, r: float, feature: str, *, covers, sized=(), located=(), cuts=(),
-                **more) -> None:
-        """The callout `text` of `feature` on `view`, its leader from the circle of radius `r` about `point` (shop);
-        `more` its record's own keys."""
+                head: str = "arrow", **more) -> None:
+        """The callout `text` of `feature` on `view`, its leader from the circle of radius `r` about `point` (shop),
+        ending in `head` (`CalloutMark.head`); `more` its record's own keys."""
         self.records.append({"kind": "callout", "auto": True, "view": view, "feature": feature, "text": text,
                              "gaps": (), "located": tuple(located), "sized": tuple(sized), "far": False,
                              "covers": tuple(sorted(covers)), **more})
         self.marks[view].append(CalloutMark(self.views[view].flat(point), text, r,
-                                            ref=("auto", len(self.records) - 1), cuts=tuple(cuts)))
+                                            ref=("auto", len(self.records) - 1), cuts=tuple(cuts), head=head))
 
     def ordinate(self, view: str, point, item: dict, clear: float = 0.0, axis: int | None = None) -> None:
         """`point` (shop) located on `view`'s two edges (only the one along shop `axis` when given); `item` says what
@@ -1108,34 +1110,6 @@ def _flats(a: _Auto, node) -> None:
                   flats=f.flats)
 
 
-def _keyseats(a: _Auto, node) -> None:
-    """Each `mech.keyseat` (hardware-fits spec §1): its width with its class (P9 or N9) and its depth from the far
-    side of the diameter, `d - t1` with DIN 6885-1's tolerance, on a leader to its floor in the first drawn view that
-    sees the floor end on (its plan and depth are the pocket's own records)."""
-    from aicad.kits.mech.fits import keyseats_of
-
-    for ks in keyseats_of(node.part):
-        path = f"{node.part.path}.{ks.name}"
-        floor = a.measured(f"{path}.end.normal")
-        if floor is None:
-            a.notes.append(f"not placed: the keyseat {path}'s width and depth: measure finds no floor of it")
-            continue
-        u = a.shop.direction(floor["value"])
-        k = int(np.argmax(np.abs(u)))
-        face = ("+" if u[k] > 0 else "-") + AXES[k].upper()
-        view = a.view_for(FACE_VIEWS[face]) or a.view_for(list(a.views))
-        if view is None:
-            a.notes.append(f"not placed: the keyseat {path}'s width and depth: no orthographic view is drawn")
-            continue
-        try:
-            text = f"keyseat {ks.width_text()}, {ks.depth_text()} (⌀{a.num(ks.d)} - t1)"
-        except tolerance.ToleranceError as err:
-            text = f"keyseat {a.num(ks.key.b.value)} {ks.width_fit}, {ks.depth_text()} (⌀{a.num(ks.d)} - t1)"
-            a.notes.append(err.message)
-        a.callout(view, a.shop.point(floor["location"]), text, 0.0, path, covers=(f"sized {path}",), sized=(path,),
-                  keyseat=ks.key.name, fit=ks.width_fit, depth=ks.depth)
-
-
 OTHER_CUTS = {"Revolve": "revolve cut", "Loft": "loft cut", "HelicalSweep": "helical sweep cut", "Skin": "skin cut"}
 OTHER = {"Shell": "shell"}
 
@@ -1350,7 +1324,6 @@ def auto_dims(result, node, parent, frame, profile, drawn, rows=None, cuts=None,
     _edges(a, node)
     _threads(a, node, profile)
     _flats(a, node)
-    _keyseats(a, node)
     _turned(a, node)
     sweeps(a, node)
     drafts(a, node)
@@ -1358,5 +1331,7 @@ def auto_dims(result, node, parent, frame, profile, drawn, rows=None, cuts=None,
     got, notes = solid_items(result, node, frame) if solids is None else solids
     a.notes += notes
     _steps(a, got, size_recs)
+    for mark in each("drawing_marks"):
+        mark(a, node)
     a.finish_ordinates()
     return a.records, a.marks, a.notes

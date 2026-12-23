@@ -40,6 +40,7 @@ from aicad.kit import Kit, register
 LOCATES = ("position", "profile", "runout")  # they hold where a surface is, and with it which way it faces
 TURNS = ("perpendicular", "parallel", "angular")  # they hold only which way it faces
 FORMS = ("flat", "round")  # a surface against its own ideal shape: no datum, and it moves no mate
+OF_AXIS = ("position", *TURNS)  # on a round, these hold its axis
 WORDS = {"position": "position", "profile": "profile of a surface", "runout": "total run-out",
          "perpendicular": "perpendicularity", "parallel": "parallelism", "angular": "angularity", "flat": "flatness",
          "round": "cylindricity"}
@@ -117,10 +118,12 @@ def _tolerance(part, kind: str, on, t, to: tuple, mmc: bool = False, shift=None)
         raise bad(f"takes up to three datums, each once, got {', '.join(to)}")
     if kind in (*TURNS, "runout") and not to:
         raise bad("needs a datum to be measured from")
-    if mmc and not any(f.target is on or f.target == on for f in part._fits):
+    if mmc and not any(same_target(f.target, on) for f in part._fits):
         raise bad("mmc=True lets the zone grow as the hole does, so it needs the hole's size limits: "
                   "self.fit(self.bore, \"H7\") before it")
     shift = 0.0 if shift is None else require(shift, "length", f"{call} shift", source).value
+    if shift and not to:
+        raise bad("shift= moves the zone out from where the datums put the surface: name them")
     for old in _noted(part, GeoTolerance):
         if old.kind == kind and old.to == tuple(to) and same_target(old.target, on):
             raise bad(f"{on} already has a {WORDS[kind]} from the same datums (at {old.source}): say it once")
@@ -253,6 +256,9 @@ def stack_ok(a, b, *, at_least: Quantity | None = None, at_most: Quantity | None
 
 KIT = register(Kit(
     name="gdt", module=__name__,
+    drawing_marks=("aicad.kits.gdt.kernel.tolerance_frames:marks",),
+    step_marks=("aicad.kits.gdt.kernel.step_marks:marks",),
+    step_lines=("aicad.kits.gdt.kernel.step_marks:lines",),
     summary="datums and geometric tolerances on parts, and what they add up to across an assembly",
     codes=(Code("stack-up", "gdt.stack_ok: a dimension leaves its limits within the parts' tolerances",
                 analysis_only=False),

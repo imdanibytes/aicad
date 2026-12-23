@@ -7,6 +7,8 @@ tightened by the proof loop's revisions; their ids may not."""
 IDS = {
     "designing-an-object": ["intake", "options", "pieces", "loads", "skills-answered", "checks-pass", "measured",
                             "explained"],
+    "designing-castings": ["pull", "draft", "walls", "sections", "inside-corners", "outside-edges", "slabs", "machined",
+                           "cores", "look"],
     "making-joints": ["corner-joint", "plywood-corner", "bottom-groove", "shelf-housed", "back-rebated",
                       "depth-limit", "sliding-lid", "hinged-lid", "front-rail"],
     "mounting-and-bracing": ["load-stated", "arm-under-shelf", "brace-below", "arm-length", "wall-fixing",

@@ -27,20 +27,30 @@ class Foot(Part):
 
 ## Saying a step
 
-- **`by`** is the process that does it: `"cnc"` or `"turn"`. Without it, the step is done on the shop's own machine.
+- **`by`** is the process that does it: `"cnc"`, `"turn"` or `"wire"`. Without it, the step is done on the shop's own machine.
 - **`step`** names it, so one process may come twice: `step="ground"` after a first cut. Steps are done in the order `build()` first names them.
-- **`allowance`** is what the step takes off, and `varies` how far that figure may be out on the blank. A casting's is `[cast] allowance` where none is given. A face in several steps stands proud by the sum of what is still to come off.
-- **Holes in a casting** are drilled in the shop's step without being named. One that `self.cored(...)` names is formed by a core. One that is both cored and machined is cast under size, then bored.
+- **`allowance`** is what the step takes off, and `varies` how far that figure may be out on the blank. A casting's is `[cast] allowance` and a forging's `[forge] allowance` where none is given. A face in several steps stands proud by the sum of what is still to come off.
+- **Holes in a casting or a forging** are drilled in the shop's step without being named. One that `self.cored(...)` names is formed by a core. One that is both cored and machined is cast under size, then bored.
 
 ```python fragment
 self.machined(self.journal.side, by="turn", allowance=2 * mm, varies=0.5 * mm)
 self.machined(self.journal.side, by="cnc", step="ground", allowance=0.3 * mm)
 ```
 
+## The processes that make a blank
+
+- **`"cast"`**, sand casting: draft, undercuts, walls and inside corners against the mould's two halves, and `cast-look`, which says where a casting reads as a set of boxes. The `designing-castings` skill leads a design through it.
+- **`"forge"`**, closed-die forging: draft, undercuts, webs, ribs, inside and outside corners against the two dies (`[forge]`). A die has no core, so a hole is drilled and a pocket across the pull is machined.
+- **`"mould"`**, rubber or plastic moulding.
+
+Give the line where the mould or the dies part with `mould = Mould.two_plate(pull, parting=...)` on the class (`from aicad.kits.formed import Mould`); without it, the up-facing faces go to one half and the down-facing ones to the other.
+
+`"wire"`, wire EDM, makes a whole part from plate or cuts the named faces of another: a straight wire must pass right through the part at each one, and it leaves its own radius in every inside corner (`[wire]`).
+
 ## What reads them
 
 - **Checks.** Each step's process checks the faces that step makes, and no others: a casting's draft is read on the faces the mould forms, and a cutter's reach on the ones machined after.
-- **The fab pack.** A casting gets the body as cast, with the metal the later steps take off still on it, beside the finished part. Its page lists the steps with their allowances. A hole it could not close, or a face it could not grow, is named there.
+- **The fab pack.** A casting or a forging gets its body as it leaves the foundry or the forge, with the metal the later steps take off still on it, beside the finished part. Its page (`castings.md`, `forgings.md`) lists the steps with their allowances. A hole it could not close, or a face it could not grow, is named there.
 - **The hole table.** A cored hole is a row of kind `cored`, with the size it is cast at when it is bored after: `Ø24, cast Ø20`.
 
 [The fab pack](fab.md) says where the files are.

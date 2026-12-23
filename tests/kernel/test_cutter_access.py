@@ -187,5 +187,23 @@ def test_a_hole_that_never_opens_is_refused():
     assert "never opens to the outside" in d.message, d.message
 
 
+class Plugged(Part):  # a drilling across a gallery to a riser, its mouth tapped for a plug down into the gallery's side
+    tapped = True
+
+    def build(self):
+        self.body = Box(80 * mm, 60 * mm, 60 * mm)
+        self.gallery_at = Datum.frame(at=(-40 * mm, -12 * mm, 26 * mm), normal="-x")
+        self.gallery = Holes(11 * mm, until="all").through(self.gallery_at)
+        self.side = Datum.frame(at=(0 * mm, -30 * mm, 30 * mm), normal="-y")
+        self.cross = Holes(8 * mm, depth=40 * mm, until="all").through(self.side)
+        if self.tapped:
+            self.tap = Holes(9 * mm, depth=16 * mm).through(self.side)
+
+
+def test_a_drilling_starts_where_the_wider_hole_at_its_mouth_does():
+    assert levels(Plugged, "cnc-hole-entry", tapped=False) == []
+    assert levels(Plugged, "cnc-hole-entry") == []  # what the tap leaves of its start is the gallery's far side
+
+
 def test_a_hole_that_comes_out_is_drilled_from_its_better_end():
     assert levels(Channel, "cnc-hole-entry", depth=None) == []

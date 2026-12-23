@@ -257,6 +257,8 @@ def feature_findings(node, profile, only=None) -> list[Diagnostic]:
         if shop == "self" else ""
     table, source = node.local_body.table.faces, _face_sources(node)
     rays = Rays(node.local_body.shape)
+    axes = {h: hole_axes(node, h) for h in holes}
+    mouths = [(h.r if h.spec is None else h.spec.bore_d.value / 2, a) for h in holes for a in axes[h]]
     out = []
     for h in holes:
         spec = h.spec
@@ -266,7 +268,7 @@ def feature_findings(node, profile, only=None) -> list[Diagnostic]:
         if only is not None and not any(FaceKey(f) in only for f in faces):
             continue
         read, unread = [], 0
-        for a in hole_axes(node, h):
+        for a in axes[h]:
             got = _drilled(rays, a, d / 2, seat, h.depth)
             if got is not None:
                 read.append((a, *got))
@@ -307,7 +309,7 @@ def feature_findings(node, profile, only=None) -> list[Diagnostic]:
                              f"{rules.HOLE_DEPTH.value:g} x recommended, or allow('cnc-hole-depth', on={name}, "
                              f"reason=...)", source, faces, measured="not read",
                              expected=f"<= {rules.HOLE_DEPTH.value:g} x D"))
-        out += _entries(rays, part, h, name, d, [(a, blind, total) for a, _, blind, total in read], source, faces)
+        out += _entries(rays, part, h, name, d, [(a, blind, total) for a, _, blind, total in read], mouths, source, faces)
         # cnc-small-hole
         if d < rules.SMALL_HOLE.value - 1e-9:
             level = rules.graded(True, False, shop)
@@ -354,9 +356,11 @@ def feature_findings(node, profile, only=None) -> list[Diagnostic]:
     return out
 
 
-def _entries(rays, part, h, name, d, read, source, faces) -> list[Diagnostic]:
+def _entries(rays, part, h, name, d, read, mouths, source, faces) -> list[Diagnostic]:
     """`cnc-hole-entry` over `h`'s holes (`read`: each one's axis, whether it is blind and its depth): the worst one
-    whose drill meets a leaning face, and the worst one with no room for a drill behind it."""
+    whose drill meets a leaning face, and the worst one with no room for a drill behind it. One that starts at the mouth
+    of a wider hole on its own axis (`mouths`: every hole's radius and axis; a drilling whose mouth is tapped for a
+    plug) starts on the wider one's face, read there: what is left of its own is that one's bottom."""
     flat = h.spec is not None and any(s.role == "seat" and s.shape == "circle" for s in h.spec.segments)
     need = rules.drill_length(d)
     leaning, blocked = [], []
@@ -368,7 +372,9 @@ def _entries(rays, part, h, name, d, read, source, faces) -> list[Diagnostic]:
         best = min(open_ways, key=lambda w: w.tilt)
         if need is not None and best.room < need - 1e-6:
             blocked.append(best)
-        elif not flat and best.tilt > rules.ENTRY_TILT + 1e-6:
+        elif not flat and best.tilt > rules.ENTRY_TILT + 1e-6 and not any(
+                r > d / 2 + 1e-6 and math.dist(a.point, b.point) < 1e-3 and _dot(a.direction, b.direction) > 1 - 1e-9
+                for r, b in mouths):
             leaning.append(best)
     out = []
     if leaning:

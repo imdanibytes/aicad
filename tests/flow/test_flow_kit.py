@@ -159,7 +159,7 @@ def test_the_same_three_run_through_time(monkeypatch):
         flow_reader.past_plugin(node, past, profile, backbone),
         dataclasses.replace(flow_reader.warms_plugin(node, warm, profile, backbone, all_three), capacity=heavy),
         flow_reader.bends_plugin(node, bent, profile, backbone, all_three)], wanted=["movement"])
-    body = backbone.attribute(plan.writers["temperature_inside"].bodies)[vane][0]
+    body = backbone.attribute(plan.writers["temperature_inside"][0].bodies)[vane][0]
     cold = {"temperature_inside": FacetValue({vane: Field(body.mesh, np.full(len(body.el.points), 30.0), "°C")}, "start")}
     was = march([Stage(20.0, plan, backbone)], cold)
     p = body.el.points

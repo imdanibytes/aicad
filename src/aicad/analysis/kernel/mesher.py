@@ -1,4 +1,4 @@
-"""A body meshed in ten-node tetrahedra by Netgen (`aicad.kits.solid.netgen_child`, a process of its own), its boundary
+"""A body meshed in ten-node tetrahedra by Netgen (`aicad.analysis.netgen_child`, a process of its own), its boundary
 triangles curved onto the body's true faces and numbered by them (`faces_of`), so a load on a feature's face finds
 its triangles. A mesh is taken only once it is checked against the body: its volume, and each face's area.
 
@@ -17,7 +17,7 @@ from OCP.BRepTools import BRepTools
 from scipy.spatial import cKDTree
 
 from aicad.kernel.faces import area, faces_of, volume
-from aicad.kits.solid.elements import TetMesh
+from aicad.analysis.elements import TetMesh
 from aicad.structure.frame import _cores
 
 CHILD = Path(__file__).parent.parent / "netgen_child.py"

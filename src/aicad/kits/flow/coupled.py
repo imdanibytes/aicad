@@ -20,7 +20,7 @@ from aicad.kits.flow.case import FlowCase, FlowResult, Fluid, Inlet, Outlet, Wal
 from aicad.kits.flow.conduct import Solid
 from aicad.kits.flow.foam_run import solve, version
 from aicad.kits.flow.transfer import Attachment, MeshFollower
-from aicad.kits.solid import elements as el
+from aicad.analysis import elements as el
 from aicad.kits.solid import solid_statics
 
 STEADY = 0.01  # the share a trembling flow's mean may still drift by

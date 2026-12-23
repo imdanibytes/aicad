@@ -12,7 +12,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import splu
 
-from aicad.kits.solid import elements as el
+from aicad.analysis import elements as el
 
 
 @dataclass(eq=False)

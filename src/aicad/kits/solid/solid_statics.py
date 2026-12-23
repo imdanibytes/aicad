@@ -8,7 +8,7 @@ from functools import cached_property, wraps
 import numpy as np
 from threadpoolctl import threadpool_limits
 
-from aicad.kits.solid import elements as el
+from aicad.analysis import elements as el
 from aicad.kits.solid.solving import NotSolved, System
 
 STEPS = 40  # Newton steps of one settling

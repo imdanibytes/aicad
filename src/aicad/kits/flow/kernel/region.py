@@ -19,7 +19,7 @@ from aicad.kits.flow.layers import layered
 from aicad.kits.flow.transfer import attach, attach_faces
 from aicad.kits.fluid.kernel.fluid_checks import Chambers, placed
 from aicad.kits.fluid.passages import INSET
-from aicad.kits.solid.kernel.mesher import Sizing, mesh_bodies
+from aicad.analysis.kernel.mesher import Sizing, mesh_bodies
 
 WALLS = "walls"
 NEAR = 1e-3  # mm: a face this near a body lies on it

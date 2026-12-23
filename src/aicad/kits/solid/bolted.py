@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from aicad.kits.solid import elements as el
+from aicad.analysis import elements as el
 from aicad.kits.solid.joints import pair
 from aicad.kits.solid.solving import NotSolved
 from aicad.kits.solid.solid_statics import SolidModel, SolidState, per_tet

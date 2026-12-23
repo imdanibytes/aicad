@@ -1,7 +1,7 @@
 """The mesher's word on a skin that cannot be filled: where it cuts through itself, and which faces do."""
 import numpy as np
 
-from aicad.kits.solid.kernel.mesher import _crossed
+from aicad.analysis.kernel.mesher import _crossed
 from tests.solid.shapes import box, meshed
 
 

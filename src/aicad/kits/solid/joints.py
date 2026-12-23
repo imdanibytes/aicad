@@ -9,7 +9,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.spatial import cKDTree
 
-from aicad.kits.solid.elements import TRI6, TetMesh, surface, tri_shape, tri_slopes
+from aicad.analysis.elements import TRI6, TetMesh, surface, tri_shape, tri_slopes
 
 STIFF = 10.0  # the springs' stiffness an area, times E over the element's size
 FACING = -0.5  # the cosine of the two normals: more than this and the surfaces do not face each other

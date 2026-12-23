@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aicad.kits.solid import elements as el
+from aicad.analysis import elements as el
 
 ROUND = 0.02  # of its radius: how far a bore's points may lie off its cylinder
 

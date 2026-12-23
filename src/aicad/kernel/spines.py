@@ -13,6 +13,8 @@ double-reflection method (Wang et al. 2008) over `SAMPLES` steps, the approximat
 frame that OCCT's corrected Frenet makes."""
 import math
 
+import numpy as np
+import shapely
 from OCP.BRepAdaptor import BRepAdaptor_CompCurve
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
 from OCP.GC import GC_MakeArcOfCircle, GC_MakeSegment
@@ -21,12 +23,15 @@ from OCP.GeomAPI import GeomAPI_Interpolate
 from OCP.collections import HArray1_gp_Pnt
 from OCP.gp import gp_Pnt, gp_Vec
 from OCP.TopoDS import TopoDS_Wire
+from scipy.spatial import cKDTree
 
 from aicad.core.spine import Spine, cross, dot, norm, square_to, transport, unit
 from aicad.core.vec import face_axes
 from aicad.errors import AicadError
 
 SHORT = 1e-4  # mm: a leg shorter than this (two bends all but meeting) is left out of the wire, not built as a sliver
+MOST_STATIONS = 20000  # outlines set down along a spine at most (`meets_itself`)
+SHRUNK = 0.999  # an outline is read this much smaller against another: touching is not meeting
 SAMPLES = 400  # steps of the rotation-minimising frame along a spline
 _TOL = 1e-7  # GeomAPI_Interpolate's confusion distance (as `kernel.sketch`'s)
 
@@ -231,6 +236,49 @@ def crossing(rail: Track, p: Vec, n: Vec, after: float, owner: str) -> float:
         raise AicadError(f"{owner}: its guide never crosses the plane square to the spine at ({where})mm: a guide "
                          f"runs beside the spine from where the sweep starts to where it ends", code="feature-failed")
     return min(ahead)
+
+
+def meets_itself(track: Track, u0: Vec, sections: list) -> tuple[float, float] | None:
+    """The two lengths along the spine where the swept profile first runs into itself, else None. `sections` is each
+    section's `(length, outline)`, the outline a closed loop of points (u, v) in the spine's own frame there, the
+    same number in each; between two it is the one blended into the other, as the sweep does.
+
+    The outline is set down along the spine every eighth of its reach. A point of one that lies inside another, in the
+    slab the other stands for, is material counted twice. Two places nearer along the spine than half a turn of the
+    tightest bend the profile allows are the same stretch (`turning_radius` guards that fold)."""
+    if len({len(loop) for _, loop in sections}) > 1:
+        return None  # sections that blend into nothing: the sweep refuses them (`sweeps.sweep`)
+    at = np.array([s for s, _ in sections])
+    loops = np.array([loop for _, loop in sections], float)  # section x point x 2
+    reach = float(np.linalg.norm(loops, axis=2).max())
+    count = min(MOST_STATIONS, max(8, math.ceil(8 * track.length / reach)))
+    step = track.length / count
+    lengths = (np.arange(count) + 0.5) * step
+    apart = math.pi * reach + 2 * step
+    if track.length <= apart:
+        return None
+    frames = np.array(frames_at(track, list(lengths), u0))  # station x (origin, u, n) x 3
+    p, u, n = frames[:, 0], frames[:, 1], frames[:, 2]
+    v = np.cross(n, u)
+    near = cKDTree(p).query_pairs(2 * reach, output_type="ndarray")
+    along = np.abs(lengths[near[:, 0]] - lengths[near[:, 1]])
+    if track.spine.closed:
+        along = np.minimum(along, track.length - along)
+    near = near[along > apart]
+    if not len(near):
+        return None
+    k = np.clip(np.searchsorted(at, lengths, side="right") - 1, 0, len(at) - 1)
+    after = np.minimum(k + 1, len(at) - 1)
+    part = np.where(after > k, (lengths - at[k]) / np.where(after > k, at[after] - at[k], 1.0), 0.0)[:, None, None]
+    shapes = loops[k] * (1 - part) + loops[after] * part
+    middle = shapes.mean(axis=1, keepdims=True)
+    drawn = middle + (shapes - middle) * SHRUNK  # two turns that touch do not meet
+    for i, j in (*near, *near[:, ::-1]):
+        d = p[i] + drawn[i] @ np.array((u[i], v[i])) - p[j]
+        flat = np.stack((d @ u[j], d @ v[j]), axis=1)[np.abs(d @ n[j]) <= step / 2]
+        if len(flat) and shapely.contains_xy(shapely.Polygon(shapes[j]), flat).any():
+            return tuple(sorted((float(lengths[i]), float(lengths[j]))))
+    return None
 
 
 def turning_radius(track: Track) -> float:

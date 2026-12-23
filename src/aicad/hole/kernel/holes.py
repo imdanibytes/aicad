@@ -277,10 +277,8 @@ def datum_start(target: TaggedShape, frame: Frame, feature, profile) -> Frame:
     its holes meet material at or under its plane; else that frame moved along -n to where they first meet it
     (each hole's bore, down its axis), so a seat, a nut trap's pocket or a blind depth starts in the material, as
     drilled from the face. The checks and ports read the moved frame. Holes that first meet material at different
-    depths, or an xyz that gives the coordinate along n (the datum's plane, which they no longer start on), are
-    `bad-feature-args` at the feature's line."""
+    depths are `bad-feature-args` at the feature's line."""
     from aicad.core.graph import ModelError
-    from aicad.core.xyz import PointError
 
     def refuse(message: str) -> ModelError:
         return ModelError(message, path=feature.path, code="bad-feature-args", source=feature._source)
@@ -305,14 +303,7 @@ def datum_start(target: TaggedShape, frame: Frame, feature, profile) -> Frame:
         shown = ", ".join(f"{round(g, 3):g}mm" for g in gaps)
         raise refuse(f"the holes first meet material at different depths under {feature.target} ({shown}): put the "
                      f"datum on the face's plane, or drill each depth from its own datum" + ADDRESSING)
-    moved = Frame(frame.point(dn=-gaps[0]), frame.u, frame.v, frame.n)
-    try:
-        hole_offsets(feature, moved)
-    except PointError as err:
-        raise refuse(f"{err.message.split(' is ')[0]} gives the coordinate along {feature.target}'s normal, but the "
-                     f"holes start where they meet material, {round(gaps[0], 3):g}mm under its plane: leave that "
-                     f"coordinate out" + ADDRESSING) from None
-    return moved
+    return frame.moved_along(-gaps[0])
 
 
 def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everything: float,

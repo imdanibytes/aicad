@@ -1,4 +1,4 @@
-"""Where a drilled hole starts (`cnc-hole-entry`): how far the face its drill meets leans from square, and what stands
+"""Where a drilled hole starts (the `cnc-hole-entry` lint, and a leaning hole's place on its drawing): how far the face its drill meets leans from square, and what stands
 in the drill's way behind it. Both are read on the finished body, by lines along the hole's axis.
 
 Beside the bore, eight lines cross the material the drill goes through: the face each one enters by is a piece of the

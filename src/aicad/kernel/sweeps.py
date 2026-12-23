@@ -1266,6 +1266,23 @@ def _pipe(spine_wire: TopoDS_Wire, sections: list, track, at_vertices: bool):
     return op
 
 
+def outline(sf: SketchFace, frame, per_edge: int = 24) -> list:
+    """A section's outer loop as points (u, v) in `frame` (the spine's own there), `per_edge` along each edge."""
+    out = []
+    explorer = BRepTools_WireExplorer(BRepTools.OuterWire_s(sf.face))
+    while explorer.More():
+        curve = BRepAdaptor_Curve(explorer.Current())
+        a, b = curve.FirstParameter(), curve.LastParameter()
+        if explorer.Current().Orientation() == TopAbs_REVERSED:
+            a, b = b, a
+        for k in range(per_edge):
+            p = curve.Value(a + (b - a) * k / per_edge)
+            d = [c - o for c, o in zip((p.X(), p.Y(), p.Z()), frame.origin)]
+            out.append((sum(x * y for x, y in zip(d, frame.u)), sum(x * y for x, y in zip(d, frame.v))))
+        explorer.Next()
+    return out
+
+
 def sweep(feature: Hashable, spine_wire: TopoDS_Wire, sections: list[tuple[float, SketchFace]], *, closed: bool,
           keyed: bool, track=None, smooth: bool = False, end=None) -> TaggedShape:
     """A solid swept along `spine_wire` (`BRepOffsetAPI_MakePipeShell`, corrected Frenet: the profile carried by

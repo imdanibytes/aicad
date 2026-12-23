@@ -34,7 +34,7 @@ def find(built) -> list:
                 continue
             if id(n) not in rounds:
                 rounds[id(n)] = _round_faces(n.body.shape)
-            for p, d, rr, (v0, v1) in rounds[id(n)]:
+            for p, d, rr, (v0, v1), _ in rounds[id(n)]:
                 cos = float(d @ axis)
                 if abs(cos) < PARALLEL or abs(rr - r) > COAXIAL:
                     continue

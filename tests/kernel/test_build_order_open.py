@@ -72,7 +72,7 @@ def test_a_blocking_sub_assembly_is_opened_and_its_cap_goes_on_after_the_shaft()
 def test_the_opened_plan_explodes_its_parts_at_the_parents_level():
     r, c = _order(Rig)
     assert c.passed, c.message
-    nodes, _, _ = explode_nodes(r.built, result=r)
+    nodes, _ = explode_nodes(r.built, result=r)
     world, skipped = offsets(nodes, 1.0)
     assert skipped == [], skipped
     assert world["rig.block.housing"] == (0.0, 0.0, 0.0)

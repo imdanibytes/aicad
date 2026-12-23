@@ -1,8 +1,7 @@
 """What joins an assembly's children (E1 spec §2): screws (the holes of the children and their descendants
-on one axis, within 0.2mm and parallel, read along it: a screw from a `hole.clearance` that starts a run of bores
-(each within 0.5mm of the next), through any clearance plies, into the first screw-taking hole (an insert, a pilot, a
-nut trap, a tapped hole) a stock screw reaches, or, through a run of clearance holes alone, a bolt with a nut
-beyond), contacts (planar faces of two
+on one axis, within 0.2mm and parallel, read along it: a screw from a `hole.clearance` its head has room to bear on,
+through any clearance plies, into the first screw-taking hole (an insert, a pilot, a nut trap, a tapped hole) a stock
+screw reaches, or, through clearance holes alone, a bolt with a nut beyond), contacts (planar faces of two
 children facing each other, within 0.01mm of coplanar, their common area at least 0.5mm²: one-way, in compression),
 a rod in a bore (coaxial cylinders whose radii differ by at most 0.1mm: a press fit, kept beside any contact), and
 `joint()`s (two children joined with none of these). Screws are found once for the assembly; the rest pair by pair,
@@ -39,7 +38,7 @@ from aicad.traits import capable, has
 # numeric tolerances (design choice: geometric tolerances, not sourced engineering data)
 COAXIAL = 0.2  # mm: a screw's holes on one axis within this (screw_fits' own)
 PARALLEL = 0.999  # their axes' cosine
-SPAN_GAP = 0.5  # mm: one hole's bore ends this near where the next one's starts along the axis: one screw's way
+SPAN_GAP = 0.5  # mm: one hole's bore ends this near where the next one's starts along the axis: they follow on
 FLUSH = 0.01  # mm: two planar faces this close are in contact
 LEAST = 0.5  # mm²: the least common area a contact counts
 TOUCH = 0.1  # mm: a rod and a bore whose radii differ by this at most touch: a press bore (modelled 0.05mm clear a
@@ -87,12 +86,14 @@ class PlanarContact:
 @dataclass(frozen=True)
 class Touch:
     """Children `a` and `b` held radially by a rod in a bore (a press fit): the `point` on the axis at the middle of
-    their overlap and the unit `axis` (None: a point touch, not found today)."""
+    their overlap and the unit `axis` (None: a point touch, not found today). `wraps`: the bore closes round the rod
+    (`_held_across`), so neither leaves the other but along the axis; False round half of one (a split collet)."""
 
     a: str
     b: str
     point: tuple
     axis: tuple | None
+    wraps: bool = False
 
 
 @dataclass(frozen=True)
@@ -168,7 +169,7 @@ def _leaves(kid: Built):
 
 def _round_faces(shape) -> list:
     """Cylinders and cones of `shape` (world): (a point on the axis, its unit direction, radius, the face's span
-    along the axis from that point)."""
+    along the axis from that point, the arc it covers round it: `_Arc`)."""
     out = []
     for f in faces_of(shape):
         s = BRepAdaptor_Surface(f)
@@ -182,10 +183,50 @@ def _round_faces(shape) -> list:
         else:
             g = s.Cone()
             scale, r = float(np.cos(g.SemiAngle())), g.RefRadius()
-        ax = g.Axis()
+        ax, place = g.Axis(), g.Position()
         out.append((np.asarray(_vec(ax.Location())), np.asarray(_vec(ax.Direction())), r,
-                    sorted((v0 * scale, v1 * scale))))
+                    sorted((v0 * scale, v1 * scale)),
+                    _Arc(np.asarray(_vec(place.XDirection())), np.asarray(_vec(place.YDirection())), u0, u1)))
     return out
+
+
+@dataclass(frozen=True)
+class _Arc:
+    """What a round face covers about its axis: from angle `u0` to `u1` (rad), read from the unit vector `x` toward
+    `y` (world)."""
+
+    x: np.ndarray
+    y: np.ndarray
+    u0: float
+    u1: float
+
+    def at(self, u: float) -> np.ndarray:
+        return np.cos(u) * self.x + np.sin(u) * self.y
+
+    def covers(self, v: np.ndarray) -> bool:
+        turn = float(np.arctan2(v @ self.y, v @ self.x)) - self.u0
+        return turn % (2 * np.pi) <= self.u1 - self.u0
+
+
+def _held_across(rod: list, bore: list) -> bool:
+    """Whether a rod in a bore, their faces' `_Arc`s given, is held every way across their axis: where both have a
+    face, no gap between them of half a turn or more, which the one could leave the other through (a half clamp
+    ring, a rod in an open saddle or at the end of a slot)."""
+    x, y = rod[0].x, rod[0].y
+    ends = [arc.at(u) for arc in (*rod, *bore) for u in (arc.u0, arc.u1)]
+    turns = np.sort([float(np.arctan2(v @ y, v @ x)) for v in ends])
+    turns = np.append(turns, turns[0] + 2 * np.pi)
+    middles = [rod[0].at(u) for u in (turns[:-1] + turns[1:]) / 2]
+    shut = [any(a.covers(m) for a in rod) and any(b.covers(m) for b in bore) for m in middles]
+    if not any(shut):
+        return False
+    first = shut.index(True)
+    gap = widest = 0.0
+    for i in range(len(shut)):  # once round from a covered stretch
+        k = (first + i) % len(shut)
+        gap = 0.0 if shut[k] else gap + float(turns[k + 1] - turns[k])
+        widest = max(widest, gap)
+    return widest < np.pi - 1e-6
 
 
 def _cut_span(points, mouth, d, reach: float) -> tuple[float, float] | None:
@@ -205,7 +246,7 @@ def _span(rounds, mouth, d) -> tuple[float, float]:
     """The bore's span along `d` from `mouth`: the coaxial round faces' spans joined, the run that starts at the
     mouth (0, 0 when none: a hole read by its mouth alone)."""
     pieces = []
-    for o, a, _, (v0, v1) in rounds:
+    for o, a, _, (v0, v1), _ in rounds:
         cos = float(a @ d)
         if abs(cos) < PARALLEL:
             continue
@@ -317,16 +358,76 @@ def _longest(spec) -> float:
     return float(max(own or STOCK_MM))
 
 
-def _chained(bores: list[_Bore]) -> list[ScrewConnection]:
-    """The screws of coaxial bores (see the module's docstring). On each axis the bores in order are plies (a child's
-    bores that follow on, one ply); a run is plies each within `SPAN_GAP` of the next. Walking the axis each way, a
-    clearance ply that starts a run is a head; the first ply after it that takes a screw is its into hole, when a
-    stock screw (the longest of `hole.checks.stock_lengths` for the screw it takes: `_longest`) reaches from where its
-    head bears (the ply's outer face, or its seat's floor: `hole.checks.bearing_depth`) through the gap to its least
-    engagement there, across no more than `AIR` between any two plies (a tensioner's screw across its slide's gap;
-    not a hole 20mm away). A run of clearance plies no screw went into is a bolt with a nut beyond."""
+def _gap(prev: list, ply: list, way: int) -> float:
+    """The air a screw along `way` crosses from ply `prev` to the next, `ply` (mm)."""
+    return ply[0] - prev[1] if way > 0 else prev[0] - ply[1]
+
+
+def _starts(prev: list | None, ply: list, way: int, e: np.ndarray) -> bool:
+    """Whether a screw along `way` can start at clearance ply `ply`: nothing within `AIR` ahead of it (`prev`, None),
+    or a gap its head fits in, its seat's depth counted (a washer's gap in a clevis holds no head)."""
+    if prev is None:
+        return True
+    gap, on = _gap(prev, ply, way), _outer(ply, way)
+    return gap > SPAN_GAP and gap + _seat(on, way, e) >= on.holes.spec.item.head_h.value
+
+
+def _head(prev: list | None, plies: list, way: int, e: np.ndarray, into: str) -> list | None:
+    """The one of `plies` (clearance plies in the order a screw along `way` meets them, after `prev`) the head of the
+    screw driven into child `into` bears on: the last it can start at, none behind a ply of `into` itself, whose
+    clearance hole no head passes (a clevis bolted across its own ears)."""
+    head = None
+    for ply in plies:
+        if _starts(prev, ply, way, e):
+            head = ply
+        if ply[2] == into:
+            break
+        prev = ply
+    return head
+
+
+def _outer(ply: list, way: int) -> _Bore:
+    """The bore of `ply` a screw along `way` enters first."""
+    return ply[3][0] if way > 0 else ply[3][-1]
+
+
+def _seat(b: _Bore, way: int, e: np.ndarray) -> float:
+    """How far below its mouth bore `b` seats the head of a screw along `way` (0: on the face it enters by)."""
     from aicad.hole.checks import bearing_depth
 
+    return max(bearing_depth(b.holes.spec), 0.0) if float(b.d @ e) * way > 0 else 0.0
+
+
+def _clear_runs(plies: list, e: np.ndarray, takes) -> list:
+    """`plies` cut into the runs one bolt with a nut beyond can pass: at a gap over `AIR`, and at one a head fits in on
+    either side, but between two plies of one child (a clevis's ears)."""
+    runs: list = []
+    for i, ply in enumerate(plies):
+        prev = plies[i - 1] if i else None
+        if prev is None or _gap(prev, ply, 1) > AIR:
+            runs.append([ply])
+            continue
+        after = {ply[2]}
+        for p, q in zip(plies[i:], plies[i + 1:]):
+            if _gap(p, q, 1) > AIR:
+                break
+            after.add(q[2])
+        split = any(not takes(on) and _starts(off, on, way, e) for off, on, way in ((prev, ply, 1), (ply, prev, -1)))
+        if split and after.isdisjoint(p[2] for p in runs[-1]):
+            runs.append([ply])
+        else:
+            runs[-1].append(ply)
+    return runs
+
+
+def _chained(bores: list[_Bore]) -> list[ScrewConnection]:
+    """The screws of coaxial bores (see the module's docstring). On each axis the bores in order are plies (a child's
+    bores that follow on, one ply). Walking the axis each way, a ply that takes a screw is driven into through the
+    clearance plies before it, each no more than `AIR` from the next (a tensioner's screw across its slide's gap; not
+    a hole 20mm away), its head on the last of them it has room to bear on (`_head`), when a stock screw (the longest
+    of `hole.checks.stock_lengths` for the screw it takes: `_longest`) reaches from there (the ply's outer face, or
+    its seat's floor: `hole.checks.bearing_depth`) to its least engagement. Clearance plies no screw went into are a
+    bolt with a nut beyond (`_clear_runs`)."""
     groups: list[list[_Bore]] = []
     for b in bores:
         for g in groups:
@@ -362,55 +463,47 @@ def _chained(bores: list[_Bore]) -> list[ScrewConnection]:
         used: set = set()
         for way in (+1, -1):
             order = plies if way > 0 else plies[::-1]
-            head = None
+            prev, clear = None, []  # the last ply that takes a screw, and the clearance plies since
             for i, ply in enumerate(order):
-                prev = order[i - 1] if i else None
-                starts = prev is None or (ply[0] - prev[1] if way > 0 else prev[0] - ply[1]) > SPAN_GAP
+                if i and _gap(order[i - 1], ply, way) > AIR + 1e-9:
+                    prev, clear = None, []
                 hit = takes(ply)
                 if hit is None:
-                    if starts:
-                        head = ply
+                    clear.append(ply)
                     continue
+                head = _head(prev, clear, way, e, ply[2])
                 if head is not None:
-                    face = outer = head[0] if way > 0 else -head[1]
-                    hb = head[3][-1] if way > 0 else head[3][0]
-                    if float(hb.d @ e) * way > 0:  # its head bears on its seat's floor, not the ply's face (E1 final
-                        # an M3x50 counterbored down a 47mm bridge was no screw, though screw_fits passed it)
-                        outer += max(bearing_depth(hb.holes.spec), 0.0)
+                    face, hb = (head[0] if way > 0 else -head[1]), _outer(head, way)
                     entry = ply[0] if way > 0 else -ply[1]
-                    walk = order[order.index(head):i + 1]
-                    air = max((q[0] - p[1] if way > 0 else p[0] - q[1]) for p, q in zip(walk, walk[1:]))
-                    reach = entry - outer + _reach(hit.holes.spec)
-                    if reach <= _longest(hit.holes.spec) + 1e-9 and air <= AIR + 1e-9:
+                    # its head bears on its seat's floor, not the ply's face (E1 final: an M3x50 counterbored down a
+                    # 47mm bridge was no screw, though screw_fits passed it)
+                    reach = entry - face - _seat(hb, way, e) + _reach(hit.holes.spec)
+                    if reach <= _longest(hit.holes.spec) + 1e-9:
                         between = order[order.index(head) + 1:i]
                         mids = _clamped(between, e, hb, {head[2], ply[2]})
                         if head[2] != ply[2]:
                             out.append(replace(_screw(hb, hit, e * way, entry, hit.purpose), clamped=mids))
                         else:  # a U clamping a part on one bolt: the bolt joins the U to each part it clamps
-                            out += [_screw(hb, x[3][0], e * way, x[0] if way > 0 else -x[1], "clearance")
+                            out += [_screw(hb, _outer(x, way), e * way, x[0] if way > 0 else -x[1], "clearance")
                                     for x in between if x[2] != head[2]]
                         used |= {id(x) for x in order if (face <= (x[0] if way > 0 else -x[1]) <= entry)}
-                head = None
+                prev, clear = ply, []
         # runs of clearance plies alone: a bolt and a nut beyond, its head at the end drilled from outside the run
-        run: list = []
-        for ply in plies + [None]:
-            if ply is not None and run and ply[0] - run[-1][1] <= SPAN_GAP:
-                run.append(ply)
+        for run in _clear_runs(plies, e, takes):
+            if any(takes(p) or id(p) in used for p in run):
                 continue
-            if len(run) >= 3 and not any(takes(p) or id(p) in used for p in run) and run[0][2] == run[-1][2]:
+            first, last = _outer(run[0], 1), _outer(run[-1], -1)
+            if len(run) >= 3 and run[0][2] == run[-1][2]:
                 # a U bolted through the part it clamps, a nut beyond: the bolt joins the U to each part between
-                first = run[0][3][0]
-                out += [_screw(first, x[3][0], e, x[0], "clearance") for x in run[1:-1] if x[2] != run[0][2]]
-            elif len(run) >= 2 and not any(takes(p) or id(p) in used for p in run) and run[0][2] != run[-1][2]:
-                first, last = run[0][3][0], run[-1][3][-1]
+                out += [_screw(first, _outer(x, 1), e, x[0], "clearance") for x in run[1:-1] if x[2] != run[0][2]]
+            elif len(run) >= 2 and run[0][2] != run[-1][2]:
                 inward = [k for k, b, way in ((0, first, +1), (-1, last, -1)) if float(b.d @ e) * way > 0]
                 k = inward[0] if len(inward) == 1 else min((0, -1), key=lambda i: run[i][2])
                 mids = _clamped(run[1:-1], e, first, {run[0][2], run[-1][2]})
                 if k == 0:
-                    out.append(replace(_screw(first, run[-1][3][0], e, run[-1][0], "clearance"), clamped=mids))
+                    out.append(replace(_screw(first, _outer(run[-1], 1), e, run[-1][0], "clearance"), clamped=mids))
                 else:
-                    out.append(replace(_screw(last, run[0][3][-1], -e, -run[0][1], "clearance"), clamped=mids))
-            run = [ply] if ply is not None else []
+                    out.append(replace(_screw(last, _outer(run[0], -1), -e, -run[0][1], "clearance"), clamped=mids))
     return out
 
 
@@ -499,10 +592,13 @@ def touch(a: Built, b: Built) -> Touch | None:
     (parallel, within `TOUCH`), their radii within `TOUCH`, overlapping along it by more than `TOUCH`: the middle of
     the longest overlap on the axis and the axis; else None (a slide bore, or parts meeting on a plane, an edge or a
     corner, hold nothing radially)."""
-    best = _coaxial(a, b, TOUCH)
-    if best is None:
+    found = _overlaps(a, b, TOUCH)
+    if not found:
         return None
-    return Touch(uname(a), uname(b), tuple(float(x) for x in best[1]), tuple(float(x) for x in best[2]))
+    lo, hi, on, axis, *_ = max(found, key=lambda o: o[1] - o[0])
+    point = on + (lo + hi) / 2 * axis
+    wraps = any(_held_across(run[5], run[6]) and _along(run, on, axis, lo, hi) is not None for run in _runs(found))
+    return Touch(uname(a), uname(b), tuple(float(x) for x in point), tuple(float(x) for x in axis), wraps)
 
 
 @dataclass(frozen=True)
@@ -541,45 +637,51 @@ def sliding(a: Built, b: Built) -> list[Slid]:
     return [] if touch(a, b) is not None else _slides(a, b)
 
 
+def _along(run: list, on, axis, lo: float, hi: float) -> tuple | None:
+    """The span `lo`..`hi` along `axis` from `on` read along `run`'s (`_runs`) where it lies on it and meets it."""
+    v, cos = on - run[2], float(axis @ run[3])
+    s = float(v @ run[3])
+    if abs(cos) < PARALLEL or np.linalg.norm(v - s * run[3]) > TOUCH:
+        return None
+    lo, hi = sorted((s + lo * cos, s + hi * cos))
+    return (lo, hi) if lo <= run[1] + TOUCH and hi >= run[0] - TOUCH else None
+
+
+def _runs(found: list) -> list:
+    """`_overlaps`' pieces on one line that follow on, joined (a bore's two half faces are one bore): each `[lo, hi, a
+    point on the axis, the axis, the least radius, a's arcs, b's arcs]`."""
+    runs: list = []
+    for lo, hi, on, axis, r, _, _, arc_a, arc_b in sorted(found, key=lambda o: float(o[2] @ o[3]) + o[0]):
+        for run in runs:
+            span = _along(run, on, axis, lo, hi)
+            if span is not None:
+                run[0], run[1], run[4] = min(run[0], span[0]), max(run[1], span[1]), min(run[4], r)
+                run[5].append(arc_a)
+                run[6].append(arc_b)
+                break
+        else:
+            runs.append([lo, hi, on, axis, r, [arc_a], [arc_b]])
+    return runs
+
+
 def _slides(a: Built, b: Built) -> list[Slid]:
     """`sliding` once `touch` found none: each overlap of a cylinder of `a` and one of `b` on one axis, within
     `SLIDE`, its own joint (two bosses bored for one rod, 40mm apart, hold its moment as a couple: the Task 8 review's
-    I2), the overlaps on one line along it merged (a bore's two half faces are one bore)."""
-    found = sorted(_overlaps(a, b, SLIDE), key=lambda o: float(o[2] @ o[3]) + o[0])  # by where each starts
-    runs: list = []  # [lo, hi, a point on the axis, the axis, r]
-    for lo, hi, on, axis, r, *_ in found:
-        for run in runs:
-            v = on - run[2]
-            if abs(float(axis @ run[3])) >= PARALLEL and np.linalg.norm(v - (v @ run[3]) * run[3]) <= TOUCH:
-                s = float(v @ run[3])  # this overlap along the run's axis
-                lo2, hi2 = sorted((s + lo * float(axis @ run[3]), s + hi * float(axis @ run[3])))
-                if lo2 <= run[1] + TOUCH and hi2 >= run[0] - TOUCH:
-                    run[0], run[1], run[4] = min(run[0], lo2), max(run[1], hi2), min(run[4], r)
-                    break
-        else:
-            runs.append([lo, hi, on, axis, r])
+    I2), the overlaps on one line along it merged (a bore's two half faces are one bore), those that hold the rod
+    every way across it (`_held_across`)."""
     return [Slid(uname(a), uname(b), tuple(float(x) for x in run[2] + (run[0] + run[1]) / 2 * run[3]),
-                 tuple(float(x) for x in run[3]), float(run[1] - run[0]), 2 * float(run[4])) for run in runs]
-
-
-def _coaxial(a: Built, b: Built, tol: float):
-    """The longest overlap of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`), their radii
-    within `tol`: `(its length, its middle on the axis, the axis, the smaller radius)`, else None."""
-    best = None
-    for lo, hi, oa, da, r, *_ in _overlaps(a, b, tol):
-        if best is None or hi - lo > best[0]:
-            best = (hi - lo, oa + (lo + hi) / 2 * da, da, r)
-    return best
+                 tuple(float(x) for x in run[3]), float(run[1] - run[0]), 2 * float(run[4]))
+            for run in _runs(_overlaps(a, b, SLIDE)) if _held_across(run[5], run[6])]
 
 
 def _overlaps(a: Built, b: Built, tol: float) -> list:
     """Every overlap longer than `TOUCH` of a cylinder of `a` and one of `b` on one axis (parallel, within `TOUCH`),
-    their radii within `tol`: `(lo, hi, a's axis origin, its direction, the smaller radius, a's radius, b's radius)`, lo
-    and hi along it. The shared reading of two parts' rounds (a relation's, `kernel.related`)."""
+    their radii within `tol`: `(lo, hi, a's axis origin, its direction, the smaller radius, a's radius, b's radius, a's
+    `_Arc`, b's)`, lo and hi along it. The shared reading of two parts' rounds (a relation's, `kernel.related`)."""
     out = []
-    rb = [r for r in _round_faces(b.shape)]
-    for oa, da, ra, (a0, a1) in _round_faces(a.shape):
-        for ob, db, r2, (b0, b1) in rb:
+    rb = _round_faces(b.shape)
+    for oa, da, ra, (a0, a1), arc_a in _round_faces(a.shape):
+        for ob, db, r2, (b0, b1), arc_b in rb:
             cos = float(da @ db)
             if abs(cos) < PARALLEL or abs(ra - r2) > tol:
                 continue
@@ -590,7 +692,7 @@ def _overlaps(a: Built, b: Built, tol: float) -> list:
             c0, c1 = sorted((t + b0 * cos, t + b1 * cos))
             lo, hi = max(a0, c0), min(a1, c1)
             if hi - lo > TOUCH:
-                out.append((lo, hi, oa, da, min(ra, r2), ra, r2))
+                out.append((lo, hi, oa, da, min(ra, r2), ra, r2, arc_a, arc_b))
     return out
 
 

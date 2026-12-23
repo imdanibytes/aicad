@@ -13,9 +13,10 @@ row for each crimp contact the catalogue names.
   piece, `fab-stock-length`); any other part's stock length is in no spec yet: its row says "gap: see GAPS.md" and has
   a `FabGap` of its own.
 
-`ids` maps a BOM designation ("MGN12 rail 500mm") to its C id (`fab_bom.bom_rows`' stock rows). A value the catalogue
+`row_of` maps a part's path to its BOM row (`fab_bom.Bom.row_of`). A value the catalogue
 does not give (a crimp contact's part number, a spec's maker bounds) is a `FabGap`, never a typed-in number."""
 from collections import Counter
+from dataclasses import replace
 
 from aicad.core.units import Quantity
 from aicad.diagnostics import WARNING, Diagnostic
@@ -64,7 +65,7 @@ def _centred(spec, length: float) -> float:
     return round(best if best is not None else (n0 - 1) * pitch + 2 * mid, ROUND)
 
 
-def _rail(node, desig, count, gaps, diags):
+def _rail(node, gaps, diags):
     """`(end_a, end_b)` of a rail and its findings."""
     from aicad.hole.kernel.hole_checks import hole_axes
 
@@ -142,15 +143,15 @@ def _screw(node, parent, cache):
     return end(floating), end(fixed, spec.journal)
 
 
-def _extrusion(node, gaps):
+def _extrusion(node):
     spec, taps = node.part.spec, len(node.part.spec.taps())
     tap = f"{spec.tap.name} tap x {taps}, {_g(spec.tap_depth.value)}mm deep"
     return tuple(tap if e == "tap" else "none" for e in node.part.ends)
 
 
-def _access(node, desig, ids, count) -> list:
-    """A row for each of an extrusion's `Holes` other than its end taps: its access holes, at their mouths in the
-    extrusion's own axes."""
+def _access(node, desig) -> tuple:
+    """A row (no id or count yet) for each of an extrusion's `Holes` other than its end taps: its access holes, at
+    their mouths in the extrusion's own axes."""
     from aicad.core.features import Holes
     from aicad.hole.kernel.hole_checks import hole_axes
 
@@ -159,9 +160,9 @@ def _access(node, desig, ids, count) -> list:
         if not isinstance(holes, Holes) or holes.name in ("end_a", "end_b"):
             continue
         at = "; ".join(f"({_g(a.point[0])}, {_g(a.point[1])}, {_g(a.point[2])})" for a in hole_axes(node, holes))
-        rows.append(CutRow(ids.get(desig, ""), "extrusions", f"{desig}: {holes.name}", "", "", "", "",
-                           f"access holes Ø{_g(2 * holes.r)}mm at {at}" + (f"; {count}" if count else "")))
-    return rows
+        rows.append(CutRow("", "extrusions", f"{desig}: {holes.name}", "", "", "", "",
+                           f"access holes Ø{_g(2 * holes.r)}mm at {at}"))
+    return tuple(rows)
 
 
 def _machined(spec) -> str:
@@ -267,72 +268,89 @@ def _contacts(result, records) -> tuple[list, list, list]:
     return rows, gaps, diags
 
 
-def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list[FabGap]]:
-    """`(rows, findings, gaps)` for the build `result`: the bought-by-length rows grouped by BOM designation, the
-    extrusions' access holes, and the cables' crimp contacts. `ids` maps a BOM designation to its C id."""
+def _id(row_of, path: str) -> str:
+    row = row_of.get(path)
+    return "" if row is None else row.id
+
+
+def _cut_of(node, parent, desig, length, cache, diags, gaps) -> CutRow:
+    """One part's cut row (no id or count yet): how its ends are machined and what it is cut from."""
+    part = node.part
+    a = b = ""
+    stock = None
+    shown = _g(length)
+    if has(part, "belt"):  # an open belt clamped at both ends, a closed one a loop
+        a = b = "" if part.closed else "clamped: its engagement in the length"
+        if part.closed:
+            stock = "a closed loop of its pitch length"
+    elif capable(part, "rail-track"):
+        a, b = _rail(node, gaps, diags)
+    elif capable(part, "screw-track"):
+        a, b = _screw(node, parent, cache)
+    elif capable(part, "t-slot"):
+        a, b = _extrusion(node)
+    elif has(part, "cable-carrier"):
+        shown = f"{part.links} links ({_g(length)}mm)"
+        stock = "links of its spec"
+    elif optional(part, "hardware_kind") == "sleeve":
+        a = b = "square, deburred"
+        stock = part.spec.stock
+    if capable(part, "rail-track") or capable(part, "screw-track"):
+        stock = _order(node, desig, length, diags)
+    elif stock is None and isinstance(optional(part, "stock_length"), Quantity):
+        # fab gaps 2026-11-07: a part of its own kind states the bar it is cut from (a DIN rail's 2m)
+        bar = part.stock_length
+        src = optional(part, "stock_source")
+        stock = f"cut from a {_g(bar.value)}mm bar" + (f" ({src})" if src is not None else "")
+        a = b = a or "square, deburred"
+    if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank
+        stock = "gap: see GAPS.md"
+        gaps.append(FabGap(part.path, f"{desig}: the stock length it is cut from is not in its spec",
+                           "order it from a stated stock length and say so with buy(...)'s why=, or give the spec "
+                           "a stock length from its catalogue"))
+    return CutRow("", "bought", desig, shown, a, b, stock, "")
+
+
+def cut_rows(result, row_of, profile) -> tuple[list[CutRow], list[Diagnostic], list[FabGap]]:
+    """`(rows, findings, gaps)` for the build `result`: the bought-by-length parts, those of one BOM row cut and
+    machined alike one row (every part read: two extrusions of one length with other access holes are two rows), the
+    extrusions' access holes, and the cables' crimp contacts. `row_of` maps a part's path to its BOM row
+    (`fab_bom.Bom.row_of`)."""
     from aicad.cables.kernel.solve import is_wiring
     from aicad.cables.kernel.harness import _records
     from aicad.process import machined, process_of
 
-    root = result.built
-    groups: dict = {}
-    for node, parent in _leaves(root):
+    groups: dict = {}  # (BOM id, designation, how it is cut, its access holes) -> [how many, its findings, its gaps]
+    cache: dict = {}
+    for node, parent in _leaves(result.built):
         part = node.part
         if process_of(part, profile).value != "none" or machined(part, profile) or is_wiring(part):
             continue
-        length = optional(part, "length")
-        belt = belt_length(node, parent)
-        if belt is not None:
-            desig = f"{_designation(part)} {_words(type(part).__name__)} {belt:g}mm{' loop' if part.closed else ''}"
-            groups.setdefault(desig, []).append((node, parent, belt))
+        length = belt_length(node, parent)
+        if length is not None:
+            desig = f"{_designation(part)} {_words(type(part).__name__)} {length:g}mm{' loop' if part.closed else ''}"
+        elif not isinstance(optional(part, "length"), Quantity):
             continue
-        if not isinstance(length, Quantity):
-            continue
-        if optional(part, "sold_by_size"):  # a bolt's or a pin's length is in its designation: bought as is
-            if optional(part, "hardware_kind") == "sleeve":  # a sleeve is cut from tube (its designation says so)
-                groups.setdefault(_designation(part), []).append((node, parent, length.value))
-            continue
-        desig = f"{_designation(part)} {_words(type(part).__name__)} {length.value:g}mm"
-        groups.setdefault(desig, []).append((node, parent, length.value))
-    rows, diags, gaps, access, cache = [], [], [], [], {}
-    for desig, members in groups.items():
-        node, parent, length = members[0]
-        part = node.part
-        count = f"x {len(members)}" if len(members) > 1 else ""
-        a = b = ""
-        stock = None
-        shown = _g(length)
-        if has(part, "belt"):  # an open belt clamped at both ends, a closed one a loop
-            a = b = "" if part.closed else "clamped: its engagement in the length"
-            if part.closed:
-                stock = "a closed loop of its pitch length"
-        elif capable(part, "rail-track"):
-            a, b = _rail(node, desig, count, gaps, diags)
-        elif capable(part, "screw-track"):
-            a, b = _screw(node, parent, cache)
-        elif capable(part, "t-slot"):
-            a, b = _extrusion(node, gaps)
-            access += _access(node, desig, ids, count)
-        elif has(part, "cable-carrier"):
-            shown = f"{part.links} links ({_g(length)}mm)"
-            stock = "links of its spec"
-        elif optional(part, "hardware_kind") == "sleeve":
-            a = b = "square, deburred"
-            stock = part.spec.stock
-        if capable(part, "rail-track") or capable(part, "screw-track"):
-            stock = _order(node, desig, length, diags)
-        elif stock is None and isinstance(optional(part, "stock_length"), Quantity):
-            # fab gaps 2026-11-07: a part of its own kind states the bar it is cut from (a DIN rail's 2m)
-            bar = part.stock_length
-            src = optional(part, "stock_source")
-            stock = f"cut from a {_g(bar.value)}mm bar" + (f" ({src})" if src is not None else "")
-            a = b = a or "square, deburred"
-        if stock is None:  # no spec gives the stock length a part is cut from: a gap, never a silent blank
-            stock = "gap: see GAPS.md"
-            gaps.append(FabGap(node.part.path, f"{desig}: the stock length it is cut from is not in its spec",
-                            "order it from a stated stock length and say so with buy(...)'s why=, or give the spec "
-                            "a stock length from its catalogue"))
-        rows.append(CutRow(ids.get(desig, ""), "bought", desig, shown, a, b, stock, count))
+        else:
+            length = part.length.value
+            desig = f"{_designation(part)} {_words(type(part).__name__)} {length:g}mm"
+            if optional(part, "sold_by_size"):  # a bolt's or a pin's length is in its designation: bought as is
+                if optional(part, "hardware_kind") != "sleeve":  # a sleeve is cut from tube (its designation says so)
+                    continue
+                desig = _designation(part)
+        diags, gaps = [], []
+        cut = replace(_cut_of(node, parent, desig, length, cache, diags, gaps), id=_id(row_of, part.path))
+        holes = _access(node, desig) if capable(part, "t-slot") else ()
+        groups.setdefault((desig, cut, holes), [0, diags, gaps])[0] += 1
+    order = list(dict.fromkeys(desig for desig, _, _ in groups))  # one designation's rows together
+    ranked = sorted(groups.items(), key=lambda g: order.index(g[0][0]))
+    rows, access, diags, gaps = [], [], [], []
+    for (_, cut, holes), (n, found, missing) in ranked:
+        count = f"x {n}" if n > 1 else ""
+        rows.append(replace(cut, note=count))
+        access += [replace(h, id=cut.id, note=h.note + (f"; {count}" if count else "")) for h in holes]
+        diags += found
+        gaps += missing
     try:
         records = _records(result)[0]
     except (AttributeError, KeyError, TypeError):
@@ -341,9 +359,9 @@ def cut_rows(result, ids, profile) -> tuple[list[CutRow], list[Diagnostic], list
     return [*rows, *access, *contacts], [*diags, *cdiags], [*gaps, *cgaps]
 
 
-def cables_tsv(result, ids) -> str:
+def cables_tsv(result, row_of) -> str:
     """W1's cables cut list (`cable_export.cut_list`) as it writes it, its cable rows given the BOM id of their stock
-    row (`ids`, by designation); "" where the build has no cables or ran no checks."""
+    row (`row_of`, by path); "" where the build has no cables or ran no checks."""
     from aicad.cables.kernel.harness import _clips, _records, _warnings, cut_list
 
     try:
@@ -360,11 +378,7 @@ def cables_tsv(result, ids) -> str:
             out.append("id\t" + line)
             table = True
         elif table and line and not line.startswith("#") and cells[0] in records:
-            got = records[cells[0]]
-            spec = got["spec"].value
-            given = got["given"].value
-            desig = (f"{spec} cable {getattr(given, 'value', given):g}mm" if given != "" else f"{spec} cable")
-            out.append(ids.get(desig, "") + "\t" + line)
+            out.append(_id(row_of, cells[0]) + "\t" + line)
         else:
             table = table and bool(line)
             out.append(line)

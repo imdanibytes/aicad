@@ -22,6 +22,7 @@ STYLE = ("STYLED_ITEM", "OVER_RIDING_STYLED_ITEM", "PRESENTATION_STYLE_ASSIGNMEN
          "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION", "PRESENTATION_LAYER_ASSIGNMENT")
 
 _REF = re.compile(r"#(\d+)")
+_SECTION = re.compile(r"'[^']*'|/\*.*?\*/|\bDATA;|\bENDSEC;", re.DOTALL)  # a string ('' two in a row), a comment, a mark
 _NAUO = re.compile(r"(NEXT_ASSEMBLY_USAGE_OCCURRENCE\s*\(\s*')(\d+)(')")
 
 
@@ -45,6 +46,18 @@ def _unwrapped(text: str) -> str:
             continue
         out.append(c)
     return "".join(out)
+
+
+def data_span(text: str) -> tuple[int, int] | None:
+    """The DATA section of a STEP file's `text`: from just after its `DATA;` to its `ENDSEC;`, neither read inside a
+    quoted string or a comment (a part may be named `plate ENDSEC; DATA; v1`); None when it has none."""
+    start = None
+    for m in _SECTION.finditer(text):
+        if start is None and m.group() == "DATA;":
+            start = m.end()
+        elif start is not None and m.group() == "ENDSEC;":
+            return start, m.start()
+    return None
 
 
 def _entities(body: str) -> list[tuple[int, str]]:
@@ -95,8 +108,7 @@ def _kind(text: str) -> str:
 def canonical_tail(text: str) -> str:
     """`text` (a STEP file) with its colour block written in an order that depends only on its content (OCCT-066).
     Idempotent; a file with no style entity comes back unchanged."""
-    a = text.index("DATA;") + len("DATA;")
-    b = text.index("ENDSEC;", a)
+    a, b = data_span(text)
     ents = _entities(text[a:b])
     first = next((i for i, (_, t) in enumerate(ents) if _kind(t) in STYLE), None)
     if first is None:
@@ -170,8 +182,7 @@ def share_values(text: str) -> str:
     references made shared first) equals an earlier one's is dropped and every reference to it points at the earlier
     one. These are values, not topology: sharing one changes no shape, only the file's size. Entity numbers are left
     as written (a gap is legal), every entity unwrapped, one per line. Idempotent."""
-    a = text.index("DATA;") + len("DATA;")
-    b = text.index("ENDSEC;", a)
+    a, b = data_span(text)
     ents = [(num, positive_zeros(t)) for num, t in _entities(text[a:b])]
     pieces = {num: _split(t) for num, t in ents}
     values = [num for num, t in ents if _kind(t) in SHARED or t.startswith(_CONTEXT_2D)]

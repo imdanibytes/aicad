@@ -8,8 +8,10 @@ import pytest
 
 from aicad import M5, Assembly, Box, Holes, Part, Pose, build, buy, hole, mm, screw_fits, xyz
 from aicad.fab.bom import bom_csv, bom_json, bom_md
-from aicad.kernel.fab_bom import bom_rows
+from aicad.kernel import fab_bom
+from aicad.kernel.fab_bom import bom_build, bom_rows
 from aicad.kits.mech import Rail
+from aicad.traits import has
 
 
 class Cap(Part):
@@ -228,3 +230,103 @@ def test_ids_are_stable_across_builds(kit):
     first = [r.id + r.designation for r in bom_rows(kit, kit.profile)[0]]
     again = build(Kit(), checks=False)
     assert first == [r.id + r.designation for r in bom_rows(again, again.profile)[0]]
+
+
+class Case(Assembly):
+    def build(self):
+        self.shell = Shim()
+
+
+class Accessory(Part):
+    process = "none"
+    supplied_with = "Case"
+
+    def build(self):
+        self.body = Box(5 * mm, 5 * mm, 5 * mm)
+
+
+def test_a_part_may_come_with_an_assembly_or_a_made_part():
+    """#190: the host was looked up among the bought parts alone, a KeyError for any other."""
+    class Strap(Accessory):
+        supplied_with = "Shim"
+
+    class Kit(Assembly):
+        def build(self):
+            self.case = Case()
+            self.extra = Accessory().at(50 * mm, 0 * mm, 0 * mm)
+            self.strap = Strap().at(80 * mm, 0 * mm, 0 * mm)
+
+    r = build(Kit(), checks=False)
+    bom = bom_build(r, r.profile)
+    made = bom.row_of["kit.case.shell"]
+    assert bom.row_of["kit.extra"].comes_with == "case"
+    assert bom.row_of["kit.strap"].comes_with == f"{made.id} {made.designation}"
+
+
+def test_a_cable_of_unread_length_is_a_row_beside_the_metres(monkeypatch):
+    """#190: one cable (`each`) and 0.5m of another were summed to 1.5 and cut to 1."""
+    from tests.mech.test_bundle import Shared
+
+    from types import SimpleNamespace as N
+
+    r = build(Shared(), checks=False)
+    paths = sorted(n.part.path for n, _ in fab_bom._leaves(r.built) if has(n.part, "cable"))
+    records = {p: {"given": N(value=""), "cut": N(value=400 * mm), "band": N(value=100 * mm)} for p in paths[1:]}
+    monkeypatch.setattr(fab_bom, "_cable_records", lambda result: records)
+    bom = bom_build(r, r.profile)
+    unread = bom.row_of[paths[0]]
+    assert (unread.qty, unread.unit) == (1, "each")
+    metres = {bom.row_of[p].id: bom.row_of[p] for p in paths[1:]}
+    assert all(x.unit == "m" for x in metres.values())
+    assert sum(x.qty for x in metres.values()) == pytest.approx(0.5 * len(paths[1:]))
+
+
+class Bolted(Assembly):
+    """Two caps on one plate: an M5 tapped into it, an M5 through it to a nut."""
+
+    def build(self):
+        class Plate(Part):
+            process = "cnc"
+            material = "aluminium_6061"
+
+            def build(self):
+                self.body = Box(60 * mm, 20 * mm, 8 * mm)
+                self.tapped = Holes(hole.tapped(M5), at=[xyz(x=-15 * mm, y=0 * mm)]).through(self.body.top)
+                self.clear = Holes(hole.clearance(M5), at=[xyz(x=15 * mm, y=0 * mm)]).through(self.body.top)
+
+        class Top(Part):
+            process = "cnc"
+            material = "aluminium_6061"
+
+            def build(self):
+                self.body = Box(60 * mm, 20 * mm, 8 * mm)
+                self.holes = Holes(hole.clearance(M5), at=[xyz(x=x * mm, y=0 * mm) for x in (-15, 15)]).through(
+                    self.body.top)
+
+        self.plate = Plate()
+        self.top = Top().at(0 * mm, 0 * mm, 8 * mm)
+
+
+def test_a_screw_with_a_nut_beyond_is_counted_apart_from_one_without():
+    """#182: the two were one row, so there was a nut for each screw or for none, by which came first."""
+    from aicad.kernel.fab_screws import fasteners, screw_rows
+
+    r = build(Bolted(), checks=False)
+    rows, _ = screw_rows(r.built, r.profile)
+    assert sorted((x.count, len(x.goes_into)) for x in rows) == [(1, 0), (1, 1)], rows
+    assert [f.qty for f in fasteners(rows, [], []) if "nut" in f.designation] == [1]
+
+
+def test_a_joints_screws_are_the_bought_row_not_the_ones_a_part_comes_with(monkeypatch):
+    """#182: the last row of a designation gave its id, so a screw a bought part brings took the joint's place."""
+    from types import SimpleNamespace as N
+
+    r = build(Bolted(), checks=False)
+    before = bom_build(r, r.profile)
+    [(name, ident)] = [(k, v) for k, v in before.fastener_ids.items() if k.startswith("ISO 4762")][:1]
+    monkeypatch.setattr(fab_bom, "supplied_rows",
+                        lambda root: [("bolted.top", N(designation=name, qty=2, why="in its bag"))])
+    after = bom_build(r, r.profile)
+    assert after.fastener_ids[name] == ident
+    [extra] = [x for x in after.rows if x.designation == name and x.comes_with]
+    assert extra.qty == 2 and extra.id != ident

@@ -726,15 +726,18 @@ def keyed_user_code(fn):
 # The declarations of the same checks() a check reads are its type's `Declaration.depends_on`; `_records` adds the
 # records build_order prints.
 def _records(node, decl: Declaration) -> list:
-    """The records of the same checks() a check reads: `build_order` its `step_note`s, which its message prints
-    (F1); none for any other."""
+    """What a check reads beside its own declaration: `build_order` the `step_note`s of the same checks(), which its
+    message prints (F1), and what a part of an assembly above holds off its seat (#20); none for any other."""
     from aicad.fab.declare import BuildOrder, StepNote
 
     if not isinstance(decl, BuildOrder):
         return []
     from aicad.kernel.measure import records_of
+    from aicad.kernel.settle import held_outside
 
-    return [r for r in records_of(node) if isinstance(r, StepNote)]
+    held = [["held", key, [round(x, 9) + 0.0 for row in _matrix(t) for x in row]]
+            for key, t in held_outside(node, decl)]
+    return [r for r in records_of(node) if isinstance(r, StepNote)] + held
 
 
 def _belted(part) -> str | None:

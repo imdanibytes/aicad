@@ -104,3 +104,32 @@ def test_a_cutter_in_its_spindles_collet_is_seated_inside_it():
             joint(self.spindle.nut, self.cutter.nut)
 
     assert found(build(Head(), profile=NONE)) == []
+
+
+def test_an_unscoped_allow_covers_every_pair_below_its_assembly():
+    """#173: the assembly and the part were passed to `below` the wrong way round, so it never held."""
+    from aicad.kernel.overlaps import allowed
+
+    class P(Part):
+        def build(self):
+            self.b = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class Inner(Assembly):
+        def build(self):
+            self.p, self.q = P(), P().at(1 * mm, 0 * mm, 0 * mm)
+            self.allow("parts-overlap", reason="covers only what is inside it")
+
+    class A(Assembly):
+        def build(self):
+            self.p1, self.inner = P(), Inner().at(2 * mm, 0 * mm, 0 * mm)
+
+    class Accepting(A):
+        def build(self):
+            super().build()
+            self.allow("parts-overlap", reason="intended")
+
+    a, b = A(), Accepting()
+    a.record()
+    b.record()
+    assert allowed(a.inner.p, a.inner.q) and not allowed(a.p1, a.inner.p)
+    assert allowed(b.p1, b.inner.p)

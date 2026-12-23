@@ -416,7 +416,8 @@ def test_render_out_dir_labels_and_part(enclosure, tmp_path, capsys):
     assert code == 0
     lines = out.splitlines()
     assert lines[0] == f"iso  800x600  {out_dir / 'enclosure.lid-iso.png'}"
-    assert lines[1:] == ["  1  enclosure.lid.plate.top", "  (+5 labelled faces not visible in this view)"]
+    assert lines[1:] == ["  1  enclosure.lid.plate.top", "  (+2 labelled faces in view, no room for a label)",
+                         "  (+3 labelled faces not visible in this view)"]
 
 
 def test_render_json_carries_paths_not_pngs(enclosure, capsys):
@@ -478,6 +479,13 @@ def test_export_to_out_dir(enclosure, tmp_path, capsys):
     code, out, _ = _run(capsys, "export", "parts/enclosure.py", "--format", "3mf", "--out", str(tmp_path / "x"))
     assert code == 0
     assert (tmp_path / "x" / "enclosure.3mf").is_file()
+
+
+def test_export_fail_fast_exits_0_when_nothing_fails(enclosure, capsys):
+    """#18: a filtered build is still a passed one when every check it was asked for ran and passed."""
+    code, out, _ = _run(capsys, "export", "parts/enclosure.py", "--format", "stl", "--fail-fast")
+    assert code == 0, out
+    assert (enclosure / "out" / "enclosure.stl").is_file()
 
 
 def test_export_of_a_failed_build_exits_1(mixed, capsys):

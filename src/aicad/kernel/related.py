@@ -213,9 +213,9 @@ def of_units(node, a, b) -> list:
 
 
 def screwed(node, a, b) -> tuple | None:
-    """`(the unit axis, the threaded unit)` of a thread relation between units `a` and `b` (placed children of
+    """`(its `Engaged`, the threaded unit)` of a thread relation between units `a` and `b` (placed children of
     `node`, or parts at any depth below them) whose threaded end is a modelled thread: a made screw in its tapped hole
-    (or nut), which a turn takes out along that axis (`kernel.states.guides`, the build order's thread guide); else
+    (or nut), which a turn takes out along its axis (`kernel.states.guides`, the build order's thread guide); else
     None."""
     for r in of_kind(node, "thread"):
         e = r.thread
@@ -225,7 +225,7 @@ def screwed(node, a, b) -> tuple | None:
         tapped = r.b if threaded is r.a else r.a
         for male, female in ((a, b), (b, a)):
             if _holds(male, threaded) and _holds(female, tapped):
-                return e.axis, male
+                return e, male
     return None
 
 
@@ -623,7 +623,7 @@ def _names(end, e: _End) -> bool:
 def _rounds(na, nb) -> tuple:
     """The rounds `na` and `nb` share (`connections._overlaps`, radii within `ROUND_TOL`), along a's axes."""
     out = []
-    for lo, hi, o, d, _, ra, rb in _overlaps(na, nb, ROUND_TOL):
+    for lo, hi, o, d, _, ra, rb, *_ in _overlaps(na, nb, ROUND_TOL):
         out.append(Round(tuple(float(c) for c in o), tuple(float(c) for c in d), float(ra), float(rb), float(lo),
                          float(hi)))
     return tuple(out)

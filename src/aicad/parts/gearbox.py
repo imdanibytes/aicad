@@ -24,6 +24,9 @@ from aicad.parts.gearbox_data import (BreatherSpec, CirclipSpec, LipSealSpec, Sc
 from aicad.thread import metric
 
 
+SPRUNG = 0.1  # mm: how far pliers hold a circlip clear of the shaft or bore it passes (design choice)
+
+
 class _Bought(Part):
     """What every piece of gearbox hardware shares: bought, steel unless it says, one BOM row by its `designation`."""
 
@@ -48,8 +51,10 @@ class Circlip(_Bought):
     """A retaining ring (`Circlip("DIN 471 25")` on a Ø25 shaft, `Circlip("DIN 472 47")` in a Ø47 bore) as fitted in
     its groove: a flat ring `s` thick from z = 0, its inside on the groove's floor (DIN 471: d2 across, `b` wide
     outward) or its outside on it (DIN 472: d2 across, `b` wide inward); its lugs not drawn. Ports `bottom` (n -z)
-    and `top` (n +z). Its groove: `circlip_groove(self, "groove", spec, z=...)` in the shaft's or bore's part."""
+    and `top` (n +z). Its groove: `circlip_groove(self, "groove", spec, z=...)` in the shaft's or bore's part. A build
+    order takes it along the shaft or bore past its end, held open or closed by pliers (`sprung_tube`)."""
 
+    traits = frozenset({"retaining-ring"})
     spec: CirclipSpec = circlip("DIN 471 25")
 
     def __init__(self, name=None, **params):
@@ -67,6 +72,13 @@ class Circlip(_Bought):
             self._flat_ring(d2 + 2 * b, d2, h)
         else:
             self._flat_ring(d2, d2 - 2 * b, h)
+
+    def sprung_tube(self) -> tuple:
+        """`(inner radius, outer radius, length)` mm along its own +z as it is held to pass its shaft (its inside
+        `SPRUNG` clear of it) or its bore (its outside)."""
+        s = self.spec
+        b, near = s.b.value, s.d1.value / 2 + (SPRUNG if s.external else -SPRUNG)
+        return (near, near + b, s.s.value) if s.external else (near - b, near, s.s.value)
 
 
 class LipSeal(_Bought):

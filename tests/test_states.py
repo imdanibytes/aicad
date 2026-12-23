@@ -165,3 +165,30 @@ def test_a_slide_bores_part_stays_an_obstacle_along_its_line():
     v, msg = _verdict(Socketed, ["rod"])
     assert not v.ok, msg
     assert "+x past wall" in msg and "-x past socket" in msg, msg
+
+
+def test_a_pattern_of_sub_assemblies_stands_for_every_part_in_it():
+    """#178: a pattern's own instances were taken for its units, so none of a patterned sub-assembly's parts went."""
+    from types import SimpleNamespace
+
+    from aicad import Assembly, Box, Part, mm
+    from aicad.kernel import access, states
+    from aicad.kernel.evaluate import evaluate
+
+    class Leaf(Part):
+        def build(self):
+            self.b = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class Sub(Assembly):
+        def build(self):
+            self.leaf = Leaf()
+
+    class Root(Assembly):
+        def build(self):
+            self.subs = Sub().at_each([(0 * mm, 0 * mm, 0 * mm), (20 * mm, 0 * mm, 0 * mm)])
+
+    root = evaluate(Root())
+    decl = SimpleNamespace(without=(root.part.subs,), path="root", name="reach", source=None)
+    every = {"subs[0]", "subs[1]", "subs[0].leaf", "subs[1].leaf"}
+    assert states._keys(root, root.part.subs, decl) == access._left_out(root, decl) == every
+    assert access._left_out(root, decl, leaves=False) == {"subs[0]", "subs[1]"}

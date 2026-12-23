@@ -81,14 +81,13 @@ from aicad.core.units import Quantity
 from aicad.kernel.access import (BLOCK, DESK, _Head, _bodies, _cables, _desk, _feet, _move, _name,
                                  _reach, _turn, scene, unit_key)
 from aicad.kernel.boxes import bnd_meeting
-from aicad.kernel.envelope import _envelope
+from aicad.kernel.envelope import _envelope, sprung
 from aicad.kernel.related import screwed
 from aicad.kernel.relation_ways import add_way, among, free_ways, kept as _kept, lifts as _lifts, placed_key as _placed_key
 from aicad.kernel.relation_ways import related, slides_of, start_overlap, touch_of
-from aicad.kernel.settle import settled
-from aicad.kernel.connections import PARALLEL as _COAX_COS, TOUCH as _COAX, _round_faces, graph
+from aicad.kernel.connections import PARALLEL as _COAX_COS, SLIDE, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal
-from aicad.kernel.measure import _BandBroken, _child, _extrema, _leaf_keys, _result
+from aicad.kernel.measure import _BandBroken, _extrema, _leaf_keys, _result
 from aicad.kernel.measure import pulled as _pulled
 from aicad.kernel.measure.triangles import matrix as _matrix
 from aicad.kernel.units import rel, resolve, units as _units_of, view
@@ -133,6 +132,15 @@ class _Body:
 
     def __post_init__(self):
         self._faces: dict = {}
+
+    def span(self, d) -> tuple[float, float]:
+        """The least and greatest of its box along `d`, read once per direction."""
+        k = (*d, "span")
+        if k not in self._faces:
+            a, b = self.box.CornerMin(), self.box.CornerMax()
+            ends = [sorted((p * c, q * c)) for p, q, c in zip((a.X(), a.Y(), a.Z()), (b.X(), b.Y(), b.Z()), d)]
+            self._faces[k] = sum(e[0] for e in ends), sum(e[1] for e in ends)
+        return self._faces[k]
 
     def facing(self, d, sign: int) -> list:
         """`_facing(self.shape, d, sign)`, made once per direction."""
@@ -351,7 +359,7 @@ class _Travel:
             return True
         if reach >= self.unproved or self.front is None:
             return False
-        if _pulled_apart(self.mover, self.other, self.d, 0.0, reach):
+        if _pulled_apart(self.mover, self.other, self.d, self.clear_to, reach):
             self.clear_to = reach
             if reach >= self.length:  # the whole way: the walk's answer
                 self._finish()
@@ -382,7 +390,9 @@ class _Travel:
                 self.t += gap
                 continue
             if self.start is None:  # the overlap as placed, read only where faces touch
-                self.start = _overlap(self.mover.shape, self.other.shape)
+                reader = self.mover.start or self.other.start
+                self.start = _overlap(self.mover.shape, self.other.shape) if reader is None else \
+                    reader.shared(self.mover, self.other)
             self.t = min(self.t + STEP, self.length)
             self.steps += 1
             self.pending = True
@@ -449,9 +459,7 @@ def _keys(node, part, decl, named: bool = True) -> frozenset:
     parts: `kernel.build_order`, `resolve(named=False)`)."""
     if isinstance(part, tuple):
         return frozenset().union(*(_keys(node, p, decl, named) for p in part))
-    unit = _child(node, part, decl) if named else resolve(node, part, decl, named=False)
-    if hasattr(part, "instances"):
-        return frozenset(unit.children)
+    resolve(node, part, decl, named=named)  # refused unless `node` can name it
     return frozenset(_leaf_keys(node, part, decl))
 
 
@@ -463,11 +471,12 @@ def mover_name(node, part) -> str:
     return rel(node, part) if not hasattr(part, "instances") else part.name
 
 
-def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
+def _companions(node, g, movers: frozenset, left: frozenset, apart=frozenset()) -> frozenset:
     """The units that come off with `movers`: each jointed to one of them and linked to nothing else that remains
     (`g`, the flat graph), or a key (a trait declaring `goes-with-shaft`, `aicad.traits`: pressed into its shaft, it
     slides through its hub with it), to a fixed point; the clips on any of them, and what rides on them
-    (`Assembly.ride`, `_riding`)."""
+    (`Assembly.ride`, `_riding`). `apart`: units a joint() alone takes along with nothing (a build order's, each by its
+    own way off)."""
 
     found = set()
     while True:
@@ -475,7 +484,7 @@ def _companions(node, g, movers: frozenset, left: frozenset) -> frozenset:
         remaining = [k for k in g.kids if k not in gone and k not in left]
         more = {c for c in remaining if any(g.joined(c, m) for m in gone)
                 and ((c in g.kids and capable(g.kids[c].part, "goes-with-shaft"))  # a key goes with its shaft
-                     or not any(g.link(c, r) for r in remaining if r != c))}
+                     or c not in apart and not any(g.link(c, r) for r in remaining if r != c))}
         if not more:
             break
         found |= more
@@ -509,7 +518,7 @@ def _riding(every: dict, gone: frozenset, left: frozenset) -> set:
 class MoverGuide:
     """F1: a mover's guide (spec §5's guided way out): `kind` "rail" (a Carriage on its Rail), "screw" (a BallNut on
     its BallScrew), "thread" (a made screw's `Thread` in its tapped hole: unscrewed along it), "rod" (a graph slide:
-    a bearing or bore on its rod) or "mesh" (a gear and its mate, `_meshed`: out of mesh along their axes); `axis`
+    a bearing or bore on its rod), "ring" (a retaining ring in its groove, `_ring_guide`) or "mesh" (a gear and its mate, `_meshed`: out of mesh along their axes); `axis`
     the guide's line, in the world."""
 
     mover: str
@@ -517,7 +526,7 @@ class MoverGuide:
     axis: tuple
     kind: str
     through: bool = True  # no obstacle along its line (a catalogue pair, or a rail, screw or rod), else one
-    bore: tuple | None = None  # a "rod" slide's bore, `(its middle, its length)`: what a part slid out must clear
+    bore: tuple | None = None  # `(its middle, its length)`: the bore a part slid out must clear, None the whole guide
 
 
 def _meshed(a, b) -> tuple | None:
@@ -600,15 +609,30 @@ def guides(node, g, movers: frozenset, left: frozenset) -> list:
             continue
         thread = screwed(node, a, b)
         if thread is not None:  # a made screw in the tapped hole of its thread (a relation): it unscrews along its axis
-            out.append(MoverGuide(m, r, thread[0], "thread"))
+            e = thread[0]
+            middle = tuple(p + e.end / 2 * c for p, c in zip(e.point, e.axis))  # from the hole's mouth
+            out.append(MoverGuide(m, r, e.axis, "thread", bore=(middle, e.end)))
+            continue
+        ring = _ring_guide(g, a, b, m, r)
+        if ring is not None:
+            out.append(ring)
             continue
         if m in lifts and not related(g, m, r):
             continue
         for slid in slides_of(g, m, r):
-            out.append(MoverGuide(m, r, tuple(slid.axis), "rod", _through(a.part, b.part),
-                                  (tuple(slid.point), float(slid.length))))
+            through = _through(a.part, b.part)
+            out.append(MoverGuide(m, r, tuple(slid.axis), "rod", through,
+                                  None if through else (tuple(slid.point), float(slid.length))))
             break
     return out
+
+
+def _ring_guide(g, ring, shaft, m: str, r: str) -> "MoverGuide | None":
+    """GitHub #279: a retaining ring in its groove (`sprung-ring`, `aicad.traits`: a circlip on its shaft or in its
+    bore, `shaft` the unit either is cut in) goes along it past the end, held sprung (`envelope.sprung`); the shaft
+    stays an obstacle (a collar on it stops the ring). None: `ring` is none, or not in a groove of `shaft`."""
+    touch = g.link(m, r).touch if capable(ring.part, "sprung-ring") else None
+    return None if touch is None else MoverGuide(m, r, touch.axis, "ring", through=False)
 
 
 def _through(mover, guide) -> bool:
@@ -638,39 +662,25 @@ def supports(node, g, keys: frozenset) -> frozenset:
 
 def _span(bodies: list, d) -> tuple[float, float]:
     """The least and greatest of `bodies`' boxes along `d`."""
-    lo, hi = math.inf, -math.inf
-    for m in bodies:
-        a, b = m.box.CornerMin(), m.box.CornerMax()
-        for x in (a.X(), b.X()):
-            for y in (a.Y(), b.Y()):
-                for z in (a.Z(), b.Z()):
-                    p = _dot((x, y, z), d)
-                    lo, hi = min(lo, p), max(hi, p)
-    return lo, hi
+    spans = [m.span(d) for m in bodies]
+    return min((lo for lo, _ in spans), default=math.inf), max((hi for _, hi in spans), default=-math.inf)
 
 
 def _slide_length(mine: list, others: list, ride: list, d) -> float:
     """How far a part riding the guides `ride` is swept along `d` (GitHub #68 O1): past the far end of each guide
-    along `d`, + CLEAR. A guide that stands across the line past its bore (a "rod" slide whose guide is not
-    `through`: a bolt in a plain clearance hole of a manifold) is cleared at its bore's far end, not its whole body's
-    (the rest of it stays an obstacle, swept); any other guide at its body's (a carriage past its rail's end). Where
-    it rides no guide along `d`, its own extent + CLEAR, as an unguided part's."""
-    along = [gd for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL]
-    if not along:
-        return _extent(mine, d) + CLEAR
-    low, ends = _span(mine, d)[0], []
-    whole = {gd.guide for gd in along if gd.through or gd.bore is None}
-    if whole:
-        ends.append(_span([b for b in others if b.key in whole], d)[1] if any(b.key in whole for b in others)
-                    else -math.inf)
-    for gd in along:
-        if gd.guide not in whole:
+    along `d`, + CLEAR: of the bore it is in, where the guide's body goes on past it (`MoverGuide.bore`: a bolt in a
+    manifold's clearance hole, a screw in a block's tapped one), else of the guide's body (a carriage past its rail's
+    end). Where it rides no guide along `d`, its own extent + CLEAR, as an unguided part's."""
+    ends = []
+    for gd in ride:
+        if abs(_dot(gd.axis, d)) < PARALLEL:
+            continue
+        if gd.bore is not None:
             point, length = gd.bore
             ends.append(_dot(point, d) + length / 2)
-    far = max(ends)
-    if far == -math.inf:  # no body to clear
-        return _extent(mine, d) + CLEAR
-    return far - low + CLEAR
+        elif body := [b for b in others if b.key == gd.guide]:
+            ends.append(_span(body, d)[1])
+    return (max(ends) - _span(mine, d)[0] if ends else _extent(mine, d)) + CLEAR
 
 
 def _belts(node) -> frozenset:
@@ -769,8 +779,7 @@ def _screw_heads(node, flat, screws, tools=None, profile=None):
 
 def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
     """`(moves, bodies)` at `at`: every unit's `_Body` but those in `left` and the cables, and the desk."""
-    moves, bands = scene(node, decl, at)
-    moves = settled(node, decl, moves, left)  # GitHub #73: what its motions let settle with `left` off
+    moves, bands = scene(node, decl, at, left)
     out = []
     out_ = left | _cables(node, replace(decl, cables=False)) | _belts(node)
     for unit, shape, box, trsf in _bodies(node, moves, bands, out_):
@@ -817,7 +826,7 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
     if ms:  # the bike: a shaft through a bore on a tilted axis (a steerer in its head tube) comes out along it, last
         # so a plan the six axes free stays as it was
         for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
-            for axis in _shared_axes(g, ms[mi], rs[ri]):
+            for axis, _ in _shared_axes(g, ms[mi], rs[ri]):
                 add(axis)
                 add(tuple(-c for c in axis))
         for m in ms:  # GitHub #68: a part of revolution along its own axis (a tilted valve spring off its seal), last
@@ -826,19 +835,30 @@ def _candidates(node, g, movers: frozenset, remaining: list, screws: list, decla
                 add(axis)
                 add(tuple(-c for c in axis))
         for mi, ri in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs]):
-            # GitHub #73: a part on one side of a shaft it is held round (a split collet in a tilted valve's groove),
-            # out from the shaft's axis through its own middle (`RADIAL`): no other way read finds that one. The
-            # graph's own reading of the rod in its bore, not `touch_of`'s: a pair related only as `rests` has no
-            # round there, but a wrong `along` still falls back to this, after its free ways (first in `found`)
-            touch = g.link(ms[mi], rs[ri]).touch
-            if touch is not None and touch.axis is not None:
+            # GitHub #73: a part on one side of a shaft it fits round (a split collet in a tilted valve's groove, half a
+            # clamp ring), out from the shaft's axis through its own middle (`RADIAL`): no other way read finds that
+            # one. The two shapes' own rounds, not `touch_of`'s: a pair related only as `rests` has no round there,
+            # but a wrong `along` still falls back to this, after its free ways (first in `found`)
+            for axis, on in _shared_axes(g, ms[mi], rs[ri], SLIDE):
                 lo, hi = g.boxes[ms[mi]].CornerMin(), g.boxes[ms[mi]].CornerMax()
-                v = tuple((a + b) / 2 - p for a, b, p in zip((lo.X(), lo.Y(), lo.Z()), (hi.X(), hi.Y(), hi.Z()),
-                                                              touch.point))
-                v = tuple(c - _dot(v, touch.axis) * x for c, x in zip(v, touch.axis))
+                v = tuple((a + b) / 2 - p for a, b, p in zip((lo.X(), lo.Y(), lo.Z()), (hi.X(), hi.Y(), hi.Z()), on))
+                v = tuple(c - _dot(v, axis) * x for c, x in zip(v, axis))
                 if _dot(v, v) > RADIAL ** 2:
                     add(v)
     return found
+
+
+def _unbarred(g, movers: frozenset, remaining: list, ways: list, frees: list) -> list:
+    """Those of `ways` along which no bore bars `movers` at once: with a rod of one of them in a bore of what remains
+    that wraps it (`Touch.wraps`), either way round, only along such an axis, or a way its relations leave free
+    (`frees`). All of `ways` where no bore holds them, or none of its axes is among them."""
+    ms = sorted(m for m in movers if m in g.kids)
+    rs = list(remaining)
+    touches = [g.link(ms[i], rs[j]).touch for i, j in bnd_meeting([g.boxes[m] for m in ms], [g.boxes[r] for r in rs])]
+    axes = [t.axis for t in touches if t is not None and t.wraps]
+    if not axes:
+        return ways
+    return [d for d in ways if among(d, frees) or any(abs(_dot(d, a)) >= PARALLEL for a in axes)] or ways
 
 
 def _own_axis(unit) -> tuple | None:
@@ -868,18 +888,19 @@ def _own_axis(unit) -> tuple | None:
     return out
 
 
-def _shared_axes(g, a: str, b: str) -> list:
-    """The axes (world unit vectors) on which a cylinder of child `a` and one of child `b` lie, overlapping along it,
-    whatever their radii (`connections._overlaps`): each child's cylinders read once per graph."""
+def _shared_axes(g, a: str, b: str, within: float = math.inf) -> list:
+    """The axes (`(world unit vector, a point on it)`) on which a cylinder of child `a` and one of child `b` lie,
+    overlapping along it, their radii `within` this of each other (`connections._overlaps`): each child's cylinders
+    read once per graph."""
     cache = g.__dict__.setdefault("_rounds", {})
     for k in (a, b):
         if k not in cache:
             cache[k] = _round_faces(g.kids[k].shape)
     out = []
-    for oa, da, _, (a0, a1) in cache[a]:
-        for ob, db, _, (b0, b1) in cache[b]:
+    for oa, da, ra, (a0, a1), _ in cache[a]:
+        for ob, db, rb, (b0, b1), _ in cache[b]:
             cos = float(da @ db)
-            if abs(cos) < _COAX_COS:
+            if abs(cos) < _COAX_COS or abs(ra - rb) > within:
                 continue
             v = ob - oa
             if np.linalg.norm(v - (v @ da) * da) > _COAX:
@@ -887,7 +908,7 @@ def _shared_axes(g, a: str, b: str) -> list:
             t = float(v @ da)
             c0, c1 = sorted((t + b0 * cos, t + b1 * cos))
             if min(a1, c1) - max(a0, c0) > _COAX:
-                out.append(tuple(float(c) for c in da))
+                out.append((tuple(float(c) for c in da), tuple(float(c) for c in oa)))
     return out
 
 
@@ -910,6 +931,8 @@ def _walk(mover: _Body, other: _Body, d, length: float, walks: dict | None) -> "
     """`_Travel(mover, other, d, length)`, or the one `walks` keeps for that pair, that way and length."""
     if walks is None or not (_kept(mover) and _kept(other)):
         return _Travel(mover, other, d, length)
+    # past `other`'s box there is nothing of it to meet: a longer sweep (more parts off with it) reads the same walk
+    length = max(min(length, other.span(d)[1] - mover.span(d)[0] + TOUCH), 0.0)
     key = (_placed_key(mover), _placed_key(other), tuple(float(c) for c in d), float(length))
     found = walks.get(key)
     if found is None:
@@ -969,11 +992,12 @@ def _moved(body: _Body, d, t: float) -> _Body:
                  body.start)
 
 
-def _two_legs(mine: list, others: list, tried: list, ways: list):
+def _two_legs(mine: list, others: list, tried: list, ways: list, met: set):
     """A compound way out where no straight one is clear: `(d1, lift, d2, length)`, the movers `mine` lifted `lift`
     along `d1` (to its straight sweep's last clear step, `tried`'s `(d, (where, mover, obstacle))`, `LIFT_BACK` short)
-    then slid clear along `d2` (one of `ways`, square to `d1`), past `others`; else None. A cover lifted off its
-    pins, then slid out from under a ledge; a wheel lifted out of its seat, then out sideways."""
+    then slid clear along `d2` (one of `ways`, square to `d1`), past `others`; else None, the keys of what
+    the second legs ran into added to `met`. A cover lifted off its pins, then slid out from under a ledge; a wheel
+    lifted out of its seat, then out sideways."""
     seen = set()
     for d1, (where, _, _) in tried:
         k = tuple(round(c, 6) for c in d1)
@@ -986,8 +1010,10 @@ def _two_legs(mine: list, others: list, tried: list, ways: list):
             if abs(_dot(d1, d2)) > ACROSS:
                 continue
             length = _extent(up, d2) + CLEAR
-            if _sweep(up, others, d2, length) is None:
+            hit = _sweep(up, others, d2, length)
+            if hit is None:
                 return d1, lift, d2, length
+            met.add(hit[2].key)
     return None
 
 
@@ -1031,6 +1057,105 @@ def way_text(v) -> str:
     return f"{axis} tilted {lean:.0f}° toward {toward}"
 
 
+@dataclass(frozen=True)
+class Reached:
+    """`screws_reached`'s outcome: how many screws were `placed` as heads, those no position reaches (`blocked`, each
+    head's label to the unit's key in its way; None: no position measured any, `broke` its result), the positions that
+    reached one none before did (`used`) and each head's label to its clearance Holes' path (`paths`)."""
+
+    placed: int
+    blocked: dict | None
+    broke: object
+    used: tuple
+    paths: dict
+
+
+def screws_reached(node, flat, decl, profile, screws, positions, left: frozenset, tools=None) -> Reached:
+    """A part's own fastening `screws`, the units in `left` off and the part in place, each reached in one of
+    `positions` at least: each position measures only the screws none before it reached."""
+    heads, count = _screw_heads(node, flat, screws, tools, profile)
+    blocked, broke, used = None, None, []
+    for at in positions:
+        one = _reach(node, replace(decl, at=at, tool=None, room=None), profile, brief=True, left=left, heads=heads,
+                     only=None if blocked is None else set(blocked))
+        if one.blocked is None:  # a belt cannot run there: it measures nothing
+            broke = broke or one.result
+            continue
+        was = count if blocked is None else len(blocked)
+        blocked = {k: v for k, v in one.keys.items() if blocked is None or k in blocked}
+        if len(blocked) < was:
+            used.append(at)
+        if not blocked:
+            break
+    return Reached(count, blocked, broke, tuple(used), heads.paths)
+
+
+@dataclass(frozen=True)
+class WayOff:
+    """How a part comes off (`way_out`): along the world `direction` (None: it has no body to sweep), `travel` mm,
+    clear of the guides it rides (`along`, their names), in the position `at`; `lift` a compound way's first leg
+    (`(world d1, mm)`), `press` a `press.Press`, a part held pressed into its spring meanwhile."""
+
+    direction: tuple | None
+    travel: float
+    along: str
+    at: object
+    lift: tuple | None = None
+    press: object = None
+
+
+def way_out(node, decl, g, gone: frozenset, left: frozenset, screws, positions, walks=None, compound: bool = False,
+            declared=None, met: set | None = None) -> tuple:
+    """`(way, tried, broke)`: the `WayOff` the units `gone` come off together, those in `left` off already, at the first
+    of `positions` one is clear in; else None, with each way `tried` (`(d, _sweep's hit, position)`) and why a
+    position could not be measured (`broke`). `declared`: the one way (world) tried. `compound`: where no straight way
+    is clear, one in two legs or past a part pressed into its spring, `met` given the keys of what those ran into."""
+    tried, broke, met = [], None, set() if met is None else met
+    for at in positions:
+        try:
+            _, bodies = _scene_bodies(node, decl, at, left)
+        except _BandBroken as err:
+            broke = broke or err
+            continue
+        ride = guides(node, g, gone, left)
+        rings = {gd.mover for gd in ride if gd.kind == "ring"}
+        mine = [sprung(b) if b.key in rings else b for b in bodies if b.key in gone]
+        others = [b for b in bodies if b.key not in gone]
+        if not mine:
+            return WayOff(None, 0.0, "", at), tried, broke
+        remaining = [k for k in g.kids if k not in gone and k not in left]
+        ways = _candidates(node, g, gone, remaining, screws, declared, guided=ride)
+        frees = free_ways(g, gone, remaining)
+        plans = []
+        for d in ways if declared is not None else _unbarred(g, gone, remaining, ways, frees):
+            # F1: along a guide it rides, until clear of the guide's end, the guide no obstacle along its line
+            along = [gd for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL]
+            free = {gd.guide for gd in along if gd.through}  # a bore stays an obstacle
+            plans.append((d, _slide_length(mine, others, ride, d), [b for b in others if b.key not in free],
+                          _names({gd.guide for gd in along})))
+        if ride and declared is None:  # the ways its relations leave it free first, then the shorter slide
+            plans.sort(key=lambda p: (not among(p[0], frees), p[1]))
+        here = []
+        for d, length, past, along in plans:
+            hit = _sweep(mine, past, d, length, walks)
+            if hit is None:
+                return WayOff(d, length, along, at), tried, broke
+            here.append((d, hit))
+        tried += [(d, hit, at) for d, hit in here]
+        if compound and not ride and declared is None:
+            two = _two_legs(mine, others, here, ways, met)
+            if two is not None:
+                d1, h, d, length = two
+                return WayOff(d, length, "", at, (d1, h)), tried, broke
+            from aicad.kernel.press import pressed
+
+            got = pressed(mine, others, here, plans, met)
+            if got is not None:
+                press, d, length, lift = got
+                return WayOff(d, length, "", at, lift, press), tried, broke
+    return None, tried, broke
+
+
 def left_of(node, decl) -> frozenset:
     """The units' keys `verify` leaves out once every part of `decl.without` is off, companions too (its `Verdict.left`
     when it passes), without verifying anything: `reach` at fast (check levels) reads the screws with these off, so a
@@ -1046,7 +1171,7 @@ def left_of(node, decl) -> frozenset:
 
 
 def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=None, compound: bool = False,
-           named: bool = True, walks: dict | None = None) -> Verdict:
+           named: bool = True, walks: dict | None = None, start=frozenset(), apart=frozenset()) -> Verdict:
     """The state `order` (the parts taken off, in order; None: `decl.without`) verified at `decl.at` (each of
     `any_of`'s positions), `out` the declared directions (`[(part, vector in node's axes)]`; None: `decl.out`). A part
     a target screw is driven into is refused (`bad-check-args`, `_needed`). `fixes`: a failure's fix is searched and
@@ -1054,7 +1179,8 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
     own trials). `tools` (build_order's): a Holes' path to the `(tool, room)` its screws are driven with
     (`_screw_heads`). `compound` (build_order's, when its plan needed one): a part with no straight way out may come
     off in two legs (`_two_legs`). `named` False (build_order's, when it opened a sub-assembly): `order` may name
-    parts at any depth (`_keys`). `walks` (build_order's): the sweeps' walks its plan kept (`_sweep`)."""
+    parts at any depth (`_keys`). `walks` (build_order's): the sweeps' walks its plan kept (`_sweep`). `start`
+    (build_order's): the units off before any, the parts fitted last; `apart` (build_order's): `_companions`'."""
     order = list(decl.without) if order is None else list(order)
     outs = list(decl.out if out is None else out)
     declared = {id(p): v for p, v in outs}
@@ -1064,7 +1190,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
     needed = _needed(node, decl, g)
     skip = frozenset(id(s) for s in _target_screws(g, decl))
     where = "" if decl.at is None else f" at {decl.at.label}"
-    left: frozenset = frozenset()
+    left = frozenset(start)
     offs = []
 
     def fail(i, message, code, keys=()):
@@ -1086,7 +1212,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
         if movers and movers <= left:  # it came off with an earlier part (a companion): nothing more to do
             offs.append(Off(name, (), (), None, False, 0.0, note="already off (it came off with an earlier part)"))
             continue
-        comps = _companions(node, g, movers, left)
+        comps = _companions(node, g, movers, left, apart)
         gone = movers | comps
         for key in sorted(k for k in gone if k in needed):
             via = "" if key == name else f" (and with it {key})"
@@ -1099,18 +1225,8 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
         unplaced = 0
         # its own screws, with the earlier parts off and it in place: each in one position at least
         if screws:
-            heads, count = _screw_heads(node, flat, screws, tools, profile)
-            unplaced = len(screws) - count
-            blocked, broke = None, None
-            for at in positions:
-                one = _reach(node, replace(decl, at=at, tool=None, room=None), profile, brief=True,
-                             left=left | _cables(node, decl), heads=heads)
-                if one.blocked is None:  # a belt cannot run there: it measures nothing
-                    broke = broke or one.result
-                    continue
-                blocked = dict(one.keys) if blocked is None else {k: v for k, v in blocked.items() if k in one.keys}
-                if not blocked:
-                    break
+            got = screws_reached(node, flat, decl, profile, screws, positions, left | _cables(node, decl), tools)
+            unplaced, blocked, broke = len(screws) - got.placed, got.blocked, got.broke
             if blocked is None and broke is not None:  # unmeasured in every position
                 return fail(i, f"{name} cannot come off{where}: its own screws could not be measured in any position "
                                f"({broke.message})", broke.code)
@@ -1132,7 +1248,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
                         fix = (f"{fix}; {found}" if found else f"none found: no state taking parts off first clears "
                                f"it (to {DEPTH} rounds); move {by} clear of the screw, or drive the screw before {by} "
                                f"goes on")
-                holes = heads.paths.get(label)
+                holes = got.paths.get(label)
                 if holes is not None:  # after-probe stuck point 7: a clamp grid's holes are no fastening
                     fix += (f"; or, where no screw is in {_short(node, holes)} at this step (a clamp grid, spare "
                             f"holes), say so: reach(..., empty=[self.{_short(node, holes)}])")
@@ -1140,62 +1256,14 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
                            f"fix: {fix}; "
                            f"the parts taken off before it: {', '.join(o.name for o in offs) or 'none'}")
                 return fail(i, message, "tool-blocked", () if key is None else (key,))
-        # its straight way out, at the first position it clears in
         way = declared.get(id(part))
-        tried = []
-        clear, note, broke, lift, press = None, "", None, None, None
-        for at in positions:
-            try:
-                moves, bodies = _scene_bodies(node, decl, at, left)
-            except _BandBroken as err:
-                broke = broke or err
-                continue
-            mine = [b for b in bodies if b.key in gone]
-            others = [b for b in bodies if b.key not in gone]
-            if not mine:  # nothing of it has a body: nothing to sweep
-                clear, note = (None, 0.0, ""), "off (no body to sweep)"
-                break
-            remaining = [k for k in g.kids if k not in gone and k not in left]
-            world = None if way is None else _turn(way, node.placement)
-            ride = guides(node, g, gone, left)
-            ways = _candidates(node, g, gone, remaining, screws, world, guided=ride)
-            frees = free_ways(g, gone, remaining)
-            plans = []
-            for d in ways:
-                # F1: along a guide it rides, until clear of the guide's end, the guide no obstacle along its line
-                along = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL}
-                length = _slide_length(mine, others, ride, d)
-                free = {gd.guide for gd in ride if abs(_dot(gd.axis, d)) >= PARALLEL and gd.through}  # a bore stays
-                plans.append((d, length, [b for b in others if b.key not in free], _names(along)))
-            if ride and world is None:  # the ways its relations leave it free first, then the shorter slide
-                plans.sort(key=lambda p: (not among(p[0], frees), p[1]))
-            here = []
-            for d, length, past, along in plans:
-                hit = _sweep(mine, past, d, length, walks)
-                if hit is None:
-                    clear = (d, length, along)
-                    break
-                here.append((d, hit))
-            tried += here
-            if clear is None and compound and not ride and way is None:
-                two = _two_legs(mine, others, here, ways)
-                if two is not None:
-                    d1, h, d, length = two
-                    clear, lift = (d, length, ""), (d1, h)
-            if clear is None and compound and not ride and way is None:
-                from aicad.kernel.press import pressed
-
-                got = pressed(mine, others, here, plans)
-                if got is not None:
-                    press, d, length, lift = got
-                    clear = (d, length, "")
-            if clear is not None:
-                break
+        clear, tried, broke = way_out(node, decl, g, gone, left, screws, positions, walks, compound,
+                                      None if way is None else _turn(way, node.placement))
         if clear is None and not tried and broke is not None:
             return fail(i, f"{name}'s way out could not be measured in any position ({broke.message})", broke.code)
         if clear is None:
             seen, said, keys, past_names, desk = set(), [], [], [], False
-            for d, (where_, m, o) in tried:
+            for d, (where_, _, o), _ in tried:
                 text = _local_way(node, d)
                 if text in seen:
                     continue
@@ -1219,9 +1287,9 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
             limits = "" if found.endswith(f"checked: {LIMITS}") else f"; checked: {LIMITS}"  # an offer says it
             message = f"{name} has {told} out: it comes off " + "; ".join(said) + f"; fix: {found}{limits}"
             return fail(i, message, "no-straight-escape", keys)
-        d, length, along = clear
-        offs.append(Off(name, tuple(screws), tuple(sorted(comps)), d, way is not None, length, note, unplaced,
-                        len(emptied), along, lift, press))
+        note = "off (no body to sweep)" if clear.direction is None else ""
+        offs.append(Off(name, tuple(screws), tuple(sorted(comps)), clear.direction, way is not None, clear.travel,
+                        note, unplaced, len(emptied), clear.along, clear.lift, clear.press))
         left = left | gone
     return Verdict(tuple(offs), left=left)
 

@@ -981,9 +981,9 @@ class _Programme:
                 least, since = volume, []
             since.append(duals)
             crit = strain(duals)
+            crit[chosen] = 0.0   # solved already: over the limit by the solver's rounding only, and nothing to add
             if min(crit.max(), strain(np.mean(since, axis=0)).max()) <= 1.0 + (ADD_TOL if unique else SEED_TOL):
                 return chosen, (self.solve(chosen)[1] if unique and len(g.images) > 1 else forces)
-            crit[chosen] = 0.0
             viol = np.flatnonzero(crit > 1.0 + ADD_TOL)
             order = np.lexsort((viol, -crit[viol]))[:max(limit, len(chosen) // 10)]
             chosen = _whole(g, np.sort(np.concatenate([chosen, viol[order]])))

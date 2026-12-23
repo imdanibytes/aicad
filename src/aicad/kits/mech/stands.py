@@ -1152,7 +1152,9 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
             mx, _, _ = _beam([(s, F[0]) for s, F in spans], 0.0, c.length)
             my, _, _ = _beam([(s, F[1]) for s, F in spans], 0.0, c.length)
             probe = sorted({s for s, _ in spans} | {c.length * k / SECTIONS for k in range(SECTIONS + 1)})
-            s_at, moment = max(((s, math.hypot(mx(s), my(s))) for s in probe), key=lambda x: x[1])
+            along = [(s, math.hypot(mx(s), my(s))) for s in probe]
+            moment = max(m for _, m in along)
+            s_at = next(s for s, m in along if m >= moment * (1 - 1e-9))  # the first of equals, on any machine
             stress = moment / c.modulus + abs(n_c) / c.area
             r = stress / allow
             if worst_cross is None or r > worst_cross[0]:

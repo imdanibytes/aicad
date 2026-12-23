@@ -66,10 +66,9 @@ class AsCast(RouteBlank):
 
 @dataclass(frozen=True)
 class AsFormed(RouteBlank):
-    """The part as its own process leaves it (bent, forged, printed): `faces` (face refs and features) are still to be
-    cut, each flat or round one proud by `allowance`, give or take `varies`, and each hole among them not there yet."""
+    """The part as its own process leaves it (bent, forged, printed): the faces it marks `machined()` are still to be cut, each flat
+    or round one proud by `allowance`, give or take `varies`, and each hole among them not there yet."""
 
-    faces: tuple
     allowance: float
     varies: float
     source: str | None = field(default=None, compare=False)
@@ -92,14 +91,12 @@ def as_cast(*, allowance, varies) -> AsCast:
     return AsCast(a, v, source)
 
 
-def as_formed(*faces, allowance=0 * mm, varies) -> AsFormed:
-    """`making.as_formed(self.pivot, varies=0.5*mm)`: the route starts from the part as it was bent, forged or printed,
-    with `faces` still to be cut. `varies`: how far that process leaves its faces from nominal."""
+def as_formed(*, allowance=0 * mm, varies) -> AsFormed:
+    """`making.as_formed(varies=0.5*mm)`: the route starts from the part as it was bent, forged or printed, with the
+    faces and holes it marks still to be cut (`self.machined(self.pivot)`). `varies`: how far that process leaves its faces from nominal."""
     source = caller_source()
-    if not faces or not all(isinstance(f, (Ref, Feature, FeatureInstance)) for f in faces):
-        raise _bad("as_formed takes the faces and features still to be cut (self.pivot, self.pad.top)", source)
     a, v = (_length(x, f"as_formed {n}", source, zero=True) for n, x in (("allowance", allowance), ("varies", varies)))
-    return AsFormed(tuple(faces), a, v, source)
+    return AsFormed(a, v, source)
 
 
 def block(extra=None, **sides) -> SawnBlock:

@@ -9,7 +9,7 @@ from aicad.core.declaration import Declaration, Measured, check_part
 from aicad.core.graph import ModelError
 from aicad.core.units import value_text
 from aicad.errors import caller_source
-from aicad.kits.making.route import Route
+from aicad.kits.making.route import AsFormed, Route
 from aicad.kits.making.welding import AsWelded
 
 SAFETY = 2.0  # x: the cutting force the hold must take, over the largest of the setup's tools; typical
@@ -92,6 +92,9 @@ def route_ok(part, route: Route, *, safety: float = SAFETY) -> tuple:
     if isinstance(safety, bool) or not isinstance(safety, (int, float)) or not safety >= 1:
         raise ModelError(f"route_ok safety= is a number, at least 1, got {value_text(safety)}", code="bad-route",
                          source=source)
+    if isinstance(route.blank, AsFormed) and not part.machined_faces:
+        raise ModelError(f"{part.path} marks no face to be cut after it is formed: self.machined(...) in its build() names them",
+                         code="bad-route", path=part.path, source=source)
     kw = {"part": part, "route": route, "source": source}
     welds = route.blank.welding.steps if isinstance(route.blank, AsWelded) else ()
     return (*(Welded(step=s.name, **kw) for s in welds), FacesMade(**kw), *(SetupHolds(setup=s.name, safety=float(safety), **kw) for s in route.setups),

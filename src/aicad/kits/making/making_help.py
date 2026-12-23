@@ -16,8 +16,8 @@ part. aicad carries that out on the part's body and checks it. It writes no tool
 What it starts from
   making.as_cast(allowance=, varies=)            its casting: Part.machined() faces proud, holes solid
   making.block(3*mm, below=10*mm)                a sawn block, that much past the part
-  making.as_formed(*faces, varies=)              bent, forged or printed, `faces` still to be cut
-  making.as_welded(making.welding(...), *faces, varies=)   an assembly's parts welded, `faces` still to be cut
+  making.as_formed(varies=)                      bent, forged or printed, the faces marked machined() still to be cut
+  making.as_welded(making.welding(...), varies=)   an assembly's parts welded, the faces it marks machined() still to be cut
 
 Tools (d, flute, out: how far it stands from its holder; holder: its steps from there up; force: the most it pushes)
   making.mill(...)  corner=: its end's radius    making.twist_drill(...)  a drill, reamer or boring head of its size

@@ -49,3 +49,17 @@ def test_a_cantilever_gives_what_beam_theory_says():
     down = -solid.moved(tip, np.tile([0, 0, -50 / len(tip)], (len(tip), 1)))[tip, 2].mean()
     beam = 50 * length ** 3 / 3 / e / (b * t ** 3 / 12)
     assert beam * (1 - nu ** 2) < down < beam
+
+
+def test_a_push_on_a_patch_gives_the_same_on_a_finer_grid():
+    """A push on one node has no answer: it grows with every finer grid."""
+    patch, point = [], []
+    for size in (3.0, 1.5):
+        a, z = np.arange(0, 36.1, size), np.arange(0, 12.1, size)
+        full = np.ones((len(a) - 1, len(a) - 1, len(z) - 1), bool)
+        solid = Solid(a, a, z, full, 70000, 0.33, [(np.array([[x, y, 0.0] for x in a for y in a]), (0, 1, 2))])
+        at, down = np.array([18.0, 18.0, 12.0]), np.array([0.0, 0.0, -1000.0])
+        patch.append(solid.pushed(solid.around(at, 8.0), down)[2])
+        point.append(solid.pushed(solid.near(at), down)[2])
+    assert patch[1] == pytest.approx(patch[0], rel=0.1)
+    assert point[1] / point[0] > 1.5

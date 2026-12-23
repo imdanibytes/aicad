@@ -20,6 +20,8 @@ AROUND = 8  # directions across the spindle a cut may push
 SPOTS = 24  # points of a setup's cuts the part's give is read at
 BRICKS = 6000  # at most, in a give's model
 POISSON = 0.33
+PATCH = 0.25  # x a mill's diameter: the radius of the patch it presses on. A push on one point has no give to read: it
+# grows without end as the bricks get smaller
 CORE = 0.8  # x: the solid rod a fluted cutter bends as, over its diameter (Mitsubishi Materials' rule)
 
 
@@ -344,10 +346,9 @@ def gives(run, k: int, young: float) -> list:
     for i in _apart(run.p[mine], SPOTS):
         t = stage.cuts[by[i]][0]
         p, n = run.p[mine[i]], run.pn[mine[i]]
-        node = model.near(p)
         # by reciprocity, how far a push any way moves this point along n is how far a push along n moves it that way:
         # so one solve gives the worst way for the cut's force to point
-        d = stage.turn @ model.moved(node, n)[node[0]]
+        d = stage.turn @ model.pushed(model.around(p, PATCH * t.tool.d), n)
         u = t.force * float(math.hypot(d[0], d[1]) + LIFT * abs(d[2]))
         bend = _bend(t) if abs(n @ stage.turn[2]) < 0.95 else 0.0  # a face square to the spindle: pushed along it
         out.append((u + bend, u, bend, int(mine[i]), t))
@@ -359,6 +360,7 @@ def run_stiff(node, decl, call):
     k, stage = _stage(run, decl.setup)
     if stage.wrong:
         return _result(node, decl, FAIL, f"{decl.label}: not read, as the setup doesn't hold the part", code="route-not-held")
+    # its figure at room temperature, where it is cut, not at the temperature it runs at in service
     name, data = mechanical_of(run.piece.bodies[0].node.part, call.profile)
     young = data.e.value if data is not None and data.e is not None else None
     if young is None:

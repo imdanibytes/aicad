@@ -94,8 +94,18 @@ class Solid:
             [((q - self.at) ** 2).sum(-1) for q in p])
         return d.argmin(1)
 
+    def around(self, point, radius: float) -> np.ndarray:
+        """The nodes no further than `radius` from `point`: the nearest one, where the grid has none so near."""
+        d = np.linalg.norm(self.at - np.asarray(point, float), axis=1)
+        on = np.flatnonzero(d <= radius)
+        return on if len(on) else np.array([d.argmin()])
+
+    def pushed(self, nodes, force) -> np.ndarray:
+        """How far the patch `nodes` moves (mm) as one, under `force` (N) spread over it."""
+        return self.moved(nodes, np.asarray(force, float) / len(nodes))[nodes].mean(axis=0)
+
     def moved(self, nodes, forces) -> np.ndarray:
-        """Every node's displacement (mm) under `forces` (N), shared over `nodes`."""
+        """Every node's displacement (mm) under `forces` (N) on each of `nodes`."""
         f = np.zeros(self.n)
         np.add.at(f.reshape(-1, 3), np.atleast_1d(nodes), np.atleast_2d(forces))
         u = np.zeros(self.n)

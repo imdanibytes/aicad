@@ -5,11 +5,13 @@ what another CAD system, a CAM program or a measuring machine reads as data wher
 (`Kit(step_marks=...)`). `put` writes marks on a product of an XCAF document and `taken` reads a product's back; a mark
 names its faces by their places in `faces_of` its body, which copying, moving, writing and reading a body all keep.
 
-A profile whose zone is shifted (ISO 1101's UZ) is not in OpenCascade's document, only in its STEP model: it is written
-into the file's text (`finished`) and read from the model."""
+A profile whose zone is shifted (ISO 1101's UZ) is not in OpenCascade's document: it is written into the file's text
+(`finished`). Reading takes nothing but the faces from OpenCascade; what is said of them is read from the text
+(`aicad.pmi_text`)."""
 import re
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import replace
+from pathlib import Path
 
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
@@ -19,11 +21,7 @@ from OCP.OCP.collections import (
 )
 from OCP.STEPCAFControl import STEPCAFControl_Reader, STEPCAFControl_Writer
 from OCP.STEPControl import STEPControl_AsIs
-from OCP.StepDimTol import StepDimTol_GeometricTolerance, StepDimTol_GeoTolAndGeoTolWthDatRefAndUneqDisGeoTol
-from OCP.StepShape import (
-    StepShape_DimensionalCharacteristicRepresentation, StepShape_DimensionalLocation, StepShape_DimensionalSize,
-    StepShape_PlusMinusTolerance,
-)
+from OCP.StepShape import StepShape_AdvancedFace
 from OCP.TCollection import TCollection_AsciiString, TCollection_ExtendedString, TCollection_HAsciiString
 from OCP.TDF import TDF_Tool
 from OCP.TDocStd import TDocStd_Document
@@ -42,6 +40,7 @@ from aicad.core.part_joints import allow_covers
 from aicad.kernel.common import quiet
 from aicad.kernel.faces import bore_of, faces_of
 from aicad.kit.output_section import each
+from aicad.pmi_text import DatumFace, SizeMark, ZoneMark, said
 
 SCHEMA = "AP242DIS"
 KINDS = {"position": "Position", "profile": "ProfileOfSurface", "perpendicular": "Perpendicularity",
@@ -49,42 +48,11 @@ KINDS = {"position": "Position", "profile": "ProfileOfSurface", "perpendicular":
          "round": "Cylindricity"}  # aicad's word: OpenCascade's
 _TYPE = {k: getattr(XCAFDimTolObjects_GeomToleranceType, f"XCAFDimTolObjects_GeomToleranceType_{v}")
          for k, v in KINDS.items()}
-_WORD = {v: k for k, v in _TYPE.items()}
+_FACE = re.compile(r"#(\d+)\s*=\s*ADVANCED_FACE\s*\(")
 _DIAMETER = XCAFDimTolObjects_DimensionType.XCAFDimTolObjects_DimensionType_Size_Diameter
 _ROUND_ZONE = XCAFDimTolObjects_GeomToleranceTypeValue.XCAFDimTolObjects_GeomToleranceTypeValue_Diameter
 _MAX_MATERIAL = XCAFDimTolObjects_GeomToleranceMatReqModif.XCAFDimTolObjects_GeomToleranceMatReqModif_M
 
-
-@dataclass(frozen=True)
-class SizeMark:
-    """The diameter of the round `faces`, `value` mm between `lower` and `upper` from it."""
-
-    faces: tuple
-    value: float
-    upper: float
-    lower: float
-
-
-@dataclass(frozen=True)
-class DatumFace:
-    """The `faces` that are datum `letter`."""
-
-    faces: tuple
-    letter: str
-
-
-@dataclass(frozen=True)
-class ZoneMark:
-    """A geometric tolerance on `faces`: its `kind` (`KINDS`), the zone's width `t` mm (`round_zone`: a diameter), its
-    datums `to` in order (`"A-B"`: one made of two), `mmc` and `shift` as `gdt` says them."""
-
-    faces: tuple
-    kind: str
-    t: float
-    round_zone: bool = False
-    to: tuple = ()
-    mmc: bool = False
-    shift: float = 0.0
 
 
 # --- what a part says ------------------------------------------------------------------------------------
@@ -222,43 +190,9 @@ def finished(text: str, marks: list) -> str:
 
 # --- read back -------------------------------------------------------------------------------------------
 
-def _labels(ask) -> list:
-    found = Sequence_TDF_Label()
-    ask(found)
-    return [found.Value(i) for i in range(1, found.Length() + 1)]
-
-
-def _entities(model) -> list:
-    return [model.Value(i) for i in range(1, model.NbEntities() + 1)]
-
-
-def _shifts(model) -> list:
-    """The shift of every geometric tolerance of a reader's STEP model, in the file's order."""
-    return [e.GetUnequallyDisposedGeometricTolerance().Displacement().ValueComponent()
-            if isinstance(e, StepDimTol_GeoTolAndGeoTolWthDatRefAndUneqDisGeoTol) else 0.0
-            for e in _entities(model) if isinstance(e, StepDimTol_GeometricTolerance)]
-
-
-def _bounds(model) -> list:
-    """`(value, upper, lower)` of every dimension of a reader's STEP model, in the file's order; None for one that is
-    not a value with its deviations."""
-    every, value, limits = _entities(model), {}, {}
-    for e in every:
-        if isinstance(e, StepShape_DimensionalCharacteristicRepresentation):
-            held = e.Representation()
-            items = [held.ItemsValue(i) for i in range(1, held.NbItems() + 1)]
-            sizes = [i.GetMeasureWithUnit().ValueComponent() for i in items if hasattr(i, "GetMeasureWithUnit")]
-            value[e.Dimension().Value()] = sizes[0] if len(sizes) == 1 else None
-        elif isinstance(e, StepShape_PlusMinusTolerance) and (said := e.Range().ToleranceValue()) is not None:
-            limits[e.TolerancedDimension().Value()] = [b.ValueComponent() for b in (said.UpperBound(), said.LowerBound())]
-    dims = [e for e in every if isinstance(e, (StepShape_DimensionalSize, StepShape_DimensionalLocation))]
-    return [tuple(round(v, 6) for v in (value[d], *limits[d])) if value.get(d) is not None and d in limits else None
-            for d in dims]
-
-
 def read(path) -> tuple | None:
     """`(document, its reader)` of the STEP file at `path`, names, colours, sizes and tolerances included; None for a file
-    the kernel cannot read. The reader is kept: `taken` reads its model."""
+    the kernel cannot read. The reader is kept: `taken` asks it which face is which."""
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
     XCAFApp_Application.GetApplication_s().InitDocument(doc)
     reader = STEPCAFControl_Reader()
@@ -283,84 +217,43 @@ def lost(path, marks) -> str | None:
     found = read(path)
     if found is None:
         return "it cannot be read back"
-    got, notes = taken(found[0], found[1].ChangeReader().StepModel())
+    got, notes = taken(*found, path)
     said, back = (Counter(replace(m, faces=len(m.faces)) for m in every)
                   for every in (marks, [m for its in got.values() for m in its]))
     wrong = [*(said - back), *(back - said)]
     return f"{wrong[0]} is not what was read back ({len(wrong)} such; {'; '.join(notes) or 'no notes'})" if wrong else None
 
 
-def taken(doc, model) -> tuple:
-    """`({product label's entry: marks}, notes)` of a document read from a STEP file, `model` its reader's: what every
-    product's faces are said to be. `notes` says what was there and could not be used."""
-    shapes, table = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main()), XCAFDoc_DocumentTool.DimTolTool_s(doc.Main())
-    found, notes, bodies = {}, [], {}
-
-    def on(labels) -> tuple | None:
-        """The product those sub-shapes are of, and where its faces they are stand in it."""
-        parts = {entry(at.Father()): at.Father() for at in labels}
-        if len(parts) != 1:
-            return None
-        (name, product), = parts.items()
-        faces = bodies.setdefault(name, faces_of(shapes.GetShape_s(product)))
-        mine = [f for at in labels for f in faces_of(shapes.GetShape_s(at))]
-        return name, tuple(i for i, f in enumerate(faces) if any(f.IsSame(m) for m in mine))
-
-    def said(label, what: str) -> tuple | None:
-        first, second = Sequence_TDF_Label(), Sequence_TDF_Label()
-        table.GetRefShapeLabel_s(label, first, second)
-        at = on([first.Value(i) for i in range(1, first.Length() + 1)]) if second.Length() == 0 else None
-        if at is None or not at[1]:
-            notes.append(f"{what}: not on the faces of one part")
-            return None
-        return at
-
-    def keep(name: str, mark) -> None:
-        marks = found.setdefault(name, [])
-        if mark not in marks:
-            marks.append(mark)
-
-    sizes, bounds = _labels(table.GetDimensionLabels), _bounds(model)  # (the document's own are wrong: OCCT-1082)
-    if len(sizes) != len(bounds):
-        notes.append(f"the limits of {len(sizes)} dimensions could not be matched to them: none is read")
-        sizes = []
-    for label, limit in zip(sizes, bounds):
-        size = XCAFDoc_Dimension.Set_s(label).GetObject()
-        what = f"dimension {size.GetType().name.rsplit('Type_', 1)[-1]} {size.GetValue():g}"
-        if size.GetType() != _DIAMETER or limit is None:
-            notes.append(f"{what}: only a diameter with its limits is read")
-        elif (at := said(label, what)) is not None:
-            keep(at[0], SizeMark(at[1], *limit))
-    zones, shifts = _labels(table.GetGeomToleranceLabels), _shifts(model)
-    if len(zones) != len(shifts):
-        if any(shifts):
-            notes.append("a shifted profile zone could not be matched to its face: every zone is read as centred")
-        shifts = [0.0] * len(zones)
-    for label, shift in zip(zones, shifts):
-        zone = XCAFDoc_GeomTolerance.Set_s(label).GetObject()
-        kind = _WORD.get(zone.GetType())
-        what = f"{zone.GetType().name.rsplit('Type_', 1)[-1]} {zone.GetValue():g}"
-        if kind is None:
-            notes.append(f"{what}: aicad has no such tolerance")
+def taken(doc, reader, path) -> tuple:
+    """`({product label's entry: marks}, notes)` of a document read from the STEP file at `path` by `reader`: what every
+    product's faces are said to be, read from the file's own text (`pmi_text.said`). `notes` says what was there and could
+    not be used."""
+    marks, notes = said(Path(path).read_bytes().decode("latin-1"))
+    basic = reader.ChangeReader()
+    model, transfer = basic.StepModel(), basic.WS().TransferReader()
+    every = (model.Value(i) for i in range(1, model.NbEntities() + 1))
+    number = {e: n for e, n in zip((e for e in every if isinstance(e, StepShape_AdvancedFace)),
+                                   _FACE.findall(Path(path).read_bytes().decode("latin-1")), strict=True)}
+    where = {}  # the file's number of a face: (its product, its place there)
+    for label, shape in bodies(doc):
+        for i, face in enumerate(faces_of(shape)):
+            if (e := transfer.EntityFromShapeResult(face, 1)) in number:
+                where[int(number[e])] = (entry(label), i)
+    found: dict = {}
+    for mark in marks:
+        at = [where[n] for n in mark.faces if n in where]
+        if len({name for name, _ in at}) != 1 or len(at) != len(mark.faces):
+            notes.append(f"{_word(mark)}: not on the faces of one part")
             continue
-        if (at := said(label, what)) is None:
-            continue
-        systems: dict = {}
-        for ref in _labels(lambda seq, at=label: table.GetDatumWithObjectOfTolerLabels_s(at, seq)):
-            datum = XCAFDoc_Datum.Set_s(ref).GetObject()
-            letter = datum.GetName().ToCString()
-            systems.setdefault(datum.GetPosition(), []).append(letter)
-            its = Sequence_TDF_Label()
-            table.GetRefShapeLabel_s(ref, its, Sequence_TDF_Label())
-            where = on([its.Value(i) for i in range(1, its.Length() + 1)])
-            if where is not None and where[1]:
-                keep(where[0], DatumFace(where[1], letter))
-            else:
-                notes.append(f"datum {letter}: not on the faces of one part")
-        keep(at[0], ZoneMark(at[1], kind, round(zone.GetValue(), 6), zone.GetTypeOfValue() == _ROUND_ZONE,
-                             tuple("-".join(systems[k]) for k in sorted(systems)),
-                             zone.GetMaterialRequirementModifier() == _MAX_MATERIAL, round(shift, 6)))
-    return found, list(dict.fromkeys(notes))
+        its, mark = found.setdefault(at[0][0], []), replace(mark, faces=tuple(sorted({i for _, i in at})))
+        if mark not in its:
+            its.append(mark)
+    return found, notes
+
+
+def _word(mark) -> str:
+    return f"datum {mark.letter}" if isinstance(mark, DatumFace) else \
+        f"diameter {mark.value:g}" if isinstance(mark, SizeMark) else f"{mark.kind} {mark.t:g}"
 
 
 def entry(label) -> str:

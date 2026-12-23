@@ -4,9 +4,10 @@
 - `drawing_marks=(...)`: `mark(auto, node)`, run on each made part's drawing after the automatic dimensions
   (`drawing.kernel.drawing_auto`): it puts its callouts on the views with `auto.callout`;
 - `step_marks=(...)`: `mark(node)`, run on each part a STEP file holds: a list of what it says of its faces, as
-  `kernel.pmi`'s `DatumFace`, `ZoneMark` and `SizeMark`;
-- `step_lines=(...)`: `lines(marks, face)`, the way back: the lines of a part's `build()` that say those of a STEP file's
-  marks the kit has words for, `face(mark)` the source text of the face a mark is on (`kernel.step_source`).
+  `aicad.pmi_text`'s `DatumFace`, `ZoneMark` and `SizeMark`;
+- `step_lines=(...)`: `lines(marks, face, notes)`, the way back: the lines of a part's `build()` that say those of a STEP
+  file's marks the kit has words for, `face(mark)` the source text of the face a mark is on; what it leaves out it says
+  in the list `notes` (`kernel.step_source`).
 
 Nothing here is a name to own, so two kits never clash.
 

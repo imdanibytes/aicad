@@ -1478,7 +1478,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** a k6 shaft's +0.015/+0.002 is written +0.015/-0.002; a file's 0/-0.013 reads back 0/0.013, and one with both limits below nominal (20 -0.01/-0.03) as 10.015 with none. Written and read by OpenCascade alone, the two cancel for a shaft above nominal and hide each other.
 - **Trigger:** any plus-minus tolerance whose lower limit is not 0.
 - **Cause:** the document holds how far below nominal the lower limit lies, without a sign of its own, and the reader takes the magnitude.
-- **aicad's handling:** `kernel/pmi.py` `put` gives it the limit with its sign turned, and `_bounds` reads the size and its limits from the STEP model, not the document.
+- **aicad's handling:** `kernel/pmi.py` `put` gives it the limit with its sign turned, and `aicad.pmi_text` reads the size and its limits from the file's text, not the document.
 - **Status:** worked around.
 - **Found:** reading back the reducer's fits (2026-12-23).
 - **Upstream:** not reported.
@@ -1496,6 +1496,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** a released part that did not read back as itself (2026-12-23).
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_1083.py`: a prism on an ellipse's offset, 0 of 3 faces; `tests/test_step.py::test_a_drafted_ellipse_is_written_whole`.
+
+### OCCT-1084: `TDF_Label.FindAttribute` of an attribute the label does not have segfaults
+
+- **Operation / API:** `TDF_Label::FindAttribute(guid, attribute)` through OCP, on a label with no attribute of that id.
+- **Class:** native crash.
+- **Symptom:** segfault in place of `False`.
+- **Trigger:** a STEP file whose assembly or component has no name, read by `STEPCAFControl_Reader`, and its label asked for its `TDataStd_Name`.
+- **Cause:** not looked into: the C++ call returns `False` and leaves the handle alone, so OCP's handing back of the handle is suspected.
+- **aicad's handling:** `kernel/xcaf.py` `_label_name` asks `IsAttribute` first.
+- **Status:** handled (avoided).
+- **Found:** reading a public test file of another system (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1084.py`, in a subprocess.
 
 ---
 
@@ -1608,5 +1621,6 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 | OCCT-1050 | `BRepMesh_IncrementalMesh` draws no triangle on a valid face whose thin hole touches its edge at a corner | missing result | partially handled | `test_occt_1050.py` (aicad's guard: `analysis/kernel/mesher.py` `_closed` refuses a body whose drawn skin is open) |
 | OCCT-1080 | `STEPCAFControl_Writer` gives a geometric tolerance's width in metres when the file holds no dimension | wrong result (silent) | worked around | `test_occt_1080.py` (aicad's way round: `kernel/pmi.py` `finished`, `lost`) |
 | OCCT-1081 | `STEPCAFControl_Writer` takes the datums of one letter on two parts for one datum | wrong result (silent) | worked around | `test_occt_1081.py` (aicad's way round: `kernel/pmi.py` `put`, `finished`, `lost`) |
-| OCCT-1082 | A dimension's lower limit goes to STEP with its sign turned, and comes back with none | wrong result (silent) | worked around | `test_occt_1082.py` (aicad's way round: `kernel/pmi.py` `put`, `_bounds`, `lost`) |
+| OCCT-1082 | A dimension's lower limit goes to STEP with its sign turned, and comes back with none | wrong result (silent) | worked around | `test_occt_1082.py` (aicad's way round: `kernel/pmi.py` `put`, `lost`; `pmi_text.py`) |
 | OCCT-1083 | The STEP writer leaves out, silently, every face bounded by an offset curve | wrong result (silent) | worked around | `test_occt_1083.py` (aicad's guard: `kernel/step_body.py`) |
+| OCCT-1084 | `TDF_Label.FindAttribute` of an attribute the label does not have segfaults | native crash | handled (avoided) | `test_occt_1084.py` |

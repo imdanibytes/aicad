@@ -30,6 +30,7 @@ aicad.diagnostics
 aicad.errors
 aicad.kit
 aicad.library.lookup_kinds
+aicad.pmi_text
 aicad.lints
 aicad.materials
 aicad.process

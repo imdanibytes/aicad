@@ -10,11 +10,12 @@ from aicad.kernel.face_place import face_place, reach
 from aicad.kernel.faces import area, bore_of, centroid, faces_of, volume
 from aicad.kernel.measure.base import _result
 from aicad.kernel.nondestructive import nd_cut
-from aicad.kernel.pmi import DatumFace, SizeMark, ZoneMark, marks_of, places
+from aicad.kernel.pmi import marks_of, places
 from aicad.kits.gdt import WORDS
 from aicad.kits.gdt.kernel.toleranced import Surfaces, leaves
 from aicad.kits.release import file_of, number_of
 from aicad.kits.release.kernel.frozen import made_of, thawed
+from aicad.pmi_text import DatumFace, SizeMark, ZoneMark
 
 SAME = 1e-4  # mm: a surface this near, read back from STEP, is the same
 GROWN = 1e-3  # of a mm³ per mm² of its surface: less than this is no growth of a body

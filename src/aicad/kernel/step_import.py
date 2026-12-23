@@ -135,9 +135,8 @@ def _side_faces(shape) -> dict[str, list]:
     return out
 
 
-def _named_face(feature: StepFile, shape, name: str, point: tuple):
-    """The one face whose centre `point` is, else the one it lies on."""
-    every = [(f, _centre(f)) for f in faces_of(shape)]
+def _named_face(feature: StepFile, every: list, name: str, point: tuple):
+    """The one face of `every`, `(face, its centre)`, whose centre `point` is, else the one it lies on."""
     found = [f for f, c in every if math.dist(c, point) <= AT_CENTRE]
     if not found:
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
@@ -153,7 +152,8 @@ def _named_face(feature: StepFile, shape, name: str, point: tuple):
 def _tagged(feature: StepFile, shape) -> TaggedShape:
     tags = {FaceKey(f): {Tag(feature, "faces")} for f in faces_of(shape)}
     roles = [(Tag(feature, role), faces) for role, faces in _side_faces(shape).items()]
-    roles += [(Tag(feature, "faces", key=name), [_named_face(feature, shape, name, p)])
+    every = [(f, _centre(f)) for f in faces_of(shape)] if feature.points else []
+    roles += [(Tag(feature, "faces", key=name), [_named_face(feature, every, name, p)])
               for name, p in feature.points.items()]
     frames = {}
     for tag, faces in roles:

@@ -104,8 +104,8 @@ def _tolerance(part, kind: str, on, t, to: tuple, mmc: bool = False, shift=None)
 
     on = _target(part, on, call, source)
     t = require(t, "length", f"{call} t", source)
-    if t.value <= 0:
-        raise bad(f"a zone is wider than 0mm, got {t}")
+    if t.value < 0 or (t.value == 0 and not mmc):
+        raise bad(f"a zone is wider than 0mm, got {t} (0mm is for mmc=True, where the hole's size gives it width)")
     marks = {m.letter: m for m in _noted(part, DatumMark)}
     if not all(isinstance(d, str) for d in to):
         raise bad(f"datums are letters (\"A\", \"A-B\"), got {', '.join(map(value_text, to))}")

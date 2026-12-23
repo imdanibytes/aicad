@@ -26,7 +26,7 @@ from OCP.XCAFDimTolObjects import XCAFDimTolObjects_DimensionObject, XCAFDimTolO
 from OCP.XCAFDoc import XCAFDoc_Dimension, XCAFDoc_DocumentTool
 
 ENTRY = "OCCT-1082"
-GUARD = "kernel/pmi.py `put` turns the lower limit's sign and `_bounds` reads the limits from the STEP model"
+GUARD = "kernel/pmi.py `put` turns the lower limit's sign and `pmi_text.py` reads the limits from the file's text"
 
 
 def occt_version() -> str:

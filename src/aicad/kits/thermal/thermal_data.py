@@ -65,6 +65,10 @@ NEAREST_PLASTIC = Source("DIN EN 12524:2000 (via ht), the nearest polymer", "PLA
                          url="https://github.com/CalebBell/ht/blob/master/ht/insulation.py",
                          note="assumed: the standard lists no PLA, PETG, ABS or ASA; a printed part's infill and "
                               "layers lower it further (the Biot caveat names such a part)")
+RESINS = Source("Engineering ToolBox, Thermal conductivity of materials", "at 25°C, W/(m·K): polyethylene high density "
+                "0.42 to 0.51, low density 0.33, polypropylene 0.1 to 0.22, polycarbonate 0.19, acrylic 0.2, acetals "
+                "0.23", "typical", url="https://www.engineeringtoolbox.com/thermal-conductivity-d_429.html",
+                note="where it gives a range, the nominal is its middle")
 EMISSIVITY = Source("Wikipedia, Emissivity: table of total hemispherical emissivities", "aluminium foil 0.03, "
                     "aluminium anodized 0.9, paint (including white) 0.9, copper polished 0.04, oxidized 0.87",
                     "typical", url="https://en.wikipedia.org/wiki/Emissivity",
@@ -135,8 +139,8 @@ class ThermalMaterial:
 CONDUCTIVITY, EMISSIVITY_UNIT = "W/(m·K)", "1"
 
 
-def _k(value: float, source: Source = EN_12524) -> Value:
-    return Value(value, CONDUCTIVITY, source)
+def _k(value: float, source: Source = EN_12524, band: tuple | None = None) -> Value:
+    return Value(value, CONDUCTIVITY, source, band=band)
 
 
 def _e(figure: ThermalFigure) -> Value:
@@ -157,6 +161,13 @@ FIGURES = (
     (_k(0.19, NEAREST_PLASTIC), POLYMER_E, ("pla", "petg", "polyester")),
     (_k(0.16, NEAREST_PLASTIC), POLYMER_E, ("abs", "asa")),
     (_k(0.25), POLYMER_E, ("pa", "pa_wet", "nylon", "pa12", "pa66")),
+    (_k(0.465, RESINS, (0.42, 0.51)), POLYMER_E, ("hdpe",)),
+    (_k(0.33, RESINS), POLYMER_E, ("ldpe",)),
+    (_k(0.16, RESINS, (0.1, 0.22)), POLYMER_E, ("pp",)),
+    (_k(0.19, RESINS), POLYMER_E, ("polycarbonate",)),
+    (_k(0.2, RESINS), POLYMER_E, ("pmma",)),
+    (_k(0.23, RESINS), POLYMER_E, ("pom",)),
+    (None, POLYMER_E, ("uhmw", "pvc", "ptfe", "peek")),
     (_k(0.2), POLYMER_E, ("fr4", "pcb_assembly", "carbon_epoxy", "glass_epoxy")),
     (_k(0.13), POLYMER_E, ("rubber", "nbr", "tread_compound", "sidewall_compound", "apex_compound", "liner_compound",
                            "skim_compound")),

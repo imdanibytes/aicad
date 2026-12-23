@@ -55,6 +55,11 @@ def core_clash(kit) -> str | None:
     return f"its catalogue kind {taken[0]!r} is the core's (aicad.library.lookup_kinds.KIND_QUERIES)" if taken else None
 
 
+def wants(kit) -> tuple:
+    """Nothing of another kit's."""
+    return ()
+
+
 def refs(kit, every: dict) -> str | None:
     return None
 

@@ -58,13 +58,14 @@ FIELDS = re.compile(r"process", re.I)
 
 
 def _registry() -> tuple[set, tuple]:
-    """`(kinds, kit packages)`: every process kind a registered kit declares, and the packages of those kits."""
+    """`(kinds, kit packages)`: every process kind an installed kit declares, and the packages of those kits."""
     from aicad import kit as registry
     from aicad.process import CORE, processes
 
+    installed = registry.every_kit()
     every = processes()
     kinds = {k for k in every if k not in CORE}
-    packages = tuple(sorted({k.module for k in registry.KITS.values() if k.processes}))
+    packages = tuple(sorted({k.module for k in installed if k.processes}))
     return kinds, packages
 
 

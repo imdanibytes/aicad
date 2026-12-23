@@ -13,7 +13,7 @@ Nothing here is a name to own, so two kits never clash.
 Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
-from aicad.kit import KitError, function, kits
+from aicad.kit import KitError, every_kit, function, kits
 
 error = KitError
 FIELDS = ("drawing_marks", "step_marks", "step_lines")
@@ -36,6 +36,11 @@ def core_clash(kit) -> str | None:
     return None
 
 
+def wants(kit) -> tuple:
+    """Nothing of another kit's."""
+    return ()
+
+
 def refs(kit, every: dict) -> str | None:
     return None
 
@@ -45,5 +50,6 @@ def merged(ranked: list) -> None:
 
 
 def each(name: str) -> list:
-    """Every kit's functions of the field `name` (`FIELDS`), in the kits' load order."""
-    return [function(f) for kit in kits() for f in getattr(kit, name)]
+    """Every kit's functions of the field `name` (`FIELDS`), in the kits' load order: the loaded kits', as a part that
+    keeps a kit's records names the kit; of `step_lines` every installed kit's, as a STEP file names none."""
+    return [function(f) for kit in (every_kit() if name == "step_lines" else kits()) for f in getattr(kit, name)]

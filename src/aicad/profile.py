@@ -71,12 +71,11 @@ from pathlib import Path
 
 from aicad import materials as registry
 from aicad.materials import Material, Value
-from aicad.analysis.kits import material_properties
 from aicad.core.units import Quantity, is_number, mm
 from aicad.process import ANONYMOUS, PROCESSES, known, process_kinds, processes
 # `aicad.settings`' names, imported under private ones: `aicad.profile` gives neither
-from aicad.settings import PROJECT_FILE, ProfileError as _ProfileError, read_toml, section_names as _section_names
-from aicad.settings import (Settings, declared, defaults, import_project_kits, read_quantity, refused, sections,
+from aicad.settings import PROJECT_FILE, ProfileError as _ProfileError, read_toml
+from aicad.settings import (CORE as _CORE_SECTIONS, Settings, declared, defaults, import_project_kits, read_quantity, refused, sections,
                             unchecked, unknown_section, unnoted)
 from aicad.store_gc import SizeError, parse_size
 from aicad.tasks import tasks_from
@@ -230,6 +229,22 @@ def field_names() -> tuple:
     from aicad.settings import keys
 
     return (*sorted(_FIELDS), *(f"{s}.{k}" for s, cls in sections().items() for k in keys(cls)))
+
+
+def gives(profile: Profile, name: str) -> bool:
+    """Whether a read of `name` (`section.key`, a field, or `part.<attr>`) is one a stored result is keyed by: all but
+    those of a kit section at its defaults, which are its kit's source, keyed itself. Not noted as a read."""
+    section, dot, _ = name.partition(".")
+    return not dot or section not in sections() or section in object.__getattribute__(profile, "sections")
+
+
+def held_names(profile: Profile) -> tuple:
+    """The fields of `profile` that are not a section's defaults: its own, and each section's the project gives. The
+    same whichever kits happen to be loaded."""
+    from aicad.settings import keys
+
+    held = object.__getattribute__(profile, "sections")
+    return (*sorted(_FIELDS), *(f"{s}.{k}" for s, settings in held.items() for k in keys(type(settings))))
 
 
 def read_value(profile: Profile, name: str):
@@ -420,9 +435,8 @@ def load_profile(path: Path | None) -> Profile:
     if isinstance(project, dict):  # its kits first: their sections are sections
         import_project_kits(project.get("kits"), Path(path).parent, filename)
 
-    names = _section_names()
     for section in data:
-        if section not in names:
+        if section not in _CORE_SECTIONS and section not in sections():
             raise refused(filename, section, unknown_section())
         if not isinstance(data[section], dict):
             raise refused(filename, section, f"expected a table like [{section}], got {data[section]!r}")
@@ -482,24 +496,23 @@ def load_profile(path: Path | None) -> Profile:
         kwargs["density"] = _parse_density(raw, filename, f"material.{key}")
 
     materials, props = {}, {}
-    kit_keys = material_properties()  # the analysis kits' (`[materials.<name>] conductivity = 200`)
-    every = registry.properties()
     for name, entry in data.get("materials", {}).items():
         where = f"materials.{name}"
         if not isinstance(entry, dict):
             raise refused(filename, where, f'expected a table like [materials.{name}] density = "1.2g/cm3", got '
                                            f'{entry!r}')
+        every = {key: made for key in entry if (made := registry.prop(key)) is not None}
         for key in entry:
             if key not in every and key != _EXTENDS:
                 raise refused(filename, f"{where}.{key}",
-                              f"unknown key (keys: {_EXTENDS}, then the declared properties: {', '.join(every)})")
-        for key in (k for k in entry if k in kit_keys):
+                              f"unknown key (keys: {_EXTENDS}, then the declared properties: {', '.join(registry.properties())})")
+        for key in (k for k in every if every[k].parse is not None):  # a kit's own (`[materials.<name>] conductivity = 200`)
             try:
-                props.setdefault(name, {})[key] = kit_keys[key].parse(entry[key])
+                props.setdefault(name, {})[key] = every[key].parse(entry[key])
             except ValueError as err:
                 raise refused(filename, f"{where}.{key}", str(err)) from None
         values = {key: _material_value(name, every[key], raw, filename)
-                  for key, raw in entry.items() if key in every and key not in kit_keys}
+                  for key, raw in entry.items() if key in every and every[key].parse is None}
         extends = entry.get(_EXTENDS)
         if extends is not None and not isinstance(extends, str):
             raise refused(filename, f"{where}.{_EXTENDS}", f"expected a material's name, like {_EXTENDS} = \"pla\", "

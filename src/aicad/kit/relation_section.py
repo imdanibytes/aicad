@@ -83,6 +83,11 @@ def core_clash(kit) -> str | None:
     return f"its relation kind {taken[0]!r} is the core's (aicad.core.relations.CORE)" if taken else None
 
 
+def wants(kit) -> tuple:
+    """The facets of other kits its kinds of connection name."""
+    return tuple(("facet", n) for f in kit.flows for n in (*f.across, *f.through, *f.carried))
+
+
 def refs(kit, every: dict) -> str | None:
     """Why a kind of connection names a facet no kit among `every` gives, else None."""
     known = {f.name for other in every.values() for f in other.facets}

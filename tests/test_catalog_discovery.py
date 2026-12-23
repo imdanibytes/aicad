@@ -203,8 +203,8 @@ def test_a_kits_rows_rank_where_its_rank_puts_them(query):
 
 
 def test_the_devices_kit_ranks_its_rows_as_wiring_and_a_bad_rank_is_refused():
-    from aicad.kit import Kit, KitError, kits
+    from aicad.kit import Kit, KitError, every_kit
 
-    assert {k.name: k.rank for k in kits() if k.rows} == {"devices": "wiring", "mech": "parts", "cnc": "parts"}
+    assert {k.name: k.rank for k in every_kit() if k.rows} == {"devices": "wiring", "mech": "parts", "cnc": "parts"}
     with pytest.raises(KitError, match="rank is where its rows rank in a search"):
         Kit(name="ranked", module="ranked", rows=("ranked:ITEMS",), rank="first")

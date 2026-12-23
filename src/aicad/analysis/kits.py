@@ -208,6 +208,14 @@ def core_clash(kit) -> str | None:
     return None
 
 
+def wants(kit) -> tuple:
+    """The things of other kits that `kit` names, `(what, name)` each: the facets its solvers write and its tables
+    print, its facets' entity kinds and shapes."""
+    return (*(("facet", f) for s in kit.solvers for f in s.writes), *(("facet", t.facet) for t in kit.tables),
+            *(("entity kind", k) for f in kit.facets for k in f.per),
+            *(("shape", f.shape) for f in kit.facets if isinstance(f.shape, str)))
+
+
 def refs(kit, every: dict) -> str | None:
     """Why `kit`'s names of other things do not resolve among `every` (kit name -> kit, the registry with it), or
     None: each facet's kinds and shape, each solver's writes and each table's facet."""
@@ -232,8 +240,8 @@ def refs(kit, every: dict) -> str | None:
 
 def merged(every) -> None:
     """The registries as the core's shapes and each kit's facets and shapes (`every`, in load order)."""
-    dict.clear(_facets.FACETS)
-    dict.update(_facets.FACETS, {f.name: f for k in every for f in k.facets})
+    _facets.FACETS.clear()
+    _facets.FACETS.update({f.name: f for k in every for f in k.facets})
     _facets.SHAPES.clear()
     _facets.SHAPES.update(_facets.CORE_SHAPES)
     _facets.SHAPES.update((s.name, s) for k in every for s in k.shapes)
@@ -358,8 +366,8 @@ def material_property(name: str, material: str | None, profile=None) -> tuple | 
     (`given` False), else None."""
     from aicad.process import project_materials
 
-    prop = material_properties().get(name)
-    if prop is None:
+    prop = registry.prop(name)
+    if prop is None or prop.parse is None:
         raise AnalysisError(f"no material property {name!r}: the kits read {', '.join(sorted(material_properties()))}")
     if material is not None and profile is not None:
         given = profile.material_props.get(material, {})

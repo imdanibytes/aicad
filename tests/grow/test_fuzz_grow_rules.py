@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 
 from aicad import Part
 from aicad.core.units import deg, mm
+from aicad.kit import every_kit
 from aicad.process import grow_rules_of, processes
 from aicad.profile import Profile
 
@@ -76,4 +77,5 @@ def test_every_hook_gives_valid_rules(setup, angle):
 
 def test_the_hooks_fuzzed_are_every_registered_kits():
     """Every kit's hook but the tube's, which refuses (`test_grow_rules`: tube sections come later)."""
+    every_kit()
     assert {k for k, p in processes().items() if p.grow is not None} == set(MATERIALS) | {"tube"}

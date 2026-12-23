@@ -7,7 +7,7 @@ from aicad.catalog import FLAT_WORDS, ITEMS, Bolt, import_name
 from aicad.cables.catalogue import ITEMS as CABLES_AND_TERMINALS
 from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
 from aicad.electrics.device_sockets import ITEMS as SOCKETS
-from aicad.kit import function, kits, per_registry
+from aicad.kit import every_kit, function, kits, per_registry
 from aicad.parts.clinch_data import ITEMS as CLINCH
 from aicad.parts.data import HAND_SOCKETS, RATCHETS
 from aicad.parts.data import ITEMS as TOOLS
@@ -27,8 +27,14 @@ def kit_rows(rank: str | None = None) -> list[tuple[str, object]]:
 
 
 def all_items() -> list[object]:
-    """The catalog's items, then the rows of each kit of `Kit.rank` "parts" (the mech kit's motion parts, the cnc
-    kit's frame, head, boards and drag chains), then the core's tools that reach a screw, feet, cables, clips and
+    """`loaded_items`, with every installed kit loaded."""
+    every_kit()
+    return loaded_items()
+
+
+def loaded_items() -> list[object]:
+    """The catalog's items as far as the loaded kits give them (every row a design holds is among them): the
+    catalog's own, then the rows of each kit of `Kit.rank` "parts" (the mech kit's motion parts, the cnc kit's frame, head, boards and drag chains), then the core's tools that reach a screw, feet, cables, clips and
     sockets, then the rows of each kit of rank "wiring" (the devices kit's switches, supplies, drivers and mains
     side), then the rest of the core's (fasteners, pins, clinch nuts, plastics screws and gearbox hardware), and last
     the socket wrenches (#49: after the sockets a cable ends at, which "socket" means first). The order
@@ -98,8 +104,8 @@ def _names_more(query: str) -> bool:
         return False
 
 
-def lookup(query: str) -> list[object]:
-    """Items whose name, import name, kind or aliases match `query`,
+def lookup(query: str, items: list | None = None) -> list[object]:
+    """Items (`items`; None: every installed kit's) whose name, import name, kind or aliases match `query`,
     case-insensitively: either the whole query is a substring, or every
     whitespace-separated word in it is (so `"m3 heat"` finds `M3_HEATSET`,
     and `"m4 nut"` the M4 bolt, which carries its nut's dimensions). A
@@ -123,7 +129,7 @@ def lookup(query: str) -> list[object]:
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
-    for item in all_items():
+    for item in all_items() if items is None else items:
         if getattr(item, "head", None) == "flat" and not any(f in w for w in words for f in FLAT_WORDS):
             continue  # M6a: a flat head is found by naming its head; a bare size or "bolt" means the socket head
         # `M2_5` is also found as "m2.5"

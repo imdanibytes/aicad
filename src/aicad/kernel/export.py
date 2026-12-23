@@ -88,7 +88,7 @@ from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, vertices_of, exact_volume
 from aicad.kernel.query import part_node
-from aicad.process import export_hooks, named, print_direction_of, process_of, processes
+from aicad.process import EXPORT_FORMATS, export_hooks, named, print_direction_of, process_of, processes
 from aicad.profile import Profile, find_root
 from aicad.timing import timed
 from aicad.kernel.common import compound as _compound, quiet
@@ -151,7 +151,7 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
             from aicad.cables.kernel.harness import export_cables
 
             return export_cables(result, part=part, out_dir=out_dir, each=each)
-        kit = export_hooks().get(fmt.lower()) if isinstance(fmt, str) else None
+        kit = export_hooks().get(fmt.lower()) if isinstance(fmt, str) and fmt.lower() not in EXPORT_FORMATS else None
         if kit is not None:  # a process's own format (`Process.exports`: the sheet kit's flat patterns)
             return named(kit)(result, part=part, out_dir=out_dir, profile=profile, each=each)
         if isinstance(fmt, str) and fmt.lower() == "fab":  # F1: the fab pack, from the checked build

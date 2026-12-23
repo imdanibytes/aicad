@@ -33,8 +33,9 @@ def family_of(material: str) -> str:
     prefix, "wood" for its woods, hardwood, softwood), else "plastic" (`PLASTICS`, by prefix), else the material
     itself."""
     from aicad.kit import function
-    from aicad.process import processes
+    from aicad.process import in_house_process, processes
 
+    in_house_process()  # the shop's own metals and woods are its families
     name = (material or "").lower()
     for made in processes().values():
         family = function(made.families)(name) if made.families is not None else None

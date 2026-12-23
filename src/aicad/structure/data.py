@@ -18,6 +18,7 @@ The numbers come from docs/sources/research_notes/Frame strength for printed mac
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 from aicad import materials as registry
 from aicad.cards._core import Source, Sourced, sourced
@@ -275,31 +276,38 @@ EXTRUSION_PREFIX = "extrusion_"  # an cnc.Extrusion's effective-density material
 EXTRUSION_METAL = "aluminium_6063"  # the metal a spec of your own's extrusion is (a catalogue one's `extends` it)
 
 METAL_FAMILY = "metal"
-_BUILT: dict = {"generation": None, "objects": {}, "figures": {}, "lists": {}}
+_BUILT: dict = {"generation": None, "objects": {}, "lists": {}, "was": {}}  # was: `_same`'s
 
 
 def _cache() -> dict:
-    """The objects built from the registry, kept while it is unchanged (`aicad.materials.generation`, read first: it
-    loads the kits, which changes it)."""
+    """The objects built from the registry, kept while it is unchanged (`aicad.materials.generation`)."""
     now = registry.generation()
     if _BUILT["generation"] != now:
-        _BUILT.update(generation=now, objects={}, figures={}, lists={})
+        was = {} if len(_BUILT["was"]) >= registry.LAYERS else _BUILT["was"]
+        for project, objects in _BUILT["objects"].items():
+            was[project] = {**was.get(project, {}), **objects}
+        _BUILT.update(generation=now, objects={}, lists={}, was=was)
     return _BUILT
+
+
+def _objects(project: tuple) -> dict:
+    """`project`'s objects, as many projects kept as the registry keeps layers."""
+    every = _cache()["objects"]
+    if project not in every and len(every) >= registry.LAYERS:
+        every.clear()
+    return every.setdefault(project, {})
 
 
 UNSAID = Source("the material's own declaration", "its values", "typical", note="the declaration names no source")
 
 
+@lru_cache(maxsize=4096)
 def figure(value, as_: str):
     """A registry `Value` as the `Sourced` stress (`as_` "stress", in MPa) or the `Factor` (`"factor"`) E1's objects
     hold, one object per value (so two materials reading one value, an extrusion and EN AW-6063, hold the same
     object): what a per-process model's builder makes its figures with (the fdm kit's `printed`)."""
-    figures = _cache()["figures"]
-    key = (value, as_)
-    if key not in figures:
-        source = value.source or UNSAID
-        figures[key] = sourced(value.number * MPA, source) if as_ == "stress" else Factor(value.number, source)
-    return figures[key]
+    source = value.source or UNSAID
+    return sourced(value.number * MPA, source) if as_ == "stress" else Factor(value.number, source)
 
 
 def _built_models() -> tuple:
@@ -346,33 +354,32 @@ def material(name: str, process: str | None = None, project: tuple = ()):
     it has data for; a metal (family `metal`, or extending one) with E and yield is `Metal`. R1: an extrusion's
     effective-density material (a catalogue profile's `extrusion_hfs5_2040` extends EN AW-6063; a spec of your own's
     `extrusion_custom_<name>`) is EN AW-6063 T5's (Hydro), under its own name; a project's own
-    `[materials.extrusion_foo]` is not. The same object for the same name, process and project while the registry is
-    unchanged."""
+    `[materials.extrusion_foo]` is not. The same object for the same name, process and project while its values are
+    unchanged, whatever other kits load."""
     if not isinstance(name, str):
         return None
-    every = _cache()["objects"]  # project -> its objects, as many projects kept as the registry keeps layers
-    if project not in every and len(every) >= registry.LAYERS:
-        every.clear()
-    objects = every.setdefault(project, {})
-    asked = ("asked", name, process)
+    asked, objects = ("asked", name, process), _objects(project)
     if asked in objects:
         return objects[asked]
-    found = per_process(name, process, project)
-    key = (name, None if found is None else found[1])
+    found = per_process(name, process, project)  # loads the kits that give its values
+    key, objects = (name, None if found is None else found[1]), _objects(project)
     if key not in objects:
         if found is not None:
             model, kind = found
-            objects[key] = function(model.build)(name, registry.model(name, model.name, kind, project))
+            made = function(model.build)(name, registry.model(name, model.name, kind, project))
         elif name.startswith(EXTRUSION_PREFIX + "custom_"):
-            objects[key] = metal_figures(name, EXTRUSION_METAL)
+            made = metal_figures(name, EXTRUSION_METAL)
         else:
-            objects[key] = metal_figures(name, name, project) if _is_metal(name, project) else None
+            made = metal_figures(name, name, project) if _is_metal(name, project) else None
+        objects, was = _objects(project), _cache()["was"].get(project, {}).get(key)
+        objects[key] = was if was == made else made  # a kit that changes nothing of it leaves the object
     objects[asked] = objects[key]
     return objects[key]
 
 
 def printed() -> dict:
     """name -> `Printed`: every built-in material with printed data, in the order its values are declared."""
+    registry.names()  # every kit's, before the lists are read
     lists = _cache()["lists"]
     if "printed" not in lists:
         names = dict.fromkeys(m for model in _built_models() for m, k in registry.given(model.properties[0])
@@ -384,6 +391,7 @@ def printed() -> dict:
 def metals() -> dict:
     """name -> `Metal`: every built-in metal with E and yield of its own (not an extrusion's, which extends one), in
     the order its values are declared."""
+    registry.names()
     lists = _cache()["lists"]
     if "metals" not in lists:
         names = dict.fromkeys(m for m, k in registry.given("modulus") if k is None)

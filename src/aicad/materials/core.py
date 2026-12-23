@@ -77,6 +77,18 @@ MATERIALS = (
     dense("pa_wet", PLASTIC, 1.12),
     dense("nylon", PLASTIC, 1.01),  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
     dense("pa12", PLASTIC, 1.01),  # the same as nylon
+    # the plastics sold as sheet, rod and resin, one name each, whichever kits shape them or give their values. Typical:
+    # AmesWeb, Density of Plastics (from Machinery's Handbook), https://amesweb.info/Materials/Density-of-Plastics.aspx
+    dense("hdpe", PLASTIC, 0.959),
+    dense("ldpe", PLASTIC, 0.925),
+    dense("uhmw", PLASTIC, 0.94),
+    dense("pp", PLASTIC, 0.905),
+    dense("polycarbonate", PLASTIC, 1.20),
+    dense("pmma", PLASTIC, 1.19),  # acrylic
+    dense("pom", PLASTIC, 1.412),  # acetal, copolymer and homopolymer alike
+    dense("pvc", PLASTIC, 1.384),
+    dense("ptfe", PLASTIC, 2.17),
+    dense("peek", PLASTIC, 1.31),
     dense("aluminium_6061", METAL, 2.70),
     # the capsule (2026-10-30), typical: Ti-6Al-4V 4.43 (ASM; a spacecraft's propellant tanks and COPV liners);
     # 2219-T87 2.84 (ASM; the welded or spun-formed aluminium of crewed pressure shells and launch vehicle tanks)

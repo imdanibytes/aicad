@@ -43,7 +43,9 @@ changed (the map records, per test file, the functions of `src/` it ran),
 or the test, or a file it ran or read, names what came or went (a kit's
 `__init__.py` exporting one more class; one the module doesn't export counts
 only in a file that refers to the module), or `__all__`, or the test read
-the module's text (#35; `--whole` turns this off). Anything else counts
+the module's text (#35; `--whole` turns this off). A built-in kit's manifest
+(`src/aicad/builtin_kits/*.kit`), which every test reads, affects one where the
+test, or a file it ran or read, spells a name it gained or lost. Anything else counts
 whole, as nothing recorded bounds what it reaches: a class's
 own statements or bases, a decorator, a signature, a public docstring, a
 method a derived class gained or lost, a module whose map entry predates
@@ -69,6 +71,7 @@ import ast
 import re
 import subprocess
 import sys
+import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,6 +85,7 @@ TEST_ROOTS = ("tests/",)
 EVERYTHING = ("pyproject.toml", "uv.lock")  # the environment: any test can change with it
 EXAMPLES = "tests/examples/"  # the examples' end-to-end tests: not picked by a change to aicad's own code
 LIBRARY = "src/"
+MANIFEST = ".kit"  # a kit's list of the names it owns (`aicad.kit.manifest`)
 LAST_FULL = "last-full"  # `--base`: the commit the published map was recorded at (`last_full`)
 
 
@@ -290,19 +294,31 @@ def change_of(old: str | None, new: str | None) -> Change | None:
     return Change(frozenset(names), frozenset(funcs), frozenset(local - names))
 
 
+def manifest_change(old: str | None, new: str | None) -> Change | None:
+    """What a change to a kit's manifest touched: the names it gained or lost, or None where more of it changed."""
+    if old is None or new is None:
+        return None
+    try:
+        before, after = tomllib.loads(old), tomllib.loads(new)
+    except tomllib.TOMLDecodeError:
+        return None
+    had, has = ({(what, n) for what, names in m.pop("names", {}).items() for n in names} for m in (before, after))
+    return Change(frozenset(n for _, n in had ^ has)) if before == after else None
+
+
 def narrowed(changed: list[str], base: str | None) -> dict[str, Change]:
     """`change_of` each changed module of `src/` whose change its functions and names bound, against the merge
-    base. Only `src/`: the map records no other file's functions."""
+    base, and `manifest_change` each kit's manifest. Only `src/`: the map records no other file's functions."""
     at = merge_base(base)
     out = {}
     for rel in changed:
-        if not rel.startswith(LIBRARY) or not rel.endswith(".py") or not (ROOT / rel).is_file():
+        if not rel.startswith(LIBRARY) or not rel.endswith((".py", MANIFEST)) or not (ROOT / rel).is_file():
             continue
         try:
             old = git("show", f"{at}:{rel}")
         except subprocess.CalledProcessError:
             continue
-        got = change_of(old, (ROOT / rel).read_text(encoding="utf-8"))
+        got = (manifest_change if rel.endswith(MANIFEST) else change_of)(old, (ROOT / rel).read_text(encoding="utf-8"))
         if got is not None:
             out[rel] = got
     return out
@@ -313,6 +329,7 @@ class _Texts:
 
     def __init__(self):
         self._words: dict[str, frozenset] = {}
+        self._spelt: dict[tuple, bool] = {}
 
     @staticmethod
     def _text(rel: str) -> str:
@@ -322,7 +339,9 @@ class _Texts:
             return ""
 
     def spells(self, rel: str, dotted: str) -> bool:
-        return re.search(rf"\b{re.escape(dotted)}\b", self._text(rel)) is not None
+        if (rel, dotted) not in self._spelt:
+            self._spelt[rel, dotted] = re.search(rf"\b{re.escape(dotted)}\b", self._text(rel)) is not None
+        return self._spelt[rel, dotted]
 
     def of(self, rel: str) -> frozenset:
         if rel not in self._words:
@@ -450,6 +469,8 @@ def _sees(change: Change, dep: str, rel: str, texts, imports: Imports) -> frozen
     """The names `rel` uses of those `change` added to, took from or changed in the module `dep`. One of its `local`
     names (`import re`, a constant `STEPS`) also stands in files that mean their own: it is `dep`'s only to a file that
     refers to `dep`, by an import or by its dotted name."""
+    if dep.endswith(MANIFEST):  # "rf-beam" is no identifier
+        return frozenset(n for n in change.names if texts.spells(rel, n))
     words = texts.of(rel)
     seen = words & (change.names | {"__all__"}) if change.names else frozenset()
     if words & change.local and (dep in imports.of(rel) or texts.spells(rel, _dotted(dep))):
@@ -549,7 +570,7 @@ def select(changed: list[str], recorded: dict[str, dict] | None = None, tests: l
                 reasons.setdefault(path, f"listed {directory}/, where {path} changed")
         own = None
         for dep in sorted(reasons.keys() & changes.keys()):
-            if dep in entry.get("read", ()):
+            if dep in entry.get("read", ()) and not dep.endswith(MANIFEST):
                 continue  # it read the file's text: any change to it counts
             change = changes[dep]
             if change.funcs and "funcs" not in entry:

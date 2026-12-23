@@ -135,6 +135,18 @@ def allowable() -> tuple:
                                 *(c.code for c in kit_codes()))))
 
 
+def can_allow(code: str) -> bool:
+    """Whether `allow()` takes `code`, the installed kit that owns it loaded; every kit is where none does, for the
+    refusal's list."""
+    from aicad.kit import every_kit, want
+
+    want("code", code)
+    if code in allowable():
+        return True
+    every_kit()
+    return False
+
+
 def allowable_errors() -> frozenset:
     """R2 spec §6: the lints whose findings may be errors, which fail the build like a failed check until
     `allow(code, on=, reason=)` silences them, naming why (every other error stops the build and cannot be allowed):

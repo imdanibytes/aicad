@@ -192,7 +192,7 @@ def _bare(**fields):
 
 
 def test_a_kit_that_takes_another_kits_name_is_refused_by_the_registry():
-    registry.load_builtin()
+    registry.every_kit()
     with pytest.raises(registry.KitError, match="the name is the aicad.kits.thermal kit's"):
         registry.register(_bare(name="thermal"))
     assert registry.KITS["thermal"].module == "aicad.kits.thermal"
@@ -209,7 +209,7 @@ def test_a_kit_that_takes_another_kits_name_is_refused_by_the_registry():
                                                    json_key="networks"),)), "its JSON list 'networks'"),
 ])
 def test_a_kit_that_takes_a_name_of_the_core_or_another_kit_is_refused(make, why):
-    registry.load_builtin()
+    registry.every_kit()
     with pytest.raises(facets.AnalysisError, match=why.replace("(", r"\(").replace(")", r"\)")):
         registry.register(make())
     assert "bare" not in registry.KITS and "b2" not in registry.KITS
@@ -231,30 +231,21 @@ def test_a_kit_that_is_wrong_on_its_own_is_refused(fields, why):
         _bare(**fields)
 
 
-def test_a_failed_load_is_not_marked_loaded_and_the_next_read_tries_again(monkeypatch):
-    registry.load_builtin()
-    monkeypatch.setitem(registry._STATE, "loaded", False)
-    monkeypatch.setitem(registry._STATE, "found", {"nothing": "tests.analysis.no_such_kit"})
-    with pytest.raises(registry.KitError, match=r"builtin_kits/nothing.kit names the kit 'nothing'.*ModuleNotFoundError"):
-        registry.load_builtin()
-    assert not registry._STATE["loaded"] and not registry._STATE["loading"]
-    monkeypatch.setitem(registry._STATE, "found", None)
-    registry.load_builtin()
-    assert registry._STATE["loaded"] and len(facets.FACETS)
-
-
 def test_a_kit_registered_before_the_registry_is_read_comes_after_the_built_in_ones():
-    """Early registration: `register` loads the built-in kits first (in a fresh process)."""
+    """Early registration, in a fresh process: only the kits the toy kit needs are loaded with it, and the rest come
+    before it once they are."""
     import subprocess
     import sys
 
     code = ("from aicad import kit as registry\nfrom tests.analysis import toy_kit\nregistry.register(toy_kit.KIT)\n"
-            "print(list(registry.KITS))\nprint([registry.KITS[k].module for k in registry.KITS])")
+            "print(list(registry.KITS))\nregistry.every_kit()\nprint(list(registry.KITS))\n"
+            "print(list(registry.installed()))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).resolve().parents[2])
-    names, modules = (eval(line) for line in out.stdout.split("\n")[:2])  # noqa: S307 - our own print of two lists
+    few, names, every = (eval(line) for line in out.stdout.split("\n")[:3])  # noqa: S307 - our own print of three lists
+    assert few[0] == "declared" and few[-1] == "toy" and "wood" not in few
     # every built-in kit first (each after what it requires, else in its files' order), the toy kit last
-    assert set(modules[:-1]) == set(registry.builtin_modules()) and names[0] == "declared" and names[-1] == "toy"
+    assert set(names[1:-1]) == set(every) and names[0] == "declared" and names[-1] == "toy"
     assert names.index("mech") < names.index("cnc") and names.index("weld") < names.index("sewn")
     assert {"electrics", "thermal"} <= set(names)
 
@@ -272,13 +263,16 @@ def test_a_reloaded_kit_keeps_its_declarations_solved(kit):
         registry.register(kit)
 
 
-def test_built_in_kits_are_found_one_file_each():
+def test_built_in_kits_are_found_one_manifest_each():
+    from aicad.kit.manifest import read_file, text
+
     files = sorted(registry.FOLDER.glob("*.kit"))
-    # the core's kit first, then one module per file in the files' name order: a new kit adds a file, no list
-    assert registry.builtin_modules() == ("aicad.analysis.fallbacks",
-                                          *[p.read_text(encoding="utf-8").strip() for p in files])
+    # one manifest per kit in the files' name order: a new kit adds a file, no list
+    assert [read_file(p).module for p in files] == [m for n, m in registry.installed().items() if registry.builtin(n)]
     assert {"electrics.kit", "thermal.kit", "mech.kit"} <= {p.name for p in files}
-    # each file is named for the kit its module registers
-    registry.load_builtin()
-    assert {p.name.removesuffix(".kit"): p.read_text(encoding="utf-8").strip() for p in files} == {
-        k.name: k.module for k in registry.kits() if k.name != "declared"}
+    every = {k.name: k for k in registry.every_kit() if registry.builtin(k.name)}
+    assert {p.name.removesuffix(".kit") for p in files} == set(every)
+    # and each says what its kit owns, so the kit is loaded by any of those names
+    stale = [p.name for p in files if p.read_text(encoding="utf-8") != text(every[p.name.removesuffix(".kit")])]
+    assert not stale, f"written before a kit changed: uv run python -m aicad.kit manifest <its module>: {stale}"
+

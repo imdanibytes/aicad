@@ -149,7 +149,8 @@ def test_naming_the_default_material_is_the_anonymous_one():
 
 
 def test_the_builtin_materials():
-    assert set(names()) == {"pla", "petg", "abs", "asa", "pa", "pa_wet", "nylon", "pa12", "aluminium_6061", "steel",
+    assert set(names()) == {"hdpe", "ldpe", "uhmw", "pp", "polycarbonate", "pmma", "pom", "pvc", "ptfe", "peek",  # plastics
+                              "pla", "petg", "abs", "asa", "pa", "pa_wet", "nylon", "pa12", "aluminium_6061", "steel",
                               "stainless_316", "grey_iron", "pine", "oak", "plywood", "brass", "fr4", "carbide", "stepper_motor", "rolling_bearing",
                               # the valve example: the O-rings' and the spring's
                               "nbr", "stainless_302",
@@ -254,7 +255,7 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
     # R1 Task 5: EN AW-6063 and the extrusions' materials join the list
     # the tire example: its compounds (apex_compound ...) too
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, alsn20, aluminium_2219, aluminium_6061, aluminium_6063, aluminium_a356, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, carbon_epoxy, cherry, copper, cupb24sn4, default, douglas_fir, eva_foam, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, glass_epoxy, grey_iron, gt2_belt, hardboard, hdf, htd_belt, liner_compound, maple, mdf, nbr, nylon, oak, ")
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, alsn20, aluminium_2219, aluminium_6061, aluminium_6063, aluminium_a356, apex_compound, asa, ash, beech, birch, brass, c16, c24, carbide, carbon_epoxy, cherry, copper, cupb24sn4, default, douglas_fir, eva_foam, extrusion_hfs5_2020, extrusion_hfs5_2040, extrusion_hfs5_2080, extrusion_hfs5_4040, extrusion_hfs6_3030, extrusion_hfs6_3060, fr4, glass_epoxy, grey_iron, gt2_belt, hardboard, hdf, hdpe, htd_belt, ldpe, liner_compound, maple, mdf, nbr, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 

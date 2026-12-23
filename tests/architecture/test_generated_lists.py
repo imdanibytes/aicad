@@ -10,7 +10,7 @@ them with no edit. These tests fail when a hand-kept list comes back:
   kit): read `process_kinds()` and `section_names()`.
 
 The help index's grouping (core topics, then each kit's under the kit) is tests/test_kit_help.py's; the kit lists
-tests read (`tests/architecture/test_audit.py`'s) come from `aicad.kit.builtin_files()`; the examples list is
+tests read (`tests/architecture/test_audit.py`'s) come from `aicad.kit.installed()`; the examples list is
 tests/test_examples_spellings.py's, found on disk."""
 import re
 from pathlib import Path
@@ -60,7 +60,7 @@ def test_no_core_code_is_raised_only_by_a_kit():
 def test_each_kits_codes_are_raised_in_the_kit():
     sources = _sources()
     missing = []
-    for kit in registry.kits():
+    for kit in registry.every_kit():
         if not kit.module.startswith("aicad.kits."):
             continue
         package = _kit_package(kit.module)
@@ -71,11 +71,11 @@ def test_each_kits_codes_are_raised_in_the_kit():
 
 
 def test_the_kits_codes_are_known_and_stopping_ones_stop():
-    stops = {c for k in registry.kits() for c in k.stops}
+    stops = {c for k in registry.every_kit() for c in k.stops}
     assert {"bad-gear", "bad-belt", "bad-seal", "bad-winding"} <= stops  # the mech, fluid and composite kits'
     assert stops <= diagnostics.stopping() and not stops & diagnostics.STOPPING
     assert not stops & set(diagnostics.allowable())
-    warns = {c for k in registry.kits() for c in k.warnings}
+    warns = {c for k in registry.every_kit() for c in k.warnings}
     assert {"belt-mesh", "stall-thrust", "weld-acute"} <= warns and warns <= set(diagnostics.allowable())
 
 

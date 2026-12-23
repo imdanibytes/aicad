@@ -9,7 +9,7 @@
 
 ## Docs updated
 
-<!-- The guides, help pages (`help.toml`), CHANGELOG.md line, or "none needed" and why. -->
+<!-- The guides, help pages (`help.toml`), a `changes/` file, or "none needed" and why. -->
 
 ## OpenCascade entries
 

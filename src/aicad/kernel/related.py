@@ -55,6 +55,7 @@ from aicad.kit import function, kits
 from aicad.thread import mate_fault, thread_of
 from aicad.thread.feature import Thread
 from aicad.thread.kernel.thread_checks import _direction as placed
+from aicad.thread.kernel.thread_checks import _need as least_engagement
 from aicad.traits import has
 
 COAXIAL = 0.2  # mm: a threaded end's span off a tapped hole's axis, at most (screw_fits' own, `connections.COAXIAL`)
@@ -89,6 +90,11 @@ class Engaged:
     modelled: bool
     reach: float
     blind: bool = False
+    near: float = 0.0  # where the threaded end's thread begins along the axis from `point`, before the mouth or past it
+
+    def moved(self, along: float) -> float:
+        """The engaged length (mm) with the threaded end moved `along` mm along the axis."""
+        return max(0.0, min(self.reach + along, self.tapped) - max(self.near + along, 0.0))
 
     @property
     def length(self) -> float:
@@ -130,6 +136,7 @@ class Related:
     rounds: tuple = ()
     contacts: tuple = ()
     along: tuple | None = None
+    least: tuple | None = None  # a `threads_mate`'s least engagement, `(mm, why)`; None: `thread_engagement.least_of`
 
     @property
     def kind(self) -> str:
@@ -471,7 +478,7 @@ class _Finder:
         if least is not None and hi - lo <= least:
             return None
         blind = s1 > length + DEPTH_TOL and self._blind(f)  # read only where the thread runs past the tapped one
-        return Engaged(f.point, f.axis, f.spec, lo, max(hi, lo), length, f.hole, m.end, m.modelled, s1, blind)
+        return Engaged(f.point, f.axis, f.spec, lo, max(hi, lo), length, f.hole, m.end, m.modelled, s1, blind, s0)
 
     def found_threads(self) -> list:
         """The found thread relations (§4.1), each `(Relation, Engaged, threaded _End, tapped _End)`. Each threaded
@@ -577,7 +584,10 @@ class _Finder:
                     rel = Relation("thread", d.screw, d.nut)
                     object.__setattr__(rel, "_how", "threads_mate()")
                     object.__setattr__(rel, "_source", d.source)
-                    kept = self._checked[id(d)] = (d, self.resolved(rel))  # the declaration kept: its id holds
+                    found = self.resolved(rel)
+                    if found is not None:
+                        found = replace(found, least=least_engagement(d.screw.spec, d.engagement))
+                    kept = self._checked[id(d)] = (d, found)  # the declaration kept: its id holds
                 if kept[1] is not None and _pair(kept[1]) not in declared:
                     out.append(kept[1])
         return out

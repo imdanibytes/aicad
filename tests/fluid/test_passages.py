@@ -219,7 +219,7 @@ def test_an_opening_away_from_the_bodies_is_closed_within_the_air():
 
 def test_a_flat_wall_is_rated_by_its_own_shape():
     """#293: a clamped plate by Roark, a round one by its radius and a rectangle by its short side and its a/b."""
-    from aicad.kits.fluid.plates import rectangle_stress, round_stress
+    from aicad.kits.fluid.pressure_plates import rectangle_stress, round_stress
 
     assert round_stress(4.0, 3.0, 20.0) == pytest.approx(0.75 * 4 * (20 / 3) ** 2)
     assert rectangle_stress(0.1, 3.0, 200, 200) == pytest.approx(0.3078 * 0.1 * (200 / 3) ** 2)

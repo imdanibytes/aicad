@@ -28,7 +28,7 @@ the build adds as a warning) and an engineering check carries its record (`Check
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 from aicad.core.declaration import (_CHECKING, Check, Declaration, Measured, StackCheck, _not_a_tool,  # noqa: F401
@@ -679,6 +679,12 @@ class RigidSweep(Declaration):
     # check levels: the t in [0, 1] of the pose the parts are built at (the rest pose), which fast reads besides the
     # ends; None when the builder does not say (a gear's samples start at it: fast reads the first)
     rest_t: float | None = None
+    # what its motions are joined by, `(reading, motion)` each: the kernel function (by name) that holds the motion's
+    # joints as built, and the motion (a linkage's pins: `mech`'s `pin_seats.held`)
+    joints: tuple = ()
+
+    def joined(self, joints: tuple) -> "RigidSweep":
+        return replace(self, joints=joints)
 
     @property
     def reads_world(self) -> bool:
@@ -741,6 +747,7 @@ class Swept(Declaration):
     what: tuple = ()  # each sweep's words ("along carriage", "over the rectangle")
     named: tuple = ()  # the parts the user named (`also=`'s), as `RigidSweep.named`
     allow: tuple = ()  # R1: `RigidSweep.allow`, which each of its sweeps carries too (named once in its pass)
+    joints: tuple = ()  # as `RigidSweep.joints`
     # E1 (e): a mixed list's words before its lines' passes, what the lines prove together; set on the instance by
     # `kits.mech.sweep_build.mixed` (`with_lead`), not a field, so the declarations' fingerprints are as before
     lead: ClassVar[str] = ""
@@ -748,6 +755,9 @@ class Swept(Declaration):
     def with_lead(self, lead: str) -> "Swept":
         object.__setattr__(self, "lead", lead)
         return self
+
+    def joined(self, joints: tuple) -> "Swept":
+        return replace(self, joints=joints).with_lead(self.lead)
 
     @property
     def reads_world(self) -> bool:

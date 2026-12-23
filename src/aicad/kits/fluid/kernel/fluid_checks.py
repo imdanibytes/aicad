@@ -15,7 +15,7 @@ Where it comes out on an outside thread of the part's own under the part that th
 side loaded), the wall runs to the thread's root; a tapped bore there, or a wall that is not turned, is named as not
 read. A face turned about an axis, the ray radial, is read as a thick cylinder of bore radius r_i (the spot's
 distance from the axis): sigma = p (r_o^2 + r_i^2) / (r_o^2 - r_i^2), r_o = r_i + t (Lamé). Anything else as a plate clamped
-at its edge (`aicad.kits.fluid.plates`, Roark): a round face by its radius, any other by the least rectangle round it.
+at its edge (`aicad.kits.fluid.pressure_plates`, Roark): a round face by its radius, any other by the least rectangle round it.
 Each part's worst spot is held against its material's yield over the safety.
 
 With `cycles=`, each spot is also read for fatigue (`aicad.kits.fluid.fatigue`): its stress, Kt 1, or 3 where a drilled
@@ -72,7 +72,7 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.units import resolve
-from aicad.kits.fluid import fatigue, plates
+from aicad.kits.fluid import fatigue, pressure_plates
 from aicad.kits.fluid.passages import CAP, INSET, PROBE, chambers_key
 from aicad.profile import active_profile
 from aicad.traits import has
@@ -641,11 +641,11 @@ def _plate(face, normal, p: float, t: float) -> tuple[float, str]:
         rim = max(arcs, key=lambda c: c.Radius())
         axis, r = gp_Lin(rim.Axis()), rim.Radius()
         if all(axis.Distance(gp_Pnt(*x)) <= r + 1e-6 for x in points):
-            return plates.round_stress(p, t, r), f"a clamped plate {2 * r:.1f}mm across"
+            return pressure_plates.round_stress(p, t, r), f"a clamped plate {2 * r:.1f}mm across"
     u, v = face_axes(normal)
     short, long = min(calipers([(dot(x, u), dot(x, v)) for x in points]), key=lambda s: s[0] * s[1])
     short, long = sorted((short, long))
-    return plates.rectangle_stress(p, t, short, long), f"a clamped plate {short:.1f} x {long:.1f}mm"
+    return pressure_plates.rectangle_stress(p, t, short, long), f"a clamped plate {short:.1f} x {long:.1f}mm"
 
 
 class _Classifiers:

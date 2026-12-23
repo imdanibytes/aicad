@@ -91,6 +91,9 @@ _LINES = (
     "for metric; axial and the thread's torque, von Mises against yield), the threads' shear over the engaged "
     "length (screw at d3, nut at its major) and, with free_length, the screw's buckling (Euler or "
     "Johnson, ends \"pinned\" or \"fixed-free\")",
+    "  engaged=thread.engaged(self.screw.thread, self.jaw.nut, over=slide)   the least thread the pair engages over a "
+    "motion's range, read from the model (over=None: as built); mech.turns_ok itself fails a sweep that runs a nut "
+    "off its screw",
     "",
     "The primitive underneath",
     '  HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1).on(face): a Sketch drawn in the axial '

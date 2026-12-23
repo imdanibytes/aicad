@@ -194,7 +194,9 @@ def _solver(folder: Path, case: FlowCase, cores: int, timeout: float) -> str:
     app = program(solver_of(case))
     if cores == 1:
         return _run(folder, [app], timeout)
-    log = _run(folder, [program("mpirun"), "--oversubscribe", "-np", str(cores), app, "-parallel"], timeout)
+    # unbound: each run would otherwise pin itself to the first cores, two flows at once to the same ones
+    log = _run(folder, [program("mpirun"), "--oversubscribe", "--bind-to", "none", "-np", str(cores), app, "-parallel"],
+               timeout)
     _run(folder, [program("reconstructPar"), *(["-latestTime"] if case.clock is None else [])], timeout)
     return log
 

@@ -482,7 +482,7 @@ def material_value(part, profile, prop: str) -> "registry.Value | None":
 def material_density(name: str, profile) -> Quantity | None:
     """The density of the material `name`: the project's (its own, or along its `extends`), else the registry's
     (`aicad.materials.density`), else the anonymous material's for `"default"`, else None."""
-    found = registry.density(name, project_materials(profile))
+    found = registry.density(name, tuple(profile.materials.values()))
     if found is not None:
         return Quantity(found, "density")
     if name == ANONYMOUS:

@@ -47,6 +47,9 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from aicad.fab.gaps import FabGap
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut, nd_fuse
+from aicad.kernel.occt_errors import OCCT_ERRORS
+from aicad.kernel.tagged import KernelOpError
+from aicad.errors import AicadError
 from aicad.core.graph import walk as _nodes
 from aicad.core.vec import hull as hull_of
 
@@ -192,10 +195,10 @@ def hull_prism(faces, d, length: float, start_at_max: bool = False):
     return BRepPrimAPI_MakePrism(face, gp_Vec(*map(float, length * d))).Shape()
 
 
-def shadow(shape, d, length: float, keep=None) -> list:
+def shadow(shape, d, length: float, keep=None) -> list | None:
     """The prisms whose union, with `shape`, is the part's shadow along the unit `d` (the points whose ray along `d`
     meets it): each face of `shape` facing against `d` somewhere, swept `length` back along `d`; `keep(face)` filters
-    the faces read."""
+    the faces read. None where OCCT cannot sweep one of them: a piece cut without it would trap the part."""
     from aicad.kernel import cnc_brep as brep
 
     d = np.asarray(d, float)
@@ -207,10 +210,9 @@ def shadow(shape, d, length: float, keep=None) -> list:
         if not found or min(float(n @ d) for _, n in found) > -FACING:
             continue
         try:
-            prism = BRepPrimAPI_MakePrism(face, gp_Vec(*map(float, -length * d))).Shape()
-        except Exception:  # noqa: BLE001: a face OCCT cannot sweep: its shadow is left out (said as a gap)
-            continue
-        out.append(prism)
+            out.append(BRepPrimAPI_MakePrism(face, gp_Vec(*map(float, -length * d))).Shape())
+        except OCCT_ERRORS:
+            return None
     return out
 
 
@@ -225,6 +227,8 @@ def _offset_ring(points3, normal, distance: float):
         return wire
     op = BRepOffsetAPI_MakeOffset(BRepBuilderAPI_MakeFace(wire, True).Face(), GeomAbs_Intersection)
     op.Perform(distance)
+    if not op.IsDone():
+        raise KernelOpError("mould", f"the parting surface's step could not be offset by its shut-off's {distance:.3g}mm")
     return TopoDS.Wire(op.Shape()) if op.Shape().ShapeType().name == "TopAbs_WIRE" else _first_wire(op.Shape())
 
 
@@ -273,8 +277,8 @@ def below_surface(mould, lo, hi, shutoff: float, scale: float = 1.0):
             loft.AddWire(w)
         loft.Build()
         if not loft.IsDone():
-            raise RuntimeError(f"the parting surface's step at {step.at:g}mm could not be lofted to its riser "
-                               f"(its region too narrow for the shut-off's lean, {lean:.3g}mm)")
+            raise KernelOpError("mould", f"the parting surface's step at {step.at:g}mm could not be lofted to its "
+                                         f"riser (its region too narrow for the shut-off's lean, {lean:.3g}mm)")
         (adds if rise > 0 else pits).append(loft.Shape())
     if adds:
         below = _op("fuse", below, adds)
@@ -373,8 +377,8 @@ def _two_plate(tool, profile, length, action_shapes):
     shutoff = float(profile.settings("mould").shutoff.value)
     below = below_surface(mould, tool.lo, tool.hi, shutoff, 1.0 + tool.shrinkage)
     above = None if below is None else _op("cut", block, [below])
-    up = None if above is None else _op("cut", above, [part, *shadow(part, pull, length, lambda f: FaceKey(f) not in tool.formed),
-                                                      *action_shapes])
+    cast = shadow(part, pull, length, lambda f: FaceKey(f) not in tool.formed)
+    up = None if above is None or cast is None else _op("cut", above, [part, *cast, *action_shapes])
     tool.pieces.append(MouldPiece("half-along", f"the half drawn along the pull ({_dir(mould.pull)})", tuple(mould.pull), up))
     down = None if up is None else _op("cut", block, [part, up, *action_shapes])
     tool.pieces.append(MouldPiece("half-against", f"the half drawn against the pull ({_dir(tuple(-pull))})",
@@ -453,7 +457,8 @@ def _segmented(tool, node, length, action_shapes):
         d = sign * axis
         half = _halfspace(-d, 0.0, 4.0 * radius + abs(h1) + abs(h0))  # the side of the mid plane `d` points to
         region = _op("common", inner, [half])
-        shape = None if region is None else _op("cut", region, [part, *shadow(part, d, length, within), *action_shapes])
+        cast = shadow(part, d, length, within)
+        shape = None if region is None or cast is None else _op("cut", region, [part, *cast, *action_shapes])
         plates.append(shape)
         tool.pieces.append(MouldPiece(name, f"the side plate drawn {'along' if sign > 0 else 'against'} the axis "
                                        f"({_dir(tuple(d))})", tuple(float(c) for c in d), shape))
@@ -519,7 +524,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
             continue
         try:
             tool = pieces(node, profile)
-        except Exception as exc:  # an OCCT failure in one mould is a gap, not the pack's end
+        except (AicadError, *OCCT_ERRORS) as exc:  # a kernel failure in one mould is a gap, not the pack's end
             gaps.append(FabGap(path, f"{row.id} mould: not cut ({type(exc).__name__}: {exc})",
                             "cut its pieces by hand from the part's STEP"))
             lines += [f"## {row.id} {row.designation}", "", f"- not cut: {type(exc).__name__}: {exc} (see GAPS.md)", ""]
@@ -538,7 +543,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
         for p in tool.pieces:
             if p.shape is None:
                 lines.append(f"| {p.what} | {_dir(p.way) if p.way else '-'} | failed | - |")
-                gaps.append(FabGap(path, f"{row.id} mould: the {p.name} piece's boolean failed; it is not written",
+                gaps.append(FabGap(path, f"{row.id} mould: the {p.name} piece could not be cut; it is not written",
                                 "cut it by hand from the block and the part's STEP"))
                 continue
             name = f"{stem}-{p.name}"

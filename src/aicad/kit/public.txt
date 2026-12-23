@@ -56,6 +56,9 @@ aicad.kernel.measure
 aicad.kernel.measure.base
 aicad.kernel.measure.run
 aicad.kernel.nondestructive
+aicad.kernel.occt_errors
+aicad.kernel.tagged
+aicad.kernel.triangulate
 aicad.kernel.units
 
 # the fab pack

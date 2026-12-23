@@ -42,6 +42,7 @@ from aicad.electrics.wiring_tables import FILE as WIRING_FILE
 from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root, safe_path
 from aicad.electrics.kernel.fab_electrics import adjusted_notes, electrics_gaps, seek_only_gaps, seek_only_notes
 from aicad.core.graph import walk as _walk
+from aicad.process import shop_settings
 from aicad.core.part import _stage
 from aicad.traits import has
 
@@ -669,7 +670,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                 if len(alike) > 1 else ""
             sections.append((f"{r.id} {r.designation}{covers}", rows, Path(r.file).name))
             hole_count += len(rows)
-        tolerance = profile.settings("cnc").tolerance
+        tolerance = shop_settings(profile).tolerance
         _write(tmp / "holes.md", (holes_md(sections, tolerance) if sections else
                                   holes_md([], tolerance) + "\nNo machined part has a hole table.\n")
                .encode())
@@ -760,7 +761,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         files = [str(f.relative_to(tmp)).replace(os.sep, "/") for f in tmp.rglob("*") if f.is_file()]
         cam_tables = {r.id: tables[bom.members[r.id][0]] for r in made if bom.members[r.id][0] in tables}
         cam_found = cam.cam_rows(made, cam_tables, files, _yield_text)
-        _write(tmp / cam.CAM_FILE, cam.cam_md(cam_found, root_path, profile.settings("cnc").tolerance).encode())
+        _write(tmp / cam.CAM_FILE, cam.cam_md(cam_found, root_path, shop_settings(profile).tolerance).encode())
         _write(tmp / cam.CAM_CSV, cam.cam_csv(cam_found).encode())
         process_rows = [*process_rows, *cam.README]
         has_cables = bool(cable_text.strip())

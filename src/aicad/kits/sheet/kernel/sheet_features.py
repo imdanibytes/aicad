@@ -36,6 +36,7 @@ from aicad.kernel.common import np_unit as _unit
 from aicad.kernel.feature_apply import face_set, local_frame
 from aicad.core.graph import ModelError
 from aicad.kit import KitError
+from aicad.kits.sheet import sheet_rules as rules
 from aicad.kits.sheet.features import Corner, Embosses, ExtrudedHoles, Flange, Hem, Jog, Louvres, Perforation
 
 TOL = 1e-4  # mm: a face this near a plane lies on it
@@ -118,7 +119,7 @@ def radius_of(feature, t: float) -> float:
     """A flange's inside radius: its own, else `[sheet] radius` (read when it recorded), else the thickness; a closed
     `Hem`'s `HEM_CLOSED` x the thickness."""
     if isinstance(feature, Hem) and feature.closed:
-        return Hem.HEM_CLOSED * t
+        return rules.HEM_CLOSED * t
     return feature.radius if feature.radius is not None else t
 
 
@@ -407,7 +408,7 @@ def _box(f: EdgeFrame, x0, x1, y0, y1, z0, z1):
 def _sheet_thickness(body_shape, frame: Frame, feature) -> float:
     """The sheet's thickness under the louvres: the material along -n from the first louvre's centre that stands on
     the sheet (else the face's centre), to the first exit."""
-    for u, v in [*feature.at, (0.0, 0.0)]:
+    for u, v in [*_offsets(feature, frame), (0.0, 0.0)]:
         try:
             return _material_under(body_shape, Frame(frame.point(u, v), frame.u, frame.v, frame.n), feature)
         except KernelOpError:
@@ -459,7 +460,7 @@ def louvres(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
     if lift >= h or slip >= w:
         raise KernelOpError(feature, f"Louvres width {w:g}mm and height {h:g}mm leave no room under a {t:.3g}mm hood")
     hoods, slots = [], []
-    for u, v in feature.at:
+    for u, v in _offsets(feature, frame):
         loc = _louvre_frame(frame, feature.opening, u, v)
         outer = _prism(loc, [(-w / 2, 0), (w / 2, 0), (w / 2, h)], -length / 2, length / 2)
         inner = _prism(loc, [(-w / 2 + slip, -TOL), (w / 2 + TOL, -TOL), (w / 2 + TOL, h - lift)],
@@ -661,65 +662,87 @@ def _offsets(feature, frame) -> list:
             for item in at]
 
 
-def _cone(base, n, r1: float, r2: float, h: float):
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
+def _round_frustum(base, n, r1: float, r2: float, h: float):
+    """The solid from a circle of radius `r1` at `base` to one of `r2`, `h` on along the unit `n`."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder
     from OCP.gp import gp_Ax2, gp_Dir
 
-    if h < 0:
-        base, n, h, r1, r2 = base + h * n, n, -h, r2, r1
-        base = np.asarray(base)
-    return BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(*map(float, base)), gp_Dir(*map(float, n))), r1, r2, h).Shape()
+    axes = gp_Ax2(gp_Pnt(*map(float, base)), gp_Dir(*map(float, n)))
+    if abs(r1 - r2) < TOL:  # OCCT makes no cone of two equal circles
+        return BRepPrimAPI_MakeCylinder(axes, r1, h).Shape()
+    return BRepPrimAPI_MakeCone(axes, r1, r2, h).Shape()
 
 
-def _rect_loft(o, u, v, n, l1, w1, l2, w2, h, feature):
-    """A ruled loft from an l1 x w1 rectangle at `o` to an l2 x w2 one `h` along n."""
+def rounded_rect(length: float, width: float, r: float) -> list:
+    """A rectangle centred on (0, 0), its corners rounded to `r` (0: sharp), as `[(from, to, on the arc or None)]`,
+    counterclockwise: its sides, and its corners' arcs by a point half way round each."""
+    a, b = length / 2, width / 2
+    k = r * (1 - math.sqrt(0.5))
+    ends = [((a, r - b), (a, b - r)), ((a - r, b), (r - a, b)), ((-a, b - r), (-a, r - b)), ((r - a, -b), (a - r, -b))]
+    mids = [(a - k, b - k), (k - a, b - k), (k - a, k - b), (a - k, k - b)]
+    out = []
+    for i, (side, mid) in enumerate(zip(ends, mids)):
+        out.append((*side, None))
+        if r > 0:
+            out.append((side[1], ends[(i + 1) % 4][0], mid))
+    return out
+
+
+def _rect_frustum(base, u, v, n, size1, size2, r: float, h: float, feature):
+    """The solid from the rectangle `size1` at `base` to `size2`, `h` on along `n`, the corners of both rounded to
+    `r`."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeWire
     from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
 
     loft = BRepOffsetAPI_ThruSections(True, True)
-    for (l, w), dz in (((l1, w1), 0.0), ((l2, w2), h)):
-        poly = BRepBuilderAPI_MakePolygon()
-        for su, sv in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            poly.Add(gp_Pnt(*map(float, o + su * l / 2 * u + sv * w / 2 * v + dz * n)))
-        poly.Close()
-        loft.AddWire(poly.Wire())
+    for size, dz in ((size1, 0.0), (size2, h)):
+        def at(p, dz=dz):
+            return gp_Pnt(*map(float, base + p[0] * u + p[1] * v + dz * n))
+
+        wire = BRepBuilderAPI_MakeWire()
+        for p, q, mid in rounded_rect(*size, r):
+            wire.Add((BRepBuilderAPI_MakeEdge(at(p), at(q)) if mid is None else
+                      BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(at(p), at(mid), at(q)).Value())).Edge())
+        loft.AddWire(wire.Wire())
     return _shape_or_raise(loft, feature, "the emboss's rectangular boss could not be built")
 
 
 def embosses(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
     """`body` with `feature`'s bosses pressed out of the face `frame` is on: each the frustum of its base (`d`, or
-    `size`) to its top, its walls at `angle`, the frustum under it moved through the sheet by its thickness cut
-    away, so its skin is the sheet's thickness thick."""
+    `size`) to its top, its walls at `angle`, less the hollow under it, whose top and walls lie the sheet's thickness
+    in from the frustum's."""
     t = _sheet_thickness(body.shape, frame, feature)
-    h = feature.height
-    inset = abs(h) / math.tan(math.radians(feature.angle)) if feature.angle < 90 else 0.0
+    h, height = feature.height, abs(feature.height)
+    lean, sine = 1 / math.tan(math.radians(feature.angle)), math.sin(math.radians(feature.angle))
     n = np.asarray(frame.n, float)
     u, v = np.asarray(frame.u, float), np.asarray(frame.v, float)
     s = 1.0 if h > 0 else -1.0
+    sizes = (feature.d, feature.d) if feature.d is not None else feature.size
+    named = f"d {feature.d:g}mm" if feature.d is not None else f"size {sizes[0]:g} x {sizes[1]:g}mm"
+    corner = feature.radius or 0.0
+
+    def solid(o, z0: float, z1: float, wall: float, r: float):
+        """The boss's outline moved in by `wall`, square to its walls, from `z0` to `z1` over the face at `o`."""
+        inset = [z * lean + wall / sine for z in (z0, z1)]
+        least = min(sizes) - 2 * max(inset)
+        if least <= TOL:
+            raise KernelOpError(feature, f"Embosses {named}, {height:g}mm high at {feature.angle:g}deg in {t:.3g}mm "
+                                         f"sheet: its walls meet before its top")
+        if 2 * r > least - TOL:
+            raise KernelOpError(feature, f"Embosses {named}, {height:g}mm high at {feature.angle:g}deg: corners of "
+                                         f"radius {corner:g}mm do not fit its top, {least:.3g}mm across: at most "
+                                         f"{least / 2 - TOL:.3g}mm")
+        base, up = o + s * z0 * n, s * n
+        if feature.d is not None:
+            return _round_frustum(base, up, *(feature.d / 2 - i for i in inset), z1 - z0)
+        return _rect_frustum(base, u, v, up, *(tuple(x - 2 * i for x in sizes) for i in inset), r, z1 - z0, feature)
+
     outers, inners = [], []
     for du, dv in _offsets(feature, frame):
         o = np.asarray(frame.point(du, dv), float)
         base = o if h > 0 else o - t * n  # the face it rises from
-        if feature.d is not None:
-            r1 = feature.d / 2
-            r2 = r1 - inset
-            if r2 <= TOL:
-                raise KernelOpError(feature, f"Embosses d {feature.d:g}mm, {abs(h):g}mm high at {feature.angle:g}deg: "
-                                             f"its walls meet before its top")
-            outers.append(_cone(base, s * n, r1, r2, abs(h)))
-            deep = TOL * 20
-            inners.append(_cone(base - s * (t + deep) * n, s * n, r1 + deep / max(math.tan(math.radians(
-                feature.angle)), 1e-6) if feature.angle < 90 else r1, r2, abs(h) + deep))
-        else:
-            l1, w1 = feature.size
-            l2, w2 = l1 - 2 * inset, w1 - 2 * inset
-            if l2 <= TOL or w2 <= TOL:
-                raise KernelOpError(feature, f"Embosses size {l1:g} x {w1:g}mm, {abs(h):g}mm high at "
-                                             f"{feature.angle:g}deg: its walls meet before its top")
-            outers.append(_rect_loft(base, u, v, s * n, l1, w1, l2, w2, abs(h), feature))
-            deep = TOL * 20
-            grow = deep / math.tan(math.radians(feature.angle)) if feature.angle < 90 else 0.0
-            inners.append(_rect_loft(base - s * (t + deep) * n, u, v, s * n, l1 + 2 * grow, w1 + 2 * grow, l2, w2,
-                                     abs(h) + deep, feature))
+        outers.append(solid(base, 0.0, height, 0.0, corner))
+        inners.append(solid(base, -t - TOL * 20, height - t, t, max(0.0, corner - t / sine)))
     from aicad.kernel.ops import compound
 
     out = []
@@ -742,8 +765,6 @@ def embosses(body: TaggedShape, frame: Frame, feature) -> TaggedShape:
 def collar_sizes(feature, t: float) -> tuple[float, float, float]:
     """`(D, H, d0)` of an extruded hole in sheet `t` thick: the collar's mean diameter, its height from the sheet's
     far face, and the blank's pre-pierced hole by the hole-flanging rule (`sheet_rules.pre_pierce`)."""
-    from aicad.kits.sheet import sheet_rules as rules
-
     big_d = feature.d + t
     big_h = feature.height + t
     return big_d, big_h, rules.pre_pierce(big_d, big_h, t, t)

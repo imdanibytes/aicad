@@ -37,7 +37,7 @@ from aicad.kernel.frames import Frame
 from aicad.hole.kernel.holes import HoleOutline, hole_outline
 from aicad.kernel.points import hole_offsets
 from aicad.kernel.units import resolve
-from aicad.process import print_direction_of, print_limit, process_of, processes
+from aicad.process import print_direction_of, print_limit, printer_settings, process_of, processes
 from aicad.core.wording import count_text as _count
 from aicad.core.part_fields import optional
 
@@ -1068,7 +1068,7 @@ def _rated(decl, profile, o: HoleOutcome, t_built: Built, i_built: Built, n: int
     _, into = material_at(i_built.part, profile)
     spec = _group(decl.into)[0].spec
     slot = spec.purpose == "nut_trap" and getattr(spec, "slot", None) is not None
-    fdm = profile.settings("fdm")
+    fdm = printer_settings(profile)
     boss = jt.boss_share(fdm.walls * fdm.nozzle.value, fdm.infill, decl.screw.d.value)
     rating = jt.rate(jt.Share(pull, across), kind=spec.purpose, screw=decl.screw, into=into, through=through,
                      case_kind=decl.kind, profile=profile, t_through=max(t_through, 0.0), t_into=max(t_into, 0.0),

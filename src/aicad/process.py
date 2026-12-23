@@ -219,6 +219,8 @@ class Process:
       (`load-across-layers` reads its parts), a section's walls `[fdm] walls` round an `[fdm] infill`
       (`aicad.kernel.members.section_reduction`), a gear's top land at least the nozzle and its module 1mm or more
       (the mech kit), its walls held to `[fdm] min_wall` as their own (a hole's wall under a seat).
+    - `house_printer`: its settings read a part no printer of its own makes, and the core's own printed readings (its
+      layers, walls and nozzle: `printer_settings`); one process at most, which needs its `settings`.
     - `default_when_given`: the project's process where its `settings` section is in `project.toml` and `[project]
       process` is not (`aicad.profile.load_profile`: the fdm kit's `fdm`, for `[fdm]`, so a project written before
       processes existed keeps its lints); one process at most (two are refused at registration).
@@ -273,6 +275,7 @@ class Process:
     holes: HoleRules = HoleRules()
     threads: ThreadRules = ThreadRules()
     extruded: bool = False
+    house_printer: bool = False
     default_when_given: bool = False
     tapping: str | None = None
     families: str | None = None
@@ -477,8 +480,7 @@ def material_value(part, profile, prop: str) -> "registry.Value | None":
 def material_density(name: str, profile) -> Quantity | None:
     """The density of the material `name`: the project's (its own, or along its `extends`), else the registry's
     (`aicad.materials.density`), else the anonymous material's for `"default"`, else None."""
-    materials = profile.materials
-    found = registry.density(name, tuple(materials.values()) if name in materials else ())
+    found = registry.density(name, tuple(profile.materials.values()))
     if found is not None:
         return Quantity(found, "density")
     if name == ANONYMOUS:
@@ -532,6 +534,10 @@ def heat_capacity(part, profile) -> float | None:
     return heat.number * material.density.value * 1000.0  # g/cm³ to kg/m³
 
 
+UP = (0.0, 0.0, 1.0)  # a direction no registered process's settings give: the part's own +z
+SEND_OUT = "send-out"  # the shop of a part where no registered process is the shop's own
+
+
 def _direction_ok(value: object) -> bool:
     return (isinstance(value, (tuple, list)) and len(value) == 3
             and all(is_number(v) for v in value) and any(value))
@@ -548,8 +554,8 @@ def _shown_direction(value) -> str:
 def print_setting(part, profile, key: str):
     """The printer's setting `key` (`min_wall`, `max_overhang`, `print_direction`) that `part` is read with: its own
     process's section's where that process prints and its section declares `key` (a resin part's `[sla] min_wall`),
-    or its material's own where the process lets one give it (`Process.material_limits`), else `[fdm]`'s, whatever the
-    process."""
+    or its material's own where the process lets one give it (`Process.material_limits`), else the house printer's
+    (`house_printer`: `[fdm]`'s), whatever the process."""
     return print_limit(part, profile, key)[0]
 
 
@@ -557,7 +563,7 @@ def print_limit(part, profile, key: str) -> tuple:
     """`(value, where project.toml gives it)` of `print_setting`: `"[sla] max_ledge"`, `"[materials.blu] max_ledge"`."""
     process = processes().get(process_of(part, profile, strict=False).value)
     if process not in _printers(key):
-        return getattr(profile.settings("fdm"), key), f"[fdm] {key}"
+        return getattr(printer_settings(profile), key), f"[{house_printer().settings}] {key}"
     own = getattr(profile.settings(process.settings), key)
     if key in process.material_limits:
         project = project_materials(profile)
@@ -570,12 +576,42 @@ def print_limit(part, profile, key: str) -> tuple:
     return own, f"[{process.settings}] {key}"
 
 
-def _printers(key: str) -> list:
-    """The printing processes whose own section declares the setting `key`."""
+def _declaring(key: str) -> list:
+    """The processes whose own section declares the setting `key`, in the registry's order."""
     from aicad.settings import declared, settings_class
 
-    return [p for p in processes().values() if p.printed and p.settings is not None
-            and key in declared(settings_class(p.settings))]
+    return [p for p in processes().values() if p.settings is not None and key in declared(settings_class(p.settings))]
+
+
+def _printers(key: str) -> list:
+    """The printing processes whose own section declares the setting `key`."""
+    return [p for p in _declaring(key) if p.printed]
+
+
+def house_printer() -> Process | None:
+    """The printing process whose settings a part no printer of its own makes is read with, and the one the core's own
+    printed readings take (its layers, walls and nozzle): the `Process.house_printer` (the fdm kit's `fdm`), else None."""
+    want("process flag", "house_printer")
+    return next((p for p in processes().values() if p.house_printer), None)
+
+
+def printer_settings(profile):
+    """The house printer's settings (`house_printer`: `[fdm]`) in `profile`; `bad-kit` where there is none."""
+    found = house_printer()
+    if found is None:
+        raise KitError("no registered process is the shop's printer (Process.house_printer), so no printer's settings are "
+                       "known: register a kit whose process is (the fdm kit)")
+    return profile.settings(found.settings)
+
+
+def shop_settings(profile):
+    """The in-house process's settings (`in_house_process`: the machining kit's `[cnc]`) in `profile`; `bad-kit` where
+    no registered process is the shop's."""
+    made = in_house_process()
+    if made is None or made.settings is None:
+        raise KitError("no registered process is the shop's own (Process.in_house), so its settings are not known: "
+                       "register a kit whose process is (the machining kit)")
+    return profile.settings(made.settings)
 
 
 def print_direction_of(part, profile) -> ResolvedValue:
@@ -585,7 +621,8 @@ def print_direction_of(part, profile) -> ResolvedValue:
     numbers, not all zero, is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "print_direction")
     if where is None:
-        return ResolvedValue(tuple(float(c) for c in print_setting(part, profile, "print_direction")), "project")
+        given = print_setting(part, profile, "print_direction") if _printers("print_direction") else UP
+        return ResolvedValue(tuple(float(c) for c in given), "project")
     if not _direction_ok(value):
         raise AicadError(f"print_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, -1), got {_shown_direction(value)}", path=where.path,
@@ -595,11 +632,14 @@ def print_direction_of(part, profile) -> ResolvedValue:
 
 def pull_direction_of(part, profile) -> ResolvedValue:
     """`part`'s effective pull direction (a casting's): its class's `pull_direction`, else its nearest ancestor's, else
-    the profile's `[cast] pull_direction`, as three floats in the part's own axes, read as `print_direction_of` reads
-    a print direction; a bad value is `bad-profile` at the class line that set it."""
+    its own process's section's (`[cast] pull_direction`), as three floats in the part's own axes, read as
+    `print_direction_of` reads a print direction; +z for a process whose section has none. A bad value is
+    `bad-profile` at the class line that set it."""
     value, where = _declared(part, "pull_direction")
     if where is None:
-        return ResolvedValue(tuple(float(c) for c in profile.settings("cast").pull_direction), "project")
+        process = processes().get(process_of(part, profile, strict=False).value)
+        given = profile.settings(process.settings).pull_direction if process in _declaring("pull_direction") else UP
+        return ResolvedValue(tuple(float(c) for c in given), "project")
     if not _direction_ok(value):
         raise AicadError(f"pull_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
@@ -669,10 +709,11 @@ def shop_of(part, profile) -> ResolvedValue:
     default). Anything else is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "shop")
     if where is None:
-        return ResolvedValue(profile.settings("cnc").shop, "project")
-    from aicad.settings import declared, problem as refusal, settings_class
+        return ResolvedValue(shop_settings(profile).shop if in_house_process() is not None else SEND_OUT, "project")
+    from aicad.settings import declared, problem as refusal
 
-    problem = refusal(declared(settings_class("cnc"))["shop"], value)  # `[cnc] shop`'s own check, in its words
+    # the in-house process's own check of its `shop`, in its words
+    problem = refusal(declared(type(shop_settings(profile)))["shop"], value)
     if problem is not None:
         raise AicadError(problem, path=where.path, source=_setter_source(where, "shop"), code="bad-profile")
     return ResolvedValue(value, _origin(part, where))

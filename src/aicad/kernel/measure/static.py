@@ -31,7 +31,7 @@ from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.print_lints import OVERHANG_MARGIN, overhangs, thin_walls
 from aicad.kernel.lint_common import _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face, tight_bounds
-from aicad.process import print_direction_of, print_setting
+from aicad.process import print_direction_of, print_setting, printer_settings
 from aicad.profile import Profile
 from aicad.refs.tags import face_label, most_specific
 from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _local_bodies, _local_text,
@@ -173,8 +173,8 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
     for built, shape in _local_bodies(node):
         source = _face_sources(built)
         direction = print_direction_of(built.part, profile).value
-        for found in overhangs(shape, direction, limit.value, profile.settings("fdm").max_round_top.value,
-                               everything=True, plate=profile.settings("fdm").layer_height.value):
+        for found in overhangs(shape, direction, limit.value, printer_settings(profile).max_round_top.value,
+                               everything=True, plate=printer_settings(profile).layer_height.value):
             if _is_clip_face(source, found.face):
                 continue  # M6a: a teardrop's clip is a short bridge (Decision 13), as the lint reads it
             if found.angle > steepest:

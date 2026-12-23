@@ -265,7 +265,8 @@ def _count(body: _Body, faces, z0: float, z1: float, r: float) -> int | None:
                 pts = body._edge(e)
                 if not pts or any(abs(p[0] - end) > TOL for p in pts):
                     continue
-                crossings += sum(1 for a, b in zip(pts, pts[1:]) if (a[1] - r) * (b[1] - r) < 0)
+                sides = [p[1] > r + TOL for p in pts]  # a point on the circle is inside it, in both edges that end there
+                crossings += sum(a != b for a, b in zip(sides, sides[1:]))
         if crossings and crossings % 2 == 0:
             return crossings // 2
     return None
@@ -412,8 +413,8 @@ def room(part, band: _Band) -> tuple[float, str]:
     hob = own if own is not None else rules.hob_for(module)
     hob_words = f"the part's hob_d Ø{hob:g}" if own is not None else f"a Ø{hob:g} hob for m{module:.3g} " \
                                                                       f"({rules.HOB_SIZES.title}, typical)"
-    if band.depth >= hob:
-        return float("inf"), f"{hob_words}, shallower than the {band.depth:.3g}mm teeth"
+    if band.depth > hob / 2:
+        return float("inf"), f"{hob_words}, whose arbor the {band.depth:.3g}mm teeth would reach (over half its diameter)"
     need = rules.hob_runout(band.depth, hob, helix)
     cos = f" / cos {helix:g}deg" if helix else ""
     return need, f"{hob_words}'s run-out, sqrt({band.depth:.3g} x ({hob:g} - {band.depth:.3g})){cos}"

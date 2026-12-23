@@ -1,6 +1,8 @@
 """The process section of a kit (open core spec §4.3, `aicad.kit.process_section`): a kit declares its processes on
 `Kit(processes=...)`, the registry (`aicad.process.processes()`) has them in the kits' order with the core's `none`
 last, and a kind has one owner: a second kit taking one, or a kit taking the core's, is refused naming both."""
+import subprocess
+import sys
 from contextlib import contextmanager
 
 import pytest
@@ -329,3 +331,38 @@ def test_a_parts_reach_is_its_processes_else_the_in_house_ones():
     with registry.registered(Kit(name="spin_t9", module="tests.spin_t9",
                                  processes=(Process("spin", "x", None, machined=True, reach=own),))):
         assert reach_of(Spun(), Profile()) is own
+
+
+NO_KITS = """
+from aicad import Box, Holes, M3, Part, build, hole, mm
+from aicad import kit
+from aicad.kit import KITS, KitError
+from aicad.process import print_direction_of, print_setting, pull_direction_of, shop_of
+from aicad.profile import Profile
+kit.every_kit()  # imported, so none registers itself when the core reaches for it
+kit._STATE.update(found={}, owners={}, unlisted=[])  # an aicad with no kit installed
+kit.unregister(*KITS)
+
+class Block(Part):
+    process = "none"
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+        self.hole = Holes(hole.clearance(M3)).through(self.body.top)
+
+profile = Profile(process="none")
+assert print_direction_of(Block(), profile).value == pull_direction_of(Block(), profile).value == (0, 0, 1)
+assert shop_of(Block(), profile).value == "send-out"
+assert build(Block(), profile).ok
+try:
+    print_setting(Block(), profile, "min_wall")
+except KitError as e:
+    assert e.code == "bad-kit"
+else:
+    raise SystemExit("a printer's setting read with no printer")
+"""
+
+
+def test_the_core_builds_with_no_process_s_kit():
+    """#92: the core read `[fdm]` and `[cnc]` by name, so a part of no process raised where those kits were out."""
+    done = subprocess.run([sys.executable, "-c", NO_KITS], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]

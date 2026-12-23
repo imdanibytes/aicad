@@ -10,7 +10,7 @@ its holes in the top face's plane, which a part with no bends is.
   whole thickness (a pocket's floor, a step, a chamfer, a counterbore, a tilted wall), grouped by the feature that
   made it, so `allow('cut-profile', on=self.<feature>, reason=...)` scopes it (a part machined after cutting); a part
   that bends (its flat has bends) or does not lay flat at all.
-- `cut-small-hole` (warning): a hole narrower across (`sheet_lints._width`: a circle's diameter, a slot's width) than
+- `cut-small-hole` (warning): a hole narrower across (`unfold.FlatHole.width`: a circle's diameter, a slot's width) than
   the method's least (`cut_rules.least_hole`), flagged by its feature.
 - `cut-thickness` (warning): the plate thicker than the method cuts in its material (`cut_rules.thickest`).
 - `cut-stock` (info): the plate, the method, the blank, the cut length and the pierces, and the mass.
@@ -188,7 +188,7 @@ def _features(flags) -> frozenset:
 
 def _made(node, profile) -> list[Diagnostic]:
     from aicad.kernel.lint_common import _face_names, _face_sources
-    from aicad.kits.sheet.kernel.sheet_lints import _role, _width
+    from aicad.kits.sheet.kernel.sheet_lints import _role
     from aicad.kits.sheet.kernel.unfold import NotASheet
 
     part = node.part
@@ -223,8 +223,8 @@ def _made(node, profile) -> list[Diagnostic]:
     method = profile.settings("cut").method
     kerf = rules.kerf(profile)
     least = rules.least_hole(method, t, kerf)
-    for ring, features, where in flat.holes:
-        width = _width(ring)
+    for hole in flat.holes:
+        width, features = hole.width, hole.features
         if width >= least - 1e-6:
             continue
         feature = features[-1] if features else None
@@ -236,7 +236,7 @@ def _made(node, profile) -> list[Diagnostic]:
                               f"round, {_mm(least)} ({rules.SMALLEST_HOLE.title}); open it up, or drill it after "
                               f"cutting: allow('cut-small-hole', on=..., reason=...)",
                               source=getattr(feature, "_source", None) or part._source, flags=flags,
-                              location=where, measured=f"{width:.3g}mm", expected=f">= {least:.3g}mm"))
+                              location=hole.where, measured=f"{width:.3g}mm", expected=f">= {least:.3g}mm"))
     d = describe(node, profile)
     most = rules.thickest(method, d["material"], profile)
     if most is not None and t > most + 1e-6:

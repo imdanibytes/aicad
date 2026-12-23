@@ -315,10 +315,11 @@ def test_a_flat_patterns_holes_are_located():
 
     from aicad.drawing.model import Seg, View2D
     from aicad.kits.sheet.kernel.drawing_flat import flat_dims
+    from aicad.kits.sheet.kernel.unfold import FlatHole
 
     view = View2D.of("flat", [Seg((0, 0), (100, 0)), Seg((100, 0), (100, 50)), Seg((100, 50), (0, 50)),
                               Seg((0, 50), (0, 0))])
-    holes = [(Point(30, 20).buffer(4, 256), (), None), (box(60, 10, 80, 15), (), None)]
+    holes = [FlatHole(Point(30, 20).buffer(4, 256), (), None, 8.0), FlatHole(box(60, 10, 80, 15), (), None, 5.0)]
     flat = SimpleNamespace(bends=[], holes=holes)
     recs, marks, notes = flat_dims(view, flat, 0, places=1)
     bottom = sorted(r["value"] for r in recs if r["kind"] == "ordinate" and r["edge"] == "bottom")

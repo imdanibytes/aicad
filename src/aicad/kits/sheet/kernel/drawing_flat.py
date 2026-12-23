@@ -92,8 +92,8 @@ def flat_dims(view, flat, first: int, places: int = 3) -> tuple[list, list, list
                          f"slant: it has no ordinate (the DXF places it)")
             continue
         put(edge, at, start, 0.0, "bend line")
-    for ring, _, _ in getattr(flat, "holes", ()):
-        for hx, hy, r in _hole_points(ring):
+    for hole in getattr(flat, "holes", ()):
+        for hx, hy, r in _hole_points(hole.ring):
             put("bottom", hx, (hx, hy), r, "hole")
             put("left", hy, (hx, hy), r, "hole")
     for edge in sorted({e for e, _ in slots}):

@@ -34,10 +34,11 @@ the board stays (or goes another way), past where the board goes when it goes th
 travel.
 
 **Clear of each other** (`cleared`). The build order proved one thing: a part going straight along its way off meets
-none of the parts fitted before it, where they stand. So a drawn part is clear of an earlier one it has moved from by
-that way alone. Any other pair (one carried sideways first, a sub-assembly whose own parts were pulled out towards the
-next one) was never proved, and is looked at: when the two would be drawn through each other, the later step's part
-goes on along its way (`ExplodeStep.push`) until it is past the other.
+none of the parts fitted before it, where they stand, for its `travel`. So a drawn part is clear of an earlier one it
+has moved from by that way alone, no further. Any other pair (one carried sideways first, a sub-assembly whose own
+parts were pulled out towards the next one, a part fitted later that stays put in the way) was never proved, and is
+looked at: when the two would be drawn through each other, the later step's part goes on along its way
+(`ExplodeStep.push`) until it is past the other.
 
 **Companions** (`joint()` alone) move with their step's part, by the same offset.
 
@@ -423,13 +424,14 @@ def _pushed(node: ExplodeNode, inner: dict, boxes: Mapping[str, tuple], crosses,
     stay = {n for i, s in enumerate(steps) if i == 0 or _stays(s) for n in (s.part, *s.companions)}
     goes = {n: i for i, s in enumerate(steps) if s.direction is not None and s.part not in flexible
             for n in (s.part, *s.companions) if n not in stay | flexible}  # the last step that moves it, as `level_offsets`
+    at = {n: i for i, s in reversed([*enumerate(steps)]) for n in (s.part, *s.companions)}  # the step that fits it
     pushes = [0.0] * len(steps)
 
     def push(i: int, vec: dict) -> float:
         u = _rotate(node.rotation, steps[i].direction)
         base = _scaled(node, vec[i], factor)
         mine = [(p, _add(base, w)) for n, bodies in inner.items() if goes.get(n) == i for p, w in bodies.items()]
-        others = [(q, move, _shifted(boxes[q], move)) for n, bodies in inner.items()
+        others = [(q, at.get(n, i) < i, move, _shifted(boxes[q], move)) for n, bodies in inner.items()
                   if n not in flexible and goes.get(n, -1) < i for q, w in bodies.items()
                   for move in [_add(_scaled(node, vec[goes[n]] if n in goes else ZERO, factor), w)]]
         further = 0.0
@@ -438,13 +440,13 @@ def _pushed(node: ExplodeNode, inner: dict, boxes: Mapping[str, tuple], crosses,
             for p, w in mine:
                 w = _add(w, tuple(c * further for c in u))
                 box = _shifted(boxes[p], w)
-                for q, move, other in others:
+                for q, before, move, other in others:
                     if any(min(box[1][k], other[1][k]) <= max(box[0][k], other[0][k]) for k in range(3)):
                         continue
                     apart = tuple(a - b for a, b in zip(w, move))
                     along = _dot(apart, u)
-                    if along >= -1e-9 and all(abs(a - along * c) <= 1e-6 for a, c in zip(apart, u)):
-                        continue  # straight along its way off: the build order proved it
+                    if before and -1e-9 <= along <= steps[i].travel + 1e-6 and all(abs(a - along * c) <= 1e-6 for a, c in zip(apart, u)):
+                        continue  # straight along its way off, no further than the build order proved it
                     if crosses(p, q, apart):
                         return _reach(other, u)[1] - _reach(box, u)[0] + gap(node.size)
             return None

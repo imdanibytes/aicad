@@ -134,6 +134,15 @@ class _Body:
     def __post_init__(self):
         self._faces: dict = {}
 
+    def span(self, d) -> tuple[float, float]:
+        """The least and greatest of its box along `d`, read once per direction."""
+        k = (*d, "span")
+        if k not in self._faces:
+            a, b = self.box.CornerMin(), self.box.CornerMax()
+            ends = [sorted((p * c, q * c)) for p, q, c in zip((a.X(), a.Y(), a.Z()), (b.X(), b.Y(), b.Z()), d)]
+            self._faces[k] = sum(e[0] for e in ends), sum(e[1] for e in ends)
+        return self._faces[k]
+
     def facing(self, d, sign: int) -> list:
         """`_facing(self.shape, d, sign)`, made once per direction."""
         k = (tuple(round(c, 9) for c in d), sign)
@@ -351,7 +360,7 @@ class _Travel:
             return True
         if reach >= self.unproved or self.front is None:
             return False
-        if _pulled_apart(self.mover, self.other, self.d, 0.0, reach):
+        if _pulled_apart(self.mover, self.other, self.d, self.clear_to, reach):
             self.clear_to = reach
             if reach >= self.length:  # the whole way: the walk's answer
                 self._finish()
@@ -382,7 +391,9 @@ class _Travel:
                 self.t += gap
                 continue
             if self.start is None:  # the overlap as placed, read only where faces touch
-                self.start = _overlap(self.mover.shape, self.other.shape)
+                reader = self.mover.start or self.other.start
+                self.start = _overlap(self.mover.shape, self.other.shape) if reader is None else \
+                    reader.shared(self.mover, self.other)
             self.t = min(self.t + STEP, self.length)
             self.steps += 1
             self.pending = True
@@ -652,15 +663,8 @@ def supports(node, g, keys: frozenset) -> frozenset:
 
 def _span(bodies: list, d) -> tuple[float, float]:
     """The least and greatest of `bodies`' boxes along `d`."""
-    lo, hi = math.inf, -math.inf
-    for m in bodies:
-        a, b = m.box.CornerMin(), m.box.CornerMax()
-        for x in (a.X(), b.X()):
-            for y in (a.Y(), b.Y()):
-                for z in (a.Z(), b.Z()):
-                    p = _dot((x, y, z), d)
-                    lo, hi = min(lo, p), max(hi, p)
-    return lo, hi
+    spans = [m.span(d) for m in bodies]
+    return min((lo for lo, _ in spans), default=math.inf), max((hi for _, hi in spans), default=-math.inf)
 
 
 def _slide_length(mine: list, others: list, ride: list, d) -> float:
@@ -929,6 +933,8 @@ def _walk(mover: _Body, other: _Body, d, length: float, walks: dict | None) -> "
     """`_Travel(mover, other, d, length)`, or the one `walks` keeps for that pair, that way and length."""
     if walks is None or not (_kept(mover) and _kept(other)):
         return _Travel(mover, other, d, length)
+    # past `other`'s box there is nothing of it to meet: a longer sweep (more parts off with it) reads the same walk
+    length = max(min(length, other.span(d)[1] - mover.span(d)[0] + TOUCH), 0.0)
     key = (_placed_key(mover), _placed_key(other), tuple(float(c) for c in d), float(length))
     found = walks.get(key)
     if found is None:

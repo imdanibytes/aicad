@@ -392,6 +392,20 @@ def test_a_pair_the_build_order_proved_clear_is_never_measured():
     assert 30 + offsets([node])[0]["a.arm"][0] == pytest.approx(50 + gap(None))  # past the tube's far side
 
 
+def test_only_what_the_build_order_proved_is_taken_as_clear():
+    """A step's way was swept past the parts fitted before it, for its travel: a part fitted later that stays put, or
+    one farther along than that, is looked at (the plotter's carriage was drawn through its end block)."""
+    from aicad.explode import ExplodeNode, ExplodeStep, cleared, offsets
+
+    out = (1.0, 0.0, 0.0)
+    boxes = {"a.rail": ((0, 0, 0), (100, 10, 10)), "a.car": ((0, 0, 10), (20, 10, 30)),
+             "a.end": ((30, 0, 10), (40, 10, 30))}
+    car, end = ExplodeStep("car", (), out, 30.0, ("rail",)), ExplodeStep("end", (), (0.0, 0.0, 1.0), 20.0, ())
+    for steps, want in (((ExplodeStep("rail"), car, end), 40 + 10), ((ExplodeStep("rail"), end, car), 30)):
+        [node] = cleared([ExplodeNode("a", steps=steps)], boxes, lambda p, q, move: "a.end" in (p, q))
+        assert offsets([node])[0]["a.car"][0] == pytest.approx(want), steps
+
+
 def test_a_cable_in_an_opened_sub_assembly_hides_with_the_level_it_was_opened_into():
     """#189: its path has one more name than its level, and depth 1 left it drawn."""
     from types import SimpleNamespace

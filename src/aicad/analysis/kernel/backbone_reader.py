@@ -12,13 +12,19 @@ the scheduler, so a requested analysis replaces the fallback without the check c
 - `facet(entity, name, fallback)`: any facet of a part or a port, `(value, origin)`: what an analysis this run
   solves gives (`covering`), else the fallback's (the generic reader: a new kit's facet reaches the existing checks
   through it; `stiffness_ok`'s and `holds_ok`'s modulus is read so, `kernel.members.member_modulus`).
-- `service_temps(sub)`, `moduli(sub)`: the `declared` kit's views on a subtree (`Kit.views`), so any kit's
-  solve reads the core's fallbacks without declaring them.
+- `material_at(part, profile)`: the part's material's data at its temperature, its E and strength those facets':
+  what a check that rates a part's strength reads.
+- `service_temps(sub)`, `moduli(sub)`, `strengths(sub)`, `heats(sub)`: the `declared` kit's views on a subtree
+  (`Kit.views`), so any kit's solve reads the core's fallbacks without declaring them.
+
+A fallback that reads another facet (`modulus` and `strength` read `temperature`) reads what this run solves of it
+where an analysis covers the part (`_reads_of`, `SolvedOver`), so a solved temperature reaches every check through it.
 
 Its entities and views are an analysis's own (`subtree.backbone_of`): a kit's kinds and views that read evaluated
 bodies are read from the run's evaluated tree, on first use."""
 import math
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import EntityKey, PartKey, PortKey
@@ -26,11 +32,12 @@ from aicad.analysis.facets import AnalysisError
 from aicad.analysis.fallbacks import DeclaredAir, DeclaredModulus, DeclaredTemperature
 from aicad.analysis.kernel.subtree import Subtree, backbone_of
 from aicad.analysis.kits import default_fallbacks
-from aicad.analysis.plugin import declared_views
+from aicad.analysis.plugin import FacetValue, declared_views, read_name
 from aicad.check_run import covering, memo
 from aicad.checks import Input
 from aicad.core.graph import root_of
 from aicad.core.part import Port
+from aicad.core.sources import Factor, Source
 from aicad.errors import AicadError
 from aicad.process import mechanical_of, service_temp_of
 from aicad.profile import active_profile
@@ -68,10 +75,11 @@ def _service_temp(profile):
     return one
 
 
-def _modulus(profile):
+def _figure(profile, read):
+    """A part's material's figure `read(data)`, with where it is from; None where aicad has no data for it."""
     def one(p):
         name, data = mechanical_of(p, profile)
-        return None if data is None else (float(data.e.value), f"{name}: aicad.structure.data")
+        return None if data is None else (read(data), f"{name}: aicad.structure.data")
     return one
 
 
@@ -82,8 +90,18 @@ def service_temps(sub) -> tuple:
 
 
 def moduli(sub) -> tuple:
-    """The `declared` kit's view `modulus` on a subtree: each part's `(MPa, origin)` where aicad has its data."""
-    return _attribute(sub.parts, _modulus(sub.profile))
+    """The `declared` kit's view `modulus` on a subtree: each part's room `(MPa, origin)` where aicad has its data."""
+    return _attribute(sub.parts, _figure(sub.profile, lambda data: float(data.e.value)))
+
+
+def strengths(sub) -> tuple:
+    """The view `strength`: each part's room `(MPa, origin)`, a metal's yield or a print's in-plane tensile one."""
+    return _attribute(sub.parts, _figure(sub.profile, lambda data: float(data.tensile.value)))
+
+
+def heats(sub) -> tuple:
+    """The view `heat`: each part's `(aicad.structure.data.Heat, origin)`, the curves its room figures fall by."""
+    return _attribute(sub.parts, _figure(sub.profile, lambda data: data.heat))
 
 
 def _kept(part, profile) -> tuple:
@@ -120,15 +138,72 @@ def note_assumed(inputs) -> None:
         read.extend(inputs)
 
 
-def _value(backbone, facet: str, key, fallbacks: dict, attribute: str | None) -> tuple:
-    fv = backbone.solve((facet,), fallbacks=fallbacks)[facet]
+@dataclass(frozen=True)
+class SolvedOver:
+    """The writer in scope of a `facet` that a fallback reads: what an analysis this run solves gives (`solved`), laid
+    over the facet's own fallback `under` (None: it has none) where the analysis holds no value."""
+
+    facet: str
+    under: object
+    analysis: int  # the analysis's identity in the run: one solve of the readers per analysis
+    solved: Callable = field(compare=False)
+    version = 1
+    source = None
+
+    @property
+    def name(self) -> str:
+        return f"solved.{self.facet}"
+
+    @property
+    def writes(self) -> tuple:
+        return (self.facet,)
+
+    @property
+    def reads(self) -> tuple:
+        return () if self.under is None else self.under.reads
+
+    @property
+    def views(self) -> tuple:
+        return () if self.under is None else declared_views(self.under)
+
+    def solve(self, view) -> dict:
+        own = FacetValue({}, self.name) if self.under is None else self.under.solve(view)[self.facet]
+        got = self.solved()[self.facet]
+        return {self.facet: FacetValue({**own.values, **got.values}, self.name, {**own.origins, **got.origins})}
+
+
+def _reads_of(fallback, path: str) -> dict:
+    """The writers of the facets `fallback` reads, and of those theirs read: each facet's own fallback, or what an
+    analysis this run solves gives over it where one covers `path` (`SolvedOver`)."""
+    out: dict = {}
+    todo = [read_name(r) for r in fallback.reads]
+    while todo:
+        name = todo.pop()
+        if name in out:
+            continue
+        own, found = default_fallbacks((name,)).get(name), covering(path, name)
+        writer = own if found is None else SolvedOver(name, own, id(found[2]), found[2])
+        if writer is not None:
+            out[name] = writer
+            todo.extend(read_name(r) for r in writer.reads)
+    return out
+
+
+def _value(backbone, facet: str, key, fallbacks: dict) -> tuple:
+    laid = tuple(w for w in fallbacks.values() if isinstance(w, SolvedOver))
+    fv = backbone.solve((facet,), plugins=laid,
+                        fallbacks={f: w for f, w in fallbacks.items() if w not in laid})[facet]
     if key in fv.values:
+        for writer in laid:  # what it was read from, where an analysis solved that
+            if key in (got := writer.solved()[writer.facet]).values:
+                note_assumed(got.assumed)
         if fv.writer != fallbacks[facet].name:  # a fallback's value is the reader's own argument, in its own words
             note_assumed(fv.assumed)
         return fv.values[key], fv.origins.get(key, fv.writer)
-    err = backbone.attribute_error(attribute, key) if attribute is not None and backbone.has(key) else None
-    if err is not None:
-        raise _fresh(err)
+    for view in dict.fromkeys(v for w in fallbacks.values() for v in declared_views(w) or ()):
+        err = backbone.attribute_error(view, key) if backbone.has(key) else None
+        if err is not None:
+            raise _fresh(err)
     raise AnalysisError(f"{facet}[{key}]: {fv.writer} wrote no value for it", path=key.path, code="missing-input")
 
 
@@ -242,8 +317,7 @@ def facet(entity, name: str, fallback=None, profile=None, kind: str | None = Non
     if fallback is None:
         raise AnalysisError(f"{name}[{key}]: nothing solves it here and it has no fallback", path=key.path,
                             code="missing-input")
-    views = declared_views(fallback) or ()
-    return _value(backbone_for(part, profile), name, key, {name: fallback}, views[0] if views else None)
+    return _value(backbone_for(part, profile), name, key, {name: fallback, **_reads_of(fallback, key.path)})
 
 
 def part_modulus(part, profile) -> tuple | None:
@@ -254,3 +328,15 @@ def part_modulus(part, profile) -> tuple | None:
         if err.code == "missing-input":
             return None
         raise
+
+
+def material_at(part, profile) -> tuple:
+    """`(name, data)`: `part`'s material's data (`process.mechanical_of`) at the part's temperature: its E the
+    `modulus` facet's and its `k_temp` the share of its room strength the `strength` facet keeps; `(name, None)` where
+    aicad has none."""
+    name, data = mechanical_of(part, profile)
+    if data is None:
+        return name, None
+    strength, origin = facet(part, "strength", profile=profile)
+    source = data.heat.source if covering(part.path, "strength") is None else Source(origin, "strength", "typical")
+    return name, data.warmed(Factor(strength / data.tensile.value, source), facet(part, "modulus", profile=profile)[0])

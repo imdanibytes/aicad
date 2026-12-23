@@ -11,7 +11,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from aicad.errors import AicadError
 from aicad.kernel import helix, ops
 from aicad.kernel import op_guards
-from aicad.kernel.faces import FaceKey, faces_of, volume_props
+from aicad.kernel.faces import FaceKey, faces_of, exact_volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.sketch import sketch_face
@@ -109,14 +109,14 @@ def join_cone(body: TaggedShape | None, cone: TaggedShape, feature, *, analytic:
     cosmetic: no tooth, so the cone is the whole of what it adds)."""
     expected = cone_volume(feature)
     tol = helix.VOLUME_TOL * expected
-    got = volume_props(cone.shape, exact=True).Mass()
+    got = exact_volume(cone.shape)
     if abs(got - expected) > tol:
         raise KernelOpError(feature, f"volume guard: the taper's cone is {got:.4g}mm3, its frustum {expected:.4g}mm3")
     if body is None:
         return cone
     result = ops.fuse(body, cone, feature)
     if analytic:
-        change = volume_props(result.shape, exact=True).Mass() - volume_props(body.shape, exact=True).Mass()
+        change = exact_volume(result.shape) - exact_volume(body.shape)
         if abs(change - expected) > tol:
             raise KernelOpError(feature, f"volume guard: the body grew by {change:.4g}mm3, the taper's cone is "
                                          f"{expected:.4g}mm3 (within {tol:.3g}mm3)")

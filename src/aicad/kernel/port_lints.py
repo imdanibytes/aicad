@@ -44,7 +44,7 @@ from aicad.kernel.faces import faces_of
 from aicad.kernel.faces import is_planar
 from aicad.kernel.faces import plane_normal
 from aicad.kernel.faces import ray_inside
-from aicad.kernel.faces import volume_props
+from aicad.kernel.faces import exact_volume
 from aicad.kernel.lint_common import Vec, _EPS, _basis, _placed, tight_bounds, _to_local, _unit, _walk
 from aicad.kernel.nondestructive import nd_common, nd_fuse
 from aicad.kernel.op_guards import _kernel_errors
@@ -701,7 +701,7 @@ def _overlap(a, b, feature) -> float:
     """vol(a ∩ b) of two placed bodies."""
     with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
         common = nd_common(a, b).Shape()
-        return volume_props(common).Mass() if faces_of(common) else 0.0
+        return exact_volume(common) if faces_of(common) else 0.0
 
 
 def _opposite_role(node: Built, tag: Tag, n: Vec) -> str | None:
@@ -1133,7 +1133,7 @@ def _facing_load(built: Built, port: Port, face_node: Built, faces: list, n: Vec
         if not _OUTSIDE < gap < reach or (best is not None and gap >= best[0]):
             continue
         between = _between(faces, qfaces, n, gap, port)
-        if between is None or volume_props(between).Mass() < _BEARS_MIN * gap:
+        if between is None or exact_volume(between) < _BEARS_MIN * gap:
             continue  # they do not overlap seen along n
         if any(_overlap(o.body.shape, between, port) > _BEARS_MIN * _SLAB for o in others if o is not leaf):
             continue  # something stands between them: it is not meant to rest here
@@ -1334,7 +1334,7 @@ def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
     if not others or reach <= 0:
         return []
     shape = tool.body.shape
-    floor = max(_OPENING_MIN, _noise(volume_props(shape).Mass()))
+    floor = max(_OPENING_MIN, _noise(exact_volume(shape)))
     loc = _to_local(a, _basis(a)[0])
     seat_w = _dot(seat, a)
     diags, hit = [], set()
@@ -1342,7 +1342,7 @@ def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
         swept = _swept(shape, tuple(c * reach for c in a))
         for node in others:
             common = nd_common(swept, node.body.shape).Shape()
-            if not faces_of(common) or volume_props(common).Mass() <= floor:
+            if not faces_of(common) or exact_volume(common) <= floor:
                 continue
             b = tight_bounds(common, loc)
             diags.append(_opening_diag(asm.part, part, node.part, a, b[2] - seat_w, b[5] - seat_w))
@@ -1383,7 +1383,7 @@ def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set, prof
         if target.placement is not None:
             shape = shape.Moved(TopLoc_Location(target.placement))
         common = nd_common(tool.body.shape, shape).Shape()
-        if not faces_of(common) or volume_props(common).Mass() <= _OPENING_MIN:
+        if not faces_of(common) or exact_volume(common) <= _OPENING_MIN:
             continue
         outer = tight_bounds(common, loc)[5] - seat_w
         if outer > tip + 1e-6 and bore <= 0:
@@ -1448,7 +1448,7 @@ def _swept(shape, vec: Vec):
             continue
         prism = BRepPrimAPI_MakePrism(face, gp_Vec(*vec))
         prism.Build()
-        if prism.IsDone() and volume_props(prism.Shape()).Mass() > _EPS:  # a face along vec sweeps no volume
+        if prism.IsDone() and exact_volume(prism.Shape()) > _EPS:  # a face along vec sweeps no volume
             prisms.append(prism.Shape())
     if not prisms:
         return shape

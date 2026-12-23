@@ -23,7 +23,7 @@ from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, g
 from aicad.kernel import ops
 from aicad.kernel import op_guards
 from aicad.kernel.explain import bounds
-from aicad.kernel.faces import FaceKey, faces_of, shells_of, solids_of, volume_props, sound_solid
+from aicad.kernel.faces import FaceKey, faces_of, shells_of, solids_of, exact_volume, sound_solid
 from aicad.kernel.frames import Frame
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.sketch import SketchFace
@@ -206,8 +206,8 @@ def _material(body: TaggedShape, tool: TaggedShape, cut: bool) -> float:
     (a cut: vol(body ∩ tool)), from a fresh `nd_common` of the two: its own intersection, shared with
     nothing the boolean under test computed (a reading from the boolean's own pave filler moves with its errors:
     OCCT-043, G2a Task 2 fix round 1). Exact volumes (OCCT-029): the tool and the common are tooth-sized."""
-    inside = volume_props(nd_common(body.shape, tool.shape).Shape(), exact=True).Mass()
-    return inside if cut else volume_props(tool.shape, exact=True).Mass() - inside
+    inside = exact_volume(nd_common(body.shape, tool.shape).Shape())
+    return inside if cut else exact_volume(tool.shape) - inside
 
 
 def _combine(body: TaggedShape | None, tool: TaggedShape, feature, cut: bool, expected: float | None,
@@ -232,10 +232,10 @@ def _check(body: TaggedShape | None, tool: TaggedShape, result: TaggedShape, cut
     """The volume guard (spec §1.2): the tool's own volume is the profile's Pappus volume; the solid count is
     the body's; the material is within 0 to the whole tooth; the body changed by the material, within 1% of the
     analytic volume, and by something (both readings nothing is `no-effect`). The change is a difference of two
-    exact body volumes (`EXACT_EPS`, 1e-10 of the body: 1e-7mm3 on a 1000mm3 part, against a tolerance of 1% of
+    exact body volumes (1e-10 of the body: 1e-7mm3 on a 1000mm3 part, against a tolerance of 1% of
     the tooth; OCCT-029's default accuracy would not do)."""
     tol = VOLUME_TOL * (expected if expected is not None else vt)
-    swept = op_guards._guard_volume(tool.shape)
+    swept = exact_volume(tool.shape)
     if abs(swept - vt) > VOLUME_TOL * vt:
         raise KernelOpError(feature, f"volume guard: the swept tool is {swept:.4g}mm3, its profile sweeps "
                                      f"{vt:.4g}mm3 (Pappus)")
@@ -247,8 +247,8 @@ def _check(body: TaggedShape | None, tool: TaggedShape, result: TaggedShape, cut
     if not -tol <= material <= vt + tol:
         raise KernelOpError(feature, f"volume guard: the material reading, {material:.4g}mm3, is outside 0 to the "
                                      f"tooth's {vt:.4g}mm3")
-    before = volume_props(body.shape, exact=True).Mass()
-    after = volume_props(result.shape, exact=True).Mass()
+    before = exact_volume(body.shape)
+    after = exact_volume(result.shape)
     change = before - after if cut else after - before
     if material <= op_guards._noise(vt) and abs(change) <= tol:
         what = ("cuts nothing: the swept tooth and the body share no material" if cut else

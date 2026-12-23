@@ -11,7 +11,7 @@ from aicad.core.blob import field
 from aicad.core.graph import ModelError
 from aicad.core.sketch import InvalidSketchError
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import area, bounds, is_valid, solids_of, volume_props
+from aicad.kernel.faces import area, bounds, is_valid, solids_of, exact_volume, volume_props
 from aicad.refs.tags import Tag
 from tests.kernel.invariants import assert_all_faces_tagged
 
@@ -38,7 +38,7 @@ def _built(make):
 
 def volume(shape) -> float:
     """The volume to OCCT's exact accuracy (its default is coarse on a B-spline skin: 8% low on a fluted column)."""
-    return volume_props(shape, exact=True).Mass()
+    return exact_volume(shape)
 
 
 def _roles(b) -> set:

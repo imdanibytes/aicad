@@ -20,7 +20,7 @@ from OCP.TopAbs import TopAbs_REVERSED
 
 from aicad.kernel.common import quiet
 from aicad.kernel.faces import (
-    FaceKey, faces_of, is_planar, is_valid, plane_normal, solids_of, sound_solid, surface_props, volume_props,
+    FaceKey, faces_of, is_planar, is_valid, plane_normal, solids_of, sound_solid, surface_props, exact_volume,
 )
 from aicad.kernel.frames import Frame, face_frame, placement_transform
 from aicad.kernel.nondestructive import nd_fuse
@@ -109,11 +109,11 @@ def _sound(feature: StepFile, shape):
             raise _refuse(feature, "holds a solid OpenCascade finds invalid and cannot mend: export it again, with a "
                                    "finer tolerance if the other system offers one")
         shape = mended[0]
-    size = volume_props(shape).Mass()
+    size = exact_volume(shape)
     unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
     unify.Build()
     merged = solids_of(unify.Shape())
-    if len(merged) == 1 and is_valid(merged[0]) and abs(volume_props(merged[0]).Mass() - size) <= _noise(size):
+    if len(merged) == 1 and is_valid(merged[0]) and abs(exact_volume(merged[0]) - size) <= _noise(size):
         return merged[0]
     return shape
 

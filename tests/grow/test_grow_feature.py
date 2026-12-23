@@ -179,21 +179,54 @@ def test_a_higher_margin_grows_a_heavier_body(cap):
 
 @pytest.mark.parametrize("thinned", [-1, 1])
 def test_the_first_of_two_mirrored_members_is_named_whichever_reads_thinner(cap, thinned):
-    """The cap's sides mirror each other: a section's edges are read to `DEFLECTION`, which side comes out thinner
-    within it differs between machines, and the member named must not."""
+    """The cap's sides mirror each other, but its outline is drawn to `FIT`: which side comes out thinner within it is
+    chance, and the member named must not be."""
     from shapely import box, unary_union
-
-    from aicad.kernel.grow.check import DEFLECTION
 
     g = _grown(cap)
     drawn = form.region_polygon(g.region, 0.05)
     side = box(*((-1e3, -1e3, 0, 1e3) if thinned < 0 else (0, -1e3, 1e3, 1e3)))
-    section = unary_union([drawn.difference(side), drawn.buffer(-DEFLECTION / 2).intersection(side)])
+    section = unary_union([drawn.difference(side), drawn.buffer(-form.FIT / 2).intersection(side)])
     reading = read(g.layout, g.region, g.brief, g.rules, sections=[section])
     least = min(reading.members, key=lambda m: m.margins[0])
     assert (least.a[0] + least.b[0]) * thinned > 0   # the thinned side does read the least
     twins = [m.index for m in reading.members if m.margins[0] == pytest.approx(reading.least[0], rel=1e-3)]
     assert len(twins) > 1 and reading.worst[0] == min(twins)
+
+
+def test_a_section_reads_the_same_however_its_curves_are_knotted():
+    """OCCT cuts the same curve (a pocket's drafted side) into more or fewer knots on another machine: the widths read
+    off a section must not move with them."""
+    import numpy as np
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+    from OCP.collections import Array1_gp_Pnt
+    from OCP.GeomAPI import GeomAPI_PointsToBSpline
+    from OCP.gp import gp_Pnt
+
+    from aicad.kernel.frames import Frame
+    from aicad.kernel.grow.check import _face_polygon, chord
+
+    def widths(knots):
+        wavy = Array1_gp_Pnt(1, 41)
+        for k in range(41):
+            wavy.SetValue(k + 1, gp_Pnt(1.25 * k, 7 + 1.5 * math.sin(k / 4), 0))
+        curve = GeomAPI_PointsToBSpline(wavy).Curve()
+        for u in np.linspace(curve.FirstParameter(), curve.LastParameter(), knots + 2)[1:-1]:
+            curve.InsertKnot(float(u), curve.Degree(), 1e-9, False)   # the same curve in more pieces
+        a, b = curve.StartPoint(), curve.EndPoint()
+        c, d = gp_Pnt(b.X(), 0, 0), gp_Pnt(a.X(), 0, 0)
+        wire = BRepBuilderAPI_MakeWire()
+        for edge in (BRepBuilderAPI_MakeEdge(curve), BRepBuilderAPI_MakeEdge(b, c), BRepBuilderAPI_MakeEdge(c, d),
+                     BRepBuilderAPI_MakeEdge(d, a)):
+            wire.Add(edge.Edge())
+        plane = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        section = _face_polygon(BRepBuilderAPI_MakeFace(wire.Wire()).Face(), plane)
+        return [chord(section, (0.0, 1.0), (50.0, 1.0), s, 20.0) for s in np.linspace(0.1, 0.9, 33)]
+
+    plain = widths(0)
+    assert min(plain) > 5
+    for knots in (19, 60):
+        assert widths(knots) == pytest.approx(plain, abs=2e-4)
 
 
 def test_a_thinned_copy_fails_its_margin(cap):

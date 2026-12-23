@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from scipy.special import ellipk
 
-from aicad.mechanism.spatial import Body, Joint, MotionError, State, System, Tie, turned
+from aicad.mechanism.spatial import Rigid, SpatialJoint, MotionError, MotionState, System, JointTie, turned
 
 G = 9.81
 FLAT = (0.0, 0.0, 0.0)  # no gravity
@@ -26,19 +26,19 @@ def frame(z, x=None):
 def rod(name, mass, length, axis=0, thick=0.0):
     i = np.full(3, mass * (length ** 2 + thick ** 2) / 12)
     i[axis] = mass * thick ** 2 / 6
-    return Body(name, mass, np.diag(np.maximum(i, 1e-9)))
+    return Rigid(name, mass, np.diag(np.maximum(i, 1e-9)))
 
 
 def standing(x):
     x = np.array(x, float)
-    return State(x, np.tile(np.eye(3), (len(x), 1, 1)), np.zeros_like(x), np.zeros_like(x))
+    return MotionState(x, np.tile(np.eye(3), (len(x), 1, 1)), np.zeros_like(x), np.zeros_like(x))
 
 
 def hinge(name, a, b, at, axis, s, kind="revolute", **more):
     """A joint at a world point of the state `s`, whose bodies all stand unturned."""
     place = lambda e: np.zeros(3) if e is None else s.x[e]  # noqa: E731
     f = frame(axis)
-    return Joint(name, kind, a, b, np.array(at, float) - place(a), f, np.array(at, float) - place(b), f, **more)
+    return SpatialJoint(name, kind, a, b, np.array(at, float) - place(a), f, np.array(at, float) - place(b), f, **more)
 
 
 def test_a_pendulum_swings_in_the_time_its_elliptic_integral_gives():
@@ -63,7 +63,7 @@ def four_bars(n):
                    hinge(f"right{i}", i + 1, n + 1 + i, (i + 1, 1, 0), (0, 0, 1), s)]
     v = np.array([[0.5, 0, 0]] * (n + 1) + [[1.0, 0, 0]] * n)
     w = np.array([[0, 0, -1.0]] * (n + 1) + [[0, 0, 0.0]] * n)
-    return System(bodies, joints, gravity=(0, -G, 0)), State(s.x, s.r, v, w)
+    return System(bodies, joints, gravity=(0, -G, 0)), MotionState(s.x, s.r, v, w)
 
 
 @pytest.mark.slow
@@ -148,7 +148,7 @@ def test_andrews_squeezer_matches_the_reference_solution():
         out[2, :3], out[2, 3:] = force, np.cross(arm, force)
         return out
 
-    system = System([Body(str(i), m[i], np.eye(3) * inertia[i]) for i in range(7)],
+    system = System([Rigid(str(i), m[i], np.eye(3) * inertia[i]) for i in range(7)],
                     [hinge(name, a, b, (*p, 0), (0, 0, 1), s) for name, a, b, p in hinges], gravity=FLAT, load=load)
     assert system.mobility(s).freedoms == 1
     end = system.run(s, 0.03, rtol=1e-11, atol=1e-13).states[-1]
@@ -170,17 +170,17 @@ def platform(drives=None):
     along /= length[:, None]
     x = np.concatenate([[[0, 0, 0.62]], base + 0.15 * along, top - 0.15 * along])
     axes = np.array([frame(a) for a in along])
-    s = State(x, np.concatenate([[np.eye(3)], axes, axes]), np.zeros_like(x), np.zeros_like(x))
+    s = MotionState(x, np.concatenate([[np.eye(3)], axes, axes]), np.zeros_like(x), np.zeros_like(x))
     slim = np.diag([4e-3, 4e-3, 2e-4])
-    bodies = [Body("plate", 20.0, np.diag([0.5, 0.5, 0.9])), *(Body(f"cylinder{i}", 1.5, slim) for i in range(6)),
-              *(Body(f"rod{i}", 0.8, slim) for i in range(6))]
+    bodies = [Rigid("plate", 20.0, np.diag([0.5, 0.5, 0.9])), *(Rigid(f"cylinder{i}", 1.5, slim) for i in range(6)),
+              *(Rigid(f"rod{i}", 0.8, slim) for i in range(6))]
     joints, eye = [], np.eye(3)
     for i in range(6):
         joints += [
-            Joint(f"foot{i}", "universal", None, 1 + i, base[i], axes[i], np.array([0, 0, -0.15]), eye),
-            Joint(f"leg{i}", "prismatic", 1 + i, 7 + i, np.array([0, 0, -0.15]), eye, np.array([0, 0, 0.15]), eye,
+            SpatialJoint(f"foot{i}", "universal", None, 1 + i, base[i], axes[i], np.array([0, 0, -0.15]), eye),
+            SpatialJoint(f"leg{i}", "prismatic", 1 + i, 7 + i, np.array([0, 0, -0.15]), eye, np.array([0, 0, 0.15]), eye,
                   drive=None if drives is None else drives(i, base[i], top[i])),
-            Joint(f"ball{i}", "spherical", 7 + i, 0, np.array([0, 0, 0.15]), eye, top[i] - x[0], eye)]
+            SpatialJoint(f"ball{i}", "spherical", 7 + i, 0, np.array([0, 0, 0.15]), eye, top[i] - x[0], eye)]
     return System(bodies, joints), s, base, top
 
 
@@ -240,7 +240,7 @@ def test_driven_legs_move_the_platform_as_the_geometry_says_and_do_the_work_it_t
 
 def test_a_tie_holds_two_turns_at_their_ratio():
     s = standing([[0, 0, 0], [1, 0, 0]])
-    bodies = [Body("small", 1, np.eye(3) * 0.01), Body("large", 4, np.eye(3) * 0.16)]
+    bodies = [Rigid("small", 1, np.eye(3) * 0.01), Rigid("large", 4, np.eye(3) * 0.16)]
     joints = [hinge("a", None, 0, (0, 0, 0), (0, 0, 1), s), hinge("b", None, 1, (1, 0, 0), (0, 0, 1), s)]
 
     def load(t, state):
@@ -248,7 +248,7 @@ def test_a_tie_holds_two_turns_at_their_ratio():
         out[0, 5] = 0.05
         return out
 
-    system = System(bodies, joints, ties=[Tie(1, 0, -0.25)], load=load)
+    system = System(bodies, joints, ties=[JointTie(1, 0, -0.25)], load=load)
     assert system.mobility(s).freedoms == 1
     run = system.run(s, 4.0)
     small, large = system.coordinates(run.states[-1], np.array([20.0, -5.0]))
@@ -260,7 +260,7 @@ def test_a_tie_holds_two_turns_at_their_ratio():
 def test_joints_that_cannot_close_are_refused_by_name():
     s = standing([[0.5, 0, 0]])
     joints = [hinge("left", None, 0, (0, 0, 0), (0, 1, 0), s),
-              Joint("right", "spherical", None, 0, np.array([1.5, 0, 0]), np.eye(3), np.array([0.5, 0, 0]), np.eye(3))]
+              SpatialJoint("right", "spherical", None, 0, np.array([1.5, 0, 0]), np.eye(3), np.array([0.5, 0, 0]), np.eye(3))]
     with pytest.raises(MotionError, match="cannot be closed: (left|right)"):
         System([rod("bar", 1, 1)], joints).assemble(s)
     with pytest.raises(MotionError, match="no single coordinate"):

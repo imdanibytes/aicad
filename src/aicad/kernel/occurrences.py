@@ -8,11 +8,11 @@ and where it stands) and its findings, all in its own frame. A design is then a 
 a build is that of its different parts and of the different ways two of them meet, and an edit remakes the edited
 definition and those that hold it.
 
-- `compile_design(part, profile, cache)` is the `Design`. A pattern's copies are never recorded: they are the first
+- `compile_design(part, profile, cache)` is the `Compiled`. A pattern's copies are never recorded: they are the first
   by construction (one class, one set of params). A sub-assembly's copies placed one by one record their own level.
-- `Definition.box` bounds it in its own frame; `Design.meeting(a, b, relative)` finds the leaf pairs of two placed
+- `Definition.box` bounds it in its own frame; `Compiled.meeting(a, b, relative)` finds the leaf pairs of two placed
   definitions whose boxes meet, by descending both trees together, once per pair and relative place.
-- `Design.findings()` are the body lints, `port-obstructed` and `parts-overlap`, each found once and told once with how
+- `Compiled.findings()` are the body lints, `port-obstructed` and `parts-overlap`, each found once and told once with how
   many places it holds in (`Finding.count`). What it stores goes by definition key in a `Store`, so the next build
   reads what an edit left alone.
 
@@ -34,6 +34,7 @@ from aicad.kernel.boxes import overlapping_pairs
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import body_findings, body_lints
 from aicad.kernel.port_lints import _forwards, _obstructed
+from aicad.kernel.serialize import brep_digest
 from aicad.profile import Profile
 
 ROUND = 1e6  # a relative placement's entries to 1e-6 (mm, and unitless for the rotation), as `PlacedPairs`
@@ -48,6 +49,13 @@ def matrix(trsf: gp_Trsf | None) -> np.ndarray:
             for c in range(4):
                 m[r, c] = trsf.Value(r + 1, c + 1)
     return m
+
+
+def trsf_of(m: np.ndarray) -> gp_Trsf:
+    """The rigid placement of a 4 x 4 matrix (its rotation made exact, as OpenCascade asks)."""
+    out = gp_Trsf()
+    out.SetValues(*(float(v) for v in m[:3].ravel()))
+    return out
 
 
 def inverted(m: np.ndarray) -> np.ndarray:
@@ -124,6 +132,11 @@ class Definition:
         return (self.built.body is not None) + sum(d.count for d in self.held)
 
     @cached_property
+    def shape(self) -> str:
+        """Its body by what it is, not by what made it: an edit to its file that leaves the body alone keeps it."""
+        return brep_digest(self.built.local_body.shape)
+
+    @cached_property
     def index(self) -> dict[str, int]:
         return {name: i for i, name in enumerate(self.names)}
 
@@ -159,18 +172,23 @@ class Store:
         self.used[key] = self.values[key]
         return self.used[key]
 
+    def has(self, key) -> bool:
+        return key in self.values
+
     def save(self) -> None:
         if self.file is not None:
             self.file.parent.mkdir(parents=True, exist_ok=True)
-            self.file.write_bytes(pickle.dumps(self.used))
+            # a pair found clear is read only where its assembly changed, so an unread one is still wanted
+            kept = {k: v for k, v in self.values.items() if k in self.used or k[0] == "clear"}
+            self.file.write_bytes(pickle.dumps(kept))
 
 
-def compile_design(part: Part, profile: Profile, cache, store: Store | None = None) -> "Design":
+def compile_design(part: Part, profile: Profile, cache, store: Store | None = None) -> "Compiled":
     """`part`'s definitions, evaluated under the active `profile`."""
-    return Design(part, profile, cache, store or Store())
+    return Compiled(part, profile, cache, store or Store())
 
 
-class Design:
+class Compiled:
     def __init__(self, part: Part, profile: Profile, cache, store: Store):
         self.profile, self.cache, self.store = profile, cache, store
         self.definitions: dict[str, Definition] = {}  # children before the assemblies that hold them
@@ -323,25 +341,30 @@ class Design:
             relative = inverted(d.places[i]) @ d.places[j]
             pairs += [((d.names[i], *p), (d.names[j], *q), d.held[i], d.held[j], relative, p, q)
                       for p, q in self.meeting(d.held[i], d.held[j], relative)]
-        related, clear, out = overlaps._Related(d.built), set(), []
+        related, out = {}, []
         for left, right, da, db, relative, p, q in pairs:
             (ka, ma), (kb, mb) = _leaf_at(da, p), _leaf_at(db, q)
             rel = inverted(ma) @ relative @ mb
-            like = (ka.key, kb.key, tuple(np.rint(rel[:3] * ROUND).astype(np.int64).ravel()))
-            if like in clear:
+            like = (ka.shape, kb.shape, tuple(np.rint(rel[:3] * ROUND).astype(np.int64).ravel()))
+            if self.store.has(("clear", like)):  # two shapes so placed are clear whatever holds them
                 continue
             a, b = d.node(left), d.node(right)
             if overlaps._left_out(a.part) or overlaps._left_out(b.part) or overlaps._exempt(d.built, a.part, b.part):
                 continue
             lo, hi = overlaps._tight([a.body.shape, b.body.shape])
             if (np.minimum(hi[0], hi[1]) - np.maximum(lo[0], lo[1])).min() <= overlaps.TOUCH:
-                clear.add(like)
+                self.store.get(("clear", like), float)
                 continue
             shapes = tuple(overlaps._read(d.built, x.part, y.part, x.body.shape) for x, y in ((a, b), (b, a)))
             self.booleans += 1
-            got = overlaps._finding(d.built, a, b, shapes, related)
+            pair = left[0], right[0]
+            if pair not in related:  # what the two children say of each other: the rest of `d` is not opened for it
+                two = replace(d.built, children={name: d.built.children[name] for name in pair})
+                related[pair] = two, overlaps._Related(two)
+            got = overlaps._finding(related[pair][0], a, b, shapes, related[pair][1])
             if isinstance(got, float):
-                clear.add(like)
+                if shapes == (a.body.shape, b.body.shape):  # a member is read less what sits on it here
+                    self.store.get(("clear", like), lambda got=got: got)
             elif got is not None:
                 out.append(Finding(" and ".join((".".join(left), ".".join(right))), _plain(got)))
         return out

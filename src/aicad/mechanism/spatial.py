@@ -2,8 +2,8 @@
 the motion.
 
 `aicad.mechanism` moves a unit by a coordinate whose formula its kind knows (a slide, a swing, a planar linkage). Here
-nothing is known but the joints. A `System` is rigid bodies, each with a mass, a centre and an inertia, and `Joint`s,
-each between two frames, one on either body (None: the ground). A joint's kind says which of the six freedoms between
+nothing is known but the joints. A `System` is `Rigid` bodies, each with a mass, a centre and an inertia, and
+`SpatialJoint`s, each between two frames, one on either body (None: the ground). A joint's kind says which of the six freedoms between
 its frames it leaves free (`KINDS`); everything else is solved:
 
 - `mobility()`: how many ways it can still move, how many constraints say what others already do, and which joints
@@ -13,8 +13,8 @@ its frames it leaves free (`KINDS`); everything else is solved:
   dynamics is a system whose every freedom is driven);
 - `run(state, until)`: the motion under gravity, springs, applied loads and drives.
 
-SI units throughout: m, kg, s, N, rad. A state is `State(x, r, v, w)`: each body's centre of mass, its rotation matrix,
-its velocity and its angular velocity, all in world axes.
+SI units throughout: m, kg, s, N, rad. A state is `MotionState(x, r, v, w)`: each body's centre of mass, its rotation
+matrix, its velocity and its angular velocity, all in world axes.
 
 **The method.** Absolute coordinates: 6 unknowns a body, one sparse matrix for the whole system,
 `[M Cᵀ; C -e]`, factorised once an evaluation, so the cost grows with the bodies and not with their square. `e` is
@@ -69,7 +69,7 @@ class MotionError(AicadError):
 
 
 @dataclass(frozen=True)
-class Body:
+class Rigid:
     """A rigid body: its mass (kg) and its inertia about its centre of mass (3 x 3, kg·m², in the body's axes)."""
 
     name: str
@@ -78,7 +78,7 @@ class Body:
 
 
 @dataclass(frozen=True)
-class Joint:
+class SpatialJoint:
     """`kind` between a frame of body `a` and one of body `b` (indices; None: the ground): `pa` its origin from the
     body's centre of mass, `ra` its axes as columns, both in the body's axes (the ground's: the world's). `drive`, a
     function of time giving the coordinate, its rate and its second rate, holds the joint's coordinate to it."""
@@ -96,7 +96,7 @@ class Joint:
 
 
 @dataclass(frozen=True)
-class Tie:
+class JointTie:
     """Joint `driven`'s coordinate goes `ratio` times joint `by`'s, as from the state a run starts in (a gear pair, a
     lead screw: m per rad)."""
 
@@ -106,7 +106,7 @@ class Tie:
 
 
 @dataclass(frozen=True)
-class State:
+class MotionState:
     x: np.ndarray  # (n, 3)
     r: np.ndarray  # (n, 3, 3)
     v: np.ndarray
@@ -190,14 +190,14 @@ class System:
 
     # --- where the joints are -------------------------------------------------------------------------------------
 
-    def _frames(self, s: State):
+    def _frames(self, s: MotionState):
         x = np.concatenate([s.x, np.zeros((1, 3))])
         r = np.concatenate([s.r, np.eye(3)[None]])
         a, b = self.ends[:, 0], self.ends[:, 1]
         arm_a, arm_b = np.einsum("nij,nj->ni", r[a], self.pa), np.einsum("nij,nj->ni", r[b], self.pb)
         return arm_a, arm_b, r[a] @ self.ra, r[b] @ self.rb, x[b] + arm_b - x[a] - arm_a
 
-    def coordinates(self, s: State, near: np.ndarray | None = None) -> np.ndarray:
+    def coordinates(self, s: MotionState, near: np.ndarray | None = None) -> np.ndarray:
         """Each joint's coordinate: its run along z (m) or its turn about it (rad), the turn within half a turn of
         `near` (default 0)."""
         _, _, fa, fb, d = self._frames(s)
@@ -208,7 +208,7 @@ class System:
         turn = turn + 2 * np.pi * np.round((near - turn) / (2 * np.pi))
         return np.where(self.runs, run, turn)
 
-    def _coordinate_rates(self, s: State) -> np.ndarray:
+    def _coordinate_rates(self, s: MotionState) -> np.ndarray:
         on_a, on_b = self._blocks(s)
         u = np.concatenate([np.concatenate([s.v, s.w], axis=1), np.zeros((1, 6))])
         return (np.einsum("ni,ni->n", on_a[:, 6], u[self.ends[:, 0]])
@@ -217,7 +217,7 @@ class System:
     def _targets(self, t: float) -> np.ndarray:
         return np.array([self.joints[i].drive(t) for i in self.driven], float).reshape(-1, 3)
 
-    def residual(self, s: State, t: float, near=None, start=None) -> np.ndarray:
+    def residual(self, s: MotionState, t: float, near=None, start=None) -> np.ndarray:
         """How far each constraint is from holding (m and, for axes, about rad)."""
         _, _, fa, fb, d = self._frames(s)
         rows = np.concatenate([np.einsum("nij,ni->nj", fa, d),
@@ -237,7 +237,7 @@ class System:
             near[self.driven] = self._targets(t)[:, 0]
         return near
 
-    def _blocks(self, s: State):
+    def _blocks(self, s: MotionState):
         """`(on a, on b)`: each joint's six constraint rows and its coordinate's, by the velocities of its bodies,
         `(joints, 7, 6)` each."""
         arm_a, arm_b, fa, fb, d = self._frames(s)
@@ -268,7 +268,7 @@ class System:
             picked.append((j, r))
         return at, picked
 
-    def jacobian(self, s: State) -> csc_matrix:
+    def jacobian(self, s: MotionState) -> csc_matrix:
         """The constraints' rates by the bodies' velocities (6 a body: linear, angular)."""
         blocks, (at, picked) = self._blocks(s), self._pattern
         row, col, value = [], [], []
@@ -301,7 +301,7 @@ class System:
         order = np.argsort(label, kind="stable")
         return np.split(order, np.flatnonzero(np.diff(label[order])) + 1)
 
-    def mobility(self, s: State) -> Mobility:
+    def mobility(self, s: MotionState) -> Mobility:
         """What the joints leave free at `s`, drives held. At a dead point it is that position's, not the motion's."""
         c = self.jacobian(s).tocsr()
         freedoms, redundant, repeated, loose = 0, 0, [], []
@@ -324,14 +324,14 @@ class System:
             loose += [self.bodies[i].name for i in group[moves]]
         return Mobility(freedoms, redundant, tuple(dict.fromkeys(repeated)), tuple(loose))
 
-    def _reach(self, s: State) -> float:
+    def _reach(self, s: MotionState) -> float:
         """A length of the size of the joints' arms (m), which weighs a turn against a run."""
         return max(float(np.abs(np.concatenate([self.pa[self.ends[:, 0] < self.n], self.pb[self.ends[:, 1] < self.n],
                                                 np.zeros((1, 3))])).max()), 1e-3)
 
     # --- solving --------------------------------------------------------------------------------------------------
 
-    def _mass_matrix(self, s: State):
+    def _mass_matrix(self, s: MotionState):
         """`(M, M's inertia blocks in world axes)`."""
         turning = s.r @ self.inertia @ s.r.transpose(0, 2, 1)
         i = np.arange(self.n)
@@ -363,7 +363,7 @@ class System:
             a, y = a + step[:len(f)], y + step[len(f):]
         return a, y * size
 
-    def assemble(self, s: State, t: float = 0.0, *, near=None, start=None, most: int = 60) -> State:
+    def assemble(self, s: MotionState, t: float = 0.0, *, near=None, start=None, most: int = 60) -> MotionState:
         """The nearest state (by mass and inertia) that closes every joint at `t`, and its velocities."""
         for _ in range(most):
             g = self.residual(s, t, near, start)
@@ -381,7 +381,7 @@ class System:
                               f"place" + (" (m, or rad)" if worst < self.m_joint else ""))
         return self._settle_rates(s, t)
 
-    def _settle_rates(self, s: State, t: float) -> State:
+    def _settle_rates(self, s: MotionState, t: float) -> MotionState:
         if not self.m:
             return s
         m, _ = self._mass_matrix(s)
@@ -405,7 +405,7 @@ class System:
             out[self.m_joint:self.m_joint + len(self.driven)] = self._targets(t)[:, order]
         return out
 
-    def _applied(self, s: State, t: float, turning: np.ndarray) -> np.ndarray:
+    def _applied(self, s: MotionState, t: float, turning: np.ndarray) -> np.ndarray:
         """Every force that is not a joint's holding: gravity, `load`, springs and the gyroscopic torque."""
         f = np.zeros((self.n + 1, 6))
         f[:-1, :3] = self.mass[:, None] * self.gravity
@@ -424,7 +424,7 @@ class System:
                 f[b] += push * on_b[i, 6]
         return f[:-1].ravel()
 
-    def _bias(self, s: State) -> np.ndarray:
+    def _bias(self, s: MotionState) -> np.ndarray:
         """The constraints' accelerations at the velocities of `s` with no acceleration, by a central difference of
         their rates along the motion."""
         u = np.concatenate([s.v, s.w], axis=1).ravel()
@@ -433,7 +433,7 @@ class System:
         ahead, behind = (self.jacobian(replace(s, x=s.x + k * s.v, r=turned(k * s.w) @ s.r)) @ u for k in (h, -h))
         return (ahead - behind) / (2 * h)
 
-    def solve(self, s: State, t: float = 0.0) -> Forces:
+    def solve(self, s: MotionState, t: float = 0.0) -> Forces:
         """The accelerations at `s` and what every joint carries."""
         a, y = self._accelerate(s, t)
         k = len(self.joints)
@@ -451,14 +451,14 @@ class System:
             on_b[j, :3 if self.runs[j] else 6][-3:] += push * fa[j, :, 2]
         return Forces(a.reshape(-1, 6), on_b, drives)
 
-    def _accelerate(self, s: State, t: float):
+    def _accelerate(self, s: MotionState, t: float):
         m, turning = self._mass_matrix(s)
         f = self._applied(s, t, turning)
         if not self.m:
             return splu(m).solve(f), np.zeros(0)
         return self._saddle(m, self.jacobian(s), f, self._rate_targets(t, 2) - self._bias(s))
 
-    def energy(self, s: State) -> float:
+    def energy(self, s: MotionState) -> float:
         """Kinetic, and potential in gravity (J)."""
         _, turning = self._mass_matrix(s)
         return float(0.5 * (self.mass * (s.v ** 2).sum(1)).sum() + 0.5 * np.einsum("ni,nij,nj->", s.w, turning, s.w)
@@ -466,7 +466,7 @@ class System:
 
     # --- in time --------------------------------------------------------------------------------------------------
 
-    def run(self, s: State, until: float, *, rtol: float = 1e-10, atol: float = 1e-12, longest: float = math.inf,
+    def run(self, s: MotionState, until: float, *, rtol: float = 1e-10, atol: float = 1e-12, longest: float = math.inf,
             at=None) -> "Run":
         """The motion from `s` (assembled first) to `until` (s): the states at the times `at`, else at each step."""
         s = self.assemble(s)
@@ -480,7 +480,7 @@ class System:
 
         def unpack(y):  # the turn since the last step, as a vector: exact, and small over a step
             x, turn, v, w = (part.reshape(n, 3) for part in np.split(y, 4))
-            return State(x, turned(turn) @ base, v, w), turn
+            return MotionState(x, turned(turn) @ base, v, w), turn
 
         def rates(t, y):
             state, turn = unpack(y)

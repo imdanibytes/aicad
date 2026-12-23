@@ -20,6 +20,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Changed
 
+- `aicad measure --clearances` measures only the pairs that can be among the nearest: a pair with a cable or a belt was always measured exactly, however far apart the two are (#39).
 - `fits(x, inside=)` passes a part only with `inside`'s material on both sides of it along two axes, and no longer one that lies in its bounding box's empty corner; `open=("+y",)` names a side open by design. The box and the sides are read in `inside`'s own axes, however it stands (#49).
 - `gap(at_most=)` holds over the whole width two faces face each other over, not at their nearest points alone: a tilted lid fails at its far edge, and a plate over a strip of another fails with the share that lies across from it. `nearest=True` keeps the nearest points, for a round side by a flat one (#50).
 - A sub-assembly's drawing is named and numbered by its full path (`assembly_left.head.pdf`, `rig-ASM-left.head`), so two of one name no longer overwrite each other (#231).

@@ -436,7 +436,7 @@ def _tree_index(tree: dict) -> dict:
 def _posed(result, params):
     """`result` with its build at the request's `pose` (`kernel.measure.at_pose.at_pose`), nothing rebuilt; as built
     without one, or where the build made no geometry (the action says so)."""
-    if params["pose"] is None or result.built is None:
+    if params.get("pose") is None or result.built is None:
         return result
     from aicad.kernel.measure.at_pose import at_pose
 
@@ -642,7 +642,7 @@ def _export(result, params) -> dict:
 
         return {"format": "fab", "error": {"code": "bad-export-args", "message": NO_CHECKS}}
     out = export(_posed(result, params), params["format"], part=params["part"], out_dir=params["out_dir"],
-                 each=params["each"], suffix=pose_suffix(params["pose"]))
+                 each=params["each"], suffix=pose_suffix(params.get("pose")))
     error = out.get("error") if isinstance(out, dict) else None
     if error and error.get("code") == "unknown-path" and params["part"] is not None and result.built is not None:
         try:  # audit m18: the close matches among the paths --part takes, not every feature and face

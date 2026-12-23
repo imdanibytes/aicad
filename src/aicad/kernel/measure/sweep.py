@@ -1376,7 +1376,8 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     if across:  # these were counted as skipped by their moved boxes, the wrong reason
         o, n = _planar_frame(node, decl)
         ends = (node.to_local(o), node.to_local(tuple(a + b for a, b in zip(o, n))))
-        rests += (f"; {len(across)} pairs side by side along {direction_name(tuple(round(b - a, 9) for a, b in zip(*ends)))}, "
+        axis = direction_name(tuple(round(b - a, 9) for a, b in zip(*ends)))
+        rests += (f"; {len(across)} pairs side by side along {axis.lstrip('+-')}, "
                   "which nothing here moves along, proved apart at once")
     if not samples and decl.between is None:  # every pair skipped: farther apart than the margin throughout
         return _result(node, decl, PASS, f"clear at {len(decl.steps)} steps: {_all_pairs(len(skipped), across)} more "

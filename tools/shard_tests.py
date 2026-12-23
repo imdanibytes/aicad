@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools.affected_tests import test_files  # noqa: E402
-from tools.testing.plugin import SLOW_FILE_SECONDS, exit_code, load_map  # noqa: E402
+from tools.testing.plugin import SLOW_FILE_SECONDS, TIERS, exit_code, load_map  # noqa: E402
 
 UNKNOWN_SECONDS = 10.0  # fallback weight for test files not yet recorded in tests/deps.jsonl
 
@@ -145,7 +145,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--affected", action="store_true", help="only the test files the change against --base can "
                         "affect (tools/affected_tests.py), slow ones too unless --fast")
     parser.add_argument("--base", default=None, help="with --affected: the branch the change is against (default: the "
-                        "newer of master's and origin/master's)")
+                        "newer of master's and origin/master's; last-full: the commit that last passed the full tier)")
+    parser.add_argument("--tier", choices=TIERS, help="with --affected: only the picked files of this tier "
+                        "(tools/affected_tests.py)")
     parser.add_argument("--run", action="store_true", help="run the selected test files with pytest")
     parser.add_argument("--record", action="store_true", help="with --run: each file in a process of its own with "
                         "--record-deps, the map recorded (tools/record_map.py)")
@@ -157,10 +159,13 @@ def main(argv: list[str] | None = None) -> int:
     all_files = test_files()
     map_data = load_map()
     if args.affected:
-        from tools.affected_tests import changed_files, narrowed, select
+        from tools.affected_tests import changed_files, in_tier, narrowed, select
 
         changed = changed_files(args.base)
-        all_files = select(changed, map_data, all_files, changes=narrowed(changed, args.base))[0]
+        all_files = select(changed, map_data, all_files, changes=narrowed(changed, args.base),
+                           examples=args.tier == "full")[0]
+        if args.tier:
+            all_files = in_tier(all_files, map_data, changed, args.tier)
     weighted = shard_weights(all_files, map_data, fast=args.fast)
     picked, shard_s, total_s = select_shard(args.shard, args.total, files=all_files, recorded=map_data, fast=args.fast)
     share = shard_s / (total_s or 1.0)

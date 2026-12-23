@@ -31,6 +31,22 @@ Run everything through `uv run`, so it uses the project's environment.
 
 The suite is large and many tests build real geometry, so a full run takes a long time. While you work, run only what your change can reach.
 
+**Tiers.** Cheap tests run often and expensive ones once per batch of changes. Every tier runs only what the change affects:
+
+| Tier | When | What runs |
+| --- | --- | --- |
+| `quick` | after an edit | affected test files recorded under 10s each |
+| `merge` | before a push; CI on every push to master | affected test files under 60s each |
+| `full` | CI every night; before a release, or whenever you want it | everything affected since the last full pass, however slow, with the examples and their goldens |
+
+```sh
+uv run python tools/affected_tests.py --tier quick --run
+uv run python tools/affected_tests.py --tier merge --run
+gh workflow run ci.yml --ref <branch> -f tier=full
+```
+
+`--base last-full` counts what changed from the commit that last passed the full tier, which is the one the published test map was recorded at. A night that fails publishes no map, so what it covered is run again the next night: fix a failed night before anything else. A test file you changed, or one with no recorded time yet, runs at every tier.
+
 **Affected tests.** `tools/affected_tests.py` compares your branch with `master` and picks the test files your change can affect. Then it runs them in parallel with pytest-xdist:
 
 ```sh
@@ -40,9 +56,9 @@ uv run python tools/affected_tests.py --why                 # list the picks and
 uv run python tools/affected_tests.py --files src/aicad/kernel/evaluate.py
 ```
 
-The picks come from the **test map**, `tests/deps.jsonl`. For each test file it records the repository files the tests ran, read and listed, including those run in subprocesses, and which functions of `src/` they ran. A change inside functions picks only the test files that ran one of them: editing one check in `checks.py` picks the tests that ran that check, not every test that imports the module. A change to code that runs at import (a module's or a class's own statements, a decorated function added) picks every test that ran the module. The map is not committed. It is shared on the `test-map` branch: `uv run python tools/test_map.py fetch` downloads it, and `affected_tests.py` fetches it by itself when you have none. With no map at all it picks every test file. New or changed test files always run, and a change to `pyproject.toml` or `uv.lock` selects everything. The map records what ran, not a proof of what can run, so CI runs the whole suite on master.
+The picks come from the **test map**, `tests/deps.jsonl`. For each test file it records the repository files the tests ran, read and listed, including those run in subprocesses, and which functions of `src/` they ran. A change inside functions picks only the test files that ran one of them: editing one check in `checks.py` picks the tests that ran that check, not every test that imports the module. A changed constant counts as a change to the functions that read it, and to the files that refer to it. Any other change to code that runs at import (a class's own statements, a decorated function added, a constant another reads) picks every test that ran the module. The map is not committed. It is shared on the `test-map` branch: `uv run python tools/test_map.py fetch` downloads it, and `affected_tests.py` fetches it by itself when you have none. With no map at all it picks every test file. New or changed test files always run, and a change to `pyproject.toml` or `uv.lock` selects everything. The map records what ran, not a proof of what can run, so CI runs every test once a week.
 
-**The examples' tests.** `tests/examples/` holds one test file per example (`examples/<name>/`): the example built whole, its golden (`tests/examples/golden.py`: its checks, diagnostics, parts and fab pack against the recorded ones) and its own assertions, reading one build where they can, and the tests that read a whole example to hold an area's numbers on it (`test_router_tip_report.py`, `test_poses_golden.py`, ...). A change to aicad's own code (`src/`) does not pick them: the unit and area tests are what cover the code, each on a small model built in seconds, and CI's master and nightly runs build every example. A change to an example, to its test file or to another file it reads still picks it, and `--examples` makes `src/` pick them too. So a test of a behaviour belongs in its area, on the smallest model that shows it; an example's test holds what is true of that design. A new example needs its golden: bind `test_unchanged = golden_test("<name>/parts/<file>.py")` in its `tests/examples/test_<name>.py`, record it on purpose with `AICAD_RECORD_GOLDEN=1 uv run pytest tests/examples/test_<name>.py -k test_unchanged`, and `tests/test_example_goldens.py` checks every example has one.
+**The examples' tests.** `tests/examples/` holds one test file per example (`examples/<name>/`): the example built whole, its golden (`tests/examples/golden.py`: its checks, diagnostics, parts and fab pack against the recorded ones) and its own assertions, reading one build where they can, and the tests that read a whole example to hold an area's numbers on it (`test_router_tip_report.py`, `test_poses_golden.py`, ...). A change to aicad's own code (`src/`) does not pick them: the unit and area tests are what cover the code, each on a small model built in seconds, and the full tier builds the examples the change can reach. A change to an example, to its test file or to another file it reads still picks it, and `--examples` makes `src/` pick them too. So a test of a behaviour belongs in its area, on the smallest model that shows it; an example's test holds what is true of that design. A new example needs its golden: bind `test_unchanged = golden_test("<name>/parts/<file>.py")` in its `tests/examples/test_<name>.py`, record it on purpose with `AICAD_RECORD_GOLDEN=1 uv run pytest tests/examples/test_<name>.py -k test_unchanged`, and `tests/test_example_goldens.py` checks every example has one.
 
 **Markers.** Every area is a marker named after its folder (`-m kernel`, `occt`, `mech`, `structure`, `parts`, ...). `toplevel` marks the files directly in `tests/`. There are also these:
 
@@ -53,7 +69,7 @@ The picks come from the **test map**, `tests/deps.jsonl`. For each test file it 
 
 Markers combine: `uv run pytest -n auto -m "mech and not slow"`.
 
-**CI** runs the tests on GitHub across 20 runners, time-balanced from the map (`tools/shard_tests.py`). On a pull request it runs the test files the change can affect, slow ones included, the examples' only where the change touches them. On master, nightly and by hand it runs every test, each file in a process of its own (`tools/record_map.py`), and master's runs publish the refreshed map to the `test-map` branch. Open a pull request to get your change tested there.
+**CI** runs the tests on GitHub across 20 runners, time-balanced from the map (`tools/shard_tests.py`). On a pull request it runs the test files the change can affect, slow ones included, the examples' only where the change touches them. On a push to master it runs the merge tier, every night the full tier, and on Sundays and by hand every test. The nightly and Sunday runs, and one by hand on master, run each file in a process of its own (`tools/record_map.py`) and, when all pass, publish the refreshed map to the `test-map` branch. Open a pull request to get your change tested there.
 
 **The full suite** on your own machine:
 

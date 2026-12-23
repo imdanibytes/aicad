@@ -7,11 +7,11 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.fab.declare import Record
+from aicad.fab.declare import PackRecord
 
 
 @dataclass(frozen=True)
-class Stated(Record):
+class Stated(PackRecord):
     """A value `part` states for the facet `facet` (a class attribute: its subclass's), held in the field named by
     `field_name`; `stated()` reads it as a float."""
 

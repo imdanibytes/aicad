@@ -39,7 +39,7 @@ from aicad.core.part import Part, _recording
 from aicad.core.placement import axis_frame
 from aicad.core.sketch import Sketch
 from aicad.core.sources import Source
-from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.fits import declared, pair
 from aicad.kits.mech.mech_materials import LINING_NAMES
@@ -128,7 +128,7 @@ OILS = {o.name: o for o in (
 
 
 def _celsius(at, what: str) -> float:
-    if not (isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at) and -40 <= at <= 200):
+    if not (is_number(at) and -40 <= at <= 200):
         raise PlainBearingError(f"{what} is a temperature in C, a plain number from -40 to 200 (80 for an engine's "
                                 f"sump), got {value_text(at)}", source=caller_source())
     return float(at)
@@ -257,8 +257,7 @@ def deviations(value, nominal: float, what: str, *, shaft: bool, source=None) ->
 
 def _band(value, what: str, source) -> tuple[float, float]:
     if not (isinstance(value, tuple) and len(value) == 2
-            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in value)
-            and 0 <= value[0] < value[1]):
+            and all(is_number(v) for v in value) and 0 <= value[0] < value[1]):
         raise PlainBearingError(f"{what} is a band (least, most) of plain numbers, least first, got "
                                 f"{value_text(value)}", source=source)
     return float(value[0]), float(value[1])
@@ -673,8 +672,7 @@ class PlainBearing:
             if oil_temp is not None:
                 raise PlainBearingError("PlainBearing oil_temp= goes with oil=: a viscosity= is the film's already",
                                         source=source)
-            if not (isinstance(viscosity, (int, float)) and not isinstance(viscosity, bool)
-                    and math.isfinite(viscosity) and 0 < viscosity < 10):
+            if not (is_number(viscosity) and 0 < viscosity < 10):
                 raise PlainBearingError(f"PlainBearing viscosity is the oil's dynamic viscosity in Pa s, a plain "
                                         f"number like 0.02, got {value_text(viscosity)}", source=source)
             self.viscosity = float(viscosity)
@@ -939,8 +937,7 @@ class PlainBearing:
 
 
 def _fraction(value, what: str, source) -> float:
-    if not (isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-            and 0 <= value < 0.01):
+    if not (is_number(value) and 0 <= value < 0.01):
         raise PlainBearingError(f"{what} is a fraction of the bore, a plain number from 0 to 0.01 (0.0002 D), got "
                                 f"{value_text(value)}", source=source)
     return float(value)

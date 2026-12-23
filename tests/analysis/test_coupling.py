@@ -1,10 +1,10 @@
-"""P7 (analysis layer spec §2.4, §4 row P7): coupling groups. A loop whose back edge is declared `Coupled` is solved
-as one Gauss-Seidel with Aitken relaxation, to each coupled facet's `tol`; a runaway or a loop still moving at the cap
+"""P7 (analysis layer spec §2.4, §4 row P7): coupling groups. A loop whose back edge is declared `Coupled` is settled
+by quasi-Newton steps, to each coupled facet's `tol`; a runaway or a loop still moving at the cap
 is refused with `analysis-unconverged`, and no reader sees a half-solved value."""
 import numpy as np
 import pytest
 
-from aicad.analysis import AnalysisError, Backbone, FacetValue, run, schedule, scheduler
+from aicad.analysis import AnalysisError, Backbone, FacetValue, coupling, run, schedule, scheduler
 from aicad.diagnostics import core_codes
 from tests.analysis.coupled_toys import (
     BONE,
@@ -71,9 +71,9 @@ def test_a_runaway_is_refused_and_no_reader_sees_a_value():
 
 
 def test_a_slow_loop_stops_at_the_cap(monkeypatch):
-    monkeypatch.setattr(scheduler, "CAP", 4)
+    monkeypatch.setattr(scheduler, "CAP", 2)
     with scratch(["toy_t", "toy_q"]):
-        with pytest.raises(AnalysisError, match="still moving at the cap of 4 sweeps") as err:
+        with pytest.raises(AnalysisError, match="still moving at the cap of 2 sweeps") as err:
             run(schedule(_pair(gain_a=0.95, gain_b=0.95), wanted=["toy_t"]), BONE)
         assert err.value.code == "analysis-unconverged"
 
@@ -131,6 +131,7 @@ def test_a_value_that_comes_or_goes_between_sweeps_is_not_converged():
     both, one = FacetValue({a: 50.0, b: 90.0}, "w"), FacetValue({a: 50.0}, "w")
     with scratch(["toy_t"]):
         for x, new in ((both, one), (one, both)):
-            _, norm, worst = scheduler._residual({"toy_t": x}, {"toy_t": new})
-            assert norm == float("inf") and worst[1] == b
-        assert scheduler._residual({"toy_t": both}, {"toy_t": both})[1] == 0
+            r, norm, worst = coupling.residual(coupling.Numbers({"toy_t": x}), coupling.Numbers({"toy_t": new}))
+            assert r is None and norm == float("inf") and worst[1] == b
+        same = coupling.Numbers({"toy_t": both})
+        assert coupling.residual(same, same)[1] == 0

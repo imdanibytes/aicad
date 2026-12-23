@@ -355,14 +355,17 @@ def cut_items(result, node, frame, parent=None, skip=()) -> tuple[list, list]:
     a = _Auto(result, node, frame, ())
     out, notes = [], []
 
+    def outside(item, f):
+        return {"item": item, "feature": f.path, "source": f._source, "k": None, "normal": None, "depth": None,
+                "floor": None, "lo": None, "hi": None, "shape": "outside"}
+
     def from_region(f, path, item, index, why):
         try:
             got = region_items(node, frame, f, path if index is None else item, f._source, index)
         except RegionError as e:
             got, why = None, f"not placed: {e}"
         if got == []:  # it cut only outside the blank (a member cut to length): its size gives it
-            out.append({"item": item, "feature": path, "source": f._source, "k": None, "normal": None,
-                        "depth": None, "floor": None, "lo": None, "hi": None, "shape": "outside"})
+            out.append(outside(item, f))
             return
         if not got:
             notes.append(why or f"not placed: the cut {item}: no tool of it was kept to read its region from")
@@ -408,7 +411,13 @@ def cut_items(result, node, frame, parent=None, skip=()) -> tuple[list, list]:
             out.append(rec)
             u = a.shop.direction(normal)
             rec["normal"], rec["k"] = u, int(np.argmax(np.abs(u)))
-            rec["lo"], rec["hi"] = got[1], got[2]
+            rec["lo"], rec["hi"], rec["taper"] = got[1], got[2], f.taper
+            if rec["depth"] is not None:  # no deeper than the blank stands over its floor, however far its tool runs on
+                at, up = float(a.shop.point(floor["location"])[rec["k"]]), float(u[rec["k"]])
+                rec["depth"] = min(rec["depth"], (frame.size[rec["k"]] - at if up > 0 else at) / abs(up))
+                if rec["depth"] <= 1e-6:  # its floor is the blank's own face: all it cut was outside
+                    out[-1] = outside(item, f)
+                    continue
             rec.update(wall_outline(node, frame, f, index, rec["k"], rec["lo"], rec["hi"]))
     for f in (parent.part.features if parent is not None else ()):
         if isinstance(f, Cut) and not isinstance(f, MountCut) and f.target is node.part and f.path not in skip:
@@ -521,6 +530,7 @@ def _pockets(a: _Auto, cuts, rows=()) -> None:
             a.notes.append(f"{item}: located and sized by its box; " + (
                 f"a ⌀{a.num(bore)} drilled at a slant to the shop axes, its angle not dimensioned" if bore else
                 f"its edges along {AXES[edges[0]]} rounded R{a.num(edges[1])}" if edges else
+                f"its walls lean {size_text(abs(c['taper']))}°, its outline not dimensioned" if c.get("taper") else
                 "its shape is not dimensioned"))
             if bore:
                 centre = (np.asarray(lo, float) + np.asarray(hi, float)) / 2
@@ -647,7 +657,7 @@ def _inner(a: _Auto, it, X) -> None:
     for key, tags in a.node.local_body.table.faces.items():
         if not any(t.feature is f and (index is None or t.index == index) for t in tags):
             continue
-        face = getattr(key, "face", key)
+        face = key.face
         srf = BRepAdaptor_Surface(face)
         if srf.GetType() != GeomAbs_Plane:
             continue
@@ -756,7 +766,7 @@ def feature_faces(node, f) -> list:
     body = node.local_body
     if body is None:
         return []
-    return [getattr(key, "face", key) for key, tags in body.table.faces.items() if any(t.feature is f for t in tags)]
+    return [key.face for key, tags in body.table.faces.items() if any(t.feature is f for t in tags)]
 
 
 def turned_faces(node, frame, f):
@@ -949,7 +959,7 @@ def _edge_faces(a: _Auto, node, f) -> list:
     for key, tags in node.local_body.table.faces.items():
         if not any(t.feature is f for t in tags):
             continue
-        face = getattr(key, "face", key)
+        face = key.face
         srf = BRepAdaptor_Surface(face)
         p = srf.Value((srf.FirstUParameter() + srf.LastUParameter()) / 2,
                       (srf.FirstVParameter() + srf.LastVParameter()) / 2)

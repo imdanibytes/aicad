@@ -10,8 +10,10 @@ from dataclasses import dataclass
 
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
-from aicad.analysis.kernel.compose import requested, solve
+from aicad.analysis.cases import in_cases
+from aicad.analysis.kernel.compose import solve
 from aicad.analysis.kernel.stored import facet_store_for
+from aicad.analysis.kits import requested
 from aicad.check_run import Above, CheckRun, current, memo, running
 from aicad.checks import (_CHECKING, FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
                           NoInterference, PartDistance, Refused, RigidSweep, Smooth, StackCheck, Swept, ThreadsMate,
@@ -119,7 +121,7 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
     results: list[CheckResult] = []
     fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
-        declared = [(node, *_declared(node, on_error)) for node in _walk(built)]
+        declared = _with_cases([(node, *_declared(node, on_error)) for node in _walk(built)], on_error)
         # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
         # and the checking part's path (`--on engine.lubrication` keeps the checks declared there and below)
         wants = None if select is None else select([label for _, _, labels in declared for label in labels],
@@ -140,6 +142,21 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
             _stage("checks", node.part)
             results += _run_part(node, profile, on_error, found, wants, store, run=run)
     return results
+
+
+def _with_cases(declared: list, on_error: OnError) -> list:
+    """`declared` (`run_checks`' rows) with what the design's sims and limits add to each part's (`analysis.cases`), a
+    sims() that failed reported as a checks() that does."""
+    out = []
+    for (node, (found, error), names), (more, refused) in zip(declared, in_cases([(n.part, f) for n, (f, _), _ in declared])):
+        if refused is not None:
+            error = error or _handled(on_error, refused, node.part.path)
+        token = _CHECKING.set(node.part)
+        try:
+            out.append((node, ([*found, *more], error), [*names, *(d.label for d in more)]))
+        finally:
+            _CHECKING.reset(token)
+    return out
 
 
 def _requested_solves(declared: list, wants, run, profile: Profile) -> list:
@@ -581,15 +598,15 @@ def _declared(node: Built, on_error: OnError) -> tuple[tuple[list[Declaration], 
 
 
 def records_of(node: Built) -> list:
-    """F1: the records (`aicad.fab.declare.Record`: buy, step_note) `node`'s checks() yields, in order; its checks are
+    """F1: the records (`aicad.fab.declare.PackRecord`: buy, step_note) `node`'s checks() yields, in order; its checks are
     not run. A failing checks() is the build's to report, so its records before the failure are kept; but a record
     that refuses (`buy("PSU", 1, why="")`, `bad-check-args`) is raised here, at its line, naming the fix."""
-    from aicad.fab.declare import Record
+    from aicad.fab.declare import PackRecord
 
     items, refused = _yielded(node)
     if refused is not None:
         raise refused
-    return [r for r in items if isinstance(r, Record)]
+    return [r for r in items if isinstance(r, PackRecord)]
 
 
 def declared_of(node: Built, kind: type) -> list:
@@ -661,7 +678,7 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
                 f"checks() must yield check declarations like min_wall(), got {declared_by!r}", code="not-a-check",
                 source=part._source,
             )
-        from aicad.fab.declare import Record
+        from aicad.fab.declare import PackRecord
 
         items: list = []
         store = memo("records")  # F1: what it yields, by the part's id, so build_order's step notes and the relations
@@ -670,7 +687,7 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
             store[id(part)] = (part, items)  # the part kept: its id is not reused while the run lasts
         for decl in _flat(declared_by):
             items.append(decl)
-            if isinstance(decl, Record):
+            if isinstance(decl, PackRecord):
                 continue  # F1: a record (buy, step_note) is the pack's, never a check (`records_of`)
             if not isinstance(decl, Declaration):
                 raise ModelError(

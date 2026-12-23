@@ -152,7 +152,7 @@ from aicad.kit import kits, since
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
 from aicad.process import _declared, check_part
-from aicad.profile import Profile, field_names, not_checked, read_value, recording_reads
+from aicad.profile import Profile, held_names, not_checked, read_value, recording_reads
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 from aicad.verdicts import FORMAT as _VERDICT_FORMAT
 from aicad.run_context import INHERITED
@@ -405,17 +405,19 @@ def check_dump(profile: Profile, materials: bool = True) -> list[list[object]]:
     (`aicad.profile.not_checked()`: `[drawing]`, `[cnc] tolerance`), so a new drawing projection replays every check;
     with `materials` False, the analysis kits' material properties (`material_props`) left out too (the check cache's
     base: a keyed check that reads one keys on it itself, `Declaration.material_reads`)."""
-    read = set(field_names()) - not_checked()
+    read = set(held_names(profile)) - not_checked()
     return _profile_dump(profile, read=read if materials else read - {"material_props"})
 
 
 def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
-    """`[name, canonical value]` of the profile fields in `read` (every
-    field when None: `aicad.profile.field_names()`, a kit section's as `section.key`), sorted by name. With `part`,
+    """`[name, canonical value]` of the profile fields in `read` (a kit section's as `section.key`; None: all the
+    project gives, `aicad.profile.held_names`, a section at its defaults being its kit's source, keyed itself), sorted
+    by name. With `part`,
     also what it inherits of `read`'s `part.<attr>` names (`aicad.run_context.INHERITED`): its own value, else its nearest
     ancestor's, None where none declares it (`Unkeyable` when it is not plain data). A field and what is laid over it
     are two entries (`process`, the project's, and `part.process`), so a part misses when either changes."""
-    out = [[name, _canonical(read_value(profile, name))] for name in field_names() if read is None or name in read]
+    out = [[name, _canonical(read_value(profile, name))]
+           for name in (held_names(profile) if read is None else read) if not name.startswith(INHERITED)]
     if part is not None:
         for name in read or ():
             if name.startswith(INHERITED):
@@ -462,6 +464,33 @@ _PLAIN_KINDS = "None, bools, numbers, strings, bytes, paths, ranges, quantities,
                "frozen dataclasses of these, and tuples, lists, dicts and sets of them"
 
 
+def scalar_key(value) -> list | None:
+    """The key material of a value that holds no other, by value and exact type; None for any other value (and for
+    None, its own key). A float or complex by its repr, which is exact."""
+    kind = type(value)
+    if kind is bool:
+        return ["bool", value]
+    if kind is int:
+        return ["int", str(value)]
+    if kind is float:
+        return ["float", repr(value)]
+    if kind is str:
+        return ["str", value]
+    if kind is bytes:
+        return ["bytes", value.hex()]
+    if kind is Quantity:
+        return ["quantity", repr(float(value.value)), value.dim]
+    if kind is complex:
+        return ["complex", repr(value)]
+    if kind in (Decimal, Fraction):
+        return [kind.__name__.lower(), str(value)]
+    if kind is range:
+        return ["range", value.start, value.stop, value.step]
+    if isinstance(value, PurePath) and kind.__module__.startswith("pathlib"):
+        return ["path", kind.__name__, str(value)]
+    return None
+
+
 def plain_key(value, what: str) -> object:
     """`value` as JSON-ready key material if it is plain data (`_plain_key`
     has the rules); `Unkeyable`, naming `what`, if it is not, or if it is
@@ -487,26 +516,9 @@ def _plain_key(value, what: str, _stack: tuple = ()) -> object:
     kind = type(value)
     if value is None:
         return None
-    if kind is bool:
-        return ["bool", value]
-    if kind is int:
-        return ["int", str(value)]
-    if kind is float:
-        return ["float", repr(value)]
-    if kind is str:
-        return ["str", value]
-    if kind is bytes:
-        return ["bytes", value.hex()]
-    if kind is Quantity:
-        return ["quantity", repr(float(value.value)), value.dim]
-    if kind is complex:
-        return ["complex", repr(value)]
-    if kind in (Decimal, Fraction):
-        return [kind.__name__.lower(), str(value)]
-    if kind is range:
-        return ["range", value.start, value.stop, value.step]
-    if isinstance(value, PurePath) and kind.__module__.startswith("pathlib"):
-        return ["path", kind.__name__, str(value)]
+    scalar = scalar_key(value)
+    if scalar is not None:
+        return scalar
     if isinstance(value, enum.Enum):
         return ["enum", f"{kind.__module__}.{kind.__qualname__}", value.name]
     if id(value) in _stack:

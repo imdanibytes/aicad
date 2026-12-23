@@ -31,7 +31,7 @@ class Names(dict):
     def __missing__(self, name):
         if self._wanted(name):
             return super().__getitem__(name)
-        raise KeyError(name)
+        raise KeyError(name)  # builtin-ok: a dict's own answer
 
     def get(self, name, default=None):
         return self[name] if name in self else default

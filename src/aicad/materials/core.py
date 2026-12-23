@@ -10,6 +10,7 @@ from aicad.core.sources import Source
 from aicad.materials import DENSITY_UNIT, Model, Property, Value, Values, dense
 
 STRESS = "MPa"
+CELSIUS = "°C"
 
 
 def parse_expansion(raw) -> float:
@@ -42,7 +43,7 @@ PROPERTIES = (
     Property("elongation", "%", "its elongation at break", "core", example="20"),
     Property("specific_heat", "J/(kg·K)", "its specific heat capacity", "core", example="900"),
     Property("resistivity", "Ω·m", "its electrical resistivity", "core", example="1.7e-8"),
-    Property("max_service_temp", "°C", "the highest temperature it is used at", "core", example="60"),
+    Property("max_service_temp", "°C", "the highest temperature its strength is read at: hotter, a check gives it none", "core", example="60"),
     # the analysis kits read them, and give the built-in materials' values (`Kit.material_values`), each worded with
     # its source; a project gives its own in [materials.<name>]
     Property("expansion", "1/K", "its linear thermal expansion α (a wood's across its grain)", "core",
@@ -183,30 +184,53 @@ AA_6061 = Source("Aluminum Association / ASM, 6061-T6", "tensile strength 310MPa
                  note="from memory, unread: the T6 temper's typical pair, as METALS' 276MPa yield")
 
 
+def _hottest(metal: str, page: str, note: str = "") -> Source:
+    """MakeItFrom's "Maximum Temperature: Mechanical" of `metal`: the highest a check rates it at (`Metal.limit`)."""
+    return Source(f"MakeItFrom, {metal}", "maximum temperature, mechanical", "public",
+                  url=f"https://www.makeitfrom.com/material-properties/{page}", note=note)
+
+
+HOT_STEEL = _hottest("ASTM A36 carbon steel", "ASTM-A36-SS400-S275-Structural-Carbon-Steel")
+HOT_S355 = _hottest("ASTM A36 carbon steel", "ASTM-A36-SS400-S275-Structural-Carbon-Steel",
+                    "assumed: another structural carbon steel's figure stands for S355's")
+HOT_4130 = _hottest("Normalized SAE-AISI 4130 Cr-Mo Steel", "Normalized-4130-Cr-Mo-Steel")
+HOT_316 = _hottest("Annealed 316 Stainless Steel", "Annealed-316-Stainless-Steel")
+HOT_A356 = _hottest("356.0-T6 Cast Aluminum", "356.0-T6-Cast-Aluminum", "assumed: 356.0's stands for A356's")
+HOT_6061 = _hottest("6061-T6 Aluminum", "6061-T6-Aluminum")
+HOT_6063 = _hottest("6063-T5 Aluminum", "6063-T5-Aluminum")
+HOT_BRASS = _hottest("UNS C36000 Free-Cutting Brass", "UNS-C36000-CW603N-Free-Cutting-Brass")
+HOT_IRON = Source("Grey cast iron in service", "about 400°C before it grows and scales", "typical",
+                  note="assumed: from memory, unread")
+HOT_CARBIDE = Source("Cemented carbide in service", "about 500°C before its cobalt oxidises in air", "typical",
+                     note="assumed: from memory, unread")
+
+
 def _metal(name: str, e: float, yield_: float, source: Source, g: float | None = None,
-           ultimate: tuple | None = None) -> Values:
+           ultimate: tuple | None = None, *, hot: tuple) -> Values:
     """A metal's E, yield and (where its source gives one) G, in MPa; `ultimate` (MPa, its Source), its ultimate
-    tensile strength."""
+    tensile strength; `hot` (°C, its Source), the highest temperature they are read at."""
     values = {"modulus": Value(e, STRESS, source), "yield_strength": Value(yield_, STRESS, source)}
     if g is not None:
         values["shear_modulus"] = Value(g, STRESS, source)
     if ultimate is not None:
         values["ultimate_strength"] = Value(ultimate[0], STRESS, ultimate[1])
+    values["max_service_temp"] = Value(hot[0], CELSIUS, hot[1])
     return Values(name, values)
 
 
 # in the order the frame checks list them (`aicad.structure.data.metals`)
 VALUES = (
-    _metal("steel_s355", 210000, 355, S355, g=81000, ultimate=(490, S355)),
-    _metal("steel_4130", 190000, 440, CHROMOLY, ultimate=(670, CHROMOLY)),
-    _metal("grey_iron", 103000, 165, GJL_250),
+    _metal("steel_s355", 210000, 355, S355, g=81000, ultimate=(490, S355), hot=(400, HOT_S355)),
+    _metal("steel_4130", 190000, 440, CHROMOLY, ultimate=(670, CHROMOLY), hot=(420, HOT_4130)),
+    _metal("grey_iron", 103000, 165, GJL_250, hot=(400, HOT_IRON)),
     Values("aluminium_a356", {"modulus": Value(72400, STRESS, A356_SHEET),
                               "yield_strength": Value(190, STRESS, EN_1706),
-                              "ultimate_strength": Value(230, STRESS, EN_1706), "elongation": Value(2, "%", EN_1706)}),
-    _metal("steel", 200000, 250, METALS, ultimate=(400, A36)),
-    _metal("stainless_316", 193000, 205, METALS, ultimate=(515, A240_316)),
-    _metal("aluminium_6061", 69000, 276, METALS, ultimate=(310, AA_6061)),
-    _metal("brass", 100000, 200, METALS, ultimate=(330, C36000)),
-    _metal("carbide", 600000, 1440, CARBIDE),
-    _metal("aluminium_6063", 69000, 130, HYDRO, g=26000),  # E, yield (T5), G
+                              "ultimate_strength": Value(230, STRESS, EN_1706), "elongation": Value(2, "%", EN_1706),
+                              "max_service_temp": Value(170, CELSIUS, HOT_A356)}),
+    _metal("steel", 200000, 250, METALS, ultimate=(400, A36), hot=(400, HOT_STEEL)),
+    _metal("stainless_316", 193000, 205, METALS, ultimate=(515, A240_316), hot=(590, HOT_316)),
+    _metal("aluminium_6061", 69000, 276, METALS, ultimate=(310, AA_6061), hot=(170, HOT_6061)),
+    _metal("brass", 100000, 200, METALS, ultimate=(330, C36000), hot=(120, HOT_BRASS)),
+    _metal("carbide", 600000, 1440, CARBIDE, hot=(500, HOT_CARBIDE)),
+    _metal("aluminium_6063", 69000, 130, HYDRO, g=26000, hot=(160, HOT_6063)),  # E, yield (T5), G
 )

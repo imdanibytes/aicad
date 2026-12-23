@@ -163,7 +163,7 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     D, z = spec.d.value, spec.flutes
     fz_, ap_, ae_ = (require(v, "length", f"cutting_force {n}", source).value for v, n in ((fz, "fz"), (ap, "ap"),
                                                                                           (ae, "ae")))
-    if not (math.isfinite(fz_) and fz_ > 0 and ap_ > 0 and 0 < ae_ <= D + 1e-9):  # fz finite
+    if not (fz_ > 0 and ap_ > 0 and 0 < ae_ <= D + 1e-9):
         raise ModelError(f"cutting_force: fz and ap over 0 and finite, ae over 0 and at most the cutter's {spec.d} "
                          f"(a slot: ae={spec.d.value:g}*mm), got fz {fz}, ap {ap}, ae {ae}", code="bad-check-args",
                          source=source)
@@ -193,7 +193,7 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     head_run = getattr(head, "runout", None) if head is not None else None
     if runout is not None:
         run = require(runout, "length", "cutting_force runout", source).value
-        if not (math.isfinite(run) and run >= 0):
+        if run < 0:
             raise ModelError(f"cutting_force runout is the cutter's runout, 0 or more (runout=0.01*mm; 0: every flute "
                              f"cuts), got {runout}", code="bad-check-args", source=source)
         run_words = f"runout {run:g}mm (stated)"
@@ -218,7 +218,7 @@ def cutting_force(material, cutter, *, fz, ap, ae, spindle=None, rpm=None, kc=No
     hm = 2 * fz_ * ae_ / (D * phi)
     if kc is not None:
         k, how, band = require(kc, "stress", "cutting_force kc", source).value, "your kc", None
-        if not (math.isfinite(k) and k > 0):  # (fuzz B15): an infinite kc gave an infinite force
+        if k <= 0:
             raise ModelError(f"cutting_force kc is a specific cutting force over 0 and finite (kc=300*N/mm**2), "
                              f"got {kc}", code="bad-check-args", source=source)
     elif mat.kc11 is not None:

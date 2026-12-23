@@ -11,11 +11,10 @@
   "3mm"`, the saw's kerf between pieces on a sheet.
 
 Light: imports `aicad.settings` and the units alone."""
-import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity, mm
+from aicad.core.units import Quantity, is_quantity, mm
 from aicad.settings import Settings, bad_length, parse_quantity, read_quantity, refused, setting
 
 
@@ -23,7 +22,7 @@ def _bad_longest(value) -> str | None:
     """Why a `[timber] longest` is not one: a length over 0."""
     if value is None:
         return None
-    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or value.value <= 0:
+    if not is_quantity(value, "length") or value.value <= 0:
         return "expected a length over 0, like \"4.8m\""
     return None
 
@@ -50,8 +49,7 @@ def _read_sheets(raw, filename: str, key: str) -> tuple:
 
 def _bad_kerf(value) -> str | None:
     """Why a `[board] kerf` is not one: a length from 0 to 20mm."""
-    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
-            not 0 <= value.value <= 20:
+    if not is_quantity(value, "length") or not 0 <= value.value <= 20:
         return "expected a saw kerf from 0mm to 20mm, like \"3mm\""
     return None
 

@@ -7,11 +7,13 @@ from typing import ClassVar
 import pytest
 
 from aicad import Assembly, Box, Part, mm
-from aicad.analysis import (FACETS, Backbone, CableKey, CoordKey, Coupled, DeclaredModulus, DeclaredTemperature,
+from aicad.analysis import (FACETS, Backbone, CableKey, CoordKey, Coupled, DeclaredModulus, DeclaredStrength,
+                            DeclaredTemperature,
                             AnalysisError, EntityKey, FacetValue, MemberKey, PartKey, Plugin, PortKey, facet_named, run,
                             schedule)
 from aicad.errors import AicadError
 from aicad.profile import Profile
+from aicad.structure.data import Heat
 
 
 @dataclass(frozen=True)
@@ -34,12 +36,16 @@ class Stub:
 
 BONE = Backbone({"part": [PartKey("a.x"), PartKey("a.y")], "cable": [CableKey("a.c")]},
                 {"service_temp": lambda: ({PartKey("a.x"): (50.0, "a.py:3"), PartKey("a.y"): (25.0, "project")}, {}),
-                 "modulus": lambda: ({PartKey("a.x"): (1500.0, "petg: aicad.structure.data")}, {})})
+                 "modulus": lambda: ({PartKey("a.x"): (1500.0, "petg: aicad.structure.data")}, {}),
+                 "strength": lambda: ({PartKey("a.x"): (40.0, "petg: aicad.structure.data")}, {}),
+                 "heat": lambda: ({PartKey("a.x"): (HALVED, "petg: aicad.structure.data")}, {})})
+HALVED = Heat(((0.0, 1.0), (100.0, 0.0)), ((0.0, 1.0), (100.0, 0.5)), None, "melted")
+WARM = {"temperature": DeclaredTemperature(), "modulus": DeclaredModulus(), "strength": DeclaredStrength()}
 
 
 def test_the_registry_has_temperature_and_modulus_with_fallbacks():
     t, e = FACETS["temperature"], FACETS["modulus"]
-    assert t.per == ("part", "cable") and t.unit == "°C" and t.fallback == "declared.temperature"
+    assert t.per == ("part", "cable", "thing", "flow_port") and t.unit == "°C" and t.fallback == "declared.temperature"
     assert e.per == ("part",) and e.unit == "MPa" and e.fallback == "declared.modulus"
     with pytest.raises(AnalysisError, match="no facet 'no_such_facet'") as err:
         facet_named("no_such_facet")
@@ -126,7 +132,7 @@ def test_a_facet_nothing_writes_is_a_missing_input():
 
 
 @pytest.mark.parametrize("values, why", [
-    ({PartKey("a.z"): 1.0}, "is no part/cable of the model"),
+    ({PartKey("a.z"): 1.0}, "is no part/cable/thing/flow_port of the model"),
     ({PartKey("a.x"): float("nan")}, "not a finite scalar"),
     ({PortKey("a.p"): 1.0}, "is no part/cable"),
 ])
@@ -148,7 +154,9 @@ def test_the_fallbacks_give_the_declared_numbers():
     assert t.values == {PartKey("a.x"): 50.0, PartKey("a.y"): 25.0, CableKey("a.c"): 40.0}
     assert t.origins[PartKey("a.y")] == "project" and t.origins[CableKey("a.c")] == "cables_ok(ambient=)"
     assert [str(i) for i in t.assumed] == ["ambient = 40 (declared: cables_ok(ambient=), in °C)"]
-    assert got["modulus"].values == {PartKey("a.x"): 1500.0}
+    assert got["modulus"].values == {PartKey("a.x"): 1125.0}  # at 50°C its curve keeps 0.75
+    strength = run(schedule(wanted=["strength"], fallbacks=WARM), BONE)["strength"]
+    assert strength.values == {PartKey("a.x"): 20.0} and "x0.5 at 50°C" in strength.origins[PartKey("a.x")]
     assert BONE.solve(["temperature"], fallbacks={"temperature": DeclaredTemperature(40)}) is \
         BONE.solve(["temperature"], fallbacks={"temperature": DeclaredTemperature(40)})
 
@@ -267,7 +275,7 @@ def test_an_unhashable_plugin_is_refused():
 
 
 def test_wanted_may_be_one_name():
-    assert schedule(wanted="modulus", fallbacks={"modulus": DeclaredModulus()}).names == ("declared.modulus",)
+    assert schedule(wanted="temperature", fallbacks=WARM).names == ("declared.temperature",)
 
 
 def test_values_that_are_no_mapping_are_refused():

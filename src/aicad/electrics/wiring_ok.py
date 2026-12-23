@@ -75,7 +75,6 @@ from aicad.core.graph import root_of as _root
 
 RULES = ("landed", "cores", "polarity", "levels", "reference", "firmware", "rated")
 CABLE_RULES = ("landed", "cores")
-NET_RULES = ("polarity", "levels", "reference")
 LED_DROP = 1.2  # V: an opto's LED forward drop, the spec's (V - 1.2V) / R (W5 spec §4)
 EPS = 1e-9
 SIGNAL_ROLES = ("out", "in", "in+", "in-", "com", "no", "nc")
@@ -550,10 +549,6 @@ def _cores(decl, nets, an):
 
 def _names(net, keys) -> str:
     return ", ".join(_plabel(k) for k in keys)
-
-
-def _phase_end(pin) -> tuple:
-    return pin.net[0], pin.net[1]  # ("A", "+")
 
 
 def _coil_kind(port) -> str | None:

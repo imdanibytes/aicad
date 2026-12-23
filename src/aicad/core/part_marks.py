@@ -37,6 +37,11 @@ class DeclaredFit:
 
 
 class PartMarks:
+    def sims(self):
+        """What happens to the design (`aicad.core.situation`): override to yield `Sim`s, each a named situation of the
+        outside world every limit is read in. The default has none: it is checked at rest."""
+        return ()
+
     def allow(self, code: str, reason: str | None = None, *, on: object = None, with_: object = None) -> None:
         """Inside `build()`: accept diagnostic `code` on this part and its
         descendants, e.g. `self.allow("potential-overhang", reason="printed

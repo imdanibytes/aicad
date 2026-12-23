@@ -63,7 +63,7 @@ from aicad.core.part import Part
 from aicad.core.placement import AXIS_NAMES, axis_frame
 from aicad.core.relations import holder_child
 from aicad.core.sources import Source
-from aicad.core.units import MPa, Quantity, deg, mm, require, value_text
+from aicad.core.units import MPa, Quantity, deg, is_number, mm, require, value_text
 from aicad.core.units import g as GRAM
 from aicad.core.units import rpm as RPM
 from aicad.core.vec import dot
@@ -105,8 +105,7 @@ def _direction(along, what: str, source) -> tuple:
     if isinstance(along, str) and along in AXIS_NAMES:
         return AXIS_NAMES[along]
     if (isinstance(along, (tuple, list)) and len(along) == 3
-            and all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in along)
-            and any(along)):
+            and all(is_number(c) for c in along) and any(along)):
         n = math.sqrt(sum(c * c for c in along))
         return tuple(c / n for c in along)
     raise CamError(f"{what} is '+x', '-x', '+y', '-y', '+z', '-z' or a direction (x, y, z), got {value_text(along)}",

@@ -14,13 +14,14 @@ declared order). A property, a model and a material have one owner, and so has e
 property): one another kit has, or the core (`aicad.materials.core`), is refused naming both (`aicad.kit.register`,
 `bad-kit`). A material's `extends` and a model's properties are each one the
 registry has. A value is in its property's unit and, where its property's readers cite each value's source
-(`Property.sourced`: E, yield, a print's coupons), has one; one for a material or a property of a kit that is not loaded
-waits for that kit, so a kit can serve another it does not need.
+(`Property.sourced`: E, yield, a print's coupons), has one; one for a material or a property of an installed kit that is
+not loaded waits for that kit, so a kit can serve another it does not need.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad import materials as registry
-from aicad.kit import KitError
+from aicad.kit import KitError, known as installed_has
 from aicad.materials import Material, Model, Property, Value, Values, contributions, said
+from aicad.process import CORE as core_processes
 
 error = KitError
 
@@ -112,10 +113,19 @@ def refs(kit, every: dict) -> str | None:
     core = registry.core_index()
     props = dict(core.properties)
     props.update({p.name: p for k in every.values() for p in k.properties})
+    kinds = {*core_processes, *(p.kind for k in every.values() for p in k.processes)}
     known = {*core.materials, *(m.name for k in every.values() for m in k.materials)}
     for m in kit.materials:
         if m.extends is not None and m.extends not in known:
             return f"its material {m.name!r} extends {m.extends!r}, which no kit or the core declares"
+    for item in (*kit.materials, *kit.material_values):
+        if isinstance(item, Values) and item.material not in known and not installed_has("material", item.material):
+            return f"it gives values to the material {item.material!r}, which no kit or the core declares"
+        for key, _ in contributions(item):
+            if key[2] not in props and not installed_has("material property", key[2]):
+                return f"{said(key)}: no kit or the core declares the property {key[2]!r}"
+            if key[1] is not None and key[1] not in kinds and not installed_has("process", key[1]):
+                return f"{said(key)}: {key[1]!r} is no registered process"
     own = {p.name for p in kit.properties}
     for other in every.values():
         for item in (*other.materials, *other.material_values):

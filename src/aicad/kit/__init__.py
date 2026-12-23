@@ -373,7 +373,7 @@ def owned(kit: Kit) -> dict:
 
 
 def _clash(kit: Kit) -> tuple | None:
-    """`(section, why)` where `kit` takes a name another loaded kit or the core has, else None."""
+    """`(section, why)` where `kit` takes a name another loaded kit, a built-in one or the core has, else None."""
     taken = _taken()
     for section in _sections():
         for what, names in section.owned(kit).items():
@@ -381,10 +381,24 @@ def _clash(kit: Kit) -> tuple | None:
                 other = taken.get((what, name))
                 if other is not None and other.name != kit.name:
                     return section, f"its {what} {name!r} is the {other.name} kit's ({other.module})"
+                if other is None and (own := _built_in_owner(what, name)) not in (None, kit.name):
+                    return section, f"its {what} {name!r} is the {own} kit's ({installed()[own]})"
         why = section.core_clash(kit)
         if why is not None:
             return section, why
     return None
+
+
+def _built_in_owner(what: str, name: str) -> str | None:
+    """The built-in kit that owns a name, loaded or not: its author learns so where the kit is written, not from the
+    first design that uses both."""
+    return next((k for k in _STATE["owners"].get((what, name), ()) if builtin(k)), None)
+
+
+def known(what: str, name: str) -> bool:
+    """Whether an installed kit owns `name`, none imported: true too while one that has no manifest is not loaded."""
+    installed()
+    return (what, name) in _STATE["owners"] or bool(_STATE["unlisted"])
 
 
 def _taken() -> dict:

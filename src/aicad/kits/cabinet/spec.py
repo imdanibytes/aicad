@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.core.graph import ModelError
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.core.units import mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.cabinet.rows import (
     DOOR_GASKET,
@@ -523,10 +523,6 @@ def _check_room(spec: ShellSpec, source) -> None:
         for other, p, a, b in placed[:i]:
             if p == panel and abs(a[0] - u) < hu + b[0] and abs(a[1] - v) < hv + b[1]:
                 raise CabinetError(f"{name} overlaps {other} on the {panel}", source=source)
-
-
-def as_quantity(x: float) -> Quantity:
-    return x * mm
 
 
 __all__ = [

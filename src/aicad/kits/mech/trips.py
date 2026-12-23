@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from aicad.cards._core import Source
 from aicad.checks import Declaration, Measured, declares, short_name
 from aicad.core.part import Part, PartPattern, export_target
-from aicad.core.units import Quantity, mm, value_text
+from aicad.core.units import Quantity, is_number, mm, value_text
 from aicad.errors import caller_source
 from aicad.core.graph import bad_check_args as _bad
 
@@ -39,7 +39,7 @@ def _is_homing(homing) -> bool:
     if not all(hasattr(homing, a) for a in HOMING_READS):
         return False
     figures = (homing.seek, homing.pull_off)
-    return all(isinstance(f, (int, float)) and not isinstance(f, bool) and math.isfinite(f) and f > 0 for f in figures)
+    return all(is_number(f) and f > 0 for f in figures)
 
 
 OMRON_GENERAL = Source("Omron SS subminiature basic switches (en-ss)", "general tolerance +/-0.4mm on every "

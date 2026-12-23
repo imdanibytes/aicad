@@ -582,21 +582,26 @@ def _step_settings():
 
 @timed("export.step")
 def _step(bodies, name: str) -> bytes:
+    return step_bytes([(body.shape, node.part.path) for node, body in bodies], name)
+
+
+def step_bytes(shapes, name: str) -> bytes:
+    """The STEP file `name` of `shapes`, `(shape, its products' name)` each: a product for each solid of one, or for
+    each face or shell of one with none (a parting surface)."""
     with quiet(), _step_settings():
         writer = STEPControl_Writer()
-        for node, body in bodies:
-            for solid in solids_of(body.shape):
-                if writer.Transfer(BRepBuilderAPI_Copy(solid).Shape(), STEPControl_AsIs) != IFSelect_RetDone:
-                    raise ExportFailed(f"{node.part.path}: STEP transfer failed")
-        # OCCT names each product "Open CASCADE STEP translator 8.0 <counter>", with a process-wide
-        # counter: name them by part path instead, in transfer order.
-        model = writer.Model()
-        products = [model.Value(i) for i in range(1, model.NbEntities() + 1)]
-        products = [e for e in products if isinstance(e, StepBasic_Product)]
-        paths = [node.part.path for node, body in bodies for _ in solids_of(body.shape)]
-        for product, path in zip(products, paths):
-            product.SetId(TCollection_HAsciiString(path))
-            product.SetName(TCollection_HAsciiString(path))
+        model, named = writer.Model(), 0
+        for shape, product_name in shapes:
+            for piece in solids_of(shape) or [shape]:
+                if writer.Transfer(BRepBuilderAPI_Copy(piece).Shape(), STEPControl_AsIs) != IFSelect_RetDone:
+                    raise ExportFailed(f"{product_name}: STEP transfer failed")
+            # OCCT names each product "Open CASCADE STEP translator 8.0 <counter>", with a process-wide
+            # counter: name those this shape made as asked instead.
+            for i in range(named + 1, model.NbEntities() + 1):
+                if isinstance(product := model.Value(i), StepBasic_Product):
+                    product.SetId(TCollection_HAsciiString(product_name))
+                    product.SetName(TCollection_HAsciiString(product_name))
+            named = model.NbEntities()
         header = APIHeaderSection_MakeHeader(model)
         header.SetName(TCollection_HAsciiString(f"{name}.step"))
         header.SetTimeStamp(TCollection_HAsciiString(STEP_TIME_STAMP))

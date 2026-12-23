@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, fields
 from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
-from aicad.core.units import Quantity, mm, value_text
+from aicad.core.units import Quantity, is_number, is_quantity, mm, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.core.sources import Factor
@@ -303,8 +303,7 @@ class ClipSpec(_BoughtIn):
             if value is None:
                 continue
             numbers = [getattr(v, "value", v) for v in value] if isinstance(value, (tuple, list)) else []
-            ok = len(numbers) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-                                           for v in numbers) and numbers[0] <= numbers[1]
+            ok = len(numbers) == 2 and all(is_number(v) for v in numbers) and numbers[0] <= numbers[1]
             if not ok:
                 raise PartError(f"ClipSpec {self.name}: {what} is (lowest, highest) in °C, two finite numbers, the "
                                 f"lowest first ({what}=(-40, 60)), got {value_text(value)}", source=source)
@@ -475,7 +474,7 @@ def _given(text: str, what: str) -> Source:
 def _length(spec, kind, what, value, given, source, required=False) -> None:
     if value is None and not required:
         return
-    if not (isinstance(value, Quantity) and value.dim == "length" and math.isfinite(value.value) and value.value > 0):
+    if not (is_quantity(value, "length") and value.value > 0):
         raise PartError(f"{kind} {spec.name}: {what} is a length over 0 ({what}=4*mm), got {value_text(value)}",
                         source=source)
     if not isinstance(value, Sourced):
@@ -491,8 +490,7 @@ def _pair(spec, kind, what, given, source) -> None:
         return
     sizes = what in _SIZES
     ok = isinstance(value, (tuple, list)) and len(value) == 2 and all(
-        v is None or (isinstance(v, Quantity) and v.dim == "length" and math.isfinite(v.value) and v.value > 0)
-        for v in value) and value[1] is not None and (
+        v is None or (is_quantity(v, "length") and v.value > 0) for v in value) and value[1] is not None and (
         all(v is not None for v in value) if sizes else (value[0] is None or value[0].value <= value[1].value))
     if not ok:
         words = (f"{what} is ({_HALVES[what][0]}, {_HALVES[what][1]}), two lengths over 0 ({_EXAMPLES.get(what, '')})"

@@ -10,7 +10,6 @@ from aicad.kernel.loads import (
     balanced, belt_forces, belt_name, carry, default_supports, drive_forces, holder_at, neighbour_supports, units_of,
     user_force, weight_forces,
 )
-from aicad.materials.core import METALS
 from aicad.structure import data as d
 from aicad.structure.frame import Unsolved, _axes, solve
 from aicad.traits import has
@@ -22,7 +21,7 @@ from aicad.structure.holds import Load, LoadError, WEIGHT
 
 
 @dataclass(eq=False)
-class Case:
+class LoadCase:
     """A load case: its `name`, `kind` (sustained or short), the loads `carried` to the path, whether they
     `balance` (held against rigid motion only), the loads `left` off the path (`(Force, why)`), the belt it is (or
     None) and its tension."""
@@ -59,7 +58,7 @@ class _Reading:
     """One case in one bound: the solution (or the free motion), the worst stations by part, the largest rotation,
     each member's sag and L/d, the loads' deflection, a belt's slack and its wraps' closing."""
 
-    case: Case
+    case: LoadCase
     bound: str
     sol: object = None
     free: str = ""
@@ -114,7 +113,7 @@ class JointReading:
         return self.tab[1].use(self.tab[0]) if self.tab else 0.0
 
 
-def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[Case]:
+def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[LoadCase]:
     """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
     by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
     kept in `lost` (R1: `measure_holds` fails on them when no case is left)."""
@@ -143,7 +142,7 @@ def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | No
                 left.append((f, "it stands on feet off the path" if stands(g, f.part, on) else
                              "off the path, joined to nothing on it"))
         if carried:
-            cases.append(Case(name, kind, carried, balanced(carried), left, belt, tension, user))
+            cases.append(LoadCase(name, kind, carried, balanced(carried), left, belt, tension, user))
         elif lost is not None:
             lost.extend(left)
 
@@ -277,7 +276,7 @@ class Path:
     held: dict = field(default_factory=dict)  # a rated support's part off the path: name -> (material, data or None)
 
 
-def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> _Reading:
+def _readings(model, case: LoadCase, bound: str, path: Path, profile, decl) -> _Reading:
     """Solve `case` in `bound` and read it."""
     r = _Reading(case, bound)
     loads = {}
@@ -347,9 +346,8 @@ def _readings(model, case: Case, bound: str, path: Path, profile, decl) -> _Read
             r.closing = float((sol.u[ka][:3] - sol.u[kb][:3]) @ e)
     index = {id(b): i for i, b in enumerate(frame.beams)}
     for name, m in model.members.items():
-        data, along, temp, _ = path.info[name]
-        allow = (d.allowable(data, along, case.kind, temp=temp, profile=profile) if isinstance(data, d.Printed) else
-                 _metal_allowable(data, case.kind, profile))
+        data, along, _, _ = path.info[name]
+        allow = d.allowable(data, along, case.kind, profile=profile)
         zones = getattr(m, "zones", [])
         worst, peak = None, None
         squeezed: dict = {}  # station -> (its length, the largest compression there)
@@ -448,7 +446,7 @@ def _data(path: "Path", name: str):
     return path.info[name][0] if name in path.info else path.held.get(name, ("", None))[1]
 
 
-def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", profile) -> JointReading:
+def _rate_joint(model, j, total, across, case: LoadCase, bound: str, path: "Path", profile) -> JointReading:
     """A joint's screws rated (spec §4) under `total`, what crosses it (force and moment about the origin, on b from
     a: its screws' ties, a rigid lap's grip on its patch, and but for a lap its own patch's bearing; a support's screw
     group its reaction), in its rows; its tab checked when one part runs along the screws and they stand outside its
@@ -564,22 +562,14 @@ def _tab(model, j, points, load, path, case, profile):
             # the tab carries its screws' pull from the nearest screw out (the research's reading: the near screw
             # holds the tab down; one farther out adds its pull there)
             sigma = jt.tab_stress(pull, e, width, t)
-            data, _, temp, _ = path.info[name]
+            data = path.info[name][0]
             along = _along_layers(model.members[name].built, along_dir, profile)
-            allow = d.allowable(data, along, case.kind, temp=temp, profile=profile) if isinstance(data, d.Printed) \
-                else _metal_allowable(data, case.kind, profile)
+            allow = d.allowable(data, along, case.kind, profile=profile)
             if worst is None or allow.use(sigma) > worst[1].use(worst[0]):
                 worst = (sigma, allow, name, e, width, t)
         if worst is not None:
             return worst
     return None
-
-
-def _metal_allowable(data, kind: str, profile):
-    """A metal's allowable: its typical yield / the safety factor."""
-    sf = d.safety(kind, profile)
-    return d.Allowable(data.yield_ / sf.value, data.yield_, d.Factor(1.0, METALS), d.Factor(1.0, METALS),
-                       d.Factor(1.0, METALS), sf, True, data.name)
 
 
 def _sag(model, m, sol) -> float:

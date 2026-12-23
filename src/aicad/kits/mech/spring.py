@@ -13,7 +13,7 @@ from aicad.cards._core import Source
 from aicad.core.features import HelicalSweep
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, mm, require, value_text
+from aicad.core.units import Length, Quantity, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.spec import check_of
 
@@ -249,8 +249,7 @@ class CompressionSpring:
         source = caller_source()
         lo = require(shortest, "length", "CompressionSpring.fatigue_checks shortest", source)
         hi = require(longest, "length", "CompressionSpring.fatigue_checks longest", source)
-        if not (isinstance(cycles, (int, float)) and not isinstance(cycles, bool) and math.isfinite(cycles)
-                and cycles >= STATIC_CYCLES):
+        if not (is_number(cycles) and cycles >= STATIC_CYCLES):
             raise SpringError(f"fatigue_checks cycles= is a number of cycles, 10^4 or more (under it a spring is "
                               f"loaded statically: spring.checks(...) holds it), got {value_text(cycles)}",
                               source=source)

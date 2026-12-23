@@ -391,12 +391,6 @@ def _tagged(shape, feature, found) -> TaggedShape:
     return TaggedShape(shape, TagTable(faces), frames)
 
 
-def _off_e(point, f: EdgeFrame) -> np.ndarray:
-    """`point` with its part along the edge taken out."""
-    p = np.asarray(point, float)
-    return p - float(p @ f.e) * f.e
-
-
 def _box(f: EdgeFrame, x0, x1, y0, y1, z0, z1):
     """A box in the edge's frame: `x` along n from the edge face, `y` along d from the toward face, `z` along e."""
     base = BRepBuilderAPI_MakePolygon()

@@ -40,6 +40,7 @@ from aicad.checks import _CHECKING, Declaration, Measured, moved
 from aicad.core.declaration import check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.sources import Source
+from aicad.core.thing import Thing
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 
@@ -157,7 +158,7 @@ class NetworkAnalysis(Declaration):
 
     measured_by = Measured("aicad.kits.thermal.kernel.thermal_reader:measure_network")
 
-    ambient: float = 25.0
+    ambient: float | Thing = 25.0
     convection: Convection = field(default=FREE_AIR)
     enclosures: tuple = ()
     levels = ("heavy",)
@@ -173,7 +174,8 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name
     """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
     thermal.network(ambient=30)`. Each part one node, its heat from `heat[part]` (the circuits, and `thermal.source`);
     contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
-    default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient` °C. Every
+    default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient`, °C or a
+    `Thing` (`ambient=self.room`), whose temperature is its own at rest and each sim's there. Every
     temperature comes with a band: the assumed figures at their ends. `enclosure=` (a `thermal.enclosure`, or several)
     puts a box's inside air between its parts and the room. Long cables are split along their length. Heavy alone:
     `aicad analyse FILE` or `aicad build --level heavy` runs it."""
@@ -190,7 +192,9 @@ def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name
     if twice:
         raise ModelError(f"thermal.network(enclosure=): two enclosures are named {twice[0]!r}: each air node needs "
                          f"its own name (or none: each is numbered)", code="bad-check-args", source=line)
-    return moved(NetworkAnalysis(ambient=_ambient(ambient, "thermal.network(ambient=)", line), convection=convection,
+    if not isinstance(ambient, Thing):
+        ambient = _ambient(ambient, "thermal.network(ambient=)", line)
+    return moved(NetworkAnalysis(ambient=ambient, convection=convection,
                                  enclosures=tuple(encs), name=name, source=line, function="thermal.network"), runs_at)
 
 
@@ -239,7 +243,7 @@ KIT = register(Kit(
     name="thermal", module=__name__,
     summary="a steady-state lumped thermal network of an assembly's parts, with bands; parts held under a limit",
     plugins=(ThermalNetwork,),
-    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "heat"),
+    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "heat"), reads=("heat",),
                     plugins=("thermal.network",), tables=("temperature",), kind="part", json_key="networks",
                     absent="no thermal.network in any checks(): yield thermal.network(ambient=30) (aicad help "
                            "thermal)"),),

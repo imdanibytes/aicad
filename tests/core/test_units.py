@@ -3,7 +3,7 @@ import re
 import pytest
 
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
-from aicad.core.units import Quantity, UnitError, cm, deg, inch, mm, positive, require, to_mm
+from aicad.core.units import Quantity, UnitError, cm, deg, inch, is_quantity, mm, positive, require, to_mm
 
 
 def test_lengths_convert_to_mm():
@@ -174,3 +174,8 @@ def test_a_format_spec_formats_the_value_and_keeps_the_unit():
     assert f"{6317.4 * N:.0f}" == "6317N"
     assert f"{2.5 * mm:.2f}" == "2.50mm"
     assert f"{2.5 * mm}" == str(2.5 * mm)
+
+
+def test_is_quantity_takes_only_a_finite_quantity_of_its_dimension():
+    assert is_quantity(3 * mm, "length") and is_quantity(-3 * mm, "length")
+    assert not any(is_quantity(v, "length") for v in (3, None, 3 * deg, float("nan") * mm, float("inf") * mm))

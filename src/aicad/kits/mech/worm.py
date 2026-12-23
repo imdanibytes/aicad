@@ -200,7 +200,7 @@ class WormPair:
         if backlash is None:
             backlash = given_backlash
         require(module, "length", "WormPair module", source)
-        if not (module.value > 0 and math.isfinite(module.value)):
+        if module.value <= 0:
             raise GearError(f"module must be more than 0mm, got {module}: give the worm's axial module, like 1.5*mm",
                             source=source)
         if not _whole(starts, 1, MAX_STARTS):
@@ -217,16 +217,11 @@ class WormPair:
                             source=source)
         if lead_angle is not None:
             require(lead_angle, "angle", "WormPair lead_angle", source)
-            if not math.isfinite(lead_angle.value):
-                raise GearError(f"lead_angle must be a finite angle, like 6*deg, got {lead_angle}", source=source)
             if not 0 < lead_angle.value <= MAX_LEAD:
                 raise GearError(f"lead_angle must be more than 0deg and at most {MAX_LEAD:g}deg, got {lead_angle}",
                                 source=source)
             worm_d = starts * module / math.tan(math.radians(lead_angle.value))
         require(worm_d, "length", "WormPair worm_d", source)
-        if not math.isfinite(worm_d.value):
-            raise GearError(f"worm_d must be a finite length, the worm's pitch diameter like 14*mm, got {worm_d}",
-                            source=source)
         root = worm_d.value - 2.5 * module.value
         if not root > 0:
             raise GearError(f"the worm's root diameter would be {root:.3g}mm (worm_d {worm_d} less 2.5 x the module): "
@@ -245,7 +240,7 @@ class WormPair:
             raise GearError(f'hand is "right" or "left", got {value_text(hand)}', source=source)
         if backlash is not None:
             require(backlash, "length", "WormPair backlash", source)
-            if not (backlash.value >= 0 and math.isfinite(backlash.value)):
+            if backlash.value < 0:
                 raise GearError(f"backlash must be 0mm or more, got {backlash}: leave it out for the project's "
                                 f"[fits] gear_backlash", source=source)
         for name, value in (("module", module), ("starts", starts), ("wheel_teeth", wheel_teeth),

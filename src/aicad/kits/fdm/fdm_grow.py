@@ -5,7 +5,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.core.grow_types import GrowRules
-from aicad.process import mechanical_of, print_direction_of, strengths_of
+from aicad.process import mechanical_at, print_direction_of, strengths_of
 
 
 def grow_rules(part, profile, plane):
@@ -21,7 +21,7 @@ def grow_rules(part, profile, plane):
     s = profile.settings("fdm")
     least = max(2 * float(s.nozzle.value), float(s.min_wall.value))
     tension, compression, modulus = strengths_of(part, profile)
-    _, data = mechanical_of(part, profile)
+    _, data = mechanical_at(part, profile)
     pd = print_direction_of(part, profile).value
     angle = plane.angle(pd)
     directions = None

@@ -481,6 +481,13 @@ def test_export_to_out_dir(enclosure, tmp_path, capsys):
     assert (tmp_path / "x" / "enclosure.3mf").is_file()
 
 
+def test_export_fail_fast_exits_0_when_nothing_fails(enclosure, capsys):
+    """#18: a filtered build is still a passed one when every check it was asked for ran and passed."""
+    code, out, _ = _run(capsys, "export", "parts/enclosure.py", "--format", "stl", "--fail-fast")
+    assert code == 0, out
+    assert (enclosure / "out" / "enclosure.stl").is_file()
+
+
 def test_export_of_a_failed_build_exits_1(mixed, capsys):
     code, out, _ = _run(capsys, "export", "parts/bad.py", "--format", "stl")
     assert code == 1

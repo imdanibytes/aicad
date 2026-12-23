@@ -1,8 +1,11 @@
 """The flow kit's declarations on a model: a plastic vane across a duct. The space of the air is derived from the parts,
 and what a flow, a warming and a bending do to each other settles by facet name alone. The solver itself is stood in for
 by a hand formula here (`_wind`); `test_benchmarks` holds the real one to published answers."""
+import dataclasses
+
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 from aicad import (
     Assembly,
@@ -19,12 +22,15 @@ from aicad import (
     mm,
     s,
 )
+from aicad.analysis import Backbone, FacetValue, PartKey, scheduler
+from aicad.analysis.march import Stage, march
 from aicad.analysis.mesh import Field
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors
 from aicad.core.graph import ModelError
 from aicad.kits import flow, fluid
 from aicad.kits.flow import coupled
 from aicad.kits.flow.case import FlowResult
+from aicad.kits.flow.kernel import flow_reader
 from aicad.kits.flow.kernel.region import fluid_mesh, wetted
 from aicad.profile import Profile
 
@@ -135,6 +141,37 @@ def test_push_heat_and_bending_settle_together(monkeypatch):
     # a strip 16 x 1 held at its foot under an even push over its 24mm, as stiff as its mean warmth leaves it
     low, high = (PUSH * (1 - TURNED * bend) * 24 ** 4 / (8 * e / 12) for e in (1850, 900))
     assert low < bend < high
+
+
+@pytest.mark.slow
+def test_the_same_three_run_through_time(monkeypatch):
+    """A cold vane in a hot wind: its skin far from the wall warms as a plate's does (Heisler's first term, z tan z
+    = Bi), and it bends further as it softens."""
+    monkeypatch.setattr(coupled, "solve", _wind)
+    node = build(Heater(), Profile(process="turn")).built
+    past, warm, bent = node.part.checks()
+    vane = PartKey(node.part.vane.path)
+    backbone = Backbone({"part": [vane, PartKey(node.part.path)]})
+    profile, all_three = Profile(process="turn"), (past, warm, bent)
+    heavy = 1270 * 1200.0  # J/(m³K), PETG's
+    plan = scheduler.schedule([
+        flow_reader.past_plugin(node, past, profile, backbone),
+        dataclasses.replace(flow_reader.warms_plugin(node, warm, profile, backbone, all_three), capacity=heavy),
+        flow_reader.bends_plugin(node, bent, profile, backbone, all_three)], wanted=["movement"])
+    body = backbone.attribute(plan.writers["temperature_inside"].bodies)[vane][0]
+    cold = {"temperature_inside": FacetValue({vane: Field(body.mesh, np.full(len(body.el.points), 30.0), "°C")}, "start")}
+    was = march([Stage(20.0, plan, backbone)], cold)
+    p = body.el.points
+    far = np.flatnonzero((p[:, 0] > -8) & (p[:, 0] < 0) & (np.abs(p[:, 1]) < 4) & (np.abs(p[:, 2] - AT) < 1e-6))
+    half, k = 0.5e-3, 0.2
+    z = float(brentq(lambda z: z * np.tan(z) - FILM * half / k, 0.01, 1.5))
+    slow, skins = heavy * half ** 2 / (k * z ** 2), 4 * np.sin(z) * np.cos(z) / (2 * z + np.sin(2 * z))
+    for at in (5.0, 10.0):
+        i = int(np.argmin(np.abs(np.array(was.times) - at)))
+        skin = was.states[i]["temperature_inside"].values[vane].values[far].mean()
+        assert skin == pytest.approx(75 - 45 * skins * np.exp(-was.times[i] / slow), abs=0.6)
+    bends = [np.abs(s["movement"].values[vane].values[:, 2]).max() for s in was.states[1:]]
+    assert bends[-1] > 1.1 * bends[0]
 
 
 def test_a_limit_the_bend_goes_past_fails(monkeypatch):

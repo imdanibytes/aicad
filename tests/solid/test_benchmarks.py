@@ -9,7 +9,6 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Circ, gp_Dir, gp_Elips, gp_Pnt, gp_Vec
 
-from aicad.kits.solid import elements as el
 from aicad.kits.solid.joints import pair
 from aicad.kits.solid.solving import NotSolved
 from aicad.kits.solid.statics import at_gauss, thermal_strain

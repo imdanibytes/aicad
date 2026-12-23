@@ -25,7 +25,8 @@ from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.hole.kernel.hole_checks import _holder, _world, hole_axes, slot_world
-from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
+from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves
+from aicad.kernel.measure.sweep_hints import rides_hint
 from aicad.kits.mech.kernel.sizing_measured import child_depth
 from aicad.kernel.units import rel, resolve, units as _units_of
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, ReachPiece, _key, envelope, head_top, screw_of, tool_for, tool_text
@@ -485,31 +486,6 @@ def _cables(node, decl) -> frozenset:
     return frozenset(k for k, u in _units_of(node).items() if has(u.part, "cable"))
 
 
-def positions_named(node, decl) -> None:
-    """Refuse a position (`decl.at`: a `Moved`, or each of `any_of`'s) that reaches past an export (A1 final fixes,
-    each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a
-    direct child, as `turns` refuses one (`mech.checks._children`: an unexported motion names its export; a Slide of
-    this assembly's on a grandchild is refused), a swing of this assembly's own turning about a part's port that part
-    named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
-    (`_child`). Only then are the moved units read without the export rule (`_step_moves`)."""
-    from aicad.access import AnyOf
-    from aicad.kernel.measure import _child
-    from aicad.kits.mech.checks import _children, own_axis
-
-    at = decl.at
-    for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
-        vouched = set()
-        for m in moved.motions:
-            named = (*m.moving, *getattr(m, "chains", ()))  # an exported slide carries its drag chains
-            _children(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
-            for p in own_axis(node.part, m):
-                _child(node, p, decl)
-            vouched.update(id(p) for p in named)
-        for unit, _ in moved.moves:
-            if id(unit) not in vouched:
-                _child(node, unit, decl)
-
-
 def measure_reach(node, decl, profile):
     """`decl` (a `Reach`) on the placed units below `node` (D1 spec §3, A1); at `any_of` positions (E1), each screw
     in one. R2: a `without=` state is verified first (`kernel.states.verify`: each part's own screws, its straight way
@@ -728,9 +704,27 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
                     {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted, keys)
 
 
-def name_reach(node, decl, call) -> None:
-    """The motions a `reach`'s position comes from, exported as turns' are (`positions_named`)."""
-    positions_named(node, decl)
+def name_position(node, decl, call) -> None:
+    """Refuse a position a check is read at (`decl.at` of a `gap` or a `reach`: a `Moved`, or each of `any_of`'s) that
+    reaches past an export (A1 final fixes): each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a direct child, as `turns` refuses one (`mech.checks._children`: an unexported motion names its export; a Slide of
+    this assembly's on a grandchild is refused), a swing of this assembly's own turning about a part's port that part
+    named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
+    (`resolve`). Only then are the moved units read without the export rule (`_step_moves`)."""
+    from aicad.access import AnyOf
+    from aicad.kits.mech.checks import _children, own_axis
+
+    at = decl.at
+    for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
+        vouched = set()
+        for m in moved.motions:
+            named = (*m.moving, *getattr(m, "chains", ()))  # an exported slide carries its drag chains
+            _children(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
+            for p in own_axis(node.part, m):
+                resolve(node, p, decl)
+            vouched.update(id(p) for p in named)
+        for unit, _ in moved.moves:
+            if id(unit) not in vouched:
+                resolve(node, unit, decl)
 
 
 def run_reach(node, decl, call):

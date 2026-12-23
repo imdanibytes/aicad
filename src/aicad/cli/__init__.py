@@ -10,16 +10,16 @@
     aicad inspect TARGET [PATH ...] [--checks] [--depth N] [--kinds part,feature,port,param]
                                               the part tree, or the node at each PATH (one build); a
                                               tree over 9 KB pages (patterns collapsed, then depth-limited)
-    aicad measure TARGET EXPR [EXPR ...] [--checks]
+    aicad measure TARGET EXPR [EXPR ...] [--pose POSE] [--checks]
                                               a value with units, a line each
     aicad measure TARGET --clearances MOTION [--all]   the pairs MOTION's sweep checks, nearest first
     aicad query   TARGET SELECTOR [--render] [--checks]
                                               the matching faces
-    aicad render  TARGET [--views iso,top] [--checks] [--explode [FACTOR] [--explode-depth N] [--steps]
+    aicad render  TARGET [--views iso,top] [--pose POSE] [--checks] [--explode [FACTOR] [--explode-depth N] [--steps]
                   [--show-flexible]]
                                               PNGs written to <root>/out/; --explode an exploded view
                                               (<part>-explode-<view>.png) from the build orders
-    aicad export  TARGET --format stl|3mf|step|cables|fab [--no-checks]
+    aicad export  TARGET --format stl|3mf|step|cables|fab [--pose POSE] [--no-checks]
     aicad drawing TARGET [--part P] [--sheet A3] [--scale 1:2] [--views front,top,iso] [--section A:x=80[:front]]
                   [--detail B:30,40:8:5[:top]] [--format svg,pdf,png,dxf] [--assembly [PATH]] [--wiring]
                                               ISO drawings of the made parts (M9), written to
@@ -465,7 +465,7 @@ def cmd_measure(args) -> int:
     """One expression, or several from one build (a line each; exit 1 when
     any of them is an error); or `--clearances MOTION` (W2, #63.3: `replies.clearances_text`)."""
     expr = None if not args.expr else args.expr[0] if len(args.expr) == 1 else list(args.expr)
-    extra = {"clearances": args.clearances, "all": True} if args.all else {"clearances": args.clearances}
+    extra = {"clearances": args.clearances, "pose": args.pose, **({"all": True} if args.all else {})}
     built = _build(args, "measure", expr=expr, checks=args.checks, **extra)
     if isinstance(built, int):
         return built
@@ -498,7 +498,7 @@ def cmd_query(args) -> int:
 
 
 def cmd_render(args) -> int:
-    extra = {"part": args.part, "labels": args.labels, "checks": args.checks}
+    extra = {"part": args.part, "labels": args.labels, "checks": args.checks, "pose": args.pose}
     for key in ("views", "size", "highlight", "print_pose", "field"):
         if getattr(args, key):
             extra[key] = getattr(args, key)
@@ -523,7 +523,7 @@ def cmd_render(args) -> int:
     result, out, root, _ = built
     if "error" in out:
         return _finish(args, result, out, root, error_text(out["error"]))
-    out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
+    out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part, args.pose), []
     for shown in out.get("animations", ()):
         path = out_dir / animation_file(name, shown["view"], shown["format"], shown["camera"], extra.get("section"),
                                         bool(args.ghost))
@@ -573,7 +573,8 @@ def _export_format(value: str) -> str:
 
 def cmd_export(args) -> int:
     built = _build(args, "export", format=args.format, part=args.part,
-                   out_dir=str(Path(args.out).resolve()) if args.out else None, each=args.each, checks=args.checks)
+                   out_dir=str(Path(args.out).resolve()) if args.out else None, each=args.each, checks=args.checks,
+                   pose=args.pose)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -1083,6 +1084,10 @@ def parser() -> argparse.ArgumentParser:
                        f"(seconds, or a time like 90s, 20min or 2h; default: ${TIMEOUT_ENV}, else {DEFAULT_TIMEOUT:g}s, or three "
                        f"times what the target's checks last took when longer; 0 for no limit)")
 
+    posed = argparse.ArgumentParser(add_help=False)
+    posed.add_argument("--pose", metavar="POSE", help="the model at a pose of its motions, nothing rebuilt: a pose a "
+                       "check names (landing_pad: mech.poses_ok(names=)), or motion ports' values "
+                       "(fold=90deg,x.travel=20mm); a file's name says it (<part>-landing_pad-iso.png)")
     writes = argparse.ArgumentParser(add_help=False)
     writes.add_argument("--out", metavar="DIR", help="where files are written (default: <root>/out)")
 
@@ -1120,7 +1125,7 @@ def parser() -> argparse.ArgumentParser:
               "distance between two parts or faces, naming the face each nearest point lies on: what a gap() check "
               "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x); a feature or pattern instance measures "
               "as its faces, and a face split by later cuts as its pieces (the reply says so); the checks do not "
-              "run unless --checks; or --clearances MOTION, the pairs a motion's sweep checks", [builds, limit])
+              "run unless --checks; or --clearances MOTION, the pairs a motion's sweep checks", [builds, limit, posed])
     cmd.add_argument("expr", nargs="*", help="an expression; several are measured from one build")
     cmd.add_argument("--clearances", metavar="MOTION", help="in place of expressions: every pair this motion port's "
                      "sweep would check (cycle, x.travel; several comma-separated), at the build pose, nearest first, "
@@ -1140,8 +1145,7 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top), written as <part>-<view>.png; "
               "a section as <part>-<view>-section-<plane>[-<offset>mm][-flip].png (-5mm as m5mm), so the plain views "
-              "are kept",
-              [builds, limit, writes])
+              "are kept", [builds, limit, posed, writes])
     cmd.add_argument("--views", type=_views, metavar="V1,V2",
                      help="iso (from +x+y+z), front (looking along +y), back, left, right, top (looking down), "
                      "bottom (looking up); along+x ... along-z (looking along that axis); from+x-y+z (an iso from "
@@ -1202,7 +1206,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--level", choices=LEVEL_NAMES, help=READ_LEVEL_HELP)
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out, the cables' cut list and harness, or the "
-              "fab pack", [builds, limit, writes])
+              "fab pack", [builds, limit, posed, writes])
     formats = cmd.add_argument("--format", required=True, type=_export_format, action=_FormatAction,
                      help="the core's formats and each kit's process's own (aicad help <kit>). step: an assembly's is structured, a product per part class and an instance per "
                      "placement (a part's is flat). cables: <out>/cables/<root>.cuts.tsv and <root>.harness.yml (WireViz), and "

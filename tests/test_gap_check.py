@@ -165,3 +165,54 @@ def test_at_most_reads_a_tilted_lids_far_edge():
     assert not tight.passed and "1mm at its nearest" in tight.message, tight.message
     assert tight.measured.value == pytest.approx(3.0, abs=0.05)
     assert loose.passed, loose.message
+
+
+def Slid(at, at_least=None, at_most=None, export=True):
+    """A block that slides along x toward a stop, 24mm apart centre to centre as built (a 14mm gap), its slide on a
+    sub-assembly; the gap is read at `at(slide)`."""
+    from aicad.kits import mech
+
+    class Axis(Assembly):
+        def build(self):
+            self.block = Block().at(0 * mm, 0 * mm)
+            self.slide = mech.Slide(self.block, along="+x", range=(-20 * mm, 12 * mm), at=0 * mm)
+            self.port("right", self.block.right)
+            if export:
+                self.port("travel", self.slide)
+
+    class Slid(Assembly):
+        def build(self):
+            self.axis = Axis()
+            self.stop = Block().at(24 * mm, 0 * mm)
+
+        def checks(self):
+            yield gap(self.axis.right, self.stop.left, at_least=at_least, at_most=at_most,
+                      at=at(self.axis.slide))
+
+    return Slid()
+
+
+def test_a_gap_is_read_at_a_position_of_a_motion():
+    """#9: the motion moves its parts there, and nothing is rebuilt; as built the same gap is 14mm."""
+    near = only_check(build(Slid(lambda s: s.to(10 * mm), at_least=5 * mm)))
+    assert not near.passed and "is 4mm, expected >= 5mm" in near.message, near.message
+    assert near.name == "gap(axis.right, stop.left) at axis.block at 10mm"
+    assert near.location[0] == pytest.approx(17.0)
+    assert only_check(build(Slid(lambda s: None, at_least=5 * mm))).passed
+
+
+def test_a_gap_is_read_at_a_mechanisms_pose():
+    from aicad.mechanism import Mech
+
+    c = only_check(build(Slid(lambda s: next(p for p in Mech(None, [s]).poses() if p.q == (12.0,)), at_most=2 * mm)))
+    assert c.passed and c.measured.value == pytest.approx(2.0), c.message  # its range's end
+
+
+def test_a_gap_at_a_motion_no_port_exports_names_the_port():
+    c = only_check(build(Slid(lambda s: s.to(10 * mm), at_least=5 * mm, export=False)))
+    assert c.code == "encapsulation" and "self.port(" in c.message, c.message
+
+
+def test_a_gap_at_something_that_is_no_position_is_refused():
+    c = only_check(build(Slid(lambda s: 10 * mm, at_least=5 * mm)))
+    assert c.code == "bad-check-args" and "gap at= takes a position, slide.to(70*mm)" in c.message, c.message

@@ -489,9 +489,9 @@ def _tray_hint(node: Built, decl, bad) -> str:
     """A stroke's failure between a drag chain with no tray and a still part, met at the chain's
     underside (within `TRAY_HINT` of it), says that a part its lower run rests on by design is its tray
     (`DragChain(tray=)`), never rides= (the carriage's); "" for any other failure."""
-    from aicad.kernel.measure.sweep import _still_and_mover
+    from aicad.kernel.measure.sweep_hints import still_and_mover
 
-    pair = _still_and_mover(node, decl, bad)
+    pair = still_and_mover(node, decl, bad)
     if pair is None or not is_chain(pair[1].part) or getattr(pair[1].part, "tray", None) is not None:
         return ""
     still, chain = pair

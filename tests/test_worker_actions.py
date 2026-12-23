@@ -311,7 +311,7 @@ def test_the_test_action(worker, suite):
     ({"action": "catalog", "query": 3}, "query must be a string or null"),  # none lists the kinds (quick fix 8)
     ({"action": "test"}, "test needs a 'dir' string"),
     ({"action": "measure", "target": "x.py", "expr": "a", "colour": "red"},
-     "measure takes no 'colour' (it takes: target, overrides, root, debug, expr, clearances, all, checks, level)"),
+     "measure takes no 'colour' (it takes: target, overrides, root, debug, expr, clearances, all, pose, checks, level)"),
     ({"action": "build", "target": "x.py", "overrides": [1]}, "overrides must be an object"),
 ])
 def test_a_bad_parameter_is_a_worker_error_naming_it(worker, request_, message):

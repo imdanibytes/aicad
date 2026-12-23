@@ -484,7 +484,7 @@ def _face_name(face: "Port | Ref") -> str:
 
 @dataclass(frozen=True, eq=False)
 class Gap(Declaration):
-    measured_by = Measured("aicad.kernel.measure:run_gap")
+    measured_by = Measured("aicad.kernel.measure.at_pose:run_gap", names="aicad.kernel.access:name_position")
     reads_world = False
 
     a: "Port | Ref" = None
@@ -492,9 +492,11 @@ class Gap(Declaration):
     at_least: Quantity | None = None
     at_most: Quantity | None = None
     nearest: bool = False
+    at: Moved | None = None
 
     def default_name(self) -> str:
-        return f"gap({_face_name(self.a)}, {_face_name(self.b)})"
+        at = "" if self.at is None else f" at {self.at.label}"
+        return f"gap({_face_name(self.a)}, {_face_name(self.b)}){at}"
 
 
 @dataclass(frozen=True, eq=False)
@@ -809,7 +811,7 @@ class Reach(Declaration):
     `cables` whether the cables are in the tool's way (False: fitted last and pushed aside, left out).
     Measured on the placed assembly (`kernel.access`)."""
 
-    measured_by = Measured("aicad.kernel.access:run_reach", names="aicad.kernel.access:name_reach")
+    measured_by = Measured("aicad.kernel.access:run_reach", names="aicad.kernel.access:name_position")
     # check levels: fast reads each screw's first tool piece straight in (`kernel.access.fast_reach`); heavy the
     # whole approach (the hand, a ball-end key's tilts, the fixes, the `without=` state verified)
     levels = ("fast", "heavy")
@@ -967,7 +969,7 @@ def _gap_face(value: object, what: str, source: str | None) -> "Port | Ref":
 
 @declares
 def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, at_most: Quantity | None = None,
-        nearest: bool = False, name: str | None = None) -> Gap:
+        nearest: bool = False, at=None, name: str | None = None) -> Gap:
     """`a` and `b`, as placed, are at least `at_least` apart at their nearest
     and at most `at_most` at their widest (give one or both). The widest is
     read where the two faces lie across from each other, which at least half
@@ -983,9 +985,14 @@ def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, a
     two parallel planes, their separation), or a face or datum of the
     checking part itself
     (`self.base.top`); a child's face named other than through a port is
-    `encapsulation`. Touching faces are 0mm apart. A failure names the
+    `encapsulation`. `at=` reads it at a position of the parts' motions
+    instead of as placed: `at=slide.to(70*mm)`, a list of them together, or
+    a mechanism's pose (`Mech(...).poses()`), with all that motion moves
+    where it stands there. Touching faces are 0mm apart. A failure names the
     nearest points (in the checking part's frame) and the face each lies
     on."""
+    from aicad.mechanism import position
+
     source = caller_source()
     if at_least is None and at_most is None:
         raise ModelError("gap: give at_least or at_most (or both)", code="bad-check-args", source=source)
@@ -995,7 +1002,7 @@ def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, a
     if nearest and at_most is None:
         raise ModelError("gap: nearest= says how at_most is read; give at_most", code="bad-check-args", source=source)
     return Gap(_gap_face(a, "gap a", source), _gap_face(b, "gap b", source), at_least, at_most, bool(nearest),
-               name=name, source=source)
+               None if at is None else position(at, "gap at=", source), name=name, source=source)
 
 
 SMOOTH_LEVELS = ("G1", "G2")

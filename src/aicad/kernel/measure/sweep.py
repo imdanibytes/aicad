@@ -18,6 +18,7 @@ from aicad.kernel.common import moved_xyz
 from aicad.kernel.nondestructive import shared_volume
 from aicad.checks import (FAIL, PASS, CheckResult, Composed, Declaration, Planar, RigidSweep, Roll, Rotate, Shift,
                           Spin, short_name)
+from aicad.core.directions import direction_name
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import Part, port_origin
 from aicad.core.units import mm
@@ -26,13 +27,14 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.units import frame_of, fresh, memoised, rel
 from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _result, _unit_of, _units
-from aicad.kernel.measure.distance import (_box_gap, _loose_box, _midpoint, _node_axis, _pairs,
+from aicad.kernel.measure.distance import (_box_gap, _midpoint, _node_axis, _pairs,
                                            _parted_by_slack, _Pieces, _shift, _Unit, _unit)
 from .sweep_bounds import SWEPT_MARGIN, _face_boxes, boxed_gap, cable_gap, least_box_gap, planar_gap, refine_scale
 from .sweep_bounds import axis_frame as _axis_frame, band_spine_gap as _spine_gap, planar_frame as _planar_frame
 from aicad import flexible
 from .sweep_bands import _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
 from . import triangles
+from .sweep_hints import as_built_hint, sweep_rides_hint
 from .sweep_steps import Sample, _closest_text, _entered, bearing, fails, nearest, reading
 from .swept import Kept, Relative, apart_over
 
@@ -1242,70 +1244,6 @@ def _rolled(node: Built, motion, frame) -> tuple | None:
     return rigid, tuple(travel)
 
 
-RIDES_GAP = 1.0  # mm: a still part whose box is this close to a moving part's, both as built, may ride on it
-
-
-def rides_hint(still: Built, movers, label: str) -> str:
-    """After-probe P2: `still`, a part that did not move at `label`, whose box as built lies within
-    `RIDES_GAP` of one of `movers`' (the parts that did; the nearest): it may sit on that part, left out of a
-    Slide's `carried=` (only those move), so `"; tube does not move at carriage at 0mm; if it rides on carriage,
-    list it in carried="`; else `""` (a part apart where both are built is an obstacle, not a passenger)."""
-    box = _loose_box(still.shape)
-    near = [(box.Distance(_loose_box(m.shape)), m) for m in movers if m is not still and m.solids()]
-    near = [(d, m) for d, m in near if d <= RIDES_GAP]
-    if not near or not still.solids():
-        return ""
-    mover = min(near, key=lambda x: x[0])[1]
-    name = short_name(still.part)
-    return f"; {name} does not move at {label}; if it rides on {short_name(mover.part)}, list it in carried="
-
-
-def _still_and_mover(node: Built, decl: RigidSweep, bad):
-    """`(still, mover)` of a stroke's failing pair when one moves in the stroke and the other does not, else None. A
-    belt or cable the stroke re-solves (`decl.belts`) is no still part (W1: "cable does not move ...; if it
-    rides on carriage, list it in carried=", of a cable the carriage drags)."""
-    if decl.between is None and not decl.ts:  # a gear's samples (a stroke read at its steps alone keeps its ts)
-        return None
-    moving = {rel(node, unit) for _, motions in decl.steps for unit, _ in motions}
-    units = {b.part.path: b for b in _walk(node)}
-    a, b = units.get(bad.a), units.get(bad.b)
-    if a is None or b is None or (rel(node, a.part) in moving) == (rel(node, b.part) in moving):
-        return None
-    if any(u.part is p for u in (a, b) for p in decl.belts):
-        return None
-    return (b, a) if rel(node, a.part) in moving else (a, b)
-
-
-def _sweep_rides_hint(node: Built, decl: RigidSweep, bad) -> str:
-    """A stroke's failure between a moving part and a still one: `rides_hint` for the still one."""
-    pair = _still_and_mover(node, decl, bad)
-    return "" if pair is None else rides_hint(pair[0], [pair[1]], bad.label)
-
-
-def _still_motion(motion) -> bool:
-    """Whether a step's motion leaves its unit where it is built (G2b)."""
-    if isinstance(motion, Shift):
-        return all(abs(c) < 1e-9 for c in motion.vector)
-    if isinstance(motion, Rotate):
-        return abs(motion.degrees) < 1e-9
-    if isinstance(motion, Planar):
-        return abs(motion.turn) < 1e-9 and all(abs(c) < 1e-9 for c in motion.shift)
-    if isinstance(motion, Spin):
-        return abs(motion.turn) < 1e-9 and all(abs(c) < 1e-9 for c in motion.shift)
-    return False
-
-
-def _as_built_hint(node: Built, decl: RigidSweep, bad) -> str:
-    """G2b (the plotter probe's stuck point 7): a stroke that fails where its parts are built, between a moving part
-    and a still one, says that parts touching by design go in `rides=`. A step that moves anything (a part that
-    touches only there is an obstacle) says nothing."""
-    pair = _still_and_mover(node, decl, bad)
-    step = next((motions for label, motions in decl.steps if label == bad.label), None)
-    if pair is None or step is None or not all(_still_motion(m) for _, m in step):
-        return ""
-    return f"; they touch as built: if they touch by design, list {short_name(pair[0].part)} in rides="
-
-
 def _cable_hint(node: Built, bad, solved_at) -> str:
     """(the after-probe's smaller frictions): a failing pair with a cable says what to do with the
     cable (`kernel.cable_checks.contact_fix`: the span nearest the contact to route with a clip, the stop to move),
@@ -1413,7 +1351,7 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
         # a stroke's failure (no code) is a plain failed check, naming the position (D1)
         hint = _rolled_hint(node, decl, bad)
         if not hint:
-            hint = _sweep_rides_hint(node, decl, bad) + _as_built_hint(node, decl, bad)
+            hint = sweep_rides_hint(node, decl, bad) + as_built_hint(node, decl, bad)
         hint += _cable_hint(node, bad, _band_solved(bands, node, bad.label))
         fix = decl.fix
         if decl.fix_for and not all(any(_within(p, m) for m in decl.fix_for) for p in (bad.a, bad.b)):
@@ -1436,8 +1374,10 @@ def _sweep_with_bands(node: Built, decl: RigidSweep, bands: _Bands) -> CheckResu
     bisected = f"{len(between)} measured only between the steps (bisected, proved apart)" if between else ""
     rests = "".join(_rest_words(node, c, t) for c, t in rested)
     if across:  # these were counted as skipped by their moved boxes, the wrong reason
-        rests += (f"; {len(across)} pairs side by side along the linkage's plane normal, proved apart at once (a "
-                  f"planar motion keeps each point's place along it)")
+        o, n = _planar_frame(node, decl)
+        ends = (node.to_local(o), node.to_local(tuple(a + b for a, b in zip(o, n))))
+        rests += (f"; {len(across)} pairs side by side along {direction_name(tuple(round(b - a, 9) for a, b in zip(*ends)))}, "
+                  "which nothing here moves along, proved apart at once")
     if not samples and decl.between is None:  # every pair skipped: farther apart than the margin throughout
         return _result(node, decl, PASS, f"clear at {len(decl.steps)} steps: {_all_pairs(len(skipped), across)} more "
                        f"than {SWEEP_MARGIN:g}mm apart (their moved boxes), so none was measured{rests}", None, expected)

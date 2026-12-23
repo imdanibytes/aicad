@@ -484,7 +484,7 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
     unexported one names the exports to add as `unexported` does for drives, sag, lifts and belt_ok
     (`self.port("travel", self.slide)`).
     `call` begins each refusal, `"turns slide: "` by default; reach's position gives "" (refused
-    as the kernel refuses any part a check names, under the check's own name: `kernel.access.positions_named`)."""
+    as the kernel refuses any part a check names, under the check's own name: `kernel.access.name_position`)."""
     if not isinstance(assembly, Part):
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)

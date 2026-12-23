@@ -139,10 +139,12 @@ def mesh_tolerance(profile: Profile) -> tuple[float, float]:
 
 
 @timed("export")
-def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None = None, each: bool = False) -> dict:
+def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None = None, each: bool = False,
+           suffix: str = "") -> dict:
     """Write `result`'s solids (a `BuildResult`) as `fmt`; see the module
     docstring. `profile` sets the mesh tolerance (default: the build's).
-    With `each` (M6a), one file per part with a body, in its print pose.
+    With `each` (M6a), one file per part with a body, in its print pose. `suffix` ends
+    the file's name (`replies.pose_suffix`: a `result` put at a pose).
     Never raises for a user mistake."""
     try:
         if isinstance(fmt, str) and fmt.lower() == "cables":  # W1: the cut list and harness, from cables_ok's records
@@ -156,7 +158,8 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
             from aicad.kernel.fab_export import export_fab
 
             return export_fab(result, out_dir=out_dir, profile=profile, part=part, each=each)
-        out = (_export_each if each else _export)(result, fmt, part, out_dir, profile)
+        out = (_export_each(result, fmt, part, out_dir, profile) if each else
+               _export(result, fmt, part, out_dir, profile, suffix))
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
             raise
@@ -243,12 +246,12 @@ def safe_path(base: Path, *parts: str) -> Path:
     return target
 
 
-def _export(result, fmt, part, out_dir, profile) -> dict:
+def _export(result, fmt, part, out_dir, profile, suffix="") -> dict:
     name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
     bodies = node.bodies()
     if not bodies:
         raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
-    path = safe_path(out_dir, f"{node.part.path}.{name}")
+    path = safe_path(out_dir, f"{node.part.path}{suffix}.{name}")
     structure = {}
     if name == "step" and _structured(node):
         from aicad.kernel.xcaf import plain_step

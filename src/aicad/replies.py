@@ -1307,13 +1307,19 @@ def compare_files(out: dict) -> list[str]:
     return [f"wrote {sheet}", f"wrote {sheet.with_name('compare.md')}"]
 
 
-def part_path(tree: dict | None, part: str | None) -> str:
-    """The full dotted path of `part` (full, or relative to the root part;
-    None for the root): what render PNGs are named after."""
+def pose_suffix(pose: str | None) -> str:
+    """What a file made at `pose` (`landing_pad`, `fold=90deg`) adds to its name, so it never overwrites the one as
+    built: `-landing_pad`, `-fold-90deg`; nothing for None."""
+    return "" if pose is None else "-" + re.sub(r"[^\w.]+", "-", pose).strip("-")
+
+
+def part_path(tree: dict | None, part: str | None, pose: str | None = None) -> str:
+    """The full dotted path of `part` (full, or relative to the root part; None for the root), and the `pose` it is
+    drawn at (`pose_suffix`): what render PNGs are named after."""
     root_path = tree["path"] if tree else "part"
-    if not part or part == root_path or part.startswith(root_path + "."):
-        return part or root_path
-    return f"{root_path}.{part}"
+    if part and part != root_path and not part.startswith(root_path + "."):
+        part = f"{root_path}.{part}"
+    return (part or root_path) + pose_suffix(pose)
 
 
 def write_png(data: str, path: Path) -> str | None:

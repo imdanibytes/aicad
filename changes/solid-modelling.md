@@ -20,3 +20,5 @@
 
 - The volume, mass, centre and inertia of a part with spline faces: OpenCascade's own are off by up to 1.5% (a plate with a spline outline) and its inertia by up to 43%. aicad integrates them itself.
 - A union or a cut that loses part of the body, or gives it more than the tool, is refused (`feature-failed`); OpenCascade reports it as done.
+- Two stacked cones of one slope, merged into one face, keep their far edge in place: OpenCascade put it up to 6mm off along a 40° cone and called the body valid.
+- A chair's or stand's grip below the solve's own rounding reads 0, and a cross rail's worst point is the first of equals, the same on every machine.

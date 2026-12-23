@@ -1279,7 +1279,7 @@ def _member_band(m, b, joints=(), attach=()) -> tuple:
     if band is not None:
         return band, ""
     slice_ = f"its median slice {width:.3g} x {depth:.3g}mm"
-    why = (f"{slice_} under {mb.PLATE_RATIO:g}x as wide as deep" if width < mb.PLATE_RATIO * depth else
+    why = (f"{slice_} under {mb.PLATE_RATIO:g}x as wide as deep" if not mb.is_plate(width, depth) else
            f"{m.length:.3g}mm long, {mb.BEAM_ASPECT:g}x or more {slice_}'s width")
     j, cw, d, offset, open_ = _sliced_torsion(m)
     centre = (f"; its shear centre {offset:.3g}mm off its centroid: a transverse load's twist is not modelled"

@@ -1,5 +1,5 @@
 """How a `thermal.network`'s parts lie, off the B-rep: each body in slabs along its three axes (`thermal_nodes.Slabs`)
-and each contact's place on it (`thermal_nodes.Patch`), which `thermal_split` reads a part's temperature fall from.
+and each contact's place on it (`thermal_nodes.TouchArea`), which `thermal_split` reads a part's temperature fall from.
 
 A body is read from its triangles. The skin and the volume below a plane follow in closed form from each triangle's
 three heights, so slabs of any body cost one pass over its triangles and no cut. A pattern's instances share one
@@ -9,7 +9,7 @@ import numpy as np
 from aicad.kernel.connections import PlanarContact
 from aicad.kernel.members import body_axes
 from aicad.kernel.triangulate import body_mesh, face_triangles
-from aicad.kits.thermal.thermal_nodes import Patch, Slabs
+from aicad.kits.thermal.thermal_nodes import TouchArea, Slabs
 from aicad.kits.thermal.thermal_split import STATIONS
 
 COARSE = 0.2  # mm: the chord error of a body's triangles here (heat needs no finer)
@@ -104,7 +104,7 @@ class BodyReader:
         """`name`'s body along each of its three axes; () where it is not read."""
         return self._of(name)[1]
 
-    def patch(self, contact: PlanarContact, a: str, b: str) -> Patch:
+    def patch(self, contact: PlanarContact, a: str, b: str) -> TouchArea:
         """`contact` between `a` and `b` as points spread evenly over it, no nearer than the finest slab of either."""
         normal = np.asarray(contact.normal, float) * (1.0 if contact.a == a else -1.0)
         pitches = [s.pitch / MM for name in (a, b) for s in self.slabs(name)]
@@ -115,7 +115,7 @@ class BodyReader:
             some = points[:: max(1, len(points) // 5)]
             found = [d for d in (_depth(tri, p, into) for p in some) if d is not None] if len(tri) else []
             depths.append(float(np.median(found)) * MM if found else None)
-        return Patch(contact.area * MM ** 2, tuple(tuple(float(x) for x in p) for p in points * MM),
+        return TouchArea(contact.area * MM ** 2, tuple(tuple(float(x) for x in p) for p in points * MM),
                      tuple(float(x) for x in normal), tuple(depths))
 
 

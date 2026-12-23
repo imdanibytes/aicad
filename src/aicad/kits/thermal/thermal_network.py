@@ -127,7 +127,10 @@ def solve_network(nodes: dict, links: dict, heat: dict, ambient: float, h: float
     A group of nodes with no exposed surface and no contact out to one that has (an island: `_islands`) is held at
     the ambient when it gives no heat; one that gives heat is `missing-input`: nothing says where its heat goes."""
     g, rhs, keys, _, _ = _system(nodes, links, heat, ambient, h, scale_e, scale_c, airs, h_end)
-    rise = np.linalg.solve(g, rhs)
+    from scipy.sparse import csc_matrix  # here, not at the top: the kit's import stays light
+    from scipy.sparse.linalg import spsolve
+
+    rise = np.atleast_1d(spsolve(csc_matrix(g), rhs))
     return {k: float(ambient + rise[i]) for i, k in enumerate(keys)}
 
 
@@ -508,6 +511,8 @@ class ThermalNetwork:
                 f" (and {len(unread) - 6} more)" if len(unread) > 6 else ""), "derived",
                                  "no conductivity known for its material, so no fall along it is read: give it one "
                                  "([materials.<name>] conductivity in project.toml)"))
+        assumed.append(Input("own heat", "each part's given off evenly through it", "derived",
+                             "where in a motor or a supply its heat arises is not known, so a fall from it is not read"))
         if biot:
             assumed.append(Input("not isothermal", ", ".join(biot), "derived",
                                  f"Biot number h·(V/A)/k over {BIOT:g}: such a part's hot side runs above its node"))

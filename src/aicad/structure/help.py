@@ -130,7 +130,7 @@ def structure_text() -> str:
         "  of the shell-plus-core section). k_temp 1 to HDT - 30C, 0 at HDT - 5C: service_temp = 50 on a part's",
         "  class, else 50C touching a stepper, else 25C; printed-near-heat within 20C of HDT (PLA next to a motor",
         f"  is a known failure; PETG there keeps x{warm:.2g}: ABS or ASA). SF 2.5 short, 4 sustained: design",
-        "  choices, [fdm] safety overrides. Each member's stress is von Mises over its section's edge, Kt 3 at a",
+        "  choices, [fdm] safety overrides. Each member's stress is von Mises over its section's edge, Kt up to 3 at a",
         "  hole's edge, judged along or across its part's print_direction.",
         f"  PETG, sustained: {along:.3g}MPa along the layers, {across:.3g}MPa across.",
         "",

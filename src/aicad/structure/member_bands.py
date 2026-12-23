@@ -29,7 +29,7 @@ from dataclasses import dataclass
 import math
 
 from aicad.cards._core import Source
-from aicad.structure.data import PLATE_RATIO  # a section wider than this times its depth is a plate (E1's)
+from aicad.structure.data import PLATE_RATIO, is_plate  # noqa: F401 - the help and the loops read the ratio here
 
 BATISTA = Source("Batista, arXiv:1001.3016, Tables 2a and 4a", "a uniformly loaded square plate: simply supported on "
                  "all four edges 0.00406235·q·a⁴/D; on two opposite edges (ν 0.3) 0.01309368", "public",
@@ -142,7 +142,7 @@ def plate(width: float, depth: float, length: float) -> MemberBand | None:
     beam (narrow, or a strip `BEAM_ASPECT` times longer than wide). A member read across the plate's short span
     (wider than it is long) whose corner factor there passes the band's x2 is "bounded" (spec §3): its soft ends
     the Ritz's `short_side` factor in plane and x1.5 it out of plane (the band's own 3/2), its stiff end the same."""
-    if depth <= 0 or width < PLATE_RATIO * depth or length >= BEAM_ASPECT * width:
+    if not is_plate(width, depth) or length >= BEAM_ASPECT * width:
         return None
     across = width / length if length > 0 else math.inf
     factor = short_side(across) if math.isfinite(across) else math.inf

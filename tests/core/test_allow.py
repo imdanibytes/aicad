@@ -242,9 +242,9 @@ def test_the_scopable_codes_are_the_lints_that_flag():
                              "load-across-layers", "opening-too-small", "load-unsupported",
                              "load-unstated", "internal-void",
                              # R2 Task 10: the CNC lints flag their feature's faces
-                             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+                             "cnc-hole-depth", "cnc-hole-entry", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
                              # R2 Task 11: the B-rep ones too, but setups, stock and rail datums (the whole part)
-                             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
+                             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut",
                              "cnc-acute-edge",
                              # the vise example: the casting lints flag the faces they read
                              "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",

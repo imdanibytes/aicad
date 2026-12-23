@@ -1,9 +1,11 @@
 """The data of a `thermal.network`: its nodes (`ThermalNode`, `ThermalAir`), its links (`ThermalLink`) and where they
-touch (`Patch`), and a body's shape as the network reads it (`Slabs`). `kernel.thermal_reader` reads them off the
+touch (`TouchArea`), and a body's shape as the network reads it (`Slabs`). `kernel.thermal_reader` reads them off the
 model, `thermal_split` splits the parts that are not at one temperature, `thermal_network` solves.
 
 Lengths in m, areas in m², volumes in m³. Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, replace
+
+import numpy as np
 
 from aicad.core.vec import dot
 
@@ -33,17 +35,18 @@ class Slabs:
                        volumes=tuple(sum(self.volumes[i * by:(i + 1) * by]) for i in range(n)),
                        surfaces=tuple(sum(self.surfaces[i * by:(i + 1) * by]) for i in range(n)))
 
-    def at(self, point) -> int:
-        """The slab holding `point`, or the nearest with any of the body in it."""
-        x = (dot(self.axis, point) - self.lo) / self.pitch
-        return min((i for i, v in enumerate(self.volumes) if v > 0), key=lambda i: abs(i + 0.5 - x))
+    def near(self, points) -> list:
+        """The slab holding each of `points`, or the nearest with any of the body in it."""
+        held = np.flatnonzero(np.array(self.volumes) > 0)
+        x = (np.asarray(points, float) @ np.array(self.axis) - self.lo) / self.pitch
+        return [int(i) for i in held[np.abs(held[None] + 0.5 - x[:, None]).argmin(axis=1)]]
 
     def centre(self, i: int) -> float:
         return self.lo + (i + 0.5) * self.pitch
 
 
 @dataclass(frozen=True)
-class Patch:
+class TouchArea:
     """Where two parts touch: its `area`, `points` spread evenly over it, the `normal` of its plane, and how deep the
     first and the second part are behind it (`depth`; None: not read, as at a wire's end)."""
 
@@ -117,4 +120,4 @@ class ThermalLink:
     patches: tuple = ()
 
 
-__all__ = ["CONDUCTOR", "WIRE", "Patch", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode"]
+__all__ = ["CONDUCTOR", "WIRE", "TouchArea", "Slabs", "ThermalAir", "ThermalLink", "ThermalNode"]

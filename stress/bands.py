@@ -77,6 +77,7 @@ CASES = {  # name -> (formulas, what is read, what is read round a loop)
     "a difference of two errors": (
         {"sa": ((), lambda: 5, 1), "sb": ((), lambda: 3, 1), "sc": (("sa", "sb"), lambda a, b: a - b, 0)}, "sc", ()),
     "a dip off the middle": ({"sa": ((), lambda: 0.5, 1.5), "sb": (("sa",), lambda a: a * a, 0)}, "sb", ()),
+    "a peak near one end of the band": ({"sa": ((), lambda: 1, 1.5), "sb": (("sa",), lambda a: 10 / (abs(a) + 1), 0)}, "sb", ()),
     "a peak off the middle, as at a resonance": (
         {"sa": ((), lambda: 0.7, 0.6), "sb": (("sa",), lambda a: 1 / ((1 - a * a) ** 2 + 0.01) ** 0.5, 0)}, "sb", ()),
     "a loop where more means less": (

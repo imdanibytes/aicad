@@ -1,13 +1,13 @@
-"""Random formulas of four or five uncertain values, against every combination of their errors on a grid: a limit just inside the
-true range must not pass without a word.
+"""Random formulas of four or five uncertain values (or as many as VALUES says, up to seven), against every combination of
+their errors on a grid: a limit just inside the true range must not pass without a word.
 
-    python stress/bands_random.py [SEED] [COUNT]          # in the redesign's environment"""
+    python stress/bands_random.py [SEED] [COUNT] [VALUES]          # in the redesign's environment"""
 import random
 import sys
 
 from bands import read, truth
 
-NAMES = ("sa", "sb", "sc", "sd", "se")
+NAMES = ("sa", "sb", "sc", "sd", "se", "sf", "sg")
 JOIN = (("+", lambda a, b: a + b), ("-", lambda a, b: a - b), ("*", lambda a, b: a * b), ("/", lambda a, b: a / (abs(b) + 1)),
         ("max", max), ("min", min))
 
@@ -27,7 +27,7 @@ def main():
     rng = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
     silent = careful = held = 0
     for _ in range(int(sys.argv[2]) if len(sys.argv) > 2 else 40):
-        n = rng.choice((4, 5))
+        n = int(sys.argv[3]) if len(sys.argv) > 3 else rng.choice((4, 5))
         f, said = formula(rng, n)
         formulas = {k: ((), (lambda v=round(rng.uniform(-4, 6), 1): v), round(rng.uniform(0.3, 2), 1)) for k in NAMES[:n]}
         middle = [formulas[k][1]() for k in NAMES[:n]]

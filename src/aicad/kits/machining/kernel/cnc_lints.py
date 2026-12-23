@@ -37,9 +37,10 @@ from contextlib import contextmanager
 from aicad.kits.machining import cnc_rules as rules
 from aicad.diagnostics import INFO, Diagnostic
 from aicad.kernel.common import findings_lint
+from aicad.kernel.faces import FaceKey
 from aicad.kernel.lint_common import SKIPPED, _walk, face_diag as _diag, feature_faces as _feature_faces
 from aicad.core.vec import dot as _dot
-from aicad.process import process_of
+from aicad.steps import steps_of
 from aicad.traits import capable
 from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as _FACES
 from aicad.hole.kernel.hole_edge import _count
@@ -95,6 +96,14 @@ def findings(node, profile) -> list[Diagnostic]:
         found = _made(node, profile, store, key)
     node.__dict__["_cnc_findings"] = (profile, found)
     return found
+
+
+def step_findings(node, profile, made, step) -> list[Diagnostic]:
+    """The findings on the faces and holes a machining step of a part takes to size (`aicad.process.Process.later`): the
+    whole body stands in the cutter's way, but a corner, a wall or a pocket is read only where one of its faces is the
+    step's, and its blank is the step before's (no `cnc-stock`)."""
+    only = made.faces(step)
+    return feature_findings(node, profile, only) + brep_findings(node, profile, only)
 
 
 def _made(node, profile, store, key) -> list[Diagnostic]:
@@ -221,8 +230,8 @@ def _drilled(rays, a, r: float, seat: float, depth: float | None = None) -> tupl
     return run + 1e-3, False, seat + 1e-3 + run
 
 
-def feature_findings(node, profile) -> list[Diagnostic]:
-    """The four feature lints over `node`'s `Holes` (see the module's docstring)."""
+def feature_findings(node, profile, only=None) -> list[Diagnostic]:
+    """The four feature lints over `node`'s `Holes` (see the module's docstring), or those with a face in `only`."""
     from aicad.core.features import Holes
     from aicad.hole.checks import size_name
     from aicad.hole.kernel.hole_checks import Rays, hole_axes
@@ -244,6 +253,8 @@ def feature_findings(node, profile) -> list[Diagnostic]:
         d = 2 * h.r if spec is None else spec.bore_d.value
         seat = 0.0 if spec is None else spec.seat_length.value
         faces = _feature_faces(table, h)
+        if only is not None and not any(FaceKey(f) in only for f in faces):
+            continue
         read, unread = [], 0
         for a in hole_axes(node, h):
             got = _drilled(rays, a, d / 2, seat, h.depth)
@@ -341,10 +352,10 @@ def _group(found: list) -> list:
     return list(groups.values())
 
 
-def brep_findings(node, profile) -> list[Diagnostic]:
+def brep_findings(node, profile, only=None) -> list[Diagnostic]:
     """The B-rep lints over `node`'s body (see `kernel.cnc_brep`): corners, pockets, walls, undercuts, setups, stock and
     knife edges, each graded by `aicad.kits.machining.cnc_rules`, grouped by the faces' features (one diagnostic each, its worst
-    reading and the count)."""
+    reading and the count); `only`: those with a face in it (a later step's, `step_findings`)."""
     from aicad.kernel import cnc_brep as brep
     from aicad.kernel.lint_common import _face_names, _face_sources
     from aicad.process import material_of, shop_of
@@ -353,12 +364,15 @@ def brep_findings(node, profile) -> list[Diagnostic]:
     shop = shop_of(part, profile).value
     selfish = " (shop \"self\": the recommended line is the error line)" if shop == "self" else ""
     material = material_of(part, profile)
-    column, assumed = rules.material_column(material.value)
+    column, assumed = rules.material_column(material.value, tuple(profile.materials.values()))
     names, source = _face_names(node), _face_sources(node)
     body = brep.read(node, rules.REACH)
     own = profile.settings("cnc").cutter
     cutter = own.value if own is not None else None
     out = []
+
+    def mine(*faces) -> bool:
+        return only is None or any(FaceKey(f) in only for f in faces)
 
     def flags_of(faces):  # what groups readings: the lines of the features behind each face
         return frozenset(source(f) for f in faces)
@@ -368,7 +382,7 @@ def brep_findings(node, profile) -> list[Diagnostic]:
 
     # cnc-undercut, then cnc-setups (the faces some axis reaches); a hole's faces come from its spec (a modelled
     # thread's flanks face every way: drilled and tapped along its axis, never an undercut)
-    unreached = [f for f in body.faces if not f.hole and not brep.reached(body, f)]
+    unreached = [f for f in body.faces if mine(f.face) and not f.hole and not brep.reached(body, f)]
     for group in _group([("cnc-undercut", flags_of([f.face]), f) for f in unreached]):
         f = group[0][2]
         faces = [g[2].face for g in group]
@@ -380,10 +394,11 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                          f"'cnc-undercut', on=..., reason=\"a T-slot cutter\" or the special cutter that reaches it)",
                          source, faces, measured="no axis", expected="an axis reaches it",
                          location=_at(brep, f)))
-    cover = brep.setup_cover([brep.reached(body, f) for f in body.faces] + brep.required_setups(body))
+    cover = brep.setup_cover([brep.reached(body, f) for f in body.faces if mine(f.face)]
+                             + [axes for axes, by in zip(brep.required_setups(body), brep.required_faces(body)) if mine(*by)])
     if len(cover) > rules.SETUPS.value:
         axes = ", ".join(brep.AXIS_NAMES[i] for i in cover)
-        needs = brep.forced(body, cover)
+        needs = brep.forced(body, cover, mine)
         # after-probe stuck point 5: what needs each setup, the faces only it reaches (their features' names)
         said = "; ".join(f"{brep.AXIS_NAMES[i]} {_listed(needs[i], names, part.path)}" for i in cover
                          if needs.get(i))
@@ -397,6 +412,8 @@ def brep_findings(node, profile) -> list[Diagnostic]:
     # cnc-inside-corner
     found = []
     for r, h, k, faces, point, via in brep.corners(body):
+        if not mine(*faces):
+            continue
         need = rules.corner_need(h, cutter)
         if r <= 1e-9:
             level = "error"
@@ -430,7 +447,7 @@ def brep_findings(node, profile) -> list[Diagnostic]:
     # cnc-pocket-depth
     seen, found = set(), []
     for f, k, depth, width, how, cavity in brep.pockets(body):
-        if cavity in seen:
+        if cavity in seen or not mine(f.face):
             continue
         seen.add(cavity)
         found.append(("cnc-pocket-depth", flags_of([f.face]), (depth, width, how, k, f)))
@@ -459,6 +476,8 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                                   else ""))
     found = []
     for t, fa, fb, mid, grown in brep.thin_walls(body, recommended.value):
+        if not mine(fa.face, fb.face):
+            continue
         level = rules.graded(True, t < feasible.value - 1e-9, shop)
         found.append(("cnc-thin-wall", flags_of([fa.face, fb.face]), (t, fa, fb, mid, level, grown)))
     for group in _group(found):
@@ -473,7 +492,7 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                          [fa.face, fb.face], measured=f"{t:.3f}mm", expected=f">= {recommended}",
                          location=tuple(mid)))
     # cnc-acute-edge
-    acute = brep.acute_edges(body, rules.ACUTE)
+    acute = [e for e in brep.acute_edges(body, rules.ACUTE) if mine(*e[1])]
     for group in _group([("cnc-acute-edge", flags_of(list(faces)), (a, faces, mid)) for a, faces, mid in acute]):
         a, faces, mid = min((g[2] for g in group), key=lambda x: x[0])
         many = f" ({len(group)} edges)" if len(group) > 1 else ""
@@ -483,6 +502,8 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                          f"break the edge", source, list(faces), measured=f"{a:.1f}deg",
                          expected=f">= {rules.ACUTE:g}deg", location=tuple(mid)))
     # cnc-stock
+    if only is not None:
+        return out  # its blank is the step before's
     if column == "metal" and not str(material.value).startswith("aluminium"):
         # the vise's finding: a steel part read as cast aluminium plate. aicad knows no steel plate or flat bar grid,
         # so it says the blank and not where it comes from
@@ -557,7 +578,7 @@ def rail_datums(built, profile) -> list[Diagnostic]:
         for kid in node.children.values():
             if kid.local_body is None or capable(kid.part, "rail-track") or kid.part.kind == "tool":
                 continue
-            if process_of(kid.part, profile).value != "cnc":
+            if all(step.process != "cnc" for step in steps_of(kid.part, profile)):
                 continue
             planes: dict = {}
             for name, rail in rails:

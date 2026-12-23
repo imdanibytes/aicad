@@ -612,19 +612,19 @@ def required_faces(body: CncBody) -> list:
     return body.__dict__["_required_by"]
 
 
-def forced(body: CncBody, cover) -> dict:
+def forced(body: CncBody, cover, mine=lambda *faces: True) -> dict:
     """`{axis index: [face, ...]}`: for each axis of `cover` (a setup cover), the faces only it reaches among the
     cover's axes, and the floor edges only it cuts (after-probe stuck point 5: `cnc-setups` named its axes, not what
-    needs each, so a base's -y could not be traced to a face). Every axis of a least cover has one at least."""
+    needs each, so a base's -y could not be traced to a face), of those `mine(*faces)` keeps. Every axis of a least cover has one at least."""
     chosen = set(cover)
     out: dict = {}
     for f in body.faces:
         got = set(reached(body, f)) & chosen
-        if len(got) == 1:
+        if len(got) == 1 and mine(f.face):
             out.setdefault(next(iter(got)), []).append(f.face)
     for options, faces in zip(required_setups(body), required_faces(body)):
         got = set(options) & chosen
-        if len(got) == 1:
+        if len(got) == 1 and mine(*faces):
             out.setdefault(next(iter(got)), []).extend(faces)
     return out
 

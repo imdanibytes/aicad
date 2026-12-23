@@ -1,4 +1,4 @@
-"""Every boolean aicad runs: `nd_common`, `nd_cut`, `nd_fuse`, `nd_split`, `section_of`. Each leaves its arguments as they were
+"""Every boolean aicad runs: `nd_common`, `nd_cut`, `nd_fuse`, `nd_split`, `nd_close`, `section_of`. Each leaves its arguments as they were
 and either gives a finished result or raises `BooleanFailed`.
 
 - Non-destructive (OCCT-082): OCCT's booleans store in their arguments' edges the pcurves they computed on the other
@@ -16,8 +16,8 @@ from dataclasses import dataclass
 
 from OCP.BOPAlgo import BOPAlgo_PaveFiller
 from OCP.BRep import BRep_Builder
-from OCP.BRepAlgoAPI import (BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse, BRepAlgoAPI_Section,
-                               BRepAlgoAPI_Splitter)
+from OCP.BRepAlgoAPI import (BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Defeaturing, BRepAlgoAPI_Fuse,
+                               BRepAlgoAPI_Section, BRepAlgoAPI_Splitter)
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.collections import List_TopoDS_Shape
 from OCP.TopAbs import TopAbs_COMPOUND
@@ -168,6 +168,21 @@ def nd_cut(a, *tools, **how) -> Boolean:
 def nd_fuse(a, *tools, **how) -> Boolean:
     """`a` joined with every one of `tools`."""
     return _run(BRepAlgoAPI_Fuse, "join two shapes", (a,), tools, **how)
+
+
+def nd_close(shape, faces) -> tuple:
+    """`(closed, left)`: `shape` without the hollows `faces` are the walls of, the faces round each closing over it, and
+    those of `faces` it still has (OpenCascade closes no hollow it finds no one way to: one through an edge)."""
+    copies, op = _Copies((shape,)), BRepAlgoAPI_Defeaturing()
+    op.SetShape(copies.known(shape))
+    for face in faces:
+        op.AddFaceToRemove(copies.known(face))
+    try:
+        op.Build()
+    except Exception as err:  # as `_run`'s
+        raise BooleanFailed("close a shape's hollows") from err
+    closed = Boolean(_finished(op, "close a shape's hollows"), copies)
+    return closed.Shape(), [f for f in faces if not closed.IsDeleted(f)]
 
 
 def nd_split(a, *tools, **how) -> Boolean:

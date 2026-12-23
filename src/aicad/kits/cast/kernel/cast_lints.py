@@ -1,5 +1,6 @@
 """The casting lints, on each `cast` part's body as modelled (`local_body`, the part as machined): the faces it casts
-are every face but those `Part.machined()` marks and those its `Holes` drill, and those are what the lints read.
+are every face but those a later step takes to size (`aicad.steps`: `Part.machined()`'s and its drilled `Holes`), and
+those are what the lints read.
 The rules are `[cast]`'s (`aicad.profile`), each typical, on its source in `aicad.kits.cast.cast_rules`; the pull direction is
 the part's own (`aicad.process.pull_direction_of`, `[cast] pull_direction` by default, +z).
 
@@ -36,11 +37,11 @@ from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
 from aicad.kits.cast.cast_rules import AICAD_UNDERCUT, ENGINEERS_EDGE, fillet_citation, wall_citation
-from aicad.core.features import _EdgeFeature
 from aicad.core.grow import Grow
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.common import findings_lint
+from aicad.kernel.steps import Made, cored_test
 from aicad.kits.machining.kernel.turn_lints import _direction
 from aicad.kernel.cnc_brep import _normal_uv, _v
 from aicad.kernel.cnc_brep import first_sample as _point
@@ -53,44 +54,6 @@ ALONG = math.cos(math.radians(0.5))  # an axis this close to the pull direction 
 # OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
 # fillet's (the mouse's 1mm post roots: 0.984 to 1.016 over 9 x 9 samples); a freeform inside corner is read to that
 FREEFORM_RADIUS = 0.02
-
-
-def machined_test(node):
-    """`face -> bool`: whether `node`'s part marks the face machined (`Part.machined()`)."""
-    from aicad.core.part_joints import allow_covers
-
-    targets = [t for t, _ in node.part.machined_faces]
-    table = node.local_body.table.faces
-
-    def machined(face) -> bool:
-        return bool(targets) and any(_covers(targets, tag, allow_covers) for tag in table.get(FaceKey(face), ()))
-
-    return machined
-
-
-def cored_test(node):
-    """`face -> bool`: whether `node`'s part names the face a core's (`Part.cored()`): no draft or way out is read for
-    it (the tire example)."""
-    from aicad.core.part_joints import allow_covers
-
-    targets = [t for t, _, _ in node.part.cored_faces]
-    table = node.local_body.table.faces
-
-    def cored(face) -> bool:
-        return bool(targets) and any(_covers(targets, tag, allow_covers) for tag in table.get(FaceKey(face), ()))
-
-    return cored
-
-
-def _covers(targets: list, tag, allow_covers) -> bool:
-    """Whether a `cored()` or `machined()` target covers face `tag`: it names the face, or the face is a blend (a
-    `Fillet` or `Chamfer`'s `face[a, b]`) between two faces each one names, so a fillet round a core's edges is the
-    core's and one between two machined faces is machined, a blend of blends likewise (W4, #47.2)."""
-    if any(allow_covers(t, tag) for t in targets):
-        return True
-    pair = tag.source
-    return (isinstance(tag.feature, _EdgeFeature) and isinstance(pair, tuple) and len(pair) == 2
-            and all(_covers(targets, side, allow_covers) for side in pair))
 
 
 def findings(node, profile) -> list[Diagnostic]:
@@ -113,8 +76,8 @@ def _made(node, profile) -> list[Diagnostic]:
     body = brep.read(node)
     pull = np.array(pull_direction_of(part, profile).value, float)
     pull = pull / float(np.linalg.norm(pull))
-    is_machined = machined_test(node)
-    cast = [f for f in body.faces if not f.hole and not is_machined(f.face)]
+    later = Made(node, profile).later
+    cast = [f for f in body.faces if not later(f.face)]
     cast_ids = {f.index for f in cast}
     is_cored = cored_test(node)
     shaped = [f for f in cast if not is_cored(f.face)]  # the faces the mould's own pieces form: draft and way out
@@ -231,11 +194,11 @@ def _made(node, profile) -> list[Diagnostic]:
 def _tilted_holes(node) -> list:
     """`[(feature, tilt_deg)]`: each `Holes` feature of `node`'s part whose most tilted hole runs `TILT` off the
     part's nearest axis."""
-    from aicad.core.features import Holes
     from aicad.hole.kernel.hole_checks import hole_axes
+    from aicad.steps import drilled_holes
 
     out = []
-    for feature in (f for f in node.part.features if isinstance(f, Holes)):
+    for feature in drilled_holes(node.part):
         worst = 0.0
         for a in hole_axes(node, feature):
             d = np.array(a.direction, float)

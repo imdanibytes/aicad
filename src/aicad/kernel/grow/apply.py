@@ -560,7 +560,7 @@ def _machined_keeps(feature: Grow) -> set:
     itself): cut square after casting, so drawn without the taper."""
     every = set(range(len(feature.keeps)))
     out = set()
-    for target, _ in feature.owner.machined_faces:
+    for target in (m.target for m in feature.owner.machining):
         if target is feature:
             return every
         if isinstance(target, Ref) and target.node is feature and target.role == "keep":

@@ -59,7 +59,8 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
 from aicad.core.part_joints import allow_covers
 from aicad.diagnostics import WARNING, Diagnostic
-from aicad.kits.cast.kernel.cast_lints import _corners, _walls, cored_test, machined_test
+from aicad.kits.cast.kernel.cast_lints import _corners, _walls
+from aicad.kernel.steps import Made, cored_test
 from aicad.kernel.faces import FaceKey
 from aicad.kits.mould.mould_rules import AICAD_PIECES, ENVALIOR_HOLES, FABCON_RULES as FABCON_IM, PIN_BLIND, PIN_SMALL, RIB_TALL, RIB_THIN, cited
 from aicad.kits.mould.rib import Rib
@@ -246,7 +247,7 @@ def _made(node, profile) -> list[Diagnostic]:
     mould = mould_of(part, profile).value
     cite = cited(material_of(part, profile, strict=False).value)
     inserted = _inserted_test(node)
-    is_machined = machined_test(node)
+    is_machined = Made(node, profile).later
     moulded = [f for f in body.faces if not f.hole and not inserted(f.face) and not is_machined(f.face)]
     moulded_ids = {f.index for f in moulded}
     is_cored = cored_test(node)

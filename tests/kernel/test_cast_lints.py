@@ -221,12 +221,13 @@ def test_a_cast_lint_is_allowed_on_its_feature():
 
 
 def test_the_drawing_names_what_is_machined():
-    from aicad.kits.cast.kernel.fab_cast import drawing_notes, machined_names
+    from aicad.kits.cast.kernel.fab_cast import drawing_notes
 
     node = build(MachinedSides(), CAST).built
-    assert sorted(machined_names(node)) == ["block.back", "block.front", "block.left", "block.right"]
     [machined, cast], covered = drawing_notes(None, node, None, None, CAST)
-    assert machined.startswith("MACHINED: block.") and "3mm proud" in machined and "1% over size" in cast
+    named = machined.removeprefix("MACHINED: ").partition(", each cast 3mm proud")[0]
+    assert sorted(named.split(", ")) == ["block.back", "block.front", "block.left", "block.right"]
+    assert "1% over size" in cast
     assert covered == set()
     cnc = Profile(process="cnc")
     assert drawing_notes(None, build(MachinedSides(), cnc).built, None, None, cnc) == ([], set())

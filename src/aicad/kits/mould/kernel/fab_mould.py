@@ -47,6 +47,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from aicad.fab.gaps import FabGap
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut, nd_fuse
+from aicad.kernel.steps import Made, cored_test
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.tagged import KernelOpError
 from aicad.errors import AicadError
@@ -484,14 +485,13 @@ def pins_of(node, profile) -> list:
     """`[(diameter, depth, ratio, limit)]`: the core pins `mould_lints` reads, for `mould.md`."""
     from aicad.kernel import cnc_brep as brep
     from aicad.kits.mould.kernel import mould_lints as ml
-    from aicad.kits.cast.kernel.cast_lints import cored_test, machined_test
     from aicad.kits.mould.mould_rules import PIN_BLIND, PIN_SMALL
     from aicad.kits.mould.mould import mould_of
 
     body = brep.read(node)
     mould = mould_of(node.part, profile).value
     out = []
-    for faces, a, c, lo, hi, r, holes in ml._bores(node, body, mould, machined_test(node), cored_test(node),
+    for faces, a, c, lo, hi, r, holes in ml._bores(node, body, mould, Made(node, profile).later, cored_test(node),
                                                    ml._inserted_test(node)):
         _, air = ml._ends(body, a, c, lo, hi)
         if not air or r <= 0:

@@ -148,6 +148,10 @@ class Walls(Declaration):
         cycled = f", {cycles_text(self.cycles)} cycles" if self.cycles is not None else ""
         return f"walls at {self.pressure.value * 10:g}bar{cycled}"
 
+    def facet_reads(self) -> tuple:
+        """The walls' parts' `strength` at their temperatures."""
+        return (("strength", None),)
+
 
 @declares
 def passages_ok(*openings: Opening, joined=None, apart=(), vents=(), moved=None, name: str | None = None) -> Passages:

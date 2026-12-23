@@ -21,7 +21,8 @@ _NAMES = {
     "Backbone": "backbone",
     **dict.fromkeys(("CableKey", "CoordKey", "EntityKey", "MemberKey", "PartKey", "PortKey"), "entity_keys"),
     **dict.fromkeys(("FACETS", "READERS", "AnalysisError", "Facet", "Shape", "facet_named", "shape_of"), "facets"),
-    **dict.fromkeys(("FALLBACKS", "DeclaredAir", "DeclaredModulus", "DeclaredTemperature"), "fallbacks"),
+    **dict.fromkeys(("FALLBACKS", "DeclaredAir", "DeclaredModulus", "DeclaredStrength",
+                     "DeclaredTemperature"), "fallbacks"),
     **dict.fromkeys(("Coupled", "FacetValue", "FacetView", "Plugin"), "plugin"),
     **dict.fromkeys(("Schedule", "run", "schedule"), "scheduler"),
 }

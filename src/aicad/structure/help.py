@@ -60,7 +60,7 @@ def structure_text() -> str:
     petg = d.material("petg")
     along = d.allowable(petg, True, "sustained").value.value
     across = d.allowable(petg, False, "sustained").value.value
-    warm = d.temperature_factor(petg, d.STEPPER_TEMP).value
+    warm = petg.at(d.STEPPER_TEMP).k_temp.value
     return "\n".join([
         "Frame strength for printed machines: holds_ok() checks that the parts on a load path hold their loads, as a",
         "frame of beams, not FEA. Every number it uses is sourced or labelled (aicad help materials has the table).",

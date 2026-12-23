@@ -3,7 +3,7 @@ part's process and settings, `Process.grow`), its brief, its layout and its draw
 `aicad.grow`'s (the numerics: layout, forms, plane stress) and the kernel's (`aicad.kernel.grow`: the solid and
 `grown_ok`). Pure Python: never imports OCP or `aicad.kernel`."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from aicad.errors import AicadError
 
@@ -61,6 +61,13 @@ class GrowRules:
         s2, c2 = math.sin(t) ** 2, math.cos(t) ** 2
         return tuple(p * q / (p * s2 + q * c2) for p, q in zip((self.tension, self.compression, self.modulus),
                                                                 self.across))
+
+    def scaled(self, strength: float, stiffness: float) -> "GrowRules":
+        """These rules with their allowables x `strength` and their moduli x `stiffness`."""
+        by = (strength, strength, stiffness)
+        tension, compression, modulus = (a * k for a, k in zip((self.tension, self.compression, self.modulus), by))
+        across = None if self.across is None else tuple(a * k for a, k in zip(self.across, by))
+        return replace(self, tension=tension, compression=compression, modulus=modulus, across=across)
 
 
 class GrowError(AicadError, ValueError):

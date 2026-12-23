@@ -697,7 +697,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             h2 = tuple(w / 3 if k == i else w for k, w in enumerate(h))
             for off in (-2 * h2[i], 0.0, 2 * h2[i]):
                 child = tuple(round(x + off, 9) if k == i else x for k, x in enumerate(c))
-                heapq.heappush(heap, (margin, child, h2))
+                heapq.heappush(heap, (round(margin, _TIE_DIGITS), child, h2))  # as near: the lower pose first
     return None, nearest, cells, count, jumped
 
 
@@ -886,11 +886,9 @@ def _slide_lines(node: Built, decl: RigidSweep, grid, i: int, a, b, units: dict,
 
 
 def _nearer(*readings) -> tuple | None:
-    """The least of `readings` (`(distance, pose, ...)`, None for none): of two as near as `_TIE_DIGITS` tells (a
-    symmetric machine's, at mirrored poses), the first by its pose's words, never the one a machine's rounding left
-    less."""
-    return min((r for r in readings if r is not None), key=lambda r: (round(r[0], _TIE_DIGITS), *r[1:2], *r[3:]),
-               default=None)
+    """The least of `readings` (`(distance, ...)`, None for none): of two as near as `_TIE_DIGITS` tells (a symmetric
+    machine's, at mirrored poses), the first, never the one a machine's rounding left less."""
+    return min((r for r in readings if r is not None), key=lambda r: round(r[0], _TIE_DIGITS), default=None)
 
 
 def _never_text(never: int, across: str, nearest) -> str:

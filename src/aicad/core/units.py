@@ -515,6 +515,11 @@ def is_number(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def is_quantity(v, dim: str) -> bool:
+    """A finite `Quantity` of `dim`: `require`'s test, for a reader that words its own refusal."""
+    return isinstance(v, Quantity) and v.dim == dim and math.isfinite(v.value)
+
+
 def newtons_record(newtons: float) -> str:
     """A force (N) as a record shows it (`record_text`)."""
     return record_text(Quantity(newtons, "force"))

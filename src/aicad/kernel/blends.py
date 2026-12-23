@@ -94,15 +94,6 @@ def section_poles(p0, p1, t0, t1, n0, k0, n1, k1, lam: float = LAMBDA) -> list[n
     return [p0, p0 + a * t0, p0 + 2 * a * t0 - h0 * n0, p1 - 2 * a * t1 - h1 * n1, p1 - a * t1, p1]
 
 
-def section_curvature(poles, end: int) -> float:
-    """The curvature (1/mm) of the Bezier with `poles` at its start (`end` 0) or its end (1): what `section_poles`
-    matches (a test's reading)."""
-    p = poles if end == 0 else poles[::-1]
-    d1 = DEGREE * (p[1] - p[0])
-    d2 = DEGREE * (DEGREE - 1) * (p[2] - 2 * p[1] + p[0])
-    return float(np.linalg.norm(np.cross(d1, d2)) / np.linalg.norm(d1) ** 3)
-
-
 def _surface(rows: list, closed: bool) -> Geom_BSplineSurface:
     """The surface through the sections `rows` (each six poles, in order along the spring): each row of poles
     interpolated, cubic, on chord-length parameters; periodic when `closed` (the last section is the first again)."""

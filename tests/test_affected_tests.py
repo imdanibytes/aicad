@@ -261,14 +261,21 @@ def test_under_xdist_each_worker_runs_blas_single_threaded(tmp_path):
     assert run.returncode == 0, run.stdout + run.stderr
 
 
-def test_an_export_added_names_itself_and_any_other_binding_counts_whole():
-    """#35: a kit's `__init__.py` exporting one more class adds a name, no code. #145: a constant's new value, or a
-    binding that calls something, reaches whatever read it, which nothing recorded bounds."""
+def test_an_export_added_names_itself_and_a_constant_the_functions_that_read_it():
+    """#35: a kit's `__init__.py` exporting one more class adds a name, no code. #145: a constant's new value reaches
+    whatever read it: the functions here that do, and the files that name it; where code that runs at import reads it,
+    or the binding calls something, nothing recorded bounds what it reaches."""
     old = 'from .slide import Slide\n__all__ = ["Slide"]\nX = 1\n\ndef f():\n    return X\n'
     added = 'from .slide import Slide, LinkSlide\n__all__ = ["Slide", "LinkSlide"]\nX = 1\n\ndef f():\n    return X\n'
     change = affected_tests.Change
     assert affected_tests.change_of(old, added) == change(frozenset({"LinkSlide", "__all__"}))
-    assert affected_tests.change_of(old, old.replace("X = 1", "X = 2")) is None
+    other = old + "\ndef g():\n    return 1\n\nclass C:\n    def m(self):\n        return [X for _ in (1,)]\n"
+    assert affected_tests.change_of(other, other.replace("X = 1", "X = 2")) == \
+        change(funcs=frozenset({"f", "C.m"}), local=frozenset({"X"}))
+    for reads in ("Y = X + 1\n", "def g(a=X):\n    pass\n", "class D:\n    size = X\n", "@X\ndef g():\n    pass\n",
+                  "X += 1\n", "X = 3\n", "if X:\n    Z = 1\n"):
+        assert affected_tests.change_of(old + reads, (old + reads).replace("X = 1", "X = 2")) is None, reads
+    assert affected_tests.change_of(old, old.replace("X = 1", "X = load()")) is None
     assert affected_tests.change_of(old, old + "Y = register('y')\n") is None
     assert affected_tests.change_of(old, old.replace(".slide", ".other")) is None  # the same name, another thing
     used = "import os\n\ndef f():\n    return os.name\n"
@@ -300,10 +307,10 @@ def test_a_change_inside_functions_names_the_functions():
     assert of(old, old.replace("return 3", "return 30")) == change(funcs=frozenset({"C.m"}))
     assert of(old, old.replace("return 4", "return 40")) == change(funcs=frozenset({"C.D.n"}))
     assert of(old, old.replace("def f():\n    return 1", "def _f():\n    'Says.'\n    return 1")) == \
-        change(frozenset({"f", "_f"}), frozenset({"f"}))
+        change(funcs=frozenset({"f"}), local=frozenset({"f", "_f"}))
     assert of(old, old.replace("def m(self):\n        return 3", "def m(self):\n        return 30\n\n    def k(self):\n        return 5")) == change(frozenset({"k"}), frozenset({"C.m"}))
     gone = of(old, old.replace("def f():\n    return 1\n", ""))
-    assert gone == change(frozenset({"f"}), frozenset({"f"}))  # its callers ran it, or name it
+    assert gone == change(funcs=frozenset({"f"}), local=frozenset({"f"}))  # its callers ran it, or name it
     # code that runs at import: every test that ran the module
     assert of(old, old.replace("size = 2", "size = 3")) is None  # a class's own statements
     assert of(old, old.replace("class C:", "class C(dict):")) is None  # its bases
@@ -405,6 +412,9 @@ def _no_imports(monkeypatch):
         def reached(self, rel):
             return set()
 
+        def of(self, rel):
+            return set()
+
     monkeypatch.setattr(affected_tests, "Imports", NoImports)
 
 
@@ -424,6 +434,39 @@ def test_a_name_added_picks_only_the_tests_that_name_it(tmp_path, monkeypatch):
     assert picked == ["tests/test_help.py", "tests/test_uses.py"]  # the one reading __all__, the one naming it
     assert "names LinkSlide" in why["tests/test_uses.py"]
     assert affected_tests.select(["src/kit.py"], recorded, tests)[0] == tests  # unnarrowed: every one
+
+
+def test_a_name_the_module_does_not_export_counts_only_where_the_module_is_referred_to(tmp_path, monkeypatch):
+    """`import re` gained by one module picked every test, as most files say `re`."""
+    _repo(tmp_path, monkeypatch, {
+        "src/m.py": "import re\nSTEPS = 2\n", "src/other.py": "import re\nSTEPS = 5\n",
+        "tests/test_own.py": "import other\n", "tests/test_uses.py": "import m\nassert m.STEPS\n",
+        "tests/test_by_name.py": "import importlib\nimportlib.import_module('m').STEPS\n"})
+    tests = ["tests/test_by_name.py", "tests/test_own.py", "tests/test_uses.py"]
+    recorded = {t: {"run": ["src/m.py", "src/other.py"], "funcs": {}} for t in tests}
+    changes = {"src/m.py": affected_tests.Change(local=frozenset({"re", "STEPS"}))}
+    assert affected_tests.select(["src/m.py"], recorded, tests, changes=changes)[0] == [tests[0], tests[2]]
+
+
+def test_a_tier_keeps_the_files_under_its_seconds_and_never_drops_a_changed_or_new_one():
+    recorded = {"a": {"seconds": 2.0}, "b": {"seconds": 30.0}, "c": {"seconds": 900.0}, "edited": {"seconds": 900.0}}
+    picked = ["a", "b", "c", "edited", "new"]
+    kept = {tier: affected_tests.in_tier(picked, recorded, ["edited"], tier) for tier in plugin.TIERS}
+    assert kept == {"quick": ["a", "edited", "new"], "merge": ["a", "b", "edited", "new"], "full": picked}
+
+
+def test_the_last_full_pass_is_the_commit_the_published_map_names(monkeypatch):
+    from tools import test_map
+
+    monkeypatch.setattr(test_map, "fetch_remote", lambda: "map")
+    monkeypatch.setattr(affected_tests, "git", lambda *args: "Test map from master at e194da6 (1172 test files recorded)\n")
+    assert affected_tests.last_full() == "e194da6"
+    monkeypatch.setattr(affected_tests, "git", lambda *args: "something else\n")
+    with pytest.raises(SystemExit):
+        affected_tests.last_full()
+    monkeypatch.setattr(test_map, "fetch_remote", lambda: None)
+    with pytest.raises(SystemExit):
+        affected_tests.last_full()
 
 
 def test_a_function_change_picks_only_the_tests_that_ran_it(tmp_path, monkeypatch):
@@ -457,7 +500,8 @@ def test_a_new_export_is_always_among_the_changed_names(names, new):
     body = "".join(f"from .m import {n}\n" for n in names) + f"__all__ = {names!r}\n"
     more = body + f"from .m import {new}\n"
     assert affected_tests.change_of(body, body) == affected_tests.Change()
-    assert new in affected_tests.change_of(body, more).names
+    change = affected_tests.change_of(body, more)
+    assert new in change.names | change.local  # in `local`: `__all__` does not list it
 
 
 @pytest.mark.fuzz

@@ -45,3 +45,20 @@ def turn(o, a, b) -> float:
     """Which way the 2D path o -> a -> b turns: positive anticlockwise, negative clockwise, zero straight (twice the
     signed area of the triangle)."""
     return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+def hull(points, flat: float = 0.0) -> list:
+    """The convex hull's corners of 2D `points`, counter-clockwise (Andrew's monotone chain); fewer than 3 points as
+    they are. A corner whose `turn` is at most `flat` is left out as on the edge through it."""
+    pts = sorted({(float(x), float(y)) for x, y in points})
+    if len(pts) < 3:
+        return pts
+
+    def chain(seq) -> list:
+        out = []
+        for p in seq:
+            while len(out) >= 2 and turn(out[-2], out[-1], p) <= flat:
+                out.pop()
+            out.append(p)
+        return out[:-1]
+
+    return chain(pts) + chain(reversed(pts))

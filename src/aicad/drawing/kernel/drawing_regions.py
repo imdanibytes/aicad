@@ -204,7 +204,7 @@ def wall_outline(node, frame, feature, index, k: int, lo, hi) -> dict:
     faces, vertices = [], []
     for key, tags in node.local_body.table.faces.items():
         if any(t.feature is feature and t.index == index and t.role not in ("start", "end") for t in tags):
-            face = to_shop_shape(getattr(key, "face", key), node, frame, placed=False)
+            face = to_shop_shape(key.face, node, frame, placed=False)
             faces += _faces(face)
             vertices += _vertices(face)
     lo, hi = np.array(lo, float), np.array(hi, float)

@@ -40,7 +40,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.core.graph import ModelError
-from aicad.core.units import Quantity, value_text
+from aicad.core.units import Quantity, is_number, value_text
 from aicad.errors import caller_source
 
 ROLES = ("out", "into", "signal_in", "signal_out", "earth")
@@ -77,8 +77,7 @@ def _source(source: object) -> None:
 
 
 def _fraction(value: object, field: str, example: str, *, form: str) -> float:
-    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
-            or not 0 < value <= 1):
+    if not is_number(value) or not 0 < value <= 1:
         raise _bad(f"{form} {field} is a plain number over 0 and at most 1 like {example}, got {value_text(value)}")
     return float(value)
 
@@ -229,8 +228,7 @@ class Power:
         if (passes is not None or coil is not None) and set_by is not None:
             raise _bad("Power.out passes= or coil= is a switch's pole, which sets no current: drop set_by=")
         if margin is not None:
-            if isinstance(margin, bool) or not isinstance(margin, (int, float)) or not math.isfinite(margin) \
-                    or not 0 <= margin < 0.9:
+            if not is_number(margin) or not 0 <= margin < 0.9:
                 raise _bad(f"Power.out margin is the least headroom the source keeps, a fraction from 0 up to 0.9 "
                            f"(margin=0.25: a fuse run at 75% of its rating), got {value_text(margin)}")
             margin = float(margin)

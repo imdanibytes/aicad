@@ -464,10 +464,6 @@ class Rack(Assembly):
         if not self.height.value > depth:
             raise GearError(f"a rack's height runs from its back to its tips: {self.height} leaves no bar under its "
                             f"{depth:g}mm teeth; give height > {depth:g}mm", source=source)
-        for name in ("length", "width"):
-            value = getattr(self, name)
-            if not (value.value > 0 and math.isfinite(value.value)):
-                raise GearError(f"a rack's {name} must be more than 0mm, got {value}", source=source)
         self.spec.cuts(self.length.value, segments, source=source)  # a sliver or a bad count: at the user's line
         self.segments = segments
         self.back_holes = _back_holes(back_holes, self, source)

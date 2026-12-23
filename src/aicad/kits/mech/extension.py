@@ -28,7 +28,7 @@ from aicad.cards._core import Source
 from aicad.core.declaration import Declaration, Measured
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, Port, port_origin
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.core.units import Quantity, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.kits.mech.checks import _units
@@ -65,7 +65,7 @@ SHIGLEY_HOOKS = Source("Shigley's Mechanical Engineering Design, 10th ed., §10-
 
 
 def _number(value, what: str, source, *, least: float = 0.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < least:
+    if not is_number(value) or value < least:
         raise SpringError(f"{what}: expected a number, at least {least:g}, got {value_text(value)}", source=source)
     return float(value)
 
@@ -111,7 +111,7 @@ class ExtensionSpec:
             tau = _number(initial_stress, "ExtensionSpec initial_stress (MPa)", source)
             initial = math.pi * d.value ** 3 * tau / (8 * D.value) * Quantity(1.0, "force")
         initial = require(initial, "force", "ExtensionSpec initial", source)
-        if not (math.isfinite(initial.value) and initial.value >= 0):
+        if initial.value < 0:
             raise SpringError(f"an extension spring's initial tension is 0N or more, got {initial}", source=source)
         body = (active + 1) * d.value
         hooks = 2 * LOOPS[loops] * (D.value - d.value)
@@ -384,7 +384,7 @@ class SpringBetween(Part):
         if a is b:
             raise SpringError("a spring runs between two ports: a and b are the same", source=source)
         pin = require(pin, "length", f"{type(self).__name__} pin", source)
-        if not (math.isfinite(pin.value) and pin.value >= 0):
+        if pin.value < 0:
             raise SpringError(f"pin is the diameter of the pins its loops hang on, 0mm or more, got {pin}",
                               source=source)
         hooked = isinstance(spec, ExtensionSpec)

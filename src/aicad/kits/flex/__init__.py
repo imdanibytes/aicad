@@ -121,7 +121,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, _recording
 from aicad.core.placement import Placement
 from aicad.core.sketch import Sketch
-from aicad.core.units import MPa, N, Quantity, mm, require, to_mm, value_text
+from aicad.core.units import MPa, N, Quantity, is_number, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.structure import flexure as fx
@@ -146,7 +146,7 @@ def _point(p, what: str) -> tuple:
 
 def _unit(v, what: str) -> tuple:
     if (not isinstance(v, (tuple, list)) or len(v) != 2
-            or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in v)):
+            or not all(is_number(c) for c in v)):
         raise _bad(f"{what} is a direction (x, y) of plain numbers, like (0, -1), got {value_text(v)}")
     n = math.hypot(*v)
     if n < 1e-9:

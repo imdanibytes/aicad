@@ -8,7 +8,7 @@ from aicad.core.datums import Datum
 from aicad.core.features import Box, Cylinder, Extrude, Holes, Revolve
 from aicad.core.part import Part, PartPattern
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, deg, mm, require, value_text
+from aicad.core.units import Length, Quantity, deg, is_quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.flexible import Flexible
 from aicad.materials import density
@@ -46,14 +46,13 @@ def _section_fits(spec: ChainSpec, source) -> None:
     for inner, outer, what, wall in (("inner_h", "outer_h", "height", "web"), ("inner_w", "outer_w", "width",
                                                                               "side plates")):
         i, o = getattr(spec, inner), getattr(spec, outer)
-        ok = all(isinstance(q, Quantity) and q.dim == "length" and math.isfinite(q.value) for q in (i, o))
+        ok = all(is_quantity(q, "length") for q in (i, o))
         if not (ok and 0 < i.value < o.value):
             raise PartError(f"DragChain(\"{spec.name}\"): its ChainSpec {spec.name}'s {inner} {value_text(i)} is its "
                             f"inside {what}, over 0 and under {outer} {value_text(o)} (its {wall} (outer − inner)/2 "
                             f"thick; {igus})", source=source)
     t = spec.separator
-    if t is not None and not (isinstance(t, Quantity) and t.dim == "length" and math.isfinite(t.value)
-                              and t.value >= 0):
+    if t is not None and not (is_quantity(t, "length") and t.value >= 0):
         raise PartError(f"DragChain(\"{spec.name}\"): its ChainSpec {spec.name}'s separator is a separator's "
                         f"thickness, 0mm or more (None: unpublished; separator=1.5*mm), got {value_text(t)}",
                         source=source)

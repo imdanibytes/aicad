@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from aicad import materials as registry
 from aicad.cards._core import Source
 from aicad.core.vec import dot as _dot
+from aicad.core.vec import hull as _hull
 from aicad.core.vec import turn as _turn
 
 EC5_NAILS = Source("EN 1995-1-1:2004 (Eurocode 5) 8.3, nailed timber joints", "8.3.1.2 and table 8.2: a smooth "
@@ -198,24 +199,8 @@ def _first_fit(pieces: list, stock: list) -> list:
 # --- convex outlines: a nail joint's contact patch, a sheet's contact strip -----------------------------------------
 
 def hull(points: list) -> list:
-    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain)."""
-    pts = sorted(set((round(x, 6), round(y, 6)) for x, y in points))
-    if len(pts) < 3:
-        return pts
-
-    def turn(o, a, b):
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower, upper = [], []
-    for p in pts:
-        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 1e-12:
-            lower.pop()
-        lower.append(p)
-    for p in reversed(pts):
-        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 1e-12:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
+    """The convex hull of 2D `points` read to 1e-6mm, counter-clockwise (`vec.hull`)."""
+    return _hull(((round(x, 6), round(y, 6)) for x, y in points), 1e-12)
 
 
 def clip(poly: list, n: tuple, c: float) -> list:

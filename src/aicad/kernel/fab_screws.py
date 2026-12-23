@@ -137,12 +137,6 @@ def head_at(unit, s, profile=None):
     return tuple(m + top * o for m, o in zip(point, out)), out
 
 
-def mouth_of(unit, s, profile=None):
-    """Where screw `s`'s head bears on `unit` (world): `head_side`'s point, or None."""
-    got = head_side(unit, s, profile)
-    return None if got is None else got[0]
-
-
 def _bearing(spec, screw, reversed_: bool) -> float:
     """`hole.checks.bearing_depth`, or for a screw driven against its hole (`head_side`) the plain far end's: its seat
     (a counterbore, a countersink) is on the other face, so a socket head bears on the surface and a flat head stands

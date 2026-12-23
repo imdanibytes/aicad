@@ -35,7 +35,7 @@ from aicad.analysis import coupling, store as facet_store
 from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, carries_bands, finite, one_way, read_name, remembers, takes
 from aicad.checks import Input
 
-CORNERS = 3  # bands whose every combination of ends is tried; of more, a few (`leanings`)
+CORNERS = 5  # bands whose every combination of ends is tried; of more, a few (`leanings`)
 CAP = 50  # sweeps a coupling group may take (assumed, spec §5 item 9)
 
 

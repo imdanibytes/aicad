@@ -2,6 +2,7 @@
 a few formulas of one part has an error of its own, anywhere from -e to +e. A band holds the true range, or the value is
 doubted."""
 import itertools
+import math
 from dataclasses import dataclass, field
 
 import pytest
@@ -59,10 +60,13 @@ CASES = {
         "sa": ((), lambda: 0, 1), "sb": ((), lambda: 0, 1), "sc": (("sa", "sb"), lambda a, b: a * b, 0)}, ()),
     "the greater": ("sc", {
         "sa": ((), lambda: 0, 1), "sb": ((), lambda: 0.5, 1), "sc": (("sa", "sb"), max, 0)}, ()),
-    "a sum of five": ("sf", {**{f"s{n}": ((), lambda: 5, 1) for n in "abcde"},
-                             "sf": (tuple(f"s{n}" for n in "abcde"), lambda *x: sum(x), 0)}, ()),
-    "a product of five": ("sf", {**{f"s{n}": ((), lambda: 5, 1) for n in "abcde"},
-                                 "sf": (tuple(f"s{n}" for n in "abcde"), lambda *x: x[0] * x[1] * x[2] * x[3] * x[4], 0)}, ()),
+    "a sum of six": ("sf", {**{f"s{n}": ((), lambda: 5, 1) for n in "abcdeg"},
+                             "sf": (tuple(f"s{n}" for n in "abcdeg"), lambda *x: sum(x), 0)}, ()),
+    "a quotient of a sum of four": ("sf", {
+        "sa": ((), lambda: 3, 2), "sb": ((), lambda: 1.9, 1), "sc": ((), lambda: 2.3, 1.2), "sd": ((), lambda: 5.8, 1.6),
+        "sf": (("sa", "sb", "sc", "sd"), lambda a, b, c, d: a * d / (b + c), 0)}, ()),
+    "a product of six": ("sf", {**{f"s{n}": ((), lambda: 5, 1) for n in "abcdeg"},
+                                 "sf": (tuple(f"s{n}" for n in "abcdeg"), lambda *x: math.prod(x), 0)}, ()),
 }
 
 
@@ -87,7 +91,7 @@ def test_a_band_holds_every_combination_of_errors(name):
     low, high = truth(formulas, what)
     if name in ("a dip", "a resonance"):
         assert "turns" in got.doubts[PART]
-    elif name == "a product of five":
+    elif name == "a product of six":
         assert "further together" in got.doubts[PART]
     else:
         assert got.bands[PART] == pytest.approx((low, high), abs=2e-3) and not got.doubts

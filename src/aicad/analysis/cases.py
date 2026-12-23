@@ -67,7 +67,7 @@ class InCase(Declaration):
         return self.inner.facet_reads()
 
     def shares(self) -> object:
-        return self.inner.shares()
+        return self.inner.shares() or (("case", id(self.case)) if self.case.stages else None)
 
 
 @dataclass(frozen=True, eq=False)
@@ -88,6 +88,10 @@ class Within(Declaration):
 
     def facet_reads(self) -> tuple:
         return ((self.limit.facet, None),)
+
+    def shares(self) -> object:
+        """In a sim that runs in time, its history: every limit in it reads the one."""
+        return ("case", id(self.case)) if self.case is not None and self.case.stages else None
 
     def default_name(self) -> str:
         got = self.limit

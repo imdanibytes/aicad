@@ -89,8 +89,10 @@ class DoorOpen:
 
     def solve(self, view) -> dict:
         opened = view.read("openness").values
-        return {"conductance": FacetValue({k: d.passes + opened[k] * (d.open_passes - d.passes)
-                                           for k, (d, _) in view.attribute("doors").items()}, self.name)}
+        doors = {k: d for k, (d, _) in view.attribute("doors").items()}
+        got = {k: d.passes + opened[k] * (d.open_passes - d.passes) for k, d in doors.items()}
+        return {"conductance": FacetValue(got, self.name, bands={k: (g * (1 - doors[k].within), g * (1 + doors[k].within))
+                                                                 for k, g in got.items() if doors[k].within})}
 
 
 @dataclass(frozen=True)

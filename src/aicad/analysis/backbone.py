@@ -147,7 +147,7 @@ class Backbone:
         token = active_case.set(case)
         try:
             plan = self._plan(wanted, plugins, fallbacks)
-            same = (case, plan.order, tuple((f, tuple(p.name for p in ws)) for f, ws in sorted(plan.writers.items())))
+            same = (case, plan.order, tuple((f, tuple(p.name for p in ws)) for f, ws in sorted(plan.writers.items()) if len(ws) > 1))
             if same not in self._solved:
                 self._solved[same] = self._in_time(case, plan, wanted, plugins, fallbacks) \
                     if case is not None and case.stages else run(plan, self, store=self.store, given=self.given())

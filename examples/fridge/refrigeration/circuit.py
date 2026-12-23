@@ -132,7 +132,12 @@ class Cycle:
 
     def solve(self, view) -> dict:
         running, warmth = view.read("running").values, view.read("temperature").values
-        rules = {rule.runs: k for k, (rule, _) in view.attribute("thermostats").items()}
+        rules = {}
+        for k, (rule, _) in view.attribute("thermostats").items():
+            if rule.runs in rules:
+                raise AnalysisError(f"{self.name}: {k.path} and {rules[rule.runs].path} both run {rule.runs.path}: one says "
+                                    f"when", path=k.path, code="bad-connection")
+            rules[rule.runs] = k
         heat, draws, pressure, passing = {}, {}, {}, {}
         for key, (loop, _) in view.attribute("refrigerant_loops").items():
             if loop.compressor not in rules:

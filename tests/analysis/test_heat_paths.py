@@ -141,6 +141,26 @@ def test_a_path_that_passes_less_than_nothing_is_refused():
     assert got.status == "fail" and "backwards.leak passes -3 W/K" in got.message
 
 
+def test_what_a_start_does_not_name_settles_in_the_sims_own_room():
+    class Two(Assembly):
+        def build(self):
+            self.room = Room()
+            self.a, self.b = thermal.HeatMass(holds=1000.0), thermal.HeatMass(holds=1000.0)
+            self.to_a, self.to_b = thermal.HeatPath(passes=1.0), thermal.HeatPath(passes=1.0)
+            connect(self.room.air, self.to_a.a, self.to_b.a)
+            connect(self.to_a.b, self.a.skin)
+            connect(self.to_b.b, self.b.skin)
+            limit(self.b, "temperature", at_least=79 * degC, during="heat")
+
+        def sims(self):
+            yield Sim("oven", given(self.room, temperature=80 * degC), over=1 * hour, start=given(self.a, temperature=80 * degC),
+                      doing="heat")
+
+    got = rows(Two())["two.b temperature at least 79 °C in 'oven'"]
+    assert got.status == "pass" and got.measured == pytest.approx(80.0, abs=0.01), got.message
+    assert "started with two.a temperature as given" in got.message
+
+
 def test_a_start_holds_for_everything_joined_to_what_it_names():
     """The water and the liner are at one temperature: a start that names the water is the liner's too."""
     class Lined(Bath):

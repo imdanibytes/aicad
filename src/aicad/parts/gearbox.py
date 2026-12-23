@@ -94,7 +94,7 @@ class LipSeal(_Bought):
 
 class Shim(_Bought):
     """A shim ring DIN 988 (`Shim("DIN 988 42x52", s=0.3*mm)`): `s` thick (one of its stock thicknesses) from
-    z = 0, `d2` across, `d1` through. Ports `bottom` (n -z) and `top` (n +z)."""
+    z = 0, `d2` across to d12, `d1` through to D12 (DIN 988's own classes, typical). Ports `bottom` (n -z) and `top` (n +z)."""
 
     spec: ShimSpec = shim("DIN 988 42x52")
     s: Length = 0.3 * mm
@@ -117,6 +117,8 @@ class Shim(_Bought):
     def build(self):
         s = self.spec
         self._flat_ring(_plain(s.d2), _plain(s.d1), self.s)
+        self.fit(self.ring.side, "d12")
+        self.fit(self.bore, "D12")
 
 
 class SealingRing(_Bought):

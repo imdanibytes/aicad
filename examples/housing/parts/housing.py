@@ -34,13 +34,14 @@ class Housing(Part):
 def ROUTE(h):
     return making.route(
         making.as_cast(allowance=3 * mm, varies=1 * mm),
-        making.setup("op10", up="-z", tools=(FACE,), gives=0.05 * mm,
+        making.setup("op10", up="-z", tools=FACE, makes=h.base.bottom, gives=0.05 * mm,
                      hold=making.vise(h.base.front, h.base.back, rest=h.barrel.end, width=150 * mm, grip=84 * mm,
                                       height=100 * mm, force=20 * kN, friction=0.2)),
         making.setup("op20", up="+z", tools=(FACE, BORE, BOLT_DRILL), gives=0.05 * mm,
+                     makes=(h.barrel.end, h.bore, h.seat, h.shaft, h.bolts, h.base.left),
                      hold=making.straps((0 * mm, 54 * mm, 14 * mm), (0 * mm, -54 * mm, 14 * mm), rest=h.base.bottom,
                                         away=("+y", "-y"), force=15 * kN, friction=0.2, raised=25 * mm)),
-        making.setup("op30", up="+x", tools=(FACE, TAP_DRILL, TAP), gives=0.05 * mm,
+        making.setup("op30", up="+x", tools=(FACE, TAP_DRILL, TAP), gives=0.05 * mm, makes=(h.pad.right, h.taps),
                      hold=making.vise(h.base.bottom, h.barrel.end, rest=h.base.left, width=120 * mm, grip=60 * mm,
                                       height=80 * mm, force=15 * kN, friction=0.2)),
     )

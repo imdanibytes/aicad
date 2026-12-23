@@ -21,7 +21,7 @@ from scipy.spatial import cKDTree
 from aicad.kits.making.kernel.shapes import blocks_of, spread_over
 from aicad.kits.making.kernel.workholding import hold_of
 from aicad.kits.making.removal import MAYBE, SURE, Grid, cleared, highest_within, mill, under
-from aicad.kits.making.route import Vise
+from aicad.kits.making.route import SawnBlock, Vise
 
 CLEAR = 1.0  # mm: kept between a tool and a clamp
 SAME = 0.05  # mm: a drill of this diameter, or a height, is that one
@@ -34,11 +34,12 @@ MADE, UNREAD, LEFT = "made", "unread", "left"
 
 @dataclass
 class Bore:
-    """One hole of the part's `Holes`: its axis in the part's axes, mouth to `depth`, its drill's diameter `d`, the
+    """One hole of the part's `Holes`: the numbers of its `faces`, its axis in the part's axes, mouth to `depth`, its drill's diameter `d`, the
     `thread` tapped in it (its diameter, None: none), whether it goes `through`; `drilled` and `tapped` name the setup
     that did it, `why` what stopped each drill and each tap that tried."""
 
     name: str
+    faces: set
     at: np.ndarray
     way: np.ndarray
     depth: float
@@ -53,14 +54,15 @@ class Bore:
 
 @dataclass
 class Stage:
-    """One setup carried out: its plane's `grid` and axes `turn`; the finished part and the clamps as height maps
+    """One setup carried out: its plane's `grid` and axes `turn`; `mine`, the faces it may make; the finished part and the clamps as height maps
     (`part`, `fixed`); the material before and after (`start`, `left`); each mill's `(tool, Pass, what it
     swept)`; `swept`, the lowest
     any mill swept at each cell; the `contacts` that hold the part, each clamp's force; `wrong`, what is amiss with how
-    it is held; `rough`, whether it stands on a face still as the blank had it."""
+    it is held; `rough`, what it is located by that is still as the blank had it: `(the face, the way it locates)`."""
 
     setup: object
     turn: np.ndarray
+    mine: set
     grid: Grid
     part: np.ndarray
     fixed: np.ndarray
@@ -73,7 +75,7 @@ class Stage:
     patches: list = field(default_factory=list)  # (points, whether held every way or only along the spindle)
     clamps: dict = field(default_factory=dict)
     wrong: list = field(default_factory=list)
-    rough: bool = False
+    rough: list = field(default_factory=list)
 
 
 class Run:
@@ -98,6 +100,8 @@ class Run:
         self.solid = blocks_of(self.tris, self.h, self.box)[1]  # the finished part, on the same cubes
         if sense == MAYBE:
             self.blocks.full = self.raw
+        stock = 0.0 if isinstance(route.blank, SawnBlock) else route.blank.allowance + route.blank.varies
+        self.skin = max(stock, self.slack + 2 * self.h)  # mm: left on the faces a setup isn't there to make
         self.needed = faces if faces is not None else self._all_but_bare_sides()
         self.bores = self._bores(drilled, profile)
         self.cylinders = []  # (point, way, radius, from, to) drilled so far, the part's axes
@@ -142,7 +146,7 @@ class Run:
             if spec is not None and spec.purpose == "tapped":
                 thread = float(spec.item.d.value if hasattr(spec.item, "d") else spec.item.major_d.value)
                 length = spec.thread_length
-            out.append(Bore(name, at, way, depth, d, thread, depth if length is None else float(length.value),
+            out.append(Bore(name, set(faces), at, way, depth, d, thread, depth if length is None else float(length.value),
                             not self.within(self.solid, at + (depth + 1.5 * self.h) * way)))
         return out
 
@@ -179,13 +183,18 @@ class Run:
         widest = max(max([t.tool.d / 2] + [r for r, _, _ in t.tool.body()]) for t in setup.tools)
         grid = Grid.over(ends.min(axis=0), ends.max(axis=0), widest + max(t.tool.d for t in setup.tools) / 2 + 2 * self.h,
                          self.h)
+        mine = self.needed if setup.makes is None else {i for what in setup.makes for i in self.piece.named(what)}
         part = grid.splat(self.points @ turn.T)
+        others = np.flatnonzero(np.isin(self.on, list(self.needed - mine)))
+        if len(others):  # the stock on the faces other setups make: their skin stays
+            for off in np.linspace(0, self.skin, int(math.ceil(self.skin / self.h)) + 1)[1:]:
+                part = grid.splat((self.points[others] + off * self.normals[others]) @ turn.T, part)
         if self.sense == SURE:
             start = self.blocks.top(turn, grid)
         else:
             p = self.blocks.middles() @ turn.T
             start = grid.splat(p - (0, 0, self.blocks.reach))
-        stage = Stage(setup, turn, grid, part, grid.empty(), start, start, grid.empty(np.inf), [], self.blocks)
+        stage = Stage(setup, turn, mine, grid, part, grid.empty(), start, start, grid.empty(np.inf), [], self.blocks)
         hold_of(self, k, stage)
         now = start
         for t in setup.tools:
@@ -223,6 +232,8 @@ class Run:
         for b in self.bores:
             size = b.d if tool.kind == "drill" else b.thread
             if size is None or abs(tool.d - size) > SAME or (b.tapped if tool.kind == "tap" else b.drilled):
+                continue
+            if not b.faces & stage.mine:
                 continue
             along = float(b.way @ up)
             if along > -SAME_WAY and not (b.through and along > SAME_WAY):
@@ -292,6 +303,7 @@ class Run:
             in_it = (off <= r + SAME) & (t >= a - SAME) & (t <= b + SAME)
             self.bored |= in_it
             got |= in_it
+        got &= np.isin(self.pf, list(stage.mine))
         fresh = got & ~self.done
         self.done |= got
         self.by[fresh] = k
@@ -320,6 +332,17 @@ class Run:
             else:
                 out[i] = (MADE, soft)
         return out
+
+    def makes_along(self, k: int, way) -> bool:
+        """Whether setup `k` makes anything placed along `way`: a face that looks along it, or a hole's end or axis."""
+        up = self.stages[k].turn[2]
+        name = self.stages[k].setup.name
+        across = abs(float(way @ up)) < 0.5
+        for b in self.bores:
+            if b.drilled == name and (across or not b.through):
+                return True
+        mine = (self.by == k) & ~self.bored
+        return bool((np.abs(self.pn[mine] @ way) > 0.5).any())
 
     def made_before(self, i: int, k: int) -> bool:
         """Whether face `i` was all cut before setup `k`."""

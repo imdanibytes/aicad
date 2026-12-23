@@ -6,7 +6,7 @@ import numpy as np
 from OCP.gp import gp_Trsf
 
 from aicad.core.features import Holes
-from aicad.core.graph import Ref
+from aicad.core.graph import FeatureInstance, Ref
 from aicad.hole.kernel.hole_checks import hole_axes
 from aicad.kernel.faces import FaceKey, bounds
 from aicad.kernel.lint_common import _face_names
@@ -75,13 +75,15 @@ class Piece:
         return str(path).removeprefix(self.node.part.path + ".")
 
     def named(self, what) -> list:
-        """The numbers of the faces a face ref names, or a feature made."""
+        """The numbers of the faces a face ref names, or a feature or one of its instances made."""
         if isinstance(what, Ref):
             owner = self.node.owner_of(what)
             k = next(k for k, b in enumerate(self.bodies) if b.node is owner)
             return [self.keys[k][f] for f in resolve(owner.local_body.table, owner.selected(what).tag).keys]
-        return [i for keys, b in zip(self.keys, self.bodies)
-                for key, i in keys.items() if any(t.feature is what for t in b.node.local_body.table.faces.get(key, ()))]
+        feature, index = (what.feature, what.index) if isinstance(what, FeatureInstance) else (what, None)
+        return [i for keys, b in zip(self.keys, self.bodies) for key, i in keys.items()
+                if any(t.feature is feature and index in (None, t.index)
+                       for t in b.node.local_body.table.faces.get(key, ()))]
 
     def of_holes(self, i: int) -> bool:
         b = self.bodies[int(self.owner[i])]

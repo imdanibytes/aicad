@@ -13,14 +13,19 @@ checks. It writes no toolpaths: the shop's CAM does that."""
 from aicad.kit import Kit, register
 from aicad.kits.making.route import (AsCast, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_cast, block, mill,
                                      route, setup, straps, tap, twist_drill, vise)
-from aicad.kits.making.route_ok import FacesMade, SetupHolds, SetupStiff, route_ok
+from aicad.kits.making.route_ok import FacesMade, SetupHolds, SetupStiff, Welded, route_ok
+from aicad.kits.making.welding import AsWelded, Fillet, Torch, Welding, WeldStep, as_welded, fillet, torch, weld_step
+from aicad.kits.making.welding import welding as welding
 
-__all__ = ["AsCast", "FacesMade", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds", "SetupStiff", "Straps",
-           "Vise", "as_cast", "block", "mill", "route", "route_ok", "setup", "straps", "tap", "twist_drill", "vise"]
+__all__ = ["AsCast", "AsWelded", "FacesMade", "Fillet", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
+           "SetupStiff", "Straps", "Torch", "Vise", "WeldStep", "Welded", "Welding", "as_cast", "as_welded", "block",
+           "fillet", "mill", "route", "route_ok", "setup", "straps", "tap", "torch", "twist_drill", "vise", "weld_step",
+           "welding"]
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/making.kit`
 KIT = register(Kit(
     name="making", module=__name__, requires=("cast",),
     summary="whether a part can be made by its stated route: tool and holder reach, setups, clamping, stiffness",
     warnings=("rough-datum", "route-unread"),
-    stops=("bad-route", "route-gives", "route-not-held", "route-not-made")))
+    stops=("bad-route", "route-gives", "route-not-held", "route-not-made",
+           "weld-not-reached")))

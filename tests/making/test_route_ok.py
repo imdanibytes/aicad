@@ -78,6 +78,12 @@ def test_a_face_only_another_setup_can_see():
     assert c.status == "fail" and "body.bottom" in c.message, c.message
 
 
+def test_a_face_no_setup_is_there_to_make():
+    got = checked(Tray, lambda p: making.setup("op10", up="+z", tools=(FACE, END, DRILL, TAP), hold=vise(p),
+                                               makes=(p.body.top, p.bore)))["every face is made"]
+    assert got.status == "fail" and "screw isn't drilled" in got.message and "bore" not in got.message, got.message
+
+
 def test_a_clamp_that_slips():
     c = checked(Tray, op(hold=lambda p: vise(p, force=0.2 * kN)))["op10 holds the part"]
     assert (c.status, c.code) == ("fail", "route-not-held") and "x the clamp force" in c.message, c.message

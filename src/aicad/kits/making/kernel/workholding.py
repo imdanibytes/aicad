@@ -55,7 +55,8 @@ def hold_of(run, k: int, stage) -> None:
             stage.wrong.append(f"it stands on {run.piece.said(ref)}, which doesn't look down in this setup")
             continue
         place, rough = _place(run, k, i, n, at)
-        stage.rough |= rough
+        if rough:
+            stage.rough.append((run.piece.said(ref), n))
         floor = -place if floor is None else min(floor, -place)
     lowest = float(cubes[:, 2].min()) if len(cubes) else 0.0
     if floor is None:
@@ -84,7 +85,9 @@ def _vise(run, k, stage, hold, cubes, floor) -> None:
         if abs(n @ turn[2]) > 1 - FLAT:
             stage.wrong.append(f"a jaw is set on {run.piece.said(ref)}, which doesn't stand upright in this setup")
             continue
-        place, _ = _place(run, k, i, n, at)
+        place, rough = _place(run, k, i, n, at)
+        if rough and name is None:  # the fixed jaw places the part; the moving one follows it
+            stage.rough.append((run.piece.said(ref), n))
         m = turn @ n  # in the setup's axes
         along = cubes @ m
         low = (cubes[:, 2] >= floor - h) & (cubes[:, 2] <= floor + hold.grip)

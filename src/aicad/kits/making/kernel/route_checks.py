@@ -24,7 +24,9 @@ POISSON = 0.33
 CORE = 0.8  # x: the solid rod a fluted cutter bends as, over its diameter (Mitsubishi Materials' rule)
 
 
-def _piece(built) -> Piece:
+def piece_of(node, decl) -> Piece:
+    """The piece the route makes, read once per build."""
+    built = find_node(node, decl.part)
     if "_making_piece" not in built.__dict__:
         built.__dict__["_making_piece"] = Piece(built)
     return built.__dict__["_making_piece"]
@@ -36,7 +38,7 @@ def run_of(node, decl, call, sense: str = SURE) -> Run:
     memo = built.__dict__.setdefault("_making_runs", {})
     key = (id(decl.route), sense)
     if key not in memo:
-        memo[key] = Run(_piece(built), decl.route, call.profile, sense)
+        memo[key] = Run(piece_of(node, decl), decl.route, call.profile, sense)
     return memo[key]
 
 
@@ -50,6 +52,8 @@ def _why(run, bad) -> str:
     p, n = p[pick], n[pick]
     best = None
     for stage in run.stages:
+        if int(run.pf[bad[0]]) not in stage.mine:
+            continue
         facing = n @ stage.turn[2]
         g = stage.grid
         level = facing > 0.95
@@ -90,7 +94,7 @@ def _why(run, bad) -> str:
             else:
                 say = (0, 0.0, f"{who} gets there only with less stock left round it: another pass or tool order")
             best = say if best is None or say[:2] < best[:2] else best
-    return best[2] if best is not None else "no setup has a milling cutter"
+    return best[2] if best is not None else "no setup that makes it has a milling cutter"
 
 
 def _finer(run) -> str:
@@ -238,7 +242,8 @@ def run_held(node, decl, call):
     k, stage = _stage(run, decl.setup)
     if stage.wrong:
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(stage.wrong)}", code="route-not-held")
-    warns = "rough-datum" if stage.rough and k > 0 else None
+    rough = [said for said, way in stage.rough if k > 0 and run.makes_along(k, way)]
+    warns = "rough-datum" if rough else None
     loads = _loads(run, k, stage)
     if not loads:
         return _result(node, decl, PASS, f"{decl.label}: it cuts nothing in this setup, so there is no force to hold",
@@ -250,8 +255,8 @@ def run_held(node, decl, call):
     text = (f"{decl.label}: {shown} the {tool.tool.name}'s {tool.force:g}N at its worst point, friction "
             f"{stage.setup.hold.friction:g}")
     if warns:
-        text += "; it stands on a face as the blank had it, after an earlier setup had already cut: what this setup makes " \
-                "is off the earlier faces by as much as the blank varies"
+        text += (f"; {' and '.join(rough)}, which places the part here, is still as the blank had it after an earlier "
+                 f"setup had already cut: what this setup makes is off the earlier faces by as much as the blank varies")
     ok = margin >= decl.safety
     if not ok:
         need = decl.safety / margin if margin > 0 else None

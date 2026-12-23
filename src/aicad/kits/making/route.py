@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass, field
 
 from aicad.core.directions import direction, direction_name
-from aicad.core.graph import ModelError, Ref
+from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.making.removal import Cutter
@@ -50,8 +50,12 @@ def _faces(value, what: str, source) -> tuple:
 # --- the blank ------------------------------------------------------------------------------------------------------
 
 
+class Blank:
+    """What a route starts from."""
+
+
 @dataclass(frozen=True)
-class AsCast:
+class AsCast(Blank):
     """The part as the foundry pours it: each face `Part.machined()` marks proud by `allowance`, give or take `varies`,
     and its holes solid."""
 
@@ -61,7 +65,7 @@ class AsCast:
 
 
 @dataclass(frozen=True)
-class SawnBlock:
+class SawnBlock(Blank):
     """A sawn block round the part: `extra` (mm) past it on each side, by direction in the part's own axes."""
 
     extra: tuple  # ((-x, +x), (-y, +y), (-z, +z))
@@ -252,6 +256,7 @@ class Setup:
     hold: object
     tools: tuple
     gives: float | None = None
+    makes: tuple | None = None
     source: str | None = field(default=None, compare=False)
 
     @property
@@ -270,18 +275,23 @@ class Route:
     source: str | None = field(default=None, compare=False)
 
 
-def setup(name: str, *, up, hold, tools, gives=None) -> Setup:
+def setup(name: str, *, up, hold, tools, gives=None, makes=None) -> Setup:
     """`making.setup("op10", up="+z", hold=making.vise(...), tools=(ROUGH, FINISH, DRILL))`: the part clamped by `hold`
     with `up` (in its own axes) toward the spindle, and the tools used, in order. `gives`: the most the part and the
-    tool may move apart under the cut, a length (None: not checked)."""
+    tool may move apart under the cut, a length (None: not checked). `makes`: the faces and features this setup is there
+    to make, so its tools leave the rest of the stock alone (None: they cut all they reach)."""
     source = caller_source()
     if not isinstance(hold, (Vise, Straps)):
         raise _bad(f"setup {name!r} hold= is making.vise(...) or making.straps(...), got {value_text(hold)}", source)
     tools = tuple(tools) if isinstance(tools, (tuple, list)) else (tools,)
     if not tools or not all(isinstance(t, RouteTool) for t in tools):
         raise _bad(f"setup {name!r} tools= is one or more of making.mill, making.twist_drill and making.tap", source)
+    if makes is not None:
+        makes = tuple(makes) if isinstance(makes, (tuple, list)) else (makes,)
+        if not makes or not all(isinstance(m, (Ref, Feature, FeatureInstance)) for m in makes):
+            raise _bad(f"setup {name!r} makes= is the faces and features it cuts (self.base.top, self.bore)", source)
     return Setup(name, _way(up, f"setup {name!r} up", source), hold, tools,
-                 None if gives is None else _length(gives, f"setup {name!r} gives", source), source)
+                 None if gives is None else _length(gives, f"setup {name!r} gives", source), makes, source)
 
 
 def route(blank, *setups, fine=0.5 * mm, slack=None) -> Route:
@@ -289,8 +299,8 @@ def route(blank, *setups, fine=0.5 * mm, slack=None) -> Route:
     from and each setup in order. `fine` is the spacing the tools' reach is read at. `slack` is the material that may
     be left unread beside a face: 4 x `fine` unless given."""
     source = caller_source()
-    if not isinstance(blank, (AsCast, SawnBlock)):
-        raise _bad(f"route starts from making.as_cast(...) or making.block(...), got {value_text(blank)}", source)
+    if not isinstance(blank, Blank):
+        raise _bad(f"route starts from making.as_cast(...), making.block(...) or making.as_welded(...), got {value_text(blank)}", source)
     if not setups or not all(isinstance(s, Setup) for s in setups):
         raise _bad("route takes its setups after its blank, making.setup(...)", source)
     names = [s.name for s in setups]

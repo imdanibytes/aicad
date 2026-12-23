@@ -10,6 +10,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.kits.making.route import Route
+from aicad.kits.making.welding import AsWelded
 
 SAFETY = 2.0  # x: the cutting force the hold must take, over the largest of the setup's tools; typical
 
@@ -67,10 +68,22 @@ class SetupStiff(_OnRoute):
         return f"{self.setup} is stiff enough"
 
 
+@dataclass(frozen=True, eq=False)
+class Welded(_OnRoute):
+    """`route_ok`'s check of one step of a weldment: the torch gets to each seam past the parts there by then."""
+
+    measured_by = Measured("aicad.kits.making.kernel.weld_checks:run_welded")
+
+    step: str = ""
+
+    def default_name(self) -> str:
+        return f"{self.step} can be welded"
+
+
 @declares(many=True)
 def route_ok(part, route: Route, *, safety: float = SAFETY) -> tuple:
     """`yield from making.route_ok(self, ROUTE)`: whether `part` can be made by `route` (`making.route(...)`). Checks
-    that every face is made, that each setup holds the part against `safety` x its cutting force, and, for each setup
+    that a weldment's seams can be welded in their order, that every face is made, that each setup holds the part against `safety` x its cutting force, and, for each setup
     that says what it `gives`, that the part and tool move apart by no more than that under the cut."""
     source = caller_source()
     part = check_part(part, "route_ok", source)
@@ -80,5 +93,6 @@ def route_ok(part, route: Route, *, safety: float = SAFETY) -> tuple:
         raise ModelError(f"route_ok safety= is a number, at least 1, got {value_text(safety)}", code="bad-route",
                          source=source)
     kw = {"part": part, "route": route, "source": source}
-    return (FacesMade(**kw), *(SetupHolds(setup=s.name, safety=float(safety), **kw) for s in route.setups),
+    welds = route.blank.welding.steps if isinstance(route.blank, AsWelded) else ()
+    return (*(Welded(step=s.name, **kw) for s in welds), FacesMade(**kw), *(SetupHolds(setup=s.name, safety=float(safety), **kw) for s in route.setups),
             *(SetupStiff(setup=s.name, **kw) for s in route.setups if s.gives is not None))

@@ -24,7 +24,19 @@ from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.hole.kernel.hole_checks import _holder, _world, hole_axes, slot_world
-from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
+from aicad.kernel.measure import (
+    _BandBroken,
+    _Bands,
+    _bounding,
+    _child,
+    _faces_text,
+    _leaf_keys,
+    _local_text,
+    _measured,
+    _result,
+    _step_moves,
+    rides_hint,
+)
 from aicad.kits.mech.kernel.sizing_measured import child_depth
 from aicad.kernel.settle import settled
 from aicad.kernel.measure.grid import _trsf_key
@@ -495,7 +507,6 @@ def positions_named(node, decl) -> None:
     named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
     (`_child`). Only then are the moved units read without the export rule (`_step_moves`)."""
     from aicad.access import AnyOf
-    from aicad.kernel.measure import _child
     from aicad.kits.mech.checks import _children, own_axis
 
     at = decl.at
@@ -544,7 +555,6 @@ def _left_out(node, decl, leaves: bool = True) -> frozenset:
     sub-assembly's parts' one by one (`_leaf_keys`); each part a direct child, a part pattern or exported up to one,
     else refused as any check's part is (`_child`). `leaves=False`: the paths as the message names them (a
     sub-assembly by its own)."""
-    from aicad.kernel.measure import _child, _leaf_keys
 
     names = set()
     for p in decl.without:
@@ -635,11 +645,10 @@ def scene(node, decl, at, left=frozenset()):
     moves = settled(node, decl, _step_moves(node, decl, at.moves) if at is not None else {}, left)
     from types import SimpleNamespace
 
-    from aicad.kernel.measure import _Bands
-
     belts = _moved_belts(node, moves, decl.cables)
     bands = None
-    if belts or getattr(moves, "rolls", None):  # G2b: the band as its clamps and wraps stand; R1: a chain re-solved
+    rolls = getattr(moves, "rolls", None)
+    if belts or rolls:  # G2b: the band as its clamps and wraps stand; R1: a chain re-solved
         # `_Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
         # no motions of its own, so a stand-in with those three (and `source`, for a chain refused at it) serves;
         # `hold=False` says it is a pose, not a stroke
@@ -648,7 +657,7 @@ def scene(node, decl, at, left=frozenset()):
         # it solves are then the same ones, and what is measured of them is kept
         made = vars(node).setdefault("_scene_bands", {})
         key = (pose.steps[0][0], decl.source, decl.cables, tuple(sorted((k, _trsf_key(t)) for k, t in moves.items())))
-        if key not in made or fresh() or getattr(moves, "rolls", None):
+        if key not in made or fresh() or rolls:
             made[key] = _Bands(node, pose, hold=False)
         bands = made[key]
     return moves, bands
@@ -667,8 +676,6 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     (`kernel.states`): `left` the units' keys left out (None: `without=`'s and the cables), `heads` a function
     `(moves, left) -> [_Head]` giving the screws to reach (None: `decl.targets`'), `offer` a function giving the state
     that clears a blocked screw (`kernel.states.propose`), or None: the last fix a failure names."""
-    from aicad.kernel.measure import _BandBroken
-
     moves, bands = scene(node, decl, decl.at)
     left = _left_out(node, decl) | _cables(node, decl) if left is None else left
     try:
@@ -755,7 +762,6 @@ def fast_reach(node, decl, profile):
     blocked in every position, as heavy's does; a position where a belt cannot run fails as heavy's does."""
     from aicad.access import AnyOf
     from aicad.kernel import states
-    from aicad.kernel.measure import _BandBroken
 
     cables = _cables(node, decl)
     left = (states.left_of(node, decl) if decl.without else _left_out(node, decl)) | cables

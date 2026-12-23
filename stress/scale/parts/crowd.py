@@ -39,6 +39,14 @@ class Pegs100(Pegs):
     pass
 
 
+class Pegs250(Pegs):
+    n, m = 10, 25
+
+
+class Pegs500(Pegs):
+    n, m = 20, 25
+
+
 class Pegs1000(Pegs):
     n, m = 25, 40
 

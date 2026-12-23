@@ -274,3 +274,20 @@ def test_the_routers_base_built_alone_says_the_router_drills_it():
     (info,) = [d for d in out.diagnostics if d.code == "drilled-in-assembly"]
     assert info.path == "base" and info.message.startswith("base (Base) is drilled by Router's build() (foot_taps, "
                                                            "y_taps, bracket_taps_{tag}{i} and ")
+
+
+def test_a_build_never_imports_a_module_by_the_name_of_one_its_part_came_from(tmp_path, monkeypatch):
+    """A part outlives its module (another project's `lib.shelf`, dropped since): what answers to that name now is
+    another file, and importing it would leave it in the way of the next project's own."""
+    import sys
+
+    from aicad import build
+
+    (tmp_path / "gone_shelf.py").write_text("")
+    monkeypatch.syspath_prepend(tmp_path)
+
+    def shelf(self):
+        self.board = Box(20 * mm, 20 * mm, 4 * mm)
+
+    assert build(type("Shelf", (Part,), {"build": shelf, "__module__": "gone_shelf"})(), checks=False).ok
+    assert "gone_shelf" not in sys.modules

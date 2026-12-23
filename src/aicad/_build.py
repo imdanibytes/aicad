@@ -1060,18 +1060,15 @@ def _drill_hints(part: Part) -> list[Diagnostic]:
     file (or of its class's module) drills (`drill(self.<name>, ...)` in that assembly's build(), `self.<name>` made
     from the part's class: read from the source, AST), built here without that assembly, so none of those holes are
     in it. One line per part, naming the assembly and its drill() lines. Never breaks a build."""
-    import importlib
-    import sys
-
     from aicad.core.part import Assembly
 
     try:
         nodes = list(_recorded_parts(part))
         built_classes = {type(n) for n in nodes}
-        modules = {type(n).__module__ for n in nodes}
+        # the module each class ran in, never one imported by its name now: that may be another project's, or a package's
+        modules = {c.__module__: c._defining_module for c in built_classes}
         found: dict[int, tuple] = {}  # id(node) -> (node, [(assembly class, line, name)])
-        for module_name in sorted(modules):
-            module = sys.modules.get(module_name) or importlib.import_module(module_name)
+        for _, module in sorted(modules.items()):
             file = getattr(module, "__file__", None)
             if not file or _kind(file) != "user":
                 continue
@@ -1092,7 +1089,7 @@ def _drill_hints(part: Part) -> list[Diagnostic]:
         out = []
         for node, drills in found.values():
             cls, line, _ = drills[0]
-            file = Path(sys.modules[cls.__module__].__file__).name
+            file = Path(cls._defining_module.__file__).name
             names = [name for _, _, name in drills]
             listed = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
             out.append(Diagnostic(

@@ -13,7 +13,7 @@ import math
 import time
 from dataclasses import dataclass, field
 
-from aicad._build import _check_warnings
+from aicad._build import _check_error, _check_warnings
 from aicad.allows import apply_allows
 from aicad.analysis.facets import FACETS, shape_of
 from aicad.analysis.kernel.compose import solve
@@ -24,7 +24,6 @@ from aicad.check_cache import CheckStore, _Identities
 from aicad.check_run import CheckRun, running
 from aicad.checks import _CHECKING
 from aicad.kernel.mass import MassReader
-from aicad.kernel.measure import aicad_errors_only
 from aicad.kernel.measure.run import _declared, _run_declared, refused_checks
 from aicad.kit import function, kits
 from aicad.profile import using
@@ -103,14 +102,14 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
         for node in built_nodes(built):
             if node.part.kind == "tool":
                 continue
-            (declared, error), _ = _declared(node, aicad_errors_only)
+            (declared, error), _ = _declared(node, _check_error)
             if error is not None:  # what it had not yet declared was never solved
                 out.results.append(refused_checks(node.part, error))
             ours = [d for d in declared if d.analysis]
             token = _CHECKING.set(node.part)
             try:
                 for d in ours:
-                    out.results.append(_run_declared(node, d, profile, aicad_errors_only, declared=declared))
+                    out.results.append(_run_declared(node, d, profile, _check_error, declared=declared))
                     solver = solver_for(d)
                     if solver is not None:
                         try:
@@ -149,7 +148,7 @@ def scoped_tables(result, cache, *, every: bool = False) -> list:
         for node in built_nodes(built):
             if node.part.kind == "tool":
                 continue
-            (declared, _), labels = _declared(node, aicad_errors_only)
+            (declared, _), labels = _declared(node, _check_error)
             for d, label in zip(declared, labels):
                 solver = solver_for(d)
                 if solver is None or (node.part.path, label) not in ran:

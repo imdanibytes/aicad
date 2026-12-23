@@ -15,7 +15,7 @@ EXPECT = {
     "RoundedBox": dict(ok=True, measure={"rounded_box.volume": (20958.66659, 1e-5)}, note="shelled 3mm inside a 2mm round: the inner round vanishes"),
     "RoundedBox -o r=5mm": dict(ok=True, measure={"rounded_box.volume": (19833.31820, 1e-5)}),
     "Sponge": dict(ok=True, measure={"sponge.volume": (8000, 1e-6)}, timeout=900, note="Menger sponge of order 3: 219 square bores, every face coplanar with others"),
-    "Sponge2": dict(ok=True, measure={"sponge.volume": (10800, 1e-6)}),
+    "Sponge2": dict(ok=True, measure={"sponge2.volume": (10800, 1e-6)}),
     "Perforated10": dict(ok=True, note="100 holes"),
     "Perforated20": dict(ok=True, note="400 holes"),
     "Perforated": dict(timeout=1500, ok=True, measure={"perforated.volume": (89657.0826, 1e-5)}, note="2500 holes"),

@@ -11,7 +11,7 @@ clearances in `checks()`, registered as the `growth` analysis kit (`KIT`).
 
 - `free(anchor=, t_ref=20, network=None)`: each part's strain α·(T − t_ref) and each port's shift (a vec3, mm) from
   `anchor` (a part, held at its middle, or a port, held at its point) along the joints between parts (screws, contacts,
-  joints), each part growing about the point its path enters it (`aicad.kits.growth.growth_model`). T is `temperature` by
+  joints), each part growing about the point its path enters it (`aicad.kits.growth.growth_model`). T is `mean_temperature` by
   facet name: a `thermal.network` of the same checks() where there is one (the core composes it; `network=` names one
   of several), else each part's `service_temp`. α is the part class's `expansion`, else the project's
   `[materials.<name>] expansion`, else the registry's (the kit gives the built-in materials theirs: `growth_data`,
@@ -172,7 +172,7 @@ KIT = register(Kit(
                     tables=("shift", "strain"), json_key="growths",
                     absent="no growth.free in any checks(): yield growth.free(anchor=self.frame) (aicad help "
                            "growth)"),),
-    readers=(Reader("growth.gap_hot_ok", ("shift[port]", "strain[part]", "temperature[part]"),
+    readers=(Reader("growth.gap_hot_ok", ("shift[port]", "strain[part]", "mean_temperature[part]"),
                     "the cold gap (cold_gap) plus its ends' free growth along its normal, against min= across the "
                     "band"),),
     codes=(Code("hot-gap", "growth.gap_hot_ok: a gap under its limit once grown, across its band"),

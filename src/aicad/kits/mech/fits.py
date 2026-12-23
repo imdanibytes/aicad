@@ -141,7 +141,7 @@ class FitsOk(Declaration):
 
     def facet_reads(self) -> tuple:
         """The `temperature` of any part among its children: a fit is read in use as well as made."""
-        return (("temperature", None),)
+        return (("temperature", None), ("mean_temperature", None))
 
 
 @declares

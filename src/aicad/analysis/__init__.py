@@ -10,7 +10,7 @@ first, so a result is the same whatever order analyses are listed in.
 - `plugin`: the `Plugin` protocol, `Coupled`, `FacetValue`, `FacetView` (`undeclared-read`).
 - `scheduler`: `schedule` (one writer per facet, Tarjan, name-ordered ties, `analysis-loop`) and `run`.
 - `backbone`: `Backbone`, the per-run model plugins read.
-- `fallbacks`: the core's facets (`temperature`, `air`, `modulus`) and their declared writers.
+- `fallbacks`: the core's facets (`temperature`, `mean_temperature`, `air`, `modulus`, `strength`) and their declared writers.
 - `kernel`: the backbone read from a part tree, and the readers the checks call (not imported here).
 
 Names are read lazily (PEP 562): importing the package loads none of them, and no kit. `aicad help analyses` prints

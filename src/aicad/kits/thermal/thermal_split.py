@@ -13,7 +13,7 @@ along it. So the network is solved, the heat through each contact read, and from
   contact whose crowding is over the same limit gets a node of its own.
 
 The network is solved again with those nodes, and more are split until none is over (`refine`). A split part's
-temperature is its hottest node's, as a long cable's is. It is not read: a fall round a bend (a C-shaped part's own
+temperature is its hottest node's, as a long cable's is, and its mean is by its nodes' volume. It is not read: a fall round a bend (a C-shaped part's own
 path is longer than its extent), nor one across a split part's width beyond the crowding at its contacts. A hot block on a plate (in its middle, by an edge, in
 a corner, on a strip) reads within 15% of a finite-difference sheet.
 

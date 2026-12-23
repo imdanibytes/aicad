@@ -50,7 +50,7 @@ def thermal_text() -> str:
         "A part that is not at one temperature is split: where the heat through its contacts makes it fall by over 10%",
         "of its rise (and 1K) along an axis of its body, into up to 20 slabs along that axis, and where heat crowds",
         "into a contact smaller than the part (a chip on a plate), with a node for the contact. Its temperature is then its",
-        "hottest node's, and the line's inputs say how it was split; a hot block on a plate reads within 15% of a",
+        "hottest node's (its average, which it grows by, is mean_temperature), and the line's inputs say how it was split; a hot block on a plate reads within 15% of a",
         "finite-difference sheet. Not read: a fall round a bend, one from a part's own heat (where in a",
         "motor it arises is not known), or in a part whose material has no conductivity (named). A long cable is split into up to 8 segments. A part whose Biot number h·(V/A)/k is",
         "over 0.1 is named (its far side runs hotter than its near one). thermal.convection(h,",

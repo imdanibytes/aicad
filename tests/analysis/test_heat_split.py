@@ -2,16 +2,19 @@
 network against answers made another way: a fin by its formula, a hot block on a sheet by finite differences, and the
 air's rise by its heat balance."""
 import math
+import re
 
 import numpy as np
 import pytest
 
 from aicad import Assembly, Box, Part, W, build, mm
 from aicad.analysis.entity_keys import EntityKey, PartKey
-from aicad.kits import thermal
+from aicad.kits import growth, thermal
+from aicad.kits.growth.growth_data import STEEL_A
 from aicad.kits.thermal.thermal_network import AIR_RHO_CP, SIGMA, flows, in_a_row, solve_network
 from aicad.kits.thermal.thermal_nodes import TouchArea, Slabs, ThermalAir, ThermalLink, ThermalNode
 from aicad.kits.thermal.thermal_split import STATIONS, refine, spreading
+from tests.analysis.test_growth_kit import _grown
 
 H = 10.0
 AIR = thermal.convection(H, H, H)
@@ -245,3 +248,65 @@ def test_a_fan_behind_the_heater_is_too_hot_and_one_ahead_of_it_is_not():
     assert not behind.passed and float(behind.measured) == pytest.approx(AMBIENT + 23.9, abs=1.0)
     assert "which part the air meets first is not read" in unsaid.message and "not read" not in ahead.message
 
+
+
+class Pad(Part):
+    process, material, emissivity = "none", "copper", 0.05
+
+    def build(self):
+        self.body = Box(98 * mm, 98 * mm, 2 * mm)
+
+
+class Plate(Part):
+    process, material, emissivity = "none", "steel", 0.5
+
+    def build(self):
+        self.body = Box(100 * mm, 100 * mm, 3 * mm)
+
+
+class Post(Part):
+    process, material, emissivity = "none", "copper", 0.9
+
+    def build(self):
+        self.body = Box(8 * mm, 8 * mm, 600 * mm)
+
+
+class Stand(Assembly):
+    def build(self):
+        self.post = Post()
+        self.plate = Plate().at(0 * mm, 0 * mm, 600 * mm)
+        self.pad = Pad().at(0 * mm, 0 * mm, 603 * mm)
+
+    def checks(self):
+        yield thermal.source(self.pad, 20 * W)
+        yield thermal.network(ambient=AMBIENT)
+        yield thermal.temps_ok(self.plate, below=300)
+
+
+def test_a_part_cooled_at_one_small_contact_is_read_where_it_is_hottest():
+    """The heat comes in all over the plate and leaves at the post: only that contact has a node of its own, the
+    coolest place on the plate, which is as hot as the pad on it everywhere else."""
+    result = build(Stand(), only=["thermal"])
+    plate = float(_line(result, "thermal.temps_ok(plate)").measured)
+    pad = float(re.search(r"pad ([\d.]+)°C", _line(result, "thermal.network").message)[1])
+    assert plate == pytest.approx(pad, abs=1.0)
+
+
+class GrownRod(Rod):
+    def checks(self):
+        yield thermal.source(self.heater, 20 * W)
+        yield thermal.network(ambient=AMBIENT, convection=AIR)
+        yield growth.free(anchor=self.heater)
+
+
+def test_a_part_grows_by_its_mean_temperature_not_its_hottest():
+    """A bar hot at one end: its mean rise is what its skin sheds the heat at, 20W less the heater's own share; its hot
+    end is several times that."""
+    solved = _grown(GrownRod())[1]
+    hot, mean, strain = (solved[f] for f in ("temperature", "mean_temperature", "strain"))
+    heater, bar = (PartKey(f"grown_rod.{part}") for part in ("heater", "bar"))
+    shed = 20 - _shed(0.05) * 5e-4 * (hot.values[heater] - AMBIENT)
+    assert mean.values[bar] - AMBIENT == pytest.approx(shed / (_shed(0.5) * 0.0202), rel=0.03)
+    assert hot.values[bar] - AMBIENT > 2 * (mean.values[bar] - AMBIENT)
+    assert mean.bands[bar][0] <= mean.values[bar] <= mean.bands[bar][1] < hot.bands[bar][1]
+    assert strain.values[bar] == pytest.approx(STEEL_A.number * (mean.values[bar] - 20), rel=1e-6)

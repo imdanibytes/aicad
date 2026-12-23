@@ -26,7 +26,7 @@ def growth_text() -> str:
         "contacts' middle by area), carried by the parts before it. So a port's shift is the sum over its path of",
         "ε·lever: 0 at the anchor, 0 at T = t_ref, linear in every part's ΔT. t_ref is the temperature the model is",
         "drawn at (20°C, ISO 1).",
-        "T is the temperature facet, by name: a thermal.network of the same checks() where there is one (its bands",
+        "T is a part's mean temperature: a thermal.network of the same checks() where there is one (its bands",
         "carried), network='name' to pick one of several; else each part's service_temp (25°C where none is).",
         "α (1/K): the part class's expansion = 23e-6 (or (nominal, low, high)), else project.toml's",
         "[materials.<name>] expansion = 23e-6, else the kit's table (aicad.kits.growth.growth_data, each figure",

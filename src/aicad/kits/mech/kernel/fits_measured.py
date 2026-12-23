@@ -37,7 +37,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad.analysis.entity_keys import PartKey
-from aicad.analysis.kernel.backbone_reader import part_temperature, solved_reading
+from aicad.analysis.kernel.backbone_reader import facet, solved_reading
 from aicad.analysis.kits import part_expansion
 from aicad.checks import FAIL, PASS
 from aicad.core.iso286 import T_REF, ToleranceError, grade_limits, limits, num, signed
@@ -363,14 +363,14 @@ class _Growth:
 def _growth(shaft: _Round, bore: _Round, d: float, profile) -> tuple:
     """`(ends, None)`: the least and the most the bore of nominal `d` grows past its shaft (`_Growth`s, none where the
     pair stays as made), or `(), why` where a part's material has no expansion. Each side grows by d·α·(T − T_ref),
-    free (its material's α, `part_expansion`), T its `temperature`: solved in this run, else its declared
+    free (its material's α, `part_expansion`), T its `mean_temperature`: solved in this run, else its declared
     `service_temp`; a pair of two parts nobody gave one stays as made. The two are at the low ends of their bands
     together, or at the high ends (they touch); each material's α is anywhere in its band, one α where both read the
     same figure. To the micrometre, as ISO 286's own limits."""
     temps, stated = [], False
     for part in (shaft.leaf.part, bore.leaf.part):
-        value, origin = part_temperature(part, profile)
-        solved = solved_reading(PartKey(part.path), "temperature")
+        value, origin = facet(part, "mean_temperature", None, profile)
+        solved = solved_reading(PartKey(part.path), "mean_temperature")
         lo, hi = (value, value) if solved is None else solved.band
         temps.append((value, lo, hi))
         stated = stated or origin != "project"

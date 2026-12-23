@@ -1,7 +1,8 @@
 """The core's facets and their fallback writers (analysis layer spec §2.2, §2.6), registered as the `declared` kit
-(`aicad.kit`, `aicad.kit.CORE`, the first kit loaded): `temperature`, `air`, `modulus` and `strength`, which
+(`aicad.kit`, `aicad.kit.CORE`, the first kit loaded): `temperature`, `mean_temperature`, `air`, `modulus` and `strength`, which
 aicad's own checks read, and what each is when no requested analysis writes it. Each fallback is a plugin like any other:
-`temperature` from a part's `service_temp` (25°C when none is declared) and a cable's `cables_ok(ambient=)`; `air` from
+`temperature` from a part's `service_temp` (25°C when none is declared) and a cable's `cables_ok(ambient=)`; `mean_temperature`
+from its `temperature`; `air` from
 `electrics_ok(ambient=)`; `modulus` and `strength` from `aicad.structure.data`'s figures at the part's `temperature`,
 solved or declared. Their solves are the reads their keys would make, so the facet store keeps none (`stored=False`).
 Their views (`service_temp`; the room figures `modulus` and `strength`; `heat`, the curves both fall by) are given on
@@ -44,6 +45,27 @@ class DeclaredTemperature:
                 values[k], origins[k] = float(self.ambient), "cables_ok(ambient=)"
             assumed = (Input("ambient", float(self.ambient), "declared", "cables_ok(ambient=), in °C"),)
         return {"temperature": FacetValue(values, self.name, origins, assumed)}
+
+
+@dataclass(frozen=True)
+class SameThroughout:
+    """`mean_temperature`'s fallback: each part's `temperature`, solved or declared, as one all through it."""
+
+    name: ClassVar[str] = "declared.mean_temperature"
+    version: ClassVar[int] = 1
+    reads: ClassVar[tuple] = ("temperature",)
+    writes: ClassVar[tuple] = ("mean_temperature",)
+    source: ClassVar[str | None] = None
+    views: ClassVar[tuple] = ()
+
+    def solve(self, view) -> dict:
+        read = view.read("temperature")
+
+        def parts(found: dict) -> dict:
+            return {k: v for k, v in found.items() if k.kind == "part"}
+
+        return {"mean_temperature": FacetValue(parts(read.values), read.writer, parts(read.origins), read.assumed, "",
+                                               parts(read.missing), parts(read.bands))}
 
 
 def _heated(view, facet: str, writer: str, share: str) -> dict:
@@ -113,15 +135,18 @@ class DeclaredStrength:
         return _heated(view, "strength", self.name, "strength_at")
 
 
-FALLBACKS = {f.name: f for f in (DeclaredTemperature, DeclaredAir, DeclaredModulus, DeclaredStrength)}
+FALLBACKS = {f.name: f for f in (DeclaredTemperature, SameThroughout, DeclaredAir, DeclaredModulus, DeclaredStrength)}
 
 KIT = register(Kit(
     name="declared", module=__name__,
     summary="the core's facets: a part's or a cable's temperature, the air round a part, and a part's modulus and strength",
     facets=(
         Facet("temperature", ("part", "cable"), "°C", fallback="declared.temperature", tol=0.01,
-              means="a part's or a cable's temperature in use; by default a part's service_temp (25°C when none is "
+              means="a part's or a cable's temperature in use, its hottest place's; by default a part's service_temp (25°C when none is "
                     "declared) and a cable's cables_ok(ambient=)"),
+        Facet("mean_temperature", ("part",), "°C", fallback="declared.mean_temperature", tol=0.01,
+              means="a part's mean temperature, which it grows by; its temperature unless an analysis reads the part as "
+                    "hotter in one place than another"),
         Facet("air", ("part",), "°C", fallback="declared.air", tol=0.01,
               means="the temperature of the air round a part (the room's, or its enclosure's); by default a check's "
                     "own electrics_ok(ambient=)"),
@@ -132,7 +157,7 @@ KIT = register(Kit(
               means="a part's strength, a metal's yield or a print's in-plane tensile strength; by default its "
                     "material's in aicad.structure.data (aicad help materials) at its temperature"),
     ),
-    fallbacks=(DeclaredTemperature, DeclaredAir, DeclaredModulus, DeclaredStrength), stored=False,
+    fallbacks=(DeclaredTemperature, SameThroughout, DeclaredAir, DeclaredModulus, DeclaredStrength), stored=False,
     # on any subtree, so a kit's solve reads the core's fallbacks without declaring a view of its own
     views=(KitView("service_temp", "aicad.analysis.kernel.backbone_reader:service_temps"),
            KitView("modulus", "aicad.analysis.kernel.backbone_reader:moduli"),

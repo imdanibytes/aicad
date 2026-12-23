@@ -20,7 +20,8 @@ parts in still room air. Pure: it reads the backbone's nodes and links for its s
   about its temperature, assumed).
 - **Segments** (heat round two): a long cable is several nodes along its length (`ThermalNode.of`: the part a segment
   belongs to, its `share` of that part's heat), each linked to the next by its conductors' axial conductance; the
-  part's temperature is its hottest segment's.
+  part's temperature is its hottest segment's. A part split where it is not at one temperature (`thermal_split`) reads
+  its hottest node's too, and its mean is written beside it (`mean_temperature`): what it grows by.
 - **The band.** Each node's least and most temperature over the assumed parameters: convection h and every
   emissivity at their low and high ends (every temperature is monotone in them), and each joint family's contact
   conductance (metal, polymer, unknown: one value per family, its joints together) at `STEPS` points from its low to
@@ -429,7 +430,7 @@ class ThermalNetwork:
     """The plugin `thermal.network` for one scope (`scope`: the checking assembly's path): `ambient` (°C) and the
     convection coefficient `h` `(nominal, low, high)` W/(m²·K), with `h_source` its words. It reads `heat` and the
     backbone's `thermal_nodes:<scope>` and `thermal_links:<scope>`; writes `temperature` for each node (a cable's as
-    temperature[cable] too) and the `air` round each part, each value's band in `bands`."""
+    temperature[cable] too), `mean_temperature` for each part and the `air` round each part, each value's band in `bands`."""
 
     scope: str
     ambient: float
@@ -438,9 +439,9 @@ class ThermalNetwork:
     source: str | None = None
     airs: tuple = ()  # heat round two: `Air`s, each an enclosure's inside air by the paths it holds
     name: ClassVar[str] = "thermal.network"
-    version: ClassVar[int] = 5
+    version: ClassVar[int] = 6
     reads: ClassVar[tuple] = ("heat",)
-    writes: ClassVar[tuple] = ("temperature", "air")
+    writes: ClassVar[tuple] = ("temperature", "mean_temperature", "air")
 
     @property
     def views(self) -> tuple:
@@ -469,8 +470,9 @@ class ThermalNetwork:
         nominal = solve_network(nodes, links, q, self.ambient, self.h[0], airs=airs)
         corners_solved, ends = extremes(nodes, links, q, self.ambient, self.h, airs, tuple(map(tuple, segs.values())))
         values, origins, bands = {}, {}, {}
+        means = {}  # a part of several nodes -> its mean and that one's band
         for k, nd in nodes.items():
-            if nd.of is None:
+            if nd.of is None and k not in segs:
                 t = nominal[k]
                 lo, hi = min(ends[k][0], t), max(ends[k][1], t)
                 keys = (k, CableKey(k.path)) if nd.cable else (k,)
@@ -487,6 +489,10 @@ class ThermalNetwork:
                 values[key], bands[key] = t, (lo, hi)
                 origins[key] = (f"{self.name}: its hottest of {len(held)} {'segments along it' if cable else 'nodes'}"
                                 if len(held) > 1 else f"{self.name}: one node, its conductors linked to its ends")
+            if not cable:
+                # the climb past the grid's corners is made for the hottest alone; the mean moves no more than it does
+                mean, over = _mean(held, nodes, nominal), [_mean(held, nodes, c) for c in corners_solved]
+                means[part] = (mean, (min(*over, mean) - (min(*each, t) - lo), max(*over, mean) + hi - max(*each, t)))
         coupled, biot = _couplings(self._airs(parts)), []
         for k, nd in sorted(parts.items()):
             if nd.conductivity is None or nd.area <= 0:
@@ -541,7 +547,12 @@ class ThermalNetwork:
                                  f"{given.flow * 3600:g}m³/h through it (ρ·c_p {AIR_RHO_CP:g} J/m³K), {order}, inside h "
                                  f"{given.h[0]:g} W/m²K ({given.h[1]:g} to {given.h[2]:g}), {len(walls)} wall(s) "
                                  f"half inside, {len(members)} part(s) in it"))
+        whole = [k for k in values if k.kind == "part" and CableKey(k.path) not in values]
+        mean = {k: means.get(k, (values[k], bands[k])) for k in whole}
+        said = {k: f"{self.name}: its mean over {len(segs[k])} nodes" if k in means else origins[k] for k in whole}
         return {"temperature": FacetValue(values, self.name, origins, tuple(assumed), "", {}, bands),
+                "mean_temperature": FacetValue({k: t for k, (t, _) in mean.items()}, self.name, said, tuple(assumed), "",
+                                               {}, {k: band for k, (_, band) in mean.items()}),
                 "air": self._air_round(view.entities("part"), nodes, airs, solved, tuple(assumed))}
 
     def _short(self, key) -> str:
@@ -681,12 +692,18 @@ MAX_SEGMENTS = 8
 
 
 def _segments(nodes: dict) -> dict:
-    """part key -> its segments' node keys, in order."""
+    """part key -> its nodes' keys, in order, for each part of several: its segments, and its own node where only its
+    contacts have others."""
     out: dict = {}
     for k in sorted(nodes):
         if nodes[k].of is not None:
             out.setdefault(nodes[k].of, []).append(k)
-    return out
+    return {part: [part] * (part in nodes) + held for part, held in out.items()}
+
+
+def _mean(held: list, nodes: dict, temps: dict) -> float:
+    """The mean temperature of a part of the nodes `held`, by their shares of its volume."""
+    return sum(nodes[k].share * temps[k] for k in held) / sum(nodes[k].share for k in held)
 
 
 __all__ = [

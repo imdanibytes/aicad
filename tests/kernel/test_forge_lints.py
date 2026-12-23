@@ -2,7 +2,8 @@
 fixtures with answers by hand: a block 60 x 40 x 20 forged between two dies drawn apart along z."""
 import pytest
 
-from aicad import Box, Datum, Extrude, Fillet, Holes, Mould, Part, Sketch, build, deg, mm
+from aicad import Box, Datum, Extrude, Fillet, Holes, Part, Sketch, build, deg, mm
+from aicad.kits.formed import Mould
 from aicad.profile import Profile
 
 FORGE = Profile(process="forge", material="steel")
@@ -117,7 +118,7 @@ def test_dies_part_where_the_mould_says():
 
 @pytest.mark.parametrize("part", [Milled, Drilled])
 def test_the_blank_is_what_the_forge_delivers(part):
-    from aicad.formed.kernel.fab_blanks import blank_of
+    from aicad.kits.formed.kernel.fab_blanks import blank_of
     from aicad.kernel.faces import volume
 
     node = build(part(), FORGE).built

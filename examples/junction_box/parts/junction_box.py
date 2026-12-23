@@ -41,7 +41,8 @@ no draft, undercut, sink, rib or corner findings. The fab pack's `mould/` holds 
 lifter cut round the part 0.5% over size, and the stepped parting surface; `mould.md` the pieces' volumes summed
 against the block's, the slide's depth, the lifter's ejector stroke and the core pins. Not modelled: the lid, gates,
 ejector pins, cooling."""
-from aicad import Mould, Parting, Datum, Extrude, Fillet, Part, Shell, Sketch, deg, mm
+from aicad import Datum, Extrude, Fillet, Part, Shell, Sketch, deg, mm
+from aicad.kits.formed import Mould, Parting
 from aicad.kits.mould import Rib
 
 L, W, H = 100.0, 70.0, 40.0  # the box's outside at the rim

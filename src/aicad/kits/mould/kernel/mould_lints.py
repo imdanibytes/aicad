@@ -2,11 +2,11 @@
 core pin's: read by `mould-core-pin`), those `Part.machined()` marks (cut after moulding) and those an assembly's `Cut`
 made by a part set into it (a tire's belts and plies, an insert moulded in), where it meets that part. The rules are
 `[mould]`'s (`aicad.profile`), each typical, on its source in `aicad.kits.mould.mould_rules`; the mould is the part's own
-(`aicad.formed.mould.mould_of`: a `Mould.segmented(...)` or `Mould.two_plate(...)`, else a two-plate mould along `[mould]
+(`aicad.kits.formed.mould.mould_of`: a `Mould.segmented(...)` or `Mould.two_plate(...)`, else a two-plate mould along `[mould]
 pull_direction`).
 
 Each face is read against the piece of its mould that forms it, and the four lints every formed process shares are read as
-`aicad.formed.kernel.formed` says:
+`aicad.kits.formed.kernel.formed` says:
 
 - `mould-draft`, `mould-undercut`, `mould-thin-wall`, `mould-inside-corner` (warnings): rubber tears from a sharp corner. A core
   pin across the pull that no `mould_slide()` draws is a `mould-undercut` too.
@@ -41,8 +41,8 @@ from OCP.BRep import BRep_Tool
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
 from aicad.diagnostics import Diagnostic
-from aicad.formed.kernel.formed import Formed, Words
-from aicad.formed.kernel.pieces import dir_text
+from aicad.kits.formed.kernel.formed import Formed, Words
+from aicad.kits.formed.kernel.pieces import dir_text
 from aicad.kernel import cnc_brep as brep
 from aicad.kernel.made import cored_test
 from aicad.kernel.faces import FaceKey

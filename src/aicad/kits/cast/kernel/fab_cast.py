@@ -1,5 +1,5 @@
 """The fab pack's castings (the vise example): for each cast part (`process = "cast"`), the casting the foundry pours
-before the machinist's work (`aicad.formed.kernel.fab_blanks`), `castings/<id>-<part>-as-cast.step`, its pattern, and
+before the machinist's work (`aicad.kits.formed.kernel.fab_blanks`), `castings/<id>-<part>-as-cast.step`, its pattern, and
 `castings.md`, what each casting is: its pull direction, the faces machined after casting with the allowance the
 casting carries there, and the holes drilled in it.
 
@@ -7,12 +7,15 @@ casting carries there, and the holes drilled in it.
 shrinkage` (the pattern maker's contraction rule, 1% for grey iron by default): the metal shrinks as it cools, so the
 pattern is made that much larger. The shrinkage is one figure for the whole part (a foundry varies it by section and by
 direction)."""
+from functools import partial
+
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.gp import gp_Pnt, gp_Trsf
 
-from aicad.formed.kernel.fab_blanks import Blank, pack_blanks
-from aicad.formed.mould import mould_of
+from aicad.kits.formed.kernel.fab_blanks import FormedBlank, pack_blanks
+from aicad.kits.formed.mould import mould_of
 from aicad.kernel.made import said_steps
+from aicad.process import process_of
 
 INDEX = "castings.md"
 # the pack's README rows for what `pack` writes
@@ -25,8 +28,6 @@ def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     """The cast process's drawing hook (`aicad.process.Process.drawing`): `(notes, covered)`, a cast part's notes on
     its drawing (none for any other part): what is machined, by how much it is cast proud, and that the rest stays as
     cast; and its pattern's contraction. They cover no feature."""
-    from aicad.process import process_of
-
     if node.local_body is None or process_of(node.part, profile).value != "cast":
         return [], set()
     shrink = float(profile.settings("cast").shrinkage)
@@ -53,11 +54,8 @@ def _intro(s) -> str:
             "contraction rule) (`castings/<id>-<part>-pattern.step`).")
 
 
-BLANK = Blank("cast", "castings", "Castings", "as-cast", _intro,
+BLANK = FormedBlank("cast", "castings", "Castings", "as-cast", _intro,
               lambda node, profile: [mould_of(node.part, profile).value.describe("two-part sand mould")],
               ("pattern", lambda shape, s: pattern_of(shape, float(s.shrinkage))))
 
-
-def pack(root, bom, out, profile) -> tuple:
-    """The fab pack's share (`aicad.formed.kernel.fab_blanks.pack_blanks`)."""
-    return pack_blanks(root, bom, out, profile, BLANK)
+pack = partial(pack_blanks, blank=BLANK)  # the fab pack's share (`aicad.process.Process.pack`)

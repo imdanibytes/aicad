@@ -50,7 +50,7 @@ CODES = tuple(info.code for info in FORGE_LINTS)
 # `Holes` drill (`aicad.kits.forge.kernel.forge_lints`)
 FORGE = Process("forge", "closed-die forging (machined where marked: machined(), and its holes drilled)", "forge",
                 (*CODES, "hole-edge"), lints_module="aicad.kits.forge.kernel.forge_lints", lint_infos=FORGE_LINTS,
-                machined=True, plate=True, blank_only=True, part_check="aicad.formed.mould:mould_of",
+                machined=True, plate=True, blank_only=True, part_check="aicad.kits.formed.mould:mould_of",
                 pack="aicad.kits.forge.kernel.fab_forge", drawing="aicad.kits.forge.kernel.fab_forge:drawing_notes",
                 scopable=(*CODES, "hole-edge"), blank="aicad.kits.forge.kernel.forge_lints:blank")
 

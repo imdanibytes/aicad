@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 
 from aicad import Box, Extrude, Part, Sketch, build, deg, mm
 from aicad.kernel.faces import volume_props
-from aicad.formed.kernel.fab_blanks import blank_of
+from aicad.kits.formed.kernel.fab_blanks import blank_of
 from aicad.kits.cast.kernel.fab_cast import pattern_of
 from aicad.kernel.made import TINY
 from aicad.profile import Profile

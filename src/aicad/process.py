@@ -54,8 +54,8 @@ mould, in its own axes: its own, else an ancestor's, else `[cast] pull_direction
 `machined()` marks, and its `Holes`, are machined after casting: the casting lints leave them out.
 
 **Mould** (moulding, the tire example): a `mould` part's class may set `mould = Mould.segmented(...)` or
-`Mould.two_plate(...)` (`aicad.formed.mould`), the pieces its mould opens into: its own, else an ancestor's, else a two-plate
-mould drawn along `[mould] pull_direction` (`aicad.formed.mould.mould_of`). Faces `Part.cored()` names are a core's (a tire's bladder):
+`Mould.two_plate(...)` (`aicad.kits.formed.mould`), the pieces its mould opens into: its own, else an ancestor's, else a two-plate
+mould drawn along `[mould] pull_direction` (`aicad.kits.formed.mould.mould_of`). Faces `Part.cored()` names are a core's (a tire's bladder):
 the moulding lints read no draft or way out for them.
 
 **Shop** (R2): `shop_of` reads a part's `shop` ("send-out" or "self", inherited), else `[cnc] shop`: the CNC lints'

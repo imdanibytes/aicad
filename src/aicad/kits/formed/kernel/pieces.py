@@ -136,7 +136,7 @@ def actions_test(node, mould):
     (`Part.slide`, `Part.lifter`), its name, and whether its way must clear the part (a slide's, drawn out of it;
     a lifter moves off the part only as far as its undercut is deep, so only its draft is read); the last one naming
     it wins."""
-    from aicad.formed.mould import lifter_way
+    from aicad.kits.formed.mould import lifter_way
 
     acts = node.part.actions
     table = node.local_body.table.faces

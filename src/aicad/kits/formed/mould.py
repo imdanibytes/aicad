@@ -1,7 +1,7 @@
 """How the mould of a formed part (a moulding, a casting, a forging) opens, the pieces its faces are drawn by. A part's
 class sets `mould = Mould.segmented(...)` or `Mould.two_plate(...)` (inherited, as `pull_direction` is); without one it is
 two halves drawn along the part's `pull_direction` (its process's section's by default, +z). The formed parts' lints
-(`aicad.formed.kernel.formed`) read each face against the piece that draws it (`Mould.piece`).
+(`aicad.kits.formed.kernel.formed`) read each face against the piece that draws it (`Mould.piece`).
 
 - `Mould.two_plate(pull="+z")`: two halves parted across `pull`, one drawn along it and one against it, as a casting's
   cope and drag are. A face facing along the pull is the first half's, one facing against it the second's, and an

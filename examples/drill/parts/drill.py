@@ -47,7 +47,7 @@ a `Holes` hole is straight). Those are true of the model and stay visible: a pro
 round the screw and drafts its pins. Not modelled: the parting line's shut-off and the mould's gates, ejector pins and
 cooling, the motor and the battery's latch."""
 
-from aicad import (Mould, 
+from aicad import (
     Assembly,
     Datum,
     Extrude,
@@ -61,6 +61,7 @@ from aicad import (Mould,
     hole,
     no_interference,
 )
+from aicad.kits.formed import Mould
 from aicad.parts import PT_K30
 
 WIDTH = 23.0  # the half's depth from the parting plane (the housing is 46mm wide)

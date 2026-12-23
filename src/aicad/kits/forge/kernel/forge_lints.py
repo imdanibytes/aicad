@@ -4,7 +4,7 @@ every face but those a later step takes to size (`aicad.steps`). The rules are `
 where its class's `mould = Mould.two_plate(pull, parting=...)` says, else wherever its up- and down-facing faces meet.
 
 - `forge-draft`, `forge-undercut`, `forge-thin-wall`, `forge-inside-corner`, `forge-outside-corner` (warnings): the lints
-  every formed process shares (`aicad.formed.kernel.formed`).
+  every formed process shares (`aicad.kits.formed.kernel.formed`).
 - `forge-rib` (warning): a rib higher than `RIB_TALL` times its width: two forged faces that stand within `UPRIGHT` of the
   pull with metal between them, the lesser of their heights along it against the least width between them."""
 import math
@@ -12,7 +12,7 @@ import math
 import numpy as np
 
 from aicad.diagnostics import Diagnostic
-from aicad.formed.kernel.formed import Formed, Words, walls
+from aicad.kits.formed.kernel.formed import Formed, Words, walls
 from aicad.kernel import cnc_brep as brep
 from aicad.kernel.common import findings_lint
 from aicad.kernel.lint_common import unique_faces

@@ -264,8 +264,8 @@ class PartMarks:
         """Inside `build()` of a moulded part in a two-plate mould: the faces a lifter forms (an undercut inside the
         part, a snap's catch), each as `mould_slide()` names them. The lifter rides the ejection out of the half drawn
         against the pull, its rod `angle` (2deg to 20deg) off the pull, so against the part it moves only sideways:
-        its faces are read for draft against `toward` made square to the pull (`aicad.formed.mould.lifter_way`), and the fab
-        pack gives the ejector stroke that frees them (`aicad.formed.mould.lifter_stroke`)."""
+        its faces are read for draft against `toward` made square to the pull (`aicad.kits.formed.mould.lifter_way`), and the fab
+        pack gives the ejector stroke that frees them (`aicad.kits.formed.mould.lifter_stroke`)."""
         from aicad.core.directions import direction
 
         source = caller_source()

@@ -21,9 +21,9 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # the vise example: the casting lints
          "cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner",
          # the forging lints
-         "forge-draft", "forge-undercut", "forge-thin-wall", "forge-rib", "forge-inside-corner", "forge-outside-corner",
+         "wire-path", "wire-corner", "wire-narrow", "wire-stock", "forge-draft", "forge-undercut", "forge-thin-wall", "forge-rib", "forge-inside-corner", "forge-outside-corner",
          # the tire example: the moulding lints
-         "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt",
+         "mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "cast-hole-tilt", "cast-look",
          # mould tooling: core pins, sink, ribs
          "mould-core-pin", "mould-sink", "mould-rib",
          # the vise's gaps: the turning lints

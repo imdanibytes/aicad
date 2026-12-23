@@ -1,10 +1,13 @@
 """The fab pack's forgings: for each forged part (`process = "forge"`), the body the forge delivers with its flash trimmed
-(`aicad.formed.kernel.fab_blanks`), `forgings/<id>-<part>-as-forged.step`, and `forgings.md`, what each is: its dies and
+(`aicad.kits.formed.kernel.fab_blanks`), `forgings/<id>-<part>-as-forged.step`, and `forgings.md`, what each is: its dies and
 their parting, the faces machined after and what stands on each, and the holes drilled in it. The dies themselves (their
 flash land and gutter, the preform's impressions, the shrinkage of the hot metal) are the forge's to design."""
-from aicad.formed.kernel.fab_blanks import Blank, pack_blanks
-from aicad.formed.mould import mould_of
+from functools import partial
+
+from aicad.kits.formed.kernel.fab_blanks import FormedBlank, pack_blanks
+from aicad.kits.formed.mould import mould_of
 from aicad.kernel.made import said_steps
+from aicad.process import process_of
 
 INDEX = "forgings.md"
 # the pack's README rows for what `pack` writes
@@ -16,8 +19,6 @@ README = (("forgings/", "each forged part as the forge delivers it, its flash tr
 def drawing_notes(root, node, parent, bom, profile) -> tuple[list, set]:
     """The forge process's drawing hook (`aicad.process.Process.drawing`): a forged part's notes (none for any other):
     what is machined and by how much it is forged proud, and the forging's draft and radii. They cover no feature."""
-    from aicad.process import process_of
-
     if node.local_body is None or process_of(node.part, profile).value != "forge":
         return [], set()
     s = profile.settings("forge")
@@ -33,10 +34,7 @@ def _intro(s) -> str:
             "parting line; the dies, their flash land and the preform are the forge's.")
 
 
-BLANK = Blank("forge", "forgings", "Forgings", "as-forged", _intro,
+BLANK = FormedBlank("forge", "forgings", "Forgings", "as-forged", _intro,
               lambda node, profile: [mould_of(node.part, profile).value.describe("pair of closed dies")])
 
-
-def pack(root, bom, out, profile) -> tuple:
-    """The fab pack's share (`aicad.formed.kernel.fab_blanks.pack_blanks`)."""
-    return pack_blanks(root, bom, out, profile, BLANK)
+pack = partial(pack_blanks, blank=BLANK)  # the fab pack's share (`aicad.process.Process.pack`)

@@ -10,7 +10,7 @@ MOULD_LINTS = (
     LintInfo(
         "mould-draft", "warning", ("mould",),
         "a moulded face with less than [mould] draft (0.5deg, Protolabs' least for rubber) to the piece of the part's "
-        "mould that draws it (a two-plate half, a tire's tread segment or side plate, a slide, a lifter: aicad.formed.mould); "
+        "mould that draws it (a two-plate half, a tire's tread segment or side plate, a slide, a lifter: aicad.kits.formed.mould); "
         "faces cored() names, machined() faces and Holes (mould-core-pin's) are not read",
         "draft the face toward the piece's way out, or self.cored(...) on the faces a core forms",
     ),
@@ -67,7 +67,7 @@ MOULD_LINTS = (
 )
 
 # moulded in an elastomer (rubber: compression, transfer or injection moulded; a tire cured in its press), read
-# against its mould's pieces (`aicad.formed.mould`, `aicad.kits.mould.kernel.mould_lints`)
+# against its mould's pieces (`aicad.kits.formed.mould`, `aicad.kits.mould.kernel.mould_lints`)
 MOULD = Process("mould", "moulding in rubber or another elastomer (compression, transfer or injection; a tire "
                          "cured in its press)", "mould",
                 ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin",
@@ -75,7 +75,7 @@ MOULD = Process("mould", "moulding in rubber or another elastomer (compression, 
                 lints_module="aicad.kits.mould.kernel.mould_lints", lint_infos=MOULD_LINTS, part_file="step", own_axes=True,
                 scopable=("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner",
                           "mould-core-pin", "mould-sink", "mould-rib", "mould-boss-sink", "hole-edge"),
-                unframed="moulded", part_check="aicad.formed.mould:mould_of",
+                unframed="moulded", part_check="aicad.kits.formed.mould:mould_of",
                 pack="aicad.kits.mould.kernel.fab_mould", grow="aicad.kits.mould.mould_rules:grow_rules")
 
 PROCESSES = (MOULD,)  # the kit's `processes`, in this order

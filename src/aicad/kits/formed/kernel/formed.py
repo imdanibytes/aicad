@@ -1,5 +1,5 @@
 """The lints every formed part shares (a casting, a moulding, a forging), read by one `Formed` a part: its faces but those
-a later step takes to size (`aicad.steps`), each against the piece that forms it (`aicad.formed.kernel.pieces`). The limits
+a later step takes to size (`aicad.steps`), each against the piece that forms it (`aicad.kits.formed.kernel.pieces`). The limits
 are the process's own settings (`[cast] draft`), the citations and the fixes its kit's (`Words`).
 
 - `<process>-draft`: a face with less draft than `draft` to the piece that draws it: its least reading over its
@@ -30,8 +30,8 @@ from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
 from aicad.diagnostics import WARNING, Diagnostic
-from aicad.formed.kernel.pieces import actions_test, readings
-from aicad.formed.mould import mould_of
+from aicad.kits.formed.kernel.pieces import actions_test, readings
+from aicad.kits.formed.mould import mould_of
 from aicad.kernel import cnc_brep as brep
 from aicad.kernel.cnc_brep import _normal_uv, _v, first_sample
 from aicad.kernel.lint_common import _face_names, _face_sources, subject_key, unique_faces

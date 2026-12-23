@@ -12,7 +12,7 @@ __all__: list = []
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/cut.kit`
 KIT = register(Kit(
-    name="cut", module=__name__, requires=("sheet",),
+    name="cut", module=__name__, requires=("sheet", "formed"),
     summary=("profile cutting: the cut process (laser, waterjet or plasma from plate), and wire EDM (the "
              "wire process), their lints and the fab pack's cut/ and wire/"),
     processes=PROCESSES, settings=SETTINGS))

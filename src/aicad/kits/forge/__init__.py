@@ -11,7 +11,7 @@ __all__: list = []
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/forge.kit`
 KIT = register(Kit(
-    name="forge", module=__name__, requires=("machining",),
+    name="forge", module=__name__, requires=("formed",),
     summary=("forging: the forge process (closed dies, machined where marked), its lints and the fab pack's "
              "forgings/"),
     processes=PROCESSES, settings=SETTINGS))

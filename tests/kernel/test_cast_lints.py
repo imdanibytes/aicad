@@ -3,7 +3,8 @@ casting lints (`aicad.kits.cast.kernel.cast_lints`) on fixtures with answers by 
 cast along +z unless stated."""
 import pytest
 
-from aicad import Mould, Box, Datum, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
+from aicad import Box, Datum, Extrude, Fillet, Holes, M6, Part, Sketch, build, deg, hole, mm
+from aicad.kits.formed import Mould
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile
 
@@ -239,7 +240,7 @@ def test_cast_parts_are_machined_for_the_pack():
     assert machined(Upright(), CAST)
 
 
-# --- the mould's own parting and its loose pieces (`aicad.formed`) -----------------------------------------------------
+# --- the mould's own parting and its loose pieces (`aicad.kits.formed`) -----------------------------------------------------
 
 
 def test_a_castings_own_parting_decides_each_faces_half():
@@ -278,3 +279,38 @@ def test_a_mould_that_is_none_is_refused_at_its_line():
 
     [d] = [d for d in build(Bad(), CAST).diagnostics if d.level == "error"]
     assert d.code == "bad-profile" and "Mould.two_plate" in d.message
+
+
+class Box100(Part):
+    """A lid of plain boxes: a 120 x 100 slab 4mm thick, a 20mm block standing on it."""
+
+    def build(self):
+        self.slab = Extrude(Sketch.rect(120 * mm, 100 * mm), 4 * mm, taper=2 * deg)
+        self.block = Extrude(Sketch.rect(10 * mm, 10 * mm).at(45 * mm, 35 * mm, 4 * mm), 16 * mm, taper=2 * deg)
+
+
+class Dressed(Part):
+    """A block 60 x 40 x 20, its outside edges rounded."""
+
+    def build(self):
+        self.block = Extrude(Sketch.rounded_rect(60 * mm, 40 * mm, 5 * mm), 20 * mm, taper=2 * deg)
+        self.round = Fillet(2 * mm, edges_of=self.block.end)
+
+
+def test_a_casting_of_boxes_says_so_once():
+    [d] = codes(Box100(), "cast-look")
+    assert d.level == "info" and "1 flat slab with no rib" in d.message and "1 sudden section change" in d.message
+    assert "4mm to 20mm" in d.message and "outside edges sharp" in d.message
+
+
+def test_a_dressed_casting_is_left_alone():
+    assert codes(Dressed(), "cast-look") == []
+
+
+def test_a_machined_edge_stays_crisp():
+    class Faced(Dressed):
+        def build(self):
+            self.block = Extrude(Sketch.rounded_rect(60 * mm, 40 * mm, 5 * mm), 20 * mm, taper=2 * deg)
+            self.machined(self.block.end)
+
+    assert codes(Faced(), "cast-look") == []

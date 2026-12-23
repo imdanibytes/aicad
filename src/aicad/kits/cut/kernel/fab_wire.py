@@ -5,6 +5,13 @@ edge: the shop offsets its path by half the kerf. A part that is no plate is cut
 from pathlib import Path
 
 from aicad.core.graph import walk
+from aicad.kernel.export import _write
+from aicad.kernel.made import Made
+from aicad.kits.cut.kernel.wire_lints import read, said
+from aicad.kits.cut.wire_rules import corner
+from aicad.kits.sheet.kernel.fab_sheet import flat_dxf
+from aicad.kits.sheet.kernel.sheet_lints import flat_of
+from aicad.kits.sheet.kernel.unfold import NotASheet
 
 DIR, INDEX = "wire", "wire.md"
 README = (("wire/", "each plate a wire cuts, its profile at 1:1 in mm (DXF)"),
@@ -14,14 +21,6 @@ README = (("wire/", "each plate a wire cuts, its profile at 1:1 in mm (DXF)"),
 def pack(root, bom, out: Path, profile) -> tuple:
     """The fab pack's share (`aicad.process.Process.pack`): `(wire.md's text, None: no such part; whether the pack's
     README lists it; gaps)`."""
-    from aicad.kernel.export import _write
-    from aicad.kernel.made import Made
-    from aicad.kits.cut.kernel.wire_lints import read, said
-    from aicad.kits.cut.wire_rules import corner
-    from aicad.kits.sheet.kernel.fab_sheet import flat_dxf
-    from aicad.kits.sheet.kernel.sheet_lints import flat_of
-    from aicad.kits.sheet.kernel.unfold import NotASheet
-
     s = profile.settings("wire")
     by_path = {}
     for node in walk(root):

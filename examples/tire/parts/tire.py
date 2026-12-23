@@ -51,8 +51,9 @@ resistance (aicad has no rubber mechanics: no hyperelastic material, no cord ang
 modelled (the belts' ±22deg, the ply's 90deg).
 """
 import math
-from aicad import (Mould, Assembly, Cut, Datum, Extrude, Layup, Length, Part, Pose, Revolve, Sketch, Wrap, check, deg, mass,
+from aicad import (Assembly, Cut, Datum, Extrude, Layup, Length, Part, Pose, Revolve, Sketch, Wrap, check, deg, mass,
                    mm, pitched)
+from aicad.kits.formed import Mould
 from lib.tires import CordPly, PlyPart, cord_mass, tire_size
 
 SIZE = tire_size("205/55 R16 91H")

@@ -40,14 +40,22 @@ CAST_LINTS = (
         "drill it through a Datum.frame(at=..., normal=\"+x\") square to the axis, or allow('cast-hole-tilt', on=..., "
         "reason=...) where the tilt is meant",
     ),
+    LintInfo(
+        "cast-look", "info", ("cast",),
+        "what makes a casting read as boxes, counted once a part: outside edges between cast faces sharper than [cast] "
+        "corner (2mm; not the parting line's), flat walls clear for over [cast] slab (20) times their thickness, and "
+        "sections that step by more than 2:1 (Engineers Edge)",
+        "Fillet the edges the mould forms, crown or rib a slab, taper a section, then render it and look "
+        "(aicad skill designing-castings); allow('cast-look', reason=...) where the box is meant",
+    ),
 )
 
 # sand cast, then machined where `Part.machined()` marks and where `Holes` drill (`aicad.kits.cast.kernel.cast_lints`)
 CAST = Process("cast", "sand casting (machined where marked: machined(), and its holes drilled)", "cast",
                ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
-                "hole-edge"),
+                "cast-look", "hole-edge"),
                lints_module="aicad.kits.cast.kernel.cast_lints", lint_infos=CAST_LINTS, machined=True, plate=True,
-               blank_only=True, part_check="aicad.formed.mould:mould_of",
+               blank_only=True, part_check="aicad.kits.formed.mould:mould_of",
                pack="aicad.kits.cast.kernel.fab_cast", drawing="aicad.kits.cast.kernel.fab_cast:drawing_notes",
                scopable=("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt",
                          "hole-edge"),

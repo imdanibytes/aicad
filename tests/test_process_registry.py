@@ -34,6 +34,7 @@ def test_the_registry_pins_each_process_as_it_was_wired():
         "sla": (False, True, "stl", False, "aicad.kits.resin.kernel.fab_resin"),
         "sheet": (False, False, "step", False, "aicad.kits.sheet.kernel.fab_sheet"),
         "cut": (False, False, "step", False, "aicad.kits.cut.kernel.fab_cut"),
+        "wire": (False, False, "step", False, "aicad.kits.cut.kernel.fab_wire"),
         "timber": (True, False, None, False, "aicad.kits.framing.kernel.fab_timber"),
         "wood": (False, False, "step", False, "aicad.kits.wood.kernel.fab_wood"),
         "board": (False, False, "step", False, "aicad.kits.framing.kernel.fab_boards"),

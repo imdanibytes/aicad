@@ -5,27 +5,30 @@ The rules are `[cast]`'s (`aicad.profile`), each typical, on its source in `aica
 the part's own (`aicad.process.pull_direction_of`, `[cast] pull_direction` by default, +z).
 
 - `cast-draft`, `cast-undercut`, `cast-thin-wall`, `cast-inside-corner` (warnings): the lints every formed process shares
-  (`aicad.formed.kernel.formed`), in a sand mould of two parts, the cope and the drag, drawn along the pull. A part's
+  (`aicad.kits.formed.kernel.formed`), in a sand mould of two parts, the cope and the drag, drawn along the pull. A part's
   class may give its own (`mould = Mould.two_plate(pull, parting=...)`: a parting surface that steps), and
   `self.mould_slide(..., toward=)` names a loose piece. A sharp inside corner is a hot spot that shrinks and cracks.
 - `cast-hole-tilt` (warning): a `Holes` feature whose holes run a little off the part's axes, more than 0.01deg and
   under 10deg: drilled through a drafted face, a hole takes the face's normal (the vise's nut, first drilled 1.5deg off
   its screw). A larger tilt is taken as meant; drill square through a `Datum.frame`.
 
-Each finding is grouped by its subject (`aicad.formed.kernel.formed`); a corner between two features is scoped by
+- `cast-look` (info): what makes the casting read as boxes (`aicad.kits.cast.kernel.cast_look`).
+
+Each finding is grouped by its subject (`aicad.kits.formed.kernel.formed`); a corner between two features is scoped by
 `allow(code, on=self.<feature>, with_=self.<other>, reason=...)`."""
 import math
 
 import numpy as np
 
+from aicad.kits.cast.kernel.cast_look import look
 from aicad.kits.cast.cast_rules import AICAD_UNDERCUT, ENGINEERS_EDGE, fillet_citation, wall_citation
 from aicad.core.grow import Grow
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.common import findings_lint
-from aicad.formed.kernel.formed import Formed, Words
+from aicad.kits.formed.kernel.formed import Formed, Words
 
-CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt")
+CODES = ("cast-draft", "cast-undercut", "cast-thin-wall", "cast-inside-corner", "cast-hole-tilt", "cast-look")
 TILT = (0.01, 10.0)  # deg: a hole this far off the part's nearest axis was drilled along a drafted face's normal
 LEVELS = {"warning": WARNING, "info": INFO}
 GROWN_WALL = " (a grown body's: raise its Grow's min_member=, or a Grow.hole's wall=)"
@@ -83,7 +86,7 @@ def _made(node, profile) -> list[Diagnostic]:
                       f"that meet there" if _grown(faces) else
                       f"Fillet({fillet:g}*mm, edges_between=(a, b)), or allow('cast-inside-corner', on=a, with_=b, "
                       f"reason=...)"))
-    return out
+    return out + look(formed)
 
 
 def _tilted_holes(node) -> list:

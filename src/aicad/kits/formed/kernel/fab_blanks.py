@@ -1,6 +1,6 @@
 """The fab pack's blanks: for each part whose process makes a blank that later steps finish (`aicad.steps`: a casting, a
 forging), the body as it leaves the foundry or the forge, in the part's own axes, and a page that says what is made from
-it. Each process gives a `Blank`: its folder, its words and what else its page says.
+it. Each process gives a `FormedBlank`: its folder, its words and what else its page says.
 
 **The body** is the part as it stood after its first step (`aicad.kernel.made.Made.body_after`): each face a later step
 takes to size grown by what its steps take off (the section's `allowance` where `machined()` gives none), and each hole
@@ -12,12 +12,14 @@ from pathlib import Path
 
 from aicad.core.graph import walk
 from aicad.fab.gaps import FabGap
+from aicad.kernel.export import _write, step_bytes
 from aicad.kernel.lint_common import _face_names
 from aicad.kernel.made import Made, said_steps
+from aicad.process import process_of
 
 
 @dataclass(frozen=True)
-class Blank:
+class FormedBlank:
     """How `process`'s blanks are written: into `folder` as `<id>-<part>-<state>.step` (`state`: "as-cast"), on the page
     titled `title` that opens with `intro(settings)`. `more(node, profile)`: a part's own lines of the page. `extra`: `(name,
     body)`, one more file a part, `body(shape, settings)` made from its blank (a casting's pattern)."""
@@ -39,12 +41,9 @@ def blank_of(node, profile) -> tuple:
     return shape, grown, filled, sorted({names(f) for f in failed})
 
 
-def pack_blanks(root, bom, out: Path, profile, blank: Blank) -> tuple:
+def pack_blanks(root, bom, out: Path, profile, blank: FormedBlank) -> tuple:
     """The fab pack's share of `blank`'s process (`aicad.process.Process.pack`): `(its page's text, None: no such part;
     whether the pack's README lists it; gaps)`."""
-    from aicad.kernel.export import _write, step_bytes
-    from aicad.process import process_of
-
     by_path = {}
     for node in walk(root):
         by_path.setdefault(node.part.path, node)

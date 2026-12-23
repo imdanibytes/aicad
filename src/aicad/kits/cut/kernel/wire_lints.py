@@ -23,7 +23,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 from OCP.ShapeAnalysis import ShapeAnalysis_Surface
 
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
-from aicad.formed.kernel.formed import corners
+from aicad.kits.formed.kernel.formed import corners
 from aicad.kernel import cnc_brep as brep
 from aicad.kernel.common import findings_lint
 from aicad.kernel.faces import FaceKey, edges_of
@@ -37,7 +37,7 @@ FLAT = 1e-6  # 1/mm: a curvature under this is nought
 
 
 @dataclass
-class Cut:
+class WireFace:
     """One face the wire cuts: its record, whether every sample is cut, and by sample the air in front and the face over
     that air (None: open)."""
 
@@ -111,14 +111,14 @@ def _straight(f, p) -> list:
     return [math.cos(t) * e1 + math.sin(t) * e2, math.cos(t) * e1 - math.sin(t) * e2]
 
 
-def _cut(body, f) -> Cut:
+def _cut(body, f) -> WireFace:
     clear, ahead = True, []
     for p, n in brep.samples(f.face):
         if any(_passes(body, p, n, d) for d in _lines(f, p, n)):
             ahead.append(_ahead(body, p, n))
         else:
             clear = False
-    return Cut(f, clear, ahead)
+    return WireFace(f, clear, ahead)
 
 
 def _ahead(body, p, n) -> tuple:
@@ -129,7 +129,7 @@ def _ahead(body, p, n) -> tuple:
 
 
 def _inside_profiles(body, cuts: list) -> list:
-    """The closed inside profiles among `cuts` (the module's docstring), each `[Cut, ...]`: faces joined by edges along the wire."""
+    """The closed inside profiles among `cuts` (the module's docstring), each `[WireFace, ...]`: faces joined by edges along the wire."""
     by = {c.rec.index: c for c in cuts}
     links: dict = {i: set() for i in by}
     for edge in body.edges:

@@ -7,7 +7,8 @@ import math
 import numpy as np
 import pytest
 
-from aicad import Mould, Box, Datum, Extrude, Fillet, Loft, Part, Revolve, Shell, Sketch, build, deg, mm
+from aicad import Box, Datum, Extrude, Fillet, Loft, Part, Revolve, Shell, Sketch, build, deg, mm
+from aicad.kits.formed import Mould
 from aicad.kits.mould.kernel.mould_lints import _whole_turn
 from aicad.errors import AicadError
 from aicad.profile import Profile, load_profile

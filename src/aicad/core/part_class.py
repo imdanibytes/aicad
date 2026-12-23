@@ -214,10 +214,24 @@ _FAB_ATTRIBUTES = ("designation", "sku", "own_row", "shop_frame", "bought_source
 
 
 @dataclass(frozen=True, eq=False)
+class Mark:
+    """One `machined()` target: `target` (a feature, an instance or a face ref) taken to size in the step `step` by the
+    process `by` (None: the shop's), from `allowance` (mm) over it, give or take `varies` (None: the blank's process
+    says)."""
+
+    target: object
+    by: str | None
+    step: str
+    allowance: float | None
+    varies: float | None
+    source: str | None
+
+
+@dataclass(frozen=True, eq=False)
 class Action:
     """A side action or lifter of a moulded part's mould (`Part.slide`, `Part.lifter`): `kind` "slide" or "lifter",
     the `target` it forms, its `name`, its `toward` (a unit vector in the part's axes), a slide's `way` out (its
-    `toward`; a lifter's is read off its mould: `aicad.kits.mould.mould.lifter_way`) and a lifter's `angle` (deg)."""
+    `toward`; a lifter's is read off its mould: `aicad.kits.formed.mould.lifter_way`) and a lifter's `angle` (deg)."""
 
     kind: str
     target: object

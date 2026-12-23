@@ -47,6 +47,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from aicad.fab.gaps import FabGap
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut, nd_fuse
+from aicad.kernel.made import Made, cored_test
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.tagged import KernelOpError
 from aicad.errors import AicadError
@@ -242,7 +243,7 @@ def _first_wire(shape):
 def below_surface(mould, lo, hi, shutoff: float, scale: float = 1.0):
     """The solid below `mould`'s parting surface (two-plate), as big as the block (`lo`, `hi`) needs, scaled by
     `scale` about the origin as the part is (1 + its shrinkage): the surface follows the scaled part's rim."""
-    from aicad.kits.mould.mould import parting_axes
+    from aicad.kits.formed.mould import parting_axes
 
     d = np.array(mould.pull, float)
     size = 4.0 * float(np.linalg.norm(hi - lo)) + 10.0
@@ -319,8 +320,8 @@ def action_groups(actions) -> list:
 
 def pieces(node, profile) -> Tooling:
     """`node`'s moulded part's mould, cut (the module's docstring)."""
-    from aicad.kits.mould.mould import lifter_way
-    from aicad.kits.mould.mould import mould_of
+    from aicad.kits.formed.mould import lifter_way
+    from aicad.kits.formed.mould import mould_of
 
     mould = mould_of(node.part, profile).value
     shrink = float(profile.settings("mould").shrinkage)
@@ -484,14 +485,13 @@ def pins_of(node, profile) -> list:
     """`[(diameter, depth, ratio, limit)]`: the core pins `mould_lints` reads, for `mould.md`."""
     from aicad.kernel import cnc_brep as brep
     from aicad.kits.mould.kernel import mould_lints as ml
-    from aicad.kits.cast.kernel.cast_lints import cored_test, machined_test
     from aicad.kits.mould.mould_rules import PIN_BLIND, PIN_SMALL
-    from aicad.kits.mould.mould import mould_of
+    from aicad.kits.formed.mould import mould_of
 
     body = brep.read(node)
     mould = mould_of(node.part, profile).value
     out = []
-    for faces, a, c, lo, hi, r, holes in ml._bores(node, body, mould, machined_test(node), cored_test(node),
+    for faces, a, c, lo, hi, r, holes in ml._bores(node, body, mould, Made(node, profile).later, cored_test(node),
                                                    ml._inserted_test(node)):
         _, air = ml._ends(body, a, c, lo, hi)
         if not air or r <= 0:
@@ -504,7 +504,7 @@ def pins_of(node, profile) -> list:
 def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, list]:
     """`(files, mould.md's text, gaps)` for each made row whose part is moulded."""
     from aicad.kernel.export import _write, step_bytes
-    from aicad.kits.mould.mould import lifter_stroke
+    from aicad.kits.formed.mould import lifter_stroke
     from aicad.process import process_of
 
     by_path = {}
@@ -601,7 +601,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
 def _undercut_depth(node, acts, mould) -> float:
     """How far the faces a slide or lifter forms (`acts`, its every naming) reach along its way: their extent along it
     (mm)."""
-    from aicad.kits.mould.mould import lifter_way
+    from aicad.kits.formed.mould import lifter_way
 
     act = acts[0]
     pts = _points_of([f for a in acts for f in _action_faces(node, a)], 8)

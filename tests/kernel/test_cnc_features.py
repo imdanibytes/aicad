@@ -81,7 +81,9 @@ def test_other_errors_still_cannot_be_allowed():
                                 # plan rev 2 item 10: a gear's shoulder in its cutter's way
                                 "gear-runout",
                                 # plan rev 2 item 10: a profile-cut part's face off its profile (machined after)
-                                "cut-profile"}
+                                "cut-profile",
+                                # a face no straight wire passes: sunk or milled in another step
+                                "wire-path"}
 
 
 @pytest.mark.parametrize("how", ["profile", "part", "ancestor"])

@@ -771,3 +771,13 @@ def test_a_filleted_groove_reads_as_its_sharp_twin_does():
 def test_a_short_through_slot_is_cut_along_its_run_within_the_rule():
     """The through run along x counts only where it is within 4 x the pocket's width (10mm in 3mm here)."""
     assert _found(ShortThrough, "cnc-pocket-depth")[1] == []
+
+
+def test_a_thin_rim_no_grid_point_lands_on_is_reached():
+    class Tray(_Cnc):  # its top is a ring 2mm wide round a 196 x 196 pocket
+        def build(self):
+            self.block = Box(200 * mm, 200 * mm, 12 * mm)
+            self.pocket = Extrude(rounded_rect(196, 196, 8).on(self.block.top), 5 * mm, cut=True)
+
+    result, found = _found(Tray, "cnc-undercut")
+    assert result.built is not None and found == []

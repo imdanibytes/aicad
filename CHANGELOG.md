@@ -6,6 +6,12 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Added
 
+- A part made in several steps: `machined(*faces, by=, step=, allowance=, varies=)` says the process, the name and the stock of each later step. Every step's process checks the faces it makes, a casting's machined faces included, which no machining lint read before (#7, #23). See [Parts made in several steps](docs/guide/steps.md).
+- A casting may give its own mould, `mould = Mould.two_plate(pull, parting=...)` with a stepped `Parting`, and name its loose pieces with `mould_slide(..., toward=)`, as a moulding does; `cast-draft` and `cast-undercut` read each face against the piece that forms it (#16). `Mould` and `Parting` are imported from `aicad.kits.formed`, no longer from `aicad.kits.mould`.
+- `process = "forge"`: closed-die forging, with its draft, undercut, web, rib and corner lints, its machined faces and drilled holes read by the shop's own, and each forging as the forge delivers it in the fab pack (`forgings/`). `[forge]` holds the forge's own figures (#6).
+- `process = "wire"`: wire EDM, for a whole part or a later step's faces (`machined(..., by="wire")`). It refuses a face no straight wire can pass (`wire-path`) and warns of a corner sharper than the wire leaves and of a gap or a start hole too small for it. `[wire]` holds the shop's own figures (#27).
+- `cast-look` (info) says where a casting reads as a set of boxes: sharp outside edges, bare flat slabs, sudden section changes; and the `designing-castings` skill leads a casting from its parting line to a review of its renders (#25).
+- The hole table lists a casting's cored holes, with the size each is cast at where it is bored after; one with no `Holes` feature is a row too, no longer an `unlisted-hole` (#22).
 - `process = "sla"`: resin printing (SLA, MSLA, DLP). It warns of a hole that would fill with supports (`sla-supports-inside`), a hollow that acts as a suction cup (`sla-suction-cup`), a layer that pulls hard on the film (`sla-large-layer`), an edge on the build plate with no room for the first layers' swelling (`sla-first-layers`) and a part too large for the printer (`sla-build-volume`), and names a better way up where there is one (`sla-orientation`). A project gives its own printer in `[sla]` and each resin's own limits in `[materials.<name>]`; the overhang and span defaults are Formlabs' for the Form 2, the area and bevel ones provisional. The fab pack gains `resin.md`. `aicad help resin` and [Resin printing](docs/guide/resin.md) have the rest.
 - Areas in `project.toml` and overrides: `"150mm2"`, `"9cm2"`.
 - `Process.material_limits`: the settings of a process's section that a material may give its own of, for a kit's process; `Property.check` refuses a bad value of one at its key.
@@ -45,6 +51,8 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 - `aicad.core.graph.BODY_FEATURES`: a feature class says itself whether it makes a body.
 
 ### Fixed
+
+- A casting's as-cast body has its drilled holes closed through the machining allowance, where each left a crater on a machined face (#128), and the allowance on its curved machined faces too (#23). One with many holes no longer comes out empty or in pieces (OCCT-1010).
 
 - A grown body comes out the same on every machine: its layout no longer follows the solver's route, which another processor changes (#314). Some grown bodies change a little, and one with several load cases is laid out in about half the time.
 - Sheet metal: a hole's width in the flat is its own lines' and arcs', so a round one as wide as the sheet is thick no longer warns (#74); a closed hem folds flat whatever `[sheet] k_factor` is, and a point a hair short of a bend's start no longer lands a turn away (#138); `Embosses` takes `angle=90*deg`, `xyz` points and its `radius`, and its hollow keeps the sheet's thickness on a sloped wall (#119).

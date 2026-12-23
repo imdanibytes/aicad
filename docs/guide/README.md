@@ -18,6 +18,7 @@ The guide's pages in reading order: the first part, the two classes everything i
 - [Layout](layout.md): `Stack` levels, `xyz()` points, what measures and checks take, and a part's print direction.
 - [Holes](holes.md): `hole.clearance`, `tapped`, `pilot`, `insert`, `bore` and `panel`, sized for the part's process.
 - [Resin printing](resin.md): `process = "sla"`, your own printer and resins in `project.toml`, what is checked, and which way up to print.
+- [Parts made in several steps](steps.md): a casting that is machined, a shaft turned then ground: `machined()`, `cored()`, allowances, and what the checks, the fab pack and the hole table read.
 - [Threads](threads.md): modelled screw threads, `threads_mate`, and wrench flats.
 
 ## Mechanisms and machines

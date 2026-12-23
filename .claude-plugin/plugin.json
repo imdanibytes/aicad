@@ -1,6 +1,6 @@
 {
   "name": "aicad",
-  "description": "Engineering as code, for AI agents: the aicad MCP server, and nine skills for designing objects with it (designing-an-object, making-joints, mounting-and-bracing, fitting-parts, housing-electronics, designing-for-fdm, machining-parts, working-to-a-standard, building-mechanisms)",
+  "description": "Engineering as code, for AI agents: the aicad MCP server, and ten skills for designing objects with it (designing-an-object, making-joints, mounting-and-bracing, fitting-parts, housing-electronics, designing-for-fdm, machining-parts, designing-castings, working-to-a-standard, building-mechanisms)",
   "version": "0.1.1",
   "author": {"name": "aicad contributors"},
   "license": "Apache-2.0",

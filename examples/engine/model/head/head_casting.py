@@ -390,6 +390,8 @@ class HeadCasting(Part):
         self.allow("hole-edge", on=self.transfer, with_=[self.water_in, self.water_ex],
                    reason="the transfer holes open into the water galleries by design")
         for key in ("in", "ex"):
+            self.allow("cnc-hole-depth", on=getattr(self, f"oil_gallery_{key}"), reason="gun-drilled from the head's "
+                       "end, as an oil gallery the length of a head is; its far end is blind and holds no size")
             self.allow("hole-edge", on=getattr(self, f"oil_gallery_{key}"),
                        with_=[getattr(self, f"oil_feed_{key}_{i + 1}") for i in range(len(SADDLES))],
                        reason="the cam journals' feeds drop from the oil gallery by design")

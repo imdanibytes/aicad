@@ -7,7 +7,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad import materials as registry
 from aicad.cards._core import Source
 from aicad.core.grow_types import GrowRules
-from aicad.kits.mould.mould import mould_of
+from aicad.kits.formed.mould import mould_of
 from aicad.kits.mould.mould_materials import ELASTOMER
 from aicad.process import strengths_of
 from aicad.structure.data import Factor
@@ -114,7 +114,7 @@ def grow_rules(part, profile, plane):
     """The mould process's `Process.grow`: a grown moulding's `GrowRules` from `[mould]` and the part's material, shaped
     as a casting's: members and openings no thinner than `min_wall` (a uniform wall: a rib over `[mould] sink` x it is
     the `mould-sink` lint's, read on the drawn body), inside corners at `fillet`, outside at half of it; drafted by
-    `draft` where the plane's normal lies along a two-plate mould's pull (`aicad.kits.mould.mould.mould_of`), else
+    `draft` where the plane's normal lies along a two-plate mould's pull (`aicad.kits.formed.mould.mould_of`), else
     square; a closed opening along the pull a shut-off (free), across it a side action (`SLIDE_COST`). A segmented mould
     opens radially: no taper, openings cost. Allowables from the material (`aicad.process.strengths_of`). Its section
     flanged (a web with rims, grown bodies spec §5d) where the pull lies along the plane's normal (the pockets in its

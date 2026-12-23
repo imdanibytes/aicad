@@ -159,7 +159,7 @@ CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
                "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock", "cnc-acute-edge",
                "hole-edge"),
               lints_module="aicad.kits.machining.kernel.cnc_lints", lint_infos=CNC_LINTS, machined=True, plate=True,
-              in_house=True, build="aicad.kits.machining.kernel.cnc_lints:storing", tolerance=True, colour=BLUE,
+              in_house=True, later=True, build="aicad.kits.machining.kernel.cnc_lints:storing", tolerance=True, colour=BLUE,
               reach=REACH,  # Hubs' 4 x pocket and the Ø16 holder: the core's reach and setups reading's rules
               print_pose=False,  # export --each writes its STEP as modelled, for CAM (router probe)
               gear_backlash=0.05 * mm,  # G1: a cut gear's backlash, typical, where [fits] gear_backlash is unset
@@ -182,7 +182,7 @@ TURN = Process("turn", "turned on a lathe from round bar (its axis the part's tu
                ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
                 "turn-off-axis", "hole-edge"),
                lints_module="aicad.kits.machining.kernel.turn_lints", lint_infos=TURN_LINTS, machined=True,
-               tolerance=True, turned=True, reach=REACH,
+               tolerance=True, turned=True, later=True, reach=REACH,
                scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
                          "turn-off-axis", "hole-edge"),
                blank="aicad.kits.machining.kernel.turn_lints:blank")

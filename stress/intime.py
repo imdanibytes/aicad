@@ -40,7 +40,7 @@ def design(masses, links, sims, sources=(), limits=(), room=20):
                 setattr(self, n, thermal.HeatMass(holds=float(c)))
                 joined[n] = [getattr(self, n).skin]
             for i, (a, b, c) in enumerate(links):
-                path = thermal.HeatPath(conductance=float(c))
+                path = thermal.HeatPath(passes=float(c))
                 setattr(self, f"path{i}", path)
                 joined[a].append(path.a)
                 joined[b].append(path.b)
@@ -183,11 +183,22 @@ def heat_that_goes_nowhere():
             yield f"{what}: ok; " + "; ".join(f"{n}: {x.measured}" for n, x in rows(r).items())
 
 
+@case
+def what_the_start_does_not_name_settles_in_the_sims_own_room():
+    """Two lumps in a room that is 20 C at rest and 80 C in the sim. Only one is said to start at 80: the other has been in
+    that room all along, so it is at 80 from the first moment, and never under 70."""
+    r = build(design({"a": 100, "b": 100}, [("a", "room", 1), ("b", "room", 1)], lambda d: [
+        Sim("hot", given(d.room, temperature=80 * degC), over=1 * hour, start=given(d.a, temperature=80 * degC))],
+        limits=[("a", 70, None), ("b", 70, None)]))
+    for n in "ab":
+        yield near(f"{n}'s lowest", reading(r, n, "hot").measured, 80)
+
+
 def quiet_limit(**limit_kw):
     """A design whose only sim is far over its limit, where the limit is said to hold `during` something."""
     class Lone(Assembly):
         def build(self):
-            self.room, self.mug, self.link = Room(), thermal.HeatMass(holds=100.0), thermal.HeatPath(conductance=1.0)
+            self.room, self.mug, self.link = Room(), thermal.HeatMass(holds=100.0), thermal.HeatPath(passes=1.0)
             connect(self.mug.skin, self.link.a)
             connect(self.link.b, self.room.air)
             limit(self.mug, "temperature", at_most=30 * degC, **limit_kw)
@@ -223,7 +234,7 @@ def an_unsure_path_in_time():
             def build(self):
                 self.room = Room()
                 self.core, self.shell = (thermal.HeatMass(holds=masses[n]) for n in ("core", "shell"))
-                self.inner, self.outer = thermal.HeatPath(conductance=a, within=0.3), thermal.HeatPath(conductance=b, within=0.3)
+                self.inner, self.outer = thermal.HeatPath(passes=a, within=0.3), thermal.HeatPath(passes=b, within=0.3)
                 connect(self.core.skin, self.inner.a)
                 connect(self.inner.b, self.shell.skin, self.outer.a)
                 connect(self.outer.b, self.room.air)

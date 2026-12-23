@@ -58,7 +58,7 @@ def truth(formulas, what, steps=9):
     for errors in itertools.product(*([e * (2 * i / (steps - 1) - 1) for i in range(steps)] if e else [0.0]
                                       for _, _, e in formulas.values())):
         x = dict.fromkeys(names, 0.0)
-        for _ in range(400):
+        for _ in range(400 if any(x in r for r, _, _ in formulas.values() for x in names[names.index(next(k for k in names if formulas[k][0] == r)):]) else 1):
             for n, d in zip(names, errors):
                 reads, f, _ = formulas[n]
                 x[n] = f(*(x[r] for r in reads)) + d

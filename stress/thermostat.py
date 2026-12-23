@@ -78,7 +78,7 @@ KIT = Kit(name="stressstat", module=__name__, summary="a thermostat",
 def boiler(over, top, low=None, holds=1000.0):
     class Boiler(Assembly):
         def build(self):
-            self.room, self.tank, self.wall = Room(), thermal.HeatMass(holds=holds), thermal.HeatPath(conductance=2.0)
+            self.room, self.tank, self.wall = Room(), thermal.HeatMass(holds=holds), thermal.HeatPath(passes=2.0)
             connect(self.tank.skin, self.wall.a)
             connect(self.wall.b, self.room.air)
             limit(self.tank, "temperature", at_most=top * degC, **({} if low is None else {"at_least": low * degC}))

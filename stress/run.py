@@ -15,10 +15,18 @@ from pathlib import Path
 HERE = Path(__file__).parent
 
 
-def expected(path):
+def expected(path: Path) -> dict:
+    """A parts file's EXPECT, read without importing it: its own plain module values (`T5 = math.tan(...)`) count."""
+    known = {"__builtins__": {}, "dict": dict, "math": math}
     for node in ast.parse(path.read_text()).body:
-        if isinstance(node, ast.Assign) and node.targets[0].id == "EXPECT":
-            return eval(compile(ast.Expression(node.value), str(path), "eval"), {"__builtins__": {}, "dict": dict, "pi": math.pi})
+        if isinstance(node, ast.Assign) and node.targets[0].id != "__main_part__":
+            try:
+                value = eval(compile(ast.Expression(node.value), str(path), "eval"), known)
+            except NameError:
+                continue  # made with aicad's names: EXPECT uses none of them
+            if node.targets[0].id == "EXPECT":
+                return value
+            known[node.targets[0].id] = value
     return {}
 
 

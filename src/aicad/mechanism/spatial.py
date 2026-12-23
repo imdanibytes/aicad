@@ -425,13 +425,26 @@ class SpatialSystem:
         return f[:-1].ravel()
 
     def _bias(self, s: MotionState) -> np.ndarray:
-        """The constraints' accelerations at the velocities of `s` with no acceleration, by a central difference of
-        their rates along the motion."""
-        u = np.concatenate([s.v, s.w], axis=1).ravel()
-        fastest = max(np.abs(s.w).max(initial=0.0), np.abs(s.v).max(initial=0.0) / self._reach(s), 1e-12)
-        h = 1e-5 / fastest
-        ahead, behind = (self.jacobian(replace(s, x=s.x + k * s.v, r=turned(k * s.w) @ s.r)) @ u for k in (h, -h))
-        return (ahead - behind) / (2 * h)
+        """The constraints' accelerations at the velocities of `s` with no acceleration, in closed form: what a
+        difference of two rates would lose to round-off, a position near a dead point multiplies."""
+        arm_a, arm_b, fa, fb, d = self._frames(s)
+        v, w = (np.concatenate([u, np.zeros((1, 3))])[self.ends] for u in (s.v, s.w))
+        wa, wb = w[:, 0], w[:, 1]
+
+        def turning(e, by):  # a vector fixed in a body turning at `by`: itself, its rate and its rate's rate
+            rate = cross(by, e)
+            return e, rate, cross(by, rate)
+
+        def product(e, g):  # the second rate of e . g
+            return sum(k * np.einsum("ni,ni->n", p, q) for k, p, q in ((1, e[2], g[0]), (2, e[1], g[1]), (1, e[0], g[2])))
+
+        a, b = ([turning(f[:, :, i], by) for i in range(3)] for f, by in ((fa, wa), (fb, wb)))
+        (_, rate_a, second_a), (_, rate_b, second_b) = turning(arm_a, wa), turning(arm_b, wb)
+        between = d, v[:, 1] + rate_b - v[:, 0] - rate_a, second_b - second_a
+        rows = np.stack([product(e, between) for e in a] + [product(a[i], b[k]) for i, k in ((0, 2), (1, 2), (0, 1))], -1)
+        q = np.where(self.runs, rows[:, 2], np.einsum("ni,ni->n", a[2][1], wb - wa))
+        return np.concatenate([rows[self.keep], q[self.driven],
+                               np.array([q[k.driven] - k.ratio * q[k.by] for k in self.ties])])
 
     def solve(self, s: MotionState, t: float = 0.0) -> Forces:
         """The accelerations at `s` and what every joint carries."""

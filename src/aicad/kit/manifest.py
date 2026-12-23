@@ -84,7 +84,7 @@ def write(module: str) -> Path:
     made = next((k for k in registry.KITS.values() if k.module == module), None)
     if made is None:
         raise KitError(f"{module} registers no kit")
-    if registry.installed().get(made.name) == module and registry.builtin(made.name):
+    if module.partition(".")[0] == "aicad":
         path = registry.FOLDER / f"{made.name}{registry.SUFFIX}"
     else:
         file = Path(import_module(module).__file__)

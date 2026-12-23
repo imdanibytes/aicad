@@ -66,7 +66,7 @@ class FlowPort(Held):
         unknown = sorted(set(stated) - set(self.kind.same))
         if unknown:
             raise ModelError(f"a {self.flow} flow port states {' and '.join(self.kind.same) or 'nothing'}, not "
-                             f"{unknown[0]!r}", code="bad-connection", source=self._source)
+                             f"{value_text(unknown[0])}", code="bad-connection", source=self._source)
 
     @property
     def kind(self) -> Flow:

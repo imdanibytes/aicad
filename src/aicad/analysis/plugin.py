@@ -35,6 +35,23 @@ def declared_views(plugin) -> tuple | None:
     return tuple(views)
 
 
+def carries_bands(plugin) -> bool:
+    """Whether `plugin` works out its own bands from those of what it reads (its `carries_bands`); one that does not is
+    solved again at each end of them (`scheduler.run`)."""
+    try:
+        return bool(plugin.carries_bands)
+    except AttributeError:
+        return False
+
+
+def remembers(plugin) -> tuple:
+    """The facets a plugin that heeds `FacetView.now` writes and solves over them as they were (`Plugin.remembers`)."""
+    try:
+        return tuple(plugin.remembers)
+    except AttributeError:
+        return ()
+
+
 def takes(plugin) -> frozenset:
     """The facets `plugin` writes and also takes as given (its `takes`): where a case gives one at some entities (a
     room's temperature, a held flow port's pressure), it solves the rest from them (`FacetView.given`). None unless it says so:
@@ -81,6 +98,23 @@ class FacetValue:
                                 path=key.path, code="missing-input") from None
 
 
+class Doubted(dict):
+    """A facet's values as a check reads them: one that is doubted (`FacetValue.doubts`) is told to `tell(key, why)` when it is
+    read by its key."""
+
+    def __init__(self, values: Mapping, doubts: Mapping, tell: Callable):
+        super().__init__(values)
+        self._doubts, self._tell = doubts, tell
+
+    def __getitem__(self, key):
+        if key in self._doubts:
+            self._tell(key, self._doubts[key])
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
+
+
 @runtime_checkable
 class Plugin(Protocol):
     """An analysis (spec §2.3): `name` ("<kit>.<plugin>"), `version` (in its cache key), the facets it `reads`
@@ -125,18 +159,30 @@ class SolvedOver:
         return {self.facet: replace(got, values={k: v for k, v in got.values.items() if view.has(k)})}
 
 
+@dataclass(frozen=True)
+class TimeStep:
+    """A step of time a solve is asked over (`aicad.analysis.march`): from `at` for `lasting` seconds, `before` the
+    remembered facets as they were at its start (facet -> `FacetValue`)."""
+
+    at: float
+    lasting: float
+    before: Mapping
+
+
 class FacetView:
     """What a plugin's `solve` sees (spec §2.3): the backbone's entities and declared attributes, and the facets it
     declared it reads. Reading any other facet raises `undeclared-read`, so the cache can trust `reads`."""
 
     def __init__(self, backbone, facets: Mapping, plugin: Plugin, last: Mapping | None = None,
-                 given: Mapping | None = None):
+                 given: Mapping | None = None, now: TimeStep | None = None):
         self._backbone = backbone
         self._facets = facets
         self._plugin = plugin
         self.last = last  # in a loop, what this plugin wrote the sweep before (facet -> FacetValue), else None: where a
         # slow solve may start from. It may change how long the solve takes, never its answer beyond its facets' tol.
         self._given = given or {}
+        self.now = now  # the step of time asked for, None for the settled state. A plugin that heeds it says which of its
+        # facets it `remembers`; every other one answers for the step's end as if it had settled there.
         self._reads = frozenset(read_name(r) for r in plugin.reads)
         views = declared_views(plugin)
         self._views = None if views is None else frozenset(views)

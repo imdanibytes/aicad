@@ -1,0 +1,101 @@
+"""Behaviour in time (`aicad.analysis.march`) against exact answers: a block cooling in air, a heater whose own warmth
+changes it, and a pulse far shorter than the steps round it."""
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import pytest
+from scipy.integrate import solve_ivp
+
+from aicad.analysis import Backbone, Facet, FacetValue, PartKey, facets, scheduler
+from aicad.analysis.facets import AnalysisError
+from aicad.analysis.march import Stage, march
+from aicad.analysis.plugin import Coupled
+
+BLOCK = PartKey("rig.block")
+AIR = 20.0
+
+
+@pytest.fixture(autouse=True)
+def _facets(monkeypatch):
+    len(facets.FACETS)
+    monkeypatch.setitem(facets.FACETS, "warmth", Facet("warmth", ("part",), "°C", tol=0.01))
+    monkeypatch.setitem(facets.FACETS, "power", Facet("power", ("part",), "W", tol=0.001))
+
+
+@dataclass(frozen=True)
+class Warmth:
+    """C dT/dt = P − g (T − air), backward Euler; settled without a step."""
+
+    holds: float = 500.0  # J/K
+    sheds: float = 2.0  # W/K
+    name: str = "toy.warmth"
+    version: int = 1
+    source: object = None
+    reads: tuple = ("power",)
+    writes: tuple = ("warmth",)
+    remembers: tuple = ("warmth",)
+
+    def solve(self, view):
+        p = view["power"].values[BLOCK]
+        c, before = (0.0, 0.0) if view.now is None else (self.holds / view.now.lasting,
+                                                         view.now.before["warmth"].values[BLOCK])
+        return {"warmth": FacetValue({BLOCK: (p + self.sheds * AIR + c * before) / (self.sheds + c)}, self.name)}
+
+
+@dataclass(frozen=True)
+class Heater:
+    """`watts`, falling by `drop` of itself each K over 20 °C."""
+
+    watts: float = 0.0
+    drop: float = 0.0
+    name: str = "toy.heater"
+    version: int = 1
+    source: object = None
+    reads: tuple = (Coupled("warmth", why="its resistance follows its temperature"),)
+    writes: tuple = ("power",)
+
+    def solve(self, view):
+        t = view["warmth"].values.get(BLOCK, AIR)
+        return {"power": FacetValue({BLOCK: self.watts / (1 + self.drop * (t - 20.0))}, self.name)}
+
+
+def stage(until, **heater):
+    return Stage(until, scheduler.schedule([Warmth(), Heater(**heater)], wanted=["warmth"]),
+                 Backbone({"part": [BLOCK]}))
+
+
+def at(value):
+    return {"warmth": FacetValue({BLOCK: value}, "start")}
+
+
+def test_a_block_cools_as_it_does_by_hand():
+    out = march([stage(1000.0)], at(90.0))
+    exact = AIR + 70 * np.exp(-np.array(out.times) / 250.0)
+    assert out.times[-1] == 1000.0 and len(out.times) < 120
+    assert np.abs(out.of("warmth", BLOCK) - exact).max() < 0.02
+
+
+def test_a_heater_that_its_own_warmth_changes():
+    out = march([stage(600.0, watts=100.0, drop=0.01)], at(20.0))
+    exact = solve_ivp(lambda _, t: (100 / (1 + 0.01 * (t - 20)) - 2 * (t - AIR)) / 500, (0, 600), [20.0], rtol=1e-10,
+                      atol=1e-10, dense_output=True).sol(np.array(out.times))[0]
+    assert np.abs(out.of("warmth", BLOCK) - exact).max() < 0.02
+
+
+def test_a_short_pulse_in_a_long_day_is_not_stepped_over():
+    out = march([stage(30000.0), stage(30060.0, watts=400.0), stage(60000.0)], at(AIR))
+    assert 30000.0 in out.times and 30060.0 in out.times
+    peak = AIR + 200 * (1 - math.exp(-60 / 250.0))
+    assert max(out.of("warmth", BLOCK)) == pytest.approx(peak, abs=0.02)
+    assert out.at("warmth", BLOCK, 60000.0) == pytest.approx(AIR, abs=0.01)
+
+
+def test_it_starts_from_the_settled_state_and_stays_there():
+    out = march([stage(1000.0, watts=20.0)])
+    assert np.allclose(out.of("warmth", BLOCK), 30.0, atol=0.01) and len(out.times) < 12
+
+
+def test_a_start_that_says_nothing_of_what_is_remembered_is_refused():
+    with pytest.raises(AnalysisError, match="nothing says what warmth is"):
+        march([stage(10.0)], {})

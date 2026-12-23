@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError, facet_named
 from aicad.analysis import coupling, store as facet_store
-from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, finite, read_name, takes
+from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, carries_bands, finite, read_name, takes
 from aicad.checks import Input
 
 CAP = 50  # sweeps a coupling group may take (assumed, spec §5 item 9)
@@ -68,6 +68,11 @@ class CouplingGroup:
     @property
     def label(self) -> str:
         return " ⇄ ".join(p.name for p in self.members)
+
+    @property
+    def writes(self) -> tuple:
+        """Every facet its members write."""
+        return tuple(sorted({f for p in self.members for f in p.writes}))
 
 
 @dataclass(frozen=True)
@@ -324,13 +329,12 @@ def _group(comp: list, selected: dict, chosen: dict, undeclared: dict, fallbacks
 def _digest(plugin, inputs: dict) -> str:
     h = hashlib.sha256(f"{plugin.name}\0{plugin.version}".encode())
     for f in sorted(inputs):
-        h.update(f"\0{f}".encode())
-        for k in sorted(inputs[f].values):
-            h.update(f"\0{k.kind}:{k.path}={inputs[f].values[k]!r}".encode())
+        h.update(f"\0{f}={facet_store.value_digest(inputs[f])}".encode())
     return h.hexdigest()
 
 
-def run(plan: Schedule, backbone, store=None, *, plain: bool = False, given: Mapping | None = None) -> dict:
+def run(plan: Schedule, backbone, store=None, *, plain: bool = False, given: Mapping | None = None, now=None,
+        last: dict | None = None, end: int | None = None) -> dict:
     """Each plugin of `plan` solved in order on `backbone`: facet -> `FacetValue`. A plugin that writes other than
     its `writes`, a key the backbone does not have or a value that is not finite is `bad-analysis`.
 
@@ -343,32 +347,149 @@ def run(plan: Schedule, backbone, store=None, *, plain: bool = False, given: Map
     re-solved to equal values still replays (early cutoff).
 
     P7: a coupling group (`plan.groups`) is settled as one loop over its members (`solve_group`), by quasi-Newton steps
-    unless `plain` (repeated substitution: what the fuzz tests compare it to)."""
-    given = given or {}
+    unless `plain` (repeated substitution: what the fuzz tests compare it to).
+
+    **Bands** (`_ranged`): whatever rests on a value with a band is solved again at each of its ends, a loop to its own
+    settled state there, so its own band holds what the first one's does; one with no answer at an end is doubted.
+
+    `now` (a `plugin.TimeStep`) asks for the end of a step of time, not the settled state, every band read at its low or
+    high `end` (0, 1; None: the value itself); nothing of it is stored. `last`, kept from one such run to the next, is
+    where each solve starts from."""
+    ask = _Ask(plan, backbone, store if now is None else None, given or {}, {"plain": plain, "now": now, "last": last})
     out: dict = {}
     wrote: dict = {}
+    _pass(ask, _units(plan), out, wrote, end)
+    return out if now is not None else _ranged(ask, out, wrote)
+
+
+@dataclass(frozen=True)
+class _Ask:
+    """What one run is of: its plan, backbone, store and givens, and `how` its solves are made."""
+
+    plan: Schedule
+    backbone: object
+    store: object
+    given: Mapping
+    how: dict
+
+
+def _units(plan: Schedule) -> list:
+    """What is solved as one, in order: each plugin alone or a coupling group."""
     first = {g.members[0].name: g for g in plan.groups}
     inside = {p.name for g in plan.groups for p in g.members}
-    for p in plan.order:
-        if p.name in first:
-            out.update(solve_group(first[p.name], plan, out, backbone, plain=plain, given=given, wrote=wrote))
-        elif p.name not in inside:
-            _publish(p, *_solve_one(p, out, backbone, store, given), plan, out, backbone, given, wrote)
+    return [first.get(p.name, p) for p in plan.order if p.name in first or p.name not in inside]
+
+
+def _pass(ask: _Ask, units: list, out: dict, wrote: dict, end: int | None) -> dict:
+    """`units` solved in order into `out`, each band in it read at its `end`; what they wrote themselves, bands and all."""
+    whole: dict = {}
+    for u in units:
+        if isinstance(u, CouplingGroup):
+            got = _group_solved(ask, u, out, wrote, end)
+            out.update(got)
+        else:
+            _publish(u, *_solve_one(u, out, ask.backbone, ask.store, ask.given, ask.how["last"], ask.how["now"]), ask.plan,
+                     out, ask.backbone, ask.given, wrote)
+            got = {f: out[f] for f in u.writes if f in out}
+        whole.update(got)
+        out.update({f: at_end(v, end) for f, v in got.items()})
+    return whole
+
+
+def at_end(value: FacetValue, end: int | None) -> FacetValue:
+    """`value` with each value that has a band at its low (0) or high (1) `end`; None: as it is."""
+    if end is None or not value.bands:
+        return value
+    return replace(value, values={k: value.bands[k][end] if k in value.bands else v for k, v in value.values.items()},
+                   bands={})
+
+
+def _ranged(ask: _Ask, out: dict, wrote: dict) -> dict:
+    """`out` with the bands of what rests on a band (the module's `run`): its hull over the two ends and itself."""
+    banded, resting = {f for f, v in out.items() if v.bands}, []
+    for u in _units(ask.plan):
+        group = isinstance(u, CouplingGroup)
+        reads = {read_name(r) for p in (u.members if group else (u,)) for r in p.reads}
+        if reads & banded and (group or not carries_bands(u)):
+            resting.append(u)
+            banded |= set(u.writes)
+    if not resting:
+        return out
+    for end, word in enumerate(("low", "high")):
+        there = {f: at_end(v, end) for f, v in out.items()}
+        whole: dict = {}
+        why = None
+        try:
+            for u in resting:
+                whole |= _pass(ask, [u], there, {f: {w: at_end(v, end) for w, v in by.items()} for f, by in wrote.items()},
+                               end)
+        except AnalysisError as err:
+            why = f"at the {word} end of what it rests on there is no answer: {err.message}"
+        for f in {f for u in resting for f in u.writes if f in out}:
+            out[f] = _hull(out[f], whole.get(f), facet_named(f).form, why or f"it has no value at the {word} end of what "
+                                                                             f"it rests on")
     return out
 
 
-def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None = None) -> tuple:
+def _hull(value: FacetValue, there: FacetValue | None, form, why: str) -> FacetValue:
+    """`value`, its bands widened to hold `there`'s values and bands; doubted (`why`) where that has none."""
+    bands, doubts = dict(value.bands), dict(value.doubts)
+    for k, v in value.values.items():
+        if there is None or k not in there.values:
+            doubts.setdefault(k, why)
+            continue
+        ends = [form.flat(x) for x in (*bands.get(k, (v,)), *there.bands.get(k, (there.values[k],)))]
+        low, high = [min(n) for n in zip(*ends)], [max(n) for n in zip(*ends)]
+        if low != high:
+            bands[k] = (form.like(v, low), form.like(v, high))
+        if k in there.doubts:
+            doubts.setdefault(k, there.doubts[k])
+    return replace(value, bands=bands, doubts=doubts)
+
+
+def _group_solved(ask: _Ask, group: "CouplingGroup", out: dict, wrote: dict, end: int | None) -> dict:
+    """`solve_group`'s answer, or the one the store kept of the same members on the same inputs: what they read from
+    outside, and what the case gives and others wrote of the facets they write."""
+    store, given = ask.store, ask.given
+    beside = {f"{f} by {name}": v for f in group.writes for name, v in wrote.get(f, {}).items()
+              if name not in {p.name for p in group.members}}
+    beside |= {f"{f} given": _given_value(given, f) for f in {*group.writes, *(f for p in group.members for f in takes(p))}}
+    key = None if store is None else store.group_key(group, out, beside, ask.backbone, end)
+    got = None if key is None else store.group(key)
+    if store is not None:
+        for p in group.members:
+            facet_store.counted("solves" if got is None else "replays", p)
+            (store.solved if got is None else store.replayed).append(p.name)
+    if got is not None:
+        settled, *each = got
+        for p, own in zip(group.members, each):
+            for f, value in own.items():
+                wrote.setdefault(f, {})[p.name] = value
+        return settled
+    settled = solve_group(group, ask.plan, out, ask.backbone, given=given, wrote=wrote, end=end, **ask.how)
+    if key is not None:
+        store.put_group(key, [settled, *({f: wrote[f][p.name] for f in p.writes if p.name in wrote.get(f, {})}
+                                         for p in group.members)])
+    return settled
+
+
+def _given_value(given: Mapping, f: str) -> FacetValue:
+    return FacetValue({k: v for k, (v, _) in given.get(f, {}).items()}, "given")
+
+
+def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None = None, now=None) -> tuple:
     """`(written, digest)`: `p` solved (or replayed from `store`) on the facets in `out`. `last`, in a loop, keeps what
     each member wrote the sweep before."""
     inputs = {read_name(r): out[read_name(r)] for r in p.reads}
-    inputs |= {f: FacetValue({k: v for k, (v, _) in given.get(f, {}).items()}, "given") for f in takes(p) - set(inputs)}
+    inputs |= {f: _given_value(given, f) for f in takes(p) - set(inputs)}
     key = None if store is None else store.key(p, inputs, backbone)
     got = None if key is None else store.get(key, p, inputs)
     if got is not None:
         facet_store.counted("replays", p)
         store.replayed.append(p.name)
     else:
-        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given))
+        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given,
+                                now=now))
         facet_store.counted("solves", p)
         if store is not None:
             store.solved.append(p.name)
@@ -479,14 +600,22 @@ def _diff_unit(f: str) -> str:
 
 
 def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, plain: bool = False,
-                given: Mapping | None = None, wrote: dict | None = None) -> dict:
+                given: Mapping | None = None, wrote: dict | None = None, now=None, last: dict | None = None,
+                end: int | None = None) -> dict:
     """`group` settled (spec §2.4, `aicad.analysis.coupling`): facet -> `FacetValue` for every facet its members write
     (as `run` publishes them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every
-    sweep, never replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier
-    sweep's answer. Each is handed what it wrote the sweep before (`FacetView.last`), to start from."""
+    sweep, never replayed one by one from the facet store (the settled group is, whole: `_group_solved`): a `Coupled`
+    read's tolerance lookup would hand a sweep an earlier sweep's answer. Each is handed what it wrote the sweep before (`FacetView.last`), to start from. `end`: each value its members read
+    of one another's is the low or high end of its band (`at_end`), so the loop settles in that corner."""
     given, wrote = given or {}, {} if wrote is None else wrote
     x = {}
     for f in group.coupled:
+        if now is not None and f in now.before:
+            x[f] = now.before[f]
+            continue
+        if end is not None and f in out:  # an end starts from where the loop settled
+            x[f] = out[f]
+            continue
         seed = group.seeds.get(f)
         if seed is None:
             x[f] = FacetValue({}, "start")
@@ -494,24 +623,28 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
         got = seed.solve(FacetView(backbone, out, seed))
         _check_written(seed, got, backbone)
         x[f] = _laid(got[f], {k: v for k, v in given.get(f, {}).items() if backbone.has(k)})
-    last: dict = {}  # each member's own last solution
+    last = {} if last is None else last  # each member's own last solution
 
     def sweep_on(x: dict) -> tuple:
         """`(every facet written, the coupled ones)` of one sweep on the coupled values `x`."""
-        local = {**out, **x}
+        local, whole = {**out, **x}, {}
         for p in group.members:
-            _publish(p, *_solve_one(p, local, backbone, None, given, last), plan, local, backbone, given, wrote)
-        return local, {f: local[f] for f in group.coupled}
+            _publish(p, *_solve_one(p, local, backbone, None, given, last, now), plan, local, backbone, given, wrote)
+            for f in p.writes:
+                if p in plan.writers.get(f, (p,)):
+                    whole[f] = local[f]
+                    local[f] = at_end(whole[f], end)
+        return whole, {f: local[f] for f in group.coupled}
 
-    history, moves = coupling.History(), []
-    at = coupling.Numbers(x)
+    history, moves = coupling.SweepHistory(), []
+    at = coupling.FacetVector(x)
     for sweep in range(1, CAP + 1):
-        local, new = sweep_on(x)
-        to = coupling.Numbers(new)
+        whole, new = sweep_on(x)
+        to = coupling.FacetVector(new)
         r, norm, worst = coupling.residual(at, to)
         moves.append((norm, worst))
         if r is None:
-            history = coupling.History()  # a value came or went: what was learnt is of another vector
+            history = coupling.SweepHistory()  # a value came or went: what was learnt is of another vector
         else:
             history.add(at.vector, to.vector)
         if norm <= 1.0:
@@ -525,13 +658,12 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
                                     f"{abs(d):.2g}{_diff_unit(f)} (tol {facet_named(f).tol:g}){nothing}", "derived",
                          "substitution over the group" if plain else
                          "interface quasi-Newton over the group (aicad help analyses)")
-            written = {f for p in group.members for f in p.writes if p in plan.writers.get(f, (p,))}
-            return {f: replace(local[f], assumed=(*local[f].assumed, said)) for f in sorted(written)}
+            return {f: replace(whole[f], assumed=(*whole[f].assumed, said)) for f in sorted(whole)}
         if r is None:
             x = new
         else:
             x = coupling.shifted(new, to, to.vector if plain else history.step())
-        at = coupling.Numbers(x)
+        at = coupling.FacetVector(x)
     raise _unsettled(group, moves, f"it was still moving at the cap of {CAP} sweeps")
 
 
@@ -543,7 +675,7 @@ def _runaway(history, settled: dict, layout, sweep_on) -> float | None:
         return None
     push = coupling.PUSH * way
     _, answer = sweep_on(coupling.shifted(settled, layout, layout.vector + push))
-    answer = coupling.Numbers(answer)
+    answer = coupling.FacetVector(answer)
     if answer.named != layout.named:
         return None
     back = coupling.came_back(push, answer.vector - layout.vector)

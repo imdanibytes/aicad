@@ -43,13 +43,14 @@ def _fail(what: str, items) -> None:
 
 def test_every_package_the_source_imports_is_declared():
     """A package another dependency happens to bring in goes when that one drops it (#150): what `src/aicad` imports is
-    in `pyproject.toml`, the MCP server's in its extra."""
+    in `pyproject.toml`, the MCP server's and a kit's in their extras."""
     project = tomllib.loads((s.SRC.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 
     def plain(name: str) -> str:
         return re.match(r"[\w.-]+", name)[0].lower().replace("-", "_")
 
-    asked = {plain(d) for d in (*project["dependencies"], *project["optional-dependencies"]["mcp"])}
+    asked = {plain(d) for d in (*project["dependencies"], *(d for extra in project["optional-dependencies"].values()
+                                                             for d in extra))}
     known = {top for top, dists in packages_distributions().items() if asked & set(map(plain, dists))}
     known |= {*sys.stdlib_module_names, "aicad", ""}
     known |= {"annotationlib",  # the standard library's from Python 3.14, imported only there

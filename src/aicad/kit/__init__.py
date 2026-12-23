@@ -55,7 +55,7 @@ kits registered with it) and `merged(kits)` (its registries made whole from the 
 Installed and loaded. A kit is installed where aicad finds it: the built-in ones, one file each
 (`aicad/builtin_kits/<name>.kit`), then every installed package's `aicad.kits` entry point (`<name> = "<module>"`). It
 is loaded, its module imported and its declaration in the registry, only when something names it: a part file imports
-it, another kit requires it, `project.toml` lists it (`[project] kits`), or a name it owns is read (`process =
+it (or the package it is in), another kit requires it, `project.toml` lists it (`[project] kits`), or a name it owns is read (`process =
 "fired"`, `[fired]`, a material, a trait, a code). So a design's cost, its cache keys and what can break it come from
 the kits it uses, not from the ones on the machine.
 
@@ -98,8 +98,10 @@ _SINCE: dict = {}  # a loaded kit's name -> the generation it was registered at 
 _KEPT: dict = {}  # an installed kit's module -> the Kit it registered: its import runs once a process
 # found: kit name -> its module, once looked for; owners: (what, name) -> the installed kits whose manifests have it;
 # unlisted: the installed kits with no manifest; refused: an outside kit -> why it is left out; pending: the kits whose
-# requirements are loading; writing: a manifest is being written, so the one there may be old; generation: bumped at each change of the registry (`generation()`)
-_STATE = {"found": None, "owners": {}, "unlisted": [], "refused": {}, "dists": {}, "pending": [], "writing": False, "generation": 0}
+# requirements are loading; writing: a manifest is being written, so the one there may be old; generation: bumped at each change of the registry (`generation()`); modules: how many were imported when their kits
+# were last looked for (`_load_imported`)
+_STATE = {"found": None, "owners": {}, "unlisted": [], "refused": {}, "dists": {}, "pending": [], "writing": False, "generation": 0,
+          "modules": 0}
 
 
 class KitError(AicadError):
@@ -255,9 +257,30 @@ def _rank(kit: Kit) -> int:
 
 
 def ready() -> None:
-    """The core's own kit (`CORE`), loaded: what every read of the registry starts from."""
+    """The core's own kit (`CORE`) loaded, and each installed one whose package has been imported since the last read:
+    what every read of the registry starts from."""
     if CORE not in _KEPT and not _importing(CORE):
         import_module(CORE)
+    if len(sys.modules) != _STATE["modules"] and not _STATE["writing"]:
+        _load_imported()
+
+
+def _load_imported() -> None:
+    """Load each outside kit a design imports by its package, where the kit is a module inside it (`clay.kit`, of `import
+    clay`), which that import need not run: its analyses, finders and hooks are then the design's."""
+    waiting = {name: installed()[name] for name in _STATE["dists"] if name in installed() and name not in KITS}
+    imported = [(name, module.partition(".")[0]) for name, module in waiting.items()
+                if "." in module and module.partition(".")[0] in sys.modules]
+    if any(_importing(top) for _, top in imported):
+        return  # asked again once it has
+    _STATE["modules"] = len(sys.modules)
+    try:
+        for name, _ in imported:
+            load(name)
+    except BaseException:
+        _STATE["modules"] = 0  # the next read tries again, and says so again
+        raise
+    _STATE["modules"] = len(sys.modules)
 
 
 def want(what: str, name: object) -> bool:

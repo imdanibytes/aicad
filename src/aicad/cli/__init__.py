@@ -220,6 +220,7 @@ from aicad.profile import PROJECT_FILE, cache_max_size, find_root
 from aicad.project_state import LinkedStateError, own
 from aicad.settings import ProfileError, split_override
 from aicad.analysis.kits import tables as analysis_tables
+from aicad.kit import every_kit, want
 from aicad.help.pages import TOPICS, help_index_text, load_project_kits, topic_names, topic_text
 from aicad.replies import (animation_file, animation_text, build_summary, card_index_text, card_text, catalog_text, compare_files,
                            drawing_text, error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
@@ -994,15 +995,23 @@ def cmd_sim(args) -> int:
     return 1 if failed else 0
 
 
+def _every_table() -> dict:
+    """facet -> its `Table`, every installed kit's."""
+    every_kit()
+    return analysis_tables()
+
+
 def cmd_analyse(args) -> int:
     """The analysis layer's facets as tables, and its analyses' (heavy) checks' lines (`aicad.analyse`); exit 1 when the
     build failed or an analysis's check failed."""
     from aicad.analyse import analyse, resolved, text_lines, to_dict
 
     facets = [f for group in args.facet for f in group]
-    known = analysis_tables()
-    bad = [f for f in facets if f not in known]
+    for f in facets:
+        want("table", f)  # its kit, before the design is read
+    bad = [f for f in facets if f not in analysis_tables()]
     if bad:
+        known = _every_table()
         print(f"aicad analyse: no facet {', '.join(bad)}: one of {', '.join(known)} (aicad help analyses)",
               file=sys.stderr)
         return 2
@@ -1038,7 +1047,7 @@ _LAZY = {
     "<<topics>>": lambda: "; ".join(f"'{name}' {summary}" for name, _, summary in TOPICS),
     "<<topic names>>": lambda: ", ".join(topic_names()),
     "<<facets>>": lambda: ", ".join(f"{name} (the default)" if t.default else name
-                                    for name, t in analysis_tables().items()),
+                                    for name, t in _every_table().items()),
 }
 
 

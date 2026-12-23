@@ -38,8 +38,8 @@ Everything outside aicad's core (mechanisms, CNC, wood, welding, sheet cabinets,
 package that ends with one declaration, `KIT = register(Kit(name=, module=__name__, summary=, requires=, parts=,
 ...))` (`from aicad.kit import Kit, register`), and ships its help in a `help.toml` beside its code. `requires=`
 names the kits it builds on (the kits whose packages it imports); the registry loads them first and refuses a missing
-one or a cycle by name. A kit is found three ways: built in (one file, `aicad/builtin_kits/<name>.kit`, holding its
-module's name), installed (a package's `aicad.kits` entry point, `<name> = "<module>"`), or a project's own
+one or a cycle by name. A kit is found three ways: built in (one file, `aicad/builtin_kits/<name>.kit`, its
+manifest), installed (a package's `aicad.kits` entry point, `<name> = "<module>"`), or a project's own
 (`project.toml`'s `[project] kits = ["my_kit"]`). [Writing a kit](kits.md) walks through one; `aicad help analyses` says what an analysis kit declares; the
 contract is `aicad.kit`.
 

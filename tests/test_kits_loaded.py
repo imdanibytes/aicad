@@ -109,3 +109,20 @@ def test_a_kit_whose_manifest_leaves_a_name_out_is_refused_saying_how_to_write_i
     site("one", _kit("one", CLAY), 'material = ["slip"]\n')
     out = site.run("from aicad import kit\ntry:\n    kit.load('one')\nexcept kit.KitError as e:\n    print(e)")
     assert "leaves out the material 'clay'" in out and "python -m aicad.kit manifest kiln_one" in out
+
+
+def test_importing_a_kits_package_loads_the_kit_inside_it(site, tmp_path):
+    """`import kiln_pack`, where the kit is `kiln_pack.kit` and the package's own import does not run it."""
+    site("pack", _kit("pack", CLAY), OWNS)
+    folder = tmp_path / "site"
+    (folder / "kiln_pack").mkdir()
+    (folder / "kiln_pack" / "__init__.py").write_text("", encoding="utf-8")
+    (folder / "kiln_pack.py").rename(folder / "kiln_pack" / "kit.py")
+    (folder / "kiln_pack.kit.toml").unlink()
+    (folder / "kiln_pack-1.dist-info" / "entry_points.txt").write_text("[aicad.kits]\npack = kiln_pack.kit\n",
+                                                                        encoding="utf-8")
+    manifest = f'module = "kiln_pack.kit"\n[names]\n{OWNS}'
+    (folder / "kiln_pack" / "kit.kit.toml").write_text(manifest, encoding="utf-8")
+    out = site.run("from aicad import kit\nbefore = [k.name for k in kit.kits()]\nimport kiln_pack\n"
+                   "print('pack' in before, 'pack' in [k.name for k in kit.kits()])")
+    assert out == "False True"

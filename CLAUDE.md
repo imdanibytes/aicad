@@ -4,7 +4,7 @@ aicad is engineering as code: an AI-native Python DSL on build123d/OpenCascade, 
 
 ## Where things are
 - **The source tree's layout:** `docs/guide/repository.md`. **User guides:** `docs/guide/`. **How to write docs:** `docs/guide/writing-docs.md`.
-- **What changed in each release:** `CHANGELOG.md`. **Issues:** `ISSUES.md` gives the format.
+- **What changed in each release:** `CHANGELOG.md`; a change writes its lines in a file of its own, `changes/<what-it-is>.md`. **Issues:** `ISSUES.md` gives the format.
 - **OpenCascade issues:** `docs/occt-issues.md`. **Sources the code cites:** `docs/sources/`.
 
 ## Tests

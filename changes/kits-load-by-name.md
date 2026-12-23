@@ -1,0 +1,16 @@
+### Added
+
+- `python -m aicad.kit manifest MODULE` writes a kit's manifest, the names it owns, and `python -m aicad.kit check MODULE` lists what it imports that a release may change.
+
+### Changed
+
+- A design loads the kits it names, not every kit installed: by an import, a process, a section, a material, a trait or a code. A kit that is broken, or clashes with another, stops only the designs that name it, and an installed kit no design names is in none of its cache keys.
+- `aicad.kit.kits()` is the loaded kits; `every_kit()` loads and gives every installed one.
+
+### Removed
+
+- `aicad.kit.load_builtin`, `aicad.kit.builtin_files`, `aicad.kit.builtin_modules`, `aicad.kit.entry_kits` and `aicad.traits.load`: `installed()` gives every kit's module, `load(name)` loads one kit, and reading a trait loads its own.
+
+### Fixed
+
+- An installed kit's package can be imported before anything else of aicad (`KitError: ... registers no kit of that name`).

@@ -9,6 +9,7 @@ import textwrap
 from collections.abc import Sequence
 from dataclasses import replace
 from importlib import import_module
+from pathlib import Path
 
 from aicad.analysis.kits import material_properties
 from aicad.kit import every_kit
@@ -543,6 +544,8 @@ _CORE_TOPICS = (
      "writing a kit: Kit(...) and its sections, project kits, the lint signature and helpers (docs/guide/kits.md)",
      ("writing a kit: the Kit(...) declaration and what each section adds, project, built-in and installed kits, the "
       "lint signature and the lint helpers (the text of aicad help kits; docs/guide/kits.md walks one through)")),
+    ("kitguide", "aicad.help.pages:kit_guide_text", "writing a kit, the whole guide, a fired-clay kit worked through",
+     "the guide to writing a kit, a worked kit in it (docs/guide/kits.md)"),
     ("project", "aicad.help.pages:project_text",
      "every project.toml key: its default and the lint or check that reads it",
      ("every key project.toml takes: its default and the lint or check that reads it (the text of aicad help "
@@ -552,7 +555,7 @@ _CORE_TOPICS = (
 
 def kits_text() -> str:
     """`aicad help kits`: the kit contract in short (docs/guide/kits.md is the whole of it, with a worked kit)."""
-    return """writing a kit: docs/guide/kits.md (a fired-clay kit worked through)
+    return """writing a kit: aicad help kitguide (docs/guide/kits.md: a fired-clay kit worked through)
 
 A kit is a package that ends with one declaration, registered on import:
 
@@ -582,8 +585,11 @@ Where a kit is found:
                     the profile loads (the folder is on sys.path only then and while a build loads the parts:
                     make a kit of several files a package and name its modules in full, "clay_kit.lints").
                     aicad help inside the project (or --root DIR) shows it; the build cache keys its files.
-  built in          src/aicad/builtin_kits/<name>.kit, holding the module's name
-  installed         a package's aicad.kits entry point: <name> = "<module>"
+  built in          src/aicad/builtin_kits/<name>.kit, its manifest
+  installed         a package's aicad.kits entry point: <name> = "<module>", its manifest beside the module
+A design loads the installed kits it names, by an import or a name they own (a process, section, material, trait, code).
+  python -m aicad.kit manifest clay_kit   writes the manifest, the names it owns, from the declaration; ship it
+  python -m aicad.kit check clay_kit      what it imports that a release may change (aicad/kit/public.txt: what stays)
 
 A process's lints module: CODES (its codes) and lint(code), each lint called on each part of the process as
   lint(shape, part, names, sources, profile) -> [Diagnostic]
@@ -600,6 +606,12 @@ Helpers (aicad.kernel.lint_common): diag(level, code, part, message, source=None
   aicad.kernel.common.findings_lint(findings, code).
 
 A kit's help: help.toml in its package (format, prefix, imports, [[topic]] name, page, summary: aicad.help.kit_files)."""
+
+
+def kit_guide_text() -> str:
+    """`aicad help kitguide`: docs/guide/kits.md, which the wheel carries beside this module."""
+    here = Path(__file__).with_name("kit-guide.md")
+    return (here if here.is_file() else Path(__file__).parents[3] / "docs" / "guide" / "kits.md").read_text(encoding="utf-8")
 
 
 class _Topics(Sequence):

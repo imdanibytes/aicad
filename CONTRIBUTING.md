@@ -121,7 +121,7 @@ A subject line says in plain words what the change does, may start with the area
 
 ## Versioning and releases
 
-aicad follows [semantic versioning](https://semver.org) at 0.x: until 1.0, a minor release may break the API, and every break is listed in [CHANGELOG.md](CHANGELOG.md). Each pull request that changes behaviour adds a line under the changelog's unreleased section. A release is a `vX.Y.Z` tag on `master`. The release workflow builds it and publishes it to PyPI by trusted publishing, so no token is stored anywhere.
+aicad follows [semantic versioning](https://semver.org) at 0.x: until 1.0, a minor release may break the API, and every break is listed in [CHANGELOG.md](CHANGELOG.md). Each pull request that changes behaviour adds a file of its own to `changes/` (`changes/<what-it-is>.md`: `### Fixed` over its lines), so two never edit one file; `uv run python tools/changelog.py release X.Y.Z DATE` joins them into the changelog. A release is a `vX.Y.Z` tag on `master`. The release workflow builds it and publishes it to PyPI by trusted publishing, so no token is stored anywhere.
 
 ## License
 

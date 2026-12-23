@@ -1,7 +1,7 @@
-"""Moulds (the tire example): how a `mould` part's mould opens, the pieces its faces are drawn by. A part's class sets
-`mould = Mould.segmented(...)` or `Mould.two_plate(...)` (inherited, as `pull_direction` is); without one it is a
-two-plate mould drawn along `[mould] pull_direction` (+z by default). The moulding lints (`aicad.kits.mould.kernel.mould_lints`)
-read each moulded face against the piece that draws it (`Mould.piece`).
+"""How the mould of a formed part (a moulding, a casting, a forging) opens, the pieces its faces are drawn by. A part's
+class sets `mould = Mould.segmented(...)` or `Mould.two_plate(...)` (inherited, as `pull_direction` is); without one it is
+two halves drawn along the part's `pull_direction` (its process's section's by default, +z). The formed parts' lints
+(`aicad.formed.kernel.formed`) read each face against the piece that draws it (`Mould.piece`).
 
 - `Mould.two_plate(pull="+z")`: two halves parted across `pull`, one drawn along it and one against it, as a casting's
   cope and drag are. A face facing along the pull is the first half's, one facing against it the second's, and an
@@ -35,7 +35,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import AicadError, caller_source
 
-from aicad.process import ResolvedValue, _declared, _origin, _setter_source
+from aicad.process import ResolvedValue, _declared, _origin, _setter_source, pull_direction_of
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 
@@ -250,10 +250,11 @@ class Mould:
         a0 = float(require(start, "angle", "Mould.segmented start", source).value)
         return cls("segmented", axis=a, split=r, segments=segments, start=a0, source=source)
 
-    def describe(self) -> str:
+    def describe(self, what: str = "two-plate mould") -> str:
+        """The mould in words, two halves called `what` as its process calls them."""
         if self.kind == "two_plate":
             parted = f", parted on {self.parting.describe()}" if self.parting is not None else ""
-            return f"a two-plate mould drawn along {direction_name(self.pull)}{parted}"
+            return f"a {what} drawn along {direction_name(self.pull)}{parted}"
         n = "a segment per face" if self.segments is None else f"{self.segments} segments"
         return (f"a segmented mould round {direction_name(self.axis)}: {n} beyond r {self.split:g}mm, side plates "
                 f"inside it")
@@ -341,13 +342,13 @@ def mould_problem(value: object) -> str | None:
 
 
 def mould_of(part, profile) -> ResolvedValue:
-    """`part`'s mould (`aicad.kits.mould.mould.Mould`): its class's `mould`, else its nearest ancestor's class's, else a two-plate
-    mould drawn along the profile's `[mould] pull_direction`. Anything but a `Mould` is `bad-profile` at the class line
-    that set it. Read only for a `mould` part (`check_parts`), so a casting assembly's child named `mould` is no
-    concern."""
+    """`part`'s mould (`Mould`): its class's `mould`, else its nearest ancestor's class's, else two halves drawn along
+    its `pull_direction` (`aicad.process.pull_direction_of`). Anything but a `Mould` is `bad-profile` at the class line
+    that set it. Read only for a formed part (`check_parts`), so an assembly's child named `mould` is no concern."""
     value, where = _declared(part, "mould")
     if where is None:
-        return ResolvedValue(Mould("two_plate", pull=_unit(profile.settings("mould").pull_direction)), "project")
+        pull = pull_direction_of(part, profile)
+        return ResolvedValue(Mould("two_plate", pull=_unit(pull.value)), pull.origin)
     problem = mould_problem(value)
     if problem is not None:
         raise AicadError(problem, path=where.path, source=_setter_source(where, "mould"), code="bad-profile")

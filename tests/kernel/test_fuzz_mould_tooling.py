@@ -5,8 +5,7 @@ its block into pieces whose volumes and the scaled part's sum to the block's. `c
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad import Extrude, Part, Shell, Sketch, build, deg, mm
-from aicad.kits.mould import Mould, Parting
+from aicad import Mould, Parting, Extrude, Part, Shell, Sketch, build, deg, mm
 from aicad.kits.mould.kernel import fab_mould
 from aicad.profile import Profile
 

@@ -2,31 +2,14 @@
 core pin's: read by `mould-core-pin`), those `Part.machined()` marks (cut after moulding) and those an assembly's `Cut`
 made by a part set into it (a tire's belts and plies, an insert moulded in), where it meets that part. The rules are
 `[mould]`'s (`aicad.profile`), each typical, on its source in `aicad.kits.mould.mould_rules`; the mould is the part's own
-(`aicad.kits.mould.mould.mould_of`: a `Mould.segmented(...)` or `Mould.two_plate(...)`, else a two-plate mould along `[mould]
+(`aicad.formed.mould.mould_of`: a `Mould.segmented(...)` or `Mould.two_plate(...)`, else a two-plate mould along `[mould]
 pull_direction`).
 
-Each face sample (3 x 3) is read against the piece that draws it there:
-- a face `Part.mould_slide()` or `Part.mould_lifter()` names: that action's way out (`aicad.kits.mould.mould.lifter_way` for a lifter);
-- a two-plate mould with a parting surface (`Mould.two_plate(parting=...)`): the half its place says (`_placed`): a
-  sample a nudge off its face above the surface is the half drawn along the pull's, below it the other's, unless the
-  part shades it from that half (a ray from it along that half's way out meets another face of the part: the inside
-  of a shell open below the surface, the other half's core reaching up into it); one both ways shade is neither's (an
-  undercut); one within `ON` of the surface reads by its facing, as below;
-- else (`Mould.piece`) a two-plate mould's half it faces, a segmented mould's tread segment beyond the split radius
-  (out along the segment's centre line) or its side plate inside it.
-Faces `Part.cored()` names (a tire's inside, formed by its curing bladder) are the core's: no draft or way out is read
-for them.
+Each face is read against the piece of its mould that forms it, and the four lints every formed process shares are read as
+`aicad.formed.kernel.formed` says:
 
-- `mould-draft` (warning): a moulded face with less draft than `[mould] draft` to the piece that draws it: its least
-  reading over its samples of asin(n · d), the angle between the face and the piece's way out (0 for a wall standing
-  along it; a negative reading leans back over it, a back draft).
-- `mould-undercut` (warning): a moulded face no piece can draw: at some sample it leans back from its piece's way out,
-  or a ray from it along that way meets the part (`mould_rules.AICAD_PIECES`); or a core pin across the pull that no
-  `mould_slide()` draws. It needs a core, a slide, a lifter or the elastomer's give.
-- `mould-thin-wall` (warning): a moulded wall under `[mould] min_wall`, read by rays as the casting lints read one
-  (`cast_lints._walls`).
-- `mould-inside-corner` (warning): a sharp inside corner between two moulded faces, or a fillet between them under
-  `[mould] fillet` (`cast_lints._corners`): rubber tears from it.
+- `mould-draft`, `mould-undercut`, `mould-thin-wall`, `mould-inside-corner` (warnings): rubber tears from a sharp corner. A core
+  pin across the pull that no `mould_slide()` draws is a `mould-undercut` too.
 - `mould-core-pin` (warning, mould tooling 2026-10-28): a hole a core pin forms (a `Holes` hole not machined, or
   another bore of a two-plate moulding: a concave cylinder or cone a full turn round) deeper than
   `mould_rules.ENVALIOR_HOLES` allows (blind 3 x its diameter, 2 x under 5mm; through twice that), or a `Holes`
@@ -57,10 +40,11 @@ from OCP.TopoDS import TopoDS
 from OCP.BRep import BRep_Tool
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
-from aicad.core.part_joints import allow_covers
-from aicad.diagnostics import WARNING, Diagnostic
-from aicad.kits.cast.kernel.cast_lints import _corners, _walls
-from aicad.kernel.made import Made, cored_test
+from aicad.diagnostics import Diagnostic
+from aicad.formed.kernel.formed import Formed, Words
+from aicad.formed.kernel.pieces import dir_text
+from aicad.kernel import cnc_brep as brep
+from aicad.kernel.made import cored_test
 from aicad.kernel.faces import FaceKey
 from aicad.kits.mould.mould_rules import AICAD_PIECES, ENVALIOR_HOLES, FABCON_RULES as FABCON_IM, PIN_BLIND, PIN_SMALL, RIB_TALL, RIB_THIN, cited
 from aicad.kits.mould.rib import Rib
@@ -70,11 +54,6 @@ from aicad.kernel.cnc_brep import first_sample as _point
 
 CODES = ("mould-draft", "mould-undercut", "mould-thin-wall", "mould-inside-corner", "mould-core-pin", "mould-sink",
          "mould-rib", "mould-boss-sink")
-BACK = -math.sin(math.radians(0.5))  # a sample leaning back past this from its piece's way out is not drawn by it
-ON = 0.05  # mm: a sample this near the parting surface is on the parting line: read by its facing
-OWN = 2.0  # mm: a ray's meeting with its own curved face this near its start grazes it (a drafted wall), not a shade
-LEAN = 0.5  # sin 30deg
-OFF = 1.0  # mm: how far off a face the shade rays start (less where the part lies nearer)
 ALONG = math.cos(math.radians(0.5))  # a pin's axis this near the pull runs along it
 PROBE = 0.5  # mm: how far past a corner (and past its fillet) the sink rays cross the standing feature and the wall
 SAME_WALL = 1.5  # x a wall's thickness: material deeper than this is not that wall running on
@@ -91,258 +70,37 @@ def findings(node, profile) -> list[Diagnostic]:
     return found
 
 
-def shaded(body, rec, p, n, d):
-    """The face (its `FaceKey`) that shades the mould's space just off the sample `p` (normal `n`) of the face `rec`
-    from the piece drawn along `d`, or None: the first face a ray along `d` meets from a point `OFF` off the face
-    (nearer where the part lies closer). A stretch of material the ray enters by the face itself is passed over when
-    the face leans back from `d` by under 30deg there (`LEAN`) and is a plane (it shades its own sample only by
-    leaning back over it, which its draft reads) or is met within `OWN` of the start (a curved face's lean)."""
-    off = OFF
-    q = p + off * n
-    while off > 0.011 and body.inside(q) == TopAbs_IN:
-        off /= 2
-        q = p + off * n
-    body.rays.Perform(gp_Lin(gp_Pnt(*map(float, q)), gp_Dir(*map(float, d))), 1e-7, 1e9)
-    if not body.rays.IsDone() or body.rays.NbPnt() == 0:
-        return None
-    hits = sorted(((body.rays.WParameter(i), FaceKey(body.rays.Face(i))) for i in range(1, body.rays.NbPnt() + 1)),
-                  key=lambda h: h[0])
-    own = FaceKey(rec.face)
-    i = 0
-    while i < len(hits):
-        w, key = hits[i]
-        if key == own and float(n @ d) > -LEAN and (rec.kind == "plane" or w <= OWN):
-            i += 2  # in by its own face and out again
-            continue
-        return key
-    return None
-
-
-def _placed(body, rec, p, n, mould, acted):
-    """`(ways, piece, blocked)` of a sample of a two-plate mould with a parting surface (the module's docstring), or
-    None for one on the parting line (read by its facing). A sample both halves are shaded from by a face a slide or
-    lifter forms (`acted`: `{FaceKey: (way, piece)}`) is that action's: its steel fills the space between."""
-    h, top = mould.parting_height(p)
-    if abs(h - top) <= ON:
-        return None
-    pull = np.array(mould.pull, float)
-    first, second = (pull, -pull) if h > top else (-pull, pull)
-    name = {True: "the half drawn along the pull", False: "the half drawn against the pull"}
-    a = shaded(body, rec, p, n, first)
-    if a is None:
-        return (tuple(first),), name[h > top], False
-    b = shaded(body, rec, p, n, second)
-    if b is None:
-        return (tuple(second),), name[h <= top], False
-    for key in (a, b):
-        if key in acted:
-            way, piece, clears = acted[key]
-            d = np.array(way, float)
-            return (tuple(way),), piece, clears and shaded(body, rec, p, n, d) is not None
-    return (tuple(first),), f"{name[h > top]} (its place on the parting surface's side; the part shades it both ways)", True
-
-
-def readings(body, faces, mould, brep, way_of=None) -> dict:
-    """`{face index: (draft, blocked, piece)}`: each face's least draft (deg) over its samples to the piece that draws
-    it there, whether some sample cannot be drawn (leans back from every piece it may be, or its rays meet the part),
-    and the piece named at its worst sample. `way_of(face)` gives a face's own `(way, piece)` (a slide's, a lifter's)
-    or None. A curved face drawn by both halves (or both side plates), a cylinder lying across the pull, parts at its
-    silhouette: its draft is None there, as `cast-draft` reads none, so the reading does not hang on where its samples
-    fall."""
-    out = {}
-    parted = mould.kind == "two_plate" and mould.parting is not None
-    acted = {}
-    if parted and way_of is not None:
-        for f in body.faces:
-            found = way_of(f.face)
-            if found is not None:
-                acted[FaceKey(f.face)] = found
-    for f in faces:
-        own = way_of(f.face) if way_of is not None else None
-        least, blocked, name, sides = None, False, None, set()
-        for p, n in brep.samples(f.face):
-            forced = False
-            placed = None
-            if own is not None:
-                ways, piece = (own[0],), own[1]
-                if not own[2]:
-                    placed = ((own[0],), own[1], False)  # a lifter's: its draft only
-            elif parted and (placed := _placed(body, f, p, n, mould, acted)) is not None:
-                ways, piece, forced = placed
-            else:
-                ways, piece = mould.piece(tuple(float(c) for c in p), tuple(float(c) for c in n))
-            if own is None and len(ways) == 1 and piece.startswith(HALVES):
-                sides.add("along" if piece.startswith(HALVES[::2]) else "against")
-            best, drawn = None, False
-            for d in ways:
-                d = np.array(d, float)
-                s = float(n @ d)
-                draft = math.degrees(math.asin(max(-1.0, min(1.0, s))))
-                if best is None or draft > best:
-                    best = draft
-                if placed is not None:
-                    if s >= BACK and not forced:
-                        drawn = True  # _placed found the way clear
-                elif s >= BACK and body.leaves(p, d, n, grazing=False):
-                    drawn = True
-            if not drawn:
-                blocked = True
-            if least is None or best < least:
-                least, name = best, piece
-        if least is not None:
-            if f.kind != "plane" and sides == {"along", "against"}:
-                least = None
-            out[f.index] = (least, blocked, name)
-    return out
-
-
-def actions_test(node, mould):
-    """`face -> (way, piece, clears) | None`: the way out of the slide or lifter `node`'s part names the face for
-    (`Part.slide`, `Part.lifter`), its name, and whether its way must clear the part (a slide's, drawn out of it;
-    a lifter moves off the part only as far as its undercut is deep, so only its draft is read); the last one naming
-    it wins."""
-    from aicad.kits.mould.mould import lifter_way
-
-    acts = node.part.actions
-    table = node.local_body.table.faces
-    if not acts:
-        return lambda face: None
-
-    def way(act):
-        if act.kind == "slide":
-            return act.way, f"the slide {act.name!r} drawn along {_dir_text(act.way)}", True
-        w = lifter_way(mould, act.toward, act.angle)
-        return w, f"the lifter {act.name!r} (moving {_dir_text(w)} off the part, at {act.angle:g}deg)", False
-
-    def of(face):
-        found = None
-        for act in acts:
-            if any(allow_covers(act.target, tag) for tag in table.get(FaceKey(face), ())):
-                found = act
-        return way(found) if found is not None else None
-
-    return of
-
-
-# the pieces a face's two sides are read between (a slide's or a pin's way, also "drawn along", is neither)
-HALVES = ("the half drawn along the pull", "the half drawn against the pull", "the side plate drawn along the axis",
-          "the side plate drawn against the axis")
-
-
-def _dir_text(v) -> str:
-    from aicad.core.directions import direction_name
-
-    return direction_name(tuple(float(c) for c in v))
-
-
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel import cnc_brep as brep
-    from aicad.kernel.lint_common import _face_names, _face_sources, subject_key, unique_faces
-    from aicad.kits.mould.mould import mould_of
     from aicad.process import material_of
 
-    part = node.part
-    names, source = _face_names(node), _face_sources(node)
-    body = brep.read(node)
-    mould = mould_of(part, profile).value
-    cite = cited(material_of(part, profile, strict=False).value)
-    inserted = _inserted_test(node)
-    is_machined = Made(node, profile).later
-    moulded = [f for f in body.faces if not f.hole and not inserted(f.face) and not is_machined(f.face)]
-    moulded_ids = {f.index for f in moulded}
-    is_cored = cored_test(node)
-    shaped = [f for f in moulded if not is_cored(f.face)]
-    way_of = actions_test(node, mould)
-    out = []
-
-    def faces_text(faces) -> str:
-        return " and ".join(dict.fromkeys(names(f) for f in faces))
-
-    def flags_of(faces):  # what groups readings: their subject, the features (and instances) behind the faces
-        return subject_key(source.flags(*faces))
-
-    def diag(code, message, faces, **kw):
-        if kw.get("location") is not None:
-            kw["location"] = tuple(float(c) for c in kw["location"])
-        return Diagnostic(WARNING, code, part.path, message, source=source(*faces) if faces else part._source,
-                          flags=source.flags(*faces) if faces else frozenset(), **kw)
-
-    def grouped(found):
-        groups: dict = {}
-        for key, reading in found:
-            groups.setdefault(key, []).append(reading)
-        return list(groups.values())
-
-    bores = _bores(node, body, mould, is_machined, is_cored, inserted)
-    acted = way_of
+    cite = cited(material_of(node.part, profile, strict=False).value)
+    inserted, is_cored = _inserted_test(node), cored_test(node)
+    formed = Formed(node, profile, "mould", "two-plate mould", skip=lambda f: f.hole or inserted(f.face))
+    body, acted = formed.body, formed.action_of
+    bores = _bores(node, body, formed.mould, formed.made.later, is_cored, inserted)
     pins = _pin_ways(body, bores, brep)
 
     def way_of(face):  # a slide's or lifter's, else a core pin's (a moulded bore's faces)
         return acted(face) or pins.get(FaceKey(face))
 
-    read = readings(body, shaped, mould, brep, way_of)
-    by_index = {f.index: f for f in shaped}
-    least = float(profile.settings("mould").draft.value)
-    # mould-draft
-    found = [(flags_of([by_index[i].face]), (d, by_index[i], piece)) for i, (d, _, piece) in read.items()
-             if d is not None and d < least - 1e-6]
-    for group in grouped(found):
-        draft, f, piece = min(group, key=lambda g: g[0])
-        faces = [g[1].face for g in group]
-        many = f" ({len(group)} faces)" if len(group) > 1 else ""
-        out.append(diag("mould-draft",
-                        f"{faces_text(faces)}{many}: {draft:.3g}deg of draft to {piece} of {mould.describe()}, under "
-                        f"[mould] draft {least:g}deg ({cite['draft']}: 0.5deg the least, 2deg in most "
-                        f"situations); fix: draft the face toward the piece's way out (a taper=, a drafted sketch), "
-                        f"or name the core that forms it (self.cored(...))",
-                        faces, measured=f"{draft:.3g}deg", expected=f">= {least:g}deg", location=_point(brep, f)))
-    # mould-undercut
-    found = [(flags_of([by_index[i].face]), (by_index[i], piece)) for i, (_, blocked, piece) in read.items()
-             if blocked]
-    for group in grouped(found):
-        faces = [g[0].face for g in group]
-        many = f"these {len(group)} faces" if len(group) > 1 else "it"
-        out.append(diag("mould-undercut",
-                        f"{faces_text(faces)}: {mould.describe()} cannot draw {many}: it leans back from {group[0][1]}'s "
-                        f"way out, or a ray along it meets the part ({AICAD_PIECES.title}); fix: open it to the "
-                        f"piece's way out, name the side action or lifter that forms it (self.mould_slide(..., toward=...), "
-                        f"self.mould_lifter(..., toward=...)) or the core (self.cored(..., core=\"bladder\")), or "
-                        f"allow('mould-undercut', on=..., reason=...) naming the elastomer's give",
-                        faces, measured="blocked", expected="drawn by a piece of the mould",
-                        location=_point(brep, group[0][0])))
+    out = formed.drawn(
+        Words(f"{cite['draft']}: 0.5deg the least, 2deg in most situations",
+              "draft the face toward the piece's way out (a taper=, a drafted sketch), or name the core that forms it "
+              "(self.cored(...))"),
+        Words(AICAD_PIECES.title,
+              "open it to the piece's way out, name the side action or lifter that forms it (self.mould_slide(..., "
+              "toward=...), self.mould_lifter(..., toward=...)) or the core (self.cored(..., core=\"bladder\")), or "
+              "allow('mould-undercut', on=..., reason=...) naming the elastomer's give"), way_of)
     # mould-core-pin (and a pin across the pull: mould-undercut)
-    out += _pins(body, bores, mould, brep, profile, acted, diag, faces_text, flags_of,
-                 grouped)
-    # mould-thin-wall
-    limit = float(profile.settings("mould").min_wall.value)
-    found = [(flags_of([fa.face, fb.face]), (t, fa, fb, mid))
-             for t, fa, fb, mid in _walls(body, moulded, moulded_ids, limit, brep)]
-    for group in grouped(found):
-        t, fa, fb, mid = min(group, key=lambda g: g[0])
-        faces = [fa.face, fb.face]
-        out.append(diag("mould-thin-wall",
-                        f"{faces_text(faces)}: a {t:.3g}mm moulded wall, under [mould] min_wall {limit:g}mm "
-                        f"({cite['wall']}); fix: thicken it, or allow('mould-thin-wall', on=..., reason=...) with "
-                        f"the moulder's own figure",
-                        unique_faces(f for g in group for f in (g[1].face, g[2].face)), measured=f"{t:.3g}mm",
-                        expected=f">= {limit:g}mm", location=mid))
-    # mould-inside-corner
-    fillet = float(profile.settings("mould").fillet.value)
-    found = [(flags_of(list(faces)), (r, faces, point)) for r, faces, point in _corners(body, moulded_ids, brep, fillet)
-             if r < fillet - 1e-6]
-    for group in grouped(found):
-        r, faces, point = min(group, key=lambda g: g[0])
-        many = f" ({len(group)} corners)" if len(group) > 1 else ""
-        what = "a sharp inside corner" if r <= 1e-9 else f"an inside corner of r {r:.3g}mm"
-        out.append(diag("mould-inside-corner",
-                        f"{faces_text(faces)}{many}: {what}, under [mould] fillet {fillet:g}mm ({cite['fillet']}): "
-                        f"{cite['tears']}; fix: "
-                        f"round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', on=..., "
-                        f"reason=...)",
-                        unique_faces(f for g in group for f in g[1]), measured=f"r {r:.3g}mm",
-                        expected=f"r >= {fillet:g}mm", location=point))
+    out += _pins(body, bores, formed.mould, brep, profile, acted, formed.diag, formed.text, formed.subject,
+                 formed.grouped)
+    out += formed.thin_walls(Words(cite["wall"], "thicken it, or allow('mould-thin-wall', on=..., reason=...) with the "
+                                                 "moulder's own figure"))
+    out += formed.inside_corners(Words(f"{cite['fillet']}: {cite['tears']}",
+                                       "round it (Fillet, or a fillet in the sketch), or allow('mould-inside-corner', "
+                                       "on=..., reason=...)"))
     # mould-sink and mould-rib
-    out += _sinks(node, body, brep, profile, moulded_ids, diag, faces_text, flags_of, grouped)
+    out += _sinks(node, body, brep, profile, formed.ids, formed.diag, formed.text, formed.subject, formed.grouped)
     # a thread-forming screw's boss (hardware spec §5)
     out += _boss_sink(node, profile)
     return out
@@ -530,7 +288,7 @@ def _pin_ways(body, bores, brep) -> dict:
 
         w = max(ends, key=least)
         for f in faces:
-            out[FaceKey(f.face)] = (tuple(float(x) for x in w), f"the core pin drawn out along {_dir_text(w)}", True)
+            out[FaceKey(f.face)] = (tuple(float(x) for x in w), f"the core pin drawn out along {dir_text(w)}", True)
     return out
 
 
@@ -581,7 +339,7 @@ def _pins(body, bores, mould, brep, profile, way_of, diag, faces_text, flags_of,
         fs = [f.face for g in group for f in g[2]]
         many = f" ({len(group)} holes)" if len(group) > 1 else ""
         out.append(diag("mould-undercut",
-                        f"{faces_text(fs)}{many}: a {d:.3g}mm cored hole along {_dir_text(a)}, across the pull of "
+                        f"{faces_text(fs)}{many}: a {d:.3g}mm cored hole along {dir_text(a)}, across the pull of "
                         f"{mould.describe()}: neither half draws its pin; fix: name the side action that does "
                         f"(self.mould_slide(..., toward=...)), turn the hole along the pull, or self.machined(...) if it "
                         f"is drilled after moulding",

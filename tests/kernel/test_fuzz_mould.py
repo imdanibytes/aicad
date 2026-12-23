@@ -8,8 +8,7 @@ import math
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from aicad import Extrude, Layup, Part, Sketch, build, deg, mm, pitched
-from aicad.kits.mould import Mould
+from aicad import Mould, Extrude, Layup, Part, Sketch, build, deg, mm, pitched
 from aicad.profile import Profile
 
 BAND = 0.05  # deg: cases this near the line are not judged

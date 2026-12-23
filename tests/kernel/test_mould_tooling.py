@@ -7,11 +7,11 @@ import math
 import pytest
 from OCP.Standard import Standard_Failure
 
-from aicad import Box, Datum, Extrude, Holes, Part, Shell, Sketch, build, deg, mm
-from aicad.kits.mould import Mould, Parting, Rib
+from aicad import Mould, Parting, Box, Datum, Extrude, Holes, Part, Shell, Sketch, build, deg, mm
+from aicad.kits.mould import Rib
 from aicad.errors import AicadError
 from aicad.kits.mould.kernel import fab_mould
-from aicad.kits.mould.mould import lifter_stroke, lifter_way
+from aicad.formed.mould import lifter_stroke, lifter_way
 from aicad.profile import Profile, load_profile
 
 ABS = Profile(process="mould", material="abs", sections={"mould": {"draft": 1 * deg}})

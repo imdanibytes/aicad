@@ -182,7 +182,7 @@ def test_a_slot_needs_a_core_and_an_open_shape_does_not():
             self.foot = Extrude(Sketch.rect(60 * mm, 40 * mm).at(0 * mm, 0 * mm, -10 * mm), 4 * mm, taper=2 * deg)
 
     found = codes(Bridge(), "cast-undercut")  # the block's underside, the foot's top, the wall's sides: in the slots
-    assert len(found) == 3 and all("cannot form" in d.message for d in found)
+    assert len(found) == 3 and all("cannot draw" in d.message for d in found)
 
 
 def test_thin_cast_wall():

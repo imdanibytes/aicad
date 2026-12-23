@@ -144,7 +144,7 @@ class PartMarks:
         self._later_process(by, step, source)
         name = step.strip() if step is not None else by or "machined"
         if any(m.step == name and m.by != by for m in self._machined):
-            raise ModelError(f"machined(): the step {name!r} is already done by another process: give this one a step= "
+            raise ModelError(f"machined(): the step {value_text(name)} is already done by another process: give this one a step= "
                              f"of its own", path=self.path, code="bad-allow", source=source)
         off, spread = (None if v is None else positive(v, f"machined() {word}", source)
                        for v, word in ((allowance, "allowance"), (varies, "varies")))

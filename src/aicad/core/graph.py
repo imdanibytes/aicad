@@ -119,7 +119,7 @@ _WHY["kind"] = ("it is the node's kind, \"part\" or \"assembly\"", "variant")
 # TypeError (M2d Task 8 fix round 1), so no feature, child, attribute or
 # param may take them. A subclass still overrides `build`, `checks` and `drawing` (M9b).
 PART_METHODS = frozenset({"add", "allow", "build", "checks", "drawing", "facing", "follows", "inputs_changed", "params", "port",
-                          "probes", "record", "recorded_under"})
+                          "probes", "record", "recorded_under", "sims"})
 for _name in PART_METHODS:
     _WHY[_name] = (f"it is a method of every part, {_name}(), which aicad calls", f"my_{_name}")
 # `Assembly.cuts` (spec M2d §1) lists the assembly's `Cut`s; a `Part` may

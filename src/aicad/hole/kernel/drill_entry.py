@@ -2,8 +2,8 @@
 face its drill meets leans from square, and what stands in the drill's way behind it. Both are read on the finished body, by lines along the hole's axis.
 
 Beside the bore, eight lines cross the material the drill goes through: the face each one enters by is a piece of the
-face the drill meets, and the mean of their normals is that face's direction there (a cross hole through a bar's middle
-meets it square, one off its middle does not). Down the bore, the axis and eight lines just inside its wall cross
+face the drill meets, and the median of their normals is that face's direction there (a cross hole through a bar's middle
+meets it square, one off its middle does not, and a flat whose edge the bore's own edge runs over is still the flat). Down the bore, the axis and eight lines just inside its wall cross
 whatever stands behind the mouth. A hole that comes out may be drilled from either end, and is read from the better."""
 import math
 from dataclasses import dataclass
@@ -54,14 +54,27 @@ def entries(rays, axis, r: float, depth: float | None) -> list[DrillStart]:
     return [near, _entry(axis, r, -1, [m[-1][1::2] if m else None for m in beside], down, turns)]
 
 
+def _median(normals) -> np.ndarray:
+    """The point the least far from all of `normals` in sum (Weiszfeld's steps from their mean): the direction most of
+    them share, where a mean is turned by the few that differ, and the middle one of a round face's."""
+    if not normals:
+        return np.zeros(3)
+    n = np.array(normals, float)
+    at = n.mean(axis=0)
+    for _ in range(100):
+        weight = 1 / np.maximum(np.linalg.norm(n - at, axis=1), 1e-9)
+        at = (weight[:, None] * n).sum(axis=0) / weight.sum()
+    return at
+
+
 def _entry(axis, r, way, starts, down, turns) -> DrillStart:
     """The start from the mouth (`way` 1) or from the far end (-1): `starts` the `(distance, face)` each line beside
     the bore goes in by (None where it meets nothing), `down` the material along the axis, then along each of
     `turns`."""
     normals = [normal_at(s[1], axis.at(s[0], r + BESIDE, t)) for s, t in zip(starts, turns) if s]
-    mean = sum((n for n in normals if n is not None), np.zeros(3))
-    size = float(np.linalg.norm(mean))
-    lean = -way * float(mean @ np.array(axis.direction)) / size if size > 1e-9 else 1.0
+    face = _median([n for n in normals if n is not None])
+    size = float(np.linalg.norm(face))
+    lean = -way * float(face @ np.array(axis.direction)) / size if size > 1e-9 else 1.0
     mouth = way * float(np.median([s[0] for s in starts if s]))
     room = math.inf
     for line, start in zip(down, (None, *starts)):

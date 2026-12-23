@@ -13,7 +13,9 @@ TURN = Profile(process="turn", material="steel")
 
 
 def found(part, code, profile=CNC, **attrs):
-    return [d for d in build(type(part.__name__, (part,), attrs)(), profile).diagnostics if d.code == code]
+    result = build(type(part.__name__, (part,), attrs)(), profile)
+    assert result.built is not None, result.diagnostics  # a part that isn't made has nothing found on it either
+    return [d for d in result.diagnostics if d.code == code]
 
 
 def levels(*args, **attrs):
@@ -141,6 +143,23 @@ class Slanted(Part):
 @pytest.mark.parametrize("lean, level", [(0, []), (8, []), (12, ["error"]), (65, ["error"])])
 def test_a_drill_skates_on_a_leaning_face(lean, level):
     assert levels(Slanted, "cnc-hole-entry", lean=lean) == level
+
+
+class Shoulder(Part):  # a flat 12mm wide between two 45deg slopes, a hole `off` its middle
+    off = 0
+
+    def build(self):
+        self.end = Datum.frame(at=(-30 * mm, 0 * mm, 0 * mm), normal="+x")
+        points = [(-26, 0), (26, 0), (26, 10), (6, 30), (-6, 30), (-26, 10)]
+        self.body = Extrude(Sketch.polygon(points=[(x * mm, y * mm) for x, y in points]).on(self.end), 60 * mm)
+        self.top = Datum.frame(at=(0 * mm, self.off * mm, 30 * mm), normal="+z")
+        self.hole = Holes(8 * mm, depth=12 * mm).through(self.top)
+
+
+@pytest.mark.parametrize("off, level", [(0, []), (3, []), (12, ["error"])])
+def test_a_drill_starts_in_the_face_most_of_it_meets(off, level):
+    """3mm off, the bore's side runs 1mm over the flat's edge: its tip still starts on the flat."""
+    assert levels(Shoulder, "cnc-hole-entry", off=off) == level
 
 
 class CrossHole(Part):

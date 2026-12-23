@@ -39,6 +39,9 @@ def _at_worst(case, measure, badness) -> CheckResult:
     of = f"the {len(done)} moments where what it reads turns or a stage ends"
     said = f"{_when(at)} into {case.label}, its worst of {of}" if any(badness(r) != badness(got) for r in done.values()) else \
         f"{_when(at)} into {case.label}, and no worse at any of {of}"
+    begun = () if case.start is None else case.start.givens
+    said += f", started with {', '.join(f'{g.subject} {g.facet}' for g in begun)} as given and the rest settled" if begun else \
+        ", started from what it settles to (start= says otherwise)"
     return dataclasses.replace(got, message=f"{got.message}; {said}")
 
 

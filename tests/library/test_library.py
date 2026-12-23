@@ -94,10 +94,10 @@ def test_every_catalogue_row_has_a_name_of_its_own():
 
 
 def test_every_registered_analysis_kit_module_is_walked():
-    from aicad.kit import kits
+    from aicad.kit import every_kit
 
     walked = builtin.kit_modules()
-    assert all(k.module in walked for k in kits() if k.name != "declared")
+    assert all(k.module in walked for k in every_kit() if k.name != "declared")
 
 
 def test_a_part_class_entry_names_its_params_and_the_line_that_uses_it():

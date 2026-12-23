@@ -689,10 +689,10 @@ def _list_of_dicts(value) -> list[dict]:
 
 
 def _hardware_kind(name: str) -> str | None:
-    from aicad.library.catalogue_search import lookup
+    from aicad.library.catalogue_search import loaded_items, lookup  # the design holds the row: its kit is loaded
 
     try:
-        return next((item.kind for item in lookup(name) if item.name == name), None)
+        return next((item.kind for item in lookup(name, loaded_items()) if item.name == name), None)
     except Exception:  # a catalog lookup never breaks a reply
         return None
 

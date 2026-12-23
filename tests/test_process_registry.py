@@ -11,10 +11,12 @@ from hypothesis import strategies as st
 
 from aicad import Part
 from aicad.lints import lints, processes_of
+from aicad.kit import every_kit
 from aicad.process import is_printed, machined, part_file_of, processes
 from aicad.profile import Profile
 from aicad.settings import section_names, sections
 
+every_kit()  # every process is read
 KINDS = tuple(processes())
 
 

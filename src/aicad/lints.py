@@ -17,7 +17,8 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
 from aicad.errors import AicadError
-from aicad.kit import load_builtin
+from aicad.kit import every_kit, ready
+from aicad.core.named import Names
 from aicad.process import processes
 
 __all__ = ["CORE", "LintInfo", "lints", "lints_text", "processes_of"]
@@ -60,12 +61,12 @@ def processes_of(info: LintInfo) -> tuple[str, ...] | None:
 
 
 CORE: dict[str, LintInfo] = {}  # the core's own lints, in the order declared
-LINTS: dict[str, LintInfo] = {}  # every lint: the core's, then each kit's (`aicad.kit.process_section` keeps it); `lints()`
+LINTS: dict[str, LintInfo] = Names("code")  # every lint: the core's, then each kit's (`aicad.kit.process_section` keeps it); `lints()`
 
 
 def lints() -> dict:
-    """code -> its `LintInfo`: the core's, then every registered kit's processes' (the built-in kits loaded first)."""
-    load_builtin()
+    """code -> its `LintInfo`: the core's, then every loaded kit's processes'; one read by a code it lacks loads the kit that has it."""
+    ready()
     return LINTS
 
 
@@ -292,6 +293,7 @@ def lints_text() -> str:
              "line the error line); cast parts the casting lints on the faces they cast (not machined() nor drilled); mould parts the moulding lints, each face against the piece of its mould that draws it (not cored() nor drilled); sls and none parts get only the lints for every process; min_wall() and "
              "max_overhang() with no argument read [fdm] min_wall and max_overhang whatever the process (an sla part's read [sla]'s), so for an "
              "sls part give the service's minimum wall: min_wall(t) in checks()", ""]
+    every_kit()
     for info in lints().values():
         kinds = processes_of(info)
         names = "every process" if kinds is None else ", ".join(kinds) or "no process registered"

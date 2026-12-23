@@ -31,7 +31,6 @@ def _entry(t: Trait, by: dict) -> list:
 
 def traits_text() -> str:
     """`aicad help traits`: the core's traits, then each kit's, then the capabilities the core's checks read."""
-    traits.load()
     by = declared_by()
     lines = ["aicad part traits: what a part is to the engineering checks. A class declares its own, e.g.",
              '  traits = frozenset({"foot"})', "and provides what the trait lists; the catalogue's parts declare "
@@ -39,7 +38,7 @@ def traits_text() -> str:
              "it declares.", "", "The core's:"]
     for t in traits.CORE.values():
         lines += _entry(t, by)
-    for kit in registry.KITS.values():
+    for kit in registry.every_kit():
         if kit.traits:
             lines += ["", f"The {kit.name} kit's ({kit.module}):"]
             for t in kit.traits:

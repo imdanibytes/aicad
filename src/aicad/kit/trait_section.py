@@ -64,6 +64,11 @@ def core_clash(kit) -> str | None:
     return f"its trait {taken[0]!r} is the core's (aicad.traits.CORE)" if taken else None
 
 
+def wants(kit) -> tuple:
+    """Nothing of another kit's."""
+    return ()
+
+
 def refs(kit, every: dict) -> str | None:
     return None
 

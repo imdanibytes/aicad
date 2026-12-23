@@ -52,6 +52,17 @@ CASES = {
     "two from outside against each other in a loop": ("sc", {
         "sa": ((), lambda: 10, 1), "sb": ((), lambda: 3, 1), "sc": (("sa", "sb", "sd"), lambda a, b, d: a - b + 0.5 * d, 0),
         "sd": (("sc",), lambda c: c, 0)}, ("sd",)),
+    "a product": ("sc", {"sa": ((), lambda: 5, 1), "sb": ((), lambda: 3, 1), "sc": (("sa", "sb"), lambda a, b: a * b, 0)}, ()),
+    "heat over a conductance": ("sc", {
+        "sa": ((), lambda: 60, 20), "sb": ((), lambda: 2, 1), "sc": (("sa", "sb"), lambda q, g: q / g, 1)}, ()),
+    "a product of nothings": ("sc", {
+        "sa": ((), lambda: 0, 1), "sb": ((), lambda: 0, 1), "sc": (("sa", "sb"), lambda a, b: a * b, 0)}, ()),
+    "the greater": ("sc", {
+        "sa": ((), lambda: 0, 1), "sb": ((), lambda: 0.5, 1), "sc": (("sa", "sb"), max, 0)}, ()),
+    "a sum of five": ("sf", {**{f"s{n}": ((), lambda: 5, 1) for n in "abcde"},
+                             "sf": (tuple(f"s{n}" for n in "abcde"), lambda *x: sum(x), 0)}, ()),
+    "a product of five": ("sf", {**{f"s{n}": ((), lambda: 5, 1) for n in "abcde"},
+                                 "sf": (tuple(f"s{n}" for n in "abcde"), lambda *x: x[0] * x[1] * x[2] * x[3] * x[4], 0)}, ()),
 }
 
 
@@ -76,5 +87,7 @@ def test_a_band_holds_every_combination_of_errors(name):
     low, high = truth(formulas, what)
     if name in ("a dip", "a resonance"):
         assert "turns" in got.doubts[PART]
+    elif name == "a product of five":
+        assert "further together" in got.doubts[PART]
     else:
         assert got.bands[PART] == pytest.approx((low, high), abs=2e-3) and not got.doubts

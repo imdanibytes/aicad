@@ -3,12 +3,12 @@
 none."""
 from textwrap import wrap
 
-from aicad.kit import kits
+from aicad.kit import every_kit
 
 
 def relations_text() -> str:
     """`aicad help relations`: the core's kinds, then each registered kit's (`Kit.relation_kinds`, in load order)."""
-    lines = [line for kit in kits() for k in kit.relation_kinds
+    lines = [line for kit in every_kit() for k in kit.relation_kinds
              for line in wrap(f"{k.name:<10} the {kit.name} kit's: {k.help}", 118, initial_indent="    ",
                               subsequent_indent=" " * 15)]
     return _PAGE.replace("{kit_kinds}", "\n".join(lines) or "    (none loaded)")

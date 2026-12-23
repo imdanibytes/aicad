@@ -12,13 +12,14 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
 Each is merged into `aicad.materials`' registry, read through its lookups, in the kits' load order (each kit's in its
 declared order). A property, a model and a material have one owner, and so has each value, per (material, process,
 property): one another kit has, or the core (`aicad.materials.core`), is refused naming both (`aicad.kit.register`,
-`bad-kit`). A value's material, property and process, a material's `extends` and a model's properties are each one the
-registry has, and a value is in its property's unit and, where its property's readers cite each value's source
-(`Property.sourced`: E, yield, a print's coupons), has one.
+`bad-kit`). A material's `extends` and a model's properties are each one the
+registry has. A value is in its property's unit and, where its property's readers cite each value's source
+(`Property.sourced`: E, yield, a print's coupons), has one; one for a material or a property of an installed kit that is
+not loaded waits for that kit, so a kit can serve another it does not need.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad import materials as registry
-from aicad.kit import KitError
+from aicad.kit import KitError, known as installed_has
 from aicad.materials import Material, Model, Property, Value, Values, contributions, said
 from aicad.process import CORE as core_processes
 
@@ -97,33 +98,47 @@ def core_clash(kit) -> str | None:
     return None
 
 
+def wants(kit) -> tuple:
+    """The things of other kits `kit` cannot do without: the materials its own extend, the properties its models need."""
+    return (*(("material", m.extends) for m in kit.materials if m.extends is not None),
+            *(("material property", p) for m in kit.models for p in m.properties))
+
+
 def refs(kit, every: dict) -> str | None:
-    """Why `kit`'s names of other things do not resolve among `every` (kit name -> kit, the registry with it) and the
-    core's, or None: each value's material, property (and its unit) and process, and its source where its property's
-    readers cite one (`Property.sourced`); each material's `extends`; each model's properties."""
+    """Why `kit` does not fit `every` (kit name -> kit, the registry with it) and the core, or None: a material's
+    `extends` and a model's properties each one of theirs; each value of its own, and each one theirs give a property
+    of its, in the property's unit and with a source where the property's readers cite one (`Property.sourced`). A
+    value for a material or a property of a kit that is not loaded waits for it: a kit can serve another it does not
+    need."""
     core = registry.core_index()
     props = dict(core.properties)
     props.update({p.name: p for k in every.values() for p in k.properties})
-    known = {*core.materials, *(m.name for k in every.values() for m in k.materials)}
     kinds = {*core_processes, *(p.kind for k in every.values() for p in k.processes)}
+    known = {*core.materials, *(m.name for k in every.values() for m in k.materials)}
     for m in kit.materials:
         if m.extends is not None and m.extends not in known:
             return f"its material {m.name!r} extends {m.extends!r}, which no kit or the core declares"
-    for v in kit.material_values:
-        if v.material not in known:
-            return f"it gives values to the material {v.material!r}, which no kit or the core declares"
     for item in (*kit.materials, *kit.material_values):
-        for key, v in contributions(item):
-            name, kind, prop = key
-            if prop not in props:
-                return f"{said(key)}: no kit or the core declares the property {prop!r}"
-            if v.unit != props[prop].unit:
-                return f"{said(key)} is in {v.unit!r}, not its property's unit, {props[prop].unit!r}"
-            if kind is not None and kind not in kinds:
-                return f"{said(key)}: {kind!r} is no registered process"
-            if props[prop].sourced and v.source is None:
-                return (f"{said(key)} has no source: the {props[prop].owner} property {prop!r} is read with its "
-                        f"source (give the value an aicad.core.sources.Source)")
+        if isinstance(item, Values) and item.material not in known and not installed_has("material", item.material):
+            return f"it gives values to the material {item.material!r}, which no kit or the core declares"
+        for key, _ in contributions(item):
+            if key[2] not in props and not installed_has("material property", key[2]):
+                return f"{said(key)}: no kit or the core declares the property {key[2]!r}"
+            if key[1] is not None and key[1] not in kinds and not installed_has("process", key[1]):
+                return f"{said(key)}: {key[1]!r} is no registered process"
+    own = {p.name for p in kit.properties}
+    for other in every.values():
+        for item in (*other.materials, *other.material_values):
+            for key, v in contributions(item):
+                prop = props.get(key[2])
+                if prop is None or (other is not kit and key[2] not in own):
+                    continue
+                whose = "" if other is kit else f"the {other.name} kit's value, "
+                if v.unit != prop.unit:
+                    return f"{whose}{said(key)} is in {v.unit!r}, not its property's unit, {prop.unit!r}"
+                if prop.sourced and v.source is None:
+                    return (f"{whose}{said(key)} has no source: the {prop.owner} property {prop.name!r} is read with "
+                            f"its source (give the value an aicad.core.sources.Source)")
     for m in kit.models:
         bad = sorted(set(m.properties) - set(props))
         if bad:

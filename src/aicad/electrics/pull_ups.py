@@ -74,9 +74,6 @@ def of(*ports, root=None) -> PullUp | None:
     its circuit's source's); else None where one of them is a controller board (its own: none declared); else that of
     the first such part below `root` (the model's controller), else None."""
     from aicad.core.graph import walk
-    from aicad.kit import kits
-
-    kits()  # the built-in kits declare theirs on import
     parts = [port_origin(p).owner for p in ports if p is not None]
     for part in parts:
         if _board(part) in PULL_UPS:

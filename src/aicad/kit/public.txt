@@ -1,0 +1,62 @@
+# The modules of aicad a kit may import: what a release keeps, or changes with a line in the changelog's Changed. Any
+# other module is aicad's own and may change in any release (`python -m aicad.kit check MODULE` lists those a kit reaches).
+# Listed: what `from aicad import *` gives and the modules it comes from, what a declaration is made of, and what the
+# kits written outside aicad and most of aicad's own needed. One module a line.
+
+# the language
+aicad
+aicad.catalog
+aicad.checks
+aicad.core.boolean
+aicad.core.datums
+aicad.core.features
+aicad.core.graph
+aicad.core.part
+aicad.core.placement
+aicad.core.relations
+aicad.core.sketch
+aicad.core.units
+aicad.core.vec
+aicad.core.xyz
+aicad.hole
+
+# a declaration
+aicad.analysis.facets
+aicad.analysis.kits
+aicad.cards
+aicad.core.declaration
+aicad.core.sources
+aicad.diagnostics
+aicad.errors
+aicad.kit
+aicad.library.lookup_kinds
+aicad.lints
+aicad.materials
+aicad.process
+aicad.profile
+aicad.settings
+aicad.traits
+
+# an analysis
+aicad.analysis.entity_keys
+aicad.analysis.kernel.compose
+aicad.analysis.kernel.stored
+aicad.analysis.kernel.subtree
+aicad.analysis.plugin
+aicad.check_run
+
+# reading a built body
+aicad.kernel.common
+aicad.kernel.connections
+aicad.kernel.evaluate
+aicad.kernel.export
+aicad.kernel.faces
+aicad.kernel.lint_common
+aicad.kernel.measure
+aicad.kernel.measure.base
+aicad.kernel.measure.run
+aicad.kernel.nondestructive
+aicad.kernel.units
+
+# the fab pack
+aicad.fab.gaps

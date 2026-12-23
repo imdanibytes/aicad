@@ -148,9 +148,11 @@ def invalid(kit) -> str | None:
 
 
 def owned(kit) -> dict:
-    """What `kit` takes a name of: its process kinds, its diagnostic codes, its export formats."""
+    """What `kit` takes a name of: its process kinds, its diagnostic codes, its export formats and the
+    flags one process at most has (`_ONE`), each read by its flag (`aicad.kit.want("process flag", "in_house")`)."""
     return {"process": {p.kind for p in kit.processes}, "code": _codes(kit),
-            "export format": {f for p in kit.processes for f, _ in p.exports}}
+            "export format": {f for p in kit.processes for f, _ in p.exports},
+            "process flag": {flag for flag in _ONE for p in kit.processes if getattr(p, flag)}}
 
 
 def core_clash(kit) -> str | None:
@@ -175,19 +177,12 @@ _ONE = {"in_house": "one process makes a part of shop \"self\"",
         "default_when_given": "one process is the project's where its section is given"}
 
 
+def wants(kit) -> tuple:
+    """Nothing of another kit's."""
+    return ()
+
+
 def refs(kit, every: dict) -> str | None:
-    """Why `kit`'s in-house process, or its default where its section is given, clashes with another kit's in `every`
-    (one process makes a part of shop "self": `aicad.process.in_house_process`; one is the project's process where its
-    section is given), naming both, else None."""
-    for flag, why in _ONE.items():
-        mine = next((p for p in kit.processes if getattr(p, flag)), None)
-        if mine is None:
-            continue
-        for other in every.values():
-            theirs = next((p for p in other.processes if getattr(p, flag)), None) if other.name != kit.name else None
-            if theirs is not None:
-                return (f"its process {mine.kind!r} is {flag}, and so is the {other.name} kit's {theirs.kind!r} "
-                        f"({other.module}); {why}")
     return None
 
 

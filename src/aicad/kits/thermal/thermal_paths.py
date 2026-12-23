@@ -9,8 +9,8 @@ analysis that solves them.
 
 `thermal.network` finds the bodies that touch and sheds them to still air. This one is for heat whose way the model is told:
 through insulation, into a liquid, to a room behind a wall. Flow ports joined together are at one temperature, and so is
-everything that has one there (a part, a tank of water); between junctions heat passes through a `HeatPath`, by its
-`conductance` (W/K). A junction whose temperature is given or stated (a room's) is held there; heat a part or a thing gives
+everything that has one there (a part, a tank of water); between junctions heat passes through a `HeatPath`, as many
+watts for each degree as it `passes` (its `conductance`, W/K). A junction whose temperature is given or stated (a room's) is held there; heat a part or a thing gives
 (the `heat` facet) goes in where its flow port is. It stands ready: a design with a `HeatPath` in it needs no line in checks().
 In a sim in time each junction holds what its parts and things do.
 
@@ -34,9 +34,9 @@ HEAT = Flow("heat", across=("temperature",), through=("heat_flow",),
 
 
 class HeatPath(Thing):
-    """What heat passes through from `a` to `b`: `conductance` W/K, give or take the share `within` of it."""
+    """What heat passes through from `a` to `b`: it `passes` so many W/K, give or take the share `within` of them."""
 
-    conductance: float = 0.0
+    passes: float = 0.0
     within: float = 0.0
 
     def build(self):
@@ -56,7 +56,7 @@ class Insulation(HeatPath):
         if not self.area.value > 0 or not self.thickness.value > 0 or not self.conductivity > 0:
             raise ModelError("an Insulation has an area=, a thickness= and a conductivity= over 0", code="bad-call-args",
                              source=self._source)
-        object.__setattr__(self, "conductance", self.conductivity * self.area.value / self.thickness.value * 1e-3)
+        object.__setattr__(self, "passes", self.conductivity * self.area.value / self.thickness.value * 1e-3)
 
 
 class HeatMass(Thing):

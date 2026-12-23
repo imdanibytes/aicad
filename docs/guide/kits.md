@@ -52,14 +52,38 @@ hooks) as `"module"` or `"module:function"` strings. They are imported on first 
   (or with `--root DIR`) and the MCP server started there load the project, so they show the kit too. The build cache
   keys every file of a project kit's package, so after an edit the next build sees the change, with no
   `aicad cache --clear`.
-- **Built in:** one file, `src/aicad/builtin_kits/<name>.kit`, holding the module's name.
-- **Installed:** a package's `aicad.kits` entry point, `<name> = "<module>"`. Each installed kit is loaded with the
-  built-in ones. In the package's `pyproject.toml`:
+- **Built in:** one file, `src/aicad/builtin_kits/<name>.kit`, its manifest.
+- **Installed:** a package's `aicad.kits` entry point, `<name> = "<module>"`, and its manifest beside the module. In the
+  package's `pyproject.toml`:
 
   ```toml
   [project.entry-points."aicad.kits"]
   clay = "clay_kit"
   ```
+
+## Which kits a design loads
+
+aicad knows every installed kit by its manifest, and imports only those a design names: by importing one, by a process,
+a `project.toml` section, a material, a trait or a code it owns, or because another kit requires it. So 200 installed
+kits cost a build nothing, an upgrade of one the design does not use keeps its cache, and a broken kit stops only the
+designs that name it. `aicad help` and the catalogue load them all.
+
+The manifest lists the names the kit owns. Write it from the declaration, and again when that changes:
+
+```
+python -m aicad.kit manifest clay_kit
+```
+
+That writes `kit.toml` in a package, or `<module>.kit.toml` beside a one-file module. Ship it in the wheel. A kit that owns a
+name its manifest leaves out is refused, saying so. One with no manifest still works: it is loaded by the first name
+that nobody else has. Two installed kits may own one name; a design that reads it says which it means, by an import or
+by `[project] kits`.
+
+## What a kit may rely on
+
+A release keeps the modules listed in `aicad/kit/public.txt`, or its changelog says what changed. Anything else in aicad may
+move without notice. `python -m aicad.kit check clay_kit` lists what a kit imports beyond them, with the lines.
+Pin the minor version in your package (`aicad>=0.2,<0.3`), and run your tests against the next one before widening it.
 
 ## A process
 

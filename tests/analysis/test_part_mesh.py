@@ -115,6 +115,14 @@ def test_what_overlaps_a_part_or_would_leave_a_sliver_is_not_drawn_on_it():
     assert len(got.face_of) == 7 and np.array_equal(np.unique(got.face_of), np.arange(6))
 
 
+def test_a_contact_that_leaves_a_strip_beside_it_is_drawn_only_for_elements_that_small():
+    plate, head = box((0, 0, 0), (40, 30, 5)), box((20, 0.5, 5), (28, 8, 9))  # 0.5mm in from the plate's long edge
+    assert "sliver of a face 0.5mm" in drawn(plate, {"head": head}, 4.0).apart["head"]
+    assert not drawn(plate, {"head": head}, 1.0).apart
+    rib = box((-5, 10, 5), (45, 10.5, 9))  # the contact itself as narrow: what lands there is drawn
+    assert not drawn(plate, {"rib": rib}, 4.0).apart
+
+
 def test_the_finest_of_each_thing_asked():
     got = finest([Sizing(size=5, per_edge=2), Sizing(walls=1.0, curvature=3, points=((0, 0, 0, 1),))])
     assert (got.size, got.walls, got.per_edge, got.curvature, len(got.points)) == (5, 1.0, 2, 3, 1)

@@ -73,7 +73,8 @@ from aicad.core.graph import Node
 from aicad.core.units import Quantity, is_number
 from aicad.core.vec import cross as _cross, dot as _dot, face_axes, unit as _unit
 from aicad.errors import AicadError, _plain
-from aicad.kit import KitError, load_builtin, loading
+from aicad.kit import KitError, every_kit, loading, ready, want
+from aicad.core.named import Names
 from aicad.run_context import note_inherited
 from aicad.core.part_fields import optional
 
@@ -284,15 +285,15 @@ CORE = {  # the core's processes: a kit's kind is none of them
     "none": Process("none", "no process: only the lints that are not about a process", None, ("hole-edge",),
                     machined=None, scopable=("hole-edge",)),
 }
-PROCESSES: dict = dict(CORE)
+PROCESSES: dict = Names("process", CORE)
 # the core's `aicad export --format` formats: a kit's (`Process.exports`) is none of them (refused at registration)
 EXPORT_FORMATS = ("stl", "3mf", "step", "cables", "fab")
 
 
 def processes() -> dict:
-    """kind -> its `Process`, every registered kit's and the core's `none` (the built-in kits loaded first): the one way
-    the registry is read."""
-    load_builtin()
+    """kind -> its `Process`, every loaded kit's and the core's `none`: the one way the registry is read. One read
+    by a kind it lacks loads the installed kit that has it; going over it gives the loaded kits'."""
+    ready()
     return PROCESSES
 
 
@@ -327,6 +328,7 @@ class UnknownMaterialError(AicadError):
 
 def process_kinds() -> str:
     """Every process kind, in the registry's order (an unknown process's message)."""
+    every_kit()
     return ", ".join(processes())
 
 
@@ -447,11 +449,10 @@ def project_materials(profile) -> tuple:
     own, props = profile.materials, profile.material_props
     if not props:
         return tuple(own.values())
-    every = registry.properties()
     out = []
     for name in dict.fromkeys((*own, *props)):
         base = own.get(name) or Material(name, registry.PROJECT)
-        given = {k: Value(float(v), every[k].unit, registry.project_source(name, k))
+        given = {k: Value(float(v), registry.prop(k).unit, registry.project_source(name, k))
                  for k, v in props.get(name, {}).items()}
         out.append(Material(name, base.family, base.extends, {**base.values, **given}))
     return tuple(out)
@@ -578,10 +579,14 @@ def _printers(key: str) -> list:
 
 
 def note_print_directions(profile) -> None:
-    """Read each printer's `print_direction`, so a part recording what its body is made from holds them all in its cache
-    key: which one it is read with is its process's (`print_setting`), noted beside them."""
+    """Read the `print_direction` of each printer the project sets up, so a part recording what its body is made from
+    holds them all in its cache key: which one it is read with is its process's (`print_setting`), noted beside them.
+    One the project says nothing of has its default, whichever kits happen to be loaded."""
+    from aicad.profile import gives
+
     for process in _printers("print_direction"):
-        profile.settings(process.settings).print_direction  # noqa: B018 (the read is the point)
+        if gives(profile, f"{process.settings}.print_direction"):
+            profile.settings(process.settings).print_direction  # noqa: B018 (the read is the point)
 
 
 def print_direction_of(part, profile) -> ResolvedValue:
@@ -707,6 +712,7 @@ def part_file_of(part, profile) -> str | None:
 def in_house_process() -> Process | None:
     """The process a part of no process whose own `shop = "self"` is made by (`Process.in_house`: one at most, the
     registry refuses a second), else None."""
+    want("process flag", "in_house")
     return next((p for p in processes().values() if p.in_house), None)
 
 
@@ -817,6 +823,7 @@ def grow_rules_of(part, profile, plane_normal, *, plane_u=None, thickness: float
     kind = process_of(part, profile).value
     hook = processes()[kind].grow
     if hook is None:
+        every_kit()
         able = ", ".join(k for k, p in processes().items() if p.grow is not None)
         raise _grow_refused(
             f"{part.path} is grown, but its process {kind!r} gives no rules for a grown body (Process.grow): make it "
@@ -839,7 +846,8 @@ def drawing_hooks() -> list:
 def export_hooks() -> dict:
     """`format -> "module:function"`: the `aicad export --format` formats the processes write beyond the core's
     (`EXPORT_FORMATS`; `Process.exports`: the sheet kit's `flat`; a kit's is never one of the core's, refused at
-    registration), in the registry's order."""
+    registration), in the registry's order, every installed kit's."""
+    every_kit()
     return {fmt: hook for p in processes().values() for fmt, hook in p.exports}
 
 

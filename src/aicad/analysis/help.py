@@ -9,7 +9,7 @@ import textwrap
 from aicad.analysis.facets import FACETS, READERS
 from aicad.analysis.kits import has_analysis, material_properties, tables
 from aicad.analysis.plugin import read_name
-from aicad.kit import kits
+from aicad.kit import every_kit
 from aicad.help.kit_files import of as help_of
 
 
@@ -38,7 +38,7 @@ def _topic(kit) -> str | None:
 
 def analyses_text() -> str:
     """The page."""
-    every = [k for k in kits() if has_analysis(k)]
+    every = [k for k in every_kit() if has_analysis(k)]
     lines = [
         "aicad help analyses: facets, the plugins that write them, and the checks that read them",
         "",

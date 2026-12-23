@@ -11,11 +11,11 @@ from hypothesis import strategies as st
 
 import aicad.parts as parts_pkg
 from aicad.core.part import Part
-from aicad.kit import load_builtin
+from aicad.kit import every_kit
 from aicad.traits import CAPABILITIES, CORE, TRAITS, capable, has, owner
 from aicad.help.trait_kinds import traits_text
 
-load_builtin()  # the kits' traits registered (the registry loads them on first read too)
+every_kit()  # the kits' traits registered (the registry loads them on first read too)
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "aicad"
 

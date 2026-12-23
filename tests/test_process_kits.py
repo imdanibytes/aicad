@@ -22,16 +22,16 @@ def _slipcast(kind="slipcast"):
 
 def test_each_built_in_process_is_its_kits():
     every = processes()
-    owners = {p.kind: k.name for k in registry.kits() for p in k.processes}
+    owners = {p.kind: k.name for k in registry.every_kit() for p in k.processes}
     assert {kind: kit for kit, kinds in BUILT_IN.items() for kind in kinds}.items() <= owners.items()
-    kinds = [p.kind for k in registry.kits() for p in k.processes]
+    kinds = [p.kind for k in registry.every_kit() for p in k.processes]
     assert len(kinds) == len(set(kinds))  # one owner each
     assert set(every) == {*owners, "none"}
-    assert all(every[p.kind] is p for k in registry.kits() for p in k.processes)
+    assert all(every[p.kind] is p for k in registry.every_kit() for p in k.processes)
 
 
 def test_the_registry_is_in_the_kits_order_with_the_cores_last():
-    order = [p.kind for k in registry.kits() for p in k.processes]
+    order = [p.kind for k in registry.every_kit() for p in k.processes]
     assert list(processes()) == [*order, "none"]
     assert process_kinds() == ", ".join([*order, "none"])
 
@@ -224,8 +224,8 @@ def test_a_second_in_house_process_is_refused_naming_both():
     from aicad.process import CutterReach, in_house_process
 
     reach = CutterReach(4.0, 16.0)
-    with pytest.raises(KitError, match=r"kit 'mill_t8' \(tests.mill_t8\): its process 'slipcast' is in_house, and so "
-                                       r"is the machining kit's 'cnc' \(aicad.kits.machining\)"):
+    with pytest.raises(KitError, match=r"kit 'mill_t8' \(tests.mill_t8\): its process flag 'in_house' is "
+                                       r"the machining kit's \(aicad.kits.machining\)"):
         registry.register(Kit(name="mill_t8", module="tests.mill_t8",
                               processes=(Process("slipcast", "x", None, in_house=True, reach=reach),)))
     assert "mill_t8" not in registry.KITS and in_house_process().kind == "cnc"
@@ -244,7 +244,7 @@ def test_a_second_default_when_given_is_refused_and_one_needs_its_section():
     class Kiln(Settings):
         section: ClassVar[str] = "kiln_t8"
 
-    with pytest.raises(KitError, match=r"its process 'slipcast' is default_when_given, and so is the fdm kit's 'fdm' "
+    with pytest.raises(KitError, match=r"its process flag 'default_when_given' is the fdm kit's "
                                        r"\(aicad.kits.fdm\)"):
         registry.register(Kit(name="kiln_t8", module="tests.kiln_t8", settings=(Kiln,),
                               processes=(Process("slipcast", "x", "kiln_t8", default_when_given=True),)))

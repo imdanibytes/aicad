@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.hole_base import HoleError, HoleSpecBase  # noqa: F401  (HoleError re-exported)
 from aicad.errors import caller_source
-from aicad.process import HoleRules, note_print_directions, processes
+from aicad.process import HoleRules, note_print_directions, process_kinds, processes
 from aicad.profile import Profile, active_profile
 from aicad.run_context import note_inherited
 
@@ -206,7 +206,7 @@ class HoleSpec(HoleSpecBase):
         and `modelled=False` there is refused (`bad-hole`)."""
         kinds = processes()
         if not isinstance(process, str) or process not in kinds:
-            raise HoleError(f"unknown process {value_text(process)} (processes: {', '.join(kinds)})",
+            raise HoleError(f"unknown process {value_text(process)} (processes: {process_kinds()})",
                             source=caller_source())
         p = profile if profile is not None else active_profile()
         made = kinds[process]

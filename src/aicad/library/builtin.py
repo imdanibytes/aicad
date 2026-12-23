@@ -20,7 +20,7 @@ from aicad.catalog import import_name
 from aicad.library.catalogue_search import all_items, module_of
 from aicad.core.part import Assembly, Part
 from aicad.core.units import value_text
-from aicad.kit import kits, per_registry
+from aicad.kit import every_kit, per_registry
 from aicad.library.entry import CatalogEntry, first_line
 
 Entry = CatalogEntry
@@ -82,7 +82,7 @@ def kit_modules() -> list[str]:
     """Every kit module: each module in `aicad.kits` (a package or a one-file kit, not its `_` private modules), then
     each registered kit's (`aicad.kit`: its `parts` module, else its own) not among them."""
     out = [f"aicad.kits.{m.name}" for m in pkgutil.iter_modules(kits_package.__path__) if not m.name.startswith("_")]
-    for kit in kits():
+    for kit in every_kit():
         module = kit.parts or kit.module
         if module not in out and kit.name != "declared":
             out.append(module)

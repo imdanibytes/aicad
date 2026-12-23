@@ -70,7 +70,7 @@ The band comes from the figures aicad had to assume (the still air's convection,
 
 - **One writer.** Two analyses that write one facet in a run are refused (`facet-two-writers`), so a value has one origin.
 - **A fallback.** Where no analysis writes a facet, some have a declared value to read: a part's temperature is its `service_temp`, 25°C unless it says otherwise. One with no fallback is a `missing-input`, never a guess.
-- **Every reader gains.** Add `thermal.network` to a machine, and `holds_ok` rates its printed parts at the solved temperature, the cable checks derate their conductors by it, and the `growth` kit moves each port by it.
+- **Every reader gains.** Add `thermal.network` to a machine, and `holds_ok` rates its printed parts at the solved temperature, the cable checks derate their conductors by it, `electrics_ok` derates each supply at the air it finds round it, `mech.fits_ok` reads each fit warm as well as cold, and the `growth` kit moves each port by it.
 
 A kit declares its facets and their analyses in the same `Kit(...)` call as the rest. `aicad help analyses` lists every facet, what writes it and which checks read it.
 

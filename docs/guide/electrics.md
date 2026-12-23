@@ -65,7 +65,7 @@ A cable's current is the sum of the loads beyond it from the source: a daisy cha
 
 ## 3. `cables_ok`'s current
 
-`cables_ok(self, ambient=40)` holds the cable's current to every link it passes, each in the record with its rating and source. `ambient` is the room's temperature, a plain number in °C. One machine has one air: where `electrics_ok` in the same `checks()` declares another `ambient`, its `rated` record fails naming both (give both `self.ambient`, as below).
+`cables_ok(self, ambient=40)` holds the cable's current to every link it passes, each in the record with its rating and source. `ambient` is the room's temperature, a plain number in °C. A `thermal.network` in the same model takes over where it finds hotter: a supply is derated at the solved air round it (its enclosure's, if it is in one) and a cable at its own solved temperature. One machine has one air: where `electrics_ok` in the same `checks()` declares another `ambient`, its `rated` record fails naming both (give both `self.ambient`, as below).
 
 ```python
 """A driver bay: a 48V supply, a stepper driver and its motor, a 24V supply for the controller board, and a limit

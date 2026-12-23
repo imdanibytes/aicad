@@ -67,12 +67,13 @@ class Block(Part):
 
 class Rig(Assembly):
     shaft_kind = Shaft
+    hub_kind = Hub
 
     def build(self):
         self.shaft = self.shaft_kind()
         self.bearing = BallBearing("6202").at(0 * mm, 0 * mm, 4 * mm)
         self.block = Block().at(0 * mm, 0 * mm, 4 * mm)
-        self.hub = Hub().at(0 * mm, 0 * mm, 25 * mm)
+        self.hub = self.hub_kind().at(0 * mm, 0 * mm, 25 * mm)
         self.spacer = Spacer().at(0 * mm, 0 * mm, 45 * mm)
 
     def checks(self):
@@ -392,3 +393,78 @@ def test_a_dowel_pin_reads_its_own_class_in_a_declared_bore():
     assert c.passed, c.message
     assert "dowel's ISO 8734 6 pin ⌀6 m6 (+0.012/+0.004) in plate.hole H7 (+0.012/0): a transition fit" in c.message
     assert "a dowel pin locates" in c.message
+
+
+# --- in use, at the parts' temperatures (#288) ----------------------------------------------------------------------
+
+
+class AluHub(Hub):
+    material = "aluminium_6061"
+
+
+def _hot(temp, hub=AluHub):
+    """`Rig` with its hub a `hub`, every part at `temp` °C."""
+    return type("HotRig", (Rig,), {"service_temp": temp, "hub_kind": hub})()
+
+
+def _pair_line(check, words):
+    [line] = [x for x in check.message.split("fits_ok: ", 1)[1].split("shaft.") if words in x]
+    return line
+
+
+def test_an_aluminium_hub_that_grows_off_its_steel_seat_when_hot_fails():
+    """At 150°C the bore gains 15 x (23.1 - 12)e-6 x 130 = 0.022mm on the shaft, 0.026 at the ends of the two α's
+    bands: 0.017 clear to 0.012 tight as made is then 0.014 to 0.043 clear."""
+    c = _fits(_hot(150))
+    assert not c.passed
+    line = _pair_line(c, "hub.bore")
+    assert "a transition fit, 0.017mm clear to 0.012mm tight; at 150°C, the bore +0.025mm on the shaft: a clearance " \
+           "fit, 0.013 to 0.042mm clear, not transition" in line, line
+    assert "1 of 4 fits" in c.message
+
+
+def test_a_warm_hub_that_still_holds_passes_and_says_what_it_read():
+    c = _fits(_hot(40))
+    assert c.passed, c.message
+    assert "at 40°C, the bore +0.004mm on the shaft: a transition fit" in _pair_line(c, "hub.bore")
+
+
+def test_a_hub_of_the_shafts_own_steel_keeps_its_fit_at_any_temperature():
+    c = _fits(_hot(250, Hub))
+    line = _pair_line(c, "hub.bore")
+    assert "0.017mm clear to 0.012mm tight;" in line and "°C" not in line, line
+
+
+def test_a_part_nobody_gave_a_temperature_is_read_as_made():
+    c = _fits(type("Cool", (Rig,), {"hub_kind": AluHub})())
+    assert c.passed and "°C" not in c.message, c.message
+
+
+def test_a_material_with_no_expansion_says_its_fit_is_read_cold():
+    import dataclasses
+
+    from aicad.materials import dense
+    from aicad.profile import Profile
+
+    profile = dataclasses.replace(Profile(), materials={"unobtainium": dense("unobtainium", "project", 8)})
+    r = build(_hot(150, type("OddHub", (Hub,), {"material": "unobtainium"})), profile)
+    (c,) = [c for c in r.checks if c.name == "fits_ok"]
+    assert "read at 20°C only" in c.message and "has no thermal expansion" in c.message, c.message
+
+
+def test_a_network_s_temperatures_are_the_ones_a_fit_is_read_at():
+    from aicad import W
+    from aicad.kits import thermal
+
+    class Driven(Rig):
+        hub_kind = AluHub
+
+        def checks(self):
+            yield thermal.source(self.hub, 0 * W)
+            yield thermal.network(ambient=150)
+            yield mech.fits_ok(self)
+
+    r = build(Driven(), only=["thermal", "fits_ok"])
+    (c,) = [c for c in r.checks if c.name == "fits_ok"]
+    assert not c.passed and "at 150°C, the bore +0.025mm on the shaft" in c.message, c.message
+    assert any(i.name == "convection h" for i in c.inputs)  # the network's assumptions are on its record

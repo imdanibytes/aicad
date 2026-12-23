@@ -33,7 +33,7 @@ from aicad.checks import _CHECKING, Declaration, Measured, declares
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Extrude, Revolve
 from aicad.core.graph import ModelError
-from aicad.core.iso286 import (Tolerance, ToleranceError, grade_limits, grades_text, is_shaft, limits, num,
+from aicad.core.iso286 import (T_REF, Tolerance, ToleranceError, grade_limits, grades_text, is_shaft, limits, num,
                                 signed)
 from aicad.core.part import Part, _recording
 from aicad.core.placement import axis_frame
@@ -565,7 +565,6 @@ def _shell_specs(shells, source) -> tuple[BearingShellSpec, float | None]:
     return specs[0], full
 
 
-HOT_REF = 20.0  # C: the temperature crush and the limits are stated at
 
 
 @dataclass(frozen=True)
@@ -799,7 +798,7 @@ class PlainBearing:
     def hot_loss(self) -> float:
         """The crush (mm) the housing takes hot: pi/2 x (alpha_housing - alpha_steel) x (hot - 20C) x the bore."""
         steel = float(material_value(STEEL_BACK, "expansion").number)
-        return round(math.pi / 2 * (self.housing_material[1] - steel) * (self.hot - HOT_REF) * self.bore, 6)
+        return round(math.pi / 2 * (self.housing_material[1] - steel) * (self.hot - T_REF) * self.bore, 6)
 
     @property
     def specific_load(self) -> float:
@@ -929,7 +928,7 @@ class PlainBearing:
                                             f"insert), or a tighter bore class: the {name} bore takes "
                                             f"{num(loss, 4)}mm hot"),
                        note=f"the least crush cold {num(clo, 4)}mm less pi/2 x ({name} {alpha:.3g} - steel "
-                            f"{steel:.3g} /K) x ({num(self.hot, 1)} - {HOT_REF:g}C) x ⌀{num(self.bore, 3)} = "
+                            f"{steel:.3g} /K) x ({num(self.hot, 1)} - {T_REF:g}C) x ⌀{num(self.bore, 3)} = "
                             f"{num(loss, 4)}mm (the housing grows past the steel back; the expansions from the "
                             f"materials registry)")
 

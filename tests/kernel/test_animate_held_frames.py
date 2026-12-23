@@ -2,7 +2,7 @@
 x.travel` on the router drew the cables through X's ports detached above the mast, and X's clip's sheath floating where
 it is built, in every frame.
 
-Two faults, both W2 T4's per-frame re-solve (`at_pose.Held`): the frames' scenes shared one mesh store keyed, for a
+Two faults, both W2 T4's per-frame re-solve (`at_pose.HeldBodies`): the frames' scenes shared one mesh store keyed, for a
 body with no cache key (a cable, a sheath), by its index in each frame's own map of shapes, which named the same index's
 mesh in the first frame (a re-solved body is a new shape at each frame: drawn at another pose, or as another body); and
 a sheath over the re-solved cables was left where it is built.
@@ -86,13 +86,13 @@ def _built(pos: float = 0.0):
 @pytest.fixture(scope="module")
 def rig():
     from aicad.kernel.animate import frame_bodies
-    from aicad.kernel.measure.at_pose import Held
+    from aicad.kernel.measure.at_pose import HeldBodies
     from aicad.kernel.render import _bodies
     from aicad.mechanism import motion_named
 
     node = _built()
     motion = motion_named(node.part, "stage.travel", what="animate", code="bad-render-args")
-    held, bodies = Held(node), _bodies(node)
+    held, bodies = HeldBodies(node), _bodies(node)
     frames = [frame_bodies(node, [motion], t, held) for t in TS]
     stills = {t: _built(LO + t * (HI - LO)) for t in TS}
     return node, motion, held, bodies, frames, stills

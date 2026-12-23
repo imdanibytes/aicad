@@ -5,7 +5,7 @@ Its circuit, its heat and its thermostat are three analyses that know nothing of
 read and write (`aicad help analyses`). The sizes and the films' conductances are a first design's, chosen, not measured."""
 from aicad import (Assembly, FlowPort, Phase, Sim, Thing, V, connect, degC, degF, given, hour, limit, m, minute, mm, psi)
 from aicad.kits import thermal
-from parts.bodies import BAY_HIGH, DEEP, WALL, Cabinet, Condenser, DoorPanel, Evaporator, HermeticCompressor, Shelf
+from lib.bodies import BAY_HIGH, DEEP, WALL, Cabinet, Condenser, DoorPanel, Evaporator, HermeticCompressor, Shelf
 from refrigeration import Capillary, Door, Plug, Thermostat
 
 

@@ -15,7 +15,6 @@ from dataclasses import dataclass
 import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepTools import BRepTools
 from OCP.collections import Array1_double
 from OCP.Geom2dAdaptor import Geom2dAdaptor_Curve
 from OCP.GeomAbs import (
@@ -263,22 +262,19 @@ def _of_face(face, origin: np.ndarray, volume: bool) -> np.ndarray:
     return total if not volume or face.Orientation() == TopAbs_FORWARD else -total
 
 
-def _sum(shape, volume: bool) -> tuple[np.ndarray, np.ndarray]:
-    faces, explorer = [], TopExp_Explorer(shape, TopAbs_FACE)
+def _sum(shape, about: np.ndarray, volume: bool) -> np.ndarray:
+    total, explorer = np.zeros(10 if volume else 4), TopExp_Explorer(shape, TopAbs_FACE)
     while explorer.More():
-        faces.append(TopoDS.Face(explorer.Current()))
+        total += _of_face(TopoDS.Face(explorer.Current()), about, volume)
         explorer.Next()
-    if not faces:
-        return np.zeros(10 if volume else 4), np.zeros(3)
-    first = BRepAdaptor_Surface(faces[0])
-    a, b, c, d = BRepTools.UVBounds_s(faces[0])
-    origin = _xyz(first.Value((a + b) / 2, (c + d) / 2))  # near the body: figures the size of it, not of where it is
-    return sum(_of_face(f, origin, volume) for f in faces), origin
+    return total
 
 
-def of_volume(shape) -> Properties:
-    """The volume the faces of `shape` enclose, a solid's or several's."""
-    total, origin = _sum(shape, True)
+def of_volume(shape, about: tuple) -> Properties:
+    """The volume the faces of `shape` enclose, a solid's or several's, reckoned about the point `about`: any near it
+    where its faces meet, as the flux of the place from there."""
+    origin = np.array(about, float)
+    total = _sum(shape, origin, True)
     size = float(total[0])
     if not size:
         return Properties(0.0, origin, np.zeros((3, 3)))
@@ -288,8 +284,9 @@ def of_volume(shape) -> Properties:
     return Properties(size, origin + centre, second)
 
 
-def of_area(shape) -> Properties:
-    """The area of the faces of `shape`."""
-    total, origin = _sum(shape, False)
+def of_area(shape, about: tuple) -> Properties:
+    """The area of the faces of `shape`, its centre reckoned from `about`."""
+    origin = np.array(about, float)
+    total = _sum(shape, origin, False)
     size = float(total[0])
     return Properties(size, origin + (total[1:] / size if size else 0.0))

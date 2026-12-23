@@ -184,16 +184,22 @@ def is_analytic(*shapes: TopoDS_Shape, kinds=ANALYTIC) -> bool:
                     for s in shapes for e in edges_of(s)))
 
 
-def exact_volume(shape: TopoDS_Shape) -> float:
-    """The volume of `shape`, exact on a freeform one too."""
-    return volume_props(shape).Mass()
+def exact_volume(shape: TopoDS_Shape, about: tuple | None = None) -> float:
+    """The volume of `shape`, exact on a freeform one too; `about` as
+    `volume_props`."""
+    return volume_props(shape, about).Mass()
 
 
-def volume_props(shape: TopoDS_Shape) -> GProp_GProps | integrals.Properties:
+def volume_props(shape: TopoDS_Shape, about: tuple | None = None) -> GProp_GProps | integrals.Properties:
     """Volume properties: `Mass()` the volume, `CentreOfMass()` and
-    `MatrixOfInertia()`, exact on a freeform shape too (above)."""
+    `MatrixOfInertia()`, exact on a freeform shape too (above), as far as
+    its faces meet: OCCT leaves gaps as wide as an edge's tolerance (0.07mm
+    where it cut one freeform face with another), and what a gap leaves out
+    grows with its distance from the point the volume is reckoned `about`,
+    the middle of the shape unless said. Shapes cut from one another share
+    their gaps, so those reckoned about one point add up."""
     if not is_analytic(shape):
-        return integrals.of_volume(shape)
+        return integrals.of_volume(shape, about or middle(shape))
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, props)
     return props
@@ -205,7 +211,7 @@ def surface_props(shape: TopoDS_Shape) -> GProp_GProps | integrals.Properties:
     a torus too (`AREA_ANALYTIC`). For areas and centres the user reads;
     `area` and `centroid` stay fast for the kernel's own use."""
     if not is_analytic(shape, kinds=AREA_ANALYTIC):
-        return integrals.of_area(shape)
+        return integrals.of_area(shape, middle(shape))
     props = GProp_GProps()
     BRepGProp.SurfaceProperties_s(shape, props)
     return props
@@ -217,6 +223,12 @@ def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, floa
     BRepBndLib.Add_s(shape, box)
     lo, hi = box.CornerMin(), box.CornerMax()
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+
+def middle(shape: TopoDS_Shape) -> tuple[float, float, float]:
+    """The middle of `shape`'s bounds."""
+    b = bounds(shape)
+    return tuple((b[k] + b[k + 3]) / 2 for k in range(3))
 
 
 def extent_along(shape: TopoDS_Shape, origin, n) -> tuple[float, float]:

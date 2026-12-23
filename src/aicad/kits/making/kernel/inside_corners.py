@@ -34,9 +34,13 @@ class InsideCorner:
     normals: tuple
 
 
-def inside_corners(node) -> list:
-    """The inside corners of `node`'s body: sharp ones at an edge, rounded ones by their fillet's cylinder."""
-    body, out = read(node), []
+def inside_corners(piece) -> list:
+    """The inside corners of each of `piece`'s bodies, in its frame: sharp ones at an edge, rounded ones by their fillet's cylinder."""
+    return [c for b in piece.bodies for c in _of_body(b)]
+
+
+def _of_body(part) -> list:
+    body, out = read(part.node), []
     for f in body.faces:
         if f.kind != "cyl" or not f.concave or f.hole:
             continue
@@ -52,7 +56,8 @@ def inside_corners(node) -> list:
         found = _sharp(body, edge)
         if found is not None:
             out.append(found)
-    return out
+    return [InsideCorner(c.a + part.first, c.b + part.first, part.moved(c.at), part.turn @ c.way, c.r,
+                         tuple(part.turn @ n for n in c.normals)) for c in out]
 
 
 def _point(f, u: float, v: float) -> np.ndarray:
@@ -95,7 +100,7 @@ def left_round(run) -> list:
     """`[(corner, the least radius a mill leaves there or None: none can work it, the setup, the tool)]`: each corner of
     a face the route must make that no mill beside it leaves as the part has it."""
     out = []
-    for c in inside_corners(run.node):
+    for c in inside_corners(run.piece):
         if not {c.a, c.b} & run.needed:
             continue
         mine = np.isin(run.pf, (c.a, c.b))

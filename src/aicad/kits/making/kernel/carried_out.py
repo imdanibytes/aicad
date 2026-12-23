@@ -18,16 +18,10 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
-from aicad.core.features import Holes
-from aicad.hole.kernel.hole_checks import hole_axes
-from aicad.kernel.faces import FaceKey, bounds
-from aicad.kits.cast.kernel.cast_lints import machined_test
+from aicad.kits.making.kernel.shapes import blocks_of, spread_over
 from aicad.kits.making.kernel.workholding import hold_of
-from aicad.kits.making.kernel.shapes import blank_of, blocks_of, spread_over, triangles
 from aicad.kits.making.removal import MAYBE, SURE, Grid, cleared, highest_within, mill, under
-from aicad.kits.making.route import AsCast, Vise
-from aicad.process import process_of
-from aicad.refs.faceset import resolve
+from aicad.kits.making.route import Vise
 
 CLEAR = 1.0  # mm: kept between a tool and a clamp
 SAME = 0.05  # mm: a drill of this diameter, or a height, is that one
@@ -83,40 +77,35 @@ class Stage:
 
 
 class Run:
-    """`route` carried out on `node`'s body (`sense`: `removal.SURE` or `MAYBE`)."""
+    """`route` carried out on `piece` (`sense`: `removal.SURE` or `MAYBE`)."""
 
-    def __init__(self, node, route, profile, sense: str = SURE):
-        self.node, self.route, self.sense = node, route, sense
+    def __init__(self, piece, route, profile, sense: str = SURE):
+        self.piece, self.route, self.sense = piece, route, sense
         self.h, self.slack = route.fine, route.slack
         self.spacing = self.h / 3
         self.spread = self.h / math.sqrt(2) + self.spacing / math.sqrt(2)
-        body = node.local_body.shape
-        self.faces, self.tris, on = triangles(body)
-        self.keys = {FaceKey(f): i for i, f in enumerate(self.faces)}
+        self.tris = piece.tris
         self.points, which = spread_over(self.tris, self.spacing)
-        self.on = on[which]
+        self.on = piece.on[which]
         a, b, c = (self.tris[:, k] for k in range(3))
         n = np.cross(b - a, c - a)
         self.tri_n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-300)[:, None]
         self.normals = self.tri_n[which]
-        self.holes = self._hole_faces()
-        self.machined = machined_test(node)
-        blank, unread = blank_of(body, route.blank, self.machined, self.holes)
-        self.unread_blank = [self.index(FaceKey(f)) for f in unread]
-        raw = triangles(blank)[1]
+        faces, holes, drilled = piece.stock(route.blank)
+        raw, self.unread_blank = piece.blank(route.blank, faces, holes)
         self.box = (raw.reshape(-1, 3).min(axis=0), raw.reshape(-1, 3).max(axis=0))
         self.blocks, self.raw = blocks_of(raw, self.h, self.box)
         self.solid = blocks_of(self.tris, self.h, self.box)[1]  # the finished part, on the same cubes
         if sense == MAYBE:
             self.blocks.full = self.raw
-        self.needed = self._needed()
-        self.bores = self._bores(profile)
+        self.needed = faces if faces is not None else self._all_but_bare_sides()
+        self.bores = self._bores(drilled, profile)
         self.cylinders = []  # (point, way, radius, from, to) drilled so far, the part's axes
         # a lattice of the faces to judge them by, one point a cube of `fine`
         mine = np.flatnonzero(np.isin(self.on, list(self.needed)))
         at = np.rint((self.points[mine] - self.box[0]) / self.h).astype(np.int64) + 1
         wide = at.max(axis=0) + 1
-        keys = ((at[:, 0] * wide[1] + at[:, 1]) * wide[2] + at[:, 2]) * len(self.faces) + self.on[mine]
+        keys = ((at[:, 0] * wide[1] + at[:, 1]) * wide[2] + at[:, 2]) * len(piece.faces) + self.on[mine]
         first = mine[np.unique(keys, return_index=True)[1]]
         self.p, self.pn, self.pf = self.points[first], self.normals[first], self.on[first]
         self.done = np.zeros(len(first), bool)
@@ -129,22 +118,11 @@ class Run:
 
     # --- the part ---------------------------------------------------------------------------------------------------
 
-    def index(self, key) -> int:
-        """The place in `faces` of the face with this `FaceKey`."""
-        return self.keys[key]
-
-    def _hole_faces(self) -> set:
-        return {key for key, tags in self.node.local_body.table.faces.items()
-                if any(isinstance(t.feature, Holes) for t in tags)}
-
-    def _needed(self) -> set:
-        """The faces a tool must make: a casting's machined faces and holes; every face of a block but those that lie on
-        a side it has no stock on."""
-        if isinstance(self.route.blank, AsCast):
-            return {i for i, f in enumerate(self.faces) if FaceKey(f) in self.holes or self.machined(f)}
-        lo, hi = np.asarray(bounds(self.node.local_body.shape)).reshape(2, 3)
+    def _all_but_bare_sides(self) -> set:
+        """The faces cut from a block: all but those that lie on a side it has no stock on."""
+        lo, hi = self.piece.ends()
         out = set()
-        for i in range(len(self.faces)):
+        for i in range(len(self.piece.faces)):
             p = self.points[self.on == i]
             on_side = any(extra == 0 and np.abs(p[:, a] - (lo, hi)[s][a]).max() < 1e-6
                           for a, sides in enumerate(self.route.blank.extra) for s, extra in enumerate(sides))
@@ -152,33 +130,20 @@ class Run:
                 out.add(i)
         return out
 
-    def _bores(self, profile) -> list:
-        out, table = [], self.node.local_body.table.faces
-        for h in self.node.part.features:
-            if not isinstance(h, Holes):
+    def _bores(self, drilled, profile) -> list:
+        out = []
+        for name, at, way, faces, d, spec in self.piece.holes(drilled, profile):
+            rel = self.points[np.isin(self.on, faces)] - at
+            t = rel @ way
+            wall = t[np.linalg.norm(rel - t[:, None] * way, axis=1) <= d / 2 + SAME]
+            if not len(wall):
                 continue
-            mine = [i for i, f in enumerate(self.faces)
-                    if any(t.feature is h for t in table.get(FaceKey(f), ()))]
-            pts = self.points[np.isin(self.on, mine)]
-            spec = h.spec
-            d = 2 * h.r if spec is None else spec.resolve(process_of(self.node.part, profile).value,
-                                                          profile).segments[-1].d
-            thread = None
+            depth, thread, length = float(wall.max()), None, None
             if spec is not None and spec.purpose == "tapped":
-                thread = spec.item.d.value if hasattr(spec.item, "d") else spec.item.major_d.value
-            for a in hole_axes(self.node, h):
-                at, way = np.asarray(a.point, float), np.asarray(a.direction, float)
-                rel = pts - at
-                t = rel @ way
-                off = np.linalg.norm(rel - t[:, None] * way, axis=1)
-                wall = t[off <= d / 2 + SAME]
-                if not len(wall):
-                    continue
-                depth = float(wall.max())
-                tl = spec.thread_length if thread is not None else None
-                out.append(Bore(a.name(h), at, way, depth, float(d), None if thread is None else float(thread),
-                                float(tl.value) if tl is not None else depth,
-                                not self.within(self.solid, at + (depth + 1.5 * self.h) * way)))
+                thread = float(spec.item.d.value if hasattr(spec.item, "d") else spec.item.major_d.value)
+                length = spec.thread_length
+            out.append(Bore(name, at, way, depth, d, thread, depth if length is None else float(length.value),
+                            not self.within(self.solid, at + (depth + 1.5 * self.h) * way)))
         return out
 
     def within(self, cubes, p) -> bool:
@@ -202,7 +167,7 @@ class Run:
 
     def plane(self, ref) -> tuple:
         """`(face index, normal, a point)` of the flat face `ref` names (its largest)."""
-        got = [self.index(f) for f in resolve(self.node.local_body.table, self.node.selected(ref).tag).keys]
+        got = self.piece.named(ref)
         i = max(got, key=lambda k: int((self.on == k).sum()))
         at = int(np.flatnonzero(self.on == i)[0])
         return i, self.normals[at], self.points[at]

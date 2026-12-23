@@ -11,11 +11,10 @@ from OCP.TopAbs import TopAbs_REVERSED
 from OCP.gp import gp_Ax2, gp_Pnt, gp_Vec
 
 from aicad.errors import AicadError
-from aicad.kernel.faces import FaceKey, bounds, faces_of, plane_normal
+from aicad.kernel.faces import FaceKey, faces_of, plane_normal
 from aicad.kernel.nondestructive import nd_cut, nd_fuse
 from aicad.kernel.triangulate import face_triangles
 from aicad.kits.making.removal import Blocks
-from aicad.kits.making.route import AsCast
 
 DEFLECTION = 0.05  # mm: a mesh's chord error, well under any spacing the maps are read at
 OFFSET = (0.000137, 0.000071)  # mm: the columns stand this far off the lattice, so none runs along a face or an edge
@@ -136,12 +135,7 @@ def cast_blank(shape, machined, holes: set, proud: float) -> tuple:
     return shape, unread
 
 
-def blank_of(shape, blank, machined, holes: set) -> tuple:
-    """`(blank shape, unread faces, allowance)` of a route's `blank` round the finished `shape`: a casting at its
-    thickest."""
-    if isinstance(blank, AsCast):
-        got, unread = cast_blank(shape, machined, holes, blank.allowance + blank.varies)
-        return got, unread
-    x0, y0, z0, x1, y1, z1 = bounds(shape)
-    (a, b), (c, d), (e, f) = blank.extra
-    return BRepPrimAPI_MakeBox(gp_Pnt(x0 - a, y0 - c, z0 - e), gp_Pnt(x1 + b, y1 + d, z1 + f)).Shape(), []
+def box_of(lo, hi, extra):
+    """A box from `lo` to `hi` and `extra` past it, ((-x, +x), (-y, +y), (-z, +z))."""
+    return BRepPrimAPI_MakeBox(gp_Pnt(*(float(v - e[0]) for v, e in zip(lo, extra))),
+                               gp_Pnt(*(float(v + e[1]) for v, e in zip(hi, extra)))).Shape()

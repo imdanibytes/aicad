@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from aicad.kits.making.clamping import PressPoint
-from aicad.kits.making.route import AsCast, Vise
+from aicad.kits.making.route import SawnBlock, Vise
 
 WAYS = 8  # a contact patch is read at its furthest points in this many directions
 FLAT = 0.999  # two faces this near square, or parallel, are
@@ -36,7 +36,7 @@ def _place(run, k: int, i: int, n, at) -> tuple:
     if run.made_before(i, k):
         return p, False
     blank = run.route.blank
-    if isinstance(blank, AsCast):
+    if not isinstance(blank, SawnBlock):
         return p + blank.allowance + blank.varies, True
     ends = np.array([[run.box[a][0], run.box[b][1], run.box[c][2]] for a in (0, 1) for b in (0, 1) for c in (0, 1)])
     return float((ends @ n).max()), True
@@ -47,13 +47,12 @@ def hold_of(run, k: int, stage) -> None:
     hold, turn, h = stage.setup.hold, stage.turn, run.h
     up = turn[2]
     cubes = run.blocks.middles() @ turn.T
-    names = run.node.part.path
     # what it stands on
     floor = None
     for ref in hold.rest:
         i, n, at = run.plane(ref)
         if n @ up > -FLAT:
-            stage.wrong.append(f"it stands on {_said(ref, names)}, which doesn't look down in this setup")
+            stage.wrong.append(f"it stands on {run.piece.said(ref)}, which doesn't look down in this setup")
             continue
         place, rough = _place(run, k, i, n, at)
         stage.rough |= rough
@@ -70,16 +69,12 @@ def hold_of(run, k: int, stage) -> None:
         for p in _corners(patch, np.eye(3)[0], np.eye(3)[1]):
             stage.contacts.append(PressPoint(tuple(np.array([p[0], p[1], floor]) @ turn), tuple(up), hold.friction))
     if isinstance(hold, Vise):
-        _vise(run, k, stage, hold, cubes, floor, names)
+        _vise(run, k, stage, hold, cubes, floor)
     else:
-        _straps(run, stage, hold, cubes, floor, names)
+        _straps(run, stage, hold, cubes, floor)
 
 
-def _said(ref, path: str) -> str:
-    return str(ref).removeprefix(path + ".")
-
-
-def _vise(run, k, stage, hold, cubes, floor, names) -> None:
+def _vise(run, k, stage, hold, cubes, floor) -> None:
     turn, grid, h = stage.turn, stage.grid, run.h
     np.maximum(stage.fixed, floor - (hold.height - hold.grip), out=stage.fixed)
     normals = []
@@ -87,7 +82,7 @@ def _vise(run, k, stage, hold, cubes, floor, names) -> None:
         i, n, at = run.plane(ref)
         normals.append(n)
         if abs(n @ turn[2]) > 1 - FLAT:
-            stage.wrong.append(f"a jaw is set on {_said(ref, names)}, which doesn't stand upright in this setup")
+            stage.wrong.append(f"a jaw is set on {run.piece.said(ref)}, which doesn't stand upright in this setup")
             continue
         place, _ = _place(run, k, i, n, at)
         m = turn @ n  # in the setup's axes
@@ -95,14 +90,14 @@ def _vise(run, k, stage, hold, cubes, floor, names) -> None:
         low = (cubes[:, 2] >= floor - h) & (cubes[:, 2] <= floor + hold.grip)
         near = low & (np.abs(along - place) <= 1.5 * h)
         if not near.any():
-            stage.wrong.append(f"the jaw on {_said(ref, names)} has nothing to press on in the lowest {hold.grip:g}mm")
+            stage.wrong.append(f"the jaw on {run.piece.said(ref)} has nothing to press on in the lowest {hold.grip:g}mm")
             continue
         across = np.cross(turn[2] @ turn.T, m)
         middle = float((cubes[near] @ across).max() + (cubes[near] @ across).min()) / 2
         in_jaw = low & (np.abs(cubes @ across - middle) <= hold.width / 2)
         proud = float(along[in_jaw].max() - place) if in_jaw.any() else 0.0
         if proud > 2 * h:
-            stage.wrong.append(f"the jaw on {_said(ref, names)} meets something {proud:.1f}mm proud of it first")
+            stage.wrong.append(f"the jaw on {run.piece.said(ref)} meets something {proud:.1f}mm proud of it first")
         touch = cubes[near & in_jaw]
         stage.patches.append((touch @ turn, True))
         centre = place * m + middle * across + hold.thick / 2 * m
@@ -111,12 +106,12 @@ def _vise(run, k, stage, hold, cubes, floor, names) -> None:
             on = p + (place - p @ m) * m
             stage.contacts.append(PressPoint(tuple(on @ turn), tuple(-n), hold.friction, name))
     if len(normals) == 2 and normals[0] @ normals[1] > -FLAT:
-        stage.wrong.append(f"the jaws' faces {_said(hold.fixed, names)} and {_said(hold.moving, names)} aren't parallel "
+        stage.wrong.append(f"the jaws' faces {run.piece.said(hold.fixed)} and {run.piece.said(hold.moving)} aren't parallel "
                            f"and opposite")
     stage.clamps["jaw"] = hold.force
 
 
-def _straps(run, stage, hold, cubes, floor, names) -> None:
+def _straps(run, stage, hold, cubes, floor) -> None:
     turn, grid, h = stage.turn, stage.grid, run.h
     np.maximum(stage.fixed, floor - hold.raised, out=stage.fixed)
     for i, (at, away) in enumerate(zip(hold.at, hold.away)):
@@ -145,7 +140,7 @@ def _straps(run, stage, hold, cubes, floor, names) -> None:
 
 def _proud(run) -> float:
     blank = run.route.blank
-    return blank.allowance + blank.varies if isinstance(blank, AsCast) else max(max(e) for e in blank.extra)
+    return max(max(e) for e in blank.extra) if isinstance(blank, SawnBlock) else blank.allowance + blank.varies
 
 
 def _top(field_, grid, p) -> tuple:

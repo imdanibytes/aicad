@@ -5,13 +5,13 @@ import numpy as np
 
 from aicad.checks import FAIL, PASS
 from aicad.kernel.common import find_node
-from aicad.kernel.lint_common import _face_names
 from aicad.kernel.measure.base import _result
 from aicad.kits.making.clamping import MOST, Clamping
 from aicad.kits.making.kernel.carried_out import CLEAR, LEFT, UNREAD, Run
 from aicad.kits.making.kernel.inside_corners import left_round
+from aicad.kits.making.kernel.piece import Piece
 from aicad.kits.making.removal import MAYBE, SURE, dilate, erode
-from aicad.kits.making.route import AsCast
+from aicad.kits.making.route import SawnBlock
 from aicad.kits.making.solid import Solid, lines
 from aicad.process import mechanical_of
 
@@ -24,21 +24,23 @@ POISSON = 0.33
 CORE = 0.8  # x: the solid rod a fluted cutter bends as, over its diameter (Mitsubishi Materials' rule)
 
 
+def _piece(built) -> Piece:
+    if "_making_piece" not in built.__dict__:
+        built.__dict__["_making_piece"] = Piece(built)
+    return built.__dict__["_making_piece"]
+
+
 def run_of(node, decl, call, sense: str = SURE) -> Run:
     """The route's run on its part, made once per build and `sense`."""
     built = find_node(node, decl.part)
     memo = built.__dict__.setdefault("_making_runs", {})
     key = (id(decl.route), sense)
     if key not in memo:
-        memo[key] = Run(built, decl.route, call.profile, sense)
+        memo[key] = Run(_piece(built), decl.route, call.profile, sense)
     return memo[key]
 
 
 # --- every face is made ---------------------------------------------------------------------------------------------
-
-
-def _name(run, i: int) -> str:
-    return _face_names(run.node)(run.faces[i]).removeprefix(run.node.part.path + ".")
 
 
 def _why(run, bad) -> str:
@@ -99,11 +101,11 @@ def run_made(node, decl, call):
     run = run_of(node, decl, call)
     blank = run.route.blank
     said, unread = [], []
-    if isinstance(blank, AsCast) and blank.allowance - blank.varies <= 0:
+    if not isinstance(blank, SawnBlock) and blank.allowance - blank.varies <= 0:
         said.append(f"the casting leaves {blank.allowance:g}mm on its machined faces and varies by {blank.varies:g}mm, "
                     f"so a face may not clean up: more than {blank.varies:g}mm of allowance")
     for i in run.unread_blank:
-        said.append(f"{_name(run, i)} is marked machined and is neither flat nor round, so its stock isn't modelled")
+        said.append(f"{run.piece.name(i)} is marked machined and is neither flat nor round, so its stock isn't modelled")
     left = [(i, bad) for i, (v, bad) in run.state.items() if v in (LEFT, UNREAD)]
     maybe = run_of(node, decl, call, MAYBE) if left else None
     bores = _bores_left(run)
@@ -114,14 +116,14 @@ def run_made(node, decl, call):
             continue
         could = maybe.state[i][0] not in (LEFT, UNREAD)
         if could and run.state[i][0] == UNREAD:
-            unread.append(_name(run, i))
+            unread.append(run.piece.name(i))
             continue
         place = run.p[bad[0]] if place is None else place
-        said.append(f"whether {_name(run, i)} is made is too close to tell at fine={run.h:g}mm: {_finer(run)} reads it closer"
-                    if could else f"{_name(run, i)} isn't made: {_why(run, bad)}")
+        said.append(f"whether {run.piece.name(i)} is made is too close to tell at fine={run.h:g}mm: {_finer(run)} reads it closer"
+                    if could else f"{run.piece.name(i)} isn't made: {_why(run, bad)}")
     for b in bores:
         place = b.at if place is None else place
-        said.append(f"{b.name.removeprefix(run.node.part.path + '.')} isn't {'tapped' if b.drilled else 'drilled'}: "
+        said.append(f"{b.name} isn't {'tapped' if b.drilled else 'drilled'}: "
                     + _why_bore(run, b))
     for c, leaves, setup, tool in left_round(run):
         place = c.at if place is None else place
@@ -135,7 +137,7 @@ def run_made(node, decl, call):
         more = f"; and {len(said) - SHOWN} more" if len(said) > SHOWN else ""
         return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(said[:SHOWN])}{more}", measured=f"{len(said)} not made",
                        expected="every face made", code="route-not-made",
-                       location=None if place is None else run.node.to_world(tuple(place)))
+                       location=None if place is None else run.piece.node.to_world(tuple(place)))
     text = f"{decl.label}: {made}, to within {run.slack:g}mm of each wall"
     if unread:
         text += (f"; not decided at fine={run.h:g}mm: {', '.join(unread[:SHOWN])}"
@@ -144,8 +146,8 @@ def run_made(node, decl, call):
 
 
 def _corner_said(run, c, leaves, setup: str, tool) -> str:
-    where = (f"the r{c.r:g}mm corner {_name(run, c.a)}" if c.r else
-             f"the sharp inside corner of {_name(run, c.a)} and {_name(run, c.b)}")
+    where = (f"the r{c.r:g}mm corner {run.piece.name(c.a)}" if c.r else
+             f"the sharp inside corner of {run.piece.name(c.a)} and {run.piece.name(c.b)}")
     if leaves is None:
         return f"{where} isn't made: no setup looks along it or down on it"
     return (f"{where} isn't made: {setup}'s {tool.name} leaves r{leaves:g}mm there"
@@ -257,7 +259,7 @@ def run_held(node, decl, call):
             f"about {need:.1f} x the clamp force, or a lighter cut" if need else
             "the clamps can't balance this push at any force it takes: add a stop or another clamp")
     return _result(node, decl, PASS if ok else FAIL, text, measured=shown, expected=f">= {decl.safety:g} x",
-                   code=None if ok else "route-not-held", location=None if ok else run.node.to_world(at), warns=warns)
+                   code=None if ok else "route-not-held", location=None if ok else run.piece.node.to_world(at), warns=warns)
 
 
 # --- it is stiff enough ---------------------------------------------------------------------------------------------
@@ -350,7 +352,7 @@ def run_stiff(node, decl, call):
     k, stage = _stage(run, decl.setup)
     if stage.wrong:
         return _result(node, decl, FAIL, f"{decl.label}: not read, as the setup doesn't hold the part", code="route-not-held")
-    name, data = mechanical_of(run.node.part, call.profile)
+    name, data = mechanical_of(run.piece.bodies[0].node.part, call.profile)
     young = data.e.value if data is not None and data.e is not None else None
     if young is None:
         return _result(node, decl, FAIL, f"{decl.label}: {name} has no modulus here, so its give can't be read",
@@ -360,11 +362,11 @@ def run_stiff(node, decl, call):
     if not rows:
         return _result(node, decl, PASS, f"{decl.label}: no mill makes a face in this setup")
     total, part, bend, i, t = max(rows, key=lambda r: r[0])
-    text = (f"{decl.label}: {_name(run, int(run.pf[i]))} and the {t.tool.name} give {total:.3f}mm under its {t.force:g}N "
+    text = (f"{decl.label}: {run.piece.name(int(run.pf[i]))} and the {t.tool.name} give {total:.3f}mm under its {t.force:g}N "
             f"(the part {part:.3f}, the tool {bend:.3f})")
     ok = total <= limit
     if not ok:
         text += (f", over {limit:g}mm: " + ("hold the part nearer this face, leave more stock behind it until later, or "
                                            "cut lighter" if part > bend else "a stouter or shorter tool, or a lighter cut"))
     return _result(node, decl, PASS if ok else FAIL, text, measured=f"{total:.3f}mm", expected=f"<= {limit:g}mm",
-                   code=None if ok else "route-gives", location=None if ok else run.node.to_world(tuple(run.p[i])))
+                   code=None if ok else "route-gives", location=None if ok else run.piece.node.to_world(tuple(run.p[i])))

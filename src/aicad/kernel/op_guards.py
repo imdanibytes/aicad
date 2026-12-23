@@ -14,10 +14,10 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 
-from aicad.kernel import edge_retry, explain
+from aicad.kernel import edge_retry, explain, integrals
 from aicad.kernel.embedded import held
 from aicad.kernel.faces import (
-    FaceKey, bounds, exact_volume, faces_of, is_planar, is_valid, middle, signed_volume, solids_of,
+    FaceKey, bounds, exact_volume, faces_of, is_planar, is_valid, middle, signed_volume, solids_of, volume,
 )
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate, shapes_of
@@ -323,9 +323,8 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
                                      f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
     if _no_effect(what, material, tool_volume, before):
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
-    whole = exact_volume(before, about)
-    off = exact_volume(after, about) - (whole + material if what == "fuse" else whole - material)
-    if abs(off) > _noise(whole) + noise:
+    off = integrals.of_change(before, after, about) - (material if what == "fuse" else -material)
+    if abs(off) > noise and abs(off) > noise + _noise(whole := volume(before)):
         raise KernelOpError(feature, f"boolean {what} failed: it left {abs(off):.3g}mm3 {'more' if off > 0 else 'less'} "
                                      f"of the body than it should ({whole:.3g}mm3 before)")
     return material

@@ -9,13 +9,16 @@ polynomials most of them are.
 A body's volume is the flux of a field through its faces (the divergence theorem), so all that is asked is integrals of
 functions g(u, v) over each face's part of its parameter plane. That part is bounded by the edges' curves in the plane,
 so by Green's theorem the integral is that of G(u, v), g integrated along u from a fixed line, times dv along them; or
-the same with u and v changed over, whichever crosses fewer of the surface's pieces (a fillet has hundreds one way)."""
+the same with u and v changed over, whichever crosses fewer of the surface's pieces (a fillet has hundreds one way).
+
+What a boolean did to a body's volume is read the same way from what it changed (`of_change`): a face it left alone, and
+an edge it left alone of a face it trimmed, add as much before as after."""
 from dataclasses import dataclass
 
 import numpy as np
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.collections import Array1_double
+from OCP.collections import Array1_double, IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.Geom2dAdaptor import Geom2dAdaptor_Curve
 from OCP.GeomAbs import (
     GeomAbs_BSplineSurface, GeomAbs_Circle, GeomAbs_CN, GeomAbs_Cone, GeomAbs_Cylinder,
@@ -25,6 +28,7 @@ from OCP.GeomAbs import (
 from OCP.gp import gp_Mat, gp_Pnt, gp_Pnt2d, gp_Vec, gp_Vec2d
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
 from OCP.TopExp import TopExp_Explorer
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
 ORDER = 10  # Gauss points along each piece
@@ -185,55 +189,80 @@ def _surface(face):
             _breaks(adaptor.NbVIntervals, adaptor.VIntervals, TURN if bends[1] else None))
 
 
-def _outline(face, across: np.ndarray, turned: bool):
-    """Gauss points along the outline of `face` (taken forward) in its parameter plane: u, v and the weight times
-    dv, each edge cut where its curve's pieces meet and where it crosses one of `across`, values of v. `turned`: v, u
-    and the weight times -du, `across` values of u."""
+def _along(curve, first: float, last: float, forward: bool, across: np.ndarray, turned: bool) -> list:
+    """Gauss points along `curve`, one of a face's bounds in its parameter plane: u, v and the weight times dv, the
+    curve cut where its pieces meet and where it crosses one of `across`, values of v. `turned`: v, u and the
+    weight times -du, `across` values of u."""
     points = []
-    face = TopoDS.Face(face.Oriented(TopAbs_FORWARD))
-    explorer = TopExp_Explorer(face, TopAbs_EDGE)
     p, d = gp_Pnt2d(), gp_Vec2d()
+    curve = Geom2dAdaptor_Curve(curve, first, last)
+    sign = 1 if forward != turned else -1
+
+    def height(t):
+        return curve.Value(t).X() if turned else curve.Value(t).Y()
+    bends = curve.GetType() in (GeomAbs_Circle, GeomAbs_Ellipse)
+    cuts = list(_breaks(curve.NbIntervals, curve.Intervals, TURN if bends else None))
+    for a, b in list(zip(cuts, cuts[1:])):
+        seen = np.linspace(a, b, ORDER + 1)
+        at = [height(t) for t in seen]
+        for (s, e), (low, high) in zip(zip(seen, seen[1:]), zip(at, at[1:])):
+            for level in across[(across > min(low, high)) & (across < max(low, high))]:
+                x, y = s, e
+                for _ in range(40):
+                    m = (x + y) / 2
+                    x, y = (m, y) if (height(m) < level) == (low < high) else (x, m)
+                cuts.append((x + y) / 2)
+    cuts = sorted(cuts)
+    for a, b in zip(cuts, cuts[1:]):
+        for x, w in zip(_X, _W):
+            curve.D1(a + (b - a) * x, p, d)
+            (u, v), rise = ((p.Y(), p.X()), d.X()) if turned else ((p.X(), p.Y()), d.Y())
+            if rise:
+                points.append((u, v, sign * w * (b - a) * rise))
+    return points
+
+
+def _each(shape, kind, cast):
+    explorer = TopExp_Explorer(shape, kind)
     while explorer.More():
-        edge = TopoDS.Edge(explorer.Current())
+        yield cast(explorer.Current())
         explorer.Next()
-        if edge.Orientation() not in (TopAbs_FORWARD, TopAbs_REVERSED):
-            continue  # an edge inside the face bounds nothing
-        first, last = BRep_Tool.Range_s(edge, face)
-        curve = Geom2dAdaptor_Curve(BRep_Tool.CurveOnSurface_s(edge, face, first, last), first, last)
-        sign = 1 if (edge.Orientation() == TopAbs_FORWARD) != turned else -1
-
-        def height(t):
-            return curve.Value(t).X() if turned else curve.Value(t).Y()
-        bends = curve.GetType() in (GeomAbs_Circle, GeomAbs_Ellipse)
-        cuts = list(_breaks(curve.NbIntervals, curve.Intervals, TURN if bends else None))
-        for a, b in list(zip(cuts, cuts[1:])):
-            seen = np.linspace(a, b, ORDER + 1)
-            at = [height(t) for t in seen]
-            for (s, e), (low, high) in zip(zip(seen, seen[1:]), zip(at, at[1:])):
-                for level in across[(across > min(low, high)) & (across < max(low, high))]:
-                    x, y = s, e
-                    for _ in range(40):
-                        m = (x + y) / 2
-                        x, y = (m, y) if (height(m) < level) == (low < high) else (x, m)
-                    cuts.append((x + y) / 2)
-        cuts = sorted(cuts)
-        for a, b in zip(cuts, cuts[1:]):
-            for x, w in zip(_X, _W):
-                curve.D1(a + (b - a) * x, p, d)
-                (u, v), rise = ((p.Y(), p.X()), d.X()) if turned else ((p.X(), p.Y()), d.Y())
-                if rise:
-                    points.append((u, v, sign * w * (b - a) * rise))
-    return np.array(points).reshape(-1, 3).T
 
 
-def _of_face(face, origin: np.ndarray, volume: bool) -> np.ndarray:
-    """What `face` adds to its body's volume, first moments and second ones (10 numbers), or its own area and first
-    moments (4), about `origin`."""
-    at, us, vs = _surface(face)
+def _signed(face) -> int:
+    return 1 if face.Orientation() == TopAbs_FORWARD else -1
+
+
+def _bounding(faces: list) -> list:
+    """The curves that bound `faces`, (face, how it counts) pairs on one surface, in its parameter plane: each with its
+    ends, whether it runs forward and how it counts, but those that count for as much as against. A curve is known by
+    itself, not by its edge: a boolean gives an edge it left as it was a copy with the same curve."""
+    counts = {}
+    for face, times in faces:
+        flat = TopoDS.Face(face.Oriented(TopAbs_FORWARD))
+        for edge in _each(flat, TopAbs_EDGE, TopoDS.Edge):
+            if edge.Orientation() in (TopAbs_FORWARD, TopAbs_REVERSED):  # one inside the face bounds nothing
+                first, last = BRep_Tool.Range_s(edge, flat)
+                key = (BRep_Tool.CurveOnSurface_s(edge, flat, first, last), first, last,
+                       edge.Orientation() == TopAbs_FORWARD)
+                counts[key] = counts.get(key, 0) + times
+    return [(*key, times) for key, times in counts.items() if times]
+
+
+def _over(faces: list, about: np.ndarray, volume: bool) -> np.ndarray:
+    """What `faces`, (face, how it counts) pairs on one surface, add to their body's volume, first moments and second
+    ones (10 numbers), or to the area and its first moments (4), about `about`."""
+    total = np.zeros(10 if volume else 4)
+    curves = _bounding(faces)
+    if not curves:
+        return total
+    ats, us, vs = zip(*(_surface(face) for face, _ in faces))
+    at, us, vs = ats[0], np.unique(np.concatenate(us)), np.unique(np.concatenate(vs))
     turned = len(us) > len(vs)
     if turned:
         us, vs = vs, us
-    u, v, w = _outline(face, vs, turned)
+    u, v, w = np.array([(u, v, w * times) for *curve, times in curves
+                        for u, v, w in _along(*curve, vs, turned)]).reshape(-1, 3).T
     # each point's line from the first u to its own, cut where the surface's pieces meet
     low = np.broadcast_to(us[:-1], (len(u), len(us) - 1)).copy()
     high = np.minimum(us[1:], u[:, None])
@@ -241,14 +270,13 @@ def _of_face(face, origin: np.ndarray, volume: bool) -> np.ndarray:
     high[:, -1] = np.where(u > us[-1], u, high[:, -1])
     which, piece = np.nonzero((high > low) | (np.arange(len(us) - 1) == 0))
     start, long = low[which, piece], (high - low)[which, piece]
-    total = np.zeros(10 if volume else 4)
     size = max(AT_ONCE // ORDER, 1)
     for k in range(0, len(which), size):
         n, a, b = which[k:k + size], start[k:k + size], long[k:k + size]
         along, fixed = (a[:, None] + b[:, None] * _X).ravel(), np.repeat(v[n], ORDER)
         x, xu, xv = at(fixed, along) if turned else at(along, fixed)
         weight = ((w[n] * b)[:, None] * _W).ravel()
-        x = x - origin
+        x = x - about
         normal = np.cross(xu, xv) * weight[:, None]
         if volume:
             half = x * normal / 2
@@ -259,15 +287,30 @@ def _of_face(face, origin: np.ndarray, volume: bool) -> np.ndarray:
         else:
             area = np.linalg.norm(np.cross(xu, xv), axis=1) * weight
             total += [area.sum(), *(area @ x)]
-    return total if not volume or face.Orientation() == TopAbs_FORWARD else -total
+    return total
 
 
 def _sum(shape, about: np.ndarray, volume: bool) -> np.ndarray:
-    total, explorer = np.zeros(10 if volume else 4), TopExp_Explorer(shape, TopAbs_FACE)
-    while explorer.More():
-        total += _of_face(TopoDS.Face(explorer.Current()), about, volume)
-        explorer.Next()
-    return total
+    return sum((_over([(face, _signed(face) if volume else 1)], about, volume)
+                for face in _each(shape, TopAbs_FACE, TopoDS.Face)), np.zeros(10 if volume else 4))
+
+
+def of_change(before, after, about: tuple) -> float:
+    """How much more volume `after` has than `before`, a body and what a boolean made of it, reckoned about `about`."""
+    counts, known = {}, ShapeMap()
+    for shape, sign in ((after, 1), (before, -1)):
+        for face in _each(shape, TopAbs_FACE, TopoDS.Face):
+            key = known.Add(face)
+            counts[key] = face, counts.get(key, (face, 0))[1] + sign * _signed(face)
+    groups = {}
+    for face, times in counts.values():
+        if times:
+            place = TopLoc_Location()
+            surface = BRep_Tool.Surface_s(face, place)
+            put = place.Transformation()
+            where = tuple(put.Value(i, j) for i in (1, 2, 3) for j in (1, 2, 3, 4))
+            groups.setdefault((surface, where), []).append((face, times))
+    return float(sum(_over(faces, np.array(about, float), True)[0] for faces in groups.values()))
 
 
 def of_volume(shape, about: tuple) -> Properties:

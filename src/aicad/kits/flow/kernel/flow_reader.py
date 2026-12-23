@@ -14,8 +14,7 @@ from aicad.kernel.measure.base import _result
 from aicad.kits.flow import FlowAnalysis
 from aicad.kits.flow.coupled import Bends, FlowPast, HeatInside, FluidSpace
 from aicad.kits.flow.kernel.region import fluid_mesh, wetted
-from aicad.materials import value
-from aicad.process import material_of, project_materials
+from aicad.process import heat_capacity, material_of
 from aicad.structure.frame import _cores
 
 MOST_CORES = 4  # a flow of these sizes gains nothing from more
@@ -36,13 +35,6 @@ def _figure(part, profile, name: str) -> float:
         raise AnalysisError(f"{part.path}: its material {material} has no {name}: give it in project.toml, "
                             f"[materials.{material}] {name}", path=part.path, code="missing-input")
     return float(found[0])
-
-
-def _capacity(part, profile) -> float | None:
-    """What a mm³ of `part` holds, as J/(m³K): None where its material gives no specific heat (only time asks)."""
-    material, project = material_of(part, profile).value, project_materials(profile)
-    heat, density = (value(material, name, project=project) for name in ("specific_heat", "density"))
-    return None if heat is None or density is None else heat.number * density.number * 1000  # density g/cm³
 
 
 def _past(declared, part, decl):
@@ -88,7 +80,7 @@ def past_plugin(node, decl, profile, backbone) -> FlowPast:
 def warms_plugin(node, decl, profile, backbone, declared) -> HeatInside:
     past = _past(declared, decl.part, decl)
     return HeatInside(_views(node, past, backbone)[1], (_key(decl.part),), _figure(decl.part, profile, "conductivity"),
-                      _capacity(decl.part, profile), decl.held, source=decl.source)
+                      heat_capacity(decl.part, profile), decl.held, source=decl.source)
 
 
 def bends_plugin(node, decl, profile, backbone, declared) -> Bends:

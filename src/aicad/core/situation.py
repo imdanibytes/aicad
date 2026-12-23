@@ -22,7 +22,7 @@ A **sweep** is not a sim: it is one sim run again with one value varied (`aicad 
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 
 from aicad.core.graph import ModelError
@@ -161,21 +161,29 @@ class Sim:
                      ("over", over), ("source", source)):
             object.__setattr__(self, k, v)
 
+    def _with(self, *phases) -> tuple:
+        """The sim's own givens with those of `phases` over them."""
+        over = tuple(g for s in phases for g in s.givens)
+        own = {(id(g.subject), g.facet) for g in over}
+        return (*(g for g in self.givens if (id(g.subject), g.facet) not in own), *over)
+
     def settled(self) -> list:
         """`(label, givens)` of each settled phase, in order: a phase's givens over the sim's own."""
-        if not self.phases:
-            return [(self.name, self.givens)]
-        out = []
-        for s in self.phases:
-            own = {(id(g.subject), g.facet) for g in s.givens}
-            out.append((f"{self.name}: {s.name}",
-                        (*(g for g in self.givens if (id(g.subject), g.facet) not in own), *s.givens)))
-        return out
-
+        return [(f"{self.name}: {s.name}", self._with(s)) for s in self.phases] or [(self.name, self.givens)]
 
     def cases(self) -> list:
-        """A `Case` for each settled phase, in order."""
-        return [Case(label, givens, self.source) for label, givens in self.settled()]
+        """A `Case` for each settled phase, in order; of a sim in time one, with its stages: from one phase's start or end
+        to the next, the givens of those that hold there."""
+        if self.over is None:
+            return [Case(label, givens, self.source) for label, givens in self.settled()]
+        spans = [(s, s.at, self.over if s.lasting is None else s.at + s.lasting) for s in self.phases]
+        ends = sorted({x for _, a, b in spans for x in (a, b) if 0 < x < self.over} | {self.over})
+        stages = []
+        for a, b in zip([0.0, *ends], ends):
+            on = [s for s, start, end in spans if start <= a and b <= end]
+            label = ": ".join([self.name, *([" and ".join(s.name for s in on)] if on else [])])
+            stages.append((b, Case(label, self._with(*on), self.source)))
+        return [Case(self.name, self.givens, self.source, stages=tuple(stages))]
 
 
 @dataclass(frozen=True, eq=False)
@@ -184,13 +192,27 @@ class Case:
     manufacturing route makes its own, of each setup. `during` names what is going on, "service" or a process's word
     ("making"): a limit is read in the cases of its own `during`, and the design's own checks and analyses, which say how it
     serves, only in "service". `tree`: how the design stands there, where it is not as
-    designed, a function of an evaluated part (a `Built`) giving another (a body half machined, an arm raised). Compared by identity: one case, one solve."""
+    designed, a function of an evaluated part (a `Built`) giving another (a body half machined, an arm raised). `stages`: one that
+    runs in time, `(until, the Case that holds until then)` one after another, from what its own givens settle to;
+    `moment` is it at one time. Compared by identity: one case, one solve."""
 
     label: str
     givens: tuple
     source: str | None = None
     during: str = SERVICE
     tree: Callable | None = None
+    stages: tuple = ()
+    at: float | None = None  # a moment's: its time (s), in `whole`
+    whole: "Case | None" = None
+
+    def moment(self, at: float) -> "Case":
+        """It at `at` seconds: what is given in the stage that holds there (at a stage's end, the one that ends)."""
+        stage = next((s for until, s in self.stages if at <= until), self.stages[-1][1])
+        return replace(self, givens=stage.givens if at > 0 else self.givens, stages=(), at=at, whole=self)
+
+    def every_given(self) -> tuple:
+        """Every `Given` in it, at any time, once each."""
+        return tuple({id(g): g for c in (self, *(s for _, s in self.stages)) for g in c.givens}.values())
 
 
 @dataclass(frozen=True)

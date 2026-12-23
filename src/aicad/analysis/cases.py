@@ -6,6 +6,8 @@ them as they do any other.
 - **In each case** of an assembly's sims: every check on it or below it whose answer rests on something given there (`InCase`:
   the same check, `run_context.active_case` being the case while it measures), and each limit again.
   One that reads every case at once (`Declaration.across_cases`: the swing between two phases) is measured once.
+- **In a case that runs in time** both are measured at every moment that may be the worst, and the worst is said: each
+  stage's end, and wherever anything they read is at its least or most (`cases_measured`).
 - **Of each case**, one check (`CaseHolds`) that it can be read: each given is of an entity that has such a facet, in
   its unit, and something reads it. A given nobody reads is a sim that says nothing.
 
@@ -182,10 +184,11 @@ def _named(declared: list, limits: list, root) -> Callable:
 def _problems(case: Case, root, read: set, named: Callable | None) -> list:
     """What is wrong with `case` on `root`'s design, where its checks read the facets `read` (`named`: `_named`)."""
     try:
-        givens_on(root, case)
+        for c in (case, *(stage for _, stage in case.stages)):
+            givens_on(root, c)
     except AicadError as err:
         return [str(err)]
-    return [f"nothing in the design reads {whose}, so giving it changes nothing" for g in case.givens
+    return [f"nothing in the design reads {whose}, so giving it changes nothing" for g in case.every_given()
             for whose in ([g.facet] if g.facet not in read else [f"{g.subject}'s {g.facet}"] if named is not None and
                           isinstance(g.subject, (Thing, FlowPort)) and not named(g) else [])]
 
@@ -246,7 +249,7 @@ def in_cases(declared: list) -> list:
             added[id(top)].append(CaseHolds(case, problems, source=case.source))
             if problems:
                 continue  # said once, not by every check
-            given = {g.facet for g in case.givens}
+            given = {g.facet for g in case.every_given()}
             for part, decls in declared:
                 if id(part) in below and case.during == SERVICE:
                     added[id(part)] += [InCase(d, case, max((rests.level(f) for f in reads[id(d)]), key=lambda x: x.rank),

@@ -67,6 +67,7 @@ class DeclaredModulus:
     name: ClassVar[str] = "declared.modulus"
     version: ClassVar[int] = 2
     reads: ClassVar[tuple] = ("temperature",)
+    falls: ClassVar[tuple] = ("temperature",)
     writes: ClassVar[tuple] = ("modulus",)
     source: ClassVar[str | None] = None
     views: ClassVar[tuple] = ("modulus", "heat")
@@ -83,6 +84,7 @@ class DeclaredStrength:
     name: ClassVar[str] = "declared.strength"
     version: ClassVar[int] = 1
     reads: ClassVar[tuple] = ("temperature",)
+    falls: ClassVar[tuple] = ("temperature",)
     writes: ClassVar[tuple] = ("strength",)
     source: ClassVar[str | None] = None
     views: ClassVar[tuple] = ("strength", "heat")

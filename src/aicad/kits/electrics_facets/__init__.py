@@ -105,6 +105,7 @@ class HotResistance:
     reads: ClassVar[tuple] = (
         Coupled("temperature", why="a conductor's resistance rises with its temperature, and its I²R heats it"),)
     carries_bands: ClassVar[bool] = True
+    rises: ClassVar[tuple] = ("temperature",)
     writes: ClassVar[tuple] = ("resistance",)
     views: ClassVar[tuple] = ("cable_resistance",)
 
@@ -169,6 +170,7 @@ class ElectricLosses:
     name: ClassVar[str] = "electrics.losses"
     version: ClassVar[int] = 3
     reads: ClassVar[tuple] = ("current", "resistance")
+    rises: ClassVar[tuple] = ("current", "resistance")
     writes: ClassVar[tuple] = ("heat",)
     source: ClassVar[str | None] = None
     views: ClassVar[tuple] = ("leaf", "cable_carriers", "losses", "rule_losses", "stated_heat")

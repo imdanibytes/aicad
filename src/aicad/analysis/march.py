@@ -10,12 +10,15 @@ at its start). Everything else answers at once, at each step's end, coupled to t
 - **The step picks itself.** Each step is taken whole and again as two halves. How far they differ, in each facet's
   `tol`, is the step's error: over 1 it is taken again shorter, and the two answers together give one that is a whole
   order better, which is kept.
-- **Nothing is stepped over.** A step ends where a stage does, so a door open for two minutes in a day is seen.
+- **Nothing is stepped over.** A step ends where a stage does, so a door open for two minutes in a day is seen, and at
+  each of the `stops`: the moments another march found worth a step, whose values this one reads.
+- **What is not known grows as it does.** A value remembered with a band is stepped from each end of it too.
 
 Pure Python and numpy: never imports OCP or `aicad.kernel`."""
 import math
+from bisect import bisect_right
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -32,11 +35,12 @@ STEPS = 5000
 
 @dataclass(frozen=True)
 class Stage:
-    """`plan` on `backbone` until `until` (s)."""
+    """`plan` on `backbone`, with what is `given` in it (as `scheduler.run` takes it), until `until` (s)."""
 
     until: float
     plan: scheduler.Schedule
     backbone: object
+    given: Mapping = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -60,10 +64,11 @@ def remembered(plan) -> tuple:
     return tuple(sorted(f for p in plan.order for f in remembers(p) if p in plan.writers.get(f, (p,))))
 
 
-def march(stages, start: Mapping | None = None) -> TimeHistory:
+def march(stages, start: Mapping | None = None, stops=()) -> TimeHistory:
     """The `stages` one after another from `start` (facet -> `FacetValue` of what is remembered; None: the first
-    stage's settled state)."""
-    state = dict(scheduler.run(stages[0].plan, stages[0].backbone) if start is None else start)
+    stage's settled state), with a step ending at each of the `stops` (s)."""
+    state = dict(scheduler.run(stages[0].plan, stages[0].backbone, given=stages[0].given) if start is None else start)
+    stops = sorted(set(stops))
     now, times, states, last = 0.0, [0.0], [state], {}
     for stage in stages:
         span = stage.until - now
@@ -75,7 +80,9 @@ def march(stages, start: Mapping | None = None) -> TimeHistory:
             raise AnalysisError(f"nothing says what {', '.join(missing)} is at the start")
         ahead = START * span
         while now < stage.until:
-            left = stage.until - now
+            k = bisect_right(stops, now)
+            to = min(stage.until, stops[k]) if k < len(stops) else stage.until
+            left = to - now
             lasting = left if ahead > 0.999 * left else min(ahead, left / 2) if ahead > left / 2 else ahead
             got, error = _step(stage, state, kept, now, lasting, last)
             ahead = lasting * min(GROW, max(SHRINK, SAFE / math.sqrt(error) if error > 0 else GROW))
@@ -84,7 +91,7 @@ def march(stages, start: Mapping | None = None) -> TimeHistory:
                     raise AnalysisError(f"at {now:g}s something changes in no time at all, however short the step",
                                         code="analysis-unconverged")
                 continue
-            now = stage.until if lasting == left else now + lasting
+            now = to if lasting == left else now + lasting
             state = got
             times.append(now)
             states.append(state)
@@ -96,14 +103,15 @@ def march(stages, start: Mapping | None = None) -> TimeHistory:
 
 def _step(stage: Stage, state: Mapping, kept: tuple, at: float, lasting: float, last: dict) -> tuple:
     """`(every facet after the step, its error in tols)`."""
-    def over(start: Mapping, at: float, lasting: float) -> dict:
-        return scheduler.run(stage.plan, stage.backbone, now=TimeStep(at, lasting, {f: start[f] for f in kept}), last=last)
-    whole = over(state, at, lasting)
+    def over(start: Mapping, at: float, lasting: float, bands: bool = True) -> dict:
+        return scheduler.run(stage.plan, stage.backbone, given=stage.given, last=last, bands=bands,
+                             now=TimeStep(at, lasting, {f: start[f] for f in kept}))
+    if not kept:  # it answers at once: nothing to step through
+        return over(state, at, lasting), 0.0
+    whole = over(state, at, lasting, bands=False)
     half = over(over(state, at, lasting / 2), at + lasting / 2, lasting / 2)
     one, two = FacetVector({f: whole[f] for f in kept}), FacetVector({f: half[f] for f in kept})
     if one.named != two.named:
         raise AnalysisError(f"at {at:g}s what the model remembers comes or goes", code="analysis-unconverged")
-    if not kept:
-        return half, 0.0
     better = shifted({f: half[f] for f in kept}, two, 2 * two.vector - one.vector)
     return {**half, **better}, float(np.abs(two.vector - one.vector).max(initial=0.0))

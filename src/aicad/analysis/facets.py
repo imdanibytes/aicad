@@ -89,6 +89,11 @@ class Shape:
         """A value as `value` is, of the `numbers` that `flat` gives in order (a field's: on the same mesh)."""
         return self.unflat(numbers)
 
+    def between(self, a, b, share: float) -> object:
+        """The value `share` of the way from `a` to `b`."""
+        was, to = np.asarray(self.flat(a), float), np.asarray(self.flat(b), float)
+        return self.like(b, was + share * (to - was))
+
     def pack(self, values: list) -> dict:
         """`values` as the facet store keeps them: name -> a number or an array. `unpack` reads them back."""
         return {"value": np.array([self.flat(v) for v in values], dtype=float).reshape((len(values), *self.dims))}

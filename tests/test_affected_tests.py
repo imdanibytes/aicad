@@ -521,3 +521,15 @@ def test_a_function_body_changed_is_the_one_function_named(names, data):
         new = old.replace(f"def {name}():\n    return {i}\n", f"def {name}():\n    return -1\n")
     expected = f"K.{name}" if in_class else name
     assert affected_tests.change_of(old, new) == affected_tests.Change(funcs=frozenset({expected}))
+
+
+@pytest.mark.parametrize("tier,extra,marks", [("quick", [], ["not golden"]), ("merge", [], ["not golden"]), ("full", [], []),
+                                              ("merge", ["-m", "golden"], ["golden"])])
+def test_a_lighter_tier_leaves_the_goldens_to_the_full_one(monkeypatch, tier, extra, marks):
+    ran = []
+    monkeypatch.setattr(affected_tests.subprocess, "call", lambda command, cwd: ran.append(command) or 0)
+    args = ["--tier", tier, "--run", "--files", "tests/test_affected_tests.py", *(["--", *extra] if extra else [])]
+    assert affected_tests.main(args) == 0
+    [command] = ran
+    pytest_args = command[3:]
+    assert [pytest_args[i + 1] for i, a in enumerate(pytest_args) if a == "-m"] == marks

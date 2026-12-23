@@ -629,7 +629,9 @@ def main(argv: list[str] | None = None) -> int:
     if not picked:
         print("nothing to run", file=sys.stderr)
         return 0
-    command = [sys.executable, "-m", "pytest", *picked, *extra]
+    # an example's recorded golden is the full tier's: its file, picked for a change of its own, runs its other tests
+    unrecorded = ["-m", "not golden"] if args.tier not in (None, "full") and "-m" not in extra else []
+    command = [sys.executable, "-m", "pytest", *picked, *unrecorded, *extra]
     if args.workers != "0":
         command[3:3] = ["-n", args.workers, "--dist", "loadfile"]
     return exit_code(subprocess.call(command, cwd=ROOT))

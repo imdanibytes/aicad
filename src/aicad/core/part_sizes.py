@@ -25,6 +25,6 @@ def variant(cls: type[Part], name: str, **params) -> Part:
     """`cls` in the size `name`, `params` over its own."""
     rows = table(cls)
     if name not in rows:
-        raise ModelError(f"{cls.__name__} has no variant {name!r} (variants: {', '.join(rows)})", code="unknown-variant",
+        raise ModelError(f"{cls.__name__} has no variant {value_text(name)} (variants: {', '.join(rows)})", code="unknown-variant",
                          source=cls._source)
     return cls(**{**rows[name], **params})

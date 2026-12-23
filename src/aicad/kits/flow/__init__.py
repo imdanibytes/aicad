@@ -15,8 +15,8 @@ separate program (OpenFOAM), and what it does to them, in `checks()`:
 - `bends_ok(part, at_most=, modulus=)`: how far the air (and its own growth) bends it, as stiff at each place as its
   temperature there leaves it.
 
-Each works without the others. Where a model yields several they settle together, both ways: a part that bends turns the
-air, a part that warms takes less heat and gives way more. All are heavy: `aicad build --level heavy` runs them, and a
+`past` works alone; the other two read the one that goes around their part. Together they settle both ways: a part that
+bends turns the air, a part that warms takes less heat and gives way more. All are heavy: `aicad build --level heavy` runs them, and a
 settled answer is kept until something it depends on changes.
 
 Pure Python: the kernel side is `aicad.kits.flow.kernel`."""

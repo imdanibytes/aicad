@@ -77,19 +77,38 @@ def _on_triangles(p, a, b, c) -> tuple:
     return best, away
 
 
+def _nearest(places: np.ndarray, a, b, c) -> tuple:
+    """`(distance, shares, triangle)` of the triangle nearest to each place. The one whose middle is nearest need not be
+    it (a long triangle's middle is far from most of it), so triangles are looked through by size, each size as far out
+    as one of it could still be nearer than the best found."""
+    middle = (a + b + c) / 3
+    reach = np.max([np.linalg.norm(p - middle, axis=1) for p in (a, b, c)], axis=0)
+    best, share, at = np.full(len(places), np.inf), np.zeros((len(places), 3)), np.zeros(len(places), int)
+    sizes = np.floor(np.log2(np.maximum(reach, 1e-12)))
+    for size in np.unique(sizes):
+        these = np.flatnonzero(sizes == size)
+        tree, far = cKDTree(middle[these]), reach[these].max()
+        left, seen, k = np.arange(len(places)), 0, min(NEAR, len(these))
+        while len(left):
+            gap, near = (x.reshape(len(left), k) for x in tree.query(places[left], k=k))
+            for j in range(seen, k):
+                t = these[near[:, j]]
+                w, d = _on_triangles(places[left], a[t], b[t], c[t])
+                better = d < best[left]
+                best[left[better]], share[left[better]], at[left[better]] = d[better], w[better], t[better]
+            left = left[gap[:, -1] < best[left] + far]
+            seen, k = k, min(4 * k, len(these))
+            if seen == k:
+                break
+    return best, share, at
+
+
 def attach(places: np.ndarray, points: np.ndarray, triangles: np.ndarray, *, within: float) -> Attachment:
     """`places` (n, 3) on the surface `triangles` ((m, 3), or (m, 6) of second order) over `points`; refused where a
     place is further than `within` mm from it: the two are not one surface."""
     flat = triangles[:, :3]
     a, b, c = (points[flat[:, i]] for i in range(3))
-    k = min(NEAR, len(flat))
-    near = cKDTree((a + b + c) / 3).query(places, k=k)[1].reshape(len(places), k)
-    best, share, at = np.full(len(places), np.inf), np.zeros((len(places), 3)), np.zeros(len(places), int)
-    for j in range(k):
-        t = near[:, j]
-        w, d = _on_triangles(places, a[t], b[t], c[t])
-        better = d < best
-        best[better], share[better], at[better] = d[better], w[better], t[better]
+    best, share, at = _nearest(places, a, b, c)
     gap = float(best.max(initial=0.0))
     if gap > within:
         i = int(np.argmax(best))

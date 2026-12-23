@@ -70,3 +70,14 @@ def test_layers_fill_a_corner_between_two_walls_and_leave_the_walls_where_they_w
 def test_layers_with_no_room_are_thinner_there():
     thick = layered(FINE, ("floor", "lid"), first=0.6, count=4)  # 3.5mm from each side of a gap of 4
     assert cell_shapes(thick)[0].min() > 0
+
+
+def test_a_place_is_put_on_the_triangle_that_covers_it_however_long_that_is():
+    """A long triangle beside many small ones: most places on it are nearer to the small ones' middles."""
+    small = np.array([[x, y, 0.0] for x in np.linspace(0, 20, 41) for y in (-0.5, 0.0)])
+    strips = [t for i in range(40) for t in ((2 * i, 2 * i + 2, 2 * i + 1), (2 * i + 1, 2 * i + 2, 2 * i + 3))]
+    points = np.vstack([small, [[0, 0, 0], [20, 0, 0], [0, 6, 0]]])
+    triangles = np.array([*strips, (82, 83, 84)])
+    places = np.array([[x, y, 0.0] for x in np.linspace(0.1, 19, 60) for y in (0.05, 0.2) if y < 6 * (1 - x / 20)])
+    got = attach(places, points, triangles, within=1e-9)
+    assert np.allclose(got.out(points), places)

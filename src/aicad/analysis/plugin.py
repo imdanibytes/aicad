@@ -37,7 +37,10 @@ def declared_views(plugin) -> tuple | None:
 
 def remembers(plugin) -> tuple:
     """The facets a plugin that heeds `FacetView.now` writes and solves over them as they were (`Plugin.remembers`)."""
-    return getattr(plugin, "remembers", ())
+    try:
+        return tuple(plugin.remembers)
+    except AttributeError:
+        return ()
 
 
 def takes(plugin) -> frozenset:

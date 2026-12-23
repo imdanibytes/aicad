@@ -25,7 +25,7 @@ from aicad.core.graph import ModelError
 from aicad.kits import flow, fluid
 from aicad.kits.flow import coupled
 from aicad.kits.flow.case import FlowResult
-from aicad.kits.flow.kernel.region import fluid_mesh
+from aicad.kits.flow.kernel.region import fluid_mesh, wetted
 from aicad.profile import Profile
 
 pytest.importorskip("netgen")
@@ -86,7 +86,7 @@ def _wind(case, **how):
     """A wind of one push along +z and one film, less push where the vane has moved out of its way."""
     mesh = case.mesh
     cells = mesh.size("cells")
-    moved = max(0.0, face_centres(mesh, "vane")[:, 2].max() - AT - 0.5)
+    moved = max(0.0, face_centres(mesh, "vane")[:, 2].max() - AT - 1)
     push = PUSH * (1 - TURNED * moved)
     s_ = face_vectors(mesh, "vane")
     toward = np.maximum(0.0, s_[:, 2] / np.linalg.norm(s_, axis=1))
@@ -110,6 +110,19 @@ def test_the_airs_space_is_what_the_parts_leave():
     assert set(mesh.patches) == {"inlet", "outlet", "vane", "walls"} and volumes.min() > 0
     assert volumes.sum() == pytest.approx(np.pi * BORE ** 2 * LONG - 24 * 16, rel=0.05)
     assert np.allclose(face_vectors(mesh, "inlet").sum(axis=0) / (np.pi * BORE ** 2), [0, 0, -1], atol=0.05)
+
+
+@pytest.mark.parametrize("size", [2.0, 3.0])
+def test_a_part_is_held_where_what_holds_it_ends_and_nowhere_else(size):
+    node = build(Heater(), Profile(process="turn")).built
+    mesh = fluid_mesh(node, node.part.openings(), ("vane",), flow.Grid(8, 3, 0.2, 2))
+    body, _ = wetted(node, "vane", mesh, size)
+    p = body.el.points
+    skin = np.unique(body.el.tris)
+    in_the_wall = skin[np.hypot(p[skin, 0], p[skin, 1]) > BORE - 1e-3]
+    assert np.array_equal(np.sort(body.held), in_the_wall)
+    for face in (AT, AT + 1):  # the wall's edge is drawn on both sides of the vane
+        assert (np.abs(np.hypot(*p[skin][np.abs(p[skin, 2] - face) < 1e-6][:, :2].T) - BORE) < 1e-3).sum() >= 5
 
 
 def test_push_heat_and_bending_settle_together(monkeypatch):

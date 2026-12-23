@@ -1,0 +1,143 @@
+"""A part's timeline as data: each step's key, and the saved steps a build resumes from.
+
+A part's cache key (`aicad.cache.part_key`) covers its source text, so any edit to its file, or to a file it imports,
+runs every feature again. A step's key covers what the kernel is given: the features recorded up to it, by value
+(`canon`), the profile and what the part inherits. Two builds whose timelines start alike share those keys, whatever
+changed in the text, so a build resumes from the last step they share (`Timeline.resume`).
+
+A step is saved (`Timeline.done`) when `EVERY` seconds of work passed since the last one saved, at the step before the
+first one that differs from the part's last build (the feature being worked on: the next edit to it resumes right
+there), and at the end. A feature whose inputs are not plain data (a function, a shape) has no key, nor has any after
+it: they are run, never resumed."""
+import dataclasses
+import hashlib
+import json
+import time
+from collections.abc import Hashable
+
+from aicad.cache import Unkeyable, _profile_dump, _versions, inherited, kit_sources, plain_key
+from aicad.core.graph import Feature, Node, Ref, SelectorRef
+from aicad.core.part import Part
+from aicad.core.placement import Placement
+from aicad.core.sketch import Sketch
+from aicad.kernel.serialize import dump_tagged, graph_paths, load_local
+from aicad.kernel.tagged import LocalBody
+
+EVERY = 0.5  # s of work between two saved steps
+# what a feature holds for messages and bookkeeping, never read by the kernel
+_ASIDE = frozenset({"_source", "_owner", "_name", "_frozen"})
+
+
+def canon(value, part: Part) -> object:
+    """`value`, one of a feature's inputs, as JSON-ready data: a node of `part` by its name, a face reference by its
+    node's name, role, key and instance, a sketch or placement by what it says, anything else as `cache.plain_key`
+    writes it; `Unkeyable` for the rest."""
+    if isinstance(value, Ref):
+        return ["ref", canon(value.node, part), value.role, canon(value.key, part), canon(value.index, part),
+                canon(value.source, part), canon(getattr(value, "direction", None), part)
+                if isinstance(value, SelectorRef) else None]
+    if isinstance(value, Node):
+        if value.owner is not part and not _origin_of(value, part):
+            raise Unkeyable(f"{value} belongs to another part")
+        return ["node", type(value).__name__, value.name]
+    if isinstance(value, (tuple, list)):
+        return [type(value).__name__, [canon(v, part) for v in value]]
+    if isinstance(value, dict):
+        rows = [[canon(k, part), canon(v, part)] for k, v in value.items()]
+        return ["dict", sorted(rows, key=lambda row: json.dumps(row[0], sort_keys=True))]
+    if type(value).__module__ == "numpy":
+        return ["numpy", str(value.dtype), list(value.shape), hashlib.sha256(value.tobytes()).hexdigest()]
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        aside = {"source"} if isinstance(value, (Placement, Sketch)) else set()  # the user's line, for messages
+        return ["data", f"{type(value).__module__}.{type(value).__qualname__}",
+                [[f.name, canon(getattr(value, f.name), part)] for f in dataclasses.fields(value) if f.name not in aside]]
+    return plain_key(value, "a feature input")
+
+
+def _origin_of(node: Node, part: Part) -> bool:
+    return node is part.__dict__.get("origin") or getattr(node, "part", None) is part
+
+
+def feature_data(feature: Feature, part: Part) -> list:
+    """What `feature` tells the kernel, as data: its class (aicad's own: a class of the user's may hold code), its name
+    (its faces are tagged by it) and its inputs."""
+    kind = type(feature)
+    if not kind.__module__.startswith("aicad."):
+        raise Unkeyable(f"{kind.__qualname__} is not one of aicad's features")
+    inputs = {k: v for k, v in vars(feature).items() if k not in _ASIDE}
+    return [f"{kind.__module__}.{kind.__qualname__}", feature.name, canon(inputs, part)]
+
+
+def _digest(*rows) -> str:
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def step_keys(part: Part, profile, memo: dict | None = None) -> list[str]:
+    """The key after each feature of `part` (recorded), in order, up to the first that has none."""
+    keys: list[str] = []
+    try:
+        key = _digest("steps", _versions(), kit_sources(memo), _profile_dump(profile), inherited(part, profile),
+                      sorted(map(list, part.__dict__.get("_data_deps", ()))))
+        for feature in part.features:
+            key = _digest(key, feature_data(feature, part))
+            keys.append(key)
+    except Unkeyable:
+        pass
+    return keys
+
+
+@dataclasses.dataclass
+class Timeline:
+    """One build of `part` against `cache`: where it resumes and which steps it saves."""
+
+    part: Part
+    cache: object
+    keys: list[str]
+    slot: str  # where the part's keys of its last build are kept
+    shared: int  # how many steps it shares with that build
+    resumed: int = 0  # how many steps were not run
+    _since: float = 0.0
+
+    @classmethod
+    def of(cls, part: Part, cache, profile, memo: dict | None = None) -> "Timeline":
+        keys = step_keys(part, profile, memo)
+        slot = _digest("steps-of", type(part).__module__, type(part).__qualname__, part.path)
+        before = json.loads(cache.get(slot) or b"[]")
+        shared = next((i for i, (a, b) in enumerate(zip(keys, before)) if a != b), min(len(keys), len(before)))
+        return cls(part, cache, keys, slot, shared)
+
+    def resume(self) -> LocalBody | None:
+        """The state after the last saved step, its count in `resumed`; None when the build starts at the first."""
+        self._since = time.process_time()
+        for n in range(len(self.keys), 0, -1):
+            data = self.cache.get(self.keys[n - 1])
+            if data is None:
+                continue
+            try:
+                local = load_local(data, graph_paths(self.part)[1])
+            except Exception:  # an unreadable entry is a miss, as `BuildCache.load` has it
+                self.cache.discard(self.keys[n - 1])
+                continue
+            self.resumed, self._since = n, time.process_time()
+            return local
+        return None
+
+    def done(self, n: int, state) -> None:
+        """Step `n` (from 1) is done; `state()` is the part's `LocalBody` after it."""
+        if n > len(self.keys):
+            return
+        now = time.process_time()
+        if now - self._since < EVERY and n != self.shared and n != len(self.keys):
+            return
+        local = state()
+        path_of: Hashable = graph_paths(self.part)[0]
+        try:
+            data = dump_tagged(local.body, path_of, local.datums, local.roles, local.notes, local.tools, local.drilled,
+                               local.points, consumed=True)
+        except Exception:  # not every state can be written, as `BuildCache.store` has it
+            return
+        self.cache.put(self.keys[n - 1], data)
+        self._since = time.process_time()
+
+    def finished(self) -> None:
+        self.cache.put(self.slot, json.dumps(self.keys).encode())

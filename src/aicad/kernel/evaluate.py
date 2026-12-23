@@ -940,10 +940,11 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
 _port_frame = port_frame
 
 
-def _own_body(part: Part) -> LocalBody:
+def _own_body(part: Part, timeline=None) -> LocalBody:
     """`part`'s own features, run in timeline order: its local body, the
     frames of its datums, each computed when the timeline reaches it, and
-    the boxes of each feature's tools (`ops.tool_boxes`)."""
+    the boxes of each feature's tools (`ops.tool_boxes`). With a `timeline`
+    (`kernel.steps.Timeline`), from the last step it has saved."""
     body = None
     datums: dict[tuple[Datum, int | None], Frame] = {}
     roles: dict = {}
@@ -951,11 +952,25 @@ def _own_body(part: Part) -> LocalBody:
     tools: dict = {}
     drilled: dict = {}
     points: dict = {}
+    start = timeline.resume() if timeline is not None else None
+    if start is not None:
+        body, notes = start.body, list(start.notes)
+        for mine, saved in ((datums, start.datums), (roles, start.roles), (tools, start.tools),
+                            (drilled, start.drilled)):
+            mine.update(saved)
+        points.update({f: {p: uv for p, *uv in rows} for f, rows in start.points.items()})
+
+    def state() -> LocalBody:
+        return LocalBody(body, datums, roles, tuple(notes), tools, drilled,
+                         {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()})
+
     hook = on_feature.get()
     token = tool_boxes.set(tools)
     points_token = resolved_points.set(points)
     try:
-        for feature in part.features:
+        for n, feature in enumerate(part.features, start=1):
+            if timeline is not None and n <= timeline.resumed:
+                continue
             if isinstance(part, Assembly):
                 continue  # only datums, evaluated with the placements (`evaluate`), as one may use a child's port
             if feature.__dict__.get("_matched") is not None:
@@ -975,13 +990,26 @@ def _own_body(part: Part) -> LocalBody:
                         record_roles(roles, body, feature)
             except ReferenceDiagnostic as err:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
+            if timeline is not None:
+                timeline.done(n, state)
     finally:
         tool_boxes.reset(token)
         resolved_points.reset(points_token)
+        if timeline is not None:
+            timeline.finished()
     ported = {id(port.ref.node) for port in part.ports.values()
               if port.via is None and port.kind == "face" and getattr(port.ref, "node", None) is not None}
     return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools, ported), drilled,
                      {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()})
+
+
+def _timeline(part: Part, cache, profile, memo: dict):
+    """`part`'s saved steps in `cache` (`kernel.steps`); None for a part whose timeline has nothing to save."""
+    from aicad.kernel.steps import Timeline  # steps imports aicad.cache, which imports this package
+
+    if len(part.features) < 2 or isinstance(part, Assembly):
+        return None
+    return Timeline.of(part, cache, profile, memo)
 
 
 def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = frozenset()) -> dict:
@@ -1072,7 +1100,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
     if not hit:
         started = time.process_time()
         with recording_reads() as reads:
-            local = _own_body(part)
+            local = _own_body(part, _timeline(part, cache, recorded, memo) if key is not None else None)
         from aicad.cache import profile_reads  # when called: aicad.cache imports this package
 
         if key is not None and (unkeyed := reads - profile_reads(part, recorded)):  # stored, it would outlive them

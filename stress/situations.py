@@ -201,7 +201,7 @@ def odd_sims_are_refused():
         "a room of another build": lambda s: [Sim("x", given(Room(), temperature=80 * degC))],
         "nothing given": lambda s: [Sim("x")],
         "a sim that names the rest state": lambda s: [Sim("at rest", given(s.room, temperature=80 * degC))],
-        "in time, which can't run yet": lambda s: [Sim("x", given(s.room, temperature=80 * degC), over=3600 * __import__("aicad").second)],
+        "in time, which can't run yet": lambda s: [Sim("x", given(s.room, temperature=80 * degC), over=1 * __import__("aicad").hour)],
         "text": lambda s: [Sim("x", given(s.room, temperature="hot"))],
         "sims as a list, not a generator": None,
     }

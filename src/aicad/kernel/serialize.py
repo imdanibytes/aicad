@@ -223,6 +223,12 @@ def _write_brep(shape: TopoDS_Shape) -> bytes:
     return stream.getvalue()
 
 
+def brep_digest(shape: TopoDS_Shape) -> str:
+    """What the shape is, to the last bit, whatever made it: two parts of unlike source and one shape share it.
+    Read back first, since a body made and the same one from the cache are written unlike."""
+    return hashlib.sha256(_write_brep(_read_brep(_write_brep(shape)))).hexdigest()
+
+
 def _read_brep(data: bytes) -> TopoDS_Shape:
     shape = TopoDS_Shape()
     try:

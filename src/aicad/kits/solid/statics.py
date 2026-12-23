@@ -1,6 +1,6 @@
-"""One body, or several that meet, loaded and settled: `Model` is what is loaded (a mesh, each tet's material, what
-holds it, where its bodies meet), `Model.settle` the movements and stresses under node forces and given strains, taken
-in steps so a bolt tightened first keeps its clamp when the load comes. `Model.modes` and `Model.buckling` start from a
+"""One body, or several that meet, loaded and settled: `SolidModel` is what is loaded (a mesh, each tet's material, what
+holds it, where its bodies meet), `SolidModel.settle` the movements and stresses under node forces and given strains, taken
+in steps so a bolt tightened first keeps its clamp when the load comes. `SolidModel.modes` and `SolidModel.buckling` start from a
 settled state. Arrays in, arrays out: nothing here knows of a design."""
 from dataclasses import dataclass, field
 from functools import cached_property, wraps
@@ -14,6 +14,7 @@ from aicad.kits.solid.solving import NotSolved, System
 STEPS = 40  # Newton steps of one settling
 ROUNDS = 12  # corrections of the joints' push
 TRACE, TRACE_LEFT = 1e-3, 1e-7  # the share of a joint's springs an open point keeps, at the first step and at last
+ROUGH = 1e-3  # a step of a joint's settling is solved to this: the next starts from where it truly is
 BALANCED = 1e-5  # the share of the load left unbalanced
 OVERLAP = 0.01  # the joints' overlap left, of the largest movement
 
@@ -29,7 +30,7 @@ def one_thread(solve):
 
 
 @dataclass(eq=False)
-class State:
+class SolidState:
     """A settled model: `u` (n, 3) mm, `stress` (m, 4, 6) MPa at the Gauss points, the `given` strains (m, 4, 6) it
     holds, and the linear `solves` it took."""
 
@@ -41,11 +42,11 @@ class State:
 
 
 @dataclass(eq=False)
-class Model:
+class SolidModel:
     """`mesh`; each tet's `elastic` matrix (m, 6, 6) in MPa and `density` (m,) in tonne/mm³; the freedoms `held`
-    (n, 3), bool; the `meetings` of its bodies (`joints.Meeting`), which keep their push between settlings."""
+    (n, 3), bool; the `meetings` of its bodies (`joints.ContactPair`), which keep their push between settlings."""
 
-    mesh: el.Mesh
+    mesh: el.TetMesh
     elastic: np.ndarray
     density: np.ndarray
     held: np.ndarray
@@ -66,7 +67,7 @@ class Model:
         return np.einsum("mij,mqj->mqi", self.elastic, strain, optimize=True)
 
     @one_thread
-    def settle(self, force: np.ndarray, given: np.ndarray | None = None, start: State | None = None) -> State:
+    def settle(self, force: np.ndarray, given: np.ndarray | None = None, start: SolidState | None = None) -> SolidState:
         """The model in balance under node forces `force` (n, 3) and the strains it is `given` (m, 4, 6), from
         `start`: the movements and stresses, its meetings' push updated."""
         given = np.zeros((len(self.mesh.tets), 4, 6)) if given is None else given
@@ -85,7 +86,7 @@ class Model:
                 trace = max(TRACE * 0.1 ** solves, TRACE_LEFT)
                 if trace > TRACE_LEFT or any((a != b).any() or (a == 1).any() for a, b in zip(now, was)):
                     system, was = self._system(self._joined(u, trace)), now
-                u = u + self._as_far_as_helps(u, system.solve(left), asked, left, free)
+                u = u + self._as_far_as_helps(u, system.solve(left, ROUGH if self.meetings else None), asked, left, free)
                 solves += 1
                 if not self.meetings:
                     break
@@ -98,7 +99,7 @@ class Model:
         else:
             raise NotSolved(f"two bodies still overlap by {over:.2g}mm")
         moved = u.reshape(-1, 3)
-        return State(moved, self.stress_of(el.strains(self.mesh, moved) - given), given, solves, over)
+        return SolidState(moved, self.stress_of(el.strains(self.mesh, moved) - given), given, solves, over)
 
     def _as_far_as_helps(self, u, step, asked, left, free):
         """`step`, halved while the whole of it leaves more unbalanced than there was."""
@@ -117,7 +118,7 @@ class Model:
         return self.k + sum(m.tangent(u, trace) for m in self.meetings) if self.meetings else self.k
 
     @one_thread
-    def modes(self, count: int, state: State | None = None) -> tuple:
+    def modes(self, count: int, state: SolidState | None = None) -> tuple:
         """The `count` lowest natural frequencies (Hz) and shapes, the joints as they stand in `state`, whose stress
         stiffens it (or slackens it)."""
         u = np.zeros(self.held.size) if state is None else state.u.ravel()
@@ -127,7 +128,7 @@ class Model:
         return self._system(k).modes(el.mass(self.mesh, self.density), count)
 
     @one_thread
-    def buckling(self, state: State, before: State | None = None, count: int = 1) -> tuple:
+    def buckling(self, state: SolidState, before: SolidState | None = None, count: int = 1) -> tuple:
         """How many times the load that took `before` (nothing, when None) to `state` the model carries before it
         buckles (linear buckling: small movements, no yielding), and the shapes."""
         k, load = self._joined(state.u.ravel()), state.stress
@@ -145,7 +146,7 @@ class Model:
         return force - (m @ (self.near @ a)).reshape(-1, 3), a
 
 
-def per_tet(mesh: el.Mesh, each) -> np.ndarray:
+def per_tet(mesh: el.TetMesh, each) -> np.ndarray:
     """A value of each body as one of each tet."""
     return np.asarray(each)[mesh.body]
 
@@ -157,9 +158,9 @@ def thermal_strain(expansion: np.ndarray, rise: np.ndarray) -> np.ndarray:
     return out
 
 
-def at_gauss(mesh: el.Mesh, values: np.ndarray) -> np.ndarray:
+def at_gauss(mesh: el.TetMesh, values: np.ndarray) -> np.ndarray:
     """Node `values` (n,) read at the Gauss points, (m, 4)."""
     return np.einsum("qa,ma->mq", el.shape(el.TET4[0]), values[mesh.tets])
 
 
-__all__ = ["Model", "State", "at_gauss", "per_tet", "thermal_strain"]
+__all__ = ["SolidModel", "SolidState", "at_gauss", "per_tet", "thermal_strain"]

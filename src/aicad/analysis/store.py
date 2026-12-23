@@ -5,7 +5,7 @@ kept on disk across runs, under a key of everything its solve could read, so a s
   (`aicad.npz_store`: atomic writes, read with `allow_pickle=False`, a damaged entry a miss), with the same LRU
   (`aicad.store_gc`: the project cache's cap, a hit touching its mtime) and listed by `aicad cache`.
 - **The key** (`FacetStore.key`) is a sha256 over: the store's `base` (aicad's version and source digest, the source of
-  every other kit, the profile: the kernel side gives it), the entry format, the plugin's name and version, its setup by value (its
+  every other kit, the profile: the kernel side gives it), the entry format, the plugin's name and version, the outside program it asks and that program's version, its setup by value (its
   dataclass fields, `source` left out: a line moved is not a new setup), the version of every facet it reads and
   writes, the digest of the backbone's entities, and the **value digest** of each facet it reads (`value_digest`:
   values, bands and missing entries; never the upstream plugin's key, so a re-solve to equal values replays what
@@ -40,6 +40,7 @@ from aicad.analysis.facets import facet_named, shape_of
 from aicad.analysis.kits import kit_of_plugin
 from aicad.analysis.field_mesh import Field, FieldMesh
 from aicad.analysis.plugin import Coupled, FacetValue, declared_views, kinds_of, read_name
+from aicad.analysis.program import program_of
 from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.kit import outside
@@ -179,6 +180,8 @@ def plugin_key(base: str, plugin, inputs: Mapping, backbone, inside: tuple = ())
                 [[f, facet_named(f).version] for f in sorted(plugin.writes)],
                 [[v, backbone.digest(v)] for v in sorted(plugin.views)],
                 entities_digest(backbone, kinds_of(plugin))]
+    if (program := program_of(plugin)) is not None:
+        material.append([program.name, program.version])
     return _hash(material)
 
 

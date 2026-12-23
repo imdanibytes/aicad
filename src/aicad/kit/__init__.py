@@ -9,7 +9,7 @@ A kit's module ends with its declaration, registered on import:
 - `requires`: the kits it builds on (the kits whose packages it imports: tests/architecture/test_kit_requires.py);
 - `parts`: the module the catalog reads its part classes from (`aicad.library.builtin`), when not `module` itself;
 - the analysis section, flat: `facets`, `shapes`, `entities`, `fallbacks`, `plugins`, `stored`, `views`, `model`,
-  `solvers`, `readers`, `codes`, `tables` and `asking`, each checked and merged by its handler, `aicad.analysis.kits`
+  `solvers`, `readers`, `codes`, `tables`, `asking` and `programs`, each checked and merged by its handler, `aicad.analysis.kits`
   (its module docstring says what each declares).
 
 - the process section: `processes`, its manufacturing processes (`aicad.process.Process`, one kit per kind, with
@@ -139,6 +139,7 @@ class Kit:
     codes: tuple = ()
     tables: tuple = ()
     asking: str = ""
+    programs: tuple = ()
     # the process section (`aicad.kit.process_section`)
     processes: tuple = ()
     packs: tuple = ()

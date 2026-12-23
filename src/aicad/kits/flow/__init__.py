@@ -34,6 +34,7 @@ from aicad.errors import caller_source
 from aicad.kit import Kit, register
 from aicad.kits.flow.air import air
 from aicad.kits.flow.case import Fluid
+from aicad.kits.flow.foam_run import OPENFOAM
 from aicad.kits.flow.coupled import AIR, Bends, FlowPast, Grid, HeatInside, Rigid, Unwarmed
 
 _KERNEL = "aicad.kits.flow.kernel.flow_reader"
@@ -185,10 +186,8 @@ KIT = register(Kit(
              Solver(WarmsAnalysis, f"{_KERNEL}:warms_plugin", writes=HeatInside.writes, plugins=(HeatInside.name,),
                     declared=True),
              Solver(BendsOk, f"{_KERNEL}:bends_plugin", writes=Bends.writes, plugins=(Bends.name,), declared=True)),
-    codes=(Code("bends-too-far", "flow.bends_ok: a part the fluid bends by more than its limit"),
-           Code("flow-failed", "flow.past: the flow solver stopped on this case"),
-           Code("flow-unsettled", "flow.past: the flow or its forces had not settled in the steps given"),
-           Code("no-flow-solver", "flow.past: OpenFOAM is not installed here")),
+    codes=(Code("bends-too-far", "flow.bends_ok: a part the fluid bends by more than its limit"),),
+    programs=(OPENFOAM,),
 ))
 
 

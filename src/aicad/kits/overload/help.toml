@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "overload"
+
+[[topic]]
+name = "overload"
+page = "aicad.kits.overload.help:overload_text"
+summary = "a part loaded past its elastic limit, solved by CalculiX: overload.carries_ok, yielding, large bending, permanent set"
+resource = "a part loaded past its elastic limit, solved by CalculiX: yielding, large bending, permanent set (the text of aicad help overload)"

@@ -32,6 +32,7 @@ import numpy as np
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError, facet_named
 from aicad.analysis import coupling, store as facet_store
+from aicad.analysis.program import program_of
 from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, carries_bands, finite, one_way, read_name, remembers, takes
 from aicad.checks import Input
 
@@ -643,6 +644,8 @@ def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None 
         if store is not None:
             store.solved.append(p.name)
         _check_written(p, got, backbone)
+        if (program := program_of(p)) is not None:
+            got = {f: replace(v, assumed=(*v.assumed, program.used())) for f, v in got.items()}
         if key is not None:
             store.put(key, p, got, inputs)
     if last is not None:

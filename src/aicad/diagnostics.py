@@ -252,6 +252,8 @@ STOPPING = frozenset({
     # it did not declare, a facet nothing writes, a plugin breaking its own declaration, a coupling group that did not
     # converge (P7)
     "facet-two-writers", "analysis-loop", "undeclared-read", "missing-input", "bad-analysis", "analysis-unconverged",
+    # an outside program a kit asks (`aicad.analysis.program`): not installed, stopped by an error, or no settled answer
+    "program-missing", "program-failed", "program-unsettled",
     # a kit refused (`aicad.kit`): a malformed declaration, a name another kit has, a requirement missing, a cycle
     "bad-kit",
     # a build's --only or --skip prefix that starts no check's name (`aicad.checks.CheckFilter`): no check runs

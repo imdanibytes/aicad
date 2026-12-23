@@ -18,7 +18,7 @@ from aicad.analysis.mesh_geometry import face_vectors, moved
 from aicad.analysis.plugin import Coupled, FacetValue
 from aicad.kits.flow.case import FlowCase, FlowResult, Fluid, Inlet, Outlet, WallSide
 from aicad.kits.flow.conduct import Solid
-from aicad.kits.flow.foam_run import solve, version
+from aicad.kits.flow.foam_run import OPENFOAM, solve
 from aicad.kits.flow.transfer import Attachment, MeshFollower
 from aicad.analysis import elements as el
 from aicad.kits.solid import solid_statics
@@ -91,9 +91,9 @@ class FlowPast:
     walls: float | None
     turbulent: bool
     cores: int = field(default=1, compare=False)
-    program: str = field(default_factory=lambda: version())
     source: str | None = field(default=None, compare=False)
     name = "flow.past"
+    program = OPENFOAM
     version = 1
     reads = (Coupled("movement", why="a part that bends turns the flow round it"),
              Coupled("temperature_inside", why="a part that warms takes less heat from the flow"))

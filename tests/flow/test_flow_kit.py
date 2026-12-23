@@ -27,6 +27,7 @@ from aicad.analysis.elements import Sizing
 from aicad.analysis.field_mesh import Field
 from aicad.analysis.kernel.part_mesh import part_mesh
 from aicad.analysis.march import Stage, march
+from aicad.analysis.program import Program, ProgramError
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors
 from aicad.core.graph import ModelError
 from aicad.kits import flow, fluid
@@ -108,7 +109,7 @@ def _wind(case, **how):
 def _by_hand(monkeypatch, wind=_wind):
     """`wind` in the solver's place, which need not be installed."""
     monkeypatch.setattr(coupled, "solve", wind)
-    monkeypatch.setattr(coupled, "version", lambda: "by hand")
+    monkeypatch.setattr(Program, "version", "by hand")
 
 
 def _built(monkeypatch, wind=_wind, **params):
@@ -189,9 +190,7 @@ def test_a_limit_the_bend_goes_past_fails(monkeypatch):
 
 def test_a_flow_that_does_not_settle_is_a_failed_check_not_a_crash(monkeypatch):
     def never(case, **how):
-        from aicad.kits.flow.foam_run import FlowError
-
-        raise FlowError("it had not settled", code="flow-unsettled")
+        raise ProgramError("it had not settled", code="program-unsettled")
     checks = _built(monkeypatch, never)
     assert all(checks[f"flow.{n}(vane)"].status == "fail" for n in ("past", "warms", "bends_ok"))
     assert "had not settled" in checks["flow.past(vane)"].message

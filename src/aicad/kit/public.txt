@@ -47,6 +47,7 @@ aicad.analysis.kernel.compose
 aicad.analysis.kernel.stored
 aicad.analysis.kernel.subtree
 aicad.analysis.plugin
+aicad.analysis.program
 aicad.check_run
 
 # reading a built body

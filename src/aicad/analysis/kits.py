@@ -24,7 +24,9 @@ A kit's analysis fields (flat on `Kit`):
 - `codes`: its diagnostic codes (`Code`): allowable, and raised only by an analysis (exempt from `unused-allow` in a
   build, which cannot raise them);
 - `tables`: how `aicad analyse` prints each of its facets (`Table`), and `asking`: how one asks for its analyses
-  (a paragraph of `aicad help analyses`).
+  (a paragraph of `aicad help analyses`);
+- `programs`: the outside programs that calculate for it (`aicad.analysis.program.Program`), one kit per program: another
+  kit that asks the same one requires that kit.
 
 The material properties a kit owns are its materials section's (`Kit.properties`, `aicad.kit.material_section`); those
 `project.toml`'s `[materials.<name>]` takes beside `density` (a property with a `parse`) are read here
@@ -136,14 +138,17 @@ def has_analysis(kit) -> bool:
     """Whether `kit` adds to what is solved (the `aicad help analyses` list of kits); one that only has checks reading
     others' facets (`readers`) does not."""
     return bool(kit.facets or kit.shapes or kit.entities or kit.fallbacks or kit.plugins or kit.views or kit.model
-                or kit.solvers or kit.codes or kit.tables or kit.asking)
+                or kit.solvers or kit.codes or kit.tables or kit.asking or kit.programs)
 
 
 def invalid(kit) -> str | None:
     """What is wrong with `kit`'s analysis section on its own, else None."""
+    from aicad.analysis.program import Program  # reads the checks, which read the diagnostics, which read this module
+
     for name, items, kind in (("facets", kit.facets, Facet), ("views", kit.views, KitView),
                               ("solvers", kit.solvers, Solver), ("readers", kit.readers, Reader),
-                              ("codes", kit.codes, Code), ("tables", kit.tables, Table), ("shapes", kit.shapes, Shape)):
+                              ("codes", kit.codes, Code), ("tables", kit.tables, Table), ("shapes", kit.shapes, Shape),
+                              ("programs", kit.programs, Program)):
         if not isinstance(items, tuple) or not all(isinstance(i, kind) for i in items):
             return f"{name} is a tuple of {kind.__name__}"
     if not isinstance(kit.entities, dict) or not all(isinstance(k, str) and k and isinstance(f, str) and ":" in f
@@ -156,7 +161,7 @@ def invalid(kit) -> str | None:
     for what, names in (("facet", [f.name for f in kit.facets]), ("view", [v.name for v in kit.views]),
                         ("code", [c.code for c in kit.codes]), ("table", [t.facet for t in kit.tables]),
                         ("plugin", [c.name for c in (*kit.fallbacks, *kit.plugins)]),
-                        ("shape", [s.name for s in kit.shapes])):
+                        ("shape", [s.name for s in kit.shapes]), ("program", [p.name for p in kit.programs])):
         twice = sorted({n for n in names if names.count(n) > 1})
         if twice:
             return f"its {what} {twice[0]!r} is declared twice"
@@ -190,7 +195,7 @@ def owned(kit) -> dict:
             "code": {c.code for c in kit.codes}, "plugin": set(kit.plugin_names),
             "entity kind": set(kit.entities),
             "shape": {s.name for s in kit.shapes}, "table": {t.facet for t in kit.tables},
-            "JSON list": {s.json_key for s in kit.solvers if s.json_key}}
+            "JSON list": {s.json_key for s in kit.solvers if s.json_key}, "program": {p.name for p in kit.programs}}
 
 
 def core_clash(kit) -> str | None:

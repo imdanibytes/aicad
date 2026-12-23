@@ -76,6 +76,42 @@ An analysis that solves inside a part (its stress, the heat through it) reads th
 
 A kit declares its facets and their analyses in the same `Kit(...)` call as the rest. `aicad help analyses` lists every facet, what writes it and which checks read it.
 
+**Outside programs.** A kit may have a separate program do the sums. `flow.past` runs OpenFOAM for the air round a part, and `overload.carries_ok` runs CalculiX for a part that yields or bends far:
+
+```toml project.toml
+[project]
+process = "cnc"
+material = "steel"
+```
+
+```python
+from aicad import Assembly, Box, N, Part, Sim, given, mm
+from aicad.kits import overload
+
+
+class Bar(Part):
+    def build(self):
+        self.bar = Box(80 * mm, 10 * mm, 12 * mm)
+        self.port("root", self.bar.left)
+        self.port("tip", self.bar.right)
+
+
+class Rig(Assembly):
+    def build(self):
+        self.bar = Bar()
+
+    def sims(self):
+        yield Sim("dropped", given(self.bar.tip, force=(0 * N, 0 * N, -1020 * N)))
+
+    def checks(self):
+        yield overload.carries_ok(self.bar, held=[self.bar.root], margin=1.1, strain=0.05)
+
+
+__main_part__ = Rig
+```
+
+`aicad build --level heavy` runs it. Its record names the program and the version that ran. A program that is not installed, stops, or does not settle on an answer is a failed check, never a pass. `aicad help analyses` lists the programs and how to install each, and [Writing a kit](kits.md#an-outside-program) connects another.
+
 ## Cards
 
 A card is a published standard as data: its values, each with the document it came from, its measurable rules, and the conventions a person or an agent must answer. `aicad card` lists them, and `aicad card vesa` prints one.

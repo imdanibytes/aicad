@@ -38,6 +38,7 @@ another kit or the core already has is refused, naming both.
 | `traits` | part traits (`aicad.traits.Trait`) and the capabilities the core's checks read them by | `aicad.kit.trait_section` |
 | `rows`, `rank`, `kinds` | catalogue rows (`"module:ITEMS"`), where they rank in a search, and new row kinds | `aicad.kit.catalog_section` |
 | `facets`, `solvers`, `readers`, `codes`, `tables`, ... | analyses (`aicad help analyses`) | `aicad.analysis.kits` |
+| `programs` | outside programs that calculate for it (`aicad.analysis.program.Program`) | `aicad.analysis.kits` |
 
 Keep the declaration and what it imports light: no OCP and no `aicad.kernel`. Name the heavy code (lints, packs,
 hooks) as `"module"` or `"module:function"` strings. They are imported on first use.
@@ -392,6 +393,41 @@ summary = "fired clay: process = \"fired\", [fired], fired-sealed-hollow, fired-
 | `-o base.width=320mm` | `fired-kiln-size` along x |
 | `aicad export parts/base.py --format fab` | the pack, with `parts/P01-base.step` and `clay.md` |
 | `aicad help clay`, `aicad help project`, `aicad help lints` (in the project) | the kit's page, `[fired]` and its lints |
+
+## An outside program
+
+Some calculations are best left to a program that is already trusted with them: OpenFOAM for air, CalculiX for metal that yields. A kit hands it the question and reads the answer back into the model, always in the same way, `aicad.analysis.program`:
+
+```python fragment
+from aicad.analysis.program import Answer, Program, ProgramRun, Settled
+
+SPICE = Program("ngspice", "ngspice", install="Ubuntu: apt install ngspice", tried=("42",),
+                says=r"ngspice-(\d+)", failed=r"Error.*", unsettled=r"no convergence|timestep too small")
+
+
+def node_voltages(netlist: str, read) -> Answer:
+    def work(run: ProgramRun) -> Answer:
+        (run.folder / "circuit.cir").write_text(netlist)  # what goes out
+        run.do("ngspice", "-b", "-r", "out.raw", "circuit.cir")
+        volts, left = read(run.folder / "out.raw")  # what comes back
+        return Answer(volts, (Settled("the current that does not add up at a node:", left, 1e-9),))
+    return SPICE.ask(work, timeout=600)
+```
+
+This one is an example: aicad has no ngspice kit yet. Declare the program in the kit, `Kit(..., programs=(SPICE,))`, and `aicad help analyses` lists it. One kit owns a program; another that asks the same one `requires` that kit.
+
+What `Program.ask` settles, so that no kit has to:
+
+- **Not installed.** The check fails with `program-missing` and the program's `install` line. It is never skipped.
+- **Stopped by an error.** `program-failed`, with the program's own words. `failed` is the pattern of an error it prints but still ends well after.
+- **No settled answer.** `program-unsettled`, and never a pass: it ran out of time, it said so itself (`unsettled`), a number it gave is not finite, or the evidence does not hold. An `Answer` without a `Settled` is refused, so a kit has to say what shows that the program was done.
+- **Which version ran.** It is in the check's record (`answer.inputs`). A version not in `tried`, those the kit's benchmarks were run on, is marked as assumed to answer alike.
+
+The best evidence is worked out apart from the program. The overload kit adds up what holds the part and compares that with the loads the design put on it, so a load that reached a wrong face is caught even though CalculiX was content.
+
+An analysis plugin that asks a program names it, `program = SPICE`, beside its `reads` and `writes`. Every facet it writes then carries the program and its version, and an answer kept from one version is not replayed for another.
+
+Test the kit twice. Stand in for the program with a hand formula, so its checks are tested on a machine without it, and hold the program itself to published answers in a test that is skipped where it is missing (`tests/overload/` does both).
 
 ## Testing a kit
 

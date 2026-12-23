@@ -76,6 +76,12 @@ def analyses_text() -> str:
         lines += _wrap(f"{k.name}{topic}: {k.summary}" + (
             f"; codes {', '.join(c.code for c in k.codes)}" if k.codes else "") + (
             f"; [materials.<name>] {', '.join(_keys(k))}" if _keys(k) else ""))
+    lines += ["", "Outside programs, separate installs that calculate for a kit (its name, the command looked for, the versions",
+              "tried). Without one its checks fail (program-missing) and say how to install it; an answer it did not settle on is",
+              "never a pass (program-unsettled); the version that ran is in the record of the check:"]
+    for k in every:
+        for p in k.programs:
+            lines.append(f"  {p.name} ({p.command}; {', '.join(p.tried)}), for {k.name}. {p.install}")
     asking = " ".join(k.asking for k in every if k.asking)
     lines += [""] + _wrap(f"Asking for an analysis: {asking} Analyses are heavy checks (aicad help levels): "
                           f"aicad analyse FILE [--facet {','.join(tables())}] [--why PATH] runs them and prints each "
@@ -86,7 +92,7 @@ def analyses_text() -> str:
     lines += [""] + _wrap(
         "Adding a kit (spec §2.8): one package, aicad/kits/<name>/, whose __init__ registers a Kit(name=, "
         "module=__name__, summary=, requires=, facets=, shapes=, entities=, fallbacks=, plugins=, views=, solvers=, "
-        "readers=, codes=, properties=, tables=, asking=) with aicad.kit.register, and ships its help beside it "
+        "readers=, codes=, properties=, tables=, asking=, programs=) with aicad.kit.register, and ships its help beside it "
         "(help.toml: its names' prefix and its topics, aicad.help.kit_files); its kernel side under "
         "aicad/kits/<name>/kernel/, named by \"module:function\" strings. A built-in kit adds one file of its own, "
         "aicad/builtin_kits/<name>.kit, naming its module; an installed package names it in the aicad.kits entry-point "

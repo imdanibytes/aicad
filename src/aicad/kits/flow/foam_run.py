@@ -1,28 +1,18 @@
-"""Running OpenFOAM on a `FlowCase`: a separate program, found on this machine (`program`), run in a folder of its own that is
-deleted after, its result read back as a `FlowResult` on the case's own mesh.
-
-- **It never half-answers.** A settled solve that has not met `FlowCase.tolerance`, a program that stops with an error or runs
-  past its time, or a result that is not finite is refused with a code and what the program said.
-- **The answer names its maker**: the program and its version are in the `FlowResult` and belong in any key it is kept under
-  (`version`).
-- **Wall loads are read as the solver has them**: a wall face's pressure is its own boundary value, and its shear and heat
-  come from the first cell's values across the distance to it, the same differences the solver balanced.
+"""Running OpenFOAM (`OPENFOAM`, an outside program: `aicad.analysis.program`) on a `FlowCase`, its result read back as a
+`FlowResult` on the case's own mesh. Wall loads are read as the solver has them: a wall face's pressure is its own boundary
+value, and its shear and heat come from the first cell's values across the distance to it, the same differences the solver
+balanced.
 
 Pure Python and numpy: never imports OCP or `aicad.kernel`."""
 import dataclasses
-import os
 import re
-import shutil
-import subprocess
-import tempfile
-from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
-from aicad.analysis.facets import AnalysisError
 from aicad.analysis.field_mesh import Field
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres, face_vectors, total
+from aicad.analysis.program import Answer, Program, ProgramError, ProgramRun, Settled
 from aicad.kits.flow.case import FlowCase, FlatSide, FlowResult, WallSide
 from aicad.kits.flow.foam_write import (
     KELVIN,
@@ -40,50 +30,13 @@ from aicad.kits.flow.foam_write import (
 SETTLED = re.compile(r"solution converged in (\d+) iterations")
 RESIDUAL = re.compile(r"Solving for (\w+), Initial residual = ([-+.\deE]+|nan)")
 ROUND, LOOKS = 50, 12  # a `steady` case is looked at every ROUND iterations, and taken on the mean of LOOKS
-INSTALLED = "/usr/share/openfoam"  # where Ubuntu's package keeps the settings that a sourced installation names itself
-ENVIRONMENT = {"OMP_NUM_THREADS": "1", "OMPI_ALLOW_RUN_AS_ROOT": "1", "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM": "1"}
-
-
-class FlowError(AnalysisError):
-    """A flow solve that gave no answer: no program (`no-flow-solver`), not settled (`flow-unsettled`), or stopped
-    (`flow-failed`)."""
-
-    code = "flow-failed"
-
-
-def _environment() -> dict:
-    return {"WM_PROJECT_DIR": INSTALLED, **os.environ, **ENVIRONMENT}
-
-
-def program(name: str) -> str:
-    found = shutil.which(name)
-    if found is None:
-        raise FlowError(f"{name} is not on this machine: a detailed flow solve runs OpenFOAM, a separate program "
-                        f"(Ubuntu: apt install openfoam)", code="no-flow-solver")
-    return found
-
-
-@lru_cache(maxsize=1)
-def version() -> str:
-    """The program's name and version, as it says them."""
-    said = subprocess.run([program("simpleFoam"), "-help"], capture_output=True, text=True, timeout=60,
-                          env=_environment()).stdout
-    line = re.search(r"Using: (.*)", said) or re.search(r"Build: (.*)", said)
-    return line.group(1).strip() if line else "OpenFOAM (version not said)"
-
-
-def _run(folder: Path, command: list, timeout: float) -> str:
-    try:
-        done = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=timeout,
-                              env=_environment())
-    except subprocess.TimeoutExpired:
-        raise FlowError(f"{command[0]} ran past {timeout:g}s and was stopped", code="flow-unsettled") from None
-    text = done.stdout + done.stderr
-    if done.returncode != 0:
-        fatal = re.search(r"FOAM FATAL.*?(?=\n\n\n|\Z)", text, re.S)
-        raise FlowError(f"{Path(command[0]).name} stopped (exit {done.returncode}): "
-                        f"{(fatal.group(0) if fatal else text[-600:]).strip()}")
-    return text
+ENDS = 1e-6  # of a clocked flow's time: how far from its end it may stop
+OPENFOAM = Program(
+    "OpenFOAM", "simpleFoam", asks=("-help",), says=r"Using: OpenFOAM-?\s*\(?([\w.]+)", tried=("1912",),
+    install="Ubuntu: apt install openfoam", failed=r"FOAM FATAL.*?(?=\n\n\n|\Z)",
+    # where Ubuntu's package keeps the settings that a sourced installation names itself
+    environment={"WM_PROJECT_DIR": "/usr/share/openfoam", "OMP_NUM_THREADS": "1", "OMPI_ALLOW_RUN_AS_ROOT": "1",
+                 "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM": "1"})
 
 
 def _array(text: str) -> np.ndarray:
@@ -124,8 +77,6 @@ def _flow(folder: Path, case: FlowCase, top: Topology, iterations: int, residual
     mesh, fluid = case.mesh, case.fluid
     got = {name: _read(folder / name, mesh.patches) for name in (*fields_of(case), "phi")}
     cell = {name: _spread(v[0], mesh.size("cells"))[top.rank] for name, v in got.items() if name != "phi"}
-    if not all(np.isfinite(v).all() for v in cell.values()):
-        raise FlowError(f"{solver_of(case)}'s result is not finite: it diverged", code="flow-unsettled")
     centres = cell_shapes(mesh)[1]
     pressure = "p_rgh" if case.buoyant else "p"
     traction, flux, surface, through = {}, {}, {}, {}
@@ -164,40 +115,42 @@ def _flow(folder: Path, case: FlowCase, top: Topology, iterations: int, residual
                 temperature=Field(mesh, cell["T"] - KELVIN, "°C", "cells") if case.thermal else None,
                 traction=traction, flux=flux, surface_temperature=surface, through=through,
                 extra={n: cell[n] for n in ("k", "omega", "nut", "alphat") if n in cell},
-                solver=f"{solver_of(case)}, {version()}", iterations=iterations, residual=residual, time=time)
+                solver=f"{solver_of(case)}, {OPENFOAM.version}", iterations=iterations, residual=residual, time=time)
 
 
-def solve(case: FlowCase, *, cores: int = 1, steps: int = 3000, timeout: float = 3600.0, each=None):
+def solve(case: FlowCase, *, cores: int = 1, steps: int = 3000, timeout: float = 14400.0, each=None):
     """`case` solved: its settled `FlowResult`, or, with a `clock`, its `FlowResult` at each kept time in a tuple (`each(flow)`'s
     value of each in its place, where `each` is given: a long run's fields need not all be held). `steps` is the most
     iterations a settled solve may take, `cores` how many processes share it."""
     top = topology(case.mesh)
-    with tempfile.TemporaryDirectory(prefix="aicad-flow-") as made:
-        folder = Path(made)
-        write_case(folder, case, top, steps=steps, cores=cores)
+
+    def work(run: ProgramRun) -> Answer:
+        write_case(run.folder, case, top, steps=steps, cores=cores)
         if cores > 1:
-            _run(folder, [program("decomposePar")], timeout)
-        if case.clock is None:
-            return _settled(folder, case, top, steps, cores, timeout)
-        log = _solver(folder, case, cores, timeout)
-        times = sorted((float(d.name), d) for d in folder.iterdir()
-                       if re.fullmatch(r"[\d.]+(e-?\d+)?", d.name) and d.name != "0")
-        out = []
-        for t, d in times:
-            flow = _flow(d, case, top, len(times), _worst(log), t)
-            out.append(flow if each is None else each(flow))
-        return tuple(out)
+            run.do("decomposePar")
+        return _settled(run, case, top, steps, cores) if case.clock is None else _timed(run, case, top, cores, each)
+    return OPENFOAM.ask(work, timeout=timeout).value
 
 
-def _solver(folder: Path, case: FlowCase, cores: int, timeout: float) -> str:
-    """The case's program run on `folder`, its results put together: what it said."""
-    app = program(solver_of(case))
+def _timed(run: ProgramRun, case: FlowCase, top: Topology, cores: int, each) -> Answer:
+    """The flow at each time its clock keeps: an answer once the clock has run out."""
+    residual = _worst(_solver(run, case, cores))
+    times = sorted((float(d.name), d) for d in run.folder.iterdir()
+                   if re.fullmatch(r"[\d.]+(e-?\d+)?", d.name) and d.name != "0")
+    flows = (_flow(d, case, top, len(times), residual, t) for t, d in times)
+    left = case.clock.end - (times[-1][0] if times else 0.0)
+    return Answer(tuple(f if each is None else each(f) for f in flows),
+                  (Settled("the seconds it did not reach:", left, ENDS * case.clock.end),))
+
+
+def _solver(run: ProgramRun, case: FlowCase, cores: int) -> str:
+    """The case's program run, its results put together: what it said."""
+    app = solver_of(case)
     if cores == 1:
-        return _run(folder, [app], timeout)
+        return run.do(app)
     # unbound: each run would otherwise pin itself to the first cores, two flows at once to the same ones
-    log = _run(folder, [program("mpirun"), "--oversubscribe", "--bind-to", "none", "-np", str(cores), app, "-parallel"],
-               timeout)
-    _run(folder, [program("reconstructPar"), *(["-latestTime"] if case.clock is None else [])], timeout)
+    log = run.do("mpirun", "--oversubscribe", "--bind-to", "none", "-np", str(cores), app, "-parallel")
+    run.do("reconstructPar", *(["-latestTime"] if case.clock is None else []))
     return log
 
 
@@ -227,23 +180,24 @@ def _agreed(looks: list) -> tuple:
     return dataclasses.replace(looks[-1], **means), worst
 
 
-def _settled(folder: Path, case: FlowCase, top: Topology, steps: int, cores: int, timeout: float) -> FlowResult:
+def _settled(run: ProgramRun, case: FlowCase, top: Topology, steps: int, cores: int) -> Answer:
     """The settled flow: by the program's own residuals, or, for a `steady` case, once nothing it does to a wall moves."""
-    each = steps if case.steady is None else ROUND
+    rounds = steps if case.steady is None else ROUND
     looks, moved = [], np.inf
-    for end in range(each, steps + 1, each):
-        (folder / "system" / "controlDict").write_text(head("dictionary", "controlDict") + control(case, end))
-        log = _solver(folder, case, cores, timeout)
-        at = max((d for d in folder.iterdir() if d.name.isdigit()), key=lambda d: int(d.name))
+    for end in range(rounds, steps + 1, rounds):
+        (run.folder / "system" / "controlDict").write_text(head("dictionary", "controlDict") + control(case, end))
+        log = _solver(run, case, cores)
+        at = max((d for d in run.folder.iterdir() if d.name.isdigit()), key=lambda d: int(d.name))
         flow = _flow(at, case, top, int(at.name), _worst(log), None)
         if SETTLED.search(log):
-            return flow
+            return Answer(flow, (Settled("its largest residual", flow.residual, case.tolerance),))
         looks = [*looks, flow][-LOOKS:]
         if len(looks) == LOOKS:
             mean, moved = _agreed(looks)
             if moved <= case.steady:
-                return dataclasses.replace(mean, trembles=moved)
-    raise FlowError(f"{solver_of(case)} had not settled after {steps} iterations: its largest residual is "
-                    f"{flow.residual:.2g} (asked for {case.tolerance:g})"
-                    + ("" if case.steady is None else f", what it does to its walls still moves by {moved:.2g} of itself")
-                    + "; a flow that never settles sheds eddies: solve it with a clock", code="flow-unsettled")
+                return Answer(dataclasses.replace(mean, trembles=moved),
+                              (Settled("what it does to its walls moves by a share of", moved, case.steady),))
+    raise ProgramError(f"{solver_of(case)} had not settled after {steps} iterations: its largest residual is "
+                       f"{flow.residual:.2g} (asked for {case.tolerance:g})"
+                       + ("" if case.steady is None else f", what it does to its walls still moves by {moved:.2g} of itself")
+                       + "; a flow that never settles sheds eddies: solve it with a clock", code="program-unsettled")

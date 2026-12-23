@@ -5,9 +5,10 @@ import numpy as np
 import pytest
 
 from aicad.analysis.mesh_geometry import cell_shapes, face_centres
+from aicad.analysis.program import ProgramError
 from aicad.kits.flow.blocks import OPEN, round_channel
 from aicad.kits.flow.case import FlowCase, FlatSide, Fluid, Inlet, Outlet, WallSide
-from aicad.kits.flow.foam_run import FlowError, solve
+from aicad.kits.flow.foam_run import solve
 from tests.flow.shapes import slab
 
 pytestmark = [pytest.mark.slow, pytest.mark.skipif(shutil.which("simpleFoam") is None, reason="needs OpenFOAM")]
@@ -54,7 +55,7 @@ def test_heat_a_flow_carries_is_kept():
 
 def test_a_flow_that_has_not_settled_is_no_answer():
     mesh = slab(np.linspace(0, 100, 21), np.linspace(0, 10, 11), 5.0)
-    with pytest.raises(FlowError, match="had not settled after 5 iterations") as err:
+    with pytest.raises(ProgramError, match="had not settled after 5 iterations") as err:
         solve(FlowCase(mesh, Fluid(1.0, 1e-4), {"left": Inlet((0.5, 0, 0)), "right": Outlet(), "bottom": WallSide(),
                                             "top": WallSide(), "flat": FlatSide()}), steps=5)
-    assert err.value.code == "flow-unsettled"
+    assert err.value.code == "program-unsettled"

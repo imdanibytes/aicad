@@ -9,6 +9,8 @@ failed and each ancestor whose own `build()` was interrupted by it. A child
 registered but never recorded shows no features, ports or children.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import fields
+
 from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, HelicalSweep, Holes, Loft, Revolve, Split, Sweep
 from aicad.core.freeform import Skin
@@ -275,6 +277,12 @@ def follows_record(follows: Follows) -> dict:
             "roles": {role: str(value) for role, value in follows.roles.items()}, "source": follows.source}
 
 
+def _record(record) -> dict:
+    """What a build() said (`aicad.core.noted`): its `kind`, its values by name, what it names by path, its line."""
+    return {"kind": type(record).__name__, "source": record.source,
+            "values": {f.name: _plain(getattr(record, f.name)) for f in fields(record) if f.name != "source"}}
+
+
 def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None,
               removed: dict | None = None, meetings: dict | None = None, load_angles: dict | None = None) -> dict:
     """`{path, class, source, params, process, material, ports, features,
@@ -317,7 +325,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     across its face (between 45deg and 135deg from the inward normal: a
     part hung on a wall), which skill matching reads; and a hardware
     hole-pattern port's of a loaded part (fix round 1): whether a load of
-    its part runs across its holes (the part hung from its fixings)."""
+    its part runs across its holes (the part hung from its fixings).
+
+    A part whose `build()` noted any has its `records` (`_record`)."""
     profile = profile if profile is not None else Profile()
     features, children, ports, incomplete = part_state(part)
     placement = recorded_placement(part)
@@ -339,6 +349,8 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     }
     if part.kind == "part":
         out["cut_by"] = [c.path for c in cuts_of(part)]
+    if part._records:
+        out["records"] = [_record(r) for r in part._records]
     if tool:
         del out["process"], out["material"]  # a Tool carries no material (spec M2d §1)
         try:

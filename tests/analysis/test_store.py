@@ -13,12 +13,14 @@ import functools
 from dataclasses import dataclass
 from typing import ClassVar
 
+import numpy as np
 import pytest
 
 from aicad import A, Assembly, Box, Part, V, W, build, cables_ok, mm
 from aicad.kits import thermal
 from aicad.analysis import Facet, FacetValue, PartKey, facets
 from aicad.analysis import store as fs
+from aicad.analysis.field_mesh import FIELD, Field, FieldMesh
 from aicad.analysis.plugin import FacetView
 from aicad.cache import BuildCache
 from tests.analysis.test_thermal import Block
@@ -172,12 +174,12 @@ def test_an_edit_that_leaves_the_temperatures_equal_re_solves_thermal_and_replay
     monkeypatch.setitem(facets.FACETS, "margin", Facet("margin", ("part",), "K"))
     monkeypatch.setattr(fs, "BUILTIN", (*fs.BUILTIN, __name__))  # the toy plugin stored, as a kit's would be
     first = _with_margin(_build(_outer(bay=_bay_with("first")), tmp_path), tmp_path)
-    assert counts["solves"]["toy.margin"] == 1
+    assert counts["solves"]["toy.margin"] == 5  # on the temperatures, and at each end of each of its two bands
     fs.reset_counts()
     second = _with_margin(_build(_outer(bay=_bay_with("second")), tmp_path), tmp_path)
     assert counts["solves"]["thermal.network"] >= 1  # its subtree's identity changed: re-solved
     assert second["temperature"].values == first["temperature"].values  # to equal temperatures
-    assert counts["solves"]["toy.margin"] == 0 and counts["replays"]["toy.margin"] == 1  # so downstream replays
+    assert counts["solves"]["toy.margin"] == 0 and counts["replays"]["toy.margin"] == 5  # so downstream replays
     assert second["margin"].values == first["margin"].values
 
 
@@ -263,7 +265,7 @@ def test_a_solved_band_over_cables_ok_s_ambient_decides_and_the_rating_says_so(t
     rated = re.search(r"CF9_4X05 rated ([\d.]+)A at ([\d.]+)°C", hot.message)
     assert rated and float(rated[2]) == used and float(rated[1]) < 10, hot.message  # warmer: rated lower
     [temp] = [i for i in hot.inputs if i.name == "temperature"]
-    assert temp.value == f"{hi:.1f}°C" and temp.provenance == "derived"
+    assert temp.value == f"{used:.1f}°C" and temp.provenance == "derived"
 
 
 def test_aicad_cache_lists_and_clears_the_facet_store(tmp_path, capsys):
@@ -417,7 +419,7 @@ def test_a_damaged_entry_is_a_miss_never_a_partial_replay(tmp_path, monkeypatch)
     kinds = next(n for n in whole if n.endswith(".v.kind"))
     for name, damaged in [(value, whole[value][:1]),  # fewer values than keys
                           (value, np.concatenate([whole[value], [1.0]])),  # more
-                          (band, whole[band].reshape(-1)),  # a band's shape lost
+                          (band, whole[band].reshape(1, -1)),  # not a row of ends
                           (band, np.zeros((1, 3))),  # three ends
                           (kinds, whole[kinds][:1])]:  # fewer kinds than paths
         np.savez(path, **{**whole, name: damaged})
@@ -522,3 +524,21 @@ def test_the_facet_store_and_the_build_cache_share_one_cap(tmp_path, capsys):
     store.after_run()
     assert (facet_dir / "b3.npz").exists()  # never the entry stored last
     assert len(list(cache.dir.iterdir())) + len(list(facet_dir.iterdir())) <= 3
+
+
+def test_fields_over_a_mesh_are_kept_and_compared_by_their_arrays(tmp_path):
+    points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
+    mesh = FieldMesh(points, {"tet4": [[0, 1, 2, 3]]}, {"arm.b.left": [[0, 2, 3]]}, {"arm": [0]})
+    fv = FacetValue({PartKey("a"): Field(mesh, np.arange(24.0).reshape(4, 6), "MPa"),
+                     PartKey("b"): Field(mesh, [7.0], "MPa", on="arm.b.left")}, "solid")
+    np.savez(tmp_path / "entry.npz", **fs.npz_store.arrays(fs.pack("w0", fv, FIELD)))
+    got = fs.unpack(fs.npz_store.load(tmp_path / "entry.npz"), "w0", FIELD)
+    assert got.values == fv.values and fs.value_digest(got) == fs.value_digest(fv)
+    kept = got.values[PartKey("a")].mesh
+    assert kept is got.values[PartKey("b")].mesh  # one mesh, stored once
+    assert dict(kept.patches).keys() == {"arm.b.left"} and kept.bodies["arm"].tolist() == [0]
+    a = FacetValue({PartKey("a"): Field(mesh, [1.0, 2.0, 3.0, 4.0], "MPa")}, "solid")
+    near = FacetValue({PartKey("a"): Field(mesh, [1.0, 2.0, 3.0, 4.25], "MPa")}, "solid")
+    moved = FacetValue({PartKey("a"): Field(FieldMesh(points + 1, mesh.cells), [1.0, 2.0, 3.0, 4.0], "MPa")}, "solid")
+    assert fs.distance(a, near) == 0.25 and fs.distance(a, moved) == float("inf")
+    assert fs.value_digest(a) != fs.value_digest(near)

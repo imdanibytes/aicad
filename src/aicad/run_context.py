@@ -89,11 +89,15 @@ part_order: ContextVar = ContextVar("aicad_part_order", default=None)
 part_work: ContextVar = ContextVar("aicad_part_work", default=None)
 part_pending: ContextVar = ContextVar("aicad_part_pending", default=None)
 part_timed: ContextVar[dict | None] = ContextVar("aicad_part_timed", default=None)
-# P4 (analysis layer spec §2.5): while a check measures, the assumptions of the solved facets it read
-# (`analysis.kernel.backbone_reader` appends; `kernel.measure.run._run_declared` adds them to its record's inputs).
 # `aicad.core.situation`: the case the checks and analyses are measuring now (a `Case`), None at rest
 active_case: ContextVar["object | None"] = ContextVar("aicad_active_case", default=None)
+# While something is measured in a case that runs in time, the times (s) at which what it reads is at its extremes.
+case_moments: ContextVar[set | None] = ContextVar("aicad_case_moments", default=None)
+# P4 (analysis layer spec §2.5): while a check measures, the assumptions of the solved facets it read
+# (`analysis.kernel.backbone_reader` appends; `kernel.measure.run._run_declared` adds them to its record's inputs).
 facet_inputs: ContextVar[list | None] = ContextVar("aicad_facet_inputs", default=None)
+# With it, `(entity, why)` of each value it read that its analysis doubts: such a check does not pass (`not-shown`).
+facet_doubts: ContextVar[list | None] = ContextVar("aicad_facet_doubts", default=None)
 
 # --- lints and drawings ---------------------------------------------------------------------------------------------
 

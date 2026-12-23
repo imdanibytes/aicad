@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kits import solver_for
 from aicad.levels import form_at, lowest
+from aicad.core.situation import SERVICE
+from aicad.run_context import active_case
 from aicad.run_context import check_run as _RUN
 
 
@@ -52,6 +54,7 @@ class CheckRun:
     mass: object = None
     facets: object = None  # P4: the run's facet store (`aicad.analysis.store.FacetStore`), or None for none
     solves: list = field(default_factory=list)  # P4: the analyses this run solves, `(node, decl, solve)` each
+    meshes: dict = field(default_factory=dict)  # a part's path -> how fine a mesh each declared check needs of it
     level: str = "fast"
     named: object = None  # `CheckFilter.names`, or None
     forms: dict = field(default_factory=dict)  # id(declaration) -> the form it is measured at
@@ -134,14 +137,20 @@ def _writes(decl, facet: str) -> bool:
     return solver is not None and facet in solver.writes
 
 
+def _serving() -> list:
+    """The run's requested analyses, which say how a design serves: none outside a run, or in a case of anything else
+    (`Case.during`: a part is cut at the shop's temperature, whatever it runs at)."""
+    run, case = _RUN.get(), active_case.get()
+    return [] if run is None or (case is not None and case.during != SERVICE) else run.solves
+
+
 def covering(path: str, facet: str) -> tuple | None:
     """The nearest `(node, declaration, solve)` of this run's requested analyses (`CheckRun.solves`, P4) that solves
     `facet` and whose scope holds `path` (or is it: a facet of the checking assembly itself), else None (and outside
     a run). Of several on one assembly, the one that has a value there; `facet-two-writers` where two do (#289): two
     situations of one design are two sims."""
-    run = _RUN.get()
     found: list = []
-    for solve in () if run is None else run.solves:
+    for solve in _serving():
         scope = solve[0].part.path
         if (path == scope or path.startswith(scope + ".")) and _writes(solve[1], facet):
             near = len(found[0][0].part.path) if found else -1
@@ -162,8 +171,7 @@ def solved_near(path: str, facet: str) -> tuple | None:
     """A `(node, declaration, solve)` of this run's requested analyses that solves `facet` on a scope holding `path`,
     held by it, or it: what a check that reads `facet` of any part under its checking assembly `path` may read
     (`Declaration.facet_reads`' `(facet, None)`), else None."""
-    run = _RUN.get()
-    for solve in () if run is None else run.solves:
+    for solve in _serving():
         scope = solve[0].part.path
         near = path == scope or path.startswith(scope + ".") or scope.startswith(path + ".")
         if near and _writes(solve[1], facet):

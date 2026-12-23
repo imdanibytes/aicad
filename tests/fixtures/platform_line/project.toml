@@ -1,0 +1,4 @@
+# The large-assembly fixture: a line of test stations, each with a six-legged moving platform.
+[project]
+process = "none"
+material = "aluminium_6061"

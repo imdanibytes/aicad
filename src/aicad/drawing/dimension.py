@@ -132,7 +132,7 @@ class CalloutMark:
     """A callout's leader from the circle of radius `r` about `at` (model mm; `r` 0: from the point) and its
     `text`; a hole callout's table ids (`holes`) and `face`, which a hole table (`drawing.place`) prints it by, its
     record's `ref`, and `far` when its view sees those holes from the far side (the table then has a `Face`
-    column); the `cuts` (`CutOutMark`) whose size it gives, which their table gives instead."""
+    column); its `head`, an arrow or the filled triangle a datum stands on (ISO 5459); the `cuts` (`CutOutMark`) whose size it gives, which their table gives instead."""
 
     at: tuple
     text: str
@@ -142,6 +142,7 @@ class CalloutMark:
     ref: tuple = ()
     far: bool = False
     cuts: tuple = ()
+    head: str = "arrow"
 
 
 @dataclass(frozen=True)

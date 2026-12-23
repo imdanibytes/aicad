@@ -30,7 +30,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.units import rel, resolve
 from aicad.kernel.mass import MassReader, nodes as _walk
 from aicad.profile import Profile, active_profile
-from aicad.run_context import facet_inputs
+from aicad.run_context import facet_doubts, facet_inputs
 from aicad.kernel.measure.base import (aicad_errors_only, _is_wiring, _local_text, OnError, _own_message,
                                        _placed_bodies, _result, _unit_of)
 from aicad.kernel.measure.distance import _part_distance, _xyz, solution_pairs
@@ -122,6 +122,9 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
     fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
         declared = _with_cases([(node, *_declared(node, on_error)) for node in _walk(built)], on_error)
+        for d in (d for _, (found, _), _ in declared for d in found if isinstance(d, Declaration)):
+            for part, sizing in d.meshes():
+                check_run.meshes.setdefault(part.path, []).append(sizing)
         # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
         # and the checking part's path (`--on engine.lubrication` keeps the checks declared there and below)
         wants = None if select is None else select([label for _, _, labels in declared for label in labels],
@@ -380,7 +383,7 @@ def _spread(declared: list, profile: Profile, on_error: OnError, wants, store, r
         return declared[n][1][0][i]
 
     times = check_pool.read_times(recipe.root_dir) if recipe is not None else {}
-    costs = [check_pool.estimate(check_pool.time_key(label), type(decl_of(n, i)).__name__, times, type(decl_of(n, i)).typical_seconds)
+    costs = [check_pool.estimate(check_pool.time_key(label), type(decl_of(n, i)).__name__, times, decl_of(n, i).typical_seconds)
              for n, i, label in todo]
     measured: dict[tuple[int, int], CheckResult] = {}
     seconds: dict[str, float] = {}
@@ -773,7 +776,8 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
                   narrow: list | None = None, mates: dict | None = None, declared: list | None = None) -> CheckResult:
     started = time.perf_counter()  # its `seconds`: a slow build names its slowest check groups (`slowest_of`)
     read: list = []  # P4: the assumptions of the solved facets it reads (`backbone_reader`), added to its inputs
-    token = facet_inputs.set(read)
+    doubts: list = []
+    token, doubting = facet_inputs.set(read), facet_doubts.set(doubts)
     try:
         with span(f"check.{type(decl).__name__}"):
             result = _run_one(node, decl, profile, narrow or [], mates, declared or [])
@@ -782,6 +786,11 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
         result = CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
     finally:
         facet_inputs.reset(token)
+        facet_doubts.reset(doubting)
+    if doubts and result.status == PASS:
+        key, why = doubts[0]
+        result = dataclasses.replace(result, status=FAIL, code="not-shown", warns=None,
+                                     message=f"{result.message}; not shown: it rests on {key.path}, and {why}")
     if read:
         have = list(result.inputs or ())
         for i in read:

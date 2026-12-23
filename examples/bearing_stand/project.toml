@@ -1,0 +1,4 @@
+# A bearing stand welded from S355 plate, then machined in two setups: the weld order and the route are both checked.
+[project]
+process = "cut"
+material = "steel_s355"

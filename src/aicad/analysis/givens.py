@@ -13,7 +13,8 @@ from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
 from aicad.analysis.facets import FACETS, AnalysisError, Facet, facet_named
 from aicad.core.connect import FlowPort
 from aicad.core.graph import Node, root_of, walk
-from aicad.core.part import Part, Port
+from aicad.core.part import Part, Port, port_origin
+from aicad.core.situation import Subject
 from aicad.core.thing import Thing, things_of
 from aicad.core.units import value_text
 from aicad.errors import AicadError
@@ -22,7 +23,7 @@ from aicad.traits import has
 
 def holder_of(subject) -> Part:
     """The part whose tree `subject` (a part, a port, a thing, a flow port) is in: itself, or the nearest that holds it."""
-    node = subject.owner if isinstance(subject, Port) else subject
+    node = subject.owner if isinstance(subject, Port) else subject.part if _kits_own(subject) else subject
     while not isinstance(node, Part):
         node = node._owner
         if node is None:
@@ -30,10 +31,16 @@ def holder_of(subject) -> Part:
     return node
 
 
+def _kits_own(subject) -> bool:
+    return not isinstance(subject, (Node, Port)) and isinstance(subject, Subject)
+
+
 def own_key(subject, spec: Facet) -> EntityKey | None:
     """`subject`'s own entity among `spec`'s kinds, or None where it is of none of them."""
-    if isinstance(subject, Port):
-        kinds = {"port": PortKey(str(subject))}
+    if _kits_own(subject):
+        kinds = {subject.entity[0]: EntityKey(*subject.entity)}
+    elif isinstance(subject, Port):
+        kinds = {"port": PortKey(str(port_origin(subject)))}  # one an assembly passes on is the part's own
     elif isinstance(subject, FlowPort):
         kinds = {"flow_port": EntityKey("flow_port", subject.path)}
     elif isinstance(subject, Thing):

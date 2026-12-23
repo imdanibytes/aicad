@@ -26,10 +26,12 @@ from collections.abc import Mapping
 import math
 from dataclasses import dataclass, replace
 
+import numpy as np
+
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError, facet_named
 from aicad.analysis import coupling, store as facet_store
-from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, finite, read_name, takes
+from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, carries_bands, finite, one_way, read_name, remembers, takes
 from aicad.checks import Input
 
 CAP = 50  # sweeps a coupling group may take (assumed, spec §5 item 9)
@@ -68,6 +70,11 @@ class CouplingGroup:
     @property
     def label(self) -> str:
         return " ⇄ ".join(p.name for p in self.members)
+
+    @property
+    def writes(self) -> tuple:
+        """Every facet its members write."""
+        return tuple(sorted({f for p in self.members for f in p.writes}))
 
 
 @dataclass(frozen=True)
@@ -324,13 +331,12 @@ def _group(comp: list, selected: dict, chosen: dict, undeclared: dict, fallbacks
 def _digest(plugin, inputs: dict) -> str:
     h = hashlib.sha256(f"{plugin.name}\0{plugin.version}".encode())
     for f in sorted(inputs):
-        h.update(f"\0{f}".encode())
-        for k in sorted(inputs[f].values):
-            h.update(f"\0{k.kind}:{k.path}={inputs[f].values[k]!r}".encode())
+        h.update(f"\0{f}={facet_store.value_digest(inputs[f])}".encode())
     return h.hexdigest()
 
 
-def run(plan: Schedule, backbone, store=None, *, plain: bool = False, given: Mapping | None = None) -> dict:
+def run(plan: Schedule, backbone, store=None, *, plain: bool = False, given: Mapping | None = None, now=None,
+        last: dict | None = None, bands: bool = True, ends: "BandEnds | None" = None, held: Mapping | None = None) -> dict:
     """Each plugin of `plan` solved in order on `backbone`: facet -> `FacetValue`. A plugin that writes other than
     its `writes`, a key the backbone does not have or a value that is not finite is `bad-analysis`.
 
@@ -343,32 +349,213 @@ def run(plan: Schedule, backbone, store=None, *, plain: bool = False, given: Map
     re-solved to equal values still replays (early cutoff).
 
     P7: a coupling group (`plan.groups`) is settled as one loop over its members (`solve_group`), by quasi-Newton steps
-    unless `plain` (repeated substitution: what the fuzz tests compare it to)."""
-    given = given or {}
+    unless `plain` (repeated substitution: what the fuzz tests compare it to).
+
+    **Bands** (`widened`): whatever reads a value with a band is solved again with it at each of its ends, a loop to its
+    own settled state there, and its own band widened by how far it swings.
+
+    `now` (a `plugin.TimeStep`) asks for the end of a step of time, not the settled state; nothing of it is stored. `last`,
+    kept from one such run to the next, is where each solve starts from. Without `bands`, each value has its own writer's
+    band alone, all read at `ends`, where given (`march`, which widens them over the whole of a time). `held`: facets that
+    whatever reads them sees as they are here, not as their writer leaves them (a switch, over a step)."""
+    ask = _Ask(plan, backbone, store if now is None and held is None else None, given or {},
+               {"plain": plain, "now": now, "last": last, "held": held or {}})
     out: dict = {}
     wrote: dict = {}
-    first = {g.members[0].name: g for g in plan.groups}
-    inside = {p.name for g in plan.groups for p in g.members}
-    for p in plan.order:
-        if p.name in first:
-            out.update(solve_group(first[p.name], plan, out, backbone, plain=plain, given=given, wrote=wrote))
-        elif p.name not in inside:
-            _publish(p, *_solve_one(p, out, backbone, store, given), plan, out, backbone, given, wrote)
+    for u in _units(plan):
+        if isinstance(u, CouplingGroup):
+            got, mine = _group_solved(ask, u, out, wrote, ends)
+            swung = [_at_ends(lambda e: (_group_solved(ask, u, out, wrote, e), e), swing)
+                     for swing in (_swings(u, out | got) if bands else ())]
+            if swung:  # each member's own band moves the loop too, so it is counted there, not again on its value
+                got = widened({f: bare(v) for f, v in got.items()},
+                               [[x if isinstance(x, str) else {f: bare(x[1].of(f, v)) for f, v in x[0][0].items()}
+                                 for x in ends] for ends in swung])
+                mine = {n: widened(m, [[x if isinstance(x, str) else x[0][1][n] for x in ends] for ends in swung])
+                        for n, m in mine.items()}
+            out |= got
+            for name, own in mine.items():
+                for f, value in own.items():
+                    wrote.setdefault(f, {})[name] = value
+        else:
+            got, digest = _alone(ask, u, out, ends)
+            got = widened(got, [_at_ends(lambda e: _alone(ask, u, out, e)[0], swing)
+                                 for swing in (_swings(u, out) if bands else ())])
+            _publish(u, got, digest, plan, out, backbone, ask.given, wrote)
     return out
 
 
-def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None = None) -> tuple:
+@dataclass(frozen=True)
+class _Ask:
+    """What one run is of: its plan, backbone, store and givens, and `how` its solves are made."""
+
+    plan: Schedule
+    backbone: object
+    store: object
+    given: Mapping
+    how: dict
+
+
+def _units(plan: Schedule) -> list:
+    """What is solved as one, in order: each plugin alone or a coupling group."""
+    first = {g.members[0].name: g for g in plan.groups}
+    inside = {p.name for g in plan.groups for p in g.members}
+    return [first.get(p.name, p) for p in plan.order if p.name in first or p.name not in inside]
+
+
+def _alone(ask: _Ask, p, out: dict, ends: "BandEnds | None" = None) -> tuple:
+    """`(what p wrote, its digest)`, what it reads at `ends`."""
+    read = {**out, **ask.how["held"]}
+    if ends is not None:
+        read |= {f: ends.of(f, read[f]) for f in map(read_name, p.reads)}
+    return _solve_one(p, read, ask.backbone, ask.store, ask.given, ask.how["last"], ask.how["now"])
+
+
+@dataclass(frozen=True)
+class BandEnds:
+    """Which banded values are read at which end of their band: `moved`, `(facet, its entity or None for all, 0 or 1)`."""
+
+    moved: tuple
+
+    def of(self, facet: str, value: FacetValue) -> FacetValue:
+        """`value` (of `facet`) with those moved at their ends, a band no more."""
+        at = {k: end for f, only, end in self.moved if f == facet for k in value.bands if only is None or k == only}
+        if not at:
+            return value
+        return replace(value, values={**value.values, **{k: value.bands[k][end] for k, end in at.items()}},
+                       bands={k: b for k, b in value.bands.items() if k not in at})
+
+
+def _swings(unit, out: dict) -> list:
+    """What moves apart from the rest of the banded values `unit` reads: `(its BandEnds at one end, at the other)` each.
+    What a plugin says it only `rises` or only `falls` with moves together, each to the end that raises it, and a loop
+    whose members only rise with one another as one; every other value on its own, for nothing says which way each one
+    counts, and two moved together may cancel."""
+    group = isinstance(unit, CouplingGroup)
+    members = unit.members if group else (unit,)
+    if group:
+        inside = {f for f in unit.writes if out[f].bands}
+        outer = {read_name(r) for p in members if not carries_bands(p) for r in p.reads}
+        return round_swings(members, {f: tuple(out[f].bands) for f in sorted(inside | outer) if out[f].bands})
+    if carries_bands(unit):
+        return []
+    rises, falls = one_way(unit)
+    apart, together = [], [[], []]
+    for f in map(read_name, unit.reads):
+        if f in rises or f in falls:
+            for end in (0, 1) if out[f].bands else ():
+                together[end].append((f, None, end if f in rises else 1 - end))
+        else:
+            apart += [tuple(BandEnds(((f, k, end),)) for end in (0, 1)) for k in out[f].bands]
+    return [*([tuple(BandEnds(tuple(t)) for t in together)] if together[0] else []), *apart]
+
+
+def round_swings(members, banded: Mapping) -> list:
+    """`_swings` of what goes round among `members`, in a loop or from one moment to the next: of `banded` (facet -> its
+    entities with a band). All as one where each member only rises with what it reads; each facet as one where each only
+    rises or only falls with it; else every value on its own."""
+    ways = [(set(map(read_name, p.reads)) | set(remembers(p)), *one_way(p)) for p in members]
+    if not banded:
+        return []
+    if all(reads <= rises for reads, rises, _ in ways):
+        return [tuple(BandEnds(tuple((f, None, end) for f in banded)) for end in (0, 1))]
+    if all(reads <= rises | falls for reads, rises, falls in ways):
+        return [tuple(BandEnds(((f, None, end),)) for end in (0, 1)) for f in banded]
+    return [tuple(BandEnds(((f, k, end),)) for end in (0, 1)) for f, keys in banded.items() for k in keys]
+
+
+def _at_ends(solve, swing: tuple) -> list:
+    """What `solve(ends)` gives with the bands at each end of `swing`: the words of why, where there is no answer."""
+    got = []
+    for word, ends in zip(("low", "high"), swing):
+        try:
+            got.append(solve(ends))
+        except AnalysisError as err:
+            got.append(f"at the {word} end of what it rests on there is no answer: {err.message}")
+    return got
+
+
+def bare(value: FacetValue) -> FacetValue:
+    """`value` with each band drawn in to the value itself: what it was is counted elsewhere."""
+    return replace(value, bands={k: (value.values[k],) * 2 for k in value.bands})
+
+
+def widened(got: dict, swung: list, turning: bool = True) -> dict:
+    """What a unit wrote (`got`: facet -> `FacetValue`) with each band widened by how far it moves at the two ends of each
+    band it reads (`swung`, `_at_ends` of each), one added to another: they may all go the same way. A value with no answer there, or that is beyond both of its ends, is doubted: it
+    turns between them, and how far it goes is not known (`turning`)."""
+    out = got
+    for ends in swung:
+        out = {f: _swung(facet_named(f), v, got[f], [e if isinstance(e, str) else e.get(f) for e in ends], turning)
+               for f, v in out.items()}
+    return out
+
+
+def _swung(spec, value: FacetValue, alone: FacetValue, ends: list, turning: bool) -> FacetValue:
+    """`value`, widened so far, by what it does at two more `ends`, against `alone`, before any."""
+    form = spec.form
+    bands, doubts = dict(value.bands), dict(value.doubts)
+    for k, v in value.values.items():
+        why = next((e for e in ends if isinstance(e, str)), None)
+        if why is None and any(e is None or k not in e.values for e in ends):
+            why = "it has no value at one end of what it rests on"
+        if why is not None:
+            doubts.setdefault(k, why)
+            continue
+        here, there = np.asarray(form.flat(v), float), [np.asarray(form.flat(e.values[k]), float) for e in ends]
+        own = [np.asarray(form.flat(x), float) for x in bands.get(k, (v, v))]
+        base = [np.asarray(form.flat(x), float) for x in alone.bands.get(k, (v, v))]
+        reach = [[np.asarray(form.flat(x), float) for x in e.bands.get(k, (e.values[k],) * 2)] for e in ends]
+        low = own[0] + np.minimum(0.0, np.minimum(*(r[0] for r in reach)) - base[0])
+        high = own[1] + np.maximum(0.0, np.maximum(*(r[1] for r in reach)) - base[1])
+        slack = np.maximum(spec.tol, 1e-9 * np.abs(here))
+        if turning and ((here > np.maximum(*there) + slack) | (here < np.minimum(*there) - slack)).any():
+            doubts.setdefault(k, "it turns within the band of what it rests on, so its ends do not bound it")
+        if k in bands or (low < high).any():
+            bands[k] = (form.like(v, low), form.like(v, high))
+        doubts |= {k: e.doubts[k] for e in ends if k in e.doubts and k not in doubts}
+    return replace(value, bands=bands, doubts=doubts)
+
+
+def _group_solved(ask: _Ask, group: "CouplingGroup", out: dict, wrote: dict, ends: BandEnds | None = None) -> tuple:
+    """`(every facet its members write, what each member wrote itself)`: `solve_group`'s answer, or the one the store kept
+    of the same members on the same inputs: what they read from outside, and what the case gives and others wrote of the
+    facets they write."""
+    store, given = ask.store, ask.given
+    beside = {f"{f} by {name}": v for f in group.writes for name, v in wrote.get(f, {}).items()}
+    beside |= {f"{f} given": _given_value(given, f) for f in {*group.writes, *(f for p in group.members for f in takes(p))}}
+    key = None if store is None else store.group_key(group, out, beside, ask.backbone, None if ends is None else ends.moved)
+    got = None if key is None else store.group(key)
+    if store is not None:
+        for p in group.members:
+            facet_store.counted("solves" if got is None else "replays", p)
+            (store.solved if got is None else store.replayed).append(p.name)
+    if got is None:
+        beside = {f: dict(by) for f, by in wrote.items()}
+        settled = solve_group(group, ask.plan, out, ask.backbone, given=given, wrote=beside, ends=ends, **ask.how)
+        got = [settled, *({f: beside[f][p.name] for f in p.writes if p.name in beside.get(f, {})} for p in group.members)]
+        if key is not None:
+            store.put_group(key, got)
+    return got[0], {p.name: own for p, own in zip(group.members, got[1:])}
+
+
+def _given_value(given: Mapping, f: str) -> FacetValue:
+    return FacetValue({k: v for k, (v, _) in given.get(f, {}).items()}, "given")
+
+
+def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None = None, now=None) -> tuple:
     """`(written, digest)`: `p` solved (or replayed from `store`) on the facets in `out`. `last`, in a loop, keeps what
     each member wrote the sweep before."""
     inputs = {read_name(r): out[read_name(r)] for r in p.reads}
-    inputs |= {f: FacetValue({k: v for k, (v, _) in given.get(f, {}).items()}, "given") for f in takes(p) - set(inputs)}
+    inputs |= {f: _given_value(given, f) for f in takes(p) - set(inputs)}
     key = None if store is None else store.key(p, inputs, backbone)
     got = None if key is None else store.get(key, p, inputs)
     if got is not None:
         facet_store.counted("replays", p)
         store.replayed.append(p.name)
     else:
-        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given))
+        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given,
+                                now=now))
         facet_store.counted("solves", p)
         if store is not None:
             store.solved.append(p.name)
@@ -479,14 +666,25 @@ def _diff_unit(f: str) -> str:
 
 
 def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, plain: bool = False,
-                given: Mapping | None = None, wrote: dict | None = None) -> dict:
+                given: Mapping | None = None, wrote: dict | None = None, now=None, last: dict | None = None,
+                ends: "BandEnds | None" = None, held: Mapping | None = None) -> dict:
     """`group` settled (spec §2.4, `aicad.analysis.coupling`): facet -> `FacetValue` for every facet its members write
     (as `run` publishes them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every
-    sweep, never replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier
-    sweep's answer. Each is handed what it wrote the sweep before (`FacetView.last`), to start from."""
+    sweep, never replayed one by one from the facet store (the settled group is, whole: `_group_solved`): a `Coupled`
+    read's tolerance lookup would hand a sweep an earlier sweep's answer. Each is handed what it wrote the sweep before (`FacetView.last`), to start from. `ends`: which of the
+    banded values its members read, from outside or of one another's, are at an end, so the loop settles there."""
+    held = held or {}
+    out = {**out, **held}
+    out = out if ends is None else {f: ends.of(f, v) for f, v in out.items()}
     given, wrote = given or {}, {} if wrote is None else wrote
     x = {}
     for f in group.coupled:
+        if f in held:
+            x[f] = out[f]
+            continue
+        if now is not None and f in now.before:
+            x[f] = now.before[f]
+            continue
         seed = group.seeds.get(f)
         if seed is None:
             x[f] = FacetValue({}, "start")
@@ -494,24 +692,31 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
         got = seed.solve(FacetView(backbone, out, seed))
         _check_written(seed, got, backbone)
         x[f] = _laid(got[f], {k: v for k, v in given.get(f, {}).items() if backbone.has(k)})
-    last: dict = {}  # each member's own last solution
+    last = {} if last is None else last  # each member's own last solution
 
     def sweep_on(x: dict) -> tuple:
         """`(every facet written, the coupled ones)` of one sweep on the coupled values `x`."""
-        local = {**out, **x}
+        local, whole = {**out, **x}, {}
         for p in group.members:
-            _publish(p, *_solve_one(p, local, backbone, None, given, last), plan, local, backbone, given, wrote)
-        return local, {f: local[f] for f in group.coupled}
+            _publish(p, *_solve_one(p, local, backbone, None, given, last, now), plan, local, backbone, given, wrote)
+            for f in p.writes:
+                if p in plan.writers.get(f, (p,)):
+                    whole[f] = local[f]
+                    if f in held:
+                        local[f] = out[f]
+                    elif ends is not None:
+                        local[f] = ends.of(f, whole[f])
+        return whole, {f: local[f] for f in group.coupled}
 
-    history, moves = coupling.History(), []
-    at = coupling.Numbers(x)
+    history, moves = coupling.SweepHistory(), []
+    at = coupling.FacetVector(x)
     for sweep in range(1, CAP + 1):
-        local, new = sweep_on(x)
-        to = coupling.Numbers(new)
+        whole, new = sweep_on(x)
+        to = coupling.FacetVector(new)
         r, norm, worst = coupling.residual(at, to)
         moves.append((norm, worst))
         if r is None:
-            history = coupling.History()  # a value came or went: what was learnt is of another vector
+            history = coupling.SweepHistory()  # a value came or went: what was learnt is of another vector
         else:
             history.add(at.vector, to.vector)
         if norm <= 1.0:
@@ -525,13 +730,12 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
                                     f"{abs(d):.2g}{_diff_unit(f)} (tol {facet_named(f).tol:g}){nothing}", "derived",
                          "substitution over the group" if plain else
                          "interface quasi-Newton over the group (aicad help analyses)")
-            written = {f for p in group.members for f in p.writes if p in plan.writers.get(f, (p,))}
-            return {f: replace(local[f], assumed=(*local[f].assumed, said)) for f in sorted(written)}
+            return {f: replace(whole[f], assumed=(*whole[f].assumed, said)) for f in sorted(whole)}
         if r is None:
             x = new
         else:
             x = coupling.shifted(new, to, to.vector if plain else history.step())
-        at = coupling.Numbers(x)
+        at = coupling.FacetVector(x)
     raise _unsettled(group, moves, f"it was still moving at the cap of {CAP} sweeps")
 
 
@@ -543,7 +747,7 @@ def _runaway(history, settled: dict, layout, sweep_on) -> float | None:
         return None
     push = coupling.PUSH * way
     _, answer = sweep_on(coupling.shifted(settled, layout, layout.vector + push))
-    answer = coupling.Numbers(answer)
+    answer = coupling.FacetVector(answer)
     if answer.named != layout.named:
         return None
     back = coupling.came_back(push, answer.vector - layout.vector)

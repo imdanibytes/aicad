@@ -4,12 +4,15 @@ Its setup is its own frozen fields, held by value (the cache keys it by them, P4
 `reads` marks a declared back edge: a loop solved on purpose (P7), never one that happens by accident.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Protocol, runtime_checkable
 
+import numpy as np
+
 from aicad.analysis.entity_keys import EntityKey
-from aicad.analysis.facets import AnalysisError, shape_of
+from aicad.analysis.facets import AnalysisError, facet_named, shape_of
 
 
 @dataclass(frozen=True)
@@ -33,6 +36,45 @@ def declared_views(plugin) -> tuple | None:
         raise AnalysisError(f"plugin {plugin.name}: views is a sequence of the backbone attributes it reads, by "
                             f"name, got {views!r}", source=plugin.source, code="bad-analysis")
     return tuple(views)
+
+
+def carries_bands(plugin) -> bool:
+    """Whether `plugin` works out its own bands from those of what it reads (its `carries_bands`); one that does not is
+    solved again at each end of them (`scheduler.run`, `one_way`)."""
+    try:
+        return bool(plugin.carries_bands)
+    except AttributeError:
+        return False
+
+
+def one_way(plugin) -> tuple:
+    """`(rises, falls)`: the facets, read or remembered, that every value `plugin` writes only rises with (none of them ever
+    falls because one rose), and those it only falls with (its `rises` and `falls`): their bands are then read all at one
+    end together, two solves for any number of them (`scheduler._swings`). None unless it says so."""
+    found = []
+    for way in ("rises", "falls"):
+        try:
+            found.append(frozenset(getattr(plugin, way)))
+        except AttributeError:
+            found.append(frozenset())
+    return tuple(found)
+
+
+def remembers(plugin) -> tuple:
+    """The facets a plugin that heeds `FacetView.now` writes and solves over them as they were (`Plugin.remembers`)."""
+    try:
+        return tuple(plugin.remembers)
+    except AttributeError:
+        return ()
+
+
+def switches(plugin) -> tuple:
+    """Of what `plugin` remembers, what is one thing or another and jumps between them (a thermostat's on or off: its
+    `switches`): over a step in time whatever reads it sees it as it was at the start, and the step ends where it jumps."""
+    try:
+        return tuple(plugin.switches)
+    except AttributeError:
+        return ()
 
 
 def takes(plugin) -> frozenset:
@@ -70,6 +112,8 @@ class FacetValue:
     # the keys whose value is outside what its writer's model covers, each with why (a flow too fast for the formula, a
     # cell too coarse): the value stands, but no limit is shown to hold by it (`not-shown`)
     doubts: Mapping = field(default_factory=dict)
+    # in a sim in time, asked for no one moment: the facet through the whole of it (a `FacetCourse`), these values its last
+    course: "FacetCourse | None" = field(default=None, compare=False)
 
     def of(self, key: EntityKey):
         """`key`'s value, else `missing-input`: why its writer has none (`missing`), else naming the writer."""
@@ -79,6 +123,64 @@ class FacetValue:
             why = self.missing.get(key)
             raise AnalysisError(why if why is not None else f"{key}: {self.writer} wrote no value for it",
                                 path=key.path, code="missing-input") from None
+
+
+MANY = 6  # the numbers of a value (a vector, a tensor) whose extremes in time are each looked for
+
+
+@dataclass(frozen=True)
+class FacetCourse:
+    """`facet` through a sim in time: its `values` (a `FacetValue` each) at `times` (s), the start first."""
+
+    facet: str
+    times: tuple
+    values: tuple
+
+    def extremes(self) -> set:
+        """The times at which any one of its numbers, or of its bands' ends, is its least or its most."""
+        out, flat = set(), facet_named(self.facet).form.flat
+        for k in self.values[-1].values:
+            held = [i for i, v in enumerate(self.values) if k in v.values]
+            for end in (0, 1):
+                rows = np.array([flat(self.values[i].bands[k][end] if k in self.values[i].bands else self.values[i].values[k])
+                                 for i in held])
+                if rows.shape[1] > MANY:  # a field: by its largest, not each of its thousands of numbers
+                    rows = np.abs(rows).max(axis=1, keepdims=True)
+                out |= {self.times[held[i]] for i in (*rows.argmin(axis=0), *rows.argmax(axis=0))}
+        return out
+
+    def at(self, time: float) -> FacetValue:
+        """The facet at `time`: on the straight line between the two steps round it, each value and band."""
+        i = bisect_right(self.times, time)
+        if i == 0 or i == len(self.times):
+            return self.values[max(0, i - 1)]
+        a, b, share = self.values[i - 1], self.values[i], (time - self.times[i - 1]) / (self.times[i] - self.times[i - 1])
+        if share == 0:
+            return a
+        values, bands, form = {}, {}, facet_named(self.facet).form
+        for k, v in b.values.items():
+            was = a.values.get(k)
+            values[k] = v if was is None else form.between(was, v, share)
+            if k in a.bands and k in b.bands:
+                bands[k] = tuple(form.between(x, y, share) for x, y in zip(a.bands[k], b.bands[k]))
+        return replace(b, values=values, bands=bands)
+
+
+class Doubted(dict):
+    """A facet's values as a check reads them: one that is doubted (`FacetValue.doubts`) is told to `tell(key, why)` when it is
+    read by its key."""
+
+    def __init__(self, values: Mapping, doubts: Mapping, tell: Callable):
+        super().__init__(values)
+        self._doubts, self._tell = doubts, tell
+
+    def __getitem__(self, key):
+        if key in self._doubts:
+            self._tell(key, self._doubts[key])
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
 
 
 @runtime_checkable
@@ -120,9 +222,26 @@ class SolvedOver:
     def takes(self) -> tuple:
         return (self.facet,)  # its own solve was given it
 
+    def moments(self) -> tuple:
+        """The times (s) of the steps it was solved in, in a sim in time: who reads it steps to each of them too."""
+        course = self.solved()[self.facet].course
+        return () if course is None else course.times
+
     def solve(self, view) -> dict:
         got = self.solved()[self.facet]
+        if got.course is not None:
+            got = got.course.at(0.0 if view.now is None else view.now.at + view.now.lasting)
         return {self.facet: replace(got, values={k: v for k, v in got.values.items() if view.has(k)})}
+
+
+@dataclass(frozen=True)
+class TimeStep:
+    """A step of time a solve is asked over (`aicad.analysis.march`): from `at` for `lasting` seconds, `before` the
+    remembered facets as they were at its start (facet -> `FacetValue`)."""
+
+    at: float
+    lasting: float
+    before: Mapping
 
 
 class FacetView:
@@ -130,13 +249,15 @@ class FacetView:
     declared it reads. Reading any other facet raises `undeclared-read`, so the cache can trust `reads`."""
 
     def __init__(self, backbone, facets: Mapping, plugin: Plugin, last: Mapping | None = None,
-                 given: Mapping | None = None):
+                 given: Mapping | None = None, now: TimeStep | None = None):
         self._backbone = backbone
         self._facets = facets
         self._plugin = plugin
         self.last = last  # in a loop, what this plugin wrote the sweep before (facet -> FacetValue), else None: where a
         # slow solve may start from. It may change how long the solve takes, never its answer beyond its facets' tol.
         self._given = given or {}
+        self.now = now  # the step of time asked for, None for the settled state. A plugin that heeds it says which of its
+        # facets it `remembers`; every other one answers for the step's end as if it had settled there.
         self._reads = frozenset(read_name(r) for r in plugin.reads)
         views = declared_views(plugin)
         self._views = None if views is None else frozenset(views)

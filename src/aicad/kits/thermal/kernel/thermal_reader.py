@@ -49,7 +49,7 @@ from aicad.kits.thermal.thermal_network import (
     ThermalNetwork,
     ThermalNode,
 )
-from aicad.process import material_of, project_materials
+from aicad.process import heat_capacity, material_of, project_materials
 from aicad.traits import has
 
 
@@ -78,6 +78,24 @@ def _material(part, profile):
                             Source(f"{type(part).__name__}.emissivity", "declared on the part's class", "typical"))
         made = replace(made, emissivity=fig)
     return made
+
+
+def capacity(built, profile) -> float | None:
+    """What warms `built` by a degree, J/K (`_holds`)."""
+    return _holds(built, _area_volume(built.shape)[1] if built.solids() else 0.0, profile)
+
+
+def _holds(built, volume: float, profile) -> float | None:
+    """What warms `built` (a part, or a unit of several, of `volume` mm³) by a degree, J/K: each body's own material; None
+    where one gives no specific heat or density."""
+    bodies = [x for x in built_nodes(built) if not x.children and x.solids()] or [built]
+    out = 0.0
+    for x in bodies:
+        per = heat_capacity(x.part, profile)
+        if per is None:
+            return None
+        out += per * (volume if x is built else _area_volume(x.shape)[1]) * 1e-9
+    return out
 
 
 def scope_attributes(backbone, node, profile) -> str:
@@ -126,7 +144,7 @@ def scope_attributes(backbone, node, profile) -> str:
             nodes[PartKey(b.part.path)] = (ThermalNode(
                 area * 1e-6, exposed * 1e-6, (e.nominal, e.low, e.high),
                 None if m.conductivity is None else m.conductivity.nominal, volume / area * 1e-3,
-                has(b.part, "cable")), f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
+                has(b.part, "cable"), holds=_holds(b, volume, profile)), f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
         by_path = {x.part.path: x for x in built_nodes(node)}
         unit_of = {raw[n][0].part.path: n for n in raw}
         splits = {}
@@ -245,7 +263,7 @@ def _split_cable(b, area, volume, touches, raw, by_path, nodes, links) -> _Split
     scale = base.exposed / sum(free) if sum(free) > 0 else 0.0  # a segment's contacts past its surface: the rest's
     for i, sk in enumerate(segs):
         nodes[sk] = (ThermalNode(own, free[i] * scale, base.emissivity, base.conductivity, base.length, base.cable,
-                                 of=key, share=1.0 / n), f"{why}; segment {i + 1} of {n} ({length / n:.0f}mm)")
+                                 of=key, share=1.0 / n, holds=None if base.holds is None else base.holds / n), f"{why}; segment {i + 1} of {n} ({length / n:.0f}mm)")
     for i in range(n - 1):
         _join(links, segs[i], segs[i + 1], ThermalLink(g_axial, WIRE, "conductor"),
               f"{split.said}, {length / n:.0f}mm")
@@ -324,7 +342,7 @@ def measure_network(node, decl, call):
     found = solved(node, decl, call)
     temps, heat = found["temperature"], found["heat"]
     parts = {k: t for k, t in temps.values.items() if k.kind == "part"}
-    total = sum(heat.values.get(k, 0.0) for k in parts)
+    total = sum(heat.values.values())  # every one on a node: the solve refuses a stray
     hot = sorted(parts, key=lambda k: -parts[k])[:3]
     shown = ", ".join(f"{_rel(node, k)} {parts[k]:.1f}°C ({temps.bands[k][0]:.1f} to {temps.bands[k][1]:.1f})"
                       for k in hot)

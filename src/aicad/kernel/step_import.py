@@ -10,17 +10,15 @@ from pathlib import Path
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.ShapeFix import ShapeFix_Shape
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_REVERSED
 
 from aicad.kernel.common import quiet
 from aicad.kernel.faces import (
-    FaceKey, faces_of, is_planar, is_valid, plane_normal, solids_of, sound_solid, surface_props, exact_volume,
+    FaceKey, bore_of, exact_volume, faces_of, is_planar, is_valid, plane_normal, solids_of, sound_solid, surface_props,
 )
 from aicad.kernel.frames import Frame, face_frame, placement_transform
 from aicad.kernel.nondestructive import nd_fuse
@@ -169,9 +167,7 @@ def _bores(shape) -> int:
     count = 0
     for face in faces_of(shape):
         surface = BRepAdaptor_Surface(face)
-        inside = (face.Orientation() == TopAbs_REVERSED) == surface.Cylinder().Position().Direct() \
-            if surface.GetType() == GeomAbs_Cylinder else False
-        count += inside and surface.LastUParameter() - surface.FirstUParameter() > 2 * math.pi - 1e-6
+        count += bool(bore_of(face)) and surface.LastUParameter() - surface.FirstUParameter() > 2 * math.pi - 1e-6
     return count
 
 

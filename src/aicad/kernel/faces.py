@@ -47,6 +47,14 @@ def faces_of(shape: TopoDS_Shape) -> list[TopoDS_Face]:
     return _unique(shape, TopAbs_FACE, TopoDS.Face)
 
 
+def bore_of(face) -> bool | None:
+    """Whether a cylindrical `face` is the inside of a hole, not the outside of a shaft; None for any other surface."""
+    surface = BRepAdaptor_Surface(face)
+    if surface.GetType() != GeomAbs_Cylinder:
+        return None
+    return (face.Orientation() == TopAbs_REVERSED) == surface.Cylinder().Position().Direct()
+
+
 def edges_of(shape: TopoDS_Shape) -> list[TopoDS_Edge]:
     return _unique(shape, TopAbs_EDGE, TopoDS.Edge)
 

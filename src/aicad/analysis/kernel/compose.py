@@ -13,13 +13,15 @@ subtree (`subtree.analysis_backbone`) of the declaration's plugin and every plug
 - `solved(node, decl, call)`: `solve` as a check's measure function calls it (`call.declared`, `call.profile`).
 
 Kernel side: plugins are made on the evaluated subtree."""
+from dataclasses import replace
+
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kernel.subtree import analysis_backbone
 from aicad.analysis.kits import default_fallbacks, solver_for
-from aicad.analysis.plugin import read_name
+from aicad.analysis.plugin import Doubted, read_name
 from aicad.check_run import memo
 from aicad.kit import function
-from aicad.run_context import active_case
+from aicad.run_context import active_case, facet_doubts
 
 
 def _label(decl) -> str:
@@ -92,6 +94,7 @@ def standing(node):
     case = active_case.get()
     if case is None or case.tree is None:
         return node
+    case = case.whole or case  # it stands as it does the whole time
     kept = memo("backbone")
     key = ("standing", id(case), id(node))
     if kept is None:
@@ -112,5 +115,13 @@ def solve(node, decl, profile, declared=()) -> dict:
 
 
 def solved(node, decl, call) -> dict:
-    """`solve` from a check's measure function (`call`: its `MeasureCall`)."""
-    return solve(node, decl, call.profile, call.declared)
+    """`solve` from a check's measure function (`call`: its `MeasureCall`): a value it reads that is doubted is noted."""
+    return {f: v if not v.doubts else replace(v, values=Doubted(v.values, v.doubts, note_doubt))
+            for f, v in solve(node, decl, call.profile, call.declared).items()}
+
+
+def note_doubt(key, why: str) -> None:
+    """Add a doubted value to the record of the check measuring now (`kernel.measure.run._run_declared`)."""
+    read = facet_doubts.get()
+    if read is not None:
+        read.append((key, why))

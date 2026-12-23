@@ -7,7 +7,7 @@
         feet: Choice("none", "pair", "four") = "pair"
 
 They are params like any other: a constructor keyword, an override (`-o bolts=12`, `-o drain=no`), part of the cache
-key. So a family of one part is one class and a table of params (`aicad.variants`), not a subclass for each."""
+key. So a family of one part is one class and a table of params (`aicad.core.part_sizes`), not a subclass for each."""
 from dataclasses import dataclass
 
 from aicad.core.graph import bad_feature_args

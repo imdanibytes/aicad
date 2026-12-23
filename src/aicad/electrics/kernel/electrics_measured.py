@@ -3,6 +3,7 @@
 (`aicad.electrics.links`, read as `cables_ok`'s `current` rule reads them). Each rule returns `(status, message, code,
 inputs)`: the code a failure's or a passing rule's warning (`limit-no`, `driver-current`), the inputs each figure
 with its source; every message names its fix."""
+from aicad.analysis.kernel.backbone_reader import air_reading, cable_temperature
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import port_origin
 from aicad.core.pins import pins_of, takes
@@ -153,15 +154,16 @@ def _supply(node, decl):
         margin, m_text, m_src = pw.margin, f"{pw.margin:.0%} (its own Power.out(margin=): {pw.source or 'given'})", \
             pw.source
     spec = _supply_spec(port)
+    air, solved = air_reading(port_origin(port).owner, decl.ambient)
     if spec is not None:
-        frac, basis = spec.derate(decl.ambient)
+        frac, basis = spec.derate(air)
         d_src = _src(spec.source_of("curve")) if spec.curve is not None else f"{spec.name}: no curve read"
     elif pw.passes is not None:  # W4: a contact's rating, IEC 60947-1's at up to 40°C around the device
-        frac = 1.0 if decl.ambient <= CONTACT_AMBIENT + EPS else None
+        frac = 1.0 if air <= CONTACT_AMBIENT + EPS else None
         basis = (f"a contact's rating, its maker's at up to {CONTACT_AMBIENT:g}°C around it (IEC 60947-1's rated "
                  f"conditions)" if frac is not None else
                  f"a contact's rating holds up to {CONTACT_AMBIENT:g}°C around it (IEC 60947-1), not "
-                 f"{decl.ambient:g}°C")
+                 f"{air:g}°C")
         d_src = "IEC 60947-1, 7.1.1: surrounding air up to +40°C"
     else:  # no supply row: nobody published an ambient this rating holds at, so claim none
         frac, basis = 1.0, "derating not read (no supply row): its rating taken at any ambient"
@@ -180,7 +182,8 @@ def _supply(node, decl):
               # so a reader (the power table) never parses them back from text; the margin's words in its source
               Input("margin", float(margin), "typical" if m_src is not None else "declared",
                     f"{m_text}: {_src(m_src) or 'electrics_ok(margin=)'}"),
-              Input("ambient", float(decl.ambient), "declared", "electrics_ok(ambient=), in °C")]
+              Input("ambient", air, "declared" if solved is None else "derived",
+                    "electrics_ok(ambient=), in °C" if solved is None else f"the air round it, °C: {solved}")]
     if misfed:
         return FAIL, "; ".join(misfed), None, inputs
     if rating <= 0:
@@ -188,12 +191,14 @@ def _supply(node, decl):
                       f"contact is rated for ({pw.source or 'its ratings='}): a part rated at {_volts_text(volts)} or "
                       f"more"), None, inputs
     if frac is None:
-        return FAIL, (f"{name} is not rated at {decl.ambient:g}°C: {basis} ({d_src}): a cooler bay (ambient=), or a "
+        return FAIL, (f"{name} is not rated at {air:g}°C: {basis} ({d_src}): a cooler bay ("
+                      f"{'ambient=' if solved is None else 'the air round it ' + solved}), or a "
                       f"supply rated there"), None, inputs
     avail = rating * frac
     allowed = avail * (1 - margin)
-    derated = "" if abs(frac - 1.0) < EPS else f", derated to {avail:.3g}A at {decl.ambient:g}°C"
+    derated = "" if abs(frac - 1.0) < EPS else f", derated to {avail:.3g}A at {air:g}°C"
     pct = used / avail if avail > 0 else float("inf")
+    basis = basis if solved is None else f"{basis}; the air round it {solved}"
     head = f"{name} gives {used:.3g}A of its {rating:g}A{derated} ({pct:.0%}; {basis})"
     loads = "; ".join(ld.rule for ld in known) or "no load"
     left = "" if not unknown else (f"; not counted ({len(unknown)}, no figure): "
@@ -208,7 +213,7 @@ def _supply(node, decl):
         inputs.append(Input("peaks", said, "derived", "the loads' Power.into(peak=)"))
     if used > allowed + EPS:
         volts = pw.volts.value if pw.volts is not None and not isinstance(pw.volts, tuple) else None
-        fix = _bigger_supply(volts, used, decl.ambient, margin)
+        fix = _bigger_supply(volts, used, air, margin)
         return FAIL, (f"{head}: over {1 - margin:.0%} of it ({allowed:.3g}A) at a margin of {m_text}: {fix}; its "
                       f"loads: {loads}{left}"), None, inputs
     return PASS, f"{head}, within {1 - margin:.0%} at a margin of {m_text}: {loads}{left}", None, inputs
@@ -272,7 +277,8 @@ def _volts(node, decl):
         return PASS, f"{name} takes {_window_text(window)}, and {src} gives {_volts_text(volts)}", None, inputs
     load = _load(circuit, port)
     draw = None if load is None or load.amps is None else load.amps.value
-    fix = _supply_in(window, draw, volts.value > hi.value, volts.value, decl.ambient,
+    fix = _supply_in(window, draw, volts.value > hi.value, volts.value,
+                     air_reading(port_origin(circuit.source).owner, decl.ambient)[0],
                      MARGIN if decl.margin is None else decl.margin)
     return FAIL, (f"{name} takes {_window_text(window)} ({pw.source or 'its power='}), and {src} gives "
                   f"{_volts_text(volts)}: feed it from {fix}"), None, inputs
@@ -569,10 +575,11 @@ def unrated(node, machine, ambient: float = 40) -> tuple:
         except AicadError:
             amps = None
         grouped, riding, unknown = _grouping(node, cable)
-        found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
+        at = cable_temperature(cable, ambient)
+        found = links(cable, circuit, amps=amps, ambient=at, grouped=grouped, riding=riding, unknown=unknown,
                       label=lambda p: f"{rel(node, p.owner)}.{p.name}")
         for lk in found:
-            gap = _link_gap(lk, cable, amps, ambient, grouped)
+            gap = _link_gap(lk, cable, amps, at, grouped)
             if gap is not None:
                 items.append((f"{rel(node, cable)}: {gap[0]}", gap[1]))
     supplies, loads, draws = [], [], []
@@ -639,7 +646,8 @@ def unread_fits(node, machine, ambient: float = 40) -> list:
         except AicadError:
             amps = None
         grouped, riding, unknown = _grouping(node, cable)
-        found = links(cable, circuit, amps=amps, ambient=ambient, grouped=grouped, riding=riding, unknown=unknown,
+        at = cable_temperature(cable, ambient)
+        found = links(cable, circuit, amps=amps, ambient=at, grouped=grouped, riding=riding, unknown=unknown,
                       label=lambda p: f"{rel(node, p.owner)}.{p.name}")
         for lk in found:
             # keyed on the link's fields, never on its basis's words (the Task 10 review's Minor 2): a
@@ -648,7 +656,7 @@ def unread_fits(node, machine, ambient: float = 40) -> list:
                 continue
             if lk.kind == "terminal" and lk.hardware is None:  # no terminal at that end: the socket's fit names it
                 continue
-            if circuit.kind == "power" and _link_gap(lk, cable, amps, ambient, grouped) is not None:
+            if circuit.kind == "power" and _link_gap(lk, cable, amps, at, grouped) is not None:
                 continue
             fix = ("the core's section from the maker (CableSpec(..., mm2=))" if lk.wire_read is None
                    else "the terminal's wire range from the maker (Terminal(..., wire=(low, high)))")

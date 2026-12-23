@@ -456,6 +456,7 @@ class RfPattern:
     source: str | None = None
     name: ClassVar[str] = "rf.pattern"
     version: ClassVar[int] = 1
+    carries_bands: ClassVar[bool] = True
     writes: ClassVar[tuple] = ("pattern", "gain", "beamwidth", "sidelobe", "pointing")
     views: ClassVar[tuple] = ("rf_arrays",)
 
@@ -474,6 +475,7 @@ class RfPatch:
     source: str | None = None
     name: ClassVar[str] = "rf.patch"
     version: ClassVar[int] = 1
+    carries_bands: ClassVar[bool] = True
     writes: ClassVar[tuple] = ("f_res",)
     views: ClassVar[tuple] = ("rf_arrays",)
 

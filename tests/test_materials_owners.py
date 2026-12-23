@@ -128,5 +128,5 @@ def test_the_moved_values_have_their_owners():
 
 def test_the_thermal_and_expansion_models_read_the_moved_values():
     assert registry.model("aluminium_6061", "expansion")["expansion"].number == pytest.approx(23.1e-6)
-    with pytest.raises(registry.MaterialError, match="steel has no specific_heat, which the thermal model needs"):
-        registry.model("steel", "thermal")
+    with pytest.raises(registry.MaterialError, match="carbon_epoxy has no specific_heat, which the thermal model needs"):
+        registry.model("carbon_epoxy", "thermal")

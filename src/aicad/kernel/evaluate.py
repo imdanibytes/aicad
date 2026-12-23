@@ -986,7 +986,7 @@ def _own_body(part: Part, timeline=None, until=None) -> LocalBody | SavedStep:
                 hook(feature)
             try:
                 if isinstance(feature, Datum):
-                    held = lambda ref: apart.get(homes.get(getattr(ref, "node", None)), body)  # noqa: E731
+                    held = lambda ref: apart.get(homes.get(ref.node if isinstance(ref, Ref) else None), body)  # noqa: E731
                     frames = datum_frames(feature, lambda ref: _local_frame(held(ref), datums, ref, feature, roles))
                     datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
                 else:
@@ -1123,9 +1123,11 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         with span("cache.wait"):
             if pending.wait(key):
                 hit, local = cache.load(part, key)  # still a miss of this build's: it was built for it
+    timeline = _timeline(part, cache, recorded, memo) if key is not None and not hit else None
+    if timeline is not None and timeline.again(key):  # still a miss: its source changed, not what it tells the kernel
+        hit, local = cache.load(part, key)
     if not hit:
         started = time.process_time()
-        timeline = _timeline(part, cache, recorded, memo) if key is not None else None
         with recording_reads() as reads:
             local = _own_body(part, timeline)
         from aicad.cache import profile_reads  # when called: aicad.cache imports this package
@@ -1144,12 +1146,15 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
         if key is not None:
             with span("cache.store"):
                 cache.store(part, key, local)
+                if timeline is not None:
+                    timeline.kept(key)
     if shared is not None and ("shared", key) not in shared:
         share_local(shared, ("shared", key), local, graph_paths(part)[0])
     return local, key
 
 
-def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict | None = None) -> Built:
+def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict | None = None,
+             child_built=None) -> Built:
     """Evaluate `part` and its descendants. With a `cache` (an
     `aicad.cache.BuildCache`), each part whose key hits takes its local body
     from the cache instead of running its features; `stats` (a dict of
@@ -1162,14 +1167,17 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     so their cache keys are equal (key material holds no path): with a
     cache the first instance is a miss and the rest are hits in the same
     build, so the body is built once and placed N times. Without a cache
-    each instance's body is evaluated."""
+    each instance's body is evaluated.
+
+    `child_built(child)` evaluates each child in place of this function (`kernel.occurrences`: a sub-assembly
+    already evaluated once stands in unevaluated until something reads inside it)."""
     part.record()
     hook = on_part.get()
     if hook is not None:
         hook(part)
     key = None
-    if cache is None:
-        local = _own_body(part)
+    if cache is None or child_built is not None and isinstance(part, Assembly):  # no body to cache: its key is asked
+        local = _own_body(part)  # for its whole tree's paths, which would record every copy below it
     else:
         _memo = {} if _memo is None else _memo
         local, key = _cached_body(part, cache, stats, _memo)
@@ -1177,7 +1185,8 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
                   tools=dict(local.tools), key=key, drilled=dict(local.drilled),
                   points=dict(local.points))
     for name, child in part.children.items():
-        built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
+        built.children[name] = (child_built(child) if child_built is not None else evaluate(child) if cache is None
+                                else evaluate(child, cache, stats=stats, _memo=_memo))
     for kind, what in _placement_order(part):
         if kind == "meeting":
             with kernel_faults_of(what):

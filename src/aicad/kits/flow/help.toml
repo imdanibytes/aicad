@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "flow"
+
+[[topic]]
+name = "flow"
+page = "aicad.kits.flow.help:flow_text"
+summary = "air or another fluid through and past parts, solved in detail: its push, the heat it brings, how parts bend"
+resource = "detailed flow past parts: push, heat, bending, and how they settle together (the text of aicad help flow)"

@@ -104,6 +104,8 @@ class HotResistance:
     version: ClassVar[int] = 1
     reads: ClassVar[tuple] = (
         Coupled("temperature", why="a conductor's resistance rises with its temperature, and its I²R heats it"),)
+    carries_bands: ClassVar[bool] = True
+    rises: ClassVar[tuple] = ("temperature",)
     writes: ClassVar[tuple] = ("resistance",)
     views: ClassVar[tuple] = ("cable_resistance",)
 
@@ -163,11 +165,13 @@ def through_loss(eta: float, out_watts: float) -> float:
 @dataclass(frozen=True)
 class ElectricLosses:
     """`heat[part]` (`electrics.losses`, the fallback writer of `heat`): I²R per cable, pass-through losses and stated
-    heats, per leaf part. Each value's origin says how it was found; a part with none says why and how to state it."""
+    heats, per leaf part (and per assembly a heat is stated on). Each value's origin
+    says how it was found; a part with none says why and how to state it."""
 
     name: ClassVar[str] = "electrics.losses"
-    version: ClassVar[int] = 3
+    version: ClassVar[int] = 4
     reads: ClassVar[tuple] = ("current", "resistance")
+    rises: ClassVar[tuple] = ("current", "resistance")
     writes: ClassVar[tuple] = ("heat",)
     source: ClassVar[str | None] = None
     views: ClassVar[tuple] = ("leaf", "cable_carriers", "losses", "rule_losses", "stated_heat")
@@ -212,6 +216,9 @@ class ElectricLosses:
                 continue
             values[key] = float(sum(parts))
             origins[key] = " + ".join(words) if words else "draws no power: 0W"
+        for key, (watts, line) in stated.items():  # stated on an assembly: its own entry, never dropped
+            if key not in values:
+                values[key], origins[key] = float(watts), f"stated {float(watts):g}W ({line})"
         return {"heat": FacetValue(values, self.name, origins, (), "", missing)}
 
 
@@ -235,7 +242,7 @@ KIT = register(Kit(
                     "cables_ok reads it"),
         Facet("resistance", ("cable",), "Ω", fallback="electrics.resistance",
               means="a cable's loop resistance at 20°C, out and back over its length (IEC 60228 class 5 per km)"),
-        Facet("heat", ("part",), "W", mapping="conservative", fallback="electrics.losses", total=True,
+        Facet("heat", ("part", "thing"), "W", mapping="conservative", fallback="electrics.losses", total=True,
               means="the heat a part gives off in use: a cable's I²R over the cores that carry its current, a pass-through's (1 − η)/η × its output (a "
                     "supply's or a Power.into(efficiency=)'s), plus any thermal.source(part, W) stated; a powered part "
                     "with no loss figure has none until it is stated (missing-input)"),

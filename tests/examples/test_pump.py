@@ -6,7 +6,7 @@ from aicad import mm, variant
 from aicad.kernel.common import compound, distance
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import centroid, sound_solid
-from aicad.variants import table
+from aicad.core.part_sizes import table
 from tests.examples.golden import EXAMPLES, golden_test
 from tests.helpers import example_lib
 

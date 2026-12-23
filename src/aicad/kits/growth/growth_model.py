@@ -33,9 +33,8 @@ from typing import ClassVar
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
+from aicad.core.iso286 import T_REF  # the assembly temperature a model is drawn at, unless growth.free(t_ref=) says
 from aicad.core.vec import dot as _dot, sub as _sub
-
-T_REF = 20.0  # °C: the assembly temperature a model is drawn at, unless growth.free(t_ref=) says (ISO 1: 20°C)
 
 FREE = ("free expansion only: each part grows about the point its path from the anchor enters it; no thermal stress, "
         "no bowing, and where two paths meet (a frame of mixed metals bolted all round) the mismatch is not modelled")
@@ -190,6 +189,7 @@ class FreeGrowth:
     source: str | None = None
     name: ClassVar[str] = "growth.free"
     version: ClassVar[int] = 1
+    carries_bands: ClassVar[bool] = True
     reads: ClassVar[tuple] = ("temperature",)
     writes: ClassVar[tuple] = ("strain", "shift")
 

@@ -37,7 +37,7 @@ from typing import ClassVar
 
 import numpy as np
 
-from aicad.analysis.entity_keys import CableKey, EntityKey
+from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
@@ -441,13 +441,14 @@ def node_heat(nodes: dict, heat) -> tuple:
 
 @dataclass(frozen=True)
 class ThermalNetwork:
-    """The plugin `thermal.network` for one scope (`scope`: the checking assembly's path): `ambient` (°C) and the
+    """The plugin `thermal.network` for one scope (`scope`: the checking assembly's path): `ambient` (°C, or the entity
+    whose temperature the case gives: a room) and the
     convection coefficient `h` `(nominal, low, high)` W/(m²·K), with `h_source` its words. It reads `heat` and the
     backbone's `thermal_nodes:<scope>` and `thermal_links:<scope>`; writes `temperature` for each node (a cable's as
     temperature[cable] too), each value's band in `bands`."""
 
     scope: str
-    ambient: float
+    ambient: float | EntityKey
     h: tuple
     h_source: str = ""
     source: str | None = None
@@ -456,6 +457,22 @@ class ThermalNetwork:
     version: ClassVar[int] = 3
     reads: ClassVar[tuple] = ("heat",)
     writes: ClassVar[tuple] = ("temperature",)
+    takes: ClassVar[tuple] = ("temperature",)
+
+    def _around(self, view, nodes) -> float:
+        """The temperature round the scope, °C; refused where the case gives a node's, which this solves."""
+        given = view.given("temperature")
+        held = sorted(k for k in given if k in nodes or k.kind == "cable" and PartKey(k.path) in nodes)
+        if held:
+            raise AnalysisError(f"temperature of {held[0]} is given and {self.name} on {self.scope} solves it: give the "
+                                f"room's (ambient=self.room) or its heat instead", path=held[0].path, code="bad-sim")
+        if not isinstance(self.ambient, EntityKey):
+            return self.ambient
+        if self.ambient not in given:
+            raise AnalysisError(f"{self.name} on {self.scope}: nothing gives {self.ambient} a temperature: state its own "
+                                f"(temperature = 21 * degC) or give it in each sim", path=self.ambient.path,
+                                source=self.source, code="missing-input")
+        return given[self.ambient]
 
     @property
     def views(self) -> tuple:
@@ -465,7 +482,7 @@ class ThermalNetwork:
     def solve(self, view) -> dict:
         nodes = {k: v for k, (v, _) in view.attribute(f"thermal_nodes:{self.scope}").items()}
         links = {k: v for k, (v, _) in view.attribute(f"thermal_links:{self.scope}").items()}
-        heat = view.read("heat")
+        ambient, heat = self._around(view, nodes), view.read("heat")
         q, missing = node_heat(nodes, heat)
         if missing:
             shown = "; ".join(missing[k] for k in sorted(missing)[:6])
@@ -473,8 +490,8 @@ class ThermalNetwork:
             raise AnalysisError(f"thermal.network on {self.scope}: {len(missing)} part(s) with no heat known: "
                                 f"{shown}{more}", source=self.source, code="missing-input")
         airs = self._airs(nodes)
-        nominal = solve_network(nodes, links, q, self.ambient, self.h[0], airs=airs)
-        corners_solved, ends = extremes(nodes, links, q, self.ambient, self.h, airs)
+        nominal = solve_network(nodes, links, q, ambient, self.h[0], airs=airs)
+        corners_solved, ends = extremes(nodes, links, q, ambient, self.h, airs)
         values, origins, bands = {}, {}, {}
         for k, nd in nodes.items():
             t = nominal[k]
@@ -499,12 +516,12 @@ class ThermalNetwork:
             if nd.conductivity is None or nd.area <= 0:
                 continue
             h_air = self.h[0] * _outside(coupled, k) + sum(airs[j].h[0] * share for j, share in coupled.get(k, ()))
-            h_all = h_air + 4.0 * nd.emissivity[0] * SIGMA * (self.ambient + KELVIN) ** 3
+            h_all = h_air + 4.0 * nd.emissivity[0] * SIGMA * (ambient + KELVIN) ** 3
             bi = h_all * nd.length / nd.conductivity
             if bi > BIOT:
                 name = k.path[len(self.scope) + 1:] if k.path.startswith(self.scope + ".") else k.path
                 biot.append(f"{name} (Bi {bi:.2g})")
-        assumed = [Input("ambient", f"{self.ambient:g}°C", "declared", "thermal.network(ambient=)"),
+        assumed = [Input("ambient", f"{ambient:g}°C", "declared", "thermal.network(ambient=)"),
                    Input("convection h", f"{self.h[0]:g} W/m²K ({self.h[1]:g} to {self.h[2]:g})", "typical",
                          self.h_source or "thermal.network(convection=)"),
                    Input("radiation", "linearised at the ambient: 4εσT³ per m²", "derived",

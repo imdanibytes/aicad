@@ -72,7 +72,7 @@ def _finite(k) -> tuple:
 
 
 @dataclass
-class Reading:
+class TipReading:
     """One pose, band end and load direction: the tip's motion along the load (`delta`, mm, relative to the work),
     its largest motion across it (`cross`, mm), each term's strain energy (`energy`, N·mm: its share of the work),
     or `free` (a mechanism: what moves)."""
@@ -181,8 +181,8 @@ def term_energy(loop: Loop, sol, c: int, springs: list) -> dict:
     return energy
 
 
-def solve_loop(node, loop: Loop, decl) -> list[Reading]:
-    """Every pose at every band end (and the two outer bounds), each load direction: `Reading`s."""
+def solve_loop(node, loop: Loop, decl) -> list[TipReading]:
+    """Every pose at every band end (and the two outer bounds), each load direction: `TipReading`s."""
     from aicad.kernel.evaluate import placed_direction
 
     dirs = [np.asarray(placed_direction(node, d), float) for _, d, _ in decl.loads]
@@ -214,15 +214,15 @@ def solve_loop(node, loop: Loop, decl) -> list[Reading]:
             sol = _lift_off(run, loads, ks, springs, run(loads, ks, range(len(loads))), [end] * len(springs))
             for c, (d, f) in enumerate(zip(dirs, forces)):
                 if sol.modes[c] is not None:
-                    out.append(Reading(k, end, c, free=_free_words(loop, sol.modes[c], springs)))
+                    out.append(TipReading(k, end, c, free=_free_words(loop, sol.modes[c], springs)))
                     continue
                 if _rounding(sol, c):
-                    out.append(Reading(k, end, c, free="a mechanism: only rounding holds it"))
+                    out.append(TipReading(k, end, c, free="a mechanism: only rounding holds it"))
                     continue
                 u = sol.u[c][loop.tip][:3] - sol.u[c][loop.work_nodes[k]][:3]
                 along = float(u @ d)
                 across = float(np.linalg.norm(u - along * d))
-                out.append(Reading(k, end, c, along, across, term_energy(loop, sol, c, springs)))
+                out.append(TipReading(k, end, c, along, across, term_energy(loop, sol, c, springs)))
     return out
 
 
@@ -398,7 +398,7 @@ def band_of(readings: list, direction: int, end: str) -> tuple[float, int] | Non
     return min(((d, p) for d, p in got if d >= top - TIED * abs(top)), key=lambda dp: dp[1])
 
 
-def free_at(readings: list, direction: int, end: str) -> Reading | None:
+def free_at(readings: list, direction: int, end: str) -> TipReading | None:
     """The first pose's reading along `direction` at `end` that is a mechanism, or None."""
     return next((r for r in readings if r.direction == direction and r.end == end and r.free), None)
 

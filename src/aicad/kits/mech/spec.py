@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.checks import Check, declares
-from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.process import process_of, processes
 from aicad.profile import active_profile, gear_backlash_for
@@ -152,10 +152,6 @@ def _transverse(m: float, a: float, beta: float, x: float, ha: float, hf: float
     return m / c, math.atan(math.tan(a) / c), x * c, ha * c, hf * c
 
 
-def _number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
 @dataclass(frozen=True, init=False)
 class GearSpec:
     """One involute spur gear: teeth, module, pressure angle, profile shift,
@@ -207,7 +203,7 @@ class GearSpec:
             raise GearError(f"a gear has at least {MIN_TEETH} teeth, got {teeth}: give teeth={MIN_TEETH} or more",
                             source=source)
         require(module, "length", "GearSpec module", source)
-        if not (module.value > 0 and math.isfinite(module.value)):
+        if module.value <= 0:
             raise GearError(f"module must be more than 0mm, got {module}: give a module like 1.5*mm", source=source)
         require(pressure_angle, "angle", "GearSpec pressure_angle", source)
         low, high = PRESSURE_ANGLES
@@ -216,19 +212,19 @@ class GearSpec:
                             f"20deg is the standard", source=source)
         if backlash is not None:
             require(backlash, "length", "GearSpec backlash", source)
-            if not (backlash.value >= 0 and math.isfinite(backlash.value)):
+            if backlash.value < 0:
                 raise GearError(f"backlash must be 0mm or more, got {backlash}: leave it out for the project's "
                                 f"[fits] gear_backlash", source=source)
-        if not _number(addendum) or addendum <= 0:
+        if not is_number(addendum) or addendum <= 0:
             raise GearError(f"addendum must be a number of modules more than 0, got {value_text(addendum)}: "
                             f"1.0 is the standard", source=source)
-        if not _number(dedendum) or dedendum <= addendum:
+        if not is_number(dedendum) or dedendum <= addendum:
             raise GearError(f"dedendum must be a number of modules more than the addendum ({addendum:g}), so the "
                             f"mating tip clears the root, got {value_text(dedendum)}: 1.25 is the standard",
                             source=source)
         if root_fillet is not None:
             require(root_fillet, "length", "GearSpec root_fillet", source)
-            if not (root_fillet.value >= 0 and math.isfinite(root_fillet.value)):
+            if root_fillet.value < 0:
                 raise GearError(f"root_fillet must be 0mm or more, got {root_fillet}: leave it out for "
                                 f"{ROOT_FILLET:g} x module", source=source)
         require(helix_angle, "angle", "GearSpec helix_angle", source)
@@ -247,7 +243,7 @@ class GearSpec:
                             "gears and racks)", source=source)
         if shift == "auto":
             x = 0.0 if internal else self._min_shift(teeth, float(addendum), pressure_angle, helix_angle)
-        elif _number(shift):
+        elif is_number(shift):
             x = float(shift)
         else:
             raise GearError(f'shift must be "auto" or a number of modules like 0.3, got {value_text(shift)}',

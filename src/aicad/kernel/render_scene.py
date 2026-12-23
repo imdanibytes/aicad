@@ -116,7 +116,7 @@ class _Scene:
     normals: np.ndarray | None = None  # (N, 3) each vertex's surface normal (zeros: that face shades flat)
     fit_points: np.ndarray | None = None  # (K, 3) more points each view is fitted to (an animation's frames' box)
     soft_segments: np.ndarray | None = None  # (T, 2, 3) tangent edges' segments, drawn faint (`_edge_segments`)
-    colour_field: object = None  # `render --field`: the `fields.Field` the parts are coloured by
+    colour_field: object = None  # `render --field`: the `fields.Painted` the parts are coloured by
     body_spans: list = field(default_factory=list)  # each body's `fields.PartField` (None: not coloured by the field)
     trails: list = field(default_factory=list)  # (k, 3) world polylines drawn over the picture (a leak's path)
     caption: str | None = None  # a line drawn under the view name (an animation's pose)

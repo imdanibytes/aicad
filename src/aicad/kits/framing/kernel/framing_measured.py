@@ -73,7 +73,7 @@ from aicad.core.vec import unit as _unit3
 from aicad.core.part_fields import optional
 from aicad.kernel.common import short_path
 from .framing_spans import (
-    CUT, TOUCH, Unread, _axes, bearings_of, load_gq, notches_of, vertices,
+    CUT, TOUCH, Unread, _axes, bearings_of, load_gq, vertices,
 )
 
 PLANE = 0.05  # mm: a vertex this near a face's plane lies on it
@@ -556,11 +556,6 @@ def _slope(m_built) -> float:
 
 
 # --- a beam on its bearings (pure: mm, N, N/mm) ------------------------------------------------------------------
-
-
-def _notched_onto(assembly, member, support) -> bool:
-    """Whether a `framing.notch` of `assembly` or a sub-assembly of it notches `member` over `support`."""
-    return any(q is support for q in notches_of(assembly, member))
 
 
 # --- a framing anchor ------------------------------------------------------------------------------------------

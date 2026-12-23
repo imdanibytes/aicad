@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 
 from aicad.checks import Declaration, Measured, RigidSweep, Swept, declares
 from aicad.core.graph import bad_check_args as _bad
-from aicad.core.units import Quantity, value_text
+from aicad.core.units import Quantity, is_number, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.checks import motion_of, turns_ok
 from aicad.mechanism import Mech, MechanismError
@@ -518,7 +518,7 @@ def every_ok(name: str, space: Space, test, *, expect="one", margin=0, clear=0, 
                 raise _bad(f"every_ok {word}=: a length, an angle or a number, in the test's unit, got "
                            f"{value_text(value)}", source)
             value, dim = value.value, value.dim
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        if not is_number(value) or value < 0:
             raise _bad(f"every_ok {word}=: {what_for} (0 or more), got {value_text(value)}", source)
         bands[word] = (float(value), dim)
     dims = {d for v, d in bands.values() if d is not None}

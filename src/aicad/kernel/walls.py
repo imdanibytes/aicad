@@ -40,7 +40,6 @@ HOLE_SECOND_WALL_FIX = ('drop depth= to stop at the wall it starts in, give unti
 CUT_SECOND_WALL_FIX = ('drop depth= to stop at the wall it starts in, give until="all" (no depth) if it is meant to go '
                        'through both, or cut each wall from its own face')
 STOPS_CODE = "cut-stops-at-wall"  # info: a through extrude cut stopped short of more material on its axis
-THROUGH_MODES = ("next", "all")  # `until=` of a through cut: its wall (the default), or everything
 
 
 class AxialRays:

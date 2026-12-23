@@ -58,7 +58,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from aicad.core.units import Quantity, require, value_text
+from aicad.core.units import Quantity, is_number, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.linkage import LinkageError
 from aicad.kits.mech.linkage import _mm
@@ -83,7 +83,7 @@ def _bad(message: str, source) -> LinkageError:
 def _deg(value, what: str, source) -> float:
     if isinstance(value, Quantity):
         return require(value, "angle", what, source).value
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+    if is_number(value):
         return float(value)
     raise _bad(f"{what} is an angle (or degrees as a number), got {value_text(value)}", source)
 

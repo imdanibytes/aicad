@@ -18,7 +18,11 @@ from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kernel.stored import identity, run_store
 from aicad.check_run import current, memo
+from aicad.analysis.givens import givens_on
+from aicad.core.connect import FlowPort
 from aicad.core.graph import root_of
+from aicad.core.thing import Thing, held
+from aicad.levels import parse
 from aicad.traits import has
 
 
@@ -100,6 +104,36 @@ def _kit_entities(kind: str, read: str, sub: Subtree) -> list:
     return got
 
 
+@dataclass(frozen=True)
+class _WholeDesign:
+    """A standing analysis asked for by one that solves a subtree alone: it is of the whole design, so it refuses."""
+
+    name: str
+    writes: tuple
+    scope: str
+    version = 1
+    reads = ()
+    source = None
+
+    def solve(self, view) -> dict:
+        raise AnalysisError(f"{self.name} solves {', '.join(self.writes)} over the whole design, and this analysis is of "
+                            f"{self.scope} alone: declare it in the design's own checks()", path=self.scope,
+                            code="bad-analysis")
+
+
+def _standing(sub: Subtree) -> list:
+    """The plugins of the registered analyses that need no declaration (`Solver.declaration` None), made for the design
+    at the run's level: each kit's own function of the subtree, None where the design has nothing of its kind."""
+    run, out = current(), []
+    for _, solver in kits.solvers():
+        if solver.declaration is not None or run is not None and parse(run.level) < parse(solver.level):
+            continue
+        plugin = function(solver.plugin)(sub)
+        if plugin is not None:
+            out.append(plugin if sub.top is sub.root_part else _WholeDesign(plugin.name, plugin.writes, sub.top.path))
+    return out
+
+
 def backbone_of(sub: Subtree, digests=None, store=None) -> Backbone:
     """The backbone read from `sub` (the module's docstring), nothing of it read yet."""
     def entities(kind, read):
@@ -110,10 +144,13 @@ def backbone_of(sub: Subtree, digests=None, store=None) -> Backbone:
 
     return Backbone({"part": [PartKey(p.path) for p in sub.parts],
                      "cable": lambda: [CableKey(c.path) for c in sub.cables],
+                     "thing": lambda: [EntityKey("thing", t.path) for t in held(sub.top, Thing)],
+                     "flow_port": lambda: [EntityKey("flow_port", t.path) for t in held(sub.top, FlowPort)],
                      "port": lambda: [PortKey(str(q)) for p in sub.parts for q in p.ports.values() if q.via is None],
                      **{kind: entities(kind, read) for kind, read in kits.entity_readers().items()}},
                     {"leaf": lambda: ({k: (True, "") for k in sub.leaves}, {}),
-                     **{v.name: view(v.reader) for v in kits.views()}}, digests=digests, store=store)
+                     **{v.name: view(v.reader) for v in kits.views()}}, digests=digests, store=store,
+                    givens=lambda case: givens_on(sub.root_part, case), standing=lambda: _standing(sub))
 
 
 def analysis_backbone(node, profile) -> Backbone:

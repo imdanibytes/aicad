@@ -6,7 +6,7 @@ from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.kernel.faces import faces_of, plane_normal
-from aicad.kernel.triangulate import face_triangles
+from aicad.kernel.triangulate import body_mesh, face_triangles
 
 
 def _placement(angle: float) -> gp_Trsf:
@@ -29,6 +29,15 @@ def test_a_placed_part_s_triangles_are_its_own_placed(angle):
     here, there = face_triangles(faces_of(cylinder)), face_triangles(faces_of(moved))
     for a, b in zip(here, there, strict=True):
         np.testing.assert_allclose(b, _placed(a, trsf), rtol=0, atol=1e-9)
+
+
+def test_a_whole_body_s_mesh_moves_with_it():
+    cylinder = BRepPrimAPI_MakeCylinder(10.0, 25.0).Shape()
+    trsf = _placement(0.7)
+    here, there = (body_mesh(shape, 0.1, 0.5) for shape in (cylinder, cylinder.Moved(TopLoc_Location(trsf))))
+    assert here[2] and there[2] and len(here[1]) > 12
+    np.testing.assert_array_equal(here[1], there[1])
+    np.testing.assert_allclose(there[0], _placed(here[0], trsf), rtol=0, atol=1e-9)
 
 
 def test_two_copies_of_one_part_are_each_read_where_they_stand():

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
-from aicad.core.units import Quantity, mm, mm2, value_text
+from aicad.core.units import Quantity, is_number, is_quantity, mm, mm2, value_text
 from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.core.sources import Factor
@@ -240,8 +240,7 @@ class CableSpec(_BoughtIn):
             value = getattr(self, what)
             if value is None and what != "od":
                 continue
-            if not (isinstance(value, Quantity) and value.dim == dim and math.isfinite(value.value)
-                    and ok(value.value)):
+            if not (is_quantity(value, dim) and ok(value.value)):
                 raise PartError(f"CableSpec {self.name}: {what} is {words}, got {value_text(value)}", source=source)
             if not isinstance(value, Sourced):
                 object.__setattr__(self, what, sourced(value, given))
@@ -302,9 +301,7 @@ class CableSpec(_BoughtIn):
         source= text's when you give a life with none."""
         steps = self.life
         ok = isinstance(steps, (tuple, list)) and all(
-            isinstance(s, (tuple, list)) and len(s) == 2 and all(
-                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in s)
-            for s in steps)
+            isinstance(s, (tuple, list)) and len(s) == 2 and all(is_number(v) and v > 0 for v in s) for s in steps)
         if not ok:
             raise PartError(f"CableSpec {self.name}: life is ((k, double strokes), ...), the maker's guaranteed life "
                             f"at each bend factor (life=((7.5, 5_000_000),)), got {value_text(steps)}",
@@ -397,9 +394,7 @@ class CrimpContact:
         if not (isinstance(self.part, str) and self.part.strip()):
             raise PartError(f"a CrimpContact's part is its maker's part number, text (\"SXH-001T-P0.6\"), got "
                             f"{value_text(self.part)}", source=caller_source())
-        if not (isinstance(w, (tuple, list)) and len(w) == 2 and all(
-                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in w)
-                and 0 < w[0] <= w[1]):
+        if not (isinstance(w, (tuple, list)) and len(w) == 2 and all(is_number(v) for v in w) and 0 < w[0] <= w[1]):
             raise PartError(f"CrimpContact {self.part}: wire is the core sections it takes, (low, high) in mm² with "
                             f"0 < low <= high (wire=(0.08, 0.33)), got {value_text(w)}", source=caller_source())
         object.__setattr__(self, "wire", (float(w[0]), float(w[1])))
@@ -464,7 +459,7 @@ class Terminal(_BoughtIn):
         given = Source(self.source or "your own terminal (no source given)", "given with Terminal(...)", "typical",
                        note="given with Terminal(...)")
         a = self.allowance
-        if not (isinstance(a, Quantity) and a.dim == "length" and math.isfinite(a.value) and a.value >= 0):
+        if not (is_quantity(a, "length") and a.value >= 0):
             raise PartError(f"Terminal {self.name}: allowance is the cable length it takes (strip and embedded), a "
                             f"length of 0mm or more (allowance=12*mm), got {value_text(a)}", source=source)
         if not isinstance(a, Sourced):
@@ -502,9 +497,7 @@ class Terminal(_BoughtIn):
         object.__setattr__(self, "contacts", tuple(self.contacts))
         w = self.wire
         if w is not None:
-            ok = (isinstance(w, (tuple, list)) and len(w) == 2 and all(
-                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in w)
-                and 0 < w[0] <= w[1])
+            ok = (isinstance(w, (tuple, list)) and len(w) == 2 and all(is_number(v) for v in w) and 0 < w[0] <= w[1])
             if not ok:
                 raise PartError(f"Terminal {self.name}: wire is the core sections it holds, (low, high) in mm² with "
                                 f"0 < low <= high (wire=(0.14, 1.5)), or None: not published, fit not checked; got "

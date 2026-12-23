@@ -1,19 +1,23 @@
 """The scheduler (analysis layer spec §2.4, research R§1 OpenMDAO's auto_order, R§5.4): from the plugins in scope and
-the facets a reader wants, pick each facet's one writer (a plugin in scope, else the facet's fallback), add the
+the facets a reader wants, pick each facet's writers, add the
 writers of their reads transitively, find the strongly connected components (Tarjan), and order them
 topologically, ties broken by plugin name, never by listing order. A loop is refused with `analysis-loop` naming
 it, unless every back edge in it is declared `Coupled`; two writers of one facet with `facet-two-writers` naming both
 lines.
 
 A strongly connected component whose loops all pass a `Coupled` read is a **coupling group** (P7, spec §2.4): `run`
-solves it as one Gauss-Seidel over the whole group (never as chained pairs), its members in the order their one-way
-reads give (ties by name), on the vector of its coupled facets (those read through a `Coupled` edge inside it), each
-sweep's step relaxed by Aitken's factor (ω₀ = `OMEGA0`, clamped to `OMEGA`). It has converged when every coupled
+settles it as one loop over the whole group (never as chained pairs), its members in the order their one-way
+reads give (ties by name), on the vector of its coupled facets (those read through a `Coupled` edge inside it), by
+quasi-Newton steps (`aicad.analysis.coupling`). It has converged when every coupled
 value moved by no more than its facet's `tol`; the last sweep's values are published, each with a "coupled" input
-naming the group, its sweeps and its residual. At `CAP` sweeps, or when the residual grows on `GROWING` sweeps in a
-row, it is refused with `analysis-unconverged` naming the group, its last residuals and the worst value: a reader never
+naming the group, its sweeps and its residual. At `CAP` sweeps, or in a state a small push runs away from, it is
+refused with `analysis-unconverged` naming the group, its last residuals and the worst value: a reader never
 sees a half-solved value. The first sweep starts each coupled facet at its fallback's values where a fallback that
 reads nothing is given (`temperature`: each part's service_temp), else at none.
+
+A facet has one writer per entity. The analysis the design asked for (one plugin in scope) and those that stand ready
+for any design (`standing`) share it, each at its own entities; two that write one entity are refused. Its fallback
+gives the rest where the design asked for none. A total (`Facet.total`: heat) is every writer's added up.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import hashlib
@@ -24,14 +28,32 @@ from dataclasses import dataclass, replace
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError, facet_named
-from aicad.analysis import store as facet_store
-from aicad.analysis.plugin import Coupled, FacetValue, FacetView, band_ok, finite, read_name
+from aicad.analysis import coupling, store as facet_store
+from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, finite, read_name, takes
 from aicad.checks import Input
 
 CAP = 50  # sweeps a coupling group may take (assumed, spec §5 item 9)
-GROWING = 3  # sweeps in a row whose residual grows: diverging, stopped early
-OMEGA0 = 0.5  # Aitken's first relaxation factor (assumed)
-OMEGA = (0.05, 1.0)  # its clamp: never past a full step, so a runaway (loop gain over 1) is reported, not "solved"
+
+
+@dataclass(frozen=True)
+class OnlyGiven:
+    """The writer of a facet nothing solves here and nothing stands in for: the case's givens are all it has."""
+
+    facet: str
+    version = 1
+    reads = ()
+    source = None
+
+    @property
+    def name(self) -> str:
+        return f"given.{self.facet}"
+
+    @property
+    def writes(self) -> tuple:
+        return (self.facet,)
+
+    def solve(self, view) -> dict:
+        return {self.facet: FacetValue({}, self.name)}
 
 
 @dataclass(frozen=True)
@@ -50,7 +72,7 @@ class CouplingGroup:
 
 @dataclass(frozen=True)
 class Schedule:
-    """The plugins to run, in `order`, and each facet's chosen writer (`writers`: facet -> plugin); `groups` the
+    """The plugins to run, in `order`, and each facet's writers (`writers`: facet -> plugins, its fallback last); `groups` the
     coupling groups among them (each group's members are consecutive in `order`)."""
 
     order: tuple
@@ -91,18 +113,18 @@ def _check_plugin(plugin) -> None:
 
 
 def _writers(plugins) -> dict:
-    """facet -> its one writer among `plugins`; two is `facet-two-writers` naming both lines."""
+    """facet -> its writers among `plugins`; two of a facet that is no total is `facet-two-writers` naming both lines."""
     by_facet: dict = {}
     for p in plugins:
         for f in p.writes:
             by_facet.setdefault(f, []).append(p)
     for f in sorted(by_facet):
         found = sorted(by_facet[f], key=lambda p: p.name)
-        if len(found) > 1:
+        if len(found) > 1 and not facet_named(f).total:
             a, b = found[:2]
             raise AnalysisError(f"{f}: two writers, {a.name} ({_where(a)}) and {b.name} ({_where(b)}): a facet has one "
                                 f"writer in a run; keep one", source=b.source or a.source, code="facet-two-writers")
-    return {f: ps[0] for f, ps in by_facet.items()}
+    return by_facet
 
 
 def _sccs(nodes: list, edges: dict) -> list:
@@ -165,17 +187,21 @@ def _is_loop(comp: list, edges: dict) -> bool:
     return len(comp) > 1 or comp[0] in edges.get(comp[0], ())
 
 
-def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None) -> Schedule:
+def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None, standing=(),
+             given=()) -> Schedule:
     """The run for `wanted` (facet names) from `plugins` (the analyses in scope) and `fallbacks` (facet -> its
     fallback writer, used only where no plugin in scope writes it). Every plugin in scope is checked (one writer
-    per facet) whether or not it is needed; the order holds only what the wanted facets need."""
+    per facet) whether or not it is needed; the order holds only what the wanted facets need. `standing`: the
+    analyses that apply to any design (the module docstring). `given`: the facets the case gives somewhere, each its own writer (`OnlyGiven`)
+    where nothing else writes it."""
     plugins = tuple(plugins)
     fallbacks = dict(fallbacks or {})
     wanted = (wanted,) if isinstance(wanted, str) else tuple(wanted)
-    for p in (*plugins, *fallbacks.values()):
+    standing = tuple(standing)
+    for p in (*plugins, *standing, *fallbacks.values()):
         _check_plugin(p)
     names: dict = {}
-    for p in sorted(plugins, key=lambda p: (p.name, _where(p))):
+    for p in sorted((*plugins, *standing), key=lambda p: (p.name, _where(p))):
         if p.name in names:
             first = names[p.name]
             raise AnalysisError(f"plugin {p.name}: asked for twice ({_where(first)} and {_where(p)}): ask once",
@@ -190,6 +216,14 @@ def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None) -> Sche
                                 f"otherwise", source=names[p.name].source, code="bad-analysis")
         names[p.name] = p
     writers = _writers(plugins)
+
+    def writing(f: str) -> tuple:
+        asked, under = writers.get(f, []), [fallbacks[f]] if f in fallbacks else []
+        if asked and not facet_named(f).total and not isinstance(asked[0], SolvedOver):
+            under = []  # what it leaves out has no value: a stand-in's would read as the analysis's
+        found = (*asked, *(p for p in standing if f in p.writes), *under)
+        return found or ((OnlyGiven(f),) if f in given else ())
+
     chosen: dict = {}
     todo = [(f, None) for f in sorted(set(wanted))]
     while todo:
@@ -197,25 +231,25 @@ def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None) -> Sche
         facet_named(f)
         if f in chosen:
             continue
-        w = writers.get(f) or fallbacks.get(f)
-        if w is None:
+        ws = writing(f)
+        if not ws:
             by = f"{reader.name} reads {f}" if reader is not None else f"{f} is read"
             fb = facet_named(f).fallback
             raise AnalysisError(f"{by}; nothing writes it here" + (f" and its fallback ({fb}) was not given" if fb
                                                                    else " and it has no fallback"),
                                 source=None if reader is None else reader.source, code="missing-input")
-        chosen[f] = w
-        todo.extend((read_name(r), w) for r in w.reads)
-    selected = {p.name: p for p in chosen.values()}
+        chosen[f] = ws
+        todo.extend((read_name(r), w) for w in ws for r in w.reads)
+    selected = {p.name: p for ws in chosen.values() for p in ws}
     # an edge writer -> reader per facet read; `declared` keeps the Coupled ones
     edges: dict = {}
     undeclared: dict = {}
     for p in selected.values():
         for r in p.reads:
-            w = chosen[read_name(r)]
-            edges.setdefault(w.name, set()).add(p.name)
-            if not isinstance(r, Coupled):
-                undeclared.setdefault(w.name, set()).add(p.name)
+            for w in chosen[read_name(r)]:
+                edges.setdefault(w.name, set()).add(p.name)
+                if not isinstance(r, Coupled):
+                    undeclared.setdefault(w.name, set()).add(p.name)
     comps = _sccs(list(selected), edges)
     groups: dict = {}  # a group's first name -> CouplingGroup
     for comp in comps:
@@ -275,7 +309,7 @@ def _group(comp: list, selected: dict, chosen: dict, undeclared: dict, fallbacks
                 if preds[w] == 0:
                     heapq.heappush(ready, w)
     coupled = sorted({r.facet for n in comp for r in selected[n].reads
-                      if isinstance(r, Coupled) and chosen[r.facet].name in inside})
+                      if isinstance(r, Coupled) and any(w.name in inside for w in chosen[r.facet])})
     for f in coupled:
         if not facet_named(f).tol > 0:
             p = next(selected[n] for n in comp if any(isinstance(r, Coupled) and r.facet == f
@@ -296,103 +330,147 @@ def _digest(plugin, inputs: dict) -> str:
     return h.hexdigest()
 
 
-def run(plan: Schedule, backbone, store=None, *, aitken: bool = True) -> dict:
+def run(plan: Schedule, backbone, store=None, *, plain: bool = False, given: Mapping | None = None) -> dict:
     """Each plugin of `plan` solved in order on `backbone`: facet -> `FacetValue`. A plugin that writes other than
     its `writes`, a key the backbone does not have or a value that is not finite is `bad-analysis`.
+
+    `given`: what the case gives, facet -> {key: (value, words)}: laid over what each writer wrote, so every later reader
+    sees it; a plugin that `takes` the facet solves from it (`FacetView.given`), and one that solves the value itself
+    refuses it (`bad-sim`).
 
     P4: with `store` (an `aicad.analysis.store.FacetStore`), a stored plugin whose key the store holds is replayed,
     not solved, and one solved is stored. Its key is made from its inputs' value digests, so one whose upstream
     re-solved to equal values still replays (early cutoff).
 
-    P7: a coupling group (`plan.groups`) is solved as one Gauss-Seidel over its members (`solve_group`), with
-    Aitken's relaxation unless `aitken` is False (plain Gauss-Seidel: what the fuzz tests compare it to)."""
+    P7: a coupling group (`plan.groups`) is settled as one loop over its members (`solve_group`), by quasi-Newton steps
+    unless `plain` (repeated substitution: what the fuzz tests compare it to)."""
+    given = given or {}
     out: dict = {}
+    wrote: dict = {}
     first = {g.members[0].name: g for g in plan.groups}
     inside = {p.name for g in plan.groups for p in g.members}
     for p in plan.order:
         if p.name in first:
-            out.update(solve_group(first[p.name], plan, out, backbone, aitken=aitken))
+            out.update(solve_group(first[p.name], plan, out, backbone, plain=plain, given=given, wrote=wrote))
         elif p.name not in inside:
-            _publish(p, *_solve_one(p, out, backbone, store), plan, out)
+            _publish(p, *_solve_one(p, out, backbone, store, given), plan, out, backbone, given, wrote)
     return out
 
 
-def _solve_one(p, out: dict, backbone, store) -> tuple:
-    """`(written, digest)`: `p` solved (or replayed from `store`) on the facets in `out`."""
+def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None = None) -> tuple:
+    """`(written, digest)`: `p` solved (or replayed from `store`) on the facets in `out`. `last`, in a loop, keeps what
+    each member wrote the sweep before."""
     inputs = {read_name(r): out[read_name(r)] for r in p.reads}
+    inputs |= {f: FacetValue({k: v for k, (v, _) in given.get(f, {}).items()}, "given") for f in takes(p) - set(inputs)}
     key = None if store is None else store.key(p, inputs, backbone)
     got = None if key is None else store.get(key, p, inputs)
     if got is not None:
         facet_store.counted("replays", p)
         store.replayed.append(p.name)
     else:
-        got = p.solve(FacetView(backbone, out, p))
+        got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given))
         facet_store.counted("solves", p)
         if store is not None:
             store.solved.append(p.name)
         _check_written(p, got, backbone)
         if key is not None:
             store.put(key, p, got, inputs)
+    if last is not None:
+        last[p.name] = got
     return got, _digest(p, inputs)
 
 
-def _publish(p, got: dict, digest: str, plan: Schedule, out: dict) -> None:
+def _publish(p, got: dict, digest: str, plan: Schedule, out: dict, backbone, given: Mapping, wrote: dict) -> None:
+    """What `p` wrote into `out`, with the facet's other writers' so far (`wrote`: facet -> {writer's name: value})."""
     for f in sorted(got):
-        if plan.writers.get(f, p) is p:
-            out[f] = replace(got[f], writer=p.name, inputs_digest=digest)
-
-
-def _numbers(value: FacetValue, shape) -> dict:
-    """key -> its value's numbers (`Shape.flat`)."""
-    return {k: shape.flat(v) for k, v in value.values.items()}
-
-
-def _step(x: FacetValue, new: FacetValue, shape, omega: float) -> FacetValue:
-    """`new` relaxed toward from `x`: each value `x + ω·(new − x)` (a key `x` has not: `new`'s), each band moved with
-    its value (so it still holds it)."""
-    values, bands = dict(new.values), dict(new.bands)
-    for k, v in new.values.items():
-        if k not in x.values:
+        ws = plan.writers.get(f, (p,))
+        if p not in ws:
             continue
-        a, b = shape.flat(x.values[k]), shape.flat(v)
-        moved = [ai + omega * (bi - ai) for ai, bi in zip(a, b)]
-        values[k] = shape.unflat(moved)
-        if k in new.bands:
-            lo, hi = (shape.flat(e) for e in new.bands[k])
-            shift = [m - bi for m, bi in zip(moved, b)]
-            bands[k] = (shape.unflat([e + d for e, d in zip(lo, shift)]), shape.unflat([e + d for e, d in zip(hi, shift)]))
-    return replace(new, values=values, bands=bands)
+        mine = wrote.setdefault(f, {})
+        here = {k: v for k, v in given.get(f, {}).items() if backbone.has(k)}
+        _not_solved(p, f, got[f], here)
+        mine[p.name] = replace(_doubted(p, got[f], out), writer=p.name, inputs_digest=digest)
+        out[f] = _laid(mine[p.name] if len(ws) == 1 else _together(f, [mine[w.name] for w in ws if w.name in mine],
+                                                                   isinstance(ws[0], SolvedOver)),
+                       here)
 
 
-def _residual(x: dict, new: dict) -> tuple:
-    """`(r, norm, worst)`: each coupled number's move `new − x` by `(facet, key, index)` (inf where only one of them has
-    a value: a key come or gone), the largest move over its facet's `tol`, and that one's `(facet, key, move)`."""
-    r, norm, worst = {}, 0.0, None
-    for f in sorted(new):
-        spec = facet_named(f)
-        shape, tol = spec.form, spec.tol
-        was, now = _numbers(x[f], shape), _numbers(new[f], shape)
-        for k in sorted({*was, *now}, key=str):
-            both = k in was and k in now
-            for i, b in enumerate(now.get(k) or was[k]):
-                d = b - was[k][i] if both else math.inf
-                r[(f, k, i)] = d
-                if abs(d) / tol > norm or worst is None:
-                    norm, worst = max(norm, abs(d) / tol), (f, k, d)
-    return r, norm, worst
+def _together(f: str, written: list, solved: bool) -> FacetValue:
+    """One facet's value of its writers' (`written`, its fallback's last): added up for a total, else each at its own
+    entities, the fallback's where no other has one. `solved`: the first is another solve's answer, which holds these."""
+    spec, first = facet_named(f), written[0]
+    said = " + ".join(v.writer for v in written if v.values) or first.writer
+    out = replace(first, writer=said, values=dict(first.values), origins=dict(first.origins), bands=dict(first.bands),
+                  doubts=dict(first.doubts), missing=dict(first.missing))
+    for v in written[1:]:
+        for k, value in v.values.items():
+            if k not in out.values:
+                out.values[k] = value
+                out.origins[k] = v.origins.get(k, v.writer)
+                if k in v.bands:
+                    out.bands[k] = v.bands[k]
+            elif solved:
+                continue
+            elif spec.total:
+                if k in out.bands or k in v.bands:
+                    out.bands[k] = tuple(_sum(spec, a, b) for a, b in zip(out.bands.get(k, (out.values[k],) * 2),
+                                                                          v.bands.get(k, (value,) * 2)))
+                out.values[k] = _sum(spec, out.values[k], value)
+                out.origins[k] = f"{out.origins.get(k, first.writer)} + {v.origins.get(k, v.writer)}"
+            elif v.writer != spec.fallback:
+                raise AnalysisError(f"{f} of {k}: {v.writer} and {said.split(' + ')[0]} both solve it: a facet has one "
+                                    f"writer for an entity", path=k.path, code="facet-two-writers")
+            else:
+                continue
+            if k in v.doubts:
+                out.doubts.setdefault(k, v.doubts[k])
+        out.missing.update({k: why for k, why in v.missing.items() if k not in out.values})
+        out = replace(out, assumed=(*out.assumed, *(a for a in v.assumed if a not in out.assumed)))
+    for k in [k for k in out.missing if k in out.values]:
+        del out.missing[k]
+    return replace(out, inputs_digest=hashlib.sha256("\0".join(v.inputs_digest for v in written).encode()).hexdigest())
 
 
-def _aitken(omega: float, r_prev: dict, r: dict) -> float:
-    """Aitken's next factor (spec §2.4): −ω·(r_prev·(r − r_prev))/|r − r_prev|², clamped to `OMEGA`; `OMEGA0` again
-    where the two residuals are not over the same numbers (a value came or went) or did not change."""
-    if set(r) != set(r_prev) or any(math.isinf(v) for v in (*r.values(), *r_prev.values())):
-        return OMEGA0
-    dr = {k: r[k] - r_prev[k] for k in r}
-    den = sum(d * d for d in dr.values())
-    if den == 0:
-        return OMEGA0
-    w = -omega * sum(r_prev[k] * dr[k] for k in r) / den
-    return min(max(w, OMEGA[0]), OMEGA[1])
+def _sum(spec, a, b):
+    return spec.form.like(a, [x + y for x, y in zip(spec.form.flat(a), spec.form.flat(b))])
+
+
+def _is_fallback(p, f: str) -> bool:
+    return p.name == facet_named(f).fallback
+
+
+def _doubted(p, value: FacetValue, out: dict) -> FacetValue:
+    """`value` with what `p` read outside a model's range: a fallback's own entity's, another plugin's any (which of its
+    values rest on it, only it knows)."""
+    read = [(read_name(r), out[read_name(r)].doubts) for r in p.reads if out[read_name(r)].doubts]
+    if not read:
+        return value
+    doubts = dict(value.doubts)
+    for f, found in read:
+        whole = not all(_is_fallback(p, w) for w in p.writes)
+        for k in value.values:
+            why = found.get(k) or (next(iter(found.values())) if whole else None)
+            if why is not None:
+                doubts.setdefault(k, f"it rests on {f}: {why}")
+    return replace(value, doubts=doubts)
+
+
+def _not_solved(p, f: str, value: FacetValue, here: Mapping) -> None:
+    """Refuse what the case gives `here` of `f` where `p` solves it, unless `p` takes it as given or only stands in."""
+    solved = sorted(k for k in here if k in value.values)
+    if solved and not _is_fallback(p, f) and f not in takes(p):
+        raise AnalysisError(f"{f} of {solved[0]} is given ({here[solved[0]][1]}) and {p.name} solves it: give what "
+                            f"decides it instead, or leave the analysis out", path=solved[0].path, code="bad-sim")
+
+
+def _laid(value: FacetValue, here: Mapping) -> FacetValue:
+    """`value` with what the case gives `here` over it."""
+    if not here:
+        return value
+    return replace(value, values={**value.values, **{k: v for k, (v, _) in here.items()}},
+                   origins={**value.origins, **{k: said for k, (_, said) in here.items()}},
+                   **{what: {k: x for k, x in kept.items() if k not in here}
+                      for what, kept in (("bands", value.bands), ("doubts", value.doubts), ("missing", value.missing))})
 
 
 def _diff_unit(f: str) -> str:
@@ -400,10 +478,13 @@ def _diff_unit(f: str) -> str:
     return "K" if unit == "°C" else unit
 
 
-def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, aitken: bool = True) -> dict:
-    """`group` solved (spec §2.4): facet -> `FacetValue` for every facet its members write (as `run` publishes
-    them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every sweep, never
-    replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier sweep's answer."""
+def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, plain: bool = False,
+                given: Mapping | None = None, wrote: dict | None = None) -> dict:
+    """`group` settled (spec §2.4, `aicad.analysis.coupling`): facet -> `FacetValue` for every facet its members write
+    (as `run` publishes them), each with a "coupled" input; else `analysis-unconverged`. Its members are solved every
+    sweep, never replayed from the facet store: a `Coupled` read's tolerance lookup would hand a sweep an earlier
+    sweep's answer. Each is handed what it wrote the sweep before (`FacetView.last`), to start from."""
+    given, wrote = given or {}, {} if wrote is None else wrote
     x = {}
     for f in group.coupled:
         seed = group.seeds.get(f)
@@ -412,39 +493,71 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, ai
             continue
         got = seed.solve(FacetView(backbone, out, seed))
         _check_written(seed, got, backbone)
-        x[f] = got[f]
-    omega, r_prev, history = OMEGA0, None, []
-    for sweep in range(1, CAP + 1):
+        x[f] = _laid(got[f], {k: v for k, v in given.get(f, {}).items() if backbone.has(k)})
+    last: dict = {}  # each member's own last solution
+
+    def sweep_on(x: dict) -> tuple:
+        """`(every facet written, the coupled ones)` of one sweep on the coupled values `x`."""
         local = {**out, **x}
         for p in group.members:
-            _publish(p, *_solve_one(p, local, backbone, None), plan, local)
-        new = {f: local[f] for f in group.coupled}
-        r, norm, worst = _residual(x, new)
-        history.append((norm, worst))
+            _publish(p, *_solve_one(p, local, backbone, None, given, last), plan, local, backbone, given, wrote)
+        return local, {f: local[f] for f in group.coupled}
+
+    history, moves = coupling.History(), []
+    at = coupling.Numbers(x)
+    for sweep in range(1, CAP + 1):
+        local, new = sweep_on(x)
+        to = coupling.Numbers(new)
+        r, norm, worst = coupling.residual(at, to)
+        moves.append((norm, worst))
+        if r is None:
+            history = coupling.History()  # a value came or went: what was learnt is of another vector
+        else:
+            history.add(at.vector, to.vector)
         if norm <= 1.0:
+            runaway = None if plain else _runaway(history, new, to, sweep_on)
+            if runaway is not None:
+                raise _unsettled(group, moves, f"it is diverging (a loop gain over 1, a runaway): pushed from the "
+                                               f"state where its members agree, it goes {runaway:.3g} times as far")
             f, k, d = worst if worst is not None else (group.coupled[0], None, 0.0)
             nothing = "" if worst is not None else ", nothing coupled to solve"
             said = Input("coupled", f"{group.label}: {sweep} sweep{'s' if sweep > 1 else ''}, residual "
                                     f"{abs(d):.2g}{_diff_unit(f)} (tol {facet_named(f).tol:g}){nothing}", "derived",
-                         "Gauss-Seidel over the group with Aitken relaxation (aicad help analyses)" if aitken else
-                         "Gauss-Seidel over the group")
-            written = {f for p in group.members for f in p.writes if plan.writers.get(f, p) is p}
+                         "substitution over the group" if plain else
+                         "interface quasi-Newton over the group (aicad help analyses)")
+            written = {f for p in group.members for f in p.writes if p in plan.writers.get(f, (p,))}
             return {f: replace(local[f], assumed=(*local[f].assumed, said)) for f in sorted(written)}
-        growing = len(history) > GROWING and all(history[-i][0] > history[-i - 1][0] for i in range(1, GROWING + 1))
-        if growing:
-            break
-        omega = (OMEGA0 if r_prev is None else _aitken(omega, r_prev, r)) if aitken else 1.0
-        x = {f: _step(x[f], new[f], facet_named(f).form, omega) for f in group.coupled}
-        r_prev = r
-    f, k, d = history[-1][1]
-    last = ", ".join(f"{abs(h[1][2]):.3g}" if not math.isinf(h[1][2]) else "none" for h in history[-3:])
-    why = (f"its residual grew on {GROWING} sweeps in a row (diverging: a loop gain over 1, a runaway)" if growing
-           else f"it was still moving at the cap of {CAP} sweeps")
-    raise AnalysisError(f"coupling group {group.label}: not converged after {len(history)} sweeps: {why}; the last "
-                        f"residuals {last} {_diff_unit(f)}, the largest at {f}[{k.path}] (tol {facet_named(f).tol:g}): "
-                        f"no value of the group is used; weaken the loop (less heat, a larger conductor, more cooling) "
-                        f"or read the facet one way", path=k.path, source=group.members[0].source,
-                        code="analysis-unconverged")
+        if r is None:
+            x = new
+        else:
+            x = coupling.shifted(new, to, to.vector if plain else history.step())
+        at = coupling.Numbers(x)
+    raise _unsettled(group, moves, f"it was still moving at the cap of {CAP} sweeps")
+
+
+def _runaway(history, settled: dict, layout, sweep_on) -> float | None:
+    """How many times as far a push comes back from the `settled` state, where that is over 1 (measured by one more
+    sweep, and only where the sweeps so far say it may be); else None."""
+    gain, way = history.gain()
+    if gain < coupling.SUSPECT:
+        return None
+    push = coupling.PUSH * way
+    _, answer = sweep_on(coupling.shifted(settled, layout, layout.vector + push))
+    answer = coupling.Numbers(answer)
+    if answer.named != layout.named:
+        return None
+    back = coupling.came_back(push, answer.vector - layout.vector)
+    return back if back > 1.0 else None
+
+
+def _unsettled(group: CouplingGroup, moves: list, why: str) -> AnalysisError:
+    f, k, d = moves[-1][1]
+    last = ", ".join(f"{abs(m[1][2]):.3g}" if not math.isinf(m[1][2]) else "none" for m in moves[-3:])
+    return AnalysisError(f"coupling group {group.label}: not converged after {len(moves)} sweeps: {why}; the last "
+                         f"residuals {last} {_diff_unit(f)}, the largest at {f}[{k.path}] (tol {facet_named(f).tol:g}): "
+                         f"no value of the group is used; weaken the loop (less heat, a larger conductor, more "
+                         f"cooling) or read the facet one way", path=k.path, source=group.members[0].source,
+                         code="analysis-unconverged")
 
 
 def _check_written(p, got, backbone) -> None:

@@ -495,11 +495,6 @@ class _Mover:
         return out
 
 
-def pose_moves(node, cables, motions, keys, ats, pose):
-    """The moves that put `cables`' stops and chains where `motions` at `pose` put them (`_Mover`)."""
-    return _Mover(node, cables, motions, keys, ats).at(pose)
-
-
 def _involved(cable) -> tuple:
     """`cable`, its span-sheath mates and every cable any of them is humped over, in turn: the cables a solve of it
     reads (the same set for each member of a span sheath)."""

@@ -406,7 +406,7 @@ def _turned_axes(node) -> list:
     for key, tags in body.table.faces.items():
         if not any(t.feature in cuts for t in tags):
             continue
-        face = getattr(key, "face", key)
+        face = key.face
         srf = BRepAdaptor_Surface(face)
         if srf.GetType() != GeomAbs_Cylinder:
             continue

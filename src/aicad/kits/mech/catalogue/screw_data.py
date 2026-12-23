@@ -213,17 +213,6 @@ class BallScrewSpec(_BoughtIn):
                             source=caller_source())
         return fixed, floating
 
-    @property
-    def end_length(self) -> Quantity:
-        """The fixed end's journals' whole length (bearing journal + motor journal) beyond the thread; 0 for a plain
-        end."""
-        fixed, _ = self.ends()
-        if fixed is None:
-            return Quantity(0.0, "length")
-        e = self.journal if self.journal is not None else fixed.e
-        return Quantity(e.value + fixed.f.value, "length")
-
-
 def _screw(name, d, lead, ball, pd, root, ratings, alt, k, play, play_src, kg_m, nut, fixed, floating):
     """`ratings` (Ca, C0a in kN) on their `Source`, `alt` the other source's (kN)."""
     (ca, c0a, src), (ca2, c0a2, src2) = ratings, alt

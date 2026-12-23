@@ -245,12 +245,6 @@ def declared(part, feature, *, shaft: bool):
     return None
 
 
-def declared_fit(part, feature, *, shaft: bool):
-    """The class or `Tolerance` `part` declares on `feature` (`declared`), a shaft's or a hole's, else None."""
-    made = declared(part, feature, shaft=shaft)
-    return None if made is None else made.cls
-
-
 def keyseats_of(part) -> list[KeySeat]:
     """The keyseats `keyseat()` milled in `part`'s last build, in order."""
     part.record()

@@ -12,7 +12,6 @@ that much larger. Its limits, said in `castings.md` and as gaps: a machined face
 turned bore cast undersize: none in the example), a hole's cone (a countersink, a drill point) is not filled, and
 the shrinkage is one figure for the whole part (a foundry varies it by section and by direction)."""
 from pathlib import Path
-from types import SimpleNamespace
 
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
@@ -126,7 +125,7 @@ def write_castings(root, rows, members, out: Path, profile) -> tuple[list, str, 
     """`(files, castings.md's text, gaps)` for each made row whose part is cast: its as-cast STEP in `out/castings/`
     and its section of `castings.md`. `rows` are the BOM's made rows, `members` each row's part paths (its first the
     one drawn)."""
-    from aicad.kernel.export import _step, _write
+    from aicad.kernel.export import _write, step_bytes
     from aicad.process import process_of, pull_direction_of
 
     by_path = {}
@@ -148,14 +147,12 @@ def write_castings(root, rows, members, out: Path, profile) -> tuple[list, str, 
             continue
         shape, grown, filled, skipped = as_cast(node, profile)
         stem = f"{Path(row.file).stem}-as-cast"
-        data = _step([(SimpleNamespace(part=SimpleNamespace(path=f"{row.id} {row.designation} as cast")),
-                       SimpleNamespace(shape=shape))], stem)
+        data = step_bytes([(shape, f"{row.id} {row.designation} as cast")], stem)
         file = out / DIR / f"{stem}.step"
         _write(file, data)
         files.append(file)
         pattern_stem = f"{Path(row.file).stem}-pattern"
-        data = _step([(SimpleNamespace(part=SimpleNamespace(path=f"{row.id} {row.designation} pattern")),
-                       SimpleNamespace(shape=pattern_of(shape, shrink)))], pattern_stem)
+        data = step_bytes([(pattern_of(shape, shrink), f"{row.id} {row.designation} pattern")], pattern_stem)
         file = out / DIR / f"{pattern_stem}.step"
         _write(file, data)
         files.append(file)

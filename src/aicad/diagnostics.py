@@ -91,7 +91,7 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              # R2: a passing tip_ok whose band straddles its target (the deciding terms named with their fixes), whose
              # play alone is over its allowance, whose first mode (R3: the lumped model's) is under 30Hz, a torqued face-to-face
              # joint past its decompression moment or its slip capacity (μ a placeholder: a warning until sourced)
-             "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses", "slips")
+             "stiffness-straddles", "limit-band", "play-exceeds", "low-first-mode", "decompresses", "slips")
 _CORE_TAIL = (  # two parts sharing volume as built, made or bought (`kernel.overlaps`)
              "parts-overlap",
              # W1: a thread relation engaged short, bottoming out, or short of a pitch past its nut
@@ -230,7 +230,7 @@ STOPPING = frozenset({
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
     "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
-    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-mechanism",
+    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-record", "bad-connection", "bad-sim", "limit-broken", "not-shown", "bad-mechanism",
     "not-a-check", "unsupported-check",
     # Python refused a call's arguments to aicad (an unknown keyword, a missing or extra argument): `Holes(..., on=)`
     "bad-call-args",

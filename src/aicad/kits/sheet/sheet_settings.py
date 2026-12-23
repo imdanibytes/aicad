@@ -9,11 +9,10 @@ longest bend the press brake makes; round two (spec 2026-10-28): `tooling`, the 
 sheet's edge.
 
 Light: imports `aicad.settings` and the units alone."""
-import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity, kN, mm
+from aicad.core.units import Quantity, is_number, is_quantity, kN, mm
 from aicad.settings import Settings, bad_length, read_number, read_quantity, refused, setting
 
 PUNCHES = ("straight", "gooseneck")  # aicad.kits.sheet.sheet_rules.PUNCH_NAMES (a test keeps them one)
@@ -27,8 +26,7 @@ def _bad_k_factor(value) -> str | None:
     """Why a `[sheet] k_factor` is not one: None (DIN 6935's), or a number from 0.2 to 0.5."""
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
-            not 0.2 <= value <= 0.5:
+    if not is_number(value) or not 0.2 <= value <= 0.5:
         return "expected a number from 0.2 to 0.5, like 0.33 (the neutral layer's place as a share of the thickness)"
     return None
 
@@ -48,7 +46,7 @@ def _read_sheet_size(raw, filename: str, key: str) -> tuple:
 
 def _bad_force(value) -> str | None:
     """Why a `[sheet] brake_force` is not one: a force more than 0N."""
-    if not isinstance(value, Quantity) or value.dim != "force" or not math.isfinite(value.value) or value.value <= 0:
+    if not is_quantity(value, "force") or value.value <= 0:
         return "expected a force more than 0N, like \"400kN\""
     return None
 

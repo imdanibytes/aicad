@@ -39,6 +39,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from aicad.kernel.faces import area, faces_of, is_planar, plane_normal, volume
+from aicad.kernel.triangulate import body_mesh
 from aicad.structure import plates as sp
 
 DEFLECTION = 0.5  # mm: the domain's mesh (the study's; its fixtures agreed with the tensor rectangle to every digit)
@@ -164,8 +166,6 @@ def _planes(shape) -> list:
     """`(area, outward normal, a point)` for each planar face."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
 
-    from aicad.kernel.faces import area, faces_of, is_planar, plane_normal
-
     out = []
     for f in faces_of(shape):
         if not is_planar(f):
@@ -259,9 +259,6 @@ def _domain(tris: np.ndarray) -> np.ndarray:
 
 def gate(b) -> PlateGeometry:
     """A placed child read as a plate (the module's docstring), or `KernelPlateError` saying why it is none."""
-    from aicad.kernel.faces import volume
-    from aicad.kernel.triangulate import body_mesh
-
     shape = b.shape
     n, t, cover, (f1, o1, o2) = faces(b)
     nodes, corners, _ = body_mesh(shape, DEFLECTION, ANGULAR)

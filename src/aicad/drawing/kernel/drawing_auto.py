@@ -647,7 +647,7 @@ def _inner(a: _Auto, it, X) -> None:
     for key, tags in a.node.local_body.table.faces.items():
         if not any(t.feature is f and (index is None or t.index == index) for t in tags):
             continue
-        face = getattr(key, "face", key)
+        face = key.face
         srf = BRepAdaptor_Surface(face)
         if srf.GetType() != GeomAbs_Plane:
             continue
@@ -756,7 +756,7 @@ def feature_faces(node, f) -> list:
     body = node.local_body
     if body is None:
         return []
-    return [getattr(key, "face", key) for key, tags in body.table.faces.items() if any(t.feature is f for t in tags)]
+    return [key.face for key, tags in body.table.faces.items() if any(t.feature is f for t in tags)]
 
 
 def turned_faces(node, frame, f):
@@ -949,7 +949,7 @@ def _edge_faces(a: _Auto, node, f) -> list:
     for key, tags in node.local_body.table.faces.items():
         if not any(t.feature is f for t in tags):
             continue
-        face = getattr(key, "face", key)
+        face = key.face
         srf = BRepAdaptor_Surface(face)
         p = srf.Value((srf.FirstUParameter() + srf.LastUParameter()) / 2,
                       (srf.FirstVParameter() + srf.LastVParameter()) / 2)

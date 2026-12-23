@@ -57,6 +57,7 @@ import re
 from dataclasses import dataclass
 from itertools import pairwise
 
+from aicad.drawing import symbols
 from aicad.drawing import text as metrics
 from aicad.drawing.callouts import far_text
 from aicad.drawing.dimension import (
@@ -119,9 +120,10 @@ def text_box(t: Text) -> tuple:
     f = {"start": 0.0, "middle": 0.5, "end": 1.0}[t.anchor]
     a = math.radians(t.angle)
     c, s = math.cos(a), math.sin(a)
+    ascent, descent = _set(t.text)
     xs, ys = [], []
     for u in (-f * w, (1 - f) * w):
-        for v in (-DESCENT * t.height, ASCENT * t.height):
+        for v in (-descent * t.height, ascent * t.height):
             xs.append(t.at[0] + u * c - v * s)
             ys.append(t.at[1] + u * s + v * c)
     return (min(xs), min(ys), max(xs), max(ys))
@@ -793,7 +795,26 @@ def _tip(C, R0, Q, space) -> tuple:
     return P
 
 
-def _callout_at(C, R0, Q, right, text, space=None) -> tuple:
+def _set(text: str) -> tuple:
+    """`(ascent, descent)` of a line of `text`, in em: a framed one's reaches its rules."""
+    if "│" not in text:
+        return ASCENT, DESCENT
+    low, high = symbols.FRAMED
+    return max(ASCENT, high * CAP_HEIGHT), max(DESCENT, -low * CAP_HEIGHT)
+
+
+def _stand(P, u) -> list:
+    """A datum's filled triangle, standing on the surface at `P`, its leader away along the unit `u`."""
+    a, n = 0.6 * TEXT, (-u[1], u[0])
+    top = (P[0] + u[0] * a, P[1] + u[1] * a)
+    feet = [(P[0] + k * n[0] * a / 2, P[1] + k * n[1] * a / 2) for k in (1, -1)]
+    # filled by strokes from its foot to its point: a writer has lines, not areas
+    rungs = [Seg((feet[0][0] + (feet[1][0] - feet[0][0]) * k / 8, feet[0][1] + (feet[1][1] - feet[0][1]) * k / 8), top,
+                 "dim") for k in range(9)]
+    return [Seg(*feet, "dim"), *rungs]
+
+
+def _callout_at(C, R0, Q, right, text, space=None, head: str = "arrow") -> tuple:
     """`(prims, texts, P)`: a callout's leader and shoulder starting at `Q` (a spot on a ring) toward the `right` or
     left, its text's `Text`s (`dimension.dim_texts`: limits stacked) and its arrow's tip."""
     k = 1.0 if right else -1.0
@@ -803,7 +824,7 @@ def _callout_at(C, R0, Q, right, text, space=None) -> tuple:
     n = math.hypot(dx, dy) or 1.0
     u = (dx / n, dy / n)
     P = _tip(C, R0, Q, space)
-    prims = [Seg(P, Q, "dim"), Seg(Q, S, "dim"), *_head(P, u)]
+    prims = [Seg(P, Q, "dim"), Seg(Q, S, "dim"), *(_head(P, u) if head == "arrow" else _stand(P, u))]
     return prims, t, P
 
 
@@ -881,7 +902,7 @@ def _placed_callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
         best = None
         near = spots[0][0] if spots else 0.0
         for clean, reach in ((True, near + REACH_MORE), (False, near + REACH_MORE), (False, math.inf)):
-            best = _spot(spots, C, R0, w, B, space, apart, clean, reach)
+            best = _spot(spots, C, R0, w, B, space, apart, clean, reach, _set(m.text))
             if best is not None:
                 break
         if best is None:
@@ -889,7 +910,7 @@ def _placed_callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
             continue
         _, right, Q, hard = best
         crossed += hard > 0
-        prims, txt, P = _callout_at(C, R0, Q, right, m.text, space)
+        prims, txt, P = _callout_at(C, R0, Q, right, m.text, space, getattr(m, "head", "arrow"))
         space.add(prims[:2], "lead")
         for t in txt:
             space.add_text(text_box(t))
@@ -900,9 +921,9 @@ def _placed_callouts(marks, B, at, s, space) -> tuple[list, list, int, list]:
     return out, missed, crossed, leaders
 
 
-def _spot(spots, C, R0, w, B, space, apart, clean: bool, reach: float):
+def _spot(spots, C, R0, w, B, space, apart, clean: bool, reach: float, tall: tuple = (ASCENT, DESCENT)):
     """The cheapest of `spots` (the callout's `(cost, k, ring)`, sorted) costing under `reach`, for a callout from the
-    circle of radius `R0` about `C`, its text `w` wide: `(cost, right, Q, hard)`, None when none is free; `clean`, none
+    circle of radius `R0` about `C`, its text `w` wide and `tall` (`_set`): `(cost, right, Q, hard)`, None when none is free; `clean`, none
     whose leader crosses anything hard (`_Space.crossings`)."""
     best = None
     for cost, k, R in spots:
@@ -914,7 +935,7 @@ def _spot(spots, C, R0, w, B, space, apart, clean: bool, reach: float):
         # on the top and bottom the text may run either way; on a side, away from the view
         for right in ((True, False) if side in ("top", "bottom") else (side == "right",)):
             x0 = Q[0] + SHOULDER + 1.0 if right else Q[0] - SHOULDER - 1.0 - w
-            box = (x0, base - DESCENT * TEXT, x0 + w, base + ASCENT * TEXT)
+            box = (x0, base - tall[1] * TEXT, x0 + w, base + tall[0] * TEXT)
             c = cost + OVER_COST * _overhang(box, B)
             if best is not None and c >= best[0]:
                 continue

@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "gdt"
+
+[[topic]]
+name = "gdt"
+page = "aicad.kits.gdt.help:gdt_text"
+summary = "datums and geometric tolerances on a part, and what they add up to across an assembly"
+resource = "datums, geometric tolerances and tolerance stack-ups (the text of aicad help gdt)"

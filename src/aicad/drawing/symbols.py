@@ -10,6 +10,10 @@ filled, the depth arrow's head) and `centre` (chain lines); `scaled(h, x, y)` ma
 - ⌴ counterbore, ⌵ countersink (90°) and ↧ depth: ISO 129-1's indication of holes, ASME Y14.5's shapes; the depth
   symbol is ASME's arrow down onto a bar (the Unicode glyph draws its bar on top).
 - □ square (ISO 129-1 §6.2).
+- ISO 1101's characteristics, in the proportions its Annex F draws: ⌖ position, ⌓ profile of a surface, ⊥
+  perpendicularity, ∥ parallelism, ∠ angularity, ⏥ flatness, ⌭ cylindricity, ⌰ total run-out; Ⓜ (maximum material)
+  and Ⓐ (the axis, not the surface the leader meets).
+- │ a tolerance frame's or a datum's upright: a text from one to another stands in a ruled frame (`drawing.paint`).
 - → arrow: the wiring diagram's destination (W5), in no base-14 font's WinAnsi either.
 - `dot`: a leader's end on a part (ISO 128-22, the assembly drawing's balloons, spec §12), a filled disc.
 - The first- and third-angle projection symbols (ISO 5456-2 §5): a truncated cone's front view (a trapezoid, its
@@ -74,7 +78,37 @@ def _projection(first: bool) -> SymbolPaths:
                   circles=((ex, cy, 1.0), (ex, cy, 0.5)), centre=(((0.0, cy), (width, cy)), ((ex, 0.0), (ex, 2.0))))
 
 
+def _round(cx: float, cy: float, r: float, start: float, end: float, n: int = 24) -> tuple:
+    """An arc from `start` to `end` degrees as a polyline."""
+    return tuple((cx + r * math.cos(math.radians(start + (end - start) * k / n)),
+                  cy + r * math.sin(math.radians(start + (end - start) * k / n))) for k in range(n + 1))
+
+
+def _barbed(x0: float, y0: float, x1: float, y1: float) -> tuple:
+    """A filled arrowhead at `(x1, y1)`, coming from `(x0, y0)`."""
+    n = math.hypot(x1 - x0, y1 - y0)
+    u, v = (x1 - x0) / n * 0.3, (y1 - y0) / n * 0.3
+    return ((x1, y1), (x1 - u - v * 0.3, y1 - v + u * 0.3), (x1 - u + v * 0.3, y1 - v - u * 0.3), (x1, y1))
+
+
 SYMBOLS = {
+    "position": SymbolPaths("position", 1.0, 1.0, lines=(((0.0, 0.5), (1.0, 0.5)), ((0.5, 0.0), (0.5, 1.0))),
+                            circles=((0.5, 0.5, 0.32),)),
+    "profile": SymbolPaths("profile", 1.1, 1.0, lines=((*_round(0.55, 0.25, 0.5, 0, 180), (1.05, 0.25)),)),
+    "perpendicular": SymbolPaths("perpendicular", 1.0, 1.0, lines=(((0.05, 0.05), (0.95, 0.05)), ((0.5, 0.05), (0.5, 0.95)))),
+    "parallel": SymbolPaths("parallel", 0.9, 1.0, lines=(((0.05, 0.05), (0.5, 0.95)), ((0.4, 0.05), (0.85, 0.95)))),
+    "angular": SymbolPaths("angular", 1.0, 1.0, lines=(((0.95, 0.8), (0.05, 0.1), (0.95, 0.1)),)),
+    "flat": SymbolPaths("flat", 1.2, 1.0, lines=(((0.05, 0.2), (0.8, 0.2), (1.15, 0.8), (0.4, 0.8), (0.05, 0.2)),)),
+    "round": SymbolPaths("round", 1.2, 1.0, lines=(((0.05, 0.05), (0.45, 0.95)), ((0.75, 0.05), (1.15, 0.95))),
+                         circles=((0.6, 0.5, 0.3),)),
+    "runout": SymbolPaths("runout", 1.3, 1.0, lines=(((0.05, 0.05), (0.55, 0.95)), ((0.6, 0.05), (1.1, 0.95)),
+                                                     ((0.05, 0.05), (0.6, 0.05))),
+                          fills=(_barbed(0.05, 0.05, 0.55, 0.95), _barbed(0.6, 0.05, 1.1, 0.95))),
+    "maximum": SymbolPaths("maximum", 1.1, 1.0, lines=(((0.32, 0.25), (0.32, 0.75), (0.55, 0.4), (0.78, 0.75), (0.78, 0.25)),),
+                           circles=((0.55, 0.5, 0.5),)),
+    "axis": SymbolPaths("axis", 1.1, 1.0, lines=(((0.33, 0.25), (0.55, 0.78), (0.77, 0.25)), ((0.41, 0.43), (0.69, 0.43))),
+                        circles=((0.55, 0.5, 0.5),)),
+    "upright": SymbolPaths("upright", 0.2, 1.0, lines=(((0.1, 0.0), (0.1, 1.0)),)),
     "diameter": SymbolPaths("diameter", 1.0, 1.0, lines=(_stroke(75, 0.5, 0.5, 0.5 / math.sin(math.radians(75))),),
                        circles=((0.5, 0.5, 0.4),)),
     "counterbore": SymbolPaths("counterbore", 1.0, 1.0, lines=(((0.1, 0.8), (0.1, 0.1), (0.9, 0.1), (0.9, 0.8)),)),
@@ -94,7 +128,10 @@ SYMBOLS = {
                                                  for k in range(17)),)),
 }
 # The characters a text may carry for a symbol; writers split texts on them and draw the paths
-SYMBOL_CHARS = {"⌀": "diameter", "⌴": "counterbore", "⌵": "countersink", "↧": "depth", "□": "square", "→": "arrow"}
+SYMBOL_CHARS = {"⌀": "diameter", "⌴": "counterbore", "⌵": "countersink", "↧": "depth", "□": "square", "→": "arrow",
+                "⌖": "position", "⌓": "profile", "⊥": "perpendicular", "∥": "parallel", "∠": "angular", "⏥": "flat",
+                "⌭": "round", "⌰": "runout", "Ⓜ": "maximum", "Ⓐ": "axis", "│": "upright"}
+FRAMED = (-0.4, 1.4)  # how far a framed text's rules lie below and above its baseline, in h
 GAP = 0.15  # h of space a writer leaves after a symbol in a text, so `⌀8` does not touch
 
 

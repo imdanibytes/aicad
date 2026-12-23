@@ -31,6 +31,7 @@ from aicad.cards._core import Source
 from aicad.core import iso286_tables as tab
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.graph import ModelError
+from aicad.core.records import Record, note, records_of
 from aicad.core.units import mm, require, value_text
 from aicad.core.iso286 import Tolerance, ToleranceError, limits, num, signed
 from aicad.errors import caller_source
@@ -163,7 +164,7 @@ def fits_ok(self, *, name: str | None = None) -> FitsOk:
 # --- the keyseat -------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class KeySeat:
+class KeySeat(Record):
     """A keyseat `keyseat()` milled: its feature's `name`, the shaft's `d` (mm), `z0` to `z1` along the part's z,
     the DIN 6885-1 `key`, the width's class `width_fit` (P9 or N9), and the depth's tolerance `depth_tol` (mm, the
     `d - t1` dimension's lower deviation; its upper is 0)."""
@@ -241,8 +242,7 @@ def keyseat(part, name: str, *, d, z0, z1, fit: str = "tight"):
     if process is None or "turn-off-axis" in getattr(processes().get(process), "lints", ()):
         part.allow("turn-off-axis", on=cut, reason="the keyseat is milled, a second setup")
     seat = KeySeat(name, d.value, z0.value, z1.value, key, KEYSEAT_FITS[fit], depth_tolerance(key.h.value))
-    part.__dict__.setdefault("_keyseats", {})[name] = seat
-    return seat
+    return note(seat)
 
 
 def declared(part, feature, *, shaft: bool):
@@ -259,5 +259,4 @@ def declared(part, feature, *, shaft: bool):
 
 def keyseats_of(part) -> list[KeySeat]:
     """The keyseats `keyseat()` milled in `part`'s last build, in order."""
-    part.record()
-    return list(part.__dict__.get("_keyseats", {}).values())
+    return records_of(part, KeySeat)

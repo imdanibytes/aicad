@@ -24,14 +24,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.gp import gp_Pnt, gp_Trsf
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.OCP.collections import (
     Sequence_TDF_Label,  # OCP 8.0.1: no OCP.TDF.TDF_LabelSequence (OCCT-068)
 )
 from OCP.Quantity import Quantity_Color, Quantity_TOC_sRGB
-from OCP.STEPCAFControl import STEPCAFControl_Reader, STEPCAFControl_Writer
+from OCP.STEPCAFControl import STEPCAFControl_Writer
 from OCP.STEPControl import STEPControl_AsIs
 from OCP.TCollection import (
     TCollection_AsciiString,
@@ -50,15 +49,18 @@ from OCP.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_ColorSurf, XCAFDoc_DocumentToo
 from aicad.colour import colour_of, parse as parse_colour
 from aicad.fab.canon import canonical_tail, renumber_nauo, share_values
 from aicad.fab.step_count import OWN_BODY, joined, relative
+from aicad.kernel import pmi
 from aicad.kernel.export import (
     STEP_TIME_STAMP,
     ExportFailed,
     _same_body,
     _scratch,
     _step_settings,
+    _with_marks,
     _write,
 )
 from aicad.kernel.occt_errors import OCCT_ERRORS
+from aicad.kernel.step_body import unwritten, writable
 from aicad.process import in_house_process, processes
 from aicad.timing import timed
 from aicad.kernel.common import quiet, short_path as _short
@@ -144,7 +146,8 @@ def _process(part, profile) -> str:
 
 
 def build_doc(root, names: dict[str, str] | None, profile):
-    """`(document, stats)`: `root`'s tree as an XCAF document. Reads the build; changes nothing in it.
+    """`(document, stats, marks)`: `root`'s tree as an XCAF document, `marks` every size, datum and tolerance put on its
+    parts (`kernel.pmi`), in order. Reads the build; changes nothing in it.
 
     `names` None (the plain STEP, M6c): parts of one class, one effective process (so one colour) and congruent
     bodies share a product named by the first one's class and path (`Screw machine.screws[0]`), assemblies are named
@@ -162,7 +165,7 @@ def build_doc(root, names: dict[str, str] | None, profile):
     shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
     colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
     shapes.SetAutoNaming_s(False)  # the names are only those set here (study pitfall 9)
-    defs: list = []  # [built, product name, label, instances, own body, process, colour]: one product per part definition
+    defs: list = []  # [built, product name, label, instances, own body, process, colour, marks]: one product per part definition
     subs: list = []  # [class, components, label]: the plain STEP's sub-assembly products (`plain_sub`)
     count = {"assemblies": 0, "instances": 0}
     hues = process_colours()
@@ -175,22 +178,25 @@ def build_doc(root, names: dict[str, str] | None, profile):
         name = given or f"{type(b.part).__name__} {b.part.path if names is None else _short(root, b.part.path)}"
         if own and not given:  # a default name is its assembly's too: tell them apart
             name += " (own body)"
+        marks = pmi.marks_of(b)
         for d in defs:
             if type(d[0].part) is not type(b.part):
                 continue
             # the fab pack groups by BOM name (its colour in it); the plain STEP by process and part colour (one
             # colour) and own body or not
             alike = d[1] == name if names is not None else (d[4], d[5], d[6]) == (own, process, hue)
-            if alike and _same_body(d[0], b):
+            if alike and d[7] == marks and _same_body(d[0], b):  # (tolerances of its own make a part its own product)
                 d[3] += 1
                 return d[2]
         # a copy: the STEP writer clears the faces' `Checked` flags of what it writes, and a part's body may be
         # shared by every instance of its key (M6c Task 3b); the document holds its own
-        label = shapes.AddShape(BRepBuilderAPI_Copy(b.local_body.shape, True, False).Shape(), False, False)
+        body = writable(b.local_body.shape)
+        label = shapes.AddShape(pmi.unplaced(body) if marks else body, False, False)
         _name(label, name)
         rgb = _rgb(hue)
         colours.SetColor(label, Quantity_Color(*rgb, Quantity_TOC_sRGB), XCAFDoc_ColorGen)
-        defs.append([b, name, label, 1, own, process, hue])
+        pmi.put(doc, label, marks)
+        defs.append([b, name, label, 1, own, process, hue, marks])
         return label
 
     def plain_sub(b):
@@ -260,7 +266,8 @@ def build_doc(root, names: dict[str, str] | None, profile):
     assembly_of(root, root.placement if names is None and root.placement is not None else None)
     shapes.UpdateAssemblies()
     shared = tuple((d[1], d[3]) for d in defs if d[3] > 1)
-    return doc, (len(defs), count["assemblies"], count["instances"], shared, sum(d[3] for d in defs))
+    return doc, (len(defs), count["assemblies"], count["instances"], shared, sum(d[3] for d in defs)), \
+        [m for d in defs for m in d[7]]
 
 
 _FIX_WRITE = ("fix: export each part alone (aicad export FILE --part <path> --format step) to find the part whose "
@@ -270,11 +277,12 @@ _FIX_READ = ("fix: open the file in another STEP reader to see whether it or the
              "it as an OCCT issue with this file (docs/occt-issues.md)")
 
 
-def _write_doc(doc, name: str) -> str:
+def _write_doc(doc, name: str, marks: list = ()) -> str:
     """The STEP text of `doc`, its header named `name` with the fixed time stamp, its NAUOs numbered again and its
     colour block canonical."""
-    with quiet(), _step_settings():
+    with quiet(), _step_settings(marks):
         writer = STEPCAFControl_Writer()
+        writer.SetDimTolMode(bool(marks))
         writer.SetNameMode(True)
         writer.SetColorMode(True)
         if not writer.Transfer(doc, STEPControl_AsIs):
@@ -289,7 +297,9 @@ def _write_doc(doc, name: str) -> str:
             text = Path(file).read_bytes().decode("latin-1")
         finally:
             os.unlink(file)
-    return canonical_tail(renumber_nauo(text))
+    if wrong := unwritten(text, [shape for _, shape in pmi.bodies(doc)]):
+        raise ExportFailed(f"{name}: {wrong}; {_FIX_WRITE}")
+    return canonical_tail(renumber_nauo(_with_marks(name, text, marks)))
 
 
 def xcaf_bytes(root, names: dict[str, str] | None, profile) -> tuple[bytes, XcafStats]:
@@ -298,8 +308,8 @@ def xcaf_bytes(root, names: dict[str, str] | None, profile) -> tuple[bytes, Xcaf
     started = time.perf_counter()
     name = f"{root.part.path}.step"
     try:
-        doc, (products, assemblies, instances, shared, placed) = build_doc(root, names, profile)
-        text = _write_doc(doc, name)
+        doc, (products, assemblies, instances, shared, placed), marks = build_doc(root, names, profile)
+        text = _write_doc(doc, name, marks)
     except OCCT_ERRORS as err:
         raise ExportFailed(f"{name}: the kernel failed to write the assembly STEP ({err}); {_FIX_WRITE}") from None
     if names is None:  # the plain STEP (M6c): its repeated points, directions and 2D contexts written once
@@ -359,14 +369,10 @@ def read_back(path) -> Tree:
     leaf under a shared sub-assembly reads back by its path in the build. A file it cannot read is
     `export-failed`."""
     try:
-        with quiet():
-            doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
-            XCAFApp_Application.GetApplication_s().InitDocument(doc)
-            reader = STEPCAFControl_Reader()
-            reader.SetNameMode(True)
-            reader.SetColorMode(True)
-            if reader.ReadFile(str(path)) != IFSelect_RetDone or not reader.Transfer(doc):
-                raise ExportFailed(f"{path}: STEPCAFControl_Reader could not read the assembly STEP; {_FIX_READ}")
+        found = pmi.read(path)
+        if found is None:
+            raise ExportFailed(f"{path}: STEPCAFControl_Reader could not read the assembly STEP; {_FIX_READ}")
+        doc, reader = found
         shapes = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
         colours = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
         free = Sequence_TDF_Label()

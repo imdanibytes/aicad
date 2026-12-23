@@ -53,8 +53,12 @@ def test_every_golden_has_its_target():
 
 
 def _help() -> dict:
+    """Every help page with no project loaded: the kits of the last one built in this process stay registered until
+    the next load, and the pages list them."""
+    from aicad import project
     from aicad.help.pages import help_index_text, topic_names, topic_text
 
+    project._purge()
     return {"index": help_index_text(), **{t: topic_text(t) for t in topic_names()}}
 
 

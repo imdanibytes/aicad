@@ -395,7 +395,7 @@ class Conditions:
 @dataclass(frozen=True)
 class Stacked:
     """A stack-up's answer, as changes from nominal (mm): `least` and `most` with every tolerance at its worst together,
-    `likely` the root-sum-square range about its own middle, and `shares`, each tolerance's `(at least, at most)`."""
+    `likely` the root-sum-square range about its own middle, and `shares`, each tolerance's `(name, at least, at most)`, the widest first."""
 
     least: Extreme
     most: Extreme
@@ -411,7 +411,7 @@ def stacked(zones, mates, wanted: Wanted) -> Stacked:
     least, most = stack.extreme(wanted, -1), stack.extreme(wanted, 1)
     names = [*most.shares, *(n for n in least.shares if n not in most.shares)]
     shares = tuple(sorted(((n, least.shares.get(n, 0.0), most.shares.get(n, 0.0)) for n in names),
-                          key=lambda s: s[1] - s[2]))
+                          key=lambda s: (-round((s[2] - s[1]) / ROUND), s[0])))  # equal ones by name, on every machine
     loose = {m.name for m in stack.mates if m.kind == "play"} | {n for n in names if n.startswith(MIDDLE)}
     middle = sum((lo + hi) / 2 for _, lo, hi in shares)
     spread = math.sqrt(sum(((hi - lo) / 2) ** 2 for n, lo, hi in shares if n not in loose))

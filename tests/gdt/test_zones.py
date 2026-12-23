@@ -1,4 +1,6 @@
 """The stack-up solver on cases worked by hand."""
+from dataclasses import replace
+
 import pytest
 
 from aicad.kits.gdt.zones import Loose, Mate, ZoneSurface, Wanted, Zone, packs, stacked, unfilled
@@ -36,6 +38,15 @@ def test_three_plates_add_up(plates):
     assert (got.least.change, got.most.change) == (pytest.approx(-0.15), pytest.approx(0.15))
     assert got.likely == (pytest.approx(-0.05 * 3**0.5), pytest.approx(0.05 * 3**0.5))
     assert [share[2] for share in got.shares] == [pytest.approx(0.05)] * 3
+
+
+@pytest.mark.parametrize("wider", range(3))
+def test_tolerances_that_give_the_same_are_listed_by_name(plates, wider):
+    """The solver's last digit differs between machines: it must not order them."""
+    zones, mates, low, high = plates
+    zones[wider] = replace(zones[wider], t=zones[wider].t + 1e-10)
+    got = stacked(zones, mates, Wanted(low, high, UP, ((0, 0, 30),)))
+    assert [share[0] for share in got.shares] == ["thick 0", "thick 1", "thick 2"]
 
 
 def test_a_tilt_grows_with_its_lever_arm(plates):

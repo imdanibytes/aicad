@@ -20,6 +20,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, mm
 from aicad.kernel.evaluate import Built, _own_body
 from aicad.kernel.flexible_body import FlexibleBody, Resting
+from aicad.kernel.measure.sweep_hints import still_and_mover
 from aicad.kernel.tagged import TagTable, TaggedShape
 from aicad.kernel.units import rel
 from aicad.traits import has
@@ -489,8 +490,6 @@ def _tray_hint(node: Built, decl, bad) -> str:
     """A stroke's failure between a drag chain with no tray and a still part, met at the chain's
     underside (within `TRAY_HINT` of it), says that a part its lower run rests on by design is its tray
     (`DragChain(tray=)`), never rides= (the carriage's); "" for any other failure."""
-    from aicad.kernel.measure.sweep_hints import still_and_mover
-
     pair = still_and_mover(node, decl, bad)
     if pair is None or not is_chain(pair[1].part) or getattr(pair[1].part, "tray", None) is not None:
         return ""

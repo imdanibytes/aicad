@@ -20,6 +20,7 @@ from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Vec
 
+from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.relations import below
@@ -1057,15 +1058,14 @@ def _rated(decl, profile, o: HoleOutcome, t_built: Built, i_built: Built, n: int
     already carries (`screw-protrudes`) is kept, a rating's unknown capacity then said beside it."""
     from aicad.checks import Input
     from aicad.core.units import Quantity, force_text
-    from aicad.process import mechanical_of
     from aicad.structure import joints as jt
 
     if decl.load is None and decl.shear is None:
         return o
     pull = decl.load.value / n if decl.load is not None else 0.0
     across = decl.shear.value / n if decl.shear is not None else 0.0
-    _, through = mechanical_of(t_built.part, profile)
-    _, into = mechanical_of(i_built.part, profile)
+    _, through = material_at(t_built.part, profile)
+    _, into = material_at(i_built.part, profile)
     spec = _group(decl.into)[0].spec
     slot = spec.purpose == "nut_trap" and getattr(spec, "slot", None) is not None
     fdm = printer_settings(profile)

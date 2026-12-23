@@ -671,6 +671,14 @@ def mechanical_of(part, profile):
     return name, material(name, process_of(part, profile, strict=False).value if len(printed) > 1 else None, project)
 
 
+def mechanical_at(part, profile):
+    """`mechanical_of`'s `(name, data)` at `part`'s declared `service_temp`: for code that runs before a run's
+    analyses solve (a build, a kit's `checks()`). A measurer reads `analysis.kernel.backbone_reader.material_at`,
+    which sees a solved temperature too."""
+    name, data = mechanical_of(part, profile)
+    return name, None if data is None else data.at(service_temp_of(part, profile).value)
+
+
 def _temp_ok(value: object) -> bool:
     return is_number(value) and -50 <= value <= 300
 
@@ -806,21 +814,28 @@ def _grow_refused(message: str, part, source: str | None = None):
 def strengths_of(part, profile) -> tuple:
     """`(tension, compression, modulus)` (MPa) a grown body of `part` is laid out with, before its margin: its
     material's (`mechanical_of`): a metal's yield both ways, a print's in-plane tensile strength and its compressive
-    one; a material's own `compressive_strength`, where given (the project's `[materials.<name>]`), is its compression.
+    one; a material's own `compressive_strength`, where given (the project's `[materials.<name>]`), is its compression;
+    each at the part's declared `service_temp`.
     A material with no strength data is `grow-process`, naming the keys that give it."""
+    from aicad.structure.data import metal_figures
+
     name, data = mechanical_of(part, profile)
     own = material_value(part, profile, "compressive_strength")
-    if data is None:  # a project's own material (family `project`, no metal it extends): its own E and yield
-        e, y = material_value(part, profile, "modulus"), material_value(part, profile, "yield_strength")
-        if e is not None and y is not None:
-            return float(y.number), float(y.number if own is None else own.number), float(e.number)
+    if data is None and isinstance(name, str):  # a project's own material (family `project`): its own E and yield
+        data = metal_figures(name, name, project_materials(profile))
+    if data is None:
         raise _grow_refused(
             f"{part.path} is grown, but its material {_shown(name)} has no stiffness or strength to lay it out with: "
             f"give modulus and yield_strength in project.toml's [materials.{name}] (MPa)", part)
+    temp = service_temp_of(part, profile).value
+    data = data.at(temp)
+    if data.melted:
+        raise _grow_refused(f"{part.path} is grown, but {name} has no strength left at its {temp:g}°C service_temp (it "
+                            f"holds to {data.heat.gone}): a material for that heat, or a cooler part", part)
+    tension = float(data.strength.value)
     if not hasattr(data, "yield_"):  # a print: its own compressive strength, else its tensile (`Printed.compressive`)
-        return float(data.s_xy.value), float(data.compressive.value), float(data.e.value)
-    tension = float(data.yield_.value)
-    return tension, tension if own is None else float(own.number), float(data.e.value)
+        return tension, float(data.compressive.value), float(data.e.value)
+    return tension, tension if own is None else float(own.number) * data.k_temp.value, float(data.e.value)
 
 
 def grow_rules_of(part, profile, plane_normal, *, plane_u=None, thickness: float | None = None):

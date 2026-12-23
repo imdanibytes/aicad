@@ -50,6 +50,8 @@ from OCP.TopoDS import TopoDS
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
+from aicad.analysis.kernel.backbone_reader import material_at
+from aicad.check_run import covering
 from aicad.core.grow import Grow
 from aicad.core.grow_types import Brief2D, GrowRules, Layout, Region
 from aicad.grow import check_plane, flange
@@ -67,7 +69,7 @@ from aicad.kernel.grow.apply import (
 )
 from aicad.kernel.measure import _result
 from aicad.kernel.nondestructive import nd_common
-from aicad.process import material_of
+from aicad.process import material_of, mechanical_at
 from aicad.profile import active_profile
 from aicad.structure.frame import Beam, BeamFrame, Tie, Unsolved, solve
 
@@ -439,11 +441,23 @@ def _margin(force: float, width: float, t: float, allow: tuple) -> float:
     return (allow[0] if force > 0 else allow[1]) / stress
 
 
+def _at_temperature(g: Grown, part, profile) -> Grown:
+    """`g` with its rules' allowables and modulus at the temperature an analysis of this run solved for `part`: it was
+    laid out at the part's declared `service_temp` (`process.strengths_of`)."""
+    if covering(part.path, "strength") is None and covering(part.path, "temperature") is None:
+        return g
+    hot, cold = material_at(part, profile)[1], mechanical_at(part, profile)[1]
+    if hot is None:
+        return g
+    return dataclasses.replace(g, rules=g.rules.scaled(hot.k_temp.value / cold.k_temp.value,
+                                                       hot.e.value / cold.e.value))
+
+
 def run_grown_ok(node, decl, call):
     """`GrownOk`'s measurer (`aicad.checks.Measured`): the `Grow` solved as built (`kernel.grow.apply.grown`, from
     its cache), read back (`read`), and judged against its margin."""
     feature = decl.grow
-    g = built_grown(node, feature, call.profile)
+    g = _at_temperature(built_grown(node, feature, call.profile), node.part, call.profile)
     if node.local_body is None:
         return _result(node, decl, "fail", f"{node.part.path} has no body to read", measured=None,
                        expected=f">= {g.brief.margin:g}")

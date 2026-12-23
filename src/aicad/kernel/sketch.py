@@ -247,9 +247,9 @@ def _path_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
     return BRepBuilderAPI_MakeEdge(curve.Value()).Edge()
 
 
-def _polygon(points) -> list[tuple[Key, Point2, Point2]]:
-    pts = [(float(u), float(v)) for u, v in points]
-    return [(i, pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
+def _polygon(dims: Mapping[str, object]) -> list[tuple[Key, Point2, Point2]]:
+    pts = [(float(u), float(v)) for u, v in dims["points"]]
+    return [(k, pts[i], pts[(i + 1) % len(pts)]) for i, k in enumerate(dims.get("keys") or range(len(pts)))]
 
 
 def _edges(
@@ -284,10 +284,8 @@ def _edges(
             ("+v", _line(frame, (a, r), (-a, r))),
             ("-u", _arc(frame, (-a, r), (-a - r, 0.0), (-a, -r))),
         ]
-    if kind == "polygon":
-        return [(k, _line(frame, a, b)) for k, a, b in _polygon(dims["points"])]
-    if kind == "stroke":  # `Sketch.stroke`: its outline's edges under its own keys
-        return [(key, _line(frame, a, b)) for key, (_, a, b) in zip(dims["keys"], _polygon(dims["points"]))]
+    if kind in ("polygon", "stroke"):
+        return [(k, _line(frame, a, b)) for k, a, b in _polygon(dims)]
     if kind == "d_shape":
         r = float(dims["d"]) / 2
         flat = float(dims["across_flat"]) - r  # the flat's v: across_flat above the circle's -v edge

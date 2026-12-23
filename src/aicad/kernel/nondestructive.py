@@ -16,8 +16,8 @@ from dataclasses import dataclass
 
 from OCP.BOPAlgo import BOPAlgo_PaveFiller
 from OCP.BRep import BRep_Builder
-from OCP.BRepAlgoAPI import (BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse, BRepAlgoAPI_Section,
-                               BRepAlgoAPI_Splitter)
+from OCP.BRepAlgoAPI import (BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Defeaturing, BRepAlgoAPI_Fuse,
+                               BRepAlgoAPI_Section, BRepAlgoAPI_Splitter)
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.collections import List_TopoDS_Shape
 from OCP.TopAbs import TopAbs_COMPOUND
@@ -173,6 +173,17 @@ def nd_fuse(a, *tools, **how) -> Boolean:
 def nd_split(a, *tools, **how) -> Boolean:
     """`a` in the pieces the faces or solids `tools` split it into."""
     return _run(BRepAlgoAPI_Splitter, "split a shape", (a,), tools, **how)
+
+
+def nd_filled(shape, faces) -> Boolean:
+    """`shape` without `faces` (a round's, a hole's): those beside them carried on till they meet."""
+    copies, op = _Copies((shape,)), BRepAlgoAPI_Defeaturing()
+    op.SetShape(copies.of(shape))
+    for face in faces:
+        op.AddFaceToRemove(copies.of(face))
+    op.SetToFillHistory(True)
+    op.Build()
+    return Boolean(_finished(op, "take faces off a shape"), copies)
 
 
 def section_of(own, plane) -> BRepAlgoAPI_Section:

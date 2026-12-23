@@ -1278,7 +1278,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Symptom:** a valid face gets no triangulation at all, at any deflection tried (0.01 to 1mm); the status is 6 (self-intersecting wire, failure), and the body's mesh is open where the face should be.
 - **Trigger:** `tests/occt/data/occt_1050_face.brep.gz`: a face of an r 40mm cylinder with one triangular hole, 0.23mm wide and 3mm long, whose corner is a corner of the face's own outline. Its mirror image beside it is drawn. The engine example's cylinder head as cast has five such faces of 976, slivers left where two cuts nearly meet.
 - **Cause:** unknown. A like face built of straight curves on the same cylinder is drawn.
-- **aicad's handling:** the solid kit's mesher (`kits/solid/kernel/mesher.py` `_closed`) refuses a body whose drawn skin is open, and `kernel/triangulate.py` `face_triangles` gives no mesh, so the measures read such a body exactly.
+- **aicad's handling:** the solid kit's mesher (`analysis/kernel/mesher.py` `_closed`) refuses a body whose drawn skin is open, and `kernel/triangulate.py` `face_triangles` gives no mesh, so the measures read such a body exactly.
 - **Status:** partially handled: such a body is never solved on a holed mesh, but it cannot be solved at all until the slivers are taken off it.
 - **Found:** the solid kit, meshing the engine's castings (2026-12-23).
 - **Upstream:** candidate: the repro is a saved face and one call.
@@ -1377,6 +1377,45 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** the fastener and thread fixes (2026-12-22, #123).
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_950.py`: an M1.6 rod and the two rings.
+
+### OCCT-1030: a union with a body that runs through itself loses both bodies and reports success
+
+- **Operation / API:** `BRepAlgoAPI_Fuse` of a cylinder with a solid from `BRepOffsetAPI_ThruSections` that passes through itself.
+- **Class:** wrong geometry (silent).
+- **Symptom:** a disc of 1.09e6mm³ fused with a skin of 2.66e6mm³ gives a valid result of 0mm³, and the operation reports itself done. At other sizes the result is the skin alone, the disc gone.
+- **Trigger:** a pump's volute and neck skinned in one go, the neck crossing the volute's own start.
+- **Cause:** not traced. `BRepCheck_Analyzer` calls the skin valid: it doesn't look for faces of one solid crossing each other, which the boolean's inputs must not do.
+- **aicad's handling:** `kernel/embedded.py` `require_apart` refuses a swept or skinned body that runs through itself, at the feature that makes it; `kernel/op_guards.py` checks that a boolean's volumes add up.
+- **Status:** handled.
+- **Found:** the pump example's casing (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1030.py`.
+
+### OCCT-1031: `MakeFillet` along a spline skin's edge works at one radius in eight
+
+- **Operation / API:** `BRepFilletAPI_MakeFillet` on the edge where a `ThruSections` skin crosses a flat face.
+- **Class:** misleading error (a failure on an input that has an answer).
+- **Symptom:** of the radii 2 to 9mm in steps of 1mm, only 8mm gives a body; the others are not done.
+- **Trigger:** the root of a pump's volute on its wheel chamber's flat side, a 415mm edge; the skin's rings are 26mm in radius and more, so a ball of any of these radii fits.
+- **Cause:** not traced. It follows the surface: on simpler skins, and on the C2 surface `kernel/skins.py` makes for the same volute, most of these radii work.
+- **aicad's handling:** `kernel/marched.py` `marched` rolls the ball along the edge itself, through `kernel/fillet_heal.py` `roll`, and `kernel/paste.py` joins the result without a boolean.
+- **Status:** handled.
+- **Found:** the pump example's casing (2026-12-23).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1031.py`.
+
+### OCCT-1032: the splitter finds nothing where an outline lies in a freeform face
+
+- **Operation / API:** `BRepAlgoAPI_Splitter` of a B-spline face by a closed wire lying in it; `BRepAlgoAPI_Fuse` of a body with a solid that ends on that face.
+- **Class:** wrong geometry (detected).
+- **Symptom:** the split is done and leaves the face in one piece; the fuse's result is invalid, 51,000mm³ short of the two together.
+- **Trigger:** `Extrude(until="next")` onto a pump's volute, at 2 of 38 sets of sizes tried: the boss ends on the volute's own surface, cut there by the same splitter.
+- **Cause:** not traced. The fuzzy value (1e-5 to 1e-3) changes nothing.
+- **aicad's handling:** where the union of an `until=` add fails, `kernel/until.py` `joined` pastes it on along the face it ends on (`kernel/paste.py` `pasted`), whose `_pieces` lays an outline the splitter missed with `BRepFeat_SplitShape`. Only a boss clear of the body's material (`kernel/embedded.py` `clear_of`) is pasted.
+- **Status:** handled.
+- **Found:** changing the pump example's sizes at random (2026-12-23).
+- **Upstream:** worth reporting: one face, one wire.
+- **Repro test:** `tests/occt/test_occt_1032.py`, on the saved face and outline.
 
 ---
 
@@ -1487,4 +1526,7 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-870 | `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor; `BRepMesh_IncrementalMesh` covers it ten times over | wrong geometry (silent) | handled (avoided) | `test_occt_870.py` (aicad's guard: `kernel/measure/triangles.py` `mesh_of` meshes whole faces) |
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
-| OCCT-1050 | `BRepMesh_IncrementalMesh` draws no triangle on a valid face whose thin hole touches its edge at a corner | missing result | partially handled | `test_occt_1050.py` (aicad's guard: `kits/solid/kernel/mesher.py` `_closed` refuses a body whose drawn skin is open) |
+| OCCT-1030 | A union with a body that runs through itself loses both bodies and reports success | wrong geometry (silent) | handled | `test_occt_1030.py` (aicad's guard: `kernel/embedded.py` `require_apart`) |
+| OCCT-1031 | `MakeFillet` along a spline skin's edge works at one radius in eight | misleading error | handled | `test_occt_1031.py` (aicad's way round: `kernel/marched.py`; `tests/kernel/test_marched.py`) |
+| OCCT-1032 | The splitter finds nothing where an outline lies in a freeform face | wrong geometry (detected) | handled | `test_occt_1032.py` (aicad's way round: `kernel/paste.py`; `tests/kernel/test_paste.py`) |
+| OCCT-1050 | `BRepMesh_IncrementalMesh` draws no triangle on a valid face whose thin hole touches its edge at a corner | missing result | partially handled | `test_occt_1050.py` (aicad's guard: `analysis/kernel/mesher.py` `_closed` refuses a body whose drawn skin is open) |

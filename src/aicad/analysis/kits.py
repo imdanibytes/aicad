@@ -28,7 +28,8 @@ A kit's analysis fields (flat on `Kit`):
 
 The material properties a kit owns are its materials section's (`Kit.properties`, `aicad.kit.material_section`); those
 `project.toml`'s `[materials.<name>]` takes beside `density` (a property with a `parse`) are read here
-(`material_properties`, `material_property`), with the kit's own table as the default.
+(`material_properties`, `material_property`), with the kit's own table as the default; `part_expansion` is how much a
+part grows, by its class, the project or the registry.
 
 A name, a code, a view, a table or a JSON list has one owner (`owned`): `aicad.kit.register` refuses a kit that takes
 one from another kit or from the core, with `AnalysisError` (`bad-analysis`).
@@ -40,6 +41,7 @@ from dataclasses import dataclass
 from aicad.analysis import facets as _facets
 from aicad import materials as registry
 from aicad.analysis.facets import CORE_KINDS, AnalysisError, Facet, Reader, Shape
+from aicad.errors import AicadError
 from aicad.kit import function, kits, per_registry
 
 RESERVED_VIEWS = ("leaf",)  # the core's own backbone views (`aicad.analysis.kernel.subtree`)
@@ -125,9 +127,10 @@ error = AnalysisError
 
 
 def has_analysis(kit) -> bool:
-    """Whether `kit` declares anything of this section (the `aicad help analyses` list of kits)."""
+    """Whether `kit` is an analysis kit: it declares part of an analysis (the `aicad help analyses` list of kits). A
+    kit whose checks only read facets (`readers`: mech's fits) is not one."""
     return bool(kit.facets or kit.shapes or kit.entities or kit.fallbacks or kit.plugins or kit.views or kit.model
-                or kit.solvers or kit.readers or kit.codes or kit.tables or kit.asking)
+                or kit.solvers or kit.codes or kit.tables or kit.asking)
 
 
 def invalid(kit) -> str | None:
@@ -339,3 +342,49 @@ def material_property(name: str, material: str | None, profile=None) -> tuple | 
                 return (*own, False)
         return None
     return None if found is None or found.number is None else (found.number, str(found.source), False)
+
+
+def _own_expansion(own) -> tuple:
+    """A class's `expansion`: `((nominal, low, high), None)`, from α in 1/K (a number, or `(nominal, low, high)`, low
+    <= nominal <= high, each as `[materials.<name>] expansion` takes it), else `(None, why)`."""
+    parse = material_properties()["expansion"].parse
+    try:
+        if isinstance(own, tuple) and len(own) == 3:
+            got = tuple(parse(x) for x in own)
+            if not got[1] <= got[0] <= got[2]:
+                return None, f"(nominal, low, high) with low <= nominal <= high, got {own!r}"
+            return got, None
+        return (parse(own),) * 3, None
+    except ValueError as err:
+        return None, str(err)
+
+
+def part_expansion(part, profile) -> tuple:
+    """`(material name, (nominal, low, high) or None, words, kind)`: how much `part` grows, α in 1/K (a wood's across
+    its grain): its class's `expansion`, else the project's `[materials.<name>] expansion` (kind "declared" for
+    both), else the registry's with its band (its source's kind). None where there is no figure (kind "none") or its
+    class's is refused (kind "bad"), the words then saying why."""
+    from aicad.process import material_of, project_materials
+
+    try:
+        name = material_of(part, profile).value
+    except AicadError:  # a material the project does not define reads as unknown
+        name = None
+    if hasattr(type(part), "expansion"):
+        own = type(part).expansion
+        figure, bad = _own_expansion(own)
+        if figure is None:
+            return name, None, f"{part.path}: {type(part).__name__}.expansion: {bad}", "bad"
+        return name, figure, f"{type(part).__name__}.expansion = {own}/K (declared)", "declared"
+    if isinstance(name, str):
+        given = material_property("expansion", name, profile)
+        if given is not None and given[2]:
+            return name, (given[0],) * 3, given[1], "declared"
+        found = registry.value(name, "expansion", project=project_materials(profile))
+        if found is not None and found.number is not None:
+            return name, (found.number, *(found.band or (found.number,) * 2)), str(found.source), found.source.kind
+    named = name not in (None, "None", "default")
+    key = f"[materials.{name}] expansion = 23e-6" if named else "a material (material = \"...\")"
+    said = name if named else "(none named)"
+    return name, None, (f"{part.path}: its material {said} has no thermal expansion (α) in aicad: "
+                        f"give it in project.toml, {key} (1/K), or expansion = 23e-6 on {type(part).__name__}"), "none"

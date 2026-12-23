@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from aicad.kits.solid import elements as el
+from aicad.analysis import elements as el
 
 ROUND = 0.02  # of its radius: how far a bore's points may lie off its cylinder
 
@@ -18,7 +18,7 @@ class PressureLoad:
     pressure: float
 
     def forces(self, mesh, density) -> np.ndarray:
-        on = np.flatnonzero((mesh.tri_body == self.body) & np.isin(mesh.tri_face, self.faces))
+        on = mesh.on(self.body, self.faces)
         _, normals, areas = el.surface(mesh, mesh.tris[on])
         return el.surface_forces(mesh, mesh.tris[on], -self.pressure * normals, areas)
 
@@ -32,7 +32,7 @@ class ForceLoad:
     force: tuple
 
     def forces(self, mesh, density) -> np.ndarray:
-        on = np.flatnonzero((mesh.tri_body == self.body) & np.isin(mesh.tri_face, self.faces))
+        on = mesh.on(self.body, self.faces)
         _, normals, areas = el.surface(mesh, mesh.tris[on])
         return el.surface_forces(mesh, mesh.tris[on], np.asarray(self.force) / areas.sum() + 0 * normals, areas)
 
@@ -61,7 +61,7 @@ class PinLoad:
         np.maximum.at(out, at, inward.max(axis=1))
         bore = (hi - lo <= ROUND * hi) & (out < -0.9)
         if not bore.any():
-            raise ValueError(f"no bore round the pin at {tuple(round(float(x), 2) for x in self.point)}")
+            raise el.NotSolved(f"no bore round the pin at {tuple(round(float(x), 2) for x in self.point)}")
         nearest = hi[bore].min()
         return np.flatnonzero((bore & (hi <= nearest * (1 + ROUND)))[at])
 

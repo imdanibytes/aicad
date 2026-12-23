@@ -22,7 +22,7 @@ subtree (`aicad.analysis.kernel.subtree.Subtree`), each a `KitView` of the kit, 
 `cable_resistance` is keyed by the subtree's identity (its drawn lengths are OCCT's), the rest by their values.
 `heat_of(node, profile)`: the kit's facets solved on a subtree (`aicad analyse`'s whole-model facets). The subtree's
 backbone itself (`analysis_backbone`, `built_nodes`) is the core's, `aicad.analysis.kernel.subtree`."""
-from aicad.analysis.entity_keys import CableKey, PartKey
+from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey
 from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes
 from aicad.analysis.kits import default_fallbacks
 from aicad.analysis.records import Stated
@@ -32,6 +32,7 @@ from aicad.cables.kernel.solve import solve_cable
 from aicad.core.graph import root_of
 from aicad.core.part import PartPattern, port_origin
 from aicad.core.pins import SIGNALS
+from aicad.core.thing import Thing
 from aicad.kits.devices.devices import PowerSupply
 from aicad.errors import AicadError
 from aicad.electrics.landing import RAILS
@@ -272,8 +273,9 @@ def _stated(root, node) -> tuple:
             for t in targets:
                 if t.path != inside and not t.path.startswith(inside + "."):
                     continue
-                watts, lines = sums.get(PartKey(t.path), (0.0, []))
-                sums[PartKey(t.path)] = (watts + r.stated(), [*lines, r.source or "a stated heat"])
+                key = EntityKey("thing", t.path) if isinstance(t, Thing) else PartKey(t.path)
+                watts, lines = sums.get(key, (0.0, []))
+                sums[key] = (watts + r.stated(), [*lines, r.source or "a stated heat"])
     return sums
 
 

@@ -9,7 +9,7 @@ from itertools import combinations
 import numpy as np
 
 from aicad.cards._core import Source
-from aicad.kits.solid.elements import von_mises
+from aicad.analysis.elements import von_mises
 
 VDI_2230 = Source("VDI 2230 part 1", "the fatigue amplitude of a screw rolled before it is hardened, on its stress area: "
                   "0.85 (150 / d + 45) MPa, d in mm, from 2 x 10^6 cycles on", "standard",

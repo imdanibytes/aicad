@@ -19,10 +19,12 @@ from aicad import (
     Box,
     Cut,
     Cylinder,
+    Extrude,
     Holes,
     Length,
     Part,
     Pose,
+    Sketch,
     Tool,
     build,
     build_file,
@@ -31,7 +33,7 @@ from aicad import (
 )
 from aicad.fab.step_count import count, count_bytes, count_file
 from aicad.kernel.export import _same_body, _step, export
-from aicad.kernel.faces import volume
+from aicad.kernel.faces import solids_of, volume
 from aicad.kernel.xcaf import plain_step, process_colours, read_back, trsf_err, write_xcaf
 
 REPO = Path(__file__).resolve().parents[1]
@@ -548,3 +550,42 @@ def test_a_sub_assembly_moved_inside_is_not_alike():
     c = count_bytes(plain_step(r.built, r.profile)[0])
     assert c.assemblies == ("Two two", "Wide two.w0", "Wide two.w1")
     assert c.instances_of["Wide two.w0"] == 2
+
+
+class DraftedLug(Part):
+    process = "cnc"
+
+    def build(self):
+        self.lug = Extrude(Sketch.ellipse(30 * mm, 18 * mm), 20 * mm, taper=2 * deg)
+
+
+class LugOnAPlate(Assembly):
+    def build(self):
+        self.lug = DraftedLug()
+        self.other = DraftedLug().at(40 * mm, 0 * mm, 0 * mm)
+
+
+@pytest.mark.parametrize("design", [DraftedLug, LugOnAPlate])
+def test_a_drafted_ellipse_is_written_whole(design, tmp_path):
+    """Its far edge is an offset curve, which the writer drops with both its faces (OCCT-1083)."""
+    r = build(design(), checks=False)
+    out = export(r, "step", out_dir=str(tmp_path))
+    assert "error" not in out, out
+    bodies = [b for b in (r.built, *r.built.children.values()) if b.body is not None]
+    assert _read_volume(out["files"][0]["path"]) == pytest.approx(sum(volume(b.body.shape) for b in bodies), rel=1e-6)
+
+
+def _read_volume(path) -> float:
+    reader = STEPControl_Reader()
+    assert reader.ReadFile(path) == IFSelect_RetDone
+    reader.TransferRoots()
+    return sum(map(volume, solids_of(reader.OneShape())))
+
+
+def test_a_step_file_short_of_a_face_is_refused(monkeypatch, tmp_path):
+    from aicad.kernel import step_body
+
+    monkeypatch.setattr(step_body, "UNSAID", ())
+    out = export(build(DraftedLug(), checks=False), "step", out_dir=str(tmp_path))
+    assert out["error"]["code"] == "export-failed" and "1 of its 3 faces" in out["error"]["message"]
+    assert not list(tmp_path.iterdir())

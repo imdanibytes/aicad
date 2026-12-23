@@ -126,3 +126,35 @@ def test_importing_a_kits_package_loads_the_kit_inside_it(site, tmp_path):
     out = site.run("from aicad import kit\nbefore = [k.name for k in kit.kits()]\nimport kiln_pack\n"
                    "print('pack' in before, 'pack' in [k.name for k in kit.kits()])")
     assert out == "False True"
+
+
+def test_a_bought_part_does_not_load_every_installed_kit(site):
+    """What the build says of its hardware is found among the kits its design loaded."""
+    site("one", _kit("one", CLAY), OWNS)
+    out = site.run(BLOCK.format(top="spec: Bearing = BEARING_608") + "assert build(Block()).ok\nprint(loaded() & {'one', 'rf'})")
+    assert out == "set()"
+
+
+def test_a_stored_body_is_found_whichever_kits_have_loaded_since(site, tmp_path):
+    """A drilled part's body reads the direction it is printed in: a printing kit loaded later adds nothing to its key
+    unless the project sets that kit up."""
+    (tmp_path / "site" / "drilled.py").write_text("""
+from aicad import *
+from aicad import hole
+
+class Block(Part):
+    process = "fdm"
+    def build(self):
+        self.body = Box(20*mm, 20*mm, 20*mm)
+        self.holes = Holes(hole.clearance(M3), at=[(0*mm, 0*mm)]).through(self.body.top)
+""", encoding="utf-8")
+    out = site.run("""
+from aicad import build, kit
+from aicad.cache import BuildCache
+from drilled import Block
+cache = BuildCache(None)
+assert build(Block(), cache=cache).ok
+kit.load("resin")
+print(build(Block(), cache=cache).cache)
+""")
+    assert "'misses': []" in out and "'hits': ['" in out, out

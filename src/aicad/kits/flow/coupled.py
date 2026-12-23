@@ -20,7 +20,7 @@ from aicad.kits.flow.case import FlowCase, FlowResult, Fluid, Inlet, Outlet, Wal
 from aicad.kits.flow.conduct import Solid
 from aicad.kits.flow.foam_run import solve, version
 from aicad.kits.flow.transfer import Attachment, MeshFollower
-from aicad.kits.solid import elements as el
+from aicad.analysis import elements as el
 from aicad.kits.solid import solid_statics
 
 STEADY = 0.01  # the share a trembling flow's mean may still drift by
@@ -57,12 +57,13 @@ class MeshedPart:
 @dataclass(frozen=True, eq=False)
 class Wet:
     """How the air's mesh meets a part, whose own mesh is `body`: the air's points on it (`nodes`) and its faces there,
-    each attached to the part."""
+    each attached to the part, whose own axes `turn` (3, 3) puts in the world: a field on the part is in its own."""
 
     body: FieldMesh
     nodes: np.ndarray
     points: Attachment
     faces: Attachment
+    turn: np.ndarray
 
 
 @dataclass(frozen=True, eq=False)
@@ -116,7 +117,7 @@ class FlowPast:
         moves = np.zeros_like(mesh.points)
         for k, wet in space.wet.items():
             if k in move:
-                moves[wet.nodes] = wet.points.out(move[k].values)
+                moves[wet.nodes] = wet.points.out(move[k].values) @ wet.turn.T
         now = moved(mesh, MeshFollower(mesh, flat=(self.inlet, self.outlet)).follow(moves))
         first = self.warm if self.walls is None else self.walls + 0.9 * (self.warm - self.walls)
         at = {k: skins[k] if k in skins else Field(wet.body, np.full(len(wet.body.points), first), "°C")
@@ -135,7 +136,7 @@ class FlowPast:
             name = space.names[k]
             area = np.linalg.norm(face_vectors(now, name), axis=1)
             warmed = -flow.flux[name].values * area * 1e-6
-            out["load"][k] = Field(wet.body, wet.faces.back(flow.traction[name].values * area[:, None]), "N")
+            out["load"][k] = Field(wet.body, wet.faces.back(flow.traction[name].values * area[:, None]) @ wet.turn, "N")
             out["heat_in"][k] = Field(wet.body, wet.faces.back(warmed), "W")
             out["film"][k] = self._film(view, k, warmed, area, skin[k])
         eddies = np.column_stack([flow.extra.get(n, np.zeros(now.size("cells"))) for n in ("k", "omega", "nut")])

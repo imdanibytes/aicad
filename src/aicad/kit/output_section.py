@@ -1,0 +1,55 @@
+"""The output section of a kit: what it adds to what leaves aicad, from the records its parts keep
+(`aicad.core.noted`). Each entry is a `"module:function"` name (imported on first use, `aicad.kit.function`):
+
+- `drawing_marks=(...)`: `mark(auto, node)`, run on each made part's drawing after the automatic dimensions
+  (`drawing.kernel.drawing_auto`): it puts its callouts on the views with `auto.callout`;
+- `step_marks=(...)`: `mark(node)`, run on each part a STEP file holds: a list of what it says of its faces, as
+  `kernel.pmi`'s `DatumFace`, `ZoneMark` and `SizeMark`;
+- `step_lines=(...)`: `lines(marks, face)`, the way back: the lines of a part's `build()` that say those of a STEP file's
+  marks the kit has words for, `face(mark)` the source text of the face a mark is on (`kernel.step_source`).
+
+Nothing here is a name to own, so two kits never clash.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import re
+
+from aicad.kit import KitError, every_kit, function, kits
+
+error = KitError
+FIELDS = ("drawing_marks", "step_marks", "step_lines")
+_FUNCTION = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
+
+
+def invalid(kit) -> str | None:
+    for name in FIELDS:
+        value = getattr(kit, name)
+        if not isinstance(value, tuple) or not all(isinstance(f, str) and _FUNCTION.fullmatch(f) for f in value):
+            return f"{name} is a tuple of \"module:function\" names, got {value!r}"
+    return None
+
+
+def owned(kit) -> dict:
+    return {}
+
+
+def core_clash(kit) -> str | None:
+    return None
+
+
+def wants(kit) -> tuple:
+    """Nothing of another kit's."""
+    return ()
+
+
+def refs(kit, every: dict) -> str | None:
+    return None
+
+
+def merged(ranked: list) -> None:
+    pass
+
+
+def each(name: str) -> list:
+    """Every kit's functions of the field `name` (`FIELDS`), in the kits' load order: the loaded kits', as a part that
+    keeps a kit's records names the kit; of `step_lines` every installed kit's, as a STEP file names none."""
+    return [function(f) for kit in (every_kit() if name == "step_lines" else kits()) for f in getattr(kit, name)]

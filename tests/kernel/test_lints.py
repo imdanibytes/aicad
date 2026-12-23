@@ -423,6 +423,7 @@ def test_the_host_board_is_never_counted():
 def test_each_registered_lint_matches_its_implementation():
     from aicad.kernel.lint import body_lints, implemented
 
+    every_kit()  # each kit's lints, not only the loaded ones'
     assert set(lints()) == set(implemented())
     assert {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small", "thin-wall",
             "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
@@ -517,7 +518,7 @@ def test_each_registered_lint_matches_its_implementation():
                                            "cable-over-unused",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
                                            "holds-vacuous", "load-not-carried", "preload-exceeded",
-                                           "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses",
+                                           "stiffness-straddles", "limit-band", "play-exceeds", "low-first-mode", "decompresses",
                                            "slips",
                                            # F1: the fab pack's screw lengths, not a lint (Task 2)
                                            "fab-screw-length",

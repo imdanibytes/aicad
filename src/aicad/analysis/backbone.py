@@ -7,13 +7,16 @@ The kernel side (`aicad.analysis.kernel`) builds it from an evaluated tree; here
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
 
 from aicad.analysis.entity_keys import EntityKey
 from aicad.analysis.facets import AnalysisError
+from aicad.analysis.march import Stage, march, remembered, switched
+from aicad.analysis.plugin import FacetValue, SolvedOver
 from aicad.analysis.scheduler import run, schedule
 from aicad.analysis.store import _hash, canon
 from aicad.core.situation import SERVICE
-from aicad.run_context import active_case
+from aicad.run_context import active_case, case_moments
 
 
 class Backbone:
@@ -109,10 +112,13 @@ class Backbone:
     def solve(self, wanted, plugins=(), fallbacks: Mapping | None = None) -> dict:
         """The facets `wanted` (names) as `schedule` and `run` give them, solved once per run for each ask (the
         plugins and fallbacks compared by value: their setups). A refusal is kept as a result is (P7: twenty readers
-        of a coupling group that did not converge share its one solve), each case of a sim its own."""
+        of a coupling group that did not converge share its one solve), each case of a sim its own. In a case that runs in
+        time, its whole course is solved, and read at the moment being measured (at the end, where none is)."""
         fallbacks = dict(fallbacks or {})
         wanted = (wanted,) if isinstance(wanted, str) else wanted
-        ask = (active_case.get(), tuple(sorted(set(wanted))), tuple(plugins), tuple(sorted(fallbacks.items(), key=lambda kv: kv[0])))
+        case = active_case.get()
+        moment, case = (None, case) if case is None or case.whole is None else (case.at, case.whole)
+        ask = (case, tuple(sorted(set(wanted))), tuple(plugins), tuple(sorted(fallbacks.items(), key=lambda kv: kv[0])))
         try:
             hash(ask)
         except TypeError:
@@ -120,12 +126,51 @@ class Backbone:
                                 "(@dataclass(frozen=True)) of hashable fields", code="bad-analysis") from None
         if ask not in self._solved:
             try:
-                self._solved[ask] = run(schedule(plugins, wanted=wanted, fallbacks=fallbacks,
-                                                  standing=self.standing(), given=self.given()), self,
-                                         store=self.store, given=self.given())
+                self._solved[ask] = self._in_time(case, wanted, plugins, fallbacks) if case is not None and case.stages else \
+                    run(self._plan(wanted, plugins, fallbacks), self, store=self.store, given=self.given())
             except AnalysisError as err:
                 self._solved[ask] = err
         got = self._solved[ask]
         if isinstance(got, AnalysisError):
             raise got
-        return got
+        if case is None or not case.stages:
+            return got
+        read = case_moments.get()
+        if read is not None:
+            read |= {t for v in got.values() for t in v.course.extremes()}
+        return got if moment is None else {f: v.course.at(moment) for f, v in got.items()}
+
+    def _plan(self, wanted, plugins, fallbacks):
+        return schedule(plugins, wanted=wanted, fallbacks=fallbacks, standing=self.standing(), given=self.given())
+
+    def _in_time(self, case, wanted, plugins, fallbacks) -> dict:
+        """Each facet at the end of `case`, with its `course` through it: from what the case's own givens settle to, its
+        stages one after another, a step ending wherever one did of an analysis it reads."""
+        token = active_case.set(case)
+        try:
+            plan = self._plan(wanted, plugins, fallbacks)
+            begins = {} if case.start is None or self._givens is None else self._givens(case.start)
+            held = {f: self._begun(f, begins, plan) for f in switched(plan)}
+            start = run(plan, self, store=self.store, given=self.given(), held=held or None)
+            for f in remembered(plan):  # as the sim says it starts, over what it would have settled to
+                said = {k: v for k, (v, _) in begins.get(f, {}).items() if f in held or k in start[f].values}
+                start[f] = replace(start[f], values={**start[f].values, **said},
+                                   bands={k: b for k, b in start[f].bands.items() if k not in said})
+            stops = {t for p in plan.order if isinstance(p, SolvedOver) for t in p.moments()}
+            stages = []
+            for until, stage in case.stages:
+                active_case.set(stage)
+                stages.append(Stage(until, self._plan(wanted, plugins, fallbacks), self, self.given()))
+            active_case.set(case)  # what a step reads of another analysis is that one's course
+            course = march(stages, start, stops)
+        finally:
+            active_case.reset(token)
+        return {f: replace(v, course=course.course(f)) for f, v in course.states[-1].items()}
+
+    @staticmethod
+    def _begun(facet: str, begins: Mapping, plan) -> FacetValue:
+        """How the switch `facet` stands when a sim in time starts."""
+        if not begins.get(facet):
+            raise AnalysisError(f"nothing says how {facet} stands at the start, and {plan.writers[facet][0].name} goes on from "
+                                f"it: Sim(..., start=given(..., {facet}=0))", code="bad-sim")
+        return FacetValue({k: v for k, (v, _) in begins[facet].items()}, "start")

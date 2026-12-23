@@ -42,7 +42,10 @@ A kit's module ends with its declaration, registered on import:
   `relate()` and a joint's `kind=` read, and `relation_finders`, its finders of relations on a built tree (each a
   `"module:function"` name or a callable, `finder(built) -> [Relation]`, run by `aicad.kernel.related` after the
   core's), and `flows`, the kinds of connection it adds (`aicad.core.connect.Flow`), by its handler,
-  `aicad.kit.relation_section`.
+  `aicad.kit.relation_section`;
+
+- the output section: `drawing_marks` and `step_marks`, what it adds to a part's drawing and to a STEP file from the
+  records its parts keep, and `step_lines`, those records written again from a STEP file, by its handler, `aicad.kit.output_section`.
 
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
@@ -91,7 +94,7 @@ SUFFIX = ".kit"
 GROUP = "aicad.kits"  # the entry-point group an installed kit package names its module in
 # each section's handler module
 SECTIONS = ("aicad.analysis.kits", "aicad.kit.process_section", "aicad.kit.settings_section", "aicad.kit.material_section",
-            "aicad.kit.trait_section", "aicad.kit.catalog_section", "aicad.kit.relation_section")
+            "aicad.kit.trait_section", "aicad.kit.catalog_section", "aicad.kit.relation_section", "aicad.kit.output_section")
 
 KITS: dict = {}  # name -> Kit, the loaded ones, in load order (by requirement, then by file name, then registered)
 _SINCE: dict = {}  # a loaded kit's name -> the generation it was registered at (`since`)
@@ -159,6 +162,10 @@ class Kit:
     relation_kinds: tuple = ()
     relation_finders: tuple = ()
     flows: tuple = ()
+    # the output section (`aicad.kit.output_section`)
+    drawing_marks: tuple = ()
+    step_marks: tuple = ()
+    step_lines: tuple = ()
     plugin_names: tuple = field(init=False, default=())
 
     def __post_init__(self):

@@ -134,15 +134,17 @@ class PartMarks:
         self._allow_sources[code] = source
 
     def machined(self, *on: object) -> None:
-        """Inside `build()` of a cast or moulded part: the faces machined after casting or moulding, each a feature, a
+        """Inside `build()`: the faces machined after the part's own process has made it (cast, moulded, bent), or, in
+        an assembly, after its parts are joined (`self.machined(self.foot.plate.bottom)` on a weldment: the mark is
+        the assembly's, and the foot alone is still cut to size without it), each a feature, a
         feature-pattern instance or a face ref of this part (`self.machined(self.ways.top, self.jaw.right)`), as
         `allow(on=)` names them. The casting and moulding lints leave them out (a machined face needs no draft, and
         its corners are the cutter's), and a casting's fab pack lists them with the `[cast] allowance` the pattern
         adds there. A cast part's `Holes` are always drilled: they need no marking; a moulded part's are cored by
-        pins (`mould-core-pin`) unless marked here (a hole drilled in the moulding). Anything not of this part is
-        `bad-allow`."""
+        pins (`mould-core-pin`) unless marked here (a hole drilled in the moulding). Anything not of this part
+        or one below it is `bad-allow`."""
         source = caller_source()
-        self._machined += [(t, source) for t in self._own_targets("machined", "self.base.bottom", on, source)]
+        self._machined += [(t, source) for t in self._own_targets("machined", "self.base.bottom", on, source, below=True)]
 
     def fit(self, on: object, cls, *, needs=None, grades: int | None = None) -> None:
         """Inside `build()`: the tolerance of a round diameter of this part, on the feature, instance or face ref
@@ -261,9 +263,11 @@ class PartMarks:
         targets = self._own_targets(f"mould_{kind}", 'self.entry, toward="+x"', on, source)
         self._actions += [part_class.Action(kind, t, name.strip(), source, **kw) for t in targets]
 
-    def _own_targets(self, call: str, example: str, on: tuple, source: str | None, code: str = "bad-allow") -> tuple:
+    def _own_targets(self, call: str, example: str, on: tuple, source: str | None, code: str = "bad-allow",
+                     below: bool = False) -> tuple:
         """`on`, the things a manufacturing mark (`machined()`, `fit()` ...) names: at least one, each a feature, a
-        pattern's instance or a face ref of this part, while its own `build()` runs; else `code`."""
+        pattern's instance or a face ref of this part (or, `below`, of a part under it), while its own `build()` runs;
+        else `code`."""
         from aicad.core.part_joints import _allow_owner
 
         if _part._recording.get() is not self:
@@ -276,7 +280,10 @@ class PartMarks:
                                  + (f"; a port's face is {target}.ref" if isinstance(target, _part.Port) and target.kind == "face" else ""),
                                  path=self.path, code=code, source=source)
             owner = _allow_owner(target)
-            if owner is not self:
+            held = owner
+            while below and held is not None and held is not self:
+                held = held._owner
+            if self not in (owner, held):
                 whose = "not assigned to self.<name> yet" if owner is None else (
                     f"{owner.path}'s: put it in the build() of the part that owns it")
                 raise ModelError(f"{call}(): {part_class._allow_text(target)} is {whose}", path=self.path, code=code,

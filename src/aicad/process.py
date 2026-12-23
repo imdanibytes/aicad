@@ -523,6 +523,15 @@ def material_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     return ResolvedValue(value, _origin(part, where), density)
 
 
+def heat_capacity(part, profile) -> float | None:
+    """What warms a m³ of `part` by a degree, J/K: None where its material gives no specific heat, or no density."""
+    material = material_of(part, profile)
+    heat = registry.value(material.value, "specific_heat", project=project_materials(profile))
+    if heat is None or material.density is None:
+        return None
+    return heat.number * material.density.value * 1000.0  # g/cm³ to kg/m³
+
+
 def _direction_ok(value: object) -> bool:
     return (isinstance(value, (tuple, list)) and len(value) == 3
             and all(is_number(v) for v in value) and any(value))
@@ -570,10 +579,14 @@ def _printers(key: str) -> list:
 
 
 def note_print_directions(profile) -> None:
-    """Read each printer's `print_direction`, so a part recording what its body is made from holds them all in its cache
-    key: which one it is read with is its process's (`print_setting`), noted beside them."""
+    """Read the `print_direction` of each printer the project sets up, so a part recording what its body is made from
+    holds them all in its cache key: which one it is read with is its process's (`print_setting`), noted beside them.
+    One the project says nothing of has its default, whichever kits happen to be loaded."""
+    from aicad.profile import gives
+
     for process in _printers("print_direction"):
-        profile.settings(process.settings).print_direction  # noqa: B018 (the read is the point)
+        if gives(profile, f"{process.settings}.print_direction"):
+            profile.settings(process.settings).print_direction  # noqa: B018 (the read is the point)
 
 
 def print_direction_of(part, profile) -> ResolvedValue:

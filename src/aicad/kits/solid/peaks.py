@@ -58,7 +58,7 @@ def unread(mesh, bodies: list, joint=None, held: tuple = ()) -> Unreadable:
         edge = np.intersect1d(mesh.tris[fast], mesh.tris[ours & ~fast])
         if len(edge):
             mark(i, mesh.points[edge], f"the edge of {bodies[i].faces[face] or bodies[i].name}, held fast")
-    for m in joint.model.meetings if joint is not None else ():
+    for m in joint.model.contacts if joint is not None else ():
         sides = m.on, m.faced
         for tris, other in (sides, sides[::-1]):
             body, against = int(mesh.tri_body[tris[0]]), int(mesh.tri_body[other[0]])

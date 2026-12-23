@@ -406,20 +406,23 @@ def _same_end(x: object, y: object) -> bool:
 
 
 def _check_pair(assembly: "Part", new: Relation, how: str, source: str | None) -> None:
-    """Refuse (`bad-relation`) a relation whose parts `assembly` already related by another kind, or the same ends
-    by the same kind (a duplicate). One part pair may hold several relations of one kind at different ends (a shaft
-    turning in two bores)."""
+    """Refuse (`bad-relation`) the same ends related twice, or a pair related by two kinds where either names a whole
+    part: a pair meets at places, and each place has one kind. A cap rests on a wall's face and slides in its bore:
+    two relations of one pair, each between two features or faces."""
     ends = (new.a, new.b)
     mine = (end_part(new.a), end_part(new.b))
     for old in [*_joint_relations(assembly), *assembly._relations]:
         parts = (end_part(old.a), end_part(old.b))
         if {id(p) for p in parts} != {id(p) for p in mine}:
             continue
-        if old.kind != new.kind:
+        same = any(_same_end(old.a, x) and _same_end(old.b, y) for x, y in (ends, ends[::-1]))
+        whole = any(isinstance(export_target(end), Part) for end in (old.a, old.b, *ends))
+        if old.kind != new.kind and (same or whole):
             raise ModelError(f"{how} relates {mine[0].path} and {mine[1].path} as {new.kind}; they are already "
-                             f"related as {old.kind} ({old._how} at {old._source}): a pair has one kind",
+                             f"related as {old.kind} ({old._how} at {old._source}): name the face or feature of each "
+                             f"where they meet, one relation to a place",
                              path=assembly.path, code="bad-relation", source=source)
-        if any(_same_end(old.a, x) and _same_end(old.b, y) for x, y in (ends, ends[::-1])):
+        if same:
             raise ModelError(f"{how} relates {new.a} and {new.b} as {new.kind} again "
                              f"({old._how} at {old._source}): relate a pair once", path=assembly.path,
                              code="bad-relation", source=source)
@@ -452,8 +455,9 @@ def relate(a: object, b: object, kind: str, *, fit: object = None, along: object
 
     Refused (`bad-relation`): outside an assembly's build(); an unknown kind (naming the registered ones); an end that
     is no part, feature, face or port, or not below the assembly; both ends on one part; a fit on a kind that takes
-    none; `along=` on a kind that does not lift off, or not a direction; `play=`, `keep=`; a pair already related as
-    another kind, or the same ends related twice."""
+    none; `along=` on a kind that does not lift off, or not a direction; `play=`, `keep=`; the same ends
+    related twice, or a pair related by two kinds where one names a whole part (a cap rests on a face and slides in a
+    bore: each relation names its two features)."""
     source = caller_source()
     assembly = _recording.get()
     if not isinstance(assembly, Assembly):

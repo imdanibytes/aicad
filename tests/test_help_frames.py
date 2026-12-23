@@ -87,6 +87,8 @@ def test_a_wheel_ships_the_skills_files(tmp_path):
     copy.mkdir()
     for name in ("pyproject.toml", "README.md", "LICENSE"):
         shutil.copy(repo / name, copy / name)
+    (copy / "docs" / "guide").mkdir(parents=True)
+    shutil.copy(repo / "docs/guide/kits.md", copy / "docs/guide/kits.md")  # the wheel carries it as `aicad help kitguide`
     shutil.copytree(repo / "src", copy / "src", ignore=shutil.ignore_patterns("__pycache__"))
     (copy / "src" / "aicad" / "skills" / "fitting-parts" / "resources" / "probe.md").write_text("probe\n")
     done = subprocess.run([uv, "build", "--wheel", "--offline", "-o", str(tmp_path / "dist"), str(copy)],

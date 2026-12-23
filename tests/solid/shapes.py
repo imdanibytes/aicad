@@ -5,8 +5,8 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.gp import gp_Pnt
 
 from aicad.kernel.faces import solids_of
-from aicad.kits.solid import elements as el
-from aicad.kits.solid.kernel.mesher import Sizing, mesh_bodies
+from aicad.analysis import elements as el
+from aicad.analysis.kernel.mesher import Sizing, mesh_bodies
 from aicad.kits.solid.solid_statics import SolidModel
 
 
@@ -34,9 +34,9 @@ def meshed(*shapes, size, points=(), grading=0.3):
     return mesh_bodies(list(shapes), [Sizing(size, points=tuple(points), grading=grading)] * len(shapes))
 
 
-def model(mesh, held, *, e=210000.0, nu=0.3, density=7.85e-9, meetings=()):
+def model(mesh, held, *, e=210000.0, nu=0.3, density=7.85e-9, contacts=()):
     m = len(mesh.tets)
-    return SolidModel(mesh, np.broadcast_to(el.isotropic(e, nu), (m, 6, 6)), np.full(m, density), held, list(meetings))
+    return SolidModel(mesh, np.broadcast_to(el.isotropic(e, nu), (m, 6, 6)), np.full(m, density), held, list(contacts))
 
 
 def on(mesh, where):

@@ -5,17 +5,17 @@ import numpy as np
 from aicad.analysis.entity_keys import PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kernel.compose import solved
+from aicad.analysis.kernel.part_mesh import view
 from aicad.analysis.kernel.stored import identity
 from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import mm
 from aicad.kernel.evaluate import port_frame
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import _placed_bodies, _result
 from aicad.kits.flow import FlowAnalysis
 from aicad.kits.flow.coupled import Bends, FlowPast, HeatInside, FluidSpace
 from aicad.kits.flow.kernel.region import fluid_mesh, wetted
-from aicad.materials import value
-from aicad.process import material_of, project_materials
+from aicad.process import heat_capacity, material_of
 from aicad.structure.frame import _cores
 
 MOST_CORES = 4  # a flow of these sizes gains nothing from more
@@ -38,13 +38,6 @@ def _figure(part, profile, name: str) -> float:
     return float(found[0])
 
 
-def _capacity(part, profile) -> float | None:
-    """What a mm³ of `part` holds, as J/(m³K): None where its material gives no specific heat (only time asks)."""
-    material, project = material_of(part, profile).value, project_materials(profile)
-    heat, density = (value(material, name, project=project) for name in ("specific_heat", "density"))
-    return None if heat is None or density is None else heat.number * density.number * 1000  # density g/cm³
-
-
 def _past(declared, part, decl):
     found = [d for d in declared if isinstance(d, FlowAnalysis) and any(p is part for p in d.around)]
     if len(found) != 1:
@@ -57,7 +50,9 @@ def _views(node, decl, backbone) -> tuple:
     """The names of the views `(space, bodies)` that `decl` (a `flow.past`) is solved on, provided once each."""
     grid, scope = decl.grid, _key(node.part)
     words = (f"{node.part.path}:{decl.inlet.name}>{decl.outlet.name}:{','.join(sorted(p.path for p in decl.around))}:"
-             f"{grid!r}:{decl.solid_size.value!r}")
+             f"{grid!r}")
+    parts = {_key(p): next(b for b, _ in _placed_bodies(node) if b.part is p) for p in decl.around}
+    meshes = {k: view(backbone, b, [s for p, s in decl.meshes() if p is b.part], node) for k, b in parts.items()}
     space, bodies = f"flow_space:{words}", f"flow_bodies:{words}"
     kept = {}
 
@@ -66,12 +61,13 @@ def _views(node, decl, backbone) -> tuple:
             names = [_below(node, p) for p in decl.around]
             mesh = fluid_mesh(node, (decl.inlet, decl.outlet), names, grid)
             kept["mesh"] = mesh
-            kept["met"] = {_key(p): wetted(node, n, mesh, decl.solid_size.value) for p, n in zip(decl.around, names)}
+            kept["met"] = {_key(p): wetted(n, mesh, backbone.attribute(meshes[_key(p)])[_key(p)][0])
+                           for p, n in zip(decl.around, names)}
         return kept
 
     def digest():
         who = identity(node)
-        return None if who is None else f"{words}:{who}"
+        return None if who is None else f"{words}:{who}:{[backbone.digest(m) for m in meshes.values()]}"
     backbone.provide(space, lambda: ({scope: (FluidSpace(made()["mesh"], {k: w for k, (_, w) in made()["met"].items()},
                                                     {_key(p): _below(node, p) for p in decl.around}), "")}, {}), digest)
     backbone.provide(bodies, lambda: ({k: (b, "") for k, (b, _) in made()["met"].items()}, {}), digest)
@@ -88,7 +84,7 @@ def past_plugin(node, decl, profile, backbone) -> FlowPast:
 def warms_plugin(node, decl, profile, backbone, declared) -> HeatInside:
     past = _past(declared, decl.part, decl)
     return HeatInside(_views(node, past, backbone)[1], (_key(decl.part),), _figure(decl.part, profile, "conductivity"),
-                      _capacity(decl.part, profile), decl.held, source=decl.source)
+                      heat_capacity(decl.part, profile), decl.held, source=decl.source)
 
 
 def bends_plugin(node, decl, profile, backbone, declared) -> Bends:

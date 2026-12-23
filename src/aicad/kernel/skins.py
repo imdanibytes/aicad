@@ -16,19 +16,25 @@ Refused after building: an invalid solid or one of no volume (`feature-failed`).
 import math
 from collections.abc import Hashable
 
+import numpy as np
+from OCP.BRep import BRep_Tool
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeSolid, BRepBuilderAPI_MakeVertex,
     BRepBuilderAPI_MakeWire, BRepBuilderAPI_Sewing,
 )
 from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
 from OCP.GeomAPI import GeomAPI_Interpolate
+from OCP.GeomConvert import GeomConvert
 from OCP.ShapeFix import ShapeFix_Solid
 from OCP.TopAbs import TopAbs_SHELL
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.collections import HArray1_double, HArray1_gp_Pnt
 from OCP.gp import gp_Pnt
+from scipy.interpolate import make_interp_spline
 
+from aicad.kernel.common import bspline_surface, xyz_array
+from aicad.kernel.embedded import require_apart
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.op_guards import _kernel_errors, _shape_or_raise
 from aicad.kernel.sweeps import _Names
@@ -103,13 +109,17 @@ def _caps(op, rings) -> tuple:
             None if len(rings[-1]) == 1 else TopoDS.Face(op.LastShape()))
 
 
-def skin(feature: Hashable, rings: tuple, inner: tuple | None = None, open: str | None = None) -> TaggedShape:
+def skin(feature: Hashable, rings: tuple, inner: tuple | None = None, open: str | None = None,
+         run: tuple[int, int] | None = None) -> TaggedShape:
     head = "skin failed"
     with _kernel_errors(feature, head):
+        if run is not None:
+            return _run_of(feature, head, rings, *run)
         op, at = _thru(feature, head, rings, "")
         caps = _caps(op, rings)
         if inner is None:
             shape = _shape_or_raise(op, feature, head, build=False)  # one valid solid of positive volume
+            require_apart(shape, feature, head)
             names = _Names(feature, head, "skin")
             for face, role in zip(caps, ("start", "end")):
                 if face is not None:
@@ -120,6 +130,52 @@ def skin(feature: Hashable, rings: tuple, inner: tuple | None = None, open: str 
                     names.name(face, Tag(feature, "side"))
             return names.tagged(shape)
         return _hollow(feature, head, op, at, caps, rings, inner, open)
+
+
+def _run_of(feature, head: str, rings: tuple, first: int, last: int) -> TaggedShape:
+    """The solid between rings `first` and `last` of the one surface through all of `rings`: each ring's spline as
+    `ring_edge` makes it (they share their knots), their poles carried along by a cubic spline at the rings' mean
+    chord lengths, and that surface cut at the two rings."""
+    curves = []
+    for i, ring in enumerate(rings):
+        try:
+            curve = BRep_Tool.Curve_s(ring_edge(ring, params(rings)), 0.0, 1.0)
+        except ValueError as err:
+            raise KernelOpError(feature, f"{head}: ring {i}: {err}") from None
+        curve = GeomConvert.CurveToBSplineCurve_s(curve)
+        curve.SetNotPeriodic()
+        curves.append(curve)
+    poles = np.array([[xyz_array(c.Pole(j)) for j in range(1, c.NbPoles() + 1)] for c in curves])
+    steps = np.linalg.norm(np.diff(poles, axis=0), axis=-1).mean(axis=1)
+    at = np.concatenate([[0.0], np.cumsum(steps)])
+    along = make_interp_spline(at, poles, k=min(3, len(rings) - 1))
+    knots, times = np.unique(along.t, return_counts=True)
+    c = curves[0]
+    n = range(1, c.NbKnots() + 1)
+    grid = np.concatenate([along.c, np.ones((*along.c.shape[:2], 1))], axis=-1).swapaxes(0, 1)
+    surface = bspline_surface(grid, [c.Knot(i) for i in n], [c.Multiplicity(i) for i in n], knots, times, c.Degree(),
+                              along.k)
+    u0, u1, _, _ = surface.Bounds()
+    surface.Segment(u0, u1, float(at[first]), float(at[last]))
+    side = BRepBuilderAPI_MakeFace(surface, _TOL).Face()
+    roles = [(side, "side")]
+    for v, role in ((at[first], "start"), (at[last], "end")):
+        edge = BRepBuilderAPI_MakeEdge(surface.VIso(float(v))).Edge()
+        cap = BRepBuilderAPI_MakeFace(BRepBuilderAPI_MakeWire(edge).Wire(), True)
+        if not cap.IsDone():
+            raise KernelOpError(feature, f"{head}: its {role} ring is not flat")
+        roles.append((cap.Face(), role))
+    sewing = BRepBuilderAPI_Sewing(SEW_TOL)
+    for face, _ in roles:
+        sewing.Add(face)
+    sewing.Perform()
+    shape = ShapeFix_Solid().SolidFromShell(_shell_of(sewing.SewedShape()))
+    _shape_or_raise(_Done(shape), feature, head, build=False)
+    require_apart(shape, feature, head)
+    names = _Names(feature, head, "skin")
+    for face, role in roles:
+        names.name(_image(feature, sewing, face, shape), Tag(feature, role))
+    return names.tagged(shape)
 
 
 def _shell_of(shape):

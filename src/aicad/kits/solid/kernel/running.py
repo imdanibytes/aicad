@@ -2,27 +2,35 @@
 `sims()`, its givens turned into loads on the bodies. A part that moves with a linkage gets, from the linkage's speed
 and place, its pins' forces and its own inertia; everything the linkage carries is weighed from the build.
 
-Read of a sim: a linkage's `turn` (or `travel`) and `speed`; a face port's `pressure`, wherever it is among what the
-linkage carries, and its `force`; a part's `temperature`. A given nothing here reads is listed, never dropped."""
+Read in each case: a linkage's `turn` and `speed` (`travel` and `travel_speed`, driven by a slide); a face port's
+`pressure` and `force`, on these parts or on what the linkage carries; and each part's `temperature`, whether the sim
+gives it, an analysis solves it or the part declares it."""
 from dataclasses import dataclass
 
 import numpy as np
 
+from aicad.analysis.entity_keys import EntityKey, PartKey
+from aicad.analysis.facets import facet_named
+from aicad.analysis.kernel.backbone_reader import backbone_for, reading
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, Port, port_origin
-from aicad.core.units import Quantity
+from aicad.core.noted import records_of
+from aicad.core.part import Port, port_origin
+from aicad.core.situation import Case
 from aicad.kernel.faces import area, centroid, faces_of, is_planar, plane_normal
 from aicad.kernel.mass import mass_inertia, nodes
 from aicad.kits.mech.forces import LinkWeight, linkage_forces
-from aicad.kits.mech.linkage import Linkage
+from aicad.kits.mech.linkage import Drawn, Linkage
+from aicad.kits.solid.kernel.joint import read_bodies
 from aicad.kits.solid.kernel.study import SolidCase
-from aicad.kits.solid.solid_loads import PinLoad, Moving, PressureLoad, ForceLoad
+from aicad.kits.solid.solid_loads import ForceLoad, Moving, PinLoad, PressureLoad
+from aicad.run_context import active_case
 
 DRAWN_AT = 20.0  # °C: the temperature the model is drawn at (ISO 1)
 
 
-def _value(v) -> float:
-    return v.value if isinstance(v, Quantity) else float(v)
+def linkages(sub) -> list:
+    """The entity kind `linkage`: each `mech.Linkage` an assembly of the subtree draws in its build()."""
+    return [EntityKey(*d.linkage.entity) for n in sub.nodes for d in records_of(n.part, Drawn)]
 
 
 def built_of(node, part):
@@ -50,11 +58,10 @@ def _faces(node, port) -> tuple:
 
 @dataclass(eq=False)
 class Running:
-    """`cases` to solve, `said` each one's loads in words, and the givens `unread` here, in words."""
+    """`cases` to solve, and `said` each one's loads in words."""
 
     cases: list
     said: dict
-    unread: list
 
 
 def _in(node, vector) -> np.ndarray:
@@ -65,23 +72,6 @@ def _in(node, vector) -> np.ndarray:
 def _round(turn: float, v) -> np.ndarray:
     c, s = np.cos(turn), np.sin(turn)
     return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
-
-
-class Situation:
-    """One settled state's givens, taken one by one by what reads them; `left` those nothing has."""
-
-    def __init__(self, givens):
-        self.left = list(givens)
-
-    def take(self, wanted) -> list:
-        """The givens `wanted(given)` holds for, no longer left."""
-        got = [g for g in self.left if wanted(g)]
-        self.left = [g for g in self.left if g not in got]
-        return got
-
-    def one(self, subject, facet: str, default: float) -> float:
-        got = self.take(lambda g: g.subject is subject and g.facet == facet)
-        return _value(got[0].value) if got else default
 
 
 class LoadReader:
@@ -105,7 +95,7 @@ class LoadReader:
             out[id(link)] = LinkWeight(grams * 1e-6, (c[0], c[1]), float(n @ np.asarray(inertia) @ n) * 1e-6)
         return out
 
-    def _numbers(self, port) -> tuple | None:
+    def numbers(self, port) -> tuple | None:
         """`(body, faces)` by number where `port` is on one of the parts, else None."""
         owner, faces = _faces(self.node, port)
         i = next((i for i, p in enumerate(self.parts) if owner.part is p), None)
@@ -114,64 +104,79 @@ class LoadReader:
         every = faces_of(owner.body.shape)
         return i, tuple(k for k, f in enumerate(every) if any(f.IsSame(g) for g in faces))
 
-    def _on_a_link(self, port, pressure: float) -> tuple | None:
-        """The push of `pressure` on `port`, on the link that carries it: `(link, point, force)`, both in its frame."""
+    def _on_a_link(self, port, value, facet: str) -> tuple | None:
+        """The push of a `pressure` or a `force` on `port`, on the link that carries it: `(link, point, force)`, both in
+        its frame; None where no link carries it."""
         owner, faces = _faces(self.node, port)
         link = next((k for k in self.lk.links if under(built_of(self.node, k), owner.part)), None)
         if link is None:
             return None
-        if not all(is_planar(f) for f in faces):
+        if facet == "pressure" and not all(is_planar(f) for f in faces):
             raise ModelError(f"{port}: a pressure on a face that is not flat is read only on the parts whose stress is "
                              f"asked for", code="bad-check-args")
         own = built_of(self.node, link)
         size = sum(area(f) for f in faces)
         middle = sum(np.array(centroid(f)) * area(f) for f in faces) / size
-        force = sum(-pressure * area(f) * _in(own, plane_normal(f)) for f in faces)
+        force = _in(own, value) if facet == "force" else sum(-value * area(f) * _in(own, plane_normal(f)) for f in faces)
         return link, np.array(own.to_local(middle))[:2], force[:2]
 
-    def case(self, sim: str, name: str, givens) -> tuple:
-        """`(SolidCase, words, givens nothing read)` of one settled state of `sim`."""
-        at, loads, said = Situation(givens), [], []
-        faces = {}
-        for g in at.take(lambda g: isinstance(g.subject, Port) and g.facet in ("pressure", "force")):
-            on = self._numbers(g.subject)
-            if on is None and (self.lk is None or g.facet == "force"):
-                at.left.append(g)
-            elif on is None:
-                faces[id(g)] = (g, self._on_a_link(g.subject, _value(g.value)))
+    def case(self, sim: str, case: Case | None) -> tuple:
+        """`(SolidCase, words)` of one settled state of `sim`, `case`, or of the design at rest (None)."""
+        token = active_case.set(case)
+        try:
+            return self._case(sim, "at rest" if case is None else case.label, () if case is None else case.givens)
+        finally:
+            active_case.reset(token)
+
+    def _case(self, sim: str, name: str, givens) -> tuple:
+        loads, said, elsewhere = [], [], []
+        for g in (g for g in givens if isinstance(g.subject, Port) and g.facet in ("pressure", "force")):
+            on, value = self.numbers(g.subject), facet_named(g.facet).value_of(g.value)
+            if on is None:
+                if self.lk is not None:
+                    elsewhere.append((g, value))
             elif g.facet == "pressure":
-                loads.append(PressureLoad(*on, _value(g.value)))
-                said.append(f"{_value(g.value):g}MPa on {g.subject}")
+                loads.append(PressureLoad(*on, value))
+                said.append(f"{value:g}MPa on {g.subject}")
             else:
-                force = tuple(_in(self.frame, tuple(map(_value, g.value))))
+                force = tuple(_in(self.frame, value))
                 loads.append(ForceLoad(*on, force))
                 said.append(f"{np.linalg.norm(force):.0f}N on {g.subject}")
         if self.lk is not None:
-            loads += self._running(at, faces, said)
-        rises = [0.0] * len(self.parts)
-        for g in at.take(lambda g: isinstance(g.subject, Part) and g.facet == "temperature"):
-            own = built_of(self.node, g.subject)
-            for i, p in enumerate(self.parts):
-                if under(own, p):
-                    rises[i] = _value(g.value) - DRAWN_AT
-            said.append(f"{g.subject.path} at {_value(g.value):g}°C")
-        return SolidCase(name, tuple(loads), tuple(rises), sim), said, at.left
+            loads += self._running(elsewhere, said)
+        rises = [self._rise(p, said) for p in self.parts]
+        return SolidCase(name, tuple(loads), tuple(rises), sim), said
 
-    def _running(self, at: Situation, pressed: dict, said: list) -> list:
-        """The link's pins and its own inertia, the linkage where and as fast as the state says."""
+    def _rise(self, part, said: list) -> float:
+        """How much hotter `part` is than it is drawn: as it is given, solved or declared; none where nothing says."""
+        got = reading(PartKey(part.path), "temperature", part, self.profile)
+        if got.origins.get(PartKey(part.path)) == "project":
+            return 0.0
+        at = got.values[PartKey(part.path)]
+        said.append(f"{part.path} at {at:g}°C")
+        return at - DRAWN_AT
+
+    def _of_linkage(self, facet: str, otherwise: float) -> float:
+        """What this case gives of the linkage, else `otherwise`."""
+        given = backbone_for(self.lk.holder, self.profile).given().get(facet, {})
+        return given.get(EntityKey(*self.lk.entity), (otherwise, ""))[0]
+
+    def _running(self, pressed: list, said: list) -> list:
+        """The link's pins and its own inertia, the linkage where and as fast as the case says, `pressed` what pushes on
+        its other links."""
         lk = self.lk
         turning = lk.unit == "deg"
-        place = at.one(lk, "turn" if turning else "travel", lk.at)
-        speed = at.one(lk, "speed", 0.0) * (6.0 if turning else 1.0)  # rpm to deg/s
+        place = self._of_linkage("turn" if turning else "travel", lk.at)
+        speed = self._of_linkage("speed", 0.0) * 6.0 if turning else self._of_linkage("travel_speed", 0.0)  # deg/s, mm/s
         poses, pushes = lk.closes(place), []
-        for g, on in pressed.values():
+        for g, value in pressed:
+            on = self._on_a_link(g.subject, value, g.facet)
             if on is None:
-                at.left.append(g)
                 continue
             link, point, force = on
             u, v, turn = poses[id(link)]
             pushes.append((link, np.array([u, v]) + _round(turn, point), _round(turn, force)))
-            said.append(f"{_value(g.value):g}MPa on {g.subject}")
+            said.append(f"{np.linalg.norm(force):.0f}N of {g.facet} on {g.subject}")
         got = linkage_forces(lk, place, speed, self.weights, pushes)
         motion = got.motion[id(self.link)]
         if any(self.link in (s.a, s.b) for s in lk.slides):
@@ -191,16 +196,57 @@ class LoadReader:
         return out
 
 
+@dataclass(eq=False)
+class AskedJoint:
+    """What an analysis of the kit is asked about (`asked.Joined`), read from the build: `bodies` and `bolted`
+    (`kernel.joint.read_bodies`), each screw's `pulls` (N), the faces `held` (each `(body, face)`), their `friction`, and
+    the `reader` of the cases' loads on them."""
+
+    bodies: list
+    bolted: list
+    pulls: list
+    held: tuple
+    friction: float
+    reader: LoadReader
+
+
+def read_joint(node, decl, profile, where: str, endurance: float | None = None) -> AskedJoint:
+    """`decl`'s parts in the evaluated assembly `node` that asks; `where` names it in a refusal."""
+    parts = list(decl.parts)
+    holders = {id(p.owner): p.owner for p in parts}
+    if len(holders) != 1:
+        raise ModelError(f"{where}'s parts are children of one assembly", code="bad-check-args")
+    [holder] = holders.values()
+    lk = decl.moves_with
+    link = None if lk is None else next((k for k in lk.links if all(under(built_of(node, k), p) for p in parts)), None)
+    if lk is not None and link is None:
+        raise ModelError(f"{where}'s parts are not all in one link of {lk.name}", code="bad-check-args")
+    frame = built_of(node, holder if link is None else link)
+    bodies, bolted = read_bodies(built_of(node, holder if len(parts) > 1 else parts[0]), parts, profile, frame, endurance)
+    order = [next(p for p in parts if p.path == b.name) for b in bodies]
+    if bolted and decl.preload is None:
+        raise ModelError(f"{where}: {len(bolted)} screws join these parts: say what each is tightened to pull "
+                         f"(preload=20000 * N)", code="bad-check-args")
+    reader = LoadReader(node, frame, order, profile, lk, link)
+    held = tuple((i, f) for p in decl.held for i, faces in [_held(reader, p, where)] for f in faces)
+    return AskedJoint(bodies, bolted, [decl.preload.value for _ in bolted], held, decl.friction, reader)
+
+
+def _held(reader: LoadReader, port, where: str) -> tuple:
+    on = reader.numbers(port)
+    if on is None:
+        raise ModelError(f"{where}(held=): {port} is not on one of its parts", code="bad-check-args")
+    return on
+
+
 def cases_of(reader: LoadReader, sims) -> Running:
-    """Every settled state of `sims`, as cases; at rest where there are none."""
-    out = Running([], {}, [])
-    states = [(sim.name, *state) for sim in sims or () for state in sim.settled()]
-    for sim, name, givens in states or [("at rest", "at rest", ())]:
-        case, said, left = reader.case(sim, name, givens)
-        out.cases.append(case)
-        out.said[name] = said
-        out.unread += [f"{name}: {g.facet} of {g.subject}" for g in left]
+    """Every settled phase of `sims`, as cases; the design at rest, where there is none."""
+    out = Running([], {})
+    for sim, case in [(sim.name, case) for sim in sims for case in sim.cases()] or [("at rest", None)]:
+        solid, said = reader.case(sim, case)
+        out.cases.append(solid)
+        out.said[solid.name] = said
     return out
 
 
-__all__ = ["LoadReader", "Running", "built_of", "cases_of", "under"]
+__all__ = ["AskedJoint", "LoadReader", "Running", "built_of", "cases_of", "linkages", "read_joint", "under"]

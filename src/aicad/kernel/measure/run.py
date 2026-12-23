@@ -122,6 +122,9 @@ def _run_checks(built: Built, profile: Profile, on_error: OnError, select, store
     fail_fast = fail_fast and work is None  # a check worker measures its share whole
     with running(check_run):
         declared = _with_cases([(node, *_declared(node, on_error)) for node in _walk(built)], on_error)
+        for d in (d for _, (found, _), _ in declared for d in found if isinstance(d, Declaration)):
+            for part, sizing in d.meshes():
+                check_run.meshes.setdefault(part.path, []).append(sizing)
         # each check's function beside its name (`--only tip_ok` keeps `tip_ok(..., name="wood")`)
         # and the checking part's path (`--on engine.lubrication` keeps the checks declared there and below)
         wants = None if select is None else select([label for _, _, labels in declared for label in labels],

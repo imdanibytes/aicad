@@ -5,7 +5,7 @@ VTK's order), its boundary triangles
 tet belongs to. Stresses are (xx, yy, zz, xy, yz, zx), shear strains the engineering ones (twice the tensor's).
 
 Units: N, mm, MPa; a density in tonne/mm³, so a force is N and a frequency Hz. Pure numpy and scipy."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 
 import numpy as np
@@ -14,6 +14,45 @@ import scipy.sparse as sp
 EDGES = ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3))
 TRI_EDGES = ((0, 1), (1, 2), (2, 0))
 CHUNK = 20000  # elements integrated at once: 20,000 tets' matrices are 144MB
+
+
+class NotSolved(RuntimeError):
+    """What was asked has no answer here, or the solver stopped short of its tolerance."""
+
+
+@dataclass(frozen=True)
+class Sizing:
+    """How fine a mesh one reader of it needs. `size` (mm) the largest element, or `walls` the same in the body's mean
+    wall thicknesses; `grading` how fast they grow (0 to 1); `curvature` elements a curve's radius; `per_edge` the least
+    elements along an edge; `near` elements across a narrow place (0: not asked); `points` `(x, y, z, size)` where it
+    is to be finer; `drawn` meshed from its drawn skin at once (`mesher._by_its_skin`): far fewer elements on a body
+    full of small faces, for how it moves and not for its stress at them."""
+
+    size: float = np.inf
+    walls: float = np.inf
+    grading: float = 0.3
+    curvature: float = 2.0
+    per_edge: float = 1.0
+    near: float = 0.0
+    points: tuple = ()
+    drawn: bool = False
+
+    def on(self, wall: float) -> "Sizing":
+        """The same with its largest element in mm alone, on a body of mean thickness `wall`."""
+        return replace(self, size=min(self.size, self.walls * wall), walls=np.inf)
+
+    def finer(self, points: tuple = (), share: float = 1.0) -> "Sizing":
+        """The same, finer at `points` too, its largest element `share` of this one's."""
+        return replace(self, size=self.size * share, walls=self.walls * share, points=(*self.points, *points))
+
+
+def finest(asked) -> Sizing:
+    """The mesh that serves every reader of `asked` (`Sizing`s): the finest of each thing any of them asks."""
+    asked = sorted(set(asked), key=repr)
+    return Sizing(size=min(a.size for a in asked), walls=min(a.walls for a in asked),
+                  grading=min(a.grading for a in asked), curvature=max(a.curvature for a in asked),
+                  per_edge=max(a.per_edge for a in asked), near=max(a.near for a in asked),
+                  points=tuple(dict.fromkeys(p for a in asked for p in a.points)), drawn=all(a.drawn for a in asked))
 
 
 @dataclass(eq=False)
@@ -60,6 +99,15 @@ class TetMesh:
         cols = np.concatenate([np.arange(len(ends)), pairs[:, 0], pairs[:, 1]])
         values = np.concatenate([np.ones(len(ends)), np.full(2 * len(middles), 0.5)])
         return ends, sp.csr_matrix((values, (rows, cols)), shape=(len(self.points), len(ends)))
+
+    def on(self, body: int, faces) -> np.ndarray:
+        """The numbers of the triangles on `faces` (numbers) of body `body`: a face too small to have one of its own
+        carries no load and holds nothing, and is refused (`NotSolved`)."""
+        found = np.flatnonzero((self.tri_body == body) & np.isin(self.tri_face, faces))
+        if not len(found):
+            raise NotSolved(f"face {', '.join(map(str, faces))} is smaller than the elements there: nothing can push on "
+                            f"it or hold it")
+        return found
 
     def volume(self) -> float:
         return float(self.integrals[1].sum())
@@ -132,7 +180,7 @@ def gradients(corners: np.ndarray, at: np.ndarray, weights: np.ndarray) -> tuple
     jac = np.einsum("mai,qaj->mqij", corners, slopes, optimize=True)
     det = np.linalg.det(jac)
     if not (det > 0).all():
-        raise ValueError(f"{int((det <= 0).any(axis=1).sum())} tets are turned inside out")
+        raise NotSolved(f"{int((det <= 0).any(axis=1).sum())} tets are turned inside out")
     return np.einsum("qaj,mqji->mqai", slopes, np.linalg.inv(jac), optimize=True), det * weights
 
 

@@ -18,7 +18,8 @@ class Names(dict):
         self.what = what
 
     def _wanted(self, name) -> bool:
-        return ASK["want"](self.what, name) and super().__contains__(name)
+        ASK["want"](self.what, name)  # loading nothing, it may still have filled the registry: the core's, on first use
+        return super().__contains__(name)
 
     def every(self) -> "Names":
         """It, with every installed kit loaded: for a list of the names (a refusal's)."""

@@ -341,6 +341,9 @@ class Feature(Node, PatternMixin):
     _subject_below = True  # `Diagnostic.subject` names it below its part (`bosses`), as after `self.`
     _makes_body = True  # it makes or changes its part's body, so an `Assembly` refuses it (`part_class.makes_body`)
 
+    _apart: bool = False  # it starts a body of its own (`apart()`, `aicad.core.multibody`)
+    _within: "Feature | None" = None  # a feature of the body it acts on (`within()`)
+
     ROLES: tuple[str, ...] = ()
     # Set once the owning part's `record()` completes: from then on the
     # feature graph is fixed, and `.on()`, `.through()` or any attribute
@@ -351,6 +354,24 @@ class Feature(Node, PatternMixin):
         """Read what the kernel will read of `profile`, and of what the feature's part inherits, when it evaluates
         this feature, beyond what recording it read: the part's cache key holds them (`aicad.cache.profile_reads`).
         Most features' evaluation reads nothing more."""
+
+    def taken(self) -> tuple:
+        """The bodies it uses up (`aicad.core.multibody`)."""
+        return ()
+
+    def apart(self) -> "Feature":
+        """Start a body of its own beside the part's, for later features to work on and a `Combine` to bring in
+        (`aicad.core.multibody`): `self.core = Extrude(...).apart()`."""
+        self._apart = True
+        return self
+
+    def within(self, feature: "Feature") -> "Feature":
+        """Act on the body `feature` went into, for a feature that names no face of it."""
+        if not isinstance(feature, Feature):
+            raise bad_feature_args(f"within() takes a feature of the body to work on, got {value_text(feature)}",
+                                   caller_source())
+        self._within = feature
+        return self
 
     def _check_mutable(self) -> None:
         if self._frozen:

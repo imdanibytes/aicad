@@ -1,5 +1,6 @@
 """Face identity and geometry queries over OpenCascade shapes."""
 from OCP.Bnd import Bnd_Box
+from OCP.BOPTools import BOPTools_AlgoTools3D
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
@@ -8,14 +9,17 @@ from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
+from OCP.BRepTools import BRepTools
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.GCPnts import GCPnts_AbscissaPoint
 from OCP.GeomAbs import (
     GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Ellipse, GeomAbs_Line, GeomAbs_Plane, GeomAbs_Sphere,
     GeomAbs_Torus,
 )
 from OCP.GProp import GProp_GProps
-from OCP.gp import gp_Pnt
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
+from OCP.gp import gp_Pnt, gp_Pnt2d
+from OCP.IntTools import IntTools_Context
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid, TopoDS_Vertex
 
@@ -42,6 +46,14 @@ def faces_of(shape: TopoDS_Shape) -> list[TopoDS_Face]:
     return _unique(shape, TopAbs_FACE, TopoDS.Face)
 
 
+def bore_of(face) -> bool | None:
+    """Whether a cylindrical `face` is the inside of a hole, not the outside of a shaft; None for any other surface."""
+    surface = BRepAdaptor_Surface(face)
+    if surface.GetType() != GeomAbs_Cylinder:
+        return None
+    return (face.Orientation() == TopAbs_REVERSED) == surface.Cylinder().Position().Direct()
+
+
 def edges_of(shape: TopoDS_Shape) -> list[TopoDS_Edge]:
     return _unique(shape, TopAbs_EDGE, TopoDS.Edge)
 
@@ -64,6 +76,26 @@ def edges_of_keys(keys) -> list[TopoDS_Edge]:
     for key in keys:
         TopExp.MapShapes_s(key.face, TopAbs_EDGE, edges)
     return [TopoDS.Edge(edges.FindKey(i)) for i in range(1, edges.Extent() + 1)]
+
+
+def inner_point_of_face(face) -> tuple[float, float, float] | None:
+    """A point inside `face`: near the middle of its parameters where the face has one there, else one OCCT finds
+    between its edges (a thin ring's or a crescent's)."""
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    surface = BRepAdaptor_Surface(face)
+    for i, j in ((2, 2), (1, 1), (3, 3), (1, 3), (3, 1), (2, 1), (1, 2), (3, 2), (2, 3)):
+        u, v = u0 + (u1 - u0) * i / 4, v0 + (v1 - v0) * j / 4
+        if BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State() == TopAbs_IN:
+            p = surface.Value(u, v)
+            return p.X(), p.Y(), p.Z()
+    p, uv = gp_Pnt(), gp_Pnt2d()
+    if BOPTools_AlgoTools3D.PointInFace_s(face, p, uv, IntTools_Context()) != 0:
+        return None
+    return p.X(), p.Y(), p.Z()
+
+
+def edge_length(edge) -> float:
+    return GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(edge))
 
 
 def _unique(shape, kind, cast):

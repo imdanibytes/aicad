@@ -30,7 +30,6 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.collections import (
     IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap,
 )
-from OCP.GCPnts import GCPnts_AbscissaPoint
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
@@ -39,13 +38,18 @@ from OCP.TopoDS import TopoDS
 from aicad.kits.weld import tube_rules as rules
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.faces import (
-    FaceKey,
+    area,
+    edge_length,
     edges_of,
+    extent_along,
     faces_of,
+    is_planar,
+    plane_normal,
     solids_of,
     vertices_of,
     volume,
     volume_props,
+    FaceKey,
 )
 from aicad.kernel.history import shapes_of
 from aicad.kernel.common import distance as _distance
@@ -261,10 +265,6 @@ def _gap(a, b) -> float:
     return _distance(a, b)
 
 
-def _edge_length(edge) -> float:
-    return GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(edge))
-
-
 def _cut_faces(built, call: str) -> list:
     """The faces of `built`'s body (as modelled) that a cut of the kit call `call` made."""
     table = built.local_body.table.faces
@@ -295,7 +295,7 @@ def _outside_edges(faces, part) -> float:
                 local = [_in_end(end, q) for q in pts]
                 if all(abs(math.hypot(x / end.a, y / end.b) - 1) * min(end.a, end.b) < 1e-3
                        and -1e-6 <= z <= end.length + 1e-6 for x, y, z in local):
-                    total += _edge_length(e)
+                    total += edge_length(e)
                     break
     return total
 
@@ -310,14 +310,12 @@ def _mouth(block, call: str) -> float:
     for edge in edges_of(shape):
         keys = {FaceKey(TopoDS.Face(f)) for f in shapes_of(owners.FindFromKey(edge))}
         if keys & mine and keys - mine:
-            total += _edge_length(edge)
+            total += edge_length(edge)
     return total
 
 
 def _plate_normal(shape) -> np.ndarray:
     """A plate's normal: its largest planar face's (`kernel.cut_lints`' plate, read without a profile)."""
-    from aicad.kernel.faces import area, is_planar, plane_normal
-
     planes = [f for f in faces_of(shape) if is_planar(f)]
     return np.asarray(plane_normal(max(planes, key=area)), float) if planes else np.array((0.0, 0.0, 1.0))
 
@@ -350,8 +348,6 @@ def tab_welds(branch, run, call: str) -> dict:
     the weld down each side), `psi` (least, most) deg (the dihedral between the plate face and the tube's outside
     along those edges, 180deg less the angle between their outward normals: 90deg for a tab square to the tube's
     surface) or None, and `t` (the plate's thickness, mm)."""
-    from aicad.kernel.faces import extent_along, is_planar, plane_normal
-
     shape = branch.local_body.shape
     n = _plate_normal(shape)
     lo, hi = extent_along(shape, (0.0, 0.0, 0.0), tuple(n))
@@ -369,7 +365,7 @@ def tab_welds(branch, run, call: str) -> dict:
                  and abs(abs(float(np.asarray(plane_normal(f)) @ n)) - 1) < 1e-6]
         if not plate:
             continue  # an edge across the thickness, or onto another cut face
-        total += _edge_length(edge)
+        total += edge_length(edge)
         n1 = np.asarray(plane_normal(plate[0]), float)
         if rot is not None:
             n1 = _trsf_point(rot, n1) - _trsf_point(rot, (0.0, 0.0, 0.0))

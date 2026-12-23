@@ -21,6 +21,7 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 
+from aicad.core.features import _EdgeFeature
 from aicad.diagnostics import coord_text, point_text
 from aicad.kernel.explain import face_name
 from aicad.kernel.faces import FaceKey
@@ -117,7 +118,9 @@ def named_tags(feature) -> tuple:
     """The face tags a fillet or chamfer `feature` picks its edges by (`edges_of`, `edges_between`): the name a
     face carrying several tags goes by in its report (the rim of a body whose bosses' tops merged into its top is
     the body's top, as the feature named it). Empty for a feature that is not one (a kernel test's string)."""
-    refs = [getattr(feature, "edges_of", None), *(ref for side in getattr(feature, "sides", ()) for ref in side)]
+    if not isinstance(feature, _EdgeFeature):
+        return ()
+    refs = [feature.edges_of, *(ref for side in feature.sides for ref in side)]
     tags = []
     for ref in refs:
         try:

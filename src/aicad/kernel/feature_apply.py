@@ -25,6 +25,7 @@ from aicad.kernel.ops import (
     DERIVED_ROLES, _ceiling, _class_roles, _cut_tool, _instance_named, _overlapping_groups, compound, extrude, extrude_cut, fuse,
     holes, loft_cut, revolve_cut, sweep_cut,
 )
+from aicad.kernel.bodywork import apply_bodies
 from aicad.kernel.blend_ops import chamfer, fillet, shell
 from aicad.kernel.op_guards import _kernel_errors, _note_tool, cut as cut_body, trial_tools
 from aicad.kernel import faceops, helix, sweeps
@@ -767,7 +768,7 @@ def _apply_until(feature: Extrude, body: TaggedShape | None, datums: dict, roles
         start = Tag(feature, "start", index=index)
         tool = TaggedShape(tool.shape, tool.table, {start: frame.flipped()})
         record_roles(roles, tool, feature)
-        body = fuse(body, tool, feature)
+        body = upto.joined(body, tool, feature)
     return body
 
 
@@ -1419,8 +1420,6 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     if isinstance(feature, Wrap):
         return _apply_wrap(feature, body, roles, notes)
     if isinstance(feature, (Surface, Offset, Thicken, Knit, Trim, Combine)):  # several bodies in a part
-        from aicad.kernel.bodywork import apply_bodies
-
         return apply_bodies(feature, body, others or {}, roles)
     kit = _kit_feature(type(feature))
     if kit is not None:  # a kit's feature (the sheet kit's flanges): its process's `features` hook

@@ -42,7 +42,7 @@ from aicad.kernel.op_guards import kernel_faults_of
 from aicad.run_context import tool_boxes
 from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.serialize import graph_paths, prune_frames, share_local, shared_local
-from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames
+from aicad.kernel.tagged import KernelOpError, LocalBody, SavedStep, TaggedShape, ToolBox, drop_tilted_frames
 from aicad.errors import AicadError
 from aicad.profile import active_profile, recording_reads
 from aicad.refs.faceset import (
@@ -941,12 +941,12 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
 _port_frame = port_frame
 
 
-def _own_body(part: Part, timeline=None, until=None) -> "LocalBody | Step":
+def _own_body(part: Part, timeline=None, until=None) -> LocalBody | SavedStep:
     """`part`'s own features, run in timeline order: its local body, the
     frames of its datums, each computed when the timeline reaches it, and
     the boxes of each feature's tools (`ops.tool_boxes`). With a `timeline`
     (`kernel.steps.Timeline`), from the last step it has saved; `until` a
-    feature, the `Step` once that one was done (`kernel.steps.body_after`)."""
+    feature, the `SavedStep` once that one was done (`kernel.steps.body_after`)."""
     body = None  # the part's body
     apart: dict = {}  # the bodies beside it, by the feature each started with (`aicad.core.multibody`)
     homes: dict = {}  # which of them each feature went into (None: the part's)
@@ -965,11 +965,9 @@ def _own_body(part: Part, timeline=None, until=None) -> "LocalBody | Step":
             mine.update(saved)
         points.update({f: {p: uv for p, *uv in rows} for f, rows in was.points.items()})
 
-    def step() -> "Step":
-        from aicad.kernel.steps import Step
-
-        return Step(LocalBody(body, datums, roles, tuple(notes), tools, drilled,
-                              {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()}), apart, homes)
+    def step() -> SavedStep:
+        return SavedStep(LocalBody(body, datums, roles, tuple(notes), tools, drilled,
+                                   {f: tuple((p, *uv) for p, uv in d.items()) for f, d in points.items()}), apart, homes)
 
     hook = on_feature.get()
     token = tool_boxes.set(tools)

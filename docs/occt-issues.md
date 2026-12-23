@@ -1391,6 +1391,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_1031.py`.
 
+### OCCT-1032: the splitter finds nothing where an outline lies in a freeform face
+
+- **Operation / API:** `BRepAlgoAPI_Splitter` of a B-spline face by a closed wire lying in it; `BRepAlgoAPI_Fuse` of a body with a solid that ends on that face.
+- **Class:** wrong geometry (detected).
+- **Symptom:** the split is done and leaves the face in one piece; the fuse's result is invalid, 51,000mm³ short of the two together.
+- **Trigger:** `Extrude(until="next")` onto a pump's volute, at 2 of 38 sets of sizes tried: the boss ends on the volute's own surface, cut there by the same splitter.
+- **Cause:** not traced. The fuzzy value (1e-5 to 1e-3) changes nothing.
+- **aicad's handling:** where the union of an `until=` add fails, `kernel/until.py` `joined` pastes it on along the face it ends on (`kernel/paste.py` `pasted`), whose `_pieces` lays an outline the splitter missed with `BRepFeat_SplitShape`. Only a boss clear of the body's material (`kernel/embedded.py` `clear_of`) is pasted.
+- **Status:** handled.
+- **Found:** changing the pump example's sizes at random (2026-12-23).
+- **Upstream:** worth reporting: one face, one wire.
+- **Repro test:** `tests/occt/test_occt_1032.py`, on the saved face and outline.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1502,3 +1515,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
 | OCCT-1030 | A union with a body that runs through itself loses both bodies and reports success | wrong geometry (silent) | handled | `test_occt_1030.py` (aicad's guard: `kernel/embedded.py` `require_apart`) |
 | OCCT-1031 | `MakeFillet` along a spline skin's edge works at one radius in eight | misleading error | handled | `test_occt_1031.py` (aicad's way round: `kernel/marched.py`; `tests/kernel/test_marched.py`) |
+| OCCT-1032 | The splitter finds nothing where an outline lies in a freeform face | wrong geometry (detected) | handled | `test_occt_1032.py` (aicad's way round: `kernel/paste.py`; `tests/kernel/test_paste.py`) |

@@ -10,9 +10,12 @@ They are params like any other: a constructor keyword, an override (`-o bolts=12
 key. So a family of one part is one class and a table of params (`aicad.variants`), not a subclass for each."""
 from dataclasses import dataclass
 
+from aicad.core.graph import bad_feature_args
+from aicad.errors import caller_source
+
 
 @dataclass(frozen=True)
-class Option:
+class OptionKind:
     """An annotation marker for a param that takes certain plain values: `name` as a declaration writes it."""
 
     name: str
@@ -36,16 +39,13 @@ class Option:
         return next((v for v in self.values if str(v).lower() == said.lower()), None)
 
 
-Count = Option("Count", "a whole number, 0 or more")
-Flag = Option("Flag", "True or False", (True, False))
+Count = OptionKind("Count", "a whole number, 0 or more")
+Flag = OptionKind("Flag", "True or False", (True, False))
 
 
-def Choice(*values: str) -> Option:  # noqa: N802 - an annotation, read as a type
+def Choice(*values: str) -> OptionKind:  # noqa: N802 - an annotation, read as a type
     """One of `values`, as text."""
     if len(set(values)) < 2 or not all(isinstance(v, str) for v in values):
-        from aicad.core.graph import bad_feature_args
-        from aicad.errors import caller_source
-
         raise bad_feature_args(f"Choice takes two different texts or more, got {values}", caller_source())
     listed = ", ".join(map(repr, values))
-    return Option(f"Choice({listed})", f"one of {listed}", values)
+    return OptionKind(f"Choice({listed})", f"one of {listed}", values)

@@ -18,7 +18,7 @@ from aicad.core.pattern import PatternMixin
 from aicad.core.placement import Placement
 from aicad.core.relations import Relation, below
 from aicad.core.thing import Held, hold
-from aicad.core.options import Option
+from aicad.core.options import OptionKind
 from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Bound, Quantity, SignedLength, require, value_text
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.errors import ADDRESSING, AicadError, UnknownRoleError, caller_source, kit_recording, raised_where
@@ -489,13 +489,13 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         # class whose module a later load has replaced.
         cls._defining_module = sys.modules.get(cls.__module__)
         # A param is an annotation with a quantity marker, or with a catalog item type (Bolt, Insert, Bearing, ...),
-        # which carries a class-level `kind`, or an `Option` (`Count`, `Flag`, `Choice(...)`); any other (str, int, a class of your own) is a plain class attribute.
+        # which carries a class-level `kind`, or an `OptionKind` (`Count`, `Flag`, `Choice(...)`); any other (str, int, a class of your own) is a plain class attribute.
         cls._own_params = {name: a for name, a in _annotations(cls).items()
-                           if a in QUANTITY_PARAMS or isinstance(a, Option) or (isinstance(a, type) and "kind" in vars(a))}
+                           if a in QUANTITY_PARAMS or isinstance(a, OptionKind) or (isinstance(a, type) and "kind" in vars(a))}
         # Those of every base count, and the default is the value the class has, as Python finds it (#66: a
         # subclass's plain `angle = 0*deg` over an inherited param), checked as the param is when a part is made
         params = {name: a for c in reversed(cls.__mro__) for name, a in vars(c).get("_own_params", {}).items()}
-        specs = {name: (*(("quantity", a.dim) if a in QUANTITY_PARAMS else ("option" if isinstance(a, Option) else "hardware", a)),
+        specs = {name: (*(("quantity", a.dim) if a in QUANTITY_PARAMS else ("option" if isinstance(a, OptionKind) else "hardware", a)),
                         next((vars(c)[name] for c in cls.__mro__ if name in vars(c)), None))
                  for name, a in params.items()}
         for name in sorted(set(specs) & (cls._reserved | PART_ATTRIBUTES)):

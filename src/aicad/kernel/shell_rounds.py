@@ -2,17 +2,16 @@
 
 Inward by more than its radius, a rounding's offset vanishes and the faces beside it meet: the cavity is that of the
 body with the rounding taken off. OCCT's offset builds each face's own offset and fails there. So the cavity is made
-from the body without those roundings (`BRepAlgoAPI_Defeaturing`), and cut out of the body as it is."""
+from the body without those roundings (`nd_filled`), and cut out of the body as it is."""
 from collections.abc import Hashable
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Defeaturing
 from OCP.TopAbs import TopAbs_FACE
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel import explain, surfaces
 from aicad.kernel.faces import FaceKey, faces_of, solids_of, sound_solid, volume
 from aicad.kernel.history import propagate, shapes_of
-from aicad.kernel.nondestructive import nd_cut
+from aicad.kernel.nondestructive import BooleanFailed, nd_cut, nd_filled
 from aicad.kernel.op_guards import _kernel_errors
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
@@ -35,13 +34,11 @@ def shell_past(target: TaggedShape, openings: FaceSet, thickness: float, feature
                hollow) -> TaggedShape:
     """`target` hollowed as though `rounds` were not there inside; `hollow(plain, openings)` shells a body."""
     with _kernel_errors(feature, head):
-        op = BRepAlgoAPI_Defeaturing()
-        op.SetShape(target.shape)
-        for face in rounds:
-            op.AddFaceToRemove(face)
-        op.SetToFillHistory(True)
-        op.Build()
-        solids = solids_of(op.Shape()) if op.IsDone() else []
+        try:
+            op = nd_filled(target.shape, rounds)
+            solids = solids_of(op.Shape())
+        except BooleanFailed:
+            solids = []
         if len(solids) != 1 or not sound_solid(solids[0]) or volume(solids[0]) < volume(target.shape):
             raise KernelOpError(feature, f"{head}: OCCT cannot take the roundings under the wall off the body")
         plain = TaggedShape(solids[0], propagate(target.table, op, solids[0], feature, consumed=map(FaceKey, rounds)),

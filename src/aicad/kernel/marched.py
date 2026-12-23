@@ -60,7 +60,7 @@ class NoFit(Exception):  # noqa: N818  (`marched` returns its reason)
 
 
 @dataclass
-class Wedge:
+class RolledRound:
     """The wedge along an edge: the solid and its rounded face (a ring's two)."""
 
     solid: object
@@ -421,7 +421,7 @@ def _require_clear(side: _Side, sections: np.ndarray, r: float) -> None:
             raise NoFit("a face beside it curves tighter than the radius")
 
 
-def marched(edge, a, b, r: float, past: float) -> tuple[Wedge | None, str]:
+def marched(edge, a, b, r: float, past: float) -> tuple[RolledRound | None, str]:
     """The wedge a ball of radius `r` leaves along concave `edge` between the faces `a` and `b`, run on by `past`
     beyond the edge's ends; None, and why not, when it does not fit. A closed edge's is a ring, of two halves."""
     try:
@@ -430,9 +430,9 @@ def marched(edge, a, b, r: float, past: float) -> tuple[Wedge | None, str]:
         run = _Run(edge, *sides, r)
         if not run.closed:
             blend, strips, ends = _stretch(run, -past, run.length + past)
-            return Wedge(_sewn([blend, *strips, *ends]), blend), ""
+            return RolledRound(_sewn([blend, *strips, *ends]), blend), ""
         half = run.length / 2
         one, two = _stretch(run, 0.0, half), _stretch(_Run(edge, *sides, r), half, run.length)
-        return Wedge(_sewn([one[0], *one[1], two[0], *two[1]]), compound([one[0], two[0]])), ""
+        return RolledRound(_sewn([one[0], *one[1], two[0], *two[1]]), compound([one[0], two[0]])), ""
     except NoFit as err:
         return None, str(err)

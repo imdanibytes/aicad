@@ -154,6 +154,16 @@ class LocalBody:
     points: Mapping[Hashable, tuple] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class SavedStep:
+    """A part part-way through its build: its body and what goes with it, the bodies beside it by the feature each
+    started with, and which of them each feature went into (`aicad.core.multibody`)."""
+
+    local: LocalBody
+    apart: dict
+    homes: dict
+
+
 def frame_lies_on(ts: TaggedShape, tag: Tag, frame: Frame) -> bool:
     """Whether some face carrying `tag` lies on `frame`'s plane: planar,
     its normal within 1e-9 rad of `frame.n`, its centroid within 1e-6mm of

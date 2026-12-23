@@ -9,7 +9,9 @@ union only where the solid lies wholly outside the body; one that does not close
 from collections.abc import Hashable
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Sewing
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Sewing
+from OCP.BRepFeat import BRepFeat_SplitShape
+from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Pnt
 from OCP.ShapeFix import ShapeFix_Solid
 from OCP.TopAbs import TopAbs_SHELL
@@ -38,8 +40,20 @@ def _area(face) -> float:
 
 
 def _pieces(face, others: list) -> list:
-    """`face` split along the edges of `others`, faces of its own surface."""
-    return faces_of(nd_split(face, *(e for f in others for e in edges_of(f))).Shape())
+    """`face` split along the edges of `others`, faces of its own surface. The splitter looks for where they cross it
+    and can miss an outline that lies in it whole (OCCT-1032); that is then laid on it as it is."""
+    split = faces_of(nd_split(face, *(e for f in others for e in edges_of(f))).Shape())
+    if len(split) > 1 or not all(_within(f, [face]) for f in others):
+        return split
+    own = TopoDS.Face(BRepBuilderAPI_Copy(face).Shape())
+    laid = BRepFeat_SplitShape(own)
+    try:
+        for f in others:
+            laid.Add(BRepTools.OuterWire_s(f), own)
+        laid.Build()
+    except Exception as err:  # OCCT's own exceptions, whatever class the platform gives them (OCCT-064)
+        raise BooleanFailed("lay an outline on a face") from err
+    return faces_of(laid.Shape()) if laid.IsDone() else split
 
 
 def _within(face, others: list) -> bool:

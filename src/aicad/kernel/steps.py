@@ -21,7 +21,7 @@ from aicad.core.placement import Placement
 from aicad.core.sketch import Sketch
 from aicad.kernel.serialize import dump_tagged, graph_paths, load_local
 from aicad.kernel.evaluate import _own_body
-from aicad.kernel.tagged import LocalBody, TaggedShape
+from aicad.kernel.tagged import SavedStep, TaggedShape
 
 EVERY = 0.5  # s of work between two saved steps
 # what a feature holds for messages and bookkeeping, never read by the kernel
@@ -85,17 +85,7 @@ def step_keys(part: Part, profile, memo: dict | None = None) -> list[str]:
     return keys
 
 
-@dataclasses.dataclass(frozen=True)
-class Step:
-    """A part part-way through its build: its body and what goes with it, the bodies beside it by the feature each
-    started with, and which of them each feature went into (`aicad.core.multibody`)."""
-
-    local: LocalBody
-    apart: dict
-    homes: dict
-
-
-def _written(step: Step, path_of) -> bytes:
+def _written(step: SavedStep, path_of) -> bytes:
     local = step.local
     rows = [dump_tagged(local.body, path_of, local.datums, local.roles, local.notes, local.tools, local.drilled,
                         local.points, consumed=True),
@@ -105,14 +95,14 @@ def _written(step: Step, path_of) -> bytes:
     return b"".join([len(head).to_bytes(8, "big"), head, *rows])
 
 
-def _read(data: bytes, node_of) -> Step:
+def _read(data: bytes, node_of) -> SavedStep:
     at = 8 + int.from_bytes(data[:8], "big")
     head, bodies = json.loads(data[8:at]), []
     for size in head["sizes"]:
         bodies.append(load_local(data[at:at + size], node_of))
         at += size
-    return Step(bodies[0], {node_of(f): b.body for f, b in zip(head["apart"], bodies[1:])},
-                {node_of(f): h and node_of(h) for f, h in head["homes"]})
+    return SavedStep(bodies[0], {node_of(f): b.body for f, b in zip(head["apart"], bodies[1:])},
+                     {node_of(f): h and node_of(h) for f, h in head["homes"]})
 
 
 @dataclasses.dataclass
@@ -139,7 +129,7 @@ class Timeline:
         """The timeline up to `feature`."""
         return dataclasses.replace(self, keys=self.keys[:self.part.features.index(feature) + 1])
 
-    def resume(self) -> Step | None:
+    def resume(self) -> SavedStep | None:
         """The state after the last saved step, its count in `resumed`; None when the build starts at the first."""
         self._since = time.process_time()
         for n in range(len(self.keys), 0, -1):
@@ -156,7 +146,7 @@ class Timeline:
         return None
 
     def done(self, n: int, step) -> None:
-        """Step `n` (from 1) is done; `step()` is the `Step` after it."""
+        """Step `n` (from 1) is done; `step()` is the `SavedStep` after it."""
         if n > len(self.keys):
             return
         now = time.process_time()

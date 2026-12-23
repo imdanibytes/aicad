@@ -23,6 +23,7 @@ from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import BooleanFailed, intersected, nd_common, nd_cut, nd_each
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
+from aicad.kernel.triangulate import face_triangles
 from aicad.refs.tags import Tag, TagTable
 from aicad.timing import timed
 from aicad.run_context import tool_boxes
@@ -262,8 +263,6 @@ def _around(boxes: list) -> tuple[list, list]:
 def _seen_past(shape, lo: list, hi: list, said: float) -> float:
     """How far points of `shape`'s faces, their mesh's corners, lie past the box `lo` to `hi`: all of them on it, so
     never more than it truly reaches. What its box `said` where it does not mesh."""
-    from aicad.kernel.triangulate import face_triangles
-
     error = max(h - k for h, k in zip(hi, lo)) / 1000
     meshes = face_triangles(faces_of(shape), None, error)
     if meshes is None:

@@ -7,7 +7,7 @@ import numpy as np
 from aicad.kits.solid import elements as el
 from aicad.kits.solid.joints import pair
 from aicad.kits.solid.solving import NotSolved
-from aicad.kits.solid.statics import SolidModel, SolidState, per_tet
+from aicad.kits.solid.solid_statics import SolidModel, SolidState, per_tet
 
 REACH = 0.02  # mm: surfaces as near as this as drawn touch
 FRICTION = 0.15  # dry or lightly oiled steel on steel (VDI 2230's 0.1 to 0.2)

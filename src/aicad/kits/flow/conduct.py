@@ -19,7 +19,7 @@ from aicad.kits.solid import elements as el
 class Solid:
     """`mesh`; each tet's `conductivity` and `capacity` (density · heat capacity, J/(m³·K)), both (m,)."""
 
-    mesh: el.Mesh
+    mesh: el.TetMesh
     conductivity: np.ndarray
     capacity: np.ndarray
 

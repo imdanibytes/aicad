@@ -388,14 +388,14 @@ class FacetStore:
         except Exception:  # builtin-ok: a key that cannot be made is a miss: the plugin is solved, as without a store
             return None
 
-    def group_key(self, group, inputs: Mapping, beside: Mapping, backbone) -> str | None:
-        """The key of a coupling group's settled answer: its members', each by what it reads from outside the group, and
-        what stands `beside` them on the facets they write (a name -> `FacetValue`);
-        None where any of them is not stored."""
+    def group_key(self, group, inputs: Mapping, beside: Mapping, backbone, end: int | None = None) -> str | None:
+        """The key of a coupling group's settled answer: its members', each by what it reads from outside the group,
+        what stands `beside` them on the facets they write (a name -> `FacetValue`), and which `end` of the bands it is
+        settled at; None where any of them is not stored."""
         if self.directory is None or not all(storable(p) for p in group.members):
             return None
         try:
-            return _hash(["group", [plugin_key(self.base, p, {f: inputs[f] for f in map(read_name, p.reads) if f in inputs},
+            return _hash(["group", end, [plugin_key(self.base, p, {f: inputs[f] for f in map(read_name, p.reads) if f in inputs},
                                                backbone, group.writes) for p in group.members],
                           [[name, value_digest(v)] for name, v in sorted(beside.items())]])
         except Exception:  # builtin-ok: a key that cannot be made is a miss: the group is solved, as without a store

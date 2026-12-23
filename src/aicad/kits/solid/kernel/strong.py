@@ -7,7 +7,7 @@ from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
 from aicad.core.situation import REST
 from aicad.kernel.measure.base import _result
-from aicad.kits.solid.fatigue import screw_amplitude
+from aicad.kits.solid.solid_fatigue import screw_amplitude
 from aicad.kits.solid.kernel.joint import read_bodies
 from aicad.kits.solid.kernel.mesher import MeshRefused
 from aicad.kits.solid.kernel.running import LoadReader, built_of, cases_of, under

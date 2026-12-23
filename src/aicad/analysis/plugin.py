@@ -35,6 +35,15 @@ def declared_views(plugin) -> tuple | None:
     return tuple(views)
 
 
+def carries_bands(plugin) -> bool:
+    """Whether `plugin` works out its own bands from those of what it reads (its `carries_bands`); one that does not is
+    solved again at each end of them (`scheduler.run`)."""
+    try:
+        return bool(plugin.carries_bands)
+    except AttributeError:
+        return False
+
+
 def remembers(plugin) -> tuple:
     """The facets a plugin that heeds `FacetView.now` writes and solves over them as they were (`Plugin.remembers`)."""
     try:
@@ -87,6 +96,23 @@ class FacetValue:
             why = self.missing.get(key)
             raise AnalysisError(why if why is not None else f"{key}: {self.writer} wrote no value for it",
                                 path=key.path, code="missing-input") from None
+
+
+class Doubted(dict):
+    """A facet's values as a check reads them: one that is doubted (`FacetValue.doubts`) is told to `tell(key, why)` when it is
+    read by its key."""
+
+    def __init__(self, values: Mapping, doubts: Mapping, tell: Callable):
+        super().__init__(values)
+        self._doubts, self._tell = doubts, tell
+
+    def __getitem__(self, key):
+        if key in self._doubts:
+            self._tell(key, self._doubts[key])
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
 
 
 @runtime_checkable

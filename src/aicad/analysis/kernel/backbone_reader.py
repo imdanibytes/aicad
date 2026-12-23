@@ -24,6 +24,7 @@ from aicad.analysis.backbone import Backbone
 from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.fallbacks import DeclaredModulus, DeclaredTemperature
+from aicad.analysis.kernel.compose import note_doubt
 from aicad.analysis.kernel.subtree import Subtree, backbone_of
 from aicad.analysis.kits import default_fallbacks
 from aicad.analysis.plugin import FacetValue, SolvedOver, declared_views, read_name
@@ -213,6 +214,8 @@ def cable_reading(cable, ambient: float, profile=None) -> tuple:
             else:
                 said = f"cables_ok(ambient={ambient:g}), over the {solved} {net} solved for it"
                 used = float(ambient)
+            if key in temps.doubts:
+                note_doubt(key, temps.doubts[key])
             note_assumed((Input("temperature", f"{used:.1f}°C", "derived", f"the cable's rating temperature: {said}"),
                           *temps.assumed))
             return used, said
@@ -245,6 +248,8 @@ def facet(entity, name: str, fallback=None, profile=None, kind: str | None = Non
     else:
         part, key = entity, PartKey(entity.path) if kind is None else EntityKey(kind, entity.path)
     got = reading(key, name, part, profile, fallback)
+    if key in got.doubts:
+        note_doubt(key, got.doubts[key])
     return got.values[key], got.origins.get(key, got.writer)
 
 

@@ -3,6 +3,7 @@ can show is a failure."""
 import pytest
 
 from aicad import Assembly, Box, Datum, N, Part, Sim, Thing, W, build, degC, given, limit, mm
+from aicad.core.graph import ModelError
 from aicad.core.situation import Case, Phase
 from aicad.kits import thermal
 from aicad.structure import Load, Support, holds_ok
@@ -205,11 +206,77 @@ def test_a_case_may_have_the_design_stand_another_way():
 
     class Thin(Bench):
         def sims(self):
-            half = Case("half made", tuple(given(self.bar, temperature=30 * degC)), tree=lambda node: seen.append(node) or node)
-            yield type("Route", (Sim,), {"cases": lambda s: [half]})("route")
+            cool = given(self.bar, temperature=30 * degC)
+            half = Case("half made", cool, tree=lambda node: seen.append(node) or node)
+            yield type("Route", (Sim,), {"cases": lambda s: [half]})("route", cool)
 
         def checks(self):
             yield thermal.network(ambient=20)
 
     build(Thin(), level="heavy")
     assert seen
+
+
+class Toasty(Assembly):
+    """A bar with 0.2 W in it, in a room."""
+
+    around = None
+
+    def build(self):
+        self.bar, self.room = Bar(), Room()
+
+    def checks(self):
+        yield thermal.source(self.bar, 0.2 * W)
+        yield thermal.network(ambient=self.room if self.around is None else self.around)
+        yield thermal.temps_ok(self.bar, below=90)
+
+
+def test_a_room_given_that_nothing_names_is_a_sim_that_says_nothing():
+    class Typed(Toasty):
+        around = 25
+
+        def sims(self):
+            yield Sim("hot room", given(self.room, temperature=80 * degC))
+
+    got = rows(Typed(), level="heavy")["sim 'hot room'"]
+    assert got.status == "fail" and "nothing in the design reads typed.room's temperature" in got.message
+
+
+def test_a_check_in_a_sim_is_left_to_the_level_its_temperature_is_solved_at():
+    class Held(Toasty):
+        def build(self):
+            super().build()
+            self.arm = Beam().at(0 * mm, 40 * mm)
+
+        def checks(self):
+            yield from super().checks()
+            yield holds_ok(self.arm, loads=Load(self.arm.tip, (0 * N, 0 * N, -2 * N), kind="short"),
+                           supports=Support(self.arm.root, "fixed"), name="arm holds")
+
+        def sims(self):
+            yield Sim("oven", given(self.room, temperature=78 * degC))
+
+    fast, heavy = rows(Held(), level="fast"), rows(Held(), level="heavy")
+    assert "arm holds" in fast and "arm holds in 'oven'" not in fast
+    assert heavy["arm holds in 'oven'"].status == "fail"
+
+
+def test_a_sim_that_gives_nothing_is_refused():
+    with pytest.raises(ModelError, match="gives nothing"):
+        Sim("quiet")
+
+
+def test_a_case_of_a_process_is_not_solved_by_how_the_design_serves():
+    """A part is cut at the shop's temperature, whatever its own network says it runs at."""
+    class Cut(Toasty):
+        def build(self):
+            super().build()
+            limit(self.bar, "temperature", at_most=22 * degC, during="making")
+
+        def sims(self):
+            cool = given(self.bar, temperature=20 * degC)
+            yield type("Route", (Sim,), {"cases": lambda s: [Case("op10", cool, during="making")]})("route", cool)
+
+    got = rows(Cut(), level="heavy")
+    assert got["cut.bar temperature at most 22.0 in 'op10'"].status == "pass"
+    assert not any("op10" in name for name in got if "limit" not in name and "temps_ok" in name)

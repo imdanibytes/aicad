@@ -29,6 +29,8 @@ from aicad.core.noted import Record, note
 from aicad.core.units import Quantity, value_text
 from aicad.errors import caller_source
 
+SERVICE = "service"  # what is going on in a case that is no process's
+
 
 def _bad(message: str, source: str | None) -> ModelError:
     return ModelError(message, code="bad-sim", source=source)
@@ -87,14 +89,14 @@ class Phase:
     def __init__(self, name: str, *givens, at=None, lasting=None):
         source = caller_source()
         object.__setattr__(self, "name", name)
-        object.__setattr__(self, "givens", _flat(givens, f"phase {name!r}", source))
-        object.__setattr__(self, "at", _time(at, f"phase {name!r}'s at", source))
-        object.__setattr__(self, "lasting", _time(lasting, f"phase {name!r}'s lasting", source))
+        object.__setattr__(self, "givens", _flat(givens, f"phase {value_text(name)}", source))
+        object.__setattr__(self, "at", _time(at, f"phase {value_text(name)}'s at", source))
+        object.__setattr__(self, "lasting", _time(lasting, f"phase {value_text(name)}'s lasting", source))
 
 
 def _placed(phase: Phase, over: float | None, sim: str, source: str | None) -> None:
     """Refuse a phase in time that is not inside its sim."""
-    where = f"sim {sim!r}: phase {phase.name!r}"
+    where = f"sim {value_text(sim)}: phase {value_text(phase.name)}"
     if phase.lasting is not None and (phase.at is None or phase.lasting == 0):
         raise _bad(f"{where}: lasting= is how long it holds from its at=, more than 0", source)
     if phase.at is not None and over is not None and phase.at + (phase.lasting or 0.0) > over:
@@ -109,7 +111,8 @@ def _apart(phases: tuple, over: float, sim: str, source: str | None) -> None:
         for b in phases[k + 1:]:
             both = {(id(g.subject), g.facet) for g in a.givens} & {(id(g.subject), g.facet) for g in b.givens}
             if both and a.at < end(b) and b.at < end(a):
-                raise _bad(f"sim {sim!r}: phases {a.name!r} and {b.name!r} give the same thing at the same time", source)
+                raise _bad(f"sim {value_text(sim)}: phases {value_text(a.name)} and {value_text(b.name)} give the same thing "
+                           f"at the same time", source)
 
 
 @dataclass(frozen=True, init=False)
@@ -129,19 +132,22 @@ class Sim:
             raise _bad(f"a sim's name says what happens, like \"hot day\", got {value_text(name)}", source)
         phases = tuple(phases)
         if not all(isinstance(s, Phase) for s in phases):
-            raise _bad(f"sim {name!r}: phases is a list of Phase(name, given(...))", source)
-        over = _time(over, f"sim {name!r}'s over", source)
+            raise _bad(f"sim {value_text(name)}: phases is a list of Phase(name, given(...))", source)
+        over = _time(over, f"sim {value_text(name)}'s over", source)
         if len({s.name for s in phases}) != len(phases):
-            raise _bad(f"sim {name!r}: two of its phases have one name", source)
+            raise _bad(f"sim {value_text(name)}: two of its phases have one name", source)
         if over is not None and over == 0:
-            raise _bad(f"sim {name!r}: over= is how long it runs, more than 0", source)
+            raise _bad(f"sim {value_text(name)}: over= is how long it runs, more than 0", source)
         for s in phases:
             _placed(s, over, name, source)
             if (s.at is None) != (over is None):
-                raise _bad(f"sim {name!r}: a phase's at= goes with the sim's over= (phase {s.name!r})", source)
+                raise _bad(f"sim {value_text(name)}: a phase's at= goes with the sim's over= (phase "
+                           f"{value_text(s.name)})", source)
+        if not givens and not phases and over is None:
+            raise _bad(f"sim {value_text(name)} gives nothing: say what happens, given(self.room, temperature=35 * degC)", source)
         if over is not None:
             _apart(phases, over, name, source)
-        for k, v in (("name", name), ("givens", _flat(givens, f"sim {name!r}", source)), ("phases", phases),
+        for k, v in (("name", name), ("givens", _flat(givens, f"sim {value_text(name)}", source)), ("phases", phases),
                      ("over", over), ("source", source)):
             object.__setattr__(self, k, v)
 
@@ -166,13 +172,14 @@ class Sim:
 class Case:
     """One state to work a design out in: what is `given` there, by its `label`. A sim makes one of each of its phases; a
     manufacturing route makes its own, of each setup. `during` names what is going on, "service" or a process's word
-    ("making"): a limit is read in the cases of its own `during`. `tree`: how the design stands there, where it is not as
+    ("making"): a limit is read in the cases of its own `during`, and the design's own checks and analyses, which say how it
+    serves, only in "service". `tree`: how the design stands there, where it is not as
     designed, a function of an evaluated part (a `Built`) giving another (a body half machined, an arm raised). Compared by identity: one case, one solve."""
 
     label: str
     givens: tuple
     source: str | None = None
-    during: str = "service"
+    during: str = SERVICE
     tree: Callable | None = None
 
 
@@ -184,14 +191,14 @@ class Requirement(Record):
     facet: str
     at_least: object = None
     at_most: object = None
-    during: str = "service"
+    during: str = SERVICE
 
     def check(self, holder) -> None:
         if self.at_least is None and self.at_most is None:
-            raise _bad(f"limit({self.subject}, {self.facet!r}) gives at_least=, at_most= or both", self.source)
+            raise _bad(f"limit({self.subject}, {value_text(self.facet)}) gives at_least=, at_most= or both", self.source)
 
 
-def limit(subject, facet: str, *, at_least=None, at_most=None, during: str = "service") -> Requirement:
+def limit(subject, facet: str, *, at_least=None, at_most=None, during: str = SERVICE) -> Requirement:
     """Note, in a build(), that `facet` of `subject` (the part itself, a flow port or port of it, a child) must stay
     within `at_least` and `at_most` whatever happens to the design (`during` its service; a kit reads its own words for its cases)."""
     return note(Requirement(subject, facet, at_least, at_most, during, source=caller_source()))

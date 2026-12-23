@@ -99,6 +99,7 @@ def _wind(case, **how):
 
 def _built(monkeypatch, wind=_wind, **params):
     monkeypatch.setattr(coupled, "solve", wind)
+    monkeypatch.setattr(coupled, "version", lambda: "by hand")
     result = build(Heater(**params), Profile(process="turn"), level="heavy")
     return {c.name: c for c in result.checks}
 

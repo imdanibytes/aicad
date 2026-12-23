@@ -229,7 +229,7 @@ STOPPING = frozenset({
     # a part's build() read its owner (values flow parent -> child through params)
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
-    "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
+    "not-a-child", "bad-feature-args", "needs-body", "two-bodies", "body-left-apart", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args", "bad-mechanism",
     "not-a-check", "unsupported-check",
     # Python refused a call's arguments to aicad (an unknown keyword, a missing or extra argument): `Holes(..., on=)`

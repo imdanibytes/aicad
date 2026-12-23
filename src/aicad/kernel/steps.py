@@ -34,8 +34,7 @@ def canon(value, part: Part) -> object:
     writes it; `Unkeyable` for the rest."""
     if isinstance(value, Ref):
         return ["ref", canon(value.node, part), value.role, canon(value.key, part), canon(value.index, part),
-                canon(value.source, part), canon(getattr(value, "direction", None), part)
-                if isinstance(value, SelectorRef) else None]
+                canon(value.source, part), canon(value.direction, part) if isinstance(value, SelectorRef) else None]
     if isinstance(value, Node):
         if value.owner is not part and not _origin_of(value, part):
             raise Unkeyable(f"{value} belongs to another part")

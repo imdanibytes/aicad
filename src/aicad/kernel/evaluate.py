@@ -34,6 +34,7 @@ from aicad.kernel.frames import (
     WORLD, Frame, any_turn, candidate_turns, facing_points, joint_transform, placement_transform,
     spacing_text, turn_fits, turn_text, turns_text,
 )
+from aicad.core.bodies import home_of
 from aicad.kernel.points import hole_offsets, resolved_points, uv_of
 from aicad.kernel.rests import rest_step
 from aicad.kernel.ops import compound, moved
@@ -945,7 +946,9 @@ def _own_body(part: Part, timeline=None) -> LocalBody:
     frames of its datums, each computed when the timeline reaches it, and
     the boxes of each feature's tools (`ops.tool_boxes`). With a `timeline`
     (`kernel.steps.Timeline`), from the last step it has saved."""
-    body = None
+    body = None  # the part's body
+    apart: dict = {}  # the bodies beside it, by the feature each started with (`aicad.core.bodies`)
+    homes: dict = {}  # which of them each feature went into (None: the part's)
     datums: dict[tuple[Datum, int | None], Frame] = {}
     roles: dict = {}
     notes: list = []
@@ -979,19 +982,34 @@ def _own_body(part: Part, timeline=None) -> LocalBody:
                 hook(feature)
             try:
                 if isinstance(feature, Datum):
-                    frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
+                    held = lambda ref: apart.get(homes.get(getattr(ref, "node", None)), body)  # noqa: E731
+                    frames = datum_frames(feature, lambda ref: _local_frame(held(ref), datums, ref, feature, roles))
                     datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
                 else:
+                    home = home_of(feature, homes)
+                    mine = body if home is None else apart.get(home)
                     with span(f"feature.{type(feature).__name__}"), kernel_faults_of(feature):
-                        body = _apply(feature, body, datums, roles, notes, drilled)
+                        mine = _apply(feature, mine, datums, roles, notes, drilled, apart)
                     with span("feature.bookkeeping"):
-                        if body is not None:
-                            body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
-                        record_roles(roles, body, feature)
+                        if mine is not None:
+                            mine = drop_tilted_frames(mine, _is_draft_tag)  # a later cut can leave one stale
+                        record_roles(roles, mine, feature)
+                    homes[feature] = home
+                    if home is None:
+                        body = mine
+                    else:
+                        apart[home] = mine
+                    for tool in feature.taken():  # bodies it used up: their faces are its body's now
+                        apart.pop(gone := homes.get(tool, tool), None)
+                        homes.update({f: home for f, h in homes.items() if h is gone})
             except ReferenceDiagnostic as err:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
-            if timeline is not None:
+            if timeline is not None and not apart:  # a saved step holds the part's body alone
                 timeline.done(n, state)
+        if apart:
+            left = next(iter(apart))
+            raise ModelError(f"the body it starts is left apart: Combine({left}) it into the part, or take it out",
+                             path=left.path, code="body-left-apart", source=left._source)
     finally:
         tool_boxes.reset(token)
         resolved_points.reset(points_token)
@@ -1099,8 +1117,9 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
                 hit, local = cache.load(part, key)  # still a miss of this build's: it was built for it
     if not hit:
         started = time.process_time()
+        timeline = _timeline(part, cache, recorded, memo) if key is not None else None
         with recording_reads() as reads:
-            local = _own_body(part, _timeline(part, cache, recorded, memo) if key is not None else None)
+            local = _own_body(part, timeline)
         from aicad.cache import profile_reads  # when called: aicad.cache imports this package
 
         if key is not None and (unkeyed := reads - profile_reads(part, recorded)):  # stored, it would outlive them

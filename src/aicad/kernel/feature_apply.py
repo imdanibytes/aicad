@@ -8,6 +8,7 @@ from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.boolean import Cut
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
+from aicad.core.bodies import Combine, Knit, Offset, Surface, Thicken, Trim
 from aicad.core.features import (
     Chamfer, Draft, Extrude, Fillet, HelicalSweep, Holes, Loft, Revolve, Shell, Split, Sweep, Wrap, _EdgeFeature,
 )
@@ -1330,8 +1331,9 @@ def _require_body(feature: Feature) -> None:
 
 
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
-           roles: dict | None = None, notes: list | None = None, drilled: dict | None = None) -> TaggedShape:
-    """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
+           roles: dict | None = None, notes: list | None = None, drilled: dict | None = None,
+           others: dict | None = None) -> TaggedShape:
+    """`body` after `feature`, `others` the part's other bodies by the feature that made each (`aicad.core.bodies`). A pattern (spec §3.5, §5.2) applies each
     instance as its own application, its faces tagged with its `index`
     (`_apply_extrude`). A `Holes` pattern drills every instance's holes in
     one cut, so overlapping holes of different instances merge as a single
@@ -1413,6 +1415,10 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return flats(body, frame, feature)
     if isinstance(feature, Wrap):
         return _apply_wrap(feature, body, roles, notes)
+    if isinstance(feature, (Surface, Offset, Thicken, Knit, Trim, Combine)):  # several bodies in a part
+        from aicad.kernel.bodywork import apply_bodies
+
+        return apply_bodies(feature, body, others or {}, roles)
     kit = _kit_feature(type(feature))
     if kit is not None:  # a kit's feature (the sheet kit's flanges): its process's `features` hook
         return kit(feature, body, datums, roles)

@@ -6,6 +6,8 @@ the scheduler, so a requested analysis replaces the fallback without the check c
 - `part_temperature(part, profile)`: `temperature[part]`, `(°C, origin)`; by default the part's `service_temp_of`.
 - `cable_temperature(cable, ambient)`: `temperature[cable]`, °C; by default `cables_ok(ambient=)`, else what an
   analysis this run solves gives (`cable_reading`).
+- `air_reading(part, ambient)`: `air[part]`, the air round a part, read the same way; by default
+  `electrics_ok(ambient=)`.
 - `part_modulus(part, profile)`: `modulus[part]`, `(MPa, origin)` or None; by default `structure.data`'s.
 - `facet(entity, name, fallback)`: any facet of a part or a port, `(value, origin)`: what an analysis this run
   solves gives (`covering`), else the fallback's (the generic reader: a new kit's facet reaches the existing checks
@@ -15,10 +17,13 @@ the scheduler, so a requested analysis replaces the fallback without the check c
 
 Its entities and views are an analysis's own (`subtree.backbone_of`): a kit's kinds and views that read evaluated
 bodies are read from the run's evaluated tree, on first use."""
+import math
+from dataclasses import dataclass
+
 from aicad.analysis.backbone import Backbone
-from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey, PortKey
+from aicad.analysis.entity_keys import EntityKey, PartKey, PortKey
 from aicad.analysis.facets import AnalysisError
-from aicad.analysis.fallbacks import DeclaredModulus, DeclaredTemperature
+from aicad.analysis.fallbacks import DeclaredAir, DeclaredModulus, DeclaredTemperature
 from aicad.analysis.kernel.subtree import Subtree, backbone_of
 from aicad.analysis.kits import default_fallbacks
 from aicad.analysis.plugin import declared_views
@@ -140,34 +145,75 @@ def cable_temperature(cable, ambient: float, profile=None) -> float:
 
 
 def cable_reading(cable, ambient: float, profile=None) -> tuple:
-    """`(°C, said)`: the temperature `cables_ok` rates `cable` at, and words saying where it came from, or None for
-    the fallback (`ambient`, `cables_ok(ambient=)`). An analysis requested in this run that solves `temperature`
-    (`CheckRun.solves`, a kit's `Solver`) whose scope holds the cable gives its solved temperature (spec §2.6, P4): the higher of its band's high end and
-    `ambient` is read, so a solved run never rates a cable in cooler air than a plain build with that `ambient` (the solved
-    temperature already holds the cable's own I²R, so reading it as the rating's ambient is conservative); `said`
-    names the one that decided, and the analysis's assumptions go to the check's record. One that refuses refuses the
-    reader too (never a half-solved value)."""
-    profile = profile if profile is not None else active_profile()
-    found = covering(cable.path, "temperature")
-    if found is not None:
-        node, decl, solve = found
-        temps = solve()["temperature"]
-        key = CableKey(cable.path)
-        if key in temps.values:
-            t = float(temps.values[key])
-            lo, hi = temps.bands.get(key, (t, t))
-            net = f"{decl.function or decl.label} on {node.part.path}"
-            solved = f"{t:.1f}°C ({lo:.1f} to {hi:.1f})"
-            if hi > ambient:
-                said = f"its band's high end as {net} solved it ({solved}), over cables_ok(ambient={ambient:g})"
-                used = hi
-            else:
-                said = f"cables_ok(ambient={ambient:g}), over the {solved} {net} solved for it"
-                used = float(ambient)
-            note_assumed((Input("temperature", f"{used:.1f}°C", "derived", f"the cable's rating temperature: {said}"),
-                          *temps.assumed))
-            return used, said
-    return facet(cable, "temperature", DeclaredTemperature(ambient), profile, kind="cable")[0], None
+    """`(°C, said)`: the temperature `cables_ok` rates `cable` at (`_rated`): the solved temperature already holds the
+    cable's own I²R, so reading it as the rating's ambient is conservative."""
+    return _rated(cable, "temperature", "cable", DeclaredTemperature(ambient), "cables_ok(ambient=)", "cable's",
+                  profile)
+
+
+def air_reading(part, ambient: float, profile=None) -> tuple:
+    """`(°C, said)`: the air `electrics_ok` derates `part` (a supply, a contact) in (`_rated`): a maker's curve is
+    stated at the air round the device, never at its case."""
+    return _rated(part, "air", "part", DeclaredAir(ambient), "electrics_ok(ambient=)", "surrounding air's", profile)
+
+
+def _rated(entity, name: str, kind: str, fallback, argument: str, whose: str, profile) -> tuple:
+    """`(°C, said)`: the temperature facet `name` of `entity` a rating is read at, and words saying where it came from,
+    or None for the fallback (the check's own `ambient`, given as `argument`). An analysis requested in this run that
+    solves it (`solved_reading`) gives its solved value (spec §2.6, P4): the higher of its band's high end and the
+    ambient is read, so a solved run never rates in cooler air than a plain build with that ambient; `said` names the
+    one that decided, and the analysis's assumptions go to the check's record. One that refuses refuses the reader too
+    (never a half-solved value)."""
+    ambient = float(fallback.ambient)
+    found = solved_reading(EntityKey(kind, entity.path), name)
+    if found is None:
+        return facet(entity, name, fallback, profile, kind=kind)[0], None
+    lo, hi = found.band
+    solved = f"{found.value:.1f}°C ({lo:.1f} to {hi:.1f})" if hi > lo else f"{found.value:.1f}°C"
+    shown = f"{argument[:-1]}{ambient:g})"
+    if hi > ambient:
+        used = math.ceil(hi * 10 - 1e-9) / 10  # as a rating's text gives it: to one decimal, never cooler than solved
+        said = (f"its band's high end as {found.net} solved it ({solved}), over {shown}" if hi > lo else
+                f"as {found.net} has it, over {shown}")
+    else:
+        used, said = ambient, f"{shown}, over the {solved} {found.net} solved for it"
+    note_assumed((Input("temperature", f"{used:.1f}°C", "derived", f"the {whose} rating temperature: {said}"),
+                  *found.assumed))
+    return used, said
+
+
+@dataclass(frozen=True)
+class SolvedValue:
+    """A facet's value as an analysis of this run solved it: `value`, its `band` `(low, high)` (the value twice where
+    its writer gave none), its `origin`, the writer's assumptions `assumed`, and the analysis: its declaration `by` on
+    the assembly at `scope`."""
+
+    value: object
+    band: tuple
+    origin: str
+    assumed: tuple
+    by: object
+    scope: str
+
+    @property
+    def net(self) -> str:
+        """The analysis in words."""
+        return f"{self.by.function or self.by.label} on {self.scope}"
+
+
+def solved_reading(key: EntityKey, name: str) -> SolvedValue | None:
+    """The facet `name` of `key` as an analysis requested in this run solves it (`CheckRun.solves`, a kit's `Solver`
+    whose scope holds it: `covering`), None where none does or it has no value for `key`."""
+    found = covering(key.path, name)
+    if found is None:
+        return None
+    node, decl, solve = found
+    got = solve()[name]
+    if key not in got.values:
+        return None
+    value = got.values[key]
+    return SolvedValue(value, got.bands.get(key, (value, value)), got.origins.get(key, got.writer), got.assumed,
+                       decl, node.part.path)
 
 
 def _entity(entity, kind: str | None) -> tuple:
@@ -181,18 +227,16 @@ def _entity(entity, kind: str | None) -> tuple:
 def facet(entity, name: str, fallback=None, profile=None, kind: str | None = None) -> tuple:
     """The facet `name` of `entity` (a part or a port) as a check reads it (spec §2.6, §2.8): `(value, origin)`. An
     analysis requested in this run that solves `name` and whose scope holds the entity gives its value (its
-    assumptions go to the check's record; `covering`); else `fallback` (a fallback writer; None: the facet's own,
+    assumptions go to the check's record; `solved_reading`); else `fallback` (a fallback writer; None: the facet's own,
     `kits.default_fallbacks`) on the model's backbone. `missing-input` where neither has a value; a refusal of the
     entity's own value raised again. A check that reads it says so (`Declaration.facet_reads`), so the check cache
     leaves it unkept in a run that solves it."""
     profile = profile if profile is not None else active_profile()
     part, key = _entity(entity, kind)
-    found = covering(key.path, name)
+    found = solved_reading(key, name)
     if found is not None:
-        solved = found[2]()[name]
-        if key in solved.values:
-            note_assumed(solved.assumed)
-            return solved.values[key], solved.origins.get(key, solved.writer)
+        note_assumed(found.assumed)
+        return found.value, found.origin
     if fallback is None:
         fallback = default_fallbacks((name,)).get(name)
     if fallback is None:

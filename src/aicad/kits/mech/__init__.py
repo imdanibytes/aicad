@@ -303,6 +303,7 @@ their hole tables and drawings call each half out with its fit, "bored with cap 
 whole planetary gearbox.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.analysis.facets import Reader
 from aicad.kit import Kit, register
 # the kit's catalogue first (bought motion parts, open core O5): the kit's own modules build on it
 from aicad.kits.mech.catalogue import data as _data, drive_data, screw_data  # noqa: F401 (the data modules)
@@ -388,6 +389,10 @@ KIT = register(Kit(
     rows=("aicad.kits.mech.catalogue.data:ITEMS", "aicad.kits.mech.catalogue.drive_data:ITEMS",
           "aicad.kits.mech.catalogue.screw_data:ITEMS", "aicad.kits.mech.catalogue.dc_motor_data:ITEMS"),
     kinds=mech_kinds.KINDS,
+    # its check that reads a facet (`aicad help analyses` lists it)
+    readers=(Reader("mech.fits_ok", ("temperature[part]",),
+                    "each fit read at its two parts' temperatures as well as at 20°C, the bore grown past the shaft",
+                    ("aicad.kits.mech.kernel.fits_measured",)),),
     materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities), its bearing linings
     properties=mech_materials.PROPERTIES,  # a lining's bearing_pressure
     # its relation finder (W1, #40): a round in a BearingShell's bore turns in it, judged by its PlainBearing

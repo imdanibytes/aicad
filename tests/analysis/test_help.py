@@ -9,7 +9,8 @@ from aicad.analysis.help import analyses_text
 from aicad.help.pages import TOPICS, topic_text
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "aicad"
-READS = {"part_temperature", "cable_temperature", "cable_reading", "part_modulus", "service_temp"}
+READS = {"part_temperature", "cable_temperature", "cable_reading", "air_reading", "solved_reading", "part_modulus",
+         "service_temp"}
 RULES = {"aicad.kernel.connections"}  # the shared service_temp rule: it reads for the modules that call it
 
 

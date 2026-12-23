@@ -31,11 +31,9 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
-ORDER = 10  # Gauss points along each piece
+ORDER = 10  # Gauss points along each piece, for a volume; twice as many for an area, which has a square root in it
 TURN = np.pi / 4  # rad: the longest piece round an axis
 AT_ONCE = 200_000  # surface points evaluated in one go
-_X, _W = (a / 2 for a in np.polynomial.legendre.leggauss(ORDER))
-_X = _X + 0.5  # on 0 to 1
 _ROUND = {GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus}
 
 
@@ -56,6 +54,15 @@ class Properties:
 
     def MatrixOfInertia(self) -> gp_Mat:
         return gp_Mat(*map(float, (np.trace(self.second) * np.eye(3) - self.second).ravel()))
+
+
+def _gauss(order: int) -> tuple[np.ndarray, np.ndarray]:
+    """Where on 0 to 1 the points of a piece lie, and what each weighs."""
+    at, weight = np.polynomial.legendre.leggauss(order)
+    return (at + 1) / 2, weight / 2
+
+
+_GAUSS = {volume: _gauss(ORDER if volume else 2 * ORDER) for volume in (True, False)}
 
 
 def _xyz(v) -> np.ndarray:
@@ -189,10 +196,10 @@ def _surface(face):
             _breaks(adaptor.NbVIntervals, adaptor.VIntervals, TURN if bends[1] else None))
 
 
-def _along(curve, first: float, last: float, forward: bool, across: np.ndarray, turned: bool) -> list:
+def _along(curve, first: float, last: float, forward: bool, across: np.ndarray, turned: bool, gauss) -> list:
     """Gauss points along `curve`, one of a face's bounds in its parameter plane: u, v and the weight times dv, the
     curve cut where its pieces meet and where it crosses one of `across`, values of v. `turned`: v, u and the
-    weight times -du, `across` values of u."""
+    weight times -du, `across` values of u. `gauss` as `_gauss` gives it."""
     points = []
     p, d = gp_Pnt2d(), gp_Vec2d()
     curve = Geom2dAdaptor_Curve(curve, first, last)
@@ -206,15 +213,15 @@ def _along(curve, first: float, last: float, forward: bool, across: np.ndarray, 
         seen = np.linspace(a, b, ORDER + 1)
         at = [height(t) for t in seen]
         for (s, e), (low, high) in zip(zip(seen, seen[1:]), zip(at, at[1:])):
-            for level in across[(across >= min(low, high)) & (across <= max(low, high))]:
+            for level in across[(across < low) != (across < high)]:
                 x, y = s, e
                 for _ in range(40):
                     m = (x + y) / 2
                     x, y = (m, y) if (height(m) < level) == (low < high) else (x, m)
                 cuts.append((x + y) / 2)
-    cuts = np.unique(cuts)
+    cuts = sorted(cuts)
     for a, b in zip(cuts, cuts[1:]):
-        for x, w in zip(_X, _W):
+        for x, w in zip(*gauss):
             curve.D1(a + (b - a) * x, p, d)
             (u, v), rise = ((p.Y(), p.X()), d.X()) if turned else ((p.X(), p.Y()), d.Y())
             if rise:
@@ -262,7 +269,7 @@ def _over(faces: list, about: np.ndarray, volume: bool) -> np.ndarray:
     if turned:
         us, vs = vs, us
     u, v, w = np.array([(u, v, w * times) for *curve, times in curves
-                        for u, v, w in _along(*curve, vs, turned)]).reshape(-1, 3).T
+                        for u, v, w in _along(*curve, vs, turned, _GAUSS[volume])]).reshape(-1, 3).T
     # each point's line from the first u to its own, cut where the surface's pieces meet
     low = np.broadcast_to(us[:-1], (len(u), len(us) - 1)).copy()
     high = np.minimum(us[1:], u[:, None])
@@ -270,12 +277,13 @@ def _over(faces: list, about: np.ndarray, volume: bool) -> np.ndarray:
     high[:, -1] = np.where(u > us[-1], u, high[:, -1])
     which, piece = np.nonzero((high > low) | (np.arange(len(us) - 1) == 0))
     start, long = low[which, piece], (high - low)[which, piece]
-    size = max(AT_ONCE // ORDER, 1)
+    at_x, at_w = _GAUSS[volume]
+    size = max(AT_ONCE // len(at_x), 1)
     for k in range(0, len(which), size):
         n, a, b = which[k:k + size], start[k:k + size], long[k:k + size]
-        along, fixed = (a[:, None] + b[:, None] * _X).ravel(), np.repeat(v[n], ORDER)
+        along, fixed = (a[:, None] + b[:, None] * at_x).ravel(), np.repeat(v[n], len(at_x))
         x, xu, xv = at(fixed, along) if turned else at(along, fixed)
-        weight = ((w[n] * b)[:, None] * _W).ravel()
+        weight = ((w[n] * b)[:, None] * at_w).ravel()
         x = x - about
         normal = np.cross(xu, xv) * weight[:, None]
         if volume:

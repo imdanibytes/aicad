@@ -4,14 +4,13 @@ from collections import Counter
 
 import numpy as np
 import pytest
-from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_NurbsConvert
+from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepPrimAPI import (
     BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeSphere, BRepPrimAPI_MakeTorus,
 )
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+from OCP.Geom2d import Geom2d_Line
+from OCP.gp import gp_Ax2, gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d
 from OCP.GProp import GProp_GProps
 
 from aicad import Extrude, Part, Sketch, mm
@@ -116,25 +115,11 @@ def test_what_a_boolean_changed_is_read_from_what_it_changed(monkeypatch):
     assert walked < whole / 5
 
 
-@pytest.mark.parametrize("half", [1.0, 0.8732640595196666 / 2 * 2 * np.pi])
-def test_a_knot_in_the_very_middle_of_an_edge_is_cut_at(half):
-    """The edge of a wedge that straddles a closed spline surface's seam evenly: the seam's knot falls on a sample point
-    of the edge itself, neither side of it."""
-    ring = [(10 * np.cos(t) * mm, 7 * np.sin(t) * mm) for t in np.linspace(0, 2 * np.pi, 16, endpoint=False)]
-
-    class Rod(Part):
-        def build(self):
-            self.rod = Extrude(Sketch.spline(ring), 20 * mm)
-    rod = evaluate(Rod()).body.shape
-    side = max(faces_of(rod), key=lambda f: surface_props(f).Mass())
-    surface = BRep_Tool.Surface_s(side)
-    period = surface.UPeriod() if surface.IsUPeriodic() else None
-    span = half / (2 * np.pi)
-    for u0 in (0.0, 1e-9):
-        u0 *= period
-        at = BRepAdaptor_Surface(BRepBuilderAPI_MakeFace(
-            surface, period * (1 - span) + u0, period * (1 + span) + u0, 0, 20, 1e-7).Face())
-        got = surface_props(at.Face()).Mass()
-        fine = np.array([[p.X(), p.Y()] for p in (
-            surface.Value(u, 0) for u in np.linspace(period * (1 - span) + u0, period * (1 + span) + u0, 20001))])
-        assert got == pytest.approx(20 * np.linalg.norm(np.diff(fine, axis=0), axis=1).sum(), rel=1e-7)
+def test_an_edge_is_cut_at_a_knot_wherever_along_it_the_knot_falls():
+    """At a sample point of the edge too: a pump's volute straddles its closed surface's seam evenly, and read 59mm3
+    short where its edge was not cut at the very middle."""
+    line = Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(0, 1))
+    for knot in (0.5, 0.3, 0.123456):
+        points = integrals._along(line, 0.0, 1.0, True, np.array([knot]), False, integrals._gauss(integrals.ORDER))
+        assert len(points) == 2 * integrals.ORDER
+        assert sum(w for _, v, w in points if v < knot) == pytest.approx(knot, rel=1e-12)

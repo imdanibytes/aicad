@@ -6,9 +6,14 @@ holds h·A - P·tan(a)·h²/2 + pi·tan(a)²·h³/3 (each level's section is the
 import math
 
 import pytest
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.GCPnts import GCPnts_AbscissaPoint
+from OCP.TopAbs import TopAbs_EDGE
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
 
 from aicad import Draft, Extrude, Fillet, Loft, Part, Sketch, build, deg, mm
-from aicad.kernel.faces import exact_volume as volume, is_valid, surface_props
+from aicad.kernel.faces import exact_volume as volume, faces_of, is_valid, surface_props
 from aicad.profile import Profile
 from tests.kernel.test_drill_features import oval
 
@@ -56,27 +61,37 @@ class Tapered(Boss):
         self.boss = Extrude(self.sketch(), H * mm, taper=self.angle * deg)
 
 
-def _expected(outline: str, angle: float) -> float:
-    if outline == "circle":  # a cone's frustum
-        r0, r1 = 8.0, 8.0 - H * math.tan(math.radians(angle))
-        return PLATE + math.pi * H / 3 * (r0 * r0 + r0 * r1 + r1 * r1)
-    twin = Tapered()
-    twin.angle, twin.outline = angle, outline
-    return volume(_built(twin).built.body.shape)
+def _exact(outline: str, angle: float) -> float:
+    """Steiner's formula: a level h over the neutral plane holds the outline offset in by h·tan(a), of area
+    A - P·d + pi·d², summed over the boss's height."""
+    straight = Boss()
+    straight.angle, straight.outline = 0, outline
+    body = _built(straight).built.body.shape
+    [top] = [f for f in faces_of(body) if surface_props(f).CentreOfMass().Z() > H - 1e-6]
+    explorer, around = TopExp_Explorer(top, TopAbs_EDGE), 0.0
+    while explorer.More():
+        around += GCPnts_AbscissaPoint.Length_s(BRepAdaptor_Curve(TopoDS.Edge(explorer.Current())), 1e-12)
+        explorer.Next()
+    t = math.tan(math.radians(angle))
+    return PLATE + surface_props(top).Mass() * H - around * t * H**2 / 2 + math.pi * t * t * H**3 / 3
 
 
 @pytest.mark.parametrize("outline, angle", [("oval", 3.0), ("oval", 1.0), ("oval", -2.0), ("spline", 3.0),
                                             ("circle", 3.0)])
-def test_a_curved_boss_drafts_as_its_tapered_twin(outline, angle):
+def test_a_curved_boss_drafts_to_its_exact_volume_and_its_tapered_twin_near_it(outline, angle):
     part = Boss()
     part.angle, part.outline = angle, outline
     result = _built(part)
     assert not _errors(result), [d.message for d in _errors(result)]
     shape = result.built.body.shape
     assert is_valid(shape)
-    # the twin's tapered sides rule to OCCT's own conversion of the offset rim (OCCT-473, a few 1e-9 here); the
-    # Draft's to a fit of it within 1e-7mm
-    assert volume(shape) == pytest.approx(_expected(outline, angle), rel=1e-8)
+    exact = _exact(outline, angle)
+    assert volume(shape) == pytest.approx(exact, rel=1e-10)
+    # the twin's tapered sides rule to OCCT's own conversion of the offset rim (OCCT-473), which leaves gaps: the oval's
+    # at 1 degree is 6.2e-4mm3 off where the Draft's is 1.5e-6mm3 off (rel=1e-8 held while OCCT summed both)
+    twin = Tapered()
+    twin.angle, twin.outline = angle, outline
+    assert volume(_built(twin).built.body.shape) == pytest.approx(exact, rel=2e-8)
     # the drafted faces carry the draft's tag and the boss's own
     assert result.built.faces(part.draft.faces) and result.built.faces(part.boss.side)
 

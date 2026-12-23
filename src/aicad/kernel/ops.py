@@ -32,6 +32,7 @@ from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import BooleanFailed, intersected, nd_common, nd_cut, nd_fuse
 from aicad.kernel.sketch import SketchFace, closing_depth
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
+from aicad.kernel.tighten import seat_on_cones
 from aicad.refs.tags import Tag, TagTable
 from .op_guards import (
     Vec, _box, _common_volume, _earlier_meeting, _explained, _instance_effects,
@@ -921,6 +922,7 @@ def merge_faces(body: TaggedShape, feature: Hashable) -> TaggedShape | None:
     for edge in [*_kept_edges(table, merging), *_end_edges(table, merging)]:
         unify.KeepShape(edge)
     shape = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
+    seat_on_cones(shape)
     if not sound_solid(shape):
         return None
     return TaggedShape(shape, propagate(table, unify.History(), shape, feature), body.frames)

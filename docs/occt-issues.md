@@ -1419,6 +1419,21 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 
 ---
 
+### OCCT-1033: `ShapeUpgrade_UnifySameDomain` puts the far edge of two stacked cones out of place on the one it makes
+
+- **Operation / API:** `ShapeUpgrade_UnifySameDomain(shape, True, True, True)` on a `BRepAlgoAPI_Fuse` of two frustums of one cone, one on the other.
+- **Class:** wrong geometry (silent).
+- **Symptom:** the merged cone's far circle keeps its 3D curve, and its curve on the cone is short of it: by 0.076mm at a half angle of 5°, 1.28mm at 20°, 6.1mm at 40° (frustums 20mm and 10mm high). The edge's tolerance is widened over the gap, so `BRepCheck_Analyzer` calls the body valid, and `BRepGProp` gives the right volume.
+- **Trigger:** any two cones on one axis whose surfaces have different origins.
+- **Cause:** the gap is h/cos(a) - h, with h the distance between the two origins: a cone's v runs along its slope, and the curves are moved by the distance along the axis.
+- **aicad's handling:** `kernel/tighten.py` `seat_on_cones`, called after both merges (`ops.merge_faces`, `step_import._sound`), moves each such curve back along the cone and sets the edge's tolerance again.
+- **Status:** worked around.
+- **Found:** aicad's own integrals (`kernel/integrals.py`) read the merged body 25mm³ short of its parts (2026-12-23).
+- **Upstream:** worth reporting: two cones.
+- **Repro test:** `tests/occt/test_occt_1033.py`.
+
+---
+
 ### OCCT-1080: `STEPCAFControl_Writer` gives a geometric tolerance's width in metres when the file holds no dimension
 
 - **Operation / API:** `STEPCAFControl_Writer` with `SetDimTolMode(True)`, AP242, unit mm.
@@ -1575,6 +1590,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 | OCCT-1030 | A union with a body that runs through itself loses both bodies and reports success | wrong geometry (silent) | handled | `test_occt_1030.py` (aicad's guard: `kernel/embedded.py` `require_apart`) |
 | OCCT-1031 | `MakeFillet` along a spline skin's edge works at one radius in eight | misleading error | handled | `test_occt_1031.py` (aicad's way round: `kernel/marched.py`; `tests/kernel/test_marched.py`) |
 | OCCT-1032 | The splitter finds nothing where an outline lies in a freeform face | wrong geometry (detected) | handled | `test_occt_1032.py` (aicad's way round: `kernel/paste.py`; `tests/kernel/test_paste.py`) |
+| OCCT-1033 | `UnifySameDomain` puts the far edge of two stacked cones out of place on the one it makes | wrong geometry (silent) | worked around | `test_occt_1033.py` (aicad's way round: `kernel/tighten.py` `seat_on_cones`; `tests/kernel/test_merged_cones.py`) |
 | OCCT-1050 | `BRepMesh_IncrementalMesh` draws no triangle on a valid face whose thin hole touches its edge at a corner | missing result | partially handled | `test_occt_1050.py` (aicad's guard: `analysis/kernel/mesher.py` `_closed` refuses a body whose drawn skin is open) |
 | OCCT-1080 | `STEPCAFControl_Writer` gives a geometric tolerance's width in metres when the file holds no dimension | wrong result (silent) | worked around | `test_occt_1080.py` (aicad's way round: `kernel/pmi.py` `finished`, `lost`) |
 | OCCT-1081 | `STEPCAFControl_Writer` takes the datums of one letter on two parts for one datum | wrong result (silent) | worked around | `test_occt_1081.py` (aicad's way round: `kernel/pmi.py` `put`, `finished`, `lost`) |

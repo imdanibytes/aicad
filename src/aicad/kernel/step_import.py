@@ -25,6 +25,7 @@ from aicad.kernel.nondestructive import nd_fuse
 from aicad.kernel.op_guards import _box, _kernel_errors, _noise
 from aicad.kernel.ops import moved
 from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.kernel.tighten import seat_on_cones
 from aicad.refs.tags import Tag, TagTable
 from aicad.step_file import SIDES, StepFile
 from aicad.timing import timed
@@ -110,6 +111,7 @@ def _sound(feature: StepFile, shape):
     size = exact_volume(shape)
     unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
     unify.Build()
+    seat_on_cones(unify.Shape())
     merged = solids_of(unify.Shape())
     if len(merged) == 1 and is_valid(merged[0]) and abs(exact_volume(merged[0]) - size) <= _noise(size):
         return merged[0]

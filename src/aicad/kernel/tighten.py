@@ -34,9 +34,12 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_
 from OCP.BRepLib import BRepLib
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.ElSLib import ElSLib
 from OCP.GCPnts import GCPnts_AbscissaPoint
 from OCP.GeomAdaptor import GeomAdaptor_Curve
+from OCP.GeomAbs import GeomAbs_Cone
 from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
+from OCP.gp import gp_Vec2d
 from OCP.ShapeFix import ShapeFix_ShapeTolerance
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
 from OCP.TopExp import TopExp
@@ -166,6 +169,38 @@ def _extend(edge, faces, builder: BRep_Builder) -> str | None:
     BRepLib.SameRange_s(edge, ON_CURVE)
     BRepLib.SameParameter_s(edge, ON_CURVE)  # reparametrizes the spanning pcurves; sets the tolerance it needs
     return None
+
+
+def seat_on_cones(shape) -> None:
+    """Put right, in place, the edges of `shape` whose curve on a cone stands off the edge along the cone:
+    `ShapeUpgrade_UnifySameDomain` moves a face's curves to its neighbour's cone by the distance between the two along
+    their axis, not along the slope, and widens the edge's tolerance over the gap (OCCT-1033: 0.08mm at 5 degrees,
+    6mm at 40). Call it on what a merge of faces made, never on a shape something else holds."""
+    builder, seated = BRep_Builder(), []
+    for edge in loose_edges(shape, ON_CURVE):
+        moved = False
+        for face in shapes_of(faces_of_edges(shape).FindFromKey(edge)):
+            face = TopoDS.Face(face)
+            surface = BRepAdaptor_Surface(face, False)
+            if surface.GetType() != GeomAbs_Cone or BRep_Tool.IsClosed_s(edge, face):
+                continue
+            curve, flat = BRepAdaptor_Curve(edge), BRepAdaptor_Curve2d(edge, face)
+            middle = (curve.FirstParameter() + curve.LastParameter()) / 2
+            off = ElSLib.Parameters_s(surface.Cone(), curve.Value(middle))[1] - flat.Value(middle).Y()
+            if abs(off) > ON_CURVE:
+                on = BRep_Tool.CurveOnSurface_s(edge, face, 0.0, 0.0)
+                builder.UpdateEdge(edge, on.Translated(gp_Vec2d(0.0, off)), face, ON_CURVE)
+                moved = True
+        if moved:
+            seated.append(edge)
+    fix = ShapeFix_ShapeTolerance()
+    for edge in seated:
+        for sub in (edge, *(v for v in _vertices(edge) if not v.IsNull())):
+            fix.SetTolerance(sub, ON_CURVE)
+        builder.SameParameter(edge, False)
+        BRepLib.SameParameter_s(edge, ON_CURVE)  # sets the tolerance the edge needs
+    if seated:
+        BRepLib.UpdateTolerances_s(shape, False)
 
 
 def tighten_loose_edges(before, after, limit: float) -> str | None:

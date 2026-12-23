@@ -146,6 +146,9 @@ def test_a_split_cables_temperature_is_its_hottest_segment_within_its_band():
         def read(self, facet):
             return FacetValue({hot: 5.0, cold: 0.0, PartKey("m.c"): 0.5}, "test")
 
+        def entities(self, kind):
+            return ()
+
     temps = ThermalNetwork("m", 25.0, (5.0, 2.5, 10.0)).solve(View())["temperature"]
     plain = solve_network(nodes, links, {hot: 5.0, **{s: 0.5 / 4 for s in segs}}, 25.0, 5.0)
     for key in (PartKey("m.c"), CableKey("m.c")):
@@ -317,6 +320,9 @@ def test_a_parts_biot_number_reads_the_air_it_sheds_to():
 
         def read(self, name):
             return Value({part: 2.0}, "test")
+
+        def entities(self, kind):
+            return ()
 
     fan = Air(("m.block",), (), 0.02, (50.0, 40.0, 60.0), "fan")
     for airs, said in (((), []), ((fan,), ["block (Bi 0.4)"])):

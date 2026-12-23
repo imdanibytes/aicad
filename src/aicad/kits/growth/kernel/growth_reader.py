@@ -20,7 +20,7 @@ from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kernel.compose import solve
 from aicad.analysis.kernel.stored import identity
 from aicad.analysis.kernel.subtree import analysis_backbone
-from aicad.analysis.kits import material_property
+from aicad.analysis.kits import part_expansion
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.part import Port, port_origin
 from aicad.core.units import mm
@@ -32,9 +32,8 @@ from aicad.kernel.measure.static import FramesMeet, cold_gap
 from aicad.kernel.units import unit_of, units, view
 from aicad.kits.growth import temperature_writers
 from aicad.kits.growth.growth_data import figures
-from aicad.materials.core import parse_expansion
 from aicad.kits.growth.growth_model import BAND, FREE, Expansion, FreeGrowth, GrowthPart, GrowthPort, hot_gap
-from aicad.process import material_of, project_materials
+from aicad.process import project_materials
 from aicad.kits.wood.kernel.wood_lints import extents
 from aicad.kits.wood.wood_rules import grain_axis
 
@@ -111,55 +110,25 @@ def anchor_key(decl) -> str:
     return str(decl.anchor) if isinstance(decl.anchor, Port) else decl.anchor.path
 
 
-def _material_name(part, profile):
-    try:
-        return material_of(part, profile).value
-    except AicadError:  # a material the project does not define reads as unknown
-        return None
-
-
-def _own_expansion(own) -> tuple:
-    """A class's `expansion`: `((nominal, low, high), None)`, from α in 1/K (a number, or `(nominal, low, high)`, low
-    <= nominal <= high, each as `[materials.<name>] expansion` takes it), else `(None, why)`."""
-    try:
-        if isinstance(own, tuple) and len(own) == 3:
-            got = tuple(parse_expansion(x) for x in own)
-            if not got[1] <= got[0] <= got[2]:
-                return None, f"(nominal, low, high) with low <= nominal <= high, got {own!r}"
-            return got, None
-        return (parse_expansion(own),) * 3, None
-    except ValueError as err:
-        return None, str(err)
-
-
 def _triple(figure) -> tuple:
     """A banded registry value as `(nominal, low, high)`."""
     return (figure.number, *figure.band)
 
 
 def expansion(part, profile) -> tuple:
-    """`(Expansion, origin)` of `part`'s material, or `(None, why)`: its class's `expansion` (1/K), else the
-    project's `[materials.<name>] expansion` (the core's material property), else the registry's (`growth_data`)."""
-    name = _material_name(part, profile)
-    shown = str(name)
-    if hasattr(type(part), "expansion"):
-        own = type(part).expansion
-        figure, bad = _own_expansion(own)
-        if figure is None:
-            return None, f"{part.path}: {type(part).__name__}.expansion: {bad}"
-        return Expansion(shown, figure, None, f"{type(part).__name__}.expansion = {own}/K (declared)"), "declared"
-    given = material_property("expansion", name, profile) if isinstance(name, str) else None
-    if given is not None and given[2]:
-        return Expansion(shown, (given[0],) * 3, None, given[1]), "declared"
-    across, along = figures(name, project_materials(profile))
-    if across is not None:
-        said = str(across.source) + (f"; along the grain {along.number * 1e6:.3g}e-6/K" if along is not None else "")
-        return (Expansion(shown, _triple(across), None if along is None else _triple(along), said),
-                across.source.kind)
-    named = name not in (None, "None", "default")
-    key = f"[materials.{name}] expansion = 23e-6" if named else "a material (material = \"...\")"
-    return None, (f"{part.path}: its material {name if named else '(none named)'} has no thermal expansion (α) in "
-                  f"aicad: give it in project.toml, {key} (1/K), or expansion = 23e-6 on {type(part).__name__}")
+    """`(Expansion, origin)` of `part`'s material, or `(None, why)`: the core's reading (`part_expansion`), with a
+    wood's along its grain beside it; a material the registry does not have reads as its family (`growth_data`)."""
+    name, across, said, kind = part_expansion(part, profile)
+    if across is not None and kind == "declared":
+        return Expansion(str(name), across, None, said), kind
+    if across is None and kind == "bad":
+        return None, said
+    figure, along = figures(name, project_materials(profile))
+    if figure is None:
+        return None, said
+    source = str(figure.source) + (f"; along the grain {along.number * 1e6:.3g}e-6/K" if along is not None else "")
+    return (Expansion(str(name), _triple(figure), None if along is None else _triple(along), source),
+            figure.source.kind)
 
 
 def growth_attributes(backbone, node, decl, profile) -> FreeGrowth:

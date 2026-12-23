@@ -1365,6 +1365,19 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Upstream:** not reported.
 - **Repro test:** `tests/occt/test_occt_950.py`: an M1.6 rod and the two rings.
 
+### OCCT-1110: two rounds of one radius whose centre lines meet lose their intersection, and the boolean reports success
+
+- **Operation / API:** `BRepAlgoAPI_Common`, `BRepAlgoAPI_Cut` and `BRepAlgoAPI_Fuse` of two cylinders or two tori (bends).
+- **Class:** wrong geometry (silent).
+- **Symptom:** two bends of a 2.9mm rod from nearly one disc, 5 degrees apart, share 79mm³. Shifted by 0.5 to 20 micrometres, 40 `Common`s gave 105mm³ (the whole of the shorter bend) 26 times and nothing 9 times, each done and without an error. The cut took as much off or added 113mm³; the join was wrong with them. Two straight rods crossing at 3 to 12 degrees lost their `Common` in 101 of 1,500 pairs, their cut in none.
+- **Trigger:** equal radii and centre lines that meet or nearly meet: a cable's bends beside another's from one plug, rods or hoses drawn through each other. In 108 tries no pair of unequal radii did it. Which placement goes wrong turns on rounding, so one machine gave 106.6mm³ and another 0 for the router's cables.
+- **Cause:** not traced. The two surfaces are tangent where the centre lines meet, and the intersection curves cross there. Swapping the arguments, copying them, or a fuzzy value does not help.
+- **aicad's handling:** `kernel/equal_rounds.py` `crossings` gives points on and beside the centre lines about each such meeting and by their ends, and `kernel/nondestructive.py` `_run` asks every boolean that has any whether its result holds each point it must and no other. A result that has one wrong is made again with the tools moved 0.1 micrometres, six ways; one still wrong is `BooleanFailed`, so no check reads it as apart.
+- **Status:** worked around.
+- **Found:** the test tiers (2026-12-23, #321).
+- **Upstream:** not reported.
+- **Repro test:** `tests/occt/test_occt_1110.py`: the two bends at 13 shifts.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -1474,3 +1487,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-870 | `ShapeUpgrade_ShapeDivideArea` returns an invalid piece where a split crosses a notch's tilted floor; `BRepMesh_IncrementalMesh` covers it ten times over | wrong geometry (silent) | handled (avoided) | `test_occt_870.py` (aicad's guard: `kernel/measure/triangles.py` `mesh_of` meshes whole faces) |
 | OCCT-900 | A cut or `Common` with `SetNonDestructive(True)` misses most of the bevel of a helical thread and reports success | wrong geometry (silent) | handled (avoided) | `test_occt_900.py` (aicad's guard: `kernel/nondestructive.py` runs the default mode on copies; `tests/kernel/test_kernel_primitives.py`) |
 | OCCT-950 | A cut of a 45° lead-in from a helical thread removes nothing at one start radius and is right at the next | wrong geometry (silent) | worked around | `test_occt_950.py` (aicad's way round: `thread/kernel/threads.py` `bevel`; `tests/threads/`) |
+| OCCT-1110 | Two rounds of one radius whose centre lines meet lose their intersection in a `Common`, a cut or a join, which reports success | wrong geometry (silent) | worked around | `test_occt_1110.py` (aicad's guard: `kernel/nondestructive.py` `_run`; `tests/kernel/test_kernel_primitives.py`) |

@@ -7,7 +7,7 @@ import pytest
 from OCP.BRep import BRep_Builder
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeTorus
 from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Cone, gp_Cylinder, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopoDS import TopoDS_Compound
@@ -67,6 +67,46 @@ def test_what_two_shapes_share_leaves_them_as_they_were(tmp_path):
     for op in (nondestructive.nd_cut, nondestructive.nd_fuse, nondestructive.nd_split):
         op(a, b)
     assert (written(a), written(b)) == before
+
+
+def _bends(turn: float, shift: float):
+    """Two bends of a 2.9mm rod from nearly one disc, 100 and 70 degrees long, the shorter turned and shifted."""
+    def bend(angle, turned=0.0, y=0.0):
+        t = math.radians(turned)
+        axes = gp_Ax2(gp_Pnt(13.05 * (1 - math.cos(t)), y - 13.05 * math.sin(t), 0), gp_Dir(0, 0, 1),
+                      gp_Dir(math.cos(t), math.sin(t), 0))
+        return BRepPrimAPI_MakeTorus(axes, 13.05, 1.45, math.radians(angle)).Shape()
+
+    return bend(100), bend(70, turn, shift)
+
+
+def _rods(angle: float, off: float):
+    """Two 4mm rods 60mm long that cross at their middles, `off` apart."""
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    return tuple(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-30 * x, -30 * y, z), gp_Dir(x, y, 0)), 2, 60).Shape()
+                 for x, y, z in ((1, 0, 0), (c, s, off)))
+
+
+@pytest.mark.parametrize("pair, shared", [
+    *(((_bends, 5, shift), 79.0) for shift in (0.0005, 0.005, 0.0155, 0.0165)),
+    *(((_rods, angle, off), 16 / 3 * 2 ** 3 / math.sin(math.radians(angle))) for angle, off in
+      ((90, 0), (30, 1e-13), (12, -1e-14), (9, 1e-12)))])
+def test_round_bodies_of_one_radius_share_what_they_share(pair, shared):
+    """OCCT-1110: the overlap of two such, their centre lines meeting, came back empty or whole. The rods' is
+    Steinmetz's, 16/3 r3 over the sine of their angle; the bends' that of the shifts where OCCT finds it."""
+    make, *how = pair
+    a, b = make(*how)
+    assert volume(nondestructive.nd_common(a, b).Shape()) == pytest.approx(shared, rel=0.01)
+    assert volume(nondestructive.nd_cut(a, b).Shape()) == pytest.approx(volume(a) - shared, rel=0.01)
+    assert volume(nondestructive.nd_fuse(a, b).Shape()) == pytest.approx(volume(a) + volume(b) - shared, rel=0.01)
+
+
+def test_a_lost_overlap_no_nudge_finds_is_a_failure(monkeypatch):
+    a, b = _rods(30, 0)
+    apart = nondestructive.nd_common(a, BRepPrimAPI_MakeBox(gp_Pnt(50, 0, 0), gp_Pnt(60, 1, 1)).Shape())
+    monkeypatch.setattr(nondestructive, "_made", lambda *_, **__: apart)
+    with pytest.raises(nondestructive.BooleanFailed):
+        nondestructive.nd_common(a, b)
 
 
 def test_opencascades_own_exceptions_are_the_features_failure_and_a_bug_is_not():

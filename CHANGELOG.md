@@ -46,6 +46,7 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- Two rods, bends or cables of one thickness drawn through each other are no longer read as apart: `no_interference`, `parts-overlap` and `cables_ok` could pass them, or give the wrong volume, where their centre lines meet, and a cut or a join of two such rounds could leave its material as it was (OpenCascade reports success; OCCT-1110) (#321).
 - `turns_ok` over several slides sweeps a cable's span that its bundle shares at the bundle's radius; it used the cable's own, and passed a part inside the bundle (#175).
 - `smooth()` fails, and `continuity()` reads `apart`, where two faces stand more than 0.01mm apart, however alike their normals; a reading that is no number is `not-measurable` instead of being dropped (#176).
 - `turns` checks a cable's or belt's reading of 0mm again wherever the reading comes from, and a touch that does not count no longer hides the closest pair (#184, #185).

@@ -66,6 +66,7 @@ class CheckTask:
     label: str
     part: int | None = None  # a piece of it (`SplitCheck`): sweep `part` of a `Swept`
     key: str | None = None  # its check-cache key in the parent: a worker's own must be the same (the same tree)
+    form: object = None  # the form the run measures it at (`aicad.levels`): a held check's is lighter than its level's
 
 
 @dataclass

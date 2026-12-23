@@ -195,7 +195,7 @@ def test_a_partial_build_with_a_failed_check_above_its_level_says_failed():
 
     heavy = CheckResult(name="heavy", path="top", status=FAIL, message="too thin", level="heavy")
     above = SimpleNamespace(level="heavy", form="heavy", path="top", label="heavy", state="failed", failed=True,
-                            result=heavy, analysis=False, unkeyed=False, keys=("k",), own=())
+                            result=heavy, analysis=False, unkeyed=False, held=None, keys=("k",), own=())
     result = BuildResult(
         target="top.py", built=None, diagnostics=[], level="fast", above=(above,),
         checks=[CheckResult(name="light", path="top", status=PASS, message="ok", level="fast")],

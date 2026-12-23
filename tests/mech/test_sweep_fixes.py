@@ -200,7 +200,8 @@ class Dipped(Assembly):
 
 
 def test_a_part_dipping_into_a_chains_open_side_is_met_as_r1_met_it():
-    turns, overlap = build(Dipped()).checks
+    [turns] = build(Dipped(), only="turns").checks  # named: in a whole run its sweep waits for the overlap to go
+    [overlap] = build(Dipped(), only="no_interference").checks
     assert not turns.passed and "chain and dipped.bar touch or overlap" in turns.message, turns.message
     assert float(turns.message.split("carriage at ", 1)[1].split("mm", 1)[0]) == pytest.approx(-133.887, abs=0.01)
     assert not overlap.passed and "overlap by" in overlap.message, overlap.message  # as built, where the run is

@@ -237,6 +237,31 @@ def test_a_corrupt_entry_is_a_miss_and_is_made_again(counted):
     assert len(counted) == 2 and _seen(warm.diagnostics) == _seen(cold.diagnostics)
 
 
+def test_a_castings_machining_step_replays_and_a_face_more_is_a_miss(counted):
+    class Casting(Part):
+        material = "grey_iron"
+        process = "cast"
+
+        def build(self):
+            self.body = Box(60 * mm, 60 * mm, 40 * mm)
+            self.slot = Extrude(Sketch.rect(8 * mm, 20 * mm).on(self.body.top), 38 * mm, cut=True)
+            self.machined(self.slot, *self.more())
+
+        def more(self):
+            return ()
+
+    class Faced(Casting):
+        def more(self):
+            return (self.body.top,)
+
+    cache = FindingsOnly()
+    cold, warm = (build(Casting(), CNC, cache=cache, checks=False) for _ in range(2))
+    assert len(counted) == 1 and _seen(warm.diagnostics) == _seen(cold.diagnostics)
+    assert any(d.code == "cnc-inside-corner" for d in warm.diagnostics)
+    build(Faced(), CNC, cache=cache, checks=False)
+    assert len(counted) == 2
+
+
 # --- fuzz: hole layouts on a machined plate --------------------------------------------------------------------------
 
 HOLE = st.tuples(st.integers(-3, 3), st.integers(-1, 1),  # a grid cell: 10mm apart in x, 12mm in y

@@ -289,3 +289,9 @@ def test_a_material_of_the_project_s_one_takes_its_density(tmp_path):
         toml.write_text('[materials.pla]\ndensity = "2.50g/cm3"\n', encoding="utf-8")
         profile = load_profile(toml)
         assert material_density("pla_variant", profile) == material_density("pla", profile) == 2.5 * g / cm**3
+
+
+def test_a_materials_family_is_its_own_or_the_one_it_extends(tmp_path):
+    project = project_materials(_profile(tmp_path, '[materials.my_alloy]\nextends = "steel"\n'))
+    assert registry.family("oak") == "wood" and registry.family("nothing") is None
+    assert registry.family("my_alloy") is None and registry.family("my_alloy", project) == "metal"

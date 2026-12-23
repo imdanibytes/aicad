@@ -1,6 +1,7 @@
 """The fab pack's hole tables (F1 spec §3, the feasibility study §3, its `holes.py` ported): every hole of a machined
 part at its mouth in the shop frame, read from the part's `Holes` features and its clips' mount holes, never from the
-B-rep alone. The B-rep is read for one thing: a concave bore no feature or mount lists is `unlisted-hole`.
+B-rep alone. The B-rep is read for one thing: a concave bore no feature or mount lists, a cored one's row or an
+`unlisted-hole`.
 
 - `hole_rows`: one part's rows (letters by feature in declaration order, numbers by face, x, y) and its findings.
 - `pack_hole_rows`: every machined part below a root.
@@ -8,7 +9,7 @@ B-rep alone. The B-rep is read for one thing: a concave bore no feature or mount
   contiguously (a counterbore, a bore and a cone are one hole); at some radius a whole turn (W4: a slot end is not).
 - `screw_hole_ids`: the hole instances each screw uses, with the BOM id of its fastener row (the `for` column)."""
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -20,7 +21,9 @@ from OCP.gp import gp_Pnt
 
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.fab.tables import HoleCall, HoleRow
-from aicad.kernel.faces import faces_of
+from aicad.kernel.faces import FaceKey, faces_of
+from aicad.kernel.lint_common import feature_faces
+from aicad.kernel.made import Made, cored_test
 from aicad.core.vec import dot as _dot
 from aicad.traits import has
 
@@ -32,14 +35,14 @@ KINDS = {"nut_trap": "nut trap", "belt_clamp": "belt clamp"}
 @dataclass(frozen=True)
 class BrepHole:
     """One hole in a body's B-rep: `origin` and unit `dir` of its axis, `lo` and `hi` its extent along `dir` from
-    `origin` (mm), `radii` its distinct radii (bore, seat, cone), `faces` how many faces it has."""
+    `origin` (mm), `radii` its distinct radii (bore, seat, cone), `walls` its faces."""
 
     origin: tuple
     dir: tuple
     lo: float
     hi: float
     radii: tuple
-    faces: int
+    walls: tuple = field(compare=False)
 
     @property
     def length(self) -> float:
@@ -100,7 +103,7 @@ def brep_holes(shape, whole: bool = True) -> list[BrepHole]:
         for v in (v0, v1):
             q = s.Value(um, v)
             ends.append(_off_axis((q.X(), q.Y(), q.Z()), origin, direction)[1])
-        found.append({"origin": origin, "dir": direction, "r": dist, "lo": min(ends), "hi": max(ends), "turn": u1 - u0})
+        found.append({"origin": origin, "dir": direction, "r": dist, "lo": min(ends), "hi": max(ends), "turn": u1 - u0, "face": f})
     groups: list = []
     for h in found:
         for g in groups:
@@ -113,7 +116,7 @@ def brep_holes(shape, whole: bool = True) -> list[BrepHole]:
         else:
             groups.append({"origin": h["origin"], "dir": h["dir"], "faces": [h], "lo": h["lo"], "hi": h["hi"]})
     return [BrepHole(g["origin"], g["dir"], g["lo"], g["hi"], tuple(sorted({round(f["r"], 3) for f in g["faces"]})),
-                     len(g["faces"])) for g in groups if not whole or _closes(g["faces"])]
+                     tuple(f["face"] for f in g["faces"])) for g in groups if not whole or _closes(g["faces"])]
 
 
 def _closes(faces) -> bool:
@@ -267,7 +270,7 @@ def _cells_of(call: HoleCall) -> tuple:
     elif call.purpose == "pilot":
         size = f"Ø{d} pilot for {call.item}"
     else:
-        size = f"Ø{d}"
+        size = f"Ø{d}" if call.cast is None else f"Ø{d}, cast Ø{_g(call.cast)}"
     seat = []
     for shape, sd, length, angle in call.seats:
         if shape == "cone":
@@ -306,6 +309,8 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
         if made is not None:
             base = replace(base, purpose="bore", fit=made.cls, grades=made.grades,
                            nominal=base.nominal if base.nominal is not None else base.d)
+    if base.purpose in ("bore", "plain") and any(t is holes for t, _, _ in node.part.cored_faces):
+        base = replace(base, kind="cored", cast=_cast_size(Made(node, profile), feature_faces(node.local_body.table.faces, holes)))
     out, rays = [], None
     for a in hole_axes(node, holes):
         n = tuple(-c + 0.0 for c in a.direction)
@@ -381,7 +386,7 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
     `Built` that holds the part and its clips; `kernel.clips.mount_hole`), then of the split bores the assembly bored
     it with another part (`mech.split_bore`: its half, "bored with <other> bolted on", `kernel.split_bores`); the
     positions are the mouths in the shop frame. `screw_ids` maps a hole instance to its screw's BOM id (`screw_hole_ids`). A hole in the B-rep that no
-    feature or mount lists is an `unlisted-hole` warning, never a row."""
+    feature or mount lists is a row where a core forms it (`_found`), else an `unlisted-hole` warning."""
     from aicad.core.features import Holes
     from aicad.hole.kernel.hole_checks import hole_axes
     from aicad.hole.kernel.holes import slot_vector
@@ -414,7 +419,8 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
 
     if not processes()[process_of(node.part, profile).value].unlisted_holes:  # its pack lists them (a tube's welds.md)
         return _numbered(groups), []
-    return _numbered(groups), _unlisted(node, frame, axes)
+    rows, found = _found(node, frame, profile, axes)
+    return _numbered([*groups, *rows]), found
 
 
 def _turned_axes(node) -> list:
@@ -446,18 +452,20 @@ def _turned_axes(node) -> list:
     return out
 
 
-def _unlisted(node, frame, axes) -> list[Diagnostic]:
+def _unlisted(node, axes) -> list:
+    """`[(hole, mouth, way, through)]`: each hole of `node`'s body (`BrepHole`) on none of `axes`, the listed ones', its
+    open end where it has one, the way out of it there, and whether both ends are open."""
     shape = node.local_body.shape
     classifier = BRepClass3d_SolidClassifier(shape)
     out = []
+
+    def air(p) -> bool:
+        classifier.Perform(gp_Pnt(*p), 1e-7)
+        return classifier.State() != TopAbs_IN
+
     def crossed(p, d, gap) -> bool:  # from the mouth `p` along `d` to `gap` mm, air all along (a bore between)
         n = max(2, int(gap / 0.5))
-        for k in range(1, n):
-            q = tuple(c + gap * k / n * e for c, e in zip(p, d))
-            classifier.Perform(gp_Pnt(*q), 1e-7)
-            if classifier.State() == TopAbs_IN:
-                return False
-        return True
+        return all(air(tuple(c + gap * k / n * e for c, e in zip(p, d))) for k in range(1, n))
 
     for g in brep_holes(shape):
         def listed(p, d):
@@ -473,22 +481,42 @@ def _unlisted(node, frame, axes) -> list[Diagnostic]:
         if any(listed(p, d) for p, d in axes):
             continue
         ends = [(g.at(g.hi), g.dir), (g.at(g.lo), tuple(-c for c in g.dir))]  # an end and its way out of the hole
-        open_ = []
-        for p, out_ in ends:
-            beyond = tuple(c + 0.05 * o for c, o in zip(p, out_))
-            classifier.Perform(gp_Pnt(*beyond), 1e-7)
-            if classifier.State() != TopAbs_IN:
-                open_.append((p, out_))
-        p, way = min(open_ or ends[:1], key=lambda e: FACE_ORDER.index(_face_name(frame, e[1])))
+        open_ = [(p, way) for p, way in ends if air(tuple(c + 0.05 * o for c, o in zip(p, way)))]
+        out.append((g, open_ or ends[:1], len(open_) == 2))
+    return out
+
+
+def _found(node, frame, profile, axes) -> tuple[list, list[Diagnostic]]:
+    """`(rows, findings)` of the holes of `node`'s body no feature lists: a row for each one a core forms
+    (`Part.cored()`), its size as cast, for the pattern maker; an `unlisted-hole` for any other."""
+    made, rows, out = Made(node, profile), [], []
+    cored = cored_test(node)
+    for g, ends, through in _unlisted(node, axes):
+        p, way = min(ends, key=lambda e: FACE_ORDER.index(_face_name(frame, e[1])))
         x, y, z = frame.apply(p)
-        d = _g(2 * min(g.radii))
         face = _face_name(frame, way)
+        if all(cored(f) for f in g.walls):
+            path = next(iter(node.local_body.table.faces[FaceKey(g.walls[0])])).feature.path
+            call = HoleCall("cored", "cored", 2 * min(g.radii), None if through else g.length, feature=path,
+                            cast=_cast_size(made, g.walls))
+            rows.append([HoleRow("", path.removeprefix(node.part.path + "."), face,
+                                 _setup_of(node, frame, profile, way, p), x, y, z, *_cells_of(call)[:4], "", "", call)])
+            continue
+        d = _g(2 * min(g.radii))
         message = (f"{node.part.path}: a Ø{d} x {_g(g.length)} hole at ({_g(x)}, {_g(y)}, {_g(z)}) in the shop frame, "
                    f"from {face}, is in no Holes feature: make it one (Holes({d}*mm).through(...)) so the shop's "
                    f"table lists it, or allow('unlisted-hole', reason=...) to leave it out")
         out.append(Diagnostic(WARNING, "unlisted-hole", node.part.path, message, source=node.part._source,
                               location=tuple(node.to_world(p))))
-    return out
+    return rows, out
+
+
+def _cast_size(made, walls) -> float | None:
+    """The diameter a core leaves a hole of `walls` at, for a later step to bore: None where none does."""
+    sizes = [(BRepAdaptor_Surface(f).Cylinder().Radius(), made.stock(f)) for f in walls
+             if BRepAdaptor_Surface(f).GetType() == GeomAbs_Cylinder]
+    r, stock = min(sizes, default=(0.0, None))
+    return max(0.0, 2 * (r - stock)) if stock else None
 
 
 # --- the whole pack ---------------------------------------------------------------------------------------------

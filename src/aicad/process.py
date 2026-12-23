@@ -54,8 +54,8 @@ mould, in its own axes: its own, else an ancestor's, else `[cast] pull_direction
 `machined()` marks, and its `Holes`, are machined after casting: the casting lints leave them out.
 
 **Mould** (moulding, the tire example): a `mould` part's class may set `mould = Mould.segmented(...)` or
-`Mould.two_plate(...)` (`aicad.kits.mould.mould`), the pieces its mould opens into: its own, else an ancestor's, else a two-plate
-mould drawn along `[mould] pull_direction` (`aicad.kits.mould.mould.mould_of`). Faces `Part.cored()` names are a core's (a tire's bladder):
+`Mould.two_plate(...)` (`aicad.kits.formed.mould`), the pieces its mould opens into: its own, else an ancestor's, else a two-plate
+mould drawn along `[mould] pull_direction` (`aicad.kits.formed.mould.mould_of`). Faces `Part.cored()` names are a core's (a tire's bladder):
 the moulding lints read no draft or way out for them.
 
 **Shop** (R2): `shop_of` reads a part's `shop` ("send-out" or "self", inherited), else `[cnc] shop`: the CNC lints'
@@ -209,6 +209,10 @@ class Process:
     - `unlisted_holes`: whether `unlisted-hole` reads its parts' bores that no feature lists, beside their hole table
       (`aicad.hole.kernel.fab_holes.hole_rows`); False where its fab-pack folder lists them (a welded tube's bore and
       vents: `welds.md`).
+    - `blank_only`: it makes a blank (a casting, a forging): its parts' `Holes` are drilled in the shop's machining step
+      after it (`aicad.steps.steps_of`), but for those a core forms (`Part.cored()`).
+    - `later`: it can work on a part another process made (`Part.machined(by=)`): its `lints_module` has `step_findings(node,
+      profile, made, step)`, its findings on the faces of that `aicad.steps.ProcessStep` alone (`made`, the `aicad.kernel.made.Made`).
     - `gear_backlash`: each gear's tooth thinning where it is the project's process and `[fits] gear_backlash` is
       unset (`aicad.profile.gear_backlash_for`); None: 0.1mm, FDM's (the machining kit's cnc gives 0.05mm).
     - `holes`: a `HoleRules`, how its parts' spec holes are made beyond their nominal sizes (a printed allowance, a
@@ -267,6 +271,8 @@ class Process:
     print_pose: bool = True
     turned: bool = False
     unlisted_holes: bool = True
+    blank_only: bool = False
+    later: bool = False
     reach: CutterReach | None = None
     gear_backlash: Quantity | None = None
     holes: HoleRules = HoleRules()
@@ -639,6 +645,13 @@ def pull_direction_of(part, profile) -> ResolvedValue:
                          f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
                          source=_setter_source(where, "pull_direction"), code="bad-profile")
     return ResolvedValue(tuple(float(c) for c in value), _origin(part, where))
+
+
+def allowance_of(part, profile) -> float:
+    """What `part`'s own process leaves on a face for a later step that gives no figure of its own (mm): its section's
+    `allowance` (`[cast] allowance`), 0 for a process whose section has none."""
+    process = processes().get(process_of(part, profile, strict=False).value)
+    return float(profile.settings(process.settings).allowance.value) if process in _declaring("allowance") else 0.0
 
 
 def turn_axis_of(part, profile) -> ResolvedValue:

@@ -1,4 +1,5 @@
 """Face identity and geometry queries over OpenCascade shapes."""
+from OCP.BOPTools import BOPTools_AlgoTools3D
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
@@ -15,7 +16,8 @@ from OCP.GeomAbs import (
     GeomAbs_Torus,
 )
 from OCP.GProp import GProp_GProps
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+from OCP.IntTools import IntTools_Context
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Shell, TopoDS_Solid, TopoDS_Vertex
@@ -393,6 +395,14 @@ class SafeIntersector:
 RAYS = ((0.6, 0.48, 0.64), (-0.48, 0.64, 0.6), (0.64, -0.6, 0.48),
         (0.3719, 0.7853, -0.4951), (-0.7127, -0.3331, 0.6173), (0.5437, -0.4289, -0.7214))
 CLEAN = 3  # rays that must agree
+
+
+def point_inside(face) -> tuple | None:
+    """`(point, (u, v))`: a point OpenCascade finds inside `face`, however thin; None where it finds none."""
+    p, uv = gp_Pnt(), gp_Pnt2d()
+    if BOPTools_AlgoTools3D.PointInFace_s(face, p, uv, IntTools_Context()) != 0:
+        return None
+    return p, (uv.X(), uv.Y())
 
 
 def ray_inside(rays, p) -> bool | None:

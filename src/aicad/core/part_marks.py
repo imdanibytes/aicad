@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.iso286 import Tolerance, ToleranceError, fit_name, grades_text, is_shaft, parse_fit
-from aicad.core.units import deg, require, value_text
+from aicad.core.units import deg, positive, require, value_text
 from aicad.diagnostics import ADVISORY, allowable, scopable, stopping
 from aicad.errors import caller_source
 
@@ -128,16 +128,43 @@ class PartMarks:
         self._allows[code] = reason.strip()
         self._allow_sources[code] = source
 
-    def machined(self, *on: object) -> None:
-        """Inside `build()` of a cast or moulded part: the faces machined after casting or moulding, each a feature, a
-        feature-pattern instance or a face ref of this part (`self.machined(self.ways.top, self.jaw.right)`), as
-        `allow(on=)` names them. The casting and moulding lints leave them out (a machined face needs no draft, and
-        its corners are the cutter's), and a casting's fab pack lists them with the `[cast] allowance` the pattern
-        adds there. A cast part's `Holes` are always drilled: they need no marking; a moulded part's are cored by
-        pins (`mould-core-pin`) unless marked here (a hole drilled in the moulding). Anything not of this part is
-        `bad-allow`."""
+    def machined(self, *on: object, by: str | None = None, step: str | None = None, allowance: object = None,
+                 varies: object = None) -> None:
+        """Inside `build()`: the faces a later step takes to size after the part's own process has made it (a casting's
+        deck, a forging's journals), each a feature, a feature-pattern instance or a face ref of this part
+        (`self.machined(self.ways.top, self.jaw.right)`), as `allow(on=)` names them. `by` is the process that does it
+        (`"turn"`, the shop's machine by default): its lints read those faces, and the first process's leave them out.
+        `step` names the step (`"machined"`, or `by`, by default); steps are done in the order `build()` first names
+        them (`aicad.steps`), and a face may be in several. `allowance` is what the step takes off, give or take
+        `varies`; a casting's is `[cast] allowance` by default. A casting's `Holes` are drilled in the shop's step
+        without being named; a moulded part's are cored by pins (`mould-core-pin`) unless named here. Anything not of
+        this part is `bad-allow`."""
         source = caller_source()
-        self._machined += [(t, source) for t in self._own_targets("machined", "self.base.bottom", on, source)]
+        targets = self._own_targets("machined", "self.base.bottom", on, source)
+        self._later_process(by, step, source)
+        name = step.strip() if step is not None else by or "machined"
+        if any(m.step == name and m.by != by for m in self._machined):
+            raise ModelError(f"machined(): the step {value_text(name)} is already done by another process: give this one a step= "
+                             f"of its own", path=self.path, code="bad-allow", source=source)
+        off, spread = (None if v is None else positive(v, f"machined() {word}", source)
+                       for v, word in ((allowance, "allowance"), (varies, "varies")))
+        if spread is not None and (off is None or spread >= off):
+            raise ModelError("machined() varies= is less than its allowance=, or the cutter runs out of metal on the low "
+                             "side", path=self.path, code="bad-allow", source=source)
+        self._machined += [part_class.Mark(t, by, name, off, spread, source) for t in targets]
+
+    def _later_process(self, by: object, step: object, source: str | None) -> None:
+        """Refuse a `machined()` whose `by` is no process that machines a part after its first, or whose `step` is no
+        name."""
+        from aicad.process import processes
+
+        steps = [k for k, p in processes().items() if p.later]
+        if by is not None and by not in steps:
+            raise ModelError(f"machined() by= is a process that works on a part already made ({', '.join(steps)}), got "
+                             f"{value_text(by)}", path=self.path, code="bad-allow", source=source)
+        if step is not None and (not isinstance(step, str) or not step.strip()):
+            raise ModelError(f"machined() step= names the step, like \"ground\", got {value_text(step)}",
+                             path=self.path, code="bad-allow", source=source)
 
     def fit(self, on: object, cls, *, needs=None, grades: int | None = None) -> None:
         """Inside `build()`: the tolerance of a round diameter of this part, on the feature, instance or face ref
@@ -199,8 +226,8 @@ class PartMarks:
         return list(self.record()._fits)
 
     @property
-    def machined_faces(self) -> list:
-        """`[(target, source)]`: every `machined()` target of this part's `build()`, in order."""
+    def machining(self) -> list:
+        """`[Mark]`: every `machined()` target of this part's `build()`, in order (`aicad.steps.steps_of` groups them)."""
         return list(self.record()._machined)
 
     def cored(self, *on: object, core: str = "core") -> None:
@@ -237,8 +264,8 @@ class PartMarks:
         """Inside `build()` of a moulded part in a two-plate mould: the faces a lifter forms (an undercut inside the
         part, a snap's catch), each as `mould_slide()` names them. The lifter rides the ejection out of the half drawn
         against the pull, its rod `angle` (2deg to 20deg) off the pull, so against the part it moves only sideways:
-        its faces are read for draft against `toward` made square to the pull (`aicad.kits.mould.mould.lifter_way`), and the fab
-        pack gives the ejector stroke that frees them (`aicad.kits.mould.mould.lifter_stroke`)."""
+        its faces are read for draft against `toward` made square to the pull (`aicad.kits.formed.mould.lifter_way`), and the fab
+        pack gives the ejector stroke that frees them (`aicad.kits.formed.mould.lifter_stroke`)."""
         from aicad.core.directions import direction
 
         source = caller_source()

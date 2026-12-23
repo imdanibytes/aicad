@@ -34,11 +34,10 @@ from model.top.dims import (
     FILLER_BOSS_R,
     GROOVE_DEPTH,
     GROOVE_W,
-    GROOVE_X,
-    GROOVE_Y,
     LUG_T,
     TOWER_GLAND,
 )
+from model.top.cover_gasket import groove_line
 
 DRAFT = 1.5
 FILLET = 3.0
@@ -67,6 +66,11 @@ class CamCover(Part):
             frame(self, "filler_boss_at", fx, fy, COVER_TOP - 1.0, "+z")), (FILLER_BOSS_H + 1.0) * mm,
             taper=DRAFT * deg)
         self.filler_root = Fillet(FILLET * mm, edges_between=(self.filler_boss.side, self.shell.end))
+        # the gasket's groove round the foot, an end mill's path: its outside cut, then its inside left standing
+        self.groove = Extrude(groove_line(GROOVE_W / 2).on(frame(self, "groove_at", 0, 0, TOP_Z, "-z")),
+                              GROOVE_DEPTH * mm, cut=True)
+        self.groove_core = Extrude(groove_line(-GROOVE_W / 2).on(frame(self, "groove_core_at", 0, 0, TOP_Z, "+z")),
+                                   GROOVE_DEPTH * mm)
         # the inside (the core): drafted narrower toward the roof
         cx, cy = CAVITY
         self.cavity = Extrude(rounded_rect(2 * cx, 2 * cy, CAVITY_CORNER).on(frame(self, "cavity_at", 0, 0, TOP_Z, "-z")),
@@ -87,15 +91,6 @@ class CamCover(Part):
                 getattr(self, f"chimney_{n}").side, self.cavity.end)))
             setattr(self, f"coil_boss_root_{n}", Fillet(FILLET * mm, edges_between=(
                 getattr(self, f"coil_boss_{n}").side, self.cavity.end)))
-        # the gasket's groove round the foot: two sides along x, two ends along y
-        x_len = 2 * GROOVE_X + GROOVE_W
-        y_len = 2 * GROOVE_Y + GROOVE_W
-        for side, key in ((1, "in"), (-1, "ex")):
-            setattr(self, f"groove_{key}", Extrude(Sketch.rect(x_len * mm, GROOVE_W * mm).on(
-                frame(self, f"groove_at_{key}", 0, side * GROOVE_Y, TOP_Z, "-z")), GROOVE_DEPTH * mm, cut=True))
-        for end, key in ((-1, "front"), (1, "rear")):
-            setattr(self, f"groove_{key}", Extrude(Sketch.rect(GROOVE_W * mm, y_len * mm).on(
-                frame(self, f"groove_at_{key}", end * GROOVE_X, 0, TOP_Z, "-z")), GROOVE_DEPTH * mm, cut=True))
         # the chimneys' bores and their feet's glands; the coils' taps; the filler's bore; the bolts' holes
         f, o = pattern(self, "chimney_bores_at", (0, 0, COVER_TOP), "+z", [(x, 0, COVER_TOP) for x in CYL_X])
         self.chimney_bores = Holes(CHIMNEY_BORE * mm, depth=(COVER_H + 1) * mm, at=o).through(f)
@@ -112,8 +107,7 @@ class CamCover(Part):
         f, o = pattern(self, "bolt_holes_at", (0, 0, TOP_Z + LUG_T), "+z", pts)
         self.bolt_holes = Holes(hole.clearance(M6), at=o).through(f)
         n = range(1, len(CYL_X) + 1)
-        self.machined(self.shell.start, self.filler_boss.end, self.groove_in, self.groove_ex, self.groove_front,
-                      self.groove_rear, *(getattr(self, f"chimney_{i}").end for i in n),
+        self.machined(self.shell.start, self.filler_boss.end, self.groove, self.groove_core.side, *(getattr(self, f"chimney_{i}").end for i in n),
                       *(getattr(self, f"tower_gland_{i}") for i in n))
         self.allow("cast-inside-corner", on=[getattr(self, f"lug_{key}_{i + 1}") for key in ("in", "ex")
                                              for i in range(len(COVER_LUG_X))], with_=self.shell,

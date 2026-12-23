@@ -50,11 +50,9 @@ def lint(code: str):
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel.lint_common import _face_names, _face_sources
-    from aicad.process import material_of, process_of, turn_axis_of
+    from aicad.process import material_of, turn_axis_of
 
     part, shape = node.part, node.local_body.shape
-    names, source = _face_names(node), _face_sources(node)
     axis = np.array(turn_axis_of(part, profile).value, float)
     axis = axis / float(np.linalg.norm(axis))
     out = []
@@ -92,7 +90,26 @@ def _made(node, profile) -> list[Diagnostic]:
                               f"allow('turn-slender', reason=...) naming what holds it", source=part._source,
                               measured=f"{ratio:.1f} x its diameter", expected=f"<= {steady:g} x",
                               location=tuple(float(c) for c in where)))
-    # turn-off-axis: a gear part's teeth and hub keyways are the gear lints' (`gear_lints.cut_faces`), not a second
+    return out + _off_axis(node, profile, axis)
+
+
+def step_findings(node, profile, made, step) -> list[Diagnostic]:
+    """`turn-off-axis` on the faces a turning step of a part takes to size (`aicad.process.Process.later`): the part's own
+    process makes the blank, so there is no bar."""
+    from aicad.process import turn_axis_of
+
+    axis = np.array(turn_axis_of(node.part, profile).value, float)
+    return _off_axis(node, profile, axis / float(np.linalg.norm(axis)), made.faces(step))
+
+
+def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:
+    """`turn-off-axis` over `node`'s faces, or `only` those of a step."""
+    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.process import process_of
+
+    part, out = node.part, []
+    names, source = _face_names(node), _face_sources(node)
+    # a gear part's teeth and hub keyways are the gear lints' (`gear_lints.cut_faces`), not a second
     # setup's
     skip = set()
     if process_of(part, profile).value == "gear":
@@ -100,8 +117,8 @@ def _made(node, profile) -> list[Diagnostic]:
 
         skip = cut_faces(node, profile)
     groups: dict = {}
-    for f in faces_of(shape):
-        if FaceKey(f) in skip or turned(f, axis, node):
+    for f in faces_of(node.local_body.shape):
+        if FaceKey(f) in skip or only is not None and FaceKey(f) not in only or turned(f, axis, node):
             continue
         key = source.flags(f)
         groups.setdefault(key, []).append(f)

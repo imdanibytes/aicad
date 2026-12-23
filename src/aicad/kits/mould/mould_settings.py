@@ -3,7 +3,7 @@ typical (`aicad.kits.mould.mould_rules` gives the sources), an `aicad.settings.S
 `Kit(settings=...)` and read through `Profile.settings("mould")`: `min_wall = "1mm"`, `draft = "0.5deg"` (the least
 draft a rubber part strips with), `fillet = "0.5mm"` (the least inside-corner radius), `pull_direction = [0, 0, 1]`,
 the way a two-plate mould opens, in each part's own axes (a part's class `mould = Mould.segmented(...)` or
-`Mould.two_plate(...)` overrides it: `aicad.kits.mould.mould`), `shrinkage = 0.025` (the mould's contraction
+`Mould.two_plate(...)` overrides it: `aicad.kits.formed.mould`), `shrinkage = 0.025` (the mould's contraction
 allowance, a fraction from 0 to 0.05: liquid silicone's 2.5%; ABS's is about 0.005: the fab pack's mould pieces are
 cut round the part scaled up by it), `sink = 0.6` (a rib or boss wall thicker than this times the wall it stands on
 sinks the face opposite: `mould-sink`) and `shutoff = "3deg"` (the draft of a stepped parting surface's risers, the
@@ -46,7 +46,7 @@ class MouldSettings(Settings):
     pull_direction: tuple = setting(
         (0, 0, 1), "[0, 0, 1]",
         "the way a two-plate mould opens, in each part's own axes (a part's class sets its\n"
-        "own mould, from aicad.kits.mould import Mould, Parting: mould = Mould.segmented(axis=\"+z\", split=290*mm,\n"
+        "own mould, from aicad.kits.formed import Mould, Parting: mould = Mould.segmented(axis=\"+z\", split=290*mm,\n"
         "segments=9) or Mould.two_plate(pull=\"+x\", parting=Parting.stepped(0*mm, steps=[Parting.step(points,\n"
         "at=8*mm)])): a parting surface reads each face by\n"
         "its place against it; self.mould_slide(..., toward=) and self.mould_lifter(..., toward=, angle=) name the side actions)",

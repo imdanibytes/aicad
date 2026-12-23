@@ -5,7 +5,8 @@ its cylinder's two port mouths; four primaries out of them, down and in, ending 
 the engine's axes.
 
 Machined: the flange's face and its nuts' face, the outlet flange's face, the bosses' tops; drilled: the studs'
-holes, the shield's and the downpipe's taps. Cored: the chambers, the primaries and the collector (one core)."""
+holes, the shield's and the downpipe's taps. Cored: the chambers, the primaries and the collector (one core); and outside,
+round the primaries."""
 from aicad import (
     M6,
     M8,
@@ -127,13 +128,13 @@ class ExhaustManifold(Part):
         self.cored(*cores, core="the gas's core (chambers, primaries, collector)")
         self.machined(self.flange.start, self.flange.end, self.outlet_face,
                       *(getattr(self, f"boss_{i + 1}").end for i in range(len(CYL_X))))
-        self.allow("cast-undercut", reason="the primaries and the blocks' sides under them are moulded on a parting "
-                   "that follows the primaries' centrelines: aicad's two-part reading has no parting surface "
-                   "(issue I3)")
-        self.allow("cast-draft", reason="the four primaries' tubes are drawn from a parting along their centrelines "
-                   "(issue I3); every other face is drafted or machined")
         n = range(1, len(CYL_X) + 1)
         primaries = [getattr(self, f"primary_{i}") for i in n]
+        # outside, round the primaries: no pattern draws out from between them, the collector and the blocks beside it
+        self.cored(*primaries, self.collector.side, self.collector.end, self.outlet_flange.start,
+                   self.block_2.side["+u"], self.block_3.side["-u"], *(getattr(self, f"block_{i}").side["-v"] for i in (2, 3)),
+                   *(getattr(self, f"boss_{i}").start for i in n),
+                   core="the outside core (round the primaries, down to the outlet's flange)")
         self.allow("cast-inside-corner", on=primaries, with_=self.collector,
                    reason="the primaries' roots on the collector, blended by the pattern maker: aicad's Fillet fails "
                    "on these edges (issue I4)")

@@ -11,7 +11,9 @@ from hypothesis import strategies as st
 
 from aicad import Box, Extrude, Part, Sketch, build, deg, mm
 from aicad.kernel.faces import volume_props
-from aicad.kits.cast.kernel.fab_cast import TINY, as_cast, pattern_of
+from aicad.kits.formed.kernel.fab_blanks import blank_of
+from aicad.kits.cast.kernel.fab_cast import pattern_of
+from aicad.kernel.made import TINY
 from aicad.profile import Profile
 
 BAND = 0.05  # deg or mm: cases this near the line are not judged
@@ -83,7 +85,7 @@ def test_as_cast_grows_the_machined_top_by_the_allowance(w, d, h, allowance):
     profile = cast(allowance=allowance)
     part = type("M", (Machined,), {"w": w, "d": d, "h": h})()
     result = build(part, profile)
-    shape, grown, filled, skipped = as_cast(result.built, profile)
+    shape, grown, filled, skipped = blank_of(result.built, profile)
     assert (grown, filled, skipped) == ((1 if allowance >= TINY else 0), 0, [])
     expected = w * d * (h + (allowance if allowance >= TINY else 0.0))
     assert abs(volume_props(shape).Mass() - expected) < 1e-6 * expected
@@ -94,6 +96,6 @@ def test_as_cast_grows_the_machined_top_by_the_allowance(w, d, h, allowance):
 def test_the_pattern_is_the_casting_scaled_by_the_shrinkage(w, d, h, shrinkage):
     profile = cast()
     part = type("M", (Machined,), {"w": w, "d": d, "h": h})()
-    shape = as_cast(build(part, profile).built, profile)[0]
+    shape = blank_of(build(part, profile).built, profile)[0]
     cast_v = volume_props(shape).Mass()
     assert abs(volume_props(pattern_of(shape, shrinkage)).Mass() - cast_v * (1 + shrinkage) ** 3) < 1e-6 * cast_v

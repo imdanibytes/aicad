@@ -70,6 +70,7 @@ JAW_TOP = 85  # the jaws' top
 WAYS = 42  # the ways' top: the moving jaw slides on it
 LIP = 14  # the lips' underside, the body's parting line: the keeper plates slide under it
 SLOT = 24  # half the slot's width between the lips
+SLOT_R = 8  # its corners: a 16mm end mill's, down its 42mm; the thrust collar's Ø28 still bears on the flat between them
 FOOT = 40  # half the opening between the rails' feet, under the lips
 SCREW_Z = 28  # the screw's axis
 PLATE_Z = 66  # the jaw plates' middle: they run from 47 to 85
@@ -80,6 +81,8 @@ PIN = 27  # the collar's pin: its distance in from the end block's outer face (a
 BAR = 18  # the handle bar's: its distance out from the face
 END = 170  # the end block's inner face (x): the screw's thrust face
 BACK, FRONT = -45, 195  # the body's ends (x)
+EDGE = 8  # the castings' upright corners, their radius at the parting line
+CROWN = 3  # the round along the castings' top edges
 LUG = 28  # the base flange's reach past the body's sides
 NUT_FACE, NUT_LEN = 60, 50  # the moving jaw's nut: its face (x, in the jaw's axes) and its drilled depth
 COLLAR_D = (28 + 16) / 2  # the thrust collar's bearing face on the end block: its mean diameter (Ø28 on a Ø16 bore)
@@ -96,6 +99,11 @@ def shrink(h):
 def rect(x0, x1, y0, y1, z):
     """A rectangle from (x0, y0) to (x1, y1) at height z, mm."""
     return Sketch.rect((x1 - x0) * mm, (y1 - y0) * mm).at((x0 + x1) / 2 * mm, (y0 + y1) / 2 * mm, z * mm)
+
+
+def corners(x0, x1, y):
+    """The corners of a rectangle from x0 to x1, y (mm) to each side of the middle."""
+    return [(x0, -y), (x1, -y), (x1, y), (x0, y)]
 
 
 def outline(points, r, z):
@@ -122,19 +130,23 @@ class Body(Part):
     def build(self):
         s = shrink(LIP)
         e = 3  # the flange's corners, the cast fillets
-        foot = [(BACK + s, -W / 2 - LUG + s), (FRONT - s, -W / 2 - LUG + s), (FRONT - s, W / 2 + LUG - s),
-                (BACK + s, W / 2 + LUG - s)]
+        back = BACK - 5  # past the jaw's back, so the fillet between them runs all round
+        foot = [(back + s, -W / 2 - LUG + s), (FRONT - s, -W / 2 - LUG + s), (FRONT - s, W / 2 + LUG - s),
+                (back + s, W / 2 + LUG - s)]
         self.drag = Extrude(outline(foot, 2 * e, 0), LIP * mm, taper=-DRAFT)  # the flange, widening to the parting line
-        self.cope = Extrude(rect(BACK, FRONT, -W / 2, W / 2, LIP), (WAYS - LIP) * mm, taper=DRAFT)
+        self.cope = Extrude(outline(corners(BACK, FRONT, W / 2), [EDGE, 0, 0, EDGE], LIP), (WAYS - LIP) * mm, taper=DRAFT)
         t = shrink(WAYS - LIP)
-        self.jaw = Extrude(rect(BACK + t, SEAT + 3, -W / 2 + t, W / 2 - t, WAYS), (JAW_TOP - WAYS) * mm, taper=DRAFT)
+        self.jaw = Extrude(outline(corners(BACK + t, SEAT + 5, W / 2 - t), [EDGE - t, 0, 0, EDGE - t], WAYS),
+                           (JAW_TOP - WAYS) * mm, taper=DRAFT)
+        self.crown = Fillet(CROWN * mm, edges_between=(self.jaw.side, self.jaw.end))
         # the open bottom between the feet, under the lips: cast, drafted from the parting line down
         self.under = Extrude(outline([(SEAT + e, -FOOT), (END - e, -FOOT), (END - e, FOOT), (SEAT + e, FOOT)], e, LIP),
                              LIP * mm, cut=True, taper=-DRAFT)
         self.lips = Fillet(e * mm, edges_between=(self.under.side, self.under.start))
         self.parting = Fillet(e * mm, edges_between=(self.cope.side, self.drag.end))
         # machined: the slot between the lips (and the seat and thrust faces at its ends), the seat above the ways
-        self.slot = Extrude(rect(SEAT, END, -SLOT, SLOT, WAYS), WAYS * mm, cut=True)
+        self.slot = Extrude(outline([(SEAT, -SLOT), (END, -SLOT), (END, SLOT), (SEAT, SLOT)], SLOT_R, WAYS), WAYS * mm,
+                            cut=True)
         self.seat = Extrude(rect(SEAT, SEAT + 10, -W / 2, W / 2, JAW_TOP), (JAW_TOP - WAYS) * mm, cut=True)
         self.face = Extrude(rect(FRONT - 1, FRONT, -W / 2 - LUG, W / 2 + LUG, WAYS), WAYS * mm, cut=True)
         self.machined(self.drag.start, self.cope.end, self.slot, self.seat, self.face)
@@ -146,6 +158,8 @@ class Body(Part):
         self.bench = Holes(hole.clearance(M10), depth=LIP * mm,
                            at=[(x * mm, y * mm) for x in (-(BACK + 17), -(FRONT - 17)) for y in (-W / 2 - 14, W / 2 + 14)]
                            ).through(self.drag.start)
+        self.allow("cnc-inside-corner", on=self.slot, reason="a 16mm end mill reaches the 42mm at 2.6 times its "
+                   "diameter; a rounder corner would run under the thrust collar's 28mm face")
 
 
 class MovingJaw(Part):
@@ -157,7 +171,9 @@ class MovingJaw(Part):
     underside (the keeper plate's seat); drilled and tapped: the nut and the screw holes."""
 
     def build(self):
-        self.block = Extrude(rect(SEAT_J - 3, 60, -W / 2, W / 2, WAYS), (JAW_TOP - WAYS) * mm, taper=DRAFT)
+        self.block = Extrude(outline(corners(SEAT_J - 5, 60, W / 2), [0, EDGE, EDGE, 0], WAYS), (JAW_TOP - WAYS) * mm,
+                             taper=DRAFT)
+        self.crown = Fillet(CROWN * mm, edges_between=(self.block.side, self.block.end))
         self.tongue = Extrude(rect(15 + shrink(WAYS - 13), 55 - shrink(WAYS - 13), -SLOT - 2, SLOT + 2, 13),
                               (WAYS - 13) * mm, taper=-DRAFT)
         self.seat = Extrude(rect(0, SEAT_J, -W / 2, W / 2, JAW_TOP), (JAW_TOP - WAYS) * mm, cut=True)
@@ -309,7 +325,7 @@ class Vise(Assembly):
         force = thread.clamp_force(TR16, torque=peak, collar=COLLAR_D * mm)
         iron = strength_of("grey_iron").yield_  # EN-GJL-250's Rp0.1, standing for a yield grey iron does not have
         t = shrink(WAYS - LIP)
-        for jaw, width, depth in (("fixed jaw", W - 2 * t, SEAT + 3 - (BACK + t)), ("moving jaw", 2 * (SLOT + 2), 40)):
+        for jaw, width, depth in (("fixed jaw", W - 2 * t, SEAT - (BACK + t)), ("moving jaw", 2 * (SLOT + 2), 40)):
             arm = PLATE_Z - WAYS  # the plates' middle above the ways, where the jaw's root section is
             sigma = 6 * force * (arm * mm) / (width * mm * (depth * mm) ** 2)
             yield check(f"{jaw} bending at {peak.value:.3g}N·m (a cantilever estimate)", sigma <= iron,

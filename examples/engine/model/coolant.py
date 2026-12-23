@@ -11,7 +11,7 @@ from aicad import bar
 from aicad.kits import fluid
 from model.cooling.dims import PRESSURE
 from model.cooling.pump import OUTLET_GLAND
-from model.cooling.thermostat import STAT_GLAND
+from model.cooling.thermostat import COVER_GLAND, STAT_GLAND
 from model.oiling import every, openings, shut
 
 
@@ -23,3 +23,4 @@ def coolant_checks(engine):
                             "through the jackets and the thermostat to its outlet, apart from the oil")
     yield from OUTLET_GLAND.checks(PRESSURE * bar, name="water pump outlet's O-ring at the cap's pressure")
     yield from STAT_GLAND.checks(PRESSURE * bar, name="thermostat housing's O-ring at the cap's pressure")
+    yield from COVER_GLAND.checks(PRESSURE * bar, name="thermostat cover's O-ring at the cap's pressure")

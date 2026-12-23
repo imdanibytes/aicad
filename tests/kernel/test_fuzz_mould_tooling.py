@@ -6,7 +6,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import Extrude, Part, Shell, Sketch, build, deg, mm
-from aicad.kits.mould import Mould, Parting
+from aicad.kits.formed import Mould, Parting
 from aicad.kits.mould.kernel import fab_mould
 from aicad.profile import Profile
 

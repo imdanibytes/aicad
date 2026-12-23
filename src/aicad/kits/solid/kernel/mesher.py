@@ -17,7 +17,7 @@ from OCP.BRepTools import BRepTools
 from scipy.spatial import cKDTree
 
 from aicad.kernel.faces import area, faces_of, volume
-from aicad.kits.solid.elements import TetMesh
+from aicad.kits.solid.elements import EDGES, TET4, TetMesh, shape_slopes
 from aicad.structure.frame import _cores
 
 CHILD = Path(__file__).parent.parent / "netgen_child.py"
@@ -120,6 +120,24 @@ def _crossed(points, tris, tri_face) -> list:
     return out
 
 
+def _straightened(points, tets):
+    """`points` with the edges straight of every tet that bending onto the body's faces turned inside out: a curve it
+    cannot follow, on a face finer than its element. The face it leaves is checked with the rest (`_uncovered`)."""
+    ends, slopes = np.array(EDGES), shape_slopes(np.concatenate([TET4[0], np.eye(4)[:, 1:]]))
+    points = points.copy()
+    todo = np.arange(len(tets))
+    while len(todo):
+        turn = np.linalg.det(np.einsum("mai,qaj->mqij", points[tets[todo]], slopes, optimize=True))
+        todo = todo[(turn <= 0).any(axis=1)]
+        bad = tets[todo]
+        middles = points[bad[:, ends]].mean(axis=2)
+        if np.allclose(points[bad[:, 4:]], middles):
+            break  # straight already: the tet itself is, and is refused
+        points[bad[:, 4:]] = middles
+        todo = np.flatnonzero(np.isin(tets, bad[:, 4:]).any(axis=1))
+    return points
+
+
 def mesh_body(shape, sizing: Sizing) -> dict:
     """`shape` (one solid) meshed: `points`, `tets`, `tris`, `tri_face`, checked against it; `MeshRefused` otherwise."""
     tried = (sizing, replace(sizing, near=2.0), replace(sizing, size=sizing.size / 2, near=2.0))
@@ -130,6 +148,7 @@ def mesh_body(shape, sizing: Sizing) -> dict:
         except MeshRefused as err:
             why = err
             continue
+        got["points"] = _straightened(got["points"], got["tets"])
         body = TetMesh(got["points"], got["tets"], got["tris"], got["tri_face"], np.zeros(len(got["tets"]), int),
                        np.zeros(len(got["tris"]), int))
         whole = volume(shape)

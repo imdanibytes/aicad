@@ -331,7 +331,7 @@ def test_the_worker_turns_an_escaping_system_exit_into_a_user_code_error(monkeyp
 
 def test_progress_names_the_stage(enclosure):
     """Raw protocol: record, evaluate (per part and per feature), lint, and
-    checks (per part), each with the part."""
+    checks (per part, declared then measured), each with the part."""
     request = {"id": 3, "action": "build", "target": "parts/enclosure.py", "root": str(enclosure)}
     proc = subprocess.run(
         [sys.executable, "-m", "aicad.worker"], input=json.dumps(request) + "\n", capture_output=True, text=True,
@@ -344,7 +344,8 @@ def test_progress_names_the_stage(enclosure):
     floor = next(p for p in progress if p.get("feature") == "enclosure.floor")
     assert floor["stage"] == "evaluate" and floor["part"] == "enclosure"
     assert [p["part"] for p in progress if p["stage"] == "lint"] == ["enclosure"]
-    assert [p["part"] for p in progress if p["stage"] == "checks"] == ["enclosure", "enclosure.lid", "enclosure.pcb"]
+    parts = ["enclosure", "enclosure.lid", "enclosure.pcb"]  # each as it declares its checks, then as they are measured
+    assert [p["part"] for p in progress if p["stage"] == "checks"] == parts + parts
 
 
 def test_os_exit_in_build_is_a_worker_exit_not_a_kernel_crash(worker_project, enclosure):

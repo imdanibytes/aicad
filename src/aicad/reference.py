@@ -27,6 +27,7 @@ from aicad.core.flats import WrenchFlats
 from aicad.core.freeform import Skin
 from aicad.core.graph import Feature
 from aicad.core.grow import Grow
+from aicad.core.multibody import Combine, Knit, Offset, Surface, Thicken, Trim
 from aicad.core.placement import AXIS_NAMES, Placeable, axis_frame
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm
@@ -38,7 +39,7 @@ from aicad.thread.feature import Thread
 # that every feature `aicad` exports is here); a kit's follow (`kit_features`).
 FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Sweep, Skin, HelicalSweep, Thread,
                                         Holes, Fillet, Chamfer, Shell, Split, Draft, Wrap, WrenchFlats, Grow,
-                                        StepFile)
+                                        StepFile, Surface, Offset, Trim, Thicken, Knit, Combine)
 
 
 def kit_features() -> tuple:
@@ -73,6 +74,16 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 
 # Other methods a feature has, as the reference lists them.
 METHODS = {
+    Combine: ("tool: a feature made .apart() (x = Extrude(...).apart(): a body of its own beside the part's, which later "
+              "features work on by naming its faces, or .within(x)); how=\"add\", \"cut\" (the tool taken away, its "
+              "faces naming the walls it left) or \"common\" (what both hold); a body never combined is "
+              "body-left-apart"),
+    Surface: ("points: a grid of (x, y, z), or Surface.height(z, x=(x0, x1), y=(y0, y1)) with z(x, y); a body of no "
+              "thickness, always apart, for Trim, Thicken and Knit"),
+    Offset: ("the surface d off a face, d > 0 out of its body; always apart"),
+    Trim: ("by: a surface right across the body; keep=\"below\" keeps the side its normal points away from"),
+    Thicken: ("t thick on the surface's normal side, t < 0 the other"),
+    Knit: ("surfaces that close, sewn into a solid within gap= (0.001mm); a gap is refused with the open edges counted"),
     StepFile: ("the solid of a STEP file in the project (its path from the root), first in build(): then cut, drill and "
                "round it, port its faces; in mm whatever the file's unit, on the file's own axes unless placed "
                ".at(x, y, z, turn=, axis=) or .on(ref) (once, never a pattern); solid=0 takes one of a file's several, "

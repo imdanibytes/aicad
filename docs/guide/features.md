@@ -28,6 +28,12 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `WrenchFlats(af, length, *, flats=2, angle=0*deg)` | `flat`, `shoulder` |  |
 | `Grow(plane, *, thickness, space, keep=(), avoid=(), loads, supports, form=None, margin=3, objective="mass", min_member=None, round=None, section=None)` | `start`, `end`, `side`, `keep`, `pocket` |  |
 | `StepFile(path, *, solid=None, faces=None)` | `top`, `bottom`, `front`, `back`, `left`, `right`, `faces` |  |
+| `Surface(points)` | `surface` |  |
+| `Offset(ref, d)` | `surface` |  |
+| `Trim(by, keep="below", *, into=None)` |  |  |
+| `Thicken(surface, t)` | `offset`, `side` |  |
+| `Knit(surfaces, *, gap=None)` |  |  |
+| `Combine(tool, how="add", *, into=None)` |  |  |
 | `mould.Rib(sketch, depth=None, taper=0*deg, *, until=None, offset=0*mm)` | `start`, `end`, `side[key]` |  |
 | `sheet.Flange(edge, length=None, *, toward, height=None, angle=90*deg, radius=None, ends=(0*mm, 0*mm), relief=None, outline=None)` | `inner`, `outer`, `end`, `bend`, `side` |  |
 | `sheet.Louvres(face, length, width, height, at=None, *, opening="+v")` | `hood`, `slot` |  |

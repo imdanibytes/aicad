@@ -17,7 +17,7 @@ from aicad.core.part import Part
 from aicad.core.units import Length, mm
 from aicad.diagnostics import format_result
 from aicad.kernel import explain
-from aicad.kernel.faces import edges_of_keys, shared_edges
+from aicad.kernel.faces import edges_of_keys, shared_edges, volume
 from aicad.kernel.ops import cylinder, fuse
 from aicad.kernel.blend_ops import chamfer, fillet, shell
 from aicad.kernel.op_guards import box, cut
@@ -79,30 +79,34 @@ def test_a_thick_shell_names_the_bodys_extent():
     assert err.message == f"shell thickness=16mm failed: {err.cause}"
 
 
-def test_a_shell_no_thinner_than_a_fillet_names_the_fillet():
+@pytest.mark.parametrize("wall", [2, 3])
+def test_a_shell_no_thinner_than_a_fillet_is_sharp_inside_it(wall):
+    """The fillet's inner offset vanishes, so the cavity is the unrounded box's; the fillet stays on the outside."""
     base = box("base", 40, 30, 20)
     part = fillet(base, shared_edges(base.ref("base", "front"), base.ref("base", "left")), 2, "round")
-    err = raised(shell, part, part.ref("base", "top"), 2, "shell")
-    assert re.fullmatch(
-        r"the fillet round\.face\[base\.\w+, base\.\w+\] \(r=2mm\) is thinner than the wall; use thickness < 2mm, "
-        r"or round that edge after the shell",
-        err.cause,
-    ), err.cause
-    assert err.message == f"shell thickness=2mm failed: {err.cause}"
+    hollow = shell(part, part.ref("base", "top"), wall, "shell")
+    cavity = (40 - 2 * wall) * (30 - 2 * wall) * (20 - wall)
+    assert volume(hollow.shape) == pytest.approx(volume(part.shape) - cavity)
+    names = {str(t) for tags in hollow.table.faces.values() for t in tags}
+    assert {"shell.inner[base.front]", "shell.inner[base.left]", "shell.inner[base.bottom]", "shell.rim",
+            "round.faces"} <= names
+    assert not any("inner[round" in name for name in names)
 
 
 def test_a_shell_opening_a_face_tangent_to_a_fillet_names_both():
     """OCCT's thick solid cannot open a face that a fillet runs into
-    smoothly, at any thickness (the shell corpus's box rounded on every
+    smoothly, at any thickness under its radius (the shell corpus's box rounded on every
     edge, M2 decision 2026-10-01): the cause says so, and what to do."""
     base = box("base", 40, 30, 20)
     part = fillet(base, edges_of_keys(base.ref("base", "front")), 2, "round")
-    for thickness in (1, 2):
+    for thickness in (0.5, 1):
         err = raised(shell, part, part.ref("base", "top"), thickness, "shell")
         assert err.cause == (
             "the opening base.top runs smoothly into round.face[base.front, base.top] (tangent along their edge), "
             "and a shell cannot open a face that blends into the next: shell first and round the rim after "
             "(Fillet(r, edges_of=<shell>.rim)), or leave that edge sharp"), err.cause
+    whole = shell(part, part.ref("base", "top"), 2, "shell")  # the fillet has no inside: the cavity is the plain box's
+    assert volume(whole.shape) == pytest.approx(volume(part.shape) - 36 * 26 * 18)
 
 
 def test_a_shell_thicker_than_a_post_names_the_post():
@@ -114,13 +118,11 @@ def test_a_shell_thicker_than_a_post_names_the_post():
     assert err.cause == "the round face post.side (r=2mm) is thinner than the wall; use thickness < 2mm", err.cause
 
 
-def test_a_failing_shell_thicker_than_a_fillet_names_the_fillet():
+def test_a_shell_past_a_rim_all_round():
     base = box("base", 40, 30, 20)
     part = fillet(base, edges_of_keys(base.ref("base", "top")), 2, "round")
-    err = raised(shell, part, part.ref("base", "bottom"), 3, "shell")
-    assert err.code == "feature-failed"
-    assert "(r=2mm) is thinner than the wall; use thickness < 2mm" in err.cause
-    assert err.message.startswith("shell thickness=3mm failed: the fillet round.face")
+    hollow = shell(part, part.ref("base", "bottom"), 3, "shell")
+    assert volume(hollow.shape) == pytest.approx(volume(part.shape) - 34 * 24 * 17)
 
 
 class _Vented(Part):

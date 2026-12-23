@@ -24,6 +24,7 @@ from aicad.kernel.tagged import TaggedShape
 
 ON = 1e-5  # mm: a point this near a face lies on it
 SEW = 1e-3  # mm: the sewing tolerance
+FUZZY = 1e-4  # mm: an edge of the solid this near one of the body's is it: as near as a round is followed (`marched.FIT`)
 
 
 def _lies_on(face, others: list) -> list:
@@ -39,10 +40,15 @@ def _area(face) -> float:
     return surface_props(face).Mass()
 
 
+def _hair(face) -> bool:
+    """Whether `face` is thinner than the sewing closes: a sliver a split left between two edges meant as one."""
+    return _area(face) < SEW / 2 * sum(edge_length(e) for e in edges_of(face))
+
+
 def _pieces(face, others: list) -> list:
     """`face` split along the edges of `others`, faces of its own surface. The splitter looks for where they cross it
     and can miss an outline that lies in it whole (OCCT-1032); that is then laid on it as it is."""
-    split = faces_of(nd_split(face, *(e for f in others for e in edges_of(f))).Shape())
+    split = faces_of(nd_split(face, *(e for f in others for e in edges_of(f)), fuzzy=FUZZY).Shape())
     if len(split) > 1 or not all(_within(f, [face]) for f in others):
         return split
     own = TopoDS.Face(BRepBuilderAPI_Copy(face).Shape())
@@ -79,7 +85,7 @@ def pasted(body: TaggedShape, solid: TaggedShape, feature: Hashable) -> TaggedSh
             for piece in [t] if not on or _within(t, on) else _pieces(t, on):
                 for f in (under := _lies_on(piece, on)):
                     covers.setdefault(FaceKey(f), []).append(piece)
-                if not under:
+                if not under and not _hair(piece):
                     kept.append((piece, tags))
         if not covers:
             return None
@@ -89,7 +95,7 @@ def pasted(body: TaggedShape, solid: TaggedShape, feature: Hashable) -> TaggedSh
             for piece in _pieces(f, cover) if cover else [f]:
                 if cover and _lies_on(piece, cover):
                     covered += _area(piece)
-                else:
+                elif not _hair(piece):
                     kept.append((piece, tags))
     except BooleanFailed:
         return None

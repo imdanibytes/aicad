@@ -9,9 +9,8 @@ from aicad.kernel.measure.base import _result
 from aicad.kits.making.clamping import MOST, Clamping
 from aicad.kits.making.kernel.carried_out import CLEAR, LEFT, UNREAD, Run
 from aicad.kits.making.kernel.inside_corners import left_round
-from aicad.kits.making.kernel.piece import Piece
+from aicad.kits.making.kernel.piece import Workpiece
 from aicad.kits.making.removal import MAYBE, SURE, dilate, erode
-from aicad.kits.making.route import SawnBlock
 from aicad.kits.making.solid import Solid, lines
 from aicad.process import mechanical_of
 
@@ -24,11 +23,11 @@ POISSON = 0.33
 CORE = 0.8  # x: the solid rod a fluted cutter bends as, over its diameter (Mitsubishi Materials' rule)
 
 
-def piece_of(node, decl) -> Piece:
+def piece_of(node, decl) -> Workpiece:
     """The piece the route makes, read once per build."""
     built = find_node(node, decl.part)
     if "_making_piece" not in built.__dict__:
-        built.__dict__["_making_piece"] = Piece(built)
+        built.__dict__["_making_piece"] = Workpiece(built)
     return built.__dict__["_making_piece"]
 
 

@@ -31,7 +31,7 @@ class Torch:
 
 
 @dataclass(frozen=True)
-class Fillet:
+class FilletWeld:
     """A fillet weld where flat faces `a` and `b`, of two parts, meet at an inside corner."""
 
     a: Ref
@@ -75,21 +75,21 @@ def torch(name: str, *, nozzle=18 * mm, stickout=15 * mm, straight=60 * mm, grip
     return Torch(name, *got, source)
 
 
-def fillet(a: Ref, b: Ref, *, leg) -> Fillet:
+def fillet(a: Ref, b: Ref, *, leg) -> FilletWeld:
     """`making.fillet(self.left.body.right, self.base.body.top, leg=6*mm)`: a fillet weld along the line where the two
     flat faces meet, on the side both look out to."""
     source = caller_source()
     for f in (a, b):
         if not isinstance(f, Ref):
             raise _bad(f"fillet joins two faces (self.left.body.right), got {value_text(f)}", source)
-    return Fillet(a, b, _length(leg, "fillet leg", source), source)
+    return FilletWeld(a, b, _length(leg, "fillet leg", source), source)
 
 
 def weld_step(name: str, *, adds=(), seams=()) -> WeldStep:
     """`making.weld_step("left cheek", adds=(self.base, self.left), seams=(making.fillet(...), ...))`."""
     source = caller_source()
     adds, seams = (tuple(v) if isinstance(v, (tuple, list)) else (v,) for v in (adds, seams))
-    if not all(isinstance(p, Part) for p in adds) or not all(isinstance(s, Fillet) for s in seams):
+    if not all(isinstance(p, Part) for p in adds) or not all(isinstance(s, FilletWeld) for s in seams):
         raise _bad(f"weld_step {name!r} adds= parts and welds seams= of making.fillet(...)", source)
     if not adds and not seams:
         raise _bad(f"weld_step {name!r} adds nothing and welds nothing", source)

@@ -14,10 +14,10 @@ from aicad.kit import Kit, register
 from aicad.kits.making.route import (AsCast, AsFormed, Route, RouteTool, SawnBlock, Setup, Straps, Vise, as_cast, as_formed, block, mill,
                                      route, setup, straps, tap, twist_drill, vise)
 from aicad.kits.making.route_ok import FacesMade, SetupHolds, SetupStiff, Welded, route_ok
-from aicad.kits.making.welding import AsWelded, Fillet, Torch, Welding, WeldStep, as_welded, fillet, torch, weld_step
+from aicad.kits.making.welding import AsWelded, FilletWeld, Torch, Welding, WeldStep, as_welded, fillet, torch, weld_step
 from aicad.kits.making.welding import welding as welding
 
-__all__ = ["AsCast", "AsFormed", "AsWelded", "FacesMade", "Fillet", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
+__all__ = ["AsCast", "AsFormed", "AsWelded", "FacesMade", "FilletWeld", "Route", "RouteTool", "SawnBlock", "Setup", "SetupHolds",
            "SetupStiff", "Straps", "Torch", "Vise", "WeldStep", "Welded", "Welding", "as_cast", "as_formed", "as_welded", "block",
            "fillet", "mill", "route", "route_ok", "setup", "straps", "tap", "torch", "twist_drill", "vise", "weld_step",
            "welding"]

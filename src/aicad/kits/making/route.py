@@ -50,12 +50,12 @@ def _faces(value, what: str, source) -> tuple:
 # --- the blank ------------------------------------------------------------------------------------------------------
 
 
-class Blank:
+class RouteBlank:
     """What a route starts from."""
 
 
 @dataclass(frozen=True)
-class AsCast(Blank):
+class AsCast(RouteBlank):
     """The part as the foundry pours it: each face `Part.machined()` marks proud by `allowance`, give or take `varies`,
     and its holes solid."""
 
@@ -65,7 +65,7 @@ class AsCast(Blank):
 
 
 @dataclass(frozen=True)
-class AsFormed(Blank):
+class AsFormed(RouteBlank):
     """The part as its own process leaves it (bent, forged, printed): `faces` (face refs and features) are still to be
     cut, each flat or round one proud by `allowance`, give or take `varies`, and each hole among them not there yet."""
 
@@ -76,7 +76,7 @@ class AsFormed(Blank):
 
 
 @dataclass(frozen=True)
-class SawnBlock(Blank):
+class SawnBlock(RouteBlank):
     """A sawn block round the part: `extra` (mm) past it on each side, by direction in the part's own axes."""
 
     extra: tuple  # ((-x, +x), (-y, +y), (-z, +z))
@@ -320,7 +320,7 @@ def route(blank, *setups, fine=0.5 * mm, slack=None) -> Route:
     from and each setup in order. `fine` is the spacing the tools' reach is read at. `slack` is the material that may
     be left unread beside a face: 4 x `fine` unless given."""
     source = caller_source()
-    if not isinstance(blank, Blank):
+    if not isinstance(blank, RouteBlank):
         raise _bad(f"route starts from making.as_cast(...), making.block(...), making.as_formed(...) or"
                    f" making.as_welded(...), got {value_text(blank)}", source)
     if not setups or not all(isinstance(s, Setup) for s in setups):

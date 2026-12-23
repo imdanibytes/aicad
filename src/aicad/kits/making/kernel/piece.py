@@ -18,7 +18,7 @@ from aicad.refs.faceset import resolve
 
 
 @dataclass
-class Body:
+class PieceBody:
     """One body of a piece: its built `node`, `turn` and `shift` from the node's own frame to the piece's, its `faces`
     and the number of the first."""
 
@@ -46,7 +46,7 @@ def _solid_nodes(node) -> list:
     return own + [n for c in node.children.values() for n in _solid_nodes(c)]
 
 
-class Piece:
+class Workpiece:
     """`node` (a part, or an assembly welded into one) as a route reads it."""
 
     def __init__(self, node):
@@ -54,7 +54,7 @@ class Piece:
         self.bodies, self.faces, tris, on = [], [], [], []
         for n in _solid_nodes(node):
             faces, t, which = triangles(n.local_body.shape)
-            body = Body(n, *_placed(node, n), faces, len(self.faces))
+            body = PieceBody(n, *_placed(node, n), faces, len(self.faces))
             self.bodies.append(body)
             tris.append(body.moved(t))
             on.append(which + body.first)

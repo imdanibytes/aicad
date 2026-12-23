@@ -19,7 +19,7 @@ MEETS = 0.1  # mm: two faces this near touch
 
 
 @dataclass
-class Seam:
+class WeldSeam:
     """`points` along a fillet, each with the way `along` it; `out`, the bisector the torch comes in on."""
 
     points: np.ndarray
@@ -55,7 +55,7 @@ def _on_face(points, tris) -> np.ndarray:
     return out
 
 
-def seam_of(piece, normals, a: int, b: int) -> Seam | None:
+def seam_of(piece, normals, a: int, b: int) -> WeldSeam | None:
     """The seam between faces `a` and `b`, None: they don't meet at an inside corner."""
     na, nb = normals[a], normals[b]
     if na @ nb > 0.94:  # 20deg: no corner to fill
@@ -77,7 +77,7 @@ def seam_of(piece, normals, a: int, b: int) -> Seam | None:
     if not sum(map(len, points)):
         return None
     out = na + nb
-    return Seam(np.concatenate(points), np.concatenate(along), out / np.linalg.norm(out))
+    return WeldSeam(np.concatenate(points), np.concatenate(along), out / np.linalg.norm(out))
 
 
 def _turned(v, axis, deg: float) -> np.ndarray:
@@ -92,7 +92,7 @@ def cloud(piece, bodies) -> tuple:
     return points, piece.owner[piece.on[mine]][which]
 
 
-def blocked(torch, seam: Seam, points, owners) -> list:
+def blocked(torch, seam: WeldSeam, points, owners) -> list:
     """`[(where, the bodies in the way)]`: each point of the seam the torch can't get to, and what stands in the way of
     the lean that comes nearest."""
     far = torch.body()[-1][2]

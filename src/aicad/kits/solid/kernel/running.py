@@ -192,14 +192,14 @@ class LoadReader:
 
 
 def cases_of(reader: LoadReader, sims) -> Running:
-    """Every settled state of `sims`, as cases."""
+    """Every settled state of `sims`, as cases; at rest where there are none."""
     out = Running([], {}, [])
-    for sim in sims:
-        for name, givens in sim.settled():
-            case, said, left = reader.case(sim.name, name, givens)
-            out.cases.append(case)
-            out.said[name] = said
-            out.unread += [f"{name}: {g.facet} of {g.subject}" for g in left]
+    states = [(sim.name, *state) for sim in sims or () for state in sim.settled()]
+    for sim, name, givens in states or [("at rest", "at rest", ())]:
+        case, said, left = reader.case(sim, name, givens)
+        out.cases.append(case)
+        out.said[name] = said
+        out.unread += [f"{name}: {g.facet} of {g.subject}" for g in left]
     return out
 
 

@@ -23,6 +23,7 @@ A **sweep** is not a sim: it is one sim run again with one value varied (`aicad 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Protocol, runtime_checkable
 
 from aicad.core.graph import ModelError
 from aicad.core.noted import Record, note
@@ -34,6 +35,15 @@ SERVICE = "service"  # what is going on in a case that is no process's
 
 def _bad(message: str, source: str | None) -> ModelError:
     return ModelError(message, code="bad-sim", source=source)
+
+
+@runtime_checkable
+class Subject(Protocol):
+    """What a kit's own object is to a `given` or a `limit` (a linkage, whose `turn` a sim gives): the `part` whose tree it is
+    in, and the `entity` it is, `(kind, path)` of a kind its kit reads (`Kit.entities`)."""
+
+    part: object
+    entity: tuple
 
 
 @dataclass(frozen=True)

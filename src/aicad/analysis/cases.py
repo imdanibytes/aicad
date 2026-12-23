@@ -5,6 +5,7 @@ them as they do any other.
 - **At rest**: each part's own checks as they always were, and each limit (`Within`).
 - **In each case** of an assembly's sims: every check on it or below it whose answer rests on something given there (`InCase`:
   the same check, `run_context.active_case` being the case while it measures), and each limit again.
+  One that reads every case at once (`Declaration.across_cases`: the swing between two phases) is measured once.
 - **Of each case**, one check (`CaseHolds`) that it can be read: each given is of an entity that has such a facet, in
   its unit, and something reads it. A given nobody reads is a sim that says nothing.
 
@@ -250,7 +251,7 @@ def in_cases(declared: list) -> list:
                 if id(part) in below and case.during == SERVICE:
                     added[id(part)] += [InCase(d, case, max((rests.level(f) for f in reads[id(d)]), key=lambda x: x.rank),
                                                source=d.source, function=d.function, runs_at=d.runs_at)
-                                        for d in decls if reads[id(d)] & given]
+                                        for d in decls if reads[id(d)] & given and not d.across_cases]
             for part, limit in ((p, x) for p, x in limits if id(p) in below and x.during == case.during):
                 added[id(part)].append(Within(limit, case, rests.level(limit.facet), source=limit.source))
     return [(added[id(p)], refused.get(id(p))) for p in parts]

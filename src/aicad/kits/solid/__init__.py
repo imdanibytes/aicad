@@ -43,6 +43,7 @@ class StrongOk(Declaration):
     friction: float = 0.15
     endurance: Quantity | None = None
     levels = ("heavy",)
+    across_cases = True
     keyed = False
     typical_seconds = 200.0
 

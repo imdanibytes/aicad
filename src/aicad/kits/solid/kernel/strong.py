@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
-from aicad.core.situation import REST
 from aicad.kernel.measure.base import _result
 from aicad.kits.solid.solid_fatigue import screw_amplitude
 from aicad.kits.solid.kernel.joint import read_bodies
@@ -40,7 +39,7 @@ def read(node, decl, profile) -> dict:
                          f"(preload=20000 * N)", code="bad-check-args")
     reader = LoadReader(node, frame, order, profile, lk, link)
     held = tuple((i, f) for p in decl.held for i, faces in [_held(reader, p)] for f in faces)
-    running = cases_of(reader, list(node.part.sims()) or [REST])
+    running = cases_of(reader, node.part.sims())
     return {"bodies": bodies, "bolted": bolted, "held": held, "running": running,
             "pulls": [decl.preload.value for _ in bolted]}
 

@@ -90,7 +90,7 @@ def test_shape_or_raise_rejects_inside_out_solid(monkeypatch):
     monkeypatch.setattr(op_guards, "is_valid", lambda shape: True)
     monkeypatch.setattr(faces, "volume", lambda shape: -433.0)
     # read again exactly (OCCT-150), it is still inside out
-    monkeypatch.setattr(faces, "volume_props", lambda shape, exact: type("P", (), {"Mass": lambda self: -433.0})())
+    monkeypatch.setattr(faces, "exact_volume", lambda shape: -433.0)
     with pytest.raises(KernelOpError, match="f: msg: result is not a valid solid"):
         _shape_or_raise(FakeOp(), "f", "msg")
 

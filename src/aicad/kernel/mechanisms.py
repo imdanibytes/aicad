@@ -11,7 +11,7 @@ from OCP.TopLoc import TopLoc_Location
 from aicad.core.noted import records_of
 from aicad.kernel import overlaps
 from aicad.kernel.boxes import overlapping_pairs
-from aicad.kernel.faces import volume_props
+from aicad.kernel.faces import exact_volume
 from aicad.kernel.mass import mass_inertia
 from aicad.kernel.nondestructive import nd_common
 from aicad.kernel.occurrences import Definition, boxes_in, inverted, overlapping_pairs_of, trsf_of
@@ -94,7 +94,7 @@ def clashes(m: MovingAssembly, times, states, *, least: float = 1.0) -> tuple[li
                 booleans += 1
                 shape = nd_common(*(leaf.built.local_body.shape.Moved(_location(place))
                                     for leaf, place in ((da, pa), (db, pb)))).Shape()
-                volume = volume_props(shape).Mass()
+                volume = exact_volume(shape)
                 if volume > least:
                     out.append(Clash(float(t), ".".join((a, *p)), ".".join((b, *q)), volume))
     return out, booleans

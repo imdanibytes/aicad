@@ -54,8 +54,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel import op_guards
-
-V = op_guards._guard_volume
+from aicad.kernel.faces import exact_volume as V
 
 
 class Skip(Exception):

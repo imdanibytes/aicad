@@ -46,7 +46,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
 from OCP.BRepClass import BRepClass_FaceClassifier
 
-from aicad.kernel.faces import FaceKey, faces_of, volume_props, sound_solid
+from aicad.kernel.faces import FaceKey, faces_of, exact_volume, sound_solid
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 from aicad.kernel.common import xyz_array as _v
@@ -337,8 +337,8 @@ def joined(body: TaggedShape, tool: TaggedShape, cut: bool, feature: Hashable, h
 
     result = op_guards.cut(body, tool, feature, sound=sound) if cut else ops.fuse(body, tool, feature, sound=sound)
     material = _material(body, tool, cut)
-    vt = volume_props(tool.shape, exact=True).Mass()
-    change = volume_props(result.shape, exact=True).Mass() - volume_props(body.shape, exact=True).Mass()
+    vt = exact_volume(tool.shape)
+    change = exact_volume(result.shape) - exact_volume(body.shape)
     change = -change if cut else change
     tol = VOLUME_TOL * vt
     if material <= tol and abs(change) <= tol:

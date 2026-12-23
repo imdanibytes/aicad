@@ -86,7 +86,7 @@ from OCP.TopLoc import TopLoc_Location
 from aicad.core.units import value_text
 from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
-from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, vertices_of, volume_props
+from aicad.kernel.faces import edges_of, faces_of, solids_of, surface_props, vertices_of, exact_volume
 from aicad.kernel.query import part_node
 from aicad.process import export_hooks, named, print_direction_of, process_of, processes
 from aicad.profile import Profile, find_root
@@ -353,12 +353,12 @@ def _same_body(a, b) -> bool:
     sa, sb = a.local_body.shape, b.local_body.shape
     if _topology(sa) != _topology(sb):
         return False
-    va, vb = volume_props(sa).Mass(), volume_props(sb).Mass()
+    va, vb = exact_volume(sa), exact_volume(sb)
     if abs(va - vb) > SAME_BODY_TOLERANCE * max(1.0, abs(va)):
         return False
     allowed = max(SAME_BODY_MIN, SAME_BODY_GAP * surface_props(sa).Mass())
     try:
-        return all(volume_props(nd_cut(x, y).Shape()).Mass() <= allowed for x, y in ((sa, sb), (sb, sa)))
+        return all(exact_volume(nd_cut(x, y).Shape()) <= allowed for x, y in ((sa, sb), (sb, sa)))
     except (BooleanFailed, *OCCT_ERRORS):
         return False
 

@@ -36,17 +36,19 @@ def _beneath(tris, depth: float):
     return tris[places].mean(axis=1) - normals[places] / size[places, None] * depth
 
 
+def _times(point, tris) -> float:
+    """How many times `tris` close round `point`."""
+    a, b, c = (tris[:, i] - point for i in range(3))
+    la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
+    turns = 2 * np.arctan2(np.einsum("ij,ij->i", a, np.cross(b, c)),
+                           la * lb * lc + np.einsum("ij,ij->i", a, b) * lc + np.einsum("ij,ij->i", b, c) * la
+                           + np.einsum("ij,ij->i", c, a) * lb)
+    return turns.sum() / (4 * np.pi)
+
+
 def _enclosed(points, tris, times: float) -> tuple[float, float, float] | None:
     """The first of `points` that `tris` close round more than `times` times."""
-    for point in points:
-        a, b, c = (tris[:, i] - point for i in range(3))
-        la, lb, lc = (np.linalg.norm(v, axis=1) for v in (a, b, c))
-        turns = 2 * np.arctan2(np.einsum("ij,ij->i", a, np.cross(b, c)),
-                               la * lb * lc + np.einsum("ij,ij->i", a, b) * lc + np.einsum("ij,ij->i", b, c) * la
-                               + np.einsum("ij,ij->i", c, a) * lb)
-        if turns.sum() / (4 * np.pi) > times:
-            return tuple(float(x) for x in point)
-    return None
+    return next((tuple(map(float, p)) for p in points if _times(p, tris) > times), None)
 
 
 def twice(shape) -> tuple[float, float, float] | None:
@@ -63,6 +65,16 @@ def clear_of(solid, body) -> bool:
     if tris is None or own is None:
         return False
     return _enclosed(_beneath(own, 4 * error), tris, 0.5) is None and _enclosed(_beneath(tris, 4 * error), own, 0.5) is None
+
+
+def held(piece, body) -> set:
+    """Whether points of the solids `piece` lie in `body`: `{True}`, `{False}`, or both; empty where none can be told,
+    `piece` being too thin or not meshing."""
+    error = _error(body)
+    tris, own = _meshed(body, error), _meshed(piece, min(error, _error(piece)))
+    if tris is None or own is None:
+        return set()
+    return {_times(p, tris) > 0.5 for p in _beneath(own, 4 * error) if _times(p, own) > 0.5}
 
 
 def require_apart(shape, feature: Hashable, head: str) -> None:

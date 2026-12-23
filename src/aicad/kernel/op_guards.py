@@ -9,15 +9,16 @@ import numpy as np
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
-from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
-from OCP.GProp import GProp_GProps
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 
 from aicad.kernel import edge_retry, explain
-from aicad.kernel.faces import FaceKey, bounds, faces_of, is_analytic, is_planar, is_valid, signed_volume, solids_of
+from aicad.kernel.embedded import held
+from aicad.kernel.faces import (
+    FaceKey, bounds, exact_volume, faces_of, is_planar, is_valid, signed_volume, solids_of,
+)
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import BooleanFailed, intersected, nd_common, nd_cut, nd_each
@@ -48,7 +49,7 @@ def _note_tool(feature: Hashable, index: int | None, shape, curved: bool = False
         return
     box = _box(shape, optimal=True)
     full = (box[3] - box[0]) * (box[4] - box[1]) * (box[5] - box[2])
-    solid = shape if curved or _guard_volume(shape) < full - _noise(full) else None
+    solid = shape if curved or exact_volume(shape) < full - _noise(full) else None
     key = (feature, index)
     boxes[key] = (*boxes.get(key, ()), ToolBox(box, solid))
 
@@ -171,8 +172,8 @@ def kernel_faults_of(feature: Hashable):
 # (1.6e-5 of a pipe tee, which read a cut's change as 18mm3 with the sign
 # flipped); even exact, a boolean that re-trims a freeform face moved a
 # body's volume by 3e-8 of it, so on a 200mm part a 1mm boss drowned in the
-# noise. So with body B, tool T and result R, each volume to a relative
-# accuracy of `GUARD_EPS` of that small shape, and each one boolean whose
+# noise. So with body B, tool T and result R, each volume by
+# `faces.exact_volume` of that small shape, and each one boolean whose
 # result is the quantity itself (the integral of a freeform Common is off
 # by 2e-4 of a 0.05mm cube, so no check differences two of them):
 # - R must lie within the bounds of B (a cut) or of B and T (a fuse);
@@ -184,12 +185,6 @@ def kernel_faults_of(feature: Hashable):
 # (no effect: nothing smaller is measurable against the tool). A result
 # that fails these is `feature-failed`, checked before `no-effect`: M
 # within `_noise(vol(T))`.
-#
-# `GUARD_EPS` keeps every reading a small part of the noise: the parts of
-# a 2mm cube inside and outside a filleted body read up to 1.5e-5 of the
-# cube off at OCCT's default accuracy (15 times the noise), 9e-7 at a
-# requested 1e-2, and within 2e-8 at 1e-7 (tests/kernel/test_boolean_guards.py).
-GUARD_EPS = 1e-7
 
 
 TOOL_NOISE = 1e-6
@@ -198,18 +193,10 @@ TOOL_NOISE = 1e-6
 ABS_NOISE = 1e-9  # mm3
 
 
+FOUND = 0.05  # of the tool: a defect this large shows at one of the places looked at (`embedded.POINTS`)
+
+
 BOUNDS_GAP = 1e-6  # mm, beyond the result's own tolerance
-
-
-def _guard_volume(shape) -> float:
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, props, GUARD_EPS)
-    return props.Mass()
-
-
-# A body with freeform faces measures its volume no better than this, whatever accuracy OCCT is asked for: a pump casing
-# of 1.5e7mm3 given a round of 694mm3 measured 15mm3 to 2000mm3 more, as the accuracy asked went from 1e-7 to 1e-4 (OCCT-781).
-FREEFORM_NOISE = 1e-4
 
 
 def _noise(size: float) -> float:
@@ -226,17 +213,17 @@ def _no_effect(what: str, change: float, tool_volume: float, before) -> bool:
     volume is read only for a change within the tool's noise."""
     if change > _noise(tool_volume):
         return False
-    return what != "cut" or change <= _noise(min(tool_volume, _guard_volume(before)))
+    return what != "cut" or change <= _noise(min(tool_volume, exact_volume(before)))
 
 
 def _common_volume(a, b, pave=None) -> float:
     """vol(a ∩ b), tool-sized as one of them is the tool; from `pave` (`intersected`, of the two) when given."""
-    return _guard_volume(nd_common(a, b, pave=pave).Shape())
+    return exact_volume(nd_common(a, b, pave=pave).Shape())
 
 
 def _cut_volume(a, b, pave=None) -> float:
     """vol(a − b), tool-sized as `a` is the tool; from `pave` (`intersected`, of the two) when given."""
-    return _guard_volume(nd_cut(a, b, pave=pave).Shape())
+    return exact_volume(nd_cut(a, b, pave=pave).Shape())
 
 
 def _box(shape, optimal: bool = False) -> tuple:
@@ -314,7 +301,7 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
     vol(tool − before) for a fuse, vol(before ∩ tool) for a cut: the helical
     guard compares the body's change with it (G2a)."""
     _require_within(before, tool, after, feature, what)
-    tool_volume = _guard_volume(tool)
+    tool_volume = exact_volume(tool)
     taken = tool if taken is None else taken
     # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-042)
     if what == "fuse":
@@ -325,6 +312,8 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
         defect = _common_volume(after, taken)
     tool_noise = _noise(tool_volume)
     noise = _noise(material) if material > tool_noise else tool_noise
+    if defect > FOUND * tool_volume and held(tool, after) == {what == "fuse"}:
+        defect = 0.0  # the boolean that looked for a defect is the one that failed: no point of the tool shows one
     if what == "fuse" and defect > noise:
         raise KernelOpError(feature, f"boolean fuse failed: the fuse lost part of the tool "
                                      f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
@@ -333,10 +322,9 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
                                      f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
     if _no_effect(what, material, tool_volume, before):
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
-    whole = _guard_volume(before)
-    off = _guard_volume(after) - (whole + material if what == "fuse" else whole - material)
-    slack = _noise(whole) if is_analytic(before, tool) else FREEFORM_NOISE * whole
-    if abs(off) > slack + noise:
+    whole = exact_volume(before)
+    off = exact_volume(after) - (whole + material if what == "fuse" else whole - material)
+    if abs(off) > _noise(whole) + noise:
         raise KernelOpError(feature, f"boolean {what} failed: it left {abs(off):.3g}mm3 {'more' if off > 0 else 'less'} "
                                      f"of the body than it should ({whole:.3g}mm3 before)")
     return material
@@ -415,11 +403,11 @@ def _instance_effect(before, tools: list[TaggedShape], n: int, what: str,
         meeting = earlier[n]
     for m in meeting:
         left = nd_cut(left, tools[m].shape).Shape()
-    return _guard_volume(left)
+    return exact_volume(left)
 
 
 def _tool_volumes(tools: list[TaggedShape]) -> list[float]:
-    """Each tool's `_guard_volume`, read once per underlying shape: a pattern's instances are often one shape placed
+    """Each tool's volume, read once per underlying shape: a pattern's instances are often one shape placed
     many times (a rigid placement keeps the volume)."""
     seen: dict = {}
     out = []
@@ -428,7 +416,7 @@ def _tool_volumes(tools: list[TaggedShape]) -> list[float]:
         rigid = abs(shape.Location().Transformation().ScaleFactor() - 1.0) < 1e-12
         key = (shape.TShape(), shape.Orientation()) if rigid else None
         if key is None or key not in seen:
-            volume = _guard_volume(shape)
+            volume = exact_volume(shape)
             if key is None:
                 out.append(volume)
                 continue
@@ -458,7 +446,7 @@ def _instance_effects(before, tools: list[TaggedShape], what: str, volumes: list
             for n in apart:
                 shape = tools[n].shape
                 effects[n] = volumes[n] if op.left_whole(shape) else sum(
-                    _guard_volume(i) for i in shapes_of(op.Modified(shape)))
+                    exact_volume(i) for i in shapes_of(op.Modified(shape)))
     if alone:
         earlier = [[]] * len(tools)
     return [e if e is not None else _instance_effect(before, tools, n, what, earlier)

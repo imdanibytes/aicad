@@ -3,7 +3,7 @@ never silently no-op. Each case reproduces a failure the whole-branch review
 found."""
 import pytest
 
-from aicad.kernel.faces import edges_of, edges_of_keys, is_valid
+from aicad.kernel.faces import edges_of, edges_of_keys, exact_volume, is_valid, sound_solid
 from aicad.kernel.ops import cylinder
 from aicad.kernel.blend_ops import fillet, shell
 from aicad.kernel.op_guards import box, cut
@@ -18,13 +18,16 @@ def test_shell_noop_on_solid_box_raises():
     assert exc.value.code == "no-effect"
 
 
-def test_shell_noop_after_fillet_raises():
+@pytest.mark.parametrize("rounded, opened, wall, hollow", [
+    ("front", "top", 2, 36 * 26 * 18), ("bottom", "top", 2, 36 * 26 * 18), ("top", "bottom", 3, 34 * 24 * 17)])
+def test_a_shell_no_thinner_than_a_round_leaves_a_square_hollow(rounded, opened, wall, hollow):
+    """OCCT's shell does nothing, or fails, where the wall is as thick as a round outside it, or thicker: the round has
+    no inside (`kernel/shell_rounds.py` makes it)."""
     base = box("base", 40, 30, 20)
-    edges = edges_of_keys(base.ref("base", "front"))
-    part = fillet(base, edges, 2, "round")
-    with pytest.raises(KernelOpError) as exc:
-        shell(part, part.ref("base", "top"), 2, "shell")
-    assert exc.value.feature == "shell"
+    part = fillet(base, edges_of_keys(base.ref("base", rounded)), 2, "round")
+    out = shell(part, part.ref("base", opened), wall, "shell")
+    assert sound_solid(out.shape)
+    assert exact_volume(part.shape) - exact_volume(out.shape) == pytest.approx(hollow, rel=1e-9)
 
 
 def test_fillet_radius_too_large_raises():
@@ -35,15 +38,6 @@ def test_fillet_radius_too_large_raises():
     assert exc.value.feature == "round"
 
 
-def test_shell_noop_after_bottom_fillet_raises():
-    base = box("base", 40, 30, 20)
-    edges = edges_of_keys(base.ref("base", "bottom"))
-    part = fillet(base, edges, 2, "round")
-    with pytest.raises(KernelOpError) as exc:
-        shell(part, part.ref("base", "top"), 2, "shell")
-    assert exc.value.feature == "shell"
-
-
 def test_fillet_all_edges_tags_every_face():
     base = box("base", 40, 30, 20)
     edges = edges_of(base.shape)
@@ -51,14 +45,6 @@ def test_fillet_all_edges_tags_every_face():
     assert is_valid(part.shape)
     assert all(part.table.faces[key] for key in part.table.faces)
     assert len(part.ref("round", "faces")) == 20
-
-
-def test_shell_thicker_than_fillet_radius_raises():
-    base = box("base", 40, 30, 20)
-    part = fillet(base, edges_of_keys(base.ref("base", "top")), 2, "round")
-    with pytest.raises(KernelOpError) as exc:
-        shell(part, part.ref("base", "bottom"), 3, "shell")
-    assert exc.value.feature == "shell"
 
 
 def test_shell_producing_invalid_solid_raises():

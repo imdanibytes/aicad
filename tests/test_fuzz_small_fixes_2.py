@@ -24,7 +24,7 @@ def test_a_cuts_noise_is_bounded_by_the_tool_and_the_target(tool, target, change
 
     body = op_guards.box("b", 1, 1, target).shape  # a 1 x 1 x target box: its volume is `target`
     gone = op_guards._no_effect("cut", change, tool, body)
-    assert gone == (change <= op_guards._noise(min(tool, op_guards._guard_volume(body))))
+    assert gone == (change <= op_guards._noise(min(tool, op_guards.exact_volume(body))))
     if change > op_guards._noise(tool):
         assert not gone  # never stricter than the tool's noise alone
     assert op_guards._no_effect("fuse", change, tool, body) == (change <= op_guards._noise(tool))

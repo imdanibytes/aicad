@@ -1,4 +1,4 @@
-"""Params that are a choice (`aicad.core.options`), and a table of a part's sizes (`aicad.variants`)."""
+"""Params that are a choice (`aicad.core.options`), and a table of a part's sizes (`aicad.core.part_sizes`)."""
 import pytest
 
 from aicad import Box, Choice, Count, Flag, Holes, Length, Part, build_variants, mm, variant

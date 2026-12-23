@@ -6,7 +6,7 @@ import numpy as np
 
 from aicad.kits.solid import elements as el
 from aicad.kits.solid.joints import pair
-from aicad.kits.solid.solving import NotSolved
+from aicad.kits.solid.elements import NotSolved
 from aicad.kits.solid.statics import SolidModel, SolidState, per_tet
 
 REACH = 0.02  # mm: surfaces as near as this as drawn touch
@@ -72,7 +72,7 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple =
                 meetings.append(made)
     fast = np.zeros((len(mesh.points), 3), bool)
     for body, face in held:
-        fast[mesh.tris[(mesh.tri_body == body) & (mesh.tri_face == face)]] = True
+        fast[mesh.tris[mesh.on(body, (face,))]] = True
     clamps = [at.get(frozenset((s.screw, s.through))) for s in bolted]
     for s, clamp in zip(bolted, clamps):
         if clamp is None or frozenset((s.screw, s.into)) not in at:

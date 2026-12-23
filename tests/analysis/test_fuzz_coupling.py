@@ -76,7 +76,7 @@ def test_aitken_needs_no_more_than_plain_gauss_seidel_plus_two(case):
     with scratch(FACETS):
         plan = schedule(links, wanted=[links[0].inp])
         try:
-            plain = sweeps(run(plan, BONE, aitken=False)[links[0].inp])
+            plain = sweeps(run(plan, BONE, plain=True)[links[0].inp])
         except AnalysisError:
             plain = None  # plain Gauss-Seidel at the cap: nothing to compare
         fast = sweeps(run(plan, BONE)[links[0].inp])

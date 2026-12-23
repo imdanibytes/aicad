@@ -15,7 +15,7 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Loft(sections, ruled=False, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Sweep(profile, along, *, up=None, sections=(), guide=None, scale="uniform", cut=False)` | `start`, `end`, `side[key]` |  |
-| `Skin(rings, *, wall=None, open=None, cut=False, how=None)` | `start`, `end`, `side`, `inner`, `rim` |  |
+| `Skin(rings, *, wall=None, open=None, cut=False, how=None, run=None)` | `start`, `end`, `side`, `inner`, `rim` |  |
 | `HelicalSweep(profile, pitch, length, hand="right", cut=False, starts=1)` | `flank`, `ends` |  |
 | `Thread(spec, length, *, bevel=False)` | `side`, `flank`, `start`, `end`, `bevel` |  |
 | `Holes(diameter, depth=None, at=None, *, teardrop=None, until=None)` | `wall`, `bottom`, `start`, `seat`, `pocket`, `slot`, `clamp`, `teeth` |  |

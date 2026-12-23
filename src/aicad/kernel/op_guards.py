@@ -14,10 +14,10 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 
-from aicad.kernel import edge_retry, explain
+from aicad.kernel import edge_retry, explain, integrals
 from aicad.kernel.embedded import held
 from aicad.kernel.faces import (
-    FaceKey, bounds, exact_volume, faces_of, is_planar, is_valid, signed_volume, solids_of,
+    FaceKey, bounds, exact_volume, faces_of, is_planar, is_valid, middle, signed_volume, solids_of, volume,
 )
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate, shapes_of
@@ -216,14 +216,14 @@ def _no_effect(what: str, change: float, tool_volume: float, before) -> bool:
     return what != "cut" or change <= _noise(min(tool_volume, exact_volume(before)))
 
 
-def _common_volume(a, b, pave=None) -> float:
+def _common_volume(a, b, pave=None, about=None) -> float:
     """vol(a ∩ b), tool-sized as one of them is the tool; from `pave` (`intersected`, of the two) when given."""
-    return exact_volume(nd_common(a, b, pave=pave).Shape())
+    return exact_volume(nd_common(a, b, pave=pave).Shape(), about)
 
 
-def _cut_volume(a, b, pave=None) -> float:
+def _cut_volume(a, b, pave=None, about=None) -> float:
     """vol(a − b), tool-sized as `a` is the tool; from `pave` (`intersected`, of the two) when given."""
-    return exact_volume(nd_cut(a, b, pave=pave).Shape())
+    return exact_volume(nd_cut(a, b, pave=pave).Shape(), about)
 
 
 def _box(shape, optimal: bool = False) -> tuple:
@@ -303,12 +303,13 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
     _require_within(before, tool, after, feature, what)
     tool_volume = exact_volume(tool)
     taken = tool if taken is None else taken
+    about = middle(tool)  # one point for the material and the body before and after: they share the gaps in their faces
     # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-042)
     if what == "fuse":
-        material = _cut_volume(tool, before, pave)
+        material = _cut_volume(tool, before, pave, about)
         defect = _cut_volume(taken, after)
     else:
-        material = _common_volume(before, tool, pave)
+        material = _common_volume(before, tool, pave, about)
         defect = _common_volume(after, taken)
     tool_noise = _noise(tool_volume)
     noise = _noise(material) if material > tool_noise else tool_noise
@@ -322,9 +323,8 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None,
                                      f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
     if _no_effect(what, material, tool_volume, before):
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
-    whole = exact_volume(before)
-    off = exact_volume(after) - (whole + material if what == "fuse" else whole - material)
-    if abs(off) > _noise(whole) + noise:
+    off = integrals.of_change(before, after, about) - (material if what == "fuse" else -material)
+    if abs(off) > noise and abs(off) > noise + _noise(whole := volume(before)):
         raise KernelOpError(feature, f"boolean {what} failed: it left {abs(off):.3g}mm3 {'more' if off > 0 else 'less'} "
                                      f"of the body than it should ({whole:.3g}mm3 before)")
     return material

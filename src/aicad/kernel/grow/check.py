@@ -385,9 +385,12 @@ def read(layout: Layout, region: Region, brief: Brief2D, rules: GrowRules, *,
     for c in range(n):  # each case's least under its own index (an unread case keeps its 0 and its None)
         if unread[c] is not None:
             continue
-        found = [(r.margins[c], r.index) for r in readings if math.isfinite(r.margins[c])]
+        found = [r for r in readings if math.isfinite(r.margins[c])]
         if found:
-            least[c], worst[c] = min(found)
+            low = least[c] = min(r.margins[c] for r in found)
+            # both edges of a width are read to `DEFLECTION`: margins nearer than that (mirrored members') are equal,
+            # and the first is named, on every machine
+            worst[c] = next(r.index for r in found if (r.margins[c] - low) * r.width <= 2 * DEFLECTION * low)
     return GrownReading(tuple(readings), tuple(least), tuple(worst), tuple(unread))
 
 

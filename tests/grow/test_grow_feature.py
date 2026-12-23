@@ -177,6 +177,25 @@ def test_a_higher_margin_grows_a_heavier_body(cap):
     assert r.status == "pass", r.message
 
 
+@pytest.mark.parametrize("thinned", [-1, 1])
+def test_the_first_of_two_mirrored_members_is_named_whichever_reads_thinner(cap, thinned):
+    """The cap's sides mirror each other: a section's edges are read to `DEFLECTION`, which side comes out thinner
+    within it differs between machines, and the member named must not."""
+    from shapely import box, unary_union
+
+    from aicad.kernel.grow.check import DEFLECTION
+
+    g = _grown(cap)
+    drawn = form.region_polygon(g.region, 0.05)
+    side = box(*((-1e3, -1e3, 0, 1e3) if thinned < 0 else (0, -1e3, 1e3, 1e3)))
+    section = unary_union([drawn.difference(side), drawn.buffer(-DEFLECTION / 2).intersection(side)])
+    reading = read(g.layout, g.region, g.brief, g.rules, sections=[section])
+    least = min(reading.members, key=lambda m: m.margins[0])
+    assert (least.a[0] + least.b[0]) * thinned > 0   # the thinned side does read the least
+    twins = [m.index for m in reading.members if m.margins[0] == pytest.approx(reading.least[0], rel=1e-3)]
+    assert len(twins) > 1 and reading.worst[0] == min(twins)
+
+
 def test_a_thinned_copy_fails_its_margin(cap):
     """Every member drawn at a quarter of its width (the form's sizes with it): the frame read back from the thinner
     region carries the same forces on less section, under the brief's margin."""

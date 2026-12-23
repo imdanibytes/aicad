@@ -76,6 +76,21 @@ def _sharp(body, edge) -> InsideCorner | None:
     return InsideCorner(recs[0].index, recs[1].index, at, way / np.linalg.norm(way), 0.0, (n1, n2))
 
 
+def _worked(run, stage, c, near, reach: float, swept, floor: bool) -> bool:
+    """Whether the mill that `swept` this far down worked the faces beside corner `c`: some of the floor by it, or the
+    foot of the walls that meet in it."""
+    off = run.p[near] - c.at
+    off -= (off @ c.way)[:, None] * c.way
+    close = near[np.linalg.norm(off, axis=1) <= reach]
+    up = stage.turn[2]
+    if floor:
+        close = close[run.pn[close] @ up > 0.95]
+    elif len(close):
+        z = run.p[close] @ up
+        close = close[z <= z.min() + 2 * run.h]
+    return bool(len(close)) and bool(run.swept(stage, run.p[close], run.pn[close], run.slack, swept).any())
+
+
 def left_round(run) -> list:
     """`[(corner, the least radius a mill leaves there or None: none can work it, the setup, the tool)]`: each corner of
     a face the route must make that no mill beside it leaves as the part has it."""
@@ -93,8 +108,7 @@ def left_round(run) -> list:
             up = [float(n @ stage.turn[2]) for n in c.normals]
             for t, _, swept in stage.cuts:
                 reach = 2 * run.slack + t.tool.d
-                close = near[np.linalg.norm(run.p[near] - c.at, axis=1) <= reach]
-                if not len(close) or not run.swept(stage, run.p[close], run.pn[close], run.slack, swept).any():
+                if not _worked(run, stage, c, near, reach, swept, max(up) > 0.95):
                     continue
                 if t_up > ALONG:
                     leaves = t.tool.d / 2

@@ -5,7 +5,6 @@ loads its mates carry.
 All lengths are in mm, all reported points in world coordinates."""
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCP.Bnd import Bnd_Box
@@ -37,13 +36,12 @@ from aicad.diagnostics import WARNING
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.evaluate import port_frame
-from aicad.kernel.faces import SafeIntersector
+from aicad.kernel.faces import InSolid
 from aicad.kernel.faces import area
 from aicad.kernel.faces import centroid
 from aicad.kernel.faces import faces_of
 from aicad.kernel.faces import is_planar
 from aicad.kernel.faces import plane_normal
-from aicad.kernel.faces import ray_inside
 from aicad.kernel.faces import exact_volume
 from aicad.kernel.lint_common import Vec, _EPS, _basis, _placed, tight_bounds, _to_local, _unit, _walk
 from aicad.kernel.nondestructive import nd_common, nd_fuse
@@ -98,26 +96,6 @@ _HOLD = 0.01  # mm: a gap's ceiling is read this far under and over it (`load-ac
 
 
 _OPENING_MIN = 1e-3  # mm³: `opening-too-small` fires above max(this, the boolean noise floor)
-
-
-class _Classifier:
-    """Points against one solid: IN or not, by counting a ray's crossings (`faces.ray_inside`), else by OCCT's solid
-    classifier, made when first needed."""
-
-    def __init__(self, shape):
-        self.shape = shape
-        self.rays = SafeIntersector()
-        self.rays.Load(shape, 1e-7)
-        self.c = None
-
-    def inside(self, p: Vec) -> bool:
-        found = ray_inside(self.rays, p)
-        if found is not None:
-            return found
-        if self.c is None:
-            self.c = BRepClass3d_SolidClassifier(self.shape)
-        self.c.Perform(gp_Pnt(*p), _EPS)
-        return self.c.State() == TopAbs_IN
 
 
 def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
@@ -433,7 +411,7 @@ def _under_mates(node: Built, region: _Region, mates: list[Built], cells: set) -
             footprints |= footprint
             if not cells:
                 continue
-            inside = _Classifier(leaf.body.shape)
+            inside = InSolid(leaf.body.shape)
             for c in cells:
                 if c in footprint:
                     clears = not inside.inside(starts[c]) and first[c] >= heights[c] - 1e-6
@@ -541,7 +519,7 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
                 holders = [key for key, box in others if _inside_box(above, box)]
                 if not holders or not mine.holds(region, p):
                     continue
-                classifier = classifier or _Classifier(shape)
+                classifier = classifier or InSolid(shape)
                 if classifier.inside(above) and classifier.inside(region.side(p, -1)):
                     region.covered[(i, j)] = holders
         regions.append(region)
@@ -566,7 +544,7 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     if mates:
         bare = sum(area(f) for f in faces)
         on_bare = sum(r.cell for r in regions for c in under[id(r)][2]
-                      if c not in r.covered and _on_face(r, c, classifier or _Classifier(shape), mine))
+                      if c not in r.covered and _on_face(r, c, classifier or InSolid(shape), mine))
         held = bare > 0 and on_bare >= _MATES_HOLD * bare
     for region in regions:
         cells = set(region.covered)
@@ -592,6 +570,8 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     share = covered_area
     if all(x is not None for x in exact):
         share = sum(exact)
+    if share <= _EPS:  # measured, nothing stands on it (nor is a face of no area divided by)
+        return []
     outline_area = sum(area(f) for f in faces) + share
     if held:  # only what stands under the mates is named: the share is of those features alone (round 2)
         named = [box for key, box in others if key in standing]
@@ -650,7 +630,7 @@ class _OwnOutline:
                 continue
             if not _inside_box(p, box, 1e-3):
                 continue
-            c = self._classifiers.get(id(solid)) or self._classifiers.setdefault(id(solid), _Classifier(solid))
+            c = self._classifiers.get(id(solid)) or self._classifiers.setdefault(id(solid), InSolid(solid))
             if c.inside(region.side(p, 1)) or c.inside(region.side(p, -1)):
                 return True
         return False
@@ -939,15 +919,10 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
     review B1, bounded in round 2). None: no point is on the face."""
     floor = tight_bounds(shape, _to_local(d, _basis(d)[0]))[2]
     u, v = _basis(d)
-    classifier = _Classifier(shape)
-    hits = IntCurvesFace_ShapeIntersector()
-    hits.Load(shape, _EPS)
-    side = IntCurvesFace_ShapeIntersector()
-    side.Load(shape, _EPS)
+    classifier = InSolid(shape)
 
     def crossings(p: Vec, e: Vec) -> list[float]:
-        side.Perform(gp_Lin(gp_Pnt(*p), gp_Dir(*e)), 0.0, 1e7)
-        return sorted(side.WParameter(k) for k in range(1, side.NbPnt() + 1))
+        return classifier.crossings(p, e, 0.0)
 
     def held(top: Vec, e: Vec, low: Vec) -> bool:
         # top: a point on the gap's ceiling. Just under it, the ray along e meets the material beside the gap
@@ -970,7 +945,7 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
             if a >= reach:
                 break
             mid = (a + min(b, reach)) / 2
-            if _first_hit(side, tuple(c + mid * x for c, x in zip(over, e)), d) == math.inf:
+            if _first_hit(classifier.rays, tuple(c + mid * x for c, x in zip(over, e)), d) == math.inf:
                 return False
         return True
 
@@ -984,8 +959,7 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
             continue
         on += 1
         need = _dot(start, d) - floor
-        hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*(-c for c in d))), 0.0, need + 1.0)
-        ts = sorted(hits.WParameter(k) for k in range(1, hits.NbPnt() + 1))
+        ts = classifier.crossings(start, tuple(-c for c in d), 0.0, need + 1.0)
         # the last crossing straight down is where the material under the point ends: it must be the bed
         if not ts or ts[-1] < need - 1e-6:
             continue

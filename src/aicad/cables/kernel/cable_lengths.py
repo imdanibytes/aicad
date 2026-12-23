@@ -339,7 +339,7 @@ def span_lanes(cable, fr, turns: float | None = None) -> float:
         owner = port_origin(stop[1]).owner if stop[0] == "port" else None
         if owner is not None and has(owner, "clip") and len(clip_cables(owner)) > 1:
             ends.append(clip_bundle(owner))
-    D = 2 * fr.rho if fr.rho is not None else d
+    D = 2 * fr.swept_radius(cable)
     return span_lane(d, ends, D, _turned(fr) if turns is None else turns)
 
 
@@ -738,7 +738,7 @@ def _life(node, decl, f: Facts):
     # W2: a free span's k is at its inner surface, its radius less half its cable (k·d + d/2,
     # `cable_rules.free_radius`), or less half its bundle's D on a span its clips' cables share (k·d + D/2: the cable
     # may lie on the bundle's inside; `Free.rho`)
-    ks += [((fr.radius - (fr.rho if fr.rho is not None else spec.od.value / 2)) / spec.od.value,
+    ks += [((fr.radius - fr.swept_radius(cable)) / spec.od.value,
             f"on {_span_text(fr)}") for fr in f.solved.free if fr.moving]
     k, where = min(ks)
     n = cr.life(spec.life, k)

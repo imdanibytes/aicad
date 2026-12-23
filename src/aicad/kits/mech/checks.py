@@ -53,6 +53,7 @@ found there bisected back to where it starts."""
 import dataclasses
 import math
 
+from aicad import flexible
 from aicad.checks import (Composed, PartDistance, RigidSweep, Roll, Shift, Spin, Swept, check_part, short_name,
                           sum_shifts)
 from aicad.core.graph import ModelError
@@ -329,26 +330,7 @@ def _still(assembly, moving, rides) -> tuple:
 def _deformable(part) -> bool:
     """A belt, a cable (W1) or a member (E4: a spring between two ports): a unit the kernel re-solves at every step
     its holders move apart (`aicad.flexible.held`)."""
-    from aicad import flexible
-
     return flexible.held(part)
-
-
-def _held_by(part) -> tuple:
-    """What moves a belt (its wraps' parts and what holds its clamps) or a cable (W1: what holds its ends and clips,
-    and its chains; crossings spec §2: and those of each cable it lies over, `parts.cable_checks.over_holders`)."""
-    if has(part, "cable"):
-        from aicad.cables.ok import over_holders
-
-        return over_holders(part)
-    if has(part, "member"):  # E4: the parts its ports are declared on
-        return _member_owners(part)
-    return (*part.wrap_parts, *part.clamp_owners)
-
-
-def _member_owners(member) -> tuple:
-    """The parts a member's ports are declared on (a forwarded port followed down to its own)."""
-    return tuple(port_origin(p).owner for p in member.ends)
 
 
 def _sits_on(part, top) -> tuple:
@@ -376,7 +358,7 @@ def _moving_belts(assembly, moving) -> tuple:
     """The belts and cables among `assembly`'s units a stroke moves (G2b; W1): one of whose holders moves (a wrap,
     what holds a clamp, an end or a clip, a chain); each is re-solved at every step (its body deforms)."""
     ids = {id(p) for p in (*_leaves(moving), *_assemblies(moving))}  # a clamp an assembly holds
-    return tuple(c for c in _units(assembly) if _deformable(c) and any(id(p) in ids for p in _held_by(c)))
+    return tuple(c for c in _units(assembly) if _deformable(c) and any(id(p) in ids for p in flexible.holders(c)))
 
 
 def _belt_pairs(assembly, belts, rides=()) -> tuple:
@@ -502,7 +484,7 @@ def _children(assembly, parts, what: str, source, whose: str | None = None, moti
     unexported one names the exports to add as `unexported` does for drives, sag, lifts and belt_ok
     (`self.port("travel", self.slide)`).
     `call` begins each refusal, `"turns slide: "` by default; reach's position gives "" (refused
-    as the kernel refuses any part a check names, under the check's own name: `kernel.access.positions_named`)."""
+    as the kernel refuses any part a check names, under the check's own name: `kernel.access.name_position`)."""
     if not isinstance(assembly, Part):
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)
@@ -1031,7 +1013,7 @@ def _grid_turns(assembly, slides, steps, also, label, name, source, allow=()) ->
         if has(belt, "cable"):  # a chain's moving bracket goes with its slide, its fixed one with the chain
             deform[belt] = _cable_deform(belt, slides)
             continue
-        own = (*belt.wrap_parts, *_leaves(belt.clamp_owners))  # the parts holding its clamps
+        own = _leaves(flexible.holders(belt))  # a belt's wraps and clamps, a spring's two seats
         rigid = frozenset(k for k, s in enumerate(slides) if all(p in _leaves(s.moving) for p in own))
         bend = frozenset(k for k, s in enumerate(slides) if any(p in _leaves(s.moving) for p in own)) - rigid
         deform[belt] = (rigid, bend)

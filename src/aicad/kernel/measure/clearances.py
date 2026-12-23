@@ -9,16 +9,18 @@ reads it at the build pose: a belt, cable or rolled body as its re-solver solves
 sweeps it against (a cable's spans against the parts its own stops sit on, `_Bands.cleared`; a drag chain lifted off
 its tray). The distance is the sweep's own exact reading (`_Unit.distance`: OCCT's extrema between the faces near
 each other, a unit wholly inside the other 0), which is also what `aicad measure "distance(a, b)"` reads between two
-parts. Best first, over three tiers of lower bound: every pair's boxes' gap is read first; the pair with the least
+parts. Best first, over four tiers of lower bound: every pair's boxes' gap is read first; the pair with the least
 bound is read again a tier finer and put back (for a pair of many faces, `triangles.worth`, where OCCT's extrema take a
 second: the least gap between a face's box of each, `sweep_bounds.boxed_gap`, the sweep's own bound, which puts two
-long tubes crossing far apart, their boxes meeting, far back; else exact), until the pair with the least bound is read
+long tubes crossing far apart, their boxes meeting, far back; then their meshes' distance less what the meshes may be
+off by, `triangles.apart`, a hundredth of a millimetre or so under the exact one; else exact), until the pair with the least bound is read
 exactly, which is then the nearest pair left. So only the listed pairs, and those whose bounds fall under theirs, are
 ever read exactly; the rest are counted with the least bound left (a pair with no body, nothing to meet, is neither).
 A pair at or under its own line's `clear` is `touch`, one whose solids, placed as read, share volume `overlap` (a
 boolean, run on those alone)."""
 
 import heapq
+import math
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
@@ -30,7 +32,7 @@ from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.measure.base import _shape, _unit_of
-from aicad.kernel.measure.distance import _pairs, _unit
+from aicad.kernel.measure.distance import _Pieces, _pairs, _unit
 from aicad.kernel.measure.sweep_bands import _Bands, _pair_units
 from aicad.kernel.nondestructive import shared_volume
 from aicad.kernel.units import rel
@@ -40,7 +42,7 @@ from . import triangles
 from .sweep_bounds import boxed_gap
 
 LIMIT = 20  # the nearest pairs listed by default
-BOXES, FACES, EXACT = 0, 1, 2  # the tiers of a pair's reading, each bound tighter (`clearances`)
+BOXES, FACES, MESH, EXACT = range(4)  # the tiers of a pair's reading, each bound tighter (`clearances`)
 BUILT = ("clearances", "built")  # the build pose's key among a sweep's bands' poses
 OVERLAP = 1e-6  # mm³: two units sharing more than this volume overlap; at or under the clear and less, they touch
 BAD_ARGS = "bad-expression"  # the request named no motion to sweep: the measure request's own error
@@ -125,13 +127,17 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
             return _pair_units(units, got, x, y, {}, BUILT)
         return _unit(units, x), _unit(units, y), None, None
 
-    heap = []  # (lower bound, tier, i): tier 0 the boxes' gap, 1 their faces' boxes', 2 exact
+    heap = []  # (lower bound, tier, i): the boxes' gap, their faces' boxes', their meshes', exact
     for i, (x, y, sweep) in enumerate(pairs):
         if any(_shape_or_none(b) is None for b in (x, y)):  # nothing to meet: not one of the pairs listed or counted
             continue
-        # a re-solved body's pair is read as the sweep reads it, from the start (its box as built says nothing)
-        gap = 0.0 if held(x, y, sweep) is not None else max(_box(x, boxes).Distance(_box(y, boxes)), 0.0)
-        heap.append((gap, BOXES, i))
+        sides = [[_box(x, boxes)], [_box(y, boxes)]]
+        if held(x, y, sweep) is not None:  # a re-solved body's boxes are its solve's (as built they say nothing)
+            ux, uy, tx, ty = placed(i)
+            sides = [side if u is _unit(units, b) and t is None else
+                     [v.box_at(t) for v in (u.parts if isinstance(u, _Pieces) else [u])]
+                     for side, b, u, t in zip(sides, (x, y), (ux, uy), (tx, ty))]
+        heap.append((min((p.Distance(q) for p in sides[0] for q in sides[1]), default=math.inf), BOXES, i))
     heapq.heapify(heap)
     want = len(heap) if every else max(limit, 1)
     read = []  # (distance, i), exact, nearest first: each popped exact is no farther than any bound left
@@ -141,10 +147,14 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
             read.append((bound, i))
             continue
         ux, uy, tx, ty = placed(i)
-        if tier == BOXES:  # the faces' boxes (the sweep's own bound between steps), a pair of many faces
-            faces = boxed_gap(ux, uy, tx, ty) if triangles.worth(ux, uy) else None
-            if faces is not None and faces > bound:
-                heapq.heappush(heap, (faces, FACES, i))
+        # a pair OCCT is slow on, of many faces or with a belt: the sweep's own bounds, a tier finer (a cable is read
+        # piece by piece, each a pipe, the nearest box's first)
+        if tier < MESH and not isinstance(ux, _Pieces) and not isinstance(uy, _Pieces) and (
+                triangles.worth(ux, uy) or held(*pairs[i]) is not None):
+            finer = (boxed_gap(ux, uy, tx, ty) if tier == BOXES else
+                     triangles.apart(ux, uy, tx, ty, 0.0, whole=True))
+            if finer is not None or tier == BOXES:
+                heapq.heappush(heap, (max(finer or 0.0, bound), tier + 1, i))
                 continue
         d, _ = ux.distance(uy, tx, ty)
         heapq.heappush(heap, (max(d, 0.0), EXACT, i))

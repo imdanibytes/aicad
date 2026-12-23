@@ -239,3 +239,28 @@ def test_ports_a_motion_a_member_or_an_event_reads_are_used():
     assert "r.bar.pivot" not in unused and "r.post.nose" not in unused, unused  # a swing's axis, an event's plane
     assert "r.low.seat" not in unused and "r.high.spare" not in unused, unused  # a spring's ends
     assert {"r.low.spare", "r.high.seat", "r.bar.tip"} <= unused, unused
+
+
+def test_a_port_a_sub_assembly_forwards_moves_with_the_part_that_declares_it():
+    """#206: the port's owner is the sub-assembly it is forwarded on, which stands still while its block slides."""
+
+    class Carriage(Assembly):
+        def build(self):
+            self.block = Block()
+            self.port("nose", self.block.nose)
+
+    class Forwarded(Assembly):
+        def build(self):
+            self.sub = Carriage().at(20 * mm, 0 * mm, 0 * mm)
+            self.target = Block().at(40 * mm, 0 * mm, 0 * mm)
+            self.slide = mech.Slide(self.sub.block, along="+x", range=(0 * mm, 100 * mm), at=20 * mm)
+
+        def checks(self):
+            for nose in (self.sub.block.nose, self.sub.nose):
+                yield mech.before_ok(
+                    mech.event("point", self.slide, nose, along="+x", reaches=45 * mm),
+                    mech.event("plane", self.slide, self.target, reaches=nose), name="reads")
+
+    direct, forwarded = build(Forwarded()).checks
+    assert "point at sub.block 40mm" in direct.message and "never" not in direct.message, direct.message
+    assert forwarded.message == direct.message

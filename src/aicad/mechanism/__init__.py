@@ -33,8 +33,10 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Protocol, runtime_checkable
 
+from aicad.core.graph import bad_check_args
 from aicad.core.motions import Composed, Moved, combine
 from aicad.core.part import Port, export_target
+from aicad.core.units import Quantity, value_text
 from aicad.errors import AicadError
 
 
@@ -243,6 +245,36 @@ class Mech:
             raise MechanismError(f"moves: expected {len(self.coordinates)} coordinate values "
                                  f"({', '.join(c.name for c in self.coordinates)}), got {len(q)}")
         return tuple(tuple(q[f] if r is None else r * q[f] + p for f, r, p in got) for got in self._map)
+
+    def standing(self, pose, what: str, source) -> tuple:
+        """The free values where `pose` (`{motion: value}`) stands the mechanism: each motion's value read back
+        through its tie to its free coordinate (`value = ratio * q + phase`), every free coordinate not named where it
+        is built. Refused, `what` naming the pose: a motion not among the mechanism's, a value of the wrong unit, two
+        values of one free coordinate that disagree, a value past its range."""
+        if not isinstance(pose, dict):
+            raise bad_check_args(f"{what} is {value_text(pose)}, expected a dict of motion to value "
+                                 "({self.shoulder: 90*deg})", source)
+        q, given = list(self.built), {}
+        for motion, value in pose.items():
+            i = next((i for i, kind in enumerate(self.kinds) if kind.motion is motion), None)
+            if i is None or not self.kinds[i].coordinates():
+                raise bad_check_args(f"{what} names {value_text(motion)}, which is no motion of these (or of their "
+                                     "ties) with a value of its own: give the motions it names in the list", source)
+            c = self.kinds[i].coordinates()[0]
+            dim = "angle" if c.unit == "deg" else "length"
+            if not isinstance(value, Quantity) or value.dim != dim:
+                raise bad_check_args(f"{what} gives {c.name} {value_text(value)}, expected "
+                                     f"{'an' if dim == 'angle' else 'a'} {dim} (its coordinate is in {c.unit})", source)
+            (f, r, p), = self._map[i]
+            v, free = value.value if r is None else (value.value - p) / r, self.coordinates[f]
+            if not free.lo - 1e-9 <= v <= free.hi + 1e-9:
+                raise bad_check_args(f"{what} puts {free.name} at {v:g}{free.unit}, outside its range {free.lo:g} to "
+                                     f"{free.hi:g}{free.unit}", source)
+            if f in given and abs(given[f] - v) > 1e-9:
+                raise bad_check_args(f"{what} puts {free.name} at {given[f]:g} and at {v:g} (two motions of one tied "
+                                     "family that disagree)", source)
+            given[f] = q[f] = v
+        return tuple(q)
 
     @cached_property
     def bodies(self) -> tuple:
@@ -551,6 +583,18 @@ def together(moveds) -> Moved:
     own = [mech._by_leaf(k, moved) for k, moved in zip(mech.kinds, moveds)]
     moves = tuple((u, _composed(m for _, m in chain)) for u, chain in mech._chains(None, own).values())
     return Moved(listed.label, moves, listed.motions)
+
+
+def position(at, what: str, source) -> Moved:
+    """The position an `at=` names (`reach`, `gap`): a `Moved` (`slide.to(70 * mm)`), a mechanism's pose
+    (`Mech.poses()`) or a list of `Moved`s together; anything else is refused, `what` naming the call."""
+    if isinstance(at, Posed):
+        return at.moved
+    listed = list(at) if isinstance(at, (list, tuple)) else [at]
+    if not listed or not all(isinstance(m, Moved) for m in listed):
+        raise bad_check_args(f"{what} takes a position, slide.to(70*mm) (a Moved), or a list of them together, "
+                             f"[x.to(105*mm), y.to(0*mm)], got {value_text(at)}", source)
+    return together(listed)
 
 
 def motion_named(root_part, path: str, *, what: str, code: str):

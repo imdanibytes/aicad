@@ -39,7 +39,7 @@ from aicad.kits.flow.foam_write import (
 
 SETTLED = re.compile(r"solution converged in (\d+) iterations")
 RESIDUAL = re.compile(r"Solving for (\w+), Initial residual = ([-+.\deE]+|nan)")
-ROUND, ROUNDS = 150, 3  # a `steady` case is looked at every ROUND iterations, and taken when ROUNDS looks agree
+ROUND, LOOKS = 50, 12  # a `steady` case is looked at every ROUND iterations, and taken on the mean of LOOKS
 INSTALLED = "/usr/share/openfoam"  # where Ubuntu's package keeps the settings that a sourced installation names itself
 ENVIRONMENT = {"OMP_NUM_THREADS": "1", "OMPI_ALLOW_RUN_AS_ROOT": "1", "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM": "1"}
 
@@ -207,18 +207,20 @@ def _worst(log: str) -> float:
 
 
 def _agreed(looks: list) -> tuple:
-    """The last of `looks` with what it does to each wall their mean, and the most any of them is from it: the net force
-    on a wall or the net heat from it, as a share of all that wall's force or heat counted without its direction."""
+    """The last of `looks` with what it does to each wall their mean, and how far the mean of their first half is from
+    that of their second: in the net force on a wall or the net heat from it, as a share of all that wall's force or
+    heat counted without its direction."""
     worst, means = 0.0, {}
     for kind in ("traction", "flux"):
         means[kind] = {}
-        for name, first in getattr(looks[0], kind).items():
-            values = [getattr(f, kind)[name].values for f in looks]
-            mean = means[kind][name] = dataclasses.replace(first, values=np.mean(values, axis=0))
+        for name, field in getattr(looks[0], kind).items():
+            values = np.array([getattr(f, kind)[name].values for f in looks])
+            mean = means[kind][name] = dataclasses.replace(field, values=values.mean(axis=0))
             size = np.abs(mean.values) if mean.values.ndim == 1 else np.linalg.norm(mean.values, axis=1)
-            whole = max(total(dataclasses.replace(first, values=size)), 1e-300)
-            worst = max(worst, *(float(np.abs(total(dataclasses.replace(first, values=v - mean.values))).max()) / whole
-                                 for v in values))
+            half = len(looks) // 2
+            drift = dataclasses.replace(field, values=values[:half].mean(axis=0) - values[half:].mean(axis=0))
+            whole = max(total(dataclasses.replace(field, values=size)), 1e-300)
+            worst = max(worst, float(np.abs(total(drift)).max()) / whole)
     return dataclasses.replace(looks[-1], **means), worst
 
 
@@ -233,8 +235,8 @@ def _settled(folder: Path, case: Case, top: Topology, steps: int, cores: int, ti
         flow = _flow(at, case, top, int(at.name), _worst(log), None)
         if SETTLED.search(log):
             return flow
-        looks = [*looks, flow][-ROUNDS:]
-        if len(looks) == ROUNDS:
+        looks = [*looks, flow][-LOOKS:]
+        if len(looks) == LOOKS:
             mean, moved = _agreed(looks)
             if moved <= case.steady:
                 return dataclasses.replace(mean, trembles=moved)

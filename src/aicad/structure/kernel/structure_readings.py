@@ -227,6 +227,7 @@ def _forces_at(fe: np.ndarray, t: float) -> tuple:
 
 
 NOISE = 1e-9  # a moment under this share of a station's other actions (N·mm) is a solve's rounding (tolerance)
+SEAM_NOISE = 1e-6  # a couple across a lap's seam under this share of the case's loads is a solve's rounding (tolerance)
 STRESS_NOISE = 1e-6  # MPa: a bending stress under this across a section is a solve's rounding (tolerance)
 
 
@@ -489,7 +490,10 @@ def _rate_joint(model, j, total, across, case: Case, bound: str, path: "Path", p
                                    f"{what} not rated")
     out = JointReading(j, force, moment, worst)
     if j.lap:
-        out.couple = float(np.hypot(force[1], force[2]))
+        # what crosses a seam that carries nothing is what its ties leave as they cancel: rounding, read as none (the
+        # plotter's foot seam read 2.2e-7N to 1.4e-6N from one machine to another)
+        couple = float(np.hypot(force[1], force[2]))
+        out.couple = couple if couple > SEAM_NOISE * sum(float(np.linalg.norm(c.force)) for c in case.carried) else 0.0
         bend = rows @ np.cross(n, model.members[j.a].axis)  # the plies' bending: about the patch's line square to a's axis
         out.carried = abs(float(seam @ bend)) / max(float(np.linalg.norm(bend)), 1e-12)
     else:

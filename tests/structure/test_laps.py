@@ -33,6 +33,8 @@ class Plate(Part):
         end = x1 if self.upper else x0
         self.end_frame = Datum.frame(at=(end * mm, 0 * mm, -5 * mm), normal="+x" if self.upper else "-x")
         self.port("end", self.end_frame)
+        self.middle_frame = Datum.frame(at=((x0 + x1) / 2 * mm, 0 * mm, 0 * mm), normal="+z")
+        self.port("middle", self.middle_frame)
 
 
 class Seam(Assembly):
@@ -90,6 +92,21 @@ def test_its_couple_is_that_moment_over_its_plies_mid_planes_shared_by_its_screw
     hand = F * 88 / 5  # the research's reading: the moment over the plies' mid-planes, 5mm apart
     assert couple["pinned"] == pytest.approx(hand, rel=0.2)
     assert per["pinned"] == pytest.approx(couple["pinned"] / 3)
+
+
+class Idle(Seam):
+    """The left plate held at its far end and pushed down at its middle, a hanging plate past the seam: nothing
+    crosses the seam."""
+
+    def checks(self):
+        yield holds_ok(self.left, self.right, loads=Load(self.left.middle, (0 * N, 0 * N, -F * N), kind="short"),
+                       supports=Support(self.left.end, "fixed"))
+
+
+def test_a_seam_that_carries_nothing_reads_no_couple():
+    # what the solve leaves of the ties' forces that cancel there is rounding, which differs between machines
+    [c] = [c for c in build(Idle(), SOLID).checks if c.name.startswith("holds")]
+    assert set(_inputs(c, "seam couple").values()) == {0.0} == set(_inputs(c, "seam screw").values())
 
 
 def test_the_rigid_bounds_plies_act_as_one_section(seam):

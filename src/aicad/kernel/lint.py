@@ -74,20 +74,9 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
     as modelled (`local_body`); locations are world points. A part with an
     unknown process raises `unknown-process`."""
     diags: list[Diagnostic] = []
-    every, lints = processes(), body_lints()
+    lints = body_lints()
     for node in _walk(built):
-        if node.local_body is None or node.part.kind == "tool":  # a Tool only cuts: no lints
-            continue
-        codes = every[process_of(node.part, profile).value].lints
-        if not codes:
-            continue
-        shape, part = node.local_body.shape, node.part
-        names, sources = _face_names(node), _face_sources(node)
-        found = []
-        for code in codes:
-            with span(f"lint.{code}"):
-                found += lints[code](shape, part, names, sources, profile)
-        diags += [_placed(d, node) for d in found]
+        diags += [_placed(d, node) for d in body_findings(node, profile, lints)]
     for name, tree_lint, *args in (("port", _port_lints, profile), ("unsupported-loads", _unsupported_loads),
                                    ("unstated-loads", _unstated_loads), ("openings", _openings, profile),
                                    ("internal-voids", _internal_voids), ("unused-ports", _unused_ports),
@@ -98,6 +87,23 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
         with span(f"lint.{name}"):
             diags += tree_lint(built, *args)
     return diags
+
+
+def body_findings(node: Built, profile: Profile, lints: dict) -> list[Diagnostic]:
+    """The body lints (`lints`, `body_lints()`) of `node`'s own body as modelled, for its process, located in the
+    part's own frame: the same for every copy of a part but for the paths they name."""
+    if node.local_body is None or node.part.kind == "tool":  # a Tool only cuts: no lints
+        return []
+    codes = processes()[process_of(node.part, profile).value].lints
+    if not codes:
+        return []
+    shape, part = node.local_body.shape, node.part
+    names, sources = _face_names(node), _face_sources(node)
+    found = []
+    for code in codes:
+        with span(f"lint.{code}"):
+            found += lints[code](shape, part, names, sources, profile)
+    return found
 
 
 def body_lints() -> dict:

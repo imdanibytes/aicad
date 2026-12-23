@@ -367,8 +367,9 @@ def test_the_built_in_processes_are_registered():
     assert processes()["sls"].lints == processes()["none"].lints == ("hole-edge",)
     # R2 Tasks 10 and 11: the CNC lints from features, then from the B-rep
     assert processes()["cnc"].lints == ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
-                                      "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut",
-                                      "cnc-setups", "cnc-stock", "cnc-acute-edge", "hole-edge")
+                                      "cnc-hole-entry", "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall",
+                                      "cnc-tall-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+                                      "cnc-acute-edge", "hole-edge")
     # the PC case: the sheet lints, read off the flat pattern
     assert processes()["sheet"].lints == ("sheet-unfold", "sheet-size", "sheet-bend-radius", "sheet-flange-length",
                                         "sheet-hole-bend", "sheet-hole-edge", "sheet-bend-relief", "sheet-louvre",

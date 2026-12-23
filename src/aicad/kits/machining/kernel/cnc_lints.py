@@ -13,7 +13,9 @@ count of its holes that fail:
 - `cnc-small-hole`: a bore under 2.5mm (a tapped hole's tap drill), a warning (no feasible line published);
 - `cnc-tap-depth`: a blind tapped hole whose drill runs less than 0.5·D past its thread (`hole.tapped(...,
   thread_length=)`; without it the thread runs the whole depth: "drilled to its thread's end"), a warning;
-- `cnc-thread`: a tapped thread under M6, an info (Hubs recommends M6 or larger; M1 feasible).
+- `cnc-thread`: a tapped thread under M6, an info (Hubs recommends M6 or larger; M1 feasible);
+- `cnc-hole-entry`: a drill that starts in a face leaning past 10deg, or with no room behind it for the shortest
+  standard drill (`drill_entry`), an error.
 
 Each finding points at the feature's line and flags its faces, so `allow(code, on=self.taps, reason=...)` scopes it;
 an error finding fails the build until allowed (`aicad.diagnostics.allowable_errors()`, the CNC process's `errors`).
@@ -45,19 +47,20 @@ from aicad.run_context import cnc_findings_store as STORE, cnc_findings_faces as
 from aicad.hole.kernel.hole_edge import _count
 from aicad.kernel.cnc_brep import first_sample as _at
 
-FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread")
+FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry")
 # read from the B-rep (`kernel.cnc_brep`)
-BREP_CODES = ("cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
-              "cnc-acute-edge")
+BREP_CODES = ("cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut",
+              "cnc-setups", "cnc-stock", "cnc-acute-edge")
 CODES = (*FEATURE_CODES, *BREP_CODES)  # the process registry's interface (`aicad.process.Process.lints_module`)
 SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wall, in the material
 EXITED = 0.05  # mm: a hole whose axis meets nothing until this far past its depth has no floor: it came out (#42)
 
 
-FORMAT = 6  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
+FORMAT = 7  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
 # finding's place (where a hole breaks out: `face_diag(place=)`); 5: a tap that comes out into air within its depth
 # read as through (#42); 6: a drilling's entry read on its entry face only (a hole cutting into a pocket open at its
-# mouth breaks out into it)
+# mouth breaks out into it); 7: where a
+# drill starts, tall walls
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 # (`part.<attr>`: what the part inherits, `aicad.run_context.INHERITED`)
 LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials", "process", "part.material",
@@ -284,6 +287,7 @@ def feature_findings(node, profile) -> list[Diagnostic]:
                              f"{rules.HOLE_DEPTH.value:g} x recommended, or allow('cnc-hole-depth', on={name}, "
                              f"reason=...)", source, faces, measured="not read",
                              expected=f"<= {rules.HOLE_DEPTH.value:g} x D"))
+        out += _entries(rays, part, h, name, d, [(a, blind, total) for a, _, blind, total in read], source, faces)
         # cnc-small-hole
         if d < rules.SMALL_HOLE.value - 1e-9:
             level = rules.graded(True, False, shop)
@@ -330,6 +334,46 @@ def feature_findings(node, profile) -> list[Diagnostic]:
     return out
 
 
+def _entries(rays, part, h, name, d, read, source, faces) -> list[Diagnostic]:
+    """`cnc-hole-entry` over `h`'s holes (`read`: each one's axis, whether it is blind and its depth): the worst one
+    whose drill meets a leaning face, and the worst one with no room for a drill behind it."""
+    from aicad.kits.machining.kernel.drill_entry import entries
+
+    flat = h.spec is not None and any(s.role == "seat" and s.shape == "circle" for s in h.spec.segments)
+    need = rules.drill_length(d)
+    leaning, blocked = [], []
+    for a, blind, total in read:
+        ways = entries(rays, a, d / 2, total if blind else None)
+        if not ways:
+            continue
+        open_ways = [w for w in ways if need is None or w.room >= need] or [max(ways, key=lambda w: w.room)]
+        best = min(open_ways, key=lambda w: w.tilt)
+        if need is not None and best.room < need - 1e-6:
+            blocked.append(best)
+        elif not flat and best.tilt > rules.ENTRY_TILT + 1e-6:
+            leaning.append(best)
+    out = []
+    if leaning:
+        w = max(leaning, key=lambda w: w.tilt)
+        out.append(_diag("error", "cnc-hole-entry", part,
+                         f"{h.path}: {_count(len(leaning), len(read))} starts in a face leaning {w.tilt:.1f}deg from "
+                         f"square to it: past {rules.ENTRY_TILT:g}deg the drill skates off and bends "
+                         f"({rules.ZONDA_ENTRY.title}); fix: cut a flat for it to start on first (a pocket square to "
+                         f"the hole, wider than Ø{d:g}mm), or drill it square to the face; or allow('cnc-hole-entry', "
+                         f"on={name}, reason=...) naming what guides the drill", source, faces,
+                         measured=f"{w.tilt:.1f}deg", expected=f"<= {rules.ENTRY_TILT:g}deg", location=w.point))
+    if blocked:
+        w = min(blocked, key=lambda w: w.room)
+        behind = f"has {w.room:.1f}mm free behind its mouth" if w.room > 0 else "never opens to the outside"
+        out.append(_diag("error", "cnc-hole-entry", part,
+                         f"{h.path}: {_count(len(blocked), len(read))} {behind}, and the shortest standard Ø{d:g}mm "
+                         f"drill is {need:g}mm long before its chuck ({rules.STUB_DRILLS.title}); fix: make room for "
+                         f"it, drill through from the other side, or open the wall in its way; or "
+                         f"allow('cnc-hole-entry', on={name}, reason=\"a right-angle head\")", source, faces,
+                         measured=f"{w.room:.1f}mm", expected=f">= {need:g}mm", location=w.point))
+    return out
+
+
 def _group(found: list) -> list:
     """Findings of one code made by the same features merged (`(code, key, reading)`, the key the lines of the
     features behind their faces): each group a list, its readings in order."""
@@ -366,19 +410,20 @@ def brep_findings(node, profile) -> list[Diagnostic]:
 
     # cnc-undercut, then cnc-setups (the faces some axis reaches); a hole's faces come from its spec (a modelled
     # thread's flanks face every way: drilled and tapped along its axis, never an undercut)
-    unreached = [f for f in body.faces if not f.hole and not brep.reached(body, f)]
+    unreached = [f for f in body.faces if not f.hole and not brep.shares(body, f)]
+    why = ("rays from it along each of the part's six axes it does not face away from meet the part" if brep.holds(body)
+           else "no one axis reaches it all, and the part has no flat or round face to be held by for a second setup")
     for group in _group([("cnc-undercut", flags_of([f.face]), f) for f in unreached]):
         f = group[0][2]
         faces = [g[2].face for g in group]
         out.append(_diag("error", "cnc-undercut", part,
                          f"{faces_text(faces)}: no setup reaches "
                          f"{'it' if len(group) == 1 else f'these {len(group)} faces'}"
-                         f" (rays from it along each of the part's six axes it does not face away from meet the part: "
-                         f"{rules.REGLI.title}; {rules.DFMXPRESS.title}); fix: open it to an axis, or allow("
+                         f" ({why}: {rules.REGLI.title}; {rules.DFMXPRESS.title}); fix: open it to an axis, or allow("
                          f"'cnc-undercut', on=..., reason=\"a T-slot cutter\" or the special cutter that reaches it)",
                          source, faces, measured="no axis", expected="an axis reaches it",
                          location=_at(brep, f)))
-    cover = brep.setup_cover([brep.reached(body, f) for f in body.faces] + brep.required_setups(body))
+    cover = brep.setups(body)
     if len(cover) > rules.SETUPS.value:
         axes = ", ".join(brep.AXIS_NAMES[i] for i in cover)
         needs = brep.forced(body, cover)
@@ -470,6 +515,20 @@ def brep_findings(node, profile) -> list[Diagnostic]:
                          f"apart, or thicken what is between; or allow('cnc-thin-wall', on=..., reason=...)", source,
                          [fa.face, fb.face], measured=f"{t:.3f}mm", expected=f">= {recommended}",
                          location=tuple(mid)))
+    # cnc-tall-wall
+    advised, most = (f.value for f in rules.WALL_REACH)
+    found = [("cnc-tall-wall", flags_of([fa.face, fb.face]), (tall, t, fa, fb, p))
+             for tall, t, fa, fb, p in brep.tall_walls(body, advised)]
+    for group in _group(found):
+        tall, t, fa, fb, p = max((g[2] for g in group), key=lambda x: x[0] / x[1])
+        out.append(_diag(rules.graded(True, tall / t > most + 1e-9, shop), "cnc-tall-wall", part,
+                         f"{faces_text([fa.face, fb.face])}: a wall {t:.2f}mm thick standing {tall:.1f}mm out from "
+                         f"what holds it, {tall / t:.1f} x its thickness: {rules.WALL_REACH[0].source.title} asks "
+                         f"{advised:g} x at most, {rules.WALL_REACH[1].source.title} {most:g} x: it bends and chatters "
+                         f"under the cutter{selfish}; fix: a shorter or thicker wall, or a rib; or "
+                         f"allow('cnc-tall-wall', on=..., reason=...) naming what holds it while it is cut", source,
+                         [fa.face, fb.face], measured=f"{tall / t:.1f} x", expected=f"<= {advised:g} x",
+                         location=tuple(p)))
     # cnc-acute-edge
     acute = brep.acute_edges(body, rules.ACUTE)
     for group in _group([("cnc-acute-edge", flags_of(list(faces)), (a, faces, mid)) for a, faces, mid in acute]):

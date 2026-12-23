@@ -547,12 +547,9 @@ def _straight_edges(sketch: Sketch) -> dict:
         if dims.get("along") == "v":
             return {"+u": ((r, -a), (r, a)), "-u": ((-r, a), (-r, -a))}
         return {"-v": ((-a, -r), (a, -r)), "+v": ((a, r), (-a, r))}
-    if kind == "polygon":
+    if kind in ("polygon", "stroke"):
         pts = dims["points"]
-        return {i: (pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))}
-    if kind == "stroke":
-        pts = dims["points"]
-        return {key: (pts[i], pts[(i + 1) % len(pts)]) for i, key in enumerate(dims["keys"])}
+        return {key: (pts[i], pts[(i + 1) % len(pts)]) for i, key in enumerate(dims.get("keys") or range(len(pts)))}
     if kind == "d_shape":
         r = dims["d"] / 2
         flat = dims["across_flat"] - r

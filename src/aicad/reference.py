@@ -310,7 +310,7 @@ _KEY_NOTES = {
              "along=\"v\" turns it, its ends then ±v: Sketch.slot(length=14*mm, width=5*mm, along=\"v\")"),
     "circle": "none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, "
               "offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm)",
-    "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
+    "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i), or each point's name with points={name: (u, v)}",
     "ellipse": ("none (its one side is side); du across along u, dv along v, centred on the sketch origin: "
                 "Sketch.ellipse(32*mm, 22*mm), a Sweep's or Loft's oval section"),
     "spline": ("none (its one side is side): one closed periodic spline through the points, smooth all round "

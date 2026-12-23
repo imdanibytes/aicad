@@ -384,13 +384,15 @@ class Sketch(Placeable):
     @classmethod
     def polygon(
         cls, n: int | None = None, *, across_flats: Quantity | None = None, across_corners: Quantity | None = None,
-        points: list | None = None,
+        points: list | dict | None = None,
     ) -> "Sketch":
         """A regular `n`-gon, centred, sized by exactly one of
         `across_flats` or `across_corners`, with edge 0's outward normal +u
         and edges numbered counterclockwise; or the polygon through
         `points` [(u, v), ...], kept in the order given (counterclockwise),
-        edge i running from point i to point i+1. Keys `0` … `k-1`."""
+        edge i running from point i to point i+1. Keys `0` … `k-1`; with
+        `points` a dict {name: (u, v)}, each edge's is the name of the point
+        it starts at, which stays its own when points are added."""
         source = caller_source()
         if (n is None) == (points is None) or (points is not None and (across_flats, across_corners) != (None, None)):
             raise ModelError(
@@ -427,6 +429,12 @@ class Sketch(Placeable):
 
     @classmethod
     def _from_points(cls, points: object, source: str | None) -> "Sketch":
+        names = None
+        if isinstance(points, dict):
+            names, points = tuple(points), list(points.values())
+            if not all(isinstance(n, str) for n in names):
+                raise ModelError(f"Sketch.polygon points are named by text, got {value_text(names)}",
+                                 code="bad-feature-args", source=source)
         if not isinstance(points, (list, tuple)) or not all(
                 isinstance(p, (list, tuple)) and len(p) == 2 for p in points):
             raise ModelError(
@@ -438,7 +446,8 @@ class Sketch(Placeable):
             for i, (u, v) in enumerate(points)
         )
         _check_points(pts, source)
-        return cls("polygon", {"points": pts}, tuple(range(len(pts))), source=source)
+        return cls("polygon", {"points": pts, **({"keys": names} if names else {})}, names or tuple(range(len(pts))),
+                   source=source)
 
     @classmethod
     def stroke(cls, points: list, width: Quantity) -> "Sketch":

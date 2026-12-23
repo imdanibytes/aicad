@@ -119,3 +119,6 @@ class RodStrength(Assembly):
     def checks(self):
         yield solid.strong_ok(self.rod.rod, self.rod.cap, *self.rod.bolts, moves_with=self.cycle,
                               preload=ROD_BOLT * N, margin=1.3, endurance=ROD_ENDURES * MPa)
+
+
+__main_part__ = RodStrength

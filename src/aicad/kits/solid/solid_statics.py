@@ -60,6 +60,11 @@ class SolidModel:
     def near(self) -> np.ndarray:
         return el.rigid_modes(self.mesh.points)
 
+    @cached_property
+    def alone(self) -> System:
+        """The system with no meetings in it: one for every load put on the model."""
+        return self._system(self.k)
+
     def _system(self, k) -> System:
         return System(k, self.held.ravel(), self.near, self.mesh.corners)
 
@@ -84,7 +89,9 @@ class SolidModel:
                     break
                 now = [m.state(u) for m in self.meetings]
                 trace = max(TRACE * 0.1 ** solves, TRACE_LEFT)
-                if trace > TRACE_LEFT or any((a != b).any() or (a == 1).any() for a, b in zip(now, was)):
+                if not self.meetings:
+                    system = self.alone
+                elif trace > TRACE_LEFT or any((a != b).any() or (a == 1).any() for a, b in zip(now, was)):
                     system, was = self._system(self._joined(u, trace)), now
                 u = u + self._as_far_as_helps(u, system.solve(left, ROUGH if self.meetings else None), asked, left, free)
                 solves += 1

@@ -16,6 +16,10 @@ TRI_EDGES = ((0, 1), (1, 2), (2, 0))
 CHUNK = 20000  # elements integrated at once: 20,000 tets' matrices are 144MB
 
 
+class NotSolved(RuntimeError):
+    """What was asked has no answer here, or the solver stopped short of its tolerance."""
+
+
 @dataclass(eq=False)
 class TetMesh:
     """`points` (n, 3); `tets` (m, 10); `tris` (k, 6), wound so their normal points out of the body; `tri_face` (k,)
@@ -60,6 +64,15 @@ class TetMesh:
         cols = np.concatenate([np.arange(len(ends)), pairs[:, 0], pairs[:, 1]])
         values = np.concatenate([np.ones(len(ends)), np.full(2 * len(middles), 0.5)])
         return ends, sp.csr_matrix((values, (rows, cols)), shape=(len(self.points), len(ends)))
+
+    def on(self, body: int, faces) -> np.ndarray:
+        """The numbers of the triangles on `faces` (numbers) of body `body`: a face too small to have one of its own
+        carries no load and holds nothing, and is refused (`NotSolved`)."""
+        found = np.flatnonzero((self.tri_body == body) & np.isin(self.tri_face, faces))
+        if not len(found):
+            raise NotSolved(f"face {', '.join(map(str, faces))} is smaller than the elements there: nothing can push on "
+                            f"it or hold it")
+        return found
 
     def volume(self) -> float:
         return float(self.integrals[1].sum())

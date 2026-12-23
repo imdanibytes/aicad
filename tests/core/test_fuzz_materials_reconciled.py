@@ -5,11 +5,11 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aicad import materials as registry
-from aicad.kits.fluid import fatigue
 from aicad.kits.mech.stands import _ultimate
 from aicad.kits.mould.mould_rules import elastomer
 from aicad.kits.sheet.sheet_rules import uts
 from aicad.kits.weld import weld_frame
+from aicad.structure import fatigue
 
 METALS = ("steel", "steel_4130", "steel_s355", "stainless_316", "aluminium_6061", "brass", "aluminium_a356")
 
@@ -30,9 +30,9 @@ def test_every_kit_reads_the_one_value(metal):
     assert yield_ < ultimate  # a pair: the yield under the ultimate
     assert uts(metal) == ultimate
     assert _ultimate(metal) == ultimate
-    if metal in fatigue.ENDURANCE:
-        assert fatigue.ultimate(metal) == ultimate
-        assert fatigue.ENDURANCE[metal][0] < ultimate  # Se' under Sut
+    if (figures := fatigue.metal(metal)) is not None:
+        assert figures.ultimate == ultimate
+        assert figures.endurance < ultimate  # Se' under Sut
     if metal in weld_frame.TENSILE:
         parent, _ = weld_frame._allowable(metal, 1e6, False)
         assert parent < 2 * ultimate

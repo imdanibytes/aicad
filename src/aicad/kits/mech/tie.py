@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 from aicad.checks import short_name
 from aicad.core.part import export_target
-from aicad.core.units import Quantity, value_text
+from aicad.core.units import Quantity, is_number, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.cam_drive import CamDrive
 from aicad.kits.mech.linkage import Linkage
@@ -133,7 +133,7 @@ def tie(driven, to, ratio=None, phase=0):
                            f"give the ratio across the units (ratio=5 / 360: {_unit(driven)} per {_unit(driver)})",
                            source=source)
         ratio = 1.0
-    if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not math.isfinite(ratio) or ratio == 0:
+    if not is_number(ratio) or ratio == 0:
         raise TieError(f"tie ratio is a plain number other than 0, the driven coordinate's {_unit(driven)} per the "
                        f"driver's {_unit(driver)} (0.5: half the crank's turn), got {value_text(ratio)}",
                        source=source)

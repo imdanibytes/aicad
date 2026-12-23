@@ -436,5 +436,6 @@ def test_supervised_step_handles_corrupt_report_json(project, monkeypatch):
     task = plan(read_tasks(project), "walls")[-1]
     monkeypatch.setattr(aicad.cli.run_command, "supervised", crash_with_garbage)
     code, record = _supervised_step(args, task, "parts/kit.py", project, 60.0, lambda *a, **kw: (0, {}))
-    assert code == 1 and record["build"] is None and "error" not in record
+    assert code == 1 and record["build"] is None and record["error"]["code"] == "no-record", record
+    assert "exit code 1" in record["error"]["message"]
     assert list((project / ".aicad" / "run").glob("*.json")) == []

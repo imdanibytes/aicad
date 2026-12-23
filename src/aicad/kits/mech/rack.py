@@ -13,9 +13,9 @@ from typing import ClassVar
 
 from aicad.checks import declares
 from aicad.core.sketch import Sketch
-from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.spec import PRESSURE_ANGLES, GearError, GearSpec, _number, _user_source, check_of, printed
+from aicad.kits.mech.spec import PRESSURE_ANGLES, GearError, GearSpec, _user_source, check_of, printed
 from aicad.profile import active_profile, gear_backlash_for
 
 
@@ -43,7 +43,7 @@ class RackSpec:
         if backlash is None:
             backlash = given_backlash
         require(module, "length", "RackSpec module", source)
-        if not (module.value > 0 and math.isfinite(module.value)):
+        if module.value <= 0:
             raise GearError(f"module must be more than 0mm, got {module}: give a module like 1.5*mm, or "
                             f"RackSpec.of(pinion)", source=source)
         require(pressure_angle, "angle", "RackSpec pressure_angle", source)
@@ -57,10 +57,10 @@ class RackSpec:
             raise GearError(f'hand is "right" or "left", got {value_text(hand)}', source=source)
         if backlash is not None:
             require(backlash, "length", "RackSpec backlash", source)
-            if not (backlash.value >= 0 and math.isfinite(backlash.value)):
+            if backlash.value < 0:
                 raise GearError(f"backlash must be 0mm or more, got {backlash}: leave it out for the project's "
                                 f"[fits] gear_backlash", source=source)
-        if not (_number(addendum) and _number(dedendum) and 0 < addendum < dedendum):
+        if not (is_number(addendum) and is_number(dedendum) and 0 < addendum < dedendum):
             raise GearError("addendum and dedendum are numbers of modules, 0 < addendum < dedendum (1.0 and 1.25 are "
                             "the standard)", source=source)
         for name, value in (("module", module), ("pressure_angle", pressure_angle), ("helix_angle", helix_angle),

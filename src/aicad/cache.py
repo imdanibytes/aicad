@@ -462,6 +462,33 @@ _PLAIN_KINDS = "None, bools, numbers, strings, bytes, paths, ranges, quantities,
                "frozen dataclasses of these, and tuples, lists, dicts and sets of them"
 
 
+def scalar_key(value) -> list | None:
+    """The key material of a value that holds no other, by value and exact type; None for any other value (and for
+    None, its own key). A float or complex by its repr, which is exact."""
+    kind = type(value)
+    if kind is bool:
+        return ["bool", value]
+    if kind is int:
+        return ["int", str(value)]
+    if kind is float:
+        return ["float", repr(value)]
+    if kind is str:
+        return ["str", value]
+    if kind is bytes:
+        return ["bytes", value.hex()]
+    if kind is Quantity:
+        return ["quantity", repr(float(value.value)), value.dim]
+    if kind is complex:
+        return ["complex", repr(value)]
+    if kind in (Decimal, Fraction):
+        return [kind.__name__.lower(), str(value)]
+    if kind is range:
+        return ["range", value.start, value.stop, value.step]
+    if isinstance(value, PurePath) and kind.__module__.startswith("pathlib"):
+        return ["path", kind.__name__, str(value)]
+    return None
+
+
 def plain_key(value, what: str) -> object:
     """`value` as JSON-ready key material if it is plain data (`_plain_key`
     has the rules); `Unkeyable`, naming `what`, if it is not, or if it is
@@ -487,26 +514,9 @@ def _plain_key(value, what: str, _stack: tuple = ()) -> object:
     kind = type(value)
     if value is None:
         return None
-    if kind is bool:
-        return ["bool", value]
-    if kind is int:
-        return ["int", str(value)]
-    if kind is float:
-        return ["float", repr(value)]
-    if kind is str:
-        return ["str", value]
-    if kind is bytes:
-        return ["bytes", value.hex()]
-    if kind is Quantity:
-        return ["quantity", repr(float(value.value)), value.dim]
-    if kind is complex:
-        return ["complex", repr(value)]
-    if kind in (Decimal, Fraction):
-        return [kind.__name__.lower(), str(value)]
-    if kind is range:
-        return ["range", value.start, value.stop, value.step]
-    if isinstance(value, PurePath) and kind.__module__.startswith("pathlib"):
-        return ["path", kind.__name__, str(value)]
+    scalar = scalar_key(value)
+    if scalar is not None:
+        return scalar
     if isinstance(value, enum.Enum):
         return ["enum", f"{kind.__module__}.{kind.__qualname__}", value.name]
     if id(value) in _stack:

@@ -83,9 +83,11 @@ class Lid(Part):
 
 
 def _stack(**kw):
-    size = kw.pop("size", "M3")
+    size, temp = kw.pop("size", "M3"), kw.pop("temp", 25)
 
     class Stack(Assembly):
+        service_temp = temp
+
         def build(self):
             self.base = type("B", (Base,), {"size": size})()
             self.lid = type("L", (Lid,), {"size": size})().at(0 * mm, 0 * mm, 20 * mm)
@@ -106,6 +108,13 @@ def test_screw_fits_rates_its_screws_under_load():
     assert not over.passed and "pull-out is x1.28 of its capacity" in over.message and "nut trap" in over.message
     unchanged = _stack()
     assert unchanged.passed and "carries" not in unchanged.message
+
+
+def test_screw_fits_rates_the_plastic_at_its_temperature():
+    """#286: an insert's pull-out was the room figure whatever the part's `service_temp`."""
+    warm = _stack(load=600 * N, kind="short", temp=50)
+    assert not warm.passed and "k_temp 0.52" in " ".join(map(str, warm.inputs)), (warm.message, warm.inputs)
+    assert not _stack(load=1 * N, kind="short", temp=90).passed  # over PETG's HDT: nothing holds
 
 
 def test_screw_fits_warns_when_its_capacity_is_unknown():

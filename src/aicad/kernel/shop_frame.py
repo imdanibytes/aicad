@@ -128,12 +128,12 @@ def file_label(short: str) -> str:
 
 def write_parts(root, ids, out: Path, profile) -> list:
     """Each part whose pack file is a STEP (`process.part_file_of`: a machined part, or a sheet part, its formed
-    shape; its flat is the pack's `sheet/`): its local body turned by its frame to `<id>-<short path>.step` (`_step`
-    under `quiet` and `_step_settings`, named `<id> <designation>`), or, for a process with no shop frame
+    shape; its flat is the pack's `sheet/`): its local body turned by its frame to `<id>-<short path>.step`
+    (`step_bytes`, named `<id> <designation>`), or, for a process with no shop frame
     (`Process.own_axes`: a moulded part), in its own axes; each printed part's (an `"stl"` file: fdm, sls) `.stl` and
     `.3mf` (`_stl`, `_3mf`, print pose as `--each`). The short path is the path below the root
     (`y.bed`). Tree order."""
-    from aicad.kernel.export import _3mf, _stl, _step, _with_bodies, _write, print_pose, safe_path
+    from aicad.kernel.export import _3mf, _stl, _with_bodies, _write, print_pose, safe_path, step_bytes
     from aicad.process import part_file_of, print_direction_of, process_of, processes
 
     out = Path(out)
@@ -152,8 +152,7 @@ def write_parts(root, ids, out: Path, profile) -> list:
             moved = node.local_body.shape if own_axes else BRepBuilderAPI_Transform(
                 node.local_body.shape, shop_frame(node, profile).trsf(), True).Shape()
             name = f"{ident} {getattr(node.part, 'designation', None) or short}"
-            data = _step([(SimpleNamespace(part=SimpleNamespace(path=name)), SimpleNamespace(shape=moved))],
-                         stem)
+            data = step_bytes([(moved, name)], stem)
             file = safe_path(out, f"{stem}.step")
             _write(file, data)
             written.append((ident, path, file))

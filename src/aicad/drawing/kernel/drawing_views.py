@@ -671,7 +671,7 @@ def thread_sites(node, frame) -> list[ThreadSite]:
         for key, tags in body.table.faces.items():
             for t in tags:
                 if t.feature is f:
-                    roles.setdefault(t.role, []).append(getattr(key, "face", key))
+                    roles.setdefault(t.role, []).append(key.face)
         sides = [s for s in roles.get("side", ()) if BRepAdaptor_Surface(s).GetType() == GeomAbs_Cylinder]
         if not sides:
             continue

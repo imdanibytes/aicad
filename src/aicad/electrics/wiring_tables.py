@@ -36,7 +36,6 @@ from aicad.core.part_fields import optional
 
 FILE = "wiring.md"
 NO_TERMINALS = "not read: no cables_ok (its records name each end's terminal)"
-HOWS = ("matched", "declared", "spare", "unmodelled")
 CABLE_COLUMNS = ("core", "colour", "from", "to", "terminal from", "terminal to", "how", "rule")
 TERMINAL_COLUMNS = ("port", "pin", "role", "lands", "from", "net", "note")
 NEUTRAL_NOTE = (f"{NEUTRAL_RULE}: its return is not checked; land it on the N terminals as the parts' sheets show, "

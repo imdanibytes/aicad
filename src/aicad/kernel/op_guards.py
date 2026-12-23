@@ -21,6 +21,7 @@ from aicad.kernel.faces import FaceKey, bounds, faces_of, is_analytic, is_planar
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.nondestructive import BooleanFailed, intersected, nd_common, nd_cut, nd_each
+from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable
 from aicad.timing import timed
@@ -157,9 +158,7 @@ def kernel_faults_of(feature: Hashable):
         yield
     except BooleanFailed as err:
         raise KernelOpError(feature, err.message) from err
-    except Exception as err:
-        if not type(err).__module__.startswith("OCP"):
-            raise
+    except OCCT_ERRORS as err:
         raise KernelOpError(feature, f"OpenCascade failed: {err or type(err).__name__}") from err
 
 

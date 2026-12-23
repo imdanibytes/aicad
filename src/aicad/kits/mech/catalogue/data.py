@@ -17,7 +17,7 @@ from typing import ClassVar
 
 from aicad.cards._core import Source, Sourced, sourced
 from aicad.catalog import M2_5, M3, M4, M5, M6, Bearing, Bolt
-from aicad.core.units import N, Quantity, deg, g, m, mm, require, value_text
+from aicad.core.units import N, Quantity, deg, g, is_quantity, m, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.catalogue.stock_data import RAIL_CUTS, CutStock
 from aicad.parts.data import (PartError, Supplied, _BoughtIn, _spec_source,
@@ -971,8 +971,7 @@ class BallBearingSpec(_BoughtIn, Bearing):
             value = getattr(self, what)
             if value is None or isinstance(value, Sourced):
                 continue
-            if not (isinstance(value, Quantity) and value.dim == "length" and math.isfinite(value.value)
-                    and value.value > 0):
+            if not (is_quantity(value, "length") and value.value > 0):
                 raise PartError(f"BallBearingSpec {self.name}: {what} is a diameter, a length over 0 ({what}=39*mm), "
                                 f"got {value_text(value)}", source=source)
             if given is None:

@@ -546,7 +546,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_relations", [])  # W1: `relate()`'s relations, in order
         object.__setattr__(self, "_rests", [])  # W1: `rests()` steps, in order (`aicad.core.part_joints.Rest`)
-        object.__setattr__(self, "_records", [])  # `aicad.core.records.note`'s, in order
+        object.__setattr__(self, "_records", [])  # `aicad.core.noted.note`'s, in order
         object.__setattr__(self, "_held", {})  # the things and terminals it names (`aicad.core.thing.Held`)
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
@@ -652,11 +652,6 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         keys (params, sources, the profile, project files read with
         `read_project_file()`), never on the environment, the clock or a file
         opened directly."""
-        return ()
-
-    def sims(self):
-        """What happens to the design (`aicad.core.situation`): override to yield `Sim`s, each a named situation of the
-        outside world every limit is read in. The default has none: it is checked at rest."""
         return ()
 
     def probes(self):
@@ -831,7 +826,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_relations", [])  # W1: `relate()`'s relations, in order
         object.__setattr__(self, "_rests", [])  # W1: `rests()` steps, in order (`aicad.core.part_joints.Rest`)
-        object.__setattr__(self, "_records", [])  # `aicad.core.records.note`'s, in order
+        object.__setattr__(self, "_records", [])  # `aicad.core.noted.note`'s, in order
         object.__setattr__(self, "_held", {})  # the things and terminals it names (`aicad.core.thing.Held`)
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})

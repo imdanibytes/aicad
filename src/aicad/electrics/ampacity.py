@@ -9,11 +9,11 @@ retrieved 2026-10-23) with its URL. No source gives a factor specific to a drag 
 own table, so its figure takes the ambient and core-count factors and nothing more (inference).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-import math
 from dataclasses import dataclass
 from itertools import pairwise
 
 from aicad.cards._core import Source
+from aicad.core.units import is_number
 from aicad.parts.data import PartError
 
 KOLLMORGEN = Source("Kollmorgen, Strombelastbarkeit (IEC 60204-1 current-carrying capacity)", "ambient factors for "
@@ -84,15 +84,12 @@ def vde_group2(mm2: float | None) -> float | None:
 
 def _conditions(ambient: object, loaded: object, grouped: object) -> None:
     """The conditions are numbers a rating can be read at, else a `PartError` naming the argument and an example."""
-    def number(v) -> bool:
-        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-    if not number(ambient):
+    if not is_number(ambient):
         raise PartError(f"rated_amps ambient is the room's temperature in °C, a number (ambient=40), got {ambient!r}")
     if loaded is not None and (isinstance(loaded, bool) or not isinstance(loaded, int) or loaded < 1):
         raise PartError(f"rated_amps loaded is how many cores carry current, a whole number over 0 (loaded=3), or "
                         f"None: the cable's own; got {loaded!r}")
-    if not number(grouped) or not 0 < grouped <= 1:
+    if not is_number(grouped) or not 0 < grouped <= 1:
         raise PartError(f"rated_amps grouped is the grouping factor, a number over 0 and at most 1 "
                         f"(grouped=GROUPED_TWO, or 1.0 alone); got {grouped!r}")
 

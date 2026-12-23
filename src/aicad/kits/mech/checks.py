@@ -59,7 +59,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, Port, export_gap, export_name, export_target, one_level, port_origin
 from aicad.core.part_class import build_name, export_hint
 from aicad.core.relations import below
-from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.core.units import Quantity, deg, is_quantity, mm, require, value_text
 from aicad.errors import ADDRESSING, caller_source
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.planetary import Planetary
@@ -119,7 +119,7 @@ def _order(call: str, mesh, a, b, source: str | None) -> None:
 
 
 def _angle(value: object, what: str, source: str | None) -> Quantity:
-    if not isinstance(value, Quantity) or value.dim != "angle":
+    if not is_quantity(value, "angle"):
         raise _bad(f"{what}: expected an angle like 30*deg, got {value_text(value)}", source)
     return value
 
@@ -190,7 +190,7 @@ def _planetary_turns(assembly, gb, sun, planets, ring, crank, steps, over, name,
     c0 = _crank_start(assembly, crank, source)
     span = _angle(over if over is not None else gb.mesh_period, "turns over", source)
     period = span.value
-    if not (math.isfinite(period) and period > 0):
+    if period <= 0:
         raise _bad(f"turns over: expected an angle above 0 like gb.mesh_period, got {value_text(span)}", source)
     sun0, planets0 = gb.sun_pose(c0 * deg), gb.planet_poses(c0 * deg)
     instances = list(planets.instances) if planets.instances else []
@@ -583,7 +583,7 @@ def _steps(steps, source) -> int:
 
 def _span(over, period: float, source) -> float:
     span = _angle(over if over is not None else period * deg, "turns over", source).value
-    if not (math.isfinite(span) and span != 0):
+    if span == 0:
         raise _bad(f"turns over: expected an angle other than 0 like one tooth (negative: the other way), got "
                    f"{value_text(over)}", source)
     return span

@@ -29,6 +29,7 @@ kernel."""
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from aicad.analysis.facets import AnalysisError
 from aicad.analysis.kits import solver_for
 from aicad.levels import form_at, lowest
 from aicad.run_context import check_run as _RUN
@@ -136,15 +137,25 @@ def _writes(decl, facet: str) -> bool:
 def covering(path: str, facet: str) -> tuple | None:
     """The nearest `(node, declaration, solve)` of this run's requested analyses (`CheckRun.solves`, P4) that solves
     `facet` and whose scope holds `path` (or is it: a facet of the checking assembly itself), else None (and outside
-    a run)."""
+    a run). Of several on one assembly, the one that has a value there; `facet-two-writers` where two do (#289): two
+    situations of one design are two sims."""
     run = _RUN.get()
-    found = None
+    found: list = []
     for solve in () if run is None else run.solves:
         scope = solve[0].part.path
-        if (path == scope or path.startswith(scope + ".")) \
-                and (found is None or len(scope) > len(found[0].part.path)) and _writes(solve[1], facet):
-            found = solve
-    return found
+        if (path == scope or path.startswith(scope + ".")) and _writes(solve[1], facet):
+            near = len(found[0][0].part.path) if found else -1
+            if len(scope) >= near:
+                found = [*found, solve] if len(scope) == near else [solve]
+    if len(found) < 2:
+        return found[0] if found else None
+    having = [s for s in found if any(k.path == path for k in s[2]()[facet].values)]
+    if len(having) > 1:
+        a, b = having[:2]
+        raise AnalysisError(f"{facet} of {path}: {a[1].label} and {b[1].label} both solve it, so what else reads it can't "
+                            f"tell which: keep one, and make each situation a Sim in sims() (aicad help sims)",
+                            path=path, source=b[1].source, code="facet-two-writers")
+    return having[0] if having else found[0]
 
 
 def solved_near(path: str, facet: str) -> tuple | None:

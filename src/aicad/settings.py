@@ -37,7 +37,6 @@ The core's own sections (`CORE`: `[project]`, `[drawing]`, `[fits]`, `[materials
 (`[project] kits`) before any of its sections is read; `split_override` is the rule an override (`-o`, `[tasks]
 overrides`) is held to. Pure Python: never imports OCP or
 `aicad.kernel`; the quantity parsing every section shares lives here too."""
-import math
 import re
 import tomllib
 from collections.abc import Callable
@@ -46,7 +45,7 @@ from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
 from typing import ClassVar
 
-from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, kN, kPa, m, mm, mm2, psi, um
+from aicad.core.units import MPa, N, Quantity, bar, cm, deg, inch, is_number, is_quantity, kN, kPa, m, mm, mm2, psi, um
 from aicad.errors import AicadError
 from aicad.run_context import profile_reads as _reads
 
@@ -205,7 +204,7 @@ def read_direction(raw: object, filename: str, key: str) -> tuple:
     if not isinstance(raw, list) or len(raw) != 3:
         got = len(raw) if isinstance(raw, list) else raw
         raise refused(filename, key, f"expected 3 numbers, got {got}")
-    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in raw):
+    if not all(is_number(v) for v in raw):
         raise refused(filename, key, f"expected 3 numbers, got {raw}")
     if not any(raw):
         raise refused(filename, key, f"expected a non-zero direction like [0, 0, 1], got {raw}")
@@ -415,8 +414,7 @@ def defaults(section: str) -> Settings:
 
 def bad_length(value, zero: bool = False) -> str | None:
     """Why `value` is not a length more than 0mm (0mm allowed with `zero`), else None."""
-    if not isinstance(value, Quantity) or value.dim != "length" or not math.isfinite(value.value) or \
-            value.value < 0 or (value.value == 0 and not zero):
+    if not is_quantity(value, "length") or value.value < 0 or (value.value == 0 and not zero):
         return f"expected a length {'of 0mm or more' if zero else 'more than 0mm'}, like \"4mm\""
     return None
 
@@ -428,15 +426,13 @@ def bad_length_or_zero(value) -> str | None:
 
 def bad_draft(value) -> str | None:
     """Why `value` is not a draft: an angle from 0 to 30deg."""
-    if not isinstance(value, Quantity) or value.dim != "angle" or not math.isfinite(value.value) or \
-            not 0 <= value.value <= 30:
+    if not is_quantity(value, "angle") or not 0 <= value.value <= 30:
         return "expected an angle from 0deg to 30deg, like \"1deg\""
     return None
 
 
 def bad_shrinkage(value) -> str | None:
     """Why `value` is not a shrinkage: a fraction from 0 to 0.05 (grey iron's is about 0.01)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or \
-            not 0 <= value <= 0.05:
+    if not is_number(value) or not 0 <= value <= 0.05:
         return "expected a fraction from 0 to 0.05, like 0.01 (1%: grey iron's)"
     return None

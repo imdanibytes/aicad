@@ -59,7 +59,7 @@ def _diameter(d, source) -> float:
         raise ModelError(f"mech.split_bore d= is the bore's diameter, a length like 47*mm (or a bearing, its outside), "
                          f"got {value_text(d)}", code="bad-feature-args", source=source)
     mm_ = to_mm(value, "mech.split_bore d", source)
-    if not (math.isfinite(mm_) and mm_ > 0):
+    if mm_ <= 0:
         raise ModelError(f"mech.split_bore d= must be over 0mm, got {value_text(value)}", code="bad-feature-args",
                          source=source)
     return mm_

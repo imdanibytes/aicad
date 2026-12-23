@@ -7,7 +7,7 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
 - `relation_finders=("module:function", ...)`: its finders of relations on a built tree, each a `"module:function"`
   name (imported on first use, `aicad.kit.function`) or a callable, `finder(built) -> [Relation]` (`found=True`),
   run by `aicad.kernel.related.relations` after the core's, in the kits' load order.
-- `flows=(Flow(...), ...)`: its `aicad.core.connect.Flow`s, the kinds of connection its terminals have, merged into
+- `flows=(Flow(...), ...)`: its `aicad.core.connect.Flow`s, the kinds of connection its flow ports have, merged into
   `aicad.core.connect.FLOWS`.
 
 A kind has one owner: a name two kits declare is refused naming both (`aicad.kit.register`, `bad-kit`), and so is one

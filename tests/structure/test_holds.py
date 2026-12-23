@@ -534,3 +534,20 @@ def test_a_belt_with_one_pulley_on_the_path_is_held_to_the_deflection_limit():
     c = _check(HalfBelt())
     assert not c.passed and "over 0.001mm" in c.message, c.message
     assert c.measured.value > c.expected.value
+
+
+def test_a_metal_part_over_its_metals_limit_has_no_strength_to_rate():
+    """#283: a metal's yield was read at room temperature whatever the part's `service_temp`."""
+    def rig(temp):
+        class Hot(Assembly):
+            def build(self):
+                self.bar = type("Bar", (Bar,), {"material": "aluminium_6061", "process": "cnc", "service_temp": temp})()
+
+            def checks(self):
+                yield holds_ok(self.bar, loads=Load(self.bar.tip, (0 * N, 0 * N, -2 * N), kind="short"),
+                               supports=Support(self.bar.root, "fixed"))
+        return _check(Hot(), Profile(process="cnc", material="aluminium_6061"))
+
+    assert rig(25).passed and rig(150).passed
+    hot = rig(300)
+    assert not hot.passed and "failed to measure" not in hot.message and "170°C" in hot.message, hot.message

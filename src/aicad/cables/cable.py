@@ -14,7 +14,7 @@ import math
 from dataclasses import dataclass
 
 from aicad.core.part import Part, Port, export_target, port_origin
-from aicad.core.units import Quantity, mm, require, value_text
+from aicad.core.units import Quantity, is_quantity, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.flexible import Flexible
 from aicad.traits import has
@@ -223,18 +223,17 @@ class Cable(Part):
             raise CableError(f"slack is the share added to the free spans, 0 to under 1 (0.05: 5%), got "
                              f"{value_text(slack)}", source=source)
         loop = require(loop, "length", "Cable loop", source)
-        if not (math.isfinite(loop.value) and loop.value >= 0):
+        if loop.value < 0:
             raise CableError(f"loop is a service loop's length, 0mm or more, got {loop}", source=source)
         if length is not None:
             length = require(length, "length", "Cable length", source)
-            if not (math.isfinite(length.value) and length.value > 0):
+            if length.value <= 0:
                 raise CableError(f"length is the length it is cut to, over 0mm, got {length}", source=source)
         if current is not None:  #: a current, never a bare number
             if isinstance(current, (int, float)) and not isinstance(current, bool):
                 raise CableError(f"current is the current through it, in amps: current={current:g}*A (from aicad "
                                  f"import A), got {current:g}", source=source)
-            if not (isinstance(current, Quantity) and current.dim == "current" and current.value >= 0
-                    and math.isfinite(current.value)):  # (m11): inf
+            if not (is_quantity(current, "current") and current.value >= 0):
                 raise CableError(f"current is the current through it, a finite one (current=2.8*A), got "
                                  f"{value_text(current)}", source=source)
             current = current.value
@@ -242,7 +241,7 @@ class Cable(Part):
             from aicad.cables.clip_rules import SPAN_CAP
 
             span = require(span, "length", "Cable span", source)
-            if not (math.isfinite(span.value) and 0 < span.value <= SPAN_CAP.value + 1e-9):
+            if not 0 < span.value <= SPAN_CAP.value + 1e-9:
                 raise CableError(f"span is the most a still span may run between its supports, over 0mm and never past "
                                  f"{SPAN_CAP.value:g}mm ({SPAN_CAP.source.title}, 11-146), got {span}", source=source)
             span = span.value

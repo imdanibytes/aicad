@@ -207,7 +207,7 @@ def clamp_checks(spec, *, torque, rated, peak=None, friction: float = FRICTION, 
     tau_n = f_peak / (math.pi * spec.major_d.value * w_nut * turns)
     ty_s, ty_n = m_screw.yield_.value / math.sqrt(3), m_nut.yield_.value / math.sqrt(3)
     worst = max(tau_s / ty_s, tau_n / ty_n)
-    out.append(_check(f"{label}: thread shear over {length:g}mm", worst <= 1.0,
+    out.append(_check(f"{label}: thread shear over {length:.4g}mm", worst <= 1.0,
                       _mpa(tau_s if tau_s / ty_s >= tau_n / ty_n else tau_n),
                       f"screw <= {ty_s:.3g}MPa, nut <= {ty_n:.3g}MPa (shear yield)",
                       "the threads shear off: a longer nut, a larger thread or a stronger nut",

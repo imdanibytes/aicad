@@ -6,6 +6,9 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Added
 
+- `cnc-tall-wall`, `turn-slender` and `cnc-hole-entry`: a wall too tall for its thickness, a turned part too long for its diameter, and a hole whose drill starts on a steep face or has no room to get in (#298, #299).
+- `Fillet`, `Chamfer` and `Shell` take several faces: `edges_of=[a, b]`, `Shell([self.body.top, self.body.bottom], 2 * mm)` is a duct open at both ends (#301).
+- `thread.engaged(screw, nut, over=slide)`: the least length of thread the two keep, for a strength check.
 - `process = "sla"`: resin printing (SLA, MSLA, DLP). It warns of a hole that would fill with supports (`sla-supports-inside`), a hollow that acts as a suction cup (`sla-suction-cup`), a layer that pulls hard on the film (`sla-large-layer`), an edge on the build plate with no room for the first layers' swelling (`sla-first-layers`) and a part too large for the printer (`sla-build-volume`), and names a better way up where there is one (`sla-orientation`). A project gives its own printer in `[sla]` and each resin's own limits in `[materials.<name>]`; the overhang and span defaults are Formlabs' for the Form 2, the area and bevel ones provisional. The fab pack gains `resin.md`. `aicad help resin` and [Resin printing](docs/guide/resin.md) have the rest.
 - Areas in `project.toml` and overrides: `"150mm2"`, `"9cm2"`.
 - `Process.material_limits`: the settings of a process's section that a material may give its own of, for a kit's process; `Property.check` refuses a bad value of one at its key.
@@ -39,6 +42,12 @@ All notable changes to aicad are recorded here. The format follows [Keep a Chang
 
 ### Fixed
 
+- **Strength checks read the section a part really has.** `holds_ok` counts the stress at a hole's edge at any width (one over about 10mm was left out) (#291), gives a round, tubular or rectangular bar its own twisting stress (a round one was rated at twice its value) (#308), and reads a bar the same however it is drawn in its own axes (#304). `fluid.walls_ok` rates a rectangular wall as a rectangle, not as a round plate (#293).
+- **A linkage's pins are read as built.** `turns_ok` fails a pin whose `bolt=` does not fill its hole in both links (#311), and `stands_ok` rates it at the bolt's own diameter, refusing a `d=` that disagrees (#310).
+- **A thread is read over its whole travel.** `turns_ok` fails a screw that runs out of its nut within the slide's range, and says the least thread it keeps (#312).
+- `cnc-undercut` reads a ball or dome that several setups reach together as machinable (#300).
+- A `Sweep` whose path crosses or crowds itself is refused, where it built a solid that overlapped itself (#294).
+- A hole drilled at an angle says so on its drawing (`⌀8 THRU, drilled 12° off square toward -X`) and is placed where its axis meets the face (#306). `Holes` on a tilted datum clear of the part takes an `xyz` point on the datum's plane (#307).
 - `aicad run --json` says so (`no-record`) when a step's process ends without a readable record, instead of a failed step with no reason (#116).
 - A shape's triangles for the spin, linkage and plate checks are the same wherever it stands, as every other check's have been since #163.
 - `meshes_ok`, `turns` and the other gear checks refuse an angle that is NaN or infinite.

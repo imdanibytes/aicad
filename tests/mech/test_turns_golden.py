@@ -158,6 +158,8 @@ class _Printer:
                 out[f.name] = value
             elif isinstance(obj, RigidSweep) and f.name in ("between", "resolve", "grid"):
                 out[f.name] = getattr(self, f"_{f.name}")(obj, value, depth)
+            elif f.name == "joints":  # the motion by its name: what it does is in `between`, and it holds memos by id()
+                out[f.name] = [[reading, type(motion).__qualname__, motion.name] for reading, motion in value]
             elif isinstance(obj, Swept) and f.name == "sweeps":
                 out[f.name] = [self.fp(s, depth + 1) for s in value]
             else:

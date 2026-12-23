@@ -6,8 +6,8 @@ at the top of its stroke, and the redline with the valves open, when nothing but
 pins' forces come from the linkage, the weights as built and the speed; the rod's own inertia and its two bolts' clamp
 go in with them. The other cylinders' pistons are not on the crank: they do not touch this rod.
 
-The engine draws its rod with sharp corners where the forging die leaves radii. A stress there has no end, so the check
-cannot read the rod as drawn there; here it has the die's radii (`ForgedRod`).
+The engine draws its rod with the dies' radii, and the corners its cutter leaves at the bolts' seats sharp. A stress there
+has no end, so the check cannot read the rod as drawn; here those corners are round (`SeatedRod`).
 
     aicad build examples/engine/parts/rod_strength.py --level heavy
 """
@@ -25,7 +25,6 @@ from aicad import (
     Datum,
     Fillet,
     Holes,
-    Length,
     MPa,
     N,
     Part,
@@ -44,29 +43,19 @@ ROD_BOLT = 16000  # N: what each rod bolt is tightened to pull with, by its stre
 ROD_ENDURES = 280  # MPa reversed: half of 900MPa, less a shot blasted forging's skin (0.74) and its axial load (0.85)
 
 
-class ForgedRod(ConRod):
-    """The engine's rod with its forging's radii: `root` where the beam runs into the eyes, less in its pockets and at
-    the bolts' shoulders."""
-
-    root: Length = 4 * mm
+class SeatedRod(ConRod):
+    """The engine's rod with the radii its cutter leaves at the foot of the bolts' seats."""
 
     def build(self):
         super().build()
-        self.big_root = Fillet(self.root, edges_between=(self.beam.side, self.eye.side))
-        self.small_root = Fillet(self.root, edges_between=(self.beam.side, self.small_end.side))
-        for name, floor in (("pocket_a", "end"), ("pocket_b", "start")):
-            pocket = getattr(self, name)
-            for k in range(4):
-                setattr(self, f"{name}_corner_{k}", Fillet(3 * mm, edges_between=(pocket.side[k], pocket.side[(k + 1) % 4])))
-            setattr(self, f"{name}_floor", Fillet(1.5 * mm, edges_of=getattr(pocket, floor)))
         self.shoulder = Fillet(2 * mm, edges_between=(self.seats.side["-u"], self.seats.side["-v"]))
         self.shoulder_b = Fillet(2 * mm, edges_between=(self.seats_b.side["+u"], self.seats_b.side["-v"]))
 
 
-class ForgedRodSet(Assembly):
+class SeatedRodSet(Assembly):
     """The engine's rod set (`model/rods/assembly.py`) on `Rod`."""
 
-    Rod = ForgedRod
+    Rod = SeatedRod
 
     def build(self):
         self.rod = self.Rod()
@@ -90,7 +79,7 @@ class Liner(Part):
 
 
 class RodStrength(Assembly):
-    Rods = ForgedRodSet
+    Rods = SeatedRodSet
 
     def build(self):
         self.liner = Liner()

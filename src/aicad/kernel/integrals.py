@@ -206,13 +206,13 @@ def _along(curve, first: float, last: float, forward: bool, across: np.ndarray, 
         seen = np.linspace(a, b, ORDER + 1)
         at = [height(t) for t in seen]
         for (s, e), (low, high) in zip(zip(seen, seen[1:]), zip(at, at[1:])):
-            for level in across[(across > min(low, high)) & (across < max(low, high))]:
+            for level in across[(across >= min(low, high)) & (across <= max(low, high))]:
                 x, y = s, e
                 for _ in range(40):
                     m = (x + y) / 2
                     x, y = (m, y) if (height(m) < level) == (low < high) else (x, m)
                 cuts.append((x + y) / 2)
-    cuts = sorted(cuts)
+    cuts = np.unique(cuts)
     for a, b in zip(cuts, cuts[1:]):
         for x, w in zip(_X, _W):
             curve.D1(a + (b - a) * x, p, d)

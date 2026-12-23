@@ -1017,8 +1017,8 @@ def stands_ok(linkage, *, loads, feet, stops=(), at=None, friction: float | None
             f = got[("foot", id(foot))]
             if f["n"] < worst_n:
                 worst_n, worst_foot, worst_side = f["n"], foot, names[k]
-            grips.append((abs(f["t"]) / f["n"] if f["n"] > 1e-9 else (0.0 if abs(f["t"]) < 1e-9 else math.inf), foot,
-                          f, names[k]))
+            pushed = abs(f["t"]) if abs(f["t"]) > 1e-9 * scale else 0.0  # less is the solve's own rounding
+            grips.append((pushed / f["n"] if f["n"] > 1e-9 else (math.inf if pushed else 0.0), foot, f, names[k]))
     where = lambda foot: f"{short_name(foot[0])} at ({foot[1][0]:g}, {foot[1][1]:g})"
     side_of = (lambda s: f" ({s})" if both and s else "")
     out.append(check_of(f"{label}: on its feet", worst_n >= -1e-6 * scale, _kn(worst_n), ">= 0 on every foot",

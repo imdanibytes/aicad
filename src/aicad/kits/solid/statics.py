@@ -14,6 +14,7 @@ from aicad.kits.solid.solving import NotSolved, System
 STEPS = 40  # Newton steps of one settling
 ROUNDS = 12  # corrections of the joints' push
 TRACE, TRACE_LEFT = 1e-3, 1e-7  # the share of a joint's springs an open point keeps, at the first step and at last
+ROUGH = 1e-3  # a step of a joint's settling is solved to this: the next starts from where it truly is
 BALANCED = 1e-5  # the share of the load left unbalanced
 OVERLAP = 0.01  # the joints' overlap left, of the largest movement
 
@@ -85,7 +86,7 @@ class Model:
                 trace = max(TRACE * 0.1 ** solves, TRACE_LEFT)
                 if trace > TRACE_LEFT or any((a != b).any() or (a == 1).any() for a, b in zip(now, was)):
                     system, was = self._system(self._joined(u, trace)), now
-                u = u + self._as_far_as_helps(u, system.solve(left), asked, left, free)
+                u = u + self._as_far_as_helps(u, system.solve(left, ROUGH if self.meetings else None), asked, left, free)
                 solves += 1
                 if not self.meetings:
                     break

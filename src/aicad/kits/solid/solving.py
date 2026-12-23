@@ -126,8 +126,9 @@ class System:
         """`v` with no part along the rigid movements of a body held by nothing."""
         return v if self.null is None else v - self.null @ (self.null.T @ v)
 
-    def solve(self, f: np.ndarray) -> np.ndarray:
-        """The movements of the free freedoms under `f` (3n,), the held ones 0."""
+    def solve(self, f: np.ndarray, tol: float | None = None) -> np.ndarray:
+        """The movements of the free freedoms under `f` (3n,), the held ones 0, to `tol` of `f` left unbalanced."""
+        tol = self.tol if tol is None else tol
         b = self._clear(np.where(self.free, f, 0.0))
         size = float(np.linalg.norm(b))
         if size == 0:
@@ -137,10 +138,10 @@ class System:
         z = self._clear(self.precondition @ r)
         p, rz = z.copy(), float(r @ z)
         for count in range(MOST):
-            if np.linalg.norm(r) <= self.tol * size:
+            if np.linalg.norm(r) <= tol * size:
                 self.iterations += count
                 return self._clear(x)
-            kp = self.k @ p
+            kp = self._clear(self.k @ p)  # a joint's two sides are not quite in one place: turning it takes a little
             step = rz / float(p @ kp)
             x += step * p
             r = r - step * kp

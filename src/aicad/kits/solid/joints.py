@@ -89,19 +89,25 @@ class Meeting:
         return (self.apart.T @ (d @ self.apart)).tocsr()
 
     def settle(self, u: np.ndarray) -> float:
-        """Take the push at `u` as the new start of the springs; how far the shut points still overlap (mm)."""
+        """Take the push at `u` as the new start of the springs; how far the shut points still overlap (mm), each weighed
+        by what it carries: at the sharp edge of a contact the push has no end, so the worst point never settles."""
         p, t, _ = self.reads(u)
         d, along, across = self._moves(u)
         if self.bonded:
             self.drag = p[:, None] * self.normal + t
-            return float(np.abs(d).max(initial=0.0))
+            return _weighed(np.linalg.norm(d, axis=1), np.linalg.norm(self.drag, axis=1) * self.area)
         self.push, self.drag = p, t
         self.slid = across.copy()
-        return float(np.maximum(-(self.gap + along), 0.0)[p > 0].max(initial=0.0))
+        return _weighed(np.maximum(-(self.gap + along), 0.0), p * self.area)
 
     def carried(self) -> np.ndarray:
         """The force (3,) the settled meeting puts on the body whose points these are."""
         return ((self.push[:, None] * self.normal * (not self.bonded) + self.drag) * self.area[:, None]).sum(axis=0)
+
+
+def _weighed(values: np.ndarray, by: np.ndarray) -> float:
+    total = float(by.sum())
+    return float(values @ by) / total if total > 0 else 0.0
 
 
 def _nearest(points: np.ndarray, corners: np.ndarray) -> tuple:

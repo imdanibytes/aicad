@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from OCP.TopLoc import TopLoc_Location
 
-from aicad.core.records import records_of
+from aicad.core.noted import records_of
 from aicad.kernel import overlaps
 from aicad.kernel.boxes import overlapping_pairs
 from aicad.kernel.faces import volume_props

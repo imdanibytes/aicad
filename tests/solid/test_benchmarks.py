@@ -138,6 +138,16 @@ def test_a_strut_buckles_at_euler_s_load():
     assert factor[0] * 96 == pytest.approx(math.pi ** 2 * E * 12 * 8 ** 3 / 12 / (4 * length ** 2), rel=0.01)
 
 
+def test_a_strut_held_by_nothing_buckles_at_euler_s_load_between_its_ends():
+    """Pressed at both ends alike, as a pin would: its rigid movements are left out and it bows as if pinned."""
+    length = 200.0
+    mesh = meshed(box((0, 0, 0), (length, 12, 8)), size=5)
+    m = model(mesh, np.zeros_like(mesh.points, bool))
+    state = m.settle(pulled(mesh, on(mesh, near(0, length)), (-1, 0, 0)) + pulled(mesh, on(mesh, near(0, 0)), (1, 0, 0)))
+    factor, _ = m.buckling(state)
+    assert factor[0] * 96 == pytest.approx(math.pi ** 2 * E * 12 * 8 ** 3 / 12 / length ** 2, rel=0.02)
+
+
 def test_a_pull_never_buckles():
     mesh = meshed(box((0, 0, 0), (100, 12, 8)), size=6)
     m = model(mesh, np.repeat(near(0, 0)(mesh.points)[:, None], 3, axis=1))
@@ -162,7 +172,7 @@ def test_hertz_ball_on_a_flat():
     top = theirs[mesh.points[mesh.tris[theirs]][:, :, 2].min(axis=1) > -1e-9]
     touch = pair(mesh, under, top, reach=0.2, modulus=E)
     held = held_planes(mesh, x=0, y=0, z=-8)
-    m = model(mesh, held, meetings=[touch])
+    m = model(mesh, held, contacts=[touch])
     state = m.settle(pulled(mesh, on(mesh, near(2, r)), (0, 0, -force / 4 / (math.pi * r * r / 4))))
     assert -touch.carried()[2] == pytest.approx(-force / 4, rel=1e-3)
     middle = np.hypot(touch.points[:, 0], touch.points[:, 1]) < a / 3
@@ -177,7 +187,7 @@ def test_friction_holds_up_to_coulomb_s_limit(share, slides):
     touch = pair(mesh, np.flatnonzero(mesh.tri_body == 1), np.flatnonzero(mesh.tri_body == 0), reach=0.01, modulus=E,
                  mu=0.2)
     held = np.repeat(near(2, 0)(mesh.points)[:, None], 3, axis=1)
-    m = model(mesh, held, meetings=[touch])
+    m = model(mesh, held, contacts=[touch])
     # sideways at the joint's own height, so nothing tips
     force = pulled(mesh, on(mesh, near(2, 16)), (0, 0, -20))
     side = on(mesh, lambda p: np.abs(p[:, 0] - 3) < 1e-6)

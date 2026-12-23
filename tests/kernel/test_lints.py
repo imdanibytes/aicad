@@ -517,7 +517,7 @@ def test_each_registered_lint_matches_its_implementation():
                                            "cable-over-unused",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
                                            "holds-vacuous", "load-not-carried", "preload-exceeded",
-                                           "stiffness-straddles", "play-exceeds", "low-first-mode", "decompresses",
+                                           "stiffness-straddles", "limit-band", "play-exceeds", "low-first-mode", "decompresses",
                                            "slips",
                                            # F1: the fab pack's screw lengths, not a lint (Task 2)
                                            "fab-screw-length",

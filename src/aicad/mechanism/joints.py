@@ -14,7 +14,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
 
 from aicad.core.graph import ModelError
-from aicad.core.records import Record, note
+from aicad.core.noted import Record, note
 from aicad.core.units import value_text
 from aicad.errors import caller_source
 from aicad.mechanism.spatial import KINDS

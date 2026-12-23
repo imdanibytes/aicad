@@ -32,7 +32,7 @@ from aicad.checks import Declaration, Measured, declares
 from aicad.core.graph import Feature, FeatureInstance, ModelError, Ref
 from aicad.core.part import Port
 from aicad.core.part_class import same_target
-from aicad.core.records import Record, note, records_of
+from aicad.core.noted import Record, note, records_of
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kit import Kit, register

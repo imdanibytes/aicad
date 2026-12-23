@@ -42,7 +42,7 @@ SAME = 1e-6  # the share of its volume a body may change by as lines are drawn o
 
 
 @dataclass(frozen=True, eq=False)
-class DrawnPart:
+class MarkedPart:
     """`shape`: one solid with its neighbours' lines on it; `face_of[i]`: the number its face i had before; `apart`: the
     neighbours that touch it whose lines are not on it, and why."""
 
@@ -51,7 +51,7 @@ class DrawnPart:
     apart: Mapping
 
 
-def drawn(shape, touching: Mapping) -> DrawnPart:
+def drawn(shape, touching: Mapping) -> MarkedPart:
     """`shape` (one solid) with the edges of each of `touching` (name -> body) drawn on it where they touch. One that
     overlaps it would cut it in pieces, one that leaves a sliver would only make elements: those are left out."""
     now, numbers, apart = shape, np.arange(len(faces_of(shape))), {}
@@ -80,7 +80,7 @@ def drawn(shape, touching: Mapping) -> DrawnPart:
             apart[name] = "a face of it could not be followed"
             continue
         now, numbers = solids[0], np.array([was[FaceKey(f)] for f in pieces])
-    return DrawnPart(now, numbers, apart)
+    return MarkedPart(now, numbers, apart)
 
 
 def _width(face) -> float:
@@ -123,7 +123,7 @@ class PartMesh:
     """A part meshed: its body `drawn`, `sizing`, and `el` its ten-node tets, each boundary triangle under the number of
     the part's own face (`faces_of`); `placement` puts it in the world (None: where it was modelled)."""
 
-    drawn: DrawnPart
+    drawn: MarkedPart
     sizing: Sizing
     placement: object = None
     _kept: dict = field(default_factory=dict)

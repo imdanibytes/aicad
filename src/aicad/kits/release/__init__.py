@@ -29,7 +29,7 @@ from aicad.analysis.kits import Code
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.graph import ModelError
 from aicad.core.part import Part
-from aicad.core.records import Record, note, records_of
+from aicad.core.noted import Record, note, records_of
 from aicad.core.units import value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kit import Kit, function, register

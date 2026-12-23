@@ -61,7 +61,7 @@ class PinLoad:
         np.maximum.at(out, at, inward.max(axis=1))
         bore = (hi - lo <= ROUND * hi) & (out < -0.9)
         if not bore.any():
-            raise ValueError(f"no bore round the pin at {tuple(round(float(x), 2) for x in self.point)}")
+            raise el.NotSolved(f"no bore round the pin at {tuple(round(float(x), 2) for x in self.point)}")
         nearest = hi[bore].min()
         return np.flatnonzero((bore & (hi <= nearest * (1 + ROUND)))[at])
 

@@ -278,7 +278,7 @@ def follows_record(follows: Follows) -> dict:
 
 
 def _record(record) -> dict:
-    """What a build() said (`aicad.core.records`): its `kind`, its values by name, what it names by path, its line."""
+    """What a build() said (`aicad.core.noted`): its `kind`, its values by name, what it names by path, its line."""
     return {"kind": type(record).__name__, "source": record.source,
             "values": {f.name: _plain(getattr(record, f.name)) for f in fields(record) if f.name != "source"}}
 

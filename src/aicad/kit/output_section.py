@@ -1,5 +1,5 @@
 """The output section of a kit: what it adds to what leaves aicad, from the records its parts keep
-(`aicad.core.records`). Each entry is a `"module:function"` name (imported on first use, `aicad.kit.function`):
+(`aicad.core.noted`). Each entry is a `"module:function"` name (imported on first use, `aicad.kit.function`):
 
 - `drawing_marks=(...)`: `mark(auto, node)`, run on each made part's drawing after the automatic dimensions
   (`drawing.kernel.drawing_auto`): it puts its callouts on the views with `auto.callout`;

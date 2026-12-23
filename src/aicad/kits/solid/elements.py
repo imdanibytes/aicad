@@ -1,4 +1,4 @@
-"""Ten-node tetrahedra in numpy: the shape functions, the element integrals and their assembly. A `Mesh` is arrays only:
+"""Ten-node tetrahedra in numpy: the shape functions, the element integrals and their assembly. A `TetMesh` is arrays only:
 its points, its tets (each its four corners, then the middles of edges 01, 12, 20, 03, 13, 23,
 VTK's order), its boundary triangles
 (three corners, then the middles of edges 01, 12, 20) with the number of the body face each lies on, and the body each
@@ -17,7 +17,7 @@ CHUNK = 20000  # elements integrated at once: 20,000 tets' matrices are 144MB
 
 
 @dataclass(eq=False)
-class Mesh:
+class TetMesh:
     """`points` (n, 3); `tets` (m, 10); `tris` (k, 6), wound so their normal points out of the body; `tri_face` (k,)
     the body face each triangle lies on; `body` (m,) the body each tet is in; `tri_body` (k,)."""
 
@@ -157,7 +157,7 @@ def isotropic(e: float, nu: float) -> np.ndarray:
     return c
 
 
-def _assembled(mesh: Mesh, blocks) -> sp.bsr_matrix:
+def _assembled(mesh: TetMesh, blocks) -> sp.bsr_matrix:
     """The 3 by 3 block matrix of `blocks(slice)` -> (m, 10, 10, 3, 3), summed over the mesh."""
     indptr, indices, slot = mesh.pattern
     data = np.zeros((len(indices), 9))
@@ -171,7 +171,7 @@ def _assembled(mesh: Mesh, blocks) -> sp.bsr_matrix:
     return sp.bsr_matrix((data.reshape(-1, 3, 3), indices, indptr), shape=(n, n))
 
 
-def stiffness(mesh: Mesh, elastic: np.ndarray) -> sp.bsr_matrix:
+def stiffness(mesh: TetMesh, elastic: np.ndarray) -> sp.bsr_matrix:
     """K, with `elastic` (m, 6, 6) each tet's elastic matrix."""
     dn, w = mesh.integrals
 
@@ -187,7 +187,7 @@ def _scalar_blocks(values: np.ndarray) -> np.ndarray:
     return values[..., None, None] * np.eye(3)
 
 
-def mass(mesh: Mesh, density: np.ndarray) -> sp.bsr_matrix:
+def mass(mesh: TetMesh, density: np.ndarray) -> sp.bsr_matrix:
     """The consistent mass matrix, `density` (m,) each tet's, in tonne/mm³."""
     n = shape(TET64[0])
 
@@ -198,7 +198,7 @@ def mass(mesh: Mesh, density: np.ndarray) -> sp.bsr_matrix:
     return _assembled(mesh, blocks)
 
 
-def stress_stiffness(mesh: Mesh, stress: np.ndarray) -> sp.bsr_matrix:
+def stress_stiffness(mesh: TetMesh, stress: np.ndarray) -> sp.bsr_matrix:
     """The geometric stiffness of the Gauss points' `stress` (m, 4, 6): what a stressed body adds to its stiffness
     against sideways movement (a compression takes away)."""
     dn, w = mesh.integrals
@@ -215,7 +215,7 @@ def tensor(s: np.ndarray) -> np.ndarray:
     return np.stack([np.stack([xx, xy, xz], -1), np.stack([xy, yy, yz], -1), np.stack([xz, yz, zz], -1)], -2)
 
 
-def strains(mesh: Mesh, u: np.ndarray) -> np.ndarray:
+def strains(mesh: TetMesh, u: np.ndarray) -> np.ndarray:
     """The strains at each tet's Gauss points, (m, 4, 6), of the nodes' displacements `u` (n, 3)."""
     grad = np.einsum("mqai,maj->mqij", mesh.integrals[0], u[mesh.tets], optimize=True)
     return np.stack([grad[..., 0, 0], grad[..., 1, 1], grad[..., 2, 2], grad[..., 0, 1] + grad[..., 1, 0],
@@ -229,7 +229,7 @@ def scatter(n: int, nodes: np.ndarray, forces: np.ndarray) -> np.ndarray:
     return np.column_stack([np.bincount(at, f[:, k], minlength=n) for k in range(3)])
 
 
-def strain_forces(mesh: Mesh, stress: np.ndarray) -> np.ndarray:
+def strain_forces(mesh: TetMesh, stress: np.ndarray) -> np.ndarray:
     """The node forces in balance with Gauss point `stress` (m, 4, 6): ∫Bᵀσ, (n, 3). Of C·ε₀, what a strain the body
     is given (a thermal one) pushes with."""
     dn, w = mesh.integrals
@@ -237,7 +237,7 @@ def strain_forces(mesh: Mesh, stress: np.ndarray) -> np.ndarray:
     return scatter(len(mesh.points), mesh.tets, f)
 
 
-def body_forces(mesh: Mesh, density: np.ndarray, acceleration) -> np.ndarray:
+def body_forces(mesh: TetMesh, density: np.ndarray, acceleration) -> np.ndarray:
     """The node forces of a body force density·`acceleration`(points (k, 3)) -> (k, 3) mm/s²."""
     n = shape(TET64[0])
     out = np.zeros((len(mesh.points), 3))
@@ -252,7 +252,7 @@ def body_forces(mesh: Mesh, density: np.ndarray, acceleration) -> np.ndarray:
     return out
 
 
-def surface(mesh: Mesh, tris: np.ndarray) -> tuple:
+def surface(mesh: TetMesh, tris: np.ndarray) -> tuple:
     """`(points, normals, areas)` at the six quadrature points of each triangle `tris` (k, 6): (k, 6, 3) twice, the
     normals of unit length pointing out, and the area each point stands for (k, 6)."""
     corners = mesh.points[tris]
@@ -262,7 +262,7 @@ def surface(mesh: Mesh, tris: np.ndarray) -> tuple:
     return np.einsum("qa,kai->kqi", tri_shape(TRI6[0]), corners, optimize=True), n / size[..., None], size * TRI6[1]
 
 
-def surface_forces(mesh: Mesh, tris: np.ndarray, traction: np.ndarray, areas: np.ndarray) -> np.ndarray:
+def surface_forces(mesh: TetMesh, tris: np.ndarray, traction: np.ndarray, areas: np.ndarray) -> np.ndarray:
     """The node forces of a `traction` (k, 6, 3) in MPa at `tris`' quadrature points."""
     return scatter(len(mesh.points), tris,
                    np.einsum("kq,qa,kqi->kai", areas, tri_shape(TRI6[0]), traction, optimize=True))
@@ -274,7 +274,7 @@ _TO_CORNERS = np.linalg.inv(_AT_GAUSS)
 TO_NODES = np.vstack([_TO_CORNERS, [(_TO_CORNERS[i] + _TO_CORNERS[j]) / 2 for i, j in EDGES]])
 
 
-def at_nodes(mesh: Mesh, values: np.ndarray) -> np.ndarray:
+def at_nodes(mesh: TetMesh, values: np.ndarray) -> np.ndarray:
     """Gauss point `values` (m, 4, c) carried to the nodes and averaged over the tets that meet there, by volume. No
     node is shared between two bodies, so a joint's two sides keep their own stress."""
     w = np.repeat(mesh.integrals[1].sum(axis=1)[:, None], 10, axis=1).ravel()

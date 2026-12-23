@@ -27,6 +27,8 @@ from aicad.kernel.fillet_heal import concave
 from aicad.kernel.history import shapes_of
 from aicad.kernel.nondestructive import nd_cut
 from aicad.materials import value
+from aicad.kits.solid.peaks import CORNER
+from aicad.parts import Screw
 from aicad.process import material_of, project_materials
 
 NEEDS = ("modulus", "yield_strength")
@@ -34,10 +36,11 @@ POISSON = 0.3  # where a material gives none: a metal's, 0.27 to 0.34
 
 
 @dataclass(eq=False)
-class Body:
+class SolidBody:
     """One body: `name`, `shape` (one solid, in the holding assembly's frame), `e` and `limit` (its yield) in MPa, `nu`,
     `expansion` (1/K, or None), `density` in tonne/mm³, `faces` each face's name by number, `corners` its sharp
-    inside corners `(points (k, 3), (face, face))`; `assumed` what was not given."""
+    inside corners `(points (k, 3), (face, face))`, `wall` its mean thickness (mm); `assumed` what was not given;
+    `endurance` and `ultimate` (MPa, or None) what its stress may swing by without end, and its strength."""
 
     name: str
     shape: object
@@ -49,13 +52,16 @@ class Body:
     expansion: float | None
     faces: list
     corners: list
+    wall: float
     assumed: tuple = ()
+    endurance: float | None = None
+    ultimate: float | None = None
 
 
 @dataclass(frozen=True)
 class Bolted:
-    """Body `screw` clamping body `through` to body `into` (numbers): the unit `axis` its shank runs along, the `mouth`
-    (a point) where its thread starts, its nominal diameter `d` (mm) and its name."""
+    """SolidBody `screw` clamping body `through` to body `into` (numbers): the unit `axis` its shank runs along, the `mouth`
+    (a point) where its thread starts, its nominal diameter `d` and `pitch` (mm) and its name."""
 
     screw: int
     through: int
@@ -63,6 +69,7 @@ class Bolted:
     axis: tuple
     mouth: tuple
     d: float
+    pitch: float
     name: str = ""
 
 
@@ -106,14 +113,26 @@ def _holds(shape, point) -> bool:
     return BRepClass3d_SolidClassifier(shape, gp_Pnt(*point), 1e-4).State() == TopAbs_IN
 
 
-def _figures(built, profile) -> dict:
+def _class_yield(part) -> float | None:
+    """A metric screw's yield by its property class (ISO 898-1: 8.8 is 800MPa at 0.8), else None: its part's own
+    material is only what it weighs."""
+    if not isinstance(part, Screw) or part.spec.form is None:
+        return None
+    whole, dot, share = part.spec.form.grade.partition(".")
+    return int(whole) * 100 * int(share) / 10 if dot and whole.isdigit() and share.isdigit() else None
+
+
+def _figures(built, profile, endurance: float | None) -> dict:
     part = built.part
     named = material_of(part, profile)
     project = project_materials(profile)
-    got = {p: value(named.value, p, project=project) for p in (*NEEDS, "poisson")}
+    got = {p: value(named.value, p, project=project) for p in (*NEEDS, "poisson", "ultimate_strength")}
     got = {p: None if v is None else v.number for p, v in got.items()}
     expansion = material_property("expansion", named.value, profile)
-    lacking = [p for p in NEEDS if got[p] is None]
+    screw = _class_yield(part)
+    got["yield_strength"] = screw or got["yield_strength"]
+    endurance = None if screw else endurance
+    lacking = [p for p in (*NEEDS, *(("ultimate_strength",) if endurance else ())) if got[p] is None]
     if lacking:
         lines = "\n".join(f"{p} = ..." for p in lacking)
         raise ModelError(f"{part.path}: its material {named.value} has no {' or '.join(lacking)} (MPa); give it in "
@@ -121,14 +140,16 @@ def _figures(built, profile) -> dict:
                          source=part._source)
     nu = got["poisson"]
     return {"material": named.value, "e": got["modulus"], "limit": got["yield_strength"],
-            "nu": POISSON if nu is None else nu, "density": named.density.value * 1e-9,
+            "nu": POISSON if nu is None else nu, "endurance": endurance, "ultimate": got["ultimate_strength"], "density": named.density.value * 1e-9,
             "expansion": None if expansion is None else expansion[0],
             "assumed": () if nu is not None else (f"{named.value}'s Poisson's ratio taken as {POISSON}",)}
 
 
-def read_bodies(node, parts, profile) -> tuple:
-    """`(bodies, bolted)`: `parts` (parts of the evaluated assembly `node`; or `node`'s own part alone) as `Body`s in
-    `node`'s frame, and the screws among them that clamp two others."""
+def read_bodies(node, parts, profile, frame=None, endurance: float | None = None) -> tuple:
+    """`(bodies, bolted)`: `parts` (parts of the evaluated assembly `node`; or `node`'s own part alone) as `SolidBody`s in
+    the frame of `frame` (an evaluated part: `node` itself unless given), and the screws among them that clamp two
+    others. `endurance` (MPa): what those that are no screws bear reversed without end."""
+    frame = node if frame is None else frame
     if parts == [node.part]:
         kids, screws = {node.part.name: node}, []
     else:
@@ -150,18 +171,20 @@ def read_bodies(node, parts, profile) -> tuple:
         cut = solids_of(nd_cut(shapes[screw], shapes[s.b]).Shape())
         shapes[screw] = max(cut, key=volume)
         drawn.append((s, screw))
-    back = TopLoc_Location() if node.placement is None else TopLoc_Location(node.placement.Inverted())
+    back = TopLoc_Location() if frame.placement is None else TopLoc_Location(frame.placement.Inverted())
     placed = {n: shape.Moved(back) for n, shape in shapes.items()}
     cut = {screw for _, screw in drawn}
     bodies = []
     for n, k in kids.items():
         one = placed[n]
         faces = [""] * len(faces_of(one)) if n in cut or k.body is None else _face_names(k.body)
-        bodies.append(Body(k.part.path, one, faces=faces, corners=_corners(one, wall(one) / 16), **_figures(k, profile)))
+        thick = wall(one)
+        bodies.append(SolidBody(k.part.path, one, faces=faces, corners=_corners(one, thick * CORNER / 2), wall=thick,
+                           **_figures(k, profile, endurance)))
     bolted = []
     for s, screw in drawn:
-        mouth = np.array(node.to_local(s.point))
-        axis = np.array(node.to_local(np.add(s.point, s.axis))) - mouth
+        mouth = np.array(frame.to_local(s.point))
+        axis = np.array(frame.to_local(np.add(s.point, s.axis))) - mouth
         bolted.append(Bolted(names.index(screw), names.index(s.a), names.index(s.b), tuple(axis), tuple(mouth),
-                             s.screw.d.value, str(s.screw)))
+                             s.screw.d.value, s.screw.pitch.value, str(s.screw)))
     return bodies, bolted

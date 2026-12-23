@@ -1,13 +1,13 @@
 """Bodies that meet, on one mesh: which of their surfaces touch, which screws hold them (`joined`), and the screws
 tightened (`tighten`) before any load comes. What the bodies are is `kernel.joint`'s; here they are numbers on a mesh."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from aicad.kits.solid import elements as el
 from aicad.kits.solid.joints import pair
 from aicad.kits.solid.solving import NotSolved
-from aicad.kits.solid.statics import Model, State, per_tet
+from aicad.kits.solid.statics import SolidModel, SolidState, per_tet
 
 REACH = 0.02  # mm: surfaces as near as this as drawn touch
 FRICTION = 0.15  # dry or lightly oiled steel on steel (VDI 2230's 0.1 to 0.2)
@@ -15,27 +15,26 @@ CLAMPED = 0.01  # a screw is tightened to within this share of its clamp
 
 
 @dataclass(eq=False)
-class Joint:
+class BoltedJoint:
     """`model`, its `clamps`: each screw's number -> the meeting of its head with what it clamps, and `strains`: each
     screw's shank between its head and its thread, as the unit strain (m, 4, 6) that shortens it."""
 
-    model: Model
+    model: SolidModel
     clamps: list
     strains: list
 
-    def kept(self) -> list:
-        """What its meetings push with now, to start another load from (`again`)."""
-        return [(m.push.copy(), m.drag.copy(), m.slid.copy()) for m in self.model.meetings]
+    def copied(self) -> "BoltedJoint":
+        """The joint as it stands, to load on its own: its meetings' push is no longer this one's."""
+        new = {id(m): replace(m, push=m.push.copy(), drag=m.drag.copy(), slid=m.slid.copy()) for m in self.model.meetings}
+        model = replace(self.model, meetings=[new[id(m)] for m in self.model.meetings])
+        model.__dict__["k"] = self.model.k  # the same bodies' stiffness, worked out once
+        return BoltedJoint(model, [new[id(m)] for m in self.clamps], self.strains)
 
-    def again(self, kept: list) -> None:
-        for m, (push, drag, slid) in zip(self.model.meetings, kept):
-            m.push, m.drag, m.slid = push.copy(), drag.copy(), slid.copy()
-
-    def scaled(self, state: State, by: float) -> State:
+    def scaled(self, state: SolidState, by: float) -> SolidState:
         """`state` at `by` times the screws' pull: surfaces that touch as drawn push in proportion to it."""
         for m in self.model.meetings:
             m.push, m.drag, m.slid = m.push * by, m.drag * by, m.slid * by
-        return State(state.u * by, state.stress * by, state.given * by)
+        return SolidState(state.u * by, state.stress * by, state.given * by)
 
     def clamp(self, i: int) -> float:
         """The force (N) screw `i`'s head pulls with."""
@@ -46,9 +45,9 @@ def _boxes_meet(a: np.ndarray, b: np.ndarray) -> bool:
     return bool((a.min(axis=0) - REACH <= b.max(axis=0)).all() and (b.min(axis=0) - REACH <= a.max(axis=0)).all())
 
 
-def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION) -> Joint:
-    """The model of `bodies` (`kernel.joint.Body`s, in the mesh's order) held by nothing: every two that touch meet
-    with friction `mu`, but a screw in its thread, which is one with it."""
+def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION, held: tuple = ()) -> BoltedJoint:
+    """The model of `bodies` (`kernel.joint.SolidBody`s, in the mesh's order), its faces `held` (each `(body, face)`) fast:
+    every two that touch meet with friction `mu`, but a screw in its thread, which is one with it."""
     n = len(bodies)
     elastic = per_tet(mesh, [el.isotropic(b.e, b.nu) for b in bodies])
     density = per_tet(mesh, [b.density for b in bodies])
@@ -71,14 +70,16 @@ def joined(mesh, bodies: list, bolted: list, mu: float = FRICTION) -> Joint:
             if made is not None:
                 at[frozenset((a, b))] = made
                 meetings.append(made)
-    held = np.zeros((len(mesh.points), 3), bool)
+    fast = np.zeros((len(mesh.points), 3), bool)
+    for body, face in held:
+        fast[mesh.tris[(mesh.tri_body == body) & (mesh.tri_face == face)]] = True
     clamps = [at.get(frozenset((s.screw, s.through))) for s in bolted]
     for s, clamp in zip(bolted, clamps):
         if clamp is None or frozenset((s.screw, s.into)) not in at:
             raise NotSolved(f"{bodies[s.screw].name} does not bear on {bodies[s.through].name}, or is not in "
                             f"{bodies[s.into].name}'s thread, as drawn")
-    return Joint(Model(mesh, elastic, density, held, meetings), clamps,
-                 [_shank(mesh, s, clamp) for s, clamp in zip(bolted, clamps)])
+    return BoltedJoint(SolidModel(mesh, elastic, density, fast, meetings), clamps,
+                       [_shank(mesh, s, clamp) for s, clamp in zip(bolted, clamps)])
 
 
 def _shank(mesh, s, clamp) -> np.ndarray:
@@ -91,7 +92,7 @@ def _shank(mesh, s, clamp) -> np.ndarray:
     return -unit * inside[..., None]
 
 
-def tighten(joint: Joint, bodies: list, bolted: list, forces: list) -> State:
+def tighten(joint: BoltedJoint, bodies: list, bolted: list, forces: list) -> SolidState:
     """The joint with each screw tightened until its head pulls with its force (N): its shank shortened, as turning it
     does, and left so, whatever comes after."""
     short = [f / (bodies[s.screw].e * np.pi * s.d ** 2 / 4) for s, f in zip(bolted, forces)]
@@ -107,13 +108,16 @@ def tighten(joint: Joint, bodies: list, bolted: list, forces: list) -> State:
     raise NotSolved(f"the screws pull {', '.join(f'{g:.0f}N' for g in got)}, not what they are tightened to")
 
 
-def loaded(joint: Joint, loads: list, start: State | None = None) -> State:
-    """The joint under `loads` (`loads.py`'s), from `start` (tightened). Held by nothing: what the loads leave
-    unbalanced is taken up by its own weight (inertia relief), and is small where they are the whole of what acts."""
+def loaded(joint: BoltedJoint, loads: list, start: SolidState | None = None, strain: np.ndarray | None = None) -> SolidState:
+    """The joint under `loads` (`loads.py`'s) and the `strain` (m, 4, 6) its heat gives it, from `start` (tightened).
+    Where nothing holds it, what the loads leave unbalanced is taken up by its own weight (inertia relief), and is
+    small where they are the whole of what acts."""
     model = joint.model
     force = sum((load.forces(model.mesh, model.density) for load in loads), np.zeros_like(model.mesh.points))
-    force, _ = model.balance(force)
-    return model.settle(force, None if start is None else start.given, start)
+    if not model.held.any():
+        force, _ = model.balance(force)
+    parts = [g for g in (None if start is None else start.given, strain) if g is not None]
+    return model.settle(force, sum(parts) if parts else None, start)
 
 
-__all__ = ["Joint", "joined", "loaded", "tighten"]
+__all__ = ["BoltedJoint", "joined", "loaded", "tighten"]

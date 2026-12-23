@@ -1,5 +1,5 @@
 """Where two bodies meet, on meshes that do not match: `pair` finds, for each quadrature point of one body's surface,
-the point of the other's it faces; `Meeting` is what they push on each other with there. A bonded meeting holds both
+the point of the other's it faces; `ContactPair` is what they push on each other with there. A bonded meeting holds both
 ways. A touching one pushes but never pulls, and holds sideways up to Coulomb's friction. Both are stiff springs whose
 push is corrected (an augmented Lagrangian: `settle`) until the two surfaces pass into each other by nothing that
 matters."""
@@ -9,7 +9,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.spatial import cKDTree
 
-from aicad.kits.solid.elements import TRI6, Mesh, surface, tri_shape, tri_slopes
+from aicad.kits.solid.elements import TRI6, TetMesh, surface, tri_shape, tri_slopes
 
 STIFF = 10.0  # the springs' stiffness an area, times E over the element's size
 FACING = -0.5  # the cosine of the two normals: more than this and the surfaces do not face each other
@@ -17,9 +17,10 @@ NEAREST = 12  # the triangles of the other body tried for each point
 
 
 @dataclass(eq=False)
-class Meeting:
+class ContactPair:
     """`points` (p, 3) of one body, each with the `normal` (p, 3) out of the other body there, the `gap` (p,) as drawn
-    (below 0: they overlap), the `area` (p,) it stands for and its triangle `on` (p,); `apart` (3p by 3n) gives the
+    (below 0: they overlap), the `area` (p,) it stands for and its triangle `on` (p,), which
+    it meets the triangle `faced` (p,) with; `apart` (3p by 3n) gives the
     points' movement away from the ones they face. `mu` its friction, `bonded` whether it holds both ways."""
 
     points: np.ndarray
@@ -27,6 +28,7 @@ class Meeting:
     gap: np.ndarray
     area: np.ndarray
     on: np.ndarray
+    faced: np.ndarray
     apart: sp.csr_matrix
     stiff: float
     mu: float = 0.0
@@ -132,8 +134,8 @@ def _inside(x):
     return np.clip(x - over / 2, 0.0, 1.0)
 
 
-def pair(mesh: Mesh, ours: np.ndarray, theirs: np.ndarray, *, reach: float, modulus: float, mu: float = 0.0,
-         bonded: bool = False, name: str = "") -> Meeting | None:
+def pair(mesh: TetMesh, ours: np.ndarray, theirs: np.ndarray, *, reach: float, modulus: float, mu: float = 0.0,
+         bonded: bool = False, name: str = "") -> ContactPair | None:
     """The meeting of the triangles `ours` and `theirs` (numbers in `mesh.tris`), of the points within `reach` mm of
     each other and facing; None where there are none."""
     points, normals, areas = surface(mesh, mesh.tris[ours])
@@ -166,5 +168,5 @@ def pair(mesh: Mesh, ours: np.ndarray, theirs: np.ndarray, *, reach: float, modu
     one = sp.csr_matrix((ours_at.ravel(), (rows, mesh.tris[on[keep]].ravel())), shape=shape) - \
         sp.csr_matrix((theirs_at.ravel(), (rows, mesh.tris[theirs][tri[keep]].ravel())), shape=shape)
     stiff = STIFF * modulus / float(np.median(size))
-    return Meeting(points[keep], n[keep], np.zeros(p) if bonded else gap[keep], areas[keep], on[keep],
+    return ContactPair(points[keep], n[keep], np.zeros(p) if bonded else gap[keep], areas[keep], on[keep], theirs[tri[keep]],
                    sp.kron(one, sp.eye_array(3), format="csr"), stiff, mu, bonded, name)

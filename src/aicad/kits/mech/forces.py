@@ -59,7 +59,7 @@ def _turning(p, f) -> float:
 def motions(lk, at: float, speed: float) -> dict:
     """id(link) -> `LinkMotion` with the drive at `at` (its unit, deg or mm) moving steadily at `speed` (that unit a
     second)."""
-    poses = [lk.solve(at + k * TURN) for k in (-2, -1, 0, 1, 2)]
+    poses = [lk.closes(at + k * TURN) for k in (-2, -1, 0, 1, 2)]
     out = {}
     for link in lk.links:
         q = np.array([p[id(link)] for p in poses], float)

@@ -10,7 +10,7 @@ ROUND = 0.02  # of its radius: how far a bore's points may lie off its cylinder
 
 
 @dataclass(frozen=True)
-class Pressure:
+class PressureLoad:
     """`pressure` (MPa) on faces `faces` (numbers) of body `body`, pushing into it."""
 
     body: int
@@ -24,7 +24,21 @@ class Pressure:
 
 
 @dataclass(frozen=True)
-class Bearing:
+class ForceLoad:
+    """`force` (N, a vector) spread evenly over faces `faces` of body `body`."""
+
+    body: int
+    faces: tuple
+    force: tuple
+
+    def forces(self, mesh, density) -> np.ndarray:
+        on = np.flatnonzero((mesh.tri_body == self.body) & np.isin(mesh.tri_face, self.faces))
+        _, normals, areas = el.surface(mesh, mesh.tris[on])
+        return el.surface_forces(mesh, mesh.tris[on], np.asarray(self.force) / areas.sum() + 0 * normals, areas)
+
+
+@dataclass(frozen=True)
+class PinLoad:
     """A pin through `point` along `axis` pushing with `force` (N, square to the axis) on the bore round it: pressed on
     the half it bears on, as the cosine of the angle from the push, along the whole of the bore's length. A film's or
     a tight fit's real pressure is more even or more peaked: it alters the bore's own surface, little beyond."""
@@ -77,4 +91,4 @@ class Moving:
         return el.body_forces(mesh, density, lambda x: -(a + np.cross(up, x) + np.cross(w, np.cross(w, x))))
 
 
-__all__ = ["Bearing", "Moving", "Pressure"]
+__all__ = ["PinLoad", "Moving", "PressureLoad", "ForceLoad"]

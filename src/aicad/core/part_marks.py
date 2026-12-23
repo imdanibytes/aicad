@@ -162,11 +162,11 @@ class PartMarks:
     def _later_process(self, by: object, step: object, source: str | None) -> None:
         """Refuse a `machined()` whose `by` is no process that machines a part after its first, or whose `step` is no
         name."""
-        from aicad.process import processes
+        from aicad.process import later_kinds, processes
 
-        steps = [k for k, p in processes().items() if p.later]
-        if by is not None and by not in steps:
-            raise ModelError(f"machined() by= is a process that works on a part already made ({', '.join(steps)}), got "
+        found = processes().get(by) if isinstance(by, str) else None
+        if by is not None and not (found is not None and found.later):
+            raise ModelError(f"machined() by= is a process that works on a part already made ({later_kinds()}), got "
                              f"{value_text(by)}", path=self.path, code="bad-allow", source=source)
         if step is not None and (not isinstance(step, str) or not step.strip()):
             raise ModelError(f"machined() step= names the step, like \"ground\", got {value_text(step)}",

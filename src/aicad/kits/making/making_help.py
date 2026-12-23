@@ -7,17 +7,18 @@ part. aicad carries that out on the part's body and checks it. It writes no tool
 
     def checks(self):
         yield from making.route_ok(self, making.route(
-            making.as_cast(allowance=3*mm, varies=1*mm),
+            making.as_formed(),
             making.setup("op10", up="-z", tools=(FACE,), makes=self.base.bottom, gives=0.05*mm,
                          hold=making.vise(self.base.front, self.base.back, rest=self.barrel.end, width=150*mm,
                                           grip=84*mm, height=100*mm, force=20*kN, friction=0.2)),
             making.setup("op20", up="+z", tools=(FACE, BORE, DRILL), hold=making.straps(...))))
 
 What it starts from
-  making.as_cast(allowance=, varies=)            its casting: Part.machined() faces proud, holes solid
-  making.block(3*mm, below=10*mm)                a sawn block, that much past the part
-  making.as_formed(varies=)                      bent, forged or printed, the faces marked machined() still to be cut
-  making.as_welded(making.welding(...), varies=)   an assembly's parts welded, the faces it marks machined() still to be cut
+  making.as_formed()                      cast, forged, bent or printed: what its later steps take off still on it
+  making.as_welded(making.welding(...))   an assembly's parts welded, what the assembly's own steps take off still on it
+  making.block(3*mm, below=10*mm)         a sawn block, that much past the part
+The later steps are said where the part is: self.machined(self.base.bottom, allowance=3*mm, varies=1*mm), `varies`
+being how far the first process may leave the face from nominal (aicad help Part.machined).
 
 Tools (d, flute, out: how far it stands from its holder; holder: its steps from there up; force: the most it pushes)
   making.mill(...)  corner=: its end's radius    making.twist_drill(...)  a drill, reamer or boring head of its size

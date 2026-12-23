@@ -25,7 +25,7 @@ def _normals(piece) -> np.ndarray:
 
 
 def run_welded(node, decl, call):
-    piece, welding = piece_of(node, decl), decl.route.blank.welding
+    piece, welding = piece_of(node, decl, call.profile), decl.route.blank.welding
     normals, there, said, place, length = _normals(piece), set(), [], None, 0.0
     for step in welding.steps:
         there |= {k for part in step.adds for k in _body_of(piece, part)}

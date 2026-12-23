@@ -38,7 +38,7 @@ def _place(run, k: int, i: int, n, at) -> tuple:
         return p, False
     blank = run.route.blank
     if not isinstance(blank, SawnBlock):
-        return p + blank.allowance + blank.varies, True
+        return p + run.stock.proud.get(i, 0.0), True
     ends = np.array([[run.box[a][0], run.box[b][1], run.box[c][2]] for a in (0, 1) for b in (0, 1) for c in (0, 1)])
     return float((ends @ n).max()), True
 
@@ -150,7 +150,7 @@ def _straps(run, stage, hold, cubes, floor) -> None:
 
 def _proud(run) -> float:
     blank = run.route.blank
-    return max(max(e) for e in blank.extra) if isinstance(blank, SawnBlock) else blank.allowance + blank.varies
+    return max(max(e) for e in blank.extra) if isinstance(blank, SawnBlock) else max(run.stock.proud.values(), default=0.0)
 
 
 def _top(field_, grid, p) -> tuple:

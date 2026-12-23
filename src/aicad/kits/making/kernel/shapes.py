@@ -107,28 +107,27 @@ def _tube(axis, start: float, length: float, inner: float, outer: float):
     return nd_cut(solid, BRepPrimAPI_MakeCylinder(at, inner, length).Shape()).Shape()
 
 
-def cast_blank(shape, machined, holes: set, proud: float) -> tuple:
-    """`(solids, unread)`: `shape`, the stock standing `proud` on each face `machined(face)` marks (planes and
+def cast_blank(shape, proud: dict, holes: set) -> tuple:
+    """`(solids, unread)`: `shape`, the stock standing on each face `proud` gives a height (planes and
     cylinders) and what fills each face of `holes`, as solids that overlap (`filled` reads them as one); `unread`, the
     marked faces of other kinds, which get none."""
     adds, unread = [], []
     for face in faces_of(shape):
         surface = BRepAdaptor_Surface(face)
         kind, in_hole = surface.GetType(), FaceKey(face) in holes
-        if kind == GeomAbs_Cylinder and (in_hole or machined(face)):
+        stands = proud.get(FaceKey(face), 0.0)
+        if kind == GeomAbs_Cylinder and (in_hole or stands):
             c = surface.Cylinder()
             _, _, v0, v1 = BRepTools.UVBounds_s(face)
             r = c.Radius()
             hollow = (face.Orientation() == TopAbs_REVERSED) == c.Direct()
-            inner, outer = (0.0 if in_hole else max(r - proud, 0.0), r) if hollow else (r, r + proud)
+            inner, outer = (0.0 if in_hole else max(r - stands, 0.0), r) if hollow else (r, r + stands)
             if outer - inner > 1e-6:
                 adds.append(_tube(c.Axis(), v0, v1 - v0, inner, outer))
-        elif in_hole or not machined(face):
+        elif in_hole or not stands:
             continue
         elif kind == GeomAbs_Plane:
-            if proud > 1e-6:
-                n = plane_normal(face)
-                adds.append(BRepPrimAPI_MakePrism(face, gp_Vec(*(proud * v for v in n))).Shape())
+            adds.append(BRepPrimAPI_MakePrism(face, gp_Vec(*(stands * v for v in plane_normal(face)))).Shape())
         else:
             unread.append(face)
     return [shape, *adds], unread

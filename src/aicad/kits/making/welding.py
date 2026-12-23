@@ -107,11 +107,11 @@ def welding(torch: Torch, *steps) -> Welding:
     return Welding(torch, tuple(steps), source)
 
 
-def as_welded(welding: Welding, *, allowance=0 * mm, varies) -> AsWelded:
-    """`making.as_welded(WELDING, allowance=3*mm, varies=2*mm)`: the route starts from the weldment, with the faces the
-    assembly marks still to be cut (`self.machined(self.base.body.bottom, self.left.bore)`). `varies`: how far heat and fit-up leave its faces from nominal."""
+def as_welded(welding: Welding) -> AsWelded:
+    """`making.as_welded(WELDING)`: the route starts from the weldment, with what the assembly names still to be cut
+    (`self.machined(self.foot.plate.bottom, allowance=3*mm, varies=2*mm)`): `varies` is how far heat and fit-up may
+    leave that face from nominal."""
     source = caller_source()
     if not isinstance(welding, Welding):
         raise _bad(f"as_welded takes making.welding(...), got {value_text(welding)}", source)
-    a, v = (_length(x, f"as_welded {n}", source, zero=True) for n, x in (("allowance", allowance), ("varies", varies)))
-    return AsWelded(a, v, source, welding)
+    return AsWelded(source, welding)

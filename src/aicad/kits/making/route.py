@@ -55,22 +55,11 @@ class RouteBlank:
 
 
 @dataclass(frozen=True)
-class AsCast(RouteBlank):
-    """The part as the foundry pours it: each face `Part.machined()` marks proud by `allowance`, give or take `varies`,
-    and its holes solid."""
-
-    allowance: float
-    varies: float
-    source: str | None = field(default=None, compare=False)
-
-
-@dataclass(frozen=True)
 class AsFormed(RouteBlank):
-    """The part as its own process leaves it (bent, forged, printed): the faces it marks `machined()` are still to be cut, each flat
-    or round one proud by `allowance`, give or take `varies`, and each hole among them not there yet."""
+    """The part as its own process leaves it (cast, forged, bent, printed): what `Part.machined()` names is still to be
+    cut, each flat or round face proud by its `allowance`, give or take its `varies`, and the holes drilled after
+    (`aicad.steps`) not there yet."""
 
-    allowance: float
-    varies: float
     source: str | None = field(default=None, compare=False)
 
 
@@ -82,21 +71,11 @@ class SawnBlock(RouteBlank):
     source: str | None = field(default=None, compare=False)
 
 
-def as_cast(*, allowance, varies) -> AsCast:
-    """`making.as_cast(allowance=3*mm, varies=1*mm)`: the route starts from the part's casting. `allowance` is the stock
-    on each face marked `Part.machined()`; `varies` is how far the foundry's faces may lie either way of nominal. The
-    tools are checked against the thickest casting, and the faces must still clean up on the thinnest."""
-    source = caller_source()
-    a, v = _length(allowance, "as_cast allowance", source), _length(varies, "as_cast varies", source, zero=True)
-    return AsCast(a, v, source)
-
-
-def as_formed(*, allowance=0 * mm, varies) -> AsFormed:
-    """`making.as_formed(varies=0.5*mm)`: the route starts from the part as it was bent, forged or printed, with the
-    faces and holes it marks still to be cut (`self.machined(self.pivot)`). `varies`: how far that process leaves its faces from nominal."""
-    source = caller_source()
-    a, v = (_length(x, f"as_formed {n}", source, zero=True) for n, x in (("allowance", allowance), ("varies", varies)))
-    return AsFormed(a, v, source)
+def as_formed() -> AsFormed:
+    """`making.as_formed()`: the route starts from the part as it was cast, forged, bent or printed. What is still on it
+    is said where the part is, `self.machined(self.base.bottom, allowance=3*mm, varies=1*mm)`: the tools are checked
+    against the thickest blank, and `varies` is how far that process may leave its faces from nominal."""
+    return AsFormed(caller_source())
 
 
 def block(extra=None, **sides) -> SawnBlock:
@@ -313,13 +292,13 @@ def setup(name: str, *, up, hold, tools, gives=None, makes=None) -> Setup:
 
 
 def route(blank, *setups, fine=0.5 * mm, slack=None) -> Route:
-    """`making.route(making.as_cast(...), making.setup("op10", ...), making.setup("op20", ...))`: what the part is made
+    """`making.route(making.as_formed(), making.setup("op10", ...), making.setup("op20", ...))`: what the part is made
     from and each setup in order. `fine` is the spacing the tools' reach is read at. `slack` is the material that may
     be left unread beside a face: 4 x `fine` unless given."""
     source = caller_source()
     if not isinstance(blank, RouteBlank):
-        raise _bad(f"route starts from making.as_cast(...), making.block(...), making.as_formed(...) or"
-                   f" making.as_welded(...), got {value_text(blank)}", source)
+        raise _bad(f"route starts from making.as_formed(), making.block(...) or making.as_welded(...), "
+                   f"got {value_text(blank)}", source)
     if not setups or not all(isinstance(s, Setup) for s in setups):
         raise _bad("route takes its setups after its blank, making.setup(...)", source)
     names = [s.name for s in setups]

@@ -10,11 +10,24 @@ from aicad.core.graph import FeatureInstance, Ref
 from aicad.hole.kernel.hole_checks import hole_axes
 from aicad.kernel.faces import FaceKey, bounds
 from aicad.kernel.lint_common import _face_names
-from aicad.kits.cast.kernel.cast_lints import machined_test
+from aicad.kernel.made import Made
 from aicad.kits.making.kernel.shapes import box_of, cast_blank, triangles
-from aicad.kits.making.route import AsCast, SawnBlock
+from aicad.kits.making.route import SawnBlock
 from aicad.process import process_of
 from aicad.refs.faceset import resolve
+
+
+@dataclass
+class Stock:
+    """What a route has to cut: the `faces` (None for a sawn block, whose stock says), those of them that are `holes`
+    not there yet, and the `Holes` features they are of; the metal on each other face at its thickest (`proud`, mm); and
+    those it is not said of (`unsaid`)."""
+
+    faces: set | None
+    holes: set
+    features: set
+    proud: dict
+    unsaid: list
 
 
 @dataclass
@@ -49,8 +62,9 @@ def _solid_nodes(node) -> list:
 class Workpiece:
     """`node` (a part, or an assembly welded into one) as a route reads it."""
 
-    def __init__(self, node):
+    def __init__(self, node, profile):
         self.node = node
+        joined = node.part.kind == "assembly"
         self.bodies, self.faces, tris, on = [], [], [], []
         for n in _solid_nodes(node):
             faces, t, which = triangles(n.local_body.shape)
@@ -62,6 +76,7 @@ class Workpiece:
         self.tris, self.on = np.concatenate(tris), np.concatenate(on)
         self.owner = np.repeat(np.arange(len(self.bodies)), [len(b.faces) for b in self.bodies])
         self.keys = [{FaceKey(f): b.first + i for i, f in enumerate(b.faces)} for b in self.bodies]
+        self.made = [Made(b.node, profile, node if joined else None) for b in self.bodies]
         self._names = {}
 
     def name(self, i: int) -> str:
@@ -91,34 +106,41 @@ class Workpiece:
 
     # --- the blank --------------------------------------------------------------------------------------------------
 
-    def stock(self, blank) -> tuple:
-        """`(faces, holes, drilled)`: the faces a casting's or a weldment's route must cut (None for a sawn block,
-        whose stock says), those of them that are holes, and the `Holes` features they are of."""
+    def stock(self, blank) -> Stock:
+        proud, unsaid = {}, []
         if isinstance(blank, SawnBlock):
             faces, holes = None, {i for i in range(len(self.faces)) if self.of_holes(i)}
-        elif isinstance(blank, AsCast):
-            holes = {i for i in range(len(self.faces)) if self.of_holes(i)}
-            marks = [machined_test(b.node) for b in self.bodies]
-            faces = holes | {i for i, f in enumerate(self.faces) if marks[int(self.owner[i])](f)}
         else:
-            faces = {i for m in self.node.part.machining for i in self.named(m.target)}
-            holes = {i for i in faces if self.of_holes(i)}
-        made = {t.feature for i in holes for t in
-                self.bodies[int(self.owner[i])].node.local_body.table.faces.get(FaceKey(self.faces[i]), ())
-                if isinstance(t.feature, Holes)}
-        return faces, holes, made
+            faces, holes = set(), set()
+            for i, face in enumerate(self.faces):
+                made = self.made[int(self.owner[i])]
+                later = made.of(face)
+                if not later:
+                    continue
+                faces.add(i)
+                stands, mark = made.stock(face), later[0][1]
+                if stands is None:
+                    holes.add(i)
+                elif stands <= 0 or mark.varies is None:
+                    unsaid.append(i)
+                else:
+                    proud[i] = stands + mark.varies  # the first cut meets what the blank's process left
+        features = {t.feature for i in holes for t in
+                    self.bodies[int(self.owner[i])].node.local_body.table.faces.get(FaceKey(self.faces[i]), ())
+                    if isinstance(t.feature, Holes)}
+        return Stock(faces, holes, features, proud, unsaid)
 
-    def blank(self, blank, faces, holes) -> tuple:
-        """`(triangles, unread faces)` of the route's `blank` at its thickest: a casting's or a weldment's bodies with
-        `faces` proud and `holes` filled, or a sawn block round them."""
+    def blank(self, blank, stock: Stock) -> tuple:
+        """`(triangles, unread faces)` of the route's `blank` at its thickest: the piece's bodies with the `stock` on
+        them, or a sawn block round them."""
         if isinstance(blank, SawnBlock):
             ends = self.tris.reshape(-1, 3)
             return triangles(box_of(ends.min(axis=0), ends.max(axis=0), blank.extra))[1], []
         out, unread = [], []
         for k, b in enumerate(self.bodies):
             mine = self.keys[k]
-            solids, missed = cast_blank(b.node.local_body.shape, lambda f: mine[FaceKey(f)] in faces,
-                                       {key for key, i in mine.items() if i in holes}, blank.allowance + blank.varies)
+            solids, missed = cast_blank(b.node.local_body.shape, {key: stock.proud[i] for key, i in mine.items() if i in stock.proud},
+                                        {key for key, i in mine.items() if i in stock.holes})
             out += [b.moved(triangles(s)[1]) for s in solids]
             unread += [mine[FaceKey(f)] for f in missed]
         return np.concatenate(out), unread

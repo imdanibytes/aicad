@@ -18,6 +18,7 @@ from aicad.core.pattern import PatternMixin
 from aicad.core.placement import Placement
 from aicad.core.relations import Relation, below
 from aicad.core.thing import Held, hold
+from aicad.core.options import Option
 from aicad.core.units import PARAM_NAMES, QUANTITY_PARAMS, Bound, Quantity, SignedLength, require, value_text
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.errors import ADDRESSING, AicadError, UnknownRoleError, caller_source, kit_recording, raised_where
@@ -58,6 +59,10 @@ def param_value(cls: type, name: str, value: object, source: str | None, path: s
     unless the param is a `SignedLength` or its default is 0 or less (#10); a hardware param an item of its type."""
     kind, meta, default = cls._param_specs[name]
     what = f"{cls.__name__}.{name}"
+    if kind == "option":
+        if not meta.accepts(value):
+            raise ParamError(f"{what}: takes {meta.what}, got {value_text(value)}", path=path, source=source)
+        return value
     if kind == "hardware":
         if not isinstance(value, meta):
             raise ParamError(f"{what}: expected a {meta.__name__} like {default}, got {value}", path=path, source=source)
@@ -484,13 +489,13 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         # class whose module a later load has replaced.
         cls._defining_module = sys.modules.get(cls.__module__)
         # A param is an annotation with a quantity marker, or with a catalog item type (Bolt, Insert, Bearing, ...),
-        # which carries a class-level `kind`; any other (str, int, a class of your own) is a plain class attribute.
+        # which carries a class-level `kind`, or an `Option` (`Count`, `Flag`, `Choice(...)`); any other (str, int, a class of your own) is a plain class attribute.
         cls._own_params = {name: a for name, a in _annotations(cls).items()
-                           if a in QUANTITY_PARAMS or (isinstance(a, type) and "kind" in vars(a))}
+                           if a in QUANTITY_PARAMS or isinstance(a, Option) or (isinstance(a, type) and "kind" in vars(a))}
         # Those of every base count, and the default is the value the class has, as Python finds it (#66: a
         # subclass's plain `angle = 0*deg` over an inherited param), checked as the param is when a part is made
         params = {name: a for c in reversed(cls.__mro__) for name, a in vars(c).get("_own_params", {}).items()}
-        specs = {name: (*(("quantity", a.dim) if a in QUANTITY_PARAMS else ("hardware", a)),
+        specs = {name: (*(("quantity", a.dim) if a in QUANTITY_PARAMS else ("option" if isinstance(a, Option) else "hardware", a)),
                         next((vars(c)[name] for c in cls.__mro__ if name in vars(c)), None))
                  for name, a in params.items()}
         for name in sorted(set(specs) & (cls._reserved | PART_ATTRIBUTES)):
@@ -527,8 +532,8 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
                 what = f"{attrs[0]}{kind} is a plain class attribute of {type(self).__name__}, not a parameter"
             else:
                 what = "a bool, int, str or tuple option is a plain class attribute, not a parameter"
-            hint = (f"; {what}: a parameter is annotated Length, Angle, Force, Pressure, Torque or a catalog type "
-                    f"(Bolt, Insert, Bearing, Connector, Contact, WoodScrew); vary a plain attribute with a subclass (class "
+            hint = (f"; {what}: a parameter is annotated Length, Angle, Force, Pressure, Torque, Count, Flag, "
+                    f"Choice(...) or a catalog type (Bolt, Insert, Bearing, Connector, Contact, WoodScrew); vary a plain attribute with a subclass (class "
                     f"Other({type(self).__name__}): "
                     f"{(plain or sorted(unknown))[0]} = ...)")
             raise ParamError(
@@ -802,7 +807,7 @@ class Part(PartTree, PartPlacement, PartMarks, Node):
         """The parameter `name` as its declaration reads, with its current
         value: `hub: Length = 24mm`."""
         kind, meta, _ = self._param_specs[name]
-        annotation = (meta.__name__ if kind == "hardware" else "SignedLength" if name in self._signed
+        annotation = (meta.__name__ if kind == "hardware" else meta.name if kind == "option" else "SignedLength" if name in self._signed
                       else PARAM_NAMES[meta])
         return f"{name}: {annotation} = {self.__dict__.get(name)}"
 

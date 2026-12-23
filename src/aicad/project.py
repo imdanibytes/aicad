@@ -552,6 +552,11 @@ def project_file(path: str) -> tuple[str, str]:
 
 def _parse_value(key: str, text: object, spec: tuple[str, object, object]):
     kind, meta, _ = spec
+    if kind == "option":
+        value = meta.read(text)
+        if value is None:
+            raise OverrideError(f"expected {meta.what}, got {text!r}", path=key)
+        return value
     if kind == "quantity":
         quantity = parse_quantity(text) if isinstance(text, str) else None
         if quantity is not None and quantity.dim == meta:

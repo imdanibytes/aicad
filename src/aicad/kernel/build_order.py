@@ -103,20 +103,22 @@ class Greedy:
 
 
 def plan_greedy(kids, step, tie, order=(), keys=None, start=frozenset(), memo: bool = True,
-                lazy: bool = True, before=None) -> Greedy:
+                lazy: bool = True, before=None, after: Greedy | None = None) -> Greedy:
     """Greedy disassembly of `kids` (names): `step(kid, left) -> Try` takes `kid` off with `left` (keys) off already;
     `tie(kid, remaining) -> sortable` the tie-break among those that come off (the least first; `remaining` the
     children still on); `order` children in the order they go on (the latest-listed still on comes off first);
     `keys` each child's own keys (default: its name); `start` the keys off before any (cables); `before` `{kid:
     kids}` tested ahead of it each time it is (a rider's host: its step may free the rider). Each round tests the
     children in tie-break order and takes the first that comes off: the least of those that do, the rest not
-    stepped. See the module's docstring for memo, lazy and the monotonicity guard."""
+    stepped. `after`: a plan that stuck, gone on with (a part that comes off with more on still does with less on, so
+    what it took off stays off: only what stuck is tried by the new ways). See the module's docstring for memo, lazy
+    and the monotonicity guard."""
     before = before or {}
     keys = {k: frozenset([k]) for k in kids} if keys is None else {k: frozenset(keys[k]) for k in kids}
-    cand = sorted(kids)
     listed = [k for k in order if k in keys]
-    left = frozenset(start)
-    out = Greedy([])
+    out = Greedy([]) if after is None else replace(after, off=[*after.off], stuck=None)
+    left = frozenset(start).union(*(r.gone for _, r, _ in out.off))
+    cand = sorted(k for k in kids if after is None or not keys[k] <= left)
     passed: dict = {}  # child -> (left when it passed, Try)
     failed: dict = {}  # child -> its last failing Try
     fresh: set = set()  # tested with this `left`
@@ -844,7 +846,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     raw: dict = {}  # each part's last failing step's blockers, as units' keys (`_to_open` and `_locks` read them)
     locks: set = set()  # the locked pairs among `composite`
     benches: dict = {}  # each locked pair taken off: its parts in the order they go together on the bench
-    seen: dict = {}  # `(movers, left, apart) -> (Try, compound)`: every step taken, for the re-plans to reuse (`_seen`)
+    seen: dict = {}  # `(movers, apart) -> {left: (Try, compound)}`: every step taken, for the re-plans (`_seen`)
 
     def atomic() -> list:  # the parts a unit belongs to: neither a composite nor a glue-up
         return [k for k in cand if k not in composite and k not in groups]
@@ -906,26 +908,38 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
     riders.update(_declared_riders(cand, riders))
     own: set = set()  # those of `fused` that take their own way off
 
-    def plan():
+    def once(after=None) -> Greedy:
         freed.clear()
         freed.update(own)
-        return plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()})
+        return plan_greedy(sorted(cand), step, tie, order, keys, start, before={k: (h,) for k, h in riders.items()},
+                           after=after)
+
+    def again(stuck: Greedy) -> Greedy:
+        """`stuck` with the ways there are now, tried on what stuck. Where they free it, and a part larger than any
+        that stuck had come off before it (a block, before its piston and rod joined could), the order is planned
+        afresh: the largest is the base, the last off."""
+        on = once(stuck)
+        base = max((vols[k] for k in stuck.stuck), default=0.0)
+        if on.stuck is not None or on.broken is not None or all(vols[k] <= base for k, _, _ in stuck.off):
+            return on
+        fresh = once()
+        return on if fresh.stuck is not None or fresh.broken is not None else fresh
 
     def hosts(plan) -> int:
         return sum(k not in riders for k in plan.stuck or ())
 
-    found = plan()
+    found = once()
     if found.stuck is not None:  # no straight order: ways out in two legs too (lifted, then slid)
         ctx.compound = True
-        again = plan()
-        if again.stuck is None or len(again.stuck) < len(found.stuck):
-            found = again
+        more = again(found)
+        if more.stuck is None or len(more.stuck) < len(found.stuck):
+            found = more
     if found.stuck is not None:  # a host stuck with what is jointed to it: each of those by its own way (#42)
         own |= {k for k in fused if k in found.stuck and riders[k] in found.stuck}
         ctx.apart = frozenset(u for k in own for m in (k, riders[k]) for u in keys[m])
-        again = plan() if own else found
-        if hosts(again) < hosts(found):
-            found = again
+        more = again(found) if own else found
+        if hosts(more) < hosts(found):
+            found = more
         else:
             own.clear()
             ctx.apart = frozenset()
@@ -937,9 +951,9 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
             keys[name] = frozenset().union(*(keys[m] for m in members))
             vols[name] = sum(vols[m] for m in members)
         if groups:
-            again = plan()
-            if again.stuck is None or len(again.stuck) < len(found.stuck):
-                found = again
+            more = again(found)
+            if more.stuck is None or len(more.stuck) < len(found.stuck):
+                found = more
     for _ in range(OPEN_ROUNDS):  # no order with each sub-assembly whole: open the ones that block, or join locks
         if found.stuck is None or found.broken is not None:
             break
@@ -977,7 +991,7 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
         if new:  # the opened parts' riders: joint() alone, or Assembly.ride
             riders.update(_riders(node, ctx.g, {k: keys[k] for k in atomic()}, start, only=new))
             riders.update(_declared_riders({k: cand[k] for k in new}, riders))
-        found = plan()
+        found = again(found)
     seconds = time.perf_counter() - started
     glued = {}  # each glue-up taken off: its lead part -> its members
     together = {}  # each step of an opened sub-assembly's rest or a locked pair: its lead part -> its note
@@ -1038,16 +1052,19 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
 
 
 def _seen(seen: dict, ctx, part, left: frozenset, movers: frozenset, name) -> Try:
-    """`try_off`, each `(movers, left, ctx.apart)` stepped once for every plan of one build order: its re-plans (two-leg ways,
-    glue-ups, opened sub-assemblies) repeat the steps the first took. A step that passed passes again (a two-leg way
-    is tried only where no straight one is found); one that failed straight is stepped again once two-leg ways are
-    tried (`ctx.compound`)."""
-    key = (movers, left, ctx.apart)
-    hit = seen.get(key)
+    """`try_off`, stepped once for every plan of one build order: its re-plans (two-leg ways, glue-ups, opened
+    sub-assemblies) repeat the steps the first took. A step that passed passes again (a two-leg way is tried only
+    where no straight one is found); one that failed straight is stepped again once two-leg ways are tried
+    (`ctx.compound`). One that failed fails with more still on too, so it isn't stepped there."""
+    known = seen.setdefault((movers, ctx.apart), {})
+    hit = known.get(left)
     if hit is not None and (hit[0].ok or hit[1] >= ctx.compound):
         return hit[0]
+    for off, (r, compound) in known.items():
+        if not r.ok and compound >= ctx.compound and left < off:
+            return r
     r = try_off(ctx, part, left, movers, name)
-    seen[key] = (r, ctx.compound)
+    known[left] = (r, ctx.compound)
     return r
 
 

@@ -6,6 +6,8 @@ lobe holding the valve open, the retainer stands into the spring (drawn at its i
 travel. With the shaft out the train is back on its seat, so the spring stays under the retainer until the collets
 are out with the retainer pressed; read as built, the spring would come off up through the retainer it overlaps, and
 the collets would be left with no spring to press."""
+import pytest
+
 from aicad import Angle, Assembly, Cylinder, Part, build, build_order, deg, mm
 from aicad.fab.declare import BuildOrder
 from aicad.kernel import states as S
@@ -38,6 +40,7 @@ class Train(Assembly):
         self.stem = Stem().at(0 * mm, 0 * mm, down)
         self.retainer = Retainer().at(0 * mm, 0 * mm, down)
         self.collets = [Collet(length=COLLET_L * mm).at(0 * mm, 0 * mm, down, turn=t * deg) for t in (0, 180)]
+        self.port("seat", self.retainer.seat)
 
 
 class Rig(Assembly):
@@ -45,14 +48,17 @@ class Rig(Assembly):
 
     def build(self):
         self.plate = Plate()
-        self.spring = Spring(length=INSTALLED * mm).at(0 * mm, 0 * mm, 10 * mm)
         self.camshaft = mech.Camshaft(LOBES, d=20 * mm, length=45 * mm)
         self.train = Train()
+        self.spring = self._spring()
         follower = mech.CamFollower(self.train, 0, along="-z", lash=LASH * mm, face=30 * mm, spring=SPRING,
                                     installed=INSTALLED * mm, rides=[self.plate, self.spring])
         self.cams = mech.CamDrive(self.camshaft, [follower], axis="+x", origin=(-27, 0, AXIS_Z),
                                   range=(0 * deg, 360 * deg), at=self.angle)
         self.cams.place()
+
+    def _spring(self):
+        return Spring(length=INSTALLED * mm).at(0 * mm, 0 * mm, 10 * mm)
 
     def checks(self):
         yield build_order(self)
@@ -87,20 +93,29 @@ def test_the_train_settles_onto_its_seat_with_the_shaft_out():
     assert rests
 
 
-def _verify(order):
+class SprungRig(Rig):
+    """The rig with its spring a member between the plate and the retainer: built as short as the open valve leaves it,
+    as long as installed once the shaft is out (the engine's valves, #20)."""
+
+    def _spring(self):
+        return mech.SpringBetween(SPRING, self.plate.seat, self.train.seat)
+
+
+def _verify(order, rig=Rig):
     """`verify` of the rig as built with its parts taken off in `order(rig)`, the rig the one built."""
-    r = build(Rig(), level="heavy")
+    r = build(rig(), level="heavy")
     node = r.built
     decl = _decl(node, BuildOrder(default=True, function="build_order"))
     return S.verify(node, decl, r.profile, order=order(node.part), fixes=False, compound=True,
                     named=False)
 
 
-def test_an_open_valve_comes_apart_once_its_camshaft_is_out():
+@pytest.mark.parametrize("rig", [Rig, SprungRig])
+def test_an_open_valve_comes_apart_once_its_camshaft_is_out(rig):
     """Taken apart as at the bench: the camshaft out, the bucket off, each collet out with the retainer pressed down
     its spring (out from the stem and up the spring's coils), then the retainer, the spring and the valve."""
     v = _verify(lambda rig: [rig.camshaft, rig.train.bucket, *rig.train.collets, rig.train.retainer, rig.spring,
-                             rig.train.stem, rig.plate])
+                             rig.train.stem, rig.plate], rig)
     assert v.ok, v.result.message
     assert [o.press is not None for o in v.offs] == [False, False, True, True, False, False, False, False], v.offs
 

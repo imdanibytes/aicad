@@ -26,7 +26,9 @@ from aicad.kernel.faces import extent_along, volume_props
 from aicad.hole.kernel.hole_checks import _holder, _world, hole_axes, slot_world
 from aicad.kernel.measure import _bounding, _faces_text, _local_text, _measured, _result, _step_moves, rides_hint
 from aicad.kits.mech.kernel.sizing_measured import child_depth
-from aicad.kernel.units import rel, resolve, units as _units_of
+from aicad.kernel.settle import settled
+from aicad.kernel.measure.grid import _trsf_key
+from aicad.kernel.units import fresh, rel, resolve, units as _units_of
 from aicad.access import BALL_TILT, TILT_STEPS, KeyTool, ReachPiece, _key, envelope, head_top, screw_of, tool_for, tool_text
 from aicad.traits import has
 from aicad.kernel.common import bnd_box as _box
@@ -625,11 +627,12 @@ def _any_of(node, decl, profile, left=None, offer=None):
                    Quantity(0.0, "volume"), Quantity(0.0, "volume"))
 
 
-def scene(node, decl, at):
-    """`(moves, bands)` at position `at` (a `Moved`, or None as placed): the units `at` moves (`_step_moves`) and the
-    belts' bands re-solved there (G2b; R1: a chain), or None when no belt moves. R2: `kernel.states` sets its sweeps
-    up the same way."""
-    moves = _step_moves(node, decl, at.moves) if at is not None else {}
+def scene(node, decl, at, left=frozenset()):
+    """`(moves, bands)` at position `at` (a `Moved`, or None as placed): the units `at` moves (`_step_moves`), with
+    what its motions let settle once the units in `left` are off (GitHub #73: `kernel.settle`), and the belts' bands
+    and the members re-solved there (G2b; R1: a chain; a valve's spring as long as its retainer now lets it), or None
+    when none moves. R2: `kernel.states` sets its sweeps up the same way."""
+    moves = settled(node, decl, _step_moves(node, decl, at.moves) if at is not None else {}, left)
     from types import SimpleNamespace
 
     from aicad.kernel.measure import _Bands
@@ -640,8 +643,14 @@ def scene(node, decl, at):
         # `_Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
         # no motions of its own, so a stand-in with those three (and `source`, for a chain refused at it) serves;
         # `hold=False` says it is a pose, not a stroke
-        pose = SimpleNamespace(belts=belts, steps=[(at.label, ())], between=None, source=decl.source)
-        bands = _Bands(node, pose, hold=False)
+        pose = SimpleNamespace(belts=belts, steps=[("as placed" if at is None else at.label, ())], between=None, source=decl.source)
+        # one for every scene with these units moved so (a build order reads a few, thousands of times): the bodies
+        # it solves are then the same ones, and what is measured of them is kept
+        made = vars(node).setdefault("_scene_bands", {})
+        key = (pose.steps[0][0], decl.source, decl.cables, tuple(sorted((k, _trsf_key(t)) for k, t in moves.items())))
+        if key not in made or fresh() or getattr(moves, "rolls", None):
+            made[key] = _Bands(node, pose, hold=False)
+        bands = made[key]
     return moves, bands
 
 

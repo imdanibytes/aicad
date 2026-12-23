@@ -85,7 +85,6 @@ from aicad.kernel.envelope import _envelope, sprung
 from aicad.kernel.related import screwed
 from aicad.kernel.relation_ways import add_way, among, free_ways, kept as _kept, lifts as _lifts, placed_key as _placed_key
 from aicad.kernel.relation_ways import related, slides_of, start_overlap, touch_of
-from aicad.kernel.settle import settled
 from aicad.kernel.connections import PARALLEL as _COAX_COS, SLIDE, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal
 from aicad.kernel.measure import _BandBroken, _extrema, _leaf_keys, _result
@@ -780,8 +779,7 @@ def _screw_heads(node, flat, screws, tools=None, profile=None):
 
 def _scene_bodies(node, decl, at, left: frozenset) -> tuple[dict, list]:
     """`(moves, bodies)` at `at`: every unit's `_Body` but those in `left` and the cables, and the desk."""
-    moves, bands = scene(node, decl, at)
-    moves = settled(node, decl, moves, left)  # GitHub #73: what its motions let settle with `left` off
+    moves, bands = scene(node, decl, at, left)
     out = []
     out_ = left | _cables(node, replace(decl, cables=False)) | _belts(node)
     for unit, shape, box, trsf in _bodies(node, moves, bands, out_):

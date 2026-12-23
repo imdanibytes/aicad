@@ -68,7 +68,7 @@ def test_two_legs_finds_the_lift_then_the_slide():
         hit = S._sweep(mine, others, d, S._extent(mine, d) + S.CLEAR)
         assert hit is not None, d  # no straight way
         tried.append((d, hit))
-    two = S._two_legs(mine, others, tried, ways)
+    two = S._two_legs(mine, others, tried, ways, set())
     assert two is not None and two[0] == (0.0, 0.0, 1.0), two
     assert 5.0 < two[1] < 6.0 and abs(two[2][2]) < 1e-9, two
 

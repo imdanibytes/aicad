@@ -128,6 +128,39 @@ def test_the_spring_stays_under_its_seated_retainer():
     assert "train.retainer" in v.blockers, (v.blockers, v.result.message)
 
 
+class Deck(Assembly):
+    """The rig without its camshaft, a sub-assembly (an engine's head): its valve stands open for a shaft it doesn't
+    hold."""
+
+    def build(self):
+        self.plate = Plate()
+        self.train = Train().at(0 * mm, 0 * mm, (AXIS_Z - LOBES[0].reach(30, lash=LASH)) * mm)
+        self.spring = mech.SpringBetween(SPRING, self.plate.seat, self.train.seat)
+
+    def checks(self):
+        yield build_order(self)
+
+
+class Machine(Assembly):
+    def build(self):
+        self.deck = Deck()
+        self.camshaft = mech.Camshaft(LOBES, d=20 * mm, length=45 * mm)
+        follower = mech.CamFollower(self.deck.train, 0, along="-z", lash=LASH * mm, face=30 * mm, spring=SPRING,
+                                    installed=INSTALLED * mm, rides=[self.deck.plate, self.deck.spring])
+        self.cams = mech.CamDrive(self.camshaft, [follower], axis="+x", origin=(-27, 0, AXIS_Z),
+                                  range=(0 * deg, 360 * deg), at=30 * deg)
+        self.camshaft.at(-27 * mm, 0 * mm, AXIS_Z * mm, turn=(30 + self.cams.reference) * deg, axis="+x")
+
+
+def test_a_sub_assembly_is_put_together_with_no_camshaft_of_the_machine_s():
+    """#20: the deck goes together on its own, its valve shut: the machine's cam drive, which holds it open, isn't
+    there yet. Its collets go in with the spring pressed; as built, the open valve's spring has no travel left."""
+    r = build(Machine(), level="heavy")
+    [c] = [c for c in r.checks if c.path.endswith(".deck")]
+    assert c.passed, c.message
+    assert "spring compressor" in c.message
+
+
 class Bay(Assembly):
     """The rig one level down: its drive is held by the rig, not by the assembly whose build order is read."""
 

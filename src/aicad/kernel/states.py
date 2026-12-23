@@ -992,11 +992,12 @@ def _moved(body: _Body, d, t: float) -> _Body:
                  body.start)
 
 
-def _two_legs(mine: list, others: list, tried: list, ways: list):
+def _two_legs(mine: list, others: list, tried: list, ways: list, met: set):
     """A compound way out where no straight one is clear: `(d1, lift, d2, length)`, the movers `mine` lifted `lift`
     along `d1` (to its straight sweep's last clear step, `tried`'s `(d, (where, mover, obstacle))`, `LIFT_BACK` short)
-    then slid clear along `d2` (one of `ways`, square to `d1`), past `others`; else None. A cover lifted off its
-    pins, then slid out from under a ledge; a wheel lifted out of its seat, then out sideways."""
+    then slid clear along `d2` (one of `ways`, square to `d1`), past `others`; else None, the keys of what
+    the second legs ran into added to `met`. A cover lifted off its pins, then slid out from under a ledge; a wheel
+    lifted out of its seat, then out sideways."""
     seen = set()
     for d1, (where, _, _) in tried:
         k = tuple(round(c, 6) for c in d1)
@@ -1009,8 +1010,10 @@ def _two_legs(mine: list, others: list, tried: list, ways: list):
             if abs(_dot(d1, d2)) > ACROSS:
                 continue
             length = _extent(up, d2) + CLEAR
-            if _sweep(up, others, d2, length) is None:
+            hit = _sweep(up, others, d2, length)
+            if hit is None:
                 return d1, lift, d2, length
+            met.add(hit[2].key)
     return None
 
 
@@ -1102,12 +1105,12 @@ class WayOff:
 
 
 def way_out(node, decl, g, gone: frozenset, left: frozenset, screws, positions, walks=None, compound: bool = False,
-            declared=None) -> tuple:
+            declared=None, met: set | None = None) -> tuple:
     """`(way, tried, broke)`: the `WayOff` the units `gone` come off together, those in `left` off already, at the first
     of `positions` one is clear in; else None, with each way `tried` (`(d, _sweep's hit, position)`) and why a
     position could not be measured (`broke`). `declared`: the one way (world) tried. `compound`: where no straight way
-    is clear, one in two legs or past a part pressed into its spring."""
-    tried, broke = [], None
+    is clear, one in two legs or past a part pressed into its spring, `met` given the keys of what those ran into."""
+    tried, broke, met = [], None, set() if met is None else met
     for at in positions:
         try:
             _, bodies = _scene_bodies(node, decl, at, left)
@@ -1140,13 +1143,13 @@ def way_out(node, decl, g, gone: frozenset, left: frozenset, screws, positions, 
             here.append((d, hit))
         tried += [(d, hit, at) for d, hit in here]
         if compound and not ride and declared is None:
-            two = _two_legs(mine, others, here, ways)
+            two = _two_legs(mine, others, here, ways, met)
             if two is not None:
                 d1, h, d, length = two
                 return WayOff(d, length, "", at, (d1, h)), tried, broke
             from aicad.kernel.press import pressed
 
-            got = pressed(mine, others, here, plans)
+            got = pressed(mine, others, here, plans, met)
             if got is not None:
                 press, d, length, lift = got
                 return WayOff(d, length, "", at, lift, press), tried, broke

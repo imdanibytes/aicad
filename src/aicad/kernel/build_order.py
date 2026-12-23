@@ -76,7 +76,7 @@ DEFERRED_TEXT = "run by `aicad export --format fab` or `aicad build --only build
 @dataclass(frozen=True)
 class Try:
     """One step's outcome: `ok`; `gone` every key off with it (its own, its companions'); `why` its words (a way
-    out, or what blocks it); `blockers` the children in its way (by name, for the lazy re-test); `data` the step's own
+    out, or what blocks it); `blockers` the children in its way (by name, for the lazy re-test), `met` those its other ways (two legs, a part pressed) ran into; `data` the step's own
     record (the kernel's `_Off`)."""
 
     ok: bool
@@ -85,6 +85,7 @@ class Try:
     blockers: tuple = ()
     data: object = field(default=None, compare=False)
     final: bool = True  # False: may pass with the same parts off once another step has run (a rider not yet freed)
+    met: tuple = ()
 
 
 @dataclass
@@ -140,7 +141,7 @@ def plan_greedy(kids, step, tie, order=(), keys=None, start=frozenset(), memo: b
         if memo and k in passed:
             return passed[k][1]
         if not force and lazy and k in failed:
-            blk = failed[k].blockers
+            blk = failed[k].blockers + failed[k].met
             if blk and not any(keys.get(b, frozenset([b])) & left for b in blk):
                 return failed[k]  # its blockers all still on: not run again
         if k in fresh and k in failed:
@@ -371,7 +372,8 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
                            (key,))
             keys = tuple(dict.fromkeys(k for k in blocked.values() if k is not None and k not in gone))
             return Try(False, gone, f"{name}: its screw {label} is blocked by {key}{more}", keys)
-    clear, tried, broke = S.way_out(node, decl, g, gone, left, screws, ctx.positions, ctx.walks, ctx.compound)
+    met: set = set()
+    clear, tried, broke = S.way_out(node, decl, g, gone, left, screws, ctx.positions, ctx.walks, ctx.compound, met=met)
     if clear is None and not tried and broke is not None:
         return Try(False, gone, f"{name}: its way out could not be measured in any position ({broke.message})")
     if clear is None:
@@ -385,7 +387,8 @@ def try_off(ctx: _Ctx, part, left: frozenset, movers: frozenset | None = None, n
             said.append(f"{text} past {past} after {w:.1f}mm")
             if o.key is not None and o.key not in keys:
                 keys.append(o.key)
-        return Try(False, gone, f"{name}: no straight way out: it comes off " + "; ".join(said), tuple(keys))
+        return Try(False, gone, f"{name}: no straight way out: it comes off " + "; ".join(said), tuple(keys),
+                   met=tuple(sorted(met - {None, *keys})))
     way = "no body to sweep" if clear.direction is None else f"along {S._local_way(node, clear.direction)}"
     if clear.lift is not None:
         way = f"lifted {clear.lift[1]:.1f}mm along {S._local_way(node, clear.lift[0])}, then {way}"
@@ -890,11 +893,12 @@ def plan_order(node, decl, profile, declared=None) -> tuple:
             if bench is None:
                 return Try(False, r.gone, f"{k}: locked, and no order puts it together on the bench alone", ())
             benches[k] = bench
-        blk = tuple(dict.fromkeys(owner[b] for b in r.blockers if b in owner and owner[b] != k))
+        blk, met = (tuple(dict.fromkeys(owner[b] for b in bs if b in owner and owner[b] != k))
+                    for bs in (r.blockers, r.met))
         for b in blk:
             if not r.ok and riders.get(b) == k:
                 freed.add(b)
-        return replace(r, blockers=blk)
+        return replace(r, blockers=blk, met=met)
 
     def tie(k, remaining):
         if k.startswith(GLUE_UP):  # a glue-up only after every part alone

@@ -64,7 +64,7 @@ def rests_on_spring(body: _Body, spring: _Body, ends) -> tuple | None:
     return way
 
 
-def pressed(mine: list, others: list, tried: list, plans: list):
+def pressed(mine: list, others: list, tried: list, plans: list, met: set):
     """A way out where no straight one is clear, with one of the parts in its way pressed into the spring it rests on
     (GitHub #73): `(Press, d, length, lift)`, else None. Each obstacle the straight sweeps met (`tried`'s `(d, (where,
     mover, obstacle))`) that rests on a spring's end (`rests_on_spring`) is swept into the spring as far as the
@@ -73,7 +73,7 @@ def pressed(mine: list, others: list, tried: list, plans: list):
     there, then in two legs (`_two_legs`: `lift` its `(d1, mm)`, else None). A valve's collets come out of its stem's
     groove with the retainer pressed down its spring, off their cone (the bench's valve spring compressor), and up out
     of the spring's pocket once clear of the stem (two legs); a pressed part that leaves the way no clearer frees
-    nothing."""
+    nothing. `met`: the keys of what these tries ran into are added to it."""
     springs = [(b, e) for b in others if (e := spring_ends(b)) is not None]
     if not springs:
         return None
@@ -93,6 +93,8 @@ def pressed(mine: list, others: list, tried: list, plans: list):
                 continue
             rest = [b for b in others if b is not o and b is not spring]
             hit = _sweep([o], [*rest, *mine], way, squeeze)
+            if hit is not None:
+                met.add(hit[2].key)
             press = squeeze if hit is None else hit[0] - STEP - LIFT_BACK
             if press < PRESS_MIN:
                 continue
@@ -107,9 +109,10 @@ def pressed(mine: list, others: list, tried: list, plans: list):
                 hit = _sweep(mine, there, d, run)
                 if hit is None:
                     return held, d, run, None
+                met.add(hit[2].key)
                 again.append((d, hit))
             scene = [down if b is o else short if b is spring else b for b in others]
-            two = _two_legs(mine, scene, again, [p[0] for p in plans])
+            two = _two_legs(mine, scene, again, [p[0] for p in plans], met)
             if two is not None:
                 d1, lift, d, run = two
                 return held, d, run, (d1, lift)

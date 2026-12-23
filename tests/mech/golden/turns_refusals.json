@@ -1201,7 +1201,7 @@
  ],
  "pair_part crank+sun": [
   "GearError",
-  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got train.planets[0]"
  ],
  "pair_part mesh": [
   "RigidSweep",
@@ -1269,11 +1269,11 @@
  ],
  "pair_part planets": [
   "GearError",
-  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got train.planets[0]"
  ],
  "pair_part ring": [
   "GearError",
-  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got train.planets[0]"
  ],
  "pair_part steps": [
   "ModelError",
@@ -1285,7 +1285,7 @@
  ],
  "pair_part sun": [
   "GearError",
-  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got train.planets[0]"
  ],
  "pair_part sun+allow": [
   "ModelError",
@@ -1297,7 +1297,7 @@
  ],
  "pair_part sun+over": [
   "GearError",
-  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got <tests.mech.gears.Gear object at 0x?>"
+  "turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, module=1.5*mm, planets=3), got train.planets[0]"
  ],
  "planetary -": [
   "ModelError",
@@ -1777,7 +1777,7 @@
  ],
  "slide_part -": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), glide.base]"
  ],
  "slide_part allow": [
   "ModelError",
@@ -1789,7 +1789,7 @@
  ],
  "slide_part also": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), glide.base]"
  ],
  "slide_part crank": [
   "ModelError",
@@ -1837,7 +1837,7 @@
  ],
  "slide_part name": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), glide.base]"
  ],
  "slide_part over": [
   "ModelError",
@@ -1865,11 +1865,11 @@
  ],
  "slide_part steps": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), glide.base]"
  ],
  "slide_part steps0": [
   "ModelError",
-  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), <tests.mech.test_lead_screw.Base object at 0x?>]"
+  "turns takes a list of Slides ([slide_x, slide_y, slide_z]) or a Swing and its Followers ([swing, pen]), got [Slide(carriage, 0 to 60mm), glide.base]"
  ],
  "slide_part sun": [
   "ModelError",

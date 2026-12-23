@@ -15,7 +15,7 @@ sealed on the seat line's own diameter (`balancing_d`) cancels it (`BALANCE`).""
 import math
 from dataclasses import dataclass
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.fluid.diaphragm import DiaphragmSpec

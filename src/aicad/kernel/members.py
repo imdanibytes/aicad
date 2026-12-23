@@ -1,4 +1,4 @@
-"""A part on a load path as frame members (E1 spec §3): sliced at stations along one of its own axes (the
+"""A part on a load path as frame members (E1 spec §3): sliced at stations along one of its body's axes (the
 one nearest the line between its farthest attach points), each station's regions grouped (the pieces a hole splits
 off over one station or a run of them, between one region before and one after, no longer than they are deep, join
 as one composite section a station: `sections.composite`), regions of neighbouring stations that overlap linked,
@@ -10,11 +10,16 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepGProp import BRepGProp
+from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.gp import gp_Vec
+from OCP.GProp import GProp_GProps
 
 from aicad.analysis.kernel.backbone_reader import facet
 from aicad.core.part import source_of
 from aicad.kernel.evaluate import Built, placed_direction
+from aicad.kernel.faces import faces_of
 from aicad.structure.kernel.sections_solved import slice_regions, stations
 from aicad.kernel.units import uname
 from aicad.structure.data import KAPPA, NU, core_stiffness
@@ -34,17 +39,57 @@ def own_axes(b: Built) -> list[np.ndarray]:
     return out
 
 
+SQUARE = math.cos(math.radians(5))  # a face within 5deg of an axis lies along it: a moulding's draft is under this
+
+
+def body_axes(b: Built) -> list[np.ndarray]:
+    """The three square axes a part's body runs along (world), however it was drawn: the frame most of its flat and
+    round skin lies square to or along; its own x, y and z unless another holds more of it (a brace drawn at 30deg)."""
+    own = own_axes(b)
+    skin = []  # (a flat face's normal or a round one's axis, its area)
+    for face in faces_of(b.shape):
+        surf = BRepAdaptor_Surface(face)
+        if surf.GetType() not in (GeomAbs_Plane, GeomAbs_Cylinder):
+            continue
+        way = (surf.Plane() if surf.GetType() == GeomAbs_Plane else surf.Cylinder()).Axis().Direction()
+        props = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face, props)
+        skin.append((np.array((way.X(), way.Y(), way.Z())), abs(props.Mass())))
+    if not skin:
+        return own
+    ways, areas = np.array([w for w, _ in skin]), np.array([a for _, a in skin])
+
+    def held(frame) -> float:
+        return float(areas[np.abs(ways @ np.array(frame).T).max(axis=1) > SQUARE].sum())
+
+    best, most = own, held(own)
+    if most > areas.sum() * (1 - 1e-9):
+        return own
+    order = np.argsort(-areas, kind="stable")
+    alike = np.abs(ways[order] @ ways[order].T) > 1 - 1e-9
+    alone = ways[order][alike.argmax(axis=1) == np.arange(len(order))]  # each direction once, the largest face's first
+    for i, u in enumerate(alone):
+        # its second axis: another face's direction square to it, else the one of the part's own nearest square to it
+        square = [w for w in alone[i + 1:][np.abs(alone[i + 1:] @ u) < 1e-6]]
+        for w in square or [min(own, key=lambda a: abs(float(a @ u)))]:
+            w = w - float(w @ u) * u
+            w = w / np.linalg.norm(w)
+            frame = [u, w, np.cross(u, w)]
+            if held(frame) > most * (1 + 1e-6):
+                best, most = frame, held(frame)
+    return best
+
+
 def member_axis(b: Built, points) -> np.ndarray:
-    """The axis a part is sliced along: of its own three, the one nearest the line between its two farthest attach
-    points (its own z for fewer than two)."""
+    """The axis a part is sliced along: of its body's three (`body_axes`), the one nearest the line between its two
+    farthest attach points (its own z for fewer than two)."""
     pts = [np.asarray(p, float) for p in points]
-    axes = own_axes(b)
     if len(pts) < 2:
-        return axes[2]
+        return own_axes(b)[2]
     d = max(((q - p) for p in pts for q in pts), key=np.linalg.norm)
     if np.linalg.norm(d) < 1e-6:
-        return axes[2]
-    axis = max(axes, key=lambda a: abs(float(a @ d)))
+        return own_axes(b)[2]
+    axis = max(body_axes(b), key=lambda a: abs(float(a @ d)))
     return axis if float(axis @ d) >= 0 else -axis
 
 

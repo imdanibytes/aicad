@@ -390,8 +390,8 @@ KIT = register(Kit(
           "aicad.kits.mech.catalogue.screw_data:ITEMS", "aicad.kits.mech.catalogue.dc_motor_data:ITEMS"),
     kinds=mech_kinds.KINDS,
     # its check that reads a facet (`aicad help analyses` lists it)
-    readers=(Reader("mech.fits_ok", ("temperature[part]",),
-                    "each fit read at its two parts' temperatures as well as at 20°C, the bore grown past the shaft",
+    readers=(Reader("mech.fits_ok", ("mean_temperature[part]",),
+                    "each fit read at its two parts' mean temperatures as well as at 20°C, the bore grown past the shaft",
                     ("aicad.kits.mech.kernel.fits_measured",)),),
     materials=mech_materials.MATERIALS,  # its parts' pseudo-materials (effective densities), its bearing linings
     properties=mech_materials.PROPERTIES,  # a lining's bearing_pressure

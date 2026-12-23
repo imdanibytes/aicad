@@ -464,7 +464,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                 over[name] = (st, r)
     for name, (st, r) in over.items():
         fails.append((1, f"{name} at {_mm(st.s - model.members[name].start)} along it: {st.sigma:.3g}MPa"
-                         f"{' (Kt 3 at a hole, ' + d.cite(d.KT_HOLE.source) + ')' if st.kt > 1 else ''} over its "
+                         f"{f' (Kt {st.kt:.3g} at a hole, ' + d.cite(d.KT_HOLE.source) + ')' if st.kt > 1 else ''} over its "
                          f"{st.allow.brief()} ({r.case.name}, {r.bound} joints): x{_x(st.use)}",
                       _cooler(name) if st.allow.melted else
                       f"a deeper or wider section for {name}, a stronger material, or a support nearer the load"))
@@ -694,8 +694,8 @@ def _section_text(st) -> str:
     sec = st.section
     if sec is None:
         return ""
-    kt = (f", x Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)})" if st.kt > 1 else
-          f"; Kt {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)}) where it has one")
+    kt = (f", x Kt {st.kt:.3g} at a hole's edge ({d.cite(d.KT_HOLE.source)})" if st.kt > 1 else
+          f"; Kt up to {d.KT_HOLE.value:g} at a hole's edge ({d.cite(d.KT_HOLE.source)}) where it has one")
     if sec.kind == "catalog" and sec.cite:
         # R1: a bought extrusion's section is its catalogue's and its J its own source's (Misumi's a labelled typical),
         # each named; its torsion stress reads the outline as the wall, conservative for an open profile
@@ -783,7 +783,7 @@ def _plate(name: str, m, solved: list) -> list:
     sec = max((g.section for g in mid), key=lambda sc: sc.area)
     e1, e2 = np.asarray(sec.e1), np.asarray(sec.e2)
     thin, wide = sorted((sec.extent(e1), sec.extent(e2)))
-    if thin <= 0 or wide < d.PLATE_RATIO * thin:
+    if not d.is_plate(wide, thin):
         return []
     for r in solved:
         if r.sag.get(name, 0.0) > d.PLATE_DEFLECTION.value * thin:

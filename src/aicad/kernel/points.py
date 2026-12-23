@@ -20,9 +20,11 @@ def _direction(v) -> str:
     return "(" + ", ".join(f"{round(c, 3) + 0.0:g}" for c in v) + ")"
 
 
-def uv_of(point: PartPoint, frame, face: str, path: str | None = None, owner=None) -> tuple[float, float]:
+def uv_of(point: PartPoint, frame, face: str, path: str | None = None, owner=None,
+          on_plane: bool = True) -> tuple[float, float]:
     """`point`'s (u, v) on `frame` (the face `face`'s, in the part's own coordinates), projected along its normal.
-    `bad-point` when a coordinate left out lies in the plane, or the point lies more than `POINT_TOL` off it."""
+    `bad-point` when a coordinate left out lies in the plane, or the point lies more than `POINT_TOL` off it (not
+    asked with `on_plane` False: a frame moved along its normal since the point was read)."""
     full = []
     for i, (c, axis) in enumerate(zip(point.coords, "xyz")):
         if c is None:
@@ -35,7 +37,7 @@ def uv_of(point: PartPoint, frame, face: str, path: str | None = None, owner=Non
         full.append(c)
     d = [p - o for p, o in zip(full, frame.origin)]
     off = _dot(d, frame.n)
-    if abs(off) > POINT_TOL + 1e-9:
+    if on_plane and abs(off) > POINT_TOL + 1e-9:
         raise PointError(
             f"{point} is {round(abs(off), 4) + 0.0:g}mm off {face}'s plane along its normal ({_direction(frame.n)}); "
             "move it onto the plane, or leave out the coordinate along the normal" + ADDRESSING, path=path,
@@ -47,7 +49,9 @@ def uv_of(point: PartPoint, frame, face: str, path: str | None = None, owner=Non
     return uv
 
 
-def hole_offsets(holes, frame) -> list[tuple[float, float]]:
-    """Each of `holes.at` as (u, v) on `frame` (the face it was drilled on): an `xyz` resolved, a (u, v) as given."""
-    return [uv_of(item, frame, str(holes.target), holes.path, holes) if isinstance(item, PartPoint) else item
+def hole_offsets(holes, frame, on_plane: bool = False) -> list[tuple[float, float]]:
+    """Each of `holes.at` as (u, v) on `frame` (the face it was drilled on): an `xyz` resolved, a (u, v) as given.
+    The cut asks once, `on_plane`, that each `xyz` lies on the plane it was given on; the frame may since have moved
+    down its normal to the material (`holes.datum_start`), which changes no (u, v)."""
+    return [uv_of(item, frame, str(holes.target), holes.path, holes, on_plane) if isinstance(item, PartPoint) else item
             for item in holes.at]

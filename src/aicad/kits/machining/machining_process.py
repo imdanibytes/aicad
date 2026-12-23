@@ -44,6 +44,14 @@ CNC_LINTS = (
         "an M6 where the part allows it, or a thread insert",
     ),
     LintInfo(
+        "cnc-hole-entry", "error", _DRILLED,
+        "where a drill starts, read on the finished part: a face leaning more than 10deg from square to the hole (it "
+        "skates; Zonda), unless the hole has a flat counterbore; or something nearer behind its mouth than the "
+        "shortest standard drill is long (DIN 1897). A hole that comes out is read from its better end",
+        "cut a flat for it to start on, or make room for the drill; or allow('cnc-hole-entry', on=self.holes, "
+        "reason=...) naming a guide or a right-angle head",
+    ),
+    LintInfo(
         "cnc-inside-corner", "error", _CNC,
         "a concave edge along a setup axis between two faces parallel to it (sharp: an error, no cutter leaves r = 0 "
         "and no dog-bone relieves it), or a concave cylinder along an axis spanning under half a turn (its radius "
@@ -77,9 +85,18 @@ CNC_LINTS = (
         "move the features apart or thicken what is between; or allow('cnc-thin-wall', on=..., reason=...)",
     ),
     LintInfo(
+        "cnc-tall-wall", "error", _CNC,
+        "a flat wall that stands free, both its faces rising from the part: how far its free edge is from what holds "
+        "it, over its thickness; a warning past 10 x (Xometry), an error past 15 x (RapidDirect); a curved wall is not "
+        "read",
+        "a shorter or thicker wall, or a rib; or allow('cnc-tall-wall', on=..., reason=...) naming what "
+        "holds it",
+    ),
+    LintInfo(
         "cnc-undercut", "error", _CNC,
-        "a face no setup axis reaches: rays from it along each axis it does not face away from meet the part "
-        "(Regli et al., DFMXpress); a slot open at both ends reads as reached along it",
+        "a face some of which no setup axis reaches: rays from it along each axis it does not face away from meet the "
+        "part (Regli et al., DFMXpress); a face several axes reach between them (a ball) is shared; a slot open at "
+        "both ends reads as reached along it",
         "open it to an axis, or allow('cnc-undercut', on=..., reason=...) naming the special cutter (a T-slot or "
         "dovetail cutter)",
     ),
@@ -119,6 +136,13 @@ TURN_LINTS = (
         "turn it smaller to fit a smaller bar, or allow('turn-stock', reason=...) naming the stock",
     ),
     LintInfo(
+        "turn-slender", "error", _TURN,
+        "the longest stretch of a turned part's outside no wider than a diameter, over that diameter: a warning past "
+        "10 x (it needs a steady rest), an error past 20 x (CADEM); a stretch left the size of the bar is not turned",
+        "make it shorter or wider, or leave it the bar's size; or allow('turn-slender', reason=...) naming what "
+        "holds it",
+    ),
+    LintInfo(
         "turn-off-axis", "info", _TURN,
         "the faces a lathe does not turn about the part's turn axis: a plane not square to it, a cylinder, cone, sphere "
         "or torus off it, any other surface but a modelled Thread's (a cross hole, a flat, a keyway)",
@@ -155,20 +179,21 @@ GEAR_LINTS = (
 BLUE = "#4A78A8"  # decision 15: machined steel blue
 
 CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
-              ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
-               "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock", "cnc-acute-edge",
-               "hole-edge"),
+              ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry", "cnc-inside-corner",
+               "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+               "cnc-acute-edge", "hole-edge"),
               lints_module="aicad.kits.machining.kernel.cnc_lints", lint_infos=CNC_LINTS, machined=True, plate=True,
               in_house=True, later=True, build="aicad.kits.machining.kernel.cnc_lints:storing", tolerance=True, colour=BLUE,
               reach=REACH,  # Hubs' 4 x pocket and the Ø16 holder: the core's reach and setups reading's rules
               print_pose=False,  # export --each writes its STEP as modelled, for CAM (router probe)
               gear_backlash=0.05 * mm,  # G1: a cut gear's backlash, typical, where [fits] gear_backlash is unset
               # the setups and the stock read the whole part
-              scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-inside-corner",
-                        "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-acute-edge", "hole-edge"),
+              scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry",
+                        "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut",
+                        "cnc-acute-edge", "hole-edge"),
               # Hubs' feasible lines (and every recommended one under a shop of "self")
-              errors=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-inside-corner", "cnc-pocket-depth",
-                      "cnc-thin-wall", "cnc-undercut"),
+              errors=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-hole-entry", "cnc-inside-corner",
+                      "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut"),
               blank="aicad.kits.machining.kernel.cnc_lints:blank",
               # a blind tapped hole's drill past its thread and the wall under it (a clip's tapped hole, on any host
               # the shop taps); a maker's material families (aicad.supply)
@@ -179,26 +204,27 @@ CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
 # (`aicad.kits.machining.kernel.turn_lints`)
 TURN = Process("turn", "turned on a lathe from round bar (its axis the part's turn_axis, +z by default); cross "
                "holes and flats drilled or milled after", None,
-               ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
-                "turn-off-axis", "hole-edge"),
+               ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry", "cnc-thin-wall",
+                "turn-stock", "turn-slender", "turn-off-axis", "hole-edge"),
                lints_module="aicad.kits.machining.kernel.turn_lints", lint_infos=TURN_LINTS, machined=True,
                tolerance=True, turned=True, later=True, reach=REACH,
-               scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
-                         "turn-off-axis", "hole-edge"),
-               blank="aicad.kits.machining.kernel.turn_lints:blank")
+               scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry",
+                         "cnc-thin-wall", "turn-off-axis", "hole-edge"),
+               errors=("turn-slender",), blank="aicad.kits.machining.kernel.turn_lints:blank")
 
 # a blank turned on a lathe, its teeth then hobbed or shaped (its class's `gear_method`,
 # `aicad.kits.machining.gear_rules`): the turned part's lints, and the cutter's room and the hub's keyways
 # (`aicad.kits.machining.kernel.gear_lints`)
 GEAR = Process("gear", "a gear: its blank turned on a lathe about its turn_axis (+z by default), its teeth hobbed or "
                "shaped (gear_method), a hub's keyway broached", None,
-               ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall", "turn-stock",
-                "turn-off-axis", "gear-runout", "gear-keyway", "gear-teeth", "hole-edge"),
+               ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry", "cnc-thin-wall",
+                "turn-stock", "turn-slender", "turn-off-axis", "gear-runout", "gear-keyway", "gear-teeth",
+                "hole-edge"),
                lints_module="aicad.kits.machining.kernel.gear_lints", lint_infos=GEAR_LINTS, machined=True,
                tolerance=True, turned=True, reach=REACH,  # its blank is turned
                # the teeth's info reads the whole part
-               scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-thin-wall",
-                         "turn-off-axis", "gear-runout", "gear-keyway", "hole-edge"),
+               scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry",
+                         "cnc-thin-wall", "turn-off-axis", "gear-runout", "gear-keyway", "hole-edge"),
                errors=("gear-runout",),  # a gear's shoulder in its cutter's way
                blank="aicad.kits.machining.kernel.gear_lints:blank",
                part_check="aicad.kits.machining.gear_rules:check_part",

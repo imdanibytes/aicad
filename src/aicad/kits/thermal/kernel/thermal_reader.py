@@ -31,6 +31,7 @@ from aicad.core.thing import Thing
 from aicad.errors import AicadError
 from aicad.kernel.connections import graph
 from aicad.kernel.evaluate import port_frame
+from aicad.kernel.members import own_axes
 from aicad.kernel.measure.base import _result
 from aicad.kernel.units import units, view
 from aicad.kits.thermal import NetworkAnalysis
@@ -40,15 +41,9 @@ from aicad.kits.thermal.thermal_data import (
     joint_family,
     thermal_material,
 )
-from aicad.kits.thermal.thermal_network import (
-    BAND_COVERS,
-    MAX_SEGMENTS,
-    SEGMENT_MM,
-    Air,
-    ThermalLink,
-    ThermalNetwork,
-    ThermalNode,
-)
+from aicad.kits.thermal.kernel.thermal_bodies import BodyReader
+from aicad.kits.thermal.thermal_network import MAX_SEGMENTS, SEGMENT_MM, UNORDERED, Air, ThermalNetwork
+from aicad.kits.thermal.thermal_nodes import CONDUCTOR, WIRE, TouchArea, ThermalLink, ThermalNode
 from aicad.process import heat_capacity, material_of, project_materials
 from aicad.traits import has
 
@@ -115,6 +110,7 @@ def scope_attributes(backbone, node, profile) -> str:
                 continue
             raw[name] = (b, area, volume)
             mats[name] = _material(b.part, profile)
+        bodies = BodyReader({name: b for name, (b, _, _) in raw.items()})
         contact: dict = {name: 0.0 for name in raw}
         links = {}
         touches: dict = {}  # a cable's unit name -> [(its contact's centre, area, other unit's name)]
@@ -134,7 +130,8 @@ def scope_attributes(backbone, node, profile) -> str:
                         touches.setdefault(x, []).extend((c.centre, c.area, y) for c in found)
                 hc = contact_conductance(mats[a], mats[b])
                 ka, kb = PartKey(raw[a][0].part.path), PartKey(raw[b][0].part.path)
-                _join(links, ka, kb, ThermalLink(area * 1e-6, (hc.nominal, hc.low, hc.high), joint_family(hc)),
+                _join(links, ka, kb, ThermalLink(area * 1e-6, (hc.nominal, hc.low, hc.high), joint_family(hc),
+                                                 tuple(bodies.patch(c, a, b) for c in found)),
                       f"{area:.0f}mm² ({hc.source.title})")
         nodes = {}
         for name, (b, area, volume) in raw.items():
@@ -144,7 +141,8 @@ def scope_attributes(backbone, node, profile) -> str:
             nodes[PartKey(b.part.path)] = (ThermalNode(
                 area * 1e-6, exposed * 1e-6, (e.nominal, e.low, e.high),
                 None if m.conductivity is None else m.conductivity.nominal, volume / area * 1e-3,
-                has(b.part, "cable"), holds=_holds(b, volume, profile)), f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
+                has(b.part, "cable"), body=bodies.slabs(name), holds=_holds(b, volume, profile)),
+                f"{m.name}: {exposed:.0f} of {area:.0f}mm² exposed")
         by_path = {x.part.path: x for x in built_nodes(node)}
         unit_of = {raw[n][0].part.path: n for n in raw}
         splits = {}
@@ -170,7 +168,6 @@ def scope_attributes(backbone, node, profile) -> str:
 
 
 CU_K = 385.0  # W/(m·K): copper's thermal conductivity (typical, annealed)
-WIRE = (1.0, 1.0, 1.0)  # a conductor link's "conductance per area": its area is its conductance, W/K
 
 
 def _join(links: dict, a, b, link: ThermalLink, said: str) -> None:
@@ -179,7 +176,7 @@ def _join(links: dict, a, b, link: ThermalLink, said: str) -> None:
     key = (a, b, link.family)
     if key in links:
         had, words = links[key]
-        link, said = replace(link, area=had.area + link.area), f"{words}; {said}"
+        link, said = replace(link, area=had.area + link.area, patches=had.patches + link.patches), f"{words}; {said}"
     links[key] = (link, said)
 
 
@@ -263,9 +260,9 @@ def _split_cable(b, area, volume, touches, raw, by_path, nodes, links) -> _Split
     scale = base.exposed / sum(free) if sum(free) > 0 else 0.0  # a segment's contacts past its surface: the rest's
     for i, sk in enumerate(segs):
         nodes[sk] = (ThermalNode(own, free[i] * scale, base.emissivity, base.conductivity, base.length, base.cable,
-                                 of=key, share=1.0 / n, holds=None if base.holds is None else base.holds / n), f"{why}; segment {i + 1} of {n} ({length / n:.0f}mm)")
+                                 of=key, share=1.0 / n), f"{why}; segment {i + 1} of {n} ({length / n:.0f}mm)")
     for i in range(n - 1):
-        _join(links, segs[i], segs[i + 1], ThermalLink(g_axial, WIRE, "conductor"),
+        _join(links, segs[i], segs[i + 1], ThermalLink(g_axial, WIRE, CONDUCTOR),
               f"{split.said}, {length / n:.0f}mm")
     return split
 
@@ -290,10 +287,11 @@ def _relink(splits: dict, links: dict, raw: dict, unit_of: dict) -> None:
             sides[1] = [(c, v) for _, v in sides[0]]
         total = sum(v for _, v in sides[0]) or 1.0
         merged: dict = {}
-        for (x, v), (y, _) in zip(sides[0], sides[1]):
-            merged[(x, y)] = merged.get((x, y), 0.0) + v
-        for pair, v in merged.items():
-            _join(links, *pair, replace(lk, area=lk.area * v / total), said)
+        for i, ((x, v), (y, _)) in enumerate(zip(sides[0], sides[1])):
+            had, held = merged.get((x, y), (0.0, ()))
+            merged[(x, y)] = had + v, held + lk.patches[i:i + 1]
+        for pair, (v, held) in merged.items():
+            _join(links, *pair, replace(lk, area=lk.area * v / total, patches=held), said)
     for split in splits.values():
         for (i, path), point in zip(split.landings, (split.a, split.b)):
             unit = _unit_of(path, unit_of)
@@ -303,14 +301,16 @@ def _relink(splits: dict, links: dict, raw: dict, unit_of: dict) -> None:
             if other == split.key:
                 continue
             onto = other if other not in splits else splits[other].segs[splits[other].at(point)]
-            _join(links, split.segs[i], onto, ThermalLink(split.g_end, WIRE, "conductor"),
+            _join(links, split.segs[i], onto, ThermalLink(split.g_end, WIRE, CONDUCTOR, (TouchArea(
+                split.g_end, (tuple(x * 1e-3 for x in point),)),)),
                   f"{split.said} into {path.rpartition('.')[2]}, half a segment")
 
 
-def _air(enc, j: int, scope: str) -> Air:
+def _air(enc, j: int, node) -> Air:
     f = enc.convection.figure
+    along = None if enc.along is None else tuple(float(x) for x in sum(c * a for c, a in zip(enc.along, own_axes(node))))
     return Air(tuple(p.path for p in enc.inside), tuple(p.path for p in enc.walls), enc.flow / 3600.0,
-               (f.nominal, f.low, f.high), enc.name or f"{scope}#air{j}")
+               (f.nominal, f.low, f.high), enc.name or f"{node.part.path}#air{j}", along)
 
 
 def _plugin(node, decl) -> ThermalNetwork:
@@ -318,7 +318,7 @@ def _plugin(node, decl) -> ThermalNetwork:
     scope = node.part.path
     ambient = EntityKey("thing", decl.ambient.path) if isinstance(decl.ambient, Thing) else decl.ambient
     return ThermalNetwork(scope, ambient, (f.nominal, f.low, f.high), decl.convection.text, source=decl.source,
-                          airs=tuple(_air(e, j, scope) for j, e in enumerate(decl.enclosures)))
+                          airs=tuple(_air(e, j, node) for j, e in enumerate(decl.enclosures)))
 
 
 def network_plugin(node, decl, profile, backbone) -> ThermalNetwork:
@@ -350,9 +350,9 @@ def measure_network(node, decl, call):
     caveat = f"; not isothermal (Biot over 0.1): {biot.value}" if biot is not None else ""
     coupled = next((i for i in temps.assumed if i.name == "coupled"), None)
     caveat += f"; coupled: {coupled.value}" if coupled is not None else ""
-    ambient = next(i.value for i in temps.assumed if i.name == "ambient")
+    ambient, covers = (next(i.value for i in temps.assumed if i.name == name) for name in ("ambient", "band"))
     msg = (f"{len(parts)} parts as nodes at {ambient} ambient, {total:.3g}W in all; hottest: {shown}; the "
-           f"bands cover {BAND_COVERS}{caveat}")
+           f"bands cover {covers}{caveat}")
     twice = analysis_backbone(node, call.profile).attribute("stated_twice")
     if twice:
         said = "; ".join(f"{_rel(node, k)} by {', '.join(lines)}" for k, (lines, _) in sorted(twice.items()))
@@ -386,6 +386,16 @@ def _network(node, decl, call):
     return nets[0]
 
 
+def _unordered(node, decl, call) -> str:
+    """What to say of a `temps_ok`'s part in an enclosure with a flow whose way is not given; "" elsewhere."""
+    path = decl.part.path
+    for enc in _network(node, decl, call).enclosures:
+        if enc.flow and enc.along is None and any(path == p.path or path.startswith(p.path + ".") or
+                                                  p.path.startswith(path + ".") for p in (*enc.inside, *enc.walls)):
+            return f"; the air inside is one temperature all through{UNORDERED}"
+    return ""
+
+
 def measure_temps(node, decl, call):
     """Every node of `decl.part` (itself, or each part below it) against `below`: too hot when any node's band is all
     at or over it (named: the one whose band's bottom is highest); under it when every node's band is all under it
@@ -398,6 +408,7 @@ def measure_temps(node, decl, call):
     if not keys:
         raise AnalysisError(f"{decl.label}: {target.path} is no node of the network on {node.part.path} (a part with "
                             f"a body below it)", path=target.path, source=decl.source, code="missing-input")
+    order = _unordered(node, decl, call)
     inputs = (Input("limit", f"{decl.below:g}°C", "declared", "thermal.temps_ok(below=)"), *temps.assumed)
 
     def where(k) -> str:
@@ -409,16 +420,16 @@ def measure_temps(node, decl, call):
         worst = max(over, key=lambda k: temps.bands[k][0])
         others = f" (and {len(over) - 1} more of its parts)" if len(over) > 1 else ""
         return _result(node, decl, FAIL, f"over {decl.below:g}°C across its band: {where(worst)}{others}: shed more "
-                       f"heat (a larger or anodised surface, a better joint to the frame) or give off less",
+                       f"heat (a larger or anodised surface, a better joint to the frame) or give off less{order}",
                        temps.values[worst], decl.below, code="too-hot", inputs=inputs)
     straddle = [k for k in keys if temps.bands[k][1] >= decl.below]
     if not straddle:
         worst = max(keys, key=lambda k: temps.bands[k][1])
-        return _result(node, decl, PASS, f"under {decl.below:g}°C across its band: {where(worst)}",
+        return _result(node, decl, PASS, f"under {decl.below:g}°C across its band: {where(worst)}{order}",
                        temps.values[worst], decl.below, inputs=inputs)
     worst = max(straddle, key=lambda k: temps.bands[k][1])
     others = f" (and {len(straddle) - 1} more of its parts)" if len(straddle) > 1 else ""
     return _result(node, decl, PASS, f"its band straddles {decl.below:g}°C: {where(worst)}{others}: the assumed "
                    f"figures decide it; narrow them (thermal.convection(h, low, high) measured, emissivity = on the "
-                   f"part's class) or allow('temperature-band', reason=...)", temps.values[worst], decl.below,
+                   f"part's class) or allow('temperature-band', reason=...){order}", temps.values[worst], decl.below,
                    warns="temperature-band", inputs=inputs)

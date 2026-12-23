@@ -52,8 +52,10 @@ outer carrying the inner. Nothing else is needed: the inner's parts ride the out
 point `pb`. `bolt` the pin's own part, or a list (a part each: a shoulder bolt a side), moving with `a`; `turns`
 never sweeps it against `b` (their motion is a turn about the bolt's own axis), only against the other links. A part of `a`'s own, at
 any depth, may be a bolt too: the bearing it turns in (a rod's big-end shells on the crank pin, a gudgeon pin in the
-rod's small end), which already moves with `a` and is only kept out of the sweep against `b`. `d` the pin's
-diameter, for `stands`' shear and bearing. `ports` (the two links' ports on the pin's axis) is checked by `pinned`.
+rod's small end), which already moves with `a` and is only kept out of the sweep against `b`. Its body must fill the
+hole in both links (`turns_ok` fails it otherwise), and `stands` rates the pin at the diameter it has there. `d` the
+pin's diameter where no `bolt` gives it; with one, the two must agree. `ports` (the two
+links' ports on the pin's axis) is checked by `pinned`.
 
 **Slides.** `LinkSlide(name, a, pa, b, pb, *, along, guides=())`, in `Linkage(slides=[...])`: link `a`'s point `pa`
 runs on the line through link `b`'s point `pb` in direction `along` (a direction in `b`'s own frame), and `a` keeps

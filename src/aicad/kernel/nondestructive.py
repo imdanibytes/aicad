@@ -9,6 +9,10 @@ and either gives a finished result or raises `BooleanFailed`.
 - Checked: a boolean that did not finish says nothing about its arguments. Read as an empty result it is a false pass
   (no overlap, an open oil hole: #204), so no caller sees one: `BooleanFailed` fails the check or the feature it is
   raised in, by its own message. A caller that can go on without the result catches it and says what it means there.
+- Believed only where it can be: OCCT loses the intersection of two rounds of one radius whose centre lines meet, and
+  reports success (OCCT-1110: two bent rods through each other, read as apart). The points `equal_rounds.crossings`
+  gives are each in or out of the result by what they are in; a result that has one wrong is made again with the tools
+  moved by `NUDGE`, and one still wrong at every nudge is `BooleanFailed`.
 
 Each returns the finished `Boolean` (`Shape`, `Modified`, `IsDeleted`). Nothing else in aicad makes a boolean
 (`tests/architecture/test_booleans.py`)."""
@@ -20,10 +24,13 @@ from OCP.BRepAlgoAPI import (BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_De
                                BRepAlgoAPI_Section, BRepAlgoAPI_Splitter)
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.collections import List_TopoDS_Shape
+from OCP.gp import gp_Trsf, gp_Vec
 from OCP.TopAbs import TopAbs_COMPOUND
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Iterator
 
 from aicad.errors import AicadError
+from aicad.kernel.equal_rounds import clear_of, crossings, held
 from aicad.kernel.faces import exact_volume
 
 
@@ -68,6 +75,17 @@ class _Copies:
 
     def all_of(self, shapes) -> List_TopoDS_Shape:
         return _shapes(self.of(shape) for shape in shapes)
+
+
+class _Shifted(_Copies):
+    """The copies of a boolean's shapes with those of its tools moved by `shift`."""
+
+    def __init__(self, copies: _Copies, tools: _Copies, shift: TopLoc_Location):
+        self._all, self._tools, self._shift = copies, tools, shift
+
+    def of(self, shape):
+        copy = self._all.of(shape)
+        return copy if self._tools.known(shape) is None else copy.Moved(self._shift)
 
 
 class Boolean:
@@ -122,12 +140,45 @@ class Intersection:
     copies: _Copies
 
 
-def _run(kind, what: str, arguments, tools, pave: Intersection | None = None, fuzzy: float | None = None,
-         parallel: bool = False) -> Boolean:
-    """The boolean `kind` of `arguments` and `tools` (shapes), finished. `pave` (`intersected`) is the two's
-    intersection, already made."""
+NUDGE = 1e-4  # mm: how far a boolean's tools are moved off the place OCCT loses their intersection at
+NUDGES = ((0.6, 0.48, 0.64), (-0.48, 0.64, 0.6), (0.64, -0.6, 0.48),  # unit directions, along no usual axis
+          (-0.6, -0.48, -0.64), (0.48, -0.64, -0.6), (-0.64, 0.6, -0.48))
+# what a boolean's result holds, by whether its arguments and its tools hold it
+HOLDS = {BRepAlgoAPI_Common: lambda a, b: a and b, BRepAlgoAPI_Cut: lambda a, b: a and not b,
+         BRepAlgoAPI_Fuse: lambda a, b: a or b, BRepAlgoAPI_Splitter: lambda a, b: a}
+
+
+def _run(kind, what: str, arguments, tools, pave: Intersection | None = None, **how) -> Boolean:
+    """The boolean `kind` of `arguments` and `tools` (shapes), finished and believed (the module docstring). `pave`
+    (`intersected`) is the two's intersection, already made."""
+    copies = pave.copies if pave is not None else None
+    made = _made(kind, what, arguments, tools, copies, pave, **how)
+    points = crossings(arguments, tools)
+    if not points:
+        return made
+    want = [HOLDS[kind](a, b) for a, b in zip(held(arguments, points), held(tools, points))]
+
+    def believed(result) -> bool:
+        return not any(w != g and clear_of((*arguments, *tools), p)
+                       for p, w, g in zip(points, want, held((result.Shape(),), points)))
+
+    if believed(made):
+        return made
+    for way in NUDGES:
+        shift = gp_Trsf()
+        shift.SetTranslation(gp_Vec(*(NUDGE * c for c in way)))
+        copies = _Shifted(_Copies((*arguments, *tools)), _Copies(tools), TopLoc_Location(shift))
+        made = _made(kind, what, arguments, tools, copies, **how)
+        if believed(made):
+            return made
+    raise BooleanFailed(what)
+
+
+def _made(kind, what: str, arguments, tools, copies: _Copies | None = None, pave: Intersection | None = None,
+          fuzzy: float | None = None, parallel: bool = False) -> Boolean:
+    """The boolean `kind` as OCCT gives it, run on `copies` of its shapes, made here where None."""
     try:
-        copies = _Copies((*arguments, *tools)) if pave is None else pave.copies
+        copies = _Copies((*arguments, *tools)) if copies is None else copies
         op = kind() if pave is None else kind(pave.filler)
         op.SetArguments(copies.all_of(arguments))
         op.SetTools(copies.all_of(tools))

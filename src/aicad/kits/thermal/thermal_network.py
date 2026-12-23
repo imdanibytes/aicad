@@ -2,8 +2,9 @@
 parts in still room air. Pure: it reads the backbone's nodes and links for its scope and the `heat` facet, and writes
 `temperature` for each node, with a band.
 
-- **Nodes.** Each leaf part with a body is one isothermal node (a part whose Biot number h·(V/A)/k is over 0.1 is not
-  isothermal: the reply names it), plus the ambient node, held at `ambient` °C.
+- **Nodes.** Each leaf part with a body is one node, or several where it is not at one temperature (`thermal_split`: a
+  long part heated at its end, a plate round a small hot part); a part whose Biot number h·(V/A)/k is over 0.1 is not
+  isothermal through its thickness: the reply names it. The ambient is one more, held at `ambient` °C.
 - **Links.** A contact patch between two parts (the connection graph's planar contacts) conducts h_c·A, h_c by the
   joint's materials (`thermal_data.contact_conductance`); each node sheds (h + h_r)·A_exposed to ambient, its exposed
   area its surface less its contacts, h the convection coefficient and h_r = 4εσT_amb³ (radiation linearised at the
@@ -14,11 +15,13 @@ parts in still room air. Pure: it reads the backbone's nodes and links for its s
   not to the ambient, at the enclosure's own convection (a fan's draught: `thermal.convection(...)`); each wall sheds
   half its exposed surface to it and half outside, or to the next bay's air (a thin panel's two faces, assumed:
   `_couplings`); the air sheds to the ambient by the flow through it, ρ·c_p·V̇
-  (`AIR_RHO_CP`). Radiation inside is linearised at the ambient too (to the air node: the walls it would reach are at
+  (`AIR_RHO_CP`). Where the way it runs is given (`along`) it is several nodes in a row, each fed by the one before
+  (`in_a_row`), so a part sees the air as warm as what it has passed. Radiation inside is linearised at the ambient too (to the air node: the walls it would reach are at
   about its temperature, assumed).
 - **Segments** (heat round two): a long cable is several nodes along its length (`ThermalNode.of`: the part a segment
   belongs to, its `share` of that part's heat), each linked to the next by its conductors' axial conductance; the
-  part's temperature is its hottest segment's.
+  part's temperature is its hottest segment's. A part split where it is not at one temperature (`thermal_split`) reads
+  its hottest node's too, and its mean is written beside it (`mean_temperature`): what it grows by.
 - **The band.** Each node's least and most temperature over the assumed parameters: convection h and every
   emissivity at their low and high ends (every temperature is monotone in them), and each joint family's contact
   conductance (metal, polymer, unknown: one value per family, its joints together) at `STEPS` points from its low to
@@ -41,53 +44,12 @@ from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey
 from aicad.analysis.facets import AnalysisError
 from aicad.analysis.plugin import FacetValue
 from aicad.checks import Input
+from aicad.kits.thermal.thermal_nodes import CONDUCTOR, ThermalAir, ThermalLink
+from aicad.kits.thermal.thermal_split import BIOT, refine
 
 SIGMA = 5.670374419e-8  # W/(m²·K⁴), Stefan-Boltzmann (CODATA 2018, exact by the SI's definition)
 AIR_RHO_CP = 1.2 * 1005.0  # J/(m³·K): air's density (1.2 kg/m³ at 20°C, sea level) times its heat capacity (1005 J/kg·K)
 KELVIN = 273.15
-BIOT = 0.1  # the lumped model's usual limit (a part under it is isothermal within about 5%)
-
-
-@dataclass(frozen=True)
-class ThermalNode:
-    """One leaf part: its `area` (m², its whole surface), `exposed` (m², less its contacts), `emissivity`
-    `(nominal, low, high)`, `conductivity` (W/(m·K), None: not known), `length` (m, its volume over its area: the
-    Biot number's length), `cable` (it is a cable: temperature[cable] too)."""
-
-    area: float
-    exposed: float
-    emissivity: tuple
-    conductivity: float | None
-    length: float
-    cable: bool = False
-    of: object = None  # heat round two: the part (its key) this node is a segment of; None: a part's own node
-    share: float = 1.0  # a segment's share of its part's heat
-    holds: float | None = None  # J/K, what warms it by a degree (a segment's: its own share); None: not known, asked for in time only
-    sheds: float = 0.0  # W/K besides: in a step of time, what it holds over how long the step is
-
-
-@dataclass(frozen=True)
-class ThermalAir:
-    """An enclosure's inside air (heat round two): the node keys of the parts inside it (`members`), of its `walls`,
-    its `flow` through it (m³/s: ρ·c_p·V̇ to the ambient), the inside convection `h` `(nominal, low, high)` W/(m²·K),
-    and its own node `key`."""
-
-    key: object
-    members: tuple
-    walls: tuple
-    flow: float
-    h: tuple
-
-
-@dataclass(frozen=True)
-class ThermalLink:
-    """A contact between two nodes: `area` (m²), its `conductance` per area `(nominal, low, high)`, W/(m²·K), and its
-    `family` ("metal", "polymer", "unknown": `thermal_data.joint_family`): the band moves each family's joints
-    together."""
-
-    area: float
-    conductance: tuple
-    family: str = "metal"
 
 
 PICK = {"nominal": 0, "low": 1, "high": 2}
@@ -99,24 +61,31 @@ def _couplings(airs: tuple) -> dict:
     each enclosure it bounds half (a bulkhead between two bays has no outside face); a part inside one gives it what
     its walls' faces leave (an inner box's wall stands in the outer box's air). A wall of more than two, or a part
     inside two, is refused: nothing says which air it sheds to."""
-    sides: dict = {}  # key -> (the airs it is a wall of, the airs it is inside)
+    sides: dict = {}  # key -> ({the enclosure it is a wall of: [(air, share)]}, {the one it is inside: ...})
     for j, air in enumerate(airs):
         for held, keys in enumerate((air.walls, air.members)):
             for k in keys:
-                sides.setdefault(k, ([], []))[held].append(j)
+                share = 1.0 if air.shares is None else air.shares[k]
+                sides.setdefault(k, ({}, {}))[held].setdefault(air.box or air.key, []).append((j, share))
     for k, (walls, within) in sides.items():
         if len(walls) > 2 or len(within) > 1:
-            said = ", ".join(airs[j].key.path for j in (walls if len(walls) > 2 else within))
+            said = ", ".join(box.path for box in (walls if len(walls) > 2 else within))
             raise AnalysisError(f"{k.path} is {'a wall of' if len(walls) > 2 else 'inside'} several enclosures "
                                 f"({said}): a wall bounds at most two, and a part sheds to the air of the one it is "
                                 f"in: list it there only", path=k.path, code="bad-check-args")
-    return {k: [(j, 0.5) for j in walls] + [(j, 1.0 - 0.5 * len(walls)) for j in within]
+    return {k: [(j, 0.5 * share) for each in walls.values() for j, share in each]
+            + [(j, (1.0 - 0.5 * len(walls)) * share) for each in within.values() for j, share in each]
             for k, (walls, within) in sides.items()}
 
 
 def _outside(coupled: dict, key) -> float:
     """The share of `key`'s exposed surface that sheds to the ambient (`coupled`: `_couplings`)."""
     return 1.0 - sum(share for _, share in coupled.get(key, ()))
+
+
+def _radiated(node, end: int, ambient: float) -> float:
+    """What `node`'s skin radiates per K of its rise, W/(m²·K), linearised at the ambient, its emissivity at `end`."""
+    return 4.0 * node.emissivity[end] * SIGMA * (ambient + KELVIN) ** 3
 
 
 def _per_area(link: ThermalLink, scale_c) -> float:
@@ -159,7 +128,10 @@ def solve_network(nodes: dict, links: dict, heat: dict, ambient: float, h: float
     A group of nodes with no exposed surface and no contact out to one that has (an island: `_islands`) is held at
     the ambient when it gives no heat; one that gives heat is `missing-input`: nothing says where its heat goes."""
     g, rhs, keys, _, _ = _system(nodes, links, heat, ambient, h, scale_e, scale_c, airs, h_end)
-    rise = np.linalg.solve(g, rhs)
+    from scipy.sparse import csc_matrix  # here, not at the top: the kit's import stays light
+    from scipy.sparse.linalg import spsolve
+
+    rise = np.atleast_1d(spsolve(csc_matrix(g), rhs))
     return {k: float(ambient + rise[i]) for i, k in enumerate(keys)}
 
 
@@ -173,7 +145,6 @@ def _system(nodes: dict, links: dict, heat: dict, ambient: float, h: float, scal
     m = n + len(airs)
     g = np.zeros((m, m))
     rhs = np.zeros(m)
-    t_amb = ambient + KELVIN
     g_amb = np.zeros(m)
     pairs = []
 
@@ -189,24 +160,36 @@ def _system(nodes: dict, links: dict, heat: dict, ambient: float, h: float, scal
         g_amb[n + j] = AIR_RHO_CP * air.flow if air.flow * AIR_RHO_CP > 1e-12 else 0.0  # a vanishing flow: sealed
     for i, k in enumerate(keys):  # in key order too: the links to an enclosure's air add on its diagonal
         node = nodes[k]
-        rad = 4.0 * node.emissivity[PICK[scale_e]] * SIGMA * t_amb ** 3
-        g_amb[i] = (h + rad) * node.exposed * _outside(coupled, k) + node.sheds
+        rad = _radiated(node, PICK[scale_e], ambient)
+        g_amb[i] = (h + rad) * node.exposed * _outside(coupled, k)
         for a, share in coupled.get(k, ()):
             if node.exposed * share > 0:
                 link(i, n + a, (airs[a].h[h_end] + rad) * node.exposed * share)
     # in key order, not listing order: G's diagonal is a float sum over a node's links, and the solve of a stiff network
     # (strong joints, a weak way to the ambient) amplifies its last-bit rounding to about 1e-12 of a temperature, so
     # one network listed two ways would give two answers
+    for j, air in enumerate(airs):
+        if air.after is not None:  # its air comes from the one before it, warmed, not from the room
+            g[n + j, n + next(i for i, x in enumerate(airs) if x.key == air.after)] -= g_amb[n + j]
     for (a, b, _), lk in sorted(links.items(), key=lambda item: _link_order(index, item)):
         c = _per_area(lk, scale_c) * lk.area
         if c > 0:
             link(index[a], index[b], c)
     g[np.diag_indices(m)] += g_amb
+    way_out = g_amb.copy()
+    whole: dict = {}  # in a step of time: each part -> its nodes. It warms as one, by its mean, and what that takes
+    for i, k in enumerate(keys):  # comes evenly out of it, so its nodes differ as the heat through it now has them
+        if nodes[k].keeps * nodes[k].share > 0:
+            whole.setdefault(nodes[k].of or k, []).append(i)
+    for held_by in whole.values():
+        shares = np.array([nodes[keys[i]].share for i in held_by])
+        g[np.ix_(held_by, held_by)] += nodes[keys[held_by[0]]].keeps * np.outer(shares, shares)
+        way_out[held_by] = 1.0
     for k, i in index.items():
         rhs[i] = heat.get(k, 0.0)
     names = [k.path for k in keys] + [str(air.key) for air in airs]
     held = []
-    for group in _islands(m, pairs, g_amb):
+    for group in _islands(m, pairs, way_out):
         given = sum(rhs[i] for i in group)
         if given > 0:
             more = f" (+{len(group) - 4} more)" if len(group) > 4 else ""
@@ -263,7 +246,8 @@ STARTS = 4  # the grid points each node's least and most climb from: its best fe
 FACTORS = 64  # `extremes` keeps the LU of this many of the latest points it solved at
 
 
-def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, airs: tuple = (), climbs: bool = True) -> tuple:
+def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, airs: tuple = (),
+             groups: tuple = ()) -> tuple:
     """`(solved, ends)`: the temperatures at each of the `corners` grid's points (`solved`, in its order, each key ->
     °C), and each node's (and each enclosure's air's) `(least, most)` temperature over the band (`ends`): the grid's
     refined between its points. The grid's G is the first point's at each h and emissivity end plus each family's
@@ -276,7 +260,10 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
     conductance in turn (Newton's method in its logarithm with exact first and second derivatives: dT/dc = −G⁻¹·B·T,
     d²T/dc² = −2·G⁻¹·B·dT/dc, B the family's joints' Laplacian per W/(m²·K)), each step kept within the family's band
     and taken only where it improves the node's extreme. Several starts, as two peaks can share a grid cell: a climb
-    finds the one nearest its start. Without `climbs` the grid's own (a step of many in time)."""
+    finds the one nearest its start.
+
+    `groups`: the node keys of each part of several nodes, whose hottest is the part's temperature: only those that
+    are the hottest at some grid point are climbed from, and the others are left out of `ends`."""
     from scipy.sparse import csc_matrix  # here, not at the top: the kit's import stays light
     from scipy.sparse.linalg import splu
 
@@ -374,11 +361,14 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
 
     grid = [rise(i, e, {f: float(v) for f, v in c.items()}) for i, e, c in points]
     solved = [{k: float(ambient + t[r]) for r, k in enumerate(keys)} for t in grid]
-    out = {k: (min(t[k] for t in solved), max(t[k] for t in solved)) for k in keys}
-    if not varied or not climbs:
+    cooler = {k for group in groups for k in group} - {max(group, key=t.__getitem__) for t in solved for group in groups}
+    out = {k: (min(t[k] for t in solved), max(t[k] for t in solved)) for k in keys if k not in cooler}
+    if not varied:
         return solved, out
     table = np.array(grid)  # point × node: ΔT
     for r, k in enumerate(keys):
+        if k in cooler:
+            continue
         for sense in (-1.0, 1.0):
             # from the grid's best few points: two peaks can share a grid cell (the fuzz found one along the polymer
             # joints from the best point, the higher one along the unknown joints from the second best)
@@ -392,23 +382,30 @@ def extremes(nodes: dict, links: dict, heat: dict, ambient: float, h: tuple, air
 def flows(nodes: dict, temps: dict, ambient: float, h: float, scale_e: str = "nominal", airs: tuple = ()) -> float:
     """The heat to ambient, W, at `temps`: every node's g_amb·(T − T_amb) (its outside share where it is inside an
     enclosure: a wall's half), and each enclosure's air's ρ·c_p·V̇·(T_air − T_amb)."""
-    pick = PICK[scale_e]
-    t_amb = ambient + KELVIN
     coupled = _couplings(airs)
-    return sum((h + 4.0 * nd.emissivity[pick] * SIGMA * t_amb ** 3) * nd.exposed * _outside(coupled, k)
+    return sum((h + _radiated(nd, PICK[scale_e], ambient)) * nd.exposed * _outside(coupled, k)
                * (temps[k] - ambient) for k, nd in nodes.items()) + sum(
-        AIR_RHO_CP * air.flow * (temps[air.key] - ambient) for air in airs)
+        AIR_RHO_CP * air.flow * (temps[air.key] - ambient) for air in airs
+        if not any(x.after == air.key for x in airs))  # a row of them gives it off at its end
 
 
+SHEDDING = "convection and radiation"  # with each joint family's conductance, the figures a network is not sure of
+BAND_IN_TIME = ("h with every emissivity, and each joint family's contact conductance, each at one end of its band or as "
+                "assumed from start to finish, in every combination; not between")
 BAND_COVERS = ("h and every emissivity anywhere in their bands, and each joint family's (metal, polymer, unknown) "
                "contact conductance anywhere in its band, its joints together; a joint whose own conductance strays "
                "from its family's is not covered")
 
 
+def _unsure(links: dict) -> list:
+    """The joint families of `links` whose conductance is a band."""
+    return [f for f, (lo, hi) in families(links).items() if 0 < lo < hi]
+
+
 def families(links: dict) -> dict:
     """family -> its joints' contact conductance band per area `(low, high)`, W/(m²·K)."""
     return {link.family: (link.conductance[1], link.conductance[2])
-            for link in sorted(links.values(), key=lambda lk: lk.family) if link.family != "conductor"}
+            for link in sorted(links.values(), key=lambda lk: lk.family) if link.family != CONDUCTOR}
 
 
 def heat_home(key, homes):
@@ -457,7 +454,7 @@ class ThermalNetwork:
     whose temperature the case gives: a room) and the
     convection coefficient `h` `(nominal, low, high)` W/(m²·K), with `h_source` its words. It reads `heat` and the
     backbone's `thermal_nodes:<scope>` and `thermal_links:<scope>`; writes `temperature` for each node (a cable's as
-    temperature[cable] too) and the `air` round each part, each value's band in `bands`."""
+    temperature[cable] too), `mean_temperature` for each part and the `air` round each part, each value's band in `bands`."""
 
     scope: str
     ambient: float | EntityKey
@@ -466,10 +463,11 @@ class ThermalNetwork:
     source: str | None = None
     airs: tuple = ()  # heat round two: `Air`s, each an enclosure's inside air by the paths it holds
     name: ClassVar[str] = "thermal.network"
-    version: ClassVar[int] = 4
+    version: ClassVar[int] = 6
     reads: ClassVar[tuple] = ("heat",)
-    writes: ClassVar[tuple] = ("temperature", "air")
-    remembers: ClassVar[tuple] = ("temperature",)
+    writes: ClassVar[tuple] = ("temperature", "mean_temperature", "air")
+    starts_as: ClassVar[dict] = {"mean_temperature": "temperature"}
+    remembers: ClassVar[tuple] = ("mean_temperature",)  # what heat a part holds, wherever in it that is
     rises: ClassVar[tuple] = ("heat", "temperature")  # the module's: G is an M-matrix, so no source cools a node
     takes: ClassVar[tuple] = ("temperature",)
 
@@ -508,39 +506,55 @@ class ThermalNetwork:
             raise AnalysisError(f"thermal.network on {self.scope}: {len(missing)} part(s) with no heat known: "
                                 f"{shown}{more}", source=self.source, code="missing-input")
         if view.now is not None:
-            nodes, q = self._stepped(view.now, nodes, q, ambient)
-        airs = self._airs(nodes)
-        nominal = solve_network(nodes, links, q, ambient, self.h[0], airs=airs)
-        corners_solved, ends = extremes(nodes, links, q, ambient, self.h, airs, climbs=view.now is None)
+            nodes = self._holding(view.now, nodes)
+        lean = {name: view.leaning(self._figure(name)) for name in (SHEDDING, *_unsure(links))}
+        one = view.now is not None or any(end is not None for end in lean.values())  # one history of many: each figure one number
+        out = 0 if lean[SHEDDING] is None else 1 + lean[SHEDDING]
+        said = (self.h[out], ("nominal", "low", "high")[out],
+                {f: ("low", "high")[end] for f, end in lean.items() if end is not None and f != SHEDDING})
+
+        def warmed(over: dict) -> dict:
+            q = node_heat(over, heat)[0]
+            return q if view.now is None else self._kept(view.now, over, q, ambient)
+        parts = nodes
+        split, nodes, links = refine(parts, links, q, ambient, lambda nds, lks: solve_network(
+            nds, lks, warmed(nds), ambient, *said, self._airs(nds), out), self._warming(parts, ambient))
+        q, airs, segs = warmed(nodes), self._airs(nodes), _segments(nodes)
+        nominal = solve_network(nodes, links, q, ambient, *said, airs, out)
+        corners_solved, ends = ([nominal], {k: (t, t) for k, t in nominal.items()}) if one else extremes(
+            nodes, links, q, ambient, self.h, airs, tuple(map(tuple, segs.values())))
         values, origins, bands = {}, {}, {}
+        means = {}  # a part of several nodes -> its mean and that one's band
         for k, nd in nodes.items():
-            t = nominal[k]
-            lo, hi = min(ends[k][0], t), max(ends[k][1], t)
-            if nd.of is None:
+            if nd.of is None and k not in segs:
+                t = nominal[k]
+                lo, hi = min(ends[k][0], t), max(ends[k][1], t)
                 keys = (k, CableKey(k.path)) if nd.cable else (k,)
                 for key in keys:
                     values[key], origins[key], bands[key] = t, self.name, (lo, hi)
-        for part, segs in _segments(nodes).items():
-            t = max(nominal[k] for k in segs)
-            each = [max(c[k] for k in segs) for c in corners_solved]
+        for part, held in segs.items():
+            t = max(nominal[k] for k in held)
+            each = [max(c[k] for k in held) for c in corners_solved]
+            hot = [ends[k] for k in held if k in ends]
             # its hottest segment's least is at least each segment's own least (`extremes`), and at most the grid's
-            lo = min(min(each), max(ends[k][0] for k in segs), t)
-            hi = max(max(ends[k][1] for k in segs), t)
-            cable = nodes[segs[0]].cable
+            lo, hi = min(min(each), max(x for x, _ in hot), t), max(max(x for _, x in hot), t)
+            cable = nodes[held[0]].cable
             for key in ((part, CableKey(part.path)) if cable else (part,)):
                 values[key], bands[key] = t, (lo, hi)
-                origins[key] = (f"{self.name}: its hottest of {len(segs)} segments along it" if len(segs) > 1 else
-                                f"{self.name}: one node, its conductors linked to its ends")
-        coupled, biot = _couplings(airs), []
-        for k, nd in sorted(nodes.items()):
+                origins[key] = (f"{self.name}: its hottest of {len(held)} {'segments along it' if cable else 'nodes'}"
+                                if len(held) > 1 else f"{self.name}: one node, its conductors linked to its ends")
+            # the climb past the grid's corners is made for the hottest alone; the mean moves no more than it does
+            mean, over = _mean(held, nodes, nominal), [_mean(held, nodes, c) for c in corners_solved]
+            means[part] = (mean, (min(*over, mean) - (min(*each, t) - lo), max(*over, mean) + (hi - max(*each, t))))
+        coupled, biot = _couplings(self._airs(parts)), []
+        for k, nd in sorted(parts.items()):
             if nd.conductivity is None or nd.area <= 0:
                 continue
             h_air = self.h[0] * _outside(coupled, k) + sum(airs[j].h[0] * share for j, share in coupled.get(k, ()))
-            h_all = h_air + 4.0 * nd.emissivity[0] * SIGMA * (ambient + KELVIN) ** 3
+            h_all = h_air + _radiated(nd, 0, ambient)
             bi = h_all * nd.length / nd.conductivity
             if bi > BIOT:
-                name = k.path[len(self.scope) + 1:] if k.path.startswith(self.scope + ".") else k.path
-                biot.append(f"{name} (Bi {bi:.2g})")
+                biot.append(f"{self._short(k)} (Bi {bi:.2g})")
         assumed = [Input("ambient", f"{ambient:g}°C", "declared", "thermal.network(ambient=)"),
                    Input("convection h", f"{self.h[0]:g} W/m²K ({self.h[1]:g} to {self.h[2]:g})", "typical",
                          self.h_source or "thermal.network(convection=)"),
@@ -549,30 +563,68 @@ class ThermalNetwork:
                    Input("contact conductance", "h_c by the joint's materials: " + ", ".join(
                        f"{f} joints {lo:g} to {hi:g} W/m²K" for f, (lo, hi) in families(links).items())
                        if families(links) else "no contacts", "typical", "aicad.kits.thermal.thermal_data"),
-                   Input("band", BAND_COVERS, "derived", "thermal.network's corners (aicad help thermal)")]
+                   Input("band", BAND_IN_TIME if view.now is not None else BAND_COVERS, "derived",
+                         "thermal.network's corners (aicad help thermal)")]
+        unread = [self._short(k) for k, nd in sorted(parts.items()) if nd.conductivity is None and not nd.cable]
+        if unread:
+            assumed.append(Input("read at one temperature", ", ".join(unread[:6]) + (
+                f" (and {len(unread) - 6} more)" if len(unread) > 6 else ""), "derived",
+                                 "no conductivity known for its material, so no fall along it is read: give it one "
+                                 "([materials.<name>] conductivity in project.toml)"))
+        assumed.append(Input("own heat", "each part's given off evenly through it", "derived",
+                             "where in a motor or a supply its heat arises is not known, so a fall from it is not read"))
         if biot:
             assumed.append(Input("not isothermal", ", ".join(biot), "derived",
                                  f"Biot number h·(V/A)/k over {BIOT:g}: such a part's hot side runs above its node"))
-        segs = _segments(nodes)
-        if segs:
-            split = sum(1 for v in segs.values() if len(v) > 1)
-            assumed.append(Input("cables", f"{len(segs)} cable(s) linked through their conductors to the parts their "
-                                 f"ends land on, {split} of them split along their length (at most {SEGMENT_MM:g}mm "
+        if split.slabs or split.crowded:
+            assumed.append(Input("not at one temperature", self._splits(split, parts), "derived",
+                                 f"split where the temperature falls over {BIOT:.0%} of a part's rise, along it or round "
+                                 f"a contact: each at its hottest"))
+        cables = [v for v in segs.values() if nodes[v[0]].cable]
+        if cables:
+            longer = sum(1 for v in cables if len(v) > 1)
+            assumed.append(Input("cables", f"{len(cables)} cable(s) linked through their conductors to the parts their "
+                                 f"ends land on, {longer} of them split along their length (at most {SEGMENT_MM:g}mm "
                                  f"a segment): each at its hottest", "derived",
                                  "each segment's share of its I²R, its conductors' axial conductance to the next, "
                                  "each contact on the segment nearest it (by its distance from the cable's ends: "
                                  "assumed)"))
-        for air in airs:
-            t = nominal[air.key]
-            assumed.append(Input(f"inside air {air.key.path}", f"{t:.1f}°C ({min(ends[air.key][0], t):.1f} to "
-                                 f"{max(ends[air.key][1], t):.1f})", "derived",
-                                 f"{air.flow * 3600:g}m³/h through it (ρ·c_p {AIR_RHO_CP:g} J/m³K), inside h "
-                                 f"{air.h[0]:g} W/m²K ({air.h[1]:g} to {air.h[2]:g}), {len(air.walls)} wall(s) "
-                                 f"half inside, {len(air.members)} part(s) in it"))
-        return {"temperature": FacetValue(values, self.name, origins, tuple(assumed), "", {}, bands),
-                "air": self._air_round(view.entities("part"), ambient, {
-                    air.key: (nominal[air.key], min(ends[air.key][0], nominal[air.key]),
-                              max(ends[air.key][1], nominal[air.key])) for air in airs}, tuple(assumed))}
+        solved = {air.key: (nominal[air.key], min(ends[air.key][0], nominal[air.key]),
+                            max(ends[air.key][1], nominal[air.key])) for air in airs}
+        for given, row in zip(self.airs, self._rows(airs)):
+            t, lo, hi = solved[row[-1].key]
+            order = (f"read in {len(row)} steps the way it runs, each taking its air from the one before; at its outlet"
+                     if given.along else "one temperature all through" + (UNORDERED if given.flow else ""))
+            walls, members = ({(nodes[k].of or k) for air in row for k in getattr(air, held)}
+                              for held in ("walls", "members"))
+            assumed.append(Input(f"inside air {row[-1].key.path}", f"{t:.1f}°C ({lo:.1f} to {hi:.1f})", "derived",
+                                 f"{given.flow * 3600:g}m³/h through it (ρ·c_p {AIR_RHO_CP:g} J/m³K), {order}, inside h "
+                                 f"{given.h[0]:g} W/m²K ({given.h[1]:g} to {given.h[2]:g}), {len(walls)} wall(s) "
+                                 f"half inside, {len(members)} part(s) in it"))
+        whole = [k for k in values if k.kind == "part"]
+        mean = {k: means.get(k, (values[k], bands[k])) for k in whole}
+        words = {k: f"{self.name}: its mean over {len(segs[k])} nodes" if k in means else origins[k] for k in whole}
+        got = {"temperature": FacetValue(values, self.name, origins, tuple(assumed), "", {}, bands),
+               "mean_temperature": FacetValue({k: t for k, (t, _) in mean.items()}, self.name, words, tuple(assumed), "",
+                                              {}, {k: band for k, (_, band) in mean.items()}),
+               "air": self._air_round(view.entities("part"), nodes, ambient, airs, solved, tuple(assumed))}
+        return {f: replace(v, figures=tuple(map(self._figure, lean))) for f, v in got.items()}
+
+    def _figure(self, name: str) -> str:
+        return f"{self.name} on {self.scope}: {name}"
+
+    def _short(self, key) -> str:
+        return key.path[len(self.scope) + 1:] if key.path.startswith(self.scope + ".") else key.path
+
+    def _splits(self, split, parts: dict) -> str:
+        """Which parts `split` splits, and how."""
+        said = {k: [f"{n} slabs along {parts[k].body[i].length * 1e3:.0f}mm"] for k, (i, n) in split.slabs.items()}
+        round_it: dict = {}
+        for key, _, side in split.crowded:
+            round_it.setdefault(key[side], set()).add(self._short(key[1 - side]))
+        for k, others in round_it.items():
+            said.setdefault(k, []).append(f"hotter or cooler at {', '.join(sorted(others))}")
+        return "; ".join(f"{self._short(k)} ({', '.join(said[k])})" for k in sorted(said))
 
     def _strays(self, stray: list, nodes: dict, heat) -> str:
         """Each part of `stray` (`node_heat`) with its heat and why no node takes it, six at most."""
@@ -588,37 +640,42 @@ class ThermalNetwork:
                                             "on the part it warms"))
         return "; ".join(said) + (f" (and {len(stray) - 6} more)" if len(stray) > 6 else "")
 
-    def _air_round(self, parts: tuple, ambient: float, solved: dict, assumed: tuple) -> FacetValue:
+    def _air_round(self, parts: tuple, nodes: dict, ambient: float, airs: tuple, solved: dict, assumed: tuple) -> FacetValue:
         """`air` for each of `parts`: the inside air (`solved`: its node key -> `(nominal, low, high)`) of each
-        enclosure it is in or a wall of, or that holds something in it, the hottest where several do; else the room's
-        `ambient`. By its path alone, so a part with no body has one too."""
+        enclosure it is in or a wall of, or that holds something in it, the hottest where several do; else the room's,
+        `ambient`. Of an enclosure read along its flow, the steps its own nodes are in (all, where it has none). By
+        its path alone, so a part with no body has one too."""
         values, origins, bands = {}, {}, {}
+        rows = self._rows(airs)
         for k in parts:
-            round_it = [(solved[key], key.path) for key, air in zip(solved, self.airs)
-                        if any(_holds(p, k.path) or _holds(k.path, p) for p in (*air.inside, *air.walls))]
+            round_it = []
+            for given, row in zip(self.airs, rows):
+                if any(_holds(p, k.path) or _holds(k.path, p) for p in (*given.inside, *given.walls)):
+                    own = [air for air in row if any(_holds(k.path, (nodes[n].of or n).path)
+                                                     for n in (*air.members, *air.walls))]
+                    round_it.append((*max(solved[air.key] for air in own or row), row[-1].key.path))
             if round_it:
-                (values[k], *band), name = max(round_it)
+                values[k], *band, name = max(round_it)
                 bands[k], origins[k] = tuple(band), f"{self.name}: inside air {name}"
             else:
                 values[k], origins[k] = ambient, "thermal.network(ambient=)"
         return FacetValue(values, self.name, origins, assumed, "", {}, bands)
 
-    def _stepped(self, now, nodes: dict, q: dict, ambient: float) -> tuple:
-        """`(nodes, q)` over a step of time (backward Euler): what a node holds, C·(T − T_before)/Δt, is one more way out
-        for its heat, C/Δt, and one more source, C/Δt·(T_before − T_amb). A cable's segments start from its one
-        temperature; an enclosure's air holds nothing (assumed: it follows its walls in seconds)."""
+    def _holding(self, now, nodes: dict) -> dict:
+        """`nodes`, each part keeping what it holds over a step of time (backward Euler, `_system`)."""
         unknown = sorted(k.path for k, nd in nodes.items() if nd.holds is None)
         if unknown:
             raise AnalysisError(f"thermal.network on {self.scope}: how fast {', '.join(unknown[:6])} warms is not known: its "
                                 f"material gives no specific_heat or no density (project.toml, [materials.NAME])",
                                 path=unknown[0], source=self.source, code="missing-input")
-        before = now.before["temperature"].values
-        stepped, heat = {}, dict(q)
-        for k, nd in nodes.items():
-            rate = nd.holds / now.lasting
-            stepped[k] = replace(nd, sheds=rate)
-            heat[k] = q.get(k, 0.0) + rate * (before[nd.of or k] - ambient)
-        return stepped, heat
+        return {k: replace(nd, keeps=nd.holds / now.lasting) for k, nd in nodes.items()}
+
+    @staticmethod
+    def _kept(now, nodes: dict, q: dict, ambient: float) -> dict:
+        """`q` with what each part gives back of the heat it held at the step's start, C/Δt·(T_before − T_amb), by its
+        mean temperature then. An enclosure's air holds nothing (assumed: it follows its walls in seconds)."""
+        before = now.before["mean_temperature"].values
+        return {k: q.get(k, 0.0) + nd.keeps * nd.share * (before[nd.of or k] - ambient) for k, nd in nodes.items()}
 
     def _airs(self, nodes: dict) -> tuple:
         """`ThermalAir`s of `self.airs` over `nodes`: each node whose part (a segment's) is a wall, or is inside it."""
@@ -629,9 +686,62 @@ class ThermalNetwork:
                 return any(_holds(p, path) for p in paths)
             walls = tuple(k for k in sorted(nodes) if within(k, air.walls))
             members = tuple(k for k in sorted(nodes) if k not in walls and within(k, air.inside))
-            out.append(ThermalAir(EntityKey("air", air.name or f"{self.scope}#air{j}"), members, walls, air.flow,
-                                  air.h))
+            whole = ThermalAir(EntityKey("air", air.name or f"{self.scope}#air{j}"), members, walls, air.flow, air.h)
+            out += in_a_row(whole, nodes, air.along) if air.along else [whole]
         return tuple(out)
+
+    def _warming(self, parts: dict, ambient: float):
+        """For `refine`: the heat, W, into a part (of `parts`) from each step of an enclosure's air read along its
+        flow, and where along it the step is."""
+        airs = self._airs(parts)
+        ways = [a.along for a, row in zip(self.airs, self._rows(airs)) for _ in row]
+        coupled = _couplings(airs)
+
+        def into(k, temps: dict) -> list:
+            out = []
+            for j, share in coupled.get(k, ()):
+                if airs[j].shares is not None:
+                    lo, hi = airs[j].span
+                    g = (airs[j].h[0] + _radiated(parts[k], 0, ambient)) * parts[k].exposed * share
+                    out.append((ways[j], lo, hi, g * (temps[airs[j].key] - temps[k])))
+            return out
+        return into
+
+    @staticmethod
+    def _rows(airs: tuple) -> list:
+        """`airs`' nodes by enclosure, each in the order the air meets them."""
+        rows: dict = {}
+        for air in airs:
+            rows.setdefault(air.box or air.key, []).append(air)
+        return list(rows.values())
+
+
+STEPS_ALONG = 10  # an enclosure whose air's way is known is this many air nodes in a row
+UNORDERED = ": which part the air meets first is not read (thermal.enclosure(along=))"
+
+
+def in_a_row(air: ThermalAir, nodes: dict, along: tuple) -> list:
+    """`air` as `STEPS_ALONG` nodes in a row the way `along` it runs, over the length its walls and members span: each
+    takes its air from the one before (the first from the room), and each part sheds to the ones its skin is beside.
+    The last, the outlet, keeps the enclosure's key."""
+    spans = {k: nodes[k].along(along) for k in (*air.members, *air.walls)}
+    ends = [x for spread in spans.values() for lo, hi, _ in spread for x in (lo, hi)]
+    if not ends or max(ends) - min(ends) <= 0:
+        return [air]
+    n, lo = STEPS_ALONG, min(ends)
+    step = (max(ends) - lo) / n
+    shares: list = [{} for _ in range(n)]
+    for k, spread in spans.items():
+        for a, b, part in spread or [(lo, max(ends), 1.0)]:  # a body not read: all along it
+            for i in range(n):
+                over = min(b, lo + (i + 1) * step) - max(a, lo + i * step)
+                if over > 1e-12 and part > 0:
+                    shares[i][k] = shares[i].get(k, 0.0) + part * min(1.0, over / (b - a))
+    keys = [EntityKey("air", f"{air.key.path}/{i}") for i in range(n - 1)] + [air.key]
+    return [replace(air, key=keys[i], after=keys[i - 1] if i else None, box=air.key, shares=shares[i],
+                    span=(lo + i * step, lo + (i + 1) * step),
+                    members=tuple(k for k in air.members if k in shares[i]),
+                    walls=tuple(k for k in air.walls if k in shares[i])) for i in range(n)]
 
 
 def _holds(top: str, path: str) -> bool:
@@ -643,13 +753,14 @@ def _holds(top: str, path: str) -> bool:
 class Air:
     """An enclosure as `thermal.network` takes it (plain data, so the plugin stays a frozen value): the paths of what
     is `inside` it and of its `walls`, its `flow` (m³/s), its inside convection `h` `(nominal, low, high)`, its
-    `name`."""
+    `name`, and the way the air runs through it (`along`, a unit vector; None: not said)."""
 
     inside: tuple
     walls: tuple
     flow: float
     h: tuple
     name: str = ""
+    along: tuple | None = None
 
 
 SEGMENT_MM = 250.0  # a cable is split into segments of at most this length (heat round two)
@@ -657,32 +768,35 @@ MAX_SEGMENTS = 8
 
 
 def _segments(nodes: dict) -> dict:
-    """part key -> its segments' node keys, in order."""
+    """part key -> its nodes' keys, in order, for each part of several: its segments, and its own node where only its
+    contacts have others."""
     out: dict = {}
     for k in sorted(nodes):
         if nodes[k].of is not None:
             out.setdefault(nodes[k].of, []).append(k)
-    return out
+    return {part: [part] * (part in nodes) + held for part, held in out.items()}
+
+
+def _mean(held: list, nodes: dict, temps: dict) -> float:
+    """The mean temperature of a part of the nodes `held`, by their shares of its volume."""
+    return sum(nodes[k].share * temps[k] for k in held) / sum(nodes[k].share for k in held)
 
 
 __all__ = [
     "AIR_RHO_CP",
-    "BAND_COVERS",
-    "BIOT",
     "MAX_SEGMENTS",
     "SEGMENT_MM",
     "SIGMA",
     "STEPS",
+    "UNORDERED",
     "Air",
-    "ThermalAir",
-    "ThermalLink",
     "ThermalNetwork",
-    "ThermalNode",
     "corners",
     "extremes",
     "families",
     "family_points",
     "flows",
+    "in_a_row",
     "node_heat",
     "solve_network",
 ]

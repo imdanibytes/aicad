@@ -120,7 +120,7 @@ def named_tags(feature) -> tuple:
     the body's top, as the feature named it). Empty for a feature that is not one (a kernel test's string)."""
     if not isinstance(feature, _EdgeFeature):
         return ()
-    refs = [feature.edges_of, *(ref for side in feature.sides for ref in side)]
+    refs = [*(feature.edges_of or ()), *(ref for side in feature.sides for ref in side)]
     tags = []
     for ref in refs:
         try:

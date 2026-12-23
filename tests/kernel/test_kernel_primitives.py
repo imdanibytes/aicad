@@ -1,13 +1,16 @@
 """The kernel's shared primitives, each on the smallest model that shows what it is for: a boolean that did not finish
 fails what reads it, one solid-acceptance rule, a try's tools dropped with it, a body asked for before it is made."""
+import gzip
 import math
+from collections import Counter
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from OCP.BRep import BRep_Builder
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeTorus
 from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Cone, gp_Cylinder, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopoDS import TopoDS_Compound
@@ -19,15 +22,16 @@ from aicad import (
 )
 from aicad.catalog import M5
 from aicad.core.graph import AicadError, ModelError
-from aicad.kernel import boolean, feature_apply, nondestructive, op_guards, split_bores
+from aicad.kernel import boolean, equal_rounds, feature_apply, nondestructive, op_guards, ops, split_bores
 from aicad.kernel.envelope import _envelope
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import bounds, bounds_in, faces_of, sound_solid, volume
+from aicad.kernel.faces import InSolid, bounds, bounds_in, faces_of, solids_of, sound_solid, volume
 from aicad.kernel.fillet_heal import extended
 from aicad.kernel.frames import face_frame
 from aicad.kernel.nest import NestItem, nest
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import TagTable
+from tests.helpers import counted
 
 
 def near(a, b, tol=1e-6):
@@ -67,6 +71,46 @@ def test_what_two_shapes_share_leaves_them_as_they_were(tmp_path):
     for op in (nondestructive.nd_cut, nondestructive.nd_fuse, nondestructive.nd_split):
         op(a, b)
     assert (written(a), written(b)) == before
+
+
+def _bends(turn: float, shift: float):
+    """Two bends of a 2.9mm rod from nearly one disc, 100 and 70 degrees long, the shorter turned and shifted."""
+    def bend(angle, turned=0.0, y=0.0):
+        t = math.radians(turned)
+        axes = gp_Ax2(gp_Pnt(13.05 * (1 - math.cos(t)), y - 13.05 * math.sin(t), 0), gp_Dir(0, 0, 1),
+                      gp_Dir(math.cos(t), math.sin(t), 0))
+        return BRepPrimAPI_MakeTorus(axes, 13.05, 1.45, math.radians(angle)).Shape()
+
+    return bend(100), bend(70, turn, shift)
+
+
+def _rods(angle: float, off: float):
+    """Two 4mm rods 60mm long that cross at their middles, `off` apart."""
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    return tuple(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-30 * x, -30 * y, z), gp_Dir(x, y, 0)), 2, 60).Shape()
+                 for x, y, z in ((1, 0, 0), (c, s, off)))
+
+
+@pytest.mark.parametrize("pair, shared", [
+    *(((_bends, 5, shift), 79.0) for shift in (0.0005, 0.005, 0.0155, 0.0165)),
+    *(((_rods, angle, off), 16 / 3 * 2 ** 3 / math.sin(math.radians(angle))) for angle, off in
+      ((90, 0), (30, 1e-13), (12, -1e-14), (9, 1e-12)))])
+def test_round_bodies_of_one_radius_share_what_they_share(pair, shared):
+    """OCCT-1110: the overlap of two such, their centre lines meeting, came back empty or whole. The rods' is
+    Steinmetz's, 16/3 r3 over the sine of their angle; the bends' that of the shifts where OCCT finds it."""
+    make, *how = pair
+    a, b = make(*how)
+    assert volume(nondestructive.nd_common(a, b).Shape()) == pytest.approx(shared, rel=0.01)
+    assert volume(nondestructive.nd_cut(a, b).Shape()) == pytest.approx(volume(a) - shared, rel=0.01)
+    assert volume(nondestructive.nd_fuse(a, b).Shape()) == pytest.approx(volume(a) + volume(b) - shared, rel=0.01)
+
+
+def test_a_lost_overlap_no_nudge_finds_is_a_failure(monkeypatch):
+    a, b = _rods(30, 0)
+    apart = nondestructive.nd_common(a, BRepPrimAPI_MakeBox(gp_Pnt(50, 0, 0), gp_Pnt(60, 1, 1)).Shape())
+    monkeypatch.setattr(nondestructive, "_made", lambda *_, **__: apart)
+    with pytest.raises(nondestructive.BooleanFailed):
+        nondestructive.nd_common(a, b)
 
 
 def test_opencascades_own_exceptions_are_the_features_failure_and_a_bug_is_not():
@@ -364,3 +408,44 @@ def test_a_line_through_a_solid_crosses_where_material_begins_and_ends():
     assert rod.crossings((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == []  # along its side
     assert rod.hits((-20.0, 5.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([20.0], abs=1e-3)
     assert rod.crossings((-20.0, 0.0, 5.0), (1.0, 0.0, 0.0)) == pytest.approx([15.0, 25.0])
+
+
+def test_a_join_whose_merged_faces_cannot_be_checked_keeps_them_apart():
+    """OCCT-1111: the check of a join is a boolean too. One OpenCascade can't make refuses the result it was to check,
+    as a wrong one does, and the join falls back to its faces unmerged; it isn't the join that failed."""
+    ones, checked = [op_guards.box(name, 10.0, 10.0, 10.0, at=(x, 0, 0)) for name, x in (("a", 0), ("b", 10))], []
+
+    def sound(before, tool, after, feature, what):
+        checked.append(len(faces_of(after)))
+        if len(checked) == 1:
+            raise nondestructive.BooleanFailed("cut one shape by another")
+
+    joined = ops.fuse(*ones, "b", sound=sound)
+    assert checked == [6, 10] and len(faces_of(joined.shape)) == 10
+
+
+def test_a_point_is_placed_by_the_lines_that_meet_no_edge(tmp_path):
+    """OCCT-1112: a line that meets an edge says nothing, so another is taken; OCCT's classifier, asked instead, calls
+    this point 4mm deep in a tray's boss outside it. Its line in round numbers meets the boss's rim."""
+    data = Path(__file__).parents[1] / "occt" / "data" / "occt_1112_tray.brep.gz"
+    file = tmp_path / "tray.brep"
+    file.write_bytes(gzip.decompress(data.read_bytes()))
+    tray = TopoDS_Compound()
+    assert BRepTools.Read_s(tray, str(file), BRep_Builder())
+    held = InSolid(solids_of(tray)[0])
+    assert all(held.inside((x, y, z)) for x in (-26.5, 26.5) for y in (-24, 24) for z in (3, 5, 7))
+    assert not held.inside((26.5, -24, 9)) and not held.inside((0, 0, 5))
+
+
+def test_a_drilled_plate_is_checked_against_its_drills_once_a_hole(monkeypatch):
+    """OCCT-1110's check, on a plate less its own drills: a hole and its drill share one centre line, so one point
+    each says whether the boolean kept them, and only the drill whose box holds it is asked. Points about every place
+    and every drill asked of each made 2,500 holes take over ten minutes."""
+    plate = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 60, 60, 2).Shape()
+    drills = [BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(5 + 10 * i, 5 + 10 * j, -1), gp_Dir(0, 0, 1)), 1.5, 4).Shape()
+              for i in range(6) for j in range(6)]
+    drilled = nondestructive.nd_cut(plate, *drills).Shape()
+    steps = Counter()
+    counted(monkeypatch, steps, equal_rounds.InSolid, "inside")
+    assert volume(nondestructive.nd_common(drilled, *drills).Shape()) == pytest.approx(0, abs=1e-6)
+    assert steps["inside"] == 2 * 36  # the plate and the one drill, a hole; nothing left to ask in the empty result

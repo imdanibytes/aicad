@@ -8,7 +8,7 @@ Wood and MDF read the plastics column (labelled assumed: the research gives meta
 
 Pure Python: never imports OCP or `aicad.kernel`. The kernel reads the geometry (`aicad.kits.machining.kernel.cnc_lints`)."""
 from aicad import materials
-from aicad.cards._core import Source, sourced
+from aicad.cards import Source, sourced
 from aicad.core.units import mm
 from aicad.core.grow_types import GrowRules
 from aicad.process import CutterReach, material_of, reach_of, strengths_of
@@ -163,6 +163,27 @@ HOLDER = sourced(16 * mm, AICAD_HOLDER)  # a step this wide or wider: the holder
 # the machining processes' reach (`aicad.process.Process.reach`): what the core's reading of reach and setups grades a
 # pocket and a step by (`aicad.kernel.cnc_brep`)
 REACH = CutterReach(POCKET_DEPTH.value, HOLDER.value)
+
+ZONDA_ENTRY = Source("Zonda Precision, drilling on non-planar workpieces", "a drill entering a face up to 10deg off "
+                     "square goes in at a third of its feed; past 10deg it skates and bends, so a flat is milled first",
+                     "public", url="https://zonda-precision.com/how-to-drill-holes-on-non-planar-workpieces")
+ENTRY_TILT = 10.0  # deg, `ZONDA_ENTRY`
+STUB_DRILLS = Source("stub drills, DIN 1897", "the shortest standard drill: its overall length by diameter, mm",
+                     "maker", url="https://www.farnell.com/datasheets/33632.pdf")
+STUB_LENGTH = ((1, 26), (1.5, 32), (2, 38), (2.5, 43), (3, 46), (3.3, 49), (4.2, 55), (4.6, 58), (5.3, 62), (6, 66),
+               (6.7, 70), (7.5, 74), (8.5, 79), (9.5, 84), (10.2, 89), (11.5, 95), (13, 102), (14, 107), (15, 111),
+               (16, 115), (17, 119), (18, 123), (18.5, 127), (20, 131), (21, 136), (22, 141), (25, 151))
+XOMETRY_WALLS = Source("Xometry, CNC machining thin walls", "a wall no taller than 10 x its thickness", "public",
+                       url="https://www.xometry.com/resources/machining/cnc-machining-thin-walls/")
+RAPIDDIRECT_WALLS = Source("RapidDirect, CNC machining thin walls", "15 x its thickness, the upper limit for a wall "
+                           "nothing holds", "public",
+                           url="https://www.rapiddirect.com/blog/cnc-thin-wall-machining-guide/")
+WALL_REACH = (Factor(10.0, XOMETRY_WALLS), Factor(15.0, RAPIDDIRECT_WALLS))  # (recommended, feasible) x its thickness
+
+
+def drill_length(d: float) -> float | None:
+    """mm: the overall length of the shortest standard drill at least `d` across (`STUB_DRILLS`); None past the list."""
+    return next((float(length) for size, length in STUB_LENGTH if size >= d - 1e-9), None)
 
 
 def corner_need(depth: float, cutter: float | None) -> float:

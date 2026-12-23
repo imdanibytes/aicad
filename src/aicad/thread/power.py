@@ -22,6 +22,7 @@ from aicad.cards._core import Source
 from aicad.core.declaration import moved
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
+from aicad.thread.spec import ThreadError, ThreadSpec
 
 SHIGLEY_SCREW = Source("Shigley's Mechanical Engineering Design, section 8-2 (power screws)", "T = F d_m/2 (l + pi "
                        "mu d_m sec(alpha)) / (pi d_m - mu l sec(alpha)) + F mu_c d_c/2, the same as d_m/2 tan(phi + "
@@ -54,8 +55,6 @@ def power_screw_force(torque: float, pitch_d: float, lead: float, flank_deg: flo
 
 
 def _friction(value, what: str, source) -> float:
-    from aicad.thread.spec import ThreadError
-
     if not (isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 1):
         raise ThreadError(f"{what} is a friction coefficient, a plain number from 0 to under 1 (oiled steel on "
                           f"cast iron about 0.15), got {value_text(value)}", source=source)
@@ -63,8 +62,6 @@ def _friction(value, what: str, source) -> float:
 
 
 def _spec(spec, what: str, source):
-    from aicad.thread.spec import ThreadError, ThreadSpec
-
     if not isinstance(spec, ThreadSpec):
         raise ThreadError(f"{what} takes a thread spec (thread.trapezoidal(\"Tr16x4\"), thread.metric(\"M10\")), got "
                           f"{value_text(spec)}", source=source)
@@ -72,8 +69,6 @@ def _spec(spec, what: str, source):
 
 
 def _inputs(spec, torque, friction, collar, collar_friction, starts, what: str, source):
-    from aicad.thread.spec import ThreadError
-
     _spec(spec, what, source)
     t = require(torque, "torque", f"{what} torque", source)
     if not t.value > 0:
@@ -118,8 +113,6 @@ def _check(name, ok, measured, expected, fix, note):
 
 def _metal(name, what: str, source):
     from aicad.structure.data import metals
-    from aicad.thread.spec import ThreadError
-
     every = metals()
     found = every.get(name) if isinstance(name, str) else None
     if found is None:
@@ -155,8 +148,6 @@ def clamp_checks(spec, *, torque, rated, peak=None, friction: float = FRICTION, 
     check's note gives the figures it read and their sources; the friction is `friction` on the flanks and
     `collar_friction` (default `friction`) on the collar of mean diameter `collar`."""
     from aicad.structure.data import K_FIXED_FREE, K_PINNED, strut_load
-    from aicad.thread.spec import ThreadError
-
     source = caller_source()
     what = "thread.clamp_checks"
     t, mu, r_c, mu_c = _inputs(spec, torque, friction, collar, collar_friction, starts, what, source)
@@ -216,7 +207,7 @@ def clamp_checks(spec, *, torque, rated, peak=None, friction: float = FRICTION, 
     tau_n = f_peak / (math.pi * spec.major_d.value * w_nut * turns)
     ty_s, ty_n = m_screw.yield_.value / math.sqrt(3), m_nut.yield_.value / math.sqrt(3)
     worst = max(tau_s / ty_s, tau_n / ty_n)
-    out.append(_check(f"{label}: thread shear over {length:g}mm", worst <= 1.0,
+    out.append(_check(f"{label}: thread shear over {length:.4g}mm", worst <= 1.0,
                       _mpa(tau_s if tau_s / ty_s >= tau_n / ty_n else tau_n),
                       f"screw <= {ty_s:.3g}MPa, nut <= {ty_n:.3g}MPa (shear yield)",
                       "the threads shear off: a longer nut, a larger thread or a stronger nut",

@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 from aicad.core.datums import Datum
 from aicad.core.features import Revolve
 from aicad.core.part import Part

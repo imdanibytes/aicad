@@ -7,6 +7,8 @@ and `cnc-thin-wall` run on a turned part as on a milled one; the milling ones th
 - `turn-stock` (info): the round bar the part is turned from: its diameter about the turn axis (twice the body's
   farthest reach from the axis) and its length along it, the next bar on `turn_rules.BAR_SIZES` at least
   `DIAMETER_ALLOWANCE` over it, the blank `LENGTH_ALLOWANCE` longer, and the part's mass against its blank's.
+- `turn-slender` (a warning past 10 times its diameter, an error past 20): the longest stretch of the outside no wider
+  than a diameter, over it: the tool pushes it away unless a steady rest holds it. The bar's own outside is not turned.
 - `turn-off-axis` (info): the faces a lathe does not turn: a plane not square to the axis, a cylinder, cone, sphere
   or torus off it, a curve revolved about another axis, and any other surface but a modelled `Thread`'s on the axis
   (single-point cut): a cross hole, a flat, a keyway. Each is drilled or milled in a second setup; grouped by feature, so
@@ -21,12 +23,12 @@ from OCP.GeomAbs import (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_
                          GeomAbs_Torus)
 
 from aicad.kits.machining import turn_rules as rules
-from aicad.diagnostics import INFO, Diagnostic
+from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
 from aicad.kernel.faces import FaceKey, extent_along, faces_of, plane_normal
 from aicad.kernel.common import findings_lint
 from aicad.kernel.triangulate import ANGLE, body_mesh
 
-CODES = ("turn-stock", "turn-off-axis")
+CODES = ("turn-stock", "turn-off-axis", "turn-slender")
 PARALLEL = 1 - 1e-6  # |cos| of two directions this close: the same line's
 ON_AXIS = 0.01  # mm: an axis or a centre this near the turn axis is on it
 FARTHEST = 0.01  # mm: the chord error of the mesh that finds the point farthest from the turn axis
@@ -75,6 +77,19 @@ def _made(node, profile) -> list[Diagnostic]:
                           f"{part.path}: Ø{diameter:.4g} x {length:.4g}mm turned about {_direction(axis)}, {stock}",
                           source=part._source, measured=f"Ø{diameter:.4g}mm",
                           expected=f"Ø{bar:g}mm bar" if bar is not None else "a bar"))
+    # turn-slender
+    longest, across, where = _slenderest(node, axis, diameter)
+    steady, most = rules.SLENDER
+    if longest > steady * across + 1e-6:
+        ratio = longest / across
+        out.append(Diagnostic(ERROR if ratio > most + 1e-9 else WARNING, "turn-slender", part.path,
+                              f"{part.path}: {longest:.4g}mm of it is no wider than Ø{across:.4g}mm, {ratio:.1f} x as "
+                              f"long as it is wide: past {steady:g} x it bends from the tool unless a steady rest "
+                              f"holds it, and past {most:g} x with one too ({rules.STEADY.title}); fix: make it shorter or "
+                              f"wider, or leave it the size of the bar it is cut from ({rules.ROUND_BAR.title}); or "
+                              f"allow('turn-slender', reason=...) naming what holds it", source=part._source,
+                              measured=f"{ratio:.1f} x its diameter", expected=f"<= {steady:g} x",
+                              location=tuple(float(c) for c in where)))
     return out + _off_axis(node, profile, axis)
 
 
@@ -118,6 +133,44 @@ def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:
                               source=source(*faces), flags=source.flags(*faces), measured="off the axis",
                               expected="turned", suppressed_reason=milled))
     return out
+
+
+def _slenderest(node, axis, diameter: float) -> tuple[float, float, np.ndarray]:
+    """`(length, diameter, middle)` of the most slender stretch a lathe turns: the longest run of the outside no wider
+    than each diameter it has, over that diameter. A stretch at the bar's own size (a plain cylinder as wide as the
+    part, on `BAR_SIZES`) is the bar as it comes, turned by nobody, and ends a run."""
+    from aicad.thread.feature import Thread
+
+    as_bar = any(abs(diameter - d) < 1e-6 for d in rules.BAR_SIZES)
+    pieces = []  # (from, to, widest radius, turned) along the axis, of each face round it
+    for f in faces_of(node.local_body.shape):
+        s = BRepAdaptor_Surface(f)
+        if s.GetType() == GeomAbs_Plane or not turned(f, axis, node):
+            continue
+        u, v0, v1 = s.FirstUParameter(), s.FirstVParameter(), s.LastVParameter()
+        pts = [np.array((p.X(), p.Y(), p.Z())) for p in (s.Value(u, v0 + (v1 - v0) * i / 16) for i in range(17))]
+        z, r = [float(p @ axis) for p in pts], [_off(p, axis) for p in pts]
+        bar = as_bar and s.GetType() == GeomAbs_Cylinder and abs(2 * r[0] - diameter) < 1e-6 and not any(
+            isinstance(t.feature, Thread) for t in node.local_body.table.faces.get(FaceKey(f), ()))
+        steps = 1 if s.GetType() == GeomAbs_Cylinder else 16
+        for i in range(0, 16, 16 // steps):
+            j = i + 16 // steps
+            pieces.append((min(z[i], z[j]), max(z[i], z[j]), max(r[i], r[j]), not bar))
+    cuts = sorted({round(c, 6) for p in pieces for c in p[:2]})
+    outside = []
+    for a, b in zip(cuts, cuts[1:]):
+        over = [p for p in pieces if p[0] < (a + b) / 2 < p[1]]
+        if over:
+            widest = max(over, key=lambda p: p[2])
+            outside.append((a, b, widest[2] if widest[3] else math.inf))
+    best = (0.0, math.inf, 0.0)
+    for limit in {round(r, 6) for *_, r in outside if 1e-6 < r < math.inf}:
+        run = 0.0
+        for a, b, r in outside:
+            run = run + b - a if r <= limit + 1e-6 else 0.0
+            if run / (2 * limit) > best[0] / best[1]:
+                best = (run, 2 * limit, b - run / 2)
+    return best[0], best[1], best[2] * axis
 
 
 def _milled(faces, node) -> str | None:

@@ -156,6 +156,7 @@ class Node:
     _owner: "Node | None" = None
     _source: str | None = None  # "file.py:LINE" where the user created it
     _reserved: frozenset[str] = frozenset()
+    named_by_path = True  # a message shows it by its path (`units.value_text`)
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -207,6 +208,7 @@ class Ref:
     pattern instance, `index`. A ref with `key` or `index` left None names
     every key or instance (`Tag.matches`)."""
 
+    named_by_path = True  # a message shows it by its path (`units.value_text`)
     node: Node
     role: str
     source: "Ref | tuple[Ref, Ref] | None" = None
@@ -242,6 +244,17 @@ class SideRef(Ref):
 
     def __getitem__(self, key) -> Ref:
         return self.node._side(key, self.index)
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class WholeRef(Ref):
+    """Every face a feature has on the body where the ref is used (`Fillet(r, edges_of=self.body)`), whatever their
+    roles: `role` is `*`, which no face carries, so it is read by its `node` (`kernel.feature_apply._face`)."""
+
+    role: str = "*"
+
+    def __str__(self) -> str:
+        return str(self.node)
 
 
 @dataclass(frozen=True, eq=False, repr=False)

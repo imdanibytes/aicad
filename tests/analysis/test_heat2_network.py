@@ -19,13 +19,11 @@ from aicad.errors import AicadError
 from aicad.kits.thermal.thermal_network import (
     AIR_RHO_CP,
     SIGMA,
-    ThermalAir,
-    ThermalLink,
     ThermalNetwork,
-    ThermalNode,
     flows,
     solve_network,
 )
+from aicad.kits.thermal.thermal_nodes import ThermalAir, ThermalLink, ThermalNode
 
 KELVIN = 273.15
 WIRE = (1.0, 1.0, 1.0)
@@ -145,6 +143,9 @@ def test_a_split_cables_temperature_is_its_hottest_segment_within_its_band():
         def given(self, facet):
             return {}
 
+        def leaning(self, figure):
+            return None
+
         def attribute(self, name):
             return bone.attribute(name)
 
@@ -212,6 +213,7 @@ def test_an_enclosure_in_a_model_reports_its_air_and_more_flow_cools():
 @pytest.mark.parametrize("kw, why", [
     ({"flow": 0}, "a sealed box"),
     ({"flow": -1}, "flow=\\) is the air through it"),
+    ({"walls": Board(), "along": "+z"}, "give the flow too"),
     ({"flow": 5, "convection": 10}, "convection=\\) takes"),
 ])
 def test_bad_enclosures_are_refused(kw, why):
@@ -324,6 +326,9 @@ def test_a_parts_biot_number_reads_the_air_it_sheds_to():
 
         def given(self, facet):
             return {}
+
+        def leaning(self, figure):
+            return None
 
         def attribute(self, name):
             return {part: (node, "")} if "nodes" in name else {}

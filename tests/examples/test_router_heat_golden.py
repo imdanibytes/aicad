@@ -101,10 +101,10 @@ def test_driver_bay_temperatures(project, monkeypatch):
 
     out = _analyse(project, "variants/thermal_router.py")
     assert not out.errors, out.errors
-    # what keeps it within 10s (4.8s of CPU here; 10.5s on a slower CI machine doing the same steps, so counted, not
-    # timed): the network assembled once a band end and once nominal, each point one sparse factorisation (1,780) that
-    # fills little (531 of the 21,736 a dense one of its 208 nodes would)
-    assert steps["_system"] <= 5 and steps["splu"] <= 2000 and max(fill) <= 1000, (steps, max(fill))
+    # what keeps it quick, counted, not timed: the network is assembled once a round while its parts are split (its 208
+    # parts read as 990 nodes) and once a band end, each point one sparse factorisation (1,532) that fills little
+    # (3,112 of the 490,545 a dense one of its nodes would)
+    assert steps["_system"] <= 8 and steps["splu"] <= 2000 and max(fill) <= 4000, (steps, max(fill))
     assert [r.status for r in out.results] == ["pass"] * 4, [(r.name, r.message) for r in out.results]
     [(scope, temps)] = out.of("temperature")
     got = {}

@@ -37,7 +37,7 @@ from aicad.refs.tags import Tag, TagTable
 from .op_guards import (
     Vec, _box, _common_volume, _earlier_meeting, _explained, _instance_effects,
     _kernel_errors, _new, _no_effect, _noise, _note_tool, _require_each_effect, _require_positive, _require_sound,
-    _require_within, _shape_or_raise, _tool_volumes, cut,
+    _require_within, _shape_or_raise, _tool_volumes, cut, kernel_faults_of,
 )
 from .blend_ops import _PIECE_ROLES
 
@@ -959,8 +959,9 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         guard = sound or partial(_require_sound, pave=pave, taken=op.taken(apart))
 
         def require_sound(result):
-            with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, tool_shape,
-                            "fuse"):
+            # a result its guard can't read is refused like one it reads as wrong
+            with kernel_faults_of(feature), _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect,
+                                                       a.shape, tool_shape, "fuse"):
                 guard(a.shape, apart, result, feature, "fuse")
 
         # The shape returned is the one guarded: a merge that changed the solid is refused

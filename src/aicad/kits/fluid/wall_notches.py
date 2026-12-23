@@ -11,7 +11,7 @@ the safe side).
 Pure Python: never imports OCP or aicad.kernel."""
 import math
 
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 PETERSON = Source("Peterson's Stress Concentration Factors (Pilkey)", "a radial cross-bore in a thick cylinder under "
                   "internal pressure, Kt about 2.5 to 3 on the bore's hoop stress; a small round hole in a plate in "

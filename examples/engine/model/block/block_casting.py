@@ -282,6 +282,9 @@ class BlockCasting(Part):
             at = Datum.frame(at=(x * mm, 0 * mm, MAIN_BORE / 2 * mm), normal=(0, dy / r, dz / r))
             setattr(self, f"feed_at_{i + 1}", at)
             setattr(self, f"feed_{i + 1}", Holes(FEED_D * mm).through(at))
+        self.allow("cnc-hole-entry", on=[getattr(self, f"feed_{i + 1}") for i in range(len(MAIN_X))],
+                   reason="known and not solved (issue #324): the bore's far side leaves no room for a straight drill; "
+                   "to be drilled from outside through the gallery, and plugged")
         # the head's oil: at each end a cross drilling from the boss's face through the gallery to the riser, plugged
         # at its mouth (until="all": to its depth through the gallery on to the riser, as meant); the riser up from it
         # through the deck

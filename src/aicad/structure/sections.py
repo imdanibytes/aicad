@@ -10,9 +10,10 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from aicad.core.vec import hull
+from aicad.core.vec import calipers, hull
+from aicad.structure.data import KT_HOLE, hole_kt
 
-# THIN, GAP: numeric tolerances (design choice: classification thresholds, not sourced engineering data)
+# THIN, CONVEX: numeric tolerances (design choice: classification thresholds, not sourced engineering data)
 THIN = 30.0  # a single loop, not convex, with perimeter²/area over this is a thin open wall (a 4:1 rectangle is 25)
 CONVEX = 0.95  # a single loop filling this share of its convex hull is convex: Roark's rectangle at any aspect
 
@@ -21,6 +22,14 @@ def roark_rectangle(a: float, b: float) -> float:
     """J of a solid a x b rectangle (Roark: ab³/3 − 0.21b⁴ + 0.0175b⁸/a⁴, a the long side; a square's 0.1406a⁴)."""
     a, b = max(a, b), min(a, b)
     return a * b ** 3 / 3 - 0.21 * b ** 4 + 0.0175 * b ** 8 / a ** 4
+
+
+def rectangle_shear(a: float, b: float) -> float:
+    """The greatest torsional shear in a solid a x b rectangle per unit torque, at its long sides' middles (Roark's
+    Formulas for Stress and Strain, table 10.1 case 4: 3/(ab²) times a series in b/a, a the long side)."""
+    a, b = max(a, b), min(a, b)
+    r = b / a
+    return 3 / (a * b * b) * (1 + 0.6095 * r + 0.8865 * r ** 2 - 1.8023 * r ** 3 + 0.91 * r ** 4)
 
 
 def open_thin(perimeter: float, area: float) -> float:
@@ -121,18 +130,8 @@ def hull_area(points) -> float:
 
 
 def least_width(points) -> float:
-    """The least width of 2D `points` over every direction: the convex hull's, which is across one of its edges (the
-    rotating calipers' rule); 0 for fewer than 3 points not in a line."""
-    h = np.asarray(hull(points), float)
-    if len(h) < 3:
-        return 0.0
-    best = math.inf
-    for i in range(len(h)):
-        e = h[(i + 1) % len(h)] - h[i]
-        size = float(np.hypot(*e))
-        if size > 0:
-            best = min(best, float(np.abs((h - h[i]) @ np.array((-e[1], e[0])) / size).max()))
-    return best
+    """The least width of 2D `points` over every direction (`calipers`); 0 for fewer than 3 points not in a line."""
+    return min((across for across, _ in calipers(points)), default=0.0)
 
 
 def _basis(n) -> tuple[np.ndarray, np.ndarray]:
@@ -161,6 +160,29 @@ def about(S, n, axis) -> float:
 
 
 @dataclass(frozen=True)
+class HoleRim:
+    """A hole's edge in a section: its boundary `points` (p, q), the way the hole runs (`axis`, in the section's
+    plane), and the stress concentration there: `kt` for a stress even along the hole, `bent` for one that changes
+    sign along it (a sheet bent out of its plane)."""
+
+    points: tuple
+    axis: tuple = (0.0, 0.0)
+    kt: float = KT_HOLE.value
+    bent: float = KT_HOLE.value
+
+    def stress(self, even: float, gradient) -> tuple[float, float]:
+        """`(the largest stress at its points, its Kt)`: `even` the section's mean stress and `gradient` its rate along
+        p and q."""
+        found = [(0.0, 0.0)]
+        for p, q in self.points:
+            whole = even + gradient[0] * p + gradient[1] * q
+            bending = (gradient[0] * self.axis[0] + gradient[1] * self.axis[1]) * (p * self.axis[0] + q * self.axis[1])
+            found.append((self.kt * abs(whole - bending) + self.bent * abs(bending), abs(whole)))
+        raised, plain = max(found)
+        return raised, raised / plain if plain else 1.0
+
+
+@dataclass(frozen=True)
 class StationSection:
     """One station's region as a member reads it (mm): its `area`, `centre`, `normal` (the slicing axis), principal
     `i1` ≥ `i2` about `e1` and `e2` (unit, in its plane), torsion constant `j` and the `kind` that chose it ("solid",
@@ -173,7 +195,8 @@ class StationSection:
     section's sources as text (R1: the section's, its J's). R3 (spec §2): `j_source`, how its J was found in words (the
     kernel's warping solve with its mesh, an exact rule, or the class rule and why the solve failed; "" where no slice
     chose it); `cw` its warping constant (mm⁶) and `shear_centre` (a point, world, like `centre`), both the solve's,
-    None where nothing solved it."""
+    None where nothing solved it. `twist` (mm): its greatest torsional shear is T·twist/J, exact where its J is by a
+    formula (a round's outer radius, a rectangle's by `rectangle_shear`); 0 where none is known (`shear_arm`)."""
 
     area: float
     centre: tuple
@@ -191,12 +214,13 @@ class StationSection:
     holes: int
     S: tuple
     S_eff: tuple
-    hole_edge: tuple = ()  # boundary points (p, q) on a hole's edge (a hole inside it, or the gap a hole split): Kt
+    rims: tuple = ()  # the edges of the holes in it (`HoleRim`)
     core: str = ""
     cite: tuple = ()  # R1: a catalog section's (how its section is known, how its J is), as its record names them
     j_source: str = ""
     cw: float | None = None
     shear_centre: tuple | None = None
+    twist: float = 0.0
 
     def extent(self, direction) -> float:
         """The region's width along the in-plane `direction` (unit): its depth for a bending that strains along it."""
@@ -207,9 +231,15 @@ class StationSection:
 
     @functools.cached_property
     def thinnest(self) -> float:
-        """Its least width over every in-plane direction (its outline's convex hull's): the torsion stress's t. Not
-        its width along e1 or e2: a square's principal axes are any (fuzz B7: turned 45deg it read t x√2)."""
+        """Its least width over every in-plane direction (its outline's convex hull's). Not its width along e1 or e2:
+        a square's principal axes are any (fuzz B7: turned 45deg it read t x√2)."""
         return least_width(self.edge) if len(self.edge) >= 3 else min(self.extent(self.e1), self.extent(self.e2))
+
+    @property
+    def shear_arm(self) -> float:
+        """The length c its torsional shear T·c/J is read at: `twist` where a formula gives it, else its least width
+        (a thin wall's T·t/J with t the whole outline's: high on any other section, so it errs safe)."""
+        return self.twist or self.thinnest
 
     @functools.cached_property
     def deepest(self) -> float:
@@ -284,9 +314,9 @@ def torsion(kind: str, area: float, perimeter: float, i2: float, *, outer: tuple
 
 
 def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S_eff, edge_points, holes: int,
-         hole_points=()) -> StationSection:
+         rims=()) -> StationSection:
     """A `StationSection` from a region's integrals: principal axes from `S`, the effective moments about the same axes from
-    `S_eff`, the boundary points (3D) as (p, q) from the centre, those on a hole's edge too (`hole_points`)."""
+    `S_eff`, the boundary points (3D) as (p, q) from the centre, those on a hole's edge too (`rims`: `HoleRim`s in 3D)."""
     i1, i2, e1, e2 = principal(S, normal)
     c = np.asarray(centre, float)
 
@@ -297,16 +327,45 @@ def make(area: float, centre, normal, S, kind: str, j: float, area_eff: float, S
     return StationSection(float(area), tuple(float(x) for x in c), tuple(float(x) for x in normal), i1, i2, e1, e2, float(j),
                    kind, float(area_eff), about(S_eff, normal, e1), about(S_eff, normal, e2), pq(edge_points), holes,
                    tuple(map(tuple, np.asarray(S, float))), tuple(map(tuple, np.asarray(S_eff, float))),
-                   pq(hole_points))
+                   tuple(replace(r, points=pq(r.points), axis=tuple(float(np.asarray(r.axis) @ np.asarray(e))
+                                                                    for e in (e1, e2))) for r in rims))
 
 
-GAP = 10.0  # mm: a piece's boundary point this near another piece's lies on the edge of the hole between them
+def facing(piece, others) -> np.ndarray:
+    """The boundary points of `piece` (n x 3) that face the `others` across the gap between them, however wide: each
+    the nearest to some point of theirs."""
+    d = np.linalg.norm(np.asarray(others)[:, None, :] - np.asarray(piece)[None, :, :], axis=2)
+    return np.asarray(piece)[np.unique(d.argmin(axis=1))]
+
+
+def _rims(pieces: list, normal) -> list:
+    """The `HoleRim` between each two neighbours of `pieces` (each its boundary's points, n x 3), a hole's two sides:
+    the hole as wide as the gap, in a strip as wide as the two and it, as thick as the sides are along it."""
+    gaps = {(i, j): np.linalg.norm(pieces[i][:, None] - pieces[j][None], axis=2)
+            for i in range(len(pieces)) for j in range(i + 1, len(pieces))}
+
+    def apart(i, j) -> float:
+        return float(gaps[min(i, j), max(i, j)].min())
+
+    out = []
+    for (i, j), d in gaps.items():
+        if any(max(apart(i, k), apart(j, k)) < apart(i, j) for k in range(len(pieces)) if k not in (i, j)):
+            continue  # another piece between them
+        a, b = np.unravel_index(int(d.argmin()), d.shape)
+        u = pieces[j][b] - pieces[i][a]
+        u = u / np.linalg.norm(u)
+        axis = np.cross(np.asarray(normal, float), u)
+        rim = np.vstack([facing(pieces[i], pieces[j]), facing(pieces[j], pieces[i])])
+        across, along = np.vstack([pieces[i], pieces[j]]) @ u, rim @ axis
+        kt, bent = hole_kt(float(d.min()), float(np.ptp(across)), max(float(np.ptp(along)), 1e-6))
+        out.append(HoleRim(tuple(map(tuple, rim)), tuple(axis), kt, bent))
+    return out
 
 
 def composite(sections: list, normal) -> StationSection:
-    """Several regions of one station as one section: areas summed, S about their joint centroid, J summed
-    (conservative: each piece twists alone); each piece's boundary points within `GAP` of another piece's are the
-    hole's edge (Kt). One section is itself."""
+    """The regions a hole splits one station into, as one section: areas summed, S about their joint centroid, J summed
+    (conservative: each piece twists alone, so each takes its J's share of the torque and `shear_arm` is the largest);
+    the boundary points of each piece that face another are the hole's edge (`rims`). One section is itself."""
     if len(sections) == 1:
         return sections[0]
     A = sum(s.area for s in sections)
@@ -321,13 +380,11 @@ def composite(sections: list, normal) -> StationSection:
         return [np.asarray(s.centre) + p * np.asarray(s.e1) + q * np.asarray(s.e2) for p, q in pts]
 
     pieces = [np.array(world(s, s.edge)) for s in sections]
-    gap = []
-    for i, mine in enumerate(pieces):
-        others = np.vstack([o for k, o in enumerate(pieces) if k != i])
-        near = np.min(np.linalg.norm(mine[:, None, :] - others[None, :, :], axis=2), axis=1) < GAP
-        gap += list(mine[near])
-    holes = [p for s in sections for p in world(s, s.hole_edge)]
+    holes = [replace(r, points=tuple(map(tuple, world(s, r.points))),
+                     axis=tuple(r.axis[0] * np.asarray(s.e1) + r.axis[1] * np.asarray(s.e2)))
+             for s in sections for r in s.rims]
     made = make(A, c, normal, S, "composite", sum(s.j for s in sections), A_eff, S_eff,
                 [p for piece in pieces for p in piece], sum(s.holes for s in sections) + len(sections) - 1,
-                gap + holes)
-    return replace(made, j_source="the sum of its pieces' J (each twisting alone)")
+                _rims(pieces, normal) + holes)
+    return replace(made, j_source="the sum of its pieces' J (each twisting alone)",
+                   twist=max(s.shear_arm for s in sections))

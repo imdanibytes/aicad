@@ -20,7 +20,7 @@ import itertools
 import math
 from bisect import bisect_right
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -83,16 +83,22 @@ def switched(plan) -> tuple:
     return tuple(sorted(f for p in plan.order for f in switches(p) if p in plan.writers.get(f, (p,))))
 
 
+def _known(state: Mapping) -> dict:
+    """`state` with the figures its writers name (`FacetValue.figures`) as they are thought to be: what they may be instead
+    is one figure from start to finish, so it is the whole history's band."""
+    return {f: scheduler.bare(v) if v.figures else v for f, v in state.items()}
+
+
 def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHistory:
     """The `stages` one after another from `start` (facet -> `FacetValue` of what is remembered; or what gives it with the
     banded values at some `BandEnds`, None for as they are; None: the first stage's settled state), with a step ending at each
     of the `stops` (s). Each value's band is as wide as its whole
-    history swings where a banded value is at one end of its band from start to finish (`scheduler.round_swings`): what is
-    not known is one figure, not another one every step."""
+    history swings where a banded value, or a figure a writer names (`FacetValue.figures`), is at one end of its band from
+    start to finish (`scheduler.round_swings`): what is not known is one figure, not another one every step."""
     def begun(ends) -> Mapping:
         if start is None:
-            return scheduler.run(stages[0].plan, stages[0].backbone, given=stages[0].given, bands=False, ends=ends)
-        return start(ends) if callable(start) else start
+            return _known(scheduler.run(stages[0].plan, stages[0].backbone, given=stages[0].given, bands=False, ends=ends))
+        return _known(start(ends) if callable(start) else start)
 
     alone = _marched(stages, begun(None), stops)
     members = {p.name: p for stage in stages for p in stage.plan.order}.values()
@@ -100,8 +106,13 @@ def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHist
     banded: dict = {}
     for state in alone.states:
         for f in read & set(state):
-            banded.setdefault(f, {}).update(dict.fromkeys(state[f].bands))
+            if not state[f].figures:
+                banded.setdefault(f, {}).update(dict.fromkeys(state[f].bands))
     swings = scheduler.round_swings(members, {f: tuple(keys) for f, keys in sorted(banded.items()) if keys})
+    figures = sorted({name for state in alone.states for v in state.values() for name in v.figures})
+    # not turning: what heats a thing faster cools it faster too, so the histories at a figure's two ends cross
+    turning = (True,) * len(swings) + (False,) * len(figures)
+    swings += [tuple(scheduler.BandEnds(((scheduler.FIGURE, name, end),)) for end in (0, 1)) for name in figures]
     if not swings:
         return alone
 
@@ -121,7 +132,9 @@ def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHist
     for t in times:
         here = {f: scheduler.bare(v) if f in own else v for f, v in alone.state_at(t).items()}
         then = [[h if isinstance(h, str) else h.state_at(t) for h in tried] for tried in (*swung, together)]
-        states.append(scheduler.widened(here, then[:-1], then[-1], turning=not jumps, every=len(swings) <= scheduler.CORNERS))
+        wide = scheduler.widened(here, then[:-1], then[-1], turning=not jumps and turning,
+                                 every=len(swings) <= scheduler.CORNERS)
+        states.append({f: replace(v, figures=()) for f, v in wide.items()})  # counted, for whoever reads this course
     return TimeHistory(tuple(times), tuple(states))
 
 

@@ -822,7 +822,7 @@ def test_the_x_beds_open_u_takes_vlasovs_warping_at_its_stiff_end(router):
     x_bed = _input(wood, "along x: x.bed")
     assert "open thin-walled (C_w 1.77e+09mm⁶ on J 5.98e+05mm⁴): its twist x0.344 at the stiff end (Vlasov's, both " \
            "ends' warping held by their spread joints, the torque entering at mid-span" in x_bed.value, x_bed.value
-    assert "St Venant's alone at the soft end; its shear centre 29.8mm off its centroid: a transverse load's twist is " \
+    assert "St Venant's alone at the soft end; its shear centre 29.6mm off its centroid: a transverse load's twist is " \
            "not modelled" in x_bed.value
     assert "x.bed: aluminium_6061, warping x0.344 to x1 (derived)" in wood.message
     y_bed = _input(wood, "along z: y.bed")

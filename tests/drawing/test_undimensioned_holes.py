@@ -16,6 +16,7 @@ from aicad import (
     Auto,
     Box,
     Cut,
+    Datum,
     Dim,
     Extrude,
     Holes,
@@ -43,7 +44,9 @@ from aicad.drawing.kernel import drawing_assembly as da
 from aicad.drawing.kernel.drawing import part_drawing
 from aicad.drawing.kernel.drawing_export import _drawn_leniently
 from aicad.kernel.fab_bom import bom_build
+from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.render import deepest_spots
+from aicad.kernel.shop_frame import shop_frame
 
 from .test_auto_dims import Turned
 
@@ -450,3 +453,34 @@ def test_a_toleranced_linear_dimension_draws_its_limits_stacked():
     prims = dim_prims(DimMark("linear", "40 ±0.05", (0.0, 0.0), (40.0, 0.0), (1.0, 0.0)), (0, 0, 40, 10),
                       (0.0, 0.0), 1.0)
     assert [t.text for t in prims if isinstance(t, Text)] == ["40 ±0.05"]
+
+
+# --- a hole that leans (#306) ------------------------------------------------------------------------------------
+
+
+class Leaning(Base):
+    """An 8mm hole through the 10mm plate from a datum 25mm above it, its drill running to -X and +Y."""
+
+    normal = (0.2126, 0, 1)  # 12deg off upright
+
+    def build(self):
+        super().build()
+        self.way = Datum.frame(at=(0 * mm, 0 * mm, 25 * mm), normal=self.normal)
+        self.hole = Holes(8 * mm).through(self.way)
+
+
+@pytest.mark.parametrize("normal, way", [((0.2126, 0, 1), "12° off square toward -X"),
+                                         ((1, -1, 4), "19.47° off square toward 45° from -X to +Y"),
+                                         ((0, 0, 1), None)])
+def test_a_leaning_hole_says_how_far_and_which_way_on_the_sheet(normal, way):
+    _, sheet, _ = _drawn(type("Leaning", (Leaning,), {"normal": normal}))
+    [call] = [r for r in sheet.auto if r["kind"] == "callout"]
+    assert call["text"] == ("⌀8 THRU" if way is None else f"⌀8 THRU, drilled {way}")
+
+
+def test_a_leaning_hole_is_located_where_its_axis_meets_the_face():
+    r, _, _ = _drawn(Leaning)
+    node = r.built
+    [row] = hole_rows(node, shop_frame(node, r.profile), r.profile, {})[0]
+    assert (row.x, row.y, row.z) == pytest.approx((50 - 15 * 0.2126, 30, 10), abs=1e-3)
+    assert row.depth == "thru, drilled 12° off square toward -X"

@@ -8,6 +8,7 @@ aicad
 aicad.catalog
 aicad.checks
 aicad.core.boolean
+aicad.core.connect
 aicad.core.datums
 aicad.core.features
 aicad.core.graph
@@ -15,6 +16,7 @@ aicad.core.part
 aicad.core.placement
 aicad.core.relations
 aicad.core.sketch
+aicad.core.thing
 aicad.core.units
 aicad.core.vec
 aicad.core.xyz

@@ -227,3 +227,8 @@ def test_an_item_40x40_twists_230um_held_at_both_ends():
     f.ties.append(Tie(m, tool, arm=True))
     sol = solve(f, {a: range(6), b: range(6)}, {tool: np.array([0.0, 50.0, 0.0, 0.0, 0.0, 0.0])})
     assert sol.u[tool][1] * 1000 == pytest.approx(230.0, rel=0.005)
+
+
+def test_a_section_five_times_as_wide_as_deep_is_a_plate_however_its_sides_round():
+    assert mb.plate(50.0, 10.0, 40.0) and mb.plate(50.0 - 1e-9, 10.0 + 1e-9, 40.0)
+    assert mb.plate(49.9, 10.0, 40.0) is None

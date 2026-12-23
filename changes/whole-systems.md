@@ -5,6 +5,7 @@
 - Heat along the connections a design declares: `thermal.HeatPath`, `Insulation` and `HeatMass`, settled or in time.
 - An uncertain value's range is carried through every analysis that reads it, uncertain values together where they multiply. What cannot be bounded is said to be doubtful and never passes a limit.
 - `examples/fridge/`: a refrigerator's circuit, heat and thermostat solved together through a normal and a hot day.
+- What a sim in time isn't sure of (the air's convection, a joint's conductance) is one figure from its start to its finish, so its range ends as the settled one's does.
 
 ### Removed
 

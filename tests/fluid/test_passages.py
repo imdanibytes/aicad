@@ -215,3 +215,44 @@ def test_an_opening_away_from_the_bodies_is_closed_within_the_air():
     built = build(Away()).built
     chambers = Chambers(built, [opening(built.part.ports["mouth"], 8 * mm)], ())
     assert chambers.box[1][0] == pytest.approx(50 + CAP + MARGIN, abs=1e-3)
+
+
+def test_a_flat_wall_is_rated_by_its_own_shape():
+    """#293: a clamped plate by Roark, a round one by its radius and a rectangle by its short side and its a/b."""
+    from aicad.kits.fluid.pressure_plates import rectangle_stress, round_stress
+
+    assert round_stress(4.0, 3.0, 20.0) == pytest.approx(0.75 * 4 * (20 / 3) ** 2)
+    assert rectangle_stress(0.1, 3.0, 200, 200) == pytest.approx(0.3078 * 0.1 * (200 / 3) ** 2)
+    assert rectangle_stress(0.1, 3.0, 100, 130) == pytest.approx((0.3834 + 0.4356) / 2 * 0.1 * (100 / 3) ** 2)
+    assert rectangle_stress(0.1, 3.0, 1000, 100) == pytest.approx(0.5 * 0.1 * (100 / 3) ** 2)
+
+
+def test_a_flat_wetted_face_is_read_by_its_outline_however_it_lies():
+    """#293: a disc with an off-centre port is round; a rectangle turned in its plane is that rectangle."""
+    from aicad import Cylinder, Datum, Extrude, Holes, Part, Sketch, build, deg, xyz
+    from aicad.kernel.faces import faces_of
+    from aicad.kits.fluid.kernel.fluid_checks import _plate
+
+    class Lid(Part):
+        def build(self):
+            self.body = Cylinder(30 * mm, 3 * mm)
+            self.port_hole = Holes(8 * mm, at=[xyz(x=15 * mm, y=0 * mm)]).through(self.body.top)
+
+    class Turned(Part):
+        def build(self):
+            self.at_frame = Datum.frame(turn=30 * deg)
+            self.body = Extrude(Sketch.rect(100 * mm, 40 * mm).on(self.at_frame), 3 * mm)
+
+    def flat(part):
+        return max(faces_of(build(part).built.shape), key=lambda f: _area(f))
+
+    def _area(face):
+        from OCP.BRepGProp import BRepGProp
+        from OCP.GProp import GProp_GProps
+
+        props = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face, props)
+        return props.Mass()
+
+    assert _plate(flat(Lid()), (0, 0, 1), 0.1, 3.0)[1] == "a clamped plate 60.0mm across"
+    assert _plate(flat(Turned()), (0, 0, 1), 0.1, 3.0)[1] == "a clamped plate 40.0 x 100.0mm"

@@ -10,9 +10,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 
 from aicad.analysis.entity_keys import EntityKey
-from aicad.analysis.facets import AnalysisError
+from aicad.analysis.facets import AnalysisError, facet_named
 from aicad.analysis.march import Stage, march, remembered, switched
-from aicad.analysis.plugin import FacetValue, SolvedOver, takes
+from aicad.analysis.plugin import FacetValue, SolvedOver, starts_as, takes
 from aicad.analysis.scheduler import run, schedule
 from aicad.analysis.store import _hash, canon
 from aicad.core.situation import SERVICE
@@ -160,7 +160,10 @@ class Backbone:
         stages one after another, a step ending wherever one did of an analysis it reads."""
         token = active_case.set(case)
         try:
-            begins = {} if case.start is None or self._givens is None else self._givens(case.start)
+            begins = {} if case.start is None or self._givens is None else dict(self._givens(case.start))
+            stated = {f: said for p in plan.order for f, said in starts_as(p).items() if said in begins}
+            for f, said in stated.items():
+                begins[f] = {k: v for k, v in begins[said].items() if k.kind in facet_named(f).per}
             held = {f: self._begun(f, begins, plan) for f in switched(plan)}
             given = dict(self.given())  # with what it begins from held there, where an analysis can hold it
             for f in set(remembered(plan)) & set(begins) - set(held):
@@ -170,7 +173,7 @@ class Backbone:
             def start(ends) -> dict:
                 """As the sim says it starts, and the rest settled round it, with what is banded at `ends`."""
                 out = run(plan, self, store=self.store, given=given, held=held or None, bands=False, ends=ends)
-                for f in remembered(plan):
+                for f in sorted({*remembered(plan), *stated.values()} & set(out)):
                     said = {k: v for k, (v, _) in begins.get(f, {}).items() if f in held or k in out[f].values}
                     out[f] = replace(out[f], values={**out[f].values, **said},
                                      bands={k: b for k, b in out[f].bands.items() if k not in said})

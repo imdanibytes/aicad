@@ -137,7 +137,7 @@ def test_the_thermal_topic_says_what_an_enclosure_models():
     from aicad.help.pages import topic_text
 
     page = " ".join(topic_text("thermal").split())
-    assert "thermal.enclosure(inside, walls=, flow=, convection=, name=)" in page
+    assert "thermal.enclosure(inside, walls=, flow=, along=, convection=, name=)" in page
     assert "inside air and conduction along a long part are not modelled" not in page
     assert "thermal.enclosure" in next(t.summary for t in kit_help.topics() if t.name == "thermal")
 

@@ -429,10 +429,10 @@ def test_each_registered_lint_matches_its_implementation():
             "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
             "load-unstated", "internal-void", "load-path",  # load-path: the mech kit's (D1 Task 7)
             # R2 Task 10: the CNC lints from features
-            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+            "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry",
             # R2 Task 11: from the B-rep, and the rail datum
             "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
-            "cnc-acute-edge", "rail-datum",
+            "cnc-acute-edge", "cnc-tall-wall", "turn-slender", "rail-datum",
             # a hole's wall to its body's edge, on every process
             "hole-edge", "parts-overlap", "thread-engagement", "rests-on-edge",
             # the vise example: the casting lints

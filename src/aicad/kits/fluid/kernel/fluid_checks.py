@@ -14,8 +14,8 @@ normal to where it comes out; where the part's far side there is the outside air
 Where it comes out on an outside thread of the part's own under the part that thread mates with (a joint, its far
 side loaded), the wall runs to the thread's root; a tapped bore there, or a wall that is not turned, is named as not
 read. A face turned about an axis, the ray radial, is read as a thick cylinder of bore radius r_i (the spot's
-distance from the axis): sigma = p (r_o^2 + r_i^2) / (r_o^2 - r_i^2), r_o = r_i + t (Lamé). Anything else as a round plate clamped
-at its edge, a its radius (the face's centroid to its box's corners over sqrt 2): sigma = 0.75 p (a/t)^2 (Roark).
+distance from the axis): sigma = p (r_o^2 + r_i^2) / (r_o^2 - r_i^2), r_o = r_i + t (Lamé). Anything else as a plate clamped
+at its edge (`aicad.kits.fluid.pressure_plates`, Roark): a round face by its radius, any other by the least rectangle round it.
 Each part's worst spot is held against its material's yield over the safety.
 
 With `cycles=`, each spot is also read for fatigue (`aicad.kits.fluid.wall_notches`): its stress, Kt 1, or 3 where a drilled
@@ -48,6 +48,7 @@ from OCP.collections import (
 )
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.GeomAbs import (
+    GeomAbs_Circle,
     GeomAbs_Cone,
     GeomAbs_Cylinder,
     GeomAbs_Plane,
@@ -64,11 +65,14 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.faces import FaceKey, faces_of, solids_of
+from aicad.core.vec import calipers, dot, face_axes
+from aicad.kernel.explain import boundary_points
+from aicad.kernel.faces import FaceKey, edges_of, faces_of, solids_of
 from aicad.kernel.history import shapes_of
 from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
 from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.units import resolve
+from aicad.kits.fluid import pressure_plates
 from aicad.kits.fluid.wall_notches import PETERSON, PORT_KT, thread_kt
 from aicad.kits.fluid.passages import CAP, INSET, PROBE, chambers_key
 from aicad.profile import active_profile
@@ -629,16 +633,21 @@ def _axis_radius(face, point) -> float | None:
     return gp_Lin(axis).Distance(gp_Pnt(*point))
 
 
-def _plate_radius(face) -> float:
-    """A flat wetted face read as a clamped round plate: the largest distance from its centroid to its boundary."""
-    props = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(face, props)
-    c = props.CentreOfMass()
-    box = Bnd_Box()
-    BRepBndLib.Add_s(face, box)
-    lo, hi = box.CornerMin(), box.CornerMax()
-    return max(math.dist((c.X(), c.Y(), c.Z()), (x, y, z)) for x in (lo.X(), hi.X()) for y in (lo.Y(), hi.Y())
-               for z in (lo.Z(), hi.Z())) / math.sqrt(2)
+def _plate(face, normal, p: float, t: float) -> tuple[float, str]:
+    """`(stress, how)` of a wetted face that is no turned wall, `t` thick at a spot of outward `normal`, as a plate
+    clamped at its edge: a round one where one of its edges is a circle nothing of it lies outside of, else the least
+    rectangle round it, seen along `normal`."""
+    points = list(boundary_points(face))
+    arcs = [c.Circle() for c in map(BRepAdaptor_Curve, edges_of(face)) if c.GetType() == GeomAbs_Circle]
+    if arcs:
+        rim = max(arcs, key=lambda c: c.Radius())
+        axis, r = gp_Lin(rim.Axis()), rim.Radius()
+        if all(axis.Distance(gp_Pnt(*x)) <= r + 1e-6 for x in points):
+            return pressure_plates.round_stress(p, t, r), f"a clamped plate {2 * r:.1f}mm across"
+    u, v = face_axes(normal)
+    short, long = min(calipers([(dot(x, u), dot(x, v)) for x in points]), key=lambda s: s[0] * s[1])
+    short, long = sorted((short, long))
+    return pressure_plates.rectangle_stress(p, t, short, long), f"a clamped plate {short:.1f} x {long:.1f}mm"
 
 
 class _Classifiers:
@@ -666,7 +675,7 @@ def _walls_of(ch: Chambers, cls: _Classifiers, shape, wet: set, p: float, thread
     """Each wetted spot of `shape` whose wall, along its inward normal, comes out in the outside air, or on an outside
     thread of its own under the part it mates with (a joint's thread, the far side loaded: the wall to the thread's
     root): `(stress, thickness, point, how, face, exit face, r_i)`, the hoop stress of a thick cylinder at a face
-    turned about an axis (r_i its bore radius), else a clamped round plate's bending stress, 0.75 p (a/t)^2 (r_i
+    turned about an axis (r_i its bore radius), else a clamped plate's bending stress (`_plate`, r_i
     None). Also the largest radius of a wetted turned face (the end load's sealed radius), and the threads under a
     mating part it cannot read (a tapped bore, a wall not turned) by name. `threads(face)` is `_Threads`'."""
     rays = IntCurvesFace_ShapeIntersector()
@@ -709,8 +718,7 @@ def _walls_of(ch: Chambers, cls: _Classifiers, shape, wet: set, p: float, thread
                 how = f"a cylinder of bore r {r_i:.1f}mm" + (
                     f" to the {mated.label} thread's root under its mating part" if mated is not None else "")
             else:
-                a = _plate_radius(face)
-                sigma, how, r_i = 0.75 * p * (a / t) ** 2, f"a clamped plate {2 * a:.1f}mm across", None
+                (sigma, how), r_i = _plate(face, n, p, t), None
             out.append((sigma, t, pt, how, face, exit_face, r_i))
     return out, r_wet, sorted(skipped)
 

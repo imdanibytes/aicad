@@ -419,9 +419,12 @@ class SafeIntersector:
         return self._hits[i - 1][5] if self._hits is not None else self._fast.VParameter(i)
 
 
-# the rays `ray_inside` counts crossings along: three directions off every axis, so no two meet a face of a part
-# built square to its axes edge-on
-RAYS = ((0.6, 0.48, 0.64), (-0.48, 0.64, 0.6), (0.64, -0.6, 0.48))
+# the rays `ray_inside` counts crossings along: directions off every axis, so no two meet a face of a part built square
+# to its axes edge-on. The first three run in round numbers, as parts do (5mm along the second is 4mm across: a round
+# boss's rim), and those after them don't
+RAYS = ((0.6, 0.48, 0.64), (-0.48, 0.64, 0.6), (0.64, -0.6, 0.48),
+        (0.3719, 0.7853, -0.4951), (-0.7127, -0.3331, 0.6173), (0.5437, -0.4289, -0.7214))
+CLEAN = 3  # rays that must agree
 
 
 def point_inside(face) -> tuple | None:
@@ -434,21 +437,23 @@ def point_inside(face) -> tuple | None:
 
 def ray_inside(rays, p) -> bool | None:
     """Whether the point `p` lies inside the solid `rays` (an `IntCurvesFace_ShapeIntersector` loaded with it) holds:
-    its crossings along each of `RAYS` counted (an odd count: inside). None when the three disagree, or a ray meets
-    a face at its boundary or the point lies on a face: no clean count, for OCCT's solid classifier to decide. That
-    classifier spends 0.27s a point on a skin a boolean cut slits into (the freeform mouse's shell, OCCT-471), where a
-    ray takes about 1ms."""
-    odd = set()
+    its crossings along the first `CLEAN` of `RAYS` that meet no face at its boundary, counted (an odd count: inside).
+    None when they disagree, too few are clean or the point lies on a face: no clean count, for OCCT's solid classifier
+    to decide. That classifier spends 0.27s a point on a skin a boolean cut slits into (the freeform mouse's shell,
+    OCCT-471), where a ray takes about 1ms, and can call a point deep in a solid out of it (OCCT-1111)."""
+    odd: list[int] = []
     for d in RAYS:
         rays.Perform(gp_Lin(gp_Pnt(*map(float, p)), gp_Dir(*d)), 0.0, 1e12)
         if not rays.IsDone():
             return None
-        n = rays.NbPnt()
-        for i in range(1, n + 1):
-            if rays.State(i) != TopAbs_IN or rays.WParameter(i) < 1e-6:
-                return None
-        odd.add(n % 2)
-    return odd.pop() == 1 if len(odd) == 1 else None
+        met = range(1, rays.NbPnt() + 1)
+        if any(rays.WParameter(i) < 1e-6 for i in met):
+            return None
+        if all(rays.State(i) == TopAbs_IN for i in met):
+            odd.append(len(met) % 2)
+            if len(odd) == CLEAN:
+                break
+    return odd[0] == 1 if len(odd) == CLEAN and len(set(odd)) == 1 else None
 
 
 class InSolid:

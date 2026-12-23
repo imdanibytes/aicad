@@ -44,6 +44,8 @@ Every feature, boolean, wood-kit call, datum and sketch with its roles, aliases 
 | `sheet.ExtrudedHoles(face, d, height, *, at=None)` | `collar`, `wall` |  |
 | `sheet.Perforation(face, d, pitch, *, size, at=(0*mm, 0*mm), pattern="staggered", margin=0*mm)` | `wall` |  |
 
+`edges_of=` and a shell's `openings` take a face, a whole feature, or a list of them: `Shell([self.body.top, self.body.bottom], 2 * mm)` is open at both ends.
+
 Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every instance's.
 
 Booleans between parts (in an Assembly's build(), between its direct children; the target's own build() and cache entry never see the cut):

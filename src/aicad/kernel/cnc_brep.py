@@ -6,8 +6,9 @@ axes (the machining STEP is in the part's own axes).
 
 - **CutterReach** (`_Reach`): a face is reached from a direction d when none of its samples' normals faces away from d and a
   ray from each sample (nudged 0.01mm off the face and along d) along d leaves the part (Regli et al.; the spec's ray
-  rule). `cnc-undercut` (error): a face no direction reaches. A slot open at both ends reads as reached along it, so a
-  T-slot cutter must be named (the allow says which). `cnc-setups` (info): the fewest directions that reach every
+  rule). A face no one direction reaches whole is shared between setups when each of its samples is reached along some
+  axis (`shares`: a ball). `cnc-undercut` (error): a face some of which no direction reaches. A slot open at both ends
+  reads as reached along it, so a T-slot cutter must be named (the allow says which). `cnc-setups` (info): the fewest directions that reach every
   reached face, an exact set cover of at most 6, when more than 2 (a design choice, labelled).
 - **Inside corners** (`corners`): a concave line edge along a setup axis between two faces parallel to it is sharp
   (r = 0, an error: no dog-bone or T-bone leaves one); a concave cylinder along an axis spanning under half a turn (a
@@ -99,6 +100,7 @@ from aicad.kernel.common import bnd_box as _box
 AXES = ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
 AXIS_NAMES = ("+z", "-z", "+x", "-x", "+y", "-y")
 GRID = 3  # samples a side on a face for the reach rays (a 3 x 3 grid, refined to 5 x 5 when none lands on it)
+SHARED = 5  # samples a side on a face no one axis reaches whole: each is reached on its own
 NUDGE = 0.01  # mm: a reach ray starts this far off its face and along its direction
 COS = 0.9999  # a direction this close to another is it (0.8deg)
 CONE_TOL = 1e-4
@@ -153,6 +155,7 @@ class CncBody:
     hi: np.ndarray
     rules: object = None
     _reach: dict = field(default_factory=dict)
+    _shares: dict = field(default_factory=dict)
     _pockets: dict = field(default_factory=dict)  # (face index, axis) -> pocket_width's reading at the lints' ratio
 
     def face_of(self, face) -> "_Face | None":
@@ -411,15 +414,46 @@ def reached(body: CncBody, f: _Face) -> tuple:
     if f.index in body._reach:
         return body._reach[f.index]
     pts = samples(f.face)
-    found = []
-    for k, d in enumerate(AXES):
-        dd = np.array(d)
-        if not pts or any(float(n @ dd) < -1e-6 for _, n in pts):
-            continue
-        if all(body.leaves(p, dd, n) for p, n in pts):
-            found.append(k)
-    body._reach[f.index] = tuple(found)
+    body._reach[f.index] = tuple(k for k in range(len(AXES)) if pts and _leaves_along(body, pts, k))
     return body._reach[f.index]
+
+
+def _leaves_along(body: CncBody, pts, k: int) -> bool:
+    """Whether every one of `pts` (`samples`) is reached along axis k: none faces away from it, and a ray from each
+    leaves the part."""
+    d = np.array(AXES[k])
+    return all(float(n @ d) >= -1e-6 for _, n in pts) and all(body.leaves(p, d, n) for p, n in pts)
+
+
+def shares(body: CncBody, f: _Face) -> tuple:
+    """The axes that reach face `f`, as one set per piece of it setups may share: the whole face's (`reached`) where one
+    axis reaches it all, else each of its samples' (5 x 5: a ball, a dome's underside, a rounded handle, cut from
+    several sides). () where some of it is reached along none (an undercut), and where the part has no flat or round
+    face to be held by again for the next setup (`holds`). Made once per face."""
+    if f.index not in body._shares:
+        whole = reached(body, f)
+        pieces = {whole: None} if whole else {}
+        for sample in () if whole or not holds(body) else samples(f.face, SHARED):
+            found = tuple(k for k in range(len(AXES)) if _leaves_along(body, [sample], k))
+            if not found:  # an undercut there: the rest of the face can't undo it
+                pieces = {}
+                break
+            pieces[found] = None
+        body._shares[f.index] = tuple(pieces)
+    return body._shares[f.index]
+
+
+def holds(body: CncBody) -> bool:
+    """Whether the part has a face a vice or a chuck holds it by again, a plane or a cylinder's outside (a ball has
+    none)."""
+    return any(f.kind == "plane" or (f.kind == "cyl" and not f.concave) for f in body.faces)
+
+
+def setups(body: CncBody, mine=lambda *faces: True) -> tuple:
+    """The fewest axes (indices) that reach every piece of every face some axis reaches, and cut each floor edge
+    (`required_setups`), of those `mine(*faces)` keeps."""
+    return setup_cover([s for f in body.faces if mine(f.face) for s in shares(body, f)]
+                       + [axes for axes, by in zip(required_setups(body), required_faces(body)) if mine(*by)])
 
 
 def setup_cover(sets: list) -> tuple:
@@ -622,9 +656,10 @@ def forced(body: CncBody, cover, mine=lambda *faces: True) -> dict:
     chosen = set(cover)
     out: dict = {}
     for f in body.faces:
-        got = set(reached(body, f)) & chosen
-        if len(got) == 1 and mine(f.face):
-            out.setdefault(next(iter(got)), []).append(f.face)
+        if not mine(f.face):
+            continue
+        for k in {k for s in shares(body, f) if len(got := set(s) & chosen) == 1 for k in got}:
+            out.setdefault(k, []).append(f.face)
     for options, faces in zip(required_setups(body), required_faces(body)):
         got = set(options) & chosen
         if len(got) == 1 and mine(*faces):
@@ -1191,6 +1226,56 @@ def thin_walls(body: CncBody, limit: float) -> list:
                 if length - grown < limit - 1e-9:
                     out.append((length - grown, fa, fb, mid, grown))
     return out
+
+
+def tall_walls(body: CncBody, ratio: float) -> list:
+    """`[(tall, thickness, fa, fb, point)]`: each flat wall that stands free, `tall` more than `ratio` x its thickness:
+    how far the farthest point of its free edges (`point`) is from where the wall joins the rest. Both its faces must
+    rise from something (a concave edge or a fillet each): a plate or a bracket's leg has a whole face to lie on while
+    the other is cut. A floor held all round has no free edge. Curved walls are not read."""
+    planes = [f for f in body.faces if f.kind == "plane"]
+    held: dict = {}  # face index -> its edges, (joining the rest, free)
+
+    def edges_of(f):
+        if f.index not in held:
+            joins, free = [], []
+            for edge in _edges_of(f.face):
+                for g in body.edge_faces.get(FaceKey(edge), ()):
+                    if g is not f:
+                        joined = (g.concave or g.kind != "cyl") and _inside_edge(body, edge, f, g)
+                        (joins if joined else free).append(edge)
+            held[f.index] = joins, free
+        return held[f.index]
+
+    out = []
+    for fa, fb in itertools.combinations(planes, 2):
+        t = fa.offset + fb.offset
+        if t < 1e-6 or float(fa.n @ fb.n) > -COS or _span(fa) <= ratio * t or _span(fb) <= ratio * t:
+            continue
+        if not edges_of(fa)[0] or not edges_of(fb)[0]:
+            continue
+        joins = [e for f in (fa, fb) for e in edges_of(f)[0]]
+        best = None
+        for p in (p for e in edges_of(fa)[1] for p in _points_on(e)):
+            near = [BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex(), e) for e in joins]
+            d = min(near, key=lambda x: x.Value())
+            tall = d.Value()
+            if tall <= ratio * t or (best is not None and tall <= best[0]):
+                continue
+            within = p + 0.05 * _unit(_v(d.PointOnShape2(1)) - p) - NUDGE * fa.n  # just inside the wall, by its edge
+            through = body.first(within, -fa.n) if body.inside(within) == TopAbs_IN else None
+            if through is not None and abs(through + NUDGE - t) < 0.01:
+                best = (tall, t, fa, fb, p)
+        if best is not None:
+            out.append(best)
+    return out
+
+
+def _points_on(edge, n: int = 5) -> list:
+    """`n` points along `edge`, its ends among them."""
+    curve = BRepAdaptor_Curve(TopoDS.Edge(edge))
+    a, b = curve.FirstParameter(), curve.LastParameter()
+    return [_v(curve.Value(a + (b - a) * i / (n - 1))) for i in range(n)]
 
 
 SAMPLE_STEP = 0.5  # mm: the most a freeform face's samples for `_near` lie apart along its surface

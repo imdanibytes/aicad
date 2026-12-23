@@ -44,7 +44,7 @@ from aicad.checks import Input
 from aicad.errors import AicadError
 from aicad.kit import outside
 
-FORMAT = 2
+FORMAT = 3
 SLOTS = 32  # the solves an entry keeps for a coupled plugin, newest last
 SUFFIX = npz_store.SUFFIX
 LOG_ENV = "AICAD_FACET_SOLVE_LOG"
@@ -264,6 +264,7 @@ def pack(prefix: str, fv: FacetValue, shape="scalar") -> dict:
     dkeys = sorted(fv.doubts)
     out |= _keys(f"{prefix}.d", dkeys)
     out[f"{prefix}.d.text"] = _texts(fv.doubts[k] for k in dkeys)
+    out[f"{prefix}.figures"] = _texts(fv.figures)
     names, kinds, values, provs, sources = [], [], [], [], []
     for a in fv.assumed:
         if not isinstance(a, Input) or not isinstance(a.source, str):
@@ -324,7 +325,7 @@ def unpack(data: dict, prefix: str, shape="scalar") -> FacetValue:
         assumed.append(Input(name, value if kind == "s" else int(value) if kind == "i" else float(value), prov,
                              source))
     return FacetValue(values, str(data[f"{prefix}.writer"])[:-1], origins, tuple(assumed), "", missing, bands,
-                      dict(zip(dkeys, dtexts)))
+                      dict(zip(dkeys, dtexts)), tuple(_column(data, f"{prefix}.figures")))
 
 
 def encode(slots: list) -> dict:

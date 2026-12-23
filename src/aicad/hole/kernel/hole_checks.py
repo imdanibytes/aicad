@@ -14,10 +14,9 @@ from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
-from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_IN
+from OCP.TopAbs import TopAbs_EDGE
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Vec
 
 from aicad.analysis.kernel.backbone_reader import material_at
@@ -32,7 +31,7 @@ from aicad.hole.checks import (LENGTH_TOL, bearing_depth, fitting_length, length
                                nut_geometry, size_name, stock_lengths)
 from aicad.kernel.common import bnd_box
 from aicad.kernel.evaluate import Built, drilled_frames
-from aicad.kernel.faces import edges_of, faces_of
+from aicad.kernel.faces import InSolid, edges_of, faces_of, solids_of
 from aicad.kernel.frames import Frame
 from aicad.hole.kernel.holes import HoleOutline, hole_outline
 from aicad.kernel.points import hole_offsets
@@ -130,7 +129,7 @@ class Rays:
         self.shape = shape
         self.hits = IntCurvesFace_ShapeIntersector()
         self.hits.Load(shape, 1e-6)
-        self._boxed = None
+        self._boxed = self._solids = None
 
     def near(self, segment, reach: float) -> list:
         """The body's faces and edges whose boxes come within `reach` of `segment` (an edge)."""
@@ -142,15 +141,21 @@ class Rays:
 
     def params(self, start, direction) -> list[float]:
         """Where the ray from `start` along `direction` crosses the body's faces, in order, each once."""
+        return [t for t, _ in self.crossings(start, direction)]
+
+    def crossings(self, start, direction) -> list[tuple]:
+        """`(distance, face)` at each of `params`."""
         self.hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 1e-9, 1e7)
-        out: list[float] = []
-        for t in sorted(self.hits.WParameter(k) for k in range(1, self.hits.NbPnt() + 1)):
-            if not out or t - out[-1] > 1e-7:
-                out.append(t)
+        out: list[tuple] = []
+        for t, k in sorted((self.hits.WParameter(k), k) for k in range(1, self.hits.NbPnt() + 1)):
+            if not out or t - out[-1][0] > 1e-7:
+                out.append((t, self.hits.Face(k)))
         return out
 
     def inside(self, point) -> bool:
-        return BRepClass3d_SolidClassifier(self.shape, gp_Pnt(*point), 1e-6).State() == TopAbs_IN
+        if self._solids is None:
+            self._solids = [InSolid(s) for s in solids_of(self.shape)]
+        return any(s.inside(point) for s in self._solids)
 
     def run(self, start, direction) -> float | None:
         """The material from `start` (inside the body) to where the ray leaves it; None from outside."""

@@ -35,6 +35,7 @@ from aicad.analysis import coupling, store as facet_store
 from aicad.analysis.plugin import Coupled, FacetValue, FacetView, SolvedOver, band_ok, carries_bands, finite, one_way, read_name, remembers, takes
 from aicad.checks import Input
 
+FIGURE = ""  # in `BandEnds`, where a facet's name is: what moves is a figure its writer names
 CORNERS = 5  # bands whose every combination of ends is tried; of more, a few (`leanings`)
 CAP = 50  # sweeps a coupling group may take (assumed, spec §5 item 9)
 
@@ -411,14 +412,20 @@ def _alone(ask: _Ask, p, out: dict, ends: "BandEnds | None" = None) -> tuple:
     read = {**out, **ask.how["held"]}
     if ends is not None:
         read |= {f: ends.of(f, read[f]) for f in map(read_name, p.reads)}
-    return _solve_one(p, read, ask.backbone, ask.store, ask.given, ask.how["last"], ask.how["now"])
+    return _solve_one(p, read, ask.backbone, ask.store, ask.given, ask.how["last"], ask.how["now"], ends)
 
 
 @dataclass(frozen=True)
 class BandEnds:
-    """Which banded values are read at which end of their band: `moved`, `(facet, its entity or None for all, 0 or 1)`."""
+    """Which banded values are read at which end of their band: `moved`, `(facet, its entity or None for all, 0 or 1)`, or
+    `(FIGURE, a writer's own figure, 0 or 1)` (`FacetValue.figures`)."""
 
     moved: tuple
+
+    @property
+    def leans(self) -> dict:
+        """Each figure moved and its end (`FacetView.leaning`)."""
+        return {name: end for f, name, end in self.moved if f == FIGURE}
 
     def of(self, facet: str, value: FacetValue) -> FacetValue:
         """`value` (of `facet`) with those moved at their ends, a band no more."""
@@ -526,15 +533,15 @@ def bare(value: FacetValue) -> FacetValue:
     return replace(value, bands={k: (value.values[k],) * 2 for k in value.bands})
 
 
-def widened(got: dict, swung: list, together: list = (), turning: bool = True, every: bool = True) -> dict:
+def widened(got: dict, swung: list, together: list = (), turning: bool | tuple = True, every: bool = True) -> dict:
     """What a unit wrote (`got`: facet -> `FacetValue`) with each band as wide as what it rests on moves it: `swung`, what
     it is at the two ends of each band alone, and `together`, with all of them at an end at once, in `every` combination or in
     a few. Of every combination, the band is what they span; of a few, how far each alone moves it, one added to another, and
     a value that goes a tenth beyond that where they are all moved is doubted, for the others were not tried. So is one with
-    no answer at an end, or that is beyond both of its ends (`turning`): it turns between them, and how far it goes is not
-    known."""
+    no answer at an end, or that is beyond both of its ends (`turning`, for all of `swung` or each): it turns between them,
+    and how far it goes is not known."""
     out = got
-    for ends in swung:
+    for ends, turning in zip(swung, turning if isinstance(turning, tuple) else (turning,) * len(swung)):
         out = {f: _swung(_spec(f), v, got[f], [e if isinstance(e, str) else e.get(f) for e in ends], turning)
                for f, v in out.items()}
     return {f: _spanned(_spec(f), v, got[f], [e if isinstance(e, str) else e.get(f) for e in together], every)
@@ -617,19 +624,21 @@ def _given_value(given: Mapping, f: str) -> FacetValue:
     return FacetValue({k: v for k, (v, _) in given.get(f, {}).items()}, "given")
 
 
-def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None = None, now=None) -> tuple:
+def _solve_one(p, out: dict, backbone, store, given: Mapping, last: dict | None = None, now=None,
+               ends: "BandEnds | None" = None) -> tuple:
     """`(written, digest)`: `p` solved (or replayed from `store`) on the facets in `out`. `last`, in a loop, keeps what
     each member wrote the sweep before."""
     inputs = {read_name(r): out[read_name(r)] for r in p.reads}
     inputs |= {f: _given_value(given, f) for f in takes(p) - set(inputs)}
-    key = None if store is None else store.key(p, inputs, backbone)
+    leans = {} if ends is None else ends.leans
+    key = None if store is None or leans else store.key(p, inputs, backbone)
     got = None if key is None else store.get(key, p, inputs)
     if got is not None:
         facet_store.counted("replays", p)
         store.replayed.append(p.name)
     else:
         got = p.solve(FacetView(backbone, out, p, last=None if last is None else last.get(p.name), given=given,
-                                now=now))
+                                now=now, leans=leans))
         facet_store.counted("solves", p)
         if store is not None:
             store.solved.append(p.name)
@@ -772,7 +781,7 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
         """`(every facet written, the coupled ones)` of one sweep on the coupled values `x`."""
         local, whole = {**out, **x}, {}
         for p in group.members:
-            _publish(p, *_solve_one(p, local, backbone, None, given, last, now), plan, local, backbone, given, wrote)
+            _publish(p, *_solve_one(p, local, backbone, None, given, last, now, ends), plan, local, backbone, given, wrote)
             for f in p.writes:
                 if p in plan.writers.get(f, (p,)):
                     whole[f] = local[f]

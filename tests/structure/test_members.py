@@ -343,20 +343,21 @@ def test_contacts_within_flush_and_a_bare_joint_are_found():
 
 
 class Cleared(Part):
-    """Drilled's bar with a catalog M3 clearance hole (two stations of 1.7mm through it)."""
+    """Drilled's bar with a wide hole across it (three stations through it, the middle one at its widest)."""
 
     def build(self):
         self.body = Box(20 * mm, 10 * mm, 100 * mm)
-        self.hole = Holes(hole.clearance(M3), at=[xyz(x=0 * mm, z=50 * mm)]).through(self.body.front)
+        self.hole = Holes(14 * mm, at=[xyz(x=0 * mm, z=50 * mm)]).through(self.body.front)
 
 
-def test_a_catalog_holes_split_joins_back_across_its_stations():
-    """The split spans two stations: still one chain, each holed station one composite (it made 4 chains: two
-    3.4mm strips side by side)."""
+def test_a_wide_holes_split_joins_back_across_its_stations():
+    """The split spans several stations: still one chain, each holed station one composite (it made 4 chains: two
+    strips side by side), and the least section is the hole's at its widest."""
     m = build_member(BeamFrame(), build(Cleared()).built, 1500.0, [(0, 0, 0), (0, 0, 100)])
     assert len(m.chains) == 1 and all(len(station) == 1 for station in m.groups)
     holed = [g[0].section for g in m.groups if g[0].section.area < 199]
     assert len(holed) >= 2 and all(h.kind == "composite" for h in holed)
+    assert min(h.area for h in holed) == pytest.approx((20 - 14) * 10)
 
 
 def test_a_beam_across_a_turned_step_bends_about_its_own_axes():

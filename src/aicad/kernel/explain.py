@@ -71,7 +71,7 @@ def _edge_direction(edge):
     return _unit((d.X(), d.Y(), d.Z()))
 
 
-def _boundary_points(face):
+def boundary_points(face):
     """Points sampled along every edge bounding `face`."""
     for edge in edges_of(face):
         curve = BRepAdaptor_Curve(edge)
@@ -91,7 +91,7 @@ def _width_across(face, edge) -> float | None:
     across = _unit(_cross(plane_normal(face), t))
     if across is None:
         return None
-    values = [_dot(p, across) for p in _boundary_points(face)]
+    values = [_dot(p, across) for p in boundary_points(face)]
     return max(values) - min(values)
 
 

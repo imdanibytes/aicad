@@ -212,7 +212,7 @@ def _check_network(node, decl, declared) -> None:
 def growth_of(node, decl, profile, declared=()) -> dict:
     """`decl` (a `growth.free`) solved on `node`'s subtree with what writes `temperature` in `declared` (composed by
     the core, by facet name), else each part's declared `service_temp`: facet -> `FacetValue` (strain, shift,
-    temperature among them)."""
+    mean_temperature among them)."""
     declared = list(declared) or [decl]
     _check_network(node, decl, declared)
     return solve(node, decl, profile, declared)
@@ -235,7 +235,7 @@ def _temps_said(temps) -> str:
 
 def measure_free(node, decl, call):
     solved = growth_of(node, decl, call.profile, call.declared)
-    strain, shift, temps = solved["strain"], solved["shift"], solved["temperature"]
+    strain, shift, temps = solved["strain"], solved["shift"], solved["mean_temperature"]
     reached = len(strain.values) + len(strain.missing)
     moved = sorted(shift.values, key=lambda k: -math.dist(shift.values[k], (0, 0, 0)))
     most = ", ".join(f"{_rel(node, k)} {_vec(shift.values[k])}" for k in moved[:3]) or "none"
@@ -269,7 +269,7 @@ def measure_gap_hot(node, decl, call):
     against `at_least` across its band."""
     g = _growth_decl(node, decl, call)
     solved = growth_of(node, g, call.profile, call.declared)
-    strain, temps = solved["strain"], solved["temperature"]
+    strain, temps = solved["strain"], solved["mean_temperature"]
     try:
         gap = cold_gap(node, decl.a, decl.b, label=decl.label, source=decl.source)
     except FramesMeet:

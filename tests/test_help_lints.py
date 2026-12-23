@@ -12,10 +12,10 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          "load-on-brace", "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated",
          "internal-void", "load-path",
          # R2 Task 10: the CNC lints from features
-         "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread",
+         "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry",
          # R2 Task 11: from the B-rep, and the rail datum
          "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
-         "cnc-acute-edge", "rail-datum",
+         "cnc-acute-edge", "cnc-tall-wall", "turn-slender", "rail-datum",
          # a hole's wall to its body's edge, on every process; two parts sharing volume
          "hole-edge", "parts-overlap", "thread-engagement", "rests-on-edge",
          # the vise example: the casting lints

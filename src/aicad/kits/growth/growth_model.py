@@ -179,7 +179,7 @@ def hot_gap(tree: dict, exps: dict, temps: dict, bands: dict, t_ref: float, a, p
 @dataclass(frozen=True)
 class FreeGrowth:
     """The plugin `growth.free` for one scope (`scope`, the checking assembly's path) from `anchor` (a part's or a
-    port's path, `anchor_point` its point, mm), at `t_ref` °C. It reads `temperature` and the backbone's
+    port's path, `anchor_point` its point, mm), at `t_ref` °C. It reads `mean_temperature` and the backbone's
     `growth_tree:<scope>@<anchor>`, `growth_ports:<scope>` and `growth_alpha:<scope>`; writes `strain` for each part on
     the tree and `shift` for each port of one, with their bands."""
 
@@ -188,9 +188,9 @@ class FreeGrowth:
     t_ref: float = T_REF
     source: str | None = None
     name: ClassVar[str] = "growth.free"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     carries_bands: ClassVar[bool] = True
-    reads: ClassVar[tuple] = ("temperature",)
+    reads: ClassVar[tuple] = ("mean_temperature",)
     writes: ClassVar[tuple] = ("strain", "shift")
 
     @property
@@ -205,7 +205,7 @@ class FreeGrowth:
         port_why = {k: why for k, (v, why) in view.attribute(ports_view).items() if v is None}
         exps = {k: v for k, (v, _) in view.attribute(exp_view).items() if v is not None}
         exp_why = {k: why for k, (v, why) in view.attribute(exp_view).items() if v is None}
-        temps = view.read("temperature")
+        temps = view.read("mean_temperature")
         t, tb, missing_part = {}, {}, {}
         for k in sorted(tree):
             if k not in temps.values:

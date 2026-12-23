@@ -360,8 +360,8 @@ def record_text(q: "Quantity") -> str:
 def value_text(value: object) -> str:
     """`value` as a message shows it: a Quantity as `1mm` (its `str()`),
     and a tuple or list of values item by item (`(1mm, 2mm)`), never a
-    Quantity's repr (`Quantity(value=1.0, dim='length')`); anything else
-    by repr."""
+    Quantity's repr (`Quantity(value=1.0, dim='length')`); a model's
+    face or feature by its path (`named_by_path`); anything else by repr."""
     if isinstance(value, Quantity):
         return str(value)
     if isinstance(value, (tuple, list)):
@@ -369,7 +369,7 @@ def value_text(value: object) -> str:
         if isinstance(value, list):
             return f"[{items}]"
         return f"({items},)" if len(value) == 1 else f"({items})"
-    return repr(value)
+    return str(value) if hasattr(type(value), "named_by_path") else repr(value)
 
 OPS = ("<", "<=", ">", ">=", "==")
 

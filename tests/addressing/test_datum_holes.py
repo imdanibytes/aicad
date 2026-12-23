@@ -8,6 +8,8 @@ import pytest
 from aicad import M3, Assembly, Box, Datum, Holes, Part, Pose, build, clearance, evaluate, hole, mm, xyz
 from aicad.cards import nema_motor
 from aicad.core.graph import ModelError
+from aicad.errors import AicadError
+from aicad.hole.kernel.hole_checks import hole_axes
 from aicad.kernel.faces import volume
 from aicad.profile import Profile
 
@@ -71,18 +73,43 @@ class Stepped(Part):
         self.holes = Holes(hole.clearance(M3, seat="counterbore"), at=self.at).through(self.plane)
 
 
-@pytest.mark.parametrize("at, words", [
-    ([xyz(x=-10 * mm, y=0 * mm), xyz(x=10 * mm, y=0 * mm)], "first meet material at different depths under "
-                                                             "stepped.plane (3mm, 7mm)"),
-    ([xyz(x=-10 * mm, y=0 * mm, z=13 * mm)], "gives the coordinate along stepped.plane's normal, but the holes start "
-                                             "where they meet material, 3mm under its plane: leave that coordinate "
-                                             "out"),
-], ids=["depths", "xyz_z"])
-def test_holes_from_a_datum_above_that_cannot_start_together_are_refused(at, words):
+def test_holes_from_a_datum_above_that_cannot_start_together_are_refused():
     with pytest.raises(ModelError) as exc:
-        evaluate(type("Stepped", (Stepped,), {"at": at})())
-    assert exc.value.code == "bad-feature-args" and words in exc.value.message, exc.value.message
+        evaluate(Stepped())
+    assert exc.value.code == "bad-feature-args"
+    assert "first meet material at different depths under stepped.plane (3mm, 7mm)" in exc.value.message
     assert exc.value.message.endswith(" (aicad help addressing)")
+
+
+class Tilted(Part):
+    """A block drilled from a datum clear of it and 12deg off upright: 14.5mm of air on the way (#307)."""
+
+    at = (0 * mm, 0 * mm)
+
+    def build(self):
+        self.body = Box(80 * mm, 50 * mm, 25 * mm)
+        self.way = Datum.frame(at=(0 * mm, 0 * mm, 40 * mm), normal=(0.2126, 0, 1))
+        self.hole = Holes(8 * mm, at=[self.at]).through(self.way)
+
+
+def _hole(part, at):
+    n = evaluate(type(part.__name__, (part,), {"at": at})())
+    return volume(n.body.shape), n
+
+
+def test_a_point_on_a_datums_plane_places_the_hole_whatever_the_planes_tilt():
+    plain, _ = _hole(Tilted, (0 * mm, 0 * mm))
+    given, node = _hole(Tilted, xyz(x=0 * mm, y=0 * mm, z=40 * mm))
+    assert given == pytest.approx(plain, rel=1e-12) and plain < 80 * 50 * 25
+    [axis] = hole_axes(node, node.part.hole)
+    t = (axis.point[2] - 25) / -axis.direction[2]  # to the top face
+    assert axis.point[0] + t * axis.direction[0] == pytest.approx(-15 * 0.2126, abs=1e-6)
+
+
+def test_a_point_off_a_datums_plane_is_refused_there():
+    with pytest.raises(AicadError) as exc:
+        _hole(Tilted, xyz(x=0 * mm, y=0 * mm, z=38 * mm))
+    assert exc.value.code == "bad-point" and "off tilted.way's plane" in exc.value.message, exc.value.message
 
 
 @pytest.mark.parametrize("given", ["pattern", "slice", "list", "inline"])

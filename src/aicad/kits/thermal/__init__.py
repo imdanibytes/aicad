@@ -15,7 +15,7 @@
   `aicad build --level heavy` and `aicad build --only thermal` run it (and print its tables), solved once and kept in
   `.aicad/facets` (P4). Its line is the report: nodes, the hottest, what it assumed. A run that solves it rates each cable in `cables_ok`'s current
   rule at the higher of its solved band's top and `ambient=` (`aicad build --only thermal,cables_ok`).
-- `enclosure(inside, walls=, flow=, convection=)` (heat round two): a box's inside air as one more node of the
+- `enclosure(inside, walls=, flow=, along=, convection=)` (heat round two): a box's inside air as one more node of the
   network it is given to (`network(enclosure=)`): the parts `inside` shed to it at `convection` (a fan's draught), the
   `walls` half to it and half outside, the air to the room by the `flow` through it (m³/h: a fan's, or a vent's).
 - `temps_ok(part, below=)`: every part of `part` under `below` °C at its band's top (pass); any at or over it at its
@@ -40,6 +40,7 @@ from aicad.kits.thermal.thermal_network import ThermalNetwork
 from aicad.checks import _CHECKING, Declaration, Measured, moved
 from aicad.core.declaration import check_part, short_name
 from aicad.core.graph import ModelError
+from aicad.core.directions import direction
 from aicad.core.sources import Source
 from aicad.core.thing import Thing
 from aicad.core.units import Quantity, value_text
@@ -101,13 +102,15 @@ def source(part, watts) -> HeatSource:
 @dataclass(frozen=True)
 class Enclosure:
     """`thermal.enclosure(...)`: the parts `inside` a box, its `walls`, the `flow` through it (m³/h) and the inside
-    `convection`; `name` its air's name in the network's line."""
+    `convection`; `name` its air's name in the network's line; `along` the way the air runs, in the checking
+    assembly's axes (a unit vector; None: not said)."""
 
     inside: tuple
     walls: tuple
     flow: float
     convection: Convection
     name: str = ""
+    along: tuple | None = None
 
 
 def _parts(value, what: str, line) -> tuple:
@@ -115,11 +118,14 @@ def _parts(value, what: str, line) -> tuple:
     return tuple(check_part(p, what, line) for p in items)
 
 
-def enclosure(inside, *, walls=(), flow=0.0, convection: Convection = FREE_AIR, name: str = "") -> Enclosure:
+def enclosure(inside, *, walls=(), flow=0.0, along=None, convection: Convection = FREE_AIR,
+              name: str = "") -> Enclosure:
     """A box's inside air, for `thermal.network(enclosure=)`: `inside` (a part or assembly, or several: each leaf under
     them) sheds to the air at `convection` (`thermal.convection(h, low, high)`, a fan's draught; still air by default),
     `walls` (its panels) half to the air and half outside (a thin panel's two faces, assumed), and the air to the room
     by `flow` m³/h through it (a fan's at its working point, or a vent's; 0: sealed, so the walls must carry it out).
+    `along` the way the flow runs ("+z", or a vector, in this assembly's axes): each part then sheds to air as warm as
+    what it has passed so far; without it every part is in air of one temperature, the outlet's.
     `yield thermal.network(ambient=30, enclosure=thermal.enclosure(self.bay, walls=self.panels, flow=20))`."""
     line = caller_source()
     if not isinstance(convection, Convection):
@@ -135,10 +141,14 @@ def enclosure(inside, *, walls=(), flow=0.0, convection: Convection = FREE_AIR, 
         raise ModelError("thermal.enclosure: a sealed box (flow=0) sheds its heat through its walls: name them "
                          "(walls=(self.lid, self.case)) or give the flow through it (flow=20, m³/h)",
                          code="bad-check-args", source=line)
+    if along is not None and not flow:
+        raise ModelError("thermal.enclosure(along=) is the way the flow through it runs: give the flow too (flow=20, "
+                         "m³/h)", code="bad-check-args", source=line)
     if not isinstance(name, str):
         raise ModelError(f"thermal.enclosure(name=) is text, got {value_text(name)}", code="bad-check-args",
                          source=line)
-    return Enclosure(inside_parts, wall_parts, float(flow), convection, name)
+    return Enclosure(inside_parts, wall_parts, float(flow), convection, name,
+                     None if along is None else direction(along, "thermal.enclosure(along=)", line))
 
 
 def _ambient(value, what: str, line) -> float:
@@ -173,7 +183,7 @@ class NetworkAnalysis(Declaration):
 def network(*, ambient=25, convection: Convection = FREE_AIR, enclosure=(), name: str | None = None,
             runs_at: str | None = None) -> NetworkAnalysis:
     """The steady-state thermal network of this assembly's leaf parts, in `checks()`: `yield
-    thermal.network(ambient=30)`. Each part one node, its heat from `heat[part]` (the circuits, and `thermal.source`);
+    thermal.network(ambient=30)`. Each part one node (or several, where it is not at one temperature), its heat from `heat[part]` (the circuits, and `thermal.source`);
     contacts conduct h_c·A by their materials; each part sheds convection (`convection`, `thermal.FREE_AIR` by
     default: 5 W/m²K, 2.5 to 10) and radiation (its emissivity) from its exposed area to `ambient`, °C or a
     `Thing` (`ambient=self.room`), whose temperature is its own at rest and each sim's there. Every
@@ -245,7 +255,7 @@ KIT = register(Kit(
     name="thermal", module=__name__,
     summary="a steady-state lumped thermal network of an assembly's parts, with bands; parts held under a limit",
     plugins=(ThermalNetwork, HeatPaths),
-    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "air", "heat"), reads=("heat",),
+    solvers=(Solver(NetworkAnalysis, f"{_KERNEL}:network_plugin", writes=("temperature", "mean_temperature", "air", "heat"), reads=("heat",),
                     plugins=("thermal.network",), tables=("temperature",), kind="part", json_key="networks",
                     absent="no thermal.network in any checks(): yield thermal.network(ambient=30) (aicad help "
                            "thermal)"),

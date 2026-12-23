@@ -83,11 +83,12 @@ PLATES = Source("Bending of plates", "small-deflection theory while w < t/2", "p
                 url="https://en.wikipedia.org/wiki/Bending_of_plates")
 MECHANICALC = Source("MechaniCalc, Column Buckling", "Euler above π√(2E/S_y), Johnson below; K 2.1 fixed-free, 1.0 "
                      "pinned-pinned (recommended)", "public", url="https://mechanicalc.com/reference/column-buckling")
-PETERSON = Source("Peterson's stress concentration factors", "a small round hole in a wide plate: Kt 3", "typical",
-                  url="https://www.machinedesign.com/3d-printing-cad/fea-and-simulation/article/21832451/"
-                      "shoulderfillet-stresses-finesse",
-                  note="assumed: the textbook value, not fetched by the research; Peterson's charts underpredict "
-                       "shoulder fillets by 24% against refined FEA")
+PILKEY_HOLE = Source("Pilkey's Formulas for Stress, Strain, and Structural Matrices", "a central round hole in a plate, "
+                     "on the net section: 3 where it is small, less as it takes more of the width, and less again for "
+                     "a sheet bent out of its plane", "typical",
+                     url="https://amesweb.info/stress-concentration-factor-calculator/"
+                         "central-circular-hole-in-plate.aspx",
+                     note="read as AMESWeb gives them; bending's width factor is given to d/W 0.3 and held there past it")
 ROARK = Source("Roark's Formulas for Stress and Strain", "torsion constants: a rectangle ab³/3 − 0.21b⁴ + "
                "0.0175b⁸/a⁴; a thin open wall Σbt³/3; a thin closed cell 4A_m²/∮ds/t (Bredt)", "public",
                url="https://en.wikipedia.org/wiki/Torsion_constant",
@@ -552,8 +553,25 @@ LARGE_ROTATION = _f(0.1, Source("E1 research", "linear theory's validity", "typi
                                      "member's length is outside small-deflection theory"))
 LARGE_DEFLECTION = _f(0.1, LARGE_ROTATION.source)
 PLATE_DEFLECTION = _f(0.5, PLATES)  # a plate's deflection over half its thickness
-PLATE_RATIO = 5.0  # a section wider than 5x its depth is a plate (assumed)
-KT_HOLE = _f(3.0, PETERSON)
+PLATE_RATIO = 5.0  # a section 5x as wide as its depth, or wider, is a plate (assumed)
+
+
+def is_plate(width: float, depth: float) -> bool:
+    """Whether a section is a plate's (`PLATE_RATIO`). A 50 x 10mm one is, whichever way its measured sides round."""
+    return depth > 0 and width >= PLATE_RATIO * depth * (1 - 1e-6)
+
+
+KT_HOLE = _f(3.0, PILKEY_HOLE)  # a small hole's, the most one can be
+
+
+def hole_kt(d: float, width: float, t: float) -> tuple[float, float]:
+    """`(Kt pulled along, Kt bent out of its plane)` at the edge of a hole `d` wide through a strip `width` wide and
+    `t` thick, on the net section (`PILKEY_HOLE`)."""
+    r, deep = min(d / width, 1.0), d / t
+    pulled = 3.0 - 3.14 * r + 3.667 * r ** 2 - 1.527 * r ** 3
+    sheet = 3.0 if deep < 1 else 1.793 + 0.131 / deep + 2.052 / deep ** 2 - 1.019 / deep ** 3
+    r = min(r, 0.3)
+    return pulled, min(sheet * (1 - 1.04 * r + 1.22 * r ** 2), pulled)
 STEP_RATIO = 1.5  # a section changing more than 1.5x between stations: a step, an unrecognised notch (assumed)
 K_FIXED_FREE = _f(2.1, MECHANICALC)
 K_PINNED = _f(1.0, MECHANICALC)

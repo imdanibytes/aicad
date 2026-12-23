@@ -2,7 +2,7 @@
 part is cut from and what it takes over the part. Every number is typical: a stockist's own list replaces it.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.cards._core import Source
+from aicad.cards import Source
 
 ROUND_BAR = Source("round bar diameters a stockist carries (EN 10060 hot-rolled, EN 10278 bright drawn)",
                    "6, 8, 10, 12, 14, 15, 16, 18, 20, 22, 25, 28, 30, 32, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, "
@@ -17,6 +17,11 @@ BAR_SIZES = (6, 8, 10, 12, 14, 15, 16, 18, 20, 22, 25, 28, 30, 32, 35, 40, 45, 5
              120, 130, 140, 150)  # mm, `ROUND_BAR`
 DIAMETER_ALLOWANCE = 2.0  # mm over the part's diameter, `AICAD_TURN_ALLOWANCE`
 LENGTH_ALLOWANCE = 5.0  # mm over its length, `AICAD_TURN_ALLOWANCE`
+
+STEADY = Source("CADEM, long slender parts on a lathe", "by length over diameter: held in the chuck alone to 3 (5 at a "
+                "reduced cut), with a tailstock to 6 (10), with a steady rest to 12 (20)", "public",
+                url="https://cadem.com/?p=2146")
+SLENDER = (10.0, 20.0)  # length over diameter: past the first it needs a steady rest, past the second none is enough
 
 
 def bar_for(diameter: float) -> float | None:

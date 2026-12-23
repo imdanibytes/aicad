@@ -1024,17 +1024,26 @@ def name_sweep(node: Built, decl: "RigidSweep | Swept", call: MeasureCall) -> No
         _child(node, p, decl)
 
 
-def _pressed(decl: "RigidSweep | Swept") -> bool:
-    """W3: whether the sweep carries a switch's actuator's pairs (Decision 24)."""
-    return bool(getattr(decl, "pressed", ())) or any(w.pressed for w in getattr(decl, "sweeps", ()))
-
-
-def run_rigid_sweep(node: Built, decl: RigidSweep, call: MeasureCall) -> CheckResult:
-    if _pressed(decl):
+def _swept_through(node: Built, decl: "RigidSweep | Swept", call: MeasureCall, measure) -> CheckResult:
+    """`measure()`, a sweep's own reading, with its actuators' pairs (W3, Decision 24: a switch's `pressed`) set apart
+    first, and, where it passes, what its motions are joined by held as built (`RigidSweep.joints`)."""
+    if getattr(decl, "pressed", ()) or any(w.pressed for w in getattr(decl, "sweeps", ())):
         from aicad.kits.mech.kernel.trips_measured import sweep_pressed
 
         return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
-    return _tied_note(_allow_note(_rigid_sweep(node, decl, form=call.level), decl.allow), decl.tied)
+    result = measure()
+    for reading, motion in decl.joints if result.passed else ():
+        fault, said = function(reading)(node, motion)
+        if fault is not None:
+            return _result(node, decl, FAIL, f"{decl.label}: {fault}")
+        if said:
+            result = dataclasses.replace(result, message=f"{result.message}; {said}")
+    return result
+
+
+def run_rigid_sweep(node: Built, decl: RigidSweep, call: MeasureCall) -> CheckResult:
+    return _swept_through(node, decl, call, lambda: _tied_note(
+        _allow_note(_rigid_sweep(node, decl, form=call.level), decl.allow), decl.tied))
 
 
 def _tied_note(result: CheckResult, tied: str) -> CheckResult:
@@ -1046,11 +1055,8 @@ def _tied_note(result: CheckResult, tied: str) -> CheckResult:
 
 def run_swept(node: Built, decl: Swept, call: MeasureCall) -> CheckResult:
     """G2b: two slides, each pair along its own relative motion."""
-    if _pressed(decl):
-        from aicad.kits.mech.kernel.trips_measured import sweep_pressed
-
-        return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
-    return _allow_note(_swept(node, decl, form=call.level), decl.allow)
+    return _swept_through(node, decl, call,
+                          lambda: _allow_note(_swept(node, decl, form=call.level), decl.allow))
 
 
 def _exported(node: Built, motion, decl: Declaration) -> None:

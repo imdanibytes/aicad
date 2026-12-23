@@ -77,6 +77,15 @@ def switches(plugin) -> tuple:
         return ()
 
 
+def starts_as(plugin) -> Mapping:
+    """What `plugin` remembers that a sim states by another facet's name (its `starts_as`: `{"mean_temperature":
+    "temperature"}`): a part said to start at 80°C is at 80°C all through."""
+    try:
+        return plugin.starts_as
+    except AttributeError:
+        return {}
+
+
 def takes(plugin) -> frozenset:
     """The facets `plugin` writes and also takes as given (its `takes`): where a case gives one at some entities (a
     room's temperature, a held flow port's pressure), it solves the rest from them (`FacetView.given`). None unless it says so:
@@ -112,6 +121,9 @@ class FacetValue:
     # the keys whose value is outside what its writer's model covers, each with why (a flow too fast for the formula, a
     # cell too coarse): the value stands, but no limit is shown to hold by it (`not-shown`)
     doubts: Mapping = field(default_factory=dict)
+    # the figures its writer is not sure of, each by a name of its own, which its bands are the reach of. In time each is one
+    # figure from start to finish: a history is solved with each at either end (`FacetView.leaning`), where nothing is banded
+    figures: tuple = ()
     # in a sim in time, asked for no one moment: the facet through the whole of it (a `FacetCourse`), these values its last
     course: "FacetCourse | None" = field(default=None, compare=False)
 
@@ -260,13 +272,14 @@ class FacetView:
     declared it reads. Reading any other facet raises `undeclared-read`, so the cache can trust `reads`."""
 
     def __init__(self, backbone, facets: Mapping, plugin: Plugin, last: Mapping | None = None,
-                 given: Mapping | None = None, now: TimeStep | None = None):
+                 given: Mapping | None = None, now: TimeStep | None = None, leans: Mapping | None = None):
         self._backbone = backbone
         self._facets = facets
         self._plugin = plugin
         self.last = last  # in a loop, what this plugin wrote the sweep before (facet -> FacetValue), else None: where a
         # slow solve may start from. It may change how long the solve takes, never its answer beyond its facets' tol.
         self._given = given or {}
+        self._leans = leans or {}
         self.now = now  # the step of time asked for, None for the settled state. A plugin that heeds it says which of its
         # facets it `remembers`; every other one answers for the step's end as if it had settled there.
         self._reads = frozenset(read_name(r) for r in plugin.reads)
@@ -307,6 +320,10 @@ class FacetView:
         return self._facets[facet]
 
     __getitem__ = read
+
+    def leaning(self, figure: str) -> int | None:
+        """The end (0 low, 1 high) at which one of its `FacetValue.figures` is held; None where it is as it is thought to be."""
+        return self._leans.get(figure)
 
     def given(self, facet: str) -> Mapping:
         """What the case gives of `facet`, one the plugin declares it `takes`: key -> value, none at rest but a thing's

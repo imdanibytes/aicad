@@ -72,11 +72,11 @@ def _solve(tree, ports, exps, temps, bands, t_ref=20.0):
         name = "toy.temperature"
         version = 1
         reads = ()
-        writes = ("temperature",)
+        writes = ("mean_temperature",)
         source = None
 
         def solve(self, view):
-            return {"temperature": FacetValue(dict(temps), self.name, bands=dict(bands))}
+            return {"mean_temperature": FacetValue(dict(temps), self.name, bands=dict(bands))}
 
     return backbone.solve(("shift", "strain"), plugins=(plugin, Temps()))
 

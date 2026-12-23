@@ -33,7 +33,7 @@ SUSPECT = 0.8  # a gain over this is measured, not only read off the sweeps
 PUSH = 30.0  # how far the settled state is pushed to measure it, in tols
 
 
-class Layout:
+class Numbers:
     """How a group's coupled values lie in one vector, each number in its facet's `tol`s: two sweeps' vectors compare
     only where their layouts are equal (a value that comes or goes changes it)."""
 
@@ -55,7 +55,7 @@ class Layout:
         return next((f, k) for f, k, a, b in self.spans if a <= i < b)
 
 
-def shifted(values: dict, layout: Layout, to: np.ndarray) -> dict:
+def shifted(values: dict, layout: Numbers, to: np.ndarray) -> dict:
     """`values` with their numbers at `to` (a vector of `layout`), each band moved with its value."""
     out = {f: (dict(v.values), dict(v.bands)) for f, v in values.items()}
     for f, k, a, b in layout.spans:
@@ -69,7 +69,7 @@ def shifted(values: dict, layout: Layout, to: np.ndarray) -> dict:
     return {f: replace(v, values=out[f][0], bands=out[f][1]) for f, v in values.items()}
 
 
-def residual(x: Layout, new: Layout) -> tuple:
+def residual(x: Numbers, new: Numbers) -> tuple:
     """`(r, norm, worst)`: how far each number moved (None where a value came or went, whose move is infinite), the
     largest move in tols, and its `(facet, key, move in its unit)`."""
     if x.named != new.named:

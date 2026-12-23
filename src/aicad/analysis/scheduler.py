@@ -371,10 +371,10 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
         return local, {f: local[f] for f in group.coupled}
 
     history, moves = coupling.History(), []
-    at = coupling.Layout(x)
+    at = coupling.Numbers(x)
     for sweep in range(1, CAP + 1):
         local, new = sweep_on(x)
-        to = coupling.Layout(new)
+        to = coupling.Numbers(new)
         r, norm, worst = coupling.residual(at, to)
         moves.append((norm, worst))
         if r is None:
@@ -398,7 +398,7 @@ def solve_group(group: CouplingGroup, plan: Schedule, out: dict, backbone, *, pl
             x = new
         else:
             x = coupling.shifted(new, to, to.vector if plain else history.step())
-        at = coupling.Layout(x)
+        at = coupling.Numbers(x)
     raise _unsettled(group, moves, f"it was still moving at the cap of {CAP} sweeps")
 
 
@@ -410,7 +410,7 @@ def _runaway(history, settled: dict, layout, sweep_on) -> float | None:
         return None
     push = coupling.PUSH * way
     _, answer = sweep_on(coupling.shifted(settled, layout, layout.vector + push))
-    answer = coupling.Layout(answer)
+    answer = coupling.Numbers(answer)
     if answer.named != layout.named:
         return None
     back = coupling.came_back(push, answer.vector - layout.vector)

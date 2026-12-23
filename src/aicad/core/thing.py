@@ -21,6 +21,8 @@ from aicad.errors import caller_source
 class Held(Node):
     """A named node a part or a thing holds that is neither a feature nor a part: a `Thing` or a `FlowPort`."""
 
+    _held: dict = {}  # what it holds itself, by name: nothing, but for a `Thing`
+
 
 class Thing(Held):
     """The module's: subclass it, give its values as class attributes, and make its flow ports in `build()`."""
@@ -69,7 +71,7 @@ def held(root, kind: type = Held) -> list:
         node = todo.pop(0)
         if isinstance(node, kind):
             out.append(node)
-        todo.extend(getattr(node, "_held", {}).values())
+        todo.extend(node._held.values())
     return out
 
 

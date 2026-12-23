@@ -93,7 +93,7 @@ def test_connect_refuses_two_kinds_two_fluids_and_no_flow_port():
         assert err.value.code == "bad-connection"
 
     refused("of one kind", lambda s: connect(s.a.outlet, s.b.skin))
-    refused("two flow ports", lambda s: connect(s.a.outlet, s.b))
+    refused("joins flow ports", lambda s: connect(s.a.outlet, s.b))
     refused("to itself", lambda s: connect(s.a.outlet, s.a.outlet))
     with pytest.raises(ModelError, match="no kind of connection 'steam'"):
         FlowPort("steam").kind  # noqa: B018

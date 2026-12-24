@@ -2,9 +2,9 @@
 
 - `aicad mutate` asks whether the checks would notice a mistake. It makes one small break of the design at a time
   (`breaks`: a length changed, a screw a size smaller, a step of the assembly left out) and builds it: *caught* when
-  the build fails, *warned* when it passes with a warning the design has not, *unused* when the break changes nothing
-  (no body, parameter or check result: a default every caller overrides), *silent* when it changes the design and
-  passes all the same.
+  the build fails, *warned* when it passes with a warning the design has not, *noted* when all it adds is an info
+  finding, *unused* when the break changes nothing (no body, parameter or check result: a default every caller
+  overrides), *silent* when it changes the design and passes all the same.
 - `aicad fuzz` asks where the design stops working. It builds the design at other values of its root part's parameters
   (`ranges`, `points`), and brings each kind of failure back to the fewest changed parameters that still give it.
 
@@ -43,7 +43,7 @@ print(fingerprint(built) if built is not None else "")"""
 SCALES = (0.7, 1.3)  # what a break makes of a number: well past a fit or an allowance, still a plausible slip
 UNKNOWN = ("kernel-timeout", "kernel-crash", "worker-exit")  # diagnostics of a build that did not finish
 PASSED, FAILED, STOPPED = "passed", "failed", "unknown"
-CAUGHT, WARNED, SILENT, UNUSED = "caught", "warned", "silent", "unused"
+CAUGHT, WARNED, NOTED, SILENT, UNUSED = "caught", "warned", "noted", "silent", "unused"
 SPREAD = 0.2  # how far fuzz moves a parameter given no range: a fifth of its value, either way
 
 
@@ -59,13 +59,14 @@ class TrialError(AicadError):
 @dataclass(frozen=True)
 class TrialBuild:
     """What one build said: `state` (`PASSED`, `FAILED`, or `STOPPED` for one that did not finish), its first failure
-    `why` and that failure's name `what` (the check's, or the diagnostic's code and part), its `warnings`,
-    and `said`, all it says of the design: its parts' parameters and each check's result."""
+    `why` and that failure's name `what` (the check's, or the diagnostic's code and part), its `warnings` and
+    info `notes`, and `said`, all it says of the design: its parts' parameters and each check's result."""
 
     state: str
     what: str = ""
     why: str = ""
     warnings: frozenset = frozenset()
+    notes: frozenset = frozenset()
     said: str = ""
 
 
@@ -73,17 +74,19 @@ def outcome(reply: dict) -> TrialBuild:
     """`reply` (`aicad build --fail-fast --json`) as an `TrialBuild`. A build stopped at its first failure is partial, and so
     is one that ran every check; one that ran only some and failed none has said nothing."""
     counted = [d for d in reply["diagnostics"] if not d.get("suppressed_reason")]
-    warnings = frozenset(f"{d['code']} {d['path']}" for d in counted if d["level"] == "warning")
+    warnings, notes = (frozenset(f"{d['code']} {d['path']}" for d in counted if d["level"] == level)
+                       for level in ("warning", "info"))
     errors = [(f"{d['code']} {d['path']}", d["message"], d["code"]) for d in counted if d["level"] == "error"]
     failed = [(f"{c['path']}: {c['name']}", c["message"], c["code"]) for c in reply["checks"] if c["status"] == "fail"]
     above = [(f"{c['path']}: {c['name']}", c.get("message") or "", None)
              for level in (reply.get("above") or {}).values() for c in level.get("current", ()) if c["status"] == "fail"]
     for what, why, code in (*errors, *failed, *above):
-        return TrialBuild(STOPPED if code in UNKNOWN else FAILED, what, why, warnings)
+        return TrialBuild(STOPPED if code in UNKNOWN else FAILED, what, why, warnings, notes)
     said_of = json.dumps([reply.get("tree"), [[c["path"], c["name"], c["message"]] for c in reply["checks"]]])
     partial = reply.get("partial")
     whole = reply["ok"] or bool(partial and partial["passed"] and partial["run"] == partial["of"])
-    return TrialBuild(PASSED if whole else STOPPED, "" if whole else "not every check ran", "", warnings, said_of)
+    return TrialBuild(PASSED if whole else STOPPED, "" if whole else "not every check ran", "", warnings, notes,
+                      said_of)
 
 
 class Bench:
@@ -160,7 +163,8 @@ class Break:
 
 @dataclass(frozen=True)
 class Tried:
-    """A break and what its build said (`how`: `CAUGHT`, `WARNED`, `SILENT`, `UNUSED` or `STOPPED`), `by` which check."""
+    """A break and what its build said (`how`: `CAUGHT`, `WARNED`, `NOTED`, `SILENT`, `UNUSED` or `STOPPED`), `by` which
+    check."""
 
     broken: Break
     code: str
@@ -292,9 +296,9 @@ def mutate(bench: Bench, count: int, seed: int, say=lambda tried: None) -> tuple
         got = bench.build()
         same = got.state == PASSED and got.said == base.said and bench.shape() == shape
         path.write_text(texts[one.file])
-        new = sorted(got.warnings - base.warnings)
+        warned, noted = sorted(got.warnings - base.warnings), sorted(got.notes - base.notes)
         how, by = (CAUGHT, got.what) if got.state == FAILED else (STOPPED, got.what) if got.state == STOPPED else \
-            (WARNED, new[0]) if new else (UNUSED if same else SILENT, "")
+            (WARNED, warned[0]) if warned else (NOTED, noted[0]) if noted else (UNUSED if same else SILENT, "")
         out.append(Tried(one, texts[one.file].splitlines()[one.line - 1].strip(), how, by))
         say(out[-1])
     return out, len(every)
@@ -456,6 +460,7 @@ aicad mutate FILE [--count 20] [--seed 1] [--level fast]
   out. Nothing in a checks() is touched. Each is built:
     caught   the build fails; the check that caught it is named
     warned   it passes, with a warning the design does not have
+    noted    it passes, with only a new info finding, which no build stops for: read it and say whether it is enough
     silent   the design changed and still passes. Either the change does no harm, or a check is missing: read the line
              and say which. A wall that may be 30% thinner without a word wants a min_wall or a holds_ok.
     unused   nothing changed: no body, parameter or check result (a default that every caller overrides)

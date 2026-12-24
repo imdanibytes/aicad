@@ -102,6 +102,22 @@ def test_only_a_build_that_finished_and_ran_every_check_has_passed():
     assert outcome(_reply(ok=False, above=known)).what == "rig: sweep"
 
 
+def test_a_break_that_only_adds_an_info_finding_is_noted_with_it(project, monkeypatch):
+    def finding(level, code, **more):
+        return {"level": level, "code": code, "path": "rig", "message": "", **more}
+
+    old, new = finding("info", "cnc-setups"), finding("info", "hole-edge")
+    allowed = finding("info", "sharp", suppressed_reason="meant")
+    for added, how, by in (([new], trials.NOTED, "hole-edge rig"), ([], trials.SILENT, ""), ([allowed], trials.SILENT, ""),
+                           ([new, finding("warning", "thin")], trials.WARNED, "thin rig")):
+        replies = iter([_reply(diagnostics=[old]), _reply(diagnostics=[old, *added], tree="changed")])
+        with Bench(project, "parts/rig.py", level="fast") as bench:
+            monkeypatch.setattr(Bench, "_run", lambda self, *argv: next(replies))
+            monkeypatch.setattr(Bench, "shape", lambda self: "")
+            [tried], _ = trials.mutate(bench, 1, 1)
+        assert (tried.how, tried.by) == (how, by)
+
+
 # --- the values fuzz tries ----------------------------------------------------------------------------------------------
 
 

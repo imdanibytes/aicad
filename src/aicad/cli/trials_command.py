@@ -70,13 +70,15 @@ def cmd_mutate(args) -> int:
                                 "how": t.how, "by": t.by or None} for t in tried]})
         return 0
     print(f"{len(tried)} of {every} breaks tried at {args.level}: " +
-          ", ".join(f"{how[k]} {k}" for k in (trials.CAUGHT, trials.WARNED, trials.SILENT, trials.UNUSED,
-                                               trials.STOPPED) if how[k]))
-    silent = [t for t in tried if t.how == trials.SILENT]
-    if silent:
-        print("no check noticed (the change does no harm, or a check is missing):")
-        for t in silent:
-            print(f"  {t.broken.file}:{t.broken.line}  {t.broken.what}\n      {t.code}")
+          ", ".join(f"{how[k]} {k}" for k in (trials.CAUGHT, trials.WARNED, trials.NOTED, trials.SILENT,
+                                               trials.UNUSED, trials.STOPPED) if how[k]))
+    for kind, head in ((trials.NOTED, "only an info finding (read it: is a remark enough?):"),
+                       (trials.SILENT, "no check noticed (the change does no harm, or a check is missing):")):
+        found = [t for t in tried if t.how == kind]
+        if found:
+            print(head)
+        for t in found:
+            print(f"  {t.broken.file}:{t.broken.line}  {t.broken.what}{f'  {t.by}' if t.by else ''}\n      {t.code}")
     return 0
 
 

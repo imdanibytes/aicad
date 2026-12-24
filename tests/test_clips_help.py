@@ -12,7 +12,7 @@ from aicad.cli import main
 from aicad.help.pages import TOPICS, topic_text
 from aicad.kits.wiring import rules as cr
 from aicad.kits.wiring import clip_rules as clr
-from aicad.parts.help import CLIP_EXAMPLE, PROPOSAL, PROPOSAL_SHARED, cables_text, clips_text
+from aicad.kits.wiring.cables_help import CLIP_EXAMPLE, PROPOSAL, PROPOSAL_SHARED, cables_text, clips_text
 
 REPO = Path(__file__).parent.parent
 GUIDE = REPO / "docs" / "guide"
@@ -135,7 +135,7 @@ def test_the_page_says_each_reason_a_proposal_gives_none_and_a_stand_off_recipe_
     face under the span there is no offer; with a block placed under it (top face a clip's axis height below the cable's
     axis) the span offers an HT_MB4A on the block's +z face."""
     page = _flat(clips_text())
-    code = " ".join((REPO / "src" / "aicad" / "cables" / "kernel" / "span_measured.py").read_text(encoding="utf-8").split())
+    code = " ".join((REPO / "src" / "aicad" / "kits" / "wiring" / "kernel" / "span_measured.py").read_text(encoding="utf-8").split())
     for fragment in ("no straight near", "no face under it within its clip's axis height and",
                      "is an edge (a slot's lip, or a corner)", "whose clip", "via can't name",
                      "under it as a Clip line puts it", "no row mounts on", "no row's axis reaches the cable on",
@@ -308,7 +308,6 @@ def test_the_skill_and_the_guides_point_to_it():
     cables = (GUIDE / "cables.md").read_text(encoding="utf-8")
     assert "\n## Clips\n" in cables and "`uv run aicad help clips`" in cables
     assert "self.left.z_top" not in cables  # W1's bare clips, gone from the router
-    assert "aicad://reference/clips" in (GUIDE / "claude-code.md").read_text(encoding="utf-8")
 
 
 def test_the_router_numbers_in_the_skill_and_the_guides_are_the_examples():

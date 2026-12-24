@@ -503,21 +503,9 @@ def test_each_registered_lint_matches_its_implementation():
                                            "screw-protrudes",
                                            # R1: feet_ok's warning (Task 10), not a lint
                                            "foot-load",
-                                           # W1: cables_ok's warnings, not lints (spec §6; fix batch 2: unpinned)
-                                           "cable-turn", "cable-unrated", "cable-clamp", "cable-current",
-                                           "chain-separator", "chain-fill", "chain-narrow",
-                                           # W3: electrics_ok's warnings, not lints (Task 7)
-                                           "limit-no", "driver-current",
-                                           # W5: wiring_ok's warning, not a lint (Task 3)
-                                           "winding-reversed",
-                                           # W2: cables_ok's clip and span warnings, not lints (spec §7)
-                                           "clip-fit", "clip-face", "clip-adhesive", "clip-printed",
-                                           "short-engagement", "cable-moving-span", "cable-unfixed", "cable-lead-in",
-                                           "cable-bundle-ties",
-                                           # sheaths: apart's warning for bundle mates drawn through each other
-                                           "cable-apart",
-                                           # crossings: a cable in over= never crossed
-                                           "cable-over-unused",
+                                           # a screw short of 2·d in aluminium (cables_ok's own are the
+                                           # wiring kit's Kit(warnings=): in `warned`)
+                                           "short-engagement",
                                            # a passing holds that carries nothing (probe FINDINGS quick fix 11)
                                            "holds-vacuous", "load-not-carried", "preload-exceeded",
                                            "stiffness-straddles", "limit-band", "play-exceeds", "low-first-mode", "decompresses",

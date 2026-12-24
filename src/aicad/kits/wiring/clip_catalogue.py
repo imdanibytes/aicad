@@ -643,6 +643,7 @@ CLIPS = {c.name: c for c in (
 
 
 def clip(name: str = "HT_MB4A") -> ClipSpec:
+    """The catalogue clip `name` (`clip("HT_MB4A")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CLIPS:
         _refuse("Clip", name, ", ".join(CLIPS) + " (aicad catalog clip)",
@@ -652,6 +653,7 @@ def clip(name: str = "HT_MB4A") -> ClipSpec:
 
 
 def tie(name: str = "HT_T50R") -> TieSpec:
+    """The catalogue cable tie `name` (`tie("HT_T50R")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in TIES:
         _refuse("Tie", name, ", ".join(TIES) + " (aicad catalog tie)",

@@ -23,7 +23,7 @@ from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
 
 OCCT = getattr(OCP, "__version__", "unknown")
 FIXED = (f"OCCT-049 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
-         "src/aicad/cables/kernel/solve.py:cable_shape (one MakePipe per piece, the volume checked) and the catalog entry")
+         "src/aicad/kits/wiring/kernel/solve.py:cable_shape (one MakePipe per piece, the volume checked) and the catalog entry")
 
 R = 3.5
 POINTS = [(0, 0, 0), (100, 0, 0), (100, 100, 0)]

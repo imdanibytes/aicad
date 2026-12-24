@@ -139,7 +139,7 @@ def _spec(spec, source):
         return spec
     key = spec.strip().upper() if isinstance(spec, str) else None
     if key not in CABLES:
-        raise CableError(f"Cable {value_text(spec)}: aicad.kits.wiring has {', '.join(CABLES)} (aicad catalog cable); a cable "
+        raise CableError(f"Cable {value_text(spec)}: the wiring kit has {', '.join(CABLES)} (aicad catalog cable); a cable "
                          f"of your own is CableSpec(name=..., od=6*mm, cores=4, k_moving=7.5, k_fixed=4, "
                          f"source=\"its datasheet\"), or flex_rated=False at 10 x d for one with none", source=source)
     return CABLES[key]

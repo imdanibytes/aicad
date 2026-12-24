@@ -11,7 +11,7 @@ from aicad import build
 from aicad.cli import main
 from aicad.help.pages import TOPICS, topic_text
 from aicad.kits.wiring import rules as cr
-from aicad.parts.help import CABLE_EXAMPLE, cables_text
+from aicad.kits.wiring.cables_help import CABLE_EXAMPLE, cables_text
 
 REPO = Path(__file__).parent.parent
 GUIDE = REPO / "docs" / "guide"
@@ -31,7 +31,7 @@ def _flat(text: str) -> str:
 def test_help_cables_is_a_topic():
     """A core topic; the CNC kit's `cutting` it once followed is among the kits' topics now (kit help, 2026-11-17)."""
     names = [name for name, _, _ in TOPICS]
-    assert "cables" in names and names.index("cables") < names.index("analyses") < names.index("cutting")
+    assert "cables" in names and names.index("analyses") < names.index("cables") < names.index("clips")
     assert _cli("help", "cables").rstrip("\n") == cables_text() == topic_text("cables")
 
 

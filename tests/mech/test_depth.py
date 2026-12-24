@@ -218,7 +218,7 @@ def test_the_gate_passes_a_port_forwarded_level_by_level_and_a_childs_own_export
      "LEAD_23HS22 is not chain-rated (StepperOnline 23HS22-2804S drawing (oyostepper.com's copy, its sister store's): a "
      "plain lead): end it at a port on the carriage before the chain's moving bracket (a terminal, hardware=JST_XH), "
      "and run a chain cable (CF10_4X05C) from there through the chain: two Cables"),
-    (lambda s: Cable("NOPE", ends=(s.a.lead, s.b.lead)), "Cable 'NOPE': aicad.parts has CF9_3X014"),
+    (lambda s: Cable("NOPE", ends=(s.a.lead, s.b.lead)), "Cable 'NOPE': the wiring kit has CF9_3X014"),
     (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), slack=1.5), "slack is the share added to the free spans"),
     # W1 fix batch 4 (final review m11): an infinite current printed "infA" in the current line
     (lambda s: Cable("CF9_4X05", ends=(s.a.lead, s.b.lead), current=float("inf") * A),

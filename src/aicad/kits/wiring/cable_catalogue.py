@@ -738,6 +738,7 @@ TWIN_FERRULES = {0.5: ("AI-TWIN 2X 0,5 - 8 WH", "Phoenix Contact 3200933", PHOEN
 
 
 def cable(name: str = "CF10_4X05C") -> CableSpec:
+    """The catalogue cable `name` (`cable("CF10_4X05C")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in CABLES:
         _refuse("Cable", name, ", ".join(CABLES) + " (aicad catalog cable)",
@@ -747,6 +748,7 @@ def cable(name: str = "CF10_4X05C") -> CableSpec:
 
 
 def terminal(name: str = "JST_XH") -> Terminal:
+    """The catalogue terminal `name` (`terminal("JST_XH")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in TERMINALS:
         _refuse("Terminal", name, ", ".join(TERMINALS) + " (aicad catalog terminal)",

@@ -344,6 +344,7 @@ SOCKETS = {s.name: s for s in (
 
 
 def socket(name: str = "KF301_508") -> Socket:
+    """The catalogue socket `name` (`socket("KF301_508")`); an unknown one is refused with those there are."""
     key = name.strip().upper() if isinstance(name, str) else None
     if key not in SOCKETS:
         _refuse("Socket", name, ", ".join(SOCKETS) + " (aicad catalog socket)",

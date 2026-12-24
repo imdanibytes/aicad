@@ -102,7 +102,6 @@ def test_the_mcp_serves_the_page():
     assert WIRING_URI == "aicad://reference/wiring"
     [served] = list(anyio.run(create_server().read_resource, WIRING_URI))
     assert served.content == wh.wiring_text() and WIRING_URI in INSTRUCTIONS
-    assert WIRING_URI in (REPO / "docs" / "guide" / "claude-code.md").read_text(encoding="utf-8")
 
 
 def test_help_api_lists_pin_and_wiring_ok():

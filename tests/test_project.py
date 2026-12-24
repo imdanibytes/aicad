@@ -955,3 +955,10 @@ def test_a_kit_an_inner_load_registers_goes_with_it(tmp_path):
     before = dict(kit.KITS)
     assert build_file("parts/outer.py", root=tmp_path / "a", checks=False).ok
     assert kit.KITS == before and "inner_kit" not in sys.modules
+
+
+@pytest.mark.parametrize("line", ["from aicad.parts import Cable", "from aicad import cables_ok"])
+def test_an_import_of_a_name_a_kit_has_says_which(tmp_path, line):
+    (tmp_path / "part.py").write_text(line + "\n")
+    with pytest.raises(AicadError, match=f"it is the wiring kit's: from aicad.kits.wiring import {line.split()[-1]}$"):
+        load_part_class("part.py", root=tmp_path)

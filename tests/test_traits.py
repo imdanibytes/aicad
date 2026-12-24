@@ -107,7 +107,7 @@ def test_the_help_names_each_traits_catalogue_classes():
 
 # E7: the pure modules whose trait reads the kernel calls (a cable's own exit, a DC motor's polarity); O5: the mech
 # kit's slings and pin plates, which read the weld kit's tube by its capability
-READERS = ("cables/cable.py", "electrics/wiring_ok.py", "kits/mech/stands.py")
+READERS = ("kits/wiring/cables.py", "kits/wiring/wiring_checks.py", "kits/mech/stands.py")
 
 
 def test_every_trait_is_read_by_the_kernel():

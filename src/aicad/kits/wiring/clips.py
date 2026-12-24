@@ -67,7 +67,7 @@ def _spec(spec, source) -> ClipSpec:
         return spec
     key = spec.strip().upper() if isinstance(spec, str) else None
     if key not in CLIPS:
-        raise ClipError(f"Clip {value_text(spec)}: aicad.kits.wiring has {', '.join(CLIPS)} (aicad catalog clip); a clip of "
+        raise ClipError(f"Clip {value_text(spec)}: the wiring kit has {', '.join(CLIPS)} (aicad catalog clip); a clip of "
                         f"your own is ClipSpec(name=..., family=\"adhesive_base\", footprint=(20*mm, 20*mm), "
                         f"height=4*mm, tie_max=4.8*mm, source=\"its datasheet\")", source=source)
     return CLIPS[key]
@@ -108,7 +108,7 @@ def _tie(value, spec: ClipSpec, source) -> TieSpec | None:
     else:
         key = value.strip().upper() if isinstance(value, str) else None
         if key not in TIES:
-            raise ClipError(f"tie {value_text(value)}: aicad.kits.wiring has {', '.join(TIES)} (aicad catalog tie); a tie of "
+            raise ClipError(f"tie {value_text(value)}: the wiring kit has {', '.join(TIES)} (aicad catalog tie); a tie of "
                             f"your own is TieSpec(name=..., width=3.6*mm, thickness=1.2*mm, source=\"its datasheet\")",
                             source=source)
         found = TIES[key]

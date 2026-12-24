@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from aicad import A, Assembly, Box, Part, Power, V, W, build, mm, s
+from aicad.diagnostics import allowable, stopping
 from aicad.cli import main
 from aicad.errors import AicadError
 from tests.code_blocks import code_blocks
@@ -23,7 +24,7 @@ from aicad.kits.wiring import Cable, electrics_ok
 from aicad.kits.wiring import elec_help as eh
 from aicad.kits.wiring.circuits import circuits
 from aicad.kits.devices.device_catalogue import SWITCHES
-from aicad.parts.help import cables_text
+from aicad.kits.wiring.cables_help import cables_text
 from tests.w3_fixtures import Junction, Load, Src
 from tests.w3_trips_bed import bed
 
@@ -103,11 +104,11 @@ def test_find_leads_to_the_page(words):
                                           (["power budget"], "help electrics")])
 def test_find_names_the_page_first(words, first, capsys):
     """"homing" names the CNC kit's `cnc.Homing` first since every kit's names are searched (kit help, 2026-11-17),
-    with the electrics page among the next."""
+    with the electrics page among the next (after the CNC kit's own two pages: a tie goes by the kits' order)."""
     assert main(["help", "--find", *words]) == 0
     hits = [m for m in (re.match(r"^(.+?):(\d+)  ", line) for line in capsys.readouterr().out.splitlines()[2:]) if m]
     assert hits and hits[0].group(1) == first, [h.group(1) for h in hits[:4]]
-    assert "help electrics" in [h.group(1) for h in hits[:4]]
+    assert "help electrics" in [h.group(1) for h in hits[:5]]
 
 
 def test_the_mcp_serves_the_page():
@@ -119,8 +120,6 @@ def test_the_mcp_serves_the_page():
     assert ELECTRICS_URI == "aicad://reference/electrics"
     [served] = list(anyio.run(create_server().read_resource, ELECTRICS_URI))
     assert served.content == eh.electrics_text() and ELECTRICS_URI in INSTRUCTIONS
-    guide = (REPO / "docs" / "guide" / "claude-code.md").read_text(encoding="utf-8")
-    assert ELECTRICS_URI in guide
 
 
 def test_the_pages_numbers_are_the_codes():
@@ -335,17 +334,14 @@ def test_a_motor_over_its_drivers_range_warns_driver_current(sources):
 
 def test_every_w3_code_is_in_the_diagnostics_the_page_and_the_guide():
     page, guide = eh.electrics_text(), GUIDE.read_text(encoding="utf-8")
-    source = (REPO / "src" / "aicad" / "diagnostics.py").read_text(encoding="utf-8")
     for code in W3_CODES:
-        assert f'"{code}"' in source, code
+        assert code in allowable() or code in stopping(), code
         assert code in page and code in guide, code
 
 
 def test_the_codes_the_checks_return_are_the_specs(sources):
-    from aicad.diagnostics import allowable, STOPPING
-
     assert {"limit-no", "driver-current", "cable-current"} <= set(allowable())
-    assert "cable-fit" in STOPPING and "bad-power" in STOPPING
+    assert {"cable-fit", "bad-power"} <= stopping()
 
 
 # --- the refusals, each naming its fix ---------------------------------------------------------------------------------

@@ -116,10 +116,10 @@ def test_a_clip_and_a_tie_of_your_own():
 
 
 def test_unknown_names_list_the_rows_and_the_form():
-    with pytest.raises(PartError, match=r"Clip 'MB4A': aicad.parts has HT_157_04130, .* \(aicad catalog clip\); a "
+    with pytest.raises(PartError, match=r"Clip 'MB4A': the wiring kit has HT_157_04130, .* \(aicad catalog clip\); a "
                                         r"part of your own is ClipSpec\(name="):
         clip("MB4A")
-    with pytest.raises(PartError, match=r"Tie 'T50': aicad.parts has HT_T50R, HT_T18R \(aicad catalog tie\)"):
+    with pytest.raises(PartError, match=r"Tie 'T50': the wiring kit has HT_T50R, HT_T18R \(aicad catalog tie\)"):
         tie("T50")
 
 

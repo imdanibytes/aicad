@@ -40,7 +40,7 @@ def test_the_mcp_serves_the_same_pages():
 def test_help_api_lists_names_by_area():
     text = api_text()
     assert "checks (aicad.checks, aicad.access):" in text and "reach" in text.split("checks (")[1].splitlines()[0]
-    assert any(line.startswith("aicad.parts: ") and "Cable" in line for line in text.splitlines())
+    assert any(line.startswith("aicad.kits.wiring: ") and "Cable" in line for line in text.splitlines())
     # the motion catalogue is the mech kit's (open core O5), listed beside its mechanisms
     assert any(line.startswith("aicad.kits.mech: ") and "Slide" in line and "Nema" in line and "LM8UU" in line
                for line in text.splitlines())

@@ -1,0 +1,46 @@
+"""`aicad help propeller`: the propeller kit's page (`aicad.kits.propeller`). Pure Python: never imports OCP or `aicad.kernel`."""
+
+_LINES = (
+    "aicad help propeller: a propeller from the thrust it must give, checked on its motor (from aicad.kits import propeller)",
+    "",
+    "    BLADES = propeller.shape(thrust=3.4 * N, diameter=240 * mm, speed=6000 * rpm)",
+    "    MOTOR = propeller.Motor(920, idle=0.8 * A, full=(16 * V, 16.4 * A, 9857 * rpm), most=17 * A)",
+    "    def build(self):",
+    "        self.prop = propeller.Propeller(shape=BLADES, hole=6 * mm)        # BLADES.other_hand() turns the other way",
+    "    def checks(self):",
+    "        on = dict(motor=MOTOR, volts=(14 * V, 16.8 * V))                  # the battery nearly flat, and fully charged",
+    "        yield propeller.flies_ok(self.prop, **on, thrust=3.4 * N, reserve=2)",
+    "        yield propeller.blades_ok(self.prop, **on, margin=3)",
+    "",
+    "propeller.shape(thrust=, diameter=, speed=, blades=2, hub=, lift=0.7, thick=(0.16, 0.09), edge=0.6mm, climb=, altitude=,",
+    "celsius=, clockwise=False): the blade that wastes least for one propeller's thrust at a speed. Slower with wider blades is",
+    "quieter and takes less power; faster needs less blade. thick= is the sections' thickness at the hub and the tip, shares of",
+    "their width; edge= the trailing edge's, as thin as the process makes. print(BLADES.pitch_length) is its pitch in mm.",
+    "A blade you have already: propeller.BladeShape(diameter, hub, blades, radii, chords, pitches, thicks), mm, degrees and",
+    "shares of the chord. Its sections are taken as NACA 44xx, whatever they are.",
+    "",
+    "propeller.Motor(kv, idle=, full=, most=): from its maker's page. full= is the full-throttle row of its thrust table, volts,",
+    "amps and rpm, with a propeller near this one: it says how much speed the motor and its controller lose under load.",
+    "",
+    "propeller.flies_ok(prop, motor=, volts=, thrust=, reserve=2): on the nearly flat battery it lifts reserve times thrust flat",
+    "out; on the full one the motor takes no more than its most amps and the tips stay under 0.7 of the speed of sound. It says",
+    "the speed, watts and throttle it hovers at. Codes: propeller-thrust, propeller-current, propeller-tip-speed.",
+    "propeller.blades_ok(prop, motor=, volts=, margin=3): the highest stress in a blade flat out on the full battery, the spin's",
+    "pull and the air's bending together, against its material's strength; how far its tips move and twist. It says how the",
+    "blades ring, for you to keep the frame's own rings away from, and does not judge it. Code: propeller-stress.",
+    "The part's material needs modulus and yield_strength (aicad help materials): a soft blade twists under load, which changes",
+    "its thrust, and both checks read it.",
+    "",
+    "How far to trust it. Each answer is a range, and a check holds the worse end. The sums (blade element momentum, sections by",
+    "XFOIL) are fitted to nothing; the range is how far they were out on four 5 to 10 inch propellers measured at the University of",
+    "Illinois: thrust 0.86 to 1.07 of what was reckoned, power 0.92 to 1.22. A fifth, with softer and more curved blades",
+    "than the kit draws, gave 1.16 to 1.24 of the thrust for 1.14 to 1.45 of the power: do not read such a blade with this kit.",
+    "",
+    "Not read: noise, sideways flight and wind, the frame's arms and other propellers in its air, ducts, water, the corner where a",
+    "blade meets the hub, fatigue, knocks. A printed blade is taken as strong as its material is along the layers: print it flat.",
+    "Spin a new propeller up behind a guard before you stand near it.",
+)
+
+
+def propeller_text() -> str:
+    return "\n".join(_LINES)

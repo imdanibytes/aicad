@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "propeller"
+
+[[topic]]
+name = "propeller"
+page = "aicad.kits.propeller.propeller_help:propeller_text"
+summary = "a propeller from the thrust it must give, checked on its motor: propeller.shape, Propeller, Motor, flies_ok, blades_ok"
+resource = "a propeller from the thrust it must give, checked on its motor: thrust, current, tip speed, blade strength (the text of aicad help propeller)"

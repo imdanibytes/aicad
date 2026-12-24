@@ -7,7 +7,7 @@ import pytest
 
 from aicad import Assembly, build, mm
 from aicad.errors import AicadError
-from aicad.kernel.belts import solve_belt
+from aicad.kits.mech.kernel.belts import solve_belt
 from aicad.kernel.evaluate import evaluate
 from aicad.kits import mech
 from aicad.kits.mech import BeltError, Idler, Pulley

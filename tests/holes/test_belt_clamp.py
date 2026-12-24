@@ -7,7 +7,7 @@ import pytest
 
 from aicad import Assembly, Box, Holes, Part, build, hole, mm, xyz
 from aicad.hole import HoleError, clamp_pitch_offset
-from aicad.kernel.belts import solve_belt
+from aicad.kits.mech.kernel.belts import solve_belt
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume
 from aicad.kits import mech
@@ -154,7 +154,7 @@ def test_the_ridges_stand_on_the_named_wall(along, teeth_on, axis, span):
 def test_a_clamps_exits_lie_away_from_its_ridges():
     """The belt's pitch line `clamp_pitch_offset` from the slot's centre line, away from the ridged wall: toward -v for
     ridges on +v; at the slot's two ends, its mid-plane 3.5mm under the face (M8: the exits read the tool's axes)."""
-    from aicad.kernel.belts import end_exits
+    from aicad.kits.mech.kernel.belts import end_exits
 
     class Ridged(Block):
         def build(self):

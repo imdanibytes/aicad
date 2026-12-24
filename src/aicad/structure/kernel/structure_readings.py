@@ -7,14 +7,14 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from aicad.kernel.loads import (
-    balanced, belt_forces, belt_name, carry, default_supports, drive_forces, holder_at, neighbour_supports, units_of,
-    user_force, weight_forces,
+    balanced, carry, default_supports, holder_at, neighbour_supports, units_of, user_force, weight_forces,
 )
 from aicad.structure import data as d
+from aicad.structure import loading
 from aicad.structure.frame import Unsolved, _axes, solve
 from aicad.traits import has
 from aicad.core.units import mm_record as _mm
-from aicad.core.part import Port
+from aicad.core.part import Part, Port
 from aicad.kernel.loads import GroundHold, entry, held_at, stands
 from aicad.process import print_direction_of
 from aicad.structure.holds import Load, LoadError, WEIGHT
@@ -23,15 +23,15 @@ from aicad.structure.holds import Load, LoadError, WEIGHT
 @dataclass(eq=False)
 class LoadCase:
     """A load case: its `name`, `kind` (sustained or short), the loads `carried` to the path, whether they
-    `balance` (held against rigid motion only), the loads `left` off the path (`(Force, why)`), the belt it is (or
-    None) and its tension."""
+    `balance` (held against rigid motion only), the loads `left` off the path (`(Force, why)`), the `line` in
+    tension it is (its name, or "") and its tension."""
 
     name: str
     kind: str
     carried: list
     balance: bool
     left: list = field(default_factory=list)
-    belt: object = None
+    line: str = ""
     tension: float = 0.0
     user: bool = False  # the agent's own Loads (a vacuous pass: loads that net to zero with no supports=)
 
@@ -56,7 +56,7 @@ class Station:
 @dataclass(eq=False)
 class _Reading:
     """One case in one bound: the solution (or the free motion), the worst stations by part, the largest rotation,
-    each member's sag and L/d, the loads' deflection, a belt's slack and its wraps' closing."""
+    each member's sag and L/d, the loads' deflection, a line's slack and its wraps' closing."""
 
     case: LoadCase
     bound: str
@@ -80,13 +80,13 @@ class _Reading:
 
     @property
     def closes(self) -> bool:
-        """Whether its give is a belt's wraps closing on each other: a belt whose pulls balance on the path."""
-        return self.case.belt is not None and self.case.balance
+        """Whether its give is a line's wraps closing on each other: a belt whose pulls balance on the path."""
+        return bool(self.case.line) and self.case.balance
 
     @property
     def give(self) -> float:
-        """What a `deflection=` limits and the check measures (mm): how far a balanced belt's wraps close, else how far
-        its loads move (a belt with a wrap off the path is a load like any other)."""
+        """What a `deflection=` limits and the check measures (mm): how far a balanced line's wraps close, else how far
+        its loads move (a line with a wrap off the path is a load like any other)."""
         return abs(self.closing) if self.closes else self.deflection
 
 
@@ -114,25 +114,18 @@ class JointReading:
 
 
 def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | None = None) -> list[LoadCase]:
-    """The load cases `decl` checks: each belt alone (its tension), the weight, each drive's peak, the agent's loads
-    by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
+    """The load cases `decl` checks: each part that loads the frame alone (a belt's tension), the weight, each check
+    that does (a drive's peak), the agent's loads by kind; `loads=` narrows them. A case none of whose loads reaches the path is left out, its loads `(Force, why)`
     kept in `lost` (R1: `measure_holds` fails on them when no case is left)."""
-    from aicad.kits.mech.sizing import Drives
-
     on = set(path)
-    chosen = decl.loads
-    belts = [c.part for c in node.children.values() if has(c.part, "belt")]
-    drives = [x for x in declared if isinstance(x, Drives) and not x.rule]  # R1: a screw drive's torque, once
-    loads = [x for x in (chosen or ()) if isinstance(x, Load)]
-    if chosen is None:
-        want_belts, want_weight, want_drives = belts, True, drives
-    else:
-        want_belts = [x for x in chosen if has(x, "belt")]
-        want_weight = any(x == WEIGHT for x in chosen)
-        want_drives = [x for x in chosen if isinstance(x, Drives)]
+    items = decl.loads
+    if items is None:
+        items = [*(c.part for c in node.children.values()), WEIGHT, *declared]
+    loads = [x for x in items if isinstance(x, Load)]
+    publish = [x for x in items if loading.of(x) is not None]
     cases = []
 
-    def case(name, kind, forces, belt=None, tension=0.0, user=False):
+    def case(name, kind, forces, line="", tension=0.0, user=False):
         carried, left = [], []
         for f in forces:
             got = carry(g, f, on)
@@ -142,19 +135,21 @@ def _cases(node, decl, declared, g, path: list, reader, profile, lost: list | No
                 left.append((f, "it stands on feet off the path" if stands(g, f.part, on) else
                              "off the path, joined to nothing on it"))
         if carried:
-            cases.append(LoadCase(name, kind, carried, balanced(carried), left, belt, tension, user))
+            cases.append(LoadCase(name, kind, carried, balanced(carried), left, line, tension, user))
         elif lost is not None:
             lost.extend(left)
 
-    for belt in want_belts:  # A1: named by its path below the checking node (two placed copies are two)
-        tension = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value
-        name = belt_name(node, belt)
-        case(f"{name}'s tension", "sustained", belt_forces(node, belt, tension, name), belt, tension)
-    if want_weight:
-        names = [n for n, c in g.kids.items() if not has(c.part, "belt")]
+    def published(items) -> None:
+        for x in items:
+            got = loading.of(x).reader(node, x, reader)
+            if got is not None:
+                case(got.name, got.kind, got.forces, got.line, got.tension)
+
+    published(x for x in publish if isinstance(x, Part))
+    if any(x == WEIGHT for x in items if isinstance(x, str)):
+        names = [n for n, c in g.kids.items() if not loading.is_line(c.part)]
         case("the weight", "sustained", weight_forces(node, reader, names))
-    for x in want_drives:
-        case(f"{x.label}'s peak", "short", drive_forces(node, x, reader, x.label))
+    published(x for x in publish if not isinstance(x, Part))
     for kind in d.KINDS:
         mine = [ld for ld in loads if ld.kind == kind]
         if mine:
@@ -286,9 +281,9 @@ def _readings(model, case: LoadCase, bound: str, path: Path, profile, decl) -> _
         if mine:
             loads[k] = np.r_[sum(c.force for c in mine), sum(c.moment for c in mine)]
     grounds = {ground: range(6) for _, _, ground in (*model.supports, *model.spares)}
-    # R2: each drive's nut read at the case's force along its screw
+    # R2: each spring read at the case's force along it (a drive's nut, along its screw)
     axial = {id(p): abs(sum(float(c.force @ np.asarray(p.rows[0])) for c in case.carried))
-             for p in model.springs if p.kind == "drive"}
+             for p in model.springs}
     if case.balance and not decl.supports:
         # held against rigid motion only (a machine on feet does not pull its feet down); the grounds tie nothing.
         # Supports the agent gives hold every case: a tower standing on a board it is screwed to
@@ -336,7 +331,7 @@ def _readings(model, case: LoadCase, bound: str, path: Path, profile, decl) -> _
     # (fuzz B6)
     r.rotation = float(np.linalg.norm(sol.u[:, 3:], axis=1).max())
     r.deflection = max((float(np.linalg.norm(sol.u[k][:3])) for k in loads), default=0.0)
-    if case.belt is not None:
+    if case.line:
         r.slack = sum(float(c.force @ sol.u[k][:3]) for k, cs in model.load_nodes.items() for c in cs
                       if c in case.carried) / case.tension
         wraps = [(k, c) for k, cs in model.load_nodes.items() for c in cs if c in case.carried]
@@ -605,9 +600,9 @@ def _turned(model, frame, sol) -> list:
 
 
 def _guided(model, mode) -> str:
-    """R2: the words for a free motion that slides carriages along their rails (each moving carriage's motion
+    """R2: the words for a free motion that slides parts along what they run on, carriages on their rails (each moving carriage's motion
     relative to its rail along the rail, within 1%), else ""."""
-    guides = [p for p in model.springs if p.kind == "guide"]
+    guides = [p for p in model.springs if p.slides_on]
     if not guides:
         return ""
     rel = {id(p): mode[p.nodes[1]][:3] - mode[p.nodes[0]][:3] for p in guides}
@@ -619,7 +614,7 @@ def _guided(model, mode) -> str:
                for p in moving):
         return ""
     axis = "xyz"[int(np.argmax(np.abs(np.asarray(moving[0].rows[0]))))]
-    return f"{', '.join(dict.fromkeys(p.b for p in moving))} slide along {axis} on their rails"
+    return f"{', '.join(dict.fromkeys(p.b for p in moving))} slide along {axis} on their {moving[0].slides_on}"
 
 
 def _free_part(model, mode) -> str:

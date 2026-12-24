@@ -1,12 +1,12 @@
 """A member's solid (engine spec §2.4, E4; `aicad.mechanism.member`): its ends read from its ports as placed (and
 moved by a pose's moves: what holds each port), its `solve` there, and its shape's primitives made solids. The
-kernel draws a member once its owner's parts are placed (`member_step`, from `kernel.belts.band_step`'s solved
-children) and a sweep re-solves it at every step and probe (`measure.sweep_bands._Bands`)."""
+kernel draws a member once its owner's parts are placed (`MemberBody.draw`) and a sweep re-solves it at every step and probe (`measure.sweep_bands._Bands`)."""
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
 
-from aicad.core.part import port_origin
+from aicad.core.graph import ModelError
+from aicad.core.part import Assembly, port_origin
 from aicad.kernel.common import compound, moved_point
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of
@@ -112,19 +112,20 @@ def member_built(member, state: MemberState, key=None) -> Built:
                  key=key)
 
 
-def member_step(built: Built, member) -> None:
-    """Give `member` (a child of `built`'s part) its body between its ports as placed. It keeps the empty part's
-    cache key, as a belt's band does (`kernel.belts.band_step`)."""
-    old = built.children[member.name]
-    built.children[member.name] = member_built(member, state_at(built, member), key=old.key)
-
-
 class MemberBody(FlexibleBody):
     """A member's re-solver (`aicad.flexible.MEMBER`, held, E4: a part with the `member` trait): its `MemberState`
     between its ends as a sweep's pose puts them (recorded in `bands.ends`, which the sweep's member bounds read), its
     solids one piece per primitive."""
 
     shared = False
+
+    def draw(self, built: Built, member) -> None:
+        """Its body between its ports as placed. It keeps the empty part's cache key."""
+        if not isinstance(built.part, Assembly):
+            raise ModelError(f"{member.path} belongs in an Assembly's build(), beside the parts it runs between",
+                             source=member.source)
+        old = built.children[member.name]
+        built.children[member.name] = member_built(member, state_at(built, member), key=old.key)
 
     def solve(self, bands, name: str, moves: dict, key):
         member = bands.belts[name]

@@ -167,9 +167,10 @@ def test_run_checks_reports_its_overlap_checks_and_leaves_no_run_behind():
 
 def _pool() -> list:
     """One of each declaration a check may depend on, and a few it never does, mixed."""
-    from aicad.checks import BeltRule, Reach, RigidSweep, Swept
+    from aicad.checks import Reach, RigidSweep, Swept
     from aicad.hole.screw_fits import ScrewFits
     from aicad.fab.declare import BuildOrder
+    from aicad.kits.mech.belt_checks import BeltRule
     from aicad.kits.mech.sizing import Drives
     from aicad.kits.cnc.tip import TipOk
     from aicad.kits.mech.trips import Trips

@@ -32,7 +32,8 @@ from aicad.kernel.measure.distance import (_box_gap, _midpoint, _node_axis, _pai
 from .sweep_bounds import SWEPT_MARGIN, _face_boxes, boxed_gap, cable_gap, least_box_gap, planar_gap, refine_scale
 from .sweep_bounds import axis_frame as _axis_frame, band_spine_gap as _spine_gap, planar_frame as _planar_frame
 from aicad import flexible
-from .sweep_bands import _BandBroken, band_scale, _Bands, _allowed, _pair_units, _within
+from aicad.kernel.flexible_body import BandBroken
+from .sweep_bands import band_scale, _Bands, _allowed, _pair_units, _within
 from . import triangles
 from .sweep_hints import as_built_hint, sweep_rides_hint
 from .sweep_steps import Sample, _closest_text, _entered, bearing, fails, nearest, reading
@@ -1297,7 +1298,7 @@ def _rolled_units(decl: RigidSweep) -> list:
     return out
 
 
-def _broken(node: Built, decl: RigidSweep, broke: _BandBroken, note: str) -> CheckResult:
+def _broken(node: Built, decl: RigidSweep, broke: BandBroken, note: str) -> CheckResult:
     expected = broke.expected or f"{', '.join(short_name(b) for b in decl.belts)} at its built length at every step"
     return _result(node, decl, FAIL, broke.message + note, None, expected, code=broke.code)
 

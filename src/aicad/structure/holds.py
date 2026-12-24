@@ -5,8 +5,8 @@ measures them (`aicad.structure.kernel.structure_measured`).
                 loads=self.x_belt, deflection=0.5 * mm)                  # or loads=all (the default)
     yield holds_ok(self.bracket, loads=Load(self.bracket.tip, 20 * N, kind="short"), supports=Support(self.wall))
 
-Loads come from the model: a `mech.Belt`'s tension (its `tension=`, else Gates' general), each part's weight
-("weight"), a `mech.drives_ok` check's peak force, and the agent's own `Load`s. A load on a part off the path reaches it
+Loads come from the model: what its parts and checks publish (`aicad.structure.loading`: a `mech.Belt`'s tension, a
+`mech.drives_ok` check's peak force), each part's weight ("weight"), and the agent's own `Load`s. A load on a part off the path reaches it
 through what joins them (screws, contacts, a press-fit rod, a joint()). Supports: `Support`s, else the feet under the
 path and the parts off it that stand on feet. Errors are `bad-load`, at the line.
 
@@ -19,6 +19,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, Port, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
+from aicad.structure import loading
 from aicad.structure.data import KINDS
 from aicad.checks import declares
 
@@ -105,7 +106,7 @@ class Support:
 @dataclass(frozen=True, eq=False)
 class Holds(Declaration):
     """`holds_ok(...)`'s declaration (E1 spec §3): the `path` (child parts, a pattern's instances, a split's pieces),
-    `loads` (None: all the model's; else belts, `Load`s, drives checks and "weight"), `supports` (`Support`s; () for
+    `loads` (None: all the model's; else parts and checks that load the frame, `Load`s and "weight"), `supports` (`Support`s; () for
     the defaults), `deflection` (a limit, or None)."""
 
     measured_by = Measured("aicad.structure.kernel.structure_measured:run_holds")
@@ -125,19 +126,17 @@ class Holds(Declaration):
         return f"holds({', '.join(names[:4])}{', ...' if len(names) > 4 else ''})"
 
     def depends_on(self, declared: list) -> list:
-        """The `drives` of the same checks(): each drive's peak is one of the path's load cases."""
-        from aicad.kits.mech.sizing import Drives
-
-        return [d for d in declared if isinstance(d, Drives)]
+        """The checks of the same checks() that load the frame (a drive's peak): each one of the path's load cases."""
+        return [d for d in declared if loading.of(d) is not None]
 
 
 def _path(items, source) -> tuple:
-    out = []
-    from aicad.kits.fdm import PrintSplit
+    from aicad.kits import KitJoint
 
+    out = []
     for item in items:
-        if isinstance(item, PrintSplit):  # an fdm.split: its pieces
-            out.extend(item.pieces)
+        if isinstance(item, KitJoint) and item.load_path():  # an fdm.split: its pieces
+            out.extend(item.load_path())
             continue
         item = check_part(item, "holds path", source)  # A1: a part port is the part it exports
         out.extend(item.instances if isinstance(item, PartPattern) else (item,))
@@ -150,20 +149,16 @@ def _path(items, source) -> tuple:
 
 
 def _loads(loads, source) -> tuple | None:
-    from aicad.kits.mech.belt import Belt
-    from aicad.kits.mech.sizing import Drives
-
     if loads is None or loads is all:
         return None
     items = list(loads) if isinstance(loads, (list, tuple)) else [loads]
     items = [export_target(item) for item in items]  # A1: a belt through its part port
     for item in items:
-        ok = isinstance(item, (Belt, Load, Drives)) or item == WEIGHT
-        if not ok:
-            raise _bad(f"holds loads= takes a child mech.Belt (its tension), a Load, a mech.drives_ok check (its peak "
-                       f"force), 'weight', or a list of them (default: all of the model's), got {value_text(item)}",
-                       source)
-        if isinstance(item, Belt):
+        if not (isinstance(item, Load) or loading.of(item) is not None or item == WEIGHT):
+            raise _bad(f"holds loads= takes a child that loads the frame (a mech.Belt, its tension), a Load, a check "
+                       f"that does (mech.drives_ok, its peak force), 'weight', or a list of them (default: all of the "
+                       f"model's), got {value_text(item)}", source)
+        if isinstance(item, Part):
             check_part(item, "holds loads", source)
     if not items:
         raise _bad("holds loads= is empty: leave it out for all of the model's loads", source)
@@ -173,8 +168,8 @@ def _loads(loads, source) -> tuple | None:
 @declares
 def holds_ok(*path, loads=None, supports=None, deflection=None, name: str | None = None) -> Holds:
     """The parts of `path` (in order along the load path: child parts, part patterns, an `fdm.split`) hold their
-    `loads` (default all: every belt's tension, the parts' weight, every `drives` check's peak force, every `Load`
-    given; a belt, a Load, a drives check or "weight", or a list of them), held by `supports` (default: the feet under
+    `loads` (default all: what the parts and checks publish, every belt's tension and every `drives` check's peak
+    force; the parts' weight; every `Load` given; a belt, a Load, a drives check or "weight", or a list of them), held by `supports` (default: the feet under
     the path, then the parts off it that stand on feet), each part deflecting at most `deflection` at its loads when
     given. Measured as a frame (spec §3): each part sliced into beams, solved with its joints rigid and pinned (the
     two bounds), each member's stress against its print direction's allowable, each joint against its fasteners'

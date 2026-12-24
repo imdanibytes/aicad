@@ -5,7 +5,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, deg, mm
-from aicad.kernel.belts import band_shape, solve_belt
+from aicad.kits.mech.kernel.belts import band_shape, solve_belt
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds, is_valid, solids_of
 from aicad.kits import mech
@@ -151,7 +151,7 @@ def test_a_back_idler_that_barely_touches_the_run_still_sweeps_the_band(press):
     1e-4mm and joins its neighbours."""
     from types import SimpleNamespace
 
-    from aicad.kernel.belts import Plane, Solved
+    from aicad.kits.mech.kernel.belts import Plane, Solved
     from aicad.kits.mech.belt_path import Circle2, solve
 
     back = 13 / 2 + 1.38 - 1.004
@@ -295,7 +295,7 @@ def test_a_bearing_stack_off_one_axis_is_bad_belt():
 
 
 def test_the_plane_normal_does_not_flip_at_45_degrees():
-    from aicad.kernel.belts import _normal
+    from aicad.kits.mech.kernel.belts import _normal
 
     a, b = _normal((0.70710679, -0.70710677, 0.0)), _normal((0.70710677, -0.70710679, 0.0))
     assert a[0] > 0 and b[0] > 0
@@ -304,7 +304,7 @@ def test_the_plane_normal_does_not_flip_at_45_degrees():
 def test_a_band_that_cannot_be_swept_names_a_fix():
     from types import SimpleNamespace
 
-    from aicad.kernel.belts import Plane, Solved
+    from aicad.kits.mech.kernel.belts import Plane, Solved
     from aicad.kits.mech.belt_path import Path2
 
     plane = Plane((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))

@@ -22,7 +22,7 @@ from OCP.StdFail import StdFail_NotDone
 
 OCCT = getattr(OCP, "__version__", "unknown")
 FIXED = (f"OCCT-047 appears fixed in this OCCT version ({OCCT}): re-check the guard at "
-         "src/aicad/kernel/belts.py:_spine (pieces under PIECE_TOL left out) and the catalog entry")
+         "src/aicad/kits/mech/kernel/belts.py:_spine (pieces under PIECE_TOL left out) and the catalog entry")
 
 Y = -6.366196723675815
 

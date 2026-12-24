@@ -4,7 +4,7 @@ every way (one screw); a planar contact one-way along its normal; a rod pressed 
 bare `joint()` rigid, or a ball), the loads where they reach the path, the supports. Built once (the slicing is the
 cost), tied once per bound. R2 (spec §5): a carriage on its rail is a guide spring in place of their one-way
 contacts, and a ball-screw drive whose nut and fixed support stand on the path an axial spring along its screw
-(`kernel.springs`): each spring at its band's stiff end with the joints rigid, at its soft end with them pinned, so the
+(`aicad.structure.frame_springs`): each spring at its band's stiff end with the joints rigid, at its soft end with them pinned, so the
 bounds still bracket."""
 from dataclasses import dataclass, field
 
@@ -15,6 +15,7 @@ from aicad.kernel.connections import corners, on_face
 from aicad.kernel.loads import entry
 from aicad.kernel.members import build_member, member_modulus, section_reduction
 from aicad.structure.frame import BeamFrame, Spring, Tie
+from aicad.structure.frame_springs import springs_on
 
 BOUNDS = ("rigid", "pinned")
 LINE = 0.5  # mm: screws within this of one line are a row (a hinge in the pinned bound)
@@ -75,11 +76,11 @@ class FrameModel:
     anchor: int = 0
     base_ties: int = 0
     held_joints: dict = field(default_factory=dict)  # id(Held) -> the Joint of its screw group, rated from its reaction
-    near: dict = field(default_factory=dict)  # a path part -> the children it joins (belts left out): a mechanism's fix
+    near: dict = field(default_factory=dict)  # a path part -> the children it joins (lines in tension left out): a mechanism's fix
     # pairs whose joint() is read as what else joins them (faces that touch: a contact), not as a rigid bare joint():
     # a mechanism's fix says so (fuzz B10: it offered "or a joint()", which was there)
     read_jointed: set = field(default_factory=set)
-    springs: list = field(default_factory=list)  # R2: `kernel.springs.PlacedSpring`, guides and drives
+    springs: list = field(default_factory=list)  # R2: each kit's `FrameSpring`s, guides and drives
 
     def keep(self, moving) -> None:
         """Hold every joint and bond between the parts `moving` and the rest as rigid in both bounds: what joins them
@@ -95,7 +96,7 @@ class FrameModel:
     def tied(self, bound: str, supports: bool = True, extra: tuple = (), axial: dict | None = None) -> BeamFrame:
         """The frame with its joints, bonds and (when `supports`) supports and the `extra` spares tied for `bound` (a
         support ties its path node to its ground node), and its springs at their band's stiff end (rigid) or soft
-        end (pinned), a drive's nut read at the axial force `axial` (N)."""
+        end (pinned), each read at the force `axial` along it (N; a drive's nut)."""
         ties = list(self.frame.ties[:self.base_ties])
         for h, on, ground in ((*self.supports, *extra) if supports else ()):
             ties.append(Tie(ground, on, h.frame, h.dofs if bound == "rigid" else h.pinned_dofs, tag=("support", h)))
@@ -216,19 +217,21 @@ def _where(joints: list) -> None:
 def build_model(node, graph, path: list, profile, links: dict, carried: list, held: list, spare: list = ()) -> FrameModel:
     """The path's frame: members sliced along their own axes (the attach points of their links, loads and supports
     decide which), the joints and bonds between path parts, the loads' and supports' nodes."""
-    from aicad.kits.mech.kernel.spring_measured import drives_on, guide_of
     from aicad.process import mechanical_of
 
     attach = {p: [] for p in path}
-    guides = {}  # R2: (a, b) -> the guide between a carriage and its rail, in place of their contacts
-    for (a, b) in links:
-        got = guide_of(node, graph, a, b)
-        if got is not None:
-            guides[(a, b)] = got
-    drives = drives_on(node, graph, path)
-    for d in drives:  # its spring's point on both sides' members
-        attach[d.a].append(d.point)
-        attach[d.b].append(d.point)
+    springs = springs_on(node, graph, path, links)
+    # R2: the springs in place of a pair's contacts (a carriage's guide on its rail), by their pair
+    instead = {frozenset((s.a, s.b)): s for s in springs if s.replaces}
+    others = [s for s in springs if not s.replaces]
+    for s in others:  # its point on both sides' members
+        attach[s.a].append(s.point)
+        attach[s.b].append(s.point)
+
+    def place(s) -> None:
+        s.nodes = (members[s.a].attach(frame, s.point), members[s.b].attach(frame, s.point))
+        model.springs.append(s)
+
     joins = {p: [] for p in path}  # where each part joins the rest of the path: what decides its axis
     groups = {}
     patch = {}  # a contact's corners: where it bears when it tips
@@ -290,11 +293,10 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
     model = FrameModel(frame, members)
     for (a, b), link in links.items():
         screwed = {id(c) for _, c in groups[(a, b)] if c is not None}
-        if (a, b) in guides:  # R2: a guide spring, not their one-way contacts
-            g = guides[(a, b)]
-            g.nodes = (members[g.a].attach(frame, g.point), members[g.b].attach(frame, g.point))
-            model.springs.append(g)
-        for c in ([] if (a, b) in guides else link.contacts):
+        spring = instead.get(frozenset((a, b)))
+        if spring is not None:
+            place(spring)
+        for c in (link.contacts if spring is None else []):
             rows = _frame_of(c.normal)
             if id(c) in screwed:
                 # the patch a joint's screws pass through bears where it can without holding the joint's pinned
@@ -364,9 +366,8 @@ def build_model(node, graph, path: list, profile, links: dict, carried: list, he
                 model.bonds.append(("jointed", jd.a, jd.b, Tie(i, k, _frame_of((0, 0, 1)), dofs, tag=("jointed", jd)),
                                     jd, bound))
     _where(model.joints)
-    for d in drives:
-        d.nodes = (members[d.a].attach(frame, d.point), members[d.b].attach(frame, d.point))
-        model.springs.append(d)
+    for s in others:
+        place(s)
     for c in carried:
         k = members[c.holder].attach(frame, c.point)
         model.load_nodes.setdefault(k, []).append(c)

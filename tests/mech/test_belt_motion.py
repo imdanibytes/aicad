@@ -6,7 +6,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, deg, mm
 from aicad.checks import Shift
-from aicad.kernel.belts import solve_belt
+from aicad.kits.mech.kernel.belts import solve_belt
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.measure import _motion_trsf
 from aicad.kits import mech

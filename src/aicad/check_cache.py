@@ -742,7 +742,7 @@ def _records(node, decl: Declaration) -> list:
 
 def _belted(part) -> str | None:
     """Why a check of `part` cannot be keyed for a belt: its band is solved by its assembly
-    (`kernel.belts.band_step`), so a belt's own checks, or those below one, read what its owner decides."""
+    (`kits.mech.kernel.belts.BeltBody.draw`), so a belt's own checks, or those below one, read what its owner decides."""
     while part is not None:
         if optional(type(part), "solved_by_owner"):
             return f"{part.path}'s band is solved by its assembly"

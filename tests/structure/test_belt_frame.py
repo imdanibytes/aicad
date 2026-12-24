@@ -76,7 +76,6 @@ def test_a_frame_it_cannot_model_passes_with_the_reason():
 def _rule(monkeypatch, rigid, pinned, *, tensioner=True, given=24.0, length=600.0):
     """The frame rule on readings as given: `rigid`/`pinned` each `(slack, rotation)` or None (a mechanism)."""
     import aicad.kits.mech.kernel.belt_measured as bc
-    import aicad.structure.kernel.structure_measured as ks
     from aicad.kits.mech import drive_data as dd
 
     def reading(bound, got):
@@ -86,8 +85,8 @@ def _rule(monkeypatch, rigid, pinned, *, tensioner=True, given=24.0, length=600.
         return SimpleNamespace(bound=bound, sol=object(), free="", slack=got[0], closing=got[0] / 2, rotation=got[1],
                                found="")
 
-    monkeypatch.setattr(ks, "belt_frame", lambda *a: (["a", "b"], [reading("rigid", rigid),
-                                                                   reading("pinned", pinned)], ""))
+    monkeypatch.setattr(bc, "_loop_frame", lambda *a: (["a", "b"], [reading("rigid", rigid),
+                                                                    reading("pinned", pinned)], ""))
     monkeypatch.setattr(bc, "_range_lengths", lambda node, belt: (0.0, given))
     belt = SimpleNamespace(tension=None, spec=dd.GT2_6, tensioner=object() if tensioner else None, closed=True,
                            name="belt")
@@ -133,7 +132,7 @@ def test_with_no_tensioner_a_frame_that_slackens_the_belt_past_its_running_range
 
 
 def test_a_declared_holds_on_a_part_with_no_data_is_not_modelled():
-    # belt_frame sets its path up as measure_holds does: a part with no stiffness data is named, not passed to the
+    # line_frame sets its path up as measure_holds does: a part with no stiffness data is named, not passed to the
     # frame model (E1 Fix C1: an obscure "kernel failed to measure")
     from aicad import holds_ok
     from aicad.kits import mech

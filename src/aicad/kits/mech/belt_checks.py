@@ -7,13 +7,47 @@ life and quiet running (teeth 3 to 5, a small idler, a narrow face, a tensioner)
     yield from mech.belt_ok(self.y_belt, slide=y_slide)
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.checks import BeltRule, check_part, short_name
+from dataclasses import dataclass
+
+from aicad.checks import Declaration, Measured, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.units import require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
+from aicad.structure import loading
+from aicad.structure.holds import Holds
 
 RULES = ("teeth", "wrap", "smallest", "idlers", "faces", "clamps", "spans", "length", "tensioner", "tension", "frame")
+
+
+@dataclass(frozen=True, eq=False)
+class BeltRule(Declaration):
+    """One of `mech.belt_ok`'s rules (G2b spec §2; `RULES`) for `belt`, a direct child
+    `mech.Belt`, against `slide` (or None), `slack` the installation slack (or None: the default); measured by
+    `aicad.kits.mech.kernel.belt_measured`."""
+
+    measured_by = Measured("aicad.kits.mech.kernel.belt_measured:run_belt_rule")
+
+    belt: object = None
+    rule: str = ""
+    slide: object = None
+    slack: object = None
+
+    def default_name(self) -> str:
+        return f"belt_ok({short_name(self.belt)}): {self.rule}"
+
+    def warn_flags(self) -> frozenset:
+        """What its warning flags: its belt, so `allow("belt-idler", on=self.belt, ...)` covers that belt's rule
+        only, not a second belt's (#58.3)."""
+        return frozenset({self.belt})
+
+    def depends_on(self, declared: list) -> list:
+        """The `holds` and the checks that load the frame (`drives`) of the same checks(): the frame rule's loads and the belt's peak tension."""
+        return [d for d in declared if isinstance(d, Holds) or loading.of(d) is not None]
+
+    def facet_reads(self) -> tuple:
+        """The frame rule's members' `modulus`, `strength` and `temperature` (as `holds_ok`'s, `Holds.facet_reads`)."""
+        return (("modulus", None), ("strength", None), ("temperature", None)) if self.rule == "frame" else ()
 
 
 @declares(many=True)

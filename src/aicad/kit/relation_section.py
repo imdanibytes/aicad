@@ -4,6 +4,8 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
 - `relation_kinds=(RelationKind(...), ...)`: its `aicad.core.relations.RelationKind`s, the kinds `relate()` and a
   joint's `kind=` take beyond the core's seven, merged into `aicad.core.relations.KINDS` after the core's, in the
   kits' load order (each kit's in its declared order).
+- `frame_springs=("module:Class", ...)`: its finders of the springs its parts are in a load path's frame
+  (`aicad.structure.frame_springs.FrameSprings`);
 - `relation_finders=("module:function", ...)`: its finders of relations on a built tree, each a `"module:function"`
   name (imported on first use, `aicad.kit.function`) or a callable, `finder(built) -> [Relation]` (`found=True`),
   run by `aicad.kernel.related.relations` after the core's, in the kits' load order.
@@ -63,6 +65,10 @@ def invalid(kit) -> str | None:
         if not (callable(f) or (isinstance(f, str) and _FUNCTION.fullmatch(f))):
             return (f"relation finder {f!r}: a \"module:function\" name (\"aicad.kits.mech.kernel.related:find\") or a "
                     f"callable, finder(built) -> [Relation]")
+    if not (isinstance(kit.frame_springs, tuple)
+            and all(isinstance(f, str) and _FUNCTION.fullmatch(f) for f in kit.frame_springs)):
+        return ("frame_springs is a tuple of \"module:Class\" names, each an aicad.structure.frame_springs.FrameSprings, "
+                f"got {kit.frame_springs!r}")
     for f in kit.flows:
         if not isinstance(f, connect.Flow) or not _NAME.fullmatch(f.name) or not f.through or not all(
                 isinstance(x, tuple) and all(isinstance(n, str) and n for n in x)

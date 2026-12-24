@@ -271,7 +271,7 @@ def test_a_counterbalance_on_a_level_slide_is_refused():
     # holds' drive case agrees: no counterbalance counted on a level slide, and it says so
     import numpy as np
 
-    from aicad.kernel.loads import drive_forces
+    from aicad.kits.mech.kernel.drive_load import push
     from aicad.kernel.mass import MassReader
     from aicad.profile import Profile
 
@@ -279,7 +279,7 @@ def test_a_counterbalance_on_a_level_slide_is_refused():
     for counter in (None, 50 * N):
         node = build(type("A", (Axis,), {"counter": counter})()).built
         decl = next(x for x in node.part.checks() if type(x).__name__ == "Drives")
-        [f] = drive_forces(node, decl, MassReader(node, Profile()), "drive")
+        [f] = push(node, decl, MassReader(node, Profile())).forces
         peaks.append((float(np.linalg.norm(f.force)), f.what))
     assert peaks[1][0] == pytest.approx(peaks[0][0]) and "counterbalance" not in peaks[0][1], peaks
     assert "(m·a + friction; its counter= not counted: the slide is level, with no weight along it to offset)" in \
@@ -549,14 +549,14 @@ def _peak_force(part, name: str) -> tuple[float, str, float]:
     """`(|the drive's force in holds|, its words, the thrust rule's peak)` of the axis named `name` (`""`: the root)."""
     import numpy as np
 
-    from aicad.kernel.loads import drive_forces
+    from aicad.kits.mech.kernel.drive_load import push
     from aicad.kernel.mass import MassReader
     from aicad.profile import Profile
 
     result = build(part)
     node = result.built.children[name] if name else result.built
     decl = next(x for x in node.part.checks() if type(x).__name__ == "Drives")
-    [f] = drive_forces(node, decl, MassReader(node, Profile()), "drive")
+    [f] = push(node, decl, MassReader(node, Profile())).forces
     thrust = next(c for c in result.checks if c.name.endswith(": thrust"))
     return float(np.linalg.norm(f.force)), f.what, next(i for i in thrust.inputs if i.name == "peak").value.value
 
@@ -566,7 +566,7 @@ def _peak_force(part, name: str) -> tuple[float, str, float]:
     (lambda: Up(), "axis", "(m·a + friction + the weight along it)"),
 ])
 def test_holds_drive_peak_is_the_thrust_rules(make, name, words):
-    """holds' drive case (kernel.loads.drive_forces) counted m·a and friction alone: a cutting force given to drives
+    """holds' drive case (drive_load.push) counted m·a and friction alone: a cutting force given to drives
     and the weight along a vertical slide (the screw lifts it) were not in the frame's short case."""
     force, what, peak = _peak_force(make(), name)
     assert force == pytest.approx(peak, rel=1e-9) and words in what, (force, peak, what)

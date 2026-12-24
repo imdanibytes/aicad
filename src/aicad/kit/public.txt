@@ -30,6 +30,7 @@ aicad.core.declaration
 aicad.core.sources
 aicad.diagnostics
 aicad.errors
+aicad.flexible
 aicad.kit
 aicad.library.lookup_kinds
 aicad.pmi_text
@@ -39,6 +40,8 @@ aicad.process
 aicad.profile
 aicad.settings
 aicad.steps
+aicad.structure.frame_springs
+aicad.structure.loading
 aicad.traits
 
 # an analysis
@@ -57,6 +60,7 @@ aicad.kernel.connections
 aicad.kernel.evaluate
 aicad.kernel.export
 aicad.kernel.faces
+aicad.kernel.flexible_body
 aicad.kernel.lint_common
 aicad.kernel.made
 aicad.kernel.measure

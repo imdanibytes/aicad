@@ -254,7 +254,7 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
     against an LM8UU's rating (THK 388E); or for plain bushings the drive's distance from the farthest rod over their
     length (at most the moved parts' along the slide, so h/L is at least the figure) against 1/(2μ) (the 2:1 rule);
     the rods' span against 1m for a driven-follower gantry (Linear Motion Tips)."""
-    from aicad.kernel.belts import solve_belt
+    from aicad.kits.mech.kernel.belts import solve_belt
 
     slide = decl.slide
     rods = [r for r in slide.rides if has(r, "rod")]
@@ -280,8 +280,9 @@ def _racking(node: Built, decl, reader, parts, centre, pull: float) -> str:
         L = max(spread) - min(spread) or balls[0].spec.length.value
         radial = pull * h / L
         name = balls[0].spec.name
-        rating = (f"against an LM8UU's {dd.LM8UU_DYNAMIC} (THK 388E: not for an eccentric load): "
-                  f"{_times(dd.LM8UU_DYNAMIC.value, radial, 0)}" if name == "LM8UU" else
+        most = balls[0].spec.dynamic
+        rating = (f"against an {name}'s {most} (THK 388E: not for an eccentric load): "
+                  f"{_times(most.value, radial, 0)}" if most is not None else
                   f"(no rating for an {name} in aicad.parts: its catalogue's dynamic load)")
         return (f"; racking: the belt {_mm(h)} across the rods from the moved mass's centre, "
                 f"{torque_text(Quantity(pull * h / 1000, 'torque'))} of yaw, {_n(radial)} on bushings {_mm(L)} apart "
@@ -561,7 +562,7 @@ def _torque_rule(node: Built, decl, axis: _Axis, torque, reader):
         warns = "inertia-ratio"
     belt = ""
     if has(decl.link, "belt"):
-        from aicad.kernel.belts import solve_belt
+        from aicad.kits.mech.kernel.belts import solve_belt
 
         solved = solve_belt(node, decl.link)
         i = next(k for k, w in enumerate(decl.link.wraps) if w.part is decl.pulley)

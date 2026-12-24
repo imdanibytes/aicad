@@ -149,7 +149,7 @@ def test_an_lm8uu_is_rated_against_its_catalogue_load():
     [line] = [i for i in ok.inputs if i.name == "carriage–rods[0] sliding on bearings[0] (the weight, rigid)"]
     assert "against an LM8UU's dynamic load rating 265N (THK" in line.source
     over = _holds(Bearings, load=1200)
-    assert not over.passed and "over an LM8UU's dynamic load rating 265N (THK)" in over.message, over.message
+    assert not over.passed and "over an LM8UU's dynamic load rating 265N (THK linear bushing catalogue 388E" in over.message, over.message
 
 
 def test_a_printed_bore_is_rated_by_its_bearing():

@@ -18,6 +18,7 @@ from dataclasses import dataclass, field, replace
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
+from aicad import flexible
 from aicad.core.boolean import Cut, Meeting, MeetingFrame
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import (
@@ -1255,15 +1256,13 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
 
 
 def _belt_steps(part: Part, built: Built) -> None:
-    """G2b: give each child `mech.Belt` its band, once every other child is placed (`kernel.belts.band_step`); a
-    belt in a Part that is not an Assembly is `bad-belt`. W1: a `Cable` its body (`kernel.cables.cable_step`); its
+    """Each child whose body its owner solves (a belt's band, a member's) drawn once every other child is placed, by its
+    own re-solver (`FlexibleBody.draw`). W1: a `Cable` its body (`kernel.cables.cable_step`); its
     sheaths after every cable (`kernel.sheaths.wiring_steps`)."""
     belts = [c for c in part.children.values() if getattr(type(c), "solved_by_owner", False)]
     if not belts:
         return
-    from aicad.kernel.belts import band_step
     from aicad.cables.kernel.sheath_bodies import wiring_steps
-    from aicad.kits.mech.belt import BeltError
     from aicad.cables.cable import CableError
 
     cables, sheaths = [], []
@@ -1271,14 +1270,13 @@ def _belt_steps(part: Part, built: Built) -> None:
         if has(belt, "sheath"):  # sheaths spec §1: drawn after every cable it holds
             sheaths.append(belt)
             continue
+        if not has(belt, "cable"):
+            flexible.body(belt).draw(built, belt)
+            continue
         if not isinstance(part, Assembly):
-            error = CableError if has(belt, "cable") else BeltError
-            raise error(f"{belt.path} belongs in an Assembly's build(), beside the parts it "
-                        f"{'runs between' if has(belt, "cable") else 'wraps'}", source=belt.source)
-        if has(belt, "cable"):
-            cables.append(belt)
-        else:
-            band_step(built, belt)
+            raise CableError(f"{belt.path} belongs in an Assembly's build(), beside the parts it runs between",
+                             source=belt.source)
+        cables.append(belt)
     if cables:
         wiring_steps(built, cables, sheaths)
 

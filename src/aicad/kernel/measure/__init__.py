@@ -68,7 +68,7 @@ from aicad.kernel.measure.sweep import (
     _leaf_keys, _motion_trsf, _placed_points, _probe, _refine, _rests, _rolled_bound, _second_reading, _span_points,
     _step_moves, _swept_gap, follower_up, sweep_samples,
 )
-from aicad.kernel.measure.sweep_bands import _BandBroken, _Bands, _allowed
+from aicad.kernel.measure.sweep_bands import _Bands, _allowed
 from aicad.kernel.measure.sweep_bounds import SWEPT_MARGIN
 from aicad.kernel.measure.grid import grid_lines
 from aicad.kernel.measure.run import (_child, _declare, _exported, declared_of, _home, _reported, _run_declared,

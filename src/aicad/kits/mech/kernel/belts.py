@@ -1,13 +1,15 @@
 """Belts in the kernel (G2b spec §2): a `mech.Belt`'s wraps' and clamps' frames, read once its assembly has placed
 its other children (`port_frame`), solved in the plane of its first wrap (`aicad.kits.mech.belt_path`), and its band:
 a 1.38mm x width rectangle from the belt's tooth tips to its back, swept along the pitch-line path
-(`BRepOffsetAPI_MakePipeShell`: 0.9ms for an open belt, G2b plan, Measured 2). `band_step` gives a belt child its body
-during `evaluate`; a sweep re-solves the band at each step from the moved frames (`solve_belt(..., moves=)`).
+(`BRepOffsetAPI_MakePipeShell`: 0.9ms for an open belt, G2b plan, Measured 2). `BeltBody` is what the kernel asks of it
+(`aicad.flexible`): its body as placed, its band re-solved at a sweep's step from the moved frames
+(`solve_belt(..., moves=)`), the length to buy; `pull` is the load it puts on the frame (`aicad.structure.loading`).
 
 All lengths mm, in the assembly's own frame."""
 import math
 from dataclasses import dataclass
 
+import numpy as np
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
 from OCP.GC import GC_MakeArcOfCircle
@@ -16,19 +18,20 @@ from OCP.gp import gp_Dir, gp_Pnt
 
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of
-from aicad.kernel.flexible_body import FlexibleBody
-from aicad.kernel.member_body import member_step
+from aicad.kernel.flexible_body import BandBroken, FlexibleBody
 from aicad.kernel.tagged import TaggedShape
+from aicad.core.part import Assembly
 from aicad.core.units import mm
-from aicad.kernel.units import frame_of, rel
-from aicad.kits.mech.belt import BeltError
+from aicad.core.units import newtons_record as _n
+from aicad.kernel.units import frame_of, rel, unit_of
+from aicad.kits.mech.belt import BeltError, span_tension
 from aicad.kits.mech.belt_path import Arc2, Circle2, PathError, Point2, solve, teeth_in_mesh
 from aicad.refs.tags import Tag, TagTable
-from aicad.traits import has
 from aicad.core.vec import cross as _cross
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 from aicad.kernel.common import moved_point as _moved
+from aicad.structure.loading import Acting, PointLoad
 
 PLANE_TOL = 0.5  # mm: a wrap's belt frame or a clamp's point off the belt's plane
 AXIS_TOL = 0.25  # deg: a wrap's axis off the plane's normal (Gates' 1/4, p. 64)
@@ -394,30 +397,74 @@ def band_built(belt, shape, key=None) -> Built:
     return Built(belt, TaggedShape(shape, table), key=key)
 
 
-def band_step(built: Built, belt) -> None:
-    """Give `belt` (a child of `built`'s part) its band, solved from the placed frames (G2b spec §2); a member (E4: a
-    spring between two ports) its body between them (`kernel.member_body`)."""
-    if has(belt, "member"):
-        return member_step(built, belt)
-    solved = solve_belt(built, belt)
-    old = built.children[belt.name]
-    # The band keeps the empty belt part's cache key, and every Belt has the same (no) params, so all belts share one
-    # key. Safe now: the cache stores a part's body in `_cached_body`, before this step, so only the empty body is
-    # stored under it; assembly cuts read child keys inside the placement loop, before any band exists; the verdict
-    # key is the root's, which covers the assembly's source. A cache that keys a band by this key alone would mix up
-    # two belts' bands: Task 6's sweep memoises re-solved bands by (belt name, step key), never by this key.
-    built.children[belt.name] = band_built(belt, band_shape(solved), key=old.key)
+def pull(node: Built, belt, reader) -> Acting:
+    """The load `belt` puts on the frame (`Belt.loading`): its span tension on each wrap (the two spans' pulls, at the
+    wrap's centre) and each clamp (its span's pull, at its exit point), sustained. The pulls of one belt balance."""
+    solved, tension = solve_belt(node, belt), span_tension(belt)
+    plane, spans = solved.plane, solved.path.spans
+    name = unit_of(node, belt) or belt.name  # its path below `node`: two placed copies are two
+
+    def unit(a, b):
+        d = np.asarray(plane.dir3(np.subtract(b, a) / max(np.linalg.norm(np.subtract(b, a)), 1e-12)))
+        return d / np.linalg.norm(d)
+
+    def at(part, point, force, what: str) -> PointLoad:
+        return PointLoad(unit_of(node, part), np.asarray(point, float), force, np.zeros(3), "sustained", name,
+                         f"{name}'s {_n(tension)} {what}")
+
+    out = []
+    for k, w in enumerate(belt.wraps):
+        inc, outg = (spans[k], spans[k + 1]) if not belt.closed else (spans[k - 1], spans[k])
+        both = tension * (unit(inc.end, inc.start) + unit(outg.start, outg.end))
+        out.append(at(w.part, wrap_frame(node, w)[0], both, f"spans on {w.spec.label}"))
+    for i, end in enumerate(solved.ends):
+        span = spans[0] if i == 0 else spans[-1]
+        a, b = (span.start, span.end) if i == 0 else (span.end, span.start)
+        out.append(at(end.owner, plane.to3(end.point), tension * unit(a, b), f"span at {end.port}"))
+    return Acting(f"{name}'s tension", "sustained", out, name, tension)
+
+
+def _turned(was, now) -> float:
+    """The angle (deg) between a span's direction as built and at a step (0 for a span under 1e-6mm either time)."""
+    if was.length < 1e-6 or now.length < 1e-6:
+        return 0.0
+    dot = was.direction[0] * now.direction[0] + was.direction[1] * now.direction[1]
+    return math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+
+
+STROKE_BELT_FIX = "shorten the stroke (Slide range=, turns over=) or move the pulley"
 
 
 class BeltBody(FlexibleBody):
     """A belt's re-solver (`aicad.flexible`, held): its band solved at a sweep's pose from its wraps' and clamps'
-    moves (`solve_belt`), checked. A path that cannot be solved raises `_BandBroken` at the pose's label, worded for
+    moves (`solve_belt`), checked. A path that cannot be solved raises `BandBroken` at the pose's label, worded for
     what moved; while no wrap moves (fix round 2 R1: a carriage's stroke, its clamps moving past still pulleys), so
     does an open belt whose length ranges, over the poses solved so far and as built, more than
     `drive_data.stroke_limit` (`_hold_length`), and one whose clamp runs past its wrap's tangent point as built
     (`_held_ahead`). A stroke that moves a wrap (a tensioner, a moving idler) changes the belt's length by design."""
 
     shared = True  # a solve at its holders' moves alike up to a common translation is that solve moved
+
+    def draw(self, built: Built, belt) -> None:
+        """Its band, solved from the placed frames (G2b spec §2)."""
+        if not isinstance(built.part, Assembly):
+            raise BeltError(f"{belt.path} belongs in an Assembly's build(), beside the parts it wraps",
+                            source=belt.source)
+        solved = solve_belt(built, belt)
+        old = built.children[belt.name]
+        # The band keeps the empty belt part's cache key, and every Belt has the same (no) params, so all belts share
+        # one key. Safe now: the cache stores a part's body in `_cached_body`, before this step, so only the empty body
+        # is stored under it; assembly cuts read child keys inside the placement loop, before any band exists; the
+        # verdict key is the root's, which covers the assembly's source. A cache that keys a band by this key alone
+        # would mix up two belts' bands: Task 6's sweep memoises re-solved bands by (belt name, step key), never by it.
+        built.children[belt.name] = band_built(belt, band_shape(solved), key=old.key)
+
+    def length(self, node: Built, belt) -> float:
+        """An open belt's cut (its path and both clamps' engagement, in whole teeth), a closed loop's pitch length."""
+        return round(solve_belt(node, belt).purchase, 1)
+
+    def drives(self, node: Built, belt, driver, moving, along) -> tuple[int, str]:
+        return belt_direction(node, belt, driver, moving, along)
 
     def kept(self, bands, belt, moves: dict) -> bool:
         """Whether `moves` leave `belt` as built (W2 §2.4): no clamp's owner moved, and each wrap's belt frame where
@@ -438,8 +485,6 @@ class BeltBody(FlexibleBody):
         return True
 
     def solve(self, bands, name: str, moves: dict, key):
-        from aicad.kernel.measure.sweep_bands import STROKE_BELT_FIX, _BandBroken
-
         belt = bands.belts[name]
         moved = self._moved_wraps(bands, belt, moves)
         sig = bands._signature(belt, moves)
@@ -451,11 +496,11 @@ class BeltBody(FlexibleBody):
             fix = STROKE_BELT_FIX if bands.hold else "choose a position (reach at=) where the belt can run"
             if moved:
                 names = ", ".join(moved)
-                raise _BandBroken(bands._label(key), f"at {bands._label(key)}, the belt cannot be routed: {where} "
+                raise BandBroken(bands._label(key), f"at {bands._label(key)}, the belt cannot be routed: {where} "
                                   f"moves {names}, a wrap of {belt.path}, where {err.message}; "
                                   f"{'shorten the stroke (Slide range=, turns over=)' if bands.hold else 'choose a position (reach at=)'} so "
                                   f"{names} stays where the belt can run round it", err.code) from None
-            raise _BandBroken(bands._label(key), f"at {bands._label(key)}, {err.message}: {where} takes the "
+            raise BandBroken(bands._label(key), f"at {bands._label(key)}, {err.message}: {where} takes the "
                               f"belt where it cannot run (a clamp runs into or past its pulley); "
                               f"{fix}", err.code) from None
         if sig is not None and entry is None:
@@ -470,10 +515,9 @@ class BeltBody(FlexibleBody):
         return _Unit(band_built(bands.belts[name], band_shape(solved)), divide=False)
 
     def _hold_length(self, bands, name: str, belt, solved, key) -> None:
-        """Fail the stroke (`_BandBroken` at `key`'s label) once `belt`'s open length has ranged, over what is solved
+        """Fail the stroke (`BandBroken` at `key`'s label) once `belt`'s open length has ranged, over what is solved
         so far and as built, more than `drive_data.stroke_limit`: its tension would change by more than Gates'
         minimum running tension (G2b Task 7 fix round 1 I2)."""
-        from aicad.kernel.measure.sweep_bands import STROKE_BELT_FIX, _BandBroken, _turned
         from aicad.kits.mech.catalogue.drive_data import stroke_limit
 
         if name not in bands._built:
@@ -489,7 +533,7 @@ class BeltBody(FlexibleBody):
             change = seen[1] - seen[0]
             turned = max(_turned(a, b) for a, b in ((built.path.spans[0], solved.path.spans[0]),
                                                      (built.path.spans[-1], solved.path.spans[-1])))
-            raise _BandBroken(bands._label(key), (
+            raise BandBroken(bands._label(key), (
                 f"at {bands._label(key)}, {belt.path}'s length has changed {round(change, 4):g}mm over the stroke "
                 f"({now * mm} of belt where {was * mm} was built), so its tension changes "
                 f"{spec.ea.value * change / was:.3g}N (EA·ΔL/L), more than Gates' minimum running tension "
@@ -499,12 +543,10 @@ class BeltBody(FlexibleBody):
                 f"tangent, parallel to the slide; or {STROKE_BELT_FIX}"))
 
     def _held_ahead(self, bands, belt, built, solved, key) -> None:
-        """Fail the stroke (`_BandBroken`) once a clamp has run past the point where its span met its wrap as built
+        """Fail the stroke (`BandBroken`) once a clamp has run past the point where its span met its wrap as built
        : the path solver refuses a clamp onto the tangent point ('too close'), but one a millimetre
         or two past it solves, bent round the clamp's mouth, within the length limit, so a longer stroke passed
         where a shorter one failed. The wraps do not move here, so the built tangent point stays where it was."""
-        from aicad.kernel.measure.sweep_bands import STROKE_BELT_FIX, _BandBroken
-
         for i, end in enumerate(solved.ends):
             span = built.path.spans[0] if i == 0 else built.path.spans[-1]
             meet = span.end if i == 0 else span.start  # where the built span met its wrap
@@ -513,7 +555,7 @@ class BeltBody(FlexibleBody):
                 wrap = belt.wraps[0 if i == 0 else -1].spec.label
                 clamp = f"{end.port.owner.name}.{end.port.name}"
                 label = bands._label(key)
-                raise _BandBroken(label, (
+                raise BandBroken(label, (
                     f"at {label}, {belt.path}'s clamp {clamp} has run {round(-ahead, 3):g}mm past the tangent "
                     f"point of its wrap, {wrap} (where its span met the wrap as built), so the belt bends round the "
                     f"clamp's mouth: keep each clamp short of its wrap's tangent point over the stroke; "

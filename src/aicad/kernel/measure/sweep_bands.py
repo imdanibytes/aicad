@@ -10,6 +10,7 @@ from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from aicad.checks import RigidSweep
 from aicad.core.part import port_origin
 from aicad.kernel.common import bnd_box
+from aicad.kernel.flexible_body import BandBroken
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.measure.distance import _Pieces, _Unit, _unit
 from aicad import flexible
@@ -19,27 +20,6 @@ from aicad.kernel.units import rel, units
 
 MEMBER_SAFETY = 1.5  # a member's ends' measured moves between steps are taken this many times over (as a cable's,
 # `sweep.MOTION_SAFETY`): a step's chord falls short of its arc
-
-
-def _turned(was, now) -> float:
-    """The angle (deg) between a span's direction as built and at a step (0 for a span under 1e-6mm either time)."""
-    if was.length < 1e-6 or now.length < 1e-6:
-        return 0.0
-    dot = was.direction[0] * now.direction[0] + was.direction[1] * now.direction[1]
-    return math.degrees(math.acos(max(-1.0, min(1.0, dot))))
-
-
-class _BandBroken(Exception):
-    """A re-solved belt that cannot be where a step puts its clamps and wraps (G2b Task 6 fix round 1 I2), or a rolled
-    body a step takes past its range (a drag chain's moving end past its stroke): the stroke fails at `label` with `message`
-    (and `code`, `bad-belt` for a path that cannot be solved; `expected`, what was expected)."""
-
-    def __init__(self, label: str, message: str, code: str | None = None, expected: str | None = None):
-        super().__init__(message)
-        self.label, self.message, self.code, self.expected = label, message, code, expected
-
-
-STROKE_BELT_FIX = "shorten the stroke (Slide range=, turns over=) or move the pulley"
 
 
 def band_scale(bands, decl, kx, ky, moving: set, rates: dict | None = None) -> float:
@@ -105,10 +85,10 @@ def _segment_boxes(a, b, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
 
 class _Bands:
     """A sweep's re-solved belts (G2b, `RigidSweep.belts`): each belt's band as a `_Unit` at a step's moves,
-    solved and swept once per set of moves (`kernel.belts`), in the world, so its transform is None. Memoised by
-    (belt path, step key), never by the band's cache key, which every belt shares (`kernel.belts.band_step`); a
+    solved and swept once per set of moves (`kits.mech.kernel.belts`), in the world, so its transform is None. Memoised by
+    (belt path, step key), never by the band's cache key, which every belt shares (`kits.mech.kernel.belts.BeltBody.draw`); a
     belt's path is its `rel` below the node (A1: `x.belt`, so two placed copies are two belts). Each
-    solve is checked (fix round 1 I2): a path that cannot be solved raises `_BandBroken` at the step's label, worded
+    solve is checked (fix round 1 I2): a path that cannot be solved raises `BandBroken` at the step's label, worded
     for what moved; while no wrap moves (fix round 2 R1: a carriage's stroke, its clamps moving past still pulleys),
     so does an open belt whose length (path and clamps' engagement) ranges, over the steps and probes solved so far
     and as built, more than `drive_data.stroke_limit` (G2b Task 7 fix round 1 I2: T_min·L/EA, the change that moves
@@ -204,7 +184,7 @@ class _Bands:
 
     def solved(self, name: str, moves: dict, key):
         """The held body `name` solved at `moves` (`key` names the step or probe), checked, by its re-solver
-        (`FlexibleBody.solve`: a belt's band, `kernel.belts.BeltBody`; a cable's spans under its plan,
+        (`FlexibleBody.solve`: a belt's band, `kits.mech.kernel.belts.BeltBody`; a cable's spans under its plan,
         `cables.kernel.solve.CableBody`; a member's state between its ends, `kernel.member_body.MemberBody`). One
         its holders all turn alike (`carried`), or that its moves leave as built (`kept`), is its solve as built."""
         if (name, key) not in self._solved:
@@ -213,8 +193,8 @@ class _Bands:
             self._solved[(name, key)] = flexible.body(self.belts[name]).solve(self, name, moves, key)
         return self._solved[(name, key)]
 
-    def first_broken(self, steps: list) -> tuple[int, "_BandBroken"] | None:
-        """The first step (`(index, _BandBroken)`) at which a belt cannot be, or a rolled body is past its range, in
+    def first_broken(self, steps: list) -> tuple[int, "BandBroken"] | None:
+        """The first step (`(index, BandBroken)`) at which a belt cannot be, or a rolled body is past its range, in
         stroke order, else None."""
         for k, (_, moves) in enumerate(steps):
             try:
@@ -223,7 +203,7 @@ class _Bands:
                 for name in getattr(moves, "rolls", {}):
                     if name in self.rolled:
                         self.place(name, moves, ("step", k))
-            except _BandBroken as broke:
+            except BandBroken as broke:
                 return k, broke
         return None
 

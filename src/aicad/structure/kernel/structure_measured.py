@@ -4,6 +4,7 @@ deflections and the belts' slack; each member's stress at its stations against i
 outside its joints' Saint-Venant zones, a hole's Kt applied; each member's validity (L/d, steps, large deflection);
 the verdict and its record. Working units N, mm, MPa."""
 import math
+from collections import Counter
 from itertools import combinations
 
 import numpy as np
@@ -14,9 +15,11 @@ from aicad.errors import AicadError
 from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.kernel.connections import graph
 from aicad.kernel.frame_model import BOUNDS, build_model
-from aicad.kernel.loads import (belt_name, units_of)
+from aicad.kernel.loads import units_of
+from aicad.core.part import Part
 from aicad.structure import data as d
 from aicad.structure.frame import IllConditioned
+from aicad.structure.frame_springs import springs_beside
 from aicad.traits import capable, has
 from aicad.core.units import newtons_record as _n
 from .structure_readings import Path, _along_layers, _cases, _mm, _more, _readings, _supports
@@ -99,8 +102,8 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     from aicad.kernel.units import resolve
     from aicad.structure.holds import Load, LoadError
 
-    for x in decl.loads or ():  # A1: a load's port and a belt named by the user, each exported up to a direct child
-        if (isinstance(x, Load) or has(x, "belt")):
+    for x in decl.loads or ():  # A1: a load's port and a part named by the user, each exported up to a direct child
+        if isinstance(x, (Load, Part)):
             resolve(node.whole or node, x.port.owner if isinstance(x, Load) else x, decl)
     path = _units_on(node, decl.path)  # A1: `node` is the checking node's flat view
     g = graph(node)
@@ -145,41 +148,11 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     try:
         readings = [_readings(model, case, bound, p, profile, decl) for case in cases for bound in BOUNDS]
     except IllConditioned as err:  # (the after-probe's stuck point #8): a drive beside the path, off it
-        off = _drives_off(node, g, path)
+        off = springs_beside(node, g, path)
         if not off:
             raise
         raise _said(err, off) from None
     return verdict(node, decl, model, p, readings, profile)
-
-
-def _drives_off(node, g, path: list) -> str:
-    """"; <the drive> beside the path has parts off it: add <them> to the path" for each ball-screw pair whose nut or
-    fixed support stands on the path or is joined to a part of it, naming its nut, screw and fixed support not on the
-    path; "" for none (the after-probe's stuck point #8: its Y path, plate, carriages, rails, bed and base,
-    was `ill-conditioned`, its softest motions bending the rails and the base, though the drive's spring stood
-    between the bed and the plate; with the nut, the screw and the BK10 on the path it held, and the agent found them
-    by trial)."""
-    from aicad.kits.mech.kernel.spring_measured import pairs_under
-
-    on = set(path)
-    out = []
-    for pair in pairs_under(node.part):
-        if pair._nut_part is None or pair._screw_part is None:
-            continue
-        nut, screw = units_of(node, pair._nut_part), units_of(node, pair._screw_part)
-        fixed = [u for sup in pair.supports if capable(sup, "thrust-support") and sup.spec.style == "fixed"
-                 for u in units_of(node, sup)]
-        if len(nut) != 1 or len(screw) != 1 or not fixed:
-            continue
-        if not any(u in on or any(nb in on for nb in g.neighbours(u)) for u in (*nut, *fixed)):
-            continue  # a drive elsewhere in the model
-        missing = [u for u in dict.fromkeys((*nut, *screw, *fixed)) if u not in on]
-        if not missing:
-            continue
-        listed = missing[0] if len(missing) == 1 else f"{', '.join(missing[:-1])} and {missing[-1]}"
-        out.append(f"{screw[0]}'s drive beside the path ({pair.screw.name}: {nut[0]} to {fixed[0]}) has parts off it: "
-                   f"add {listed} to the path (holds_ok(..., {', '.join(missing)})), so the drive is read through them")
-    return "".join(f"; {o}" for o in out)
 
 
 def _said(err, more: str):
@@ -255,10 +228,9 @@ EDGE = ("|F| + 6|M|/L: the moment across it as a linear pressure along its lengt
 def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list, unknown: set) -> None:
     """A sliding joint's reading (A1 spec §5) from its tie's forces `tf` (in its rows: along, across; moments about
     them, N·mm): the force across it and its moment as an edge load (`EDGE`), against a linear bearing's catalogue
-    rating (an LM8UU's dynamic C, THK; another bearing's is `capacity-unknown`), or, a rod in a printed bore, against
+    rating (its dynamic C; a bearing with none given is `capacity-unknown`), or, a rod in a printed bore, against
     the bore's bearing, its weaker printed side's σ_c over the rod's projected area d x length, / SF (as a contact
     bears). Over it, `over` keeps the joint's worst reading (one line a joint)."""
-    from aicad.kits.mech.catalogue.drive_data import LM8UU_DYNAMIC
     from aicad.structure.joints import _sc
 
     across = float(np.linalg.norm(tf[:3]))
@@ -267,19 +239,19 @@ def _slide_rating(s, tf, r, path, profile, over: dict, warns: list, inputs: list
     at = f"({r.case.name}, {r.bound})"
     carried = f"{_n(across)} and {record_text(Quantity(moment / 1000, 'torque'))} across it, as {EDGE}"
     if s.bearing:
-        if s.spec != "LM8UU":
+        if s.rating is None:
             if force > 1e-6 and id(s) not in unknown:
                 unknown.add(id(s))
                 warns.append(("capacity-unknown", f"{s.a}–{s.b} carries {_n(force)} by {s.bearing}, a {s.spec} "
                                                   f"({r.case.name}): capacity unknown (no rating in the catalogue)"))
             return
-        cap = LM8UU_DYNAMIC.value  # N
+        cap = s.rating.value  # N
         inputs.append(Input(f"{s.a}–{s.b} sliding on {s.bearing} {at}", Quantity(force, "force"), "derived",
-                            f"{carried}; against an LM8UU's dynamic load rating {_n(cap)} "
-                            f"({d.cite(LM8UU_DYNAMIC.source)})"))
+                            f"{carried}; against an {s.spec}'s dynamic load rating {_n(cap)} "
+                            f"({d.cite(s.rating.source)})"))
         if force > cap and (id(s) not in over or force > over[id(s)][0]):
             over[id(s)] = (force, f"the sliding joint {s.a}–{s.b} on {s.bearing} carries {_n(force)} {at}, over an "
-                                  f"LM8UU's dynamic load rating {_n(cap)} (THK)",
+                                  f"{s.spec}'s dynamic load rating {_n(cap)} ({d.cite(s.rating.source)})",
                            "a larger bearing, or two farther apart")
         return
     printed = [x for x in (path.info[s.a][0], path.info[s.b][0]) if isinstance(x, d.Printed)]
@@ -448,7 +420,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
             parts = [w for _, w in r.turned if not w.startswith("the joint")][:3]
             joint = next((w for _, w in r.turned if w.startswith("the joint")), "")
             where = ", ".join(parts) + (f", and at {joint}" if joint else "")
-            closes = (f" and closes {belt_name(node, r.case.belt)}'s wraps {_mm(r.closing)}"
+            closes = (f" and closes {r.case.line}'s wraps {_mm(r.closing)}"
                       if r.closes else "")
             most = parts[0] if parts else joint or "it"
             fails.append((0, f"folds under {r.case.name} ({r.bound} joints): linear theory turns it "
@@ -596,8 +568,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         for name, st in r.worst.items():
             inputs.append(Input(f"{name} ({r.case.name}, {r.bound})", Quantity(st.sigma, "stress"), "derived",
                                 f"{st.allow.text()}; {_section_text(st)}"))
-        if r.case.belt is not None:
-            inputs.append(Input(f"{belt_name(node, r.case.belt)} slack ({r.bound})", r.slack * mm, "derived",
+        if r.case.line:
+            inputs.append(Input(f"{r.case.line} slack ({r.bound})", r.slack * mm, "derived",
                                 "Σ F·δ / T: the belt length the frame's give takes up"))
     worst = max((st.use for r in solved for st in r.worst.values()), default=0.0)
     if not fails and solved:  # probe FINDINGS quick fix 11: a pass that carries nothing says so, first
@@ -629,9 +601,8 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
                    f"strength (their stiffness is in tip_ok)")
     slid = sum(1 for kind, *_, only in model.bonds if kind == "slide" and only == "rigid")
     groups += f", {slid} sliding joints" if slid else ""
-    for kind in ("guide", "drive"):  # R2
-        count = sum(1 for p in model.springs if p.kind == kind)
-        groups += f", {count} {kind}s" if count else ""
+    for kind, count in Counter(p.kind for p in model.springs).items():  # R2: guides, drives
+        groups += f", {count} {kind}s"
     head = "; ".join(x for x in (f"{len(model.members)} parts, {len(model.joints)} joints{groups}, "
                                  f"{len(readings) // 2} cases, both bounds", f"the worst member at x{_x(worst)} of its "
                                  f"allowable", *moves) if x)
@@ -664,29 +635,19 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
 
 
 def _rate_springs(solved: list, fails: list, warns: list, inputs: list) -> None:
-    """R2 (spec §5): each guide's block rated against its C0 (Hiwin's static safety, the equivalent-load method) and
-    `preload-exceeded` past THK's 2.8·P0 where a preload is stated; each drive against its fixed support's
-    permissible axial load (THK). One line a spring, at its worst reading."""
-    from aicad.kits.mech.kernel.spring_measured import drive_rating, guide_rating
-    from aicad.structure.springs import preload_exceeded, preload_words
-
+    """R2 (spec §5): each spring a kit stands in the frame by its own rating (`FrameSpring.rated`: a guide's block
+    against its C0, a drive against its fixed support). One line a spring, at its worst reading."""
     worst: dict = {}
     for r in solved:
         for p, f in r.springs:
-            use, words = (guide_rating if p.kind == "guide" else drive_rating)(p, f)
-            inputs.append(Input(f"{p.what} ({r.case.name}, {r.bound})", f"x{_x(use)}: {words}", "derived", ""))
-            if id(p) not in worst or _more(use, worst[id(p)][0]):
-                worst[id(p)] = (use, words, r, p, f)
-    for use, words, r, p, f in worst.values():
-        if use > 1:
-            fix = ("a larger block or a second one, or the load nearer its rails" if p.kind == "guide" else
-                   f"a larger support than its {p.fixed.name}, or a lighter load along the screw")
-            fails.append((1, f"{words} ({r.case.name}, {r.bound} joints): x{_x(use)}", fix))
-        if p.kind == "guide":
-            across = float(abs(f[1]) + abs(f[2]))
-            if preload_exceeded(p.spec, p.preload, across):
-                warns.append(("preload-exceeded", f"{p.what}: {across:.3g}N across its rail ({r.case.name}), "
-                                                  f"{preload_words(p.spec, p.preload)}"))
+            rated = p.rated(f, r.case.name)
+            inputs.append(Input(f"{p.what} ({r.case.name}, {r.bound})", f"x{_x(rated.use)}: {rated.words}", "derived", ""))
+            if id(p) not in worst or _more(rated.use, worst[id(p)][0].use):
+                worst[id(p)] = (rated, r)
+    for rated, r in worst.values():
+        if rated.use > 1:
+            fails.append((1, f"{rated.words} ({r.case.name}, {r.bound} joints): x{_x(rated.use)}", rated.fix))
+        warns.extend(rated.warns)
 
 
 def _section_text(st) -> str:
@@ -793,10 +754,10 @@ def _plate(name: str, m, solved: list) -> list:
     return []
 
 
-def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
-    """The parts that close `belt`'s loop (E1 spec §3, belt_ok's frame rule): a `holds` in the same checks() whose
-    loads take the belt (or all), else the shortest chain of parts joining the parts that hold its wraps (through the
-    connection graph, not its slides' moving parts, feet or belts), less the parts with no stiffness data (bought-in
+def frame_path(node, line, over: list, to, profile, declared=()) -> tuple[list, str, object]:
+    """The parts that close `line`'s loop (E1 spec §3, belt_ok's frame rule): a `holds` in the same checks() whose
+    loads take the line (or all), else the shortest chain of parts joining the first of the parts `over` which it runs
+    to the part `to` (through the connection graph, not its slides' moving parts, feet or lines in tension), less the parts with no stiffness data (bought-in
     parts carry their load rigidly to the frame) and the wraps' own parts. `(path, "", the holds or None)`, or `([], why, None)` when it cannot
     be modelled."""
     from aicad.kernel.loads import _structural, child_of
@@ -804,13 +765,13 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
     from aicad.structure.holds import Holds
 
     for x in declared:
-        if isinstance(x, Holds) and (x.loads is None or any(i is belt for i in x.loads)):
+        if isinstance(x, Holds) and (x.loads is None or any(i is line for i in x.loads)):
             return _units_on(node, x.path), "", x
     import heapq
 
     g = graph(node)
-    ends = [child_of(node, w.part) for w in belt.wraps]
-    start, goal = ends[0], ends[-1] if belt.tensioner is None else child_of(node, belt.tensioner.part)
+    ends = [child_of(node, p) for p in over]
+    start, goal = ends[0], child_of(node, to)
 
     def cost(link) -> float:  # screws and joint()s join firmly, contacts bear one way, a press fit least
         return 1.0 if (link.screws or link.jointed) else 2.0 if link.contacts else 3.0
@@ -846,17 +807,19 @@ def frame_path(node, belt, profile, declared=()) -> tuple[list, str, object]:
     return path, "", None
 
 
-def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
-    """`(path, readings, why)`: `belt`'s tension alone on the frame that closes its loop, both bounds (set up as
-    `measure_holds` sets up its path; a belt's tension balances, so no spare supports). What its tensioner's motion
-    moves is held to the rest in both bounds (`FrameModel.keep`): its spring or its lock holds it, not its screws."""
+def line_frame(node, line, over: list, to, moving, profile, declared, reader) -> tuple[list, list, str]:
+    """`(path, readings, why)`: the tension of `line` (a part whose `Loading` is one: a belt) alone on the frame that
+    closes its loop (`frame_path`: the parts `over` which it runs, the last or its tensioner's `to`), both bounds (set
+    up as `measure_holds` sets up its path; a line's tension balances, so no spare supports). The parts `moving` with
+    its tensioner are held to the rest in both bounds (`FrameModel.keep`): its spring or its lock holds them, not
+    their screws."""
     from aicad.structure.holds import Holds, LoadError
 
-    path, why, given = frame_path(node, belt, profile, declared)
+    path, why, given = frame_path(node, line, over, to, profile, declared)
     if not path:
         return [], [], why
     # a holds of this loop gives its supports too (a tower screwed to a board that holds it down)
-    decl = Holds(path=tuple(node.children[p].part for p in path), loads=(belt,),
+    decl = Holds(path=tuple(node.children[p].part for p in path), loads=(line,),
                  supports=given.supports if given is not None else ())
     g = graph(node)
     info, why = _path_info(node, path, g, profile)
@@ -867,14 +830,14 @@ def belt_frame(node, belt, profile, declared, reader) -> tuple[list, list, str]:
         return path, [], f"{', '.join(_disconnected(path, links))} joins none of the rest"
     cases = _cases(node, decl, declared, g, path, reader, profile)
     if not cases or not cases[0].balance:
-        return path, [], "the belt's pulls do not both reach the frame"
+        return path, [], "its pulls do not both reach the frame"
     try:
         held = _supports(node, decl, g, path) if decl.supports else []
     except LoadError as err:
         return path, [], err.message
     model, p = _path_model(node, g, path, links, info, cases[0].carried, held, profile)
-    if belt.tensioner is not None:
-        model.keep(set(_units_on(node, belt.tensioner.moving)))
+    if moving:
+        model.keep(set(_units_on(node, moving)))
     return path, [_readings(model, cases[0], bound, p, profile, decl) for bound in BOUNDS], ""
 
 

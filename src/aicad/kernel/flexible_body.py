@@ -4,11 +4,14 @@ sweep pose, and a sweep (`measure.sweep`, `sweep_bands`, `sweep_bounds`, `grid`,
 A held body (a belt, a cable, a member) is re-solved where its holders' moves put it, when its check lists it:
 
 - `solve(bands, name, moves, key)`: its solve at a step's or probe's `moves` (`key` names the pose), checked: one
-  that cannot be raises `sweep_bands._BandBroken` at the pose's label; `bands` is the sweep's `_Bands`, which memoises
+  that cannot be raises `BandBroken` at the pose's label; `bands` is the sweep's `_Bands`, which memoises
   each solve by (name, key);
 - `unit(bands, name, solved)`: that solve as a unit the sweep measures (`distance._Unit` or `_Pieces`);
 - `cleared(bands, name, part, moves, key)`: the indices of its pieces at a pose a sweep leaves out of its pair with
   `part` (a cable's spans its clear reads against a stop's part, a member's items seated on it), else none;
+- `draw(built, part)`: its body in its owner as placed, once the owner's other children are (`solved_by_owner`);
+- `length(node, part)`: the length to buy (mm) as placed in `node`, None for a body not bought by one;
+- `drives(node, part, driver, moving, along)`: which way a + turn of `driver` moves the slide it pulls, `(sign, note)`;
 - `shared`: True when a solve at moves alike up to a common translation is that solve moved (its `holders` only
   translate), so it is solved once (`_Bands._signature`); `holders(bands, part)` the parts whose moves place it;
 - `kept(bands, part, moves)`: True when `moves` leave it as built though they move its holders (a belt whose wraps
@@ -18,7 +21,7 @@ A rolled body (a drag chain) is re-solved where a motion's `Roll` puts it (`move
 every one below a sweep's node is:
 
 - `place(bands, name, moves, key)`: `(q, rigid)`, its place at `moves` (a scalar of its own: a chain's moving end
-  from mid-stroke) and the rigid move another motion gives it; past its range raises `_BandBroken`;
+  from mid-stroke) and the rigid move another motion gives it; past its range raises `BandBroken`;
 - `unit_at(bands, name, q)`: its body at the place `q`; `travel(built, travel, decl)` how far a roll's world
   `travel` moves its place;
 - `measured(built)`: the unit a check measures for it, where that is not its drawn body (None: itself);
@@ -28,7 +31,7 @@ every one below a sweep's node is:
   rests on purpose, as a pass names it (`Resting`); `hint(...)` and `rest_words(...)`: what a failure and a pass add;
 - `lines(...)` and `grid_words`: a pair's lines along the slide that rolls it, for a box of slides (`grid`).
 
-Every hook but the held body's `solve` and `unit` and the rolled body's `place` and `unit_at` has a default that
+Every hook but the held body's `solve`, `unit`, `draw` and `drives` and the rolled body's `place` and `unit_at` has a default that
 says nothing."""
 from dataclasses import dataclass
 
@@ -45,6 +48,16 @@ class Resting:
     read: str
 
 
+class BandBroken(Exception):
+    """A re-solved belt that cannot be where a step puts its clamps and wraps (G2b Task 6 fix round 1 I2), or a rolled
+    body a step takes past its range (a drag chain's moving end past its stroke): the stroke fails at `label` with `message`
+    (and `code`, `bad-belt` for a path that cannot be solved; `expected`, what was expected)."""
+
+    def __init__(self, label: str, message: str, code: str | None = None, expected: str | None = None):
+        super().__init__(message)
+        self.label, self.message, self.code, self.expected = label, message, code, expected
+
+
 class FlexibleBody:
     """A flexible body's re-solver (the module docstring): the defaults."""
 
@@ -58,6 +71,15 @@ class FlexibleBody:
 
     def unit(self, bands, name: str, solved):
         raise NotImplementedError(f"{type(self).__name__} re-solves no held body")  # builtin-ok: a kit's bug
+
+    def draw(self, built, part) -> None:
+        raise NotImplementedError(f"{type(self).__name__} draws no solved body")  # builtin-ok: a kit's bug
+
+    def length(self, node, part) -> float | None:
+        return None
+
+    def drives(self, node, part, driver, moving, along) -> tuple:
+        raise NotImplementedError(f"{type(self).__name__} moves no slide")  # builtin-ok: a kit's bug
 
     def holders(self, bands, part) -> tuple:
         return flexible.holders(part)

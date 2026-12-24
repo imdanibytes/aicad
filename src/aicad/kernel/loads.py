@@ -1,6 +1,6 @@
-"""The loads `holds` checks (E1 spec §2), generated from the model: a belt's span tension at its wraps and
-clamps, each part's weight at its centre of mass (gravity the built root's -z), a `drives` check's peak force at the
-moved mass's centre, and the agent's own `Load`s; each carried to the path through what joins the parts
+"""The loads `holds` checks (E1 spec §2), generated from the model: each part's weight at its centre of
+mass (gravity the built root's -z) and the agent's own `Load`s, beside what parts and checks publish
+(`aicad.structure.loading`: a belt's tension, a drive's peak force); each carried to the path through what joins the parts
 (`kernel.connections`), and the supports that hold the path. Working units N, mm, N·mm."""
 import math
 from collections import deque
@@ -12,24 +12,10 @@ from aicad.core.part import port_origin
 from aicad.core.units import Quantity, record_text
 from aicad.kernel.evaluate import Built, placed_direction, port_frame
 from aicad.kernel.units import unit_of
+from aicad.structure.loading import PointLoad, is_line
 from aicad.traits import capable, has
-from aicad.core.units import newtons_record as _n
 
 G_MM = 9806.65  # mm/s², standard gravity (G2b's `drive_data.G`)
-
-
-@dataclass(eq=False)
-class PointLoad:
-    """A load on the child `part`: `force` (N) and `moment` (N·mm) at the world `point` (mm), its `kind` ("sustained"
-    or "short"), the `case` it belongs to, and `what` it is in words."""
-
-    part: str
-    point: np.ndarray
-    force: np.ndarray
-    moment: np.ndarray
-    kind: str
-    case: str
-    what: str
 
 
 @dataclass(eq=False)
@@ -89,40 +75,6 @@ def holder_at(node: Built, port, point) -> str | None:
     return min(keys, key=gap)
 
 
-def belt_name(node: Built, belt) -> str:
-    """A belt as a case, a message and a record name it: its path below `node` (A1: `x.belt`, so two placed copies
-    are two), else its own name."""
-    return child_of(node, belt) or belt.name
-
-
-def belt_forces(node: Built, belt, tension: float, case: str) -> list[PointLoad]:
-    """`belt`'s span tension `tension` (N) on each wrap (the two spans' pulls, at the wrap's centre) and each clamp
-    (its span's pull, at its exit point): sustained. The pulls of one belt balance."""
-    from aicad.kernel.belts import solve_belt, wrap_frame
-
-    solved = solve_belt(node, belt)
-    plane, spans = solved.plane, solved.path.spans
-    name = belt_name(node, belt)
-
-    def unit(a, b):
-        d = np.asarray(plane.dir3(np.subtract(b, a) / max(np.linalg.norm(np.subtract(b, a)), 1e-12)))
-        return d / np.linalg.norm(d)
-
-    out = []
-    for k, w in enumerate(belt.wraps):
-        inc, outg = (spans[k], spans[k + 1]) if not belt.closed else (spans[k - 1], spans[k])
-        pull = tension * (unit(inc.end, inc.start) + unit(outg.start, outg.end))
-        origin, _ = wrap_frame(node, w)
-        out.append(PointLoad(child_of(node, w.part), np.asarray(origin, float), pull, np.zeros(3), "sustained", case,
-                         f"{name}'s {_n(tension)} spans on {w.spec.label}"))
-    for i, end in enumerate(solved.ends):
-        span = spans[0] if i == 0 else spans[-1]
-        a, b = (span.start, span.end) if i == 0 else (span.end, span.start)
-        out.append(PointLoad(child_of(node, end.owner), np.asarray(plane.to3(end.point), float), tension * unit(a, b),
-                         np.zeros(3), "sustained", case, f"{name}'s {_n(tension)} span at {end.port}"))
-    return out
-
-
 def weight_forces(node: Built, reader, names, case: str = "weight") -> list[PointLoad]:
     """Each child's (of `names`) weight at its centre of mass, along the world's -z: sustained."""
     from aicad.kernel.mass import mass_and_centre
@@ -136,32 +88,6 @@ def weight_forces(node: Built, reader, names, case: str = "weight") -> list[Poin
         out.append(PointLoad(name, np.asarray(centre, float), np.array((0.0, 0.0, -grams / 1000 * G_MM / 1000)),
                          np.zeros(3), "sustained", case, f"{name}'s weight, {record_text(Quantity(grams, 'mass'))}"))
     return out
-
-
-def drive_forces(node: Built, decl, reader, case: str) -> list[PointLoad]:
-    """A `drives` check's peak force, m·a plus its slide's friction (the check's own figures: m its moved mass and,
-    driven by its belt, the band's, all of which moves at its speed), at the moved parts' centre along the slide:
-    short. also the weight along a slide off level and its `force=` along the slide: what the drive
-    pushes through its screw or belt into the frame. Batch 7 (audit I1): a counterbalance (`counter=`) is not taken
-    off: it reacts on the frame through its own anchor, relieving the screw, not the frame, so the frame carries
-    m·(g + a) + friction + the force whatever it is (drives' thrust, torque and holding rules count it)."""
-    from aicad.kernel.mass import mass_and_centre
-    from aicad.kits.mech.kernel.sizing_measured import _axis
-
-    axis = _axis(node, decl, reader)  # drives' own figures: the moved mass, friction, weight and force along it
-    _, centre = mass_and_centre([n for p in decl.slide.moving for n in reader.nodes(p)], reader.profile)
-    v = np.asarray(axis.v, float)
-    peak = axis.grams / 1000 * decl.accel.value / 1000 + axis.fric + axis.rise + axis.external
-    words = "m·a + friction"
-    if axis.rise:
-        words += " + the weight along it"
-    if axis.external:
-        words += " + its force= along the slide"
-    if decl.counter is not None and decl.counter.value > 0:
-        words += ("; its counter= relieves the screw, not the frame" if axis.rise else
-                  "; its counter= not counted: the slide is level, with no weight along it to offset")
-    return [PointLoad(child_of(node, decl.slide.part), np.asarray(centre, float), peak * v, np.zeros(3), "short", case,
-                  f"{decl.label}'s peak {_n(peak)} ({words})")]
 
 
 def _placed(node: Built, vector) -> np.ndarray:
@@ -218,9 +144,9 @@ def _node_of(b: Built, part) -> Built | None:
 
 
 def _structural(graph, name: str) -> bool:
-    """Whether loads may pass through child `name`: not a belt (its band touches its pulleys and clamps)."""
-
-    return not has(graph.kids[name].part, "belt")
+    """Whether loads may pass through child `name`: not a line in tension (a belt's band touches its pulleys and
+    clamps)."""
+    return not is_line(graph.kids[name].part)
 
 
 def entry(link) -> np.ndarray:
@@ -239,7 +165,7 @@ def entry(link) -> np.ndarray:
 
 def carry(graph, force: PointLoad, path: set) -> list[Carried]:
     """Where `force` reaches the path: on its own part when that is on it; else on the path parts reached in the
-    fewest steps through the parts off it that hang on it (belts left out; a part off the path that stands on feet is
+    fewest steps through the parts off it that hang on it (lines in tension left out; a part off the path that stands on feet is
     ground: a load reaching it goes to the floor, not the path); one holder, at the load's own point (an arm to it);
     several, the load (its force and its moment) shared between them at the links that enter their parts: where
     every such link is a screw group, as the least wrench that keeps its resultant (R2, `split`: a tool's cut split

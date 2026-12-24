@@ -804,7 +804,7 @@ def belt_clamp(width: Quantity = 6 * mm, teeth=8, *, length: Quantity | None = N
 def clamp_axes(spec: HoleSpec, u, v) -> tuple[tuple, tuple, int]:
     """`(a, c, side)` of a belt clamp drilled on a face with axes `u`, `v` (3-vectors): `a` along the slot, `c` across
     it (a x c = n), `side` the ridged wall's (+1: at +c, -1: at -c). The kernel's tool and the belt's exits
-    (`kernel.belts.end_exits`) both read it, so the cut and the belt's line cannot part."""
+    (`kits.mech.kernel.belts.end_exits`) both read it, so the cut and the belt's line cannot part."""
     a, c = (tuple(u), tuple(v)) if spec.along == "u" else (tuple(v), tuple(-x for x in u))
     side = -1 if spec.teeth_on in ("-v", "+u") else 1  # along v, c is -u: "+u" is the -c wall
     return a, c, side

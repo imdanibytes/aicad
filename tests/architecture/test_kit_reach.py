@@ -30,9 +30,9 @@ def test_every_built_in_kit_is_recorded():
 
 def test_what_reaches_beyond_is_found(tmp_path):
     kit = tmp_path / "kiln.py"
-    kit.write_text("import aicad.core.units\nfrom aicad.kernel import belts\nfrom aicad.kernel.faces import _props, volume\n"
+    kit.write_text("import aicad.core.units\nfrom aicad.kernel import members\nfrom aicad.kernel.faces import _props, volume\n"
                    "from aicad.kits.mech import Slide\nimport numpy\n", encoding="utf-8")
-    assert beyond([kit]) == {"aicad.kernel.belts": ["kiln.py:2"], "aicad.kernel.faces._props": ["kiln.py:3"]}
+    assert beyond([kit]) == {"aicad.kernel.members": ["kiln.py:2"], "aicad.kernel.faces._props": ["kiln.py:3"]}
 
 
 def test_a_name_this_aicad_lacks_is_found(tmp_path):

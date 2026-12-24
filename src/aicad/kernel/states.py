@@ -87,7 +87,8 @@ from aicad.kernel.relation_ways import add_way, among, free_ways, kept as _kept,
 from aicad.kernel.relation_ways import related, slides_of, start_overlap, touch_of
 from aicad.kernel.connections import PARALLEL as _COAX_COS, SLIDE, TOUCH as _COAX, _round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal
-from aicad.kernel.measure import _BandBroken, _extrema, _leaf_keys, _result
+from aicad.kernel.flexible_body import BandBroken
+from aicad.kernel.measure import _extrema, _leaf_keys, _result
 from aicad.kernel.measure import pulled as _pulled
 from aicad.kernel.measure.triangles import matrix as _matrix
 from aicad.kernel.units import rel, resolve, units as _units_of, view
@@ -1114,7 +1115,7 @@ def way_out(node, decl, g, gone: frozenset, left: frozenset, screws, positions, 
     for at in positions:
         try:
             _, bodies = _scene_bodies(node, decl, at, left)
-        except _BandBroken as err:
+        except BandBroken as err:
             broke = broke or err
             continue
         ride = guides(node, g, gone, left)

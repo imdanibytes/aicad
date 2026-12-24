@@ -3,7 +3,8 @@
 - a kit imports another kit's package only when it lists it in its `requires` (sewn on weld, cnc on mech);
 - the core (`src/aicad` outside the kits, a skill's example project aside) imports no kit: an analysis kit never, and
   the domain kits only where `ALLOWED` records it today, exactly (a ratchet: an import added fails, one removed fails
-  too, so the record is lowered with it; the spec's O2-O5 move these into their kits).
+  too, so the record is lowered with it; the spec's O2-O5 move these into their kits), and never more of it than
+  the count recorded beside it.
 
 The kits are the registry's (`aicad.kit.every_kit()`), wherever they live: a kit in `aicad.kits.<name>`, in
 `aicad.structure.modes` or anywhere else is covered, its package's modules with it, and a new kit edits nothing here.
@@ -22,41 +23,34 @@ import pytest
 
 from tests.architecture import source
 
-# core module -> (the kits it imports, why it still does)
+# core module -> (the kits it imports, how many of their modules and names, why it still does)
 _MECH = "the core's engineering reads the mech kit's drives, belts, slides and gears (to move behind traits, O5)"
 ALLOWED = {
     # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these
-    "aicad": (("cnc",), "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split)"),
-    "aicad._build": (("mech",), "the mech-import hint reads a part file's imports of aicad.kits.mech"),
-    "aicad.cables.cable": (("mech",), _MECH),
-    "aicad.cables.ok": (("mech",), _MECH),
-    "aicad.checks": (("mech",), _MECH),
-    "aicad.drawing.kernel.drawing_auto": (("fluid", "mech"), "drawings dimension glands and fits (O2 drawing notes)"),
-    "aicad.electrics.elec_help": (("cnc", "mech"), "the electrics page names homing and trips_ok"),
-    "aicad.hole.kernel.fab_holes": (("mech",), "a hole's declared fit (mech.fits) in the hole table"),
-    "aicad.hole.make": (("mech",), "hole.belt_clamp's slot is the mech kit's GT2 belt's (its thickness, its clamp's "
+    "aicad": (("cnc",), 1, "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split)"),
+    "aicad._build": (("mech",), 1, "the mech-import hint reads a part file's imports of aicad.kits.mech"),
+    "aicad.cables.cable": (("mech",), 2, _MECH),
+    "aicad.cables.ok": (("mech",), 5, _MECH),
+    "aicad.checks": (("mech",), 2, _MECH),
+    "aicad.drawing.kernel.drawing_auto": (("fluid", "mech"), 5, "drawings dimension glands and fits (O2 drawing notes)"),
+    "aicad.electrics.elec_help": (("cnc", "mech"), 2, "the electrics page names homing and trips_ok"),
+    "aicad.hole.kernel.fab_holes": (("mech",), 2, "a hole's declared fit (mech.fits) in the hole table"),
+    "aicad.hole.make": (("mech",), 11, "hole.belt_clamp's slot is the mech kit's GT2 belt's (its thickness, its clamp's "
                         "teeth) and hole.bore's shoulder a bearing's (the core's hole vocabulary)"),
-    "aicad.kernel.access": (("mech",), _MECH),
-    "aicad.kernel.belts": (("mech",), _MECH),
-    "aicad.kernel.build_order": (("composite", "weld"), "a build order's permanent joins (wound plies, welds)"),
-    "aicad.kernel.evaluate": (("mech",), _MECH),
-    "aicad.kernel.fields": (("flex",), "render --field reads a flex mechanism's solve"),
-    "aicad.kernel.flexures": (("flex",), "the flexure solve's kernel side"),
-    "aicad.kernel.frame_model": (("mech",), _MECH),
-    "aicad.kernel.loads": (("mech",), _MECH),
-    "aicad.kernel.measure.grid": (("mech",), _MECH),
-    "aicad.kernel.measure.run": (("fdm", "mech"), "the measure loop's kit checks (seams, slides)"),
-    "aicad.kernel.measure.sweep": (("mech",), _MECH),
-    "aicad.kernel.overlaps": (("mech",), _MECH),
-    "aicad.kernel.split_bores": (("mech",), _MECH),
-    "aicad.kits": (("composite", "framing", "weld", "wood"), "kit joints' permanent pairs for the build order"),
-    "aicad.structure.holds": (("fdm", "mech"), "holds_ok reads print splits' seams and drives"),
-    "aicad.structure.kernel.stiffness_loops": (("cnc", "mech"), "the mech kit's slides; ENDS names the cnc kit's "
+    "aicad.kernel.access": (("mech",), 5, _MECH),
+    "aicad.kernel.build_order": (("composite", "weld"), 3, "a build order's permanent joins (wound plies, welds)"),
+    "aicad.kernel.fields": (("flex",), 1, "render --field reads a flex mechanism's solve"),
+    "aicad.kernel.flexures": (("flex",), 1, "the flexure solve's kernel side"),
+    "aicad.kernel.measure.grid": (("mech",), 6, _MECH),
+    "aicad.kernel.measure.run": (("fdm", "mech"), 8, "the measure loop's kit checks (seams, slides)"),
+    "aicad.kernel.measure.sweep": (("mech",), 2, _MECH),
+    "aicad.kernel.overlaps": (("mech",), 2, _MECH),
+    "aicad.kernel.split_bores": (("mech",), 2, _MECH),
+    "aicad.kits": (("composite", "framing", "weld", "wood"), 5, "kit joints' permanent pairs for the build order"),
+    "aicad.structure.kernel.stiffness_loops": (("cnc", "mech"), 9, "the mech kit's slides; ENDS names the cnc kit's "
                                                "ToolEnd, the stiffness ends a measure reads (O5)"),
-    "aicad.structure.kernel.structure_measured": (("mech",), _MECH),
-    "aicad.structure.kernel.structure_readings": (("mech",), _MECH),
-    "aicad.structure.stiffness": (("mech",), _MECH),
-    "aicad.thread.power": (("mech",), _MECH),
+    "aicad.structure.stiffness": (("mech",), 4, _MECH),
+    "aicad.thread.power": (("mech",), 2, _MECH),
 }
 
 
@@ -153,18 +147,33 @@ def test_the_core_imports_no_kit_beyond_the_record():
     for m, own, _, theirs in _edges():
         if own is None:
             got.setdefault(m, set()).add(theirs)
-    want = {m: set(kits) for m, (kits, _) in ALLOWED.items()}
+    want = {m: set(kits) for m, (kits, *_) in ALLOWED.items()}
     added = {m: sorted(k - want.get(m, set())) for m, k in got.items() if k - want.get(m, set())}
     gone = {m: sorted(k - got.get(m, set())) for m, k in want.items() if k - got.get(m, set())}
     assert not added, f"core modules importing a kit (read the registry, aicad.kit, or move the code): {added}"
     assert not gone, f"core imports of a kit gone: lower ALLOWED with them: {gone}"
 
 
+def test_the_core_reaches_no_further_into_a_kit():
+    """The modules and names of kits each core module imports or names, counted: a module already in `ALLOWED` takes no
+    more of a kit either, and one that takes less lowers its count."""
+    got: dict = {}
+    for m, own, name, _ in _edges():
+        if own is None:
+            got.setdefault(m, set()).add(name)
+    want = {m: most for m, (_, most, _) in ALLOWED.items()}
+    more = {m: sorted(names) for m, names in got.items() if len(names) > want.get(m, 0)}
+    fewer = {m: (len(got.get(m, ())), most) for m, most in want.items() if len(got.get(m, ())) < most}
+    assert not more, (f"core modules reaching further into a kit than recorded (let the kit publish it instead, as a "
+                      f"belt does its load, aicad.structure.loading): {more}")
+    assert not fewer, f"core modules reaching less into a kit: lower ALLOWED to (got, recorded): {fewer}"
+
+
 def test_the_core_imports_no_analysis_kit():
     from aicad.analysis.kits import has_analysis
 
     analysing = {name for name, k in _kits().items() if has_analysis(k)}
-    assert not analysing & {k for kits, _ in ALLOWED.values() for k in kits}
+    assert not analysing & {k for kits, *_ in ALLOWED.values() for k in kits}
     found = [(m, name) for m, own, name, theirs in _edges() if own is None and theirs in analysing]
     assert not found, f"core modules importing an analysis kit: {found}"
 

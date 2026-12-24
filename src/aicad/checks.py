@@ -23,7 +23,7 @@ straight-line motion and a set of parts at another position (`reach(..., at=)`, 
 `aicad` and `aicad.thread`.
 `Rotate` and `Composed` (G2b) are a turn about a port's axis (`mech.Swing`) and motions in order; `combine` joins
 several `Moved`s into one; `Swept` (G2b) is several sweeps checked as one (`mech.turns_ok(self, [slide_x, slide_y])`).
-`BeltRule` (G2b) is one of `mech.belt_ok`'s rules; a passing check may warn (`CheckResult.warns`, an allowable code
+A passing check may warn (`CheckResult.warns`, an allowable code
 the build adds as a warning) and an engineering check carries its record (`CheckResult.inputs`, `Input`s).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -581,7 +581,7 @@ class RigidSweep(Declaration):
 
     `belts` (G2b): child `mech.Belt`s whose bands the kernel re-solves at
     every step and every bisection probe from that step's moves
-    (`kernel.belts.solve_belt`), never moved rigidly; an open one whose
+    (`kits.mech.kernel.belts.solve_belt`), never moved rigidly; an open one whose
     length a step would change (a clamp run into or past its wrap) fails
     the stroke there. A pair with a band bisects with the doubled bound:
     for a span parallel to the slide (`belt_ok`'s rule) its points move no
@@ -594,7 +594,7 @@ class RigidSweep(Declaration):
     whose direction only the evaluated layout shows: `belt_links` holds
     `(belt, pulley, slide's moving parts, slide's direction, slide's part)`
     per belt link, and the kernel measures each link's sign
-    (`kernel.belts.belt_direction`: +1 when a + turn of the pulley moves
+    (`kits.mech.kernel.belts.belt_direction`: +1 when a + turn of the pulley moves
     the slide's part along its direction) and runs `resolve({part: sign})`,
     the stroke built with it, naming the direction in its message.
 
@@ -699,39 +699,6 @@ class RigidSweep(Declaration):
         from aicad.kits.mech.trips import Trips
 
         return [d for d in declared if isinstance(d, Trips)]
-
-
-@dataclass(frozen=True, eq=False)
-class BeltRule(Declaration):
-    """One of `mech.belt_ok`'s rules (G2b spec §2; `aicad.kits.mech.belt_checks.RULES`) for `belt`, a direct child
-    `mech.Belt`, against `slide` (or None), `slack` the installation slack (or None: the default); measured by
-    `aicad.kits.mech.kernel.belt_measured`."""
-
-    measured_by = Measured("aicad.kits.mech.kernel.belt_measured:run_belt_rule")
-
-    belt: object = None
-    rule: str = ""
-    slide: object = None
-    slack: object = None
-
-    def default_name(self) -> str:
-        return f"belt_ok({short_name(self.belt)}): {self.rule}"
-
-    def warn_flags(self) -> frozenset:
-        """What its warning flags: its belt, so `allow("belt-idler", on=self.belt, ...)` covers that belt's rule
-        only, not a second belt's (#58.3)."""
-        return frozenset({self.belt})
-
-    def depends_on(self, declared: list) -> list:
-        """The `holds` and `drives` of the same checks(): the frame rule's loads and the belt's peak tension."""
-        from aicad.kits.mech.sizing import Drives
-        from aicad.structure.holds import Holds
-
-        return [d for d in declared if isinstance(d, (Holds, Drives))]
-
-    def facet_reads(self) -> tuple:
-        """The frame rule's members' `modulus`, `strength` and `temperature` (as `holds_ok`'s, `Holds.facet_reads`)."""
-        return (("modulus", None), ("strength", None), ("temperature", None)) if self.rule == "frame" else ()
 
 
 @dataclass(frozen=True, eq=False)

@@ -632,7 +632,7 @@ def gate(built: Built, cable) -> None:
 
 def cable_step(built: Built, cable) -> None:
     """Give `cable` (a child of `built`'s part) its body, solved from the placed frames (W1 spec §4), once its
-    waypoints pass the gate. It keeps the empty part's cache key, as a belt's band does (`kernel.belts.band_step`)."""
+    waypoints pass the gate. It keeps the empty part's cache key, as a belt's band does (`kits.mech.kernel.belts.BeltBody.draw`)."""
     gate(built, cable)
     shape, tags, _ = cable_shape(solve_cable(built, cable))
     old = built.children[cable.name]

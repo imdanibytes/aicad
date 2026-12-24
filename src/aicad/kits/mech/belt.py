@@ -1,7 +1,7 @@
 """Belts (G2b spec §2): `mech.Belt`, a GT2 belt declared by its wraps and its ends, never drawn. A belt is a child
 part of its assembly (`process = "none"`, material `gt2_belt`): the kernel solves its path at the pitch line from its
 wraps' `belt` ports and its clamps' frames once the assembly has placed its other children, and builds its body, the
-band (`aicad.kernel.belts`). Pure Python.
+band (`aicad.kits.mech.kernel.belts`). Pure Python.
 
     self.y_belt = mech.Belt(
         [(self.y_pulley, "ccw"), (self.y_idler, "ccw")],     # in order along the belt, each wrap's sense
@@ -20,6 +20,7 @@ from aicad.core.units import mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.flexible import Flexible
 from aicad.kits.mech.swing import Swing
+from aicad.structure.loading import Loading
 
 SENSES = {"ccw": 1, "cw": -1}
 
@@ -153,8 +154,9 @@ class Belt(Part):
 
     process = "none"
     material = "gt2_belt"
-    solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.belts.band_step`)
-    flexible = Flexible("aicad.kernel.belts:BeltBody")  # a sweep re-solves its band at each pose (`aicad.flexible`)
+    solved_by_owner = True  # the kernel builds its body after its assembly's placements (`BeltBody.draw`)
+    flexible = Flexible("aicad.kits.mech.kernel.belts:BeltBody")  # a sweep re-solves its band at each pose (`aicad.flexible`)
+    loading = Loading("aicad.kits.mech.kernel.belts:pull", line=True)  # its tension, which `holds_ok` adds up
 
     def __init__(self, wraps, *, ends=None, closed=False, width=6 * mm, tensioner=None, lockable=True,
                  tension=None, profile="GT2"):
@@ -271,3 +273,8 @@ class Belt(Part):
         from aicad.core.part import port_origin
 
         return tuple(dict.fromkeys(port_origin(p).owner for p in self._ends)) if self._ends else ()
+
+
+def span_tension(belt) -> float:
+    """The span tension `belt` is set to (N): its own, else Gates' general for its width."""
+    return (belt.spec.t_general if belt.tension is None else belt.tension).value

@@ -46,7 +46,6 @@ PATHS = {
     # not the process: a kit's other names, which the core reaches for
     ("aicad.kernel.measure.run", "aicad.kits.fdm"): (1, "fdm.split's seams bring their screw_fits (the fdm kit's "
                                                         "split, not its process)"),
-    ("aicad.structure.holds", "aicad.kits.fdm"): (1, "an fdm.split stands for its pieces in a holds() path"),
     ("aicad.kernel.build_order", "aicad.kits.composite"): (1, "a glue-up of wound plies is worded \"wound and cured "
                                                               "as one\" (the composite kit's joints)"),
     ("aicad.kernel.build_order", "aicad.kits.weld"): (1, "a weldment is its children welded into one connected set "

@@ -644,6 +644,7 @@ class LinearBearingSpec(_BoughtIn):
     groove_w: Quantity
     groove_d: Quantity
     source: str = field(default="", compare=False)
+    dynamic: Quantity | None = field(default=None, compare=False)  # its dynamic load rating, sourced; None: not known
 
     @property
     def width(self) -> Quantity:  # as a ball `Bearing`'s, so a bore's depth reads either
@@ -659,12 +660,17 @@ class LinearBearingSpec(_BoughtIn):
         return Quantity(mid - half, "length"), Quantity(mid + half, "length")
 
 
+THK_388 = Source("THK linear bushing catalogue 388E", "LM 8: 265N dynamic, 402N static; not for an eccentric load",
+                 "maker", url="https://www.thk.com/sites/default/files/thkcom/ja/products/new_product/"
+                              "388E_LinearBushingSeries.pdf")
 _LM = {  # d, D, L, B, W, D1 (MYT; B centre to centre, Decision 9)
     "LM8UU": ((8, 15, 24, 17.5, 1.1, 14.3), MYT_LM), "LM10UU": ((10, 19, 29, 22, 1.3, 18), MYT_LM),
     "LM12UU": ((12, 21, 30, 23, 1.3, 20), MYT_LM), "LM8LUU": ((8, 15, 45, 35, 1.1, 14.3), MYT_LML),
     "LM10LUU": ((10, 19, 55, 44, 1.3, 18), MYT_LML), "LM12LUU": ((12, 21, 57, 46, 1.3, 20), MYT_LML),
 }
-LINEAR_BEARINGS = {name: LinearBearingSpec(name, *_s(v, src)) for name, (v, src) in _LM.items()}
+_LM_DYNAMIC = {"LM8UU": sourced(265 * N, THK_388)}
+LINEAR_BEARINGS = {name: LinearBearingSpec(name, *_s(v, src), dynamic=_LM_DYNAMIC.get(name))
+                   for name, (v, src) in _LM.items()}
 LM8UU, LM10UU, LM12UU, LM8LUU, LM10LUU, LM12LUU = LINEAR_BEARINGS.values()
 
 

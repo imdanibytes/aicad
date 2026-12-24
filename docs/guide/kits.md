@@ -36,6 +36,7 @@ another kit or the core already has is refused, naming both.
 | `settings` | `project.toml` sections (`aicad.settings.Settings` classes) | `aicad.kit.settings_section` |
 | `properties`, `models`, `materials`, `material_values` | material properties, the property sets its checks need, materials, and values for another owner's material | `aicad.kit.material_section` |
 | `traits` | part traits (`aicad.traits.Trait`) and the capabilities the core's checks read them by | `aicad.kit.trait_section` |
+| `relation_kinds`, `relation_finders`, `flows`, `frame_springs` | what two parts are to each other, what finds it, kinds of connection, and the springs its parts are in a frame | `aicad.kit.relation_section` |
 | `rows`, `rank`, `kinds` | catalogue rows (`"module:ITEMS"`), where they rank in a search, and new row kinds | `aicad.kit.catalog_section` |
 | `facets`, `solvers`, `readers`, `codes`, `tables`, ... | analyses (`aicad help analyses`) | `aicad.analysis.kits` |
 | `programs` | outside programs that calculate for it (`aicad.analysis.program.Program`) | `aicad.analysis.kits` |
@@ -132,6 +133,24 @@ section as `profile.settings("fired")`. The core's own sections (`[project]`, `[
   read a trait by its capabilities (`aicad help traits`), never by its name.
 - `rows=("my_kit.data:ITEMS",)`: catalogue rows, each a frozen dataclass with a `kind` and a `name`. `aicad catalog`
   finds them.
+
+## Loads and springs in a frame
+
+`holds_ok` never asks what class a part is. A part or a check that loads the frame says so, and the check adds it up:
+
+```python fragment
+class Rope(Part):
+    loading = Loading("rope_kit.kernel.pull:pull", line=True)  # aicad.structure.loading
+```
+
+- `pull(node, item, reader)` gives an `Acting`: the load case's name, whether it is `"sustained"` or `"short"`, and a
+  `PointLoad` on each part it pulls. `line=True` is a line in tension: it carries nothing between the parts it touches,
+  and `holds_ok` also says how far it slackens as the frame gives.
+- `frame_springs=("rope_kit.kernel.springs:Springs",)`: an `aicad.structure.frame_springs.FrameSprings`, which finds the
+  springs the kit's parts are between two parts on a load path. Each gives its stiffness and rates itself.
+
+The mechanisms kit's belts, drives and rail carriages come in this way, and `tests/structure/test_published_loads.py`
+has a rope and a hoist.
 
 ## Lints
 

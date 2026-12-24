@@ -22,7 +22,8 @@ from aicad.kernel.mass import nodes as walk
 from aicad.kernel.measure.run import _yielded
 from aicad.kernel.measure.static import _gap
 from aicad.kernel.measure.sweep import _step_moves
-from aicad.kernel.measure.sweep_bands import _BandBroken, _Bands
+from aicad.kernel.flexible_body import BandBroken
+from aicad.kernel.measure.sweep_bands import _Bands
 from aicad.kernel.tagged import TaggedShape, TagTable
 from aicad.kernel.units import rel, units
 from aicad.mechanism import Mech, motion_named
@@ -57,14 +58,14 @@ class HeldBodies:
                 continue
             try:
                 unit, trsf = self.bands.placed(name, moves, ("t", t))
-            except _BandBroken as broke:
+            except BandBroken as broke:
                 raise AicadError(f"pose: {broke.message}", code=broke.code or BAD_POSE) from None
             out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
         for name in moves.rolls:  # a drag chain its slide rolls, where its roll puts it
             if name in self.bands.rolled:
                 try:
                     unit, trsf = self.bands.placed(name, moves, ("t", t))
-                except _BandBroken as broke:
+                except BandBroken as broke:
                     raise AicadError(f"pose: {broke.message}", code=broke.code or BAD_POSE) from None
                 out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
         for name, sheath in self.sheaths.items():

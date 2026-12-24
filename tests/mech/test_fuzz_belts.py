@@ -12,7 +12,7 @@ The path solver (`aicad.kits.mech.belt_path`, pure Python):
 - a serpentine loop (a back idler pressed into a span) is tangent everywhere and turns once, or is refused with a
   `PathError`, never another exception.
 
-The kernel (`aicad.kernel.belts.solve_belt`, real `Pulley` and `Idler` parts placed at random):
+The kernel (`aicad.kits.mech.kernel.belts.solve_belt`, real `Pulley` and `Idler` parts placed at random):
 - a closed loop solves to its closed form, and re-solved per pose (the sweep's world transforms) keeps that length
   when the whole loop moves rigidly (a turn about any vertical axis and a shift), and takes the new closed form when
   one wrap alone moves along the line of centres;
@@ -334,7 +334,7 @@ def _trsf(turn: float, pivot: tuple, shift: tuple):
 def test_a_closed_loop_of_pulleys_is_re_solved_per_pose(layout, turn, pivot, shift, which, nudge, heading, length):
     from aicad import build
     build = swept_in_full(build)  # check levels: the certified sweep
-    from aicad.kernel.belts import solve_belt
+    from aicad.kits.mech.kernel.belts import solve_belt
 
     stroke = ((math.cos(heading), math.sin(heading)), length)
     result = build(_loop(layout, stroke))
@@ -421,7 +421,7 @@ def test_an_open_belt_keeps_its_length_as_its_carriage_runs_along_the_run(axis, 
     tangent points (x 0 and c); the stroke passes, re-solving the band, exactly when it keeps them there."""
     from aicad import build
     build = swept_in_full(build)  # check levels: the certified sweep
-    from aicad.kernel.belts import solve_belt
+    from aicad.kits.mech.kernel.belts import solve_belt
 
     c, a, b, lo, hi = axis
     result = build(_axis(c, a, b, lo, hi))
@@ -521,7 +521,7 @@ def test_belt_oks_wrap_rules_judge_any_wraps_in_any_order(wraps, width, spans, d
     from aicad import mm
     from aicad.checks import FAIL, PASS
     from aicad.kits.mech.kernel import belt_measured as bc
-    from aicad.kernel.belts import Solved
+    from aicad.kits.mech.kernel.belts import Solved
     from aicad.kits.mech import drive_data as dd
 
     belt = SimpleNamespace(wraps=wraps, spec=dd.gt2_belt(width * mm), closed=False, name="belt")

@@ -14,6 +14,7 @@ Kernel: it reads the evaluated build (`aicad.fab.bom` is the pure side)."""
 import re
 from dataclasses import dataclass, field, replace
 
+from aicad import flexible
 from aicad.core.units import Quantity
 from aicad.colour import colour_of, parse as parse_colour
 from aicad.fab.bom import Row, ids
@@ -214,15 +215,11 @@ def _cable_records(result) -> dict:
 
 
 def belt_length(node, parent) -> float | None:
-    """A `mech.Belt`'s length to buy (mm), solved in its assembly (`parent`) as placed: an open belt's cut (its path
-    and both clamps' engagement, in whole teeth: `Solved.purchase`, belt_ok's), a closed loop's pitch length; None for
-    any other part. F1 Task 11: a belt is bought by its length, so it is a stock row and a cut-list row."""
-
-    if not has(node.part, "belt") or parent is None:
-        return None
-    from aicad.kernel.belts import solve_belt
-
-    return round(solve_belt(parent, node.part).purchase, 1)
+    """A flexible part's length to buy (mm), solved in its assembly (`parent`) as placed (a belt's:
+    `FlexibleBody.length`); None for any other part. F1 Task 11: a belt is bought by its length, so it is a stock row
+    and a cut-list row."""
+    body = flexible.body(node.part)
+    return None if body is None or parent is None else body.length(parent, node.part)
 
 
 def _bought(root, leaves, result, profile):

@@ -131,7 +131,7 @@ def test_every_drive_item_is_sourced():
         for name, value in values.items():
             assert isinstance(value, Sourced), (item, name)
             assert value.source.url or value.source.kind == "typical", (item, name)
-    for name in ("SEAL_DRAG", "LM8UU_DYNAMIC", "SAG_LIMIT", "PEN_MAX", "G"):
+    for name in ("SEAL_DRAG", "SAG_LIMIT", "PEN_MAX", "G"):
         assert isinstance(getattr(dd, name), Sourced), name
     for name in ("ETA", "SAFETY", "INERTIA_OPEN", "MU_BALL_BUSHING", "MU_PRINTED", "SERVO_FRACTION"):
         factor = getattr(dd, name)

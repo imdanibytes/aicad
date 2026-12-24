@@ -24,6 +24,7 @@ from OCP.TopoDS import TopoDS
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad.catalog import Bolt
+from aicad.core.units import Quantity
 from aicad.kernel.common import moved_xyz
 from aicad.kernel.nondestructive import nd_common
 from aicad.errors import AicadError
@@ -606,7 +607,8 @@ class Slid:
     """A sliding joint between children `a` and `b` (A1 spec §5): a rod in a slide bore, or a linear bearing on its
     rod. It holds force and moment across its `axis` and nothing along it or about it; `point` the middle of the
     overlap, `length` the overlap along the axis (mm), `d` the rod's diameter (mm), `bearing` the linear bearing's
-    name when one carries it (else ""), `spec` its catalogue name (`LM8UU`)."""
+    name when one carries it (else ""), `spec` its catalogue name (`LM8UU`), `rating` its dynamic load rating with its
+    source (None: not known)."""
 
     a: str
     b: str
@@ -616,6 +618,7 @@ class Slid:
     d: float
     bearing: str = ""
     spec: str = ""
+    rating: Quantity | None = None
 
 
 def _rides(a: Built, b: Built) -> bool:
@@ -628,7 +631,8 @@ def _slid(a: Built, b: Built, t: Touch) -> Slid:
     """A linear bearing's touch on its rod as the sliding joint it is: its length the bearing's, its d the rod's."""
     bearing = a if capable(a.part, "rod-runner") else b
     spec = bearing.part.spec
-    return Slid(t.a, t.b, t.point, t.axis, spec.length.value, spec.bore.value, uname(bearing), spec.name)
+    return Slid(t.a, t.b, t.point, t.axis, spec.length.value, spec.bore.value, uname(bearing), spec.name,
+                spec.dynamic)
 
 
 def sliding(a: Built, b: Built) -> list[Slid]:

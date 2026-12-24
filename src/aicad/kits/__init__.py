@@ -49,6 +49,10 @@ class KitJoint:
     # tenon, `aicad.kits.wood`), the kind's what the parts are to each other by design
     relations: tuple = ()
 
+    def load_path(self) -> tuple:
+        """The parts it stands for on a load path (`holds_ok(self.base)`), in order; () for a joint, which is none."""
+        return ()
+
     def __post_init__(self):
         for node in self.nodes.values():
             if isinstance(node, Node):  # a deferred node (a function) is made on assignment

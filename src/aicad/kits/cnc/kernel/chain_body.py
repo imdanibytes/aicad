@@ -2,7 +2,7 @@
 `cnc.DragChain` is drawn whole, its lower run from its fixed end to its bend, the bend, and its upper run back to its
 moving end, at the moving end's place `position` from mid-stroke (its fixed end). A sweep moves the moving end with
 the carriage (`aicad.checks.Roll`: twice the bend's motion, along the chain's runs) and builds the chain there, as
-`kernel.belts` re-solves a band: the same `DragChain.build`, at that place, never a rigid copy of the chain as built
+`kits.mech.kernel.belts` re-solves a band: the same `DragChain.build`, at that place, never a rigid copy of the chain as built
 (its runs change length). `ChainBody` is its re-solver: where a step puts it, its tray and its mounts proved clear
 once over the whole sweep, its bound between the steps, its lines along its own slide, and what a sweep says of
 them."""
@@ -195,8 +195,8 @@ def _memo(store: dict, which: str) -> dict:
 def chain_place(bands, name: str, moves: dict, key) -> tuple:
     """The drag chain `name`'s moving end's place at `moves` (mm from mid-stroke: as built, its `place`, plus its
     slide's travel along its runs, `travel_of`) and its rigid transform (another slide carrying it); a place past its
-    stroke raises `_BandBroken` at `key`'s label, naming reverse=True where the place's other sign fits."""
-    from aicad.kernel.measure.sweep_bands import _BandBroken
+    stroke raises `BandBroken` at `key`'s label, naming reverse=True where the place's other sign fits."""
+    from aicad.kernel.flexible_body import BandBroken
 
     built = bands.rolled[name]
     rolled = getattr(moves, "rolls", {}).get(name)
@@ -207,7 +207,7 @@ def chain_place(bands, name: str, moves: dict, key) -> tuple:
     why = outside(built.part, q, flips=True)
     if why is not None:
         label = bands._label(key)
-        raise _BandBroken(label, f"at {label}, {why}", expected=f"{short_name(built.part)}'s moving end within "
+        raise BandBroken(label, f"at {label}, {why}", expected=f"{short_name(built.part)}'s moving end within "
                           f"its stroke at every step")
     return q, rigid
 
@@ -280,7 +280,7 @@ def _rests(node: Built, decl, bands, x: Built, y: Built, steps: list, units: dic
     chain's whole sweep lifted `TRAY_LIFT` off it (`tray_envelope`); else None (swept step by step)."""
     from aicad.kernel.measure.distance import _node_axis, _unit
     from aicad.kernel.measure.sweep import _rigid_of, _same_rigid
-    from aicad.kernel.measure.sweep_bands import _BandBroken
+    from aicad.kernel.flexible_body import BandBroken
 
     for chain, tray in ((x, y), (y, x)):
         t = getattr(chain.part, "tray", None) if is_chain(chain.part) else None
@@ -293,7 +293,7 @@ def _rests(node: Built, decl, bands, x: Built, y: Built, steps: list, units: dic
         for k, (_, moves) in enumerate(steps):
             try:
                 q, rigid = chain_place(bands, kc, moves, ("step", k))
-            except _BandBroken:
+            except BandBroken:
                 return None  # past its stroke at a step: the sweep fails there, after the steps before it
             if not _same_rigid(rigid, _rigid_of(bands, moves, kt)):
                 return None  # another motion moves one of them apart from the other: swept step by step
@@ -380,7 +380,7 @@ def _mounted(node: Built, decl, bands, x: Built, y: Built, steps: list, units: d
     which `_rigid_of` never moves as its bracket)."""
     from aicad.kernel.measure.distance import _node_axis, _unit
     from aicad.kernel.measure.sweep import _rigid_of, _same_rigid
-    from aicad.kernel.measure.sweep_bands import _BandBroken
+    from aicad.kernel.flexible_body import BandBroken
 
     mount_ends = bands.own.setdefault("mount_ends", {})  # (id(chain), id(part)) -> `_mount_end`'s
     for chain, mount in ((x, y), (y, x)):
@@ -399,7 +399,7 @@ def _mounted(node: Built, decl, bands, x: Built, y: Built, steps: list, units: d
         for k, (_, moves) in enumerate(steps):
             try:
                 q, rigid = chain_place(bands, kc, moves, ("step", k))
-            except _BandBroken:
+            except BandBroken:
                 return None  # past its stroke at a step: the sweep fails there, after the steps before it
             want = rigid
             if end == "moving":  # the moving bracket goes on along the runs as its slide moves it
@@ -427,7 +427,7 @@ def _chain_bound(node: Built, decl, bands, x: Built, y: Built, units: dict):
     apart at once wherever it rides clear of them. None for any other pair."""
     from aicad.kernel.measure.distance import _node_axis, _unit
     from aicad.kernel.measure.sweep import _rigid_of, _same_rigid, _step_moves
-    from aicad.kernel.measure.sweep_bands import _BandBroken
+    from aicad.kernel.flexible_body import BandBroken
 
     follows = {rel(node, p) for f in decl.followers for p in f.moving}  # moved past `_step_moves`: not read here
     for chain, other in ((x, y), (y, x)):
@@ -443,7 +443,7 @@ def _chain_bound(node: Built, decl, bands, x: Built, y: Built, units: dict):
                 moves = _step_moves(node, decl, decl.between(t)[1])
                 try:
                     q, rigid = chain_place(bands, kc, moves, ("t", t))
-                except _BandBroken:
+                except BandBroken:
                     return None
                 shift = gp_Trsf()
                 shift.SetTranslation(gp_Vec(*((q - at) * c for c in run)))

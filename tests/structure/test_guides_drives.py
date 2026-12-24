@@ -215,7 +215,8 @@ def test_split_weighs_moments_at_a_tenth_of_the_holders_spread():
 
 def test_carry_keeps_a_split_loads_moment():
     """A load reaching two holders keeps, at each share, the moment of its force about where it enters."""
-    from aicad.kernel.loads import PointLoad, carry
+    from aicad.kernel.loads import carry
+    from aicad.structure.loading import PointLoad
 
     link = lambda p: SimpleNamespace(screws=[SimpleNamespace(point=np.array(p, float))], contacts=[], touch=None,  # noqa: E731
                                      slides=[], jointed=None)

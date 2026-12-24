@@ -20,6 +20,7 @@ from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.core.graph import bad_check_args as _bad
 from aicad.kits.mech.balance import drives_any, needs_any, set_current
+from aicad.structure.loading import Loading
 
 __all__ = ["Drives", "Lifts", "Sag", "drives_ok", "force_text", "lifts_ok", "sag_ok", "torque_text"]  # force_text: units'
 
@@ -46,6 +47,7 @@ class Drives(Declaration):
     (`expanded`)."""
 
     measured_by = Measured("aicad.kits.mech.kernel.sizing_measured:run_drives")
+    loading = Loading("aicad.kits.mech.kernel.drive_load:push")  # its peak force, which `holds_ok` adds up
 
     motor: object = None
     slide: object = None

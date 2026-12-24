@@ -1,5 +1,5 @@
 """A belt's path at its pitch line, in its own plane (G2b spec §2): the tangent spans between its wraps' pitch circles
-and its clamps' points, and an arc on each wrap. Pure 2D geometry, in mm and radians: `aicad.kernel.belts` gives it
+and its clamps' points, and an arc on each wrap. Pure 2D geometry, in mm and radians: `aicad.kits.mech.kernel.belts` gives it
 the circles and points from the wraps' and clamps' frames, and turns the path back into 3D.
 
 A wrap's `sense` is +1 when the belt goes round it counterclockwise (seen from the plane's normal), -1 clockwise: the

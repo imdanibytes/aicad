@@ -25,8 +25,8 @@ from aicad.errors import ADDRESSING
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import extent_along, volume_props
 from aicad.hole.kernel.hole_checks import _holder, _world, hole_axes, slot_world
+from aicad.kernel.flexible_body import BandBroken
 from aicad.kernel.measure import (
-    _BandBroken,
     _Bands,
     _bounding,
     _child,
@@ -657,7 +657,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     left = _left_out(node, decl) | _cables(node, decl) if left is None else left
     try:
         bodies = _bodies(node, moves, bands, left)
-    except _BandBroken as broke:
+    except BandBroken as broke:
         return _Reached(_result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, [], [])
     feet = _feet(node)
     if decl.desk:
@@ -767,7 +767,7 @@ def fast_reach(node, decl, profile):
         moves, bands = scene(node, decl, at)
         try:
             bodies = _bodies(node, moves, bands, left)
-        except _BandBroken as broke:
+        except BandBroken as broke:
             broken = broken or broke
             continue
         if decl.desk:

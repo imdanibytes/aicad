@@ -8,7 +8,9 @@ from aicad import Assembly, Box, Datum, N, Part, build, deg, mm
 from aicad.core.units import UnitError
 from aicad.errors import AicadError
 from aicad.kernel.connections import Graph
-from aicad.kernel.loads import (balanced, belt_forces, carry, default_supports, stands, user_force, weight_forces)
+from aicad.kits.mech.belt import span_tension
+from aicad.kits.mech.kernel import belts
+from aicad.kernel.loads import (balanced, carry, default_supports, stands, user_force, weight_forces)
 from aicad.kernel.mass import MassReader
 from aicad.kits import mech
 from aicad.kits.mech.belt import BeltError
@@ -88,7 +90,7 @@ def test_a_belt_takes_a_tension():
 
 def test_a_belts_pulls_balance_and_sit_on_its_wraps_and_clamps():
     built = build(Axis()).built
-    forces = belt_forces(built, built.part.belt, 44.5, "belt")
+    forces = belts.pull(built, built.part.belt, None).forces
     on = {f.part for f in forces}
     assert on == {"pulley", "idler", "carriage"} and balanced(forces)
     [pulley] = [f for f in forces if f.part == "pulley"]
@@ -134,7 +136,7 @@ def axis():
 
 def test_a_belts_pulls_point_along_its_spans(axis):
     # the pulley at x 0, the idler at x 300, the carriage's clamps between: each pull toward the next wrap or clamp
-    forces = belt_forces(axis, axis.part.belt, 44.5, "belt")
+    forces = belts.pull(axis, axis.part.belt, None).forces
     assert all(f.kind == "sustained" for f in forces)
     [pulley] = [f for f in forces if f.part == "pulley"]
     [idler] = [f for f in forces if f.part == "idler"]
@@ -149,19 +151,20 @@ def test_a_closed_loops_pulls_balance_toward_each_other():
     from tests.mech.test_belt import Loop
 
     built = build(Loop()).built
-    forces = belt_forces(built, built.part.belt, 20.0, "loop")
+    forces = belts.pull(built, built.part.belt, None).forces
+    both = 2 * span_tension(built.part.belt)
     by = {f.part: f.force for f in forces}
     assert set(by) == {"a", "b"} and balanced(forces)
-    assert by["a"] == pytest.approx((40.0, 0.0, 0.0), abs=0.1) and by["b"] == pytest.approx((-40.0, 0.0, 0.0), abs=0.1)
+    assert by["a"] == pytest.approx((both, 0.0, 0.0), abs=0.1) and by["b"] == pytest.approx((-both, 0.0, 0.0), abs=0.1)
 
 
 def test_a_drives_peak_is_m_a_plus_friction_along_its_slide_short():
-    from aicad.kernel.loads import drive_forces
+    from aicad.kits.mech.kernel.drive_load import push
     from tests.mech.test_sizing import Axis as Driven
 
     built = build(Driven()).built
     decl = next(x for x in built.part.checks() if type(x).__name__ == "Drives")
-    [f] = drive_forces(built, decl, MassReader(built, Profile()), "drive")
+    [f] = push(built, decl, MassReader(built, Profile())).forces
     m = 1.201 + 0.0067  # kg: the gantry and what rides it, and the band's 6.7g (the sizing tests' figures)
     assert f.part == "gantry" and f.kind == "short"
     assert f.force == pytest.approx((m * 2.0 + 1.2, 0.0, 0.0), abs=0.01)  # 3.615N along +x
@@ -214,7 +217,7 @@ def test_a_load_of_nothing_or_not_a_number_is_refused(stack):
 
 def test_a_drives_peak_counts_the_mass_its_check_does():
     # m7: the band's mass, which drives counts when it drives the slide by its belt, is in the peak force too
-    from aicad.kernel.loads import drive_forces
+    from aicad.kits.mech.kernel.drive_load import push
     from tests.mech.test_sizing import Axis as Driven
 
     class Via(Driven):
@@ -227,7 +230,7 @@ def test_a_drives_peak_counts_the_mass_its_check_does():
     [c] = [x for x in result.checks if x.name.startswith("drives")]
     m = next(i.value for i in c.inputs if i.name == "m").value / 1000  # kg, the band's 6.7g in it
     decl = next(x for x in result.built.part.checks() if type(x).__name__ == "Drives")
-    [f] = drive_forces(result.built, decl, MassReader(result.built, Profile()), "drive")
+    [f] = push(result.built, decl, MassReader(result.built, Profile())).forces
     assert f.force[0] == pytest.approx(m * 2.0 + 1.2, rel=1e-6)
 
 
@@ -276,7 +279,7 @@ class Bridged(Assembly):
 def test_a_load_shared_by_several_holders_shares_its_moment():
     # m8: a load on a part off the path that hangs on two path parts: each takes half its force and half its moment
     # (the moment was dropped)
-    from aicad.kernel.loads import PointLoad
+    from aicad.structure.loading import PointLoad
 
     g = Graph(build(Bridged(), PETG).built)
     f = PointLoad("plate", np.array([0.0, 0.0, 15.0]), np.array([0.0, 0.0, -4.0]), np.array([10.0, 0.0, 0.0]), "short",
@@ -300,13 +303,13 @@ def test_a_belts_tension_refusal_names_its_own_width():
 
 
 def _up_peak(counter):
-    from aicad.kernel.loads import drive_forces
+    from aicad.kits.mech.kernel.drive_load import push
     from tests.mech.test_drives import Up
 
     result = build(type("U", (Up,), {"counter": counter})())
     node = result.built.children["axis"]
     decl = next(x for x in node.part.checks() if type(x).__name__ == "Drives")
-    [f] = drive_forces(node, decl, MassReader(node, Profile()), "drive")
+    [f] = push(node, decl, MassReader(node, Profile())).forces
     return float(np.linalg.norm(f.force)), f.what
 
 

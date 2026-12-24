@@ -1023,12 +1023,12 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 
 ### OCCT-047: `GC_MakeArcOfCircle` raises a bare `Standard_Failure` for an arc whose three points lie within `Precision::Confusion`
 
-- **Operation / API:** `GC_MakeArcOfCircle(p0, pm, p1).Value()` (three points on the arc), building the spine of a `mech.Belt`'s band before `BRepOffsetAPI_MakePipeShell` sweeps its section along it (`kernel/belts.py` `band_shape`).
+- **Operation / API:** `GC_MakeArcOfCircle(p0, pm, p1).Value()` (three points on the arc), building the spine of a `mech.Belt`'s band before `BRepOffsetAPI_MakePipeShell` sweeps its section along it (`kits/mech/kernel/belts.py` `band_shape`).
 - **Class:** misleading error (a stray `Standard_Failure` "GC_MakeArcOfCircle::Value() - no result" in place of `bad-belt`).
 - **Symptom:** a belt whose smooth back idler barely touches the run: a Ø13 F695 idler under the bottom run of a two-20T loop 300mm long, pressed 1e-6mm or 1e-7mm into it, wraps 7.6e-7deg (1.3e-8 rad, about 9e-8mm of arc). The band's first draft skipped an arc under 1e-9 rad and a span under 1e-6mm, so this arc was kept, its three points under 1e-7mm apart, and the build failed with the bare OCCT exception. Pressed 1mm, 1e-4mm, 1e-8mm or 0mm it swept (the last two give arcs under 1e-9 rad, skipped). A skipped span or arc of nonzero length also left the next edge starting up to that length from the last one's end.
 - **Trigger:** `tests/mech/test_belt.py::test_a_back_idler_that_barely_touches_the_run_still_sweeps_the_band` (fails without the guard at 1e-6 and 1e-7mm).
 - **Cause:** documented: a circle through three points within the confusion tolerance has no result, and `Value()` of a failed `GC_` maker raises `StdFail_NotDone`.
-- **aicad's handling:** `kernel/belts.py` `_spine` leaves out every span and arc shorter than `PIECE_TOL` (1e-4mm) and starts the next piece where the last kept one ends (a closed loop's last piece ends where its first starts), so the wire stays joined and no arc reaches the maker with its points that close; `band_shape` turns any `Standard_Failure` from the sweep into `bad-belt` naming the belt.
+- **aicad's handling:** `kits/mech/kernel/belts.py` `_spine` leaves out every span and arc shorter than `PIECE_TOL` (1e-4mm) and starts the next piece where the last kept one ends (a closed loop's last piece ends where its first starts), so the wire stays joined and no arc reaches the maker with its points that close; `band_shape` turns any `Standard_Failure` from the sweep into `bad-belt` naming the belt.
 - **Status:** handled.
 - **Found:** G2b Task 5 (2026-10-10), probing the band on near-degenerate layouts.
 - **Upstream:** not a defect (documented); note only.

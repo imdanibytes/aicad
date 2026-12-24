@@ -25,7 +25,8 @@ from aicad.kernel.measure.sweep import (
     _broken, _cable_hint, _cable_moved, _cable_points, MOTION_SAFETY, _motion_trsf, REFINE, _rolled_units, Sample,
     _step_moves, _sweep_with_bands, _turns,
 )
-from aicad.kernel.measure.sweep_bands import _BandBroken, _Bands, _pair_units
+from aicad.kernel.flexible_body import BandBroken
+from aicad.kernel.measure.sweep_bands import _Bands, _pair_units
 from aicad.kernel.measure import sweep  # its `_second_reading`, read through the module: one to patch
 from aicad.core.wording import and_list as _listed_names
 
@@ -125,7 +126,7 @@ def _threaded(node: Built, decl: RigidSweep, result: CheckResult) -> CheckResult
 
 def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form: str = HEAVY) -> CheckResult:
     """`_sweep_with_bands`, after the kernel resolves a belt train's direction (G2b fix round 1 I1,
-    `RigidSweep.resolve`: each link's sign measured, `kernel.belts.belt_direction`, named at the message's end), and
+    `RigidSweep.resolve`: each link's sign measured, `FlexibleBody.drives`, named at the message's end), and
     with each re-solved belt checked at every step first (I2): a step where its path cannot be solved, or (no wrap
     moving) that would stretch an open belt, fails the stroke there, unless a part touches before it (the steps
     before it swept). Two slides' rectangle (`decl.grid`) is `_grid_sweep`'s; `shared` is its lines' store of
@@ -135,11 +136,9 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
         return _threaded(node, decl, result)
     note = ""
     if decl.resolve is not None:
-        from aicad.kernel.belts import belt_direction
-
         signs = {}
         for belt, pulley, moving, along, part in decl.belt_links:
-            sign, said = belt_direction(node, belt, pulley, moving, along)
+            sign, said = flexible.body(belt).drives(node, belt, pulley, moving, along)
             signs[part], note = sign, note + said
         try:
             decl = decl.resolve(signs)
@@ -165,7 +164,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
             decl = dataclasses.replace(decl, steps=decl.steps[:k], ts=decl.ts[:k])  # the steps before it
     try:
         result = _sweep_with_bands(node, decl, bands)
-    except _BandBroken as broke:  # a bisection's probe where the belt cannot be
+    except BandBroken as broke:  # a bisection's probe where the belt cannot be
         return _broken(node, decl, broke, note)
     if broken is not None and result.status == PASS:
         return _broken(node, decl, broken, note)
@@ -850,7 +849,7 @@ def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared:
     for a, b in bent:
         try:
             failure, near, read, solved, jumps = _cable_box(node, decl, a, b, units, shared)
-        except _BandBroken as broke:  # a drag chain past its stroke at a pose of the box
+        except BandBroken as broke:  # a drag chain past its stroke at a pose of the box
             return _broken(node, decl, broke, "")
         if failure is not None:
             return failure

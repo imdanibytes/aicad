@@ -41,7 +41,9 @@ A kit's module ends with its declaration, registered on import:
   per name: what each leaves free, the overlap it explains, whether it joins), merged into the kinds registry that
   `relate()` and a joint's `kind=` read, and `relation_finders`, its finders of relations on a built tree (each a
   `"module:function"` name or a callable, `finder(built) -> [Relation]`, run by `aicad.kernel.related` after the
-  core's), and `flows`, the kinds of connection it adds (`aicad.core.connect.Flow`), by its handler,
+  core's), `frame_springs`, its finders of the
+  springs its parts are in a load path's frame (`"module:Class"` names, `aicad.structure.frame_springs.FrameSprings`),
+  and `flows`, the kinds of connection it adds (`aicad.core.connect.Flow`), by its handler,
   `aicad.kit.relation_section`;
 
 - the output section: `drawing_marks` and `step_marks`, what it adds to a part's drawing and to a STEP file from the
@@ -162,6 +164,7 @@ class Kit:
     # the relations section (`aicad.kit.relation_section`)
     relation_kinds: tuple = ()
     relation_finders: tuple = ()
+    frame_springs: tuple = ()
     flows: tuple = ()
     # the output section (`aicad.kit.output_section`)
     drawing_marks: tuple = ()

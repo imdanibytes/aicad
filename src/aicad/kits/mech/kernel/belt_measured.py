@@ -1,5 +1,5 @@
 """`belt_ok`'s rules measured (G2b spec §2): each `BeltRule` on the belt solved from its assembly's frames
-(`kernel.belts.solve_belt`), its verdict Gates' (an error where a rule protects function, a warning with the reason
+(`kits.mech.kernel.belts.solve_belt`), its verdict Gates' (an error where a rule protects function, a warning with the reason
 where it protects life and quiet running, info for the tension targets), its message naming the rule's source and
 the fix, its inputs the record. A closed loop's length and a tensioner's travel re-solve the belt at the tensioner's
 two range ends (`tensioner_moves`).
@@ -9,7 +9,8 @@ import math
 
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity, deg, g, m, mm
-from aicad.kernel.belts import solve_belt
+from aicad.kits.mech.belt import span_tension
+from aicad.kits.mech.kernel.belts import solve_belt
 from aicad.kernel.evaluate import Built, placed_direction
 from aicad.kernel.units import frame_of, rel
 from aicad.kits.mech import drive_data as dd
@@ -262,7 +263,7 @@ def _spans(solved, belt, slide, node, on: str = ON) -> tuple:
     except _Unroutable as end:
         return FAIL, (f"at the slide's end {end.position:g}mm, the belt can't be routed: {end.message}: shorten the "
                       f"slide's range ({slide!r}: Slide range=), or {fix}"), None, None, (), "bad-belt"
-    from aicad.kernel.belts import open_length
+    from aicad.kits.mech.kernel.belts import open_length
 
     L, ea, least = open_length(solved), spec.ea.value, spec.t_min.value
     most = dd.stroke_limit(spec, L * mm)
@@ -308,7 +309,7 @@ def _stroke(node: Built, belt, slide, solved) -> tuple[float, float]:
     the range's ends. The length is a sum of terms convex in the slide's position (√(x² + h²) for a span off its
     line), so it is longest at an end and shortest at one point inside, which a golden-section search finds: three
     samples miss it when the slide is built at a range end. `_Unroutable` at an end the belt cannot be routed."""
-    from aicad.kernel.belts import open_length
+    from aicad.kits.mech.kernel.belts import open_length
     from aicad.kernel.measure import _motion_trsf
 
     along = placed_direction(frame_of(node, slide), slide.vector)
@@ -491,6 +492,15 @@ def _tension(solved, belt) -> tuple:
 TINY = 1e-9  # mm: a slack this small is none (numeric tolerance)
 
 
+def _loop_frame(node, belt, profile, declared, reader) -> tuple:
+    """`line_frame` of the parts between `belt`'s wraps, to its tensioner's where it has one."""
+    from aicad.structure.kernel.structure_measured import line_frame
+
+    over, tensioner = [w.part for w in belt.wraps], belt.tensioner
+    to, moving = (over[-1], ()) if tensioner is None else (tensioner.part, tensioner.moving)
+    return line_frame(node, belt, over, to, moving, profile, declared, reader)
+
+
 def _frame(solved, belt, node, profile, declared, reader, on: str = ON) -> tuple:
     """The frame rule (E1 spec §3): the belt's tension alone on the parts that close its loop (`kernel.structure`),
     both bounds: the belt slackens by Σ F·δ / T as the frame gives; the tensioner must take that up, else it reaches
@@ -500,13 +510,13 @@ def _frame(solved, belt, node, profile, declared, reader, on: str = ON) -> tuple
     (`fixity-decides`) when only pinned ones do. With no tensioner, a warning (`belt-tensioner`) when the rigid
     frame's slack moves the belt's tension by more than Gates' minimum running tension (T_min·L/EA,
     `drive_data.stroke_limit`, the spans rule's limit)."""
-    from aicad.kernel.belts import open_length
-    from aicad.structure.kernel.structure_measured import _n, belt_frame
-    from aicad.structure.kernel.structure_readings import _mm
+    from aicad.kits.mech.kernel.belts import open_length
+    from aicad.core.units import mm_record as _mm
+    from aicad.core.units import newtons_record as _n
     from aicad.structure import data as sd
 
-    T = (belt.tension if getattr(belt, "tension", None) is not None else belt.spec.t_general).value
-    path, readings, why = belt_frame(node, belt, profile, declared, reader)
+    T = span_tension(belt)
+    path, readings, why = _loop_frame(node, belt, profile, declared, reader)
     if why:
         return PASS, (f"the frame between its wraps is not checked: {why}: holds_ok(...) on the parts between them "
                       f"checks it"), None, None, ()
@@ -526,7 +536,7 @@ def _frame(solved, belt, node, profile, declared, reader, on: str = ON) -> tuple
     if "pinned" in slack:
         closes += f" to {_mm(slack['pinned'])}"
     inputs = (Input("T", Quantity(T, "force"), "datasheet",
-                    "Gates Table 8 (general)" if getattr(belt, "tension", None) is None else "declared"),
+                    "Gates Table 8 (general)" if belt.tension is None else "declared"),
               Input("slack (rigid)", slack["rigid"] * mm, "derived", "Σ F·δ / T over the frame's give"),
               *((Input("slack (pinned)", slack["pinned"] * mm, "derived", "Σ F·δ / T over the frame's give"),)
                 if "pinned" in slack else ()),

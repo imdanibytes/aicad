@@ -142,9 +142,6 @@ PBC = Source("PBC Linear / Machine Design: the 2:1 rule", "'the generally accept
              url="https://www.machinedesign.com/motion-control/linear-bearings-understanding-21-ratio-and-how-"
                  "overcome-stick-slip-phenomenon",
              note="assumed: a placeholder for printed bushings; no authoritative value")
-THK_388 = Source("THK linear bushing catalogue 388E", "LM 8: 265N dynamic, 402N static; not for an eccentric load",
-                 "maker", url="https://www.thk.com/sites/default/files/thkcom/ja/products/new_product/"
-                              "388E_LinearBushingSeries.pdf")
 LMT = Source("Linear Motion Tips: racking in gantry systems", "a driven-follower gantry under about 1m between the "
              "axes", "typical",
              url="https://www.linearmotiontips.com/what-is-racking-in-gantry-systems-and-how-can-it-be-avoided-part-1/")
@@ -1154,7 +1151,6 @@ RAIL_SEAL = {"MGN9": sourced(0.2 * N, RAIL_SEAL_SOURCE), "MGN12": sourced(0.6 * 
              "HGR20": sourced(2.0 * N, RAIL_SEAL_SOURCE)}
 MU_PRINTED = Factor(0.25, PBC)
 SEAL_DRAG = sourced(0.3 * N, THK_SEAL)  # per sealed linear bushing
-LM8UU_DYNAMIC = sourced(265 * N, THK_388)
 RACK_SPAN = sourced(1000 * mm, LMT)
 SAG_LIMIT = sourced(0.1 * mm, SAG_JUDGEMENT)
 SERVO_FRACTION = Factor(0.5, SERVO_USE)
@@ -1180,7 +1176,7 @@ __all__ = [
     "CLAMP_TEETH_MIN", "ETA", "FACE_FLANGED", "FACE_UNFLANGED", "FLANGE_H_MIN",
     "G", "GATES_2MR", "GT2_6", "GT2_9", "HOBBY_LOOPS", "HORNS", "HornSpec", "IDLERS",
     "IDLER_16T", "IDLER_16T_9", "IDLER_16_SMOOTH", "IDLER_20T", "IDLER_20T_9", "IDLER_20_SMOOTH", "INERTIA_CLOSE",
-    "INERTIA_CLOSED", "INERTIA_OPEN", "INSTALL_SLACK", "IdlerSpec", "LM8UU_DYNAMIC", "LONG_SPAN",
+    "INERTIA_CLOSED", "INERTIA_OPEN", "INSTALL_SLACK", "IdlerSpec", "LONG_SPAN",
     "MESH_TEETH", "MG90S", "MIN_GROOVES", "MIN_GROOVES_PREFERRED", "MIN_WRAP", "MISALIGN", 
     "NEMA23_MODELS", "NEMA23_SHAPE", "Nema23Model", "nema23_model", "M2222_CURVES", "M2231_CURVES", "ROLL_OFF",
     "SUPPLY_PER_ROOT_MH", "useful_supply",

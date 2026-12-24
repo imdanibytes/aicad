@@ -191,6 +191,9 @@ class PrintSplit(KitJoint):
     seams: tuple = ()
     holes: dict = field(default_factory=dict)
 
+    def load_path(self) -> tuple:
+        return tuple(self.pieces)
+
     def holding(self, name: str) -> Part:
         """The one piece holding the template's `Holes` `name` (`self.base.holding("x_mount")`, the piece to name
         its holes on and to give holds_ok() with the parts on it); refused when its holes lie on several pieces (a

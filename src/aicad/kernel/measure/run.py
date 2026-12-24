@@ -57,7 +57,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
                mates: list | None = None, fail_fast: bool = False, stopped: list | None = None,
                ported: list | None = None) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order. The
-    checks of one run share their measured units (`_unit`).
+    checks of one run share their measured units (`unit_of`).
 
     `select` (a build's `--only`/`--skip`/`--on`, `aicad._build._verdicts`):
     every part's `checks()` declares first, then `select` is called once with
@@ -1109,7 +1109,7 @@ def reported_at(node: Built, result: CheckResult) -> CheckResult:
 def named_child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
     """The placed, evaluated subtree of `part`, a part the check names: the checking part itself (its own body only),
     a direct child, or a part exported up to one (A1, `kernel.units.resolve`). A part pattern is a group: a `Built`
-    whose `part` is the pattern and whose children are its instances (`_units`)."""
+    whose `part` is the pattern and whose children are its instances (`units_of`)."""
     return resolve(node, part, decl)
 
 

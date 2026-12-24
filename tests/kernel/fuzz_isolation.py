@@ -97,8 +97,8 @@ KNOWN_CRASHES = {
 # (review of the M2b hardening: the last note alone covered all of
 # `faceops.draft` after its build).
 KNOWN_SITES = {
-    "fillet": [(("aicad/kernel/op_guards.py", "_shape_or_raise", r"\bop\.Build\(\)"),
-                ("aicad/kernel/blend_ops.py", "fillet", r"\b_shape_or_raise\(op,"))],
+    "fillet": [(("aicad/kernel/op_guards.py", "shape_or_raise", r"\bop\.Build\(\)"),
+                ("aicad/kernel/blend_ops.py", "fillet", r"\bshape_or_raise\(op,"))],
     # `ops.shell` runs the join in `_join_shell` (the mouse: the smooth offset is its fallback)
     "shell": [(("aicad/kernel/blend_ops.py", "_join_shell", r"\bop\.MakeThickSolidByJoin\("),
                ("aicad/kernel/blend_ops.py", "shell", r"\b_join_shell\(")),
@@ -120,7 +120,7 @@ def known_site(op: str | None, stack: list[tuple[str, int, str]]) -> bool:
 
 
 def where_text(stack: list[tuple[str, int, str]]) -> str:
-    """The innermost frame of a crash stack, as `ops.py:92 in _shape_or_raise`."""
+    """The innermost frame of a crash stack, as `ops.py:92 in shape_or_raise`."""
     if not stack:
         return "no Python stack"
     file, line, func = stack[0]

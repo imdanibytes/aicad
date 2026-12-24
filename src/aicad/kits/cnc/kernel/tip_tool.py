@@ -27,7 +27,7 @@ from aicad.traits import has
 
 
 def tool_kind(part) -> str:
-    """What a loop part is on a tip's loop: "tool" (an end mill) beside the generic kinds (`stiffness_loops._kind`)."""
+    """What a loop part is on a tip's loop: "tool" (an end mill) beside the generic kinds (`stiffness_loops.loop_kind`)."""
     kind = loop_kind(part)
     return "tool" if kind not in ("skip", "carriage", "rail") and has(part, "cutter") else kind
 

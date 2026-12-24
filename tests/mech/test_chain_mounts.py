@@ -396,7 +396,7 @@ def left_out(rig, band: str) -> tuple:
 def test_a_band_never_moves_as_a_still_bracket(kind, band):
     """The second guard: a band the sweep re-solves has no transform in a step's moves (its None there says it is
     re-solved, not that it stays where it is built), so even taken for the fixed bracket's mount it never moves as
-    that still bracket does (`_same_rigid`): nothing leaves it out of the steps."""
+    that still bracket does (`same_rigid`): nothing leaves it out of the steps."""
     touched, resolved, as_is, forced = left_out(kind(), band)
     assert touched == "fixed" and resolved, (touched, resolved)
     assert as_is == [] and forced == [], (as_is, forced)

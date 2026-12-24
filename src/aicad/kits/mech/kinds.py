@@ -40,7 +40,7 @@ def _pairs(x, y) -> tuple:
 
 
 class _Kind:
-    """What every kind shares: itself as its kinematics, the kit's units (`checks._units`), no rides or touching
+    """What every kind shares: itself as its kinematics, the kit's units (`checks.sweep_units`), no rides or touching
     pairs, and its label from its moves."""
 
     word = "motion"

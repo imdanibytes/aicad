@@ -99,7 +99,8 @@ HELIX_NAMES = {"swept_tool": "helical"}
 # the public functions of `sweeps` that make no faces of their own: a sketch face scaled in place (a guide's station), its
 # outline's points
 SWEEP_HELPERS = {"scaled_section", "outline"}
-OP_HELPERS = {"cut_holes", "kernel_faults_of", "merge_faces", "trial_tools"}  # what ops are made with, not ops
+# what ops are made with, not ops
+OP_HELPERS = {"cut_holes", "kernel_faults_of", "merge_faces", "shape_or_raise", "tagged_tool", "trial_tools"}
 HELIX_HELPERS = {"helix_wire", "straight_wire", "meridian", "profile_area", "pappus", "axial_range", "join"}
 
 

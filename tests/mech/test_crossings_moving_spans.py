@@ -110,7 +110,7 @@ def test_lying_over_a_clip_at_a_moved_pose_fails():
 
 
 def test_the_solves_lain_over_are_shared_by_pose():
-    """Two reads of b at the same poses (fresh `_Moves`, the same cables, motions and positions) hit one solve."""
+    """Two reads of b at the same poses (fresh `UnitMoves`, the same cables, motions and positions) hit one solve."""
     from aicad.kits.wiring.kernel.crossings import _involved, _Mover, _solve_over
 
     result = _build()

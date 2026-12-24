@@ -12,7 +12,7 @@ parent builds itself, as a serial build would.
 - `Fetch.wait` and `Fetch.claim`: the parent's side, read in `_cached_body`.
 - `work`: a worker's side (`workers.serve`): `_build` hands it the recorded tree; it builds each task's body (`evaluate._cached_body` stores it) and writes a `BodyDone` for it, then ends.
 
-What a worker builds is what the parent would: a part's own body reads nothing but the part (`_own_body`), and its
+What a worker builds is what the parent would: a part's own body reads nothing but the part (`own_body`), and its
 cache key covers its sources, params, profile and kit sources, so a body loaded from a worker's entry is the one a
 warm build loads. The results' hits and misses are the serial build's (a part a worker built is still a miss).
 

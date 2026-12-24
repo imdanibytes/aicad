@@ -242,7 +242,7 @@ def test_a_fuse_keeps_the_tools_noise():
 
 
 def _with_blob(monkeypatch, at):
-    """`_shape_or_raise` of the next boolean returns its result with a
+    """`shape_or_raise` of the next boolean returns its result with a
     0.5mm cube fused on at `at`: a gain away from the body and the tool."""
     real = op_guards.shape_or_raise
 
@@ -251,7 +251,7 @@ def _with_blob(monkeypatch, at):
         return BRepAlgoAPI_Fuse(shape, box("blob", 0.5, 0.5, 0.5, at=at).shape).Shape()
 
     for module in (ops, op_guards):  # fuse runs in ops, cut in op_guards
-        monkeypatch.setattr(module, "_shape_or_raise", stub)
+        monkeypatch.setattr(module, "shape_or_raise", stub)
 
 
 @pytest.mark.parametrize("op, tool_at", [(fuse, (0, 0, 10)), (cut, (0, 0, 8))], ids=["fuse", "cut"])

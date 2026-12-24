@@ -52,7 +52,7 @@ from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS
 
 ENTRY = "OCCT-140"
-GUARD = ("kernel/ops.py `_shape_or_raise` (refuses the invalid result) and kernel/edge_retry.py (names the edges); "
+GUARD = ("kernel/ops.py `shape_or_raise` (refuses the invalid result) and kernel/edge_retry.py (names the edges); "
          "the workaround in examples/vise/parts/vise.py (the base flange runs the full length)")
 DRAFT = math.radians(1.5)
 SMALL = [(0, 0), (15, 0), (15, -10), (25, -10), (25, 0), (40, 0), (40, 20), (0, 20)]  # the lug: x 15..25, y -10..0

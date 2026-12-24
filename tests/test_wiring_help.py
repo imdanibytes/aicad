@@ -116,7 +116,7 @@ def test_help_api_lists_pin_and_wiring_ok():
 def _section() -> str:
     text = GUIDE.read_text(encoding="utf-8")
     assert SECTION in text
-    return text.split(SECTION, 1)[1]
+    return text.split(SECTION, 1)[1].split("\n## ", 1)[0]
 
 
 def _section_blocks() -> list:

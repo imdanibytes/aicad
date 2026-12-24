@@ -611,6 +611,7 @@ class Liner(Part):
         self.body = Revolve(HE.liner_section().on(self.axial))
         self.cavity = Revolve(HE.cavity_section().on(self.axial), cut=True)
         self.allow("turn-stock", reason="spun from a forged blank, not turned from bar: only its neck is turned")
+        self.allow("turn-size", reason="spun, not turned: only its neck is, on a lathe that swings the bottle")
         self.allow("cnc-thin-wall", reason="a 0.8mm titanium liner, spun and chemically milled, not machined: the "
                                            "carbon carries the pressure")
 

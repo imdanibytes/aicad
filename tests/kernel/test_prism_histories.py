@@ -6,6 +6,7 @@ Every face here is found through `BRepPrimAPI_MakePrism`'s own history
 geometry it must be, so a silently misnamed face fails loudly."""
 import dataclasses
 import math
+from collections import Counter
 
 import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -14,6 +15,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder
 from aicad.kernel.faces import (
     area, bounds, centroid, edges_of_keys, faces_of, is_planar, is_valid, plane_normal, solids_of, volume,
 )
+from aicad.kernel import nondestructive
 from aicad.kernel.fingerprint import _face_description, _round, _round_all, _sort_key
 from aicad.kernel.frames import WORLD, Frame
 from aicad.kernel.ops import DERIVED_ROLES, cylinder, extrude, extrude_cut, fuse, holes
@@ -23,6 +25,7 @@ from aicad.kernel.sketch import sketch_face as _sketch_face
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import resolve
 from aicad.refs.tags import Tag, between
+from tests.helpers import counted
 
 X, Y, Z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 
@@ -525,16 +528,15 @@ def _grid(nu, nv, pitch):
 
 
 @pytest.mark.parametrize("depth", [None, 4])
-def test_45_separate_holes_stay_fast_and_exact(depth):
-    """45 disjoint holes are cut from one compound of tools, as before
-    fusing existed (master: 0.15s; pairwise fusing took 7.5s)."""
-    import time
-
-    b = base_box()
-    start = time.process_time()
+def test_45_separate_holes_stay_fast_and_exact(depth, monkeypatch):
+    """45 disjoint holes are cut at once from one compound of tools, none
+    fused to another (pairwise fusing took 50 times as long)."""
+    b, steps = base_box(), Counter()
+    counted(monkeypatch, steps, nondestructive, "_run")
+    holes(b, top_frame(b), 1, _grid(9, 5, 3)[:2], "h", depth=depth)
+    two = steps.pop("_run")
     h = holes(b, top_frame(b), 1, _grid(9, 5, 3), "h", depth=depth)
-    elapsed = time.process_time() - start
-    assert elapsed < 1.0, f"45 holes took {elapsed:.2f}s"
+    assert steps["_run"] == two, "as many booleans as two holes take"
     assert volume(h.shape) == pytest.approx(6000 - 45 * math.pi * (depth or 10), rel=1e-9)
     assert len(h.ref("h", "wall")) == 45
 

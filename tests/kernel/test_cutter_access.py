@@ -155,6 +155,20 @@ def test_a_turned_parts_size_against_the_lathes(d, length, level):
     assert levels(Bar, "turn-size", TURN, d=d, length=length) == level
 
 
+class Aside(Part):  # a rod drawn where it goes, along y, and its turn axis not said
+    long = 120
+
+    def build(self):
+        self.foot = Datum.frame(at=(300 * mm, 0 * mm, 200 * mm), normal="+y")
+        self.body = Extrude(Sketch.circle(4 * mm).on(self.foot), self.long * mm)
+
+
+def test_a_part_drawn_off_its_turn_axis_is_not_as_wide_as_it_is_far_from_it():
+    assert levels(Aside, "turn-size", TURN) == []
+    [d] = found(Aside, "turn-size", TURN, long=995)
+    assert d.measured == "8 x 8 x 995mm"
+
+
 def test_the_shops_own_machines_are_read(tmp_path):
     toml = tmp_path / "project.toml"
     toml.write_text('[cnc]\ntravel = ["300mm", "200mm", "100mm"]\n[turn]\nswing = "50mm"\nlength = "80mm"\n')

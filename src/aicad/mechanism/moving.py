@@ -7,7 +7,7 @@ from aicad import flexible
 from aicad.core.declaration import check_part, short_name
 from aicad.core.graph import ModelError, bad_check_args as _bad
 from aicad.core.motions import Composed, sum_shifts
-from aicad.core.part import Part, export_gap, export_name, one_level, port_origin
+from aicad.core.part import Part, export_gap, export_name, export_target, one_level, port_origin
 from aicad.core.part_class import build_name, export_hint
 from aicad.core.relations import below
 from aicad.core.units import value_text
@@ -223,3 +223,13 @@ def own_axis(assembly, motion) -> tuple:
     () for an exported swing, whose axis its own assembly holds, or any other motion."""
     about = getattr(motion, "about", None)
     return (about.owner,) if about is not None and motion.part.owner is assembly else ()
+
+
+def declared_motions(assembly) -> tuple:
+    """The `mech` motions with parts to move (`Slide`, `Swing`, `Follower`) that `assembly`'s build() keeps: in its
+    attributes (and lists of them) and its motion ports, once each."""
+    found = []
+    for value in vars(assembly).values():
+        found += [m for m in (value if isinstance(value, (list, tuple)) else (value,)) if isinstance(m, Exported)]
+    found += [export_target(p) for p in assembly.ports.values() if getattr(p, "kind", None) == "motion"]
+    return tuple({id(m): m for m in found if hasattr(m, "moving")}.values())

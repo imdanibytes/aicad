@@ -120,7 +120,7 @@ class Tower(Part):
 
 class BoxRig(Assembly):
     """Two slides: the carriage along x, the tower holding the terminal along y. Both bend the cable, so its pair with
-    the carriage is proved over the whole box of the two (`kernel.measure._cable_box`), not on lines."""
+    the carriage is proved over the whole box of the two (`kernel.measure._strung_box`), not on lines."""
 
     carriage_kind = Carriage
 
@@ -160,7 +160,7 @@ def test_a_stops_part_running_through_another_span_of_the_cable_fails_turns(rig)
 
 
 def test_a_stops_part_running_through_another_span_fails_turns_over_a_box_of_two_slides():
-    """The same pair proved over the box of two slides that both bend the cable (`_cable_box`, which reads the cable
+    """The same pair proved over the box of two slides that both bend the cable (`_strung_box`, which reads the cable
     span by span): the base span, from the clip to the tower's terminal, against the carriage's skirt."""
     turns, _ = _checks(BoxRig())
     assert not turns.passed, turns.message

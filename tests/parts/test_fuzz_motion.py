@@ -1,14 +1,14 @@
 """Fuzzing the premise of `turns`' cable bounds (W1 review fixes, soundness 1 and 2): a re-solved cable's motion is
 measured at a few poses, and the sweep takes it `MOTION_SAFETY` times over.
 
-- A box of two slides (`kernel.measure._cable_box`): a cell is proved from its centre against how far each point of
+- A box of two slides (`kernel.measure._strung_box`): a cell is proved from its centre against how far each point of
   the cable's centre line moves to the cell's corners and its edges' middles. Any pose inside the cell moves each
   point no further than `MOTION_SAFETY` times that, while the span turns throughout the cell.
 - The same, past a part the slides shift whole (fix batch 2: the prover reads the cable's motion less the other's
   shift, pose by pose, when that is less): the points less the part's shift move no further inside the cell than
   `MOTION_SAFETY` times they do at its lattice, the part carried by one slide or by both (a bracket on the head,
   beside the cable's moving end).
-- A stroke or a swing (`_refine` with `_cable_motion`): between two poses read, a pose between them lies no further
+- A stroke or a swing (`_refine` with `_strung_motion`): between two poses read, a pose between them lies no further
   from the two, summed, than `MOTION_SAFETY` times the distance the points moved from one to the other.
 
 Spans are pure (`parts.cable_path.span`); the points are the kernel's (`_span_points`, at fixed fractions of the

@@ -365,7 +365,7 @@ def contact_fix(name: str, solved, location, other: str) -> str:
     (world): route its free span nearest the contact with a clip, or move the stop of that span nearest there that may
     move (`_movable`'s: a clip, a junction or a plain port, never a bracket or a part's own exit). Turns and
     clear say what to do where a cable touches, not only where."""
-    from aicad.kernel.measure import _span_points
+    from aicad.kernel.measure.strung import _span_points
 
     spans = [fr for fr in solved.free if fr.pieces] if solved is not None else []
     if location is None or not spans:

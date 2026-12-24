@@ -1,12 +1,12 @@
 """What a failing sweep's message suggests of a pair one of whose parts stood still: it rides on the other (`carried=`),
 it touches it by design (`rides=`), or it has a motion of its own that this sweep leaves out."""
-from aicad.cables.cable import declared_motions
 from aicad.checks import Planar, RigidSweep, Rotate, Shift, Spin, short_name
 from aicad.core.part import export_target
 from aicad.kernel.evaluate import Built
 from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.measure.distance import _loose_box
 from aicad.kernel.units import rel
+from aicad.mechanism.moving import declared_motions
 
 RIDES_GAP = 1.0  # mm: a still part whose box is this close to a moving part's, both as built, may ride on it
 

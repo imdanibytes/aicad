@@ -813,7 +813,7 @@ def _grid_turns(assembly, slides, steps, also, label, name, source, allow=()) ->
     rides on and swept along the others. `also` pairs join the class of their own relative motion, swept along every
     slide that moves them apart, a ride's too (B5-I1: they asked for it). `allow` (R1): (cutter, part,
     depth) pairs whose cutter may enter the part up to `depth`. A pair with a cable some slide of its class bends
-    is proved over the class's whole box instead of on lines (`kernel.measure._cable_box`): a cable
+    is proved over the class's whole box instead of on lines (`kernel.measure._strung_box`): a cable
     is no belt, and its shape between the lines is none of theirs. `slides`: the axes (`grid_axes`), `label` the
     sweep's name."""
     # A1: a sub-assembly's parts; R1: a slide's drag chains, whose loop rolls at half its travel

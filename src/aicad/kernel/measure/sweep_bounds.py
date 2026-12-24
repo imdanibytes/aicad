@@ -32,11 +32,11 @@ from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Torus
 from OCP.gp import gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
-from aicad.cables.kernel.solve import drawn
 from aicad.checks import Planar
 from aicad.core.part import port_origin
 from aicad.kernel.faces import faces_of
-from aicad.kernel.measure.base import _is_cable, _unit_of, _units
+from aicad.kernel.flexible_body import strung
+from aicad.kernel.measure.base import _unit_of, _units
 from aicad.kernel.measure.distance import _Pieces, _unit
 from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, _allowed, _lift
 from aicad.kernel.member_body import end_of
@@ -458,7 +458,7 @@ def refine_scale(node, decl, bands, x, y, steps: list, otherwise, before) -> flo
 
 
 def _piece_edge(piece):
-    """A cable piece's centre line (`cables.path`'s `PathLine` or `PathArc`) as an edge, or None (degenerate)."""
+    """A strung body's piece's centre line (straight, or an arc through its `mid`) as an edge, or None (degenerate)."""
     a, b = gp_Pnt(*piece.start), gp_Pnt(*piece.end)
     try:
         if hasattr(piece, "mid"):
@@ -469,7 +469,7 @@ def _piece_edge(piece):
         return None
 
 
-def cable_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
+def strung_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
     """A lower bound on a re-solved cable's distance to a rigid unit at a probe (`_refine`), read off the cable's solve
     alone, before its pipes are drawn (`_Bands.placed`, most of a probe's cost): each piece it would sweep, but those of
     the spans the pair leaves out (`_Bands.cleared`), by its centre line's distance to the unit's solids less the
@@ -479,7 +479,7 @@ def cable_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
     kx, ky = rel(bands.node, x.part), rel(bands.node, y.part)
     for k, ko, other in ((kx, ky, y), (ky, kx, x)):
         belt = bands.belts.get(k)
-        if belt is None or k in bands.members or not _is_cable(belt) or ko in bands:
+        if belt is None or k in bands.members or not strung(belt) or ko in bands:
             continue
         solved = bands.solved(k, moves, key)
         shift = np.asarray(bands.shift(k, moves), dtype=float)
@@ -491,7 +491,7 @@ def cable_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
         unit = _unit(units, other)
         shape = unit.shape if t is None else unit.shape.Moved(TopLoc_Location(t))
         around, found = unit.box_at(t), []
-        for tag, piece in drawn(solved, free_only=True):
+        for tag, piece in solved.lines():
             if int(tag[len("span"):]) in left:
                 continue
             edge = _piece_edge(piece)

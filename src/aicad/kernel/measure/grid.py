@@ -1,6 +1,6 @@
 """The rigid sweep's entry and its grid (`aicad.kernel.measure`): `_rigid_sweep` sweeps one declaration, through its
 bands (`kernel.measure.sweep`) or, for several axes, over the grid of their poses (`_grid_sweep`, a cable's box of
-poses `_cable_box`, and lines of poses grouped by axis); `Swept` (`_swept`) sweeps each of its declarations."""
+poses `_strung_box`, and lines of poses grouped by axis); `Swept` (`_swept`) sweeps each of its declarations."""
 
 import bisect
 import dataclasses
@@ -19,14 +19,16 @@ from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import fresh, rel
-from aicad.kernel.measure.base import _EPS, _is_cable, _mm3, _own_message, _result, _unit_of, _units
+from aicad.kernel.measure.base import _EPS, _mm3, _own_message, _result, _unit_of, _units
 from aicad.kernel.measure.distance import _TIE_DIGITS, _extrema, _midpoint, _node_axis, _pairs, _unit
 from aicad.kernel.measure.sweep import (
-    _broken, _cable_hint, _cable_moved, _cable_points, MOTION_SAFETY, _motion_trsf, REFINE, _rolled_units, Sample,
+    _broken, _strung_hint, _motion_trsf, REFINE, _rolled_units, Sample,
     _step_moves, _sweep_with_bands, _turns,
 )
-from aicad.kernel.flexible_body import BandBroken
+from aicad.kernel.flexible_body import BandBroken, strung
+from aicad.kernel.measure.strung import MOTION_SAFETY, _line_moved, _line_points
 from aicad.kernel.measure.sweep_bands import _Bands, _pair_units
+from aicad.kernel.measure.sweep_bounds import _piece_edge
 from aicad.kernel.measure import sweep  # its `_second_reading`, read through the module: one to patch
 from aicad.core.wording import and_list as _listed_names
 
@@ -339,7 +341,7 @@ class _Axis:
         return out
 
 
-CELL_POSES = 20_000  # cells a cable's box (`_cable_box`) reads at most before it gives up, failing (never a pass)
+CELL_POSES = 20_000  # cells a cable's box (`_strung_box`) reads at most before it gives up, failing (never a pass)
 BOX_SOLVES = 4096  # poses whose solves a cable's box keeps at once, the last asked for
 # mm of each slide: a cell across a jump of the cable's shape (a span that can't turn at some of its poses, drawn as
 # its chord) is cut down to this half-width, its centres read, then taken as apart (Decision 3's window narrower
@@ -347,7 +349,7 @@ BOX_SOLVES = 4096  # poses whose solves a cable's box keeps at once, the last as
 JUMP_FLOOR = 0.25
 
 
-READINGS = 65536  # W3 speed pass: a cable box's readings kept for reuse (`_cable_box`), the last made
+READINGS = 65536  # W3 speed pass: a cable box's readings kept for reuse (`_strung_box`), the last made
 
 
 def _trsf_key(t) -> tuple | None:
@@ -357,12 +359,12 @@ def _trsf_key(t) -> tuple | None:
     return (int(t.Form()), t.ScaleFactor(), *(t.Value(i, j) for i in (1, 2, 3) for j in (1, 2, 3, 4)))
 
 
-def _bent_cable(grid, a, b) -> bool:
+def _bent_strung(grid, a, b) -> bool:
     """Whether `a` or `b` is a cable some slide of the box bends (soundness 1): its shape at a pose
     inside the box is not one of its shapes on the lines of the others' positions (G2b's argument, every point of a
     belt's loop present at one end of the range or at neither, is a band's), so the pair is proved over the whole box
-    (`_cable_box`)."""
-    return any(_is_cable(p) and any(p is x for x in grid.bent[i]) for p in (a, b) for i in range(len(grid.slides)))
+    (`_strung_box`)."""
+    return any(strung(p) and any(p is x for x in grid.bent[i]) for p in (a, b) for i in range(len(grid.slides)))
 
 
 def _speed(grid, part, i: int) -> float:
@@ -393,15 +395,15 @@ def _placement(t) -> tuple:
 
 def _chorded(solved, unread=frozenset()) -> tuple:
     """Whether each free span of a solved cable can't turn (drawn as its chord), in order; but those in `unread` (W1
-    the spans `_cable_box`'s pairs all leave out)."""
+    the spans `_strung_box`'s pairs all leave out)."""
     return tuple(f.span is None for f in solved.free if f.index not in unread)
 
 
-def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
-    """A pair with a cable some slide of the box bends (`_bent_cable`), proved apart over the whole box of its slides
+def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
+    """A pair with a cable some slide of the box bends (`_bent_strung`), proved apart over the whole box of its slides
     (soundness 1: G2b's lines missed a post the cable meets on a 5mm patch between them). The box is
     cut into cells, each read at its centre: the cable re-solved there (`_Bands`), and each point of its centre line
-    (`_cable_points`) taken as far from the other as its span is (its pieces' centre lines' distance less its
+    (`_line_points`) taken as far from the other as its span is (its pieces' centre lines' distance less its
     radius, else their boxes' gap) or as the point is from the other's box (a point between two read: the nearer,
     less half their spacing), less how far it moves within the cell. That is measured at the cell's lattice (its
     corners and its edges' and faces' middles) and taken `MOTION_SAFETY` times over: the least of the cable's own
@@ -421,7 +423,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     grid = decl.grid
     m = len(grid.slides)
     lo, hi = [s.lo for s in grid.slides], [s.hi for s in grid.slides]
-    cable, other = (a, b) if _is_cable(a) else (b, a)
+    cable, other = (a, b) if strung(a) else (b, a)
     speed = [_speed(grid, a, i) + _speed(grid, b, i) for i in range(m)]
     others = [_speed(grid, other, i) for i in range(m)]
 
@@ -467,10 +469,8 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         bands._solved.clear()
         store.get("shapes", {}).clear()
 
-    def solve(ps) -> None:  # the poses not solved yet, at once (`kernel.cables.solve_cables`)
+    def solve(ps) -> None:  # the poses not solved yet, at once (`StrungBody.solve_all`)
         nonlocal count
-        from aicad.cables.kernel.solve import cable_plan, solve_cables
-
         ps = list(dict.fromkeys(ps))
         for p in ps:
             if p in solves:
@@ -481,7 +481,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             if fresh:
                 ats = [pose(p) for p in fresh]
                 moves = [_step_moves(node, line, motions) for _, motions in ats]
-                found = solve_cables(node, cable, moves, cable_plan(node, cable), line)
+                found = strung(cable).solve_all(node, cable, moves, line)
                 poses.update((p, [ms, f, {}, None, at[0]]) for p, f, ms, at in zip(fresh, found, moves, ats))
             for p in new:
                 ms, f = poses[p][:2]
@@ -501,9 +501,9 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         f = solves[p][0]
         hit = None if fresh() else poses.get(p)
         if hit is None or hit[1] is not f:
-            return _cable_points(f, counts)
+            return _line_points(f, counts)
         if counts not in hit[2]:
-            hit[2][counts] = _cable_points(f, counts)
+            hit[2][counts] = _line_points(f, counts)
         return hit[2][counts]
 
     def drawn_at(c) -> None:
@@ -530,9 +530,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     def axis_gap(p, i: int, uo, to) -> float:
         """A lower bound on piece `i`'s distance from the other at pose `p`: its centre line's (an edge, a hundred
         times faster than its pipe's faces), less its radius; 0 when a point of it lies inside the other."""
-        from aicad.cables.kernel.solve import _edge, drawn
-
-        tag, piece = drawn(solves[p][0], free_only=True)[i]
+        tag, piece = solves[p][0].lines()[i]
         r = solves[p][0].swept_radii[tag]
         key = (piece, r, id(uo), _trsf_key(to))  # W3 speed pass: the same piece against the same other, placed alike
         hit = None if fresh() else gaps.get(key)
@@ -542,8 +540,9 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         if uo.holds([gp_Pnt(*piece.start)], to):
             value = 0.0
         else:
-            found = _extrema(_edge(piece), other)
-            value = max(found.Value() - r, 0.0) if found.IsDone() else 0.0
+            edge = _piece_edge(piece)
+            found = None if edge is None else _extrema(edge, other)
+            value = max(found.Value() - r, 0.0) if found is not None and found.IsDone() else 0.0
         gaps[key] = (uo, value)
         while len(gaps) > READINGS:
             del gaps[next(iter(gaps))]
@@ -559,8 +558,6 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         span of its cable can't turn at some of its poses and turns at others (drawn as its chord there:
         `JUMP_FLOOR`)."""
         nonlocal nearest, cells
-        from aicad.cables.kernel.solve import drawn
-
         lattice = around(c, h)
         solve([c, *lattice])
         spans, counts, points = solved(c)
@@ -574,7 +571,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             there = solved(k, counts)[2]
             shapes.append(there)
             chords.add(_chorded(solves[k][0], unread))
-            moved = [np.maximum(x, y) for x, y in zip(moved, _cable_moved((spans, counts, points),
+            moved = [np.maximum(x, y) for x, y in zip(moved, _line_moved((spans, counts, points),
                                                                             (spans, counts, there)))]
             for j, q in enumerate(solves[k][1]):
                 if past[j] is None:
@@ -615,7 +612,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                 return True, None, far - clear, jumps
             bands._solved[(name, ("p", c))] = solves[c][0]
             drawn_at(c)
-        tags = [tag for tag, _ in drawn(solves[c][0], free_only=True)]  # each pipe's span, as the sweep unit holds
+        tags = [tag for tag, _ in solves[c][0].lines()]  # each pipe's span, as the sweep unit holds
         exact.setdefault(c, {})
         margin, proved = math.inf, True
         for j, (x, y) in enumerate(pairs):
@@ -675,7 +672,7 @@ def _cable_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         return proved, None, margin, jumps
 
     def failed(sample, solved=None):
-        hint = _cable_hint(node, sample, lambda part: solved if part is cable else None)
+        hint = _strung_hint(node, sample, lambda part: solved if part is cable else None)
         return _result(node, decl, FAIL, f"at {sample.label}, {sample.a} and {sample.b} touch or overlap: "
                        f"{decl.fix}{hint}", sample.distance * mm, f"> {decl.clear} at every pose of the box",
                        code=decl.code or None, location=sample.location)
@@ -735,7 +732,7 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     last = len(grid.slides) - 1
     meeting, bent = [], []
     for a, b in decl.pairs:
-        if _bent_cable(grid, a, b):  # W1 review fix (soundness 1): proved over the whole box, not on lines
+        if _bent_strung(grid, a, b):  # W1 review fix (soundness 1): proved over the whole box, not on lines
             bent.append((a, b))
             continue
         # where it is built: its sweep alone, or with another's; a drag chain on its own slide re-solved
@@ -763,7 +760,7 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
                 if not result.passed:
                     return result
                 results.append(result)
-    boxed = _cable_boxes(node, decl, bent, units, shared)
+    boxed = _strung_boxes(node, decl, bent, units, shared)
     if isinstance(boxed, CheckResult):
         return boxed
 
@@ -801,10 +798,10 @@ def _coarse_grid(node: Built, decl: RigidSweep, form: str) -> CheckResult:
     where built, as on heavy's own line there) is moved over its poses with the others held: fast, its `lo`, `at` and
     `hi` with the others where built; medium, `_picked` of its steps with each other at its `lo`, `at` and `hi`. Every
     pose lies in the box heavy proves, so a touch read is a touch heavy finds. A pair with a cable a slide bends is left
-    to heavy (proved over the whole box, `_cable_box`): a lighter form may miss, never invent."""
+    to heavy (proved over the whole box, `_strung_box`): a lighter form may miss, never invent."""
     grid = decl.grid
     free = [k for k in range(len(grid.slides)) if k not in grid.skip]
-    pairs = tuple((a, b) for a, b in decl.pairs if not _bent_cable(grid, a, b))
+    pairs = tuple((a, b) for a, b in decl.pairs if not _bent_strung(grid, a, b))
     left = len(decl.pairs) - len(pairs)
     tail = f"; {left} pair{'' if left == 1 else 's'} with a bent cable left to heavy" if left else ""
     names = _listed_names([short_name(grid.slides[k].part) for k in free])
@@ -842,13 +839,13 @@ def _coarse_grid(node: Built, decl: RigidSweep, form: str) -> CheckResult:
     return _formed(result, form, lead)
 
 
-def _cable_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared: dict) -> "CheckResult | str":
-    """Each pair of `bent` (`_bent_cable`) proved over the whole box (`_cable_box`): the first failure, else what a
+def _strung_boxes(node: Built, decl: RigidSweep, bent: list, units: dict, shared: dict) -> "CheckResult | str":
+    """Each pair of `bent` (`_bent_strung`) proved over the whole box (`_strung_box`): the first failure, else what a
     pass says of them ("" for none)."""
     cells, poses, nearest, jumped = 0, 0, None, 0
     for a, b in bent:
         try:
-            failure, near, read, solved, jumps = _cable_box(node, decl, a, b, units, shared)
+            failure, near, read, solved, jumps = _strung_box(node, decl, a, b, units, shared)
         except BandBroken as broke:  # a drag chain past its stroke at a pose of the box
             return _broken(node, decl, broke, "")
         if failure is not None:
@@ -981,7 +978,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
         _line_refusal(node, decl, layout, a, b)
     bent = []
     for a, b in decl.pairs:
-        if _bent_cable(grid, a, b):  # W1 review fix (soundness 1): proved over the whole box, not on lines
+        if _bent_strung(grid, a, b):  # W1 review fix (soundness 1): proved over the whole box, not on lines
             bent.append((a, b))
             continue
         axes, gaps = [], []
@@ -1046,7 +1043,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
                 if not result.passed:
                     return result
                 results.append(result)
-    boxed = _cable_boxes(node, decl, bent, units, shared)
+    boxed = _strung_boxes(node, decl, bent, units, shared)
     if isinstance(boxed, CheckResult):
         return boxed
     lined = "; ".join(f"{_listed_names([short_name(grid.slides[i].part) for i in g])} slide along one line: swept "

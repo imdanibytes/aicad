@@ -350,7 +350,7 @@ def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, k
     """`(ux, uy, tx, ty)` for a pair at a step: a re-solved belt's band at those moves (`_Bands.placed`: its own,
     or one solved before, moved), any other unit as measured, moved by its own transform. A re-solved cable less its
     spans cables_ok's clear reads against the other (`_Bands.cleared`,: a stop's part, against the
-    spans it is a stop of and those that never move apart from it), unless `whole` (`_cable_box`, which reads it span
+    spans it is a stop of and those that never move apart from it), unless `whole` (`_strung_box`, which reads it span
     by span)."""
     out = []
     for b, o in ((x, y), (y, x)):

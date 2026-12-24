@@ -25,8 +25,8 @@ class Sheath(Part):
     traits = frozenset({"sheath"})  # `aicad.traits`
 
     process = "none"
-    solved_by_owner = True  # the kernel draws it after its members (`kernel.sheaths.sheath_step`)
-    flexible = Flexible(swept=False)  # a sweep measures its member cables, never it (`aicad.flexible`)
+    solved_by_owner = True  # the kernel draws it after its members (`cables.kernel.sheath_bodies.wiring_steps`)
+    flexible = Flexible("aicad.cables.kernel.sheath_bodies:SheathBody", swept=False)  # a sweep measures its cables
 
     def __init__(self, clips):
         super().__init__()

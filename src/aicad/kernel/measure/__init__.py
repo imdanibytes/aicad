@@ -64,10 +64,11 @@ from aicad.kernel.measure.static import (FramesMeet, PlacedPairs, _bounding, _cl
                                          _volume, _walk, face_at, frame_separation, plane_distance)
 from aicad.kernel.units import rel
 from aicad.kernel.measure.sweep import (
-    FOLLOW_TOL, MOTION_SAFETY, REFINE, RigidSweep, SPAN_POINTS, Sample, _Moves, _by_path, _cable_moved, _followed,
-    _leaf_keys, _motion_trsf, _placed_points, _probe, _refine, _rests, _rolled_bound, _second_reading, _span_points,
+    FOLLOW_TOL, REFINE, RigidSweep, Sample, _Moves, _by_path, _followed,
+    _leaf_keys, _motion_trsf, _probe, _refine, _rests, _rolled_bound, _second_reading,
     _step_moves, _swept_gap, follower_up, sweep_samples,
 )
+from aicad.kernel.measure.strung import MOTION_SAFETY, SPAN_POINTS, _line_moved, _placed_points, _span_points
 from aicad.kernel.measure.sweep_bands import _Bands, _allowed
 from aicad.kernel.measure.sweep_bounds import SWEPT_MARGIN
 from aicad.kernel.measure.grid import grid_lines

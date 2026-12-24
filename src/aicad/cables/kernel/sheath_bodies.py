@@ -5,15 +5,20 @@ sheath drawn as a circle of its bundle's D/2 swept along its pieces, as a cable'
 
 All lengths mm, in the declaring assembly's frame."""
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from OCP.BRep import BRep_Builder
 from OCP.TopoDS import TopoDS_Compound
+from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 
+from aicad.cables.kernel.solve import Free
+from aicad.cables.path import moved_piece
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, faces_of, volume
+from aicad.kernel.flexible_body import FlexibleBody
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.tagged import TaggedShape
+from aicad.kernel.units import rel
 from aicad.refs.tags import Tag, TagTable
 
 SAME_TOL = 1e-6  # mm: two members' pieces this close at their ends are one piece
@@ -153,7 +158,7 @@ def sheath_built(laid: LaidSheath, key=None) -> Built:
     return Built(laid.sheath, TaggedShape(shape, table), key=key)
 
 
-def wiring_steps(built: Built, cables, sheaths) -> None:
+def wiring_steps(built: Built, cables) -> None:
     """Give `built`'s cables and sheaths their bodies (sheaths spec §1): each cable gated and solved, the sheaths laid
     on them, each cable drawn less what a sheath holds, then each sheath. Each keeps its empty part's cache key."""
     from aicad.cables.kernel.solve import cable_built, cable_shape, gate, solve_cable
@@ -162,7 +167,7 @@ def wiring_steps(built: Built, cables, sheaths) -> None:
     for cable in cables:
         gate(built, cable)
         solved[id(cable)] = solve_cable(built, cable)
-    laid = laid_all(built, solved) if sheaths else []
+    laid = laid_all(built, solved)
     skip = skipped(laid)
     for cable in cables:
         shape, tags, _ = cable_shape(solved[id(cable)], skip=frozenset(skip.get(id(cable), ())))
@@ -171,3 +176,41 @@ def wiring_steps(built: Built, cables, sheaths) -> None:
     for item in laid:
         old = built.children[item.sheath.name]
         built.children[item.sheath.name] = sheath_built(item, key=old.key)
+
+
+class SheathBody(FlexibleBody):
+    """A sheath's (`aicad.flexible`, never swept: its cables stand for it): drawn with its owner's cables
+    (`solve.CableBody.draw_all`) and laid again on them at a pose."""
+
+    def draw_all(self, built, sheaths) -> None:
+        """Nothing: its cables draw it."""
+
+    def laid_on(self, sheath) -> tuple:
+        return tuple(sheath.members)
+
+    def lay_at(self, bands, sheath, moves: dict, key):
+        """`sheath` laid on its cables' solves at `moves` as a still lays it (`lay`): its clip's straight where the pose
+        puts the clip, a span's its members' span; each member's solve placed as `_Bands.placed` places its unit (one
+        solved before up to a translation, moved by it; one its holders all carry, moved with them)."""
+        solved = {}
+        for cable in sheath.members:
+            name = rel(bands.node, cable)
+            if name not in bands.belts:
+                continue
+            got = bands.solved(name, moves, key)
+            trsf = bands.carried(name, moves)
+            if trsf is None and not bands.kept(name, moves):
+                shift = bands.shift(name, moves)
+                if any(abs(c) > 1e-12 for c in shift):
+                    trsf = gp_Trsf()
+                    trsf.SetTranslation(gp_Vec(*shift))
+            if trsf is not None:
+                def move(p, trsf=trsf):
+                    q = gp_Pnt(*p).Transformed(trsf)
+                    return q.X(), q.Y(), q.Z()
+
+                got = replace(got, parts=tuple(
+                    replace(p, pieces=tuple(moved_piece(x, move) for x in p.pieces)) if isinstance(p, Free) else p
+                    for p in got.parts))
+            solved[id(cable)] = got
+        return sheath_shape(lay(sheath, solved, bands.node, moves))[0]

@@ -31,6 +31,13 @@ every one below a sweep's node is:
   rests on purpose, as a pass names it (`Resting`); `hint(...)` and `rest_words(...)`: what a failure and a pass add;
 - `lines(...)` and `grid_words`: a pair's lines along the slide that rolls it, for a box of slides (`grid`).
 
+A body laid over held ones (a sheath over its cables; `Flexible(swept=False)`, as they stand for it in a sweep):
+
+- `laid_on(part)`: the held parts it lies on, none for any other body; `lay_at(bands, part, moves, key)`: its shape on
+  their solves at `moves` (`measure.at_pose`).
+
+`draw_all(built, parts)` draws the bodies of one kind that one owner holds, where they are solved together.
+
 Every hook but the held body's `solve`, `unit`, `draw` and `drives` and the rolled body's `place` and `unit_at` has a
 default that says nothing."""
 from dataclasses import dataclass
@@ -62,6 +69,7 @@ class FlexibleBody:
     """A flexible body's re-solver (the module docstring): the defaults."""
 
     shared = False
+    strung = False
     grid_words = ""
 
     # --- held -------------------------------------------------------------------------------------------------------
@@ -74,6 +82,10 @@ class FlexibleBody:
 
     def draw(self, built, part) -> None:
         raise NotImplementedError(f"{type(self).__name__} draws no solved body")  # builtin-ok: a kit's bug
+
+    def draw_all(self, built, parts) -> None:
+        for part in parts:
+            self.draw(built, part)
 
     def length(self, node, part) -> float | None:
         return None
@@ -89,6 +101,14 @@ class FlexibleBody:
 
     def cleared(self, bands, name: str, part, moves: dict, key) -> frozenset:
         return frozenset()
+
+    # --- laid over held ones ----------------------------------------------------------------------------------------
+
+    def laid_on(self, part) -> tuple:
+        return ()
+
+    def lay_at(self, bands, part, moves: dict, key):
+        raise NotImplementedError(f"{type(self).__name__} lays no body")  # builtin-ok: a kit's bug
 
     # --- rolled -----------------------------------------------------------------------------------------------------
 
@@ -125,3 +145,35 @@ class FlexibleBody:
     def lines(self, node, decl, grid, i: int, part, other, units: dict, v: tuple, store: dict,
               gaps: list | None = None) -> list:
         raise NotImplementedError(f"{type(self).__name__} has no lines along a slide")  # builtin-ok: a kit's bug
+
+
+class StrungBody(FlexibleBody):
+    """A held body strung between its stops as spans of line (a cable), whose shape between two poses no bound by its
+    ends gives, so a sweep measures how far its line moves (`measure.strung`) and proves a box of slides cell by cell.
+    Its solve has:
+
+    - `free`: its free spans in order, each with its `index`, its `pieces` (straight, or an arc with a `mid`, each with
+      its `start`, `end`, `tangent` and `length`), its `length`, its `way_a` (where it starts, a `point`) and its `span`
+      (None where it cannot run, and is drawn as its chord);
+    - `lines()`: `(tag, piece)` for each piece a sweep draws, `span<index>` its tag; `swept_radii`: a tag's radius."""
+
+    strung = True
+
+    def solve_all(self, node, part, poses: list, decl) -> list:
+        """Its solve at each of `poses` (moves), at once."""
+        raise NotImplementedError(f"{type(self).__name__} solves no strung body")  # builtin-ok: a kit's bug
+
+    def moved_stops(self, node, part, poses: list) -> list:
+        """`[(the part holding it, its point at the first of poses, reach)]` for each stop `poses` move, `reach` how far
+        from the point the line's own turn there takes it."""
+        raise NotImplementedError(f"{type(self).__name__} says no stops")  # builtin-ok: a kit's bug
+
+    def contact_fix(self, node, part, solved, location, other: str) -> str:
+        """What to do where it meets `other` at `location` (world), solved as `solved` there (None: as built)."""
+        return ""
+
+
+def strung(part) -> StrungBody | None:
+    """`part`'s re-solver where it is a strung body, else None."""
+    found = flexible.body(part)
+    return found if found is not None and found.strung else None

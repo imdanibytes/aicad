@@ -53,7 +53,7 @@ from aicad.refs.faceset import (
 )
 from aicad.timing import span
 from aicad.tree import _q, joint_record, placement_record
-from aicad.traits import capable, has
+from aicad.traits import capable
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import sub as _sub
 from .feature_apply import (
@@ -1255,29 +1255,14 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
 
 
 def _belt_steps(part: Part, built: Built) -> None:
-    """Each child whose body its owner solves (a belt's band, a member's) drawn once every other child is placed, by its
-    own re-solver (`FlexibleBody.draw`). W1: a `Cable` its body (`kernel.cables.cable_step`); its
-    sheaths after every cable (`kernel.sheaths.wiring_steps`)."""
-    belts = [c for c in part.children.values() if getattr(type(c), "solved_by_owner", False)]
-    if not belts:
-        return
-    from aicad.cables.kernel.sheath_bodies import wiring_steps
-    from aicad.cables.cable import CableError
-
-    cables, sheaths = [], []
-    for belt in belts:
-        if has(belt, "sheath"):  # sheaths spec §1: drawn after every cable it holds
-            sheaths.append(belt)
-            continue
-        if not has(belt, "cable"):
-            flexible.body(belt).draw(built, belt)
-            continue
-        if not isinstance(part, Assembly):
-            raise CableError(f"{belt.path} belongs in an Assembly's build(), beside the parts it runs between",
-                             source=belt.source)
-        cables.append(belt)
-    if cables:
-        wiring_steps(built, cables, sheaths)
+    """The children whose bodies their owner solves (a belt's band, a member's, a cable's) drawn once every other child is
+    placed, each kind at once by its own re-solver (`FlexibleBody.draw_all`), the wiring last."""
+    kinds: dict = {}
+    for child in sorted((c for c in part.children.values() if getattr(type(c), "solved_by_owner", False)),
+                        key=lambda c: capable(c, "wiring")):
+        kinds.setdefault(flexible.body(child), []).append(child)
+    for body, children in kinds.items():
+        body.draw_all(built, children)
 
 
 def _cut_step(built: Built, cut: Cut, cache, stats: dict | None, shared: dict | None = None) -> None:

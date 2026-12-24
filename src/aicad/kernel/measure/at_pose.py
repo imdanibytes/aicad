@@ -3,18 +3,14 @@ nothing rebuilt, for a reader that takes a build as it is: `gap(at=)`, an animat
 and `export` with `pose=` (`at_pose`: a pose the model names, or its motions' values).
 
 A moved unit's body, datums and placement move rigidly with it. A body its holders move apart (a belt, a cable, a
-spring: `aicad.flexible`), a rolled drag chain and a sheath are re-solved there as a sweep re-solves them (`HeldBodies`); a
+spring: `aicad.flexible`), a rolled drag chain and what is laid over one (a sheath) are re-solved there as a sweep re-solves them (`HeldBodies`); a
 re-solved body's faces carry no names, being no feature's."""
 from dataclasses import replace
 
 from OCP.TopLoc import TopLoc_Location
-from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Trsf
 
 from aicad import flexible
-from aicad.cables.kernel.sheath_bodies import lay, sheath_shape
-from aicad.cables.kernel.solve import Free
-from aicad.cables.path import moved_piece
-from aicad.cables.sheaths import is_sheath
 from aicad.checks import Declaration, RigidSweep
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
@@ -36,8 +32,9 @@ class HeldBodies:
     """The held bodies below `built` (`aicad.flexible.held`), re-solved at a frame's moves by their re-solvers, as a
     sweep's band solver re-solves them (`sweep_bands._Bands`, a pose's: an open belt's length is not held), each where
     the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built; each rolled body a frame rolls,
-    built where its roll puts it; and each sheath over cables a frame re-solves (`aicad.cables.sheaths`), laid again on them there (issue #97: drawn as built, a moving clip's
-    sheath stood where the clip is built at every frame)."""
+    built where its roll puts it; and each body
+    laid over ones a frame re-solves (`FlexibleBody.laid_on`: a sheath), laid again on them there (issue #97: drawn as
+    built, a moving clip's sheath stood where the clip is built at every frame)."""
 
     def __init__(self, built):
         self.labels: dict = {}
@@ -46,11 +43,12 @@ class HeldBodies:
         self.bands = _Bands(built, self.decl, hold=False)
         self.holders = {name: {rel(built, h) for h in flexible.body(b).holders(self.bands, b)}
                         for name, b in self.bands.belts.items()}
-        self.sheaths = {rel(built, n.part): n.part for n, _ in built.bodies() if is_sheath(n.part)}
+        self.laid = {rel(built, n.part): n.part for n, _ in built.bodies()
+                     if (body := flexible.body(n.part)) is not None and body.laid_on(n.part)}
 
     def shapes(self, moves: dict, label: str, t: float) -> dict:
         """`{path: shape}` of each held body whose holders `moves` moves, re-solved there, of each rolled body it
-        rolls, where its roll puts it, and of each sheath over a re-solved cable, laid on them there (in the world)."""
+        rolls, where its roll puts it, and of each body laid over a re-solved one, laid on it there (in the world)."""
         self.labels[t] = label
         out = {}
         for name, held in self.holders.items():
@@ -68,38 +66,12 @@ class HeldBodies:
                 except BandBroken as broke:
                     raise AicadError(f"pose: {broke.message}", code=broke.code or BAD_POSE) from None
                 out[name] = unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
-        for name, sheath in self.sheaths.items():
-            members = {rel(self.bands.node, m): m for m in sheath.members}
-            if any(k in out for k in members):
-                out[name] = self._sheath(sheath, members, moves, ("t", t))
+        for name, part in self.laid.items():
+            body = flexible.body(part)
+            if any(rel(self.bands.node, m) in out for m in body.laid_on(part)):
+                out[name] = body.lay_at(self.bands, part, moves, ("t", t))
         return out
 
-    def _sheath(self, sheath, members: dict, moves: dict, key):
-        """A sheath (`aicad.cables.sheaths`) over cables a frame re-solves, laid again on their solves there as a
-        still lays it (`sheath_bodies.lay`): its clip's straight where the frame puts the clip, a span's its members'
-        span; each member's solve placed as `_Bands.placed` places its unit (one solved before up to a translation,
-        moved by it; one its holders all carry, moved with them)."""
-        solved = {}
-        for name, cable in members.items():
-            if name not in self.bands.belts:
-                continue
-            got = self.bands.solved(name, moves, key)
-            trsf = self.bands.carried(name, moves)
-            if trsf is None and not self.bands.kept(name, moves):
-                shift = self.bands.shift(name, moves)
-                if any(abs(c) > 1e-12 for c in shift):
-                    trsf = gp_Trsf()
-                    trsf.SetTranslation(gp_Vec(*shift))
-            if trsf is not None:
-                def move(p, trsf=trsf):
-                    q = gp_Pnt(*p).Transformed(trsf)
-                    return q.X(), q.Y(), q.Z()
-
-                got = replace(got, parts=tuple(
-                    replace(p, pieces=tuple(moved_piece(x, move) for x in p.pieces)) if isinstance(p, Free) else p
-                    for p in got.parts))
-            solved[id(cable)] = got
-        return sheath_shape(lay(sheath, solved, self.bands.node, moves))[0]
 
 
 def placed(built: Built, moves: dict, shapes: dict) -> Built:

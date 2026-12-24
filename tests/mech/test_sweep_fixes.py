@@ -135,21 +135,21 @@ def test_a_cables_motion_is_its_points_matched_across_a_change_of_pieces():
     that can't turn is its chord, its points matched by their fractions of it, so a change of its shape reads as its
     points' jump, large and finite (fix batch 2: the "no bound" path it had was never reached). Two readings of
     different spans are no cable's: refused."""
-    from aicad.kernel.measure import _cable_moved, _span_points
+    from aicad.kernel.measure import _line_moved, _span_points
     from aicad.cables.path import PathLine, Way, span
 
     one = (np.array([[0.0, 0, 0], [10.0, 0, 0]]),)
-    assert [list(m) for m in _cable_moved(((0,), (2,), one), ((0,), (2,), (one[0] + [0, 3, 4],)))] == [[5.0, 5.0]]
+    assert [list(m) for m in _line_moved(((0,), (2,), one), ((0,), (2,), (one[0] + [0, 3, 4],)))] == [[5.0, 5.0]]
     a, b = Way((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)), Way((100.0, 60.0, 0.0), (1.0, 0.0, 0.0))
 
     def read(pieces):
         return (0,), (33,), [_span_points(SimpleNamespace(pieces=pieces, way_a=a), 33)]
 
-    [jump] = _cable_moved(read(span(a, b, 30.0).pieces), read((PathLine(a.point, b.point),)))
+    [jump] = _line_moved(read(span(a, b, 30.0).pieces), read((PathLine(a.point, b.point),)))
     assert jump[0] == pytest.approx(0, abs=1e-9) and jump[-1] == pytest.approx(0, abs=1e-9), jump  # its ends
     assert 3 < jump.max() < 100, jump  # an S across 60mm and its chord
     with pytest.raises(ValueError):
-        _cable_moved(((0,), (2,), one), ((1,), (2,), one))
+        _line_moved(((0,), (2,), one), ((1,), (2,), one))
 
 
 CHAIN_TOP = 20.0 + 2 * 38.0 + 19.3  # an IGUS_08_20_R38 on a 20mm tray: its upper run's top, 115.3
@@ -374,7 +374,7 @@ def _cells(message: str) -> int:
 # on the cable's centre line at x = y = 37.5mm, 35% and 65% of its length from the frame, less the head's shift there:
 # a 1mm cube carried with the head meets the cable at 35 and 207 poses of a 2.5mm grid of the box, none on a line.
 # W1 fix batch 4 (fix 2 re-review minor 3): 45% pins the half-shift mutant (half the head's shift taken off the
-# cable's motion past the post, `_cable_box`), which passed 35% and 65% and was caught only by a budget failure; at
+# cable's motion past the post, `_strung_box`), which passed 35% and 65% and was caught only by a budget failure; at
 # 45% it passes the box. Near the head's end (0.8 to 0.97, the re-review's guess) the mutant met all 15 islands found
 # W2 (spec §6): recomputed at the cable's k·d + d/2 (R52, 48.75 before): the same fractions of its length at x = y = 37.5mm,
 # but 62% for 65%: at R52 a post at 64% or more first meets the cable on the gantry's line (y 0) or past it

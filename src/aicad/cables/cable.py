@@ -17,6 +17,7 @@ from aicad.core.part import Part, Port, export_target, port_origin
 from aicad.core.units import Quantity, is_quantity, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.flexible import Flexible
+from aicad.mechanism.moving import declared_motions
 from aicad.traits import has
 from aicad.cables.rules import free_radius
 
@@ -738,18 +739,6 @@ def is_exit(port) -> bool:
 
 
 # --- what moves a waypoint -----------------------------------------------------------------------------------------
-
-def declared_motions(assembly) -> tuple:
-    """The `mech` motions with parts to move (`Slide`, `Swing`, `Follower`) that `assembly`'s build() keeps: in its
-    attributes (and lists of them) and its motion ports, once each."""
-    from aicad.mechanism.moving import Exported
-
-    found = []
-    for value in vars(assembly).values():
-        found += [m for m in (value if isinstance(value, (list, tuple)) else (value,)) if isinstance(m, Exported)]
-    found += [export_target(p) for p in assembly.ports.values() if getattr(p, "kind", None) == "motion"]
-    return tuple({id(m): m for m in found if hasattr(m, "moving")}.values())
-
 
 def motions_of(part, top) -> tuple[frozenset, frozenset]:
     """`(moving, rolling)`: the ids of the motions declared in `top` or below it on `part`'s line that move `part`

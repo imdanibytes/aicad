@@ -394,10 +394,10 @@ def _assemblies(top) -> list:
 
 
 def waypoint_motions(cable) -> list:
-    """`[(what, motion, part), ...]`: each motion its build() declares (`parts.cables.declared_motions`, at or below
+    """`[(what, motion, part), ...]`: each motion its build() declares (`aicad.mechanism.moving.declared_motions`, at or below
     the cable's assembly) that moves one of the cable's ends, clips or chains (`what`, the port or chain), with the
     part on its line it moves (the lowest; for a chain a slide rolls, the chain), once per waypoint."""
-    from aicad.cables.cable import declared_motions
+    from aicad.mechanism.moving import declared_motions
 
     found = []
     for what, part in [(p, port_origin(p).owner) for p in cable.stops] + [(c, c) for c in cable.chains]:
@@ -422,7 +422,7 @@ def motions_above(cable) -> list:
     lowest on its line), not the assembly whole (the owner gap's residual).
     The cable's own cables_ok can't sample it, and laid without it the span is k_fixed and one length, short by up to
     its travel."""
-    from aicad.cables.cable import declared_motions
+    from aicad.mechanism.moving import declared_motions
 
     found, seen = [], set()
     for what, part in [(p, port_origin(p).owner) for p in cable.stops] + [(c, c) for c in cable.chains]:
@@ -472,7 +472,7 @@ def _carriers(motion) -> list:
     """`[(carrier, holder), ...]`: the motions sampled itself (`sampled`) that move `motion`'s ground
     (`MotionKind.base`), each with the assembly declaring it, any holding the ground up to the root: one level of
     `_carrier`."""
-    from aicad.cables.cable import declared_motions
+    from aicad.mechanism.moving import declared_motions
 
     kind = motion.kinematics()
     base = kind.base()
@@ -502,9 +502,9 @@ def _moved(motion, part) -> bool:
 
 
 def _kept(machine) -> set:
-    """The ids of every motion a build() in `machine`'s model keeps (`parts.cables.declared_motions`): the motions a
+    """The ids of every motion a build() in `machine`'s model keeps (`aicad.mechanism.moving.declared_motions`): the motions a
     cable's spans are laid from (Decision 6)."""
-    from aicad.cables.cable import declared_motions
+    from aicad.mechanism.moving import declared_motions
 
     root = machine
     while root.owner is not None:

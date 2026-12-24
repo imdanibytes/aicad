@@ -19,7 +19,7 @@ from aicad.core.part import Port, port_origin
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, volume
-from aicad.kernel.flexible_body import FlexibleBody
+from aicad.kernel.flexible_body import StrungBody
 from aicad.kernel.tagged import TaggedShape
 from aicad.kernel.units import _below, fresh, rel
 from aicad.cables.path import PIECE_TOL, PathLine, Way, chain_line, moved_piece, moved_spans, reversed_piece
@@ -389,6 +389,10 @@ class SolvedCable:
     def held_length(self) -> float:
         return sum(h.length for h in self.held)
 
+    def lines(self) -> list:
+        """The pieces a sweep draws of it (`drawn`, its free spans')."""
+        return drawn(self, free_only=True)
+
     def pieces(self, free_only: bool = False) -> list:
         """`(tag, piece)` in order: `span<i>` for a free span's, `chain<j>` for a chain section's, `clip<k>` for a clip's
         straight (W2: with the chain sections, never swept: inside its clip)."""
@@ -632,7 +636,7 @@ def cable_step(built: Built, cable) -> None:
     built.children[cable.name] = cable_built(cable, shape, tags, key=old.key)
 
 
-class CableBody(FlexibleBody):
+class CableBody(StrungBody):
     """A cable's re-solver (`aicad.flexible`, held, W1): solved at a sweep's pose under its plan, read once as built
     (`cable_plan`): a span that can't turn is drawn as its chord, for cables_ok's turn rule to name; a chain's moving
     end past its stroke is the chain's own failure. Its unit: its free spans, piece by piece (the in-chain section is
@@ -689,6 +693,41 @@ class CableBody(FlexibleBody):
             seats[k] = frozenset() if how is None else frozenset(
                 i for i, ids in enumerate(sat) if id(part) in ids or rigid[i] == how)
         return seats[k]
+
+    def draw_all(self, built, cables) -> None:
+        """Its owner's cables, and the sheaths laid on them, at once (`sheath_bodies.wiring_steps`)."""
+        from aicad.cables.kernel.sheath_bodies import wiring_steps
+
+        for cable in cables:
+            if built.part.kind != "assembly":
+                raise CableError(f"{cable.path} belongs in an Assembly's build(), beside the parts it runs between",
+                                 source=cable.source)
+        wiring_steps(built, cables)
+
+    def solve_all(self, node, cable, poses: list, decl) -> list:
+        return solve_cables(node, cable, poses, cable_plan(node, cable), decl)
+
+    def moved_stops(self, node, cable, poses: list) -> list:
+        """Each stop whose way at a pose differs from its way at the first, reaching twice the cable's largest span
+        radius: the arc at a moved end turns with it, its centre at most R further out and its points 2R."""
+        reach = 2 * max((r for r, _ in cable_plan(node, cable).radii), default=0.0)
+        out = []
+        for port in cable.stops:
+            first, *rest = (stop_way(node, port, moves) for moves in poses)
+            if any(math.dist(first.point, w.point) > 1e-9 or math.dist(first.direction, w.direction) > 1e-12
+                   for w in rest):
+                out.append((port_origin(port).owner, first.point, reach))
+        return out
+
+    def contact_fix(self, node, cable, solved, location, other: str) -> str:
+        from aicad.cables.kernel.measured import contact_fix
+
+        if solved is None:  # a still cable, as built
+            try:
+                solved = solve_cable(node, cable)
+            except AicadError:
+                solved = None
+        return contact_fix(cable.path, solved, location, other)
 
     def solve(self, bands, name: str, moves: dict, key):
         cable = bands.belts[name]

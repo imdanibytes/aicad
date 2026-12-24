@@ -141,6 +141,8 @@ exactly at the end.
 | a sub-assembly is finished | integration tests | `aicad build FILE --on SUBASSEMBLY --level medium` |
 | a group of changes to the machine is done | system tests, a quick look | `aicad run check` (`--level medium`) |
 | before calling it done | system tests | `aicad run verify` (`--level heavy`) |
+| it passes, and you want to trust that | mutation tests | `aicad mutate FILE`: small breaks in a copy; a silent one is a check that is missing |
+| other sizes of it will be made | fuzzing | `aicad fuzz FILE`: other parameter values in a copy, and the smallest change that fails |
 
 `aicad build` runs at `edit`: each check about one part (a wall, a hole) or
 one joint (a fit, a screw, a clearance between two parts). A check about a

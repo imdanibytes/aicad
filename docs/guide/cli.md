@@ -22,6 +22,9 @@ uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o en
                                                         # options side by side: renders, numbers, differences
 uv run aicad sim     parts/valve.py --sweep inlet=1bar..8bar --steps 15
                                                         # simulation mode: the probes over a sweep, CSV and chart (aicad help sim)
+uv run aicad mutate  parts/router.py --count 20          # would the checks notice a mistake: small breaks, each built in a copy (aicad help trials)
+uv run aicad fuzz    parts/plotter.py --vary x_travel=0mm..50mm
+                                                        # where it stops working: other parameter values, the smallest change that fails
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
 uv run aicad catalog                                    # the kinds, each with its count and a query to try
 uv run aicad card                                       # the spec cards (VESA, NEMA, ...); aicad card NAME shows one

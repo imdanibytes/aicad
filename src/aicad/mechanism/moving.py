@@ -123,7 +123,7 @@ def moved_by(slides) -> tuple:
 def _moves_at(slides, positions, movers=None) -> dict:
     """Each moving unit's motion with the slides at `positions` (mm), by id: the sum of the slides that move it (A1:
     of those in one frame; slides of two sub-assemblies, whose axes differ, composed); a drag chain's loop half its
-    slide's (R1). A slide that moves a sub-assembly moves each of its units (`leaf_parts`, as `_relative` reads it), so
+    slide's (R1). A slide that moves a sub-assembly moves each of its units (`leaf_parts`, as `turns_ok` reads it), so
     a unit with a slide of its own inside it (an axis' carriage on a gantry) is moved by both (the kernel
     gives a unit's own motion precedence over its sub-assembly's, so a sub-assembly's alone dropped the gantry's)."""
     out = {}

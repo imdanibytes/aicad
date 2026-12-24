@@ -51,6 +51,7 @@ fails, naming the position; a
 turning gear or pulley on the screw is checked at the samples, a contact
 found there bisected back to where it starts."""
 import dataclasses
+import functools
 import math
 
 from aicad import flexible
@@ -635,20 +636,23 @@ LINKAGE_FIX = ("the links meet as it folds: move a link to another layer along t
                "range before they meet (Linkage range=)")
 
 
-def _relative(a, b, slides, deform) -> frozenset:
-    """The slides along which `a` and `b` move apart (G2b): those that move one and not the other; a belt also
-    deforms along each slide that moves some of its wraps and clamps but not all (`deform`); a drag chain's loop (R1,
-    `Slide(chains=)`) moves at half its slide's speed, so apart from that slide's parts as well as from still ones."""
-    def moved(p):
-        return frozenset(k for k, s in enumerate(slides)
-                         if p in leaf_parts(s.moving) or p in s.chains or (p in deform and k in deform[p][0]))
+def _apart(slides, leaves, deform):
+    """`apart(a, b)`: the slides along which `a` and `b` move apart (G2b): those that move one and not the other; a belt
+    also deforms along each slide that moves some of its wraps and clamps but not all (`deform`); a drag chain's loop
+    (R1, `Slide(chains=)`) moves at half its slide's speed, so apart from that slide's parts as well as from still ones.
+    `leaves`: the units each slide moves. A unit's own motion is read once, not once a pair."""
+    @functools.cache
+    def read(p) -> tuple:
+        rigid, bent = deform.get(p, (frozenset(), frozenset()))
+        carried = frozenset(k for k, units in enumerate(leaves) if p in units)
+        rolled = frozenset(k for k, s in enumerate(slides) if p in s.chains)
+        return carried, rolled, carried | rolled | rigid, bent
 
-    def bent(p):
-        return deform[p][1] if p in deform else frozenset()
+    def apart(a, b) -> frozenset:
+        (carried_a, rolled_a, moved_a, bent_a), (carried_b, rolled_b, moved_b, bent_b) = read(a), read(b)
+        return (moved_a ^ moved_b) | bent_a | bent_b | (rolled_a & carried_b) | (rolled_b & carried_a)
 
-    halves = frozenset(k for k, s in enumerate(slides) for p, q in ((a, b), (b, a))
-                       if p in s.chains and q in leaf_parts(s.moving))
-    return (moved(a) ^ moved(b)) | bent(a) | bent(b) | halves
+    return apart
 
 
 def _cable_deform(cable, slides) -> tuple:
@@ -817,10 +821,11 @@ def _grid_turns(assembly, slides, steps, also, label, name, source, allow=()) ->
     is no belt, and its shape between the lines is none of theirs. `slides`: the axes (`grid_axes`), `label` the
     sweep's name."""
     # A1: a sub-assembly's parts; R1: a slide's drag chains, whose loop rolls at half its travel
-    moving = tuple(dict.fromkeys(p for s in slides for p in (*leaf_parts(s.moving), *s.chains)))
+    leaves = [dict.fromkeys(leaf_parts(s.moving)) for s in slides]
+    moving = dict.fromkeys(p for s, units in zip(slides, leaves) for p in (*units, *s.chains))
     #: a slide's drag chain rides on none of its rides (the carriage does, not its loop)
     ridden = [s.ride_pairs() if isinstance(s, _Together) else
-              {(id(m), id(r)) for m in leaf_parts(s.moving) for r in leaf_parts(s.rides)} for s in slides]
+              {(id(m), id(r)) for m in units for r in leaf_parts(s.rides)} for s, units in zip(slides, leaves)]
     units = sweep_units(assembly)
     belts = [c for c in units if _deformable(c)]
     deform = {}
@@ -829,9 +834,10 @@ def _grid_turns(assembly, slides, steps, also, label, name, source, allow=()) ->
             deform[belt] = _cable_deform(belt, slides)
             continue
         own = leaf_parts(flexible.holders(belt))  # a belt's wraps and clamps, a spring's two seats
-        rigid = frozenset(k for k, s in enumerate(slides) if all(p in leaf_parts(s.moving) for p in own))
-        bend = frozenset(k for k, s in enumerate(slides) if any(p in leaf_parts(s.moving) for p in own)) - rigid
+        rigid = frozenset(k for k, units in enumerate(leaves) if all(p in units for p in own))
+        bend = frozenset(k for k, units in enumerate(leaves) if any(p in units for p in own)) - rigid
         deform[belt] = (rigid, bend)
+    apart = _apart(slides, leaves, deform)
     n = STROKE_STEPS if steps is None else _steps(steps, source)
     extra = _also(also, assembly, source, set(moving))
     asked = {frozenset((id(a), id(b))) for a, b in extra}
@@ -845,7 +851,7 @@ def _grid_turns(assembly, slides, steps, also, label, name, source, allow=()) ->
                 continue
             if frozenset((id(a), id(b))) in asked:  # also=: its own class, below, along every slide that moves it
                 continue
-            rel = _relative(a, b, slides, deform)
+            rel = apart(a, b)
             # a ride is its own slide's (as `turns_ok(self, slide)` reads it): the pair is left out along the
             # slides it rides on, and swept along the others (z plunging a part x carries into what x rides on)
             riding = frozenset(k for k in rel if (id(a), id(b)) in ridden[k] or (id(b), id(a)) in ridden[k])
@@ -853,7 +859,7 @@ def _grid_turns(assembly, slides, steps, also, label, name, source, allow=()) ->
                 first = a if (a in moving or a in deform) else b
                 classes.setdefault((rel, riding), []).append((first, b if first is a else a))
     for a, b in extra:
-        rel = _relative(a, b, slides, deform)
+        rel = apart(a, b)
         if not rel:
             raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these slides, so the "
                        f"sweep would never move them apart", source)

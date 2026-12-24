@@ -6,7 +6,7 @@ import pytest
 
 from aicad import Assembly, Box, Cylinder, Datum, Length, Part, build, deg, mm, xyz
 from aicad.kits import mech
-from tests.helpers import swept_in_full
+from tests.helpers import counted, swept_in_full
 
 build = swept_in_full(build)  # check levels: these tests mean the certified sweep
 
@@ -75,6 +75,32 @@ def test_three_slides_sweep_their_box():
     assert c.passed, c.message
     assert "along head" in c.message and "over head and table" in c.message and "over head, table and pin" in \
         c.message, c.message
+
+
+def test_what_a_slide_moves_is_read_once_however_many_parts_there_are(monkeypatch):
+    from collections import Counter
+
+    from aicad.kits.mech import checks
+
+    class Yard(Mill):
+        posts = 1
+
+        def build(self):
+            super().build()
+            self.more = [self.add(f"more_{i}", Block(size=2 * mm).at(200 * mm, 10 * i * mm, 0 * mm))
+                         for i in range(self.posts)]
+
+    steps = Counter()
+    counted(monkeypatch, steps, checks, "leaf_parts")
+    asked = []
+    for n in (1, 20):
+        steps.clear()
+        yard = type("Y", (Yard,), {"posts": n})()
+        yard.record()
+        [swept] = yard.checks()
+        asked.append(steps["leaf_parts"])
+        assert sum(len(one.pairs) for one in swept.sweeps) >= 4 * n
+    assert asked[0] == asked[1] > 0
 
 
 def test_the_cutter_plunging_into_the_board_is_a_collision():

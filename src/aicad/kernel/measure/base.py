@@ -16,7 +16,6 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import memoised, resolve
 from aicad import flexible
-from aicad.traits import has
 
 
 TOUCH_EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this are zero
@@ -138,11 +137,6 @@ def _mm_text(value: float) -> str:
     """A length in mm as `Stack.explain` shows it (to 6 places, no trailing zeros): a real miss is never rounded
     to 0."""
     return f"{round(value, 6) + 0.0:g}"
-
-
-def _is_cable(part) -> bool:
-
-    return has(part, "cable")
 
 
 def _mm3(x: float) -> str:

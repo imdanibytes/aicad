@@ -37,6 +37,8 @@ aicad.analysis.facets
 aicad.analysis.kits
 aicad.cards
 aicad.cards.nema_motor
+aicad.cards.timber
+aicad.colour
 aicad.core.declaration
 aicad.core.grow_types
 aicad.core.noted
@@ -50,6 +52,7 @@ aicad.errors
 aicad.flexible
 aicad.kit
 aicad.library.lookup_kinds
+aicad.library.catalogue_search
 aicad.pmi_text
 aicad.lints
 aicad.materials
@@ -94,7 +97,11 @@ aicad.analysis.kernel.stored
 aicad.analysis.kernel.subtree
 aicad.analysis.plugin
 aicad.analysis.program
+aicad.analysis.records
+aicad.core.situation
 aicad.check_run
+aicad.levels
+aicad.run_context
 
 # reading a built body
 aicad.hole.kernel.hole_checks
@@ -103,23 +110,32 @@ aicad.kernel.common
 aicad.kernel.connections
 aicad.kernel.evaluate
 aicad.kernel.export
+aicad.kernel.face_place
 aicad.kernel.faces
 aicad.kernel.fields
 aicad.kernel.flexible_body
+aicad.kernel.frames
 aicad.kernel.history
 aicad.kernel.lint_common
+aicad.kernel.loads
 aicad.kernel.made
 aicad.kernel.mass
 aicad.kernel.measure
 aicad.kernel.measure.base
 aicad.kernel.measure.distance
+aicad.kernel.measure.grid
 aicad.kernel.measure.run
+aicad.kernel.measure.strung
 aicad.kernel.measure.sweep
 aicad.kernel.member_body
 aicad.kernel.members
 aicad.kernel.mounted_body
 aicad.kernel.nondestructive
 aicad.kernel.occt_errors
+aicad.kernel.op_guards
+aicad.kernel.ops
+aicad.kernel.pmi
+aicad.kernel.related
 aicad.kernel.sketch
 aicad.kernel.tagged
 aicad.kernel.triangulate
@@ -129,3 +145,13 @@ aicad.kernel.units
 aicad.fab.tables
 aicad.fab.gaps
 aicad.fab.pack
+aicad.fab.bom
+aicad.kernel.fab_screws
+
+# a drawing
+aicad.drawing.decl
+aicad.drawing.dimension
+aicad.drawing.dxf
+aicad.drawing.kernel.drawing
+aicad.drawing.kernel.drawing_export
+aicad.drawing.model

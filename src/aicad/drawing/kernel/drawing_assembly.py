@@ -553,8 +553,7 @@ def identity(result, node) -> tuple[str, str]:
 
 
 def _fields(result, node, profile, rows) -> dict:
-    from aicad.drawing.kernel.drawing import mass_text, revision
-    from aicad.kernel.fab_export import _version
+    from aicad.drawing.kernel.drawing import made_from, mass_text
     from aicad.kernel.mass import mass_and_centre
 
     title, number = identity(result, node)
@@ -563,8 +562,7 @@ def _fields(result, node, profile, rows) -> dict:
         "number": number,
         "part": f"{node.part.path} ({len(rows)} BOM rows)",
         "mass": mass_text(mass_and_centre([node], profile)[0]),
-        "revision": revision(getattr(result, "root", None)),
-        "version": f"aicad {_version()}",
+        **made_from(result),
     }
 
 

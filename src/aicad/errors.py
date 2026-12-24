@@ -30,6 +30,11 @@ def kit_recording(frame, source: str | None):
         _kit_record.reset(token)
 
 
+def in_aicad(filename: str) -> bool:
+    """Whether a code object's `filename` is one of aicad's own files."""
+    return filename.startswith(_PACKAGE)
+
+
 @functools.lru_cache(maxsize=1)
 def _library_roots() -> tuple[str, ...]:
     paths = sysconfig.get_paths()
@@ -41,7 +46,7 @@ def _library_roots() -> tuple[str, ...]:
 def frame_kind(filename: str) -> str | None:
     """"aicad", "user", or None for frames to skip (no real file, standard
     library, installed packages)."""
-    if filename.startswith(_PACKAGE):
+    if in_aicad(filename):
         return "aicad"
     if filename.startswith("<") or os.path.realpath(filename).startswith(_library_roots()):
         return None
@@ -77,7 +82,7 @@ def caller_source(skip: frozenset = frozenset()) -> str | None:
         if frame is stop:
             return kit[1]
         filename = frame.f_code.co_filename
-        if not filename.startswith(_PACKAGE) and not filename.startswith("<") and filename not in skip:
+        if not in_aicad(filename) and not filename.startswith("<") and filename not in skip:
             return f"{filename}:{frame.f_lineno}"
         frame = frame.f_back
     return None

@@ -354,11 +354,10 @@ def _mount_end(chain: Built, part: Built) -> tuple[str, str] | None:
     turns passed it 943mm3 into the chain; nothing sits on one either, `parts.cable_checks.jointed`). Either is
     proved once from its bracket only while it moves with it at every step (`_mounted`): a mount the bracket does not
     carry is swept as any part, and so is every cable and belt."""
-    from aicad.kernel.measure.base import _is_cable
 
     if not is_chain(chain.part) or part.part.kind == "assembly" or is_chain(part.part):
         return None
-    if has(part.part, "belt") or _is_cable(part.part):
+    if has(part.part, "belt") or has(part.part, "cable"):
         return None
     end = _mount_of(chain.part, part.part)
     if end is not None:

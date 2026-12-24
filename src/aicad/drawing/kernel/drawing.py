@@ -126,6 +126,13 @@ def mass_text(grams: float) -> str:
 NO_ROOT = "no project root"
 
 
+def made_from(result) -> dict:
+    """A title block's `revision` (`revision`) and `version`: what the drawing of the build `result` was made from."""
+    from aicad.kernel.fab_export import _version
+
+    return {"revision": revision(getattr(result, "root", None)), "version": f"aicad {_version()}"}
+
+
 def revision(root) -> str:
     """The git sha of the project `root` (`fab_export._git_sha`), `+dirty` when tracked files under it have changes;
     `NO_ROOT` for a build with no root (a model built in memory), never the working directory's."""
@@ -155,7 +162,6 @@ def _words(name: str) -> str:
 
 def fields(result, node, row, bom, profile) -> dict:
     """The title block's fields for `node` (its made `row`), less the sheet's own (scale, size, sheet, projection)."""
-    from aicad.kernel.fab_export import _version
     from aicad.kernel.mass import mass_and_centre
 
     root = result.built.part.path
@@ -173,8 +179,7 @@ def fields(result, node, row, bom, profile) -> dict:
         "process": row.process,
         "mass": mass_text(mass_and_centre([node], profile)[0]),
         "tolerance": shop_settings(profile).tolerance if processes()[row.process].tolerance else "",
-        "revision": revision(getattr(result, "root", None)),
-        "version": f"aicad {_version()}",
+        **made_from(result),
     }
 
 

@@ -267,6 +267,39 @@ def write_drawings(result, profile, folder, *, part=None, formats=None, views=No
     return out
 
 
+def write_sheets(sheets, folder, stem: str, formats, *, title: str, width=None) -> tuple:
+    """A drawing's `sheets` in `folder`, in those of `ASSEMBLY_FORMATS` that `formats` names: `<stem>.pdf` (a page a
+    sheet, `title` its title), `<stem>.svg` and `.png` for the first and `<stem>-<n>` for the n-th, the PNG `width` px
+    across. The stem's sheets and formats not written now are removed. `(files, removed, png)`: the paths written and
+    removed, and the first sheet's PNG bytes (None when not written)."""
+    from aicad.drawing.pdf import write_pdf
+    from aicad.drawing.png import write_png
+    from aicad.drawing.svg import write_svg
+
+    folder = Path(folder)
+    files, png = [], None
+    for fmt in (f for f in ASSEMBLY_FORMATS if f in formats):
+        if fmt == "pdf":
+            target = (folder / f"{stem}.pdf").resolve()
+            _write(target, write_pdf(list(sheets), title=title))
+            files.append(str(target))
+            continue
+        for i, sh in enumerate(sheets):
+            data = write_svg(sh).encode("utf-8") if fmt == "svg" else write_png(sh, width)
+            png = data if fmt == "png" and i == 0 else png
+            target = (folder / (f"{stem}.{fmt}" if i == 0 else f"{stem}-{i + 1}.{fmt}")).resolve()
+            _write(target, data)
+            files.append(str(target))
+    pages = re.compile(rf"{re.escape(stem)}-(\d+)\.(svg|png)")
+    removed = []
+    for old in sorted(folder.glob(f"{stem}*")) if folder.is_dir() else ():  # the sheets and formats not written now
+        m = pages.fullmatch(old.name)
+        if ((m and (int(m.group(1)) > len(sheets) or m.group(2) not in formats)) or
+                (old.name in {f"{stem}.{f}" for f in ASSEMBLY_FORMATS if f not in formats})) and _unlink(old):
+            removed.append(str(old.resolve()))
+    return files, removed, png
+
+
 def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=None, scale=None, width=None,
                    bom=None, default=DEFAULT) -> dict:
     """Write the assembly drawing of the root, or of the node at `path`, into `folder` (the module docstring) and
@@ -274,9 +307,6 @@ def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=No
     less `dxf`. Given `formats` naming none of `ASSEMBLY_FORMATS` (`--format dxf`) are refused (`bad-drawing-args`);
     the profile's or the default's naming none (the fab pack under `formats = ["dxf"]`) fall back to all three, and
     a note says so."""
-    from aicad.drawing.pdf import write_pdf
-    from aicad.drawing.png import write_png
-    from aicad.drawing.svg import write_svg
     from aicad.drawing.kernel.drawing_assembly import assembly_drawing, find_node, identity
     from aicad.kernel.shop_frame import file_label
 
@@ -298,27 +328,7 @@ def write_assembly(result, profile, folder, *, path=None, formats=None, sheet=No
                                   projection=getattr(profile, "drawing_projection", "first"))
     stem = ASSEMBLY if root else f"{ASSEMBLY}_{file_label(_short(result, node.part.path))}"
     title, number = identity(result, node)
-    folder = Path(folder)
-    files, png = [], None
-    for fmt in (f for f in ASSEMBLY_FORMATS if f in formats):
-        if fmt == "pdf":
-            target = (folder / f"{stem}.pdf").resolve()
-            _write(target, write_pdf(got, title=f"{number} {title}"))
-            files.append(str(target))
-            continue
-        for i, sh in enumerate(got):
-            data = write_svg(sh).encode("utf-8") if fmt == "svg" else write_png(sh, width)
-            png = data if fmt == "png" and i == 0 else png
-            target = (folder / (f"{stem}.{fmt}" if i == 0 else f"{stem}-{i + 1}.{fmt}")).resolve()
-            _write(target, data)
-            files.append(str(target))
-    pages = re.compile(rf"{re.escape(stem)}-(\d+)\.(svg|png)")
-    removed = []
-    for old in sorted(folder.glob(f"{stem}*")) if folder.is_dir() else ():  # the sheets and formats not written now
-        m = pages.fullmatch(old.name)
-        if ((m and (int(m.group(1)) > len(got) or m.group(2) not in formats)) or
-                (old.name in {f"{stem}.{f}" for f in ASSEMBLY_FORMATS if f not in formats})) and _unlink(old):
-            removed.append(str(old.resolve()))
+    files, removed, png = write_sheets(got, folder, stem, formats, title=f"{number} {title}", width=width)
     first = got[0]
     return {"id": "ASM", "part": node.part.path, "designation": title, "number": number, "sheet": first.size,
             "scale": first.scale, "sheets": len(got), "files": files, "removed": removed,

@@ -34,7 +34,8 @@ from aicad.kernel.lint_common import face_sources, _is_bridge_layer, _is_clamp_t
 from aicad.process import print_direction_of, print_setting, printer_settings
 from aicad.profile import Profile
 from aicad.refs.tags import face_label, most_specific
-from aicad.kernel.measure.base import (TOUCH_EPS, _in_frame_of, _is_cable, _local_bodies, local_text,
+from aicad.traits import has
+from aicad.kernel.measure.base import (TOUCH_EPS, _in_frame_of, _local_bodies, local_text,
                                        _measured, _mm_text, placed_bodies, check_result, _shape, units_of)
 from aicad.kernel.measure.across import FACING, across, closed_sides, vertex_at
 from aicad.kernel.common import compound
@@ -467,10 +468,10 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
     bounding faces (`_overlap`, L1); a failure marks the first's faces. A drag chain and a cable it carries (W1) pass
     unmeasured: the cable's body is idealised on the neutral line, and their fit is `cables_ok`'s slot and width."""
     for chain, cable in ((a.part, b.part), (b.part, a.part)):
-        if _is_cable(cable) and any(chain is c for c in cable.chains):
+        if has(cable, "cable") and any(chain is c for c in cable.chains):
             return check_result(node, decl, PASS, f"{chain.path} carries {cable.path}: their fit is cables_ok's slot and "
                            f"width, not a clearance (the cable is drawn on the chain's neutral line)")
-        if _is_cable(cable) and any(chain is c for c in cable.clips):  # W2
+        if has(cable, "cable") and any(chain is c for c in cable.clips):  # W2
             return check_result(node, decl, PASS, f"{chain.path} holds {cable.path}: their fit is cables_ok's fits rule, "
                            f"not a clearance (the cable is drawn on the clip's axis)")
     ua, ub = units_of(a), units_of(b)

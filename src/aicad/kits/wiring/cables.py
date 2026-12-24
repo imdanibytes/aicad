@@ -97,12 +97,12 @@ def _shadowing(value) -> tuple | None:
     outside aicad on the stack."""
     import sys
 
-    from aicad.errors import _PACKAGE
+    from aicad.errors import in_aicad
 
     frame = sys._getframe(1)
     while frame is not None:
         holder = frame.f_locals.get("self")
-        if isinstance(holder, Part) and not frame.f_code.co_filename.startswith(_PACKAGE):
+        if isinstance(holder, Part) and not in_aicad(frame.f_code.co_filename):
             break
         frame = frame.f_back
     else:

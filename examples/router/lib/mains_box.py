@@ -18,7 +18,7 @@ from aicad import *
 from aicad import hole
 from aicad.kits.devices import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail, EarthStud, GlandNut, IecInlet,
                                 MainsButton, Splice, button, inlet)
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from lib.stage import tap
 
 # the case, in world mm: on the panel's outer face (x 290), overhanging the base's edge

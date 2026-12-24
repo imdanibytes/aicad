@@ -19,10 +19,10 @@ from dataclasses import dataclass
 from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part,
                    Pose, Sketch, deg, hole, joint, min_wall, mm, no_interference, s, screw_fits, xyz)
 from aicad.cards import nema_motor
-from aicad.kits.mech import clamp_pitch_offset
 from aicad.kits import mech
-from aicad.parts import HARWIN_254, Clip, set_screw
-from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
+from aicad.parts import set_screw
+from aicad.kits.wiring import HARWIN_254, Clip
+from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn, clamp_pitch_offset
 
 MOTOR = nema_motor.face(17)
 PLANE = 57 * mm  # the belt's plane: the pulley 3mm up its shaft, its hub's grub screws clear of the motor bridge

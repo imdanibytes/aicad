@@ -30,7 +30,7 @@ and the door clear at its pose (the shell's own). The door swung open: `-o door_
 """
 from aicad import Angle, Assembly, Box, Datum, Part, deg, mm, no_interference
 from aicad.kits import cabinet
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 
 W, D, H = 400.0, 300.0, 350.0
 SPEC = cabinet.shell(

@@ -5,7 +5,7 @@ shell, in the world, each fault said in the shell's own axes (mm).
   centreline on its base, meet the face it bears on (the door frame, the pane); the distance is the gap the model
   leaves it, and 1 - gap / free height its compression. The door is read shut whatever its pose: its points turned
   back about its hinge axis by the shell's `door_angle`.
-- A cable's crossing: its path as solved (`aicad.cables.kernel.solve.solve_cable`), sampled, in the shell's axes;
+- A cable's crossing: its path as solved (`aicad.kits.wiring.kernel.solve.solve_cable`), sampled, in the shell's axes;
   where it passes from inside the shell's outside box to outside it, the point on the box's face and the panel;
   the entry whose bore or slot holds that point is the one it passes.
 - A seam: the body's corners as the spec closes them; each housing's frame over its cut-out by at least its gasket
@@ -17,7 +17,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.gp import gp_Ax1, gp_Dir, gp_Lin, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 
-from aicad.cables.kernel.solve import solve_cable
+from aicad.kits.wiring.kernel.solve import solve_cable
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.evaluate import Built
 from aicad.kernel.measure.base import _result, _unit_of

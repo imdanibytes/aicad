@@ -120,8 +120,8 @@ def test_band_shape_turns_it_into_bad_belt(monkeypatch):  # belts.py
 
 
 def test_cable_shape_turns_it_into_cable_error(monkeypatch):  # cables.py
-    from aicad.cables.kernel import solve as cables
-    from aicad.cables.cable import CableError
+    from aicad.kits.wiring.kernel import solve as cables
+    from aicad.kits.wiring.cables import CableError
     cable = SimpleNamespace(path="c", source=None, spec=SimpleNamespace(od=SimpleNamespace(value=2.0)))
     solved = SimpleNamespace(cable=cable, free=[])
     piece = SimpleNamespace(length=10.0)

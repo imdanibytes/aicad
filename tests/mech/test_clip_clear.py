@@ -9,7 +9,7 @@ import re
 import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, mm, xyz
-from aicad.parts import FERRULE_05, JST_VH, Cable, Clip, cables_ok
+from aicad.kits.wiring import FERRULE_05, JST_VH, Cable, Clip, cables_ok
 
 AXIS = 4.7 + 5.5 / 2  # p's axis in an HT_MB4A: H + d/2
 

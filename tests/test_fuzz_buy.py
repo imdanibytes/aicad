@@ -12,9 +12,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.checks import Input
-from aicad.cables.kernel.harness import cut_list
-from aicad.parts import CLIPS, TIES
-from aicad.cables import clip_rules as clr
+from aicad.kits.wiring.kernel.harness import cut_list
+from aicad.kits.wiring import CLIPS, TIES
+from aicad.kits.wiring import clip_rules as clr
 
 ROWS = ["HT_MB4A", "HT_MB3A", "HT_157_04130", "TIE_SLOT", "HT_RB5"]
 TIES_ = ["", "HT_T50R", "HT_T18R"]

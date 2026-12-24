@@ -9,7 +9,7 @@ from aicad import M3, M4, M5, M5_FLAT, M6, Assembly, Box, Cut, Cylinder, Datum, 
 from aicad.fab.tables import holes_csv, holes_md
 from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
-from aicad.parts import Clip
+from aicad.kits.wiring import Clip
 
 
 class Plate(Part):

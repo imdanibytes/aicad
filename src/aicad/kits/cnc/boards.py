@@ -8,7 +8,7 @@ from aicad.core.units import Quantity, mm
 from aicad.core.xyz import xyz
 from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware
 from aicad.kits.cnc.board_data import ARDUINO_UNO, BoardSpec, board
-from aicad.electrics.device_sockets import socket
+from aicad.kits.wiring.device_sockets import socket
 
 WELL = 8 * mm  # the clear well round each board hole in the components envelope (assumed: an M3 head and its key)
 WELL_WALL = 0.5 * mm  # the envelope a well leaves at the board's edge, at the least (assumed)
@@ -72,7 +72,7 @@ class Board(Part):
 def _port_hardware(name):
     """A `BoardPort.socket`'s hardware: a catalogue `Socket`, or a `Terminal`'s name where the board's
     header takes that housing itself (the EiBotBoard's 2.54mm headers take the 17HS19 lead's `HARWIN_254`); None."""
-    from aicad.cables.catalogue import TERMINALS
+    from aicad.kits.wiring.cable_catalogue import TERMINALS
 
     if name is None:
         return None

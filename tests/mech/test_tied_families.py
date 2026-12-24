@@ -111,7 +111,7 @@ class Snag(Assembly):
         self.swing = mech.Swing(self.arm, about=self.arm.pivot, range=(-90 * deg, 60 * deg), at=0 * deg)
         self.slide = mech.Slide(self.cube, "+x", (0 * mm, 15 * mm), at=9 * mm)
         mech.tie(self.slide, to=self.swing, ratio=0.1, phase=9 * mm)
-        from aicad.parts import Cable
+        from aicad.kits.wiring import Cable
 
         self.cable = Cable("CF130UL_4G05", ends=(self.arm.tip, self.base.lead))
         if self.pin is not None:
@@ -123,7 +123,7 @@ class Snag(Assembly):
 
 
 def test_a_tied_lines_bound_reaches_its_cables_arcs():
-    from aicad.cables.kernel.solve import cable_plan
+    from aicad.kits.wiring.kernel.solve import cable_plan
     from aicad.kernel.measure.sweep import _turning_stroke
 
     node = build(Snag()).built

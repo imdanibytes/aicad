@@ -14,7 +14,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, joint, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_VH, JST_XH, Cable, cables_ok
+from aicad.kits.wiring import FERRULE_05, JST_VH, JST_XH, Cable, cables_ok
 from aicad.kits.mech import Nema
 from tests.helpers import swept_in_full
 
@@ -538,8 +538,8 @@ def test_the_clear_grid_of_many_motions_is_thinned_to_its_corners_and_ends(count
 
     import numpy as np
 
-    from aicad.cables.kernel import measured as cable_checks
-    from aicad.cables.path import Motion
+    from aicad.kits.wiring.kernel import measured as cable_checks
+    from aicad.kits.wiring.path import Motion
 
     decl = SimpleNamespace(motions=[Motion(-10.0, 10.0, 0.0)] * count)
     s = SimpleNamespace(motions=tuple(range(count)), steps=(1.0,) * count, worst_at=(10.0,) * count,

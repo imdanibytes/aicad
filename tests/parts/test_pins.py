@@ -7,7 +7,7 @@ import aicad
 from aicad import A, Assembly, Box, Part, Pin, Power, V, mm
 from aicad.core.graph import ModelError
 from aicad.core.pins import COIL_NETS, DERIVED, ROLES, commons, derived_pins, needed, pins_of, wired_pins
-from aicad.electrics.device_sockets import Socket
+from aicad.kits.wiring.device_sockets import Socket
 
 DC = (Pin("+V", "+"), Pin("GND", "-"))
 OPTO = (Pin("PUL+", "in+", net="step", level=(5 * V, (0.007 * A, 0.016 * A))), Pin("PUL-", "in-", net="step"),

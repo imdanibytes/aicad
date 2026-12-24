@@ -208,7 +208,7 @@ def test_two_cables_of_one_spec_on_different_routes_are_two_products(tmp_path):
     from aicad.cache import BuildCache
     from aicad.kernel.export import _same_body
     from aicad.kernel.faces import exact_volume
-    from aicad.parts import Cable
+    from aicad.kits.wiring import Cable
     from tests.mech.test_body import Stub
 
     back = type("Back", (Stub,), {"n": "-x"})

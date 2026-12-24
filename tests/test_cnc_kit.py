@@ -31,7 +31,7 @@ def test_the_catalogue_sells_the_kits_parts_and_the_old_paths_are_gone():
                           (mech, ("tip_ok", "Dial"))]:
         assert not [n for n in names if hasattr(module, n)], module.__name__
     for old in ("aicad.parts.tools", "aicad.parts.boards", "aicad.parts.motors", "aicad.parts.board_data",
-                "aicad.electrics.controller_ok", "aicad.kits.mech.tip", "aicad.structure.tip_data"):
+                "aicad.kits.wiring.controller_ok", "aicad.kits.mech.tip", "aicad.structure.tip_data"):
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(old)
 
@@ -149,7 +149,7 @@ def test_fuzz_a_signal_inputs_load_is_its_own_pull_up(amps):
     from aicad import A, Power
     from types import SimpleNamespace
 
-    from aicad.electrics.circuits import Circuits
+    from aicad.kits.wiring.circuits import Circuits
     from aicad.kits.cnc.pull_up import PULL_UP, SIGNAL_AMPS
 
     load = Circuits.__new__(Circuits)._load  # the load rule alone: no walk needed
@@ -168,8 +168,8 @@ def test_fuzz_a_signal_inputs_load_is_its_own_pull_up(amps):
 # --- traits, not classes ---------------------------------------------------------------------------------------------
 
 def test_a_part_of_your_own_takes_a_cable_exit_and_a_dc_motors_polarity():
-    from aicad.cables.cable import is_exit
-    from aicad.electrics.wiring_ok import _is_motor
+    from aicad.kits.wiring.cables import is_exit
+    from aicad.kits.wiring.wiring_checks import _is_motor
 
     class Plain(Part):
         def build(self):
@@ -221,11 +221,11 @@ def test_a_signal_cables_current_names_the_input_that_states_its_pull_up():
     from types import SimpleNamespace
 
     from aicad import A, Assembly, Power
-    from aicad.cables.kernel.cable_lengths import cable_current
+    from aicad.kits.wiring.kernel.cable_lengths import cable_current
     from aicad.kits.cnc.pull_up import SIGNAL_RULE
     from aicad.kits.cnc import MKS_DLC32, Board
     from aicad.kits.devices import LimitSwitch
-    from aicad.parts import Cable
+    from aicad.kits.wiring import Cable
 
     class Input(Part):
         amps = None

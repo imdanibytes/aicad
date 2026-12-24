@@ -11,7 +11,7 @@ from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
 from aicad import Box, Length, Part, mm
-from aicad.cables import rules as cr
+from aicad.kits.wiring import rules as cr
 from tests.mech.test_seated_clear import R, Rig, _rig, _rules
 
 MARGIN = 1e-3  # mm: a drawn place this close to the boundary is left out (the measure's own noise)

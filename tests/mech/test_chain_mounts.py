@@ -13,7 +13,7 @@ import pytest
 from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
 from aicad.kernel import measure
 from aicad.kits import cnc, mech
-from aicad.parts import FERRULE_05, JST_XH, Cable
+from aicad.kits.wiring import FERRULE_05, JST_XH, Cable
 
 LIFT = -9.65 * mm  # the chain's lower run's pitch line on z = 0 (as test_chains places it)
 

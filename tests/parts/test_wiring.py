@@ -1,4 +1,4 @@
-"""W5 Task 3 (spec §3, §4; criterion 1): the nets (`aicad.electrics.nets`) and `wiring_ok`'s rules on the bed's small
+"""W5 Task 3 (spec §3, §4; criterion 1): the nets (`aicad.kits.wiring.nets`) and `wiring_ok`'s rules on the bed's small
 machines (`tests/parts/w5_bed.py`): each passes as wired, and each seeded fault fails naming its fix: a swapped phase
 (A+ and B+ on one winding), a reversed feed (+ on GND), a 3-core cable on a four-pin landing, a floating single-ended
 input, two outputs on a net, an over-voltage opto; a reversed winding passes with `winding-reversed`; an unpublished
@@ -11,13 +11,13 @@ from aicad import A, Assembly, Pin, Power, V, mm
 from aicad.check_run import CheckRun, running
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
-from aicad.electrics.landing import landings_for
-from aicad.electrics.nets import nets_for
-from aicad.cables.catalogue import CableSpec
-from aicad.electrics.kernel.wiring_measured import measure_wiring
-from aicad.parts import Cable, wiring_ok
-from aicad.electrics.nets import nets, node_label
-from aicad.electrics.wiring_ok import RULES, WiringRule, analysis, measure
+from aicad.kits.wiring.landing import landings_for
+from aicad.kits.wiring.nets import nets_for
+from aicad.kits.wiring.cable_catalogue import CableSpec
+from aicad.kits.wiring.kernel.wiring_measured import measure_wiring
+from aicad.kits.wiring import Cable, wiring_ok
+from aicad.kits.wiring.nets import nets, node_label
+from aicad.kits.wiring.wiring_checks import RULES, WiringRule, analysis, measure
 from tests.parts import w5_bed as bed
 
 SWAPPED = {1: ("A+", "A+"), 2: ("A-", "B+"), 3: ("B+", "A-"), 4: ("B-", "B-")}
@@ -115,7 +115,7 @@ def test_the_inlets_neutral_is_w4s_single_line_said_not_failed():
 
 
 def test_firmware_lists_each_landed_controller_pin_and_its_gaps(monkeypatch):
-    import aicad.electrics.wiring_ok as w
+    import aicad.kits.wiring.wiring_checks as w
 
     assert "wiring_ok(firmware, bed)" not in results(bed.step())  # a plain part: no Board, no firmware rule
     monkeypatch.setattr(w, "_is_board", lambda port: type(getattr(port, "owner", None)).__name__ == "Controller")
@@ -447,7 +447,7 @@ def test_an_ac_loads_open_neutral_is_said_as_w4s_single_line():
 
 
 def test_a_declared_core_the_cable_lacks_names_a_bigger_cable():
-    from aicad.cables.cable import WiringError
+    from aicad.kits.wiring.cables import WiringError
 
     def build(self):
         self.psu = bed.supply(0)
@@ -516,7 +516,7 @@ def test_a_rail_on_a_signal_input_is_held_to_its_level():
 
 def test_a_twin_ferrule_takes_two_conductors_of_one_section():
     """#222: 0.5 and 1.5mm² are under the strip's 2.5mm² together, and no twin ferrule holds both."""
-    from aicad.electrics.wiring_tables import sundries, twin_ferrule
+    from aicad.kits.wiring.wiring_tables import sundries, twin_ferrule
 
     def rig(*mm2s):
         def build(self):
@@ -594,8 +594,8 @@ def test_a_sub_assemblys_rules_read_its_own_pins():
 def test_a_bridge_is_one_daisy_chain_in_every_output():
     """#238: a core on three pins is two link wires, pin to pin: the count, the wire list, the sundries and the
     diagram say the same ones (a star put three conductors in the first terminal)."""
-    from aicad.electrics.wiring_drawing import _dest
-    from aicad.electrics.wiring_tables import _bridge_text, sundries
+    from aicad.kits.wiring.wiring_drawing import _dest
+    from aicad.kits.wiring.wiring_tables import _bridge_text, sundries
 
     def build(self):
         self.src = bed.device("Src", [("p", None, (Pin("G", "-", source=bed.FIX),), False)])

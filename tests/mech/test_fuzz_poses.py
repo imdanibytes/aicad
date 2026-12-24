@@ -26,7 +26,7 @@ from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
 
 from aicad import build, deg
-from aicad.cables.path import Way, _place, span
+from aicad.kits.wiring.path import Way, _place, span
 from aicad.mechanism import Mech, together
 
 FUZZ = settings.default.max_examples >= 1000
@@ -43,8 +43,8 @@ def examples(ci: int) -> settings:
 def rig(name: str):
     """`(node, mech, solved cable, its free spans' stop moves)`, the rig built once."""
     import tests.mech.test_poses as e2
-    from aicad.cables.kernel.measured import stop_moves
-    from aicad.cables.kernel.solve import cable_plan, solve_cable
+    from aicad.kits.wiring.kernel.measured import stop_moves
+    from aicad.kits.wiring.kernel.solve import cable_plan, solve_cable
 
     node = build(getattr(e2, name)(), checks=False).built
     part = node.part

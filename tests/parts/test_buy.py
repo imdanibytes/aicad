@@ -10,8 +10,8 @@ import dataclasses
 import pytest
 
 from aicad.catalog import M3, M3_HEATSET
-from aicad.parts import TIES, clip
-from aicad.cables import clip_rules as clr
+from aicad.kits.wiring import TIES, clip
+from aicad.kits.wiring import clip_rules as clr
 
 # 4.7mm high, an M3; its base at the hole left unpublished (hardware-fits spec §6 gives the catalogue row a typical
 # one, whose rule C lengths tests/test_buying.py covers): these are the rules for a base no one gives

@@ -382,7 +382,7 @@ __all__ += [n for n in CATALOGUE if n not in __all__]
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/mech.kit`
 KIT = register(Kit(
-    name="mech", module=__name__, requires=("devices",),
+    name="mech", module=__name__, requires=("devices", "wiring"),
     summary="mechanisms: gears, belts, screws, springs, linkages, slides, fits and the statics of a pose; the motion "
             "parts they are bought as (motors, bearings, rails, pulleys, ball screws)",
     traits=mech_traits.TRAITS,

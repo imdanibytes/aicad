@@ -66,7 +66,7 @@ def test_a_rail_outside_its_end_bounds_warns():
 
 
 def test_a_terminal_without_a_contact_is_a_gap():
-    from aicad.cables.catalogue import JST_XH
+    from aicad.kits.wiring.cable_catalogue import JST_XH
     assert JST_XH.contact is None  # the research gives none: no invented part number
 
 
@@ -87,7 +87,7 @@ def test_a_ball_screws_journals_follow_thks_shape_and_a_lone_screw_mates_nothing
 
 def test_a_contact_needs_its_source_and_a_source_needs_its_contact():
     from aicad.cards import Source
-    from aicad.cables.catalogue import JST_XH
+    from aicad.kits.wiring.cable_catalogue import JST_XH
 
     src = Source("a test catalogue", "its page", "typical")
     with pytest.raises(PartError, match="contact_source"):

@@ -60,7 +60,8 @@ from aicad import (
     xyz,
 )
 from aicad.kits import mech
-from aicad.parts import DowelPin, Pivot, grips_ok, Cable, CableSpec, cables_ok
+from aicad.parts import DowelPin, Pivot, grips_ok
+from aicad.kits.wiring import Cable, CableSpec, cables_ok
 from aicad.parts import Foot as FOOT
 
 G = 9.81  # m/s^2

@@ -213,7 +213,7 @@ def test_a_board_port_refuses_pins_that_are_not_pins():
 def test_a_stock_leads_colours_agree_with_a_motor_port_whose_pins_are_named_by_colour(kind):
     """Where a motor's lead pins are named by colour, each colour's phase end is the one its stock lead's own row
     gives (`CableSpec.colors` with `pins`), so a lead landed by its own pins and one landed by the motor's agree."""
-    from aicad.cables import catalogue as cd
+    from aicad.kits.wiring import cable_catalogue as cd
 
     motor = _record(MAKERS[kind])
     pins = motor.ports["lead"].pins

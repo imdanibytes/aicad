@@ -3,10 +3,10 @@ core, so those cable ends are terminated in the BOM and the wiring table rather 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from aicad.cables.catalogue import TERMINALS, cable, CABLES
-from aicad.cables.cable import socket_default
+from aicad.kits.wiring.cable_catalogue import TERMINALS, cable, CABLES
+from aicad.kits.wiring.cables import socket_default
 from aicad.kits.cnc.board_data import MKS_DLC32
-from aicad.electrics.device_sockets import socket
+from aicad.kits.wiring.device_sockets import socket
 
 
 def test_the_dlc32s_barrel_jack_takes_a_55_by_21_plug():

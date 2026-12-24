@@ -10,8 +10,8 @@ import pytest
 from aicad import build
 from aicad.cli import main
 from aicad.help.pages import TOPICS, topic_text
-from aicad.cables import rules as cr
-from aicad.cables import clip_rules as clr
+from aicad.kits.wiring import rules as cr
+from aicad.kits.wiring import clip_rules as clr
 from aicad.parts.help import CLIP_EXAMPLE, PROPOSAL, PROPOSAL_SHARED, cables_text, clips_text
 
 REPO = Path(__file__).parent.parent
@@ -58,7 +58,7 @@ def test_the_pages_numbers_are_the_codes():
 
 
 def test_the_page_names_every_family_and_row():
-    from aicad.cables.clip_catalogue import CLIPS, FAMILIES
+    from aicad.kits.wiring.clip_catalogue import CLIPS, FAMILIES
 
     text = _flat(clips_text())
     for family in FAMILIES:
@@ -92,7 +92,7 @@ def test_the_blind_hole_threshold_the_pages_and_the_lint_quote_is_the_mount_plan
     15mm behind it (18.5mm for HT_157_04130, 19mm for HT_156_00235); up to it every push row, fir trees too, gets the
     back pocket. `clip_rules.blind_walls` is that wall, read from the rows; the plan agrees either side of it, and the
     page quotes it."""
-    from aicad.cables.clip_catalogue import BEHIND_LENGTH, CLIPS
+    from aicad.kits.wiring.clip_catalogue import BEHIND_LENGTH, CLIPS
 
     walls = clr.blind_walls()
     assert walls == {"HT_157_04130": 3.5 + BEHIND_LENGTH, "HT_156_00235": 4.0 + BEHIND_LENGTH} == {
@@ -165,7 +165,7 @@ def test_the_page_chooses_a_row_for_sheet_and_wood_as_the_code_mounts_them():
     """Fix batch F2 (F re-review minor 2): a sheet (3mm or under) takes a push mount through a hole, a screw base with a
     clearance hole and a nut, an edge clip; wood is a cnc part, whose adhesive bases warn clip-adhesive for want of a
     source for the surface (so a proposal never offers one) while its screwed and pushed rows mount as in metal."""
-    from aicad.cables.clip_catalogue import CLIPS
+    from aicad.kits.wiring.clip_catalogue import CLIPS
 
     text = _flat(clips_text())
     assert f"A sheet ({clr.SHEET_MAX.value:g}mm or under, sheet metal or thin plywood): a push mount whose panel window " \

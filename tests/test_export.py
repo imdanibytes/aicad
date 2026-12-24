@@ -9,7 +9,7 @@ import pytest
 
 from aicad.cli import main
 from aicad.core.units import mm
-from aicad.cables.kernel.harness import yaml_text
+from aicad.kits.wiring.kernel.harness import yaml_text
 from aicad.kernel.export import export
 from aicad.project import build_file
 
@@ -18,7 +18,7 @@ RIG = '''from dataclasses import replace
 from aicad import Assembly, Box, Datum, Length, Part, mm
 from aicad.kits import mech
 from aicad.kits.cnc import DragChain, chain_data
-from aicad.parts import FERRULE_05, JST_VH, Cable, cables_ok
+from aicad.kits.wiring import FERRULE_05, JST_VH, Cable, cables_ok
 from aicad.kits.mech import Nema
 
 LEAD = Nema(17, lead="LEAD_17HS19").record().lead_frame.at  # the lead port in the motor's own frame
@@ -314,7 +314,7 @@ def test_a_wireviz_that_cannot_run_leaves_the_files_written(project, tmp_path, m
     reported as not run, as a failing wireviz is."""
     import subprocess
 
-    from aicad.cables.kernel import harness as cable_export
+    from aicad.kits.wiring.kernel import harness as cable_export
 
     def hang(*args, **kwargs):
         raise subprocess.TimeoutExpired(args[0], 120)
@@ -330,7 +330,7 @@ def test_a_wireviz_that_fails_says_the_files_are_written_and_how_to_see_why(proj
     """W1 fix batch 4 (final review m10): "wireviz failed on ...: <stderr>" said nothing to do."""
     import subprocess
 
-    from aicad.cables.kernel import harness as cable_export
+    from aicad.kits.wiring.kernel import harness as cable_export
 
     monkeypatch.setattr(cable_export.shutil, "which", lambda name: "/usr/local/bin/wireviz")
     monkeypatch.setattr(cable_export.subprocess, "run",

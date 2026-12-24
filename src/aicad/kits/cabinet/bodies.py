@@ -33,7 +33,7 @@ from aicad.kits.devices import (
     EarthStud,
     GlandNut,
 )
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 
 _SAMPLE = shell((400 * mm, 300 * mm, 350 * mm))
 _ENTRY = EntrySpec("entry", "bottom", (0.0, 0.0), GlandRow("gland", 16.2, (4.0, 10.0), DOOR_GASKET.source))

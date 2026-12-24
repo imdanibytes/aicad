@@ -14,7 +14,7 @@ from aicad.kits.devices.device_catalogue import (
     CONTROLLERS, DRIVERS, SUPPLIES, SWITCHES, ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, controller, driver,
     supply, switch,
 )
-from aicad.electrics.device_sockets import SOCKETS
+from aicad.kits.wiring.device_sockets import SOCKETS
 from aicad.kits.cnc.tool_data import SPINDLES, spindle
 
 ROWS = [*SWITCHES.values(), *SUPPLIES.values(), *DRIVERS.values(), *CONTROLLERS.values()]

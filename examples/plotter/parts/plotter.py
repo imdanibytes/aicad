@@ -155,7 +155,8 @@ from aicad import (M3, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Holes,
 from aicad.kits import fdm, mech
 from aicad.kits.cnc import EIBOTBOARD, Board
 from aicad.kits.devices import PowerSupply
-from aicad.parts import Cable, CableSpec, Foot, cables_ok, electrics_ok, wiring_ok
+from aicad.parts import Foot
+from aicad.kits.wiring import Cable, CableSpec, cables_ok, electrics_ok, wiring_ok
 
 from lib.axis import PAPER_Z, X_GEO, Y_GEO, BedAxis, PenAxis
 

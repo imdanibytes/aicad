@@ -528,9 +528,8 @@ def test_each_registered_lint_matches_its_implementation():
                                            "unlisted-hole",
                                            # F1: a rail's end distance outside its maker's, raised by the pack (Task 7)
                                            "fab-rail-end",
-                                           # hardware spec §6: a cut over its maker's longest piece, a cable core no
-                                           # crimp contact takes, raised by the pack
-                                           "fab-stock-length", "fab-contact-wire"}
+                                           # hardware spec §6: a cut over its maker's longest piece, raised by the pack
+                                           "fab-stock-length"}
     # analysis layer P3: thermal.temps_ok's verdicts on a solved band, thermal.network's heat stated twice
     assert {"too-hot", "temperature-band", "heat-stated-twice"} <= analysis_codes() <= set(allowable())
 

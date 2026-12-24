@@ -5,7 +5,7 @@ of pins both cables share."""
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.cables.kernel.harness import harness
+from aicad.kits.wiring.kernel.harness import harness
 
 
 def _record(port_a, port_b, cores):

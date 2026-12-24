@@ -7,9 +7,9 @@ from hypothesis import strategies as st
 
 from aicad import Pin, Power
 from aicad.drawing.svg import write_svg
-from aicad.electrics.wiring_drawing import diagram
-from aicad.parts import Cable
-from aicad.electrics.landing import landings
+from aicad.kits.wiring.wiring_drawing import diagram
+from aicad.kits.wiring import Cable
+from aicad.kits.wiring.landing import landings
 from tests.drawing.test_wiring_diagram import expected, layout_faults
 from tests.parts import w5_bed as bed
 

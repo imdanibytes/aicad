@@ -16,7 +16,8 @@ from typing import ClassVar
 import numpy as np
 import pytest
 
-from aicad import A, Assembly, Box, Part, V, W, build, cables_ok, mm
+from aicad import A, Assembly, Box, Part, V, W, build, mm
+from aicad.kits.wiring import cables_ok
 from aicad.kits import thermal
 from aicad.analysis import Facet, FacetValue, PartKey, facets
 from aicad.analysis import store as fs
@@ -207,7 +208,7 @@ def test_a_user_plugin_is_never_stored_and_a_view_reads_only_what_it_declares(tm
 
 
 def _rig(only=None, root=None, ambient=None):
-    from aicad.parts import Cable
+    from aicad.kits.wiring import Cable
     from tests.analysis.test_losses import Buck
     from tests.w3_fixtures import Load, Src
 

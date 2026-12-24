@@ -3,7 +3,7 @@ tapped hole, a push mount's pocket, a tie's slots), as a class declares it once 
 (`aicad.core.part_fields`):
 
     class Clip(Part):
-        mounting = Mounting("aicad.cables.kernel.clip_bodies:ClipMount")
+        mounting = Mounting("aicad.kits.wiring.kernel.clip_bodies:ClipMount")
 
 `body` is the `"module:Class"` of its kernel side (an `aicad.kernel.mounted_body.MountedBody`), read on first use, so a
 part's module stays pure. The part gives its `host` (the part it sits on, a child of the same assembly), registers a

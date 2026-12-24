@@ -12,14 +12,14 @@ from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
 from aicad.check_cache import _canon, _Context
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
-from aicad.electrics.kernel.electrics_measured import measure_rule
+from aicad.kits.wiring.kernel.electrics_measured import measure_rule
 from aicad.kits.cnc import Board, Spindle
 from aicad.kits.devices import LimitSwitch, PowerSupply, SpeedController
-from aicad.parts import Cable, electrics_ok
+from aicad.kits.wiring import Cable, electrics_ok
 from aicad.kits.cnc.board_data import MKS_DLC32
 from aicad.kits.devices.devices import _contact_power
 from aicad.kits.devices.device_catalogue import supply, switch
-from aicad.electrics.electrics_ok import RULES, ElectricsRule
+from aicad.kits.wiring.electrics_checks import RULES, ElectricsRule
 from tests.w3_fixtures import FIXTURE, BLOCK, Junction, Load, Pass, Src
 
 
@@ -452,7 +452,7 @@ def _through_gx16_and_harwin():
 
 
 def _term(name):
-    from aicad.cables.catalogue import terminal
+    from aicad.kits.wiring.cable_catalogue import terminal
 
     return terminal(name)
 
@@ -479,7 +479,7 @@ def test_every_link_rated_passes_rated_all():
     maker's (W3 fix batch 16: basis="maker"). The fixture's own block, rated by the fixture's text, is a gap like a
     conductor rated from a public table (fix batch 12, the Task 10 review's Minor 1); a draw with no basis is one
     too (fix batch 16, the final review's I3)."""
-    from aicad.electrics.device_sockets import SOCKETS
+    from aicad.kits.wiring.device_sockets import SOCKETS
 
     status, message, _, _ = _rule(supplied("LRS-600-24", n=2, amps=2.0, block=SOCKETS["PT_25"], basis="maker"),
                                   "electrics_ok(rated, supplied)", rated="all")
@@ -498,8 +498,8 @@ def test_every_link_rated_passes_rated_all():
 def test_a_catalogue_housing_or_socket_rated_from_a_public_table_is_counted():
     """JST XH (Digi-Key's table), Micro-Fit 3.0 (RS's) and the KF301 block (a distributor's) are rated, but not by
     their makers: each is a `rated` gap, as a LAPP cable's VDE row is, and each fix names one its maker rates."""
-    from aicad.cables.catalogue import terminal as _t
-    from aicad.electrics.device_sockets import SOCKETS
+    from aicad.kits.wiring.cable_catalogue import terminal as _t
+    from aicad.kits.wiring.device_sockets import SOCKETS
 
     class Public(Assembly):
         def build(self):
@@ -520,7 +520,7 @@ def test_a_terminal_of_your_own_is_not_read_as_no_terminal_at_that_end():
     """Minor 2: a `Terminal` the catalogue does not know is still a terminal; its gap names it and a crimp that
     holds the core, never "a terminal at that end"."""
     from aicad.core.units import mm as _mm
-    from aicad.cables.catalogue import Terminal
+    from aicad.kits.wiring.cable_catalogue import Terminal
 
     own = Terminal("MY_PLUG", 10 * _mm, what="a housing of my own, no rating published", source="a fixture")
 
@@ -673,8 +673,8 @@ def test_the_key_holds_its_arguments_and_a_cable_above_the_machine():
 PROJECT = """\
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
 from aicad.kits.devices import PowerSupply
-from aicad.parts import Cable, electrics_ok
-from aicad.electrics.device_sockets import Socket
+from aicad.kits.wiring import Cable, electrics_ok
+from aicad.kits.wiring.device_sockets import Socket
 
 BLOCK = Socket("FIX_BLOCK", rating=16.0, volts=300.0, wire=(0.2, 2.5), takes=("ferrule",), pitch=5.08,
                ferrule_max=2.5, source="a fixture")

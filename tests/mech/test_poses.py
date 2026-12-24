@@ -19,10 +19,10 @@ from pathlib import Path
 import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, build_file, deg, mm, reach
-from aicad.cables.path import Way, span
+from aicad.kits.wiring.path import Way, span
 from aicad.kits import mech
 from aicad.mechanism import Mech, together
-from aicad.parts import Cable, CableSpec, cables_ok
+from aicad.kits.wiring import Cable, CableSpec, cables_ok
 from tests.mech.test_nested import (
     E1, E2, G1, G2, H1, H2, RANGE, Arm, Bar, Carriage, Post, applied, motion_of,
 )
@@ -214,7 +214,7 @@ def _hand(node, mech_, free, q) -> float:
 
 def _sampled(rig):
     """The rig built (no checks), its cable solved and sampled over its motions: `(node, mech, facts)`."""
-    from aicad.cables.kernel.measured import facts
+    from aicad.kits.wiring.kernel.measured import facts
 
     result = build(rig, checks=False)
     node = result.built
@@ -254,7 +254,7 @@ def test_a_span_sampled_over_the_mechanism_is_its_length_moved_by_hand(rig):
 
 def test_nesting_moves_the_head_by_the_lower_arm_too():
     """The head's stop is moved by both linkages (the lower by nesting alone: its `moving` holds no upper link)."""
-    from aicad.cables.kernel.measured import stop_moves
+    from aicad.kits.wiring.kernel.measured import stop_moves
 
     result = build(WiredArm(), checks=False)
     node, arm = result.built, result.built.part
@@ -275,7 +275,7 @@ def test_cables_ok_runs_over_the_motions(rig):
 def test_a_slide_riding_a_swing_shifts_along_the_turned_arm():
     """The review's slide-on-swing rig: the car's stop is moved by poses (the slide nested in the swing), never a
     world shift after a turn, and a cable cut to the hand-moved worst's less is short."""
-    from aicad.cables.kernel.measured import stop_moves
+    from aicad.kits.wiring.kernel.measured import stop_moves
 
     node, m, f = _sampled(SlideOnSwing())
     rig = node.part
@@ -341,7 +341,7 @@ def test_a_pose_tables_rate_holds_near_a_toggle():
     fastest there; the table's rate is at least the tip's speed read densely, so the sampler's step holds."""
     import numpy as np
 
-    from aicad.cables.kernel.measured import stop_moves
+    from aicad.kits.wiring.kernel.measured import stop_moves
     from aicad.kernel.evaluate import port_frame
 
     class Toggle(WiredFourBar):
@@ -370,7 +370,7 @@ def test_a_pose_tables_rate_holds_near_a_toggle():
 
 def test_a_spin_is_refused_as_a_spin():
     """The review's finding 5: a listed Spin gets its own fix, not a Train's; the refusal names what is sampled."""
-    from aicad.cables.ok import _unsampled
+    from aicad.kits.wiring.cable_checks import _unsampled
     from tests.mech.test_spin import Fan
 
     fan = Fan().record()
@@ -401,8 +401,8 @@ def lamp_root(tmp_path_factory):
 def test_the_lamps_cable_is_checked_over_both_arms(lamp_root):
     """The probe's gap (finding 4): its cable_ok refused a
     Linkage. Its cable, head to foot, is now checked over both arms, the upper grounded on the lower's elbow block."""
-    from aicad.cables.kernel.measured import facts
-    from aicad.cables.kernel.solve import cable_plan, solve_cable
+    from aicad.kits.wiring.kernel.measured import facts
+    from aicad.kits.wiring.kernel.solve import cable_plan, solve_cable
 
     result = build_file("parts/lamp.py", root=lamp_root, only=["cables_ok"])
     checks = {c.name: c for c in result.checks}

@@ -17,6 +17,8 @@ merged here, the section's handler (`aicad.kit.SECTIONS`):
 - `scopable=("code", ...)`: those of its `warnings` whose findings flag what they are about (its checks'
   `warn_flags()`), so `allow(code, on=)` takes them (`aicad.diagnostics.scopable()`: the mech kit's belt rules, by
   the belt).
+- `pack_warnings=("code", ...)`: those of its `warnings` only the fab pack raises, so a plain build leaves an
+  `allow()` of one unjudged (`aicad.diagnostics.pack_codes()`).
 
 A process `kind` has one owner: two kits declaring one kind are refused naming both (`aicad.kit.register`, `bad-kit`),
 and so is a kit declaring the core's own (`aicad.process.CORE`: `none`). So has an export format (`exports`, a kit's or its
@@ -160,6 +162,8 @@ def invalid(kit) -> str | None:
     if stray:
         return (f"its scopable code {stray[0]!r} is none of its warnings: allow(on=) narrows a warning its checks "
                 f"flag (warn_flags())")
+    if not _strings(kit.pack_warnings) or not set(kit.pack_warnings) <= set(kit.warnings):
+        return "pack_warnings is a tuple of its warnings, those only the fab pack raises"
     return None
 
 

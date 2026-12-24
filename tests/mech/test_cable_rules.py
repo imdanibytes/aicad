@@ -9,7 +9,7 @@ import pytest
 from aicad.kits.cnc import chain_data
 from aicad import A, Assembly, Box, Datum, Length, Part, build, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_PH, JST_VH, JST_XH, Cable, cables_ok
+from aicad.kits.wiring import FERRULE_05, JST_PH, JST_VH, JST_XH, Cable, cables_ok
 from aicad.kits.cnc import DragChain
 from aicad.kits.mech import Nema
 
@@ -157,7 +157,7 @@ def test_a_lead_that_cant_turn_reads_its_resistance_over_the_length_it_comes_in(
     """Fix batch 2 (rules re-review M3): a stock lead's (or a length= cable's) resistance doesn't depend on its path;
     it said "not checked: no length where ..." before reading the length it comes in."""
     from aicad.core.units import mm2
-    from aicad.parts import CableSpec
+    from aicad.kits.wiring import CableSpec
 
     mine = CableSpec("MY_LEAD", od=4 * mm, cores=4, mm2=0.5 * mm2, stock=300 * mm, flex_rated=False, source="a test")
     result = build(type("TurnAllowed", (TurnAllowed,), {"lead_spec": mine})())
@@ -203,7 +203,7 @@ def test_the_length_record_gives_the_step_its_refinement_reached(monkeypatch):
     change of word, and the budget cut to 1,000 solves: it stops at 0.25mm, and the record and the line say so."""
     import numpy as np
 
-    from aicad.cables import path as cable_path
+    from aicad.kits.wiring import path as cable_path
 
     monkeypatch.setattr(cable_path, "_differ", lambda r0, r1: np.ones(len(r0.t1), dtype=bool))
     monkeypatch.setattr(cable_path, "REFINE_MAX", 1000)

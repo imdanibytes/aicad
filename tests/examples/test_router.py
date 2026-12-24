@@ -556,14 +556,14 @@ def test_every_cable_starts_and_ends_on_material(router):
     from OCP.gp import gp_Pnt
 
     from aicad.core.part import port_origin
-    from aicad.cables.kernel.solve import stop_way
+    from aicad.kits.wiring.kernel.solve import stop_way
 
     top = router.built
     bodies = {b.part.path: b for b in _leaves(top)}
     cables = [v for part in (top.part, top.part.mains) for v in vars(part).values() if type(v).__name__ == "Cable"]
     assert len(cables) == 34, cables  # W3 Task 11: the electrics' 13 more; W4: the three cords and the box's eight
     # (fab gaps 2026-11-07: three more, the fan's feed and the neutral's two)
-    from aicad.cables.clips import clip_bundle, is_clip
+    from aicad.kits.wiring.clips import clip_bundle, is_clip
 
     for cable in cables:
         for stop in cable.stops:

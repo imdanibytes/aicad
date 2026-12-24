@@ -20,7 +20,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from aicad import limit
-from aicad.cables.cable import Cable
+from aicad.kits.wiring.cables import Cable
 from aicad.core.connect import Flow, FlowPort
 from aicad.core.graph import ModelError
 from aicad.core.thing import Thing

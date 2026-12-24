@@ -99,7 +99,7 @@ def temps_ok(*, name: str | None = None, runs_at: str | None = None) -> CircuitT
 _READER = "aicad.kits.circuit.kernel.circuit_reader"
 
 KIT = register(Kit(
-    name="circuit", module=__name__,
+    name="circuit", module=__name__, requires=("wiring",),
     summary="electronic circuits solved by ngspice: voltages, currents and heat, over what each value may be",
     flows=(ELECTRIC,),
     facets=(

@@ -8,8 +8,8 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from aicad.parts import CLIPS
-from aicad.cables import clip_rules as clr
+from aicad.kits.wiring import CLIPS
+from aicad.kits.wiring import clip_rules as clr
 
 
 @given(st.floats(0.5, 60), st.one_of(st.none(), st.floats(0.5, 30)), st.floats(1, 60), st.floats(0, 20),
@@ -63,7 +63,7 @@ def test_a_refusals_rows_each_pass_its_case_and_never_the_refused_row(name, fix,
     import re
 
     from aicad import catalog
-    from aicad.parts import TIES
+    from aicad.kits.wiring import TIES
 
     spec = CLIPS[name]
     plan = clr.mount_plan(spec, fix, TIES["HT_T50R"] if spec.family == "tie_slot" else None, process, wall, slot=slot,

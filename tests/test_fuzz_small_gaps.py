@@ -9,8 +9,8 @@ from hypothesis import strategies as st
 
 from aicad import catalog
 from aicad.colour import ColourError, parse, rgb
-from aicad.cables import clip_rules as clr
-from aicad.cables.clip_catalogue import CLIPS
+from aicad.kits.wiring import clip_rules as clr
+from aicad.kits.wiring.clip_catalogue import CLIPS
 
 HEX6 = st.text(alphabet="0123456789abcdefABCDEF", min_size=6, max_size=6)
 NAME = st.text(alphabet=string.ascii_letters + " ", min_size=1, max_size=20).filter(lambda t: t.strip())

@@ -10,8 +10,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
-from aicad.parts import Cable
-from aicad.electrics.circuits import circuits
+from aicad.kits.wiring import Cable
+from aicad.kits.wiring.circuits import circuits
 from tests.w3_fixtures import BLOCK, FIXTURE, Src
 
 amps_ = st.integers(5, 600).map(lambda c: c / 100)

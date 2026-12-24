@@ -8,7 +8,7 @@ from aicad import Length, deg, mm, s
 from aicad.kits import mech
 from aicad.kits.cnc import Board
 from aicad.kits.devices import StepperDriver
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from aicad.kits.cnc import controller_ok
 from aicad.kits.mech import FlangeNut, LeadScrew, Nema
 from aicad.kits.cnc.board_data import MKS_DLC32

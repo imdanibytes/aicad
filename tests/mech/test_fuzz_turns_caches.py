@@ -22,7 +22,7 @@ from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Datum, Part, build, evaluate, mm
 from aicad.kits import mech
-from aicad.cables.cable import Cable
+from aicad.kits.wiring.cables import Cable
 from tests.mech.test_sweep_fixes import C0, CARRIED, POST, Bracket, Cube, FrameEnd, Head
 
 FUZZ = settings.default.max_examples >= 1000
@@ -142,7 +142,7 @@ def _readings(part, built, poses, share: bool):
     """Per pose: the cable's drawn pieces, its points, and its pieces' and body's distances to the post and the
     bracket. `share`: two sweeps on one store take turns (a grid's lines share theirs: the caches on), else each pose
     is read by a sweep of its own on a store of its own."""
-    from aicad.cables.kernel.solve import drawn
+    from aicad.kits.wiring.kernel.solve import drawn
     from aicad.kernel.measure import RigidSweep, _Bands, _node_axis, _placed_points, _step_moves, _unit_of, _Unit
     from aicad.mechanism.moving import grid_step
 

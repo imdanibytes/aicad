@@ -4,7 +4,7 @@ a main pole and a hold-in contact, both switched by its coil, double insulated),
 current at rated load, a DC output, its FG), a DC load (`Motor`) and an earth stud (`Stud`). Every value here is the
 fixture's own; the catalogue's parts are tested with their rows."""
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 
 from tests.w3_fixtures import BLOCK
 

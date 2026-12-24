@@ -327,7 +327,7 @@ def reach(holes, tool=None, room=None, *, at=None, without=None, out=None, empty
     standing on feet (`aicad.parts.Foot` below this assembly) stands on a
     desk (A1): a tool reaching below the plane under its lowest foot (the feet taken to point down: the plane is
     level) is blocked by it ("drive it from above, or at the bench before the machine stands"); `desk=False` leaves
-    it out, for a screw driven at the bench, and the check says so. Cables (`aicad.parts.Cable`, a drag chain's
+    it out, for a screw driven at the bench, and the check says so. Cables (`aicad.kits.wiring.Cable`, a drag chain's
     riders too) are left out of the tool's way and off the head's seat: they go in after the screws are driven, and a
     key pushes one aside; `cables=True` puts them in, for a screw driven with them fitted ("with cables"). Drag
     chains and clips are parts fitted before the cables: they stay in the way."""

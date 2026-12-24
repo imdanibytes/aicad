@@ -9,7 +9,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.cables import rules as cr
+from aicad.kits.wiring import rules as cr
 
 lengths = st.floats(0, 3000)
 

@@ -18,7 +18,7 @@ A kit's module ends with its declaration, registered on import:
   the `aicad export --format` formats it writes that are no process's; `warnings`, the codes its checks warn with,
   which `allow()` takes (a weld's acute dihedral); `stops`, the codes its refusals and failed checks stop a build
   with, which `allow()` refuses (a gear refused at its line); `scopable`, those of its `warnings` whose findings flag
-  what they are about (a check's `warn_flags()`: a belt rule's belt), so `allow(code, on=)` narrows them; each by
+  what they are about (a check's `warn_flags()`: a belt rule's belt), so `allow(code, on=)` narrows them; `pack_warnings`, those only the fab pack raises; each by
   its handler, `aicad.kit.process_section`.
 
 - the settings section: `settings`, its `project.toml` sections (`aicad.settings.Settings` classes, one kit per
@@ -152,6 +152,7 @@ class Kit:
     warnings: tuple = ()
     stops: tuple = ()
     scopable: tuple = ()
+    pack_warnings: tuple = ()
     # the settings section (`aicad.kit.settings_section`)
     settings: tuple = ()
     # the materials section (`aicad.kit.material_section`)

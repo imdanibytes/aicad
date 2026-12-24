@@ -1,5 +1,5 @@
 """The kernel side of a mounted part (`aicad.mounting`): where it sits on its host and what its mount cuts, buys and says
-there. Core reads a mounted part through this alone; the cable's clip (`aicad.cables.kernel.clip_bodies.ClipMount`) is
+there. Core reads a mounted part through this alone; the cable's clip (`aicad.kits.wiring.kernel.clip_bodies.ClipMount`) is
 one."""
 from dataclasses import dataclass
 

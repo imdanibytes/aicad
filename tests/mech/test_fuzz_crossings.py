@@ -11,8 +11,8 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.cables import crossing_path as cp
-from aicad.cables.path import PathArc, PathLine, _arc, reversed_piece
+from aicad.kits.wiring import crossing_path as cp
+from aicad.kits.wiring.path import PathArc, PathLine, _arc, reversed_piece
 
 thetas = st.floats(cp.CROSS_MIN.value, math.pi / 2)
 radii = st.floats(0.5, 10.0)

@@ -1,4 +1,4 @@
-"""W5 Task 6: the wiring diagram (`aicad.electrics.wiring_drawing`, `aicad drawing --wiring`, the fab pack's
+"""W5 Task 6: the wiring diagram (`aicad.kits.wiring.wiring_drawing`, `aicad drawing --wiring`, the fab pack's
 `drawings/wiring.svg` and `.pdf`). Its destination labels agree core for core with the landings, and on the recorded
 router (no OCCT) with `wiring.md`'s terminal tables and the WireViz harness (criterion 3: one test reads all three),
 its bytes are the same for the same model, and the router's sheets have no box over another, no line through a box
@@ -12,8 +12,8 @@ import pytest
 from aicad.drawing.pdf import write_pdf
 from aicad.drawing.sheet import drawing_area
 from aicad.drawing.svg import write_svg
-from aicad.electrics.wiring_drawing import ARROW, OPEN_TEXT, diagram
-from aicad.electrics.landing import landings
+from aicad.kits.wiring.wiring_drawing import ARROW, OPEN_TEXT, diagram
+from aicad.kits.wiring.landing import landings
 
 ROOT = Path(__file__).parents[2]
 
@@ -92,9 +92,9 @@ def test_the_diagram_wiring_md_and_the_harness_agree_on_the_router(router):
     row of `wiring.md`'s terminal tables and every landed terminal row a destination; `wiring.md` and the harness
     (`harness` from the landings' records) agree core for core. The cords' earth cores land on the far pins their
     `pe=` names (psu.fg, psu24.fg, governor.pe), each a terminal row (fix batch 4, I1)."""
-    from aicad.electrics.wiring_tables import Index, harness_wires, parse_tables, wiring_md
-    from aicad.cables.kernel.harness import harness
-    from aicad.electrics.nets import nets
+    from aicad.kits.wiring.wiring_tables import Index, harness_wires, parse_tables, wiring_md
+    from aicad.kits.wiring.kernel.harness import harness
+    from aicad.kits.wiring.nets import nets
     from tests.test_wiring_outputs import _records, agree
 
     found = nets(router)
@@ -205,7 +205,7 @@ import sys
 
 sys.path.insert(0, {repo!r})
 from aicad import Assembly  # noqa: E402
-from aicad.parts import Cable  # noqa: E402
+from aicad.kits.wiring import Cable  # noqa: E402
 from tests.parts import w5_bed as bed  # noqa: E402
 
 

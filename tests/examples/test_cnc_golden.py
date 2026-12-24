@@ -81,7 +81,7 @@ def _controller(result) -> dict:
     from aicad.kits.cnc import controller_tables as fc
     from aicad.kits.cnc.controller import FIRMWARES
     from aicad.kits.cnc.kernel.fab_controller import commissioning, controller_gaps, fluidnc_pins, settings_of
-    from aicad.electrics.kernel.fab_electrics import seek_only_gaps
+    from aicad.kits.wiring.kernel.fab_electrics import seek_only_gaps
     from aicad.kernel.fab_bom import kit_packs
     from aicad.kernel.fab_export import _notes
 

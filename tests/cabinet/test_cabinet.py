@@ -7,7 +7,7 @@ import pytest
 from aicad import Angle, Assembly, Box, Datum, Part, build, deg, mm, no_interference
 from aicad import kit as registry
 from aicad.kits import cabinet
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from aicad.profile import Profile
 
 SHEET = Profile(process="sheet")

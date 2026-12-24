@@ -12,9 +12,9 @@ import pytest
 
 from aicad.core.units import Quantity
 from aicad.kits.cnc import controller_tables as fc
-from aicad.electrics.wiring_tables import Index, harness_wires, parse_tables, wiring_md
-from aicad.cables.kernel.harness import harness
-from aicad.electrics.nets import nets, node_label
+from aicad.kits.wiring.wiring_tables import Index, harness_wires, parse_tables, wiring_md
+from aicad.kits.wiring.kernel.harness import harness
+from aicad.kits.wiring.nets import nets, node_label
 from tests.parts import w5_bed as bed
 
 ROUTER = Path(__file__).parent.parent / "examples" / "router"
@@ -261,7 +261,7 @@ def test_the_recorded_routers_wiring_rows_and_twin_ferrules(recorded_router):
     wiring.md's cable table names that twin ferrule at psu24.dc_out, not the record's single FERRULE_05; with no
     cables_ok the terminals are said not read; the BOM writes them as their own section, the json a group."""
     from aicad.fab.bom import Row, WIRING_GROUP, bom_json, bom_md
-    from aicad.electrics.wiring_tables import NO_TERMINALS, sundries
+    from aicad.kits.wiring.wiring_tables import NO_TERMINALS, sundries
 
     found = nets(recorded_router)
     rows = sundries(found)
@@ -291,7 +291,7 @@ def test_the_recorded_routers_wiring_rows_and_twin_ferrules(recorded_router):
 def test_open_reason_says_why_a_pin_is_open():
     """Fix batch 4: one `open_reason` (parts.landing) for wiring.md and the diagram: the board's E optional by its
     pair, the DM556T's ENA open_ok by its sheet, the limit header's 5V offered, the switch's NO by its wiring."""
-    from aicad.electrics.landing import open_reason
+    from aicad.kits.wiring.landing import open_reason
 
     for asm, want in ((bed.step(), {("board", "x_step", "E"): "far_open", ("drv", "control", "ENA+"): "open_ok"}),
                       (bed.limit(), {("board", "limit", "5V"): "offered", ("sw", "contacts", "NO"): "contact"})):
@@ -337,7 +337,7 @@ def test_the_routers_fluidnc_pins_name_every_landed_pin(router):
     IO35, IO34, NC to GND on its own pull-up: no :low, no :pu; the drivers' ENA open, so the shared disable NO_PIN,
     said why; the i2so bus, and the spindle's PWM on gpio.32."""
     from aicad.kits.cnc.kernel import fab_controller as fk
-    from aicad.electrics.nets import nets_for
+    from aicad.kits.wiring.nets import nets_for
 
     result, _ = router
     settings = fk.settings_of(result)
@@ -365,7 +365,7 @@ def test_the_routers_fluidnc_pins_name_every_landed_pin(router):
 
 def test_the_routers_commissioning_list_matches_the_nets(router):
     from aicad.kits.cnc.kernel import fab_controller as fk
-    from aicad.electrics.nets import nets_for
+    from aicad.kits.wiring.nets import nets_for
 
     result, _ = router
     settings = fk.settings_of(result)

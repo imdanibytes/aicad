@@ -11,7 +11,7 @@ from aicad.cards import Source
 from aicad.errors import AicadError
 from aicad.kernel.fab_cuts import cut_rows
 from aicad.kits.mech import MGN12, BallScrew, Rail
-from aicad.cables.catalogue import TERMINALS, CrimpContact
+from aicad.kits.wiring.cable_catalogue import TERMINALS, CrimpContact
 from aicad.kits.mech.catalogue.data import RAILS
 from aicad.parts.data import PartError
 from aicad.kits.mech.catalogue.screw_data import BALL_SCREWS
@@ -142,7 +142,7 @@ def _cable(path, spec, terms):
 
 def _contacts(cables):
     from aicad.core.units import Quantity
-    from aicad.cables.kernel.fab_harness import contacts
+    from aicad.kits.wiring.kernel.fab_harness import contacts
 
     records = {c.path: {"terminal a count": Quantity(1, "count"), "terminal b count": Quantity(1, "count")}
                for c in cables}
@@ -150,7 +150,7 @@ def _contacts(cables):
 
 
 def test_the_cut_list_names_each_cables_contact_and_a_wire_outside_is_a_finding():
-    from aicad.cables.catalogue import CABLES
+    from aicad.kits.wiring.cable_catalogue import CABLES
 
     xh, vh = TERMINALS["JST_XH"], TERMINALS["JST_VH"]
     rows, diags, gaps = _contacts([
@@ -170,7 +170,7 @@ def test_the_cut_list_names_each_cables_contact_and_a_wire_outside_is_a_finding(
 
 
 def test_a_housing_with_no_contact_is_still_a_gap():
-    from aicad.cables.catalogue import CABLES
+    from aicad.kits.wiring.cable_catalogue import CABLES
 
     bare = dataclasses.replace(TERMINALS["JST_XH"], contacts=())
     rows, _, gaps = _contacts([_cable("m.limit", CABLES["CF9_3X014"], (bare, None))])
@@ -184,8 +184,8 @@ def test_a_housing_with_no_contact_is_still_a_gap():
 
 
 def test_the_catalogue_clips_bases_give_their_screws_a_stock_length():
-    from aicad.cables.clip_catalogue import clip
-    from aicad.cables.clip_rules import bought, mount_plan
+    from aicad.kits.wiring.clip_catalogue import clip
+    from aicad.kits.wiring.clip_rules import bought, mount_plan
 
     for name, t in (("HT_MB3A", 1.2), ("HT_MB4A", 1.5), ("HT_MB3APT_A", 1.2)):
         spec = clip(name)
@@ -203,7 +203,7 @@ def test_the_catalogue_clips_bases_give_their_screws_a_stock_length():
 def test_a_catalogue_clip_screw_is_a_stock_length_in_the_bom():
     from aicad import xyz
     from aicad.kernel.fab_screws import mount_screws
-    from aicad.parts import Clip
+    from aicad.kits.wiring import Clip
     from tests.test_screws import Block
 
     class One(Assembly):

@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Part, build, mm, reach
 from aicad.kits import mech
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from tests.reach.test_cables_reach import Post
 from tests.reach.test_reach import Plate
 

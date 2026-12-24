@@ -12,10 +12,10 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.parts import CLIPS, TIES
-from aicad.cables import clip_rules as clr
-from aicad.cables.path import Way, span
-from aicad.cables.cable import held_ways
+from aicad.kits.wiring import CLIPS, TIES
+from aicad.kits.wiring import clip_rules as clr
+from aicad.kits.wiring.path import Way, span
+from aicad.kits.wiring.cables import held_ways
 
 PUSH = sorted(n for n, c in CLIPS.items() if c.family == "push")
 
@@ -90,7 +90,7 @@ def _way(x, y, a):
 def _word(found) -> tuple:
     """A planar span's word: the side each of its arcs turns to (+1 left, -1 right), arcs turning under 1e-3 rad
     left out."""
-    from aicad.cables.path import PathArc
+    from aicad.kits.wiring.path import PathArc
 
     out = []
     for p in found.pieces:

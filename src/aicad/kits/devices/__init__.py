@@ -1,4 +1,4 @@
-"""The devices kit (open core O5 T3): the electrical devices a machine buys, moved out of `aicad.electrics`, whose
+"""The devices kit (open core O5 T3): the electrical devices a machine buys, apart from the wiring kit's (`aicad.kits.wiring`), whose
 circuits, ratings and wiring checks read only the devices' ports (`power=`, `pins=`), never their classes.
 
     from aicad.kits.devices import LimitSwitch, PowerSupply, StepperDriver
@@ -14,21 +14,19 @@ circuits, ratings and wiring checks read only the devices' ports (`power=`, `pin
   `PRESSURESTATS`, `THERMOSTATS`, `HEATERS`, `GAUGES`).
 
 A general kit: any machine's supply, drivers, switches and mains box (the router's, the plotter's, the mouse's
-buttons, the cabinet kit's glands). The sockets a cable ends at stay in the core (`aicad.electrics.device_sockets`,
-sold by `aicad.parts`), as do the pins of a device whose maker names none (`aicad.electrics.device_pins`). Pure
+buttons, the cabinet kit's glands). The sockets a cable ends at are the wiring kit's (`aicad.kits.wiring.device_sockets`),
+as are the pins of a device whose maker names none (`aicad.kits.wiring.device_pins`). Pure
 Python: never imports OCP or `aicad.kernel`."""
-# the catalogue first, as `aicad.electrics` loads it: the devices build on its data (PartError, the boards' pins)
-import aicad.parts  # noqa: F401, E402
-from aicad.kit import Kit, register  # noqa: E402
-from aicad.kits.devices import appliance_catalogue, device_catalogue, devices_kinds, mains_catalogue  # noqa: E402
-from aicad.kits.devices.device_catalogue import *  # noqa: F403, E402
-from aicad.kits.devices.devices import (LimitSwitch, PowerSupply, SpeedController, StepperDriver,  # noqa: E402
+from aicad.kit import Kit, register
+from aicad.kits.devices import appliance_catalogue, device_catalogue, devices_kinds, mains_catalogue
+from aicad.kits.devices.device_catalogue import *  # noqa: F403
+from aicad.kits.devices.devices import (LimitSwitch, PowerSupply, SpeedController, StepperDriver,
                                         SwitchActuator, SwitchCase)
-from aicad.kits.devices.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail,  # noqa: E402
+from aicad.kits.devices.mains import (GLAND_M16, ButtonHead, CableGland, Contactor, DinRail,
                                       EarthStud, GlandNut, IecInlet, MainsButton, Splice)
-from aicad.kits.devices.mains_catalogue import *  # noqa: F403, E402
-from aicad.kits.devices.appliance_catalogue import *  # noqa: F403, E402
-from aicad.kits.devices.appliance import (HeatingElement, PressureGauge, Pressurestat, ReliefValve,  # noqa: E402
+from aicad.kits.devices.mains_catalogue import *  # noqa: F403
+from aicad.kits.devices.appliance_catalogue import *  # noqa: F403
+from aicad.kits.devices.appliance import (HeatingElement, PressureGauge, Pressurestat, ReliefValve,
                                           Thermostat, VibrationPump)
 
 __all__ = [
@@ -43,7 +41,7 @@ __all__ = [
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/devices.kit`
 KIT = register(Kit(
-    name="devices", module=__name__,
+    name="devices", module=__name__, requires=("wiring",),
     summary="electrical devices: limit switches, supplies, stepper drivers, speed controllers, the mains side and "
             "an appliance's pump, valves, pressurestat, thermostats, element and gauge",
     # its catalogue (`aicad.kit.catalog_section`): the devices' rows, then the mains side's, and the kinds they are of

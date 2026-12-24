@@ -12,11 +12,11 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm, no_interference, xyz
-from aicad.cables.kernel.solve import solve_cable
+from aicad.kits.wiring.kernel.solve import solve_cable
 from aicad.kernel.faces import volume
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_VH, Cable, Clip, ClipError, cables_ok
-from aicad.cables import clip_rules as clr
+from aicad.kits.wiring import FERRULE_05, JST_VH, Cable, Clip, ClipError, cables_ok
+from aicad.kits.wiring import clip_rules as clr
 
 R = 2.75  # the CF9_4X05's radius
 AXIS = 4.7 + R  # its axis over the base on an HT_MB4A: H + D/2
@@ -148,7 +148,7 @@ def test_a_push_mount_never_overlaps_its_host(row, t):
     3mm plate (a hole through) and on a 6mm one (a hole and a pocket from the back) it shares no volume with its host.
     A fir tree grips the hole's wall, its stem the hole's diameter its whole depth: in a 25mm plate's blind hole too
     (a snap-in row is refused there)."""
-    from aicad.parts import clip
+    from aicad.kits.wiring import clip
 
     if t == 25.0 and not clip(row).grips_wall:
         pytest.skip("a snap-in push mount is refused in a blind hole (test_its_refusals_name_the_fix's kind)")
@@ -166,7 +166,7 @@ def test_a_push_mounts_head_is_drawn_from_both_sides_of_its_footprint():
     """Fix batch A's concern: the push button's head is 6.6mm along by 10.7mm across and 10.2mm high (its drawing), drawn
     so, not as a 6.6mm round; its 6.4mm stem through its 3mm panel and its 10.55mm envelope 15mm behind it. A round head
     (equal sides: aicad's typical) is still drawn round, a fir tree's stem the hole's diameter its whole depth."""
-    from aicad.parts import clip
+    from aicad.kits.wiring import clip
 
     result = build(type("P", (OnAPlate,), {"row": "HT_151_00229", "t": 3.0})())
     c = result.built.children["c"]
@@ -187,7 +187,7 @@ def test_a_mount_is_keyed_by_its_shapes_exact_values():
     differ never share a cut key."""
     from types import SimpleNamespace
 
-    from aicad.cables.kernel.clip_bodies import ClipMount
+    from aicad.kits.wiring.kernel.clip_bodies import ClipMount
 
     clip_ = SimpleNamespace(spec=SimpleNamespace(name="TIE_SLOT"), fix=None, tie=SimpleNamespace(name="HT_T50R"))
     keys = []
@@ -400,7 +400,7 @@ def test_its_refusals_name_the_fix():
 def test_the_push_mounts_hole_and_web(name, process, wall, words):
     """W2 spec §13: the push button on a 6mm printed plate a 6.6mm hole, a 3.0mm web and a 3.0mm pocket; the fir tree
     on 12mm 6061 a 6.5mm hole and a 3.5mm web."""
-    from aicad.parts import clip
+    from aicad.kits.wiring import clip
 
     plan = clr.mount_plan(clip(name), None, None, process, wall, allowance=0.2)
     assert plan.words == words and plan.refused is None
@@ -409,7 +409,7 @@ def test_the_push_mounts_hole_and_web(name, process, wall, words):
 def test_the_screw_mounts_by_process():
     """W2 spec §13: an M3 screw base on a 2mm wall (sheet) a clearance hole and a nut behind; on 4mm 6061 tapped, 4mm
     of thread (its short engagement is the mount rule's warning); on FDM an M3 heat-set insert."""
-    from aicad.parts import clip
+    from aicad.kits.wiring import clip
 
     mb4a = clip("HT_MB4A")
     sheet = clr.mount_plan(mb4a, "screw", None, "cnc", 2.0)
@@ -426,7 +426,7 @@ def test_sheet_holds_too_few_turns_for_a_tap():
     """W2 spec §13: M3 in 1 to 3mm sheet gets 2 to 6 turns and only 3mm reaches 1·d; M4 1.4 to 4.3. So a CNC wall of
     3mm or under (sheet) takes a clearance hole and a nut behind, never a tap; past it the screw is tapped."""
     from aicad.catalog import data as cat
-    from aicad.parts import clip
+    from aicad.kits.wiring import clip
 
     assert [t / cat.M3.pitch.value for t in (1, 3)] == [2, 6] and [t >= cat.M3.d.value for t in (1, 2, 3)] == \
         [False, False, True]
@@ -442,7 +442,7 @@ def test_the_tie_slot():
     19.1mm² in plane at 4 x 225N."""
     assert clr.tie_slot(2.5, 1.0) == (2.9, 1.5) and clr.tie_slot(4.6, 1.2) == (5.0, 1.7)
     assert clr.leg_need(225, True) == pytest.approx(50.0) and clr.leg_need(225, False) == pytest.approx(19.15, abs=0.01)
-    from aicad.parts import TIES, clip
+    from aicad.kits.wiring import TIES, clip
 
     plan = clr.mount_plan(clip("TIE_SLOT"), None, TIES["HT_T50R"], "fdm", 10.0, across_layers=True, bundle=9.0)
     section, need = plan.leg
@@ -487,7 +487,7 @@ def _fix_rows(refused: str) -> list:
     """The catalogue rows a refusal offers (after its reason's last ": ")."""
     import re
 
-    from aicad.parts import CLIPS
+    from aicad.kits.wiring import CLIPS
 
     return [n for n in CLIPS if re.search(rf"(?<![A-Z0-9_]){n}(?![A-Z0-9_])", refused.rpartition(": ")[2])]
 
@@ -495,7 +495,7 @@ def _fix_rows(refused: str) -> list:
 def test_a_refusals_rows_pass_where_the_refused_one_does_not():
     """W2 fix (T3 I3, T3 m1): the rows a refusal names are chosen from the catalogue by the case itself (the slot, the
     wall, the process, the bundle): each passes it, the refused row is never one of them, and "a"/"an" read right."""
-    from aicad.parts import CLIPS
+    from aicad.kits.wiring import CLIPS
 
     def passing(name, plan_args):
         return any(clr.passes(CLIPS[name], clr.ClipCase(**plan_args), fix=f) for f in (None, "adhesive", "screw"))
@@ -561,7 +561,7 @@ def test_the_refusals_at_a_clip_line_choose_their_rows_by_the_helper(monkeypatch
         return real(case, **kw)
 
     monkeypatch.setattr(clr, "rows_for", spy)
-    from aicad.parts import TieSpec
+    from aicad.kits.wiring import TieSpec
 
     wide = TieSpec("WIDE", 4.9 * mm, 1.2 * mm, source="my sheet")
     for row, kw, said in (("HT_MB5A", {"fix": "screw"}, "a row with one (HT_MB3A, HT_MB4A)"),
@@ -635,7 +635,7 @@ def test_the_allow_that_silences_a_wide_mount_roof_is_on_its_mount_not_its_clip(
 def test_shared_bundle_is_the_cables_through_both_clips():
     """T7 I3, Decision 18: a span between two catalogue clips is shared by the cables through both (sp and z, 16mm,
     when y joins at b only); one cable through both shares nothing; a span to a bare stop is no bundle's."""
-    from aicad.cables.cable import shared_bundle
+    from aicad.kits.wiring.cables import shared_bundle
 
     from tests.mech.test_bundle import Joining
 
@@ -665,7 +665,7 @@ def test_a_sweep_leaves_out_a_tie_slot_and_keeps_a_drawn_clip():
     """T7 I3: `sweep_units` and `leaf_parts` (a sweep's units) drop a printed tie slot (no body: its slots are its host's) and
     keep a clip with one (HT_MB4A); `sits_on` counts a clip's host among the parts its cable stop sits on."""
     from aicad.mechanism.moving import leaf_parts, sweep_units
-    from aicad.cables.ok import sits_on
+    from aicad.kits.wiring.cable_checks import sits_on
 
     class Both(Assembly):
         def build(self):

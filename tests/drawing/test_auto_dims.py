@@ -36,7 +36,7 @@ from aicad.drawing.kernel.drawing_dims import _Shop
 from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.measure_expr import measure
 from aicad.kernel.shop_frame import shop_frame
-from aicad.parts import Clip
+from aicad.kits.wiring import Clip
 
 AXES = "xyz"
 

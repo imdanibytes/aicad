@@ -9,13 +9,13 @@ import re
 import pytest
 
 from aicad import A, Assembly, build, mm
-from aicad.cables.kernel.harness import electrics_records, harness, power_table
+from aicad.kits.wiring.kernel.harness import electrics_records, harness, power_table
 from aicad.kernel.export import export
-from aicad.electrics.kernel.fab_electrics import electrics_gaps
-from aicad.electrics.circuits import circuits_for
-from aicad.parts import Cable, cables_ok, electrics_ok
-from aicad.cables.catalogue import FERRULE_05, CableSpec
-from aicad.cables.cable import model_cables
+from aicad.kits.wiring.kernel.fab_electrics import electrics_gaps
+from aicad.kits.wiring.circuits import circuits_for
+from aicad.kits.wiring import Cable, cables_ok, electrics_ok
+from aicad.kits.wiring.cable_catalogue import FERRULE_05, CableSpec
+from aicad.kits.wiring.cables import model_cables
 from tests.w3_fixtures import Bay, Load, Src
 
 
@@ -208,7 +208,7 @@ def test_an_unread_fit_is_read_from_the_links_fields_not_its_words(monkeypatch):
     drop a GAPS.md line (fail closed): with every basis blanked the line stays, and its fix still names the section."""
     import dataclasses
 
-    import aicad.electrics.links as lk_mod
+    import aicad.kits.wiring.links as lk_mod
 
     result = build(_NoSection(), level="heavy")
     before = [g for g in electrics_gaps(result) if "FERRULE_05" in g.what and "terminal" in g.what]

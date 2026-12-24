@@ -28,7 +28,7 @@ from aicad.kits.devices.device_catalogue import (
     BOX_MASS, D2F_MOUNT, DRIVER_EARS, OWN_CASE, ControllerSpec, DriverSpec, SwitchSpec, case_top, controller, driver,
     switch,
 )
-from aicad.electrics.device_sockets import SOCKETS, socket
+from aicad.kits.wiring.device_sockets import SOCKETS, socket
 
 
 def _frame(built, name):
@@ -359,7 +359,7 @@ def test_screw_terminal_asks_find_the_screw_blocks_only():
 
 
 def test_a_terminals_catalogue_line_names_its_form():
-    from aicad.cables.catalogue import TERMINALS
+    from aicad.kits.wiring.cable_catalogue import TERMINALS
     assert TERMINALS["FERRULE_15"].extra()["form"] == "ferrule" and TERMINALS["JST_XH"].extra()["form"] == "housing"
 
 

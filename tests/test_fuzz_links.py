@@ -5,9 +5,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import A, Power, V
-from aicad.cables.catalogue import CABLES, TERMINALS
-from aicad.electrics.device_sockets import SOCKETS
-from aicad.electrics.links import CableEnd, links_of, verdict
+from aicad.kits.wiring.cable_catalogue import CABLES, TERMINALS
+from aicad.kits.wiring.device_sockets import SOCKETS
+from aicad.kits.wiring.links import CableEnd, links_of, verdict
 
 specs = st.sampled_from(sorted(CABLES))
 terminals = st.one_of(st.none(), st.sampled_from(sorted(TERMINALS)))

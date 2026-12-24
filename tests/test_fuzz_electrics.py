@@ -8,9 +8,9 @@ from hypothesis import strategies as st
 
 from aicad import A, Assembly, mm
 from aicad.checks import FAIL
-from aicad.electrics.kernel.electrics_measured import measure_rule
+from aicad.kits.wiring.kernel.electrics_measured import measure_rule
 from aicad.kits.devices import PowerSupply
-from aicad.parts import Cable, electrics_ok
+from aicad.kits.wiring import Cable, electrics_ok
 from aicad.kits.devices.device_catalogue import SUPPLIES
 from tests.w3_fixtures import Load
 

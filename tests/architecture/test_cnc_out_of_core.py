@@ -26,18 +26,17 @@ ALLOWED = {
     # the electrics: a spindle is a load like any other, a board's firmware names its pins
     "aicad.kits.devices.devices": (6, "a speed controller's spindle output port (SpeedController feeds a spindle)"),
     "aicad.kits.devices.device_catalogue": (7, "the spindle controllers' catalogue rows"),
-    "aicad.electrics.electrics_ok": (4, "the NC-switch advice, sourced to grbl's wiring guide"),
-    "aicad.electrics.kernel.electrics_measured": (4, "the NC-switch advice sourced to grbl's wiring guide; the "
+    "aicad.kits.wiring.electrics_checks": (4, "the NC-switch advice, sourced to grbl's wiring guide"),
+    "aicad.kits.wiring.kernel.electrics_measured": (4, "the NC-switch advice sourced to grbl's wiring guide; the "
                                                    "speed controller's spindle output"),
-    "aicad.electrics.wiring_ok": (1, "a board pin's firmware name (FluidNC's) in a refusal"),
-    "aicad.electrics.elec_help": (9, "the electrics page's sources (grbl's wiring guide)"),
-    "aicad.electrics.wiring_help": (11, "the wiring page's outputs: FluidNC's pins, a spindle's terminals"),
+    "aicad.kits.wiring.wiring_checks": (1, "a board pin's firmware name (FluidNC's) in a refusal"),
+    "aicad.kits.wiring.elec_help": (9, "the electrics page's sources (grbl's wiring guide)"),
+    "aicad.kits.wiring.wiring_help": (11, "the wiring page's outputs: FluidNC's pins, a spindle's terminals"),
     "aicad.help.fab": (10, "the fab pack's listing of the kit's controller/ files"),
     "aicad.fab.cam": (1, "a machined part's setup: +Z its spindle side"),
     # the seams and the pages that point into the kit
     "aicad.mcp_server": (7, "the server's instructions pointing to the kit's resources"),
-    "aicad.help.pages": (1, "the wiring resource's description (FluidNC's pins), moved from the server in O6"),
-    "aicad.parts.help": (10, "the cables page's worked bundle: a spindle's cable beside a motor's"),
+    "aicad.kits.wiring.cables_help": (10, "the cables page's worked bundle: a spindle's cable beside a motor's"),
     "aicad.kits.mech.trips": (4, "the homing and pull-off refusals' examples (homing=cnc.GRBL, grbl's $27)"),
     "aicad.kits.mech.checks": (1, "turns(allow=)'s refusal names the kit's EndMill as a part with a tip port"),
     "aicad.kits.mech.kernel.tip_calibrate": (8, "tip_ok(measured=)'s calibration, still in the mech kit's kernel: its refusals name tip_ok"),

@@ -11,13 +11,13 @@ from aicad.cache import BuildCache
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.core.units import mm2
-from aicad.cables.kernel.cable_lengths import _current, _resistance
+from aicad.kits.wiring.kernel.cable_lengths import _current, _resistance
 from aicad.kits.cnc import Board
 from aicad.kits.devices import LimitSwitch, PowerSupply
-from aicad.parts import Cable, cables_ok
-from aicad.cables.catalogue import FERRULE_05, JST_VH, JST_XH, CableSpec
+from aicad.kits.wiring import Cable, cables_ok
+from aicad.kits.wiring.cable_catalogue import FERRULE_05, JST_VH, JST_XH, CableSpec
 from aicad.kits.cnc.board_data import MKS_DLC32
-from aicad.electrics.device_sockets import Socket, socket
+from aicad.kits.wiring.device_sockets import Socket, socket
 from aicad.project import build_file
 from tests.w3_fixtures import FIXTURE, Junction, Load, Src
 
@@ -425,8 +425,8 @@ def test_ambient_is_a_plain_number():
 
 PROJECT = """\
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
-from aicad.parts import Cable, cables_ok
-from aicad.electrics.device_sockets import Socket
+from aicad.kits.wiring import Cable, cables_ok
+from aicad.kits.wiring.device_sockets import Socket
 
 BLOCK = Socket("FIX_BLOCK", rating=16.0, volts=300.0, wire=(0.2, 2.5), takes=("ferrule",), pitch=5.08,
                ferrule_max=2.5, source="a fixture")
@@ -543,8 +543,8 @@ def test_the_check_cache_keys_the_ambient_and_a_pass_throughs_motor_side(tmp_pat
 
 SCOPED = """\
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
-from aicad.parts import Cable, cables_ok
-from aicad.electrics.device_sockets import Socket
+from aicad.kits.wiring import Cable, cables_ok
+from aicad.kits.wiring.device_sockets import Socket
 
 BLOCK = Socket("FIX_BLOCK", rating=30.0, volts=300.0, wire=(0.2, 2.5), takes=("ferrule",), pitch=5.08,
                ferrule_max=2.5, source="a fixture")

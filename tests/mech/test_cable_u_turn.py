@@ -5,8 +5,8 @@ base."""
 from dataclasses import replace
 
 from aicad import Box, Datum, build, mm
-from aicad.parts import FERRULE_05
-from aicad.cables.catalogue import cable
+from aicad.kits.wiring import FERRULE_05
+from aicad.kits.wiring.cable_catalogue import cable
 from tests.mech.test_cable_rules import Base, Carriage, Rig
 
 

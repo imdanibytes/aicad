@@ -16,7 +16,7 @@ from aicad.drawing.kernel.drawing_export import index_md, write_assembly, write_
 from aicad.kernel.fab_bom import bom_build
 from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
-from aicad.parts import Clip
+from aicad.kits.wiring import Clip
 from aicad.profile import Profile
 from aicad.replies import drawing_text
 
@@ -185,8 +185,8 @@ class ThinHosted(Assembly):
 def test_a_mount_is_thru_when_its_cylinder_reaches_the_walls_back(bottom, thru):
     """The hole table's THRU is `mount_solid`'s test (the plan's cylinder's bottom at or past -wall), not the hole's
     depth against the wall: a cylinder starting under the face and reaching the back is THRU though shorter."""
-    from aicad.cables.kernel.clip_bodies import plan_of_mount, seat_of
-    from aicad.cables.clip_rules import Cyl
+    from aicad.kits.wiring.kernel.clip_bodies import plan_of_mount, seat_of
+    from aicad.kits.wiring.clip_rules import Cyl
 
     r = build(ThinHosted(), checks=False)
     bom = bom_build(r, r.profile)

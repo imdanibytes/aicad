@@ -18,7 +18,7 @@ from aicad.errors import caller_source
 from aicad.parts.data import PartError
 from aicad.kits.devices.device_catalogue import _ElecSpec
 from aicad.kits.devices.mains_catalogue import _get
-from aicad.electrics.device_sockets import Socket
+from aicad.kits.wiring.device_sockets import Socket
 
 _DAY = "read 2026-12-03 (W9)"
 

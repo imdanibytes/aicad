@@ -62,26 +62,8 @@ _CORE_HEAD = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragil
              "screw-protrudes",
              # R1: a foot loaded under its window (it isolates poorly)
              "foot-load",
-             # W1: cables_ok's warnings: a stock lead that can't turn at its typical 10·d, a cable not rated for a
-             # moving chain, a clamp past 30·d or the fixed end's removed, a terminal over its rating, separators
-             # unpublished, a compartment over 60%, a narrow chain with a large radius
-             "cable-turn", "cable-unrated", "cable-clamp", "cable-current", "chain-separator", "chain-fill",
-             "chain-narrow",
-             # W3: electrics_ok's warnings: a limit switch wired normally open (grbl's wiring wiki), a motor over its
-             # driver's current range
-             "limit-no", "driver-current",
-             # W5: wiring_ok's warning: a stepper winding landed reversed on its driver's phase (it turns the other way)
-             "winding-reversed",
-             # W2: cables_ok's clip warnings: a bundle near its clip's limit (or loose in a P-clip), an adhesive face
-             # not printed on the bed, an adhesive mount past its temperature, surface, load or hanging a vertical run,
-             # a printed mount's untested retention, a screw short of 2·d in aluminium; a span's warnings: a moving
-             # span over 300mm, one ending at a bare port, a first clip too near its terminal, a bundle span over 305mm
-             "clip-fit", "clip-face", "clip-adhesive", "clip-printed", "short-engagement", "cable-moving-span",
-             "cable-unfixed", "cable-lead-in", "cable-bundle-ties",
-             # sheaths: two bundle mates drawn through each other as they gather into the stop they share
-             "cable-apart",
-             # crossings: a cable in a cable's over= that it never crosses at any pose read
-             "cable-over-unused",
+             # a screw short of 2·d in aluminium
+             "short-engagement",
              # a passing holds that carries nothing: its worst member under 1e-6 of its allowable, or the agent's
              # loads netting to zero with no supports= (probe FINDINGS quick fix 11)
              "holds-vacuous",
@@ -106,13 +88,19 @@ _CORE_TAIL = (  # two parts sharing volume as built, made or bought (`kernel.ove
              "unlisted-hole",
              # F1: a rail whose first hole is outside its maker's end distances (`kernel.fab_cuts`), raised by the pack
              "fab-rail-end",
-             # hardware spec §6: a cut longer than its maker's longest piece, a cable core no crimp contact of its
-             # terminal takes (`kernel.fab_cuts`), raised by the pack
-             "fab-stock-length", "fab-contact-wire")
+             # hardware spec §6: a cut longer than its maker's longest piece (`kernel.fab_cuts`), raised by the pack
+             "fab-stock-length")
 _CORE_ALLOWABLE = tuple(dict.fromkeys((*_CORE_HEAD, *_CORE_TAIL)))  # the core's own, without the processes'
 # F1: the codes only `aicad export --format fab` raises: an allow for one is exempt from `unused-allow` in a plain
 # build, which cannot use it (declared whole here; Task 6 registered `unlisted-hole`, Task 7 `fab-rail-end`)
-PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end", "fab-stock-length", "fab-contact-wire"})
+PACK_CODES = frozenset({"fab-screw-length", "unlisted-hole", "fab-rail-end", "fab-stock-length"})
+
+
+def pack_codes() -> frozenset:
+    """Every code only the fab pack raises: the core's (`PACK_CODES`) and each kit's (`Kit.pack_warnings`)."""
+    from aicad.kit import kits
+
+    return PACK_CODES | {c for k in kits() for c in k.pack_warnings}
 
 
 def _process_lints(every: dict) -> tuple:
@@ -178,11 +166,6 @@ _SCOPABLE_TAIL = (  # parts-overlap, by either part (on= a child holding it)
                   "parts-overlap", "thread-engagement", "rests-on-edge",
                   # R2 (T10 I1): screw_fits' warning, by the into= holes it flags
                   "short-engagement",
-                  # cables_ok's current warning, by the cable it flags (allow on= that cable)
-                  "cable-current",
-                  # electrics_ok's driver-current, by the driver's port it flags (allow on= that port, or
-                  # on= the board or driver that owns it)
-                  "driver-current",
                   # a blind hole's or cut's depth into a second wall, by the instance (or feature) that runs into it
                   # (findings and allows round two)
                   "cut-second-wall")
@@ -310,10 +293,6 @@ STOPPING = frozenset({
     # a pinned remote catalog part (library.get(..., version=)) not installed as catalog.lock pins it: no such version
     # locked, its files changed since install, or an index serving other bytes for a frozen release
     "catalog-pin",
-    # a cable that cannot be declared or solved (W1, aicad.parts.Cable): an end or a clip with no direction, a via that
-    # is neither a port nor a chain, a waypoint behind an unexported child, a stock lead through a chain, a junction
-    # two cables both start or both end at
-    "bad-cable",
     # a port's electrical role that cannot be declared (W3, aicad.Power): a volts that is not a voltage, an amps or
     # watts that is not over 0, a window the wrong way round, a share or efficiency outside (0, 1], an unknown form
     "bad-power",
@@ -321,13 +300,6 @@ STOPPING = frozenset({
     # end, a signal with no net, a level its role does not take, pins that disagree with the port's Power or overrun
     # its socket's poles
     "bad-pin",
-    # a cable's cores on its pins that cannot be declared or landed (W5, aicad.parts.Cable(wiring=, spare=)): an unknown
-    # core or pin, a core named twice, a pin two cores land on that do not share their other end, a core neither named
-    # nor spare; a match left ambiguous or a needed pin left over, raised when a check reads the landing
-    "bad-wiring",
-    # a clip that cannot be declared or placed (W2, aicad.parts.Clip): a host that is not a direct child, no planar
-    # face under it, its run out of the face's plane, a family the host's process refuses, a tie wider than it takes
-    "bad-clip",
     # E1 (aicad.structure): a load on no port, a support on nothing, a path that is not connected
     "bad-load",
     # E1: a holds frame that is a mechanism under its loads, its joints rigid (a singular frame)
@@ -353,10 +325,6 @@ STOPPING = frozenset({
     "bad-point",
     # a reach check's state whose part has no straight way out (R2, aicad.access: without=, out=)
     "no-straight-escape",
-    # W3: a cables_ok current rule's failure: a terminal that does not hold its core, a socket that does not take the
-    # terminal or the section, more conductors than a socket's poles take (Decision 15: a crimp that does not hold is
-    # not a judgement call, so it is not allowable)
-    "cable-fit",
     # F1 (aicad.fab.declare.build_order, kernel.build_order): an assembly no build order frees, and an order= the plan
     # cannot keep; not allowable: the fab pack refuses to write an order it could not verify
     "no-build-order", "build-order-broken",

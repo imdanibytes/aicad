@@ -15,8 +15,8 @@ from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Datum, Length, Part, build, joint, mm
 from aicad.kits import mech
-from aicad.parts import JST_XH, Cable, cables_ok
-from aicad.cables import rules as cr
+from aicad.kits.wiring import JST_XH, Cable, cables_ok
+from aicad.kits.wiring import rules as cr
 from tests.mech.test_span_seats import R, Base
 
 MARGIN = 0.05  # mm: a drawn place this close to touching is left out (the sweep's and the classifier's own noise)
@@ -144,8 +144,8 @@ def test_a_part_reaching_into_a_span_not_its_stops_fails_turns_or_clear(ox, oy, 
     turns = next(c for c in result.checks if c.name.startswith("turns"))
     clear = next(c for c in result.checks if c.name.endswith("clear"))
 
-    from aicad.cables.kernel.solve import solve_cable
-    from aicad.cables.path import PathLine
+    from aicad.kits.wiring.kernel.solve import solve_cable
+    from aicad.kits.wiring.path import PathLine
 
     [line] = solve_cable(result.built, rig.cable).free[1].pieces  # the base span: straight, still
     assert isinstance(line, PathLine) and math.dist(line.start, (200, 0, R)) < 1e-6 and \

@@ -9,7 +9,7 @@ from aicad.kits.cnc import controller_tables as fc
 from aicad.kits.cnc.controller_tables import AxisSettings, ControllerSettings
 from aicad.fab.gaps import FabGap
 from aicad.fab.pack import KitPack
-from aicad.electrics.kernel.fab_electrics import _switch_trips
+from aicad.kits.wiring.kernel.fab_electrics import _switch_trips
 from aicad.kits.cnc import controller as ct
 from aicad.core.part_fields import optional
 
@@ -117,7 +117,7 @@ def _board_pin(nets, key, role: str):
 
 def _via(nets, key) -> str:
     """The cables whose cores make `key`'s net, as `x_step core 1`."""
-    from aicad.electrics.wiring_tables import cable_label
+    from aicad.kits.wiring.wiring_tables import cable_label
 
     net = nets.of(key)
     if net is None:
@@ -173,10 +173,10 @@ def fluidnc_pins(result, settings: ControllerSettings | None):
     on (`limit_modifiers`), the shared disable where every driver's ENA+ lands on one board pin, the board's `i2so:`
     bus where an `I2SO.n` pin is written, the probe and the spindle's PWM output where wired. None with no settings."""
     from aicad.kits.cnc.controller_tables import AxisPins, FluidPins, limit_modifiers
-    from aicad.electrics.nets import nets_for
+    from aicad.kits.wiring.nets import nets_for
     from aicad.kits.cnc.boards import Board
-    from aicad.electrics.landing import sheet_words
-    from aicad.electrics.nets import node_label
+    from aicad.kits.wiring.landing import sheet_words
+    from aicad.kits.wiring.nets import node_label
 
     if settings is None:
         return None
@@ -308,9 +308,9 @@ def commissioning(result, settings: ControllerSettings | None):
     land on; each axis's driver with its microsteps and its motor's rated current (its lead's `Power`); each motor's
     cable at its driver, to unplug for the first power. None with no settings."""
     from aicad.kits.cnc.controller_tables import Commissioning
-    from aicad.electrics.wiring_tables import cable_label
-    from aicad.electrics.nets import nets_for
-    from aicad.electrics.nets import node_label, port_label
+    from aicad.kits.wiring.wiring_tables import cable_label
+    from aicad.kits.wiring.nets import nets_for
+    from aicad.kits.wiring.nets import node_label, port_label
 
     if settings is None:
         return None

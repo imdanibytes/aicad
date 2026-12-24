@@ -503,7 +503,7 @@ def needed(port, pin) -> bool:
     - a pin declared `open_ok=True` is optional: its part works with it unconnected, as its `source` says (the
       DM556T's ENA+ and ENA-, "By default it is left UNCONNECTED (ENABLED)"), so a 3-core step cable lands step, dir
       and their common on four-pin E S D G and leaves ENA open (spec §7); the board's E pairs with it as optional
-      (`aicad.electrics.landing`: a pair is optional when either pin is);
+      (`aicad.kits.wiring.landing`: a pair is optional when either pin is);
     - a `+` on a signal port is a rail the part offers, optional (a limit header's 5V, `Power.signal("in")`, which
       the switch on it need not take; a board's output header's 12/24V, `Power.signal("out")` with no `supply`),
       except on a signal output with a `supply` (a fed sensor's brown): that is the sensor's own feed, needed;
@@ -534,7 +534,7 @@ def needed(port, pin) -> bool:
 def offered(port, pin) -> bool:
     """Whether `pin` is a rail its part offers (`needed` False for it): a `+` on a signal port, but for a signal
     output with a `supply` (a fed sensor's own feed). A cable from a pin that needs a feed (a sensor's brown) to one
-    that offers it (a header's 5V) must land it (`aicad.electrics.landing`: such a pair is needed); a pin left open by
+    that offers it (a header's 5V) must land it (`aicad.kits.wiring.landing`: such a pair is needed); a pin left open by
     choice (`open_ok`, a contact's other contact) makes its pair optional."""
     power = getattr(port, "power", None)
     return pin.role == "+" and power is not None and (

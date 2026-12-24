@@ -15,10 +15,10 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, mm, xyz
 from aicad.kits import mech
-from aicad.cables.kernel.solve import cable_shape, solve_cable
+from aicad.kits.wiring.kernel.solve import cable_shape, solve_cable
 from aicad.kernel.faces import volume
-from aicad.parts import FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, Clip, cables_ok
-from aicad.cables import clip_rules as clr
+from aicad.kits.wiring import FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, Clip, cables_ok
+from aicad.kits.wiring import clip_rules as clr
 
 D = 16.0  # Glenair: 2 x the mean of 9.0 and 7.0
 AXIS = 4.7 + D / 2
@@ -74,7 +74,7 @@ def test_glenairs_bundle():
     assert clr.bundle_d([9.0, 7.0, 7.0]) == pytest.approx(16.87, abs=0.01)
     assert clr.CLOSED.value * math.sqrt(9 ** 2 + 7 ** 2 + 7 ** 2) == pytest.approx(16.72, abs=0.01)
     assert clr.bundle_d([9.0, 7.0]) == pytest.approx(16.0) and clr.bundle_d([5.5]) == 5.5
-    from aicad.cables import rules as cr
+    from aicad.kits.wiring import rules as cr
 
     assert cr.free_radius(5, 9.0, clr.bundle_d([9.0, 7.0, 7.0])) == pytest.approx(53.4, abs=0.05)  # the worked bundle
     assert cr.free_radius(5, 9.0) == pytest.approx(49.5)  # the spindle cable alone
@@ -156,7 +156,7 @@ def test_a_shared_u_turn_carries_the_outer_lane():
     R + (D - d)/2, (D - d)/2 per radian more than the axis. Z's 7mm cable in the 16mm bundle (δ 4.5mm) on the U-turn
     (π at R53): its outer lane, solved at R57.5 with its ends 4.5mm out, is (π - 2)·4.5 = 5.14mm longer than the axis
     plus the old 2δ, so the cut now carries δ at each of the four shared span ends and δ·π on the U-turn."""
-    from aicad.cables.path import Way, span
+    from aicad.kits.wiring.path import Way, span
 
     result = build(UTurn())
     assert not [d for d in result.diagnostics if d.level == "error"], [d.message for d in result.diagnostics]
@@ -174,7 +174,7 @@ def test_a_shared_u_turn_carries_the_outer_lane():
     for name, d in (("sp", 9.0), ("z", 7.0)):
         lanes = {i.name: i.value for i in rules[f"cables_ok({name}): length"].inputs}["lanes"].value
         assert lanes == pytest.approx((D - d) / 2 * (4 + math.pi)), name
-    from aicad.cables.kernel.cable_lengths import span_lanes
+    from aicad.kits.wiring.kernel.cable_lengths import span_lanes
 
     assert span_lanes(root.z, u) == pytest.approx(delta * (2 + math.pi))  # the U-turn's own share
     assert u.length + span_lanes(root.z, u) >= outer.length  # never short: 9.0mm over its outer lane
@@ -195,7 +195,7 @@ def test_a_chains_slots_are_read_and_placed_on():
     [stack] = [c for c in result.checks if c.name == "cables_ok(chain): stack"]
     assert "; slots: CF10_4X05C " in stack.message and "leaving chain.fixed at (" in stack.message and \
         'chain.slot("z")' in stack.message, stack.message
-    from aicad.cables.kernel.clip_bodies import slot_way
+    from aicad.kits.wiring.kernel.clip_bodies import slot_way
 
     root = result.built.part
     way = slot_way(result.built, root.chain.slot("z"))
@@ -204,7 +204,7 @@ def test_a_chains_slots_are_read_and_placed_on():
     assert origin[0] == pytest.approx(way.point[0]) and origin[1] == pytest.approx(way.point[1])
     assert origin[2] == pytest.approx(0.0)  # projected onto the base's top
 
-    from aicad.parts import CableError
+    from aicad.kits.wiring import CableError
     from aicad.kits.cnc import DragChain
 
     chain = DragChain("IGUS_08_30_R48", stroke=300 * mm)
@@ -221,7 +221,7 @@ def test_a_slot_named_by_two_cables_is_refused_naming_both(monkeypatch):
 
     from aicad.parts import PartError
     from aicad.kits.cnc import DragChain
-    from aicad.cables import ok as cable_checks
+    from aicad.kits.wiring import cable_checks as cable_checks
 
     riding = (SimpleNamespace(name="z", path="m.left.z"), SimpleNamespace(name="z", path="m.right.z"))
     monkeypatch.setattr(cable_checks, "chain_cables", lambda chain: riding)
@@ -305,8 +305,8 @@ def test_a_moving_shared_span_is_cleared_and_lives_as_its_bundle(monkeypatch):
     """Task 5 review I3: a span whose ends move apart is read against its stops' parts at its sampled poses as the
     bundle, D/2 round (less the contact), as it is as built. Task 4 review m6: its life's k is at the bundle's inner
     surface, (R - D/2)/d: 5·d for the spindle's (R53, at its rated k_moving), 6.43·d for Z's, never (R - d/2)/d."""
-    from aicad.cables.kernel import measured as kc
-    from aicad.cables import rules as cr
+    from aicad.kits.wiring.kernel import measured as kc
+    from aicad.kits.wiring import rules as cr
 
     read = []
     real = kc._piece_box

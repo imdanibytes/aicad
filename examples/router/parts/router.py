@@ -394,11 +394,11 @@ whose connectors carry the real pins (the bridge a loop).
 Not checked (R2): the feet's M6 studs (a stud has no hole for screw_fits).
 """
 from aicad import *
-from aicad import hole
 from aicad.kits import cnc, mech, sheet
 from aicad.kits.cnc import C3D_201, ONSRUD_63_620, Board, EndMill, EndMillSpec, Spindle, controller_ok, cutting_force
 from aicad.kits.devices import LimitSwitch, PowerSupply, SpeedController, StepperDriver
-from aicad.parts import JST_VH, Cable, ClinchNut, Clip, Foot, cables_ok, clinch, electrics_ok, estop_ok
+from aicad.parts import ClinchNut, Foot, clinch
+from aicad.kits.wiring import JST_VH, Cable, Clip, cables_ok, electrics_ok, estop_ok, wiring_ok
 
 from lib.router_parts import (BORE_Z, BRACKET_Y, CAP_X, CHAIN, CHAIN_SPEC, COLLET, CONTROLLER,
                               PSU_LIFT, PSU_PANEL, RISER_TAPS_Y, SPOIL_T, CableMast,

@@ -35,7 +35,7 @@ from aicad import *
 from aicad import hole
 from aicad.cards import Source
 from aicad.kits.devices import ButtonHead, IecInlet, MainsButton, button, inlet
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 
 from lib.stage import tap
 

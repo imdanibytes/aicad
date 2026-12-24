@@ -16,15 +16,15 @@ import pytest
 from aicad import A, Assembly, Box, Datum, Part, Power, V, build, mm
 from aicad.checks import PASS
 from aicad.core.graph import ModelError
-from aicad.cables.kernel.harness import electrics_records, power_table
-from aicad.electrics.kernel.electrics_measured import measure_rule
-from aicad.electrics.kernel.fab_electrics import machines
-from aicad.electrics.circuits import circuits_for
+from aicad.kits.wiring.kernel.harness import electrics_records, power_table
+from aicad.kits.wiring.kernel.electrics_measured import measure_rule
+from aicad.kits.wiring.kernel.fab_electrics import machines
+from aicad.kits.wiring.circuits import circuits_for
 from aicad.kits.mech.balance import set_current
 from aicad.kits.cnc import Board
-from aicad.parts import Cable, cables_ok, electrics_ok
+from aicad.kits.wiring import Cable, cables_ok, electrics_ok
 from aicad.kits.mech import Servo
-from aicad.electrics.circuits import circuits
+from aicad.kits.wiring.circuits import circuits
 from aicad.kits.cnc.board_data import EIBOTBOARD
 from aicad.kits.mech.catalogue.drive_data import SG90
 from tests.w3_fixtures import BLOCK, FIXTURE, Load, Src, motor_on

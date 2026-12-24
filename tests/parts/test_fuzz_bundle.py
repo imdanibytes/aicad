@@ -15,9 +15,9 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.cables import rules as cr
-from aicad.cables import clip_rules as clr
-from aicad.cables.path import Way, span
+from aicad.kits.wiring import rules as cr
+from aicad.kits.wiring import clip_rules as clr
+from aicad.kits.wiring.path import Way, span
 
 ods = st.lists(st.floats(2, 20), min_size=1, max_size=14)
 
@@ -47,7 +47,7 @@ angles = st.floats(0, 2 * math.pi)
 
 
 def _word(found) -> tuple:
-    from aicad.cables.path import PathArc
+    from aicad.kits.wiring.path import PathArc
 
     return tuple(1 if p.tangent[0] * (p.centre[1] - p.start[1]) - p.tangent[1] * (p.centre[0] - p.start[0]) > 0
                  else -1 for p in found.pieces if isinstance(p, PathArc) and p.angle > 1e-3)
@@ -67,7 +67,7 @@ def test_a_members_lane_is_within_its_bound(ax, ay, aa, bx, by, ba, radius, d, l
     from the arcs they leave and meet (the outer lane round each turn), or each shifted across the axis by up to
     `lane` either way (`sa`, `sb`: crossing the bundle), never longer than the axis by more than its cut carries
     (`clip_rules.span_lane`, both ends in a clip the bundle shares)."""
-    from aicad.cables.path import PathArc
+    from aicad.kits.wiring.path import PathArc
 
     ua, ub = (math.cos(aa), math.sin(aa)), (math.cos(ba), math.sin(ba))
     a, b = Way((ax, ay, 0.0), (*ua, 0.0)), Way((bx, by, 0.0), (*ub, 0.0))

@@ -1,4 +1,4 @@
-"""W5 Task 3 fuzz (spec §3, criterion 5): the nets (`aicad.electrics.nets`) are a partition of the nodes every landed core
+"""W5 Task 3 fuzz (spec §3, criterion 5): the nets (`aicad.kits.wiring.nets`) are a partition of the nodes every landed core
 touches: each node on exactly one net, a core's pins (both ends, a bridge's every pin) on one net; adding a core never
 splits a net; on parts with `-` and `PE` pins (fix batch 3) each part's ground and chassis are one net and an
 isolated or `common=False` port's `-` never its part's ground of itself; and on the bed's machines every node a
@@ -7,8 +7,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad import Pin
-from aicad.electrics.landing import Core, LandedPin
-from aicad.electrics.nets import Nets, nets, node_label
+from aicad.kits.wiring.landing import Core, LandedPin
+from aicad.kits.wiring.nets import Nets, nets, node_label
 
 ROLES = ("+", "-", "out", "in", "coil")
 

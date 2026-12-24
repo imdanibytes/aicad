@@ -19,9 +19,9 @@ from aicad.help.pages import TOPICS, help_index_text, topic_text
 from aicad.kits import mech
 from aicad.kits.cnc import GRBL
 from aicad.kits.cnc import switch_help as sh
-from aicad.parts import Cable, electrics_ok
-from aicad.electrics import elec_help as eh
-from aicad.electrics.circuits import circuits
+from aicad.kits.wiring import Cable, electrics_ok
+from aicad.kits.wiring import elec_help as eh
+from aicad.kits.wiring.circuits import circuits
 from aicad.kits.devices.device_catalogue import SWITCHES
 from aicad.parts.help import cables_text
 from tests.w3_fixtures import Junction, Load, Src
@@ -126,8 +126,8 @@ def test_the_mcp_serves_the_page():
 def test_the_pages_numbers_are_the_codes():
     """Every figure the page prints is read from the code or the rows that apply it."""
     from aicad.kits.mech.kernel import trips_measured as kt
-    from aicad.electrics import ampacity as amp
-    from aicad.electrics.electrics_ok import MARGIN
+    from aicad.kits.wiring import ampacity as amp
+    from aicad.kits.wiring.electrics_checks import MARGIN
     from aicad.kits.devices.device_catalogue import DRIVERS
 
     text = _flat(eh.electrics_text() + sh.switches_text())

@@ -12,12 +12,12 @@ import pytest
 from aicad import A, Assembly, Box, Datum, Length, Part, build, deg, evaluate, mm
 from aicad.checks import combine
 from aicad.core.part import port_origin
-from aicad.cables.kernel.solve import solve_cable
+from aicad.kits.wiring.kernel.solve import solve_cable
 from aicad.kernel.measure import _step_moves
 from aicad.kernel.units import rel
 from aicad.kits import mech
 from aicad.mechanism.moving import grid_step
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from aicad.kits.cnc import DragChain
 from tests.helpers import swept_in_full
 
@@ -118,7 +118,7 @@ def _ways(solved) -> list:
 @pytest.mark.parametrize("x, z", POSES)
 def test_at_turns_steps_the_waypoints_land_where_a_rebuild_puts_them(machine, x, z):
     """Spec §3, §10: a forwarded port (twice), X's chain's brackets, the board's port, at the root's grid steps."""
-    from aicad.cables.kernel.solve import cable_plan
+    from aicad.kits.wiring.kernel.solve import cable_plan
 
     root, built = machine
     sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
@@ -133,7 +133,7 @@ def test_at_turns_steps_the_waypoints_land_where_a_rebuild_puts_them(machine, x,
 
 
 def test_at_slide_to_poses_too(machine):
-    from aicad.cables.kernel.solve import cable_plan
+    from aicad.kits.wiring.kernel.solve import cable_plan
 
     root, built = machine
     moved = combine([root.x.travel.to(150 * mm), root.x.ztravel.to(40 * mm)])
@@ -301,7 +301,7 @@ def test_a_junction_joins_one_cables_end_to_anothers_start():
             self.lead = Cable("CF9_4X05", ends=(self.a.lead, self.b.lead))
             self.ext = Cable("CF9_4X05", ends=(self.b.lead if not self.both else self.a.lead, self.c.lead))
 
-    from aicad.cables.kernel.solve import cable_plan
+    from aicad.kits.wiring.kernel.solve import cable_plan
 
     part = Joined()
     built = evaluate(part)

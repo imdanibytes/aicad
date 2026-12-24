@@ -32,9 +32,6 @@ KIND_QUERIES = {
     "wood_screw": "#8 wood screw", "shaft": "d shaft", "panel_part": "panel",
     "hex_key": "hex key 2.5", "screwdriver": "ph2", "foot": "bumpon", "hand_socket": "socket wrench",
     "ratchet": "ratchet",
-    "cable": "chainflex", "terminal": "jst xh",
-    "clip": "tie mount", "tie": "cable tie",  # W2
-    "socket": "terminal block",  # W3
     "hex_nut": "m8 nyloc", "washer": "m8 washer", "shoulder_bolt": "shoulder bolt",
     "chicago_screw": "chicago screw", "rivet": "rivet", "blind_rivet": "blind rivet",
     "spacer_sleeve": "spacer sleeve",  # hardware spec §2

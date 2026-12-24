@@ -13,7 +13,8 @@ from aicad.actions import catalog_item
 from aicad.cards import Source
 from aicad.cards._core import Sourced
 from aicad.core.units import Quantity
-from aicad.parts import CableSpec, PartError, Terminal
+from aicad.parts import PartError
+from aicad.kits.wiring import CableSpec, Terminal
 from aicad.kits.cnc import chain_data
 from aicad.profile import Profile
 

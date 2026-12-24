@@ -10,10 +10,10 @@ from aicad import A, Assembly, V, mm
 from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.core.power import Power, PowerError
-from aicad.electrics.kernel.electrics_measured import measure_rule
-from aicad.parts import Cable, electrics_ok
-from aicad.electrics.circuits import circuits
-from aicad.electrics.electrics_ok import estop_ok
+from aicad.kits.wiring.kernel.electrics_measured import measure_rule
+from aicad.kits.wiring import Cable, electrics_ok
+from aicad.kits.wiring.circuits import circuits
+from aicad.kits.wiring.electrics_checks import estop_ok
 
 from tests.w4_fixtures import MAINS, Inlet, Mains, Stop, _Box
 
@@ -207,7 +207,7 @@ def test_catalogue_panel_at_115v_overloads_its_inlet_fuse():
 
 
 def test_cable_pe_refusals():
-    from aicad.cables.cable import CableError
+    from aicad.kits.wiring.cables import CableError
 
     class Bad(Panel):
         cord = "CF9_4X05"  # no green-yellow core
@@ -238,7 +238,7 @@ GLAND_PROJECT = '''
 from aicad import *
 from aicad import hole
 from aicad.kits.devices import GLAND_M16, CableGland
-from aicad.parts import Cable, cables_ok
+from aicad.kits.wiring import Cable, cables_ok
 
 
 class Plate(Part):
@@ -289,13 +289,13 @@ def test_a_cord_through_a_gland_sits_on_it(tmp_path):
 
 
 def test_the_fab_pack_lists_a_cabled_mains_side_once_not_each_input(tmp_path):
-    from aicad.electrics.kernel.fab_electrics import MAINS_CABLED, electrics_gaps
+    from aicad.kits.wiring.kernel.fab_electrics import MAINS_CABLED, electrics_gaps
     from aicad.project import build_file
 
     root = tmp_path / "p"
     (root / "parts").mkdir(parents=True)
     (root / "parts" / "panel.py").write_text(
-        "from aicad.parts import electrics_ok\nfrom tests.w4_fixtures import Panel\n\n\n"
+        "from aicad.kits.wiring import electrics_ok\nfrom tests.w4_fixtures import Panel\n\n\n"
         "class P(Panel):\n    def checks(self):\n        yield from electrics_ok(self)\n\n\n__main_part__ = P\n")
     (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
     gaps = electrics_gaps(build_file("parts/panel.py", root=root))
@@ -376,7 +376,7 @@ def test_each_feed_is_shared_by_its_own_parallel_contacts_only(kw):
 
 def test_a_mains_circuit_is_no_dc_pair():
     """#220: a mains cord's every loaded core lands; only a DC pair leaves the rest cut back."""
-    from aicad.electrics.links import is_dc
+    from aicad.kits.wiring.links import is_dc
 
     walk = circuits(a := _run())
     assert walk.of(a.w_psu).ac and not is_dc(walk.of(a.w_psu))

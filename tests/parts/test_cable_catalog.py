@@ -9,10 +9,11 @@ from aicad.kits.cnc import chain_data
 from aicad import Box, Datum, Part, evaluate, mm
 from aicad.library.catalogue_search import lookup
 from aicad.kernel.faces import bounds, volume
-from aicad.parts import CABLES, TERMINALS, CableSpec, PartError, Terminal, cable, terminal
+from aicad.parts import PartError
+from aicad.kits.wiring import CABLES, TERMINALS, CableSpec, Terminal, cable, terminal
 from aicad.kits.mech import Nema, Servo
 from aicad.kits.cnc import DragChain, Spindle
-from aicad.cables import catalogue as cd
+from aicad.kits.wiring import cable_catalogue as cd
 
 RESEARCH = [  # the spec's table (the research's): od mm, g/m, k moving, the chain radius it needs
     ("CF9_3X014", 4.0, 15, 5, 20), ("CF9_INI_4X034", 5.0, 31, 5, 25), ("CF9_4X05", 5.5, 36, 5, 27.5),

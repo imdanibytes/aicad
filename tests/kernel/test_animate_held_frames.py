@@ -17,7 +17,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm, xyz
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, Clip
+from aicad.kits.wiring import FERRULE_05, FERRULE_15, GX16, JST_VH, Cable, Clip
 
 D = 16.0  # the bundle's D (Glenair: 9.0 + 7.0)
 AXIS = 4.7 + D / 2  # an HT_MB4A's bundle axis over its face
@@ -120,7 +120,7 @@ def test_the_rig_has_a_sheath_over_the_cables_at_the_moving_clip(rig):
 def test_each_frames_cable_ends_are_at_their_ports_at_its_pose(rig):
     """The cables' re-solved spans start at the carriage's ports where the frame puts them (as the still at that pose
     has them) and end at the plate's, still; every span's ends, the clip's straight's among them, are the still's."""
-    from aicad.cables.kernel.solve import solve_cable
+    from aicad.kits.wiring.kernel.solve import solve_cable
     from aicad.kernel.animate import _frame_moves
     from aicad.kernel.evaluate import port_frame
 

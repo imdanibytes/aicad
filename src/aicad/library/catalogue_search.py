@@ -1,12 +1,9 @@
-"""Searching every catalogue: the catalog's own items (`aicad.catalog`), the bought-in parts', cables', clips' and
-electrics' (`aicad.parts`, `aicad.cables`, `aicad.electrics`) and each kit's rows (`Kit.rows`). It sits above them
+"""Searching every catalogue: the catalog's own items (`aicad.catalog`), the bought-in parts'
+(`aicad.parts`) and each kit's rows (`Kit.rows`). It sits above them
 all, so `aicad.catalog` stays a leaf that those packages build on (the design audit's layering). Pure Python: never imports OCP or `aicad.kernel`."""
 import re
 
 from aicad.catalog import FLAT_WORDS, ITEMS, Bolt, import_name
-from aicad.cables.catalogue import ITEMS as CABLES_AND_TERMINALS
-from aicad.cables.clip_catalogue import ITEMS as CLIPS_AND_TIES
-from aicad.electrics.device_sockets import ITEMS as SOCKETS
 from aicad.kit import every_kit, function, kits, per_registry
 from aicad.parts.clinch_data import ITEMS as CLINCH
 from aicad.parts.data import HAND_SOCKETS, RATCHETS
@@ -34,15 +31,15 @@ def all_items() -> list[object]:
 
 def loaded_items() -> list[object]:
     """The catalog's items as far as the loaded kits give them (every row a design holds is among them): the
-    catalog's own, then the rows of each kit of `Kit.rank` "parts" (the mech kit's motion parts, the cnc kit's frame, head, boards and drag chains), then the core's tools that reach a screw, feet, cables, clips and
-    sockets, then the rows of each kit of rank "wiring" (the devices kit's switches, supplies, drivers and mains
-    side), then the rest of the core's (fasteners, pins, clinch nuts, plastics screws and gearbox hardware), and last
+    catalog's own, then the rows of each kit of `Kit.rank` "parts" (the mech kit's motion parts, the cnc kit's frame, head, boards and drag chains), then the core's tools that reach a screw and
+    feet, then the rows of each kit of rank "wiring" (the wiring kit's cables, clips and sockets, then the devices
+    kit's switches, supplies, drivers and mains side), then the rest of the core's (fasteners, pins, clinch nuts, plastics screws and gearbox hardware), and last
     the socket wrenches (#49: after the sockets a cable ends at, which "socket" means first). The order
     is a query's ranking (`lookup`): a machine's parts (a motor, a spindle, a board) before what wires or fixes them
     (a driver, a governor, a cable), as when they were all aicad.parts'."""
     wrenches = {id(v) for v in (*HAND_SOCKETS.values(), *RATCHETS.values())}
-    return [*ITEMS, *(item for _, item in kit_rows("parts")), *(t for t in TOOLS if id(t) not in wrenches), *FEET, *CABLES_AND_TERMINALS, *CLIPS_AND_TIES,
-            *SOCKETS, *(item for _, item in kit_rows("wiring")), *FASTENERS, *PINS, *CLINCH, *PLASTIC_SCREWS,
+    return [*ITEMS, *(item for _, item in kit_rows("parts")), *(t for t in TOOLS if id(t) not in wrenches), *FEET,
+            *(item for _, item in kit_rows("wiring")), *FASTENERS, *PINS, *CLINCH, *PLASTIC_SCREWS,
             *GEARBOX, *HAND_SOCKETS.values(), *RATCHETS.values()]
 
 

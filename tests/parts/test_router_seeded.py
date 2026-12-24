@@ -12,10 +12,10 @@ import pytest
 
 from aicad import V
 from aicad.checks import PASS
-from aicad.parts import wiring_ok
-from aicad.electrics.landing import landings
-from aicad.electrics.nets import Nets, nets, node_label
-from aicad.electrics.wiring_ok import measure
+from aicad.kits.wiring import wiring_ok
+from aicad.kits.wiring.landing import landings
+from aicad.kits.wiring.nets import Nets, nets, node_label
+from aicad.kits.wiring.wiring_checks import measure
 
 ROOT = Path(__file__).parents[2] / "examples" / "router"
 SOURCE = (ROOT / "parts" / "router.py").read_text()

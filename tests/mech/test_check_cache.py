@@ -10,7 +10,7 @@ from aicad.project import build_file
 
 RUN = """\
 from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_15, GX16, Cable, Clip, cables_ok
+from aicad.kits.wiring import FERRULE_15, GX16, Cable, Clip, cables_ok
 
 AXIS = {h} + 4.5
 
@@ -117,7 +117,7 @@ def test_the_profiles_allowance_reruns_a_printed_mount(run):
 
 NESTED = """\
 from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_05, FERRULE_15, GX16, Cable, Clip, cables_ok
+from aicad.kits.wiring import FERRULE_05, FERRULE_15, GX16, Cable, Clip, cables_ok
 
 
 class Base(Part):
@@ -235,7 +235,7 @@ def test_a_cables_rules_name_every_cable_they_read():
     """`CableRule.alongside`: the cables through its clips (the bundle), riding its chains (the layout) and joined to
     it through junctions, so the check cache keys each (or measures the rule every build when one is declared above
     the checking assembly)."""
-    from aicad.cables.ok import alongside, cables_ok
+    from aicad.kits.wiring.cable_checks import alongside, cables_ok
     from tests.mech.test_cable_rules import Rig
     from tests.mech.test_bundle import Shared
 
@@ -325,7 +325,7 @@ CHAINED = """\
 from aicad import Assembly, Box, Datum, Part, mm, no_interference
 from aicad.kits import mech
 from aicad.kits.cnc import DragChain, chain_data
-from aicad.parts import Cable, cables_ok
+from aicad.kits.wiring import Cable, cables_ok
 from tests.mech.test_chain_rules import Base, Carriage
 
 SPEC = chain_data.drag_chain("IGUS_08_30_R48")
@@ -379,7 +379,7 @@ def test_a_check_over_a_cable_an_outer_chain_mate_moves_never_replays_stale(tmp_
 
 JOINED = """\
 from aicad import Assembly, Box, Datum, Part, mm, no_interference
-from aicad.parts import FERRULE_15, GX16, Cable
+from aicad.kits.wiring import FERRULE_15, GX16, Cable
 
 
 class Base(Part):
@@ -465,7 +465,7 @@ def test_a_sub_assembly_with_no_cable_of_its_own_stays_keyed_beside_an_outer_cab
 # the cut, so the check over the host re-measures; an edit that moves nothing replays it.
 TIE_HOST = """\
 from aicad import Assembly, Box, Datum, Part, mm, no_interference, xyz
-from aicad.parts import FERRULE_05, FERRULE_15, GX16, Cable, Clip
+from aicad.kits.wiring import FERRULE_05, FERRULE_15, GX16, Cable, Clip
 
 
 class Base(Part):
@@ -557,7 +557,7 @@ def test_a_printed_hosts_tie_slots_follow_a_root_cables_bundle_in_a_cable_free_s
 
 BESIDE = """\
 from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_15, GX16, Cable, Clip, cables_ok
+from aicad.kits.wiring import FERRULE_15, GX16, Cable, Clip, cables_ok
 
 
 class Base(Part):
@@ -614,7 +614,7 @@ def test_a_clips_clear_reruns_when_a_neighbour_moves_into_it(tmp_path):
 
 PLACED = """\
 from aicad import Assembly, Box, Datum, Part, mm, xyz
-from aicad.parts import FERRULE_15, GX16, Cable, Clip, cables_ok
+from aicad.kits.wiring import FERRULE_15, GX16, Cable, Clip, cables_ok
 
 AXIS = 4.7 + 4.5
 

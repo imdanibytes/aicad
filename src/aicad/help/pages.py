@@ -440,22 +440,6 @@ _CORE_TOPICS = (
      "a machine's travel, reach, stance and frame: turns(allow=), covers_ok, drag chains, feet_ok, extrusions",
      ("a machine's travel, reach, stance and frame: turns(allow=), covers_ok, drag chains, feet_ok, extrusions (the "
       "text of aicad help machines)")),
-    ("cables", "aicad.parts.help:cables_text",
-     "cable runs: Cable, junctions, clamps, cables_ok, the cut list and the WireViz harness",
-     ("cable runs: Cable, junctions, clamps, cables_ok's rules, the cut and its WireViz harness (the text of aicad "
-      "help cables)")),
-    ("clips", "aicad.parts.help:clips_text",
-     "cable clips and their mounts: Clip, the families, the mount by process, bundles, spans and proposals",
-     ("cable clips and their mounts: Clip, the families, the mount by process, bundles, the clip and span rules, "
-      "proposals (the text of aicad help clips)")),
-    ("electrics", "aicad.electrics.elec_help:electrics_text",
-     "electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit switches and mech.trips_ok",
-     ("electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit switches and mech.trips_ok "
-      "(the text of aicad help electrics)")),
-    ("wiring", "aicad.electrics.wiring_help:wiring_text",
-     "wiring to the pin: pins= on ports, cores landed by role or wiring=, wiring_ok, wiring.md, the diagram",
-     ("wiring to the pin: a port's pins, cores landed by role or wiring=, bridges and junctions, wiring_ok's rules, "
-      "wiring.md, the wiring diagram and FluidNC's pins (the text of aicad help wiring)")),
     ("levels", "aicad.levels:levels_text",
      "check levels: edit, fast, medium and heavy, --level, runs_at=, --on, and what a build says above its level",
      ("check levels: edit for what an edit touched, fast, medium and heavy forms of a check, aicad build --level, runs_at= on a declaration, --on, "

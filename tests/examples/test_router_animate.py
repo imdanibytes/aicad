@@ -47,7 +47,7 @@ def _box(shape) -> np.ndarray:
 
 @pytest.mark.parametrize("motion", list(POSES))
 def test_each_frame_draws_the_held_bodies_where_the_still_does(root, router, motion):
-    from aicad.cables.kernel.solve import solve_cable
+    from aicad.kits.wiring.kernel.solve import solve_cable
     from aicad.kernel.animate import _frame_moves, frame_bodies
     from aicad.kernel.measure.at_pose import HeldBodies
     from aicad.kernel.render import _bodies

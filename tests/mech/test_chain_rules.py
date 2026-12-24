@@ -6,7 +6,7 @@ import pytest
 from aicad.kits.cnc import chain_data
 from aicad import Assembly, Box, Datum, Length, Part, build, deg, mm
 from aicad.kits import mech
-from aicad.parts import Cable, CableSpec, cables_ok
+from aicad.kits.wiring import Cable, CableSpec, cables_ok
 from aicad.kits.cnc import DragChain
 
 
@@ -251,8 +251,8 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
     """Fix batch 2 (sweeps re-review minor 5): the turn line read the room by solving the sampler's whole grid again
     (on a three-slide grid that can't turn over most of it, 19s twice); it now reads the poses the sampler found
     broken, and solves none."""
-    import aicad.cables.kernel.measured as kc
-    from aicad.cables.kernel import cable_lengths
+    import aicad.kits.wiring.kernel.measured as kc
+    from aicad.kits.wiring.kernel import cable_lengths
 
     placed = []
 
@@ -260,7 +260,7 @@ def test_the_room_is_read_from_the_samplers_broken_poses_not_a_second_solve(monk
         placed.append(len(grid))
         return _place(way, moves, keys, ats, grid)
 
-    from aicad.cables.path import _place
+    from aicad.kits.wiring.path import _place
 
 
     for module in (kc, cable_lengths):  # the clearance reads its grid in one, the room in the other
@@ -662,7 +662,7 @@ def test_a_motion_declared_above_the_cables_assembly_moving_a_part_below_it_is_r
 
 def test_a_pose_is_named_as_its_override():
     """Decision 21: `-o pos=...` (the root's own parameter), a slide given a plain number has none."""
-    from aicad.cables.ok import override_of
+    from aicad.kits.wiring.cable_checks import override_of
 
     rig = Rig()
     rig.record()
@@ -685,7 +685,7 @@ class Inner(Assembly):
 def test_a_pose_below_the_root_is_named_by_its_path_and_never_guessed():
     """Decision 21 below the root (`-o outer.inner.pos=`), and W1 fixes (task 5 minor): two parameters holding one
     shared object can't say which the slide reads; it named the last, now none (the slide's label is used)."""
-    from aicad.cables.ok import override_of
+    from aicad.kits.wiring.cable_checks import override_of
 
     class Outer(Assembly):
         def build(self):

@@ -13,8 +13,8 @@ Geometry with maker thresholds fails; strength advises.
 import pytest
 
 from aicad import Assembly, Box, Datum, Length, Part, build, mm, xyz
-from aicad.parts import FERRULE_15, JST_XH, Cable, Clip, cables_ok
-from aicad.cables import clip_rules as clr
+from aicad.kits.wiring import FERRULE_15, JST_XH, Cable, Clip, cables_ok
+from aicad.kits.wiring import clip_rules as clr
 
 CABLES = {"9": "CF10_4G15C", "7": "CF10_4X05C", "5.5": "CF9_4X05"}
 
@@ -186,7 +186,7 @@ def test_the_steady_load_is_read_from_the_spans_either_side():
     assert "against the 225N loop strength of HT_T50R" in hold.message and "the anchor's grip on base: not published, " \
         "assumed no stronger than the tie" in hold.message, hold.message
     load = {i.name: i.value for i in hold.inputs}["load"].value
-    from aicad.cables.kernel.solve import solve_cable
+    from aicad.kits.wiring.kernel.solve import solve_cable
 
     result = build(type("Bench", (Bench,), {"ods": ("9",)})())
     solved = solve_cable(result.built, result.built.part.cable0)
@@ -208,9 +208,9 @@ def test_an_adhesive_outside_its_own_window_warns():
 def test_a_rows_provenance_in_the_mount_record():
     """T7 m1: a catalogue row is its maker's datasheet; aicad's own printed TIE_SLOT is derived (from Nelco's margin
     and the printed-hole allowance), naming its own source, never "datasheet"; a row of your own is given (typical)."""
-    from aicad.cables.kernel.clip_measured import _row_source
-    from aicad.parts import CLIPS, ClipSpec
-    from aicad.cables import clip_catalogue as cd
+    from aicad.kits.wiring.kernel.clip_measured import _row_source
+    from aicad.kits.wiring import CLIPS, ClipSpec
+    from aicad.kits.wiring import clip_catalogue as cd
 
     assert _row_source(CLIPS["HT_MB4A"]) == ("datasheet", "HellermannTyton MB series catalogue page")
     assert _row_source(CLIPS["TIE_SLOT"]) == ("derived", cd.AICAD_TIE_SLOT.title)
@@ -224,7 +224,7 @@ def test_a_rows_provenance_in_the_mount_record():
 def _offered(message: str) -> list:
     import re
 
-    from aicad.parts import CLIPS
+    from aicad.kits.wiring import CLIPS
 
     return [n for n in CLIPS if re.search(rf"(?<![A-Z0-9_]){n}(?![A-Z0-9_])", message)]
 
@@ -295,7 +295,7 @@ def test_the_ties_a_tie_failure_offers_hold_the_bundle():
 def test_a_clip_with_its_own_tie_names_a_mount_that_takes_the_one_given():
     """A fir tree comes with its tie: given a 4.9mm tie of your own, the push mount named takes 4.9mm (HT_151_00229's
     5.0mm G), not Panduit's 4.8mm."""
-    from aicad.parts import TieSpec
+    from aicad.kits.wiring import TieSpec
 
     wide = TieSpec("WIDE", 4.9 * mm, 1.2 * mm, source="my sheet")
 
@@ -305,7 +305,7 @@ def test_a_clip_with_its_own_tie_names_a_mount_that_takes_the_one_given():
 
     [error] = [d for d in build(type("R", (Assembly,), {"build": own})()).diagnostics if d.level == "error"]
     named = _offered(error.message.rpartition("leave tie= out")[2])
-    from aicad.parts import CLIPS
+    from aicad.kits.wiring import CLIPS
 
     assert named and "HT_157_04130" not in named and all(
         CLIPS[n].family == "push" and CLIPS[n].loop is None and CLIPS[n].tie_max.value >= 4.9 for n in named), \
@@ -322,7 +322,7 @@ def _offers(message: str) -> list:
     default)."""
     import re
 
-    from aicad.parts import CLIPS
+    from aicad.kits.wiring import CLIPS
 
     return [(m[1], m[2] or None) for m in re.finditer(OFFER, message) if m[1] in CLIPS]
 
@@ -331,7 +331,7 @@ def _mounts_independently(row: str, fix, process: str, wall: float, *, slot=None
     """A row's mount where it is offered, read without `passes` or `mount_fault`: not refused, a tapped or inserted
     screw engaging at least 1·d (aicad's screw_fits), an insert no deeper than the wall, a T-slot clip in its slot."""
     from aicad import catalog
-    from aicad.parts import CLIPS, TIES
+    from aicad.kits.wiring import CLIPS, TIES
 
     spec = CLIPS[row]
     fix = fix or clr.FIXED.get(spec.family)
@@ -356,7 +356,7 @@ def _mounts_independently(row: str, fix, process: str, wall: float, *, slot=None
 def test_a_refusals_screwed_rows_engage_and_fit_their_wall(row, fix, process, wall, slot):
     """Fix A's re-review (Important): a refused mount named rows that fail the very mount rule they are offered for.
     Each row now named, with the fix= printed beside it, mounts there: read independently of the helper."""
-    from aicad.parts import CLIPS, TIES
+    from aicad.kits.wiring import CLIPS, TIES
 
     spec = CLIPS[row]
     plan = clr.mount_plan(spec, fix, TIES["HT_T50R"] if spec.family == "tie_slot" else None, process, wall, slot=slot,
@@ -392,8 +392,8 @@ def test_the_next_fit_prefers_a_row_that_warns_nothing():
     first, HT_MB2's M3, is tapped short (short-engagement), so a row that warns nothing there is named instead."""
     from types import SimpleNamespace
 
-    from aicad.cables.kernel.clip_measured import _next_fit
-    from aicad.cables.clip_catalogue import CLIPS
+    from aicad.kits.wiring.kernel.clip_measured import _next_fit
+    from aicad.kits.wiring.clip_catalogue import CLIPS
 
     case = clr.ClipCase(process="cnc", wall=4.0, bundle=16.0, material="aluminium_6061")
     rows = clr.rows_for(case, not_=("HT_MB4",), prefer="screw_base", holding=True)
@@ -407,7 +407,7 @@ def test_an_offer_never_rests_on_an_unpublished_window():
     """Fix A's re-review m1: a rule says "not checked" of an unpublished window and passes, but an offer for that very
     quantity never rests on one: a bundle (60mm, or 9mm) is offered no HT_MB3A (its HT_T18R's range is unpublished),
     nor a row it nearly fills; a 0.5mm wall no PANDUIT_PBMS_H25 (its panel minimum is unpublished)."""
-    from aicad.parts import CLIPS
+    from aicad.kits.wiring import CLIPS
 
     for D in (60.0, 9.0):
         holding = [c.name for c in clr.rows_for(clr.ClipCase(process="cnc", wall=10.0, bundle=D), holding=True)]
@@ -539,7 +539,7 @@ def test_a_tie_whose_range_misses_the_bundle_fails_naming_a_tie_that_holds_it():
     """T6 I3, fix A's re-review m5 (`_tie`'s offer end to end): a tie of your own closing round 1 to 6mm on a 9mm
     cable fails naming tie="HT_T50R" (its range 1.5 to 50mm, within HT_MB4A's 5.4mm G), never itself; with it, the
     tie rule passes."""
-    from aicad.parts import TieSpec
+    from aicad.kits.wiring import TieSpec
 
     small = TieSpec("SMALL_TIE", 2.4 * mm, 1.0 * mm, bundle=(1.0 * mm, 6.0 * mm), source="my sheet")
 
@@ -562,7 +562,7 @@ def test_a_tie_whose_range_misses_the_bundle_fails_naming_a_tie_that_holds_it():
 def test_a_second_warning_code_is_marked_also_and_the_first_codes_allow_covers_it():
     """Fix D re-review m5 (batch F): `_warned` warns with the first code and marks each other code's line, so one
     allow() covering both is said and no cause is dropped unsaid."""
-    from aicad.cables.kernel.clip_measured import _warned
+    from aicad.kits.wiring.kernel.clip_measured import _warned
 
     code, text = _warned(["fine"], [("clip-fit", "A"), ("clip-adhesive", "B"), ("clip-fit", "C")])
     assert code == "clip-fit"

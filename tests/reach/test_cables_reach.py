@@ -6,7 +6,7 @@ import pytest
 from aicad import Assembly, Box, Datum, Part, build, mm, reach
 from aicad.core.graph import ModelError
 from aicad.kits import mech
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from tests.reach.test_reach import Plate
 from tests.helpers import swept_in_full
 

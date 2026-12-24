@@ -13,7 +13,7 @@ import pytest
 
 from aicad import Assembly, Box, Datum, Part, build, joint, mm
 from aicad.kits import mech
-from aicad.parts import FERRULE_05, JST_VH, Cable, cables_ok
+from aicad.kits.wiring import FERRULE_05, JST_VH, Cable, cables_ok
 from tests.helpers import swept_in_full
 
 build = swept_in_full(build)  # check levels: these tests mean the certified sweep

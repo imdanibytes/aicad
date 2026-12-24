@@ -1,5 +1,5 @@
 """Open core O5 T3's review fixes (spec `2026-11-19-aicad-open-core-design.md` §4.7): a controller's pull-up never
-read off another board (`aicad.electrics.pull_ups.of`), a signal with no pull-up given carries no heat (the thermal
+read off another board (`aicad.kits.wiring.pull_ups.of`), a signal with no pull-up given carries no heat (the thermal
 reader) and never derates its chain-mates (`cable_lengths._grouping`: over a signal's 5mA, as before), a `Flexible`
 checked when declared, and the catalogue's kit modules read once per registry generation."""
 from types import SimpleNamespace
@@ -22,7 +22,7 @@ class _Input(Part):
 def _wired(board, also=None):
     """A limit switch wired to `board.x_limit`, with `also` (a grbl board, say) elsewhere in the model."""
     from aicad.kits.devices import LimitSwitch
-    from aicad.parts import Cable
+    from aicad.kits.wiring import Cable
 
     class Wired(Assembly):
         def build(self):
@@ -38,7 +38,7 @@ def _wired(board, also=None):
 
 
 def _current(a):
-    from aicad.cables.kernel.cable_lengths import cable_current
+    from aicad.kits.wiring.kernel.cable_lengths import cable_current
 
     return cable_current(SimpleNamespace(part=a), a.w)
 
@@ -68,7 +68,7 @@ def test_the_routers_signals_read_grbls_pull_up(target, prefix):
     the converter's pwm (no board at the input or its source) the model's MKS DLC32's."""
     from pathlib import Path
 
-    from aicad.electrics.circuits import circuits_for
+    from aicad.kits.wiring.circuits import circuits_for
     from aicad.project import load_part_class
 
     root = Path(__file__).resolve().parents[1] / "examples" / "router"
@@ -97,7 +97,7 @@ def test_a_signal_with_no_pull_up_given_carries_no_heat():
 def _grouping(currents: dict, signals: set):
     """`_grouping` of a cable `me` in one chain with the others `currents` names (name -> amps or None), `signals` those
     on a signal circuit."""
-    from aicad.cables.kernel import cable_lengths as cl
+    from aicad.kits.wiring.kernel import cable_lengths as cl
 
     me = SimpleNamespace(name="me", chains=("chain",))
     others = [SimpleNamespace(name=n) for n in currents]

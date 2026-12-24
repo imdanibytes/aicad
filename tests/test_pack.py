@@ -494,7 +494,7 @@ def test_the_swap_renames_the_old_pack_aside_and_a_failed_swap_restores_it(pack,
 
 def test_the_readme_claims_a_cable_cut_list_only_when_there_is_one(pack, tmp_path, monkeypatch):
     _, _, result = pack
-    monkeypatch.setattr("aicad.cables.kernel.fab_harness.HarnessPack.cut_list", lambda *a: "")
+    monkeypatch.setattr("aicad.kits.wiring.kernel.fab_harness.HarnessPack.cut_list", lambda *a: "")
     export(result, "fab", out_dir=tmp_path)
     assert "no cables in this model" in (tmp_path / "fab" / "README.md").read_text()
 
@@ -688,7 +688,7 @@ def test_the_cables_fitted_last_are_numbered_steps_with_their_ends_and_route():
     first end to its second through the clips it rides, its green-yellow core's ends where it has one."""
     from types import SimpleNamespace as NS
 
-    from aicad.cables.kernel.fab_harness import steps
+    from aicad.kits.wiring.kernel.fab_harness import steps
     from aicad.kernel.build_order import Plan
 
     def port(owner, name):

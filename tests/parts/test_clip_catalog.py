@@ -6,8 +6,9 @@ import pytest
 
 from aicad.library.catalogue_search import lookup
 from aicad.core.units import mm
-from aicad.parts import CLIPS, TIES, ClipSpec, PartError, TieSpec, clip, tie
-from aicad.cables import clip_catalogue as cd
+from aicad.parts import PartError
+from aicad.kits.wiring import CLIPS, TIES, ClipSpec, TieSpec, clip, tie
+from aicad.kits.wiring import clip_catalogue as cd
 
 PUSH = [  # (row, hole min, hole max, panel min, panel max): the research's table (HT TDS; Panduit B2.18)
     ("HT_157_04130", 6.1, 6.9, 0.7, 3.5), ("HT_150_15493", 5.7, 6.3, 1.0, 3.0), ("HT_156_00235", 8.0, 8.5, 1.5, 4.0),
@@ -246,7 +247,7 @@ def test_a_fir_tree_is_known_by_its_data_not_its_name():
     """A push mount that grips its hole's wall (a fir tree: HT 157-00169 says it fits a blind hole) says so as data:
     the catalogue's fir trees, and a row of your own with grips_wall=True, take a blind hole in a deep wall; a row
     named "fir tree" without it is a mount that snaps behind a panel."""
-    from aicad.cables import clip_rules as clr
+    from aicad.kits.wiring import clip_rules as clr
 
     assert {n for n, c in CLIPS.items() if c.grips_wall} == {"HT_157_04130", "HT_156_00235"}
     assert set(clr.FIR_TREES) == {"HT_157_04130", "HT_156_00235"}
@@ -263,7 +264,7 @@ def test_a_fir_tree_is_known_by_its_data_not_its_name():
 def test_the_mount_and_drawing_numbers_name_their_sources():
     """T3 m4: the floor under a tie slot's channel, an edge clip's jaws, a face's print-direction threshold and the
     tapped depth are each a Factor on a labelled source, not a bare literal."""
-    from aicad.cables import clip_rules as clr
+    from aicad.kits.wiring import clip_rules as clr
 
     for f in (clr.UNDER_CHANNEL, cd.EDGE_JAWS, clr.UPRIGHT, clr.ON_BED):
         assert f.source.kind == "typical" and f.source.note.startswith("assumed:"), f

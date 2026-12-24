@@ -8,7 +8,7 @@ from aicad.core.graph import Ref
 from aicad.core.part import Part, Port
 from aicad.core.part_class import FlagSets, same_target, targets_text
 from aicad.core.part_joints import allow_covers
-from aicad.diagnostics import ERROR, INFO, PACK_CODES, Diagnostic, Place, allowable, allowable_errors, analysis_codes
+from aicad.diagnostics import ERROR, INFO, Diagnostic, Place, allowable, allowable_errors, analysis_codes, pack_codes
 
 
 def allowing(part: Part, out: dict[str, Part]) -> dict[str, Part]:
@@ -134,7 +134,7 @@ def apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bo
     With `report_unused` (the lints ran), each allow that suppressed nothing,
     including one shadowed by an inner allow of the same code, adds an info
     `unused-allow` at its part and its `allow()` line; each scoped allow on
-    its own. F1: an allow for one of `PACK_CODES` (raised only by the fab
+    its own. F1: an allow for one of `pack_codes()` (raised only by the fab
     pack) is reported unused only with `pack` (the fab export, over the pack's diagnostics), never by a build; P3: one
     for `analysis_codes()` (an analysis kit's, raised only by `aicad analyse` or `--only <kind>`) never."""
     parts = allowing(root, {})
@@ -190,7 +190,7 @@ def apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bo
                 source=part.__dict__.get("_allow_sources", {}).get(code),
             )
             for path, part in parts.items() for code in allowances[path] if (path, code) not in used
-            and (pack or code not in PACK_CODES) and code not in by_analyses
+            and (pack or code not in pack_codes()) and code not in by_analyses
         ]
         out += [
             Diagnostic(
@@ -200,7 +200,7 @@ def apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bo
                    "nothing else" if a.with_ else f"flagged only {a.text}") + "; remove it",
                 source=a.source,
             )
-            for path, a in scoped if id(a) not in used_scoped and (pack or a.code not in PACK_CODES)
+            for path, a in scoped if id(a) not in used_scoped and (pack or a.code not in pack_codes())
             and a.code not in by_analyses
         ]
     return out

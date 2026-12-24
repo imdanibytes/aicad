@@ -4,7 +4,7 @@ rated for per contact, the core sections it clamps, and what it takes (ferrules 
 mates). Every value is the maker's with its `Source`; where a maker rates the device's port and not its block, the
 socket's rating is None and the port's `Power` carries it (Decision 14).
 
-The devices kit's (moved from `aicad.electrics` in O5 T3; the sockets stay in the core, `aicad.electrics.device_sockets`):
+The devices kit's (moved from `aicad.kits.wiring` in O5 T3; the sockets stay in the core, `aicad.kits.wiring.device_sockets`):
 the limit switches (`SwitchSpec`), mains supplies (`SupplySpec`), stepper drivers (`DriverSpec`) and spindle speed
 controllers (`ControllerSpec`) follow. A row's values are plain numbers in mm, A, V, W, N and %; its
 `origin` is the `Source` of the row, and `field_sources` names a different `Source` for a field whose value comes
@@ -28,8 +28,8 @@ from aicad.errors import caller_source
 from aicad.parts.data import PartError, _BoughtIn, _refuse
 from aicad.parts.data import pin_source
 from aicad.core.units import is_number as _num_ok
-from aicad.electrics.device_pins import DC_PAIR
-from aicad.electrics.device_sockets import LEADSHINE_BLOCK, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, SOCKETS
+from aicad.kits.wiring.device_pins import DC_PAIR
+from aicad.kits.wiring.device_sockets import LEADSHINE_BLOCK, MW_LRS50_BLOCK, MW_LRS_BLOCK, MW_SPLIT_BLOCKS, SOCKETS
 
 # --- sources --------------------------------------------------------------------------------------------------------
 

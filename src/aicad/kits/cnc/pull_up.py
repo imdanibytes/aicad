@@ -1,11 +1,11 @@
 """grbl's input pull-up (W3 Decision 13, moved from the core in O5 T3): what a signal input on a grbl controller
 draws where its port states no `amps=`, declared for the boards the kit's controllers run on
-(`aicad.electrics.pull_ups.declare`): the MKS DLC32 (grbl_esp32, FluidNC). A signal input on any other controller
+(`aicad.kits.wiring.pull_ups.declare`): the MKS DLC32 (grbl_esp32, FluidNC). A signal input on any other controller
 states its own (`Power.signal("in", amps=)`), or its kit declares its board's. Pure Python: never imports OCP or
 `aicad.kernel`."""
 from aicad.cards._core import Source
 from aicad.core.units import A
-from aicad.electrics.pull_ups import PullUp, controllers, declare
+from aicad.kits.wiring.pull_ups import PullUp, controllers, declare
 from aicad.kits.cnc.board_data import BoardSpec
 
 # the least pull-up a controller's input carries in the research's survey, 1kΩ at 5V (grbl's wiki gives 1 to 4.7kΩ)

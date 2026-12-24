@@ -2,10 +2,11 @@
 derates a supply and a contact in it, never in cooler air than its own `ambient=`."""
 import pytest
 
-from aicad import Assembly, Box, Datum, Part, Power, A, V, W, build, cables_ok, electrics_ok, mm
+from aicad import Assembly, Box, Datum, Part, Power, A, V, W, build, mm
+from aicad.kits.wiring import cables_ok, electrics_ok
 from aicad.kits import thermal
 from aicad.kits.devices import PowerSupply
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 
 
 class Load(Part):
@@ -74,7 +75,7 @@ def test_the_rated_rule_reads_each_cable_at_its_solved_temperature():
 
 
 def test_the_power_table_reads_the_air_the_check_used():
-    from aicad.cables.kernel.harness import electrics_records
+    from aicad.kits.wiring.kernel.harness import electrics_records
 
     result = build(Rig(), only=["thermal", "electrics_ok"])
     assert float(electrics_records(result)["psu.dc_out"]["ambient"].value) == 65

@@ -7,7 +7,8 @@ import pytest
 
 from aicad import Assembly, Box, Part, build, mm, xyz
 from aicad.kernel.mount_reach import mount_screw_reach
-from aicad.parts import Clip, Foot
+from aicad.parts import Foot
+from aicad.kits.wiring import Clip
 
 
 class Base(Part):
@@ -79,7 +80,7 @@ def test_a_seats_face_is_measured_along_its_own_axes(deg):
 
     from build123d import Face, Rot
 
-    from aicad.cables.kernel.clip_bodies import face_extent
+    from aicad.kits.wiring.kernel.clip_bodies import face_extent
 
     c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
     face = (Rot(0, 0, deg) * Face.make_rect(40, 3)).wrapped

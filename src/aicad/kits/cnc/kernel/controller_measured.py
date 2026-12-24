@@ -81,7 +81,7 @@ def measure_controller(node, decl, declared):
     from aicad.checks import short_name
     from aicad.core.graph import ModelError
     from aicad.kernel.evaluate import placed_direction
-    from aicad.electrics.circuits import circuits_for
+    from aicad.kits.wiring.circuits import circuits_for
     from aicad.kernel.measure import _result
     from aicad.kernel.units import frame_of
     from aicad.kits.devices.devices import StepperDriver

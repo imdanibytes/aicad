@@ -12,9 +12,9 @@ from hypothesis import strategies as st
 
 from aicad import A, Assembly, Box, Datum, Part, Pin, Power, V, mm
 from aicad.core.pins import PinError
-from aicad.parts import Cable, WiringError
-from aicad.cables.catalogue import JST_XH, CableSpec
-from aicad.electrics.landing import landings
+from aicad.kits.wiring import Cable, WiringError
+from aicad.kits.wiring.cable_catalogue import JST_XH, CableSpec
+from aicad.kits.wiring.landing import landings
 from tests.w3_fixtures import BLOCK, Junction
 
 POOL = (Pin("P", "+"), Pin("P2", "+"), Pin("M", "-"), Pin("M2", "-"), Pin("L", "L"), Pin("N", "N"), Pin("E", "PE"),

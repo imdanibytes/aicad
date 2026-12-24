@@ -149,7 +149,7 @@ class Process:
     - `reach`: the `CutterReach` its parts' reach and setups are read with (`reach_of`: the shop frame's up side and
       a hole's setup, `aicad.kernel.shop_frame`), None: the in-house process's (a cast part's machined faces, a welded
       tube's bore and a timber member are cut on the shop's machine).
-    - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.cables.clip_rules`; a CAM row's
+    - `printed`: whether its parts are built up in layers (a clip's printed host, `aicad.kits.wiring.clip_rules`; a CAM row's
       slicing note, `aicad.fab.cam`).
     - `plate`: whether the `hole-edge` lint reads its parts as plates: a round hole cut through a plate that no `Holes`
       feature lists is read against the plate's outline (`aicad.hole.kernel.hole_edge`).
@@ -230,7 +230,7 @@ class Process:
       processes existed keeps its lints); one process at most (two are refused at registration).
     - `tapping`: `"module:function"` called as `(d)` with a thread's diameter (mm), giving `(relief, floor)` (mm): the
       unthreaded depth a blind tapped hole is drilled past its thread, and the least wall its drill leaves under it
-      (a clip's tapped hole, `aicad.cables.clip_rules`); None: the in-house process's (`tapping_of`: the shop's
+      (a clip's tapped hole, `aicad.kits.wiring.clip_rules`); None: the in-house process's (`tapping_of`: the shop's
       machine taps a host of any other process: the machining kit's cnc, Hubs' 0.5·D and 1.5mm).
     - `families`: `"module:function"` called as `(material)` (lower case), giving the material family a maker of this
       process may list in place of its every grade ("aluminium" for 6061, "wood" for pine), or None

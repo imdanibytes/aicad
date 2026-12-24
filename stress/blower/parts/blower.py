@@ -5,7 +5,7 @@ By hand: 240W into 30 m3/h of air lifts it 240 / (1.16 x 1005 x 30/3600) = 24.7K
 from aicad import (A, Assembly, Box, Datum, Extrude, Load, N, Part, Power, Sketch, Support, V, W, holds_ok, min_wall, mm,
                    no_interference)
 from aicad.kits import thermal
-from aicad.parts import KF301_508, Cable, cables_ok, electrics_ok
+from aicad.kits.wiring import KF301_508, Cable, cables_ok, electrics_ok
 
 __main_part__ = None
 

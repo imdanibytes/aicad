@@ -8,8 +8,8 @@ import math
 
 import pytest
 
-from aicad.cables import path as cable_path
-from aicad.cables.path import PathArc, PathLine, Motion, Way, moved_span, room, sample, span
+from aicad.kits.wiring import path as cable_path
+from aicad.kits.wiring.path import PathArc, PathLine, Motion, Way, moved_span, room, sample, span
 
 
 def _closes(s, a: Way, b: Way) -> None:

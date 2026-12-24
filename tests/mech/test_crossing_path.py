@@ -6,8 +6,8 @@ import math
 import numpy as np
 import pytest
 
-from aicad.cables import crossing_path as cp
-from aicad.cables.path import PathArc, PathLine, _arc, reversed_piece
+from aicad.kits.wiring import crossing_path as cp
+from aicad.kits.wiring.path import PathArc, PathLine, _arc, reversed_piece
 
 
 def _start_tangent(p):

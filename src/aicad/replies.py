@@ -858,19 +858,6 @@ CUSTOM_BY_KIND = {
              'reach read)',
              '  (its maker\'s load window per foot, which feet_ok reads: FootSpec(..., load_min=2*kg, load_max=6*kg, '
              'source="..."); without them feet_ok cannot check its load)'],
-    # W1: a cable and a terminal of your own
-    "cable": ['your own: CableSpec(name="MY_CABLE", od=6*mm, cores=4, k_moving=7.5, k_fixed=4, mm2=0.5*mm2, '
-              'source="its datasheet"), then Cable(spec, ends=(a, b))  (flex_rated=False with no k for a cable with '
-              'no datasheet: 10 x d, aicad\'s choice, and cables_ok warns it is unrated)'],
-    "terminal": ['your own: Terminal(name="MY_PLUG", allowance=12*mm, rating=4.0, pins=4, source="its datasheet")  '
-                 '(a port\'s hardware=: its allowance is the cable length it takes, rating amps per contact)'],
-    # W2: a clip and a tie of your own
-    "clip": ['your own: ClipSpec(name="MY_BASE", family="adhesive_base", footprint=(20*mm, 20*mm), height=4*mm, '
-             'tie_max=4.8*mm, source="its datasheet"), then Clip(spec, on=self.<part>, face="+z", at=xyz(...), '
-             'along="x")  (families: push, adhesive_base, screw_base, adhesive_clip, p_clip, edge, t_slot, tie_slot; '
-             'aicad help clips)'],
-    "tie": ['your own: TieSpec(name="MY_TIE", width=3.6*mm, thickness=1.2*mm, bundle=(1.5*mm, 35*mm), loop=180, '
-            'source="its datasheet"), then Clip(..., tie=spec)'],
 }
 
 

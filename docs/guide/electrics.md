@@ -11,7 +11,7 @@ A port's electrical role is its `power=`, one of three forms, made by `Power.out
 ```python
 """A 24V supply and a fan, both of the model's own, to show power= on a port."""
 from aicad import A, Assembly, Box, Datum, Part, Power, V, mm
-from aicad.parts import KF301_508, Cable, cables_ok, electrics_ok
+from aicad.kits.wiring import KF301_508, Cable, cables_ok, electrics_ok
 
 
 class Supply(Part):
@@ -59,7 +59,7 @@ A refusal is `bad-power`, at your line, naming the field and an example: a plain
 
 Cables join ports, and the cables make circuits: a circuit is one source (a `Power.out` port, or a signal output) and the loads it reaches. A port two cables share is a junction. A **socket** port (its `hardware` a `Socket`: a terminal block, a header) takes any number of cables and is never one; `Cable(..., terminals=("FERRULE_15", None))` names what each end is crimped with where it lands there (`None`: the socket's mate for a header, else the ferrule of the core's own section). A circuit with two sources or a loop is refused when a check reads it (`bad-cable`), naming the cables; several signal outputs on one input are one signal circuit (two NC switches in series: the input is `shared=True`).
 
-A load draws, at the circuit's volts: its `amps=`; else `watts=` over the volts; else, for a pass-through, its `share` of its feeds' currents. A chopper stepper driver is the case: its `dc_in` is `Power.into((20*V, 50*V), feeds=("motor",), share=0.67)`, Gecko's ceiling of the motor's phase current (Leadshine says 50 to 70% for an unregulated supply), so a 2.8A motor on a DM556T draws 1.876A of the supply, not 2.8A. A linear regulator passes its load's current whole (share 1.0): the EiBotBoard's `dc_in` takes 0.67 of each motor output and 1.0 of its servo output. A motor on a driver that sets less than its winding (the EiBotBoard's 1.25A against a 17HS19's 2A) is carried at the driver's top: its cables, the supply's draw and `drives`' torque all read 1.25A, through any junctions between. A signal input draws its own `Power.signal("in", amps=)`; else its controller's pull-up, which the kit of the controller's firmware declares for its board (the board at the input, at its circuit's source, else the machine's; `aicad.electrics.pull_ups.declare`: the cnc kit's grbl 5mA on the MKS DLC32, from grbl's wiki, 5V over its least pull-up, 1kΩ); else none, and its cables are fit-checked at no current. The core has no default. A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum, and `rated` lists it: give `Power.into(..., amps=)`.
+A load draws, at the circuit's volts: its `amps=`; else `watts=` over the volts; else, for a pass-through, its `share` of its feeds' currents. A chopper stepper driver is the case: its `dc_in` is `Power.into((20*V, 50*V), feeds=("motor",), share=0.67)`, Gecko's ceiling of the motor's phase current (Leadshine says 50 to 70% for an unregulated supply), so a 2.8A motor on a DM556T draws 1.876A of the supply, not 2.8A. A linear regulator passes its load's current whole (share 1.0): the EiBotBoard's `dc_in` takes 0.67 of each motor output and 1.0 of its servo output. A motor on a driver that sets less than its winding (the EiBotBoard's 1.25A against a 17HS19's 2A) is carried at the driver's top: its cables, the supply's draw and `drives`' torque all read 1.25A, through any junctions between. A signal input draws its own `Power.signal("in", amps=)`; else its controller's pull-up, which the kit of the controller's firmware declares for its board (the board at the input, at its circuit's source, else the machine's; `aicad.kits.wiring.pull_ups.declare`: the cnc kit's grbl 5mA on the MKS DLC32, from grbl's wiki, 5V over its least pull-up, 1kΩ); else none, and its cables are fit-checked at no current. The core has no default. A load whose draw no maker publishes (the MKS DLC32 board's) is named and left out of the sum, and `rated` lists it: give `Power.into(..., amps=)`.
 
 A cable's current is the sum of the loads beyond it from the source: a daisy chain carries more near the supply, a star each branch its own. A given `Cable(current=10.4*A)` wins, with the circuit's own figure stated beside it. A cable with no power anywhere is W1's: `current=` or the motor's winding at an end.
 
@@ -74,7 +74,7 @@ from aicad import Assembly, deg, mm
 from aicad.kits.cnc import MKS_DLC32, Board
 from aicad.kits.devices import LimitSwitch, PowerSupply, StepperDriver
 from aicad.kits.mech import Nema
-from aicad.parts import Cable, cables_ok, electrics_ok
+from aicad.kits.wiring import Cable, cables_ok, electrics_ok
 
 
 class Bay(Assembly):
@@ -256,7 +256,7 @@ from aicad import Assembly, deg, mm
 from aicad.kits.cnc import MKS_DLC32, Board
 from aicad.kits.devices import LimitSwitch, PowerSupply, StepperDriver
 from aicad.kits.mech import Nema
-from aicad.parts import Cable, electrics_ok, wiring_ok
+from aicad.kits.wiring import Cable, electrics_ok, wiring_ok
 
 
 class WiredBay(Assembly):

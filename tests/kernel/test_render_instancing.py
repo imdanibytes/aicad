@@ -31,7 +31,7 @@ from aicad.kernel.op_guards import _box
 from aicad.kernel import render as R
 from aicad.kernel import render_scene
 from aicad.kernel import render_scene as S  # the scene meshes the bodies
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from tests.reach.test_cables_reach import Post
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"

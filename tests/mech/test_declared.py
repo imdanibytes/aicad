@@ -8,7 +8,7 @@ import pytest
 
 from aicad import Assembly, build, mm
 from aicad.core.units import mm2
-from aicad.parts import Cable, CableSpec, Terminal
+from aicad.kits.wiring import Cable, CableSpec, Terminal
 from aicad.kits.cnc import DragChain
 
 from tests.mech.test_cable_rules import Carriage, _inputs, _lead_need, _rules

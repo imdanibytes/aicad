@@ -36,7 +36,7 @@ from aicad.drawing.kernel.drawing import find_made, part_drawing
 from aicad.kernel.fab_bom import bom_build
 from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
-from aicad.parts import Clip
+from aicad.kits.wiring import Clip
 
 
 class Variants(Part):

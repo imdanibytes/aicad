@@ -28,7 +28,7 @@ from aicad.kits.devices.device_catalogue import (
     ControllerSpec, DriverSpec, SupplySpec, SwitchSpec, case_post, case_top, controller, controller_pins, driver,
     driver_pins, supply, supply_pins, switch, switch_pins,
 )
-from aicad.electrics.device_sockets import socket
+from aicad.kits.wiring.device_sockets import socket
 
 _SCREWS = {"M2": M2, "M3": M3, "M4": M4}
 

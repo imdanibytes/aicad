@@ -48,7 +48,8 @@ import math
 from aicad import (Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Part, Shell, Sketch, centre_of_mass, check,
                    deg, hole, joint, mass, mm, mm2, M4, M5, xyz)
 from aicad.kits import mech
-from aicad.parts import Cable, CableSpec, ShoulderBolt, cables_ok
+from aicad.parts import ShoulderBolt
+from aicad.kits.wiring import Cable, CableSpec, cables_ok
 
 # the pins, in the side view's (x forward, y up) at drive 0: lower arm upright, upper arm horizontal
 A, B = (0.0, 100.0), (26.0, 85.0)          # yoke: main bar, rod bar (B 30mm from A, 60deg off the arm's range)

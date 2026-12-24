@@ -152,7 +152,7 @@ class NemaSpec(_BoughtIn):
     screw_source: Source | None = None  # why `screw` is the one it is, where its drawing does not name it (assumed)
     model: str = ""  # R1: a NEMA 23's catalogue model (drive_data.NEMA23_MODELS)
     brake: Quantity | None = None  # R1: a power-off brake's static torque (None: none)
-    lead: str = ""  # W1: its stock lead's catalogue name (aicad.cables.catalogue: LEAD_23HS22), "" for none
+    lead: str = ""  # W1: its stock lead's catalogue name (aicad.kits.wiring.cable_catalogue: LEAD_23HS22), "" for none
     full_steps: int = 200  # its full steps a turn: a 1.8deg hybrid stepper (every catalogue row; `controller_ok`)
 
     @property
@@ -248,7 +248,7 @@ def _lead(name) -> str:
     """A stock lead's catalogue name (W1: a `CableSpec` with a `stock` length; the catalogue's own spec passed as
     itself is taken by its name), else `bad-part` naming them and the route for a lead of your own: no `lead=`, and a
     `Cable` of its `CableSpec` from the motor's `lead` port (the name only words one `reaches` line)."""
-    from aicad.cables.catalogue import CABLES
+    from aicad.kits.wiring.cable_catalogue import CABLES
 
     if isinstance(getattr(name, "name", None), str) and CABLES.get(name.name.upper()) is name:
         name = name.name

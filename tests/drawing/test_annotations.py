@@ -20,7 +20,7 @@ from aicad.drawing.kernel.drawing_views import (
 )
 from aicad.hole.kernel.fab_holes import hole_rows
 from aicad.kernel.shop_frame import shop_frame
-from aicad.parts import Clip
+from aicad.kits.wiring import Clip
 
 BC = (25.0, 0.0)  # the bolt circle's centre (part frame), radius 20
 

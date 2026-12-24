@@ -14,7 +14,7 @@ from aicad.core.graph import ModelError
 from aicad.kits import circuit, thermal
 from aicad.kits.circuit import solved
 from aicad.kits.circuit.spice_run import CircuitRun, Solving, _signs
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from tests.w3_fixtures import Load, Src
 
 real = pytest.mark.skipif(shutil.which("ngspice") is None, reason="needs ngspice")

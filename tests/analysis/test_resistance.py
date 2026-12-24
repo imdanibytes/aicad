@@ -113,7 +113,7 @@ def test_a_section_between_the_tables_reads_the_nearest_scaled_by_section(monkey
     loop resistance scaled by section, and says it derived it."""
     from types import SimpleNamespace
 
-    from aicad.cables import rules as cr
+    from aicad.kits.wiring import rules as cr
     from aicad.kits.electrics_facets.kernel import heat_reader as hr
     from aicad.core.units import mm, mm2
 

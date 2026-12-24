@@ -15,7 +15,7 @@
 - `controller_ok`: the motion controller's settings from the model, and the fab pack's `controller/` (grbl `$`
   settings, FluidNC's axes, commissioning; `aicad help controller`);
 - `homing`: a controller's homing a limit switch is read against (`mech.trips_ok(..., homing=)`: `GRBL` for grbl's defaults);
-- `pull_up`: grbl's input pull-up, 5mA, declared for the MKS DLC32 (`aicad.electrics.pull_ups`): what a signal input
+- `pull_up`: grbl's input pull-up, 5mA, declared for the MKS DLC32 (`aicad.kits.wiring.pull_ups`): what a signal input
   on it draws where its port states no `amps=`;
 - the drag chain: `DragChain` (`chains`; a slide rolls it, `mech.Slide(..., chains=[self.chain])`, and a sweep re-solves
   it at each pose by its `aicad.flexible` re-solver, `kernel.chain_body.ChainBody`) and its catalogue (`chain_data`:
@@ -66,7 +66,7 @@ __all__ = sorted({*_NAMES, *CATALOGUE})
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/cnc.kit`
 KIT = register(Kit(
-    name="cnc", module=__name__, requires=("devices", "mech"),
+    name="cnc", module=__name__, requires=("devices", "mech", "wiring"),
     summary="a machine tool's frame, head, boards, drag chains and controller: Extrusion, TNut, Bracket, Spindle, "
             "EndMill, Board, DragChain, cutting_force, tip_ok, controller_ok, homing",
     packs=("aicad.kits.cnc.kernel.fab_controller",),  # the fab pack's controller/ (a passing controller_ok)

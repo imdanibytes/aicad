@@ -175,9 +175,9 @@ def _pool() -> list:
     from aicad.kits.mech.sizing import Drives
     from aicad.kits.cnc.tip import TipOk
     from aicad.kits.mech.trips import Trips
-    from aicad.cables.ok import CableRule
+    from aicad.kits.wiring.cable_checks import CableRule
     from aicad.kits.cnc.controller import ControllerOk
-    from aicad.electrics.electrics_ok import ElectricsRule
+    from aicad.kits.wiring.electrics_checks import ElectricsRule
     from aicad.structure.holds import Holds
 
     return [MinWall(), MinWall(on="a"), MaxOverhang(), NoInterference(), ThreadsMate(), ScrewFits(),

@@ -361,9 +361,9 @@ def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
     """`(allowed diagnostics, the pack's unallowed ones as gaps, unused pack-code allows, the unallowed diagnostics)`:
     the pack's own diagnostics (`fab-screw-length`, `unlisted-hole`, `fab-rail-end`) go through the model's allows as a
     build's do, and each unallowed warning is a gap (an unallowed info is reported, not a gap); the build's allowed ones
-    are listed as they are. The build leaves an allow of a `PACK_CODES` code unjudged, so the pack reports the
+    are listed as they are. The build leaves an allow of a `pack_codes()` code unjudged, so the pack reports the
     ones its own diagnostics did not use (info `unused-allow`, only for those codes) here."""
-    from aicad.diagnostics import PACK_CODES
+    from aicad.diagnostics import pack_codes
     from aicad.allows import apply_allows
 
     applied = apply_allows(result.built.part, list(diags), report_unused=True, pack=True)
@@ -374,7 +374,7 @@ def _allowed_and_gaps(result, diags) -> tuple[list, list, list, list]:
             for d in unallowed if d.level != INFO]
     allowed = [d for d in result.diagnostics if d.suppressed_reason is not None]
     allowed += [d for d in applied if d.suppressed_reason is not None]
-    unused = [d for d in unused if _unused_code(d) in PACK_CODES]
+    unused = [d for d in unused if _unused_code(d) in pack_codes()]
     return allowed, gaps, unused, unallowed
 
 

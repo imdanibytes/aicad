@@ -272,7 +272,7 @@ def test_a_cable_of_unread_length_is_a_row_beside_the_metres(monkeypatch):
     r = build(Shared(), checks=False)
     paths = sorted(n.part.path for n, _ in fab_bom._leaves(r.built) if has(n.part, "cable"))
     records = {p: {"given": N(value=""), "cut": N(value=400 * mm), "band": N(value=100 * mm)} for p in paths[1:]}
-    monkeypatch.setattr("aicad.cables.kernel.fab_harness.HarnessPack.records", (records, []))
+    monkeypatch.setattr("aicad.kits.wiring.kernel.fab_harness.HarnessPack.records", (records, []))
     bom = bom_build(r, r.profile)
     unread = bom.row_of[paths[0]]
     assert (unread.qty, unread.unit) == (1, "each")

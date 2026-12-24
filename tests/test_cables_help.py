@@ -10,7 +10,7 @@ import pytest
 from aicad import build
 from aicad.cli import main
 from aicad.help.pages import TOPICS, topic_text
-from aicad.cables import rules as cr
+from aicad.kits.wiring import rules as cr
 from aicad.parts.help import CABLE_EXAMPLE, cables_text
 
 REPO = Path(__file__).parent.parent
@@ -167,7 +167,7 @@ def test_a_stock_lead_that_cant_turn_warns_and_has_no_length_as_the_page_says(tm
 def test_the_separator_floor_is_the_pages():
     """Decision 41: "a bound under 1mm, aicad's own floor, is a slot overflow and fails" (the chain rules' rig)."""
     from aicad import mm
-    from aicad.parts import CableSpec
+    from aicad.kits.wiring import CableSpec
     from tests.mech.test_chain_rules import _rules
 
     thin = CableSpec("THIN", od=8.8 * mm, cores=4, k_moving=5, k_fixed=5, source="a test")

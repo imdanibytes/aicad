@@ -165,21 +165,7 @@ KIT = register(Kit(
            KitView("modulus", "aicad.analysis.kernel.backbone_reader:moduli"),
            KitView("strength", "aicad.analysis.kernel.backbone_reader:strengths"),
            KitView("heat", "aicad.analysis.kernel.backbone_reader:heats")),
-    packs=("aicad.cables.kernel.fab_harness",), exports=(("cables", "aicad.cables.kernel.harness:export_cables"),),
-    diagrams=(("wiring", "aicad.electrics.kernel.drawing_wiring:write_wiring"),),
     readers=(
-        Reader("cables_ok: current", ("temperature[cable]",),
-               "each conductor's, terminal's and socket's rating read at the cable's temperature (ambient= by "
-               "default)", ("aicad.cables.kernel.cable_lengths",)),
-        Reader("electrics_ok: supply, volts", ("air[part]",),
-               "a supply's derating curve and a contact's 40°C read at the air round it (ambient= by default)",
-               ("aicad.electrics.kernel.electrics_measured",)),
-        Reader("electrics_ok: rated", ("temperature[cable]",),
-               "each link's rating read at its cable's temperature, as cables_ok reads it",
-               ("aicad.electrics.kernel.electrics_measured",)),
-        Reader("cables_ok: clip rules and span offers", ("temperature[part]",),
-               "a clip's host's temperature against the clip's and its adhesive's range (a stepper's 50°C beside one)",
-               ("aicad.cables.kernel.clip_measured", "aicad.cables.kernel.span_measured")),
         Reader("holds_ok, belt_ok: frame", ("strength[part]", "modulus[part]", "temperature[part]"),
                "each member's and joint's strength and stiffness at its temperature (a stepper's 50°C for the "
                "strength of a part beside one, unless declared)", ("aicad.structure.kernel.structure_measured",)),

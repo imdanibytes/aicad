@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from aicad import Assembly, cables_ok, deg, mm, reach, s
+from aicad import Assembly, deg, mm, reach, s
+from aicad.kits.wiring import cables_ok
 from aicad.errors import AicadError
 from aicad.help.pages import topic_text
 from aicad.kits import mech
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from aicad.kits.mech import Idler, Nema, Pulley
 from tests.mech.test_swing import PenLift
 from tests.mech.test_sweep_fixes import Arm, Block

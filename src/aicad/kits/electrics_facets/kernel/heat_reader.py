@@ -26,19 +26,19 @@ from aicad.analysis.entity_keys import CableKey, EntityKey, PartKey
 from aicad.analysis.kernel.subtree import analysis_backbone, built_nodes
 from aicad.analysis.kits import default_fallbacks
 from aicad.analysis.records import Stated
-from aicad.cables import rules as cr
-from aicad.cables.kernel.cable_lengths import cable_current, given_length
-from aicad.cables.kernel.solve import solve_cable
+from aicad.kits.wiring import rules as cr
+from aicad.kits.wiring.kernel.cable_lengths import cable_current, given_length
+from aicad.kits.wiring.kernel.solve import solve_cable
 from aicad.core.graph import root_of
 from aicad.core.part import PartPattern, port_origin
 from aicad.core.pins import SIGNALS
 from aicad.core.thing import Thing
 from aicad.kits.devices.devices import PowerSupply
 from aicad.errors import AicadError
-from aicad.electrics.landing import RAILS
-from aicad.electrics.circuits import circuits_for
+from aicad.kits.wiring.landing import RAILS
+from aicad.kits.wiring.circuits import circuits_for
 from aicad.kernel.measure import records_of
-from aicad.electrics.landing import landings_for
+from aicad.kits.wiring.landing import landings_for
 from aicad.kits.electrics_facets.loss_data import rule_loss
 
 

@@ -260,8 +260,8 @@ def set_current(motor) -> tuple:
     17HS19's 2A), through any junctions between. None where none is (no such circuit, or a top at or over the
     winding: the driver then sets the motor's own); the words name the port and its source. Read when the
     declaration is made, the model built, so the check cache keys it by value."""
-    from aicad.electrics.circuits import circuits
-    from aicad.electrics.electrics_ok import power_of, subject_name
+    from aicad.kits.wiring.circuits import circuits
+    from aicad.kits.wiring.electrics_checks import power_of, subject_name
 
     winding = getattr(getattr(motor.spec, "torque", None), "current", None)
     lead = motor._ports.get("lead")

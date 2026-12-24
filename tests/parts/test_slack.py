@@ -7,8 +7,8 @@
   the plotter's servo cable."""
 import pytest
 
-from aicad.parts import CABLES
-from aicad.cables import rules as cr
+from aicad.kits.wiring import CABLES
+from aicad.kits.wiring import rules as cr
 
 
 def test_the_sag_of_slack_between_two_still_clips():

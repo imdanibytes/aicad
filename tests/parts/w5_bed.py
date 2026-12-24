@@ -16,9 +16,9 @@ assembly with cables between them, built by a function whose keywords seed one f
 - `two_outputs()`: two boards' S on one net, declared.
 """
 from aicad import A, Assembly, Box, Datum, Part, Pin, Power, V, mm
-from aicad.parts import Cable
-from aicad.cables.catalogue import CableSpec
-from aicad.electrics.device_sockets import Socket
+from aicad.kits.wiring import Cable
+from aicad.kits.wiring.cable_catalogue import CableSpec
+from aicad.kits.wiring.device_sockets import Socket
 
 FIX = "aicad's W5 test bed"
 BLOCK = Socket("W5_BED_BLOCK", rating=16.0, volts=300.0, wire=(0.2, 2.5), takes=("ferrule",), pitch=5.08,

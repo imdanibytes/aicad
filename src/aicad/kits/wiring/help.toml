@@ -1,0 +1,27 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "wiring"
+
+[[topic]]
+name = "cables"
+page = "aicad.kits.wiring.cables_help:cables_text"
+summary = "cable runs: Cable, junctions, clamps, cables_ok, the cut list and the WireViz harness"
+resource = "cable runs: Cable, junctions, clamps, cables_ok's rules, the cut and its WireViz harness (the text of aicad help cables)"
+
+[[topic]]
+name = "clips"
+page = "aicad.kits.wiring.cables_help:clips_text"
+summary = "cable clips and their mounts: Clip, the families, the mount by process, bundles, spans and proposals"
+resource = "cable clips and their mounts: Clip, the families, the mount by process, bundles, the clip and span rules, proposals (the text of aicad help clips)"
+
+[[topic]]
+name = "electrics"
+page = "aicad.kits.wiring.elec_help:electrics_text"
+summary = "electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit switches and mech.trips_ok"
+resource = "electrics: power= on ports, circuits, cables_ok's current, electrics_ok, limit switches and mech.trips_ok (the text of aicad help electrics)"
+
+[[topic]]
+name = "wiring"
+page = "aicad.kits.wiring.wiring_help:wiring_text"
+summary = "wiring to the pin: pins= on ports, cores landed by role or wiring=, wiring_ok, wiring.md, the diagram"
+resource = "wiring to the pin: a port's pins, cores landed by role or wiring=, bridges and junctions, wiring_ok's rules, wiring.md, the wiring diagram and FluidNC's pins (the text of aicad help wiring)"

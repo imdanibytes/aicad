@@ -3,7 +3,7 @@ extrapolated from flat cable), FAA's 610mm cap and 305mm bundle ties, ALLPCB's 3
 bands, and how many clips a span takes."""
 import pytest
 
-from aicad.cables import clip_rules as clr
+from aicad.kits.wiring import clip_rules as clr
 
 
 @pytest.mark.parametrize("d, horizontal, vertical", [(4.0, 250, 400), (9.0, 250, 400), (9.1, 300, 400),

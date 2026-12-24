@@ -1,4 +1,4 @@
-"""W5 Task 2 (spec §2): a cable's cores on its ends' pins (`aicad.electrics.landing`). A bed of small parts with declared
+"""W5 Task 2 (spec §2): a cable's cores on its ends' pins (`aicad.kits.wiring.landing`). A bed of small parts with declared
 pins: a supply's +/- on a driver's +V/GND (a DC pair, a strip's pins shared out), a board's E S D G on an opto input
 over a 3-core cable (one core bridged onto PUL- and DIR-, ENA open), a limit switch's C/NO/NC (wired NC) on a header's
 5V/GND/IO, a stepper's stock lead through a junction to a driver's motor block (its own pins fix its cores), derived
@@ -10,9 +10,9 @@ import pytest
 
 from aicad import A, Assembly, Box, Datum, Part, Pin, Power, V, mm
 from aicad.check_run import CheckRun, running
-from aicad.parts import Cable, WiringError
-from aicad.cables.catalogue import HARWIN_254, JST_XH, CableSpec
-from aicad.electrics.landing import NEUTRAL_DECLARED, NEUTRAL_RULE, Landing, earth_core, landings
+from aicad.kits.wiring import Cable, WiringError
+from aicad.kits.wiring.cable_catalogue import HARWIN_254, JST_XH, CableSpec
+from aicad.kits.wiring.landing import NEUTRAL_DECLARED, NEUTRAL_RULE, Landing, earth_core, landings
 from tests.w3_fixtures import BLOCK, Junction, Load, Src, w1_motor_to_tray
 
 FIX = "aicad's W5 test bed"
@@ -415,7 +415,7 @@ def test_a_cord_lands_its_earth_on_its_pe_ports_and_keeps_that_core():
 
 
 def test_landings_are_kept_once_per_check_run():
-    from aicad.electrics.landing import landings_for
+    from aicad.kits.wiring.landing import landings_for
 
     asm = bed(DCS["a"], DCS["b"])
     assert landings_for(asm) is not landings_for(asm)  # outside a run: fresh
@@ -633,7 +633,7 @@ def test_a_fed_sensor_needs_its_feed_and_a_header_offers_its_5v():
 
 
 def test_landings_for_recomputes_for_a_re_recorded_root():
-    from aicad.electrics.landing import landings_for
+    from aicad.kits.wiring.landing import landings_for
 
     asm = bed(DCS["a"], DCS["b"])
     with running(CheckRun()):

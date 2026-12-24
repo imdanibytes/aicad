@@ -77,10 +77,10 @@ PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "a
         "aicad.mcp_server", "aicad.reference", "aicad.prompts", "aicad.kits", "aicad.lints",
         "aicad._dirs", "aicad.skills", "aicad.compare", "aicad.trace", "aicad.timing", "aicad.verdicts", "aicad.thread",
         "aicad.parts", "aicad.access", "aicad.help.pages", "aicad.structure", "aicad.help.names",
-        "aicad.help.find", "aicad.fab", "aicad.cables", "aicad.electrics",
+        "aicad.help.find", "aicad.fab", "aicad.kits.wiring", "aicad.kits.wiring",
         "aicad.analysis")
 PURE_MODULES = [(name, path) for name, path in _modules() if any(name == p or name.startswith(p + ".") for p in PURE)
-                and ".kernel" not in name]  # a domain package's kernel side (`aicad.cables.kernel`) is not pure
+                and ".kernel" not in name]  # a domain package's kernel side (`aicad.kits.wiring.kernel`) is not pure
 
 
 def test_every_pure_layer_has_modules():

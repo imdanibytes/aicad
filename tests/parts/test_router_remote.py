@@ -13,10 +13,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.checks import PASS
-from aicad.electrics.kernel.electrics_measured import measure_rule
-from aicad.parts import Cable, electrics_ok, estop_ok, wiring_ok
-from aicad.electrics.nets import nets
-from aicad.electrics.wiring_ok import measure
+from aicad.kits.wiring.kernel.electrics_measured import measure_rule
+from aicad.kits.wiring import Cable, electrics_ok, estop_ok, wiring_ok
+from aicad.kits.wiring.nets import nets
+from aicad.kits.wiring.wiring_checks import measure
 from tests.helpers import example_lib
 
 ROOT = Path(__file__).parents[2] / "examples" / "router"

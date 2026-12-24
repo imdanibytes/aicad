@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 
 from aicad import Assembly, Box, Part, build, mm, xyz
 from aicad.kernel.mount_reach import mount_screw_reach
-from aicad.parts import Clip
+from aicad.kits.wiring import Clip
 from tests.test_fab_clip_reach import Base
 
 

@@ -8,7 +8,7 @@ import pytest
 
 from aicad import A, Assembly, Box, Datum, Part, Power, V, W, mm
 from aicad.kits import thermal
-from aicad.parts import Cable
+from aicad.kits.wiring import Cable
 from tests.w3_fixtures import BLOCK, FIXTURE, Load, Src
 
 ETA = 0.9

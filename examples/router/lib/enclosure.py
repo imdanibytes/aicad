@@ -25,7 +25,7 @@ import functools
 
 from aicad import *
 from aicad import hole
-from aicad.parts import electrics_ok, estop_ok, wiring_ok
+from aicad.kits.wiring import electrics_ok, estop_ok, wiring_ok
 
 from lib.bay_cover import NOTCHES
 from lib.driver_cover import BRUSH_SOURCE, BRUSHES, DPOSTS, DriverCover, DriverPost

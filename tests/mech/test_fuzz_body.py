@@ -12,10 +12,10 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.cables.kernel.solve import DRAW_TOL, VOLUME_TOL, Free, SolvedCable, cable_shape
+from aicad.kits.wiring.kernel.solve import DRAW_TOL, VOLUME_TOL, Free, SolvedCable, cable_shape
 from aicad.kernel.faces import FaceKey, faces_of, volume
-from aicad.cables.catalogue import CABLES
-from aicad.cables.path import PathLine, Way, span
+from aicad.kits.wiring.cable_catalogue import CABLES
+from aicad.kits.wiring.path import PathLine, Way, span
 from tests.parts.test_fuzz_path import directions  # one strategy, shared (W1 fixes, task 8 minor 9)
 
 coords = st.floats(-200, 200, allow_nan=False)

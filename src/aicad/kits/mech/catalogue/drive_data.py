@@ -1085,7 +1085,7 @@ class Nema23Model:
     shaft: Quantity
     torque: MotorTorque
     brake: Quantity | None = None
-    lead: str = ""  # W1: its stock lead's catalogue name (aicad.cables.catalogue), "" for none published
+    lead: str = ""  # W1: its stock lead's catalogue name (aicad.kits.wiring.cable_catalogue), "" for none published
 
 
 def _model(name, length, shaft, holding, amps, ohm, mh, rotor, src, rotor_src, curves, twin="", brake=False, lead="",

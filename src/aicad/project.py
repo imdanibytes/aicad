@@ -343,7 +343,17 @@ def _import_error(err: BaseException, file: str, root: Path | None = None) -> Pr
     dotted = _project_module(err.name, root) if isinstance(err, ModuleNotFoundError) and err.name else None
     if dotted is not None:
         text += f": a project module imports by its path from the project root: from {dotted} import ..."
+    elif isinstance(err, ImportError) and getattr(err, "name_from", None) and str(err.name).partition(".")[0] == "aicad":
+        text += "".join(f": it is the {kit.name} kit's: from {kit.module} import {err.name_from}"
+                        for kit in _kits_with(err.name_from))
     return ProjectError(text, path=file, code="import-error", source=user_source)
+
+
+def _kits_with(name: str) -> list:
+    """The installed kits whose package exports `name`."""
+    from aicad.kit import every_kit
+
+    return [k for k in every_kit() if name in getattr(sys.modules[k.module], "__all__", ())]
 
 
 def _project_module(name: str, root: Path | None) -> str | None:

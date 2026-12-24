@@ -815,13 +815,11 @@ FOLLOW_TOL = 0.01  # mm: a follower's position is bisected to this
 def follower_up(node: Built, f) -> tuple[tuple, float]:
     """`(rise, stop)`: the direction a follower rises (whichever of ±`along` points up in the built root, gravity
     its -z; G2b Task 9 fix round 1) and its stop as a position along it; a line square to gravity is `bad-gear`."""
-    from aicad.kits.mech.spec import GearError
-
     up = _motion_trsf(node, Shift(tuple(f.vector), frame=f.part.owner)).TranslationPart().Z()
     if abs(up) < 1e-9:
-        raise GearError(f"Follower along {f.along!r} lies square to gravity (the built root's -z), so "
+        raise ModelError(f"Follower along {f.along!r} lies square to gravity (the built root's -z), so "
                         f"{f.part.path} would never fall back onto {f.rides_on.path}: along is the line it rises "
-                        f"and falls on, up or down in the built root", source=f.source)
+                        f"and falls on, up or down in the built root", code="bad-gear", source=f.source)
     sign = 1.0 if up > 0 else -1.0
     return tuple(sign * c for c in f.vector), sign * f.stop
 

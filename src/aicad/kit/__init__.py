@@ -43,6 +43,7 @@ A kit's module ends with its declaration, registered on import:
   `"module:function"` name or a callable, `finder(built) -> [Relation]`, run by `aicad.kernel.related` after the
   core's), `frame_springs`, its finders of the
   springs its parts are in a load path's frame (`"module:Class"` names, `aicad.structure.frame_springs.FrameSprings`),
+  `part_checks`, the checks its features bring to the part that has them (`"module:function"` names),
   and `flows`, the kinds of connection it adds (`aicad.core.connect.Flow`), by its handler,
   `aicad.kit.relation_section`;
 
@@ -165,6 +166,7 @@ class Kit:
     relation_kinds: tuple = ()
     relation_finders: tuple = ()
     frame_springs: tuple = ()
+    part_checks: tuple = ()
     flows: tuple = ()
     # the output section (`aicad.kit.output_section`)
     drawing_marks: tuple = ()
@@ -700,6 +702,12 @@ def outside() -> tuple:
 def modules() -> dict:
     """kit name -> its module (a package's submodules are the kit's too): what the core never imports."""
     return {k.name: k.module for k in kits()}
+
+
+@per_registry
+def part_checks() -> tuple:
+    """Each loaded kit's `part_checks` functions, in the kits' load order."""
+    return tuple(function(name) for kit in kits() for name in kit.part_checks)
 
 
 def function(name: str) -> Callable:

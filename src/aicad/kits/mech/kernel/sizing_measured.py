@@ -1260,7 +1260,7 @@ def _supports(node: Built, rod) -> tuple[float, int] | None:
     children's bores it passes through (its diameter's `hole.bore`, coaxial within 0.2mm and 0.25deg) and how many it
     passes through, or None with fewer than two."""
     from aicad.core.features import Holes
-    from aicad.hole.kernel.hole_checks import _world, hole_axes
+    from aicad.hole.kernel.hole_checks import _world, child_depth, hole_axes
 
     bottom, top = port_frame(node, rod.bottom), port_frame(node, rod.top)
     o = bottom.origin
@@ -1301,16 +1301,6 @@ def _tilt(across: float) -> str:
         return ("; it stands vertical: its weight and load act along it, nothing across (an offset load's moment "
                 "still bends it: unchecked)")
     return f"; tilted: {across:.2g} of the weight acts across it"
-
-
-def child_depth(child: Built, a, into, radius: float) -> float:
-    """How deep a through bore runs: the body's extent along its axis, read by a ray beside the bore (`radius` out
-    from its axis: one down the axis passes through the hole and meets nothing)."""
-    from aicad.hole.kernel.hole_checks import Rays
-
-    start = child.to_world(a.at(-1e-3, radius))
-    params = Rays(child.shape).params(start, into)
-    return max(params) - 1e-3 if params else 0.0
 
 
 def measure_sag(node: Built, decl, reader):
@@ -1439,7 +1429,8 @@ def _engineering(node, decl, call, kind: str):
     then measured where the mechanism lives (`kernel.measure._home`) and reported at the checking part."""
     from aicad.kernel.mass import run_reader
     from aicad.kernel.measure import _child, _exported, _home, _reported
-    from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide
+    from aicad.kits.mech.slide import LeadScrewPair, Slide
+    from aicad.mechanism.moving import Exported
     from aicad.structure.holds import Load
 
     named = getattr(decl, {"drives": "motor", "sag": "rod", "lifts": "servo"}[kind])

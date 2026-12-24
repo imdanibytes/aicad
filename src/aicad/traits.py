@@ -104,7 +104,7 @@ CORE = {t.name: t for t in (
           "by the kernel between its ports as placed and re-solved at every pose a sweep moves either end to, never "
           "moved rigidly (turns_ok); its force and limits at every pose (springs_ok)", "ends (two frame ports), "
           "solve(a, b) (aicad.mechanism.member)"),
-    Trait("clip", "holds cables to a host: drawn on its host, never a structural member; the clip rules", "spec"),
+    Trait("clip", "holds cables to a host: drawn on its host, never a structural member; the clip rules", "spec, drawn"),
     Trait("threaded", "an external thread along its own +z (a screw, a bolt, a stud): coaxial in a tapped hole or a "
           "nut of its own thread, a found thread relation (aicad.kernel.related)", "thread_spec(), thread_span(), "
           "modelled"),

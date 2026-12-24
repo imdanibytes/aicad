@@ -18,9 +18,11 @@ from aicad.core.graph import bad_check_args as _bad
 from aicad.core.part import Part, Port
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.checks import STROKE_STEPS, _children, _leaves, _units, own_axis
+from aicad.kits.mech.checks import STROKE_STEPS
+from aicad.mechanism.moving import leaf_parts, named_moving, own_axis, sweep_units
 from aicad.kits.mech.kinds import _Kind
-from aicad.kits.mech.slide import Exported, carrying, expand
+from aicad.kits.mech.slide import carrying, expand
+from aicad.mechanism.moving import Exported
 from aicad.kits.mech.spec import GearError
 from aicad.mechanism import Body, Coordinate, Rate
 
@@ -121,7 +123,7 @@ class SpinKind(_Kind):
         return (Coordinate(short_name(s.part), 0.0, s.period, 0.0, "deg", STROKE_STEPS, True, s.period),)
 
     def bodies(self) -> tuple:
-        return (Body(_leaves(self.motion.moving), 0),)
+        return (Body(leaf_parts(self.motion.moving), 0),)
 
     def moves(self, values) -> Moved:
         s, (a,) = self.motion, values
@@ -132,11 +134,11 @@ class SpinKind(_Kind):
         return (Rate(1.0, 0.0, about=self.motion.about),)
 
     def rides(self) -> tuple:
-        return _leaves(self.motion.rides)
+        return leaf_parts(self.motion.rides)
 
     def touching(self) -> tuple:
         s = self.motion
-        return tuple((m, r) for m in _leaves(s.moving) for r in _leaves(s.rides))
+        return tuple((m, r) for m in leaf_parts(s.moving) for r in leaf_parts(s.rides))
 
     def declared(self) -> tuple:
         return tuple(self.motion.moving)
@@ -153,10 +155,10 @@ class SpinKind(_Kind):
             raise _bad("turns: a Spin is proved alone, mech.turns_ok(self, spin), not in a list", source)
         self.check_args({"steps": steps}, source)
         s = self.motion
-        _children(assembly, tuple(s.moving), "spin", source, motion=s)
-        moving = _leaves(s.moving)
-        skip = {id(u) for u in (*moving, *_leaves(s.rides))}
-        still = tuple(u for u in _units(assembly) if id(u) not in skip)
+        named_moving(assembly, tuple(s.moving), "spin", source, motion=s)
+        moving = leaf_parts(s.moving)
+        skip = {id(u) for u in (*moving, *leaf_parts(s.rides))}
+        still = tuple(u for u in sweep_units(assembly) if id(u) not in skip)
         pairs = tuple((m, u) for m in moving for u in still)
         if not pairs:
             raise _bad("turns: nothing still to sweep the spin against", source)

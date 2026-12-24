@@ -23,7 +23,7 @@ from aicad.core.grow import grown_checks
 from aicad.timing import span
 from aicad.core.part import Assembly, Part, PartPattern, _stage
 from aicad.core.units import Bound, mm
-from aicad.kit import function
+from aicad.kit import function, part_checks
 from aicad.levels import DEFAULT, Level, above as forms_above, form_at, lowest, parse
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
@@ -783,9 +783,8 @@ def _declare(node: Built, on_error: OnError) -> tuple[list[Declaration], tuple |
     from aicad.hole.checks import auto_checks  # M6a: a spec-made Holes brings its own checks
 
     declared += auto_checks(part)
-    from aicad.kits.fdm import seam_checks  # E1: an fdm.split's seams bring their screw_fits
-
-    declared += seam_checks(part)
+    for brings in part_checks():  # a kit's (E1: an fdm.split's seams bring their screw_fits)
+        declared += brings(part)
     declared += grown_checks(part)  # grown bodies T5: each Grow brings its grown_ok
     declared += _default_order(node, declared)
     return declared, error
@@ -1028,9 +1027,10 @@ def _swept_through(node: Built, decl: "RigidSweep | Swept", call: MeasureCall, m
     """`measure()`, a sweep's own reading, with its actuators' pairs (W3, Decision 24: a switch's `pressed`) set apart
     first, and, where it passes, what its motions are joined by held as built (`RigidSweep.joints`)."""
     if getattr(decl, "pressed", ()) or any(w.pressed for w in getattr(decl, "sweeps", ())):
-        from aicad.kits.mech.kernel.trips_measured import sweep_pressed
-
-        return sweep_pressed(node, decl, call.declared, lambda d: call.again(node, d))
+        settle = next((d.settles_pressed for d in call.declared if d.settles_pressed), "")
+        if not settle:
+            return call.again(node, decl.unpressed())
+        return function(settle)(node, decl, call.declared, lambda d: call.again(node, d))
     result = measure()
     for reading, motion in decl.joints if result.passed else ():
         fault, said = function(reading)(node, motion)
@@ -1061,10 +1061,10 @@ def run_swept(node: Built, decl: Swept, call: MeasureCall) -> CheckResult:
 
 def _exported(node: Built, motion, decl: Declaration) -> None:
     """Refuse a `mech` motion a check names (a slide, a follower, a drives' train) that a sub-assembly below `node`
-    holds but does not export (A1 spec §2), naming the export to add (`mech.checks.unexported`)."""
+    holds but does not export (A1 spec §2), naming the export to add (`mechanism.moving.unexported`)."""
     from aicad.errors import ADDRESSING
-    from aicad.kits.mech.checks import unexported
-    from aicad.kits.mech.slide import Exported
+    from aicad.mechanism.moving import unexported
+    from aicad.mechanism.moving import Exported
 
     fix = unexported(node.part, motion) if isinstance(motion, Exported) else None
     if fix is not None:

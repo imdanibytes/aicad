@@ -406,14 +406,14 @@ def _tight(shapes) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _exempt(built, a, b) -> bool:
-    from aicad.kits.mech.checks import _sits_on
+    from aicad import flexible
 
     if (_toothed(a) and _toothed(b)) or below(a, b) or below(b, a):
         return True
     if _seal(a) or _seal(b) or _bead(a, b) or _bead(b, a):
         return True
     for band, other in ((a, b), (b, a)):
-        if has(band, "belt", "member") and any(p is other for p in _sits_on(band, built.part)):
+        if has(band, "belt", "member") and any(p is other for p in flexible.rests(band, built.part)):
             return True
     return False
 

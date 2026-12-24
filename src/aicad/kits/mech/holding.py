@@ -36,7 +36,8 @@ from dataclasses import dataclass
 from aicad.checks import Declaration, Measured, RigidSweep, declares, short_name
 from aicad.core.units import Quantity, deg, mm, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.checks import LINKAGE_FIX, _children, _leaves, own_axis
+from aicad.kits.mech.checks import LINKAGE_FIX
+from aicad.mechanism.moving import leaf_parts, named_moving, own_axis
 from aicad.kits.mech.linkage import Linkage, LinkageError, _deg, _mm, _rot
 from aicad.kits.mech.spec import check_of
 from aicad.kits.mech.sweep_build import linkage_sweep
@@ -56,7 +57,7 @@ def _linkage(lk, what: str, source) -> Linkage:
 
 
 def _pairs(catch) -> tuple:
-    return tuple((a, b) for x, y in catch.parts for a in _leaves((x,)) for b in _leaves((y,)))
+    return tuple((a, b) for x, y in catch.parts for a in leaf_parts((x,)) for b in leaf_parts((y,)))
 
 
 def _opens(lk: Linkage, catch) -> float:
@@ -82,11 +83,11 @@ def catches_ok(assembly, lk, *, steps=None) -> tuple:
     if not lk.catches:
         raise _bad(f"holds: linkage {lk.name} has no catches: give Linkage(catches=[mech.Catch(...)]) for what holds "
                    f"it at its ends", source)
-    _children(assembly, tuple(lk.moving) + (lk.ground,), "linkage", source, motion=lk)
+    named_moving(assembly, tuple(lk.moving) + (lk.ground,), "linkage", source, motion=lk)
     out = []
     for c in lk.catches:
         for x, y in c.parts:
-            if len(_leaves((x,))) != 1 or len(_leaves((y,))) != 1:
+            if len(leaf_parts((x,))) != 1 or len(leaf_parts((y,))) != 1:
                 raise _bad(f"Catch {c.name}: ({short_name(x)}, {short_name(y)}) is a pair of assemblies or patterns; "
                            f"name the two parts that meet (the pad and the leg it bears on), so each pair is checked "
                            f"to seat", c.source)
@@ -179,7 +180,7 @@ def folds_ok(assembly, lk, *, at=None, thickness=None, length=None, width=None, 
     """How flat `lk` folds at drive `at` (the module docstring)."""
     source = caller_source()
     lk = _linkage(lk, "folds", source)
-    _children(assembly, tuple(lk.moving) + (lk.ground,), "linkage", source, motion=lk)
+    named_moving(assembly, tuple(lk.moving) + (lk.ground,), "linkage", source, motion=lk)
     a = (lk.hi if abs(lk.hi - lk.at) >= abs(lk.lo - lk.at) else lk.lo) if at is None else lk.coordinate(at, "folds at", source)
     if not lk.lo - 1e-9 <= a <= lk.hi + 1e-9:
         raise _bad(f"folds at {lk.text(a)} lies outside the range {lk.text(lk.lo)} to {lk.text(lk.hi)}", source)

@@ -31,7 +31,7 @@ from aicad.core.part import Part, Port, port_origin
 from aicad.core.units import Quantity, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
-from aicad.kits.mech.checks import _units
+from aicad.mechanism.moving import sweep_units
 from aicad.kits.mech.spec import check_of
 from aicad import materials as registry
 from aicad.kits.mech.spring import EN_10270, WIRES, CompressionSpring, SpringError
@@ -516,7 +516,7 @@ def springs_ok(self, motions=None, *, springs=None, steps=None, name: str | None
     if _CHECKING.get() is not self:
         raise ModelError("springs_ok(self, ...) reads the checking assembly's own springs: yield mech.springs_ok(self, "
                          "motions) in its checks()", code="bad-check-args", source=source)
-    found = tuple(u for u in _units(self) if has(u, "member") and isinstance(u, SpringBetween))
+    found = tuple(u for u in sweep_units(self) if has(u, "member") and isinstance(u, SpringBetween))
     if springs is not None:
         listed = tuple(springs) if isinstance(springs, (list, tuple)) else (springs,)
         for s in listed:

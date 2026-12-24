@@ -37,6 +37,7 @@ aicad.pmi_text
 aicad.lints
 aicad.materials
 aicad.mechanism
+aicad.mechanism.moving
 aicad.process
 aicad.profile
 aicad.settings

@@ -34,7 +34,8 @@ from aicad.core.units import Quantity, is_number, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.cam_drive import CamDrive
 from aicad.kits.mech.linkage import Linkage
-from aicad.kits.mech.slide import Exported, Slide
+from aicad.kits.mech.slide import Slide
+from aicad.mechanism.moving import Exported
 from aicad.kits.mech.spin import Spin
 from aicad.kits.mech.swing import Follower, Swing
 from aicad.kits.mech.tie_state import READ, STOOD, TOL, root

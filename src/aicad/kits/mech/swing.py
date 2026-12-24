@@ -13,7 +13,8 @@ from aicad.checks import Moved, Rotate, short_name
 from aicad.core.part import Part, Port
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.slide import AXES, Exported, carrying, expand
+from aicad.kits.mech.slide import AXES, carrying, expand
+from aicad.mechanism.moving import Exported
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.tie_state import family_to, read, stood
 

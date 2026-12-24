@@ -662,9 +662,9 @@ def test_shared_bundle_is_the_cables_through_both_clips():
 
 
 def test_a_sweep_leaves_out_a_tie_slot_and_keeps_a_drawn_clip():
-    """T7 I3: `_units` and `_leaves` (a sweep's units) drop a printed tie slot (no body: its slots are its host's) and
+    """T7 I3: `sweep_units` and `leaf_parts` (a sweep's units) drop a printed tie slot (no body: its slots are its host's) and
     keep a clip with one (HT_MB4A); `sits_on` counts a clip's host among the parts its cable stop sits on."""
-    from aicad.kits.mech.checks import _leaves, _units
+    from aicad.mechanism.moving import leaf_parts, sweep_units
     from aicad.cables.ok import sits_on
 
     class Both(Assembly):
@@ -676,6 +676,6 @@ def test_a_sweep_leaves_out_a_tie_slot_and_keeps_a_drawn_clip():
 
     rig = Both()
     rig.record()
-    assert {p.name for p in _units(rig)} == {"base", "plate", "mb"}
-    assert [p.name for p in _leaves((rig.slot, rig.mb))] == ["mb"]
+    assert {p.name for p in sweep_units(rig)} == {"base", "plate", "mb"}
+    assert [p.name for p in leaf_parts((rig.slot, rig.mb))] == ["mb"]
     assert {p.name for p in sits_on(rig.mb.ports["cable"], rig)} >= {"mb", "base"}

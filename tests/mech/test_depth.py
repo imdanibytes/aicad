@@ -16,7 +16,7 @@ from aicad.cables.kernel.solve import solve_cable
 from aicad.kernel.measure import _step_moves
 from aicad.kernel.units import rel
 from aicad.kits import mech
-from aicad.kits.mech.checks import _grid_step
+from aicad.mechanism.moving import grid_step
 from aicad.parts import Cable
 from aicad.kits.cnc import DragChain
 from tests.helpers import swept_in_full
@@ -123,7 +123,7 @@ def test_at_turns_steps_the_waypoints_land_where_a_rebuild_puts_them(machine, x,
     root, built = machine
     sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
     slides = [root.x.travel.ref, root.x.ztravel.ref]
-    moves = _step_moves(built, sweep.sweeps[0], _grid_step(slides, (x, z))[1])
+    moves = _step_moves(built, sweep.sweeps[0], grid_step(slides, (x, z))[1])
     plan = cable_plan(built, root.cable)
     swept = solve_cable(built, root.cable, moves, plan)
     rebuilt = _rebuilt(root, x, z, plan)
@@ -150,7 +150,7 @@ def test_keyed_by_its_owner_a_forwarded_port_would_not_move(machine):
     step moves; its origin's part is what moves."""
     root, built = machine
     sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
-    moves = _step_moves(built, sweep.sweeps[0], _grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 40.0))[1])
+    moves = _step_moves(built, sweep.sweeps[0], grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 40.0))[1])
     port = root.x.lead_fwd
     assert moves.get(rel(built, port.owner)) is None
     assert moves.get(rel(built, port_origin(port).owner)) is not None
@@ -161,7 +161,7 @@ def test_read_through_its_roll_a_chains_moving_bracket_would_be_75mm_off(machine
     carriage, `moves.rolls`' whole travel."""
     root, built = machine
     sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
-    moves = _step_moves(built, sweep.sweeps[0], _grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 0.0))[1])
+    moves = _step_moves(built, sweep.sweeps[0], grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 0.0))[1])
     half = moves.get("x.chain").TranslationPart()
     rigid, travel = moves.rolls["x.chain"]
     assert math.hypot(half.X(), half.Y(), half.Z()) == pytest.approx(75)

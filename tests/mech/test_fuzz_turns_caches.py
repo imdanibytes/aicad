@@ -144,7 +144,7 @@ def _readings(part, built, poses, share: bool):
     is read by a sweep of its own on a store of its own."""
     from aicad.cables.kernel.solve import drawn
     from aicad.kernel.measure import RigidSweep, _Bands, _node_axis, _placed_points, _step_moves, _unit_of, _Unit
-    from aicad.kits.mech.checks import _grid_step
+    from aicad.mechanism.moving import grid_step
 
     decl = next(d for d in mech.turns_ok(part, [part.x, part.y]).sweeps if d.grid is not None)  # the box's
     grid = decl.grid
@@ -159,7 +159,7 @@ def _readings(part, built, poses, share: bool):
     out = []
     for k, p in enumerate(poses):
         if p not in moved:
-            moved[p] = _step_moves(built, decl, _grid_step(slides, (*p, *(o.at for o in grid.others)))[1])
+            moved[p] = _step_moves(built, decl, grid_step(slides, (*p, *(o.at for o in grid.others)))[1])
         moves = moved[p]
         b = pair[k % 2] if share else _Bands(built, line, {})
         key = ("p", p)

@@ -196,7 +196,7 @@ def _once(node: Built, decl, tip_part, owner) -> None:
     from aicad.checks import short_name
     from aicad.core.graph import ModelError
     from aicad.kernel.measure import _motion_trsf
-    from aicad.kits.mech.covers import ONCE
+    from aicad.mechanism.moving import ONCE
 
     vs = []
     for slide in decl.slides:

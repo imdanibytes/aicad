@@ -38,7 +38,7 @@ from aicad.kernel.measure import (
     _step_moves,
 )
 from aicad.kernel.measure.sweep_hints import rides_hint
-from aicad.kits.mech.kernel.sizing_measured import child_depth
+from aicad.hole.kernel.hole_checks import child_depth
 from aicad.kernel.settle import settled
 from aicad.kernel.measure.grid import _trsf_key
 from aicad.kernel.units import fresh, rel, resolve, units as _units_of
@@ -724,14 +724,14 @@ def name_position(node, decl, call) -> None:
     named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
     (`resolve`). Only then are the moved units read without the export rule (`_step_moves`)."""
     from aicad.access import AnyOf
-    from aicad.kits.mech.checks import _children, own_axis
+    from aicad.mechanism.moving import named_moving, own_axis
 
     at = decl.at
     for moved in () if at is None else at.moveds if isinstance(at, AnyOf) else (at,):
         vouched = set()
         for m in moved.motions:
             named = (*m.moving, *getattr(m, "chains", ()))  # an exported slide carries its drag chains
-            _children(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
+            named_moving(node.part, named, type(m).__name__.lower(), decl.source, motion=m, call="")
             for p in own_axis(node.part, m):
                 resolve(node, p, decl)
             vouched.update(id(p) for p in named)

@@ -341,8 +341,8 @@ def test_a_split_of_a_clip_below_says_where_its_second_goes():
 def test_a_sweep_leaves_sheaths_out(shared):
     """The router's review: a motion's sweep reads a sheath's members, never the sheath (it would meet its own
     members where they break out), as `kernel.units` does."""
-    from aicad.kits.mech.checks import _units
+    from aicad.mechanism.moving import sweep_units
 
     root = shared.built.part
     assert [s for s in root.children.values() if isinstance(s, Sheath)]
-    assert not [u for u in _units(root) if isinstance(u, Sheath)]
+    assert not [u for u in sweep_units(root) if isinstance(u, Sheath)]

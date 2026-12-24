@@ -275,8 +275,8 @@ def _once(node: Built, decl: Swept) -> None:
     """Refuse two slides of a box along one line (world) that move one part, neither carrying the other:
     `mech.turns_ok` merges them into one axis when both are in one assembly's axes
     (`kits.mech.checks._together`); from two assemblies' axes they would be swept as two, their ranges summed."""
-    from aicad.kits.mech.checks import _carries, _leaves
-    from aicad.kits.mech.covers import ONCE
+    from aicad.mechanism.moving import leaf_parts, moves_slide
+    from aicad.mechanism.moving import ONCE
 
     for sweep in decl.sweeps:
         if sweep.grid is None:
@@ -284,10 +284,10 @@ def _once(node: Built, decl: Swept) -> None:
         slides, vs = sweep.grid.slides, _grid_vectors(node, sweep.grid)
         for i, j in itertools.combinations(range(len(vs)), 2):
             a, b = slides[i], slides[j]
-            if 1 - abs(sum(p * q for p, q in zip(vs[i], vs[j]))) > PARALLEL_EPS or _carries(a, b) != _carries(b, a):
+            if 1 - abs(sum(p * q for p, q in zip(vs[i], vs[j]))) > PARALLEL_EPS or moves_slide(a, b) != moves_slide(b, a):
                 continue
-            ids = {id(p) for p in _leaves(b.moving)}
-            moved = next((p for p in _leaves(a.moving) if id(p) in ids), None)
+            ids = {id(p) for p in leaf_parts(b.moving)}
+            moved = next((p for p in leaf_parts(a.moving) if id(p) in ids), None)
             if moved is not None:
                 raise ModelError(f"turns: {short_name(a.part)} and {short_name(b.part)} move {short_name(moved)} "
                                  f"along the same line, neither carrying the other, declared in two assemblies' axes "
@@ -968,7 +968,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     belt such a slide bends or a drag chain on it is refused: sweep that slide on its own."""
     from types import SimpleNamespace
 
-    from aicad.kits.mech.checks import _grid_step
+    from aicad.mechanism.moving import grid_step
 
     grid = decl.grid
     layout = _line_layout(grid, groups)
@@ -1036,7 +1036,7 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
                     for x, c in zip(axes, coords):
                         for i, p in x.realize(c, grid).items():
                             pos[i] = p
-                    return _grid_step(every, (*pos, *(o.at for o in grid.others)))
+                    return grid_step(every, (*pos, *(o.at for o in grid.others)))
 
                 ts = tuple(j / grid.n for j in range(grid.n + 1))
                 line = RigidSweep(steps=tuple(at(t) for t in ts), pairs=((a, b),), between=at, ts=ts,

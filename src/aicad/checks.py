@@ -695,10 +695,12 @@ class RigidSweep(Declaration):
         return "sweep"
 
     def depends_on(self, declared: list) -> list:
-        """The `trips` of the same checks() (W3): a pressed pair passes only where a trips names its switch."""
-        from aicad.kits.mech.trips import Trips
+        """What settles its pressed pairs among the same checks() (W3: a trips that names the pair's switch)."""
+        return [d for d in declared if d.settles_pressed]
 
-        return [d for d in declared if isinstance(d, Trips)]
+    def unpressed(self) -> "RigidSweep":
+        """Itself with its pressed pairs swept as any pair."""
+        return replace(self, pairs=(*self.pairs, *self.pressed), pressed=())
 
 
 @dataclass(frozen=True, eq=False)
@@ -734,10 +736,12 @@ class Swept(Declaration):
         return "sweep"
 
     def depends_on(self, declared: list) -> list:
-        """The `trips` of the same checks() (W3): a pressed pair passes only where a trips names its switch."""
-        from aicad.kits.mech.trips import Trips
+        """What settles its pressed pairs among the same checks() (W3: a trips that names the pair's switch)."""
+        return [d for d in declared if d.settles_pressed]
 
-        return [d for d in declared if isinstance(d, Trips)]
+    def unpressed(self) -> "Swept":
+        """Itself with its sweeps' pressed pairs swept as any pair."""
+        return replace(self, sweeps=tuple(s.unpressed() for s in self.sweeps)).with_lead(self.lead)
 
 
 @dataclass(frozen=True, eq=False)

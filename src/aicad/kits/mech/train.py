@@ -26,7 +26,8 @@ from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.rack import RackSpec
-from aicad.kits.mech.slide import Exported, LeadScrewPair, Slide, expand
+from aicad.kits.mech.slide import LeadScrewPair, Slide, expand
+from aicad.mechanism.moving import Exported
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.worm import WormPair
 from aicad.core.part_fields import optional

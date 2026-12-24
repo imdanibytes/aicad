@@ -733,7 +733,7 @@ def _piece(part: Part, name: str, lower: bool, seams: tuple, corners: list, o: f
 
 
 def seam_checks(part) -> list:
-    """The `screw_fits` of each seam of each `fdm.split` an Assembly's build() assigned (`kernel.measure` appends them
+    """The `screw_fits` of each seam of each `fdm.split` an Assembly's build() assigned (`Kit(part_checks=)`: `kernel.measure` appends them
     to its own checks(), as a Holes' spec checks are): the upper ply's screws into the lower ply's nuts or inserts,
     sourced at the split's line."""
     from aicad.hole.screw_fits import ScrewFits
@@ -835,7 +835,7 @@ from aicad.kits.fdm import fdm_materials  # noqa: E402 (its materials, declared 
 KIT = register(Kit(
     name="fdm", module=__name__,
     summary="printing: fdm.split, a part larger than the bed cut into printed pieces joined by seams",
-    processes=PROCESSES, settings=SETTINGS,
+    processes=PROCESSES, settings=SETTINGS, part_checks=("aicad.kits.fdm:seam_checks",),
     # its printing data (`fdm_materials`): the properties along and across the layers, the `printed` model, and the
     # coupons' values for the core's plastics under fdm
     properties=fdm_materials.PROPERTIES, models=fdm_materials.MODELS, material_values=fdm_materials.MATERIAL_VALUES))

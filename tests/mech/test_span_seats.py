@@ -258,7 +258,7 @@ def test_the_spans_clear_reads_are_the_ones_turns_leaves_out():
     from span 0 (its junction rides the gantry); the gantry is j's (span 0) and moves apart from the others."""
     from aicad import evaluate
     from aicad.kernel.measure import _Bands, _step_moves
-    from aicad.kits.mech.checks import _sits_on
+    from aicad import flexible
 
     rig = WallRig()
     node = evaluate(rig)
@@ -266,7 +266,7 @@ def test_the_spans_clear_reads_are_the_ones_turns_leaves_out():
     bands = _Bands(node, sweep)
     moves = _step_moves(node, sweep, sweep.steps[0][1])
     name = "cable"
-    assert {p.name for p in _sits_on(rig.cable, rig)} == set()  # no part every span has a stop on, and no chain
+    assert {p.name for p in flexible.rests(rig.cable, rig)} == set()  # no part every span has a stop on, and no chain
     assert bands.cleared(name, rig.wall, moves, ("step", 0)) == {0, 1, 2}
     assert bands.cleared(name, rig.floor, moves, ("step", 0)) == {1, 2}
     assert bands.cleared(name, rig.gantry, moves, ("step", 0)) == {0}

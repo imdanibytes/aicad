@@ -173,7 +173,8 @@ class Cable(Part):
 
     process = "none"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`kernel.cables.cable_step`)
-    flexible = Flexible("aicad.cables.kernel.solve:CableBody", holders="aicad.cables.ok:over_holders")  # a sweep re-solves it at each pose (`aicad.flexible`)
+    flexible = Flexible("aicad.cables.kernel.solve:CableBody", holders="aicad.cables.ok:over_holders",
+                        rests="aicad.cables.ok:rests_on")  # a sweep re-solves it at each pose (`aicad.flexible`)
 
     def cache_mates(self) -> tuple:
         """The other cables whose declarations its solved body and its rules read, wherever each is declared
@@ -741,7 +742,7 @@ def is_exit(port) -> bool:
 def declared_motions(assembly) -> tuple:
     """The `mech` motions with parts to move (`Slide`, `Swing`, `Follower`) that `assembly`'s build() keeps: in its
     attributes (and lists of them) and its motion ports, once each."""
-    from aicad.kits.mech.slide import Exported
+    from aicad.mechanism.moving import Exported
 
     found = []
     for value in vars(assembly).values():

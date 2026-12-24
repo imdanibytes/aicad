@@ -8,7 +8,7 @@
   bisection.
 - **Pairs**, in the kind's `sections` order (the order names the first failure):
   - `links`: each of the kind's `groups()` (a linkage's links, its ground among them) against every later one;
-  - `moving_still`: every unit of its coordinate's bodies against every still unit (`_units`, but the bodies', the
+  - `moving_still`: every unit of its coordinate's bodies against every still unit (`sweep_units`, but the bodies', the
     followers', the groups', the `rides()` and the re-solved belts), a switch's actuator's set apart as `pressed`
     when the kind `presses` (W3);
   - `also`: `also=`'s pairs, each holding a moving part;
@@ -49,19 +49,8 @@ from aicad import flexible
 from aicad.checks import Composed, Planar, RigidSweep, Swept, short_name
 from aicad.core.graph import bad_check_args as _bad
 from aicad.kits.mech.checks import (
-    _allowed_parts,
-    _also,
-    _as_axes,
-    _belt_pairs,
-    _leaves,
-    _moving_belts,
-    _named,
-    _set_apart,
-    _steps,
-    _together,
-    _units,
-    own_axis,
-)
+    _allowed_parts, _also, _as_axes, _belt_pairs, _moving_belts, _named, _set_apart, _steps, _together)
+from aicad.mechanism.moving import leaf_parts, own_axis, sweep_units
 from aicad.core.vec import dot
 from aicad.kits.mech.tie_state import peeking, read, root
 from aicad.mechanism import Mech
@@ -83,7 +72,7 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
     moving = tuple(u for b in bodies for u in b.units)
     lifted = tuple(u for k in followers for b in k.bodies() for u in b.units)
     declared = tuple(p for k in kinds for p in k.declared())
-    extra = _also(also, assembly, source, {*declared, *_leaves(declared), *moving, *lifted})
+    extra = _also(also, assembly, source, {*declared, *leaf_parts(declared), *moving, *lifted})
     rides = tuple(u for k in kinds for u in k.rides())
     groups = first.groups()
     touching = {(id(a), id(b)) for k in kinds for a, b in k.touching()}
@@ -91,8 +80,8 @@ def build(assembly, kinds, *, steps=None, over=None, also=None, allow=(), name=N
     if "belts" not in sections:  # a kind whose held bodies' pairs would be left out, with the clashes they guard
         raise _bad(f"turns: {type(first).__name__}'s sweep sections place no 'belts' (its held bodies' pairs)", source)
     belts = _moving_belts(assembly, declared)
-    skip = {id(u) for u in (*_leaves(declared), *moving, *lifted, *rides, *(u for g in groups for u in g))}
-    still = tuple(u for u in _units(assembly) if id(u) not in skip and u not in belts)
+    skip = {id(u) for u in (*leaf_parts(declared), *moving, *lifted, *rides, *(u for g in groups for u in g))}
+    still = tuple(u for u in sweep_units(assembly) if id(u) not in skip and u not in belts)
 
     def apart(pairs) -> list:
         return [(a, b) for a, b in pairs if (id(a), id(b)) not in touching]
@@ -319,7 +308,7 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
         if not any(pair == p or pair[::-1] == p for p in got):
             got.append(pair)
 
-    units = tuple(u for u in _units(assembly) if u not in belts)
+    units = tuple(u for u in sweep_units(assembly) if u not in belts)
     for j, a in enumerate(units):
         for b in units[j + 1:]:
             r = rel(a, b)
@@ -328,7 +317,7 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
                 first = a if on(a) != none else b
                 add((r, riding), (first, b if first is a else a))
     moving = [u for u, got in mech.where.values() if got != none]
-    extra = _also(also, assembly, source, {*declared, *_leaves(declared), *moving})
+    extra = _also(also, assembly, source, {*declared, *leaf_parts(declared), *moving})
     for a, b in extra:
         if not rel(a, b):
             raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these motions, so the "
@@ -337,7 +326,7 @@ def mixed(assembly, kinds, *, steps=None, also=None, name=None, source=None) -> 
     for belt, c in _belt_pairs(assembly, belts, kind_rides(mech.kinds)):
         if all((id(belt), id(c)) in t for t in touching):  # touching by design along every coordinate (a pin's bolt)
             continue
-        held = _leaves(flexible.holders(belt))
+        held = leaf_parts(flexible.holders(belt))
         r = frozenset(f for f, fam in enumerate(fams)
                       if any(on(c)[i] is not None or any(on(h)[i] is not None for h in held) for i in fam))
         if r:
@@ -447,7 +436,7 @@ def _along(assembly, family, riders, followers=(), *, steps=None, also=None, nam
     touching = {p for k in (*(mech.kinds[i] for i in fam), *followers) for a, b in k.touching()
                 for p in ((id(a), id(b)), (id(b), id(a)))}
     pairs = []
-    units = tuple(u for u in _units(assembly) if u not in belts and u not in lifted)
+    units = tuple(u for u in sweep_units(assembly) if u not in belts and u not in lifted)
     for j, a in enumerate(units):
         for b in units[j + 1:]:
             if moved_apart(a, b) and (id(a), id(b)) not in touching:
@@ -455,7 +444,7 @@ def _along(assembly, family, riders, followers=(), *, steps=None, also=None, nam
                 pairs.append((first, b if first is a else a))
     pairs += [(m, s) for m in lifted for s in units if (id(m), id(s)) not in touching]
     moving = [u for u, got in mech.where.values() if got != none]
-    extra = _also(also, assembly, source, {*declared, *_leaves(declared), *moving, *lifted})
+    extra = _also(also, assembly, source, {*declared, *leaf_parts(declared), *moving, *lifted})
     for a, b in extra:
         if not moved_apart(a, b):
             raise _bad(f"turns also: {short_name(a)} and {short_name(b)} move together with these motions, so the "
@@ -464,7 +453,7 @@ def _along(assembly, family, riders, followers=(), *, steps=None, also=None, nam
     for belt, c in _belt_pairs(assembly, belts, kind_rides((*mech.kinds, *followers))):
         if (id(belt), id(c)) in touching:  # touching by design (a held body listed as a pin's bolt)
             continue
-        if any(on(c)[i] is not None or any(on(h)[i] is not None for h in _leaves(flexible.holders(belt))) for i in fam):
+        if any(on(c)[i] is not None or any(on(h)[i] is not None for h in leaf_parts(flexible.holders(belt))) for i in fam):
             pairs.append((belt, c))
     if not pairs:
         raise _bad(family[0].empty, source)

@@ -14,32 +14,12 @@ from aicad.checks import Moved, Spin, short_name
 from aicad.core.graph import bad_check_args as _bad
 from aicad.core.units import deg, require, value_text
 from aicad.kits.mech.checks import (
-    GEAR_STEPS,
-    LINKAGE_FIX,
-    LINKAGE_STEPS,
-    STROKE_FIX,
-    STROKE_STEPS,
-    SWING_FIX,
-    TRAIN_APART,
-    _allow,
-    _children,
-    _crank_start,
-    _grid_turns,
-    _label,
-    _leaves,
-    _pair_turns,
-    _planetary_turns,
-    _Together,
-    _train_turns,
-    _units,
-    belt_links,
-    grid_axes,
-    lift_span,
-    train_lifts,
-    train_step,
-)
+    GEAR_STEPS, LINKAGE_FIX, LINKAGE_STEPS, STROKE_FIX, STROKE_STEPS, SWING_FIX, TRAIN_APART, _allow, _crank_start,
+    _grid_turns, _label, _pair_turns, _planetary_turns, _Together, _train_turns, belt_links, grid_axes, lift_span,
+    train_lifts, train_step)
+from aicad.mechanism.moving import leaf_parts, named_moving, sweep_units
 from aicad.kits.mech.mesh import planar_motion
-from aicad.kits.mech.slide import Exported
+from aicad.mechanism.moving import Exported
 from aicad.kits.mech.sweep_build import build, carried, is_tied, mixed, tied
 from aicad.kits.mech.train import pair_relation
 from aicad.mechanism import Body, Coordinate, MechanismError, Rate
@@ -56,7 +36,7 @@ def _refuse(given: dict, names, text: str, source) -> None:
 
 
 def _pairs(x, y) -> tuple:
-    return tuple((a, b) for a in _leaves((x,)) for b in _leaves((y,)))
+    return tuple((a, b) for a in leaf_parts((x,)) for b in leaf_parts((y,)))
 
 
 class _Kind:
@@ -86,10 +66,10 @@ class _Kind:
         return tuple(self.motion.ties) if isinstance(self.motion, Exported) else ()
 
     def units(self, assembly) -> tuple:
-        return _units(assembly)
+        return sweep_units(assembly)
 
     def leaves(self, parts) -> tuple:
-        return _leaves(parts)
+        return leaf_parts(parts)
 
     def base(self) -> tuple:
         """What it moves relative to, which a motion carrying it moves it with (`Mech.parents`): its rides."""
@@ -161,7 +141,7 @@ class SlideKind(_Kind):
 
     def bodies(self) -> tuple:
         s = self.motion
-        return (Body(_leaves(s.moving), 0),) + ((Body(tuple(s.chains), 0, True),) if s.chains else ())
+        return (Body(leaf_parts(s.moving), 0),) + ((Body(tuple(s.chains), 0, True),) if s.chains else ())
 
     def moves(self, values) -> Moved:
         """Its part and carried parts at position p, its drag chains at half (no range check: `Slide.to` is the
@@ -174,11 +154,11 @@ class SlideKind(_Kind):
         return (Rate(0.0, 1.0),) + ((Rate(0.0, 0.5),) if self.motion.chains else ())
 
     def rides(self) -> tuple:
-        return _leaves(self.motion.rides)
+        return leaf_parts(self.motion.rides)
 
     def touching(self) -> tuple:
         s = self.motion
-        return tuple((m, r) for m in _leaves(s.moving) for r in _leaves(s.rides))
+        return tuple((m, r) for m in leaf_parts(s.moving) for r in leaf_parts(s.rides))
 
     def check_args(self, given: dict, source) -> None:
         _refuse(given, ALL[:5], "turns of a slide takes no {what}: mech.turns_ok(self, slide), over= for a stroke "
@@ -193,7 +173,7 @@ class SlideKind(_Kind):
 
     def check_parts(self, assembly, others, source) -> None:
         s = self.motion
-        _children(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
+        named_moving(assembly, (*s.moving, *s.chains), "slide", source, motion=s)
 
     def stretch(self, over, source) -> tuple:
         """Its range, low to high, or from where it is built `over` further (a length, not 0, within the range)."""
@@ -213,8 +193,8 @@ class SlideKind(_Kind):
         """Each drag chain's loop (R1) against its slide's own parts, which it moves apart from, but the rides, and
         against the rides (the carriage touches them by design, the loop none of them)."""
         s = self.motion
-        ridden = _leaves(s.rides)
-        return (tuple((c, m) for c in s.chains for m in _leaves(s.moving) if m not in ridden)
+        ridden = leaf_parts(s.rides)
+        return (tuple((c, m) for c in s.chains for m in leaf_parts(s.moving) if m not in ridden)
                 + tuple((c, r) for c in s.chains for r in ridden))
 
     def terms(self) -> dict:
@@ -248,7 +228,7 @@ class SwingKind(_Kind):
         return (Coordinate(short_name(s.part), s.lo, s.hi, s.at, "deg", STROKE_STEPS),)
 
     def bodies(self) -> tuple:
-        return (Body(_leaves(self.motion.moving), 0),)
+        return (Body(leaf_parts(self.motion.moving), 0),)
 
     def moves(self, values) -> Moved:
         """Its part and carried parts turned to angle a (`Swing.rotate`)."""
@@ -260,11 +240,11 @@ class SwingKind(_Kind):
         return (Rate(1.0, 0.0, about=self.motion.about),)
 
     def rides(self) -> tuple:
-        return _leaves(self.motion.rides)
+        return leaf_parts(self.motion.rides)
 
     def touching(self) -> tuple:
         s = self.motion
-        return tuple((m, r) for m in _leaves(s.moving) for r in _leaves(s.rides))
+        return tuple((m, r) for m in leaf_parts(s.moving) for r in leaf_parts(s.rides))
 
     def check_args(self, given: dict, source) -> None:
         _refuse(given, ALL, "turns of a swing takes no {what}: it sweeps the swing's whole range (Swing range=), "
@@ -279,9 +259,9 @@ class SwingKind(_Kind):
     def check_parts(self, assembly, others, source) -> None:
         """Its parts and each follower's, each on its own export (A1); a follower rides on the swing's part."""
         s = self.motion
-        _children(assembly, tuple(s.moving), "swing", source, motion=s)
+        named_moving(assembly, tuple(s.moving), "swing", source, motion=s)
         for f in others:
-            _children(assembly, tuple(f.motion.moving), "follower", source, motion=f.motion)
+            named_moving(assembly, tuple(f.motion.moving), "follower", source, motion=f.motion)
         for f in others:
             if f.motion.rides_on is not s.part:
                 raise _bad(f"turns: the follower {short_name(f.motion.part)} rides on {short_name(f.motion.rides_on)}, "
@@ -310,7 +290,7 @@ class FollowerKind(_Kind):
         return ()
 
     def bodies(self) -> tuple:
-        return (Body(_leaves(self.motion.moving), None, True),)
+        return (Body(leaf_parts(self.motion.moving), None, True),)
 
     def moves(self, values) -> Moved:
         return Moved("", (), (self.motion,))
@@ -324,7 +304,7 @@ class FollowerKind(_Kind):
     def touching(self) -> tuple:
         """Its units and the part it rides on (the swing's)."""
         f = self.motion
-        return tuple((m, f.rides_on) for m in _leaves(f.moving))
+        return tuple((m, f.rides_on) for m in leaf_parts(f.moving))
 
     def sweep(self, assembly, **_):
         raise MechanismError("a follower is swept with the swing it rides on: mech.turns_ok(self, [swing, follower])")
@@ -348,7 +328,7 @@ class LinkageKind(_Kind):
         lk = self.motion
         pin = lk.drive
         driven = pin.b if pin.a is lk.ground else pin.a if pin.b is lk.ground else None
-        return tuple(Body(_leaves(lk.members(link)), 0, link is not driven) for link in self._links())
+        return tuple(Body(leaf_parts(lk.members(link)), 0, link is not driven) for link in self._links())
 
     def moves(self, values) -> Moved:
         """Every link at its solved pose for drive value a (`Linkage.moves`)."""
@@ -365,17 +345,17 @@ class LinkageKind(_Kind):
 
     def base(self) -> tuple:
         """Its ground: a linkage grounded on a link another moves (the lamp's upper arm on its elbow block) rides it."""
-        return _leaves((self.motion.ground,))
+        return leaf_parts((self.motion.ground,))
 
     def anchored(self) -> tuple:
         """The parts carried with its ground (its pins' bolts there), which go where the ground goes."""
-        return _leaves(self.motion.members(self.motion.ground))
+        return leaf_parts(self.motion.members(self.motion.ground))
 
     def touching(self) -> tuple:
         """A pin's bolts and the link they turn in, a catch's parts and a slide's guides: never swept. (Its `rides`
         pairs are swept, but where they bear: `bearing`.)"""
         lk = self.motion
-        out = [(bolt, u) for pin in lk.pins for bolt in _leaves(pin.bolts) for u in _leaves(lk.members(pin.b))]
+        out = [(bolt, u) for pin in lk.pins for bolt in leaf_parts(pin.bolts) for u in leaf_parts(lk.members(pin.b))]
         out += [p for c in lk.catches for x, y in c.parts for p in _pairs(x, y)]
         out += [p for s in lk.slides for x, y in s.guides for p in _pairs(x, y)]
         return tuple(out)
@@ -403,11 +383,11 @@ class LinkageKind(_Kind):
     def groups(self) -> tuple:
         """Every link's units, the ground's among them, in the linkage's order: each swept against the later ones."""
         lk = self.motion
-        return tuple(_leaves(lk.members(link)) for link in lk.links)
+        return tuple(leaf_parts(lk.members(link)) for link in lk.links)
 
     def check_parts(self, assembly, others, source) -> None:
         lk = self.motion
-        _children(assembly, tuple(lk.moving) + (lk.ground,), "linkage", source, motion=lk)
+        named_moving(assembly, tuple(lk.moving) + (lk.ground,), "linkage", source, motion=lk)
 
     def terms(self) -> dict:
         return {"fix": LINKAGE_FIX}
@@ -463,7 +443,7 @@ class TrainKind(_Kind):
 
     def bodies(self) -> tuple:
         t = self.motion
-        out = tuple(Body(_leaves((m, *(p for p, of in t.carried if of is m))), 0, m is not t.input)
+        out = tuple(Body(leaf_parts((m, *(p for p, of in t.carried if of is m))), 0, m is not t.input)
                     for m in t.members)
         chains = tuple(c for c, _ in self._chains())
         return out + ((Body(chains, 0, True),) if chains else ())
@@ -487,14 +467,14 @@ class TrainKind(_Kind):
 
     def _ridden(self) -> tuple:
         t = self.motion
-        return _leaves((*t.rides, *dict.fromkeys(d for d in (t.driver(m) for m in self.lifts) if d is not None)))
+        return leaf_parts((*t.rides, *dict.fromkeys(d for d in (t.driver(m) for m in self.lifts) if d is not None)))
 
     def rides(self) -> tuple:
         return self._ridden()
 
     def touching(self) -> tuple:
         t = self.motion
-        lifted = _leaves((*self.lifts, *(p for p, of in t.carried if of in self.lifts)))
+        lifted = leaf_parts((*self.lifts, *(p for p, of in t.carried if of in self.lifts)))
         return tuple((m, r) for m in lifted for r in self._ridden())
 
     def check_args(self, given: dict, source) -> None:

@@ -247,6 +247,18 @@ def over_holders(cable) -> tuple:
     return tuple(found.values())
 
 
+def rests_on(cable, top) -> tuple:
+    """What `cable` is never swept against (W1): its chains (their fit is cables_ok's slot and width) and the parts every
+    free span of it has a stop on (`seated_by_every_span`: a stop sits on its own part and the parts jointed to it that
+    the same motions move, declared in `top` or below; the board under a tray's terminal), parts only. A part only
+    some spans' stops sit on is swept against the others: the kernel leaves out of the cable's pair with it only the
+    spans cables_ok's clear reads it against, the ones a stop of which sits on it or whose ends never move apart from it
+    (`kernel.measure._Bands.cleared`; a carriage holding the junction ran its skirt through the same cable's span along
+    the base, which neither check read)."""
+    found = {id(p): p for p in (*seated_by_every_span(cable, top), *cable.chains)}
+    return tuple(p for p in found.values() if getattr(p, "kind", None) != "assembly")
+
+
 def circuit_cables(cable) -> tuple:
     """W3: every other cable in the model `cable`'s current can depend on, in tree order: those sharing a port with it
     (a junction, a socket several cables land at), in turn, and across a pass-through, those of its feeds (a driver's
@@ -591,9 +603,9 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
 
     W3: `ambient` is the room's temperature in °C, a plain number (spec Decision 6): the `current` rule reads each
     conductor's rating at it (Kollmorgen's factors; past 60°C not rated)."""
-    from aicad.kits.mech.checks import unexported
+    from aicad.mechanism.moving import unexported
     from aicad.mechanism import motion_of
-    from aicad.kits.mech.slide import Exported
+    from aicad.mechanism.moving import Exported
 
     source = caller_source()
     if not isinstance(machine, Assembly):

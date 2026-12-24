@@ -218,14 +218,14 @@ def test_turns_passes_the_pressed_actuator_only_with_trips():
 
 
 def test_turns_sets_the_actuators_pairs_apart():
-    from aicad.kits.mech.checks import _units
+    from aicad.mechanism.moving import sweep_units
 
     b = bed()
     b.record()
     sweep = mech.turns_ok(b, b.slide)
     assert sweep.pressed and all(type(p[1]).__name__ == "SwitchActuator" for p in sweep.pressed)
     assert not any(type(x).__name__ == "SwitchActuator" for pair in sweep.pairs for x in pair)
-    assert len(sweep.pairs) + len(sweep.pressed) == len(_units(b)) - 1  # the carriage against every still unit
+    assert len(sweep.pairs) + len(sweep.pressed) == len(sweep_units(b)) - 1  # the carriage against every still unit
 
 
 def test_the_check_cache_keys_turns_on_trips():

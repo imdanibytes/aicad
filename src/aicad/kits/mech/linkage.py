@@ -102,7 +102,8 @@ from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.tie_state import family_to, read, stood
 from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, stands, still_making
-from aicad.kits.mech.slide import Exported, expand
+from aicad.kits.mech.slide import expand
+from aicad.mechanism.moving import Exported
 
 CLOSE = 0.05  # mm: the pins meet at drive 0 within this (the frames as typed)
 TOL = 1e-9  # mm: a solve's closure

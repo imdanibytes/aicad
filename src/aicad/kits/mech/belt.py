@@ -155,7 +155,7 @@ class Belt(Part):
     process = "none"
     material = "gt2_belt"
     solved_by_owner = True  # the kernel builds its body after its assembly's placements (`BeltBody.draw`)
-    flexible = Flexible("aicad.kits.mech.kernel.belts:BeltBody")  # a sweep re-solves its band at each pose (`aicad.flexible`)
+    flexible = Flexible("aicad.kits.mech.kernel.belts:BeltBody", rests="aicad.kits.mech.belt:rests_on")  # a sweep re-solves its band at each pose (`aicad.flexible`)
     loading = Loading("aicad.kits.mech.kernel.belts:pull", line=True)  # its tension, which `holds_ok` adds up
 
     def __init__(self, wraps, *, ends=None, closed=False, width=6 * mm, tensioner=None, lockable=True,
@@ -278,3 +278,11 @@ class Belt(Part):
 def span_tension(belt) -> float:
     """The span tension `belt` is set to (N): its own, else Gates' general for its width."""
     return (belt.spec.t_general if belt.tension is None else belt.tension).value
+
+
+def rests_on(belt, top) -> tuple:
+    """What `belt` is never swept against: its wraps, and the parts its clamps sit on: its ports' owners as given and
+    what a forwarded port follows down to (`clamp_owners`), parts only. A clamp on a frame port an assembly owns leaves
+    out none of that assembly's parts (skipping them all passed a wall the head carries across the run)."""
+    clamps = (p for p in (*belt.end_owners, *belt.clamp_owners) if getattr(p, "kind", None) != "assembly")
+    return (*belt.wrap_parts, *clamps)

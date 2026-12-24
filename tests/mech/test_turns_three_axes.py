@@ -993,7 +993,7 @@ def test_two_parallel_slides_of_one_part_in_two_assemblies_axes_are_refused_not_
     ranges summed, so the shuttle met a stop at 50mm that 30mm of travel never reaches. The kernel reads their world
     directions: along one line, moving one part, neither carrying the other, they are refused with covers' ONCE fix,
     and that fix passes."""
-    from aicad.kits.mech.covers import ONCE
+    from aicad.mechanism.moving import ONCE
 
     c = next(c for c in build(TwoFrames()).checks if c.name == "gantry")
     assert c.code == "bad-check-args" and ONCE in c.message, c.message

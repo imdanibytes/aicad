@@ -19,9 +19,6 @@ from aicad.checks import declares
 from aicad.core.graph import bad_check_args as _bad
 
 
-ONCE = "give each axis once; for a dual-drive gantry, the one slide that carries it"  # (I9)
-
-
 @dataclass(frozen=True, eq=False)
 class Covers(Declaration):
     """`covers_ok(...)`'s declaration: `tip` a frame port (a cutter's or a pen's tip), `area` a face port or two
@@ -56,6 +53,7 @@ def covers_ok(tip, area, *, by, on=None, name: str | None = None) -> Covers:
     range. `turns` takes a dual-drive gantry's two slides as one axis; covers wants the one slide
     that carries the part, whose range is the reach."""
     from aicad.mechanism import motion_of
+    from aicad.mechanism.moving import ONCE
     from aicad.kits.mech.slide import Slide
 
     source = caller_source()

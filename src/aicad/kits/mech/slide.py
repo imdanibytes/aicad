@@ -20,6 +20,7 @@ from aicad.errors import caller_source
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.tie_state import family_to, read, stood
 from aicad.mechanism import LinearMotion
+from aicad.mechanism.moving import Exported, leaf_parts
 from aicad.core.part_fields import optional
 
 AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
@@ -38,39 +39,6 @@ def expand(items, what: str, source) -> tuple[Part, ...]:
             raise GearError(f"{what} takes child parts or part patterns (self.bearings), got {value_text(item)}",
                             source=source)
     return tuple(out)
-
-
-class Exported:
-    """A1 (spec §2): a motion its assembly may export, `self.port("travel", slide)`, for a parent's checks
-    (`self.x.travel`). Its direction is in the axes of the assembly holding its part (`frame`), wherever it is
-    checked from: the kernel applies that assembly's placement to its `Shift`s. `port_name` is the name every refusal
-    exports it under (`core.part.export_name`): a Slide's travel, a Swing's swing, a Follower's follower, a Train's
-    drive. `nests`: whether its parts may sit at any depth below its `frame` (a `Linkage`'s, a `CamDrive`'s: relations
-    spec §5.5), not only as its direct children."""
-
-    motion_kind = "motion"
-    port_name = "motion"
-    nests = False
-    # W2 (`mech.tie`): the unit a tieable motion's coordinate is in (None: it ties to nothing), the tie it follows and
-    # the ties it drives; a tieable motion keeps its own
-    tie_unit = None
-    tie = None
-    ties = ()
-
-    @property
-    def frame(self):
-        """The assembly whose axes the motion's direction is in: its part's."""
-        return self.part.owner
-
-    def ports_read(self) -> tuple:
-        """The ports the motion reads, which the `unused-port` lint counts used: none here (a swing's and a spin's
-        axis: theirs)."""
-        return ()
-
-    def ported_parts(self) -> tuple:
-        """Every part the motion names: what a motion port's assembly must hold as its own children (R1: a slide's
-        drag chains too)."""
-        return (*self.moving, *getattr(self, "rides", ()), *getattr(self, "chains", ()))
 
 
 class Slide(Exported, LinearMotion):
@@ -163,8 +131,6 @@ class Slide(Exported, LinearMotion):
         """Whether it moves `part`: it, or an assembly holding it below `top`, is one of its moving parts; a
         sub-assembly (`covers on=`) when it moves all of its parts (the bed's table and board moved by its own slide,
         the bed itself not), refused when it moves some of them."""
-        from aicad.kits.mech.checks import _leaves
-
         ids = {id(p) for p in self.moving}
         p = part
         while p is not None and p is not top:
@@ -173,8 +139,8 @@ class Slide(Exported, LinearMotion):
             p = p.owner
         if getattr(part, "kind", None) != "assembly":
             return False
-        own = {id(leaf) for leaf in _leaves(self.moving)}
-        moved = [self.carries(leaf, part) or id(leaf) in own for leaf in _leaves((part,))]
+        own = {id(leaf) for leaf in leaf_parts(self.moving)}
+        moved = [self.carries(leaf, part) or id(leaf) in own for leaf in leaf_parts((part,))]
         if any(moved) and not all(moved):
             raise ModelError(f"on={short_name(part)}: {short_name(self.part)}'s slide moves some of its parts and not "
                              f"others: give on= the part the corners lie on (one of {short_name(part)}'s, exported "

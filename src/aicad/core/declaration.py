@@ -42,6 +42,9 @@ class Declaration:
     # measures each check at its heaviest form at or below it, and leaves out one whose lightest is above it
     # (`build_order` and the analysis kits' declarations are heavy alone)
     levels: ClassVar[tuple] = ("fast",)
+    # W3 (Decision 24): the "module:function" that settles a sweep's `pressed` pairs where this declaration is among
+    # the same checks(): `settle(node, sweep, declared, measure) -> CheckResult` (a limit switch's trips_ok)
+    settles_pressed: ClassVar[str] = ""
     # P3: an analysis kit's declaration (`aicad.analysis.kits`), which `aicad analyse` runs and tables
     analysis: ClassVar[bool] = False
     # whether the check cache keys it (an analysis that reads records of any part below: never kept)

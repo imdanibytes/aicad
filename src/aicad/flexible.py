@@ -12,6 +12,8 @@ once, as its `flexible` field (`aicad.core.part_fields`):
   clamps, a cable's ends and clips, a member's two ports), when the check lists it (`RigidSweep.belts`).
 - `holders`: the `"module:function"` that names the parts holding it, where the part's own `holders` does not (asked
   through `holders(part)`, by the pure checks and the kernel alike).
+- `rests`: the `"module:function"`, `rests(part, top)`, that names the parts it is never swept against, since it lies on
+  them by design (a belt's wraps), read through `rests(part, top)`.
 - `swept`: False for a body whose own units stand for it (a sheath: its member cables).
 
 A part with the `member` trait (two frame ports `ends` and `solve(a, b)`, `aicad.mechanism.member`) is held, by the
@@ -37,6 +39,7 @@ class Flexible:
     rolled: bool = False
     swept: bool = True
     holders: str | None = None  # "module:function": the parts that hold it; None: the part's own `holders`
+    rests: str | None = None  # "module:function", (part, top): the parts it lies on by design; None: none
 
     def __post_init__(self):
         """A rolled or held body needs its re-solver; `body` is `"module:Class"`; a rolled one is swept."""
@@ -51,7 +54,8 @@ class Flexible:
             raise AicadError("Flexible: a rolled body is swept: Flexible(..., rolled=True) takes no swept=False")
 
 
-MEMBER = Flexible("aicad.kernel.member_body:MemberBody", holders="aicad.flexible:end_owners")  # the member trait's: its ends and solve(a, b)
+MEMBER = Flexible("aicad.kernel.member_body:MemberBody", holders="aicad.flexible:end_owners",
+                  rests="aicad.flexible:seats")  # the member trait's: its ends and solve(a, b)
 
 
 def of(part) -> Flexible | None:
@@ -89,6 +93,18 @@ def holders(part) -> tuple:
     return tuple(part.holders if named is None else _named(named)(part))
 
 
+def seats(member, top) -> tuple:
+    """What a member is never swept against: its seats (E4: a compression spring's; an extension spring's loops alone
+    are its pins', which the kernel's `_Bands.cleared` leaves out: its coil is swept against them), parts only."""
+    return tuple(p for p in member.seated_on if p.kind != "assembly")
+
+
+def rests(part, top) -> tuple:
+    """The parts a held `part`, declared in `top` or below, is never swept against: it lies on them by design."""
+    named = of(part).rests
+    return () if named is None else _named(named)(part, top)
+
+
 def swept(part) -> bool:
     """Whether a sweep measures `part`'s own units (False: a sheath, whose cables stand for it)."""
     found = of(part)
@@ -111,4 +127,4 @@ def body(part):
     return None if found is None or found.body is None else _loaded(found.body)
 
 
-__all__ = ["MEMBER", "Flexible", "body", "end_owners", "held", "holders", "of", "rolled", "swept"]
+__all__ = ["MEMBER", "Flexible", "body", "end_owners", "held", "holders", "of", "rests", "rolled", "seats", "swept"]

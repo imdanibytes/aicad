@@ -451,12 +451,13 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = (), dec
       wherever it first touches; a contact with the switch itself (a target in a slot sensor's walls) is always a stop.
     The other axes stay where they are built: no machine's homing order (a router's Z first) is assumed."""
     from aicad.kernel.measure import _Bands, sweep_samples
-    from aicad.kits.mech.checks import _deformable, _leaves, _units
+    from aicad.kits.mech.checks import _deformable
+    from aicad.mechanism.moving import leaf_parts, sweep_units
 
     slide = decl.slide
-    moving = [m for m in _leaves(slide.moving) if m is not actuator]
-    skip = {id(p) for p in (*_leaves(slide.moving), *_leaves(slide.rides), *slide.chains)} | {id(actuator)}
-    still = [u for u in _units(node.part) if id(u) not in skip and not _deformable(u)]
+    moving = [m for m in leaf_parts(slide.moving) if m is not actuator]
+    skip = {id(p) for p in (*leaf_parts(slide.moving), *leaf_parts(slide.rides), *slide.chains)} | {id(actuator)}
+    still = [u for u in sweep_units(node.part) if id(u) not in skip and not _deformable(u)]
     if not moving or u_far <= 0:
         return None, "", "", [], False, []
     pairs = _near(node, decl, moving, still, place, u_far)
@@ -572,12 +573,12 @@ def _judged(node, decl, a: str, b: str, declared) -> bool:
     """Whether a `turns` in `declared` (a `RigidSweep`, or a `Swept`'s sweeps) moves `decl`'s slide (its own, one of
     its members', or a grid's) and sweeps the pair at paths `a` and `b` (its pairs or pressed pairs, a group by its
     path or any part below it): the contact `_hard_stop` leaves to it is then judged over the travel."""
-    from aicad.kits.mech.checks import _leaves
+    from aicad.mechanism.moving import leaf_parts
 
     slide = decl.slide
 
     def within(path: str, part) -> bool:
-        return any(path == p.path or path.startswith(p.path + ".") for p in (part, *_leaves((part,))))
+        return any(path == p.path or path.startswith(p.path + ".") for p in (part, *leaf_parts((part,))))
 
     for d in declared:
         sweeps = d.sweeps if isinstance(d, Swept) else (d,) if isinstance(d, RigidSweep) else ()
@@ -724,20 +725,20 @@ def measure_trips(node, decl, declared, profile=None):
     hard stop, the depression there, the pull-off; each rule that fails named with its fix."""
     from aicad.kernel.evaluate import port_frame
     from aicad.kernel.measure import _child, _exported, _motion_trsf, _result, _unit_of
-    from aicad.kits.mech.checks import _leaves
+    from aicad.mechanism.moving import leaf_parts
     from aicad.profile import Profile
 
     profile = profile or Profile()
     _child(node, decl.switch, decl)
     _exported(node, decl.slide, decl)
     sw, slide, spec = decl.switch, decl.slide, decl.switch.spec
-    moved = {id(p) for p in _leaves(slide.moving)}
+    moved = {id(p) for p in leaf_parts(slide.moving)}
     sw_moves = id(sw.case) in moved
     if decl.striker is None and sw_moves:
         raise ModelError(f"{decl.label}: the switch rides on the slide, so the slide's parts cannot strike it: give "
                          f"striker= the still dog that does (striker=self.dog)", code="bad-check-args",
                          source=decl.source)
-    strikers = _leaves(decl.striker) if decl.striker is not None else _leaves(slide.moving)
+    strikers = leaf_parts(decl.striker) if decl.striker is not None else leaf_parts(slide.moving)
     for p in decl.striker or ():
         _child(node, p, decl)
     actuator = sw.children.get("travel")
@@ -1377,9 +1378,9 @@ def _switch_of(pair):
 
 def _striker_ids(decl) -> set:
     """The ids of a `Trips`' strikers: `striker=`'s leaves, else its slide's moving parts'."""
-    from aicad.kits.mech.checks import _leaves
+    from aicad.mechanism.moving import leaf_parts
 
-    return {id(p) for p in _leaves(decl.striker if decl.striker is not None else decl.slide.moving)}
+    return {id(p) for p in leaf_parts(decl.striker if decl.striker is not None else decl.slide.moving)}
 
 
 def _owner(sweep, pair, owned: dict):

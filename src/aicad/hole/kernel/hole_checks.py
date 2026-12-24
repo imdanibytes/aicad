@@ -1368,3 +1368,11 @@ def run_screw_fits(node, decl, call):
     o = measure_screw_fits(node, decl, call.profile)
     return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location, warns=o.warns,
                    inputs=o.inputs)
+
+
+def child_depth(child: Built, a, into, radius: float) -> float:
+    """How deep a through bore runs: the body's extent along its axis, read by a ray beside the bore (`radius` out
+    from its axis: one down the axis passes through the hole and meets nothing)."""
+    start = child.to_world(a.at(-1e-3, radius))
+    params = Rays(child.shape).params(start, into)
+    return max(params) - 1e-3 if params else 0.0

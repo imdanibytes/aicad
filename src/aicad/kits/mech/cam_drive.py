@@ -70,11 +70,12 @@ from aicad.core.vec import dot
 from aicad.errors import caller_source
 from aicad.kits.mech.cam_lift import CamError, cam_speed
 from aicad.kits.mech.camshaft import RAD, Cam, Camshaft, pitch_radius, pressure_angle
-from aicad.kits.mech.checks import _children, _leaves
+from aicad.mechanism.moving import leaf_parts, named_moving
 from aicad.kits.mech.kinds import ALL, _Kind, _refuse
 from aicad.kits.mech.tie_state import family_to, read, root, stood
 from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, still_making
-from aicad.kits.mech.slide import Exported, carrying, expand
+from aicad.kits.mech.slide import carrying, expand
+from aicad.mechanism.moving import Exported
 from aicad.kits.mech.spec import check_of
 from aicad.kits.mech.spring import CompressionSpring
 from aicad.kits.mech.sweep_build import build, is_tied, mixed, tied
@@ -568,7 +569,7 @@ class CamKind(_Kind):
 
     def _groups(self) -> tuple:
         d = self.motion
-        return (_leaves(d.turning), *(_leaves(f.moving) for f in d.followers))
+        return (leaf_parts(d.turning), *(leaf_parts(f.moving) for f in d.followers))
 
     def bodies(self) -> tuple:
         shaft, *followers = self._groups()
@@ -591,11 +592,11 @@ class CamKind(_Kind):
     def touching(self) -> tuple:
         """The shaft and what it runs in (its `rides`); each follower and the shaft, and what it runs in."""
         d = self.motion
-        shaft = _leaves(d.turning)
-        out = [(s, r) for s in shaft for r in _leaves(d.rides)]
+        shaft = leaf_parts(d.turning)
+        out = [(s, r) for s in shaft for r in leaf_parts(d.rides)]
         for f in d.followers:
-            units = _leaves(f.moving)
-            out += [(u, s) for u in units for s in shaft] + [(u, r) for u in units for r in _leaves(f.rides)]
+            units = leaf_parts(f.moving)
+            out += [(u, s) for u in units for s in shaft] + [(u, r) for u in units for r in leaf_parts(f.rides)]
         return tuple(out)
 
     def check_args(self, given: dict, source) -> None:
@@ -614,7 +615,7 @@ class CamKind(_Kind):
 
     def check_parts(self, assembly, others, source) -> None:
         d = self.motion
-        _children(assembly, tuple(d.moving), "cam", source, motion=d)
+        named_moving(assembly, tuple(d.moving), "cam", source, motion=d)
 
     def terms(self) -> dict:
         return {"fix": CAM_FIX}

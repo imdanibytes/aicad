@@ -13,3 +13,4 @@
 ### Removed
 
 - `aicad.checks.BeltRule` (now `aicad.kits.mech.belt_checks.BeltRule`).
+- `LM8UU_DYNAMIC` of the mechanisms kit (now `LM8UU.dynamic`).

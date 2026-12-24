@@ -115,7 +115,7 @@ from lib.remote import (
     rounded,
 )
 from parts.router import Router
-from aicad import *  # estop_ok among it
+from aicad import *
 from aicad import hole
 from aicad.cards import Source
 from aicad.kits import brand, cabinet, sheet
@@ -131,7 +131,7 @@ from aicad.parts import (
     Foot,
     Nut,
 )
-from aicad.kits.wiring import Cable
+from aicad.kits.wiring import Cable, estop_ok
 
 GRAPHITE, CHALK, ORANGE, SMOKE, BLACK = "graphite #2E3135", "chalk #E8E6E1", "signal orange #F05A1A", "smoke #6B7682", \
     "black #111111"

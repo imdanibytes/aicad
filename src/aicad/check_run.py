@@ -5,9 +5,10 @@ tree, in one object, so a run is one thing to install, read, or hand on (a worke
 - **Memos**, each a dict the module named fills as it reads: `units` (`kernel.measure`'s measured units),
   `views` and `memo` (`kernel.units`: each checking node's flat view; paths and units by node and part), `graphs`
   (`kernel.connections`: one connection graph per assembly), `backbone` (`analysis.kernel.backbone_reader`: each root's
-  analysis backbone and the facets solved on it), `records` (F1: the `buy` and `step_note` records
+  analysis backbone and the facets solved on it), `loops` (`structure.kernel.stiffness_loops`: a stiffness
+  loop's geometry), `records` (F1: the `buy` and `step_note` records
   each part's checks() yielded, by the part's id), and `kept`: a kit's own, each by the name `memo` is asked for (a
-  root's circuits, a cable's plan, a tip loop's geometry).
+  root's circuits, a cable's plan).
 - `mass`: the run's `kernel.mass.MassReader`, which `aicad.checks.mass()` and `part.mass` read inside checks().
 - `facets` (P4): the run's facet store, which the analysis backbones solve through (`aicad.analysis.store`), None
   without a disk cache; `solves`: the analyses the run's selected checks solve (an analysis kit's `Solver`
@@ -42,6 +43,7 @@ class CheckRun:
     memo: dict = field(default_factory=dict)
     graphs: dict = field(default_factory=dict)
     backbone: dict = field(default_factory=dict)
+    loops: dict = field(default_factory=dict)
     records: dict = field(default_factory=dict)
     kept: dict = field(default_factory=dict)
     mass: object = None

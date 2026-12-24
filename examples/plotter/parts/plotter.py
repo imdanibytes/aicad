@@ -17,10 +17,9 @@ a servo; 56.9mm square, its four M3 holes on a 48.26mm square, SparkFun's board 
 the base. Each NEMA 17-40 states the 17HS19's lead (`Nema(17, 40*mm, lead="LEAD_17HS19")`, typical for a generic motor:
 StepperOnline's drawing gives 1000 ± 15mm and a Harwin 2.54mm 4-pin housing, its colours and pins), its 4mm bundle
 typical (no maker publishes one) and laid at 10 x d + d/2, R42 (Kabelschlepp's standard-flex figure, aicad's choice; W2:
-its inner surface). The
-SG90's lead is stated (`SG90_LEAD`: about 250mm, 3 cores, 4mm, not chain-rated; no maker publishes it). The servo's
-cable across X is igus' CF9_3X014 (3 x 0.14mm², 4mm, 15g/m, 5 x d moving and laid still: R22 with d/2; its catalogue
-2012).
+its inner surface). The SG90's lead is stated (`SG90_LEAD`: about 250mm, 3 cores, 4mm, not chain-rated; no maker
+publishes it). The servo's cable across X is igus' CF9_3X014 (3 x 0.14mm², 4mm, 15g/m, 5 x d moving and laid still: R22
+with d/2; its catalogue 2012).
 Every end is a terminal port with hardware=HARWIN_254 (the 17HS19 lead's own housing, which the EBB's 2.54mm headers
 take): the board's three (W3 Task 12: its own ports, `EIBOTBOARD.ports`, no longer the tray's), and the junction on the
 pen carriage, the catalogue's nearest to the SG90's own 2.54mm plug (its 4 pins against the servo's 3 cores). W3 fix

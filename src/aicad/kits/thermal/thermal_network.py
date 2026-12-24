@@ -632,8 +632,9 @@ class ThermalNetwork:
         for k in stray[:6]:
             watts = f"{heat.values[k]:g}W" if k in heat.values else f"unknown ({heat.missing[k]})"
             whole = any((nd.of or n).path.startswith(k.path + ".") for n, nd in nodes.items())
-            said.append(f"{k} {watts}, " + ("a thing with no body, and this network solves bodies alone: join what it "
-                                            "warms by thermal.HeatPath and leave thermal.network out" if k.kind == "thing"
+            said.append(f"{k} {watts}, " + ("a thing with no body, and this network solves bodies alone: make it in the "
+                                            "build() of the part it warms, or join what it warms by thermal.HeatPath and leave "
+                                            "thermal.network out" if k.kind == "thing"
                                             else "an assembly of several nodes: state it on the part in it that gives it "
                                             "off" if whole else
                                             "a part with no body to give it off from: give it one, or state its heat "

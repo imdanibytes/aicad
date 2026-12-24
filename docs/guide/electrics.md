@@ -301,3 +301,46 @@ self.step = Cable("CF9_3X014", ends=(self.board.x_step, self.driver.control),
 The outputs read the landing: `aicad drawing parts/bay.py --wiring` draws the wiring diagram (`drawings/wiring.svg`, `.pdf`, `.png`), each part a box of its pins labelled with their destinations; the fab pack (`aicad export parts/bay.py --format fab`) writes `wiring.md`, per cable each core's colour, its pin at each end and its terminal, per part a terminal table of what lands on each pin and where it comes from, its `drawings/wiring.svg` and `.pdf`, and in the BOM each bridge's link wire and each twin ferrule. The bay checks no cable runs, so its `wiring.md` says its terminals are not read (no `cables_ok`); a machine whose runs `cables_ok` checks gets each end's terminal, and `--format cables` writes the same `<root>.wiring.md` beside its cut list and a WireViz harness drawn to the real pins (bridges as loops). With `controller_ok`, the pack adds a FluidNC file with the pins the cables land on (no `NO_PIN` on a landed pin) and the controller README's commissioning list (continuity per net, the earth by the protective bonding test, polarity per supply). `examples/router` lands 34 cables this way, none declared (its docstring's "The wiring").
 
 [Cable runs](cables.md) are the cables themselves: routing, chains, clips, the cut list and the harness.
+
+## 8. Electronic circuits
+
+The checks above rate a machine's wiring. What a circuit does (the voltage at a divider, the ripple a capacitor leaves, how warm a transistor gets) is worked out by the `circuit` kit, which runs [ngspice](https://ngspice.sourceforge.io) as a separate program (Ubuntu: `apt install ngspice`). Its components are things of the design, joined at their pins with `connect`:
+
+```python fragment
+"""A battery warms a plate through a switch: the heater's volts and heat, and how warm the plate gets."""
+from aicad import Assembly, Box, Part, Sim, V, W, connect, given, limit, mm
+from aicad.kits import circuit, thermal
+
+
+class HeatedPlate(Part):
+    process = "none"
+    material = "aluminium_6061"
+
+    def build(self):
+        self.body = Box(120 * mm, 80 * mm, 5 * mm)
+        self.heater = circuit.Resistor(ohms=14.4, within=0.05, most_watts=15 * W, celsius=(20, 90))
+
+
+class Warmer(Assembly):
+    def build(self):
+        self.plate = HeatedPlate()
+        self.battery = circuit.Supply(volts=12 * V, ohms=0.05, within=0.05)
+        self.key = circuit.Switch()
+        self.ground = circuit.Ground()
+        connect(self.battery.plus, self.key.a)
+        connect(self.key.b, self.plate.heater.a)
+        connect(self.plate.heater.b, self.battery.minus, self.ground.pin)
+        limit(self.plate.heater.a, "voltage", at_least=10 * V)
+
+    def sims(self):
+        yield Sim("flat", given(self.battery, emf=10.5 * V))
+
+
+__main_part__ = Warmer
+```
+
+`aicad analyse` prints every pin's voltage and every component's current and heat, each with its range over what `within=` and `celsius=` allow. A `limit` holds them at rest and in every sim: one that is past its limit all over its range fails, and one whose range crosses it warns `limit-band`. A component made in a part's `build()` gives its heat to that part, so a `thermal.network` has it; `circuit.temps_ok()` then holds the part to the temperatures its circuit was solved at. `circuit.starts_ok` holds the first moments after the supplies come on: by when a voltage is there, how far it overshoots, how large the inrush is.
+
+An answer is held to two tests of aicad's own before it is used: the currents at every junction add up, and every component follows its own law. A circuit that ngspice finds no answer for, or that never settles, is a failed check (`program-unsettled`).
+
+It does not say how a circuit answers to frequency, and it has no transformers, no noise and no board copper. `aicad help circuit` lists the components and the rest of what is not read.

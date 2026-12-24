@@ -1,0 +1,9 @@
+# aicad kit help (aicad.help.kit_files): what aicad help, aicad help <name>, --find and the MCP resources read of this kit
+format = 1
+prefix = "circuit"
+
+[[topic]]
+name = "circuit"
+page = "aicad.kits.circuit.help:circuit_text"
+summary = "electronic circuits solved by ngspice: circuit.Resistor and the rest, limits on volts, amps and heat, circuit.starts_ok"
+resource = "electronic circuits solved by ngspice: components, connections, limits, start-up, heat (the text of aicad help circuit)"

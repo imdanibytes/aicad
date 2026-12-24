@@ -118,10 +118,13 @@ class Shape:
         return math.sqrt(sum(x * x for x in flat)) if self.dims == (3,) else max(flat)
 
     def cell(self, value, band) -> str:
-        """A table's cell: a number to four figures (one decimal with its band), a vec3 per axis, a grid's size and
-        range."""
+        """A table's cell: a number to four figures (with its band to one decimal, or to four figures where it is all
+        under 10), a vec3 per axis, a grid's size and range."""
         if not self.dims:
-            return f"{value:.4g}" if band is None else f"{value:.1f} ({band[0]:.1f} to {band[1]:.1f})"
+            if band is None:
+                return f"{value:.4g}"
+            spec = ".1f" if max(map(abs, band)) >= 10 else ".4g"
+            return f"{value:{spec}} ({band[0]:{spec}} to {band[1]:{spec}})"
         if self.dims == (3,):
             text = "(" + ", ".join(f"{x:+.3f}" for x in value) + ")"
             return text if band is None else text + " (" + ", ".join(f"{lo:+.3f}..{hi:+.3f}" for lo, hi in

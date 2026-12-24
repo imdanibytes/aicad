@@ -298,4 +298,4 @@ def stated_twice(sub) -> tuple:
 def heat_of(node, profile) -> dict:
     """`heat`, `current` and `resistance` on `node`'s subtree, facet -> `FacetValue` (their fallback writers)."""
     wanted = ("heat", "current", "resistance")
-    return analysis_backbone(node, profile).solve(wanted, fallbacks=default_fallbacks(wanted))
+    return analysis_backbone(node, profile).solve(wanted, fallbacks=default_fallbacks())

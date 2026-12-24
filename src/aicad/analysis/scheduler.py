@@ -223,7 +223,7 @@ def schedule(plugins=(), *, wanted=(), fallbacks: Mapping | None = None, standin
         if f not in p.writes or facet_named(f).fallback != p.name:
             raise AnalysisError(f"{p.name} is not {f}'s fallback ({facet_named(f).fallback or 'none'})",
                                 code="bad-analysis")
-        if p.name in names and names[p.name] is not p:
+        if p.name in names and names[p.name] != p:  # one that writes several facets is made for each of them
             raise AnalysisError(f"plugin {p.name} ({_where(names[p.name])}) has the name of {f}'s fallback: name it "
                                 f"otherwise", source=names[p.name].source, code="bad-analysis")
         names[p.name] = p

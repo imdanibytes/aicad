@@ -23,6 +23,7 @@ from aicad.analysis.kits import solver_for, solvers, tables
 from aicad.check_cache import CheckStore, _Identities
 from aicad.check_run import CheckRun, running
 from aicad.checks import _CHECKING
+from aicad.errors import AicadError
 from aicad.kernel.mass import MassReader
 from aicad.kernel.measure.run import _declared, _run_declared, refused_checks
 from aicad.kit import every_kit, function, kits
@@ -73,13 +74,18 @@ class Analysed:
         return [(s.scope, s.facets[facet]) for s in self.scoped if facet in s.solver.tables]
 
 
-def _model_facets(built, profile) -> dict:
-    """Every installed kit's `model` facets on the root, in kit order: a model has them whichever kits it names."""
-    out: dict = {}
+def _model_facets(built, profile) -> tuple:
+    """`(every installed kit's `model` facets on the root, in kit order, the refusals of those that gave none)`: a model has them
+    whichever kits it names, and one kit's refusal leaves the others'."""
+    out, refused = {}, []
     for kit in every_kit():
         if kit.model is not None:
-            out.update(function(kit.model)(built, profile))
-    return out
+            try:
+                out.update(function(kit.model)(built, profile))
+            except AicadError as err:
+                said = refused_checks(built.part, (str(err), err.source, err.code))
+                refused += [said] if said not in refused else []  # two that read one another are refused alike
+    return out, refused
 
 
 def _store(cache, profile):
@@ -118,7 +124,8 @@ def analyse(target: str, root, *, overrides=None, cache=None, debug: bool = Fals
                             pass
             finally:
                 _CHECKING.reset(token)
-        out.facets = _model_facets(built, profile)
+        out.facets, refused = _model_facets(built, profile)
+        out.results += refused
         ran = {id(s.solver) for s in out.scoped}
         out.schedule = [name for kit in kits() if kit.model is not None for name in kit.plugin_names] + [
             name for _, solver in solvers() if id(solver) in ran for name in solver.plugins]
@@ -163,13 +170,10 @@ def scoped_tables(result, cache, *, every: bool = False) -> list:
                 lines.append(f"{solved.said} on {node.part.path}:")
                 for name in solver.tables:
                     lines += table_lines(name, solved.facets[name], built.part.path, every=every, kind=solver.kind)
-        try:
-            model = _model_facets(built, profile)
-            for name, table in tables().items():
-                if table.default and name in model:
-                    lines += table_lines(name, model[name], built.part.path, every=every)
-        except Exception:  # builtin-ok: a model facet that refuses is the analysis's line's to report
-            pass
+        model, _ = _model_facets(built, profile)  # one that refuses is the analysis's line's to report
+        for name, table in tables().items():
+            if table.default and name in model:
+                lines += table_lines(name, model[name], built.part.path, every=every)
     if facets is not None:
         facets.after_run()
     return lines
@@ -259,7 +263,7 @@ def why_lines(out: Analysed, path: str) -> list:
                 if isinstance(v, tuple):
                     said = default_cell(v, band, facet)
                 else:
-                    said = f"{v:.4g}" + ("" if band is None else f" ({band[0]:.2f} to {band[1]:.2f})")
+                    said = f"{v:.4g}" + ("" if band is None else f" ({band[0]:.4g} to {band[1]:.4g})")
                 lines.append(f"  {name}[{k.kind}] = {said}: {fv.origins.get(k, fv.writer)}")
                 for a in fv.assumed:
                     lines.append(f"    assumed {a.name}: {a.value} ({a.provenance}: {a.source})")

@@ -63,9 +63,12 @@ def analyses_text() -> str:
         for cls in k.fallbacks:
             lines.append(f"  {_plugin_line(cls)} (a fallback)")
     for k in every:
+        asked = {s.plugin for s in k.solvers if s.declaration is not None}
+        ready = {p for s in k.solvers if s.declaration is None for p in s.plugins} - asked
         for cls in k.plugins:
             where = f"; aicad help {_topic(k)}" if _topic(k) else ""
-            lines.append(f"  {_plugin_line(cls)} (asked for: yield {cls.name}(...){where})")
+            how = "stands ready: needs no asking" if cls.name in ready else f"asked for: yield {cls.name}(...)"
+            lines.append(f"  {_plugin_line(cls)} ({how}{where})")
     lines += ["", "Checks that read facets:"]
     for r in READERS:
         lines.append(f"  {r.check}: {', '.join(r.facets)}")

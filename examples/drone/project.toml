@@ -1,0 +1,10 @@
+# The rotors of a small four-rotor drone, printed in PA12 nylon by laser sintering, which prints a thin twisted blade with no
+# supports. PA 2200's figures (EOS, ISO 527, flat in the bed), as Shapeways' sheet gives them: https://www.shapeways.com/wp-content/
+# uploads/sites/3/2021/10/Material-Data-sheet-Nylon-12-PA2200.pdf. Its tensile strength, 48MPa, stands for a yield.
+[project]
+process = "sls"
+material = "pa12"
+
+[materials.pa12]
+modulus = 1650
+yield_strength = 48

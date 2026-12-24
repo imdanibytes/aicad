@@ -1,0 +1,117 @@
+"""What a turning propeller does to the air: its thrust and torque, by blade element momentum theory.
+
+The blade is cut into rings. In each, the lift and drag of its section must equal the momentum the air through that ring gains
+and the swirl it leaves with, which one equation in the inflow angle says, for a propeller standing still as for one that
+climbs (Ning, Wind Energy 17, 2014, in the form of Stahlhut and Leishman, AHS Forum 68, 2012). Prandtl's factor takes the
+losses at the tip and the hub, and Snel's rule the later stall of a turning blade's inner part.
+
+Nothing in it is fitted to a propeller. `THRUST_RATIO` and `POWER_RATIO` are how far it was out: measured over reckoned, the
+least and the most on the four propellers of the University of Illinois' tests whose sections are near the kit's own
+(`tests/propeller/test_benchmarks.py`). SI units. Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from aicad.core.graph import ModelError
+from aicad.kits.propeller.blade_sections import AIR_ROUGH, AIR_SMOOTH, ZERO_LIFT, coefficients
+
+RINGS = 30
+INFLOW = np.radians(np.linspace(0.05, 89.0, 180))[:, None]  # the angles between which the equation's root is looked for
+HALVINGS = 24
+THRUST_RATIO = (0.85, 1.15)
+POWER_RATIO = (0.90, 1.25)
+FASTEST_TIP = 0.7  # of the speed of sound: past it the sections' figures, for slow air, no longer hold
+
+
+@dataclass(frozen=True)
+class BladeAir:
+    """`density` (kg/m³), `viscosity` (Pa·s) and `sound`, its speed (m/s)."""
+
+    density: float
+    viscosity: float
+    sound: float
+
+
+def air_at(altitude: float = 0.0, celsius: float | None = None) -> BladeAir:
+    """The standard atmosphere at `altitude` (m), or as warm as `celsius` at that height's pressure."""
+    standard = 288.15 - 0.0065 * altitude
+    kelvin = standard if celsius is None else celsius + 273.15
+    pressure = 101325 * (standard / 288.15) ** 5.2559
+    return BladeAir(pressure / (287.05 * kelvin), 1.458e-6 * kelvin**1.5 / (kelvin + 110.4), math.sqrt(1.4 * 287.05 * kelvin))
+
+
+@dataclass(eq=False)
+class Blown:
+    """A propeller at one speed: `thrust` (N) and `torque` (N·m) of all its blades, and along one blade at `radii` (m), each
+    ring `widths` wide: `lifts` (N/m, along the axis), `drags` (N/m, against the turn), `twists` (N·m/m about the section's
+    centroid, nose up), `angles` of attack (rad) and `reynolds`."""
+
+    thrust: float
+    torque: float
+    radii: np.ndarray
+    widths: np.ndarray
+    lifts: np.ndarray
+    drags: np.ndarray
+    twists: np.ndarray
+    angles: np.ndarray
+    reynolds: np.ndarray
+
+
+def rings_of(blade) -> tuple:
+    """`(radii, widths)` (m) of the rings, closer together towards the hub and the tip."""
+    edges = blade.hub / 2 + (blade.diameter - blade.hub) / 2 * (1 - np.cos(np.linspace(0, np.pi, RINGS + 1))) / 2
+    return (edges[1:] + edges[:-1]) / 2000, np.diff(edges) / 1000
+
+
+def blow(blade, rpm: float, air: BladeAir, state: int, *, climb: float = 0.0, twist=None) -> Blown:
+    """`blade` (`BladeShape`) turning at `rpm`, moving at `climb` (m/s) along its axis, in `air` whose turbulence is `state`'s.
+    `twist` (rad, at the rings): how far the blade has turned under load, nose up."""
+    r, dr = rings_of(blade)
+    chord, pitch, thick, _ = blade.at(r * 1000)
+    chord, pitch = chord / 1000, pitch if twist is None else pitch + twist
+    n, tip, hub = blade.blades, blade.diameter / 2000, blade.hub / 2000
+    solid = n * chord / (2 * math.pi * r)
+    turning = rpm * math.pi / 30 * r
+    met = np.hypot(turning, climb)
+
+    def forces(inflow):
+        angle = pitch - inflow
+        lift, drag, moment = coefficients(angle, np.maximum(air.density * met * chord / air.viscosity, 1.0), thick, state)
+        attached = 2 * math.pi * (angle - ZERO_LIFT)
+        share = np.minimum(3 * (chord / r) ** 2, 1) * np.clip((np.radians(50) - angle) / np.radians(20), 0, 1)
+        lift = np.where(attached > lift, lift + share * (attached - lift), lift)
+        s, c = np.sin(inflow), np.cos(inflow)
+        loss = np.ones_like(s * r)
+        for gap in ((tip - r) / r, (r - hub) / r):
+            loss = loss * 2 / np.pi * np.arccos(np.exp(-np.clip(n / 2 * gap / s, 0, 50)))
+        loss = np.maximum(loss, 1e-4)
+        along, against = lift * c - drag * s, lift * s + drag * c
+        return s, c, solid * along / (4 * loss * s), solid * against / (4 * loss * s), along, against, angle, (lift, drag, moment)
+
+    def unmet(inflow):
+        s, c, axial, swirl, *_ = forces(inflow)
+        return (turning * (s - axial) - climb * (c + swirl)) * s
+
+    for _ in range(2):  # the second time at the speed the air is met at
+        wrong = unmet(INFLOW)
+        crossed = (wrong[:-1] < 0) & (wrong[1:] >= 0)
+        if not crossed.any(axis=0).all():
+            raise ModelError("propeller: no steady flow through the blades at this speed: it is blown through faster than it "
+                             "drives the air", code="propeller-unsolved")
+        first = crossed.argmax(axis=0)
+        low, high = INFLOW[first, 0], INFLOW[first + 1, 0]
+        for _ in range(HALVINGS):
+            middle = (low + high) / 2
+            under = unmet(middle) < 0
+            low, high = np.where(under, middle, low), np.where(under, high, middle)
+        _, c, _, swirl, along, against, angle, (lift, drag, moment) = forces((low + high) / 2)
+        met = turning / (c + swirl)
+    push = air.density * met**2 / 2 * chord
+    aft = blade.centres(r * 1000) - 0.25  # of the chord, from where the lift acts to the centroid
+    normal = lift * np.cos(angle) + drag * np.sin(angle)
+    return Blown(float((push * along * dr).sum() * n), float((push * against * r * dr).sum() * n), r, dr, push * along,
+                 push * against, push * chord * (moment + normal * aft), angle, air.density * met * chord / air.viscosity)
+
+
+__all__ = ["AIR_ROUGH", "AIR_SMOOTH", "FASTEST_TIP", "POWER_RATIO", "THRUST_RATIO", "BladeAir", "Blown", "air_at", "blow", "rings_of"]

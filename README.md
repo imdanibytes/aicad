@@ -43,7 +43,7 @@ The kits that come with aicad cover:
 
 - **Making:** FDM, SLS and resin printing, CNC machining, sheet metal, laser and plate cutting, casting, injection moulding, welding, wood, timber framing, sewn goods and filament winding.
 - **Machines:** gears, belts, ball screws, bearings, cams and linkages, flexures, sealed fluid passages, machine tools, cabinets and electronics.
-- **Analysis:** heat, thermal growth, vibration, antennas and the electrical circuits.
+- **Analysis:** heat, thermal growth, vibration, antennas, drone propellers and the electrical circuits.
 
 A facet is what lets kits work together without knowing of each other. The electrics write each cable's `heat`, the thermal kit reads it and writes `temperature`, and the strength, cable and thermal growth checks then read that temperature in place of the one the part declared:
 

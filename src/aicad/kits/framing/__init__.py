@@ -1300,13 +1300,13 @@ class NailsHold(Declaration):
 
 def _joint_parts(joint, call: str, source) -> tuple:
     """`(a, b, args)` of a `framing.nail` joint (`self.tl`) the checking assembly or a sub-assembly of it made."""
-    from aicad.checks import _CHECKING
+    from aicad.checks import part_in_checks
 
     kit = getattr(joint, "kit", None)
     if getattr(joint, "call", None) != "framing.nail" or kit is None:
         raise ModelError(f"{call} reads a framing.nail joint, assigned in build() (self.tl = framing.nail(...); then "
                          f"{call}(self.tl, ...)), got {value_text(joint)}", code="bad-check-args", source=source)
-    stack = [_CHECKING.get()]
+    stack = [part_in_checks()]
     while stack:
         level = stack.pop()
         if not isinstance(level, Assembly):
@@ -1316,7 +1316,7 @@ def _joint_parts(joint, call: str, source) -> tuple:
                 a = found.args
                 return part_at(level, a["a"]), part_at(level, a["b"]), a
         stack += [c for c in level.__dict__.get("_children", {}).values() if c.kind == "assembly"]
-    raise ModelError(f"{call}: {kit.path} is not a joint of {getattr(_CHECKING.get(), 'path', 'this part')} or its "
+    raise ModelError(f"{call}: {kit.path} is not a joint of {getattr(part_in_checks(), 'path', 'this part')} or its "
                      f"sub-assemblies: check it in the assembly that made it", code="bad-check-args", source=source)
 
 

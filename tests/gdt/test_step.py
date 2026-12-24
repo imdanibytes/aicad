@@ -6,7 +6,7 @@ import pytest
 from aicad import Assembly, Cylinder, Extrude, Length, Part, Sketch, build, deg, mm
 from aicad.kernel import pmi
 from aicad.kernel.evaluate import Built
-from aicad.kernel.export import _with_bodies, export
+from aicad.kernel.export import with_bodies, export
 from aicad.kernel.step_source import project
 from aicad.kits import gdt
 from aicad.kits.gdt.kernel.step_marks import lines
@@ -33,7 +33,7 @@ def marks_in(path) -> list:
 
 
 def nodes(built: Built) -> list:
-    return list(_with_bodies(built))
+    return list(with_bodies(built))
 
 
 def test_every_part_reads_back_as_it_was_said(rig):

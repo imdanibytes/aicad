@@ -13,9 +13,9 @@ touching or within `BEAR` (dropped from the failures and from the closest, as `t
 anywhere else it is read as any pair."""
 from aicad.checks import FAIL, PASS
 from aicad.core.units import mm
-from aicad.kernel.measure import _result, sweep_samples
-from aicad.kernel.measure.base import _unit_of
-from aicad.kernel.measure.distance import _pairs
+from aicad.kernel.measure import check_result, sweep_samples
+from aicad.kernel.measure.base import unit_of
+from aicad.kernel.measure.distance import pairs_between
 from aicad.kernel.measure.sweep_steps import BEAR
 from aicad.levels import Level, parse
 
@@ -36,7 +36,7 @@ def _forgiven(node, decl) -> set:
     for g, i, ends in decl.bears:
         sweep = decl.sweeps[g]
         a, b = sweep.pairs[i]
-        for x, y in _pairs(_unit_of(node, a, sweep), _unit_of(node, b, sweep)):
+        for x, y in pairs_between(unit_of(node, a, sweep), unit_of(node, b, sweep)):
             for k in ends:
                 label = sweep.steps[k][0]
                 out |= {(g, label, x.part.path, y.part.path), (g, label, y.part.path, x.part.path)}
@@ -68,14 +68,14 @@ def run_poses(node, decl, call):
         named = "; ".join(f"{s.label}: {s.a} and {s.b} touch or overlap" for _, s in bad[:SHOWN])
         more = f"; and {len(bad) - SHOWN} more" if len(bad) > SHOWN else ""
         sweep = decl.sweeps[g]
-        return _result(node, decl, FAIL, f"{n - len(bad)} of {n} {plural} clear; {named}{more}: {sweep.fix or 'move them apart'}",
+        return check_result(node, decl, FAIL, f"{n - len(bad)} of {n} {plural} clear; {named}{more}: {sweep.fix or 'move them apart'}",
                        first.distance * mm, expected, code=sweep.code or None, location=first.location)
     near = min((s for g, s in samples if s.distance > decl.sweeps[g].clear.value), key=lambda s: s.distance,
                default=None)
     if near is None:
-        return _result(node, decl, PASS, f"all {n} {plural} clear ({form}): every pair's moved boxes more than the "
+        return check_result(node, decl, PASS, f"all {n} {plural} clear ({form}): every pair's moved boxes more than the "
                        f"margin apart at every {what}", None, expected)
     closest = (near.a, near.b, near.distance * mm, near.label)
-    return _result(node, decl, PASS, f"all {n} {plural} clear ({form}); closest {near.a} and {near.b}, "
+    return check_result(node, decl, PASS, f"all {n} {plural} clear ({form}); closest {near.a} and {near.b}, "
                    f"{near.distance * mm} at {near.label}", near.distance * mm, expected, location=near.location,
                    closest=closest)

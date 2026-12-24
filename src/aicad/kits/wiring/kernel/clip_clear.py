@@ -3,7 +3,7 @@ clip rule reads a placed clip's body against every part but its host, every othe
 hold, and a span's proposal (`kernel.span_checks`) reads the clip it would offer the same way, and against the clips
 and spans offered before it in the same build. One reading, so a pasted proposal passes the rule.
 
-A part or a clip is met where the two overlap by more than `kernel.measure._EPS` mm³ (a clip touching a wall is
+A part or a clip is met where the two overlap by more than `kernel.measure.TOUCH_EPS` mm³ (a clip touching a wall is
 clear of it); a cable's free span where it comes within its radius less `cable_rules.CONTACT` of the body (as
 `cables_ok`'s clear reads a span against a clip: `cable_common.span_meets`), as built, and only where the same motions
 move the span and the clip (a span that moves apart from it is `turns`' to sweep). Each is pruned by its box first,
@@ -39,17 +39,17 @@ class Near:
 def meets(shape, box, near: Near) -> float | None:
     """The overlap (mm³; 0 for a pipe within its contact but no deeper) of a body `shape` (its box `box`) with `near`,
     or None: clear of it."""
-    from aicad.kernel.measure import _EPS
+    from aicad.kernel.measure import TOUCH_EPS
 
     if box.IsOut(near.box):
         return None
     if near.pipe:
         dist = BRepExtrema_DistShapeShape(shape, near.shape)
-        if not dist.IsDone() or dist.Value() > _EPS:
+        if not dist.IsDone() or dist.Value() > TOUCH_EPS:
             return None
         return shared_volume(shape, near.shape)
     v = shared_volume(shape, near.shape)
-    return v if v > _EPS else None
+    return v if v > TOUCH_EPS else None
 
 
 def body_of(spec):
@@ -57,7 +57,7 @@ def body_of(spec):
     along the run, z out of the face, its seat at the origin); None for a row with no body (a printed tie slot). Made
     once per row."""
     from aicad.core.part import Part
-    from aicad.kernel.evaluate import _own_body
+    from aicad.kernel.evaluate import own_body
     from aicad.kits.wiring.clips import Clip
 
     if spec.family == "tie_slot":
@@ -72,7 +72,7 @@ def body_of(spec):
             def _after_assign(self, assembly, name):
                 return None
 
-        _BODIES[key] = (spec, _own_body(_Body(spec)).body.shape)
+        _BODIES[key] = (spec, own_body(_Body(spec)).body.shape)
     return _BODIES[key][1]
 
 
@@ -134,11 +134,11 @@ def _spans(node, cable, f) -> list:
 def pipes(pieces, r: float):
     """`pieces` (a span's) swept at radius `r`, one compound; None when every piece is under the drawing floor."""
     from aicad.kits.wiring.kernel.solve import DRAW_TOL, _pipe
-    from aicad.kernel.measure import _compound
+    from aicad.kernel.common import compound
     from aicad.kits.wiring.path import PIECE_TOL
 
     kept = [p for p in pieces if p.length >= max(DRAW_TOL, PIECE_TOL)]
-    return _compound([_pipe(p, r) for p in kept]) if kept else None
+    return compound([_pipe(p, r) for p in kept]) if kept else None
 
 
 def hits(shape, near: list) -> list:

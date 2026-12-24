@@ -76,12 +76,12 @@ def test_a_cable_is_moved_by_what_moves_the_cables_it_lies_over(rig):
 def test_a_sweep_never_moves_a_solve_rigidly_past_the_cable_it_lies_over(rig):
     """The sled's cable lies over b, which runs to the floor: each step's signature differs (each is solved afresh),
     where its own holders alone would make them one shifted solve."""
-    from aicad.kernel.measure import _Bands, _step_moves
+    from aicad.kernel.measure import Bands, step_moves
 
     part, built = rig
     sweep = mech.turns_ok(part, part.slide)
-    bands = _Bands(built, sweep)
-    sigs = {bands._signature(part.riding, _step_moves(built, sweep, motions))[0] for _, motions in sweep.steps}
+    bands = Bands(built, sweep)
+    sigs = {bands._signature(part.riding, step_moves(built, sweep, motions))[0] for _, motions in sweep.steps}
     assert len(sigs) == len(sweep.steps) > 1
 
 

@@ -6,7 +6,7 @@ import numpy as np
 from aicad.analysis.kernel.backbone_reader import part_modulus
 from aicad.checks import FAIL, PASS
 from aicad.kernel.common import find_node
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.making.clamping import MOST, Clamping
 from aicad.kits.making.kernel.carried_out import CLEAR, LEFT, UNREAD, Run
 from aicad.kits.making.kernel.inside_corners import left_round
@@ -140,14 +140,14 @@ def run_made(node, decl, call):
     made = f"{len(run.needed)} faces and {len(run.bores)} holes in {len(run.stages)} setups"
     if said:
         more = f"; and {len(said) - SHOWN} more" if len(said) > SHOWN else ""
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(said[:SHOWN])}{more}", measured=f"{len(said)} not made",
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(said[:SHOWN])}{more}", measured=f"{len(said)} not made",
                        expected="every face made", code="route-not-made",
                        location=None if place is None else run.piece.node.to_world(tuple(place)))
     text = f"{decl.label}: {made}, to within {run.slack:g}mm of each wall"
     if unread:
         text += (f"; not decided at fine={run.h:g}mm: {', '.join(unread[:SHOWN])}"
                  + (f" and {len(unread) - SHOWN} more" if len(unread) > SHOWN else "") + f" ({_finer(run)})")
-    return _result(node, decl, PASS, text, warns="route-unread" if unread else None)
+    return check_result(node, decl, PASS, text, warns="route-unread" if unread else None)
 
 
 def _corner_said(run, c, leaves, setup: str, tool) -> str:
@@ -247,12 +247,12 @@ def run_held(node, decl, call):
     run = run_of(node, decl, call)
     k, stage = _stage(run, decl.setup)
     if stage.wrong:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(stage.wrong)}", code="route-not-held")
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(stage.wrong)}", code="route-not-held")
     rough = [said for said, way in stage.rough if k > 0 and run.makes_along(k, way)]
     warns = "rough-datum" if rough else None
     case = _case(node, decl, run, k, stage)
     if not case.cuts:
-        return _result(node, decl, PASS, f"{decl.label}: it cuts nothing in this setup, so there is no force to hold",
+        return check_result(node, decl, PASS, f"{decl.label}: it cuts nothing in this setup, so there is no force to hold",
                        warns=warns)
     ends = np.array(run.box).mean(axis=0)
     hold = Clamping(case.contacts, case.clamps, centre=tuple(ends))
@@ -269,7 +269,7 @@ def run_held(node, decl, call):
         text += f", under the {decl.safety:g} x asked: " + (
             f"about {need:.1f} x the clamp force, or a lighter cut" if need else
             "the clamps can't balance this push at any force it takes: add a stop or another clamp")
-    return _result(node, decl, PASS if ok else FAIL, text, measured=shown, expected=f">= {decl.safety:g} x",
+    return check_result(node, decl, PASS if ok else FAIL, text, measured=shown, expected=f">= {decl.safety:g} x",
                    code=None if ok else "route-not-held", location=None if ok else run.piece.node.to_world(at), warns=warns)
 
 
@@ -364,7 +364,7 @@ def run_stiff(node, decl, call):
     run = run_of(node, decl, call)
     k, stage = _stage(run, decl.setup)
     if stage.wrong:
-        return _result(node, decl, FAIL, f"{decl.label}: not read, as the setup doesn't hold the part", code="route-not-held")
+        return check_result(node, decl, FAIL, f"{decl.label}: not read, as the setup doesn't hold the part", code="route-not-held")
     case = _case(node, decl, run, k, stage)
     token = active_case.set(case)
     try:
@@ -372,12 +372,12 @@ def run_stiff(node, decl, call):
     finally:
         active_case.reset(token)
     if young is None:
-        return _result(node, decl, FAIL, f"{decl.label}: its material has no modulus here, so its give can't be read",
+        return check_result(node, decl, FAIL, f"{decl.label}: its material has no modulus here, so its give can't be read",
                        code="missing-input")
     rows = gives(run, k, case.stands, float(young[0]))
     limit = stage.setup.gives
     if not rows:
-        return _result(node, decl, PASS, f"{decl.label}: no mill makes a face in this setup")
+        return check_result(node, decl, PASS, f"{decl.label}: no mill makes a face in this setup")
     total, part, bend, i, t = max(rows, key=lambda r: r[0])
     text = (f"{decl.label}: {run.piece.name(int(run.pf[i]))} and the {t.tool.name} give {total:.3f}mm under its {t.force:g}N "
             f"(the part {part:.3f}, the tool {bend:.3f})")
@@ -385,5 +385,5 @@ def run_stiff(node, decl, call):
     if not ok:
         text += (f", over {limit:g}mm: " + ("hold the part nearer this face, leave more stock behind it until later, or "
                                            "cut lighter" if part > bend else "a stouter or shorter tool, or a lighter cut"))
-    return _result(node, decl, PASS if ok else FAIL, text, measured=f"{total:.3f}mm", expected=f"<= {limit:g}mm",
+    return check_result(node, decl, PASS if ok else FAIL, text, measured=f"{total:.3f}mm", expected=f"<= {limit:g}mm",
                    code=None if ok else "route-gives", location=None if ok else run.piece.node.to_world(tuple(run.p[i])))

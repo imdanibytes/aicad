@@ -14,7 +14,7 @@ import numpy as np
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import Quantity
 from aicad.kernel.evaluate import Built
-from aicad.kernel.units import _below, rel
+from aicad.kernel.units import node_below, rel
 from aicad.kits.wiring import clip_rules as clr
 from aicad.kits.wiring.clip_catalogue import AICAD_TIE_SLOT, CLIPS
 from aicad.kits.wiring.kernel.sheath_measured import split_text
@@ -29,7 +29,7 @@ def _mm(x: float) -> str:
 
 def _holder(node: Built, clip) -> Built:
     """The clip's assembly as evaluated in `node`'s tree (the seat and the mount are read in it)."""
-    return node if clip.owner is node.part else _below(node, clip.owner)
+    return node if clip.owner is node.part else node_below(node, clip.owner)
 
 
 def _window(clip) -> tuple | None:
@@ -449,7 +449,7 @@ def _clear(node, holder, decl):
     host = rel(node, clip.host)
     if not clip.drawn:
         return PASS, f"{s.name} is its host's own slots: no body of its own to clear", None, ()
-    shape = _below(node, clip).shape
+    shape = node_below(node, clip).shape
     near = cc.neighbours(node, _motions(node, clip), {id(clip), id(clip.host)}, {id(c) for c in decl.cables},
                          lambda c: facts(node, c, decl.motions))
     found = cc.hits(shape, near)
@@ -573,11 +573,11 @@ CLIP_RULES = {"fits": _fits, "tie": _tie, "mount": _mount, "adhesive": _adhesive
 
 def measure_clip_rule(node: Built, decl):
     """`decl` (a `ClipRule`) on its clip, in the clip's assembly as evaluated under `node`."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     holder = _holder(node, decl.clip)
     status, message, warns, inputs = CLIP_RULES[decl.rule](node, holder, decl)
-    return _result(node, decl, status, message, warns=warns, inputs=inputs)
+    return check_result(node, decl, status, message, warns=warns, inputs=inputs)
 
 
 def run_clip_rule(node, decl, call):

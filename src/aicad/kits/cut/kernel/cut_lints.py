@@ -187,7 +187,7 @@ def features_of(flags) -> frozenset:
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.kernel.lint_common import face_names, face_sources
     from aicad.kits.sheet.kernel.sheet_lints import _role
     from aicad.kits.sheet.kernel.unfold import NotASheet
 
@@ -206,7 +206,7 @@ def _made(node, profile) -> list[Diagnostic]:
                               f"profile cutter cuts it flat but does not bend it; make it process = \"sheet\" (cut "
                               f"flat and bent on a press brake)", source=part._source, measured="bent",
                               expected="flat"))
-    names, source = _face_names(node), _face_sources(node)
+    names, source = face_names(node), face_sources(node)
     groups: dict = {}
     for f, why in faces_off_profile(node.local_body.shape, top, n, t):
         groups.setdefault(features_of(source.flags(f)), []).append((f, why))

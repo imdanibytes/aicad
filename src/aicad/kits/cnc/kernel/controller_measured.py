@@ -28,21 +28,9 @@ def _below(node):
 def declared_below(node) -> list:
     """The declarations each part below `node` yields from its `checks()` (read again, not run; a `checks()` that
     fails keeps what it yielded before; records and refusals left out)."""
-    from aicad.checks import _CHECKING, Declaration
+    from aicad.checks import declared_by
 
-    out = []
-    for child in _below(node):
-        token = _CHECKING.set(child.part)
-        try:
-            made = child.part.checks()
-            for d in () if made is None else [made] if isinstance(made, Declaration) else made:
-                if isinstance(d, Declaration):
-                    out.append(d)
-        except (Exception, SystemExit):  # noqa: BLE001 - the build reports a failing checks() at its own part
-            pass
-        finally:
-            _CHECKING.reset(token)
-    return out
+    return [d for child in _below(node) for d in declared_by(child.part)]
 
 
 def _owner_of(port, kind):
@@ -82,7 +70,7 @@ def measure_controller(node, decl, declared):
     from aicad.core.graph import ModelError
     from aicad.kernel.evaluate import placed_direction
     from aicad.kits.wiring.circuits import circuits_for
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
     from aicad.kernel.units import frame_of
     from aicad.kits.devices.devices import StepperDriver
 
@@ -228,7 +216,7 @@ def measure_controller(node, decl, declared):
         fails.append(f"the homing switches are wired both NC and NO ({', '.join(f'{short_name(a[5])} {a[5].wiring}' for a in axes)}): "
                      f"grbl inverts every limit input or none ($5), so wire them alike (NC: grbl's advice)")
     if fails:
-        return _result(node, decl, FAIL, f"{decl.label}: " + "; ".join(fails))
+        return check_result(node, decl, FAIL, f"{decl.label}: " + "; ".join(fails))
     invert = 1 if wirings == ["nc"] else 0
     seek = min(a[7] for a in axes)
     pull = max(a[8].pull_off for a in axes)
@@ -245,7 +233,7 @@ def measure_controller(node, decl, declared):
                      f"{'-' if a[6] else '+'}" for a in axes)
     ceiling = (f" of {fw.name}'s {fw.max_step_rate:,.0f}" if fw.max_step_rate is not None else
                f" ({fw.name}'s ceiling not read)")
-    return _result(node, decl, PASS, f"{fw.what}: {said}; limit inputs {'inverted (NC)' if invert else 'as wired (NO)'}"
+    return check_result(node, decl, PASS, f"{fw.what}: {said}; limit inputs {'inverted (NC)' if invert else 'as wired (NO)'}"
                    f", homing seek {_fmt(seek * 60)}mm/min, pull-off {_fmt(pull)}mm; the fastest axis steps at "
                    f"{worst:,.0f} steps/s{ceiling} (the fab pack's controller/ writes the settings)",
                    inputs=inputs)

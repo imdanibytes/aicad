@@ -195,7 +195,7 @@ def _hand(node, mech_, free, q) -> float:
     from OCP.gp import gp_Pnt, gp_Vec
 
     from aicad.core.part import port_origin
-    from aicad.kernel.measure import _motion_trsf
+    from aicad.kernel.measure import motion_trsf
 
     moved = dict((id(u), m) for u, m in mech_.moves(q).moves)
 
@@ -204,7 +204,7 @@ def _hand(node, mech_, free, q) -> float:
         motion = moved.get(id(port_origin(what).owner)) if kind == "port" else None
         if motion is None:
             return way
-        t = _motion_trsf(node, motion)
+        t = motion_trsf(node, motion)
         p, d = gp_Pnt(*way.point).Transformed(t), gp_Vec(*way.direction).Transformed(t)
         return Way((p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z()))
 
@@ -449,7 +449,7 @@ def test_reach_takes_a_pose():
 def test_an_animation_frame_of_nested_linkages_is_the_mechanisms_pose():
     from aicad.checks import RigidSweep
     from aicad.kernel.animate import _frame_moves, _span
-    from aicad.kernel.measure import _motion_trsf
+    from aicad.kernel.measure import motion_trsf
 
     result = build(WiredArm(), checks=False)
     node, arm = result.built, result.built.part
@@ -459,7 +459,7 @@ def test_an_animation_frame_of_nested_linkages_is_the_mechanisms_pose():
         _, got = _frame_moves(node, [arm.lower, arm.upper], t, RigidSweep(name="animate"))
         q = tuple(c.lo + t * (c.hi - c.lo) for c in m.coordinates)
         for unit, motion in m.moves(q).moves:
-            want, have = _motion_trsf(node, motion), got[unit.path.removeprefix(arm.path + ".")]
+            want, have = motion_trsf(node, motion), got[unit.path.removeprefix(arm.path + ".")]
             for i in range(1, 4):
                 for j in range(1, 5):
                     assert have.Value(i, j) == pytest.approx(want.Value(i, j), abs=1e-9)

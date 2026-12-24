@@ -13,7 +13,7 @@ from aicad import A, Assembly, Box, Datum, Length, Part, build, deg, evaluate, m
 from aicad.checks import combine
 from aicad.core.part import port_origin
 from aicad.kits.wiring.kernel.solve import solve_cable
-from aicad.kernel.measure import _step_moves
+from aicad.kernel.measure import step_moves
 from aicad.kernel.units import rel
 from aicad.kits import mech
 from aicad.mechanism.moving import grid_step
@@ -123,7 +123,7 @@ def test_at_turns_steps_the_waypoints_land_where_a_rebuild_puts_them(machine, x,
     root, built = machine
     sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
     slides = [root.x.travel.ref, root.x.ztravel.ref]
-    moves = _step_moves(built, sweep.sweeps[0], grid_step(slides, (x, z))[1])
+    moves = step_moves(built, sweep.sweeps[0], grid_step(slides, (x, z))[1])
     plan = cable_plan(built, root.cable)
     swept = solve_cable(built, root.cable, moves, plan)
     rebuilt = _rebuilt(root, x, z, plan)
@@ -138,7 +138,7 @@ def test_at_slide_to_poses_too(machine):
     root, built = machine
     moved = combine([root.x.travel.to(150 * mm), root.x.ztravel.to(40 * mm)])
     sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
-    swept = solve_cable(built, root.cable, _step_moves(built, sweep.sweeps[0], moved.moves),
+    swept = solve_cable(built, root.cable, step_moves(built, sweep.sweeps[0], moved.moves),
                         cable_plan(built, root.cable))
     rebuilt = _rebuilt(root, 150, 40, cable_plan(built, root.cable))
     for got, want in zip(_ways(swept), _ways(rebuilt)):
@@ -150,7 +150,7 @@ def test_keyed_by_its_owner_a_forwarded_port_would_not_move(machine):
     step moves; its origin's part is what moves."""
     root, built = machine
     sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
-    moves = _step_moves(built, sweep.sweeps[0], grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 40.0))[1])
+    moves = step_moves(built, sweep.sweeps[0], grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 40.0))[1])
     port = root.x.lead_fwd
     assert moves.get(rel(built, port.owner)) is None
     assert moves.get(rel(built, port_origin(port).owner)) is not None
@@ -161,7 +161,7 @@ def test_read_through_its_roll_a_chains_moving_bracket_would_be_75mm_off(machine
     carriage, `moves.rolls`' whole travel."""
     root, built = machine
     sweep = mech.turns_ok(root, [root.x.travel, root.x.ztravel])
-    moves = _step_moves(built, sweep.sweeps[0], grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 0.0))[1])
+    moves = step_moves(built, sweep.sweeps[0], grid_step([root.x.travel.ref, root.x.ztravel.ref], (150.0, 0.0))[1])
     half = moves.get("x.chain").TranslationPart()
     rigid, travel = moves.rolls["x.chain"]
     assert math.hypot(half.X(), half.Y(), half.Z()) == pytest.approx(75)
@@ -345,15 +345,15 @@ def test_reach_at_a_pose_poses_the_cable(machine):
     from types import SimpleNamespace
 
     from aicad.kernel.access import _moved_belts
-    from aicad.kernel.measure import _Bands
+    from aicad.kernel.measure import Bands
     from aicad.kernel.faces import bounds
 
     root, built = machine
     moved = root.x.travel.to(150 * mm)
-    moves = _step_moves(built, SimpleNamespace(label="pose", source=None), moved.moves)
+    moves = step_moves(built, SimpleNamespace(label="pose", source=None), moved.moves)
     cables = _moved_belts(built, moves)
     assert [c.path for c in cables] == ["root.cable"]
     pose = SimpleNamespace(belts=cables, steps=[("pose", ())], between=None, source=None)
-    unit, _ = _Bands(built, pose, hold=False).placed("cable", moves, ("step", 0))
-    still, _ = _Bands(built, pose, hold=False).placed("cable", {}, ("step", 0))
+    unit, _ = Bands(built, pose, hold=False).placed("cable", moves, ("step", 0))
+    still, _ = Bands(built, pose, hold=False).placed("cable", {}, ("step", 0))
     assert bounds(unit.shape) != pytest.approx(bounds(still.shape))

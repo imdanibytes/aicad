@@ -12,8 +12,8 @@ from pathlib import Path
 
 from aicad.core.graph import walk
 from aicad.fab.gaps import FabGap
-from aicad.kernel.export import _write, step_bytes
-from aicad.kernel.lint_common import _face_names
+from aicad.kernel.export import write_file, step_bytes
+from aicad.kernel.lint_common import face_names
 from aicad.kernel.made import Made, said_steps
 from aicad.process import process_of
 
@@ -36,7 +36,7 @@ class FormedBlank:
 def blank_of(node, profile) -> tuple:
     """`(shape, grown, filled, skipped)`: `node`'s blank (the module's docstring), the count of machined faces grown, of
     hole walls filled, and the names of the faces it left as finished."""
-    names = _face_names(node)
+    names = face_names(node)
     shape, grown, filled, failed = Made(node, profile).body_after(0)
     return shape, grown, filled, sorted({names(f) for f in failed})
 
@@ -65,7 +65,7 @@ def pack_blanks(root, bom, out: Path, profile, blank: FormedBlank) -> tuple:
                   f"- drilled: {filled} bore{'s' if filled != 1 else ''} left solid"]
         for suffix, words, body in files:
             stem = f"{Path(row.file).stem}-{suffix}"
-            _write(out / blank.folder / f"{stem}.step", step_bytes([(body, f"{row.id} {row.designation} {words}")], stem))
+            write_file(out / blank.folder / f"{stem}.step", step_bytes([(body, f"{row.id} {row.designation} {words}")], stem))
             lines.append(f"- {words}: `{blank.folder}/{stem}.step`")
         lines.append("")
         if skipped:

@@ -58,11 +58,11 @@ def seats(node: Built, port) -> list:
     on (`parts.cable_checks.sits_on`, the rule turns leaves them out of the stop's own spans by too,:
     its own part and the parts jointed to it that the same motions move, a board on its tray; Decision 18 puts a
     board's terminals on its tray's ports)."""
-    from aicad.kernel.units import _below
+    from aicad.kernel.units import node_below
     from aicad.kits.wiring.cable_checks import sits_on
 
     out = sits_on(port, node.part, lambda p: _motions(node, p))
-    return [(p, b) for p in out for b in (node if p is node.part else _below(node, p),) if b is not None and b.solids()]
+    return [(p, b) for p in out for b in (node if p is node.part else node_below(node, p),) if b is not None and b.solids()]
 
 
 def _trimmed(pieces, t0: float, t1: float) -> list:
@@ -96,9 +96,10 @@ def _trimmed(pieces, t0: float, t1: float) -> list:
 
 
 def _pipes(cable, pieces, r: float):
-    """A `kernel.measure._Pieces` of `pieces` swept at radius `r` (None when every piece is under the drawing floor)."""
+    """A `kernel.measure.Pieces` of `pieces` swept at radius `r` (None when every piece is under the drawing floor)."""
     from aicad.kits.wiring.kernel.solve import DRAW_TOL, _pipe
-    from aicad.kernel.measure import _compound, _Pieces
+    from aicad.kernel.common import compound
+    from aicad.kernel.measure import Pieces
     from aicad.kernel.tagged import TaggedShape
     from aicad.kits.wiring.path import PIECE_TOL
     from aicad.refs.tags import TagTable
@@ -108,7 +109,7 @@ def _pipes(cable, pieces, r: float):
         return None
     pipes = [_pipe(p, r) for p in kept]
     keys = [(p.start, p.end, *((p.mid,) if hasattr(p, "mid") else ()), r) for p in kept]
-    return _Pieces(Built(cable, TaggedShape(_compound(pipes), TagTable({}))),
+    return Pieces(Built(cable, TaggedShape(compound(pipes), TagTable({}))),
                    [Built(cable, TaggedShape(p, TagTable({}))) for p in pipes], keys)
 
 
@@ -116,7 +117,7 @@ def _obstacles(node: Built) -> list:
     """`[(unit, the ids of the motions that move it, or None: it bends), ...]`: every part below `node` a still
     span may meet, as a check measures it (a pattern by its instances; a drag chain its closed envelope); no cable
     and no `Tool`. A drag chain a slide rolls, and a belt whose holders move apart, bend: `turns` sweeps them."""
-    from aicad.kernel.measure import _units
+    from aicad.kernel.measure import units_of
     from aicad.kernel.units import units
     from aicad.kits.wiring.cables import motions_of
 
@@ -126,7 +127,7 @@ def _obstacles(node: Built) -> list:
         for b in units(node).values():
             if has(b.part, "cable") or b.part.kind == "tool":
                 continue
-            for u in _units(b):
+            for u in units_of(b):
                 part = u.part
                 if has(part, "cable-carrier"):
                     moving, rolling = motions_of(part, node.part)
@@ -150,7 +151,7 @@ def span_meets(node: Built, cable, pieces, r: float, sat, rigid, skip, units: di
     stop's parts' ids), the span less its first and last `r` where a stop sits on that part, and those the same motions
     as the span move (`rigid`: its stops' motions, None when they move apart); never those in `skip` (ids: its chains
     and clips). `units` caches each part's measured unit."""
-    from aicad.kernel.measure import _EPS, _box_gap, _unit
+    from aicad.kernel.measure import TOUCH_EPS, box_gap, placed_unit
     from aicad.kits.wiring import rules as cr
 
     made, pairs = {}, 0
@@ -166,12 +167,12 @@ def span_meets(node: Built, cable, pieces, r: float, sat, rigid, skip, units: di
         swept = made[key]
         if swept is None:
             continue
-        other = _unit(units, u)
-        if _box_gap(swept, other, None, None) > 0:
+        other = placed_unit(units, u)
+        if box_gap(swept, other, None, None) > 0:
             continue
         pairs += 1
         value, _ = swept.distance(other)
-        if value <= _EPS:
+        if value <= TOUCH_EPS:
             return (u, at), pairs
     return None, pairs
 

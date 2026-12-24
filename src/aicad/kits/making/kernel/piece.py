@@ -9,7 +9,7 @@ from aicad.core.features import Holes
 from aicad.core.graph import FeatureInstance, Ref
 from aicad.hole.kernel.hole_checks import hole_axes
 from aicad.kernel.faces import FaceKey, bounds
-from aicad.kernel.lint_common import _face_names
+from aicad.kernel.lint_common import face_names
 from aicad.kernel.made import Made
 from aicad.kits.making.kernel.shapes import box_of, cast_blank, triangles
 from aicad.kits.making.route import SawnBlock
@@ -83,7 +83,7 @@ class Workpiece:
         """The face's name, from the piece down."""
         k = int(self.owner[i])
         if k not in self._names:
-            self._names[k] = _face_names(self.bodies[k].node)
+            self._names[k] = face_names(self.bodies[k].node)
         return self.said(self._names[k](self.faces[i]))
 
     def said(self, path) -> str:

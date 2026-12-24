@@ -184,7 +184,7 @@ def write_sheets(root, rows, members, out: Path, profile) -> tuple[list, str, li
     """`(files, sheet.md's text, gaps)` for each made row whose part is sheet metal: its flat's DXF and SVG in
     `out/sheet/` and its section of `sheet.md`. `rows` are the BOM's made rows, `members` each row's part paths."""
     from aicad.fab.gaps import FabGap
-    from aicad.kernel.export import _write
+    from aicad.kernel.export import write_file
     from aicad.kits.sheet.kernel.sheet_lints import flat_of, plan_of
     from aicad.kits.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of, process_of
@@ -211,7 +211,7 @@ def write_sheets(root, rows, members, out: Path, profile) -> tuple[list, str, li
         stem = Path(row.file).stem
         for suffix, text in (("dxf", flat_dxf(flat, stem)), ("svg", flat_svg(flat, f"{row.id} {row.designation}"))):
             file = out / DIR / f"{stem}.{suffix}"
-            _write(file, text.encode())
+            write_file(file, text.encode())
             files.append(file)
         material = material_of(node.part, profile).value
         lines += section(flat, f"{row.id} {row.designation}", material,
@@ -234,7 +234,7 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
     <n>.dxf` for each sheet used."""
     from aicad.drawing.dxf import write_dxf
     from aicad.fab.gaps import FabGap
-    from aicad.kernel.export import _write
+    from aicad.kernel.export import write_file
     from aicad.kits.sheet.kernel.nest import NestItem, nest, nest_view
 
     size = tuple(sorted((float(q.value) for q in profile.settings("sheet").sheet_size), reverse=True))
@@ -258,7 +258,7 @@ def nested(rows, out: Path, profile) -> tuple[list, list, list]:
         for n, sheet in enumerate(got.sheets, 1):
             name = f"nest-{material}-{t:g}-{n}"
             file = out / DIR / f"{name}.dxf"
-            _write(file, write_dxf({name: nest_view(sheet, name)}).encode())
+            write_file(file, write_dxf({name: nest_view(sheet, name)}).encode())
             files.append(file)
             names.append(f"`{DIR}/{name}.dxf`")
         use = ", ".join(f"{s.utilisation * 100:.0f}%" for s in got.sheets) or "-"
@@ -283,7 +283,7 @@ def export_flat(result, part=None, out_dir=None, profile=None, each: bool = Fals
     """`aicad export FILE --format flat` (the sheet process's `exports`, `aicad.process.Process.exports`): each sheet
     part's flat under `<out>/flat/` (`<part>.dxf`, `.svg`) and `flat.md`; the reply is export's, `{"format": "flat",
     "files": [...]}`. `each` is refused: it writes one flat per sheet part already."""
-    from aicad.kernel.export import _write, blocked, out_root
+    from aicad.kernel.export import write_file, blocked, out_root
     from aicad.kits.sheet.kernel.sheet_lints import flat_of, plan_of
     from aicad.kits.sheet.kernel.unfold import NotASheet
     from aicad.process import material_of
@@ -313,13 +313,13 @@ def export_flat(result, part=None, out_dir=None, profile=None, each: bool = Fals
         names = []
         for suffix, text in (("dxf", flat_dxf(flat, stem)), ("svg", flat_svg(flat, stem))):
             data = text.encode()
-            _write(folder / f"{stem}.{suffix}", data)
+            write_file(folder / f"{stem}.{suffix}", data)
             files.append({"path": str(folder / f"{stem}.{suffix}"), "bytes": len(data), "format": "flat",
                           "part": stem})
             names.append(f"{stem}.{suffix}")
         lines += section(flat, stem, material_of(n.part, profile).value, names, plan_of(n, profile))
     data = ("\n".join(lines) + "\n").encode()
-    _write(folder / "flat.md", data)
+    write_file(folder / "flat.md", data)
     files.append({"path": str(folder / "flat.md"), "bytes": len(data), "format": "flat", "part": node.part.path})
     return {"format": "flat", "files": files}
 

@@ -32,11 +32,11 @@ def lint(code: str):
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.kernel.lint_common import face_names, face_sources
     from aicad.process import turn_axis_of
 
     part, shape = node.part, node.local_body.shape
-    names, source = _face_names(node), _face_sources(node)
+    names, source = face_names(node), face_sources(node)
     axis = np.array(turn_axis_of(part, profile).value, float)
     axis = axis / float(np.linalg.norm(axis))
     groups: dict = {}

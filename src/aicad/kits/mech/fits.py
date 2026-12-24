@@ -153,10 +153,10 @@ def fits_ok(self, *, name: str | None = None) -> FitsOk:
     and interference, its kind, and whether that is the kind the pair asks for (the module docstring), as made and at
     the parts' temperatures. In
     `checks()`: `yield mech.fits_ok(self)`."""
-    from aicad.checks import _CHECKING
+    from aicad.checks import part_in_checks
 
     source = caller_source()
-    if _CHECKING.get() is not self:
+    if part_in_checks() is not self:
         raise ModelError("fits_ok(self) reads the checking assembly's own children: yield mech.fits_ok(self) in its "
                          "checks()", code="bad-check-args", source=source)
     return FitsOk(name=name, source=source)
@@ -208,12 +208,12 @@ def keyseat(part, name: str, *, d, z0, z1, fit: str = "tight"):
     and its depth `d - t1`. Returns the `KeySeat`."""
     from aicad.core.datums import Datum
     from aicad.core.features import Extrude
-    from aicad.core.part import Part, _recording
+    from aicad.core.part import Part, part_in_build
     from aicad.core.sketch import Sketch
     from aicad.kits.mech.rating import parallel_key
 
     source = caller_source()
-    if not isinstance(part, Part) or _recording.get() is not part:
+    if not isinstance(part, Part) or part_in_build() is not part:
         raise ModelError("mech.keyseat(self, \"key\", d=..., z0=..., z1=...) goes in the build() of the part it is "
                          "milled in", code="bad-feature-args", source=source)
     if not isinstance(name, str) or not name.isidentifier():

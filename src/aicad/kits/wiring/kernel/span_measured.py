@@ -21,7 +21,7 @@ from aicad.checks import FAIL, PASS
 from aicad.core.part import Port, _free, port_origin
 from aicad.kits.wiring.kernel import clip_clear as cc
 from aicad.kits.wiring.kernel.shared import _obstacles, _span_text, _stop_motions, _store, _worst, seats, span_meets
-from aicad.kernel.units import _below, rel
+from aicad.kernel.units import node_below, rel
 from aicad.kits.wiring import clip_rules as clr
 from aicad.kits.wiring.path import PathLine, Way, span
 from aicad.traits import capable, has
@@ -565,7 +565,7 @@ def _case(node, ask, host_built, seat, width: float):
     up = print_direction_of(host, profile).value
     norm = math.sqrt(sum(c * c for c in up)) or 1.0
     across, along = face_extent(seat)
-    holder = node if host.owner is node.part else _below(node, host.owner)
+    holder = node if host.owner is node.part else node_below(node, host.owner)
     temp, _ = service_temp(Graph(holder), host.name, host, profile)
     material = material_of(host, profile, strict=False).value
     grams = sum(m.spec.g_per_m.value for m in ask.members if m.spec.g_per_m is not None) * (width + ask.spacing) / 1000
@@ -633,7 +633,7 @@ def _offer(node, ask, point, tangent, room: float, accept=None) -> tuple:
     whys = []
     for (dist, foot, n), u in sorted(hits, key=preferred):
         under = float(np.dot(n, ask.down)) < clr.UNDER.value  # a face looking up, under the cable
-        host_built = _below(node, u.part)
+        host_built = node_below(node, u.part)
         placed = _seat(host_built, foot, n, tangent)
         if placed is None:
             whys.append((under, f"no face of {rel(node, u.part)} under it as a Clip line puts it: declare a clip "

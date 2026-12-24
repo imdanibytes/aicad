@@ -6,7 +6,7 @@
 - `measure_resistance`: its line: how many cables, the largest loop, and the coupling group's sweeps where it was one."""
 from aicad.analysis.kernel.compose import solved
 from aicad.checks import PASS
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.electrics_facets import HotResistance
 
 
@@ -24,7 +24,7 @@ def measure_resistance(node, decl, call):
     res = found["resistance"]
     cables = {k: v for k, v in res.values.items() if k.path == node.part.path or k.path.startswith(node.part.path + ".")}
     if not cables:
-        return _result(node, decl, PASS, "no cable below it has a resistance (no core section, or no length)",
+        return check_result(node, decl, PASS, "no cable below it has a resistance (no core section, or no length)",
                        inputs=tuple(res.assumed))
     rises = sorted(cables, key=lambda k: (-cables[k], k.path))
     worst = rises[0]
@@ -33,4 +33,4 @@ def measure_resistance(node, decl, call):
     coupled = next((i.value for i in res.assumed if i.name == "coupled"), None)
     how = f"; coupled: {coupled}" if coupled else ""
     msg = (f"{len(cables)} cable(s); the largest loop {_rel(node, worst.path)} {cables[worst]:.4g}Ω {at}{how}")
-    return _result(node, decl, PASS, msg, inputs=tuple(res.assumed))
+    return check_result(node, decl, PASS, msg, inputs=tuple(res.assumed))

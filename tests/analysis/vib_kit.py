@@ -132,31 +132,31 @@ def hot_plugin(node, decl, profile, backbone) -> HotModulus:
 
 def measure_modes(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
     f1 = solved(node, decl, call)["sk_f1"]
     [(key, value)] = f1.values.items()
-    return _result(node, decl, PASS, f"f1 of {key.path} {value:.4f} Hz", inputs=tuple(f1.assumed))
+    return check_result(node, decl, PASS, f"f1 of {key.path} {value:.4f} Hz", inputs=tuple(f1.assumed))
 
 
 def measure_hot(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
     moduli = solved(node, decl, call)["modulus"]
-    return _result(node, decl, PASS, f"{len(moduli.values)} parts' modulus x{decl.factor:g}")
+    return check_result(node, decl, PASS, f"{len(moduli.values)} parts' modulus x{decl.factor:g}")
 
 
 def measure_f1(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
     [m] = decl.depends_on(call.declared)
     f1 = solved(node, m, call)["sk_f1"].of(EntityKey("sk_structure", node.part.path))
     if f1 < decl.at_least:
-        return _result(node, decl, FAIL, f"f1 {f1:.4f} Hz under {decl.at_least:g}", f1, decl.at_least,
+        return check_result(node, decl, FAIL, f"f1 {f1:.4f} Hz under {decl.at_least:g}", f1, decl.at_least,
                        code="sk-low-mode")
-    return _result(node, decl, PASS, f"f1 {f1:.4f} Hz", f1, decl.at_least)
+    return check_result(node, decl, PASS, f"f1 {f1:.4f} Hz", f1, decl.at_least)
 
 
 KIT = Kit(

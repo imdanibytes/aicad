@@ -12,7 +12,7 @@ from aicad.check_cache import keyed_user_code
 from aicad.checks import FAIL, PASS
 from aicad.core.part import Part
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.measure import _result
+from aicad.kernel.measure import check_result
 from aicad.kernel.overlaps import accepted, lint
 from aicad.kits.mech.spaces import TOL, EveryHeavy, _plural, config_text
 from aicad.levels import Level, parse
@@ -61,7 +61,7 @@ def run_every(node, decl, call):
     what, plural = decl.what, _plural(decl.what, total)
     expected = _expected(decl, total)
     if total == 0:
-        return _result(node, decl, FAIL, f"the space holds no {plural} (its where= keeps none): nothing to read",
+        return check_result(node, decl, FAIL, f"the space holds no {plural} (its where= keeps none): nothing to read",
                        0, expected)
     if decl.expect == "all" and passing == total:
         words = [f"all {total} {plural} pass"]
@@ -78,7 +78,7 @@ def run_every(node, decl, call):
     said = "; ".join(words)
     unit = _unit_fault(decl, got)
     if unit is not None:
-        return _result(node, decl, FAIL, f"{said}: {unit}", passing, expected, code="bad-check-args")
+        return check_result(node, decl, FAIL, f"{said}: {unit}", passing, expected, code="bad-check-args")
     faults = []
     if not _matches(decl, passing, total):
         faults.append(f"expected {expected.split(', every')[0]}")
@@ -91,11 +91,11 @@ def run_every(node, decl, call):
         faults.append(f"a failing {what} {_m(decl, -high[0], got.dim)} from passing, under the {_m(decl, decl.margin)} "
                       f"margin= ({config_text(high[2])})")
     if faults:
-        return _result(node, decl, FAIL, f"{said}: {'; '.join(faults)}", passing, expected)
+        return check_result(node, decl, FAIL, f"{said}: {'; '.join(faults)}", passing, expected)
     if isinstance(decl, EveryHeavy) and parse(call.level) >= Level.HEAVY:
         with keyed_user_code(decl.heavy):
             return _heavy(node, decl, got, said, expected)
-    return _result(node, decl, PASS, said, passing, expected)
+    return check_result(node, decl, PASS, said, passing, expected)
 
 
 def _overlaps(part) -> list:
@@ -117,18 +117,18 @@ def _heavy(node, decl, got, said: str, expected: str):
         for _, _, config in entries:
             part = decl.heavy(dict(config))
             if not isinstance(part, Part):
-                return _result(node, decl, FAIL, f"heavy= returned {type(part).__name__} for {config_text(config)}, "
+                return check_result(node, decl, FAIL, f"heavy= returned {type(part).__name__} for {config_text(config)}, "
                                f"not a part to build", None, expected)
             found = _overlaps(part)
             if passes and found:
-                return _result(node, decl, FAIL, f"{said}; but the passing {decl.what} {config_text(config)} builds "
+                return check_result(node, decl, FAIL, f"{said}; but the passing {decl.what} {config_text(config)} builds "
                                f"with parts overlapping: {found[0].message.split(': move one')[0]} (the test and the "
                                f"geometry disagree)", len(found), expected, location=found[0].location)
             if not passes and not found:
-                return _result(node, decl, FAIL, f"{said}; but the failing {decl.what} {config_text(config)} builds "
+                return check_result(node, decl, FAIL, f"{said}; but the failing {decl.what} {config_text(config)} builds "
                                f"clear (the test and the geometry disagree: what blocks it is not in its geometry)",
                                0, expected)
             read.append(passes)
     n_pass, n_fail = sum(read), len(read) - sum(read)
-    return _result(node, decl, PASS, f"{said}; built: {n_pass} passing clear, {n_fail} failing overlapping, as the "
+    return check_result(node, decl, PASS, f"{said}; built: {n_pass} passing clear, {n_fail} failing overlapping, as the "
                    f"test says", got.passing, expected)

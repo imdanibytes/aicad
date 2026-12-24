@@ -57,7 +57,7 @@ def _evaluation_notes(built: Built) -> list[Diagnostic]:
     return [Diagnostic(INFO if code in INFO_NOTES else WARNING, code, str(feature), message,
                        source=getattr(feature, "_source", None), flags=frozenset(flags[0]) if flags else frozenset(),
                        subject=subject_of(flags[0], node.part.path) if flags else ())
-            for node in _walk(built) for feature, code, message, *flags in node.notes]
+            for node in walk(built) for feature, code, message, *flags in node.notes]
 
 
 _HANGS = math.cos(math.radians(45.0))  # a flange face looking within 45deg of down carries its part hanging
@@ -67,7 +67,7 @@ def _nut_flange_loads(built: Built) -> list[Diagnostic]:
     """`load-path` (D1 spec §4): each joint, anywhere in the tree, of an `mech.FlangeNut`'s `flange` port
     whose face, as placed, looks down: the part on the other end hangs from the nut's screws."""
     diags = []
-    for node in _walk(built):
+    for node in walk(built):
         for j in node.part.joints:
             for nut, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
                 if not (isinstance(nut, Port) and nut.name == "flange" and capable(nut.owner, "hanging-flange")):
@@ -88,13 +88,13 @@ def _placed(d: Diagnostic, node: Built) -> Diagnostic:
     return d if d.location is None else replace(d, location=node.to_world(d.location))
 
 
-def _walk(built: Built):
+def walk(built: Built):
     yield built
     for child in built.children.values():
-        yield from _walk(child)
+        yield from walk(child)
 
 
-def _face_names(built: Built):
+def face_names(built: Built):
     """`face -> display name` from the body's tag table ("deck.bottom"). A face no tag names (a boolean's history lost
     it: #47.3) is named by the features of the faces beside it, across its edges (`gallery's face`, `a face between
     gallery and taps`); "a face" only when none of them is named either."""
@@ -159,7 +159,7 @@ def subject_key(flags) -> frozenset:
     return frozenset(out)
 
 
-def _face_sources(built: Built):
+def face_sources(built: Built):
     """`(*faces) -> source`: the `_source` of the feature, among every tag
     on `faces`, that comes latest in the part's timeline, its parent's cuts
     into it last; the part's own source if none of the tags is one of its
@@ -237,7 +237,7 @@ def _roof_span(face, d) -> float:
     for k in range(36):
         a = math.radians(5 * k)
         w = tuple(math.cos(a) * x + math.sin(a) * y for x, y in zip(u, v))
-        lo, _, _, hi, _, _ = tight_bounds(face, _to_local(d, w))
+        lo, _, _, hi, _, _ = tight_bounds(face, into_axis(d, w))
         best = min(best, hi - lo)
     return best
 
@@ -260,7 +260,7 @@ def _is_clamp_tooth(source, a, b) -> bool:
 
 
 def flags_of(source, *faces) -> frozenset:
-    """A body lint's `flags` for `faces` (`_face_sources`' `flags`: the tags `allow(code, on=...)` matches a finding
+    """A body lint's `flags` for `faces` (`face_sources`' `flags`: the tags `allow(code, on=...)` matches a finding
     by), or none when `source` is not one of its closures. A kit's lint gives them as `Diagnostic(flags=...)`."""
     flags = getattr(source, "flags", None)
     return flags(*faces) if flags is not None else frozenset()
@@ -304,7 +304,7 @@ def _unit(a) -> Vec:
     return tuple(float(x) / n for x in a)
 
 
-def _to_local(axis: Vec, u: Vec) -> TopLoc_Location:
+def into_axis(axis: Vec, u: Vec) -> TopLoc_Location:
     """Location that re-expresses world coordinates in the frame (u, axis x u,
     axis) at the world origin: local x = p.u, y = p.v, z = p.axis."""
     trsf = gp_Trsf()

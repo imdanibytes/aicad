@@ -25,7 +25,7 @@ from OCP.XCAFDoc import XCAFDoc_DocumentTool
 from aicad.core.iso286 import num
 from aicad.core.placement import AXIS_NAMES, axis_frame
 from aicad.errors import AicadError
-from aicad.kernel.export import _step, _write
+from aicad.kernel.export import step_of, write_file
 from aicad.kernel.face_place import face_place
 from aicad.kernel.faces import bore_of, faces_of, solids_of
 from aicad.kernel.pmi import entry, read, taken
@@ -159,7 +159,7 @@ def project(path, out) -> dict:
         for solid in solids:
             cls = classes.made(name, True)
             file = f"{VENDOR}/{cls}.step"
-            _write(out / file, _one_step(solid, cls))
+            write_file(out / file, _one_step(solid, cls))
             files.append(str(out / file))
             kits, lines = _part_lines(solid, said if len(solids) == 1 else [], file, notes)
             imports.update(kits)
@@ -201,9 +201,9 @@ def project(path, out) -> dict:
     text = HEAD.format(file=Path(path).name) + "".join(
         f"{x}\n" for x in ("from aicad import *", *sorted(imports))) + "\n\n" + "\n\n".join(blocks) + \
         f"\n\n__main_part__ = {tops[-1]}\n"
-    _write(main, text.encode())
+    write_file(main, text.encode())
     return {"main": str(main), "files": files, **count, "notes": list(dict.fromkeys(notes))}
 
 
 def _one_step(solid, name: str) -> bytes:
-    return _step([(SimpleNamespace(part=SimpleNamespace(path=name)), SimpleNamespace(shape=solid))], name)
+    return step_of([(SimpleNamespace(part=SimpleNamespace(path=name)), SimpleNamespace(shape=solid))], name)

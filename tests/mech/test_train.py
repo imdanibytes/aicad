@@ -600,7 +600,7 @@ def _glitch(monkeypatch, calls_wrong=3, by_classifier=True):
     every other reading is the kernel's own."""
     from aicad.kernel import measure
 
-    real, calls = measure._Unit.distance, []
+    real, calls = measure.Unit.distance, []
 
     def distance(self, other, mine=None, theirs=None, axis=None, held=None):
         value, pairs = real(self, other, mine, theirs, axis, held)
@@ -612,7 +612,7 @@ def _glitch(monkeypatch, calls_wrong=3, by_classifier=True):
                 return 0.0, pairs
         return value, pairs
 
-    monkeypatch.setattr(measure._Unit, "distance", distance)
+    monkeypatch.setattr(measure.Unit, "distance", distance)
 
 
 def test_a_touch_the_whole_solids_refute_is_taken_as_apart_and_said(monkeypatch):

@@ -167,7 +167,7 @@ class Rays:
 
 @dataclass(frozen=True)
 class HoleOutcome:
-    """What a hole check (or `threads_mate`, `kernel.thread_checks`) measured, for `kernel.measure._result`; `code`
+    """What a hole check (or `threads_mate`, `kernel.thread_checks`) measured, for `kernel.measure.check_result`; `code`
     a failure's code, when it has one; `turn` a passing `threads_mate`'s turn to build the screw's thread at (deg,
     the `Thread(...).on(face, turn=)` value: its clear window's middle), which a failing `no_interference` of the
     pair names."""
@@ -1253,12 +1253,12 @@ def _tip_hits(node: Built, outs: list, screw) -> tuple | None:
     """Whether a tip standing out of a through trap's part runs into a part of `node` (any of its placed bodies):
     `(how far, the part's path, the pair)` for the deepest, read along rays from where the screw crosses the far
     face (its axis and `ACROSS` round it, inside the thread) to the tip; else None."""
-    from aicad.kernel.measure import _placed_bodies
+    from aicad.kernel.measure import placed_bodies
 
     standing = [o for o in outs if o.stands > FIT_TOL]
     r = 0.45 * screw.d.value
     worst = None
-    for built, body in _placed_bodies(node):
+    for built, body in placed_bodies(node):
         rays = Rays(body.shape)
         for o in standing:
             u, v = _across(o.direction)
@@ -1355,18 +1355,18 @@ def _shown(p: tuple) -> str:
 
 def run_hole_check(node, decl, call):
     """`HoleCheck`'s measurer (`aicad.checks.Measured`)."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     o = measure_hole_check(node, decl, call.profile)
-    return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
+    return check_result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
 
 
 def run_screw_fits(node, decl, call):
     """`ScrewFits`' measurer (`aicad.checks.Measured`)."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     o = measure_screw_fits(node, decl, call.profile)
-    return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location, warns=o.warns,
+    return check_result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location, warns=o.warns,
                    inputs=o.inputs)
 
 

@@ -17,7 +17,7 @@ from aicad.core.vec import dot, face_axes, unit
 from aicad.diagnostics import INFO, WARNING
 from aicad.kernel.common import edge_faces, findings_lint
 from aicad.kernel.faces import FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal
-from aicad.kernel.lint_common import _face_names, _face_sources, diag, face_diag, mm_text, tight_bounds, _to_local
+from aicad.kernel.lint_common import face_names, face_sources, diag, face_diag, mm_text, tight_bounds, into_axis
 from aicad.kernel.cnc_brep import normal_at
 from aicad.kits.resin.kernel.resin_layers import FLAT, LayerReading, face_near, read
 from aicad.kits.resin.resin_settings import DRAIN, for_part
@@ -105,7 +105,7 @@ def findings(node, profile) -> list:
 def _made(node, profile) -> list:
     part, shape = node.part, node.local_body.shape
     sla, said = for_part(part, profile)
-    names, source = _face_names(node), _face_sources(node)
+    names, source = face_names(node), face_sources(node)
     up, r = way_up(node, profile)
     out = []
 
@@ -178,7 +178,7 @@ def _unbevelled(shape, up, sla) -> list:
     if sla.first_layer_bevel.value <= 0:
         return []
     d = unit(up)
-    frame = _to_local(d, face_axes(d)[0])
+    frame = into_axis(d, face_axes(d)[0])
     floor = tight_bounds(shape, frame)[2]
     plate = {FaceKey(f) for f in faces_of(shape) if is_planar(f) and dot(plane_normal(f), d) < FLAT - 1
              and dot(centroid(f), d) < floor + 1e-4}

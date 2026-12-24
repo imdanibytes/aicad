@@ -20,7 +20,7 @@ from aicad.cache import Unkeyable, _profile_dump, _versions, inherited, kit_sour
 from aicad.core.graph import Feature, ModelError, Node, Ref, SelectorRef
 from aicad.core.part import Part
 from aicad.kernel.serialize import dump_tagged, graph_paths, load_local
-from aicad.kernel.evaluate import _own_body
+from aicad.kernel.evaluate import own_body
 from aicad.kernel.tagged import SavedStep, TaggedShape
 
 EVERY = 0.5  # s of work between two saved steps
@@ -199,7 +199,7 @@ def body_after(part: Part, feature: Feature, cache=None) -> TaggedShape:
     if feature not in part.features:
         raise ModelError(f"{feature} is not one of {part.path or part}'s features", code="foreign-reference")
     timeline = None if cache is None else Timeline.of(part, cache, part.__dict__["_profile"]).to(feature)
-    step = _own_body(part, timeline, until=feature)
+    step = own_body(part, timeline, until=feature)
     body = step.apart.get(step.homes.get(feature), step.local.body)
     if body is None:
         raise ModelError(f"{part.path or part} has no body yet after {feature}", code="needs-body", path=feature.path,

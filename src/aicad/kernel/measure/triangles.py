@@ -109,7 +109,7 @@ def _halved(columns: np.ndarray, rows: np.ndarray, half: int) -> np.ndarray:
 
 
 def mesh_of(unit) -> _Tree | None:
-    """`unit`'s tree of triangles (a `distance._Unit`: its faces as it measures them, so a triangle's face index is its
+    """`unit`'s tree of triangles (a `distance.Unit`: its faces as it measures them, so a triangle's face index is its
     place in `unit.whole`: never its pieces, which OCCT triangulates wrongly now and then, OCCT-870), made once; None
     when it has none (the module docstring)."""
     if not hasattr(unit, "_mesh"):
@@ -492,7 +492,7 @@ def apart(ux, uy, tx, ty, clear: float, whole: bool = False, spent: list | None 
     """A lower bound on two units' distance, each moved (`tx`, `ty`: `gp_Trsf`s, None: as placed), when it is past
     `clear`: their triangles' distance (or `ENOUGH` past what proves them apart, when they are farther; with `whole`,
     their distance however far) less each mesh's `slack`, and neither with a point inside the other
-    (`_Unit.holds`: one wholly inside the other has faces apart). None when the meshes cannot say: one has none, or
+    (`Unit.holds`: one wholly inside the other has faces apart). None when the meshes cannot say: one has none, or
     the bound is not past `clear` (the pair is then read exactly), or the walk ran out of `WALK` (`spent`, when
     given, then gains a True: the pair runs close over a wide area, and will at its next pose too)."""
     mx, my = mesh_of(ux), mesh_of(uy)

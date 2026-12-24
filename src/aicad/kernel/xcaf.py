@@ -15,7 +15,7 @@ product's colour reads back on its solids (OCCT-067, `_colour_leaves`).
 
 M6c (spec §4): `export --format step` of an assembly writes this structure too, `names` None: a part product per
 class and congruent body, named `<Class> <first instance path>`, a product per alike sub-assembly (its components
-named relative to it), and the tree placed in the export root's world frame (`plain_step`). A part's plain STEP stays the flat `export._step`.
+named relative to it), and the tree placed in the export root's world frame (`plain_step`). A part's plain STEP stays the flat `export.step_of`.
 
 Kernel: every OCP call of the fab pack's STEP is here. It reads the build and changes nothing in it."""
 import os
@@ -57,7 +57,7 @@ from aicad.kernel.export import (
     _scratch,
     _step_settings,
     _with_marks,
-    _write,
+    write_file,
 )
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.step_body import unwritten, writable
@@ -323,7 +323,7 @@ def write_xcaf(root, names: dict[str, str] | None, path, profile) -> XcafStats:
     product name, `<id> <designation>` (the fab pack), or is None (the plain STEP: `build_doc`). A kernel failure is
     `export-failed` naming the file."""
     data, stats = xcaf_bytes(root, names, profile)
-    _write(Path(path), data)
+    write_file(Path(path), data)
     return stats
 
 

@@ -9,7 +9,7 @@ core reads the faces it makes (`aicad.process.Process.features`): `DERIVED_ROLES
 nominal frame) and `KEEP_ENDS` (a flange's leg and bend, whose end edges a coplanar merge keeps).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.core.features import _face_refs, _hole_offset
+from aicad.core.features import refs_of_face, hole_offset
 from aicad.core.graph import Feature, ModelError, Ref, SideRef
 from aicad.core.units import Quantity, deg, mm, positive, require, to_mm, value_text
 from aicad.errors import UnknownRoleError, caller_source
@@ -72,8 +72,8 @@ class Flange(Feature):
         src = self._source
         self.edge = edge
         self.toward = toward
-        _face_refs(self, edge)
-        _face_refs(self, toward)
+        refs_of_face(self, edge)
+        refs_of_face(self, toward)
         bend = float(require(angle, "angle", "Flange angle", src).value)
         if not 0 < bend <= 180:
             raise ModelError(f"Flange angle must be more than 0deg and at most 180deg, got {bend:g}deg",
@@ -124,7 +124,7 @@ class Flange(Feature):
         return ["inner", "outer", "end", "bend", *(f"side[{k}]" for k in ENDS)]
 
     def inputs(self) -> list[Ref]:
-        return [*_face_refs(self, self.edge), *_face_refs(self, self.toward)]
+        return [*refs_of_face(self, self.edge), *refs_of_face(self, self.toward)]
 
 
 class Louvres(Feature):
@@ -147,7 +147,7 @@ class Louvres(Feature):
         super().__init__()
         src = self._source
         self.face = face
-        _face_refs(self, face)
+        refs_of_face(self, face)
         self.length = positive(length, "Louvres length", src)
         self.width = positive(width, "Louvres width", src)
         self.height = positive(height, "Louvres height", src)
@@ -160,13 +160,13 @@ class Louvres(Feature):
         if not isinstance(at, (list, tuple)) or not at:
             raise ModelError(f"Louvres at= takes a list of (u, v) offsets, got {value_text(at)}",
                              code="bad-feature-args", source=src)
-        self.at = [_hole_offset(item, src) for item in at]
+        self.at = [hole_offset(item, src) for item in at]
         if any(not isinstance(p, tuple) for p in self.at):
             raise ModelError("Louvres at= takes (u, v) offsets or poses, not xyz points", code="bad-feature-args",
                              source=src)
 
     def inputs(self) -> list[Ref]:
-        return _face_refs(self, self.face)
+        return refs_of_face(self, self.face)
 
 
 # --- round two (spec 2026-10-28) ----------------------------------------------------------------------------------
@@ -268,7 +268,7 @@ def _form_at(at, what: str, src) -> list:
     if not isinstance(at, (list, tuple)) or not at:
         raise ModelError(f"{what} at= takes a list of (u, v) offsets or xyz points, got {value_text(at)}",
                          code="bad-feature-args", source=src)
-    return [_hole_offset(item, src) for item in at]
+    return [hole_offset(item, src) for item in at]
 
 
 class Embosses(Feature):
@@ -288,7 +288,7 @@ class Embosses(Feature):
         super().__init__()
         src = self._source
         self.face = face
-        _face_refs(self, face)
+        refs_of_face(self, face)
         h = to_mm(height, "Embosses height", src)
         if h == 0:
             raise ModelError("Embosses height must not be 0mm", code="bad-feature-args", source=src)
@@ -312,7 +312,7 @@ class Embosses(Feature):
         self.at = _form_at(at, "Embosses", src)
 
     def inputs(self) -> list[Ref]:
-        return _face_refs(self, self.face)
+        return refs_of_face(self, self.face)
 
 
 class ExtrudedHoles(Feature):
@@ -331,13 +331,13 @@ class ExtrudedHoles(Feature):
         super().__init__()
         src = self._source
         self.face = face
-        _face_refs(self, face)
+        refs_of_face(self, face)
         self.d = positive(d, "ExtrudedHoles d", src)
         self.height = positive(height, "ExtrudedHoles height", src)
         self.at = _form_at(at, "ExtrudedHoles", src)
 
     def inputs(self) -> list[Ref]:
-        return _face_refs(self, self.face)
+        return refs_of_face(self, self.face)
 
 
 class Perforation(Feature):
@@ -356,7 +356,7 @@ class Perforation(Feature):
         super().__init__()
         src = self._source
         self.face = face
-        _face_refs(self, face)
+        refs_of_face(self, face)
         self.d = positive(d, "Perforation d", src)
         self.pitch = positive(pitch, "Perforation pitch", src)
         if self.pitch <= self.d:
@@ -371,7 +371,7 @@ class Perforation(Feature):
                              code="bad-feature-args", source=src)
         self.pattern = pattern
         self.margin = _length(margin, "Perforation margin", src, zero=True)
-        self.at = _hole_offset(at, src)
+        self.at = hole_offset(at, src)
         if not self.centres():
             raise ModelError(f"Perforation of {self.d:g}mm holes leaves none in {self.size[0]:g} x {self.size[1]:g}mm",
                              code="bad-feature-args", source=src)
@@ -397,4 +397,4 @@ class Perforation(Feature):
         return out
 
     def inputs(self) -> list[Ref]:
-        return _face_refs(self, self.face)
+        return refs_of_face(self, self.face)

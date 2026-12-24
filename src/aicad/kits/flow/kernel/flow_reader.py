@@ -11,7 +11,7 @@ from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.units import mm
 from aicad.kernel.evaluate import port_frame
-from aicad.kernel.measure.base import _placed_bodies, _result
+from aicad.kernel.measure.base import placed_bodies, check_result
 from aicad.kits.flow import FlowAnalysis
 from aicad.kits.flow.coupled import Bends, FlowPast, HeatInside, FluidSpace
 from aicad.kits.flow.kernel.region import fluid_mesh, wetted
@@ -51,7 +51,7 @@ def _views(node, decl, backbone) -> tuple:
     grid, scope = decl.grid, _key(node.part)
     words = (f"{node.part.path}:{decl.inlet.name}>{decl.outlet.name}:{','.join(sorted(p.path for p in decl.around))}:"
              f"{grid!r}")
-    parts = {_key(p): next(b for b, _ in _placed_bodies(node) if b.part is p) for p in decl.around}
+    parts = {_key(p): next(b for b, _ in placed_bodies(node) if b.part is p) for p in decl.around}
     meshes = {k: view(backbone, b, [s for p, s in decl.meshes() if p is b.part], node) for k, b in parts.items()}
     space, bodies = f"flow_space:{words}", f"flow_bodies:{words}"
     kept = {}
@@ -102,12 +102,12 @@ def measure_past(node, decl, call):
     speed = np.linalg.norm(out["air_velocity"].values[_key(node.part)].values, axis=1).max()
     said = (f"in at {decl.speed.value / 1000:g}m/s and {decl.temperature:g}°C, {speed:.3g}m/s at its fastest; "
             f"{'; '.join(parts)}; one mesh, not refined: no error band")
-    return _result(node, decl, PASS, said, inputs=tuple(out["load"].assumed))
+    return check_result(node, decl, PASS, said, inputs=tuple(out["load"].assumed))
 
 
 def measure_warms(node, decl, call):
     t = solved(node, decl, call)["temperature_inside"].values[_key(decl.part)].values
-    return _result(node, decl, PASS, f"{t.min():.1f} to {t.max():.1f}°C through it, {t.mean():.1f}°C on average")
+    return check_result(node, decl, PASS, f"{t.min():.1f} to {t.max():.1f}°C through it, {t.mean():.1f}°C on average")
 
 
 def measure_bends(node, decl, call):
@@ -120,7 +120,7 @@ def measure_bends(node, decl, call):
     where = tuple(float(x) for x in u.mesh.points[i])
     inputs = (Input("limit", f"{limit:g}mm", "declared", "flow.bends_ok(at_most=)"), *out["movement"].assumed)
     if most > limit:
-        return _result(node, decl, FAIL, f"{said}, over {limit:g}mm: make it thicker or shorter, keep it cooler, or slow "
+        return check_result(node, decl, FAIL, f"{said}, over {limit:g}mm: make it thicker or shorter, keep it cooler, or slow "
                        f"the air", most * mm, decl.at_most, code="bends-too-far", inputs=inputs, location=where)
-    return _result(node, decl, PASS, f"{said}, within {limit:g}mm", most * mm, decl.at_most, inputs=inputs,
+    return check_result(node, decl, PASS, f"{said}, within {limit:g}mm", most * mm, decl.at_most, inputs=inputs,
                    location=where)

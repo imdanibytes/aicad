@@ -95,7 +95,7 @@ def holders(part) -> tuple:
 
 def seats(member, top) -> tuple:
     """What a member is never swept against: its seats (E4: a compression spring's; an extension spring's loops alone
-    are its pins', which the kernel's `_Bands.cleared` leaves out: its coil is swept against them), parts only."""
+    are its pins', which the kernel's `Bands.cleared` leaves out: its coil is swept against them), parts only."""
     return tuple(p for p in member.seated_on if p.kind != "assembly")
 
 

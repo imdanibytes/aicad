@@ -208,10 +208,10 @@ def _normal(n, placement=None) -> tuple:
 def _declaring(node: Built, belt):
     """The placement (local to the frames' axes) of the assembly that declared `belt`: `node`'s own, or the
     sub-assembly's below it that holds the belt (a flat view's units, A1)."""
-    from aicad.kernel.units import _below
+    from aicad.kernel.units import node_below
 
     owner = getattr(belt, "owner", None)
-    held = node if owner is None or owner is node.part else (_below(node, owner) or node)
+    held = node if owner is None or owner is node.part else (node_below(node, owner) or node)
     return held.placement
 
 
@@ -511,9 +511,9 @@ class BeltBody(FlexibleBody):
         return solved
 
     def unit(self, bands, name: str, solved):
-        from aicad.kernel.measure.distance import _Unit
+        from aicad.kernel.measure.distance import Unit
 
-        return _Unit(band_built(bands.belts[name], band_shape(solved)), divide=False)
+        return Unit(band_built(bands.belts[name], band_shape(solved)), divide=False)
 
     def _hold_length(self, bands, name: str, belt, solved, key) -> None:
         """Fail the stroke (`BandBroken` at `key`'s label) once `belt`'s open length has ranged, over what is solved

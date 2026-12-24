@@ -25,9 +25,9 @@ from OCP.ShapeAnalysis import ShapeAnalysis_Surface
 from aicad.diagnostics import ERROR, INFO, WARNING, Diagnostic
 from aicad.kits.formed.kernel.formed import corners
 from aicad.kernel import cnc_brep as brep
-from aicad.kernel.common import findings_lint
+from aicad.kernel.common import findings_lint, xyz_array
 from aicad.kernel.faces import FaceKey, edges_of
-from aicad.kernel.lint_common import _face_names, _face_sources, unique_faces
+from aicad.kernel.lint_common import face_names, face_sources, unique_faces
 from aicad.kits.cut.kernel.cut_lints import features_of
 from aicad.kits.cut.wire_rules import CORNER, MERCATECH, START, corner
 
@@ -85,7 +85,7 @@ def _lines(f, p, n) -> list:
     elif kind == GeomAbs_SurfaceOfExtrusion:
         d = s.Direction()
     elif kind == GeomAbs_Cone:
-        return [brep._unit(p - brep._v(s.Cone().Apex()))]
+        return [brep._unit(p - xyz_array(s.Cone().Apex()))]
     else:
         return _straight(f, p)
     return [np.array((d.X(), d.Y(), d.Z()))]
@@ -177,7 +177,7 @@ def read(node, profile, only=None) -> tuple:
 
 def _found(node, profile, only=None) -> list[Diagnostic]:
     s, part = profile.settings("wire"), node.part
-    names, source = _face_names(node), _face_sources(node)
+    names, source = face_names(node), face_sources(node)
     body = brep.read(node)
     cuts, inside = read(node, profile, only)
     least = corner(s)

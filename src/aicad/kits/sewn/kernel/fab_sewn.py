@@ -70,7 +70,7 @@ def write_sewn(root, bom, out: Path, profile) -> tuple[list, str, list]:
     """`(files, sewn.md's text, gaps)` for each made row whose part is a sewn panel: its pattern in `out/sewn/` and
     its row of `sewn.md`; nothing when there is none."""
     from aicad.fab.gaps import FabGap
-    from aicad.kernel.export import _write
+    from aicad.kernel.export import write_file
     from aicad.kits.sewn.kernel.sewn_lints import describe, ends_text
     from aicad.process import process_of
 
@@ -90,7 +90,7 @@ def write_sewn(root, bom, out: Path, profile) -> tuple[list, str, list]:
             continue
         stem = Path(row.file).stem
         file = out / DIR / f"{stem}.svg"
-        _write(file, pattern_svg(node.part, d, f"{row.id} {row.designation}").encode())
+        write_file(file, pattern_svg(node.part, d, f"{row.id} {row.designation}").encode())
         files.append(file)
         count = len(bom.members[row.id])
         (fl, fw), (cl, cw) = d["finished"], d["cut"]

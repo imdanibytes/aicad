@@ -31,8 +31,8 @@ from aicad.kernel.units import rel, resolve
 from aicad.kernel.mass import MassReader, nodes as _walk
 from aicad.profile import Profile, active_profile
 from aicad.run_context import facet_doubts, facet_inputs
-from aicad.kernel.measure.base import (aicad_errors_only, _local_text, OnError, _own_message,
-                                       _placed_bodies, _result, _unit_of)
+from aicad.kernel.measure.base import (aicad_errors_only, local_text, OnError, _own_message,
+                                       placed_bodies, check_result, unit_of)
 from aicad.kernel.measure.distance import _part_distance, _xyz, solution_pairs
 from aicad.kernel.measure.static import _fits, _max_overhang, _min_wall, _no_interference, _smooth, _stack_check
 from aicad.kernel.measure.grid import _rigid_sweep, _swept
@@ -907,10 +907,10 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
     try:
         return measure(node, decl, call)
     except AicadError as err:
-        return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
+        return check_result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
         return dataclasses.replace(
-            _result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})"), broke=True)
+            check_result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})"), broke=True)
 
 
 # --- the measurers of `aicad.checks`' own declarations (`Measured`) ---------------------------------------------
@@ -927,11 +927,11 @@ def run_check(node: Built, decl: Check, call: MeasureCall) -> CheckResult:
 
 def name_pair(node: Built, decl: "NoInterference | PartDistance", call: MeasureCall) -> list:
     """The two parts the check names, each placed (a direct child, or exported up to one)."""
-    return [_child(node, p, decl) for p in (decl.a, decl.b)]
+    return [named_child(node, p, decl) for p in (decl.a, decl.b)]
 
 
 def name_fits(node: Built, decl: Fits, call: MeasureCall) -> list:
-    placed = [_child(node, p, decl) for p in (decl.x, decl.inside)]
+    placed = [named_child(node, p, decl) for p in (decl.x, decl.inside)]
     if decl.inside is node.part and isinstance(node.part, Assembly):
         raise ModelError("an Assembly has no body; name the part to fit inside", path=node.part.path,
                          code="needs-body", source=decl.source)
@@ -939,7 +939,7 @@ def name_fits(node: Built, decl: Fits, call: MeasureCall) -> list:
 
 
 def name_stack(node: Built, decl: StackCheck, call: MeasureCall) -> list:
-    return [_child(node, decl.part, decl)]
+    return [named_child(node, decl.part, decl)]
 
 
 def run_no_interference(node: Built, decl: NoInterference, call: MeasureCall) -> CheckResult:
@@ -972,7 +972,7 @@ def run_apart(node: Built, decl, call: MeasureCall) -> CheckResult:
             out.append((x, box))
         return out
 
-    xs, ys = boxed(_placed_bodies(a)), boxed(_placed_bodies(b))
+    xs, ys = boxed(placed_bodies(a)), boxed(placed_bodies(b))
     pairs = sorted(((bx.Distance(by), i, j, x, y) for i, (x, bx) in enumerate(xs) for j, (y, by) in enumerate(ys)),
                    key=lambda t: t[:3])
     best = None
@@ -986,14 +986,14 @@ def run_apart(node: Built, decl, call: MeasureCall) -> CheckResult:
             p, q = found[0] if found else (_xyz(d.PointOnShape1(1)), _xyz(d.PointOnShape2(1)))
             best = (d.Value(), p, q)
     if best is None:
-        return _result(node, decl, FAIL, f"{decl.label}: no bodies to measure", code="not-measurable")
+        return check_result(node, decl, FAIL, f"{decl.label}: no bodies to measure", code="not-measurable")
     value, p, q = best
     limit = float(decl.at_least.value)
-    where = f"nearest at {_local_text(node, p)} on {a.part.path} and {_local_text(node, q)} on {b.part.path}"
+    where = f"nearest at {local_text(node, p)} on {a.part.path} and {local_text(node, q)} on {b.part.path}"
     if value < limit - 1e-9:
-        return _result(node, decl, FAIL, f"{decl.label}: {value:.3g}mm apart, under {limit:g}mm: {where}",
+        return check_result(node, decl, FAIL, f"{decl.label}: {value:.3g}mm apart, under {limit:g}mm: {where}",
                        value * mm, Bound(">=", decl.at_least), location=p, said=True)
-    return _result(node, decl, PASS, f"{decl.label}: {value:.3g}mm apart (at least {limit:g}mm), {where}",
+    return check_result(node, decl, PASS, f"{decl.label}: {value:.3g}mm apart (at least {limit:g}mm), {where}",
                    value * mm, Bound(">=", decl.at_least), location=p, said=True)
 
 
@@ -1015,13 +1015,13 @@ def run_smooth(node: Built, decl: Smooth, call: MeasureCall) -> CheckResult:
 
 def run_threads_mate(node: Built, decl: ThreadsMate, call: MeasureCall) -> CheckResult:
     o = _mate(node, decl, call.mates)
-    return _result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
+    return check_result(node, decl, o.status, o.message, o.measured, o.expected, code=o.code, location=o.location)
 
 
 def name_sweep(node: Built, decl: "RigidSweep | Swept", call: MeasureCall) -> None:
     """The parts the user named (a pair, also=), exported."""
     for p in decl.named:
-        _child(node, p, decl)
+        named_child(node, p, decl)
 
 
 def _swept_through(node: Built, decl: "RigidSweep | Swept", call: MeasureCall, measure) -> CheckResult:
@@ -1036,7 +1036,7 @@ def _swept_through(node: Built, decl: "RigidSweep | Swept", call: MeasureCall, m
     for reading, motion in decl.joints if result.passed else ():
         fault, said = function(reading)(node, motion)
         if fault is not None:
-            return _result(node, decl, FAIL, f"{decl.label}: {fault}")
+            return check_result(node, decl, FAIL, f"{decl.label}: {fault}")
         if said:
             result = dataclasses.replace(result, message=f"{result.message}; {said}")
     return result
@@ -1060,7 +1060,7 @@ def run_swept(node: Built, decl: Swept, call: MeasureCall) -> CheckResult:
                           lambda: _allow_note(_swept(node, decl, form=call.level), decl.allow))
 
 
-def _exported(node: Built, motion, decl: Declaration) -> None:
+def check_exported(node: Built, motion, decl: Declaration) -> None:
     """Refuse a `mech` motion a check names (a slide, a follower, a drives' train) that a sub-assembly below `node`
     holds but does not export (A1 spec §2), naming the export to add (`mechanism.moving.unexported`)."""
     from aicad.errors import ADDRESSING
@@ -1073,15 +1073,15 @@ def _exported(node: Built, motion, decl: Declaration) -> None:
                                  f"{fix}" + ADDRESSING, path=node.part.path, source=decl.source)
 
 
-def _home(node: Built, part, decl: Declaration, motion=None, links=()) -> Built:
+def home_of(node: Built, part, decl: Declaration, motion=None, links=()) -> Built:
     """Where a mechanism's check is measured (A1): the lowest assembly holding both `part` (a motor, a rod, a servo, a
-    belt, named directly or through its export: `_child` refuses an unexported one) and `motion` (the slide, swing or
+    belt, named directly or through its export: `named_child` refuses an unexported one) and `motion` (the slide, swing or
     follower it measures, when it names one), so the motion's axes, belt and moves are read there. That is the
     motion's own assembly when `part` lives deeper (a motor exported from its mount: reached from there through its
     export), `part`'s when the motion is its or has none, and the assembly holding both when the motion is the deeper
     (its parts then below the measuring assembly, keyed by `rel`); `node` itself when that is the checking part.
     `links` (a drives' belt and pulley) are held there too, so the band is solved where it lives."""
-    _child(node, part, decl)
+    named_child(node, part, decl)
     chain, p = [], part.owner
     while p is not None and p is not node.part:
         chain.append(p)
@@ -1095,18 +1095,18 @@ def _home(node: Built, part, decl: Declaration, motion=None, links=()) -> Built:
             q = q.owner
         k = max(k, len(chain) - 1 if q is None else next(i for i, c in enumerate(chain) if c is q))
     holder = chain[k]
-    return node if holder is node.part else _unit_of(node, holder, decl)
+    return node if holder is node.part else unit_of(node, holder, decl)
 
 
-def _reported(node: Built, result: CheckResult) -> CheckResult:
-    """A result measured in a sub-assembly (`_home`) reported at the checking part, its location in its frame."""
+def reported_at(node: Built, result: CheckResult) -> CheckResult:
+    """A result measured in a sub-assembly (`home_of`) reported at the checking part, its location in its frame."""
     if result.path == node.part.path:
         return result
     local = None if result.location is None or result.local_location is None else node.to_local(result.location)
     return dataclasses.replace(result, path=node.part.path, local_location=local)
 
 
-def _child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
+def named_child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
     """The placed, evaluated subtree of `part`, a part the check names: the checking part itself (its own body only),
     a direct child, or a part exported up to one (A1, `kernel.units.resolve`). A part pattern is a group: a `Built`
     whose `part` is the pattern and whose children are its instances (`_units`)."""
@@ -1131,12 +1131,12 @@ def _check(node: Built, decl: Check) -> CheckResult:
         said = [f"measured {shown(decl.measured)}"] if decl.measured is not None else []
         if said and decl.expected is not None:
             said.append(f"expected {shown(decl.expected)}")
-        return _result(node, decl, PASS, decl.note or ", ".join(said) or "passed", decl.measured, decl.expected)
+        return check_result(node, decl, PASS, decl.note or ", ".join(said) or "passed", decl.measured, decl.expected)
     parts = []
     if decl.measured is not None:
         parts.append(f"measured {_text(decl.measured)}")
     if decl.expected is not None:
         parts.append(f"expected {_text(decl.expected)}")
     message = ", ".join(parts) or "failed"
-    return _result(node, decl, FAIL, f"{message}: {decl.fix}" if decl.fix else message, decl.measured,
+    return check_result(node, decl, FAIL, f"{message}: {decl.fix}" if decl.fix else message, decl.measured,
                    decl.expected)

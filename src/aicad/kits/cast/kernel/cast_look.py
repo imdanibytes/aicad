@@ -14,6 +14,7 @@ import numpy as np
 import shapely
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 
+from aicad.kernel.common import xyz_array
 from aicad.diagnostics import INFO, Diagnostic
 from aicad.kits.formed.kernel.formed import Formed, outside_corners, walls
 from aicad.kernel import cnc_brep as brep
@@ -85,7 +86,7 @@ def _open_span(f) -> float:
     lines = []
     for e in edges_of(f.face):
         c = BRepAdaptor_Curve(e)
-        pts = [brep._v(c.Value(float(t))) for t in np.linspace(c.FirstParameter(), c.LastParameter(), CHORDS + 1)]
+        pts = [xyz_array(c.Value(float(t))) for t in np.linspace(c.FirstParameter(), c.LastParameter(), CHORDS + 1)]
         lines.append([(round(float(p @ u), 4), round(float(p @ v), 4)) for p in pts])
     # the outline's region less its holes: the piece the face's own samples lie in
     pieces = list(shapely.polygonize([shapely.node(shapely.MultiLineString(lines))]).geoms)

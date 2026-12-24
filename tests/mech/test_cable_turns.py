@@ -119,7 +119,7 @@ def test_the_chain_section_keeps_its_length_at_every_step(bench):
     to the fixed bracket's; the junction's span rides with the carriage."""
     from aicad.kits.wiring.kernel.solve import solve_cable
     from aicad.kernel.evaluate import port_frame
-    from aicad.kernel.measure import _step_moves
+    from aicad.kernel.measure import step_moves
 
     part, built = bench
     spec = part.chain.spec
@@ -128,7 +128,7 @@ def test_the_chain_section_keeps_its_length_at_every_step(bench):
     fixed, moving = (port_frame(built, part.chain.ports[end]).origin for end in ("fixed", "moving"))
     lengths, places = set(), set()
     for _, motions in sweep.steps:
-        moves = _step_moves(built, sweep, motions)
+        moves = step_moves(built, sweep, motions)
         solved = solve_cable(built, part.cable, moves)
         [section] = solved.sections
         travel = moves.get("carriage").TranslationPart().X() if moves.get("carriage") is not None else 0.0

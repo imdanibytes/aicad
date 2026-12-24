@@ -8,7 +8,7 @@ from aicad.checks import FAIL, PASS
 from aicad.core.connect import FlowPort
 from aicad.core.graph import ModelError, root_of
 from aicad.core.units import A, V
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.circuit.kernel.circuit_reader import circuits_of, components
 from aicad.kits.circuit.solved import assumed, case_of
 from aicad.kits.circuit.spread import solve_over
@@ -60,7 +60,7 @@ def measure_starts(node, decl, call):
     inputs = (*(i for i in answer.inputs if i.name == "program"), *assumed(case, got, ranges, answer.inputs))
 
     def result(status, words, value, limit, code=None):
-        return _result(node, decl, status, words, value, limit, code=code, inputs=inputs)
+        return check_result(node, decl, status, words, value, limit, code=code, inputs=inputs)
     most = float(got.high[-1])
     if pin:
         low, high = float(got.low[0]), float(got.high[1])
@@ -94,9 +94,9 @@ def measure_temps(node, decl, call):
     past, part, low, high, cold, hot = worst
     words = f"{part.path} is {low:.1f} to {high:.1f}°C, and its circuit is solved at {cold:g} to {hot:g}°C"
     if past > 0.05:
-        return _result(node, decl, FAIL, f"{words}: give a component of it celsius=({min(cold, low):.0f}, {high + 1:.0f})", round(high, 2),
+        return check_result(node, decl, FAIL, f"{words}: give a component of it celsius=({min(cold, low):.0f}, {high + 1:.0f})", round(high, 2),
                        hot, code="circuit-warmth")
-    return _result(node, decl, PASS, words, round(high, 2), hot)
+    return check_result(node, decl, PASS, words, round(high, 2), hot)
 
 
 __all__ = ["measure_starts", "measure_temps"]

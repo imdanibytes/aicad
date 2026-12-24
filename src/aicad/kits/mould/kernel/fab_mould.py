@@ -503,7 +503,7 @@ def pins_of(node, profile) -> list:
 
 def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, list]:
     """`(files, mould.md's text, gaps)` for each made row whose part is moulded."""
-    from aicad.kernel.export import _write, step_bytes
+    from aicad.kernel.export import write_file, step_bytes
     from aicad.kits.formed.mould import lifter_stroke
     from aicad.process import process_of
 
@@ -549,7 +549,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
             name = f"{stem}-{p.name}"
             data = step_bytes([(p.shape, f"{row.id} {row.designation} {p.name}")], name)
             file = out / DIR / f"{name}.step"
-            _write(file, data)
+            write_file(file, data)
             files.append(file)
             total += p.volume
             lines.append(f"| {p.what} | {_dir(p.way) if p.way else '-'} | {p.volume / 1000:.4g} | `{DIR}/{name}.step` |")
@@ -565,7 +565,7 @@ def write_moulds(root, rows, members, out: Path, profile) -> tuple[list, str, li
             name, title = f"{stem}-parting", f"{row.id} {row.designation} parting"
             data = step_bytes([(tool.parting, title)], title)
             file = out / DIR / f"{name}.step"
-            _write(file, data)
+            write_file(file, data)
             files.append(file)
             lines.append(f"- parting surface: `{DIR}/{name}.step`")
         for kind, name, acts in action_groups(node.part.actions):

@@ -4,7 +4,7 @@ from aicad.analysis.kernel.backbone_reader import material_at
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
 from aicad.core.units import A, MPa, N, record_text
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.propeller.blade_air import FASTEST_TIP, POWER_RATIO, THRUST_RATIO, air_at
 from aicad.kits.propeller.blade_bend import Matter, bent
 from aicad.kits.propeller.flying import TurningBlade, flat_out, hovering
@@ -56,7 +56,7 @@ def measure_flies(node, decl, call):
                 f"{100 * hover.throttle.likely:.0f}% throttle; {said}")
 
     def result(status, more, measured, expected, code=None):
-        return _result(node, decl, status, said + more, measured, expected, code=code, inputs=inputs)
+        return check_result(node, decl, status, said + more, measured, expected, code=code, inputs=inputs)
     if fresh.tip > FASTEST_TIP:
         return result(FAIL, f". Its tips reach {fresh.tip:.2f} of the speed of sound, over {FASTEST_TIP:g}, where these sums no "
                             f"longer hold: a smaller propeller, more pitch or a lower kv", round(fresh.tip, 3), FASTEST_TIP,
@@ -84,7 +84,7 @@ def measure_blades(node, decl, call):
     limit = strength / decl.margin
 
     def result(status, more="", code=None):
-        return _result(node, decl, status, said + more, round(stress, 2) * MPa, round(limit, 2) * MPa, code=code, inputs=inputs)
+        return check_result(node, decl, status, said + more, round(stress, 2) * MPa, round(limit, 2) * MPa, code=code, inputs=inputs)
     if stress > limit:
         return result(FAIL, f". Its material bears {strength:g}MPa, over a margin of {decl.margin:g}: thicker blades "
                             f"(propeller.shape(thick=)), a stronger material or a slower motor", "propeller-stress")

@@ -94,9 +94,9 @@ def check_colours(root) -> None:
                     err.source = getattr(part, "_call_source", None)
                 else:
                     from aicad.process import (
-                        _setter_source,  # the class line that set it, as process's are
+                        setter_source,  # the class line that set it, as process's are
                     )
 
-                    err.source = _setter_source(part, "colour")
+                    err.source = setter_source(part, "colour")
                 raise
         stack.extend(reversed(list(part.__dict__.get("_children", {}).values())))

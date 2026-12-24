@@ -47,7 +47,7 @@ def measure_covers(node: Built, decl):
     """The tip's reach over the slides (each moving it, or the area the other way) against the area's extent along
     the two of the checking assembly's axes nearest the area's plane. A forwarded port (A1) is named as given, and
     moves as the part that declares it (`port_origin`)."""
-    from aicad.kernel.measure import _motion_trsf, _result, _unit_of
+    from aicad.kernel.measure import motion_trsf, check_result, unit_of
     from aicad.kernel.units import rel
 
     tip = port_frame(node, decl.tip)
@@ -55,7 +55,7 @@ def measure_covers(node: Built, decl):
         owner = port_origin(decl.area).owner
         area = port_frame(node, decl.area)
         n = tuple(area.n)
-        built = _unit_of(node, owner, decl)
+        built = unit_of(node, owner, decl)
         faces = [key.face for key in built.faces(built.selected(decl.area.ref))]
         what = f"{rel(node, decl.area.owner)}.{decl.area.name}"
         o = area.origin
@@ -84,7 +84,7 @@ def measure_covers(node: Built, decl):
     _once(node, decl, tip_part, owner)
     lines, unused, normal = [], [], []
     for slide in decl.slides:
-        move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
+        move = motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
         v = (move.X(), move.Y(), move.Z())
         sign = int(slide.carries(tip_part, node.part)) - int(owner is not None and slide.carries(owner, node.part))
         cn = sign * _dot(v, n)
@@ -124,17 +124,17 @@ def measure_covers(node: Built, decl):
         fix = "; ".join(f"short {_mm(-gap)} on {side}" for side, gap in short)
         how = (f"lengthen the slides' ranges ({', '.join(_name(s) for s in lines)}: Slide range=), or a smaller area"
                if lines else "give by= the slides that move the tip or the area across it (covers(..., by=[x, y, z]))")
-        return _result(node, decl, FAIL, f"{tip} does not reach all of {what} ({size}) over {over}: {fix}: {how}"
+        return check_result(node, decl, FAIL, f"{tip} does not reach all of {what} ({size}) over {over}: {fix}: {how}"
                        f"{'; ' + miss if miss else ''}", Quantity(-min(g for _, g in short), "length"),
                        "0mm short on every side", inputs=inputs)
     tail = (f"; {', '.join(_name(s) for s in unused)}: no travel across the area (it moves along its normal, or "
             f"moves neither)" if unused else "")
     margins = ", ".join(f"{_mm(gap)} on {side}" for side, gap in spare)
     if miss:
-        return _result(node, decl, FAIL, f"{tip} does not reach {what} ({size}) over {over}: {miss}; across it, to "
+        return check_result(node, decl, FAIL, f"{tip} does not reach {what} ({size}) over {over}: {miss}; across it, to "
                        f"spare {margins}{tail}", Quantity(min(abs(h) for h in height), "length"),
                        "0mm from its plane", inputs=inputs)
-    return _result(node, decl, PASS, f"{tip} reaches all of {what} ({size}) over "
+    return check_result(node, decl, PASS, f"{tip} reaches all of {what} ({size}) over "
                    f"{over}: to spare {margins}{tail}", Quantity(min(g for _, g in spare), "length"),
                    "0mm short", inputs=inputs)
 
@@ -195,12 +195,12 @@ def _once(node: Built, decl, tip_part, owner) -> None:
     passed); a slide that carries the other's part (a fine stage on a coarse one's carriage) adds its range."""
     from aicad.checks import short_name
     from aicad.core.graph import ModelError
-    from aicad.kernel.measure import _motion_trsf
+    from aicad.kernel.measure import motion_trsf
     from aicad.mechanism.moving import ONCE
 
     vs = []
     for slide in decl.slides:
-        move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
+        move = motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
         vs.append((move.X(), move.Y(), move.Z()))
     for i, a in enumerate(decl.slides):
         for j in range(i + 1, len(decl.slides)):
@@ -227,13 +227,13 @@ def run_covers(node, decl, call):
     """`mech.covers_ok`' measurer (`aicad.checks.Measured`): the tip's, the area's and on='s parts named, each exported
     (A1), then measured."""
     from aicad.core.part import Port
-    from aicad.kernel.measure import _child, _exported
+    from aicad.kernel.measure import named_child, check_exported
 
-    _child(node, decl.tip.owner, decl)
+    named_child(node, decl.tip.owner, decl)
     if isinstance(decl.area, Port):
-        _child(node, decl.area.owner, decl)
+        named_child(node, decl.area.owner, decl)
     if decl.on is not None:
-        _child(node, decl.on, decl)
+        named_child(node, decl.on, decl)
     for slide in decl.slides:
-        _exported(node, slide, decl)
+        check_exported(node, slide, decl)
     return measure_covers(node, decl)

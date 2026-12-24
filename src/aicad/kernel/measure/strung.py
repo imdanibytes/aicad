@@ -24,7 +24,7 @@ def _piece_at(piece, f):
     return centre - piece.radius * np.cos(a) * side + piece.radius * np.sin(a) * t
 
 
-def _span_points(free, n: int):
+def span_points(free, n: int):
     """`n` points along a free span's centre line (its pieces as solved; its chord when it can't turn) at even
     fractions of its whole length, (n, 3): the same fractions at any pose, so a point is matched across a change of
     its pieces (an arc straightening away under the drawing floor)."""
@@ -46,20 +46,20 @@ def _span_points(free, n: int):
 def _line_points(solved, counts=None, shift=(0.0, 0.0, 0.0)):
     """`(spans, counts, points)` of a solved cable's free spans: their indices, how many points each is read at
     (`counts`; None: at most `POINT_SPACING` apart; "motion": `SPAN_POINTS`, the same at any pose), and those points
-    (`_span_points`), moved by `shift`."""
+    (`span_points`), moved by `shift`."""
     frees = solved.free
     if counts == "motion":
         counts = tuple(SPAN_POINTS for _ in frees)
     elif counts is None:
         counts = tuple(max(3, min(256, math.ceil(f.length / POINT_SPACING) + 1)) for f in frees)
     move = np.asarray(shift, dtype=float)
-    return tuple(f.index for f in frees), counts, [_span_points(f, n) + move for f, n in zip(frees, counts)]
+    return tuple(f.index for f in frees), counts, [span_points(f, n) + move for f, n in zip(frees, counts)]
 
 
 def _placed_points(bands, name: str, moves: dict, key, counts=None):
     """`_line_points` of the cable `name` re-solved at `moves` (`key` names the pose), where they put it. Kept on
     `bands` by name, key, counts and the moves themselves (W3 speed pass: each pair of the cable reads them at the
-    same moves; a key is one pose's, as `_Bands.solved` keeps its solve, and the shift from a solve kept is fixed once
+    same moves; a key is one pose's, as `Bands.solved` keeps its solve, and the shift from a solve kept is fixed once
     that solve is)."""
     if fresh():
         return _line_points(bands.solved(name, moves, key), counts, bands.shift(name, moves))

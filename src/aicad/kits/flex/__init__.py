@@ -119,7 +119,7 @@ from aicad.cards import Sourced
 from aicad.checks import Declaration, Measured, declares
 from aicad.core.features import Extrude
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, _recording
+from aicad.core.part import Part, part_in_build
 from aicad.core.placement import Placement
 from aicad.core.sketch import Sketch
 from aicad.core.units import MPa, N, Quantity, is_number, mm, require, to_mm, value_text
@@ -962,7 +962,7 @@ def make(part: Part, mechanism: Mechanism, *, pose=None, travel=None) -> FlexDes
     `self.<name>`, each cut `self.<body>_cut_<k>`, each leaf and notch `self.<name>` (with `thin-wall` allowed on it).
     Returns the frozen design, which `flex.checks` reads."""
     source = caller_source()
-    if not isinstance(part, Part) or _recording.get() is not part:
+    if not isinstance(part, Part) or part_in_build() is not part:
         raise _bad("flex.make(self, m, pose=...) builds the mechanism in the part being built: call it in its "
                    "build()", source)
     if not isinstance(mechanism, Mechanism):

@@ -30,7 +30,7 @@ from aicad.materials import Property
 from aicad.kits.growth.growth_data import VALUES
 from aicad.analysis.kits import Code, Solver, Table, solver_for
 from aicad.kit import Kit, register
-from aicad.checks import Declaration, Measured, _face_name, moved
+from aicad.checks import Declaration, Measured, face_name, moved
 from aicad.core.declaration import check_part
 from aicad.core.graph import ModelError
 from aicad.core.part import Port
@@ -122,7 +122,7 @@ class GapHotOk(Declaration):
     keyed = False
 
     def default_name(self) -> str:
-        return f"growth.gap_hot_ok({_face_name(self.a)}, {_face_name(self.b)})"
+        return f"growth.gap_hot_ok({face_name(self.a)}, {face_name(self.b)})"
 
     def depends_on(self, declared: list) -> list:
         return [d for d in declared if isinstance(d, FreeAnalysis) and (self.growth is None or d.label == self.growth)]

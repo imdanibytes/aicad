@@ -23,9 +23,9 @@ CLAMP_LINE = dd.CLAMP_LINE.value  # mm: a clamp's line's stray from its span's o
 def tensioner_moves(node: Built, belt, position: float) -> dict:
     """The world transforms that put `belt`'s tensioner at `position` (mm along its slide, or deg of its swing: an
     eccentric's roller turned about its hub's bolt), by unit name."""
-    from aicad.kernel.measure import _motion_trsf
+    from aicad.kernel.measure import motion_trsf
     t = belt.tensioner
-    move = _motion_trsf(node, t.rotate(position) if isinstance(t, Swing) else t.shift(position))
+    move = motion_trsf(node, t.rotate(position) if isinstance(t, Swing) else t.shift(position))
     return {rel(node, p): move for p in t.moving}
 
 
@@ -306,14 +306,14 @@ def _stroke(node: Built, belt, slide, solved) -> tuple[float, float]:
     line), so it is longest at an end and shortest at one point inside, which a golden-section search finds: three
     samples miss it when the slide is built at a range end. `_Unroutable` at an end the belt cannot be routed."""
     from aicad.kits.mech.kernel.belts import open_length
-    from aicad.kernel.measure import _motion_trsf
+    from aicad.kernel.measure import motion_trsf
 
     along = placed_direction(frame_of(node, slide), slide.vector)
     found: dict = {}
 
     def at(p: float):
         if p not in found:
-            move = _motion_trsf(node, slide.shift(p))
+            move = motion_trsf(node, slide.shift(p))
             found[p] = _solved_at(node, belt, {rel(node, q): move for q in slide.moving}, p)
         return found[p]
 
@@ -592,7 +592,7 @@ def _frame(solved, belt, node, profile, declared, reader, on: str = ON) -> tuple
 def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None, owner=None):
     """`decl` (a `BeltRule`) on `node`'s belt; `owner`, the part declaring it, names the belt in a warning's allow
     hint (`_on`). A rule that finds the belt unroutable at one of its tensioner's positions fails as `bad-belt`."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     try:
         status, message, warns, measured, inputs, code = _belt_rule(node, decl, profile, declared, reader, owner)
@@ -601,8 +601,8 @@ def measure_belt_rule(node: Built, decl, profile=None, declared=(), reader=None,
         where = "end " if end.position in (t.lo, t.hi) else ""
         message = (f"at the tensioner's {where}{end.position:g}{_unit(t)}, the belt can't be routed: {end.message}: "
                    f"shorten its range ({t!r}: {type(t).__name__} range=) so the belt runs round its idler there")
-        return _result(node, decl, FAIL, message, code="bad-belt")
-    return _result(node, decl, status, message, measured, None, code=code, warns=warns, inputs=inputs)
+        return check_result(node, decl, FAIL, message, code="bad-belt")
+    return check_result(node, decl, status, message, measured, None, code=code, warns=warns, inputs=inputs)
 
 
 def _belt_rule(node: Built, decl, profile, declared, reader, owner) -> tuple:
@@ -644,16 +644,16 @@ def _belt_rule(node: Built, decl, profile, declared, reader, owner) -> tuple:
 def run_belt_rule(node, decl, call):
     """`belt_ok`'s rules' measurer (`aicad.checks.Measured`): the slide exported (A1); the frame rule's loop may
     close through the checking part (a holds of it, its base), so it is solved on the checking node's flat view, the
-    belt named; the others where the belt lives (`kernel.measure._home`)."""
+    belt named; the others where the belt lives (`kernel.measure.home_of`)."""
     from aicad.kernel.mass import run_reader
-    from aicad.kernel.measure import _child, _exported, _home, _reported
+    from aicad.kernel.measure import named_child, check_exported, home_of, reported_at
     from aicad.kernel.units import view
 
-    _exported(node, decl.slide, decl)
+    check_exported(node, decl.slide, decl)
     if decl.rule == "frame":
-        _child(node, decl.belt, decl)
+        named_child(node, decl.belt, decl)
         home = view(node)
     else:
-        home = _home(node, decl.belt, decl)
-    return _reported(node, measure_belt_rule(home, decl, call.profile, call.declared,
+        home = home_of(node, decl.belt, decl)
+    return reported_at(node, measure_belt_rule(home, decl, call.profile, call.declared,
                                              run_reader(node, call.profile), owner=node.part))

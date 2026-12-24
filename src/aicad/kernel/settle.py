@@ -4,12 +4,12 @@ cam's followers onto their seats with its shaft out), as a build order reads eac
 made in a sub-assembly's build() moves parts below that one, so within this one too), and those of the assemblies it
 is itself a part of (#20: an engine's cam drive lifts the valves in its head): a sub-assembly is put together on its
 own, so a part outside it (the camshaft, the engine's) holds nothing off yet. Their moves go on top of the position's
-(`access.scene`), through `_step_moves` as any motion's, so `states.verify` and `build_order.try_off` read the same
+(`access.scene`), through `step_moves` as any motion's, so `states.verify` and `build_order.try_off` read the same
 scene."""
 from aicad.check_run import current
 from aicad.core.motions import Settles
-from aicad.kernel.measure import _step_moves
-from aicad.kernel.measure.sweep import _Moves
+from aicad.kernel.measure import step_moves
+from aicad.kernel.measure.sweep import UnitMoves
 from aicad.kernel.units import memoised, rel
 
 
@@ -46,12 +46,12 @@ def settled(node, decl, moves: dict, left: frozenset) -> dict:
             key = rel(within, part)
             return not key.startswith(below) or key[len(below):] in left
 
-        extra.update((key[len(below):], t) for key, t in _step_moves(within, decl, motion.settled(off)).items()
+        extra.update((key[len(below):], t) for key, t in step_moves(within, decl, motion.settled(off)).items()
                      if key.startswith(below))
     if not extra:
         return moves
-    out = _Moves(moves)
-    out.rolls = moves.rolls if isinstance(moves, _Moves) else {}
+    out = UnitMoves(moves)
+    out.rolls = moves.rolls if isinstance(moves, UnitMoves) else {}
     for key, t in extra.items():
         had = out.get(key)
         out[key] = t if had is None else t.Multiplied(had)

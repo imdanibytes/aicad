@@ -13,7 +13,7 @@ from aicad.analysis.program import ProgramError
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
 from aicad.core.units import mm
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.overload.ccx_run import OFF, OVER, WORKING, OverloadCase, overloaded
 from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint
 from aicad.kits.solid.kernel.steady_solved import SHARES
@@ -96,7 +96,7 @@ def measure_carries(node, decl, call):
         try:
             found.append(_overloading(asked, case, decl))
         except (MeshRefused, NotSolved) as err:
-            return _result(node, decl, FAIL, f"\"{case.name}\" is not solved: {err}", code="not-solved")
+            return check_result(node, decl, FAIL, f"\"{case.name}\" is not solved: {err}", code="not-solved")
         except ProgramError as err:
             raise ProgramError(f"\"{case.name}\": {err}", code=err.code, source=decl.source, path=body.name) from None
     return _verdict(node, decl, call, body, running, found)
@@ -122,7 +122,7 @@ def _verdict(node, decl, call, body, running, found: list):
     built = built_of(node, decl.parts[0].owner)
 
     def result(status, words, figure, measured, limit, code=None):
-        return _result(node, decl, status, words, measured, limit, code=code, inputs=inputs,
+        return check_result(node, decl, status, words, measured, limit, code=code, inputs=inputs,
                        location=built.to_world(figure.at))
 
     def reads(words, value_, limit, code):

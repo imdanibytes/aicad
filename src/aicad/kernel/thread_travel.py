@@ -17,8 +17,8 @@ from aicad.checks import FAIL, RigidSweep
 from aicad.core.relations import below, end_part
 from aicad.kernel.common import xyz_array
 from aicad.kernel.connections import COAXIAL, PARALLEL
-from aicad.kernel.measure.base import _result
-from aicad.kernel.measure.sweep import _step_moves
+from aicad.kernel.measure.base import check_result
+from aicad.kernel.measure.sweep import step_moves
 from aicad.kernel.related import between, of_kind
 from aicad.kernel.thread_engagement import TOL, least_of
 from aicad.kernel.units import rel
@@ -71,7 +71,7 @@ def over_sweep(node, decl, result):
         return result
     least: dict = {}  # a pair's index -> (engaged, label), over the poses that move it along its axis
     for label, motions in _poses(decl):
-        moves = _step_moves(node, decl, motions)
+        moves = step_moves(node, decl, motions)
         for i, (r, male, female) in enumerate(pairs):
             along = _along(r.thread, _moved(node, moves, male), _moved(node, moves, female))
             if along is None or abs(along) <= TOL:
@@ -84,7 +84,7 @@ def over_sweep(node, decl, result):
         r, male, female = pairs[i]
         need, held = r.least or least_of(r.thread, male)
         if engaged < min(need, r.thread.length) - TOL:
-            return _result(node, decl, FAIL, f"{decl.label}: {rel(node, male)} runs out of {rel(node, female)}: at "
+            return check_result(node, decl, FAIL, f"{decl.label}: {rel(node, male)} runs out of {rel(node, female)}: at "
                            f"{label} {engaged:.2f}mm of {r.thread.spec.label} thread is engaged, under the "
                            f"{need:.2f}mm it needs ({held}): a longer thread, or a range that ends sooner")
         said.append(f"{rel(node, male)} keeps at least {min(engaged, r.thread.length):.4g}mm of thread in "
@@ -108,7 +108,7 @@ def least_engaged(reader, screw, nut, motion) -> float | None:
     stub, a, b = RigidSweep(), end_part(screw), end_part(nut)
     least = math.inf
     for q in itertools.product(*lines):
-        moves = _step_moves(node, stub, kind.moves(tuple(float(v) for v in q)).moves)
+        moves = step_moves(node, stub, kind.moves(tuple(float(v) for v in q)).moves)
         for e in found:
             male, female = (a, b) if end_part(e.threaded) is a or below(a, end_part(e.threaded)) else (b, a)
             along = _along(e, _moved(node, moves, male), _moved(node, moves, female))

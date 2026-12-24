@@ -27,7 +27,7 @@ from aicad.kits.machining import cnc_rules as rules
 from aicad.diagnostics import INFO, Diagnostic
 from aicad.kernel.common import findings_lint
 from aicad.kernel.faces import FaceKey, bounds
-from aicad.kernel.lint_common import SKIPPED, _walk, face_diag as _diag, feature_faces as _feature_faces
+from aicad.kernel.lint_common import SKIPPED, walk, face_diag as _diag, feature_faces as _feature_faces
 from aicad.core.vec import dot as _dot
 from aicad.steps import steps_of
 from aicad.traits import capable
@@ -97,7 +97,7 @@ def feature_findings(node, profile, only=None) -> list[Diagnostic]:
     from aicad.core.features import Holes
     from aicad.hole.checks import size_name
     from aicad.hole.kernel.hole_checks import Rays, hole_axes
-    from aicad.kernel.lint_common import _face_sources
+    from aicad.kernel.lint_common import face_sources
     from aicad.process import shop_of
 
     part = node.part
@@ -107,7 +107,7 @@ def feature_findings(node, profile, only=None) -> list[Diagnostic]:
     shop = shop_of(part, profile).value
     selfish = f" (shop \"self\": the recommended line is the error line, {rules.SELF_SHOP.title})" \
         if shop == "self" else ""
-    table, source = node.local_body.table.faces, _face_sources(node)
+    table, source = node.local_body.table.faces, face_sources(node)
     rays = Rays(node.local_body.shape)
     axes = {h: hole_axes(node, h) for h in holes}
     mouths = [(h.r if h.spec is None else h.spec.bore_d.value / 2, a) for h in holes for a in axes[h]]
@@ -265,7 +265,7 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
     reading and the count): those the part's own process runs (a turned part has its thin walls read, not its corners
     or its setups), or, with `only`, those with a face in it (a later step's, `step_findings`)."""
     from aicad.kernel import cnc_brep as brep
-    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.kernel.lint_common import face_names, face_sources
     from aicad.process import material_of, process_of, processes, shop_of
 
     part = node.part
@@ -273,7 +273,7 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
     selfish = " (shop \"self\": the recommended line is the error line)" if shop == "self" else ""
     material = material_of(part, profile)
     column, assumed = rules.material_column(material.value, tuple(profile.materials.values()))
-    names, source = _face_names(node), _face_sources(node)
+    names, source = face_names(node), face_sources(node)
     body = brep.read(node, rules.REACH)
     own = profile.settings("cnc").cutter
     cutter = own.value if own is not None else None
@@ -519,7 +519,7 @@ def rail_datums(built, profile) -> list[Diagnostic]:
     from aicad.kernel.connections import contacts
 
     out = []
-    for node in _walk(built):
+    for node in walk(built):
         rails = [(k, c) for k, c in node.children.items() if capable(c.part, "rail-track") and c.solids()]
         if not rails:
             continue

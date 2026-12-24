@@ -17,9 +17,9 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.mass import nodes as walk
 from aicad.kernel.measure.run import _yielded
 from aicad.kernel.measure.static import _gap
-from aicad.kernel.measure.sweep import _step_moves
+from aicad.kernel.measure.sweep import step_moves
 from aicad.kernel.flexible_body import BandBroken
-from aicad.kernel.measure.sweep_bands import _Bands
+from aicad.kernel.measure.sweep_bands import Bands
 from aicad.kernel.tagged import TaggedShape, TagTable
 from aicad.kernel.units import rel, units
 from aicad.mechanism import Mech, motion_named
@@ -30,7 +30,7 @@ BAD_POSE = "bad-pose"
 
 class HeldBodies:
     """The held bodies below `built` (`aicad.flexible.held`), re-solved at a frame's moves by their re-solvers, as a
-    sweep's band solver re-solves them (`sweep_bands._Bands`, a pose's: an open belt's length is not held), each where
+    sweep's band solver re-solves them (`sweep_bands.Bands`, a pose's: an open belt's length is not held), each where
     the frame moves one of its holders (`FlexibleBody.holders`), else drawn as built; each rolled body a frame rolls,
     built where its roll puts it; and each body
     laid over ones a frame re-solves (`FlexibleBody.laid_on`: a sheath), laid again on them there (issue #97: drawn as
@@ -40,7 +40,7 @@ class HeldBodies:
         self.labels: dict = {}
         parts = tuple(b.part for b in units(built).values() if flexible.held(b.part))
         self.decl = RigidSweep(name="pose", belts=parts, between=lambda t: (self.labels.get(t, ""), ()))
-        self.bands = _Bands(built, self.decl, hold=False)
+        self.bands = Bands(built, self.decl, hold=False)
         self.holders = {name: {rel(built, h) for h in flexible.body(b).holders(self.bands, b)}
                         for name, b in self.bands.belts.items()}
         self.laid = {rel(built, n.part): n.part for n, _ in built.bodies()
@@ -75,7 +75,7 @@ class HeldBodies:
 
 
 def placed(built: Built, moves: dict, shapes: dict) -> Built:
-    """`built` with each unit of `moves` (`_step_moves`: `{path: world trsf}`) moved, what lies below it with it, and
+    """`built` with each unit of `moves` (`step_moves`: `{path: world trsf}`) moved, what lies below it with it, and
     each body of `shapes` (`HeldBodies.shapes`) in place of its own; a subtree nothing moves is the same object."""
     def at_(node, trsf):
         key = None if node is built else rel(built, node.part)
@@ -97,7 +97,7 @@ def placed(built: Built, moves: dict, shapes: dict) -> Built:
 def at(node: Built, moved) -> Built:
     """`node` at the position `moved` (a `Moved`: `slide.to(70 * mm)`, `Mech.moves(q)`)."""
     held = HeldBodies(node)
-    moves = _step_moves(node, held.decl, moved.moves)
+    moves = step_moves(node, held.decl, moved.moves)
     return placed(node, moves, held.shapes(moves, moved.label, 0.0))
 
 

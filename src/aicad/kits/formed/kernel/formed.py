@@ -29,12 +29,13 @@ from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.TopAbs import TopAbs_IN
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
+from aicad.kernel.common import xyz_array
 from aicad.diagnostics import WARNING, Diagnostic
 from aicad.kits.formed.kernel.pieces import actions_test, readings
 from aicad.kits.formed.mould import mould_of
 from aicad.kernel import cnc_brep as brep
-from aicad.kernel.cnc_brep import _normal_uv, _v, first_sample
-from aicad.kernel.lint_common import _face_names, _face_sources, subject_key, unique_faces
+from aicad.kernel.cnc_brep import first_sample, normal_uv
+from aicad.kernel.lint_common import face_names, face_sources, subject_key, unique_faces
 from aicad.kernel.made import Made, cored_test
 
 # OCCT approximates a rolling-ball fillet on a freeform face by a B-spline whose radius reads within about 2% of the
@@ -66,7 +67,7 @@ class Formed:
         self.settings = profile.settings(process)
         self.body, self.made = brep.read(node), Made(node, profile)
         self.mould = mould_of(node.part, profile).value
-        self._names, self._source = _face_names(node), _face_sources(node)
+        self._names, self._source = face_names(node), face_sources(node)
         self.faces = [f for f in self.body.faces if not self.made.later(f.face) and not skip(f)]
         self.ids = {f.index for f in self.faces}
         cored = cored_test(node)
@@ -273,7 +274,7 @@ def _sharp_edges(body, ids: set, brep, records: bool = False):
         if len(recs) != 2 or not all(r.index in ids for r in recs):
             continue
         curve = BRepAdaptor_Curve(edge)
-        mid = brep._v(curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2))
+        mid = xyz_array(curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2))
         n1, n2 = brep.normal_at(recs[0].face, mid, recs[0]), brep.normal_at(recs[1].face, mid, recs[1])
         if n1 is None or n2 is None or float(n1 @ n2) > math.cos(math.radians(1.0)):
             continue  # smooth: a fillet's tangent edge
@@ -288,8 +289,8 @@ def _concave_cone(face, s) -> tuple | None:
     if abs(u1 - u0) >= math.pi - 1e-6:
         return None
     cone = s.Cone()
-    axis, apex = _v(cone.Axis().Direction()), _v(cone.Axis().Location())
-    p, nn = _normal_uv(face, (u0 + u1) / 2, (v0 + v1) / 2)
+    axis, apex = xyz_array(cone.Axis().Direction()), xyz_array(cone.Axis().Location())
+    p, nn = normal_uv(face, (u0 + u1) / 2, (v0 + v1) / 2)
     if nn is None:
         return None
     radial = p - apex - float((p - apex) @ axis) * axis
@@ -297,4 +298,4 @@ def _concave_cone(face, s) -> tuple | None:
         return None
     ends = [(cone.RefRadius() + v * math.sin(cone.SemiAngle()), v) for v in (v0, v1)]
     r, v = min(ends)
-    return r, _v(s.Value((u0 + u1) / 2, v))
+    return r, xyz_array(s.Value((u0 + u1) / 2, v))

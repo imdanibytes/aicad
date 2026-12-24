@@ -208,7 +208,7 @@ def test_far_units_are_measured_on_their_nearest_faces_only(monkeypatch):
     from aicad.kernel.faces import faces_of, solids_of
 
     result = build(Bar())
-    bar, block = (measure._Unit(result.built.children[name]) for name in ("bar", "block"))
+    bar, block = (measure.Unit(result.built.children[name]) for name in ("bar", "block"))
     sizes, solids, real = [], [], measure._solutions
     monkeypatch.setattr(measure.distance, "_solutions",
                         lambda a, b: sizes.append(len(faces_of(a))) or solids.append(len(solids_of(a))) or real(a, b))
@@ -239,7 +239,7 @@ def _notched(monkeypatch):
     from aicad.kernel import measure
 
     result = build(Notched())
-    plate, block = (measure._Unit(result.built.children[name]) for name in ("plate", "block"))
+    plate, block = (measure.Unit(result.built.children[name]) for name in ("plate", "block"))
     calls, real = [], measure._solutions
     monkeypatch.setattr(measure.distance, "_solutions", lambda a, b: calls.append((a, b)) or real(a, b))
     return measure, plate, block, calls, real
@@ -275,12 +275,12 @@ def test_prisms_are_measured_across_their_axis(monkeypatch):
     result = build(Pair())
     node = result.built
     across = []
-    real = measure._Unit._across
-    monkeypatch.setattr(measure._Unit, "_across", lambda *a: across.append(real(*a)) or across[-1])
+    real = measure.Unit._across
+    monkeypatch.setattr(measure.Unit, "_across", lambda *a: across.append(real(*a)) or across[-1])
     got = [s.distance for s in sweep_samples(node, _sweep(node.part))]
     assert got == pytest.approx([20.0, 10.0, 0.0, math.hypot(20, 20)], abs=1e-9)
     assert len(across) >= 4 and None not in across  # read across the axis, never fallen back to the faces
-    a, b = (measure._Unit(node.children[n]) for n in ("a", "b"))
+    a, b = (measure.Unit(node.children[n]) for n in ("a", "b"))
     assert a.distance(b, axis=Z)[0] == pytest.approx(a.distance(b)[0], abs=1e-9)
 
 
@@ -300,7 +300,7 @@ class Over(Assembly):
 
 def test_a_part_that_is_not_one_prism_is_measured_on_its_faces():
     result = build(Over())
-    stand, block = (measure._Unit(result.built.children[n]) for n in ("stand", "block"))
+    stand, block = (measure.Unit(result.built.children[n]) for n in ("stand", "block"))
     assert stand.prism(Z) is None and block.prism(Z) is not None
     assert stand.distance(block, axis=Z)[0] == pytest.approx(1.0, abs=1e-9)
 
@@ -313,7 +313,7 @@ class Stack(Assembly):
 
 def test_prisms_one_above_the_other_are_measured_on_their_faces():
     result = build(Stack())
-    low, high = (measure._Unit(result.built.children[n]) for n in ("low", "high"))
+    low, high = (measure.Unit(result.built.children[n]) for n in ("low", "high"))
     assert low._across(high, None, None, Z) is None
     assert low.distance(high, axis=Z)[0] == pytest.approx(5.0, abs=1e-9)
 
@@ -368,7 +368,7 @@ def test_a_prism_inside_anothers_section_overlaps_it(tall, at_z):
     poking out of both: no vertex of either lies inside the other. One point of each boundary loop, halfway up the
     heights they share, does."""
     result = build(Pinned(tall=tall * mm, at_z=at_z * mm))
-    plate, pin = (measure._Unit(result.built.children[n]) for n in ("plate", "pin"))
+    plate, pin = (measure.Unit(result.built.children[n]) for n in ("plate", "pin"))
     assert plate.prism(Z) is not None and pin.prism(Z) is not None
     assert plate.distance(pin)[0] == 0.0 and plate.distance(pin, axis=Z)[0] == 0.0
     [sweep] = result.checks
@@ -378,7 +378,7 @@ def test_a_prism_inside_anothers_section_overlaps_it(tall, at_z):
 def test_a_prism_in_a_hole_of_another_reads_its_clearance():
     """A 4mm pin in a 6mm square hole through the plate: the pin lies in the plate's section's hole, not in it."""
     result = build(Pinned(hole=6 * mm))
-    plate, pin = (measure._Unit(result.built.children[n]) for n in ("plate", "pin"))
+    plate, pin = (measure.Unit(result.built.children[n]) for n in ("plate", "pin"))
     assert plate.prism(Z) is not None and pin.prism(Z) is not None
     assert plate.distance(pin, axis=Z)[0] == pytest.approx(1.0, abs=1e-9)
     [sweep] = result.checks
@@ -390,7 +390,7 @@ def test_a_prisms_end_is_measured_in_local_pieces():
     are measured: no edge's box spans the bar, and the distance and closest points are the faces' (an edge inside
     the end is further than the end's boundary from anything outside it, but at its ends, which lie on it)."""
     result = build(Bar())
-    bar, block = (measure._Unit(result.built.children[n]) for n in ("bar", "block"))
+    bar, block = (measure.Unit(result.built.children[n]) for n in ("bar", "block"))
     edges = bar.prism(Z).edges
     assert len(edges) > 4 and all(b.CornerMax().X() - b.CornerMin().X() < 50 for _, b in edges)
     value, pairs = bar.distance(block, axis=Z)

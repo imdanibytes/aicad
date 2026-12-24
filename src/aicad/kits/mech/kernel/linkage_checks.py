@@ -1,6 +1,6 @@
 """The kernel's half of `mech.folds_ok` (`aicad.kits.mech.holding`): how flat a linkage folds. Every body of the
 checking assembly is meshed as placed (a copy: the placed shapes are shared), the units a pose moves moved there
-(`kernel.measure._step_moves`, as a sweep's step), and its nodes seen in the linkage's plane: the least width of their
+(`kernel.measure.step_moves`, as a sweep's step), and its nodes seen in the linkage's plane: the least width of their
 outline in the plane (the convex hull's, by rotating calipers) is the bundle's thickness, the extent square to it its
 length, the extent along the normal its width. The built pose is measured beside it, for the message."""
 import math
@@ -9,7 +9,7 @@ import numpy as np
 
 from aicad.checks import FAIL, PASS, RigidSweep
 from aicad.core.vec import hull as hull_of
-from aicad.kernel.measure import _result, _step_moves
+from aicad.kernel.measure import check_result, step_moves
 from aicad.kernel.triangulate import body_mesh
 from aicad.kernel.units import rel
 
@@ -75,10 +75,10 @@ def _size(node, decl, moves: dict) -> tuple:
 
 def run_folds(node, decl, call):
     stub = RigidSweep(name=decl.label, source=decl.source)
-    moves = _step_moves(node, stub, decl.moves)
+    moves = step_moves(node, stub, decl.moves)
     folded = _size(node, decl, moves)
     if folded is None:
-        return _result(node, decl, FAIL, f"{decl.label}: nothing to measure: no part of it has a body")
+        return check_result(node, decl, FAIL, f"{decl.label}: nothing to measure: no part of it has a body")
     built = _size(node, decl, {})
     t, length, width, _ = folded
     text = f"{t:.4g} thick x {length:.4g} long, {width:.4g}mm wide"
@@ -91,7 +91,7 @@ def run_folds(node, decl, call):
                          (("thickness", decl.thickness), ("length", decl.length), ("width", decl.width))
                          if lim is not None)
     if over:
-        return _result(node, decl, FAIL, f"{decl.label}: {shown}: {'; '.join(over)} ({was}); fold it flatter: bring "
+        return check_result(node, decl, FAIL, f"{decl.label}: {shown}: {'; '.join(over)} ({was}); fold it flatter: bring "
                                          f"the links' layers closer, or end the range where they lie closest",
                        shown, expected)
-    return _result(node, decl, PASS, f"{decl.label}: {shown} ({was})", shown, expected)
+    return check_result(node, decl, PASS, f"{decl.label}: {shown} ({was})", shown, expected)

@@ -24,7 +24,7 @@ from aicad.mechanism import Mech, MechanismError
 from aicad.kits.mech.catalogue.dc_motors import DcMotor
 from aicad.kits.mech.catalogue.motors import Nema
 from aicad.kits.mech.catalogue.servos import Servo
-from aicad.run_context import checking_part as _CHECKING
+from aicad.checks import part_in_checks
 from aicad.structure.holds import Load
 
 LINES = 4  # several motions: each one's line on a grid of the others at 4 intervals (both ends), as springs_ok
@@ -99,7 +99,7 @@ def balance_ok(self, motions, *, within=0.05, loads=(), steps=None, name: str | 
     spring's initial tension and rate that would balance it best (least squares over the poses) and what the spring's
     +-10% initial tension band moves it by. In `checks()`: `yield mech.balance_ok(self, [self.lower, self.upper])`."""
     source = caller_source()
-    if _CHECKING.get() is not self:
+    if part_in_checks() is not self:
         raise _bad("balance_ok(self, ...) reads the checking assembly's own mechanism: yield mech.balance_ok(self, "
                    "motions) in its checks()", source)
     if isinstance(within, bool) or not isinstance(within, (int, float)) or not 0 < within < 1:
@@ -167,7 +167,7 @@ def drives_any(motor, load, *, accel, speed, safety=None, ratio=None, lead=None,
     Linear: `friction` (the guides' drag) and `force` (a force along the coordinate, all of it against the motion) add
     to the running load; a `structure.Load` as `force` is one more of `loads`. `via`, `counter` and `closed_loop` are
     a stepper slide's (`sizing.drives_ok`) and refused here, as `friction` and a plain `force` on a rotary one."""
-    self = _CHECKING.get()
+    self = part_in_checks()
     for word, given, why in (
             ("via", via is not None, "names a stepper's belt or lead screw on a Slide: on a coordinate drive give "
                                      "lead= (mm per motor turn) or ratio="),

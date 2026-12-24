@@ -4,7 +4,7 @@ it: a found `turns` relation with `fit="bearing"`, so `mech.fits_ok` leaves the 
 judges its clearance. Registered as the kit's `relation_finders` (`aicad.kit.relation_section`)."""
 from aicad.core.relations import Relation
 from aicad.core.graph import walk
-from aicad.kernel.connections import PARALLEL, TOUCH, _box, _round_faces
+from aicad.kernel.connections import PARALLEL, TOUCH, box_of, round_faces
 from aicad.kits.mech.plain_bearing import BearingShell
 
 COAXIAL = 0.1  # mm: a round's axis off the shell's, and its radius off the bore's, at most (relations spec §4.3)
@@ -24,16 +24,16 @@ def find(built) -> list:
         o = np.asarray(shell.to_world((0.0, 0.0, 0.0)))
         tip = np.asarray(shell.to_world((0.0, 0.0, width)))
         axis = (tip - o) / width
-        mine = _box(shell.body.shape, TOUCH)
+        mine = box_of(shell.body.shape, TOUCH)
         for n in nodes:
             if n is shell or isinstance(n.part, BearingShell):
                 continue
             if id(n) not in boxes:
-                boxes[id(n)] = _box(n.body.shape, TOUCH)
+                boxes[id(n)] = box_of(n.body.shape, TOUCH)
             if mine.IsOut(boxes[id(n)]):
                 continue
             if id(n) not in rounds:
-                rounds[id(n)] = _round_faces(n.body.shape)
+                rounds[id(n)] = round_faces(n.body.shape)
             for p, d, rr, (v0, v1), _ in rounds[id(n)]:
                 cos = float(d @ axis)
                 if abs(cos) < PARALLEL or abs(rr - r) > COAXIAL:

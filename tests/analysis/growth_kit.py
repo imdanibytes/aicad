@@ -131,15 +131,15 @@ def grow_plugin(node, decl, profile, backbone) -> Growth:
 
 def measure_grow(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
     shift = solved(node, decl, call)["sk_shift"]
-    return _result(node, decl, PASS, f"{len(shift.values)} ports shifted", inputs=tuple(shift.assumed))
+    return check_result(node, decl, PASS, f"{len(shift.values)} ports shifted", inputs=tuple(shift.assumed))
 
 
 def measure_gap_hot(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
     from aicad.kernel.measure.static import cold_gap
 
     grown = decl.depends_on(call.declared)
@@ -151,9 +151,9 @@ def measure_gap_hot(node, decl, call):
     sa, sb = (shift.of(PortKey(str(end))) for end in (decl.a, decl.b))
     hot = gap.value + sum((y - x) * n for x, y, n in zip(sa, sb, gap.normal))
     if hot < decl.at_least:
-        return _result(node, decl, FAIL, f"hot {hot:.6f}mm from {gap.value:.3f}mm cold", hot, decl.at_least,
+        return check_result(node, decl, FAIL, f"hot {hot:.6f}mm from {gap.value:.3f}mm cold", hot, decl.at_least,
                        code="sk-hot-gap")
-    return _result(node, decl, PASS, f"hot {hot:.6f}mm from {gap.value:.3f}mm cold", hot, decl.at_least)
+    return check_result(node, decl, PASS, f"hot {hot:.6f}mm from {gap.value:.3f}mm cold", hot, decl.at_least)
 
 
 def expansion_of(material) -> tuple | None:

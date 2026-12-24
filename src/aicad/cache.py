@@ -41,7 +41,7 @@ mates are re-applied on every build, which is cheap. Entries are
   `clearance()`) and those its features' evaluation will read
   (`Feature.read_profile`: a `Grow`'s process rules), under the profile it
   was recorded under; and, as `part.<attr>`, what the part inherits that
-  they read (`aicad.process._declared`: `part.process`, `part.material`, a
+  they read (`aicad.process.declared_value`: `part.process`, `part.material`, a
   kit's `part.mould`): its own value or its nearest ancestor's, so a spec
   hole, which resolves for its part's process, misses when an ancestor's
   changes (M6a). The evaluation is held to it: a body whose features read
@@ -142,7 +142,7 @@ from aicad.errors import _PACKAGE, AicadError
 from aicad.kit import kits, since
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
-from aicad.process import _declared, check_part
+from aicad.process import declared_value, check_part
 from aicad.profile import Profile, held_names, not_checked, read_value, recording_reads
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 from aicad.verdicts import FORMAT as _VERDICT_FORMAT
@@ -413,7 +413,7 @@ def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
         for name in read or ():
             if name.startswith(INHERITED):
                 attr = name.removeprefix(INHERITED)
-                out.append([name, plain_key(_declared(part, attr)[0], f"the {attr} it inherits")])
+                out.append([name, plain_key(declared_value(part, attr)[0], f"the {attr} it inherits")])
     return sorted(out, key=lambda row: row[0])
 
 

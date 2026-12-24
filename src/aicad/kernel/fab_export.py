@@ -38,7 +38,7 @@ from aicad.fab.bom import bom_csv, bom_json, bom_md
 from aicad.fab.gaps import FabGap, gaps_md
 from aicad.fab.tables import cuts_md, cuts_tsv, holes_csv, holes_md
 from aicad.kernel.fab_bom import kit_packs
-from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, _tail, _write, blocked, out_root, safe_path
+from aicad.kernel.export import BAD_ARGS_CODE, ExportFailed, file_tail, write_file, blocked, out_root, safe_path
 from aicad.core.graph import walk as _walk
 from aicad.process import shop_settings
 from aicad.core.part import _stage
@@ -548,22 +548,22 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             if rows is None:  # a printed part has no hole table
                 continue
             stem = Path(r.file).stem
-            _write(safe_path(tmp, "holes", f"{stem}.csv"), holes_csv(rows).encode())
+            write_file(safe_path(tmp, "holes", f"{stem}.csv"), holes_csv(rows).encode())
             alike = bom.members[r.id]
             covers = f" (one table for {len(alike)} alike parts: {', '.join(p[len(root_path) + 1:] for p in alike)})" \
                 if len(alike) > 1 else ""
             sections.append((f"{r.id} {r.designation}{covers}", rows, Path(r.file).name))
             hole_count += len(rows)
         tolerance = shop_settings(profile).tolerance
-        _write(tmp / "holes.md", (holes_md(sections, tolerance) if sections else
+        write_file(tmp / "holes.md", (holes_md(sections, tolerance) if sections else
                                   holes_md([], tolerance) + "\nNo machined part has a hole table.\n")
                .encode())
 
         step("cut lists")
         cuts, cut_diags, cut_gaps = cut_rows(result, bom.row_of, profile, packs)
         cable_text = "\n".join(text for text in (p.cut_list(bom.row_of) for p in packs) if text)
-        _write(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
-        _write(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
+        write_file(tmp / "cuts.tsv", cuts_tsv(cuts, cable_text).encode())
+        write_file(tmp / "cuts.md", cuts_md(cuts, cable_text).encode())
 
         # each process's own folder (`Process.pack`, in the registry's order): the castings' as-cast STEPs and
         # castings.md (`formed.kernel.fab_blanks`), the welded tubes' cut list, cope templates and weld schedule
@@ -573,17 +573,17 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         for module in process_packs():
             text, listed, got = module.pack(root, bom, tmp, profile)
             if text is not None:
-                _write(tmp / module.INDEX, text.encode())
+                write_file(tmp / module.INDEX, text.encode())
             if listed:
                 process_rows += module.README
             process_gaps += got
         step("build order")
-        _write(tmp / "build-order.md",
+        write_file(tmp / "build-order.md",
                build_order_md(plans, bom, root_path, _notes(result, packs), root,
                               exact=clip_notes(bom.clip_reach, root_path), packs=packs).encode())
         step("exploded view")
         exploded = _exploded_view(result, plans, bom)
-        _write(tmp / EXPLODE_FILE, exploded.png)
+        write_file(tmp / EXPLODE_FILE, exploded.png)
         # M9: a sheet per made row; a part whose drawing is refused is drawn short and is a gap, never the pack's end
         drawings = write_drawings(result, profile, tmp / DRAWINGS_DIR, bom=bom, keep_going=True,
                                   default=DRAWING_FORMATS)
@@ -595,8 +595,8 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
             assembly_gap = f"{err.code}: {err.message}"
         step("kit folders")
         for pack in packs:
-            pack.write(tmp, _write)
-        _write(tmp / DRAWINGS_DIR / DRAWINGS_INDEX, index_md(root_path, drawings, assembly, assembly_gap).encode())
+            pack.write(tmp, write_file)
+        write_file(tmp / DRAWINGS_DIR / DRAWINGS_INDEX, index_md(root_path, drawings, assembly, assembly_gap).encode())
 
         def short(d):
             return d["part"][len(root_path) + 1:] if d["part"].startswith(root_path + ".") else d["part"]
@@ -624,23 +624,23 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
         head = {"sha": _git_sha(getattr(result, "root", None) or "."), "version": _version(), "root": root_path,
                 "passed": passed, "allowed": len(allowed)}
         step("BOM, gaps and CAM index")
-        _write(tmp / "bom.csv", bom_csv(bom.rows).encode())
-        _write(tmp / "bom.md", bom_md(bom.rows, head).encode())
-        _write(tmp / "bom.json", bom_json(bom.rows, head).encode())
-        _write(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
+        write_file(tmp / "bom.csv", bom_csv(bom.rows).encode())
+        write_file(tmp / "bom.md", bom_md(bom.rows, head).encode())
+        write_file(tmp / "bom.json", bom_json(bom.rows, head).encode())
+        write_file(tmp / "GAPS.md", gaps_md(gaps, allowed, root_path).encode())
         # fab gaps 2026-11-08: the CAM index, every made part's files for the shop's CAM, read from what is written
         from aicad.fab import cam
 
         files = [str(f.relative_to(tmp)).replace(os.sep, "/") for f in tmp.rglob("*") if f.is_file()]
         cam_tables = {r.id: tables[bom.members[r.id][0]] for r in made if bom.members[r.id][0] in tables}
         cam_found = cam.cam_rows(made, cam_tables, files, _yield_text)
-        _write(tmp / cam.CAM_FILE, cam.cam_md(cam_found, root_path, shop_settings(profile).tolerance).encode())
-        _write(tmp / cam.CAM_CSV, cam.cam_csv(cam_found).encode())
+        write_file(tmp / cam.CAM_FILE, cam.cam_md(cam_found, root_path, shop_settings(profile).tolerance).encode())
+        write_file(tmp / cam.CAM_CSV, cam.cam_csv(cam_found).encode())
         process_rows = [*process_rows, *cam.README]
         written = written_formats(drawings)
         assembly_files = sorted((Path(f).name for f in assembly["files"]) if assembly is not None else (),
                                 key=lambda n: (not n.endswith(".pdf"), n))  # the PDF (a page a sheet) first
-        _write(tmp / "README.md", _readme(root_path, head, bool(sections), _explode_notes(exploded, root_path),
+        write_file(tmp / "README.md", _readme(root_path, head, bool(sections), _explode_notes(exploded, root_path),
                                           drawing_notes, bool(assembly_files), written,
                                           assembly_files, process_rows, [p.readme() for p in packs]).encode())
         aside = None
@@ -667,7 +667,7 @@ def export_fab(result, out_dir=None, profile=None, *, part=None, each: bool = Fa
                       "assembly_sheets": assembly["sheets"] if assembly is not None else 0},
            "drawing_notes": drawing_notes,
            "seconds": round(time.perf_counter() - started, 1)}
-    out = _tail(result, out)
+    out = file_tail(result, out)
     # a warning the pack raised and nothing allowed counts with the build's own
     out["warnings"] += sum(1 for d in unallowed if d.level == WARNING and d.suppressed_reason is None)
     out["diagnostics"] = [d.to_dict() for d in [*unused, *(d for d in unallowed if d.level == INFO)]]

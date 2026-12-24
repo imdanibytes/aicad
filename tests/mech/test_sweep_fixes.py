@@ -135,7 +135,7 @@ def test_a_cables_motion_is_its_points_matched_across_a_change_of_pieces():
     that can't turn is its chord, its points matched by their fractions of it, so a change of its shape reads as its
     points' jump, large and finite (fix batch 2: the "no bound" path it had was never reached). Two readings of
     different spans are no cable's: refused."""
-    from aicad.kernel.measure import _line_moved, _span_points
+    from aicad.kernel.measure import _line_moved, span_points
     from aicad.kits.wiring.path import PathLine, Way, span
 
     one = (np.array([[0.0, 0, 0], [10.0, 0, 0]]),)
@@ -143,7 +143,7 @@ def test_a_cables_motion_is_its_points_matched_across_a_change_of_pieces():
     a, b = Way((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)), Way((100.0, 60.0, 0.0), (1.0, 0.0, 0.0))
 
     def read(pieces):
-        return (0,), (33,), [_span_points(SimpleNamespace(pieces=pieces, way_a=a), 33)]
+        return (0,), (33,), [span_points(SimpleNamespace(pieces=pieces, way_a=a), 33)]
 
     [jump] = _line_moved(read(span(a, b, 30.0).pieces), read((PathLine(a.point, b.point),)))
     assert jump[0] == pytest.approx(0, abs=1e-9) and jump[-1] == pytest.approx(0, abs=1e-9), jump  # its ends

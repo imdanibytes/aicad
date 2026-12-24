@@ -18,7 +18,7 @@ from OCP.TopLoc import TopLoc_Location
 from aicad.checks import FAIL, PASS
 from aicad.core.units import mm
 from aicad.kernel.evaluate import Built
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kernel.nondestructive import nd_common, nd_cut
 
 RING_IN = 0.05  # mm outside the fastener's body: where the ring starts (a clearance hole is wider still)
@@ -140,7 +140,7 @@ def run_grip(node: Built, decl, call):
 
     fastener = _find(node, decl.fastener)
     if fastener is None:
-        return _result(node, decl, FAIL, f"{decl.label}: {decl.fastener.path} is not below {node.part.path}, which "
+        return check_result(node, decl, FAIL, f"{decl.label}: {decl.fastener.path} is not below {node.part.path}, which "
                                          f"checks it: yield grip_ok(...) from an assembly it is in",
                        code="not-measurable")
     stack, found, _ = stack_of(node, fastener)
@@ -150,7 +150,7 @@ def run_grip(node: Built, decl, call):
                        if t0 < (stack.nut or stack.last) + 1e-6)
     message = f"{decl.label}: {v.message}" + (f" (on its axis from its head's face: {passed}mm)" if passed else "")
     origin, _ = axis_of(fastener)
-    return _result(node, decl, PASS if v.ok else FAIL, message, v.grip * mm, None, location=tuple(origin),
+    return check_result(node, decl, PASS if v.ok else FAIL, message, v.grip * mm, None, location=tuple(origin),
                    code=None if v.ok else "grip")
 
 

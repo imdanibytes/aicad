@@ -5,7 +5,7 @@ model as the probe left it (`tests/fixtures/lamp_after`).
   at each pose and a flex, took 12-15 minutes on the probe's 4-CPU box. A layered linkage's rigid pair is proved apart
   over an interval by its faces' boxes, which keep their place along the pins (`sweep_bounds.planar_gap`); a pair
   carried alike along a line is never bisected (`sweep_bounds.together`); a cable's piece read where it lay alike
-  against the same part is not measured again (`_Pieces._turned`). The sweep says what it said, in a fraction of the
+  against the same part is not measured again (`Pieces._turned`). The sweep says what it said, in a fraction of the
   time.
 - **A lone sweep carries its riders** (item 2): `turns_ok(self, lower)` alone moves the upper arm grounded on the
   lower's elbow block, and its spring, with the elbow, at their built coordinates (`sweep_build.carried`), where it

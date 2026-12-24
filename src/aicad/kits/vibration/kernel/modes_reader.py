@@ -16,7 +16,7 @@ from aicad.analysis.kits import solver_for
 from aicad.check_run import CheckRun, current, running
 from aicad.checks import FAIL, PASS, Input
 from aicad.errors import AicadError
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kernel.units import view
 from aicad.kits.vibration import (
     ModeOk,
@@ -95,7 +95,7 @@ def measure_modes(node, decl, call):
     key = structure_key(node.part.path)
     value = f1.of(key)
     lo, hi = f1.bands[key]
-    return _result(node, decl, PASS, f"f1 {value:.3g}Hz (Dunkerley {lo:.3g} ≤ f ≤ Rayleigh {hi:.3g}): "
+    return check_result(node, decl, PASS, f"f1 {value:.3g}Hz (Dunkerley {lo:.3g} ≤ f ≤ Rayleigh {hi:.3g}): "
                    f"{f1.origins[key]}", value, inputs=tuple(f1.assumed))
 
 
@@ -124,6 +124,6 @@ def measure_mode_ok(node, decl: ModeOk, call):
     said = f"f1 {value:.3g}Hz (Dunkerley {lo:.3g} ≤ f ≤ Rayleigh {hi:.3g}; {f1.origins[key]})"
     inputs = (Input("floor", f"{decl.at_least:g}Hz", "declared", "vibration.mode_ok(at_least=)"), *f1.assumed)
     if value < decl.at_least:
-        return _result(node, decl, FAIL, f"{said} under {decl.at_least:g}Hz: stiffen the loop or lighten what moves",
+        return check_result(node, decl, FAIL, f"{said} under {decl.at_least:g}Hz: stiffen the loop or lighten what moves",
                        value, decl.at_least, code="mode-too-low", inputs=inputs)
-    return _result(node, decl, PASS, f"{said} at or over {decl.at_least:g}Hz", value, decl.at_least, inputs=inputs)
+    return check_result(node, decl, PASS, f"{said} at or over {decl.at_least:g}Hz", value, decl.at_least, inputs=inputs)

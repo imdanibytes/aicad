@@ -394,7 +394,7 @@ def test_library_error_called_from_user_code_points_at_the_user_line():
 
 
 def test_exception_inside_aicad_propagates(monkeypatch):
-    monkeypatch.setattr(lint_module, "_walk", None)  # lint() now fails inside aicad: a bug
+    monkeypatch.setattr(lint_module, "walk", None)  # lint() now fails inside aicad: a bug
     with pytest.raises(TypeError):
         build(Block())
 

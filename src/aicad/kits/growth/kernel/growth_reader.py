@@ -27,7 +27,7 @@ from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.connections import graph
 from aicad.kernel.evaluate import port_frame
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kernel.measure.static import FramesMeet, cold_gap
 from aicad.kernel.units import unit_of, units, view
 from aicad.kits.growth import temperature_writers
@@ -246,7 +246,7 @@ def measure_free(node, decl, call):
         msg += (f"; no strain for {len(gone)}: " + "; ".join(strain.missing[k] for k in gone[:3])
                 + (f" (+{len(gone) - 3} more)" if len(gone) > 3 else ""))
     msg += f"; {FREE}"
-    return _result(node, decl, PASS, msg, inputs=tuple(strain.assumed))
+    return check_result(node, decl, PASS, msg, inputs=tuple(strain.assumed))
 
 
 def _growth_decl(node, decl, call):
@@ -316,13 +316,13 @@ def measure_gap_hot(node, decl, call):
             f"{nominal - cold:+.3f}mm along the gap ({ends}; free expansion from {anchor_key(g)})")
     location = tuple((i + j) / 2 for i, j in zip(p, q))
     if high < limit:
-        return _result(node, decl, FAIL, f"{said}: under {limit:g}mm across its band: open the gap cold, hold the "
+        return check_result(node, decl, FAIL, f"{said}: under {limit:g}mm across its band: open the gap cold, hold the "
                        f"parts from nearer the gap (anchor), or keep them cooler", nominal * mm, decl.at_least,
                        code="hot-gap", inputs=inputs, location=location)
     if low >= limit:
-        return _result(node, decl, PASS, f"{said}: at least {limit:g}mm across its band", nominal * mm, decl.at_least,
+        return check_result(node, decl, PASS, f"{said}: at least {limit:g}mm across its band", nominal * mm, decl.at_least,
                        inputs=inputs, location=location)
-    return _result(node, decl, PASS, f"{said}: its band straddles {limit:g}mm: the assumed figures decide it; narrow "
+    return check_result(node, decl, PASS, f"{said}: its band straddles {limit:g}mm: the assumed figures decide it; narrow "
                    f"them (a measured temperature, expansion = on the part's class) or allow('hot-gap-band', "
                    f"reason=...)", nominal * mm, decl.at_least, warns="hot-gap-band", inputs=inputs, location=location)
 

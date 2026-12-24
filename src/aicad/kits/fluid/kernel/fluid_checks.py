@@ -69,7 +69,7 @@ from aicad.core.vec import calipers, dot, face_axes
 from aicad.kernel.explain import boundary_points
 from aicad.kernel.faces import FaceKey, edges_of, faces_of, solids_of
 from aicad.kernel.history import shapes_of
-from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
+from aicad.kernel.measure.base import local_text, placed_bodies, check_result
 from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.units import resolve
 from aicad.kits.fluid import pressure_plates
@@ -142,7 +142,7 @@ def placed(node: Built, moved) -> list:
         for b in _all(resolve(node, part, None, named=False)):
             shifts[id(b)] = vector
     out = []
-    for built, body in _placed_bodies(node):
+    for built, body in placed_bodies(node):
         shape = body.shape
         vector = shifts.get(id(built))
         if vector is not None:
@@ -484,8 +484,8 @@ def _fast_passages(node: Built, decl) -> CheckResult:
             faults.append(f"vent {vent} does not reach the outside air (in material: {part})")
     moved = _moved_text(node, decl)
     if faults:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved} (fast)")
-    return _result(node, decl, PASS, f"{decl.label}: openings clear (0.3mm inside each is no material); not "
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved} (fast)")
+    return check_result(node, decl, PASS, f"{decl.label}: openings clear (0.3mm inside each is no material); not "
                    f"sealed-checked (fast: medium reads the chambers){moved}")
 
 
@@ -548,7 +548,7 @@ def run_passages(node: Built, decl, call) -> CheckResult:
         if gap is None:
             return hint
         return (f"; its way out narrows to {gap[0]:.3g}mm between {gap[2]} and {gap[3]} at "
-                f"{_local_text(node, gap[1])}{_seal_text(ch, node, gap)}{hint}")
+                f"{local_text(node, gap[1])}{_seal_text(ch, node, gap)}{hint}")
 
     for name, i in at.items():
         if i is None:
@@ -587,11 +587,11 @@ def run_passages(node: Built, decl, call) -> CheckResult:
             along = [p for p in dict.fromkeys(part for _, part in measured) if p not in ("chamber", "outside air")]
             trailed = f"; its trail: {len(measured)} waypoints (world mm, in measured)" + (
                 f", along {', '.join(along)}" if along else "")
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved}. Chambers: {summary}{trailed}",
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}{moved}. Chambers: {summary}{trailed}",
                        measured, location=where, trail=path, said=named)
     pockets = len(ch.solids) - 1 - len(rooms)
     others = f"; {pockets} other sealed pocket(s) (behind seals, in grooves)" if pockets else ""
-    return _result(node, decl, PASS, f"{decl.label}: sealed; {summary}{others}{extra}{moved}", len(rooms), None)
+    return check_result(node, decl, PASS, f"{decl.label}: sealed; {summary}{others}{extra}{moved}", len(rooms), None)
 
 
 def _spots(face, n: int = SPOTS):
@@ -958,7 +958,7 @@ def run_walls(node: Built, decl, call) -> CheckResult:
     ch = chambers(node, decl.openings, decl.moved)
     wet = {i for i in (ch.where(p) for p in ch.probes.values()) if i is not None and i != ch.outside}
     if not wet:
-        return _result(node, decl, FAIL, f"{decl.label}: no opening's chamber is sealed: run passages() first")
+        return check_result(node, decl, FAIL, f"{decl.label}: no opening's chamber is sealed: run passages() first")
     p = decl.pressure.value
     profile = active_profile()
     cls = _Classifiers(ch)
@@ -977,10 +977,10 @@ def run_walls(node: Built, decl, call) -> CheckResult:
             continue
         sigma, t, point, how = max(walls, key=lambda w: w[0])[:4]
         allow = metal.strength.value / decl.safety
-        rows.append(f"{part} {t:.2f}mm at {_local_text(node, point)} ({how}): {sigma:.1f}MPa against {allow:.0f}MPa "
+        rows.append(f"{part} {t:.2f}mm at {local_text(node, point)} ({how}): {sigma:.1f}MPa against {allow:.0f}MPa "
                     f"({name} {metal.yield_.value:g}MPa{metal.warm} / {decl.safety:g})")
         if sigma > allow:
-            faults.append(f"{part}'s wall is {t:.2f}mm at {_local_text(node, point)} ({how}): {sigma:.1f}MPa at "
+            faults.append(f"{part}'s wall is {t:.2f}mm at {local_text(node, point)} ({how}): {sigma:.1f}MPa at "
                           f"{p * 10:g}bar, over its {allow:.0f}MPa ({name} yield{metal.warm} / {decl.safety:g}): "
                           + ("a thicker wall" if allow > 0 else f"{name} holds to {metal.heat.gone}, so one for the heat"))
         ratio = sigma / allow if allow > 0 else math.inf
@@ -995,15 +995,15 @@ def run_walls(node: Built, decl, call) -> CheckResult:
                           f"cycles=")
             continue
         n, why, at = read
-        tired.append(f"{part} at {_local_text(node, at)} ({why}): Goodman safety {n:.1f}")
+        tired.append(f"{part} at {local_text(node, at)} ({why}): Goodman safety {n:.1f}")
         if n < decl.fatigue_safety:
-            faults.append(f"{part}'s wall tires at {_local_text(node, at)} ({why}): Goodman safety {n:.2f}, under "
+            faults.append(f"{part}'s wall tires at {local_text(node, at)} ({why}): Goodman safety {n:.2f}, under "
                           f"{decl.fatigue_safety:g}, for {fatigue.cycles_text(decl.cycles)} cycles of 0 to "
                           f"{p * 10:g}bar: a thicker wall, a rounder port or root, or a stronger metal")
         if decl.fatigue_safety / n > worst[0]:
             worst = (decl.fatigue_safety / n, at)
     if not rows:
-        return _result(node, decl, FAIL, f"{decl.label}: no metal part both wetted and in the air")
+        return check_result(node, decl, FAIL, f"{decl.label}: no metal part both wetted and in the air")
     text = "; ".join(rows)
     if unread:
         text += f" (not read: {', '.join(unread)})"
@@ -1012,7 +1012,7 @@ def run_walls(node: Built, decl, call) -> CheckResult:
                  f"safety {decl.fatigue_safety:g} ({fatigue.SHIGLEY.title}; {PETERSON.title}; typical): "
                  + ("; ".join(tired) or "no part read"))
     if faults:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}. All: {text}", location=worst[1])
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}. All: {text}", location=worst[1])
     expected = ("<= 1 (stress over allowable; the fatigue safety wanted over Goodman's)" if decl.cycles is not None
                 else "<= 1 (stress over allowable)")
-    return _result(node, decl, PASS, f"{decl.label}: {text}", f"{worst[0]:.2f}", expected, location=worst[1])
+    return check_result(node, decl, PASS, f"{decl.label}: {text}", f"{worst[0]:.2f}", expected, location=worst[1])

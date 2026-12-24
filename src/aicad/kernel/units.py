@@ -69,7 +69,7 @@ def _rel(node: Built, part) -> str:
     return part.path if p is None or not names else ".".join(reversed(names))
 
 
-def _below(node: Built, part) -> Built | None:
+def node_below(node: Built, part) -> Built | None:
     """The placed node of `part` below `node`, by its chain of names; None when it is not below it."""
     node = node.whole or node  # a flat view: by name through the tree as evaluated
     chain, p = [], part
@@ -113,12 +113,12 @@ def resolve(node: Built, part, decl, *, named: bool = True) -> Built:
             f"{part.path} is inside {rel(node, missing[0][0])}, which does not export it: {export_hint(missing)}"
             + ADDRESSING, path=owner.path, source=decl.source)
     if isinstance(part, PartPattern):
-        holder = node if part.owner is owner else _below(node, part.owner)
+        holder = node if part.owner is owner else node_below(node, part.owner)
         found = None if holder is None else {rel(node, i): holder.children.get(i.name) for i in part.instances}
         if found is None or any(b is None for b in found.values()):
             raise EncapsulationError(_not_below(node, part), path=owner.path, source=decl.source)
         return Built(part, None, found)
-    built = _below(node, part)
+    built = node_below(node, part)
     if built is None:
         raise EncapsulationError(_not_below(node, part), path=owner.path, source=decl.source)
     return built
@@ -134,7 +134,7 @@ def frame_of(node: Built, motion) -> Built:
     frame = getattr(motion, "frame", None)
     if frame is None or frame is node.part:
         return node
-    found = memoised("below", node, frame, lambda: _below(node, frame))
+    found = memoised("below", node, frame, lambda: node_below(node, frame))
     if found is None:
         raise ModelError(f"{frame.path}'s motion is used from {node.part.path}, which does not hold it",
                          path=node.part.path, code="encapsulation")

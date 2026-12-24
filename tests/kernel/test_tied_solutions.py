@@ -1,4 +1,4 @@
-"""A check's location among tied closest points (`kernel.measure.distance._solutions`, `solution_pairs`, `_midpoint`):
+"""A check's location among tied closest points (`kernel.measure.distance._solutions`, `solution_pairs`, `midpoint`):
 OCCT lists equally near solutions in an order that differed between two machines on the same build (theaiserver's
 full suite, master 9f82822d: a stage's `turns` location (11, 0, 10.25) against the recorded (-7.41, 5.66, 10.25),
 both 4.5mm; the chain rigs, gripper, chair and gearbox alike), so the first pair, which a check reports, is chosen by
@@ -13,7 +13,7 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeSphere
 from OCP.gp import gp_Pnt
 from OCP.TopoDS import TopoDS_Compound
 
-from aicad.kernel.measure.distance import _midpoint, _pair_key, _solutions, solution_pairs
+from aicad.kernel.measure.distance import midpoint, _pair_key, _solutions, solution_pairs
 
 
 def _compound(shapes):
@@ -39,8 +39,8 @@ def test_tied_solutions_give_one_location_whatever_the_construction_order():
     for order in itertools.permutations(range(4)):
         value, pairs = _solutions(_balls(order), CUBE)
         assert len(pairs) >= 2, "the fixture should tie"  # several equally near points
-        seen.add((round(value, 9), pairs[0], _midpoint(pairs)))
-        seen.add((round(value, 9), pairs[0], _midpoint(pairs[::-1])))
+        seen.add((round(value, 9), pairs[0], midpoint(pairs)))
+        seen.add((round(value, 9), pairs[0], midpoint(pairs[::-1])))
     assert len(seen) == 1, seen
 
 
@@ -57,5 +57,5 @@ def test_solution_pairs_are_sorted_and_the_same_either_way_round():
 def test_midpoint_reads_the_same_pair_in_any_order(perm):
     pairs = [((float(i), 0.0, -0.0), (float(i), 1.0, 0.0)) for i in range(6)]
     pairs[2] = ((1e-13, 5.0, 0.0), (0.0, 6.0, 0.0))  # float noise against 0.0 does not reorder it
-    want = _midpoint(pairs)
-    assert _midpoint([pairs[i] for i in perm]) == want
+    want = midpoint(pairs)
+    assert midpoint([pairs[i] for i in perm]) == want

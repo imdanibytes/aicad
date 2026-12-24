@@ -42,7 +42,7 @@ from aicad.core.units import Quantity, is_number, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.checks import turns_ok
 from aicad.mechanism import Mech, MechanismError, motion_of
-from aicad.run_context import checking_part as _CHECKING
+from aicad.checks import part_in_checks
 
 GRID_LINES = 4  # grid_ok's default: each coordinate at 4 intervals of its range, both ends, and where it is built
 GRID_POSES = 4096  # a grid of more poses is refused: give fewer lines (or poses_ok for the ones that matter)
@@ -199,7 +199,7 @@ def _poses(self, motions, qs, names, what: str, title: str, allow, source) -> Po
 
 
 def _checking(self, what: str, source) -> None:
-    if _CHECKING.get() is not self:
+    if part_in_checks() is not self:
         raise _bad(f"{what}(self, ...) reads the checking assembly's own motions: yield mech.{what}(self, motions, ...) "
                    f"in its checks()", source)
 

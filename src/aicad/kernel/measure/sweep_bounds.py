@@ -36,9 +36,9 @@ from aicad.checks import Planar
 from aicad.core.part import port_origin
 from aicad.kernel.faces import faces_of
 from aicad.kernel.flexible_body import strung
-from aicad.kernel.measure.base import _unit_of, _units
-from aicad.kernel.measure.distance import _Pieces, _unit
-from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, _allowed, _lift
+from aicad.kernel.measure.base import unit_of, units_of
+from aicad.kernel.measure.distance import Pieces, placed_unit
+from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, allowed_pair, _lift
 from aicad.kernel.member_body import end_of
 from aicad.kernel.units import frame_of, fresh, rel
 from aicad.mechanism.member import Hoop, bound
@@ -89,7 +89,7 @@ def boxed_gap(ux, uy, tx, ty) -> float | None:
     distance between one of each one's faces' boxes, read in either's own frame as placed (its boxes as they are, the
     other's each the box of its corners moved there: a bar turned across a post reads its own faces' boxes, not their
     turned boxes, which hold the post), the larger of the two, less `SWEPT_MARGIN`; None when a face has no box, or
-    when a point of either lies inside the other (`_Unit.holds`: the faces' distance would not say so)."""
+    when a point of either lies inside the other (`Unit.holds`: the faces' distance would not say so)."""
     fx, fy = _face_boxes(ux), _face_boxes(uy)
     if fx is None or fy is None:
         return None
@@ -202,7 +202,7 @@ def together(entries: dict, kx: str, ky: str, ends_of) -> bool:
 
 def _spine(piece, key):
     """`(edge, r, line)`: a piece's centre line as an edge, as placed, a radius it lies within, and the line's two
-    points when it is straight (None: an arc). From its key (`_Pieces.keys`): a cable's piece or a coil's rod (its
+    points when it is straight (None: an arc). From its key (`Pieces.keys`): a cable's piece or a coil's rod (its
     start, its end, an arc's middle, then its radius) by its pipe's own radius (the largest of its side's cylinder or
     torus: a span a bundle shares is drawn wider than the cable); a member's loop (`Hoop`: its centre, centre +
     normal, then `(inner, outer, thickness)`) by the solid cylinder that holds it, radius `outer`, its axis across the
@@ -253,13 +253,13 @@ def _pipe_spine(piece, key):
 
 
 def spine_gap(pieces, other, mine, theirs) -> float | None:
-    """A lower bound on the distance of a re-solved cable's or member's `pieces` (a `_Pieces`, moved by `mine`) and
+    """A lower bound on the distance of a re-solved cable's or member's `pieces` (a `Pieces`, moved by `mine`) and
     `other` (moved by `theirs`): a rigid unit, or another band's pieces. Per piece, nearest box first, its centre
     line's distance to `other`'s solids (or to each of its pieces' centre lines, less their radii) less its radius (a
     piece with no centre line: its box's distance), the least of them; a piece whose box lies farther than the least
     so far is never read (its box's distance bounds its own). None when a reading fails, or when a point of either
-    lies inside the other (`_Unit.holds`: the faces' distance would not say so)."""
-    if not pieces.parts or (isinstance(other, _Pieces) and not other.parts):
+    lies inside the other (`Unit.holds`: the faces' distance would not say so)."""
+    if not pieces.parts or (isinstance(other, Pieces) and not other.parts):
         return math.inf
     around = other.box_at(theirs)
     loc = None if mine is None else TopLoc_Location(mine)
@@ -317,7 +317,7 @@ def _targets(other, theirs) -> list:
     box, its shape moved, 0); another band's pieces each by its own centre line (its box, the line moved, its pipe's
     radius), a piece with none by its box alone."""
     loc = None if theirs is None else TopLoc_Location(theirs)
-    if not isinstance(other, _Pieces):
+    if not isinstance(other, Pieces):
         return [(other.box_at(theirs), other.shape if loc is None else other.shape.Moved(loc), 0.0)]
     out = []
     for i, u in enumerate(other.parts):
@@ -343,7 +343,7 @@ def member_scale(entries: dict, rated: tuple, axis, ends: list, frames: list, ts
     w_other x that point's reach where built + s_other (nothing when the end's owner is in `other`'s body). That
     point's built place is read at each step (the end taken back by `other`'s move and on by its built one) and
     between steps lies within the relative speed V times half a step of one read, so V <= (w_end r_end + s_end +
-    w_other m + s_other) / (1 - w_other dt / 2), m the farthest read; and no slower than measured between steps (`safety` times over, as `_Bands.member_rate` reads it); the member's
+    w_other m + s_other) / (1 - w_other dt / 2), m the farthest read; and no slower than measured between steps (`safety` times over, as `Bands.member_rate` reads it); the member's
     points then move at most `mechanism.member.bound` times its faster end, and its loops turn with their pins' axes.
     A spring hooked on the bar it is swept against moves slowly against it near the hook, where the world bound
     (each end's owner's rate plus the bar's) bisected it a thousand times. None when an end's owner or `other` has no
@@ -416,9 +416,9 @@ def axis_frame(node, origin, normal, frame) -> tuple:
 
 def band_spine_gap(vx, vy, tx, ty) -> float | None:
     """`spine_gap` of a pair with a re-solved band's pieces (and a rigid unit, or another band's), else None."""
-    if isinstance(vx, _Pieces):
+    if isinstance(vx, Pieces):
         return spine_gap(vx, vy, tx, ty)
-    return spine_gap(vy, vx, ty, tx) if isinstance(vy, _Pieces) else None
+    return spine_gap(vy, vx, ty, tx) if isinstance(vy, Pieces) else None
 
 
 def refine_scale(node, decl, bands, x, y, steps: list, otherwise, before) -> float:
@@ -432,7 +432,7 @@ def refine_scale(node, decl, bands, x, y, steps: list, otherwise, before) -> flo
     memo = bands.__dict__.setdefault("_bodies", {})
     if id(decl) not in memo:
         def keys_of(p):
-            return [rel(node, u.part) for u in _units(_unit_of(node, p, decl))]
+            return [rel(node, u.part) for u in units_of(unit_of(node, p, decl))]
 
         memo[id(decl)] = (decl, bodies(decl, keys_of), planar_frame(node, decl), _befores(decl, keys_of), {})
     _, entries, axis, befores, built = memo[id(decl)]
@@ -471,8 +471,8 @@ def _piece_edge(piece):
 
 def strung_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
     """A lower bound on a re-solved cable's distance to a rigid unit at a probe (`_refine`), read off the cable's solve
-    alone, before its pipes are drawn (`_Bands.placed`, most of a probe's cost): each piece it would sweep, but those of
-    the spans the pair leaves out (`_Bands.cleared`), by its centre line's distance to the unit's solids less the
+    alone, before its pipes are drawn (`Bands.placed`, most of a probe's cost): each piece it would sweep, but those of
+    the spans the pair leaves out (`Bands.cleared`), by its centre line's distance to the unit's solids less the
     pipe's radius (the span's bundle's, else the cable's: as `cable_shape` draws it), the solve moved as `placed`
     moves it. None for any other pair, a piece with no centre line, or a centre line's point inside the unit (its
     faces' distance would not say so)."""
@@ -486,9 +486,9 @@ def strung_gap(bands, units: dict, x, y, moves: dict, key) -> float | None:
         left = bands.cleared(k, other.part, moves, key)
         radii = solved.swept_radii
         tx, ty = (None, moves.get(ko)) if other is y else (moves.get(ko), None)
-        tx, ty = _lift(bands, x, y, *_allowed(bands, x, y, tx, ty))
+        tx, ty = _lift(bands, x, y, *allowed_pair(bands, x, y, tx, ty))
         t = ty if other is y else tx
-        unit = _unit(units, other)
+        unit = placed_unit(units, other)
         shape = unit.shape if t is None else unit.shape.Moved(TopLoc_Location(t))
         around, found = unit.box_at(t), []
         for tag, piece in solved.lines():

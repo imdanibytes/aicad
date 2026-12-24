@@ -8,7 +8,7 @@ from aicad import Assembly, Box, Datum, Part, build, deg, mm
 from aicad.checks import Shift
 from aicad.kits.mech.kernel.belts import solve_belt
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.measure import _motion_trsf
+from aicad.kernel.measure import motion_trsf
 from aicad.kits import mech
 from aicad.kits.mech import Idler, Pulley
 from tests.helpers import swept_in_full
@@ -107,7 +107,7 @@ def _stroke(**attrs):
 
 def test_the_band_is_re_solved_as_the_carriage_moves():
     built = evaluate(Axis())
-    moves = {"carriage": _motion_trsf(built, Shift((100.0, 0.0, 0.0)))}
+    moves = {"carriage": motion_trsf(built, Shift((100.0, 0.0, 0.0)))}
     solved = solve_belt(built, built.part.belt, moves)
     assert [round(s.length, 6) for s in solved.path.spans] == [235.0, 300.0, 35.0]
     assert solved.length == pytest.approx(610.0)  # an open belt's spans parallel to the slide: its length holds

@@ -61,7 +61,7 @@ on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_fil
 
 # --- evaluating a part (the kernel) ---------------------------------------------------------------------------------
 
-# `{feature: {PartPoint: (u, v)}}` of the part being evaluated (`kernel.evaluate._own_body` sets it;
+# `{feature: {PartPoint: (u, v)}}` of the part being evaluated (`kernel.evaluate.own_body` sets it;
 # `kernel.points`), else None.
 resolved_points: ContextVar[dict | None] = ContextVar("resolved_points", default=None)
 # Each cutting feature's tool boxes while a part evaluates (`kernel.ops`): one box per tool (a `Holes` with several
@@ -119,7 +119,7 @@ INHERITED = "part."  # a value a part inherits, as `aicad.profile.recording_read
 
 
 def note_inherited(attr: str) -> None:
-    """Note a read of what a part and its owners declare as `attr` (`aicad.process._declared`), as `part.<attr>`
+    """Note a read of what a part and its owners declare as `attr` (`aicad.process.declared_value`), as `part.<attr>`
     beside the profile fields read (`aicad.profile.recording_reads`)."""
     reads = profile_reads.get()
     if reads is not None:

@@ -294,12 +294,12 @@ def _slot_of(node, sc, travel) -> tuple | None:
     """`(holes, cos to the travel, free each way from the screw (mm), along, its axis's name)` of screw `sc`'s
     slotted hole (its through or into Holes), None when neither is slotted."""
     from aicad.hole.kernel.hole_checks import _world, hole_axes, in_slot, screw_mouth, slot_world
-    from aicad.kernel.units import _below
+    from aicad.kernel.units import node_below
 
     for holes in (sc.through, sc.into):
         if getattr(holes.spec, "slot_length", None) is None:
             continue
-        unit = _below(node, holes.owner)
+        unit = node_below(node, holes.owner)
         if unit is None:
             continue
         for a in hole_axes(unit, holes):
@@ -439,7 +439,7 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = (), dec
     A stop is a contact the axis runs into: one that begins during the stroke, or one already there that the stroke
     drives deeper. So:
     - a pair a `turns` in the same checks() lets touch (its `allow=`: a cutter into its spoilboard) is swept as `turns`
-      sweeps it, the part moved its allowed depth away (`kernel.measure._allowed`): a stop only where the cutter would
+      sweeps it, the part moved its allowed depth away (`kernel.measure.allowed_pair`): a stop only where the cutter would
       go deeper than allowed, as a lip on the spoilboard or a clamp would make it;
     - a pair still touching at the end, and `BEFORE` short of it, inside the travel, is a contact the axis already
       carries (named, `present`): no stop while it stays as it is at the end, but swept on (`_deepens`), every
@@ -450,7 +450,7 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = (), dec
       the end on (an end block set at the travel's end) is a stop at the end, and every pair apart at the end is a stop
       wherever it first touches; a contact with the switch itself (a target in a slot sensor's walls) is always a stop.
     The other axes stay where they are built: no machine's homing order (a router's Z first) is assumed."""
-    from aicad.kernel.measure import _Bands, sweep_samples
+    from aicad.kernel.measure import Bands, sweep_samples
     from aicad.kits.mech.checks import _deformable
     from aicad.mechanism.moving import leaf_parts, sweep_units
 
@@ -475,7 +475,7 @@ def _hard_stop(node, decl, actuator, place, u_far: float, allow: tuple = (), dec
     ts = tuple(k / HARD_STEPS for k in range(HARD_STEPS + 1))
     sweep = RigidSweep(steps=tuple(at(t) for t in ts), pairs=pairs, between=at, ts=ts, stroke=u_far,
                        name=f"{decl.label}: hard stop", source=decl.source, allow=allow)
-    bands, units = _Bands(node, sweep), {}
+    bands, units = Bands(node, sweep), {}
     present: list = []
     found: list = []  # (u, a, b, deeper): each candidate stop; the first in the stroke wins
 
@@ -524,16 +524,16 @@ def _overlap(node, sweep, a: str, b: str, bands, units: dict):
     that failed)."""
     from OCP.TopLoc import TopLoc_Location
 
-    from aicad.kernel.measure import _allowed, _by_path, _step_moves, _unit, _unit_of, rel
+    from aicad.kernel.measure import allowed_pair, node_at_path, step_moves, placed_unit, unit_of, rel
 
-    x, y = (_unit_of(node, _by_path(node, p), sweep) for p in (a, b))
-    ux, uy = _unit(units, x), _unit(units, y)
+    x, y = (unit_of(node, node_at_path(node, p), sweep) for p in (a, b))
+    ux, uy = placed_unit(units, x), placed_unit(units, y)
     kx, ky = rel(node, x.part), rel(node, y.part)
 
     def volume(u: float) -> float:
         _, motions = sweep.between(u / sweep.stroke)
-        moves = _step_moves(node, sweep, motions)
-        tx, ty = _allowed(bands, x, y, moves.get(kx), moves.get(ky))
+        moves = step_moves(node, sweep, motions)
+        tx, ty = allowed_pair(bands, x, y, moves.get(kx), moves.get(ky))
         sx, sy = (unit.shape if t is None else unit.shape.Moved(TopLoc_Location(t)) for unit, t in ((ux, tx), (uy, ty)))
         try:
             return shared_volume(sx, sy)
@@ -594,13 +594,13 @@ def _judged(node, decl, a: str, b: str, declared) -> bool:
 
 
 def _pair_probe(node, sweep, a: str, b: str, bands, units: dict):
-    """The sweep's pair at paths `a` and `b` as a probe, `t -> (distance, Sample or None)` (`kernel.measure._probe`),
+    """The sweep's pair at paths `a` and `b` as a probe, `t -> (distance, Sample or None)` (`kernel.measure.probe_pair`),
     with its `allow=` and the drag chains as the sweep measures them."""
-    from aicad.kernel.measure import _by_path, _node_axis, _probe, _unit, _unit_of, rel
+    from aicad.kernel.measure import node_at_path, node_axis, probe_pair, placed_unit, unit_of, rel
 
-    x, y = (_unit_of(node, _by_path(node, p), sweep) for p in (a, b))
-    return _probe(node, sweep, None if rel(node, x.part) in bands else _unit(units, x),
-                  None if rel(node, y.part) in bands else _unit(units, y), x, y, _node_axis(node), bands, units)
+    x, y = (unit_of(node, node_at_path(node, p), sweep) for p in (a, b))
+    return probe_pair(node, sweep, None if rel(node, x.part) in bands else placed_unit(units, x),
+                  None if rel(node, y.part) in bands else placed_unit(units, y), x, y, node_axis(node), bands, units)
 
 
 def _allowances(declared) -> tuple:
@@ -655,14 +655,14 @@ def _near(node, decl, moving, still, place, u_far: float) -> tuple:
     """The (moving, still) pairs whose boxes come within `CULL` of each other anywhere from the travel's end to
     `u_far` past it (a straight stroke stays inside the box of its two ends' boxes): on a whole machine, the few
     the sweep need measure."""
-    from aicad.kernel.measure import _motion_trsf, _unit_of
+    from aicad.kernel.measure import motion_trsf, unit_of
 
     slide = decl.slide
-    ends = [_motion_trsf(node, slide.shift(place(u))) for u in (0.0, u_far)]
-    boxes = [(x, _box(_unit_of(node, x, decl).shape)) for x in still]
+    ends = [motion_trsf(node, slide.shift(place(u))) for u in (0.0, u_far)]
+    boxes = [(x, _box(unit_of(node, x, decl).shape)) for x in still]
     out = []
     for m in moving:
-        box, swept = _box(_unit_of(node, m, decl).shape), Bnd_Box()
+        box, swept = _box(unit_of(node, m, decl).shape), Bnd_Box()
         for trsf in ends:
             swept.Add(box.Transformed(trsf))
         swept.Enlarge(CULL)
@@ -724,13 +724,13 @@ def measure_trips(node, decl, declared, profile=None):
     """`trips`' result (see the module): the trip on the slide's scale, its tolerance and stopping distance, the
     hard stop, the depression there, the pull-off; each rule that fails named with its fix."""
     from aicad.kernel.evaluate import port_frame
-    from aicad.kernel.measure import _child, _exported, _motion_trsf, _result, _unit_of
+    from aicad.kernel.measure import named_child, check_exported, motion_trsf, check_result, unit_of
     from aicad.mechanism.moving import leaf_parts
     from aicad.profile import Profile
 
     profile = profile or Profile()
-    _child(node, decl.switch, decl)
-    _exported(node, decl.slide, decl)
+    named_child(node, decl.switch, decl)
+    check_exported(node, decl.slide, decl)
     sw, slide, spec = decl.switch, decl.slide, decl.switch.spec
     moved = {id(p) for p in leaf_parts(slide.moving)}
     sw_moves = id(sw.case) in moved
@@ -740,7 +740,7 @@ def measure_trips(node, decl, declared, profile=None):
                          source=decl.source)
     strikers = leaf_parts(decl.striker) if decl.striker is not None else leaf_parts(slide.moving)
     for p in decl.striker or ():
-        _child(node, p, decl)
+        named_child(node, p, decl)
     actuator = sw.children.get("travel")
     strikers = [p for p in strikers if p is not actuator and p is not sw.case]
     speed, accel, said, told = speeds(decl, declared)
@@ -753,10 +753,10 @@ def measure_trips(node, decl, declared, profile=None):
     def place(u: float) -> float:
         return s_end + sign * u
 
-    shapes = _wrapped(_unit_of(node, p, decl).shape for p in strikers)
+    shapes = _wrapped(unit_of(node, p, decl).shape for p in strikers)
 
     def poses(u: float) -> list:
-        move = _motion_trsf(node, slide.shift(place(u)))
+        move = motion_trsf(node, slide.shift(place(u)))
         out = []
         for p in strikers:
             striker = move if id(p) in moved else None
@@ -785,12 +785,12 @@ def measure_trips(node, decl, declared, profile=None):
                             f"trips(seek_only=True): only the homing seek, at {speed * 60:.4g}mm/min, reaches it, so "
                             f"the design depends on {decl.homing.leans_on()}"))
     if family in ("lever", "plunger"):
-        unit = _unit_of(node, actuator, decl)
+        unit = unit_of(node, actuator, decl)
         holes = gp_Vec(1, 0, 0) if unit.placement is None else gp_Vec(1, 0, 0).Transformed(unit.placement)
         return _lever(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, actuator,
-                      inputs, _result, holes, motion, unit, _allowances(declared), mount_fail, tuple(declared))
+                      inputs, check_result, holes, motion, unit, _allowances(declared), mount_fail, tuple(declared))
     return _sensor(node, decl, line, shapes, strikers, poses, us, place, s_end, d, t_m, mount_why, inputs, profile,
-                   _result, _across(line, motion), _allowances(declared), tuple(declared), mount_fail)
+                   check_result, _across(line, motion), _allowances(declared), tuple(declared), mount_fail)
 
 
 def _motion_dir(poses):
@@ -1185,9 +1185,9 @@ def _strikers_named(decl):
 
 
 def _part(node, path: str):
-    from aicad.kernel.measure import _by_path
+    from aicad.kernel.measure import node_at_path
 
-    return _by_path(node, path)
+    return node_at_path(node, path)
 
 
 def _src(spec) -> str:
@@ -1422,7 +1422,7 @@ def sweep_pressed(node, decl, declared, measure):
     names the pressed switches."""
     import dataclasses
 
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     owned: dict = {}
     for d in declared:
@@ -1443,7 +1443,7 @@ def sweep_pressed(node, decl, declared, measure):
     note = "; " + ", ".join(f"{n.removeprefix('trips(').removesuffix(')')}'s actuator pressed by design ({n})"
                             for n in names) if names else ""
     if resolved is None:
-        return _result(node, decl, PASS, f"clear: nothing but switch actuators to sweep{note}", None, None)
+        return check_result(node, decl, PASS, f"clear: nothing but switch actuators to sweep{note}", None, None)
     result = measure(resolved)
     if note and result.status == PASS:
         return dataclasses.replace(result, message=result.message + note)

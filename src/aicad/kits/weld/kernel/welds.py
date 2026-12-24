@@ -494,10 +494,10 @@ def weld_text(w: dict) -> str:
 
 
 def run_joint(node, decl, call) -> CheckResult:
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
 
-    branch = _child(node, decl.branch, decl)
-    onto = [_child(node, p, decl) for p in decl.onto]
+    branch = named_child(node, decl.branch, decl)
+    onto = [named_child(node, p, decl) for p in decl.onto]
     f = joint_facts(node, decl.kind, branch, onto, decl.call, _name(node, decl.branch),
                     [_name(node, p) for p in decl.onto])
     problems, least = list(f["problems"]), f["least"]
@@ -514,13 +514,13 @@ def run_joint(node, decl, call) -> CheckResult:
     expected = f">= {rules.ACUTE_WARN:g}deg" if decl.kind in ("cope", "tab") else None
     shown = None if least is None else f"{least:.1f}deg"
     if problems:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)} ({text})", shown, expected)
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)} ({text})", shown, expected)
     if least is not None and least < rules.ACUTE_WARN:
-        return _result(node, decl, PASS, f"{decl.label}: {text}; its smallest dihedral {least:.1f}deg is under "
+        return check_result(node, decl, PASS, f"{decl.label}: {text}; its smallest dihedral {least:.1f}deg is under "
                        f"{rules.ACUTE_WARN:g}deg ({rules.DOWSWELL.title.split(',')[0]}: AWS D1.1 asks such joints "
                        f"to be qualified): weld the toe with a gas lens and a small cup, or allow('weld-acute', "
                        f"reason=...)", shown, expected, warns="weld-acute")
-    return _result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
+    return check_result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
 
 
 def _sealed_end(built, other) -> int:
@@ -534,7 +534,7 @@ def _sealed_end(built, other) -> int:
 
 def run_vents(node, decl, call) -> CheckResult:
     from aicad.core.features import Holes
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
 
     tubes: dict = {}  # part -> {"sealed": {end: by}, "how": [ways out]}
     links: dict = {}
@@ -545,9 +545,9 @@ def run_vents(node, decl, call) -> CheckResult:
     for kind, branch, onto, vent in decl.joints:
         if kind == "tab":  # a plate on a tube's side seals nothing: no vent concern
             continue
-        b = _child(node, branch, decl)
+        b = named_child(node, branch, decl)
         e = entry(branch)
-        end = _sealed_end(b, _child(node, onto[0], decl))
+        end = _sealed_end(b, named_child(node, onto[0], decl))
         e["sealed"][end] = onto[0]
         if vent and has(onto[0], "tube"):
             links.setdefault(branch, set()).add(onto[0])
@@ -578,12 +578,12 @@ def run_vents(node, decl, call) -> CheckResult:
         names = ", ".join(f"{_name(node, p)} (sealed by "
                           f"{', '.join(_name(node, o) for o in tubes[p]['sealed'].values())})"
                           for p in sealed)
-        return _result(node, decl, PASS, f"{decl.label}: {names}: both ends welded shut and no hole into it: the air "
+        return check_result(node, decl, PASS, f"{decl.label}: {names}: both ends welded shut and no hole into it: the air "
                        f"sealed in blows through the closing weld ({rules.AICAD_VENT.title}); drill a {rules.VENT:g}mm "
                        f"vent (a Holes feature in the tube's class), or weld.cope(..., vent=True); or allow("
                        f"'weld-vent', reason=...)" + (f". Vented: {said}" if said else ""),
                        f"{len(sealed)} sealed", "0 sealed", warns="weld-vent")
     if not tubes:  # only tabs: a plate on a tube's side seals no end
-        return _result(node, decl, PASS, f"{decl.label}: no weld seals a tube's end (its tabs seal none)", "0 sealed",
+        return check_result(node, decl, PASS, f"{decl.label}: no weld seals a tube's end (its tabs seal none)", "0 sealed",
                        "0 sealed")
-    return _result(node, decl, PASS, f"{decl.label}: every tube has a way out: {said}", "0 sealed", "0 sealed")
+    return check_result(node, decl, PASS, f"{decl.label}: every tube has a way out: {said}", "0 sealed", "0 sealed")

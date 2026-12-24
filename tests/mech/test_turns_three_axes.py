@@ -1069,7 +1069,7 @@ def test_combine_moves_a_nested_unit_by_its_deepest_moved_sub_assembly_in_any_or
     (0, 100, 0); with an arm swinging inside h, [turn, lift] and [lift, turn] put it in two places."""
     from aicad.checks import Moved, Rotate, Shift, combine
     from aicad.kernel.evaluate import evaluate
-    from aicad.kernel.measure import _step_moves
+    from aicad.kernel.measure import step_moves
 
     class Decl:
         label, source = "test", None
@@ -1078,11 +1078,11 @@ def test_combine_moves_a_nested_unit_by_its_deepest_moved_sub_assembly_in_any_or
     node = evaluate(s)
     x = Moved("head at 50mm", ((s.g.head, Shift((50.0, 0.0, 0.0))),))
     y = Moved("g at 100mm", ((s.g, Shift((0.0, 100.0, 0.0))),))
-    got = {order: _at(_step_moves(node, Decl, combine(list(order)).moves), "g.head.slider") for order in ((x, y), (y, x))}
+    got = {order: _at(step_moves(node, Decl, combine(list(order)).moves), "g.head.slider") for order in ((x, y), (y, x))}
     assert got[(x, y)] == got[(y, x)] == (50.0, 100.0, 0.0), got
     turn = Moved("arm at 90deg", ((s.h.arm, Rotate(s.h.arm.pivot.tip, 90.0)),))
     lift = Moved("h at 60mm", ((s.h, Shift((0.0, 60.0, 0.0))),))
-    one, two = (_at(_step_moves(node, Decl, combine(list(order)).moves), "h.arm.slider", (40.0, 0.0, 0.0))
+    one, two = (_at(step_moves(node, Decl, combine(list(order)).moves), "h.arm.slider", (40.0, 0.0, 0.0))
                 for order in ((turn, lift), (lift, turn)))
     assert one == two and one[1] != 0.0 and abs(one[0]) < 1e-6, (one, two)  # turned off +x, then lifted
 

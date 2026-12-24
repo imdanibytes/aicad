@@ -1,5 +1,5 @@
 """`mech.before_ok`'s measurer (W2 spec §2.5 "Events", #83): each event's point moved through the one motion state
-(`Mech.moves` at the free coordinate's value, the point's unit's motion as a world transform: `measure._motion_trsf`),
+(`Mech.moves` at the free coordinate's value, the point's unit's motion as a world transform: `measure.motion_trsf`),
 read along its direction from the checking assembly's origin; the range sampled (`events.SAMPLES`) from its low end
 up, the first interval whose end has reached the value bisected to `events.TOL` of the range, its middle read (within
 half that of the crossing)."""
@@ -11,7 +11,7 @@ from aicad.checks import FAIL, PASS
 from aicad.core.part import Port, port_origin
 from aicad.core.units import deg, mm
 from aicad.kernel.evaluate import placed_direction, port_frame
-from aicad.kernel.measure import _motion_trsf, _result
+from aicad.kernel.measure import motion_trsf, check_result
 from aicad.kits.mech.events import SAMPLES, TOL
 
 
@@ -53,11 +53,11 @@ def reading(node, ev):
         motion = _unit_motion(moved, part)
         p = gp_Pnt(*p0)
         if motion is not None:
-            p = p.Transformed(_motion_trsf(node, motion))
+            p = p.Transformed(motion_trsf(node, motion))
         o, n = o0, n0
         carried = None if owner is None else _unit_motion(moved, owner)
         if carried is not None:  # the plane moves too: read where the state puts it
-            t = _motion_trsf(node, carried)
+            t = motion_trsf(node, carried)
             op = gp_Pnt(*o0).Transformed(t)
             nd = gp_Dir(*n0).Transformed(t)
             o, n = (op.X(), op.Y(), op.Z()), (nd.X(), nd.Y(), nd.Z())
@@ -117,17 +117,17 @@ def run_before(node, decl, call):
 
     words = f"{said(decl.a, shown[0], sa)}; {said(decl.b, shown[1], sb)}"
     if va is None or vb is None:
-        return _result(node, decl, FAIL, words, None, expected)
+        return check_result(node, decl, FAIL, words, None, expected)
     half = TOL * span / 2  # each value within this of its event (`find`)
     (alo, ahi), (blo, bhi) = bounds(va, sa, half), bounds(vb, sb, half)
     least, most = blo - ahi, bhi - alo  # the true gap lies between these
     gap = round(vb - va, places)
     if least > decl.margin or (decl.margin > 0 and least >= decl.margin):
-        return _result(node, decl, PASS, f"{words}: {_q(c, gap)} apart", _q(c, gap), expected)
+        return check_result(node, decl, PASS, f"{words}: {_q(c, gap)} apart", _q(c, gap), expected)
     if most < decl.margin or (decl.margin == 0 and most <= 0):
         why = f", under the {_q(c, decl.margin)} margin" if gap > 0 else f": {decl.b.name} comes first"
-        return _result(node, decl, FAIL, f"{words}: {_q(c, gap)} apart{why}", _q(c, gap), expected)
+        return check_result(node, decl, FAIL, f"{words}: {_q(c, gap)} apart{why}", _q(c, gap), expected)
     err = f"{_q(c, half)} an event" + (", and one already at the range's start only there or before" if sb else "")
-    return _result(node, decl, FAIL, f"{words}: {_q(c, gap)} apart, within the bisection's error ({err}) of the "
+    return check_result(node, decl, FAIL, f"{words}: {_q(c, gap)} apart, within the bisection's error ({err}) of the "
                    f"{_q(c, decl.margin)} margin: too close to tell (widen the gap, or give a margin it clears)",
                    _q(c, gap), expected)

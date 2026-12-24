@@ -192,13 +192,13 @@ def test_composed_motions_apply_in_order():
 
     from aicad.checks import Composed, Shift
     from aicad.kernel.evaluate import evaluate
-    from aicad.kernel.measure import _motion_trsf
+    from aicad.kernel.measure import motion_trsf
 
     built = evaluate(PenLift())
     shaft = built.part.servo.shaft
-    trsf = _motion_trsf(built, Composed((Rotate(shaft, 90.0), Shift((0.0, 0.0, 3.0)))))
+    trsf = motion_trsf(built, Composed((Rotate(shaft, 90.0), Shift((0.0, 0.0, 3.0)))))
     p = gp_Pnt(30.3, 10.0, 0.0).Transformed(trsf)
-    q = gp_Pnt(30.3, 10.0, 0.0).Transformed(_motion_trsf(built, Rotate(shaft, 90.0)))
+    q = gp_Pnt(30.3, 10.0, 0.0).Transformed(motion_trsf(built, Rotate(shaft, 90.0)))
     assert (q.X(), q.Y(), q.Z()) == pytest.approx((30.3, 0.0, 10.0), abs=1e-9)  # +y turned about +x: +z
     assert (p.X(), p.Y(), p.Z()) == pytest.approx((30.3, 0.0, 13.0), abs=1e-9)
 
@@ -247,7 +247,7 @@ def test_a_swing_on_a_slide_turns_about_its_built_axis_in_either_order(swing_fir
 
     from aicad.checks import combine
     from aicad.kernel.evaluate import evaluate
-    from aicad.kernel.measure import _motion_trsf
+    from aicad.kernel.measure import motion_trsf
 
     built = evaluate(type("P", (PenLift,), {"hi": 90 * deg})())
     s = built.part
@@ -255,5 +255,5 @@ def test_a_swing_on_a_slide_turns_about_its_built_axis_in_either_order(swing_fir
     positions = [s.lift().to(90 * deg), carry.to(50 * mm)]
     moved = combine(positions if swing_first else positions[::-1])
     [horn] = [m for u, m in moved.moves if u.name == "horn"]
-    p = gp_Pnt(30.3, 10.0, 0.0).Transformed(_motion_trsf(built, horn))
+    p = gp_Pnt(30.3, 10.0, 0.0).Transformed(motion_trsf(built, horn))
     assert (p.X(), p.Y(), p.Z()) == pytest.approx((30.3, 50.0, 10.0), abs=1e-9)

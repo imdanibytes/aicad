@@ -64,14 +64,14 @@ def _by_hand(node, m, stop, way, q) -> Way:
     from OCP.gp import gp_Pnt, gp_Vec
 
     from aicad.core.part import port_origin
-    from aicad.kernel.measure import _motion_trsf
+    from aicad.kernel.measure import motion_trsf
 
     kind, what = stop
     moved = {id(u): motion for u, motion in m.moves(q).moves}
     motion = moved.get(id(port_origin(what).owner)) if kind == "port" else None
     if motion is None:
         return way
-    t = _motion_trsf(node, motion)
+    t = motion_trsf(node, motion)
     p, d = gp_Pnt(*way.point).Transformed(t), gp_Vec(*way.direction).Transformed(t)
     return Way((p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z()))
 

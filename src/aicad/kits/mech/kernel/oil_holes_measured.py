@@ -14,7 +14,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from aicad.checks import FAIL, PASS
 from aicad.core.iso286 import num
 from aicad.kernel.common import bnd_box
-from aicad.kernel.connections import _leaves
+from aicad.kernel.connections import placed_leaves
 from aicad.kernel.evaluate import placed_direction
 from aicad.kernel.nondestructive import shared_volume
 from aicad.kits.mech.plain_bearing import BearingShell
@@ -63,20 +63,20 @@ def _fed(shell, others) -> tuple[bool, str, tuple]:
 
 def run_oil_holes_ok(node, decl, call):
     """`mech.oil_holes_ok`'s measurer (`aicad.checks.Measured`)."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
-    leaves = [leaf for kid in node.children.values() if kid.part.kind != "tool" for leaf in _leaves(kid)]
+    leaves = [leaf for kid in node.children.values() if kid.part.kind != "tool" for leaf in placed_leaves(kid)]
     shells = [x for x in leaves if isinstance(x.part, BearingShell) and x.part.spec.oil_hole is not None]
     if not shells:
-        return _result(node, decl, FAIL, f"{decl.label}: no plain bearing shell with an oil hole among its parts")
+        return check_result(node, decl, FAIL, f"{decl.label}: no plain bearing shell with an oil hole among its parts")
     others = [x for x in leaves if not isinstance(x.part, BearingShell)]
     reads = [_fed(s, others) for s in shells]
     bad = [r for r in reads if not r[0]]
     measured = f"{len(reads) - len(bad)} of {len(reads)} fed"
     if bad:
-        return _result(node, decl, FAIL, f"{decl.label}: {len(bad)} of {len(reads)} oil holes do not meet a feed: "
+        return check_result(node, decl, FAIL, f"{decl.label}: {len(bad)} of {len(reads)} oil holes do not meet a feed: "
                                          + "; ".join(r[1] for r in bad)
                                          + "; turn the hole to the feed, BearingShellSpec(oil_hole_at=...)",
                        measured, f"{len(reads)} of {len(reads)}", location=bad[0][2])
-    return _result(node, decl, PASS, f"{decl.label}: {len(reads)} oil holes meet their feeds: "
+    return check_result(node, decl, PASS, f"{decl.label}: {len(reads)} oil holes meet their feeds: "
                                      + "; ".join(r[1] for r in reads), measured, f"{len(reads)} of {len(reads)}")

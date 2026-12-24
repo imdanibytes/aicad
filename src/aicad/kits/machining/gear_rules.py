@@ -25,7 +25,7 @@ from aicad.cards import Source
 from aicad.core.units import is_quantity
 from aicad.errors import AicadError
 from aicad.core.part_fields import optional
-from aicad.process import _declared
+from aicad.process import declared_value
 
 METHODS = ("hob", "shape")  # `gear_method`'s values
 
@@ -74,9 +74,9 @@ def shaper_overtravel(module: float) -> float:
 
 
 def _bad(where, name: str, message: str) -> AicadError:
-    from aicad.process import _setter_source
+    from aicad.process import setter_source
 
-    return AicadError(message, path=where.path, source=_setter_source(where, name), code="bad-profile")
+    return AicadError(message, path=where.path, source=setter_source(where, name), code="bad-profile")
 
 
 def internal(part) -> bool:
@@ -87,7 +87,7 @@ def internal(part) -> bool:
 def method_of(part) -> str:
     """`part`'s `gear_method` ("hob" or "shape"; inherited; "hob" by default, "shape" for a part whose spec is of
     internal teeth, which a hob can't cut); anything else is `bad-profile`, and so is "hob" with internal teeth."""
-    value, where = _declared(part, "gear_method")
+    value, where = declared_value(part, "gear_method")
     if where is None:
         return "shape" if internal(part) else "hob"
     if not isinstance(value, str) or value not in METHODS:
@@ -106,7 +106,7 @@ def hob_d_of(part) -> float | None:
     over 0 is `bad-profile`."""
     from aicad.core.units import Quantity
 
-    value, where = _declared(part, "hob_d")
+    value, where = declared_value(part, "hob_d")
     if where is None:
         return None
     if not (is_quantity(value, "length") and value.value > 0):

@@ -9,11 +9,11 @@ from aicad.core.graph import root_of as _root
 def measure_wiring(node, decl):
     """`decl` (a `WiringRule`) as a `CheckResult`."""
     from aicad.kits.wiring.nets import nets_for
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
     from aicad.kits.wiring.wiring_checks import measure
 
     status, message, code, inputs = measure(decl, nets_for(_root(decl.machine)))
-    return _result(node, decl, status, message, code=code if status == FAIL else None,
+    return check_result(node, decl, status, message, code=code if status == FAIL else None,
                    warns=None if status == FAIL else code, inputs=inputs)
 
 

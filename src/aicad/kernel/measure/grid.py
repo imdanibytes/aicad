@@ -19,15 +19,15 @@ from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.units import fresh, rel
-from aicad.kernel.measure.base import _EPS, _mm3, _own_message, _result, _unit_of, _units
-from aicad.kernel.measure.distance import _TIE_DIGITS, _extrema, _midpoint, _node_axis, _pairs, _unit
+from aicad.kernel.measure.base import TOUCH_EPS, _mm3, _own_message, check_result, unit_of, units_of
+from aicad.kernel.measure.distance import _TIE_DIGITS, _extrema, midpoint, node_axis, pairs_between, placed_unit
 from aicad.kernel.measure.sweep import (
-    _broken, _strung_hint, _motion_trsf, REFINE, _rolled_units, Sample,
-    _step_moves, _sweep_with_bands, _turns,
+    _broken, _strung_hint, motion_trsf, REFINE, _rolled_units, Sample,
+    step_moves, _sweep_with_bands, _turns,
 )
 from aicad.kernel.flexible_body import BandBroken, strung
 from aicad.kernel.measure.strung import MOTION_SAFETY, _line_moved, _line_points
-from aicad.kernel.measure.sweep_bands import _Bands, _pair_units
+from aicad.kernel.measure.sweep_bands import Bands, _pair_units
 from aicad.kernel.measure.sweep_bounds import _piece_edge
 from aicad.kernel.measure import sweep  # its `_second_reading`, read through the module: one to patch
 from aicad.core.wording import and_list as _listed_names
@@ -132,7 +132,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
     with each re-solved belt checked at every step first (I2): a step where its path cannot be solved, or (no wrap
     moving) that would stretch an open belt, fails the stroke there, unless a part touches before it (the steps
     before it swept). Two slides' rectangle (`decl.grid`) is `_grid_sweep`'s; `shared` is its lines' store of
-    bands (`_Bands`)."""
+    bands (`Bands`)."""
     if decl.grid is not None:
         result = _grid_sweep(node, decl) if form == HEAVY else _coarse_grid(node, decl, form)
         return _threaded(node, decl, result)
@@ -145,7 +145,7 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
         try:
             decl = decl.resolve(signs)
         except AicadError as err:  # a stroke the measured direction takes off its slide's range: say which way
-            return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}{note}",
+            return check_result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}{note}",
                            code=err.code)
     if form != HEAVY and decl.steps and decl.pairs:  # (none: refused as heavy refuses it, `sweep_samples`)
         decl, lead = _sampled(decl, form)  # resolved (no `resolve` left): read by heavy's own steps, sampled
@@ -154,9 +154,9 @@ def _rigid_sweep(node: Built, decl: RigidSweep, shared: dict | None = None, form
             result = dataclasses.replace(result, message=result.message + note)
         return _formed(result, form, lead)
     decl = _with_rest(decl)  # heavy reads the rest pose too: every pose a lighter form reads
-    bands, broken = _Bands(node, decl, shared), None
+    bands, broken = Bands(node, decl, shared), None
     if decl.belts or _rolled_units(decl):  # a rolled body past its range (a chain's stroke) fails there too
-        stepped = [(label, _step_moves(node, decl, motions)) for label, motions in decl.steps]
+        stepped = [(label, step_moves(node, decl, motions)) for label, motions in decl.steps]
         bands.stepped = (decl.steps, stepped)  # W3 speed pass: the sweep reads the same moves (`sweep_samples`)
         found = bands.first_broken(stepped)
         if found is not None:
@@ -180,8 +180,8 @@ GRID_EPS = 0.01  # mm: a pair's lines lie at least this much less than its combi
 def _across(node: Built, decl: RigidSweep, part, units: dict, v: tuple) -> tuple[float, float]:
     """`part`'s extent along `v` (world), as built: its units' boxes' corners projected."""
     lo, hi = math.inf, -math.inf
-    for unit in _units(_unit_of(node, part, decl)):
-        box = _unit(units, unit).box_at(None)
+    for unit in units_of(unit_of(node, part, decl)):
+        box = placed_unit(units, unit).box_at(None)
         a, b = box.CornerMin(), box.CornerMax()
         for c in ((x, y, z) for x in (a.X(), b.X()) for y in (a.Y(), b.Y()) for z in (a.Z(), b.Z())):
             d = sum(p * q for p, q in zip(c, v))
@@ -246,7 +246,7 @@ def _grid_vectors(node: Built, grid) -> list[tuple]:
     """Each slide of a box's world direction, as built (A1: in its own assembly's axes, placed)."""
     vs = []
     for slide in grid.slides:
-        move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
+        move = motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
         vs.append((move.X(), move.Y(), move.Z()))
     return vs
 
@@ -402,7 +402,7 @@ def _chorded(solved, unread=frozenset()) -> tuple:
 def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     """A pair with a cable some slide of the box bends (`_bent_strung`), proved apart over the whole box of its slides
     (soundness 1: G2b's lines missed a post the cable meets on a 5mm patch between them). The box is
-    cut into cells, each read at its centre: the cable re-solved there (`_Bands`), and each point of its centre line
+    cut into cells, each read at its centre: the cable re-solved there (`Bands`), and each point of its centre line
     (`_line_points`) taken as far from the other as its span is (its pieces' centre lines' distance less its
     radius, else their boxes' gap) or as the point is from the other's box (a point between two read: the nearer,
     less half their spacing), less how far it moves within the cell. That is measured at the cell's lattice (its
@@ -436,16 +436,16 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
     store = {k: shared.setdefault(k, {}) for k in ("rolled_memo", "pipes", "piece_units")}
     if "rolled" in shared:
         store["rolled"] = shared["rolled"]
-    bands = _Bands(node, line, store)
+    bands = Bands(node, line, store)
     name = rel(node, cable)
-    pairs = _pairs(_unit_of(node, a, decl), _unit_of(node, b, decl))
+    pairs = pairs_between(unit_of(node, a, decl), unit_of(node, b, decl))
     # each pair's other unit by its path, when the slides move it whole (`_pair_units`: its own transform), else
     # None (a belt or a drag chain re-solved: its points move as no one transform moves them)
     shifted = [None if k in bands else k for k in (rel(node, (y if x.part is cable else x).part) for x, y in pairs)]
     away = [(y if x.part is cable else x).part for x, y in pairs]
-    left: list = []  # each pair's spans clear reads against its other part (`_Bands.cleared`), and
+    left: list = []  # each pair's spans clear reads against its other part (`Bands.cleared`), and
     # the spans no pair reads; read once, its spans the same at every pose
-    clear, axis = decl.clear.value, _node_axis(node)
+    clear, axis = decl.clear.value, node_axis(node)
     solves: dict = {}  # pose -> (the cable solved there, each pair's other's placement there or None), the last
     # `BOX_SOLVES` asked for (oldest first)
     exact: dict = {}  # pose -> {(pair, piece): its distance}, kept with its solve
@@ -462,7 +462,7 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
 
     def moves_at(p):
         hit = None if fresh() else poses.get(p)
-        return hit[0] if hit is not None else _step_moves(node, line, pose(p)[1])
+        return hit[0] if hit is not None else step_moves(node, line, pose(p)[1])
 
     def forget() -> None:  # a pose's units are read once: keep a long proof's memory bounded
         bands._memo.clear()
@@ -480,7 +480,7 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             fresh = [p for p in new if p not in poses]
             if fresh:
                 ats = [pose(p) for p in fresh]
-                moves = [_step_moves(node, line, motions) for _, motions in ats]
+                moves = [step_moves(node, line, motions) for _, motions in ats]
                 found = strung(cable).solve_all(node, cable, moves, line)
                 poses.update((p, [ms, f, {}, None, at[0]]) for p, f, ms, at in zip(fresh, found, moves, ats))
             for p in new:
@@ -507,7 +507,7 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
         return hit[2][counts]
 
     def drawn_at(c) -> None:
-        """The body drawn at `c` (`_Bands.placed`'s, which this box's bands keep only until `forget`) from the shared
+        """The body drawn at `c` (`Bands.placed`'s, which this box's bands keep only until `forget`) from the shared
         pose, when a pair of this cable drew it from the same solve; else drawn as before, and kept."""
         hit = None if fresh() else poses.get(c)
         k = (name, ("p", c))
@@ -590,7 +590,7 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             label, moves = hit[4], hit[0]
         else:
             label, motions = pose(c)
-            moves = _step_moves(node, line, motions)
+            moves = step_moves(node, line, motions)
         bands._solved[(name, ("p", c))] = solves[c][0]  # its unit drawn from the solve read with the lattice's
         drawn_at(c)
         if c not in read:
@@ -621,7 +621,7 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             box = uo.box_at(to)
             for s_, pts in zip(spans, points):
                 if s_ in skip[j]:
-                    continue  # a span clear reads against the other (`_Bands.cleared`)
+                    continue  # a span clear reads against the other (`Bands.cleared`)
                 mine = [i for i, tag in enumerate(tags) if tag == f"span{s_}"]
                 if not mine:
                     continue  # under the drawing floor: nothing of it to meet
@@ -648,11 +648,11 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
                                 else:
                                     held: list = []
                                     value, near = uc.parts[i].distance(uo, tc, to, axis, held)
-                                    value = 0.0 if value <= _EPS else value
+                                    value = 0.0 if value <= TOUCH_EPS else value
                                     if value <= clear and held:  # OCCT-045's path: the whole solids read again
                                         second = sweep._second_reading(uc.parts[i], uo, tc, to, clear)
                                         value = second if second is not None and second > clear else value
-                                    exact[c][key] = (value, _midpoint(near) if near else (0.0, 0.0, 0.0))
+                                    exact[c][key] = (value, midpoint(near) if near else (0.0, 0.0, 0.0))
                                     pipes[again] = (uc.parts[i], uo, exact[c][key])
                                     while len(pipes) > READINGS:
                                         del pipes[next(iter(pipes))]
@@ -673,7 +673,7 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
 
     def failed(sample, solved=None):
         hint = _strung_hint(node, sample, lambda part: solved if part is cable else None)
-        return _result(node, decl, FAIL, f"at {sample.label}, {sample.a} and {sample.b} touch or overlap: "
+        return check_result(node, decl, FAIL, f"at {sample.label}, {sample.a} and {sample.b} touch or overlap: "
                        f"{decl.fix}{hint}", sample.distance * mm, f"> {decl.clear} at every pose of the box",
                        code=decl.code or None, location=sample.location)
 
@@ -692,7 +692,7 @@ def _strung_box(node: Built, decl: RigidSweep, a, b, units: dict, shared: dict):
             split = False
         if split and cells > CELL_POSES:
             d0, label, _, pa, pb = nearest if nearest is not None else (math.inf, pose(c)[0], None, a.path, b.path)
-            return _result(node, decl, FAIL, f"{short_name(a)} and {short_name(b)} come within {d0 * mm} of each "
+            return check_result(node, decl, FAIL, f"{short_name(a)} and {short_name(b)} come within {d0 * mm} of each "
                            f"other ({pa} and {pb} at {label}) over too much of the box of "
                            f"{_listed_names([short_name(s.part) for s in grid.slides])} to prove them apart in "
                            f"{CELL_POSES} cells: give the cable room from it (a clip, or the part moved)", None,
@@ -712,7 +712,7 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     too): each pair swept continuously along each slide of its class in turn (but those it rides along,
     `grid.skip`), over its whole range, on the product of its own lines of the others (`grid_lines` along each, from
     the pair's boxes as built) and where each is built (when the pair's boxes meet along it there: elsewhere no line
-    of it can touch), every line a stroke of its own (`_rigid_sweep`), the bands shared by all of them (`_Bands`).
+    of it can touch), every line a stroke of its own (`_rigid_sweep`), the bands shared by all of them (`Bands`).
     So no sweep of some of the slides (one alone, a pair of them, in either order) finds what this passes, and the
     list's order changes nothing but which failure is named first. Slide by slide, the last listed first, every pair
     along it (two slides: G2b's rectangle, the second along the first's lines, then the other way), so a collision
@@ -787,9 +787,9 @@ def _grid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     if measured:
         near = min(measured, key=lambda r: r.measured.value)
         message += f"; nearest line: {near.message}"
-        return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location,
+        return check_result(node, decl, PASS, message, near.measured, near.expected, location=near.location,
                        closest=near.closest)
-    return _result(node, decl, PASS, message)
+    return check_result(node, decl, PASS, message)
 
 
 def _coarse_grid(node: Built, decl: RigidSweep, form: str) -> CheckResult:
@@ -806,7 +806,7 @@ def _coarse_grid(node: Built, decl: RigidSweep, form: str) -> CheckResult:
     tail = f"; {left} pair{'' if left == 1 else 's'} with a bent cable left to heavy" if left else ""
     names = _listed_names([short_name(grid.slides[k].part) for k in free])
     if not pairs or not free:
-        return _result(node, decl, PASS, f"nothing read at {form}: left to heavy{tail}")
+        return check_result(node, decl, PASS, f"nothing read at {form}: left to heavy{tail}")
     steps, seen = [], set()
 
     def add(at, t: float) -> None:
@@ -1061,9 +1061,9 @@ def _grouped_sweep(node: Built, decl: RigidSweep, vs, groups) -> CheckResult:
     if measured:
         near = min(measured, key=lambda r: r.measured.value)
         message += f"; nearest line: {near.message}"
-        return _result(node, decl, PASS, message, near.measured, near.expected, location=near.location,
+        return check_result(node, decl, PASS, message, near.measured, near.expected, location=near.location,
                        closest=near.closest)
-    return _result(node, decl, PASS, message)
+    return check_result(node, decl, PASS, message)
 
 
 def _swept(node: Built, decl: Swept, form: str = HEAVY) -> CheckResult:
@@ -1096,5 +1096,5 @@ def _swept(node: Built, decl: Swept, form: str = HEAVY) -> CheckResult:
     if split is not None and split.only is not None:
         raise PieceMeasured  # no sweep k: the whole check measures it
     if form != HEAVY:  # check levels: the lead says what heavy proves; each line's pass says what its form read
-        return _result(node, decl, PASS, " | ".join(passes), closest=closest)
-    return _result(node, decl, PASS, decl.lead + " | ".join(passes), closest=closest)
+        return check_result(node, decl, PASS, " | ".join(passes), closest=closest)
+    return check_result(node, decl, PASS, decl.lead + " | ".join(passes), closest=closest)

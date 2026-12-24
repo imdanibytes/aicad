@@ -11,7 +11,7 @@ from aicad.checks import PASS, Declaration, Measured
 from aicad.core.graph import ModelError
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.loads import child_of
-from aicad.kernel.measure import _result
+from aicad.kernel.measure import check_result
 from aicad.kit import Kit, KitError
 from aicad.profile import Profile
 from aicad.structure import Load, Support, frame_springs, holds_ok
@@ -63,7 +63,7 @@ class Hoist(Declaration):
 
 
 def run_hoist(node, decl, call):
-    return _result(node, decl, PASS, "lifts")
+    return check_result(node, decl, PASS, "lifts")
 
 
 class Bar(Part):

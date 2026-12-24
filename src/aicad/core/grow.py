@@ -32,7 +32,7 @@ from numbers import Real
 from aicad.core.datums import frame_refs
 from aicad.core.declaration import Declaration, Measured
 from aicad.core.directions import DIRECTIONS
-from aicad.core.features import _face_refs
+from aicad.core.features import refs_of_face
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.graph import bad_feature_args as _args
 from aicad.core.grow_types import SECTIONS
@@ -404,7 +404,7 @@ class Grow(SelfPlaced, Feature):
                                  "port", path=self.path, code="bad-feature-args", source=self._source)
             refs += frame_refs(port.ref, "port", self)
         for ref in refs:
-            out.extend(_face_refs(self, ref) if isinstance(ref, Ref) else [ref])
+            out.extend(refs_of_face(self, ref) if isinstance(ref, Ref) else [ref])
         return out
 
 

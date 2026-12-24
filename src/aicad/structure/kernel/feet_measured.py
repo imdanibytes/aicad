@@ -79,7 +79,7 @@ def shares(points, centre) -> list[float] | None:
 def measure_feet(node: Built, decl, profile):
     from aicad.checks import short_name
     from aicad.kernel.access import _feet
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
     from aicad.kernel.units import rel, units
 
     path = node.part.path
@@ -99,7 +99,7 @@ def measure_feet(node: Built, decl, profile):
            if not has(u.part, "foot") and u.solids() and bounds(u.shape)[2] < z0 - STAND_TOL]
     if low:
         z, name = min(low)
-        return _result(node, decl, FAIL, f"{name} reaches {z0 - z:.3g}mm below the feet's plane: the machine stands "
+        return check_result(node, decl, FAIL, f"{name} reaches {z0 - z:.3g}mm below the feet's plane: the machine stands "
                        f"on it, not its feet: longer feet, or raise {name}")
     specs = {}  # by name, in the feet's order: each spec once
     for f in feet:
@@ -130,17 +130,17 @@ def measure_feet(node: Built, decl, profile):
             if above else "")
     fractions = shares(points, centre)
     if fractions is None:
-        return _result(node, decl, FAIL, f"{path}'s {len(feet)} feet stand in a line, so the machine "
+        return check_result(node, decl, FAIL, f"{path}'s {len(feet)} feet stand in a line, so the machine "
                        f"tips: at least three feet not in a line, round {where}{left}", inputs=inputs)
     loads = [weight * s for s in fractions]
     lifted = [n for n, r in zip(names, loads) if r < 0]
     if lifted and not _inside(points, centre[:2]):
-        return _result(node, decl, FAIL, f"{where} lies outside its feet: {', '.join(lifted)} lift off "
+        return check_result(node, decl, FAIL, f"{where} lies outside its feet: {', '.join(lifted)} lift off "
                        f"(the machine tips): move the feet out round the centre of mass, or add one under it{left}",
                        inputs=inputs)
     if lifted:  #: inside the feet, it rocks on the others rather than tipping
         mx, my, _ = node.to_local(tuple(sum(p[i] for p in points) / len(points) for i in (0, 1)) + (z0,))
-        return _result(node, decl, FAIL, f"{where} lies inside its feet, but far off their middle: shared as "
+        return check_result(node, decl, FAIL, f"{where} lies inside its feet, but far off their middle: shared as "
                        f"equal-stiffness feet under a rigid machine, {', '.join(lifted)} would have to pull (a share "
                        f"below zero), so it lifts off and the machine rocks on the others, which then carry more than "
                        f"their shares: centre the feet round the centre of mass (their middle is at ({_c(mx)}, "
@@ -160,14 +160,14 @@ def measure_feet(node: Built, decl, profile):
         return "; ".join(f"{', '.join(fs)} {word} {name}'s {specs[name].window()}" for name, fs in found.items())
 
     if over:
-        return _result(node, decl, FAIL, f"{shared}; {listed(over, 'over')}: a foot rated higher, or more feet{left}",
+        return check_result(node, decl, FAIL, f"{shared}; {listed(over, 'over')}: a foot rated higher, or more feet{left}",
                        Quantity(hi / G * 1000, "mass"), inputs=inputs)
     if under:
-        return _result(node, decl, PASS, f"{shared}; {listed(under, 'under')}: it barely deflects, so it isolates "
+        return check_result(node, decl, PASS, f"{shared}; {listed(under, 'under')}: it barely deflects, so it isolates "
                        f"poorly (Sorbothane: 20 to 30% deflection under load): a smaller or softer foot, or fewer "
                        f"feet{left}", Quantity(lo / G * 1000, "mass"), warns="foot-load", inputs=inputs)
     within = ", ".join(f"{n}'s {s.window()}" for n, s in specs.items())
-    return _result(node, decl, PASS, f"{shared}, within {within}{left}", Quantity(hi / G * 1000, "mass"),
+    return check_result(node, decl, PASS, f"{shared}, within {within}{left}", Quantity(hi / G * 1000, "mass"),
                    inputs=inputs)
 
 

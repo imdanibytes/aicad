@@ -130,9 +130,9 @@ def _bought_material(part) -> str:
     mass is read in); empty where it only inherits one from an owner or the project, which says what the made parts
     are, not what a bought one is, and empty for a pseudo-material (a motor's `stepper_motor`: an effective density its
     mass is read in, not what it is made of)."""
-    from aicad.process import _declared
+    from aicad.process import declared_value
 
-    value, where = _declared(part, "material")
+    value, where = declared_value(part, "material")
     if where is not part or not isinstance(value, str):
         return ""
     found = material(value)

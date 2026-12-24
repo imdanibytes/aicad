@@ -16,7 +16,7 @@ from aicad.core.boolean import MountCut
 from aicad.core.directions import direction, direction_name
 from aicad.core.features import Box, Cylinder, Extrude
 from aicad.core.datums import Datum
-from aicad.core.part import Assembly, Part, PartPattern, Port, _recording
+from aicad.core.part import Assembly, Part, PartPattern, Port, part_in_build
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm, value_text
 from aicad.core.xyz import PartPoint
@@ -206,7 +206,7 @@ class Clip(Part):
         source = caller_source()
         spec = _spec(spec, source)
         super().__init__(spec=spec)
-        assembly = _recording.get()
+        assembly = part_in_build()
         if isinstance(on, PartPattern) or not isinstance(on, Part):
             got = on.path if isinstance(on, PartPattern) else value_text(on)
             raise ClipError(f"on is the part the clip sits on, a direct child part (on=self.base), got {got}",

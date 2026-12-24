@@ -1,6 +1,6 @@
 """A member's solid (engine spec §2.4, E4; `aicad.mechanism.member`): its ends read from its ports as placed (and
 moved by a pose's moves: what holds each port), its `solve` there, and its shape's primitives made solids. The
-kernel draws a member once its owner's parts are placed (`MemberBody.draw`) and a sweep re-solves it at every step and probe (`measure.sweep_bands._Bands`)."""
+kernel draws a member once its owner's parts are placed (`MemberBody.draw`) and a sweep re-solves it at every step and probe (`measure.sweep_bands.Bands`)."""
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
@@ -138,16 +138,17 @@ class MemberBody(FlexibleBody):
         return seated(bands.belts[name], bands.solved(name, moves, key), part)
 
     def unit(self, bands, name: str, state):
-        """The member `name` at `state` as a `_Pieces` (`_Bands.placed`), a unit per primitive, kept in the sweep's
-        shared store: `member_units` (name, item, its primitive) -> its `_Unit`, `member_pieces` (name, its
-        primitives) -> its `_Pieces`."""
-        from aicad.kernel.measure.distance import _compound, _Pieces, _Unit
+        """The member `name` at `state` as a `Pieces` (`Bands.placed`), a unit per primitive, kept in the sweep's
+        shared store: `member_units` (name, item, its primitive) -> its `Unit`, `member_pieces` (name, its
+        primitives) -> its `Pieces`."""
+        from aicad.kernel.common import compound
+        from aicad.kernel.measure.distance import Pieces, Unit
 
         units = bands.store.setdefault("member_units", {})
         pieces = bands.store.setdefault("member_pieces", {})
         member, keys, made, spans = bands.belts[name], [], [], []
         for i, item in enumerate(state.shape):
-            # its points, then its sizes (`_Pieces.keys`: a piece moved alike with its other is measured once)
+            # its points, then its sizes (`Pieces.keys`: a piece moved alike with its other is measured once)
             k = (item.start, item.end, item.radius) if not isinstance(item, Hoop) else (
                 item.centre, tuple(c + n for c, n in zip(item.centre, item.normal)),
                 (item.inner, item.outer, item.thickness))
@@ -155,7 +156,7 @@ class MemberBody(FlexibleBody):
             memo = (name, i, tuple(round(c, 9) for v in (*k, *sizes) for c in (v if isinstance(v, tuple) else (v,))))
             if memo not in units:
                 solid = solid_of(item)
-                units[memo] = None if solid is None else _Unit(Built(member, TaggedShape(solid, TagTable({}))),
+                units[memo] = None if solid is None else Unit(Built(member, TaggedShape(solid, TagTable({}))),
                                                                divide=False)
             if units[memo] is not None:
                 keys.append(k)
@@ -163,6 +164,6 @@ class MemberBody(FlexibleBody):
                 spans.append(i)
         sig = (name, tuple(id(u) for u in made))
         if sig not in pieces:
-            whole = Built(member, TaggedShape(_compound([u.shape for u in made]), TagTable({})))
-            pieces[sig] = _Pieces(whole, None, keys, spans, units=made)
+            whole = Built(member, TaggedShape(compound([u.shape for u in made]), TagTable({})))
+            pieces[sig] = Pieces(whole, None, keys, spans, units=made)
         return pieces[sig]

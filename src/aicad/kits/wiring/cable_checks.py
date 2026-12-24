@@ -257,7 +257,7 @@ def rests_on(cable, top) -> tuple:
     the same motions move, declared in `top` or below; the board under a tray's terminal), parts only. A part only
     some spans' stops sit on is swept against the others: the kernel leaves out of the cable's pair with it only the
     spans cables_ok's clear reads it against, the ones a stop of which sits on it or whose ends never move apart from it
-    (`kernel.measure._Bands.cleared`; a carriage holding the junction ran its skirt through the same cable's span along
+    (`kernel.measure.Bands.cleared`; a carriage holding the junction ran its skirt through the same cable's span along
     the base, which neither check read)."""
     found = {id(p): p for p in (*seated_by_every_span(cable, top), *cable.chains)}
     return tuple(p for p in found.values() if getattr(p, "kind", None) != "assembly")
@@ -334,7 +334,7 @@ def sits_on(port, top, motions=None) -> tuple:
     motion ids, `parts.cables.motions_of`'s by default). One rule for `cables_ok`'s seated and clear and for `turns`
     (a terminal on its board's edge passed seated and clear, which read the board as
     its part, while turns, which left out the tray only, swept the cable into the board): turns leaves these out of the
-    sweep of each span the stop ends (`seated_by_every_span`, `kernel.measure._Bands.cleared`), and clear
+    sweep of each span the stop ends (`seated_by_every_span`, `kernel.measure.Bands.cleared`), and clear
     reads each span against its stops' ones, less its first and last d/2 there."""
     from aicad.kits.wiring.cables import motions_of
 
@@ -365,7 +365,7 @@ def seated_by_every_span(cable, top) -> tuple:
     """The parts that each free span of `cable` has a stop on (`sits_on`), whichever bracket each of its chains is
     entered by (`span_stops`): `turns` leaves these out of the cable's whole sweep. Any other part a
     stop sits on is swept against the spans `cables_ok`'s clear doesn't read it against: those none of whose own two
-    stops sits on it, and whose ends move apart from it (`kernel.measure._Bands.cleared`). leaving every stop's parts out of the whole cable, a carriage holding the cable's junction ran its skirt through
+    stops sits on it, and whose ends move apart from it (`kernel.measure.Bands.cleared`). leaving every stop's parts out of the whole cable, a carriage holding the cable's junction ran its skirt through
     the same cable's span along the base, and neither check read it."""
     import itertools
 

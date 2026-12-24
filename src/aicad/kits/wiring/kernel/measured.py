@@ -365,13 +365,13 @@ def contact_fix(name: str, solved, location, other: str) -> str:
     (world): route its free span nearest the contact with a clip, or move the stop of that span nearest there that may
     move (`_movable`'s: a clip, a junction or a plain port, never a bracket or a part's own exit). Turns and
     clear say what to do where a cable touches, not only where."""
-    from aicad.kernel.measure.strung import _span_points
+    from aicad.kernel.measure.strung import span_points
 
     spans = [fr for fr in solved.free if fr.pieces] if solved is not None else []
     if location is None or not spans:
         return f"{name} is a cable: add a clip (a port in via=) to route it round {other}"
     here = np.asarray(location, dtype=float)
-    fr = min(spans, key=lambda s: float(np.min(np.linalg.norm(_span_points(s, 64) - here, axis=1))))
+    fr = min(spans, key=lambda s: float(np.min(np.linalg.norm(span_points(s, 64) - here, axis=1))))
     move = _nearest_stop(fr, location)
     return (f"{name} is a cable: add a clip (a port in via=) to route {_span_text(fr)} round {other}"
             + (f", or move {move}, the stop of it nearest where they meet" if move is not None else ""))
@@ -531,7 +531,7 @@ def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
     stop sits on that part: `(met, poses, whole)`, met `(unit, at, pose, transform, span)` at the first that reaches
     more than `CONTACT` into one (None: none), the poses read and whether they are its whole grid. A span its clips'
     cables share is read as their bundle, D/2 round (W2 spec §5, `Free.rho`), as `_clear` reads it as built."""
-    from aicad.kernel.measure import _EPS, _box_gap, _unit
+    from aicad.kernel.measure import TOUCH_EPS, box_gap, placed_unit
     from aicad.kits.wiring.path import spans
 
     cable = decl.cable
@@ -553,7 +553,7 @@ def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
         made = {}
         for u, at in seated:
             trsf = _moved_trsf(moves[0] if at[0] else moves[1], s.motions, ats, grid[i])
-            other = _unit(units, u)
+            other = placed_unit(units, u)
             box = other.box_at(trsf)
             if box.IsVoid():
                 continue
@@ -567,10 +567,10 @@ def _flexing(node, decl, f: Facts, fr, s, sat, units) -> tuple:
             if not near:  # every piece's box clear of the part's
                 continue
             pieces = _pipes(cable, near, rho)
-            if pieces is None or _box_gap(pieces, other, None, trsf) > 0:
+            if pieces is None or box_gap(pieces, other, None, trsf) > 0:
                 continue
             value, _ = pieces.distance(other, None, trsf)
-            if value <= _EPS:
+            if value <= TOUCH_EPS:
                 return (u, at, tuple(float(x) for x in grid[i]), trsf, found), len(grid), whole
     return None, len(grid), whole
 
@@ -580,14 +580,14 @@ def _clear(node, decl, f: Facts):
     still span and the frame) and the parts its own stops sit on (`seats`; `turns` leaves those out of this span's
     sweep, and sweeps it against another stop's part that moves apart from it), its chains and every
     cable left out: no deeper into one than `cable_rules.CONTACT`. A stop's own contact is its own: the span is
-    read less its first and last d/2 where a stop sits on that part. Pruned by the pieces' boxes (`_box_gap`), then
-    measured piece by piece (`_Pieces`) at the radius less CONTACT, so a cable lying on a face (exactly d/2 off it)
+    read less its first and last d/2 where a stop sits on that part. Pruned by the pieces' boxes (`box_gap`), then
+    measured piece by piece (`Pieces`) at the radius less CONTACT, so a cable lying on a face (exactly d/2 off it)
     is clear of it. A span whose ends move apart is read against its stops' parts at its sampled poses too
     (`_flexing`)."""
     from OCP.TopLoc import TopLoc_Location
 
     from aicad.kits.wiring.kernel.solve import label
-    from aicad.kernel.measure import _EPS, _common, _volume
+    from aicad.kernel.measure import TOUCH_EPS, unit_common, overlap_volume
 
     cable = decl.cable
     units: dict = {}
@@ -619,8 +619,8 @@ def _clear(node, decl, f: Facts):
         fr, u, at, pose, trsf, drawn = met
         full = _pipes(cable, _trimmed(drawn, r if at[0] else 0.0, r if at[1] else 0.0), r)
         part = u.shape if trsf is None else u.shape.Moved(TopLoc_Location(trsf))
-        volume, centre = _common(full.shape, part) if full is not None else (0.0, None)
-        into = f"{_volume(volume)} into it" if volume > _EPS else f"more than {cr.CONTACT.value:g}mm into it"
+        volume, centre = unit_common(full.shape, part) if full is not None else (0.0, None)
+        into = f"{overlap_volume(volume)} into it" if volume > TOUCH_EPS else f"more than {cr.CONTACT.value:g}mm into it"
         stops = [label(node, s[1]) for s, a in zip((fr.stop_a, fr.stop_b), at) if a]
         name = rel(node, u.part)
         if stops and pose is not None:  # a span whose ends move apart, at a sampled pose
@@ -789,12 +789,12 @@ CABLE_RULES = {"bend": _bend, "turn": _turn, "seated": _seated, "clear": _clear,
 
 def measure_cable_rule(node: Built, decl):
     """`decl` (a `CableRule`) on its cable, solved and sampled once per run (`facts`)."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     f = facts(node, decl.cable, decl.motions)
     status, message, warns, inputs, *where = CABLE_RULES[decl.rule](node, decl, f)
     code = warns if status == FAIL else None  # W3: a failed rule may name its code (cable-fit); a passing one warns
-    return _result(node, decl, status, message, code=code, warns=None if status == FAIL else warns, inputs=inputs,
+    return check_result(node, decl, status, message, code=code, warns=None if status == FAIL else warns, inputs=inputs,
                    location=where[0] if where else None)
 
 
@@ -825,7 +825,7 @@ def slot_places(node: Built, chain, lay) -> str:
 
 def measure_chain_rule(node: Built, decl):
     """`decl` (a `ChainRule`) on its chain and every cable in the model riding it (Decision 19)."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     chain, s = decl.chain, decl.chain.spec
     lay = chain_layout(chain)
@@ -938,7 +938,7 @@ def measure_chain_rule(node: Built, decl):
         message = (f"its cables weigh {per_m:.2g}kg/m{unweighed}"
                    f" against the {cr.FILL_TYPICAL.value:g}kg/m fill its body counts ({cr.CHAIN_FILL_TYPICAL.title}: "
                    f"R1's envelope): {twice}")
-    return _result(node, decl, status, message, warns=warns, inputs=inputs)
+    return check_result(node, decl, status, message, warns=warns, inputs=inputs)
 
 
 def run_cable_rule(node, decl, call):

@@ -169,7 +169,7 @@ def _counted(spec: dict, fresh: bool) -> tuple:
 
     readings: dict = {}
     probes: list = []
-    distance, probe = measure._Unit.distance, measure.sweep._probe
+    distance, probe = measure.Unit.distance, measure.sweep.probe_pair
 
     def reading(self, other, *args, **kwargs):
         key = tuple(u.built.part.path.rsplit(".", 1)[-1] for u in (self, other))
@@ -187,13 +187,13 @@ def _counted(spec: dict, fresh: bool) -> tuple:
             asked.swept = at.swept
         return asked
 
-    measure._Unit.distance, measure.sweep._probe = reading, counting
+    measure.Unit.distance, measure.sweep.probe_pair = reading, counting
     try:
         with contextlib.ExitStack() as stack:
             stack.enter_context(_fresh() if fresh else _worth(0))
             said = _said(build(_rig(spec)))
     finally:
-        measure._Unit.distance, measure.sweep._probe = distance, probe
+        measure.Unit.distance, measure.sweep.probe_pair = distance, probe
     return said, readings, len(probes)
 
 

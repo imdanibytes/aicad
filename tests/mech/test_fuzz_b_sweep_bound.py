@@ -134,7 +134,7 @@ def test_the_swept_bound_saves_the_rails_probes():
     from aicad.kernel import measure
 
     calls = []
-    original = measure._probe
+    original = measure.probe_pair
 
     def counting(*args, **kwargs):
         at = original(*args, **kwargs)
@@ -148,7 +148,7 @@ def test_the_swept_bound_saves_the_rails_probes():
         return probe
 
     spec = {**JUST_OVER, "lift": 40.0}  # the post out of the way
-    measure.sweep._probe = counting
+    measure.sweep.probe_pair = counting
     try:
         build(_rig(spec))
         bounded = len(calls)
@@ -157,7 +157,7 @@ def test_the_swept_bound_saves_the_rails_probes():
             build(_rig(spec))
         plain = len(calls)
     finally:
-        measure.sweep._probe = original
+        measure.sweep.probe_pair = original
     assert bounded * 10 < plain, (bounded, plain)
 
 
@@ -176,13 +176,14 @@ boxes = st.lists(st.tuples(vec, st.tuples(*(st.floats(0.5, 15) for _ in range(3)
 
 
 def _unit(parts):
-    """A `_Unit` of the boxes `parts` (`(corner, size)`: an L, a notch, or apart), its faces and boxes as `_Unit`
+    """A `Unit` of the boxes `parts` (`(corner, size)`: an L, a notch, or apart), its faces and boxes as `Unit`
     makes them (whole faces: a unit's are divided, each in a box all the same)."""
     from aicad.kernel.faces import faces_of
-    from aicad.kernel.measure import _compound, _Unit
+    from aicad.kernel.common import compound
+    from aicad.kernel.measure import Unit
 
-    u = _Unit.__new__(_Unit)
-    u.shape = _compound(_box(c, s) for c, s in parts)
+    u = Unit.__new__(Unit)
+    u.shape = compound(_box(c, s) for c, s in parts)
     u.whole, u._divide, u._faces = faces_of(u.shape), False, None
     return u
 

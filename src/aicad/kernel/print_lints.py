@@ -45,7 +45,7 @@ from aicad.kernel.faces import InSolid, SafeIntersector
 from aicad.kernel.faces import ShapeMap
 from aicad.kernel.lint_common import (Vec, _EPS, _OPPOSITE_BINS, _basis, diag, flags_of, _is_bridge_layer,
                                       _is_clamp_tooth, _is_clip_face, _mount_cut_of, _roof_span, tight_bounds,
-                                      _to_local, _unit)
+                                      into_axis, _unit)
 from aicad.kernel.mounted_body import mounted
 from aicad.process import print_direction_of, print_setting, printer_settings
 from aicad.profile import Profile
@@ -98,7 +98,7 @@ def thin_walls(shape, limit: float, reach: float | None = None):
             continue  # handle each opposite pair once, from its "larger" side
         axis = _unit(groups[key][0][1])
         u, v = _basis(axis)
-        loc = _to_local(axis, u)
+        loc = into_axis(axis, u)
 
         def local(entries):
             out = []
@@ -760,7 +760,7 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
     orientation on the plate are not modelled; each body is checked on its
     own plate."""
     d = _unit(direction)
-    loc = _to_local(d, _basis(d)[0])
+    loc = into_axis(d, _basis(d)[0])
     floor = tight_bounds(shape, loc)[2]
     steep_from = limit + OVERHANG_MARGIN
     sin_steep = math.sin(math.radians(min(max(steep_from, -90.0), 90.0)))

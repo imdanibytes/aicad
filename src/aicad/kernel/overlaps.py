@@ -65,7 +65,7 @@ from aicad.core.relations import KINDS, Relation, below, end_part
 from aicad.kernel.envelope import _tube
 from aicad.kernel.faces import exact_volume
 from aicad.kernel.nondestructive import BooleanFailed, nd_common, nd_cut
-from aicad.kernel.measure import PlacedPairs, _loose_box, _overlap, _volume, declared_of
+from aicad.kernel.measure import PlacedPairs, _loose_box, _overlap, overlap_volume, declared_of
 from aicad.kernel.related import relations, resolve
 from aicad.kernel.member_body import seated_shape
 from aicad.traits import has
@@ -157,13 +157,13 @@ def _finding(built, a, b, shapes, related, more=()) -> "Diagnostic | float | Non
         past = f" past what {' and '.join(told)} explain{'s' if len(told) == 1 else ''}"
     common = _common_path(a.part.path, b.part.path)
     ran = _ran_past(got.bounds, (a.part, b.part)) if zones else ""
-    message = (f"{a.part.path} and {b.part.path} overlap by {_volume(got.volume)}{past}{got.where}{ran}: move one "
+    message = (f"{a.part.path} and {b.part.path} overlap by {overlap_volume(got.volume)}{past}{got.where}{ran}: move one "
                f"clear of the other; where they meet by design, relate them (relate(..., \"press\", fit=...), a "
                f"thread in its tapped hole) or check them with no_interference(..., allow=), or allow('{CODE}', "
                f"on=<the child holding one>, with_=<the child holding the other>, reason=...) in {common} (on= "
                f"alone accepts that child's overlaps with every part)")
     return Diagnostic(WARNING, CODE, common, message, source=_source(built, a.part, b.part),
-                      measured=_volume(got.volume), expected="0mm³", location=got.point,
+                      measured=overlap_volume(got.volume), expected="0mm³", location=got.point,
                       flags=frozenset({a.part, b.part}))
 
 

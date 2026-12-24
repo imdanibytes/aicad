@@ -40,7 +40,7 @@ def examples(ci: int) -> settings:
 
 
 class _Faces:
-    """A stand-in `_Unit`: a shape's faces, each with its box, as `planar_gap` reads them."""
+    """A stand-in `Unit`: a shape's faces, each with its box, as `planar_gap` reads them."""
 
     def __init__(self, shape):
         self.faces = []
@@ -136,8 +136,8 @@ point = st.tuples(near, near, near)
 
 
 def _cable(pieces, r):
-    """`_Pieces` of pipes along `pieces` ((a, b, middle or None)), those OCCT sweeps; None when none."""
-    from aicad.kernel.measure.distance import _Pieces
+    """`Pieces` of pipes along `pieces` ((a, b, middle or None)), those OCCT sweeps; None when none."""
+    from aicad.kernel.measure.distance import Pieces
 
     keys, shapes = [], []
     for a, b, mid in pieces:
@@ -151,7 +151,7 @@ def _cable(pieces, r):
         except Exception:  # noqa: BLE001, S112  a pipe OCCT will not sweep (a tight arc): not a cable's
             continue
         keys.append((*pts, r))
-    return _Pieces(_built(shapes[0]), [_built(s) for s in shapes], keys) if keys else None
+    return Pieces(_built(shapes[0]), [_built(s) for s in shapes], keys) if keys else None
 
 
 pieces_ = st.lists(st.tuples(point, point, st.one_of(st.none(), point)), min_size=1, max_size=3)
@@ -162,12 +162,12 @@ pieces_ = st.lists(st.tuples(point, point, st.one_of(st.none(), point)), min_siz
        r=st.floats(0.5, 4.0), others=st.one_of(st.none(), pieces_), r_other=st.floats(0.5, 4.0))
 def test_the_spine_bound_never_passes_a_cable_closer_than_it(box, pieces, r, others, r_other):
     """A cable's pieces (pipes along lines and arcs) against a box, or another cable's: the centre lines' bound
-    (`spine_gap`) is never more than the exact distance, faces and insides both (`_Pieces.distance`)."""
-    from aicad.kernel.measure.distance import _Unit
+    (`spine_gap`) is never more than the exact distance, faces and insides both (`Pieces.distance`)."""
+    from aicad.kernel.measure.distance import Unit
     from aicad.kernel.measure.sweep_bounds import spine_gap
 
     cable = _cable(pieces, r)
-    other = _Unit(_built(_solid("box", *box)), divide=True) if others is None else _cable(others, r_other)
+    other = Unit(_built(_solid("box", *box)), divide=True) if others is None else _cable(others, r_other)
     if cable is None or other is None:
         return
     bound = spine_gap(cable, other, None, None)
@@ -176,9 +176,9 @@ def test_the_spine_bound_never_passes_a_cable_closer_than_it(box, pieces, r, oth
 
 
 def _member(items):
-    """`_Pieces` of a member's `Bar`s and `Hoop`s, keyed as a sweep keys them (`kernel.member_body.MemberBody.unit`);
+    """`Pieces` of a member's `Bar`s and `Hoop`s, keyed as a sweep keys them (`kernel.member_body.MemberBody.unit`);
     None when none is made."""
-    from aicad.kernel.measure.distance import _Pieces, _Unit
+    from aicad.kernel.measure.distance import Pieces, Unit
     from aicad.kernel.member_body import solid_of
     from aicad.mechanism.member import Hoop
 
@@ -190,12 +190,12 @@ def _member(items):
         keys.append((item.start, item.end, item.radius) if not isinstance(item, Hoop) else (
             item.centre, tuple(c + n for c, n in zip(item.centre, item.normal)), (item.inner, item.outer,
                                                                                    item.thickness)))
-        units.append(_Unit(_built(solid), divide=False))
+        units.append(Unit(_built(solid), divide=False))
     if not keys:
         return None
     from aicad.kernel.common import compound
 
-    return _Pieces(_built(compound([u.shape for u in units])), None, keys, list(range(len(keys))), units=units)
+    return Pieces(_built(compound([u.shape for u in units])), None, keys, list(range(len(keys))), units=units)
 
 
 def _item(kind, a, b, r, inner, thick):
@@ -220,11 +220,11 @@ def test_the_spine_bound_never_passes_a_member_closer_than_it(box, items, others
     """A member's pieces (a coil's `Bar`s, a hook's `Hoop` loops, each a solid as `member_body.solid_of` makes it,
     keyed as a sweep keys it) against a box or a cable: `spine_gap` (a loop by the cylinder that holds it) is never
     more than the exact distance."""
-    from aicad.kernel.measure.distance import _Unit
+    from aicad.kernel.measure.distance import Unit
     from aicad.kernel.measure.sweep_bounds import spine_gap
 
     member = _member([_item(*i) for i in items])
-    other = _Unit(_built(_solid("box", *box)), divide=True) if others is None else _cable(others, r_other)
+    other = Unit(_built(_solid("box", *box)), divide=True) if others is None else _cable(others, r_other)
     if member is None or other is None:
         return
     for x, y in ((member, other), (other, member)) if others is not None else ((member, other),):

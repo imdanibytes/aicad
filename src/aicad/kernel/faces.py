@@ -282,7 +282,7 @@ def shared_edges(keys_a, keys_b) -> list[TopoDS_Edge]:
 SMOOTH_ANGLE = 1e-9  # rad: two faces whose normals along their shared edge agree this closely meet smoothly
 
 
-def _normal_along(face: TopoDS_Face, edge: TopoDS_Edge, t: float):
+def normal_along(face: TopoDS_Face, edge: TopoDS_Edge, t: float):
     """`face`'s outward unit normal at parameter fraction `t` along `edge`
     (one of its edges), from the edge's curve on the face."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve2d
@@ -329,7 +329,7 @@ def smooth_edges(shape: TopoDS_Shape, edges, angle: float = SMOOTH_ANGLE) -> set
         a, b = unique
         smooth = True
         for t in (0.0, 0.5, 1.0):
-            na, nb = _normal_along(a, edge, t), _normal_along(b, edge, t)
+            na, nb = normal_along(a, edge, t), normal_along(b, edge, t)
             if na is None or nb is None:
                 smooth = False
                 break

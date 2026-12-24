@@ -92,10 +92,10 @@ class Bench(Assembly):
 
 @pytest.fixture
 def probes(monkeypatch):
-    """Each pair the sweep bisects (`measure._probe`, the continuous refinement's reading between steps), by its two
+    """Each pair the sweep bisects (`measure.probe_pair`, the continuous refinement's reading between steps), by its two
     paths, and how many times it is read."""
     seen: dict = {}
-    real = measure._probe
+    real = measure.probe_pair
 
     def counted(node, decl, ux, uy, x, y, *args, **kwargs):
         at = real(node, decl, ux, uy, x, y, *args, **kwargs)
@@ -108,7 +108,7 @@ def probes(monkeypatch):
 
         return read
 
-    monkeypatch.setattr(measure.sweep, "_probe", counted)
+    monkeypatch.setattr(measure.sweep, "probe_pair", counted)
     return seen
 
 
@@ -211,7 +211,7 @@ def test_between_the_steps_a_part_riding_with_a_bracket_is_proved_without_rebuil
     """W1 fix batch 5 (cable-probe b's 10,305 rebuilds): between two steps the sweep bisected the hood, 0.5mm over the
     run, down to half a millimetre of stroke, each reading the chain rebuilt where that place puts it (about 1,300).
     A part that moves with one of the chain's brackets over an interval is proved apart on all of it at once,
-    against the chain's whole sweep over it as that bracket sees it (`_Bands.bracket_envelope`'s boxes)."""
+    against the chain's whole sweep over it as that bracket sees it (`Bands.bracket_envelope`'s boxes)."""
     from aicad.kits.cnc.kernel import chain_body as chains
 
     built = []
@@ -371,18 +371,18 @@ def left_out(rig, band: str) -> tuple:
 
     node = evaluate(rig)
     decl = mech.turns_ok(rig, rig.slide)
-    steps = [(label, measure._step_moves(node, decl, motions)) for label, motions in decl.steps]
+    steps = [(label, measure.step_moves(node, decl, motions)) for label, motions in decl.steps]
     chain, unit = node.children["chain"], node.children[band]
     touched = chains._touched_end(chain, unit)
 
     def found():
-        bands = measure._Bands(node, decl)
+        bands = measure.Bands(node, decl)
         out = [f(node, decl, bands, x, y, steps, {}) for f in (chains._rests, chains._mounted)
                for x, y in ((chain, unit), (unit, chain))]
         out += [chains._chain_bound(node, decl, bands, x, y, {}) for x, y in ((chain, unit), (unit, chain))]
         return [f for f in out if f is not None]
 
-    resolved, as_is = rel(node, unit.part) in measure._Bands(node, decl).belts, found()
+    resolved, as_is = rel(node, unit.part) in measure.Bands(node, decl).belts, found()
     real = chains._mount_end
     chains._mount_end = lambda c, p: (touched or "fixed", "touching") if p is unit else real(c, p)
     try:

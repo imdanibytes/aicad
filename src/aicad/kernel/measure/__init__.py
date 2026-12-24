@@ -55,23 +55,23 @@ node's unit and bodies), `distance` (OCCT's extrema and the measuring units, `Pa
 the parts as placed or modelled), `sweep` (the rigid sweep's engine), `grid` (the sweep's entry and its grid of
 poses, `Swept`) and `run` (`run_checks` and each declaration's `run_*` function). The names other modules and the
 tests read are re-exported here; a test that patches a function patches it in the module that calls it."""
-from aicad.kernel.measure.base import (OnError, _EPS, _KernelFailure, _local_text, _measured, _own_message,
-                                       _placed_bodies, _result, _shape, _unit_of, _units, aicad_errors_only)
-from aicad.kernel.measure.distance import (_Pieces, _Unit, _box_gap, _common, _compound, _extrema, _loose_box,
-                                           _nearest, _node_axis, _planar_about, _solutions, _unit, volume_props)
+from aicad.kernel.measure.base import (OnError, TOUCH_EPS, _KernelFailure, local_text, _measured, _own_message,
+                                       placed_bodies, check_result, _shape, unit_of, units_of, aicad_errors_only)
+from aicad.kernel.measure.distance import (Pieces, Unit, box_gap, unit_common, _extrema, _loose_box,
+                                           _nearest, node_axis, _planar_about, _solutions, placed_unit, volume_props)
 from aicad.kernel.measure.static import (FramesMeet, PlacedPairs, _bounding, _clearance, _faces_text, _gap, _overlap,
-                                         _volume, _walk, face_at, frame_separation, plane_distance)
+                                         overlap_volume, _walk, face_at, frame_separation, plane_distance)
 from aicad.kernel.units import rel
 from aicad.kernel.measure.sweep import (
-    FOLLOW_TOL, REFINE, RigidSweep, Sample, _Moves, _by_path, _followed,
-    _leaf_keys, _motion_trsf, _probe, _refine, _rests, _rolled_bound, _second_reading,
-    _step_moves, _swept_gap, follower_up, sweep_samples,
+    FOLLOW_TOL, REFINE, RigidSweep, Sample, UnitMoves, node_at_path, followed_moves,
+    _leaf_keys, motion_trsf, probe_pair, _refine, _rests, _rolled_bound, _second_reading,
+    step_moves, _swept_gap, follower_up, sweep_samples,
 )
-from aicad.kernel.measure.strung import MOTION_SAFETY, SPAN_POINTS, _line_moved, _placed_points, _span_points
-from aicad.kernel.measure.sweep_bands import _Bands, _allowed
+from aicad.kernel.measure.strung import MOTION_SAFETY, SPAN_POINTS, _line_moved, _placed_points, span_points
+from aicad.kernel.measure.sweep_bands import Bands, allowed_pair
 from aicad.kernel.measure.sweep_bounds import SWEPT_MARGIN
 from aicad.kernel.measure.grid import grid_lines
-from aicad.kernel.measure.run import (_child, _declare, _exported, declared_of, _home, _reported, _run_declared,
+from aicad.kernel.measure.run import (named_child, _declare, check_exported, declared_of, home_of, reported_at, _run_declared,
                                       name_fits, name_pair, name_stack, name_sweep, records_of, run_apart,
                                       run_check, run_checks, run_fits, run_max_overhang, run_min_wall,
                                       run_no_interference, run_part_distance, run_refused, run_rigid_sweep, run_smooth,

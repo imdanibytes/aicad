@@ -103,7 +103,7 @@ def wiring(node: Built, cables) -> tuple:
     """`(segs, laid, gathers)` below `node`, once a run: every cable's drawn runs (less what a sheath holds), every
     laid sheath's, each sheath as laid, and the gathers."""
     from aicad.kits.wiring.kernel.sheath_bodies import lay, skipped
-    from aicad.kernel.units import _below
+    from aicad.kernel.units import node_below
     from aicad.kits.wiring.cables import model_cables
     from aicad.kits.wiring.sheaths import sheaths_of
 
@@ -148,7 +148,7 @@ def wiring(node: Built, cables) -> tuple:
         sheath = item.sheath
         ks = [gather_key(clip.ports["cable"]) for clip in sheath.clips]
         if sheath.span:  # its pieces run from the clip nearer their start
-            holder = _below(node, sheath.owner) if sheath.owner is not node.part else node
+            holder = node_below(node, sheath.owner) if sheath.owner is not node.part else node
             seat = [port_frame(holder, clip.ports["cable"]).origin for clip in sheath.clips] if holder else None
             if seat and math.dist(seat[1], item.pieces[0].start) < math.dist(seat[0], item.pieces[0].start):
                 ks = ks[::-1]
@@ -223,7 +223,7 @@ def cable_meets(node: Built, cables) -> tuple:
 
 
 def _fanned(seg: _Seg, shared: set, found: dict, made: dict):
-    """`seg`'s pieces less its fan-out at the gathers in `shared`, swept at its radius less CONTACT (a `_Pieces`), or
+    """`seg`'s pieces less its fan-out at the gathers in `shared`, swept at its radius less CONTACT (a `Pieces`), or
     None when nothing is left; made once per (run, trim)."""
     t0 = found[seg.ends[0]] if seg.ends[0] in shared else 0.0
     t1 = found[seg.ends[1]] if seg.ends[1] in shared else 0.0
@@ -296,12 +296,12 @@ def _over_fix(cable, meet) -> str:
 
 def _meet_text(node: Built, meets) -> tuple:
     """`(text, where)`: the first of `meets` in words, how deep, near where, and how many more."""
-    from aicad.kernel.measure import _EPS, _common, _volume
+    from aicad.kernel.measure import TOUCH_EPS, unit_common, overlap_volume
 
     m = meets[0]
     full = [_pipes(s.owner, list(s.pieces), s.r) for s in (m.a, m.b)]
-    volume, centre = _common(full[0].shape, full[1].shape) if None not in full else (0.0, None)
-    into = f"{_volume(volume)} into each other" if volume > _EPS else f"more than {cr.CONTACT.value:g}mm into each other"
+    volume, centre = unit_common(full[0].shape, full[1].shape) if None not in full else (0.0, None)
+    into = f"{overlap_volume(volume)} into each other" if volume > TOUCH_EPS else f"more than {cr.CONTACT.value:g}mm into each other"
     where = centre if centre is not None else m.at
     at = ", ".join(f"{round(c, 1) + 0.0:g}" for c in where)
     more = f" (and {len(meets) - 1} more such pair{'s' if len(meets) > 2 else ''})" if len(meets) > 1 else ""
@@ -369,7 +369,7 @@ def _clear(node, decl):
     chains and every cable left out."""
     from OCP.TopLoc import TopLoc_Location
 
-    from aicad.kernel.measure import _EPS, _common, _volume
+    from aicad.kernel.measure import TOUCH_EPS, unit_common, overlap_volume
 
     sheath = decl.sheath
     item = _laid(node, decl)
@@ -389,8 +389,8 @@ def _clear(node, decl):
         u, _, pose, trsf, drawn = met
         full = _pipes(sheath.members[0], list(drawn), D / 2)
         part = u.shape if trsf is None else u.shape.Moved(TopLoc_Location(trsf))
-        volume, centre = _common(full.shape, part) if full is not None else (0.0, None)
-        into = f"{_volume(volume)} into it" if volume > _EPS else f"more than {cr.CONTACT.value:g}mm into it"
+        volume, centre = unit_common(full.shape, part) if full is not None else (0.0, None)
+        into = f"{overlap_volume(volume)} into it" if volume > TOUCH_EPS else f"more than {cr.CONTACT.value:g}mm into it"
         when = f" at {_pose(decl, pose)}" if pose is not None else " as built"
         smaller = _relaid(node, sheath, item.pieces)
         split = "" if smaller is None else split_text(
@@ -460,10 +460,10 @@ SHEATH_RULES = {"clear": _clear, "members": _members}
 
 def measure_sheath_rule(node: Built, decl):
     """`decl` (a `SheathRule`) on its sheath, as built below `node`."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     status, message, warns, inputs, *where = SHEATH_RULES[decl.rule](node, decl)
-    return _result(node, decl, status, message, warns=warns, inputs=inputs, location=where[0] if where else None)
+    return check_result(node, decl, status, message, warns=warns, inputs=inputs, location=where[0] if where else None)
 
 
 # --- splitting a bundle -----------------------------------------------------------------------------------------------

@@ -27,15 +27,15 @@ from aicad.kernel.faces import extent_along, volume_props
 from aicad.hole.kernel.hole_checks import _holder, _world, hole_axes, slot_world
 from aicad.kernel.flexible_body import BandBroken
 from aicad.kernel.measure import (
-    _Bands,
+    Bands,
     _bounding,
-    _child,
+    named_child,
     _faces_text,
     _leaf_keys,
-    _local_text,
+    local_text,
     _measured,
-    _result,
-    _step_moves,
+    check_result,
+    step_moves,
 )
 from aicad.kernel.measure.sweep_hints import rides_hint
 from aicad.hole.kernel.hole_checks import child_depth
@@ -451,7 +451,7 @@ def _bodies(node, moves, bands=None, without=frozenset()) -> list:
     """`(unit, shape, box, move)` of every unit below `node` with a body but a `Tool` (A1: a sub-assembly's parts
     one by one, by path, `kernel.units.units`): its shape and box as built, and where `at=` moved it (`move`, or
     None); `_first_hit` moves the tool back by the inverse. A belt's band that `moves` carries a wrap or a clamp of
-    is the band re-solved there (G2b, `bands`: `kernel.measure._Bands`, its memo by the owners' translations), in
+    is the band re-solved there (G2b, `bands`: `kernel.measure.Bands`, its memo by the owners' translations), in
     the world or moved from one solved before. `without` the units' paths left out (E1: `reach(without=)`, a cover
     off; `_left_out`)."""
     out = []
@@ -529,12 +529,12 @@ def measure_reach(node, decl, profile):
 def _left_out(node, decl, leaves: bool = True) -> frozenset:
     """The units' paths `reach(without=)` leaves out (A1): a part's own, a part pattern's instances', a
     sub-assembly's parts' one by one (`_leaf_keys`); each part a direct child, a part pattern or exported up to one,
-    else refused as any check's part is (`_child`). `leaves=False`: the paths as the message names them (a
+    else refused as any check's part is (`named_child`). `leaves=False`: the paths as the message names them (a
     sub-assembly by its own)."""
 
     names = set()
     for p in decl.without:
-        _child(node, p, decl)  # refused unless the node can name it
+        named_child(node, p, decl)  # refused unless the node can name it
         names.update(_leaf_keys(node, p, decl) if leaves else [rel(node, i) for i in getattr(p, "instances", (p,))])
     return frozenset(names)
 
@@ -608,24 +608,24 @@ def _any_of(node, decl, profile, left=None, offer=None):
             parts.append(f"at {label}: " + ", ".join(f"{g} ({sum(h.group == g for h in cleared)})"
                                                      for g in dict.fromkeys(h.group for h in cleared)))
     what = _cleared_text(node, decl, list(heads.values()), list(tilted.values()))
-    return _result(node, decl, PASS, f"{len(heads)} {noun} reachable, each in one position at least"
+    return check_result(node, decl, PASS, f"{len(heads)} {noun} reachable, each in one position at least"
                    f"{_without_text(node, decl)}{_bench(node, decl)}: {what}; " + "; ".join(parts) + skipped,
                    Quantity(0.0, "volume"), Quantity(0.0, "volume"))
 
 
 def scene(node, decl, at, left=frozenset()):
-    """`(moves, bands)` at position `at` (a `Moved`, or None as placed): the units `at` moves (`_step_moves`), with
+    """`(moves, bands)` at position `at` (a `Moved`, or None as placed): the units `at` moves (`step_moves`), with
     what its motions let settle once the units in `left` are off (GitHub #73: `kernel.settle`), and the belts' bands
     and the members re-solved there (G2b; R1: a chain; a valve's spring as long as its retainer now lets it), or None
     when none moves. R2: `kernel.states` sets its sweeps up the same way."""
-    moves = settled(node, decl, _step_moves(node, decl, at.moves) if at is not None else {}, left)
+    moves = settled(node, decl, step_moves(node, decl, at.moves) if at is not None else {}, left)
     from types import SimpleNamespace
 
     belts = _moved_belts(node, moves, decl.cables)
     bands = None
     rolls = getattr(moves, "rolls", None)
     if belts or rolls:  # G2b: the band as its clamps and wraps stand; R1: a chain re-solved
-        # `_Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
+        # `Bands` reads a RigidSweep's `belts`, `steps` (for a step's label) and `between`: a pose is one step with
         # no motions of its own, so a stand-in with those three (and `source`, for a chain refused at it) serves;
         # `hold=False` says it is a pose, not a stroke
         pose = SimpleNamespace(belts=belts, steps=[("as placed" if at is None else at.label, ())], between=None,
@@ -635,7 +635,7 @@ def scene(node, decl, at, left=frozenset()):
         made = vars(node).setdefault("_scene_bands", {})
         key = (pose.steps[0][0], decl.source, decl.cables, tuple(sorted((k, _trsf_key(t)) for k, t in moves.items())))
         if key not in made or fresh() or rolls:
-            made[key] = _Bands(node, pose, hold=False)
+            made[key] = Bands(node, pose, hold=False)
         bands = made[key]
     return moves, bands
 
@@ -658,7 +658,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     try:
         bodies = _bodies(node, moves, bands, left)
     except BandBroken as broke:
-        return _Reached(_result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, [], [])
+        return _Reached(check_result(node, decl, FAIL, f"reach: {broke.message}", code=broke.code), None, [], [])
     feet = _feet(node)
     if decl.desk:
         bodies += _desk(node, feet)
@@ -684,7 +684,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     where = "" if decl.at is None else f" at {decl.at.label}"
     if not blocked:
         noun = "screw" if len(heads) == 1 else "screws"
-        return _Reached(_result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{_without_text(node, decl)}"
+        return _Reached(check_result(node, decl, PASS, f"{len(heads)} {noun} reachable{where}{_without_text(node, decl)}"
                                 f"{_bench(node, decl, feet)}: {_cleared_text(node, decl, heads, tilted)}", Quantity(0.0, "volume"),
                                 Quantity(0.0, "volume")), {}, heads, tilted)
     head, tool, hit = blocked[0]
@@ -694,7 +694,7 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
         # probe FINDINGS quick fix 4: what is blocked, the fix, then the detail (agents cut at 200 characters)
         message = (f"{head.label}'s {head.screw} is blocked{where} by {DESK}{more}; fix: {DESK_FIX}; "
                    f"{tool_text(tool, head.screw, decl.room)} reaches below the plane the machine stands on")
-        return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
+        return _Reached(check_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                                 code="tool-blocked", location=hit.centre),
                         {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted, keys)
     p = hit.piece
@@ -710,9 +710,9 @@ def _reach(node, decl, profile, only=None, brief: bool = False, left=None, heads
     message = (f"{head.label}'s {head.screw}{sat} is blocked{where} by {name}{more}; fix: "
                f"{_fix(node, head, tool, hit, bodies, decl.room, name)}{state}{hint}; "
                f"{tool_text(tool, head.screw, decl.room)}; the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from the head) overlaps "
-               f"{name} by {round(hit.volume, 3):g}mm³ at {_local_text(node, hit.centre)}, bounded by "
+               f"{name} by {round(hit.volume, 3):g}mm³ at {local_text(node, hit.centre)}, bounded by "
                f"{_faces_text(hit.names)}")
-    return _Reached(_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
+    return _Reached(check_result(node, decl, FAIL, message, Quantity(hit.volume, "volume"), Quantity(0.0, "volume"),
                             code="tool-blocked", location=hit.centre, marks=hit.marks),
                     {h.label: _name(x.unit) for h, _, x in blocked}, heads, tilted, keys)
 
@@ -722,7 +722,7 @@ def name_position(node, decl, call) -> None:
     reaches past an export (A1 final fixes): each `mech` motion it comes from (`Moved.motions`: `Slide.to`, `Swing.to`) must be exported up to a direct child, as `turns` refuses one (`mech.checks._children`: an unexported motion names its export; a Slide of
     this assembly's on a grandchild is refused), a swing of this assembly's own turning about a part's port that part
     named (`own_axis`); and each part a hand-made `Moved` moves is named, a direct child or exported up to one
-    (`resolve`). Only then are the moved units read without the export rule (`_step_moves`)."""
+    (`resolve`). Only then are the moved units read without the export rule (`step_moves`)."""
     from aicad.access import AnyOf
     from aicad.mechanism.moving import named_moving, own_axis
 
@@ -785,7 +785,7 @@ def fast_reach(node, decl, profile):
                 here[head.label] = (head, tool, hit, at)
         blocked = here if blocked is None else {k: v for k, v in blocked.items() if k in here}
     if blocked is None:  # no position measured: a belt cannot run in any (heavy's failure too)
-        return _result(node, decl, FAIL, f"reach: {broken.message}", code=broken.code)
+        return check_result(node, decl, FAIL, f"reach: {broken.message}", code=broken.code)
     noun = "screw" if len(heads) == 1 else "screws"
     if blocked:
         head, tool, hit, at = next(iter(blocked.values()))
@@ -793,16 +793,16 @@ def fast_reach(node, decl, profile):
         where = "" if at is None else f" at {at.label}"
         every = " in every position" if len(positions) > 1 else ""
         p = hit.piece
-        return _result(node, decl, FAIL, f"{head.label}'s {head.screw} is blocked{where}{every} by {_name(hit.unit)}"
+        return check_result(node, decl, FAIL, f"{head.label}'s {head.screw} is blocked{where}{every} by {_name(hit.unit)}"
                        f"{more}: the {p.what} ({p.d:g}mm across, {p.start:g} to {p.start + p.length:g}mm out from "
                        f"the head) straight in overlaps it by {round(hit.volume, 3):g}mm³ at "
-                       f"{_local_text(node, hit.centre)} (fast: the fixes, the hand and the tilts are heavy's)",
+                       f"{local_text(node, hit.centre)} (fast: the fixes, the hand and the tilts are heavy's)",
                        Quantity(hit.volume, "volume"), Quantity(0.0, "volume"), code="tool-blocked",
                        location=hit.centre)
     read = len(heads) - len(tilting)
     skipped = (f"; {len(tilting)} driven with a ball-end key, its tilts left to heavy" if tilting else "")
     state = "; the without= state not verified" if decl.without else ""
     each = ", each in one position at least," if len(positions) > 1 else ""
-    return _result(node, decl, PASS, f"{read} of {len(heads)} {noun} clear straight in{each} by the tool's first piece "
+    return check_result(node, decl, PASS, f"{read} of {len(heads)} {noun} clear straight in{each} by the tool's first piece "
                    f"(fast: the hand, tilts and fixes are heavy's){_without_text(node, decl)}{skipped}{state}",
                    Quantity(0.0, "volume"), Quantity(0.0, "volume"))

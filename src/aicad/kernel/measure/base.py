@@ -1,5 +1,5 @@
 """What every part of the check runner shares (`aicad.kernel.measure`): the zero below which overlaps and gaps are
-noise (`_EPS`), the kernel-failure exception, a check's result and its message (`_result`, `_own_message`), each
+noise (`TOUCH_EPS`), the kernel-failure exception, a check's result and its message (`check_result`, `_own_message`), each
 node's unit and its placed and local bodies, the frame a message's points are given in, and which parts are cables."""
 
 import dataclasses
@@ -19,7 +19,7 @@ from aicad import flexible
 from aicad.traits import has
 
 
-_EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this are zero
+TOUCH_EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this are zero
 
 
 OnError = Callable[[Exception], "tuple[str, str | None] | tuple[str, str | None, str | None] | None"]
@@ -52,13 +52,13 @@ def _own_message(err: AicadError, check_path: str) -> str:
     return str(err)
 
 
-def _unit_of(node: Built, part, decl: Declaration) -> Built:
+def unit_of(node: Built, part, decl: Declaration) -> Built:
     """A sweep's unit (A1): any part below `node`, as the kit's declaration vouched for it (`resolve(named=False)`).
     Kept for the run (W3 speed pass: a sweep asks at every pose); a refusal is raised each time."""
     return memoised("unit_of", node, part, lambda: resolve(node, part, decl, named=False))
 
 
-def _units(built: Built) -> list[Built]:
+def units_of(built: Built) -> list[Built]:
     """What a check measures one by one: a pattern group's instances, else
     `built` itself (a part or an assembly, with all its bodies); a drag chain
     its closed envelope (`_measured`)."""
@@ -84,7 +84,7 @@ def _measured(unit: Built) -> Built:
     return found
 
 
-def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
+def check_result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
             code: str | None = None, location=None, marks=(), said: bool = False, warns: str | None = None,
             inputs=(), trail=(), closest: tuple | None = None) -> CheckResult:
     """A check's result. `said`: the message already says where (a gap's nearest points), so the text form adds
@@ -97,19 +97,19 @@ def _result(node: Built, decl: Declaration, status: str, message: str, measured=
                        warns=warns, inputs=tuple(inputs), closest=closest)
 
 
-def _local_text(node: Built, point) -> str:
+def local_text(node: Built, point) -> str:
     """`(x, y, z)mm`: a world point in `node`'s own frame, rounded to 0.01mm (L1: what a failure names)."""
     return point_text(node.to_local(point))
 
 
-def _placed_bodies(node: Built):
+def placed_bodies(node: Built):
     """`(built, body)` for every body in `node`'s subtree, as placed (a
     `Tool` child left out: it only cuts)."""
     if node.body is not None:
         yield node, node.body
     for child in node.children.values():
         if child.part.kind != "tool":
-            yield from _placed_bodies(child)
+            yield from placed_bodies(child)
 
 
 def _local_bodies(node: Built):

@@ -4,7 +4,7 @@ allow on one lug covers its own (#65.2, #55.1); and a face no tag names is named
 from types import SimpleNamespace
 
 from aicad import Box, Extrude, Fillet, Part, Pose, Sketch, build, deg, mm
-from aicad.kernel.lint_common import _face_names, subject_key
+from aicad.kernel.lint_common import face_names, subject_key
 from aicad.profile import Profile
 from aicad.refs.tags import Tag
 
@@ -111,7 +111,7 @@ def test_a_face_no_tag_names_is_named_by_its_features_beside_it():
     [top] = [k for k, tags in table.faces.items() if any(t.feature.name == "lug_1" and t.role == "end" for t in tags)]
     stripped = TagTable({k: (frozenset() if k == top else v) for k, v in table.faces.items()})
     fake = SimpleNamespace(local_body=SimpleNamespace(table=stripped, shape=node.local_body.shape))
-    names = _face_names(fake)
+    names = face_names(fake)
     assert names(top.face) == "lugs.lug_1's face", names(top.face)
     assert names(next(k.face for k in table.faces if k != top and table.faces[k])) != "lugs.lug_1's face"
     assert FaceKey(top.face) == top

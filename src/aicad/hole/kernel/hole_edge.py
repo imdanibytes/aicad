@@ -52,7 +52,7 @@ from OCP.IntCurveSurface import IntCurveSurface_In, IntCurveSurface_Out
 from aicad.diagnostics import Diagnostic, subject_of
 from aicad.kernel.common import edge_faces
 from aicad.kernel.faces import FaceKey
-from aicad.kernel.lint_common import SKIPPED, _face_names, _face_sources, face_diag as diag, feature_faces as _feature_faces
+from aicad.kernel.lint_common import SKIPPED, face_names, face_sources, face_diag as diag, feature_faces as _feature_faces
 from aicad.kernel.lint_common import subject_key, unique_faces as _unique
 from aicad.process import HoleRules, ThreadRules, process_of, processes
 
@@ -572,7 +572,7 @@ def _made(node, profile) -> list[Diagnostic]:
     # no profile field for it
     direction = print_direction_of(part, profile).value if processes()[process].holes.teardrop else None
     turn = turn_axis_of(part, profile).value if processes()[process].turned else None  # a lathe's (a gear's blank)
-    table, source = node.local_body.table.faces, _face_sources(node)
+    table, source = node.local_body.table.faces, face_sources(node)
     near = _Near(node.local_body.shape)
     far = _diagonal(node.local_body.shape) + 1.0
     out = []
@@ -786,7 +786,7 @@ class _Places:
     def __init__(self, node, source):
         self.source, self.path = source, node.part.path
         self.edges = edge_faces(node.local_body.shape)
-        self.names = _face_names(node)
+        self.names = face_names(node)
         self.memo: dict = {}
 
     def _candidates(self, own) -> list:
@@ -860,7 +860,7 @@ def _plates(node, process: str, holes, near=None) -> list[Diagnostic]:
     found = plate_holes(shape, listed, near)
     if not found:
         return []
-    source, part, out = _face_sources(node), node.part, []
+    source, part, out = face_sources(node), node.part, []
     for a in found:
         need = EDGE_D * a.d0
         pad = need + 0.5

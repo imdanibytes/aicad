@@ -411,7 +411,7 @@ def report(node, decl, loop, readings, profile, calibrated=None):
     """The check's result (the module's docstring). R3 (spec §5): `calibrated` a direction's `(loop, Fit)` where a
     dial calibrated it (`kernel.tip_calibrate`): that direction reads that loop (its joints on the fit's interval) and
     its calibration's line in the accuracy line's place; `readings` hold each direction's own."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     target, voice, end = decl.target, decl.voice, end_of(decl)
     stated = (f"{decl.within} at {decl.force:.3g}N, stated" if decl.within is not None else
@@ -436,10 +436,10 @@ def report(node, decl, loop, readings, profile, calibrated=None):
         centre = band_of(readings, c, "centre")
         if stiff is None:  # a mechanism at any pose's stiff end: the loop does not hold there
             free = free_at(readings, c, "stiff")
-            return _result(node, decl, FAIL, f"{voice.check} {way} at {loop.poses[free.pose][0]}: {free.free}",
+            return check_result(node, decl, FAIL, f"{voice.check} {way} at {loop.poses[free.pose][0]}: {free.free}",
                            code="bad-load", inputs=inputs)
         if not stiff[0] > 0:  # no term gives: a band from zero has no stiffness to read (the review's 2)
-            return _result(node, decl, FAIL, f"{voice.check} {way}: nothing on the loop between {voice.point} and "
+            return check_result(node, decl, FAIL, f"{voice.check} {way}: nothing on the loop between {voice.point} and "
                            f"{voice.ground} gives: it reads rigid ({'; '.join(loop.rigid) or 'every link a tie'}), "
                            f"which no part is: check a point whose loop has a part that bends (a member aicad slices, "
                            f"a plate, a joint with its band), or price the block's give elsewhere",
@@ -566,9 +566,9 @@ def report(node, decl, loop, readings, profile, calibrated=None):
     if said:
         message += "\n" + "\n".join(f"  {text}" for text in said)
     if fails:
-        return _result(node, decl, FAIL, f"{voice.check} " + "; ".join(fails) + "\n" + message[len(voice.check) + 1:],
+        return check_result(node, decl, FAIL, f"{voice.check} " + "; ".join(fails) + "\n" + message[len(voice.check) + 1:],
                        inputs=inputs)
-    return _result(node, decl, PASS, message, warns=code, inputs=inputs)
+    return check_result(node, decl, PASS, message, warns=code, inputs=inputs)
 
 
 def _warned(warns: list, failed: bool = False) -> tuple:

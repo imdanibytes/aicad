@@ -19,7 +19,7 @@ from aicad.errors import ADDRESSING, UnknownRoleError, caller_source
 Offset = tuple[Quantity, Quantity] | PartPoint
 
 
-def _face_refs(feature: Feature, value: object) -> list[Ref]:
+def refs_of_face(feature: Feature, value: object) -> list[Ref]:
     """`value.refs()` for a face reference; a clear ModelError for anything
     else, above all a Port. A port of the part being recorded has its face
     at `port.ref`; a child's port cannot be used by a feature at all (its
@@ -45,10 +45,10 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
 
 
 def _face_ref(feature: Feature, value: object) -> Ref:
-    """`value`, the face a ref derived from `feature` names (`round.between(a, b)`), or `_face_refs`' refusal at the
+    """`value`, the face a ref derived from `feature` names (`round.between(a, b)`), or `refs_of_face`' refusal at the
     line that asks."""
     try:
-        _face_refs(feature, value)
+        refs_of_face(feature, value)
     except ModelError as err:
         raise type(err)(err.message, path=err.path, code=err.code, source=caller_source()) from None
     return value
@@ -79,7 +79,7 @@ def _target_refs(feature: Feature, target: object) -> list:
         raise ModelError(f"on() needs one frame; got {len(refs)} frames: use one of them", path=feature.path,
                          code="bad-feature-args", source=feature._source)
     ref = refs[0]
-    return _face_refs(feature, ref) if isinstance(ref, Ref) else [ref]
+    return refs_of_face(feature, ref) if isinstance(ref, Ref) else [ref]
 
 
 def _face_on(placement: Placement | None) -> Ref | None:
@@ -111,7 +111,7 @@ def _through_mode(what: str, until, depth, src, deep_all: bool = False) -> str:
     return until
 
 
-def _hole_offset(item, src) -> tuple[float, float]:
+def hole_offset(item, src) -> tuple[float, float]:
     """One `Holes(at=)` item, `(u, v)` or a `Pose` (from `polar()` or
     `grid()`: its u and v; a round hole has no turn), as (u, v) in mm. An
     `xyz` (L1) is kept as given, resolved on the drilled face's frame at
@@ -254,7 +254,7 @@ class Holes(Feature):
         if at is not None and not at:  # a generated pattern that came out empty, not a centre hole (#66)
             raise ModelError("Holes at= is an empty list: give at least one position, or leave at= out for one hole at "
                              "the middle of the face", code="bad-feature-args", source=src)
-        self.at = [_hole_offset(item, src) for item in ([(0 * mm, 0 * mm)] if at is None else at)]
+        self.at = [hole_offset(item, src) for item in ([(0 * mm, 0 * mm)] if at is None else at)]
         for i, item in enumerate(self.at):  # two holes in one place are one hole, whatever its part says it has
             if item in self.at[:i]:
                 where = item if isinstance(item, PartPoint) else f"({item[0]:g}mm, {item[1]:g}mm)"
@@ -342,7 +342,7 @@ class Holes(Feature):
 
         return [r for face in self.faces
                 for r in ([DatumRef(face, None)] if isinstance(face, Datum) else [face] if isinstance(face, DatumRef)
-                          else _face_refs(self, face))]
+                          else refs_of_face(self, face))]
 
     def check_complete(self) -> None:
         if self.target is None:
@@ -490,7 +490,7 @@ class Extrude(SelfPlaced, Feature):
         elif until is not None:
             self.until = tuple(until) if isinstance(until, (list, tuple)) else until
             for ref in self.until if isinstance(self.until, tuple) else (self.until,):
-                _face_refs(self, ref)  # a face ref, refused early otherwise
+                refs_of_face(self, ref)  # a face ref, refused early otherwise
 
     @property
     def placement(self) -> Placement | None:
@@ -534,7 +534,7 @@ class Extrude(SelfPlaced, Feature):
 
     def inputs(self) -> list[Ref]:
         until = [] if self.until is None or isinstance(self.until, str) else [r for ref in (self.until if isinstance(self.until, tuple)
-                                                           else (self.until,)) for r in _face_refs(self, ref)]
+                                                           else (self.until,)) for r in refs_of_face(self, ref)]
         return _targets(self, self.sketch.placement) + until
 
 
@@ -1184,7 +1184,7 @@ class _EdgeFeature(Feature):
 
     def inputs(self) -> list[Ref]:
         refs = self.edges_of if self.edges_of is not None else [f for side in self.sides for f in side]
-        return [r for ref in refs for r in _face_refs(self, ref)]
+        return [r for ref in refs for r in refs_of_face(self, ref)]
 
 
 class Fillet(_EdgeFeature):
@@ -1294,7 +1294,7 @@ class Shell(Feature):
         return Ref(self, "inner", _face_ref(self, ref))
 
     def inputs(self) -> list[Ref]:
-        return [r for ref in self.openings for r in _face_refs(self, ref)]
+        return [r for ref in self.openings for r in refs_of_face(self, ref)]
 
 
 class Split(Feature):
@@ -1333,7 +1333,7 @@ class Split(Feature):
 def _face_list(feature: Feature, faces: object, what: str) -> tuple:
     """`faces` (a face ref, a feature for every face it has, or a list of
     them) as a tuple of refs; anything else is `bad-feature-args`, `what`
-    naming the argument (a port when the feature is named: `_face_refs`)."""
+    naming the argument (a port when the feature is named: `refs_of_face`)."""
     items = [WholeRef(f) if isinstance(f, Feature) and f._makes_body else f
              for f in (faces if isinstance(faces, list) else [faces])]
     if not items or not all(isinstance(f, (Ref, Port)) for f in items):
@@ -1368,9 +1368,9 @@ def _plane_inputs(feature: Feature, faces: tuple, plane: object, what: str) -> l
     derived from) and its plane's."""
     from aicad.core.datums import frame_refs  # datums imports this module
 
-    out = [r for ref in faces for r in _face_refs(feature, ref)]
+    out = [r for ref in faces for r in refs_of_face(feature, ref)]
     for ref in frame_refs(plane, what, feature):  # one frame, unless reassigned after recording
-        out.extend(_face_refs(feature, ref) if isinstance(ref, Ref) else [ref])
+        out.extend(refs_of_face(feature, ref) if isinstance(ref, Ref) else [ref])
     return out
 
 
@@ -1458,4 +1458,4 @@ class Wrap(Feature):
                              code="bad-feature-args", source=src)
 
     def inputs(self) -> list[Ref]:
-        return _face_refs(self, self.onto)
+        return refs_of_face(self, self.onto)

@@ -129,11 +129,11 @@ def _size(node, profile, axis, diameter: float, length: float) -> list[Diagnosti
 
 def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:
     """`turn-off-axis` over `node`'s faces, or `only` those of a step."""
-    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.kernel.lint_common import face_names, face_sources
     from aicad.process import process_of
 
     part, out = node.part, []
-    names, source = _face_names(node), _face_sources(node)
+    names, source = face_names(node), face_sources(node)
     # a gear part's teeth and hub keyways are the gear lints' (`gear_lints.cut_faces`), not a second
     # setup's
     skip = set()

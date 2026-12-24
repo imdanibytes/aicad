@@ -88,7 +88,7 @@ def write_boards(root, bom, out: Path | None, profile) -> tuple[str, list, list]
     written to `out/boards/`."""
     from aicad.fab.gaps import FabGap
     from aicad.kits.framing.kernel.board_lints import _density, describe, kerf_of, sheets_for, size_text
-    from aicad.kernel.export import _write
+    from aicad.kernel.export import write_file
 
     nodes = board_nodes(root, profile)
     if not nodes:
@@ -133,7 +133,7 @@ def write_boards(root, bom, out: Path | None, profile) -> tuple[str, list, list]
             name = f"{DIR}/{slug(product)}-{i}.svg"
             if out is not None:
                 file = out / name
-                _write(file, layout_svg(sheet, f"{product}, sheet {i} of {len(sheets)}: "
+                write_file(file, layout_svg(sheet, f"{product}, sheet {i} of {len(sheets)}: "
                                                f"{sheet.size[0]:g} x {sheet.size[1]:g}mm").encode())
                 files.append(file)
             ox, oy = sheet.largest_offcut

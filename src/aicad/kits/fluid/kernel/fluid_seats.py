@@ -21,7 +21,7 @@ from OCP.TopAbs import TopAbs_IN
 
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.evaluate import Built
-from aicad.kernel.measure.base import _local_text, _placed_bodies, _result
+from aicad.kernel.measure.base import local_text, placed_bodies, check_result
 from aicad.kernel.units import resolve
 from aicad.kits.fluid.washers import COMPRESSION, GASKET, GASKET_M
 from aicad.traits import has
@@ -127,7 +127,7 @@ def clamps(seal_built: Built, seal: "_Body", others: list, thickness: float | No
 def run_seated(node: Built, decl, call) -> CheckResult:
     targets = list(_all(resolve(node, decl.seal, None, named=False)))
     ids = {id(b) for b in targets}
-    bodies = list(_placed_bodies(node))
+    bodies = list(placed_bodies(node))
     seal = [(b, _Body(body.shape)) for b, body in bodies if id(b) in ids]
     others = [_Body(body.shape) for b, body in bodies if id(b) not in ids and not has(b.part, "seal")]
     t = decl.thickness.value if decl.thickness is not None else None
@@ -138,7 +138,7 @@ def run_seated(node: Built, decl, call) -> CheckResult:
         loose += n
     p = decl.pressure.value
     if not rows:
-        return _result(node, decl, FAIL, f"{decl.label}: nothing clamps it: no part overlaps it from both sides "
+        return check_result(node, decl, FAIL, f"{decl.label}: nothing clamps it: no part overlaps it from both sides "
                                          f"along its axis (a land that misses it, or a gap the joint leaves)")
     lo, hi = COMPRESSION
     least, most = min(rows), max(rows)
@@ -149,16 +149,16 @@ def run_seated(node: Built, decl, call) -> CheckResult:
             f"{p * 10:g}bar = {need:.2f}MPa ({GASKET.title}, typical)")
     faults = []
     if least[0] < lo - 1e-9:
-        faults.append(f"it is compressed only {least[0]:.0%} at {_local_text(node, least[3])}, under {lo:.0%}: "
+        faults.append(f"it is compressed only {least[0]:.0%} at {local_text(node, least[3])}, under {lo:.0%}: "
                       f"a closer clamp")
     if most[0] > hi + 1e-9:
-        faults.append(f"it is compressed {most[0]:.0%} at {_local_text(node, most[3])}, over {hi:.0%}: a stop "
+        faults.append(f"it is compressed {most[0]:.0%} at {local_text(node, most[3])}, over {hi:.0%}: a stop "
                       f"that leaves it more room")
     if stress < need - 1e-12:
         faults.append(f"its seating stress {stress:.2f}MPa is under {need:.2f}MPa")
     if faults:
         worst = least if least[0] < lo else most
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}. {text}", location=worst[3])
-    return _result(node, decl, PASS, f"{decl.label}: {text}", f"{least[0]:.0%} to {most[0]:.0%}",
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(faults)}. {text}", location=worst[3])
+    return check_result(node, decl, PASS, f"{decl.label}: {text}", f"{least[0]:.0%} to {most[0]:.0%}",
                    f"{lo:.0%} to {hi:.0%}", location=least[3])
 

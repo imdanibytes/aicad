@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from aicad.errors import AicadError
-from aicad.kernel.export import _step, _with_bodies, _write
+from aicad.kernel.export import step_of, with_bodies, write_file
 from aicad.kernel.pmi import bodies, marks_of, read, taken
 from aicad.kits.release import file_of, number_of
 from aicad.process import process_of
@@ -22,7 +22,7 @@ def made_of(part, profile) -> str:
 def text_of(node, number, profile) -> str:
     """The STEP text that `node`'s part is released as."""
     name = f"{number.number} {number.revision}"
-    data = _step([(SimpleNamespace(part=SimpleNamespace(path=number.number)), node.local_body)], name, marks_of(node))
+    data = step_of([(SimpleNamespace(part=SimpleNamespace(path=number.number)), node.local_body)], name, marks_of(node))
     text = data.decode("latin-1")
     text = _PRODUCT.sub(lambda m: f"{m.group(1)}'{made_of(node.part, profile)}'", text)
     return _VERSION.sub(lambda m: f"{m.group(1)}'{number.revision}'", text)
@@ -33,7 +33,7 @@ def freeze(result) -> list:
         raise AicadError("a release is of a build whose checks ran and passed: fix what failed, then release it",
                          code="bad-release")
     written, seen = [], {}
-    for node in _with_bodies(result.built):
+    for node in with_bodies(result.built):
         number = number_of(node.part)
         if number is None or number.frozen is not None:
             continue
@@ -47,7 +47,7 @@ def freeze(result) -> list:
         path = Path(result.root) / file_of(*key)
         if path.exists():
             raise AicadError(f"{path} is there already: a release is never written over", code="bad-release")
-        _write(path, text.encode("latin-1"))
+        write_file(path, text.encode("latin-1"))
         written.append(str(path))
     return written
 

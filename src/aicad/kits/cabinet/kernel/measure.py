@@ -20,7 +20,7 @@ from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from aicad.kits.wiring.kernel.solve import solve_cable
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.kernel.evaluate import Built
-from aicad.kernel.measure.base import _result, _unit_of
+from aicad.kernel.measure.base import check_result, unit_of
 from aicad.kits.cabinet.rows import (
     GlandRow,
     clamps,
@@ -38,7 +38,7 @@ PANEL_TOL = 0.5  # mm: a crossing this near an entry's bore or slot passes it
 
 
 def _shell(node: Built, decl) -> Built:
-    return _unit_of(node, decl.shell, decl)
+    return unit_of(node, decl.shell, decl)
 
 
 def _pt(p) -> str:
@@ -340,8 +340,8 @@ def measure_sealed(node: Built, decl, call) -> CheckResult:
         faults.append(f"the door frame: {d:.2f}mm off the walls: a chip passes round it")
     counts = (f"{len(s.openings)} openings and the door")
     if faults:
-        return _result(node, decl, FAIL, f"{decl.label}: " + "; ".join(faults), code="cabinet-open")
-    return _result(node, decl, PASS, f"{decl.label}: {counts} closed: " + "; ".join(lines), "closed",
+        return check_result(node, decl, FAIL, f"{decl.label}: " + "; ".join(faults), code="cabinet-open")
+    return check_result(node, decl, PASS, f"{decl.label}: {counts} closed: " + "; ".join(lines), "closed",
                    "every opening closed")
 
 
@@ -370,10 +370,10 @@ def measure_entries(node: Built, decl, call) -> CheckResult:
         else:
             faults.append(f"{name} ({e.row}) with {who}: {why}")
     if faults:
-        return _result(node, decl, FAIL, f"{decl.label}: " + "; ".join(faults), code="cabinet-entry")
+        return check_result(node, decl, FAIL, f"{decl.label}: " + "; ".join(faults), code="cabinet-entry")
     if not found:
-        return _result(node, decl, PASS, f"{decl.label}: no cable crosses the shell", "0 crossings", "each in an entry")
-    return _result(node, decl, PASS, f"{decl.label}: {len(found)} crossing(s), each in an entry that holds it: "
+        return check_result(node, decl, PASS, f"{decl.label}: no cable crosses the shell", "0 crossings", "each in an entry")
+    return check_result(node, decl, PASS, f"{decl.label}: {len(found)} crossing(s), each in an entry that holds it: "
                    + "; ".join(lines), f"{len(found)} crossings", "each in an entry")
 
 
@@ -405,11 +405,11 @@ def measure_vents(node: Built, decl, call) -> CheckResult:
             lines.append(f"{names} ({_area(sum(need))}) {way} through {', '.join(v.name for v in ways)} "
                          f"({_area(sum(have))})")
     if faults:
-        return _result(node, decl, FAIL, f"{decl.label}: " + "; ".join(faults), code="cabinet-vent")
+        return check_result(node, decl, FAIL, f"{decl.label}: " + "; ".join(faults), code="cabinet-vent")
     if not lines:
-        return _result(node, decl, PASS, f"{decl.label}: no fan; {len(vents)} vent(s), each filtered", "no fan",
+        return check_result(node, decl, PASS, f"{decl.label}: no fan; {len(vents)} vent(s), each filtered", "no fan",
                        "an outlet per fan")
-    return _result(node, decl, PASS, f"{decl.label}: " + "; ".join(lines) + f"; {len(vents)} vents, each filtered",
+    return check_result(node, decl, PASS, f"{decl.label}: " + "; ".join(lines) + f"; {len(vents)} vents, each filtered",
                    "outlets enough", "an outlet per fan")
 
 

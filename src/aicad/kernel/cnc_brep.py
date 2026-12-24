@@ -95,7 +95,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Vec
 from aicad.errors import AicadError
 from aicad.kernel.nondestructive import nd_common, nd_cut
 from aicad.kernel.faces import FaceKey, SafeIntersector, faces_of, plane_normal, point_inside, ray_inside
-from aicad.kernel.common import bnd_box as _box
+from aicad.kernel.common import bnd_box as _box, xyz_array
 
 AXES = ((0.0, 0.0, 1.0), (0.0, 0.0, -1.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0))
 AXIS_NAMES = ("+z", "-z", "+x", "-x", "+y", "-y")
@@ -105,10 +105,6 @@ NUDGE = 0.01  # mm: a reach ray starts this far off its face and along its direc
 COS = 0.9999  # a direction this close to another is it (0.8deg)
 CONE_TOL = 1e-4
 BIG = 1e4
-
-
-def _v(p) -> np.ndarray:
-    return np.array((p.X(), p.Y(), p.Z()))
 
 
 def _unit(v) -> np.ndarray:
@@ -218,13 +214,13 @@ def read(node, reach=None) -> CncBody:
         offset = 0.0
         if s.GetType() == GeomAbs_Plane:
             kind, n = "plane", np.array(plane_normal(f))
-            offset = float(n @ _v(s.Plane().Location()))
+            offset = float(n @ xyz_array(s.Plane().Location()))
         elif s.GetType() == GeomAbs_Cylinder:
             c = s.Cylinder()
             kind, r = "cyl", c.Radius()
-            axis, centre = _v(c.Axis().Direction()), _v(c.Axis().Location())
+            axis, centre = xyz_array(c.Axis().Direction()), xyz_array(c.Axis().Location())
             u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
-            p, nn = _normal_uv(f, (u0 + u1) / 2, (v0 + v1) / 2)
+            p, nn = normal_uv(f, (u0 + u1) / 2, (v0 + v1) / 2)
             radial = p - centre - float((p - centre) @ axis) * axis
             concave = nn is not None and float(nn @ radial) < 0  # the outward normal points at the axis
         hole, grow = False, 0.0
@@ -257,7 +253,7 @@ def read(node, reach=None) -> CncBody:
     rays.Load(shape, 1e-6)
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
-    lo, hi = _v(box.CornerMin()), _v(box.CornerMax())
+    lo, hi = xyz_array(box.CornerMin()), xyz_array(box.CornerMax())
     return CncBody(shape, faces, by_key, efm, vfm, edges, rays, BRepClass3d_SolidClassifier(shape), lo, hi, reach)
 
 
@@ -269,11 +265,11 @@ def _rules(body: CncBody):
     return body.rules
 
 
-def _normal_uv(face, u, v):
+def normal_uv(face, u, v):
     p, n = gp_Pnt(), gp_Vec()
     BRepGProp_Face(face).Normal(u, v, p, n)
     m = n.Magnitude()
-    return _v(p), (np.array((n.X(), n.Y(), n.Z())) / m if m > 0 else None)
+    return xyz_array(p), (np.array((n.X(), n.Y(), n.Z())) / m if m > 0 else None)
 
 
 def normal_at(face, p, rec=None) -> np.ndarray | None:
@@ -291,7 +287,7 @@ def normal_at(face, p, rec=None) -> np.ndarray | None:
         if rec is not None:
             rec.analysis = analysis
     uv = analysis.ValueOfUV(gp_Pnt(*map(float, p)), 1e-7)
-    return _normal_uv(face, uv.X(), uv.Y())[1]
+    return normal_uv(face, uv.X(), uv.Y())[1]
 
 
 def _normal(body, face, p) -> np.ndarray | None:
@@ -329,7 +325,7 @@ def _end_ok(body: CncBody, ext, k: int, which: int, face, w, sign: float) -> boo
     wall: `-w` in it). The cone is the face's normal, or at an edge or a vertex the normals there of every face it
     bounds."""
     st = ext.SupportTypeShape1(k) if which == 1 else ext.SupportTypeShape2(k)
-    p = _v(ext.PointOnShape1(k) if which == 1 else ext.PointOnShape2(k))
+    p = xyz_array(ext.PointOnShape1(k) if which == 1 else ext.PointOnShape2(k))
     target = sign * w
     n = _normal(body, face, p)
     if n is not None and float(n @ target) > COS:
@@ -363,7 +359,7 @@ def _chords(body: CncBody, fa: _Face, fb: _Face, sign: float, band=None, axis=No
         return []
     out = []
     for k in range(1, ext.NbSolution() + 1):
-        p, q = _v(ext.PointOnShape1(k)), _v(ext.PointOnShape2(k))
+        p, q = xyz_array(ext.PointOnShape1(k)), xyz_array(ext.PointOnShape2(k))
         length = float(np.linalg.norm(q - p))
         if length < 1e-6:
             continue
@@ -398,14 +394,14 @@ def samples(face, n: int = GRID) -> list:
             for j in range(m):
                 u, v = u0 + (u1 - u0) * (i + 0.5) / m, v0 + (v1 - v0) * (j + 0.5) / m
                 if cls.Perform(gp_Pnt2d(u, v)) == IN:
-                    p, nn = _normal_uv(face, u, v)
+                    p, nn = normal_uv(face, u, v)
                     if nn is not None:
                         out.append((p, nn))
         if out:
             return out
     # a thin ring or a sliver the grid steps over: one point OpenCascade finds inside it
     found = point_inside(face)
-    p, nn = _normal_uv(face, *found[1]) if found else (None, None)
+    p, nn = normal_uv(face, *found[1]) if found else (None, None)
     return [] if nn is None else [(p, nn)]
 
 
@@ -561,7 +557,7 @@ def corners(body: CncBody) -> list:
         curve = BRepAdaptor_Curve(edge)
         if curve.GetType() != GeomAbs_Line:
             continue
-        t = _v(curve.Line().Direction())
+        t = xyz_array(curve.Line().Direction())
         k = _along(t)
         if k is None:
             continue
@@ -570,7 +566,7 @@ def corners(body: CncBody) -> list:
             continue
         faces = [r.face for r in recs]
         u0, u1 = curve.FirstParameter(), curve.LastParameter()
-        mid = _v(curve.Value((u0 + u1) / 2))
+        mid = xyz_array(curve.Value((u0 + u1) / 2))
         n1, n2 = normal_at(faces[0], mid, recs[0]), normal_at(faces[1], mid, recs[1])
         if n1 is None or n2 is None or float(n1 @ n2) > math.cos(math.radians(1.0)):
             continue  # a smooth edge: a fillet's tangent line
@@ -710,7 +706,7 @@ def _exact(f: _Face, dd) -> tuple[float, float]:
         box = Bnd_Box()
         BRepBndLib.AddOptimal_s(f.face, box, False, False)
         f.exact = box
-    h = [float(c @ dd) for c in _box_corners(_v(box.CornerMin()), _v(box.CornerMax()))]
+    h = [float(c @ dd) for c in _box_corners(xyz_array(box.CornerMin()), xyz_array(box.CornerMax()))]
     return min(h), max(h)
 
 
@@ -766,7 +762,7 @@ def _section(body: CncBody, k: int, level: float, p):
     margin = 5.0
     lo, hi = body.lo - margin, body.hi + margin
     # the plane's own axes: a face made on it takes its (u, v) bounds in them (its location projects to 0 on each)
-    u, v = _v(plane.Position().XDirection()), _v(plane.Position().YDirection())
+    u, v = xyz_array(plane.Position().XDirection()), xyz_array(plane.Position().YDirection())
     us = [float(c @ u) for c in _box_corners(lo, hi)]
     vs = [float(c @ v) for c in _box_corners(lo, hi)]
     frame = BRepBuilderAPI_MakeFace(plane, min(us), max(us), min(vs), max(vs)).Face()
@@ -798,7 +794,7 @@ def _walls_of(body: CncBody, air, axis) -> tuple[list, bool]:
         edge = TopoDS.Edge(explorer.Current())
         explorer.Next()
         c = BRepAdaptor_Curve(edge)
-        mid = _v(c.Value((c.FirstParameter() + c.LastParameter()) / 2))
+        mid = xyz_array(c.Value((c.FirstParameter() + c.LastParameter()) / 2))
         point = BRepBuilderAPI_MakeVertex(gp_Pnt(*mid)).Vertex()
         found = None
         for f in body.faces:
@@ -835,20 +831,20 @@ def _pieces(air, walls, frame) -> list:
         explorer.Next()
         c = BRepAdaptor_Curve(edge)
         u0, u1 = c.FirstParameter(), c.LastParameter()
-        mid = _v(c.Value((u0 + u1) / 2))
+        mid = xyz_array(c.Value((u0 + u1) / 2))
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*mid)).Vertex()
         wall = next((w for w in walls if _touches(vertex, w.face)), None)
         if wall is None:
             continue
         two = lambda p: np.array((float(p @ u), float(p @ v)))  # noqa: E731
         if c.GetType() == GeomAbs_Line:
-            out.append((wall, ("line", two(_v(c.Value(u0))), two(_v(c.Value(u1))))))
+            out.append((wall, ("line", two(xyz_array(c.Value(u0))), two(xyz_array(c.Value(u1))))))
         elif c.GetType() == GeomAbs_Circle:
             circ = c.Circle()
-            out.append((wall, ("arc", two(_v(circ.Location())), two(_v(circ.XAxis().Direction())),
-                               two(_v(circ.YAxis().Direction())), circ.Radius(), u0, u1)))
+            out.append((wall, ("arc", two(xyz_array(circ.Location())), two(xyz_array(circ.XAxis().Direction())),
+                               two(xyz_array(circ.YAxis().Direction())), circ.Radius(), u0, u1)))
         else:  # any other curve: a fine polyline (a chord lies inside a convex arc: the distance errs short)
-            pts = [two(_v(c.Value(u0 + (u1 - u0) * i / 64))) for i in range(65)]
+            pts = [two(xyz_array(c.Value(u0 + (u1 - u0) * i / 64))) for i in range(65)]
             out += [(wall, ("line", a, b)) for a, b in zip(pts, pts[1:])]
     return out
 
@@ -892,7 +888,7 @@ def _inscribed(body: CncBody, air, walls, frame) -> float | None:
     vs = [float(c @ v) for c in _box_corners(body.lo, body.hi)]
     lo, hi = np.array((min(us), min(vs))), np.array((max(us), max(vs)))
     explorer = TopExp_Explorer(air, TopAbs_VERTEX)
-    level = float(_v(BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))) @ dd)
+    level = float(xyz_array(BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))) @ dd)
     analysis = ShapeAnalysis_Surface(BRep_Tool.Surface_s(air))
     memo = {}
 
@@ -992,7 +988,7 @@ def _inside_edge(body: CncBody, edge, a: _Face, b: _Face) -> bool:
     if BRep_Tool.Degenerated_s(TopoDS.Edge(edge)):
         return False
     curve = BRepAdaptor_Curve(TopoDS.Edge(edge))
-    mid = _v(curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2))
+    mid = xyz_array(curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2))
     n1, n2 = normal_at(a.face, mid, a), normal_at(b.face, mid, b)
     if n1 is None or n2 is None:
         return False
@@ -1194,7 +1190,7 @@ def _facing(fa: _Face, fb: _Face) -> bool:
     air leaves a plane toward what is behind it. A face that is not a plane faces everything."""
     if fa.kind != "plane":
         return True
-    corners_ = _box_corners(_v(fb.box.CornerMin()), _v(fb.box.CornerMax()))
+    corners_ = _box_corners(xyz_array(fb.box.CornerMin()), xyz_array(fb.box.CornerMax()))
     return max(float(c @ fa.n) for c in corners_) > fa.offset + 1e-6
 
 
@@ -1210,8 +1206,8 @@ def thin_walls(body: CncBody, limit: float) -> list:
     adjacent = body.adjacent  # faces sharing an edge or a vertex touch: their distance is 0, no wall between them
     out = []
     faces = body.faces
-    lo = np.array([_v(f.box.CornerMin()) for f in faces])
-    hi = np.array([_v(f.box.CornerMax()) for f in faces])
+    lo = np.array([xyz_array(f.box.CornerMin()) for f in faces])
+    hi = np.array([xyz_array(f.box.CornerMax()) for f in faces])
     for i, fa in enumerate(faces):  # the boxes' gaps, a face against every later one at once
         gap = np.maximum(0.0, np.maximum(lo[i + 1:] - hi[i], lo[i] - hi[i + 1:]))
         for j in np.nonzero(np.linalg.norm(gap, axis=1) <= reach)[0]:
@@ -1262,7 +1258,7 @@ def tall_walls(body: CncBody, ratio: float) -> list:
             tall = d.Value()
             if tall <= ratio * t or (best is not None and tall <= best[0]):
                 continue
-            within = p + 0.05 * _unit(_v(d.PointOnShape2(1)) - p) - NUDGE * fa.n  # just inside the wall, by its edge
+            within = p + 0.05 * _unit(xyz_array(d.PointOnShape2(1)) - p) - NUDGE * fa.n  # just inside the wall, by its edge
             through = body.first(within, -fa.n) if body.inside(within) == TopAbs_IN else None
             if through is not None and abs(through + NUDGE - t) < 0.01:
                 best = (tall, t, fa, fb, p)
@@ -1275,7 +1271,7 @@ def _points_on(edge, n: int = 5) -> list:
     """`n` points along `edge`, its ends among them."""
     curve = BRepAdaptor_Curve(TopoDS.Edge(edge))
     a, b = curve.FirstParameter(), curve.LastParameter()
-    return [_v(curve.Value(a + (b - a) * i / (n - 1))) for i in range(n)]
+    return [xyz_array(curve.Value(a + (b - a) * i / (n - 1))) for i in range(n)]
 
 
 SAMPLE_STEP = 0.5  # mm: the most a freeform face's samples for `_near` lie apart along its surface
@@ -1293,7 +1289,7 @@ def _sampled(body: CncBody, f: _Face) -> tuple:
     u0, u1, v0, v1 = BRepTools.UVBounds_s(f.face)
 
     def grid(nu: int, nv: int) -> np.ndarray:
-        return np.array([[_v(surface.Value(u0 + (u1 - u0) * i / (nu - 1), v0 + (v1 - v0) * j / (nv - 1)))
+        return np.array([[xyz_array(surface.Value(u0 + (u1 - u0) * i / (nu - 1), v0 + (v1 - v0) * j / (nv - 1)))
                           for j in range(nv)] for i in range(nu)])
 
     coarse = grid(5, 5)
@@ -1354,7 +1350,7 @@ def acute_edges(body: CncBody, limit_deg: float = 45.0) -> list:
             continue
         faces = tuple(r.face for r in recs)
         c = BRepAdaptor_Curve(edge)
-        mid = _v(c.Value((c.FirstParameter() + c.LastParameter()) / 2))
+        mid = xyz_array(c.Value((c.FirstParameter() + c.LastParameter()) / 2))
         n1, n2 = normal_at(faces[0], mid, recs[0]), normal_at(faces[1], mid, recs[1])
         if n1 is None or n2 is None:
             continue

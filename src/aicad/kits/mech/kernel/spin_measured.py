@@ -27,7 +27,7 @@ envelope nor its still unit's gap can stand for the solid: every pair with such 
 360/symmetry deg, the symmetry confirmed first (`_repeats`: the rotor turned by the period, cut by the rotor, and the
 rotor cut by it turned, both hold no volume past `SAME` of the rotor's (a feature on one blade only, adding no vertex
 of its own, is caught); else, or should the boolean fail, the whole turn). Each sample's exact distance d
-(`_Unit.distance`) proves the pair apart for the next (d - clear)/reach rad, reach the rotor's greatest radius (no
+(`Unit.distance`) proves the pair apart for the next (d - clear)/reach rad, reach the rotor's greatest radius (no
 point of it moves faster). Near contact the steps stop shrinking at `RESOLUTION` (0.1mm of the rim's travel): such a
 step is proved by both its ends, the distance between samples d0 and d1 a step of rim travel s apart never below
 (d0 + d1 - s)/2, and a step that bound cannot prove is bisected, down to `FINE` (0.001mm of the rim's travel). The
@@ -54,8 +54,8 @@ from aicad.checks import FAIL, PASS
 from aicad.core.units import mm
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.faces import solids_of, vertices_of, volume
-from aicad.kernel.measure.base import _result, _unit_of, _units
-from aicad.kernel.measure.distance import _Unit, _midpoint, _unit
+from aicad.kernel.measure.base import check_result, unit_of, units_of
+from aicad.kernel.measure.distance import Unit, midpoint, placed_unit
 from aicad.kernel.nondestructive import BooleanFailed, nd_cut
 from aicad.kernel.triangulate import body_mesh
 
@@ -258,7 +258,7 @@ def envelope(shape, axis: SpinAxis, inside=None) -> Envelope:
 def _in_or_on(solids, tol: float):
     """`held(point: gp_Pnt)`: whether the point lies in or on one of `solids`, each classifier loaded once and guarded
     by its solid's box (OCCT-045: a classifier skips its own box test for a solid it loads as a hole in space, and
-    calls every point off it IN), as `_Unit.holds`."""
+    calls every point off it IN), as `Unit.holds`."""
     loaded = []
     for solid in solids:
         classifier = BRepClass3d_SolidClassifier()
@@ -366,7 +366,7 @@ def _without(nodes: np.ndarray, tris: np.ndarray, axis: SpinAxis, volumes) -> np
 
 
 class _Shaped:
-    """A placed unit standing for `built` with another shape (a motor less its shaft), for a `_Unit`."""
+    """A placed unit standing for `built` with another shape (a motor less its shaft), for a `Unit`."""
 
     def __init__(self, built, shape):
         self.built, self.shape, self.part = built, shape, built.part
@@ -379,13 +379,13 @@ class _Shaped:
 
 
 def _less(built, axis: SpinAxis, volumes):
-    """`built`'s placed shape less each cylinder of `volumes`, as a `_Unit`."""
+    """`built`'s placed shape less each cylinder of `volumes`, as a `Unit`."""
     shape = built.shape
     for radius, t0, t1 in volumes:
         base = axis.origin + axis.n * t0
         cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*base), gp_Dir(*axis.n)), radius + 0.005, t1 - t0).Shape()
         shape = nd_cut(shape, cyl).Shape()
-    return _Unit(_Shaped(built, shape))
+    return Unit(_Shaped(built, shape))
 
 
 def _repeats(units: list, axis: SpinAxis, period: float) -> bool:
@@ -413,7 +413,7 @@ def _repeats(units: list, axis: SpinAxis, period: float) -> bool:
         return False
 
 
-def _swept(ux: _Unit, uy: _Unit, axis: SpinAxis, period: float, reach: float, clear: float) -> tuple:
+def _swept(ux: Unit, uy: Unit, axis: SpinAxis, period: float, reach: float, clear: float) -> tuple:
     """`(angle, distance, where, failed, within)`: the pair over `period` deg, stepped by its distance and bisected
     near contact (the module docstring): the first sample at `clear` or closer (failed), else the closest; `within`
     True when a step was left unproved at `FINE` (clear to within `FINE`/2)."""
@@ -424,7 +424,7 @@ def _swept(ux: _Unit, uy: _Unit, axis: SpinAxis, period: float, reach: float, cl
     def sample(theta: float) -> float:
         d, pairs = ux.distance(uy, mine=axis.turn(theta))
         if d <= clear or d < best[1]:
-            best[:] = [theta, d, _midpoint(pairs) if pairs else None, d <= clear]
+            best[:] = [theta, d, midpoint(pairs) if pairs else None, d <= clear]
         return d
 
     def proved(t0: float, d0: float, t1: float, d1: float) -> bool:
@@ -484,25 +484,25 @@ def run_revolved(node, decl, call):
     units: dict = {}
     profiles, meshes, pieces = {}, {}, []
     for m, s in decl.pairs:
-        for x in _units(_unit_of(node, m, decl)):
-            for y in _units(_unit_of(node, s, decl)):
+        for x in units_of(unit_of(node, m, decl)):
+            for y in units_of(unit_of(node, s, decl)):
                 pieces.append((x, y, s))
     turning = {id(p): [(r, a, b) for q, r, a, b in decl.turning if q is p] for p, *_ in decl.turning}
     proved, swept = [], []
     for x, y, s in pieces:
         if id(x) not in profiles:
-            ux = _unit(units, x)
+            ux = placed_unit(units, x)
             profiles[id(x)] = envelope(ux.shape, axis)
         prof = profiles[id(x)]
         if id(y) not in meshes:
-            nodes, tris, whole = meshed(_unit(units, y).shape)
+            nodes, tris, whole = meshed(placed_unit(units, y).shape)
             meshes[id(y)] = (nodes, _without(nodes, tris, axis, turning.get(id(s), ())), whole)
         nodes, tris, whole = meshes[id(y)]
         if not (prof.whole and whole):  # a face left unmeshed: the envelope or the gap may miss it, so swept
             swept.append((x, y, s))
             continue
         g = gap(prof, axis, nodes, tris, clear)
-        inside = _unit(units, y).holds([BRep_Tool.Pnt_s(vertices_of(sol)[0]) for sol in _unit(units, x).solids])
+        inside = placed_unit(units, y).holds([BRep_Tool.Pnt_s(vertices_of(sol)[0]) for sol in placed_unit(units, x).solids])
         if g.bound > clear and not inside:
             proved.append((x, y, g))
         else:
@@ -514,10 +514,10 @@ def run_revolved(node, decl, call):
              f"{len(proved)} of {len(pieces)} pairs)")
     if not swept:
         x, y, g = min(proved, key=lambda p: p[2].bound)
-        return _result(node, decl, PASS, f"clear at every angle, {words}: closest {x.part.path} and {y.part.path}, at "
+        return check_result(node, decl, PASS, f"clear at every angle, {words}: closest {x.part.path} and {y.part.path}, at "
                        f"least {g.bound * mm}{shaft}", g.bound * mm, expected, location=g.at,
                        closest=(x.part.path, y.part.path, g.bound * mm, "every angle"))
-    movers = list({id(x): _unit(units, x) for x, _, _ in pieces}.values())
+    movers = list({id(x): placed_unit(units, x) for x, _, _ in pieces}.values())
     period = decl.period
     note = ""
     if decl.symmetry > 1 and not _repeats(movers, axis, period):
@@ -526,17 +526,17 @@ def run_revolved(node, decl, call):
         period = 360.0
     how = (f"swept over {'one period, ' if period < 360.0 else 'the whole turn, '}{period:g}deg{note}, stepped by "
            f"each pair's distance, bisected near contact to {FINE:g}mm of the rim's travel")
-    reach = max(p.reach if p.whole else _box_reach(_unit(units, x).shape, axis) for x, p in
+    reach = max(p.reach if p.whole else _box_reach(placed_unit(units, x).shape, axis) for x, p in
                 ((u, profiles[id(u)]) for u, _, _ in pieces))
     closest, fine = None, False
     for x, y, s in swept:
-        ux = _unit(units, x)
-        uy = _unit(units, y) if id(s) not in turning else _less(y, axis, turning[id(s)])
+        ux = placed_unit(units, x)
+        uy = placed_unit(units, y) if id(s) not in turning else _less(y, axis, turning[id(s)])
         theta, d, where, failed, within = _swept(ux, uy, axis, period, reach, clear)
         fine = fine or within
         if failed:
             inside = (f"{y.part.path} reaches inside the revolved envelope, so the turn was {how}")
-            return _result(node, decl, FAIL, f"at {decl.rotor} at {theta:.3g}deg, {x.part.path} and {y.part.path} "
+            return check_result(node, decl, FAIL, f"at {decl.rotor} at {theta:.3g}deg, {x.part.path} and {y.part.path} "
                            f"touch or overlap ({inside}): {decl.fix}", d * mm, expected, location=where)
         if closest is None or d < closest[3]:
             closest = (x, y, theta, d, where)
@@ -551,9 +551,9 @@ def run_revolved(node, decl, call):
         px, py, g = min(proved, key=lambda p: p[2].bound)
         tail = f"; closest by the envelope {px.part.path} and {py.part.path}, at least {g.bound * mm}"
         if g.bound < d:
-            return _result(node, decl, PASS, f"{lead}: closest swept {x.part.path} and {y.part.path}, {d * mm} at "
+            return check_result(node, decl, PASS, f"{lead}: closest swept {x.part.path} and {y.part.path}, {d * mm} at "
                            f"{decl.rotor} at {theta:.4g}deg{tail}{shaft}", g.bound * mm, expected, location=g.at,
                            closest=(px.part.path, py.part.path, g.bound * mm, "every angle"))
-    return _result(node, decl, PASS, f"{lead}: closest {x.part.path} and {y.part.path}, {d * mm} at {decl.rotor} at "
+    return check_result(node, decl, PASS, f"{lead}: closest {x.part.path} and {y.part.path}, {d * mm} at {decl.rotor} at "
                    f"{theta:.4g}deg{tail}{shaft}", d * mm, expected, location=where,
                    closest=(x.part.path, y.part.path, d * mm, f"{decl.rotor} at {theta:.4g}deg"))

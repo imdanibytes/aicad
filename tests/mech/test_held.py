@@ -258,16 +258,16 @@ def test_animation_frames_draw_the_spring_at_each_poses_length():
 def test_a_belt_whose_pulley_only_spins_is_its_band_as_built():
     """A wrap turned about its own axis leaves its belt where it is built (`BeltBody.kept`): one band at every step,
     never re-solved turned (a plane a rounding off would refuse it)."""
-    from aicad.kernel.measure import _step_moves
-    from aicad.kernel.measure.sweep_bands import _Bands
+    from aicad.kernel.measure import step_moves
+    from aicad.kernel.measure.sweep_bands import Bands
 
     node = build(BeltCrank()).built
     rig = node.part
     decl = mech.turns_ok(rig, rig.lk)
-    bands = _Bands(node, decl)
+    bands = Bands(node, decl)
     placed = []
     for k, (_, motions) in enumerate(decl.steps):
-        moves = _step_moves(node, decl, motions)
+        moves = step_moves(node, decl, motions)
         assert moves.get("pulley") is not None and bands.kept("belt", moves)
         placed.append(bands.placed("belt", moves, ("step", k)))
     assert all(u is placed[0][0] and t is None for u, t in placed)

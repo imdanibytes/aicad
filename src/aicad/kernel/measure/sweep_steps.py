@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 
 from aicad.checks import RigidSweep, short_name
 from aicad.core.units import mm
-from aicad.kernel.measure.base import _EPS
-from aicad.kernel.measure.distance import _pairs
+from aicad.kernel.measure.base import TOUCH_EPS
+from aicad.kernel.measure.distance import pairs_between
 from aicad.kernel.measure.sweep_bands import _within
 
 
@@ -48,7 +48,7 @@ def fails(decl: RigidSweep, groups: list, samples: list, values: dict, touching:
     for i in decl.bears:
         if i >= len(groups):
             continue
-        for x, y in _pairs(*groups[i]):
+        for x, y in pairs_between(*groups[i]):
             bears.add((x.part.path, y.part.path))
             touch, near = touching.get((id(x), id(y))), values.get((id(x), id(y)))
 
@@ -82,7 +82,7 @@ def bearing(decl: RigidSweep, groups: list, steps: list, per_step: list, values:
     for i, (a, b) in enumerate(groups):
         if i not in decl.bears:
             continue
-        for x, y in _pairs(a, b):
+        for x, y in pairs_between(a, b):
             key = (id(x), id(y))
             touch, near = touching.get(key), values.get(key)
             if not touch and not near:
@@ -139,7 +139,7 @@ def _closest_text(decl: RigidSweep, near: Sample, d: float) -> str:
         return f"{near.a} and {near.b}, {d * mm} at {near.label}"
     c, p, depth = entered
     into = depth - d
-    if into > _EPS:
+    if into > TOUCH_EPS:
         return (f"{near.a} and {near.b}: {short_name(c)} enters {short_name(p)} {into * mm} of its {depth * mm} "
                 f"allowed, at {near.label}")
     return f"{near.a} and {near.b}, {max(-into, 0.0) * mm} at {near.label} (its {depth * mm} allowed into it unused)"

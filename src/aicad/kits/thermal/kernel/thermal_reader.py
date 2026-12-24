@@ -32,7 +32,7 @@ from aicad.errors import AicadError
 from aicad.kernel.connections import graph
 from aicad.kernel.evaluate import port_frame
 from aicad.kernel.members import own_axes
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kernel.units import units, view
 from aicad.kits.thermal import NetworkAnalysis
 from aicad.kits.thermal.thermal_data import (
@@ -356,10 +356,10 @@ def measure_network(node, decl, call):
     twice = analysis_backbone(node, call.profile).attribute("stated_twice")
     if twice:
         said = "; ".join(f"{_rel(node, k)} by {', '.join(lines)}" for k, (lines, _) in sorted(twice.items()))
-        return _result(node, decl, PASS, f"{msg}; heat stated twice, the lines added up: {said}: keep one "
+        return check_result(node, decl, PASS, f"{msg}; heat stated twice, the lines added up: {said}: keep one "
                        f"thermal.source per part, or allow('heat-stated-twice', reason=...)",
                        warns="heat-stated-twice", inputs=tuple(temps.assumed))
-    return _result(node, decl, PASS, msg, inputs=tuple(temps.assumed))
+    return check_result(node, decl, PASS, msg, inputs=tuple(temps.assumed))
 
 
 def _network(node, decl, call):
@@ -419,17 +419,17 @@ def measure_temps(node, decl, call):
     if over:
         worst = max(over, key=lambda k: temps.bands[k][0])
         others = f" (and {len(over) - 1} more of its parts)" if len(over) > 1 else ""
-        return _result(node, decl, FAIL, f"over {decl.below:g}°C across its band: {where(worst)}{others}: shed more "
+        return check_result(node, decl, FAIL, f"over {decl.below:g}°C across its band: {where(worst)}{others}: shed more "
                        f"heat (a larger or anodised surface, a better joint to the frame) or give off less{order}",
                        temps.values[worst], decl.below, code="too-hot", inputs=inputs)
     straddle = [k for k in keys if temps.bands[k][1] >= decl.below]
     if not straddle:
         worst = max(keys, key=lambda k: temps.bands[k][1])
-        return _result(node, decl, PASS, f"under {decl.below:g}°C across its band: {where(worst)}{order}",
+        return check_result(node, decl, PASS, f"under {decl.below:g}°C across its band: {where(worst)}{order}",
                        temps.values[worst], decl.below, inputs=inputs)
     worst = max(straddle, key=lambda k: temps.bands[k][1])
     others = f" (and {len(straddle) - 1} more of its parts)" if len(straddle) > 1 else ""
-    return _result(node, decl, PASS, f"its band straddles {decl.below:g}°C: {where(worst)}{others}: the assumed "
+    return check_result(node, decl, PASS, f"its band straddles {decl.below:g}°C: {where(worst)}{others}: the assumed "
                    f"figures decide it; narrow them (thermal.convection(h, low, high) measured, emissivity = on the "
                    f"part's class) or allow('temperature-band', reason=...){order}", temps.values[worst], decl.below,
                    warns="temperature-band", inputs=inputs)

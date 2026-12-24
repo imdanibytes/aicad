@@ -169,9 +169,9 @@ class _Run:
         return "flat"
 
     def result(self, status, message, measured=None, expected=None, warns=None) -> CheckResult:
-        from aicad.kernel.measure import _result
+        from aicad.kernel.measure import check_result
 
-        return _result(self.node, self.decl, status, f"{self.decl.label}: {message}", measured, expected, warns=warns)
+        return check_result(self.node, self.decl, status, f"{self.decl.label}: {message}", measured, expected, warns=warns)
 
 
 def _peak(leaf, ls, kt) -> tuple:

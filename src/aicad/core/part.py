@@ -1371,6 +1371,11 @@ class Assembly(Part):
         return [f for f in self.record()._features if isinstance(f, Meeting)]
 
 
+def part_in_build() -> "Part | None":
+    """The part whose `build()` is running, None outside one: what a kit's call in a `build()` belongs to."""
+    return _recording.get()
+
+
 def _listed_nodes(items) -> bool:
     """Whether `items` (a list or tuple) is all new parts and kit calls, the list form of naming them: no pattern
     (its instances are already `name[i]`), no feature (a part's features stay one attribute each, or `add()`), none

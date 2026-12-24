@@ -253,18 +253,18 @@ def test_a_span_lying_along_another_stops_part_that_never_moves_apart_from_it_is
 
 
 def test_the_spans_clear_reads_are_the_ones_turns_leaves_out():
-    """`_Bands.cleared` on the wall rig, span by span (0: j to w, 1: w to b, 2: b to t): the wall is w's part (spans 0
+    """`Bands.cleared` on the wall rig, span by span (0: j to w, 1: w to b, 2: b to t): the wall is w's part (spans 0
     and 1) and never moves apart from span 2 (both still); the base is b's and t's (spans 1 and 2), and moves apart
     from span 0 (its junction rides the gantry); the gantry is j's (span 0) and moves apart from the others."""
     from aicad import evaluate
-    from aicad.kernel.measure import _Bands, _step_moves
+    from aicad.kernel.measure import Bands, step_moves
     from aicad import flexible
 
     rig = WallRig()
     node = evaluate(rig)
     sweep = mech.turns_ok(rig, rig.slide)
-    bands = _Bands(node, sweep)
-    moves = _step_moves(node, sweep, sweep.steps[0][1])
+    bands = Bands(node, sweep)
+    moves = step_moves(node, sweep, sweep.steps[0][1])
     name = "cable"
     assert {p.name for p in flexible.rests(rig.cable, rig)} == set()  # no part every span has a stop on, and no chain
     assert bands.cleared(name, rig.wall, moves, ("step", 0)) == {0, 1, 2}

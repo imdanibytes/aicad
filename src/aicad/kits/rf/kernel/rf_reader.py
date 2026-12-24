@@ -16,7 +16,7 @@ from aicad.analysis.kernel.compose import solved
 from aicad.analysis.kernel.subtree import analysis_backbone
 from aicad.analysis.kits import material_property
 from aicad.checks import FAIL, PASS, Input
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.rf import (
     PatchArray,
     RfPatch,
@@ -152,8 +152,8 @@ def measure_pattern(node, decl, call):
         msg = f"{msg}; {moved_report(spec, decl.steer, got['shift'])}"
     why = grating_lobe(spec, decl.steer)
     if why is not None:
-        return _result(node, decl, PASS, f"{msg}; {why}", warns="rf-grating-lobe", inputs=inputs)
-    return _result(node, decl, PASS, msg, inputs=inputs)
+        return check_result(node, decl, PASS, f"{msg}; {why}", warns="rf-grating-lobe", inputs=inputs)
+    return check_result(node, decl, PASS, msg, inputs=inputs)
 
 
 def _pattern_of(node, decl, call):
@@ -209,13 +209,13 @@ def measure_beam(node, decl, call):
     failed = [r for r in rows if not r[2]]
     if failed:
         said = "; ".join(r[3] for r in failed)
-        return _result(node, decl, FAIL, f"missed across its band: {said}", code="rf-beam", inputs=inputs)
+        return check_result(node, decl, FAIL, f"missed across its band: {said}", code="rf-beam", inputs=inputs)
     straddle = [r for r in rows if not r[1]]
     if straddle:
         said = "; ".join(r[3] for r in straddle)
-        return _result(node, decl, PASS, f"met at some ends of its band only: {said}: the band's edges decide it",
+        return check_result(node, decl, PASS, f"met at some ends of its band only: {said}: the band's edges decide it",
                        warns="rf-beam-band", inputs=inputs)
-    return _result(node, decl, PASS, "; ".join(r[3] for r in rows), inputs=inputs)
+    return check_result(node, decl, PASS, "; ".join(r[3] for r in rows), inputs=inputs)
 
 
 def _off(pointing, steer) -> float:
@@ -240,7 +240,7 @@ def measure_patch(node, decl, call):
     tc = "no TCεr known: 0" if spec.tc is None else f"TCεr {spec.tc * 1e6:+g} ppm/K"
     msg = (f"f_res {f:.4f} GHz ({lo:.4f} to {hi:.4f}), {(f - f0) * 1e3:+.2f} MHz from its {f0:g} GHz, its "
            f"{spec.material} at εr {spec.er:g} ({tc}) from {decl.t_ref:g}°C{strain}")
-    return _result(node, decl, PASS, msg, inputs=tuple(got.assumed))
+    return check_result(node, decl, PASS, msg, inputs=tuple(got.assumed))
 
 
 def measure_detune(node, decl, call):
@@ -267,9 +267,9 @@ def measure_detune(node, decl, call):
             f" MHz from its {f0:g} GHz, against ±{within * 1e3:g} MHz")
     inputs = (Input("limit", f"±{within * 1e3:g} MHz", "declared", "rf.detune_ok(within=)"), *got.assumed)
     if near > within:
-        return _result(node, decl, FAIL, f"detuned across its band: {said}", got.values[key], f0, code="rf-detuned",
+        return check_result(node, decl, FAIL, f"detuned across its band: {said}", got.values[key], f0, code="rf-detuned",
                        inputs=inputs)
     if far > within:
-        return _result(node, decl, PASS, f"its band straddles the limit: {said}: the strain's measured share and the "
+        return check_result(node, decl, PASS, f"its band straddles the limit: {said}: the strain's measured share and the "
                        f"temperature's band decide it", got.values[key], f0, warns="rf-detune-band", inputs=inputs)
-    return _result(node, decl, PASS, said, got.values[key], f0, inputs=inputs)
+    return check_result(node, decl, PASS, said, got.values[key], f0, inputs=inputs)

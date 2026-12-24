@@ -323,11 +323,11 @@ def measure_stiffness_ok(node, decl, profile, declared=()):
     (`stiffness_report` words it). R3 (spec §5): a measurement's fit by the check's end (`PointEnd.calibrate`: a
     tip's `measured=` dials, `kits.mech.kernel.tip_calibrate`), its direction solved and read on its own loop, the
     joints on the fit's interval; one it can't take fails the check with its code."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     got = loop_readings(node, decl, profile, declared)
     if isinstance(got, LoopRefused):
-        return _result(node, decl, FAIL, got.message, code=got.code, inputs=got.inputs)
+        return check_result(node, decl, FAIL, got.message, code=got.code, inputs=got.inputs)
     loop, calibrated, readings = got
     from aicad.structure.kernel.stiffness_report import report
 
@@ -406,11 +406,11 @@ def free_at(readings: list, direction: int, end: str) -> TipReading | None:
 def run_stiffness_ok(node, decl, call):
     """`stiffness_ok`'s and `tip_ok`'s measurer (`aicad.checks.Measured`): the point's and the ground's parts named,
     the slides exported (A1), then measured on the checking node's flat view."""
-    from aicad.kernel.measure import _child, _exported
+    from aicad.kernel.measure import named_child, check_exported
     from aicad.kernel.units import view
 
-    _child(node, decl.point.owner, decl)
-    _child(node, decl.ground, decl)
+    named_child(node, decl.point.owner, decl)
+    named_child(node, decl.ground, decl)
     for slide in decl.slides:
-        _exported(node, slide, decl)
+        check_exported(node, slide, decl)
     return measure_stiffness_ok(view(node), decl, call.profile, call.declared)

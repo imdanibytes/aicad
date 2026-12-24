@@ -942,7 +942,7 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame,
 _port_frame = port_frame
 
 
-def _own_body(part: Part, timeline=None, until=None) -> LocalBody | SavedStep:
+def own_body(part: Part, timeline=None, until=None) -> LocalBody | SavedStep:
     """`part`'s own features, run in timeline order: its local body, the
     frames of its datums, each computed when the timeline reaches it, and
     the boxes of each feature's tools (`ops.tool_boxes`). With a `timeline`
@@ -1131,7 +1131,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
     if not hit:
         started = time.process_time()
         with recording_reads() as reads:
-            local = _own_body(part, timeline)
+            local = own_body(part, timeline)
         from aicad.cache import profile_reads  # when called: aicad.cache imports this package
 
         if key is not None and (unkeyed := reads - profile_reads(part, recorded)):  # stored, it would outlive them
@@ -1179,7 +1179,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         hook(part)
     key = None
     if cache is None or child_built is not None and isinstance(part, Assembly):  # no body to cache: its key is asked
-        local = _own_body(part)  # for its whole tree's paths, which would record every copy below it
+        local = own_body(part)  # for its whole tree's paths, which would record every copy below it
     else:
         _memo = {} if _memo is None else _memo
         local, key = _cached_body(part, cache, stats, _memo)

@@ -30,14 +30,15 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.mass import nodes as _walk
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.print_lints import OVERHANG_MARGIN, overhangs, thin_walls
-from aicad.kernel.lint_common import _face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face, tight_bounds
+from aicad.kernel.lint_common import face_sources, _is_bridge_layer, _is_clamp_tooth, _is_clip_face, tight_bounds
 from aicad.process import print_direction_of, print_setting, printer_settings
 from aicad.profile import Profile
 from aicad.refs.tags import face_label, most_specific
-from aicad.kernel.measure.base import (_EPS, _in_frame_of, _is_cable, _local_bodies, _local_text,
-                                       _measured, _mm_text, _placed_bodies, _result, _shape, _units)
+from aicad.kernel.measure.base import (TOUCH_EPS, _in_frame_of, _is_cable, _local_bodies, local_text,
+                                       _measured, _mm_text, placed_bodies, check_result, _shape, units_of)
 from aicad.kernel.measure.across import FACING, across, closed_sides, vertex_at
-from aicad.kernel.measure.distance import _common, _compound, _loose_box, _pairs, _solutions
+from aicad.kernel.common import compound
+from aicad.kernel.measure.distance import unit_common, _loose_box, pairs_between, _solutions
 
 
 def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
@@ -49,18 +50,18 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
     want_lo, want_hi, tol = bottom.value, top.value, decl.tol.value
     level = f"{_mm_text(want_lo)}..{_mm_text(want_hi)}mm"
     spans = []
-    for unit in _units(placed):
+    for unit in units_of(placed):
         b = tight_bounds(_in_frame_of(node, _shape(unit)))
         lo, hi = b[i], b[i + 3]
         problems = []
         miss_lo, miss_hi = lo - want_lo, hi - want_hi
-        if lo < want_lo - tol - _EPS:
+        if lo < want_lo - tol - TOUCH_EPS:
             problems.append(f"{_mm_text(want_lo - lo)}mm below its bottom")
-        elif lo > want_lo + tol + _EPS and not decl.within:
+        elif lo > want_lo + tol + TOUCH_EPS and not decl.within:
             problems.append(f"{_mm_text(lo - want_lo)}mm above its bottom")
-        if hi > want_hi + tol + _EPS:
+        if hi > want_hi + tol + TOUCH_EPS:
             problems.append(f"{_mm_text(hi - want_hi)}mm proud of its top")
-        elif hi < want_hi - tol - _EPS and not decl.within:
+        elif hi < want_hi - tol - TOUCH_EPS and not decl.within:
             problems.append(f"{_mm_text(want_hi - hi)}mm short of its top")
         centre = [(b[k] + b[k + 3]) / 2 for k in range(3)]
         if problems:
@@ -69,14 +70,14 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
         fix = ""
         if problems and decl.within:
             thick, room = hi - lo, want_hi - want_lo
-            if thick <= room + tol + _EPS:  # it fits: move it in
+            if thick <= room + tol + TOUCH_EPS:  # it fits: move it in
                 fix = f"; move {name} by {_mm_text(want_lo - lo if lo < want_lo else want_hi - hi)}mm along " \
                       f"{decl.stack.axis}"
             else:
                 fix = (f"; its thickness is {_mm_text(thick)}mm, more than the level's {_mm_text(room)}mm: change "
                        f"the level (levels.with_({decl.layer}={_mm_text(thick)}*mm)) or the part")
         elif problems:
-            if abs(miss_lo - miss_hi) <= tol + _EPS:  # as thick as its level, only offset: move it
+            if abs(miss_lo - miss_hi) <= tol + TOUCH_EPS:  # as thick as its level, only offset: move it
                 fix = f"; move {name} by {_mm_text((miss_lo + miss_hi) / -2)}mm along {decl.stack.axis}"
             else:
                 thick = _mm_text(hi - lo)
@@ -88,10 +89,10 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
     span, problems, fix, measured, location = failing if failing is not None else spans[-1]
     if failing is not None:
         must = ", and it must lie within it" if decl.within else ""
-        return _result(node, decl, FAIL, f"{span}, its level is {level}{must}: {' and '.join(problems)}{fix}",
+        return check_result(node, decl, FAIL, f"{span}, its level is {level}{must}: {' and '.join(problems)}{fix}",
                        measured, (bottom, top), location=location)
     passed = f"within its level {level}" if decl.within else "its level"
-    return _result(node, decl, PASS, f"{span}, {passed}", measured, (bottom, top), location=location)
+    return check_result(node, decl, PASS, f"{span}, {passed}", measured, (bottom, top), location=location)
 
 
 # --- min_wall / max_overhang ---------------------------------------------------------
@@ -100,7 +101,7 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
 def _covered(flags, faces, on) -> bool:
     """Whether the wall between `faces` belongs to `on` (a `min_wall(on=)`
     target): every face's flag (the tag of the feature latest in the
-    timeline among its tags, `_face_sources`' `flags`; for a face a cut
+    timeline among its tags, `face_sources`' `flags`; for a face a cut
     made, the cut's too, either covering, `FlagSets`) is `on` or inside
     it. It is the reading `allow("thin-wall", on=)` gives the same wall, so
     the two agree. Both faces must be `on`'s: a lip stood flush on a wall's
@@ -131,7 +132,7 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
     # check's rays reach `_RAY_REACH` x its limit, the flat pairs any distance
     reach = math.inf if decl.on is not None else _RAY_REACH * limit.value
     for built, shape in _local_bodies(node):
-        source = _face_sources(built)
+        source = face_sources(built)
         flags = source.flags
         for thickness, a, b, mid in thin_walls(shape, math.inf, reach=reach):
             if _is_bridge_layer(source, a, b) or _is_clamp_tooth(source, a, b):
@@ -145,18 +146,18 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
     if thinnest is None:
         if decl.on is not None:  # a check that measured nothing proves nothing (final review B-M3)
             on = ", ".join(map(str, decl.on)) if isinstance(decl.on, tuple) else decl.on
-            return _result(node, decl, FAIL,
+            return check_result(node, decl, FAIL,
                            f"nothing was measured on {on}: no wall of its own between faces facing away from each other "
                            f"(both faces must be {on}'s; a wall it only stands on is its base's); name the "
                            f"feature that makes the wall", None, expected)
-        return _result(node, decl, PASS, "no wall: no two faces face away from each other across material", None,
+        return check_result(node, decl, PASS, "no wall: no two faces face away from each other across material", None,
                        expected)
     thickness, built, mid = thinnest
     measured, location = thickness * mm, built.to_world(mid)
-    if thickness < limit.value - _EPS:
-        return _result(node, decl, FAIL, f"thinnest wall is {measured} (in {built.part.path}), expected {expected}",
+    if thickness < limit.value - TOUCH_EPS:
+        return check_result(node, decl, FAIL, f"thinnest wall is {measured} (in {built.part.path}), expected {expected}",
                        measured, expected, location=location)
-    return _result(node, decl, PASS, f"thinnest wall is {measured}", measured, expected, location=location)
+    return check_result(node, decl, PASS, f"thinnest wall is {measured}", measured, expected, location=location)
 
 
 def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResult:
@@ -171,7 +172,7 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
     expected = Bound("<=", limit)
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):
-        source = _face_sources(built)
+        source = face_sources(built)
         direction = print_direction_of(built.part, profile).value
         for found in overhangs(shape, direction, limit.value, printer_settings(profile).max_round_top.value,
                                everything=True, plate=printer_settings(profile).layer_height.value):
@@ -181,9 +182,9 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
                 steepest, where, location = found.angle, built.part.path, built.to_world(found.location)
     measured = Quantity(steepest, "angle")
     if steepest > limit.value + OVERHANG_MARGIN:
-        return _result(node, decl, FAIL, f"a face in {where} overhangs {measured} from vertical, expected {expected} "
+        return check_result(node, decl, FAIL, f"a face in {where} overhangs {measured} from vertical, expected {expected} "
                        "(heuristic: ignores bridges/supports)", measured, expected, location=location)
-    return _result(node, decl, PASS, f"steepest overhang is {measured}", measured, expected, location=location)
+    return check_result(node, decl, PASS, f"steepest overhang is {measured}", measured, expected, location=location)
 
 
 # --- no_interference / fits ------------------------------------------------------------
@@ -226,7 +227,7 @@ def _bounding(ops, unit: Built, result) -> tuple[list[str], list[tuple], list[Bo
         first_kept = ShapeMap()
         TopExp.MapShapes_s(ops[0].Shape(), TopAbs_FACE, first_kept)
     names, marks, bounds = [], [], []
-    for built, body in _placed_bodies(unit):
+    for built, body in placed_bodies(unit):
         table = body.table.faces
         for face in faces_of(body.shape):
             images = _images(ops, face, first_kept)
@@ -321,17 +322,17 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy, less=()) -> Overlap:
     shape = ops[-1].Shape()
     props = volume_props(shape)  # exact on a freeform overlap
     v = max(props.Mass(), 0.0)
-    if v <= _EPS:
+    if v <= TOUCH_EPS:
         return Overlap(0.0, None, "", (), ())
     pieces = []
     for solid in solids_of(shape):
         p = volume_props(solid)
-        if p.Mass() > _EPS:
+        if p.Mass() > TOUCH_EPS:
             c = p.CentreOfMass()
             pieces.append((p.Mass(), (c.X(), c.Y(), c.Z()), solid))
     pieces.sort(key=lambda piece: -piece[0])
     if len(pieces) > 1:
-        shown = [f"{_volume(pv)} in {_box_text(node, solid)} (centre {_local_text(node, pc)})"
+        shown = [f"{overlap_volume(pv)} in {_box_text(node, solid)} (centre {local_text(node, pc)})"
                  for pv, pc, solid in pieces[:_PIECES_SHOWN]]
         rest = len(pieces) - _PIECES_SHOWN
         more = f", and {rest} more piece{'' if rest == 1 else 's'}" if rest > 0 else ""
@@ -340,7 +341,7 @@ def _overlap(node: Built, x: Built, y: Built, sx, sy, less=()) -> Overlap:
     else:
         c = props.CentreOfMass()
         point = (c.X(), c.Y(), c.Z())
-        box = f"in {_box_text(node, shape)} (centre {_local_text(node, point)})"
+        box = f"in {_box_text(node, shape)} (centre {local_text(node, point)})"
     names_x, marks_x, bounds_x = _bounding(ops, x, shape)
     names_y, marks_y, bounds_y = _bounding(ops, y, shape)
     centred = _centred_holes(ops[0], x, shape) + _centred_holes(ops[0], y, shape)
@@ -365,7 +366,7 @@ def _centred_holes(op, unit: Built, result) -> list[str]:
     kept = ShapeMap()
     TopExp.MapShapes_s(result, TopAbs_FACE, kept)
     out = []
-    for _, body in _placed_bodies(unit):
+    for _, body in placed_bodies(unit):
         for key, tags in body.table.faces.items():
             holes = [t.feature for t in tags if centred(t.feature)]
             if holes and (kept.Contains(key.face) or shapes_of(op.Modified(key.face))):
@@ -399,16 +400,16 @@ def _clearance(shape, faces, mated=()) -> tuple[float, str, tuple] | None:
         if FaceKey(face) in keys:
             continue
         gap, pairs = _solutions(shape, face)
-        if gap <= _EPS and planes and all(_in_plane(p, planes) for p, _ in pairs):
+        if gap <= TOUCH_EPS and planes and all(_in_plane(p, planes) for p, _ in pairs):
             continue
-        if best is None or gap < best[0] - _EPS:
+        if best is None or gap < best[0] - TOUCH_EPS:
             best = (gap, name, pairs[0][1])
     return best
 
 
 def _in_plane(point, planes) -> bool:
-    """Whether `point` lies within `_EPS` of one of `planes` (`(origin, normal)`)."""
-    return any(abs(sum((p - o) * n for p, o, n in zip(point, origin, normal))) <= _EPS for origin, normal in planes)
+    """Whether `point` lies within `TOUCH_EPS` of one of `planes` (`(origin, normal)`)."""
+    return any(abs(sum((p - o) * n for p, o, n in zip(point, origin, normal))) <= TOUCH_EPS for origin, normal in planes)
 
 
 def _jointed_faces(node: Built, x: Built, inside: Built) -> list:
@@ -452,13 +453,13 @@ def _named_faces(built: Built, body):
         yield face, face_label(table.get(FaceKey(face), ())) or built.part.path
 
 
-def _volume(v: float) -> Quantity:
-    """An overlap volume in mm³, 0 below `_EPS`."""
-    return Quantity(0.0 if v <= _EPS else float(v), "volume")
+def overlap_volume(v: float) -> Quantity:
+    """An overlap volume in mm³, 0 below `TOUCH_EPS`."""
+    return Quantity(0.0 if v <= TOUCH_EPS else float(v), "volume")
 
 
 def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> CheckResult:
-    """Every unit of `a` against every unit of `b` (`_units`: a pattern's
+    """Every unit of `a` against every unit of `b` (`units_of`: a pattern's
     instances; the pairs of one pattern against itself). The measured
     volume is the total overlap, the location the first overlap's centroid
     (none when nothing overlaps: how near two clear parts come is `gap`'s to
@@ -467,13 +468,13 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
     unmeasured: the cable's body is idealised on the neutral line, and their fit is `cables_ok`'s slot and width."""
     for chain, cable in ((a.part, b.part), (b.part, a.part)):
         if _is_cable(cable) and any(chain is c for c in cable.chains):
-            return _result(node, decl, PASS, f"{chain.path} carries {cable.path}: their fit is cables_ok's slot and "
+            return check_result(node, decl, PASS, f"{chain.path} carries {cable.path}: their fit is cables_ok's slot and "
                            f"width, not a clearance (the cable is drawn on the chain's neutral line)")
         if _is_cable(cable) and any(chain is c for c in cable.clips):  # W2
-            return _result(node, decl, PASS, f"{chain.path} holds {cable.path}: their fit is cables_ok's fits rule, "
+            return check_result(node, decl, PASS, f"{chain.path} holds {cable.path}: their fit is cables_ok's fits rule, "
                            f"not a clearance (the cable is drawn on the clip's axis)")
-    ua, ub = _units(a), _units(b)
-    pairs = _pairs(a, b)
+    ua, ub = units_of(a), units_of(b)
+    pairs = pairs_between(a, b)
     if a.part is b.part and not isinstance(a.part, PartPattern):
         # an assembly against itself: each pair of the parts in it, at any depth (it was one unit, no pair: a pass
         # that read nothing; the Lego example)
@@ -490,35 +491,35 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         if key is not None and key in clear.values:
             continue
         overlap, centre, box, marks, _ = _overlap(node, x, y, sx, sy)
-        if overlap <= _EPS:
+        if overlap <= TOUCH_EPS:
             if key is not None:
                 clear.values[key] = overlap
             continue
         total += overlap
-        clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}{box}")
+        clashes.append(f"{x.part.path} and {y.part.path} overlap by {overlap_volume(overlap)}{box}")
         if where is None:  # the first overlap locates the failure; its faces are the ones marked
             where, first_marks = centre, marks
-    measured = _volume(total)
+    measured = overlap_volume(total)
     if decl.allow is not None:  # M6a: a declared overlap
         expected = Bound("<=", decl.allow)
         pair = f"{a.part.path} and {b.part.path}"
-        if total > decl.allow.value + _EPS:
+        if total > decl.allow.value + TOUCH_EPS:
             message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
-            return _result(node, decl, FAIL, f"{message}, over the allowed {decl.allow}", measured, expected,
+            return check_result(node, decl, FAIL, f"{message}, over the allowed {decl.allow}", measured, expected,
                            location=where, marks=first_marks)
         message = (f"{pair} overlap by {measured}, within the allowed {decl.allow}" if clashes
                    else f"{pair} do not overlap (allowed {decl.allow})")
-        return _result(node, decl, PASS, message, measured, expected,
+        return check_result(node, decl, PASS, message, measured, expected,
                        location=where)
     expected = Quantity(0.0, "volume")
     if clashes:
         message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
-        return _result(node, decl, FAIL, message, measured, expected, location=where, marks=first_marks)
-    return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected)
+        return check_result(node, decl, FAIL, message, measured, expected, location=where, marks=first_marks)
+    return check_result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected)
 
 
 def _meeting(same: bool, xs: list, ys: list) -> list[int]:
-    """For `_pairs`' list over units with boxes `xs` and `ys` (`same`: one pattern against itself, `i < j`): the
+    """For `pairs_between`' list over units with boxes `xs` and `ys` (`same`: one pattern against itself, `i < j`): the
     indices into it of the pairs whose boxes meet (`not IsOut`, by `kernel.boxes`' sweep), ascending."""
     from aicad.kernel.boxes import bnd_meeting
 
@@ -648,13 +649,13 @@ def gap_points(node: Built, decl) -> tuple:
         value, (p, q) = frame_separation(a, b)
         where_a, where_b = na, nb
     elif ka == "plane":
-        value, (p, q) = plane_distance(a, _compound(b[0]))
+        value, (p, q) = plane_distance(a, compound(b[0]))
         where_a, where_b = na, face_at(q, *b, nb)
     elif kb == "plane":
-        value, (q, p) = plane_distance(b, _compound(a[0]))
+        value, (q, p) = plane_distance(b, compound(a[0]))
         where_a, where_b = face_at(p, *a, na), nb
     else:
-        value, pairs = _solutions(_compound(a[0]), _compound(b[0]))
+        value, pairs = _solutions(compound(a[0]), compound(b[0]))
         p, q = pairs[0]
         where_a, where_b = face_at(p, *a, na), face_at(q, *b, nb)
     return value, p, q, where_a, where_b
@@ -678,7 +679,7 @@ def _facing(node: Built, decl: Gap, p, q) -> tuple | None:
 
     if not any(dot(m, n) < -FACING for m in normals(ka, a, p) for n in normals(kb, b, q)):
         return None
-    sa, sb = (None if kind == "plane" else _compound(end[0]) for kind, end in ((ka, a), (kb, b)))
+    sa, sb = (None if kind == "plane" else compound(end[0]) for kind, end in ((ka, a), (kb, b)))
     read = [] if sa is None else [across(sa, _plane_face(b, sa) if sb is None else sb, sb is None)]
     if sb is not None:
         found = across(sb, _plane_face(a, sb) if sa is None else sa, sa is None)
@@ -720,8 +721,8 @@ def cold_gap(node: Built, a, b, *, label: str = "cold_gap", source: str | None =
     value, p, q, where_a, where_b = gap_points(node, _Ends(a, b, label, source))
     p, q = tuple(float(x) for x in p), tuple(float(x) for x in q)
     d = math.dist(p, q)
-    normal = None if d <= _EPS else tuple((j - i) / d for i, j in zip(p, q))
-    return ColdGap(0.0 if value <= _EPS else float(value), p, q, normal, where_a, where_b)
+    normal = None if d <= TOUCH_EPS else tuple((j - i) / d for i, j in zip(p, q))
+    return ColdGap(0.0 if value <= TOUCH_EPS else float(value), p, q, normal, where_a, where_b)
 
 
 def _gap(node: Built, decl: Gap) -> CheckResult:
@@ -731,36 +732,36 @@ def _gap(node: Built, decl: Gap) -> CheckResult:
     try:
         value, p, q, where_a, where_b = gap_points(node, decl)
     except FramesMeet:
-        return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} are not parallel planes: they meet, "
+        return check_result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} are not parallel planes: they meet, "
                        "so there is no gap between them; gap() to a plane needs a parallel plane or a face: measure "
                        "angle(a, b), or gap two faces", code="not-measurable")
-    value, reads, also, problems, hint = 0.0 if value <= _EPS else value, "nearest", "", [], ""
-    if decl.at_most is not None and not decl.nearest and value <= decl.at_most.value + _EPS and (
-            decl.at_least is None or value >= decl.at_least.value - _EPS):
+    value, reads, also, problems, hint = 0.0 if value <= TOUCH_EPS else value, "nearest", "", [], ""
+    if decl.at_most is not None and not decl.nearest and value <= decl.at_most.value + TOUCH_EPS and (
+            decl.at_least is None or value >= decl.at_least.value - TOUCH_EPS):
         wide = _facing(node, decl, p, q)
         hint = "; where only the nearest points are meant (a round side, an edge), give nearest=True"
         if wide is not None and wide[1] is None:
             problems.append(f"but at most about {100 * wide[0]:.0f}% of either lies across from the other")
-        elif wide is not None and wide[1] > value + _EPS:
+        elif wide is not None and wide[1] > value + TOUCH_EPS:
             also = f" at its widest, {value * mm} at its nearest"
-            if decl.at_least is None or wide[1] > decl.at_most.value + _EPS:
+            if decl.at_least is None or wide[1] > decl.at_most.value + TOUCH_EPS:
                 (value, p, q, where_a, where_b), reads = wide[1:], "farthest"
             else:
                 also = f" at its nearest, {wide[1] * mm} at its widest"
     location = tuple((i + j) / 2 for i, j in zip(p, q))
     measured = value * mm
-    if decl.at_least is not None and value < decl.at_least.value - _EPS:
+    if decl.at_least is not None and value < decl.at_least.value - TOUCH_EPS:
         problems.append(f"expected >= {decl.at_least}")
-    if decl.at_most is not None and value > decl.at_most.value + _EPS:
+    if decl.at_most is not None and value > decl.at_most.value + TOUCH_EPS:
         problems.append(f"expected <= {decl.at_most}")
     bounds = [Bound(op, v) for op, v in ((">=", decl.at_least), ("<=", decl.at_most)) if v is not None]
     expected = bounds[0] if len(bounds) == 1 else " and ".join(map(str, bounds))
     if problems:
         joint = ", and" if where_a.startswith("the ") and " and " in where_a else " and"  # after an edge's own "and"
-        where = f"{reads} points {_local_text(node, p)} on {where_a}{joint} {_local_text(node, q)} on {where_b}{hint}"
-        return _result(node, decl, FAIL, f"{decl.label} is {measured}{also}, {'; '.join(problems)}; {where}",
+        where = f"{reads} points {local_text(node, p)} on {where_a}{joint} {local_text(node, q)} on {where_b}{hint}"
+        return check_result(node, decl, FAIL, f"{decl.label} is {measured}{also}, {'; '.join(problems)}; {where}",
                        measured, expected, location=location, said=True)
-    return _result(node, decl, PASS, f"{decl.label} is {measured}{also}", measured, expected, location=location)
+    return check_result(node, decl, PASS, f"{decl.label} is {measured}{also}", measured, expected, location=location)
 
 
 def _smooth(node: Built, decl: Smooth) -> CheckResult:
@@ -772,22 +773,22 @@ def _smooth(node: Built, decl: Smooth) -> CheckResult:
     a, b = (_gap_faces(node, end, decl) for end in (decl.a, decl.b))
     found = [c for fa in a for fb in b if (c := surfaces.continuity(fa, fb)) is not None]
     if not found:
-        return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} share no edge, so there is no seam to "
+        return check_result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} share no edge, so there is no seam to "
                        "read; name two faces that meet (aicad measure continuity(a, b))", code="not-measurable")
     seam = surfaces.joined(found)
     if (unread := seam.unread()) is not None:
-        return _result(node, decl, FAIL, f"{decl.label}: {unread} could not be read along the seam of {decl.a} and "
+        return check_result(node, decl, FAIL, f"{decl.label}: {unread} could not be read along the seam of {decl.a} and "
                        f"{decl.b}", code="not-measurable")
     gap, angle, jump = seam.gap, seam.angle, seam.jump
     limit = float(decl.angle.value)
     problems, where = [], None
     if gap[0] > surfaces.GAP:
         problems.append(f"the faces stand {gap[0]:.3g}mm apart at their shared edge (expected <= {surfaces.GAP:g}mm) "
-                        f"near {_local_text(node, gap[1])}")
+                        f"near {local_text(node, gap[1])}")
         where = gap[1]
     if not angle[0] <= limit + 1e-9:
         problems.append(f"their normals meet at {angle[0]:.3g}deg (expected <= {limit:g}deg: not tangent) near "
-                        f"{_local_text(node, angle[1])}")
+                        f"{local_text(node, angle[1])}")
         where = where or angle[1]
     if decl.level == "G2":
         if jump is None:
@@ -795,14 +796,14 @@ def _smooth(node: Built, decl: Smooth) -> CheckResult:
         elif jump[0] > decl.jump + 1e-12:
             radius = f"; radii {_radii(jump[0])}" if jump[0] > 0 else ""
             problems.append(f"the curvature jumps {jump[0]:.3g}/mm across the seam (expected <= {decl.jump:g}/mm{radius}) "
-                            f"near {_local_text(node, jump[1])}")
+                            f"near {local_text(node, jump[1])}")
             where = where or jump[1]
     shown = f"{angle[0]:.3g}deg" + (f", jump {jump[0]:.3g}/mm" if decl.level == "G2" and jump is not None else "")
     expected = f"<= {limit:g}deg" + (f", jump <= {decl.jump:g}/mm" if decl.level == "G2" else "")
     if problems:
-        return _result(node, decl, FAIL, f"{decl.label}: not {decl.level}: {'; and '.join(problems)}", shown,
+        return check_result(node, decl, FAIL, f"{decl.label}: not {decl.level}: {'; and '.join(problems)}", shown,
                        expected, location=where, said=True)
-    return _result(node, decl, PASS, f"{decl.label} is {decl.level}: normals within {angle[0]:.3g}deg"
+    return check_result(node, decl, PASS, f"{decl.label} is {decl.level}: normals within {angle[0]:.3g}deg"
                    + (f", curvature within {jump[0]:.3g}/mm" if decl.level == "G2" and jump is not None else ""),
                    shown, expected, location=angle[1])
 
@@ -831,31 +832,31 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
     ins = _shape(inside)
     own_ins = _in_frame_of(inside, ins)
     ib = tight_bounds(own_ins)
-    faces = [named for built, body in _placed_bodies(inside) for named in _named_faces(built, body)]
+    faces = [named for built, body in placed_bodies(inside) for named in _named_faces(built, body)]
     expected = Bound(">=", decl.margin)
     clear, location, failures = None, None, []
-    for unit in _units(x):
+    for unit in units_of(x):
         xs = _shape(unit)
         own_xs = _in_frame_of(inside, xs)
         xb = tight_bounds(own_xs)
-        outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
-        overlap, where = _common(xs, ins)
+        outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - TOUCH_EPS or xb[i + 3] > ib[i + 3] + TOUCH_EPS]
+        overlap, where = unit_common(xs, ins)
         own = _clearance(xs, faces, _jointed_faces(node, unit, inside))
         problems = []
         if outside:
             problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")
         else:
             problems += _not_enclosed(decl, inside.part.path, closed_sides(own_xs, own_ins))
-        if overlap > _EPS:
-            problems.append(f"interferes with {inside.part.path} by {_volume(overlap)}")
-        if own is not None and own[0] < decl.margin.value - _EPS:
+        if overlap > TOUCH_EPS:
+            problems.append(f"interferes with {inside.part.path} by {overlap_volume(overlap)}")
+        if own is not None and own[0] < decl.margin.value - TOUCH_EPS:
             problems.append(f"is {own[0] * mm} from {own[1]}, expected {expected}")
         here = where if where is not None else own[2] if own is not None else None
         if problems:
             failures.append(f"{unit.part.path} " + "; ".join(problems))
             if len(failures) == 1:  # a failure is located at the first unit that fails
                 location = here
-        if own is not None and (clear is None or own[0] < clear[0] - _EPS):
+        if own is not None and (clear is None or own[0] < clear[0] - TOUCH_EPS):
             clear = own
             if not failures:  # a pass, at the smallest clearance
                 location = here
@@ -863,9 +864,9 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
             location = here
     measured = clear[0] * mm if clear is not None else None
     if failures:
-        return _result(node, decl, FAIL, "; ".join(failures), measured, expected, location=location)
+        return check_result(node, decl, FAIL, "; ".join(failures), measured, expected, location=location)
     if clear is None:
-        return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, jointed to every face of it",
+        return check_result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, jointed to every face of it",
                        None, expected)
-    return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear of {clear[1]}",
+    return check_result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear of {clear[1]}",
                    measured, expected, location=location)

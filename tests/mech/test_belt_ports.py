@@ -9,7 +9,7 @@ from aicad import Assembly, Box, Datum, Part, build, deg, mm
 from aicad.checks import Shift
 from aicad.kits.mech.kernel.belts import solve_belt
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.measure import _motion_trsf
+from aicad.kernel.measure import motion_trsf
 from aicad.kits import mech
 from aicad.kits.mech import Idler, Pulley
 from tests.mech.test_belt_motion import PLANE, R, Carriage, LowPost
@@ -79,7 +79,7 @@ class Axis(Assembly):
 
 def test_a_forwarded_clamp_moves_with_the_part_that_holds_it():
     built = evaluate(Axis())
-    moves = {"carrier.carriage": _motion_trsf(built, Shift((100.0, 0.0, 0.0)))}
+    moves = {"carrier.carriage": motion_trsf(built, Shift((100.0, 0.0, 0.0)))}
     solved = solve_belt(built, built.part.belt, moves)
     assert [round(s.length, 6) for s in solved.path.spans] == [235.0, 300.0, 35.0]  # test_belt_motion's, moved
 

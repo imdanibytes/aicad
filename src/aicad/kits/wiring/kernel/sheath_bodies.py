@@ -190,7 +190,7 @@ class SheathBody(FlexibleBody):
 
     def lay_at(self, bands, sheath, moves: dict, key):
         """`sheath` laid on its cables' solves at `moves` as a still lays it (`lay`): its clip's straight where the pose
-        puts the clip, a span's its members' span; each member's solve placed as `_Bands.placed` places its unit (one
+        puts the clip, a span's its members' span; each member's solve placed as `Bands.placed` places its unit (one
         solved before up to a translation, moved by it; one its holders all carry, moved with them)."""
         solved = {}
         for cable in sheath.members:

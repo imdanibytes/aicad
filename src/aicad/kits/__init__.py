@@ -20,7 +20,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError, Node
-from aicad.core.part import Assembly, Part, PartPattern, _recording
+from aicad.core.part import Assembly, Part, PartPattern, part_in_build
 from aicad.core.relations import below
 from aicad.core.units import value_text
 from aicad.kit import finders
@@ -66,7 +66,7 @@ def check_call(call: str, a: object, b: object, reason: object, source: str | No
     Assembly's build(), parts that are not parts, or a reason that is not a
     string (`bad-feature-args`). `nested`: a part of a sub-assembly exported
     up to a direct child (`self.wall.sole`) is taken too (`part_of`)."""
-    assembly = _recording.get()
+    assembly = part_in_build()
     if not isinstance(assembly, Assembly):
         raise ModelError(f"{call} joins parts, so it belongs in an Assembly's build()",
                          path=assembly.path if assembly is not None else None, code="bad-feature-args",

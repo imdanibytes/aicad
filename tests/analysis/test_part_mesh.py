@@ -9,7 +9,7 @@ from aicad import Assembly, Box, Cylinder, Length, Part, build, mm
 from aicad.analysis.elements import Sizing, finest
 from aicad.analysis.kernel.part_mesh import drawn, part_mesh
 from aicad.checks import Declaration, Measured
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.profile import Profile
 from tests.solid.shapes import box
 
@@ -33,7 +33,7 @@ class Reads(Declaration):
 def measure_reads(node, decl, call):
     made = part_mesh(node.children[decl.part.name], [Sizing(size=decl.size)])
     SEEN.append((decl.name, made))
-    return _result(node, decl, "pass", f"{len(made.el.tets)} tets")
+    return check_result(node, decl, "pass", f"{len(made.el.tets)} tets")
 
 
 class Plate(Part):

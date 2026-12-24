@@ -18,7 +18,7 @@ from aicad.core.part import Port
 from aicad.core.xyz import PartPoint
 from aicad.kernel.faces import faces_of, is_planar, plane_normal
 from aicad.kernel.evaluate import Frame
-from aicad.kernel.lint_common import _to_local, tight_bounds
+from aicad.kernel.lint_common import into_axis, tight_bounds
 from aicad.fab.tables import HoleCall
 from aicad.kernel.mounted_body import MountedBody, MountHole
 from aicad.errors import AicadError
@@ -159,7 +159,7 @@ def _no_face(clip, facing, p, given) -> str:
 def face_extent(seat) -> tuple:
     """`(across, along)`: the seat's face's extent along v and u (an edge's thickness and its straight length), bounded
     in the seat's own axes: a box in the host's is wider than a face that lies askew in them."""
-    x0, y0, _, x1, y1, _ = tight_bounds(seat.face, _to_local(seat.n, seat.u))
+    x0, y0, _, x1, y1, _ = tight_bounds(seat.face, into_axis(seat.n, seat.u))
     return y1 - y0, x1 - x0
 
 

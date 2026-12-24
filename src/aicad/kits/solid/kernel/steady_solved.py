@@ -6,7 +6,7 @@ import numpy as np
 
 from aicad.analysis.kernel.compose import solved
 from aicad.checks import PASS
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.solid.bolted import joined, loaded, tighten
 from aicad.analysis.elements import NotSolved
 from aicad.analysis.kernel.mesher import MeshRefused, in_parallel, side_by_side
@@ -59,10 +59,10 @@ def measure_steady(node, decl, call):
     [(facet, got)] = solved(node, decl, call).items()
     key = structure_key(node.part.path)
     if key in got.missing:
-        return _result(node, decl, PASS, got.missing[key])
+        return check_result(node, decl, PASS, got.missing[key])
     value, unit = got.values[key], "Hz" if facet == MODE else " times the load"
     more = "over " if facet == BUCKLING and value >= FAR else ""
-    return _result(node, decl, PASS, f"{facet} {more}{value:.4g}{unit}: {got.assumed[0].value}", np.round(value, 4).item(),
+    return check_result(node, decl, PASS, f"{facet} {more}{value:.4g}{unit}: {got.assumed[0].value}", np.round(value, 4).item(),
                    inputs=got.assumed)
 
 

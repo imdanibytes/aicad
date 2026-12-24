@@ -67,7 +67,7 @@ from aicad.kernel.grow.apply import (
     recorded,
     volumes,
 )
-from aicad.kernel.measure import _result
+from aicad.kernel.measure import check_result
 from aicad.kernel.nondestructive import nd_common
 from aicad.process import material_of, mechanical_at
 from aicad.profile import active_profile
@@ -463,7 +463,7 @@ def run_grown_ok(node, decl, call):
     feature = decl.grow
     g = _at_temperature(built_grown(node, feature, call.profile), node.part, call.profile)
     if node.local_body is None:
-        return _result(node, decl, "fail", f"{node.part.path} has no body to read", measured=None,
+        return check_result(node, decl, "fail", f"{node.part.path} has no body to read", measured=None,
                        expected=f">= {g.brief.margin:g}")
     depths, weights = section_depths(g.brief, g.flanged)
     sections = body_sections(node.local_body.shape, g.plane, g.brief.thickness, depths=depths)
@@ -519,8 +519,8 @@ def run_grown_ok(node, decl, call):
         cases.append(governs(g, least))
     if failed:
         message = "; ".join(failed) + f" ({cases[-1]}; {mass})"
-        return _result(node, decl, "fail", message, measured=shown, expected=f">= {need:g}")
-    return _result(node, decl, "pass", "; ".join(cases) + f"; {mass}", measured=shown, expected=f">= {need:g}")
+        return check_result(node, decl, "fail", message, measured=shown, expected=f">= {need:g}")
+    return check_result(node, decl, "pass", "; ".join(cases) + f"; {mass}", measured=shown, expected=f">= {need:g}")
 
 
 def governs(g: Grown, least: float) -> str:

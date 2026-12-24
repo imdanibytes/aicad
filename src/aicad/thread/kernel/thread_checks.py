@@ -40,7 +40,8 @@ from aicad.core.relations import below
 from aicad.core.units import Bound, deg, mm
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.hole.kernel.hole_checks import HoleOutcome, _move, _off_axis, _shown, _world, hole_axes
-from aicad.kernel.measure import _compound, _local_text, face_at
+from aicad.kernel.common import compound
+from aicad.kernel.measure import local_text, face_at
 from aicad.kernel.measure.distance import solution_pairs
 from aicad.thread.kernel.threads import form_for
 from aicad.kernel.units import resolve
@@ -315,7 +316,7 @@ def measure_threads_mate(node, decl) -> HoleOutcome:
     reach = max((far for _, far in s_near), default=0.0) + 0.01  # the screw turns within this of its axis
     both = (min(span[0], thread_span[0]), max(span[1], thread_span[1]))
     n_in = [f for f, lo, hi, r, _ in n_faces if _within(lo, hi, both) and r <= reach]
-    s_compound, n_compound = _compound(s_in), _compound(n_in)
+    s_compound, n_compound = compound(s_in), compound(n_in)
     axis = gp_Ax1(gp_Pnt(*sp), gp_Dir(*sd))
     clear = []
     for k in range(PHASES):
@@ -345,15 +346,15 @@ def measure_threads_mate(node, decl) -> HoleOutcome:
     plain = [f for f in s_in if not any(tag.feature is screw
                                         for tag in s_built.body.table.faces.get(FaceKey(f), ()))]
     if plain:
-        value, p, q = _distance(_compound(plain), n_compound, axis, worst * STEP)
+        value, p, q = _distance(compound(plain), n_compound, axis, worst * STEP)
         if value is not None and value <= CLEAR and p is not None:
             return HoleOutcome(FAIL, f"{t.label}: {stats}: {face_at(p, plain, s_name, s_built.part.path)} meets the nut "
-                                 f"at {_local_text(node, q)} on {face_at(q, n_in, n_name, nut.path)}, not its thread, "
+                                 f"at {local_text(node, q)} on {face_at(q, n_in, n_name, nut.path)}, not its thread, "
                                  f"so no clearance clears it: the nut sits over {s_built.part.path}'s plain part; move "
                                  f"the nut onto the thread, or start the thread where the nut sits", window * deg,
                            expected, q, INTERFERE)
     _, _, q = _distance(s_compound, n_compound, axis, worst * STEP)
-    where = "" if q is None else f" meeting the nut at {_local_text(node, q)} on {face_at(q, n_in, n_name, nut.path)}"
+    where = "" if q is None else f" meeting the nut at {local_text(node, q)} on {face_at(q, n_in, n_name, nut.path)}"
     flank = math.radians(t.flank_angle.value)
     # the two clearances' sum whose axial play (2·c·tan θ) spans a window and a step of a pitch
     play = t.pitch.value * (WINDOW + STEP) / 360 / (2 * math.tan(flank))

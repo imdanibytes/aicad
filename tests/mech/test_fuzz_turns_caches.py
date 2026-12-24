@@ -143,7 +143,7 @@ def _readings(part, built, poses, share: bool):
     bracket. `share`: two sweeps on one store take turns (a grid's lines share theirs: the caches on), else each pose
     is read by a sweep of its own on a store of its own."""
     from aicad.kits.wiring.kernel.solve import drawn
-    from aicad.kernel.measure import RigidSweep, _Bands, _node_axis, _placed_points, _step_moves, _unit_of, _Unit
+    from aicad.kernel.measure import RigidSweep, Bands, node_axis, _placed_points, step_moves, unit_of, Unit
     from aicad.mechanism.moving import grid_step
 
     decl = next(d for d in mech.turns_ok(part, [part.x, part.y]).sweeps if d.grid is not None)  # the box's
@@ -151,17 +151,17 @@ def _readings(part, built, poses, share: bool):
     slides = (*grid.slides, *grid.others)
     line = RigidSweep(steps=(), pairs=((part.cable, part.post),), between=None, belts=(part.cable,), fix=decl.fix,
                       source=decl.source, name=decl.name, allow=decl.allow)
-    axis = _node_axis(built)
-    others = {k: _Unit(_unit_of(built, p, decl)) for k, p in (("post", part.post), ("bracket", part.bracket))}
+    axis = node_axis(built)
+    others = {k: Unit(unit_of(built, p, decl)) for k, p in (("post", part.post), ("bracket", part.bracket))}
     moved: dict = {}  # pose -> its moves, kept as a sweep keeps them (`_between`): a pose asked again, the same dict
     shared: dict = {}
-    pair = [_Bands(built, line, shared), _Bands(built, line, shared)]
+    pair = [Bands(built, line, shared), Bands(built, line, shared)]
     out = []
     for k, p in enumerate(poses):
         if p not in moved:
-            moved[p] = _step_moves(built, decl, grid_step(slides, (*p, *(o.at for o in grid.others)))[1])
+            moved[p] = step_moves(built, decl, grid_step(slides, (*p, *(o.at for o in grid.others)))[1])
         moves = moved[p]
-        b = pair[k % 2] if share else _Bands(built, line, {})
+        b = pair[k % 2] if share else Bands(built, line, {})
         key = ("p", p)
         solved = b.solved("cable", moves, key)
         pieces = [(tag, piece) for tag, piece in drawn(solved, free_only=True)]

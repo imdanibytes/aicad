@@ -79,7 +79,7 @@ def test_cards_measuring_turns_it_into_not_measurable():  # cards.py
 
 def test_export_write_format_turns_it_into_export_failed(monkeypatch):  # export.py
     from aicad.kernel import export
-    monkeypatch.setattr(export, "_step", _raiser)
+    monkeypatch.setattr(export, "step_of", _raiser)
     with pytest.raises(export.ExportFailed) as err:
         export._write_format("step", [], None, "box")
     assert "box: the kernel failed to write step" in str(err.value)

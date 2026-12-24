@@ -90,14 +90,14 @@ def _coeff_along(d: dict, axis: int) -> float:
 
 
 def run_joint(node, decl, call) -> CheckResult:
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
     from aicad.profile import active_profile
 
     profile = active_profile()
-    a, b = _child(node, decl.a, decl), _child(node, decl.b, decl)
+    a, b = named_child(node, decl.a, decl), named_child(node, decl.b, decl)
     result = meeting_result(node, decl.meeting)
     if result is None:
-        return _result(node, decl, FAIL, f"{decl.label}: its meeting was not evaluated")
+        return check_result(node, decl, FAIL, f"{decl.label}: its meeting was not evaluated")
     da, db = _board(a, profile), _board(b, profile)
     season = rules.season(profile)
     lo, hi = result.box
@@ -170,8 +170,8 @@ def run_joint(node, decl, call) -> CheckResult:
     if decl.kind == "wood.mortise_tenon":  # round two: the tenon's own movement across its glue line
         warns = _tenon_width(decl, da, db, ext, inv, season, notes, warns)
     if problems:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)}", measured, expected)
-    return _result(node, decl, PASS, f"{decl.label}: {'; '.join(notes)}", measured, expected, warns=warns)
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)}", measured, expected)
+    return check_result(node, decl, PASS, f"{decl.label}: {'; '.join(notes)}", measured, expected, warns=warns)
 
 
 def _tenon_width(decl, da: dict, db: dict, ext: list, inv, season, notes: list, warns: str | None) -> str | None:
@@ -236,7 +236,7 @@ def _tenons_meeting(node, decl, tenon, leg) -> tuple[list[str], list[str]]:
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
     from aicad.kernel.boolean import meeting_result
-    from aicad.kernel.measure import _child
+    from aicad.kernel.measure import named_child
 
     if tenon is None:
         return [], []
@@ -245,7 +245,7 @@ def _tenons_meeting(node, decl, tenon, leg) -> tuple[list[str], list[str]]:
         res = meeting_result(node, meeting)
         if res is None:
             continue
-        other = _tenon(_child(node, rail, decl), res.b_relative, res.box)
+        other = _tenon(named_child(node, rail, decl), res.b_relative, res.box)
         if other is None:
             continue
         common = shared_volume(tenon, other)
@@ -401,7 +401,7 @@ def _glued_boxes(node, decl) -> dict:
     made (`aicad.kits.wood.joints_of`: a tenon in its mortise), under each of its two parts."""
     from OCP.gp import gp_Pnt
 
-    from aicad.kernel.measure import _child
+    from aicad.kernel.measure import named_child
     from aicad.kits.wood import joints_of
 
     out: dict = {}
@@ -409,7 +409,7 @@ def _glued_boxes(node, decl) -> dict:
         result = meeting_result(node, meeting)
         if result is None:
             continue
-        place = _child(node, a, decl).placement
+        place = named_child(node, a, decl).placement
         lo, hi = result.box
         pts = [gp_Pnt(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
         if place is not None:
@@ -458,20 +458,20 @@ def _shifted(line: _Line, off: float) -> _Line:
 
 
 def run_movement(node, decl, call) -> CheckResult:
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
     from aicad.profile import active_profile
 
     profile = active_profile()
-    board = _child(node, decl.board, decl)
+    board = named_child(node, decl.board, decl)
     d = _board(board, profile)
     name = decl.board.name
     sp = d["species"]
     if sp is None or sp.stable:
         what = "an engineered sheet" if sp is not None else f"{d['material']}, a material with no movement data"
-        return _result(node, decl, PASS, f"{decl.label}: {name} is {what}: it does not move with the seasons")
+        return check_result(node, decl, PASS, f"{decl.label}: {name} is {what}: it does not move with the seasons")
     k = _aligned(board.placement, d["width_axis"])
     if k is None:
-        return _result(node, decl, FAIL, f"{decl.label}: {name}'s width (its {_AXES[d['width_axis']]}) does not lie "
+        return check_result(node, decl, FAIL, f"{decl.label}: {name}'s width (its {_AXES[d['width_axis']]}) does not lie "
                                          f"along an axis of {node.part.name}: wood.movement_ok moves a board along one")
     kt = _aligned(board.placement, d["thickness_axis"])
     kg = None if kt is None else 3 - k - kt
@@ -481,12 +481,12 @@ def run_movement(node, decl, call) -> CheckResult:
     t_shrink, t_swell = season.strains(rules.coefficient(sp, d["sawn"], "thickness"))
     blo, bhi = _bounds(board.body.shape)
     if decl.fixed_at is not None:
-        flo, fhi = _bounds(_child(node, decl.fixed_at, decl).body.shape)
+        flo, fhi = _bounds(named_child(node, decl.fixed_at, decl).body.shape)
         fixed = (flo[k] + fhi[k]) / 2
     else:
         fixed = (blo[k] + bhi[k]) / 2
-    holders = [hb for p in decl.held_by for hb in _bodies(_child(node, p, decl))]
-    carried = [cb for p in decl.moves_with for cb in _bodies(_child(node, p, decl))]
+    holders = [hb for p in decl.held_by for hb in _bodies(named_child(node, p, decl))]
+    carried = [cb for p in decl.moves_with for cb in _bodies(named_child(node, p, decl))]
     boxes = {id(h): _bounds(h.body.shape) for _, h in holders + carried}
     glued = _glued_boxes(node, decl)
 
@@ -669,7 +669,7 @@ def run_movement(node, decl, call) -> CheckResult:
     least_bite = min((left for _, _, left, _ in bites), default=None)
     measured = None if not blocked else f"{max(b[0] for b in blocked):.2g}mm short"
     if problems:
-        return _result(node, decl, FAIL, f"{decl.label}: {head}; {'; '.join(problems)}", measured, "0mm short")
+        return check_result(node, decl, FAIL, f"{decl.label}: {head}; {'; '.join(problems)}", measured, "0mm short")
     kept = "" if least_bite is None else f"; the carried parts keep {least_bite:.2g}mm or more in their holders"
-    return _result(node, decl, PASS, f"{decl.label}: {head}; every holder ({len(holders)}) lets it move{kept}",
+    return check_result(node, decl, PASS, f"{decl.label}: {head}; every holder ({len(holders)}) lets it move{kept}",
                    f"{total:.2g}mm", None)

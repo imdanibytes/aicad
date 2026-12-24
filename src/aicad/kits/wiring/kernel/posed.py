@@ -17,7 +17,7 @@ import numpy as np
 from aicad.kits.wiring.kernel.shared import _store
 from aicad.kits.wiring.path import PoseTable
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.measure import _motion_trsf
+from aicad.kernel.measure import motion_trsf
 from aicad.mechanism import Mech
 
 
@@ -45,7 +45,7 @@ def _table(node: Built, mech, k: int, b: int) -> PoseTable:
         c = mech.coordinates[k]
 
         def world(v: float) -> np.ndarray:
-            t = _motion_trsf(node, mech.motion_at(k, b, (v,)))
+            t = motion_trsf(node, mech.motion_at(k, b, (v,)))
             return np.array([[t.Value(i, j) for j in range(1, 5)] for i in range(1, 4)], dtype=float)
 
         got = cache[key] = PoseTable(key, world, c.lo, c.hi, c.at)
@@ -72,7 +72,7 @@ def moves(node: Built, mech, bodies: dict) -> dict:
             fast[k] = ("turn", tuple(frame.origin), tuple(frame.n))
         elif rate is not None and rate.plane is None and rate.about is None and rate.turn == 0.0 \
                 and rate.shift == 1.0:
-            v = _motion_trsf(node, mech.motion_at(k, b, (mech.coordinates[k].at + 1.0,))).TranslationPart()
+            v = motion_trsf(node, mech.motion_at(k, b, (mech.coordinates[k].at + 1.0,))).TranslationPart()
             fast[k] = ("shift", (v.X(), v.Y(), v.Z()))
         cache[key] = (mech.kinds[k].motion, fast[k] if len(fast) > before else None)
     if len(fast) == len(bodies):

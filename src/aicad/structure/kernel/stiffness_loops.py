@@ -20,7 +20,7 @@ from aicad.structure.loading import is_line
 from aicad.traits import capable, has
 from aicad.core.part_fields import optional
 from aicad.kernel.evaluate import port_frame
-from aicad.kernel.measure import _motion_trsf
+from aicad.kernel.measure import motion_trsf
 
 
 TOUCH = 0.05  # mm: a `joint()`'s parts this near are touching (a collet's cutter in its spindle's nose overlaps)
@@ -249,7 +249,7 @@ def blocks_between(adj: dict, s: str, t: str) -> set:
 def _slide_vector(node, slide) -> np.ndarray:
     from aicad.checks import Shift
 
-    move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
+    move = motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
     return np.array((move.X(), move.Y(), move.Z()))
 
 

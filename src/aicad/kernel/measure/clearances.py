@@ -6,8 +6,8 @@ The pairs are those of the declaration `mech.turns_ok(root, motion)` makes (`Mec
 closure; a list's mixed lines' union; a spin's): a pair the sweep forgives by design (a part riding on another, a
 slide's rails) is never one of them. Each pair is read unit by unit (a pattern's instances one by one), as the sweep
 reads it at the build pose: a belt, cable or rolled body as its re-solver solves it there, less what the sweep never
-sweeps it against (a cable's spans against the parts its own stops sit on, `_Bands.cleared`; a drag chain lifted off
-its tray). The distance is the sweep's own exact reading (`_Unit.distance`: OCCT's extrema between the faces near
+sweeps it against (a cable's spans against the parts its own stops sit on, `Bands.cleared`; a drag chain lifted off
+its tray). The distance is the sweep's own exact reading (`Unit.distance`: OCCT's extrema between the faces near
 each other, a unit wholly inside the other 0), which is also what `aicad measure "distance(a, b)"` reads between two
 parts. Best first, over four tiers of lower bound: every pair's boxes' gap is read first; the pair with the least
 bound is read again a tier finer and put back (for a pair of many faces, `triangles.worth`, where OCCT's extrema take a
@@ -31,9 +31,9 @@ from aicad.core.graph import ModelError
 from aicad.core.units import mm
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
-from aicad.kernel.measure.base import _shape, _unit_of
-from aicad.kernel.measure.distance import _Pieces, _pairs, _unit
-from aicad.kernel.measure.sweep_bands import _Bands, _pair_units
+from aicad.kernel.measure.base import _shape, unit_of
+from aicad.kernel.measure.distance import Pieces, pairs_between, placed_unit
+from aicad.kernel.measure.sweep_bands import Bands, _pair_units
 from aicad.kernel.nondestructive import shared_volume
 from aicad.kernel.units import rel
 from aicad.mechanism import Mech, motion_named
@@ -78,7 +78,7 @@ def unit_pairs(root: Built, decl) -> list[tuple[Built, Built, RigidSweep]]:
     seen, out = set(), []
     for sweep in _sweeps(decl):
         for a, b in sweep.pairs:
-            for x, y in _pairs(_unit_of(root, a, sweep), _unit_of(root, b, sweep)):
+            for x, y in pairs_between(unit_of(root, a, sweep), unit_of(root, b, sweep)):
                 key = frozenset((x.part.path, y.part.path))
                 if key not in seen:
                     seen.add(key)
@@ -106,15 +106,15 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
                          code="not-measurable")
     boxes: dict = {}
     units: dict = {}
-    bands: dict = {}  # id(sweep) -> (sweep, its `_Bands`): its belts, cables and rolled bodies as built
+    bands: dict = {}  # id(sweep) -> (sweep, its `Bands`): its belts, cables and rolled bodies as built
 
-    def held(x: Built, y: Built, sweep) -> "_Bands | None":
+    def held(x: Built, y: Built, sweep) -> "Bands | None":
         """The sweep's bands when either of the pair is one of its re-solved bodies, else None (and None for a sweep
         that re-solves nothing: a kit's own, such as a spin's envelope, `mech.Spin`)."""
         if not isinstance(sweep, RigidSweep):
             return None
         if id(sweep) not in bands:
-            bands[id(sweep)] = (sweep, _Bands(root, sweep))
+            bands[id(sweep)] = (sweep, Bands(root, sweep))
         got = bands[id(sweep)][1]
         return got if rel(root, x.part) in got or rel(root, y.part) in got else None
 
@@ -125,7 +125,7 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
         got = held(x, y, sweep)
         if got is not None:
             return _pair_units(units, got, x, y, {}, BUILT)
-        return _unit(units, x), _unit(units, y), None, None
+        return placed_unit(units, x), placed_unit(units, y), None, None
 
     heap = []  # (lower bound, tier, i): the boxes' gap, their faces' boxes', their meshes', exact
     for i, (x, y, sweep) in enumerate(pairs):
@@ -134,8 +134,8 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
         sides = [[_box(x, boxes)], [_box(y, boxes)]]
         if held(x, y, sweep) is not None:  # a re-solved body's boxes are its solve's (as built they say nothing)
             ux, uy, tx, ty = placed(i)
-            sides = [side if u is _unit(units, b) and t is None else
-                     [v.box_at(t) for v in (u.parts if isinstance(u, _Pieces) else [u])]
+            sides = [side if u is placed_unit(units, b) and t is None else
+                     [v.box_at(t) for v in (u.parts if isinstance(u, Pieces) else [u])]
                      for side, b, u, t in zip(sides, (x, y), (ux, uy), (tx, ty))]
         heap.append((min((p.Distance(q) for p in sides[0] for q in sides[1]), default=math.inf), BOXES, i))
     heapq.heapify(heap)
@@ -149,7 +149,7 @@ def clearances(root: Built, names: str, *, every: bool = False, limit: int = LIM
         ux, uy, tx, ty = placed(i)
         # a pair OCCT is slow on, of many faces or with a belt: the sweep's own bounds, a tier finer (a cable is read
         # piece by piece, each a pipe, the nearest box's first)
-        if tier < MESH and not isinstance(ux, _Pieces) and not isinstance(uy, _Pieces) and (
+        if tier < MESH and not isinstance(ux, Pieces) and not isinstance(uy, Pieces) and (
                 triangles.worth(ux, uy) or held(*pairs[i]) is not None):
             finer = (boxed_gap(ux, uy, tx, ty) if tier == BOXES else
                      triangles.apart(ux, uy, tx, ty, 0.0, whole=True))

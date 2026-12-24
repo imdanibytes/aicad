@@ -445,9 +445,9 @@ class Reads:
 
 class _Mover:
     """Where `motions` at a pose put `cables`' stops and chains: each owner's moves (`stop_moves`) read once, then
-    `at(pose)` the moves (`kernel.measure._Moves`, as a sweep's step gives them): each stop's part by its stop's
+    `at(pose)` the moves (`kernel.measure.UnitMoves`, as a sweep's step gives them): each stop's part by its stop's
     motions (turns first, then shifts, as `cable_path._place` moves a waypoint), each chain rolled by the slides that
-    carry its moving end (its moving end's travel) and moved by those that carry it. Each `_Moves` carries `key`, the
+    carry its moving end (its moving end's travel) and moved by those that carry it. Each `Moves` carries `key`, the
     same for the same cables, motions and pose (`_solve_over`'s cache)."""
 
     def __init__(self, node, cables, motions, keys, ats):
@@ -471,10 +471,10 @@ class _Mover:
 
     def at(self, pose):
         from aicad.kits.wiring.kernel.measured import _moved_trsf
-        from aicad.kernel.measure import _Moves
+        from aicad.kernel.measure import UnitMoves
 
         keys, ats = self.keys, self.ats
-        out = _Moves()
+        out = UnitMoves()
         out.rolls = {}
         out.key = (self.tag, tuple(float(x) for x in pose))
         for key, moves in self.parts.items():

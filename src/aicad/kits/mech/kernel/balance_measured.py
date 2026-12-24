@@ -14,7 +14,7 @@ running load and the acceleration's (the bodies' generalised inertia and the rot
 import math
 
 from aicad.checks import FAIL, PASS, Input
-from aicad.kernel.measure import _result
+from aicad.kernel.measure import check_result
 from aicad.core.units import N, m as metre
 from aicad.kernel.units import rel
 from aicad.kits.mech.balance import F0_BAND
@@ -104,9 +104,9 @@ def run_balance(node, decl, call):
         fixes, lefts = balance_fix(rows, scales)
         fix = (_spring_fix(st, fixes, rows, lefts) if fixes else
                "no spring acts on it: add one (mech.ExtensionSpring between its body and the one it turns on)")
-        return _result(node, decl, FAIL, f"{decl.label}: " + " | ".join(failures) + f": {fix}"
+        return check_result(node, decl, FAIL, f"{decl.label}: " + " | ".join(failures) + f": {fix}"
                        + "".join(f" | {t}" for t in texts), summary, f"within {decl.within:.0%}", inputs=inputs)
-    return _result(node, decl, PASS, f"{decl.label}: balanced over {summary} | " + " | ".join(texts), summary,
+    return check_result(node, decl, PASS, f"{decl.label}: balanced over {summary} | " + " | ".join(texts), summary,
                    f"within {decl.within:.0%}", inputs=inputs)
 
 
@@ -197,7 +197,7 @@ def run_drives_any(node, decl, call):
               Input("inertia", round(inertia, 9), "measured", "the bodies' generalised inertia"),
               *(x for x in inputs if x is not None))
     if cont is None:
-        return _result(node, decl, FAIL, f"{decl.label}: {why} ({reading})" + (
+        return check_result(node, decl, FAIL, f"{decl.label}: {why} ({reading})" + (
             ": a faster motor or a ratio that slows it" if "past" in why else ""), f"{motor_rpm:.0f}rpm",
                        "a torque at its speed and supply", inputs=inputs)
     need_run, need_peak = run * safety, (run + accel) * safety
@@ -208,7 +208,7 @@ def run_drives_any(node, decl, call):
         short.append(f"accelerating {need_peak:.3g}N·m over its peak {peak:.3g}N·m")
     margin = min(cont / need_run if need_run else math.inf, peak / need_peak if need_peak else math.inf)
     if short:
-        return _result(node, decl, FAIL, f"{decl.label}: " + "; ".join(short) + f" ({reading}): a stronger motor, a "
+        return check_result(node, decl, FAIL, f"{decl.label}: " + "; ".join(short) + f" ({reading}): a stronger motor, a "
                        f"ratio, or a longer ramp", f"{margin:.2f}x", "1x or more", inputs=inputs)
-    return _result(node, decl, PASS, f"{decl.label}: {margin:.2f}x (continuous {cont:.3g}N·m, peak {peak:.3g}N·m; "
+    return check_result(node, decl, PASS, f"{decl.label}: {margin:.2f}x (continuous {cont:.3g}N·m, peak {peak:.3g}N·m; "
                    f"{reading})", f"{margin:.2f}x", "1x or more", inputs=inputs)

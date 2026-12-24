@@ -59,8 +59,8 @@ from aicad.process import processes
 from aicad.profile import Profile
 from aicad.timing import span
 from aicad.traits import has
-from aicad.kernel.lint_common import (Vec, _evaluation_notes, _face_names, _face_sources,
-                                     _nut_flange_loads, _placed, tight_bounds, _walk)
+from aicad.kernel.lint_common import (Vec, _evaluation_notes, face_names, face_sources,
+                                     _nut_flange_loads, _placed, tight_bounds, walk)
 from aicad.kernel.port_lints import _listed, _openings, _port_lints, _unstated_loads, _unsupported_loads
 from aicad.kernel.print_lints import _build_volume, _overhang, _thin_wall
 from aicad.kernel.made import Made
@@ -75,7 +75,7 @@ def lint(built: Built, profile: Profile, kept=None) -> list[Diagnostic]:
     findings are replayed from it where nothing they read has changed."""
     diags: list[Diagnostic] = []
     lints = body_lints()
-    for node in _walk(built):
+    for node in walk(built):
         diags += [_placed(d, node) for d in body_findings(node, profile, lints, kept)]
     for name, tree_lint, *args in (("port", _port_lints, profile), ("unsupported-loads", _unsupported_loads),
                                    ("unstated-loads", _unstated_loads), ("openings", _openings, profile),
@@ -104,7 +104,7 @@ def _made(node: Built, profile: Profile, lints: dict) -> list[Diagnostic]:
     if not codes and not later:
         return []
     shape, part = node.local_body.shape, node.part
-    names, sources = _face_names(node), _face_sources(node)
+    names, sources = face_names(node), face_sources(node)
     found = []
     for code in codes:
         with span(f"lint.{code}"):
@@ -175,7 +175,7 @@ def _internal_voids(built: Built) -> list[Diagnostic]:
     cut's path and line, flagging the cut (`allow(..., on=self.cut)`),
     measured the voids' volume, located at the first void's centre."""
     diags = []
-    for node in _walk(built):
+    for node in walk(built):
         cuts = getattr(node.part, "cuts", None)
         if not cuts:
             continue

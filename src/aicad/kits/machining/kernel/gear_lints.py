@@ -469,11 +469,11 @@ def _shoulders(body: _Body, band: _Band) -> dict:
 
 
 def _made(node, profile) -> list[Diagnostic]:
-    from aicad.kernel.lint_common import _face_names, _face_sources
+    from aicad.kernel.lint_common import face_names, face_sources
 
     part = node.part
     body = _body(node, profile)
-    names, source = _face_names(node), _face_sources(node)
+    names, source = face_names(node), face_sources(node)
     method = rules.method_of(part)
     out = []
     found = bands(body)
@@ -495,7 +495,7 @@ def _made(node, profile) -> list[Diagnostic]:
                               f"root past each end ({how})", source=part._source,
                               measured=f"Ø{2 * band.tip:.4g}mm tip", expected=_method(part, band)))
         # "hob" said of teeth read internal off the body (an internal spec refuses it earlier; unsaid, they are shaped)
-        if band.internal and method == "hob" and rules._declared(part, "gear_method")[1] is not None:
+        if band.internal and method == "hob" and rules.declared_value(part, "gear_method")[1] is not None:
             faces = [f for f in body.faces if FaceKey(f) in band.keys]
             out.append(Diagnostic(ERROR, "gear-runout", part.path,
                                   f"{part.path}: gear_method = \"hob\", but its teeth are internal (root Ø"

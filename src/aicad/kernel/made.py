@@ -24,7 +24,7 @@ from OCP.gp import gp_Lin, gp_Vec
 
 from aicad.core.features import Holes, _EdgeFeature
 from aicad.core.part_joints import allow_covers
-from aicad.kernel.cnc_brep import _normal_uv
+from aicad.kernel.cnc_brep import normal_uv
 from aicad.kernel.faces import FaceKey, faces_of, plane_normal, point_inside, volume
 from aicad.kernel.nondestructive import BooleanFailed, nd_close, nd_fuse
 from aicad.kernel.occt_errors import OCCT_ERRORS
@@ -156,9 +156,9 @@ def said_steps(node, profile) -> list[str]:
     """Each later step of `node`'s part in words, for its drawing and its fab pack: `MACHINED: drag.start, slot, each cast
     3mm proud`, the faces it takes to size by what stands on each before it. A feature whose every face is alike (a slot,
     a seat) is named once, any other face by its own name, in the body's order."""
-    from aicad.kernel.lint_common import _face_names
+    from aicad.kernel.lint_common import face_names
 
-    made, names, head = Made(node, profile), _face_names(node), node.part.path + "."
+    made, names, head = Made(node, profile), face_names(node), node.part.path + "."
     faces = [(f, names(f).removeprefix(head).split(" (")[0]) for f in faces_of(node.local_body.shape)]
     out = []
     for i, step in enumerate(made.steps[1:]):
@@ -227,7 +227,7 @@ def _grown_shut(face, stock: float) -> bool:
 
 def _concave(face, s) -> bool:
     u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
-    p, n = _normal_uv(face, (u0 + u1) / 2, (v0 + v1) / 2)
+    p, n = normal_uv(face, (u0 + u1) / 2, (v0 + v1) / 2)
     o = s.Cylinder().Axis().Location()
     return n is not None and sum(a * (b - c) for a, b, c in zip(n, p, (o.X(), o.Y(), o.Z()))) < 0
 

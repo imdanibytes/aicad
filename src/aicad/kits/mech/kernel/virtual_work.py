@@ -10,7 +10,7 @@ from aicad.core.part import port_origin
 from aicad.core.units import Quantity
 from aicad.kernel.loads import load_direction
 from aicad.kernel.mass import mass_inertia
-from aicad.kernel.measure import _followed, _step_moves
+from aicad.kernel.measure import followed_moves, step_moves
 from aicad.kernel.member_body import end_of, state_at
 from aicad.kernel.units import rel, units
 from aicad.mechanism import Mech
@@ -61,10 +61,10 @@ class Statics:
         return self.mech.coordinates
 
     def moves(self, q) -> dict:
-        moves = _step_moves(self.node, self.stub, self.mech.moves(q).moves)
+        moves = step_moves(self.node, self.stub, self.mech.moves(q).moves)
         if not self.stub.followers:
             return moves
-        return _followed(self.node, self.stub, moves, self._units, None, 0, tol=FOLLOWED_TOL)
+        return followed_moves(self.node, self.stub, moves, self._units, None, 0, tol=FOLLOWED_TOL)
 
     def _trsf(self, moves, part):
         """The transform at `moves` of the unit holding `part` (it, or the nearest owner a move is keyed by)."""

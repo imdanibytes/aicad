@@ -7,13 +7,13 @@ from tests.mech.test_belt_motion import Axis, LowPost
 
 def test_a_band_keeps_its_faces_whole(monkeypatch):
     made = []
-    real = measure._Unit.__init__
+    real = measure.Unit.__init__
 
     def spy(self, built, divide=True):
         made.append((type(built.part).__name__, divide))
         real(self, built, divide)
 
-    monkeypatch.setattr(measure._Unit, "__init__", spy)
+    monkeypatch.setattr(measure.Unit, "__init__", spy)
     [check] = [c for c in build(type("A", (Axis,), {"post": LowPost})()).checks if c.name.startswith("turns")]
     assert check.status == "pass" and "closest a.belt and a.stop, 0.3mm" in check.message
     bands = [divide for name, divide in made if name == "Belt"]
@@ -28,9 +28,9 @@ def test_a_bands_distances_are_the_same_divided_or_whole():
 
     result = build(type("A", (Axis,), {"post": LowPost})())
     band = result.built.children["belt"]
-    whole, divided = measure._Unit(band, divide=False), measure._Unit(band)
+    whole, divided = measure.Unit(band, divide=False), measure.Unit(band)
     others = [u for name, u in result.built.children.items() if name != "belt" and u.solids()]
     assert others
     for other in others:
-        unit = measure._Unit(other)
+        unit = measure.Unit(other)
         assert whole.distance(unit)[0] == pytest.approx(divided.distance(unit)[0], abs=1e-9), other.part.name

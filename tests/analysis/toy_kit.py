@@ -143,17 +143,17 @@ def noise_plugin(node, decl, profile, backbone) -> Noise:
 
 def measure_noise(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
     loud = solved(node, decl, call)["loudness"]
     top = max(loud.values, key=lambda k: loud.values[k])
-    return _result(node, decl, PASS, f"{len(loud.values)} parts; loudest {top.path} {loud.values[top]:.0f} dB",
+    return check_result(node, decl, PASS, f"{len(loud.values)} parts; loudest {top.path} {loud.values[top]:.0f} dB",
                    inputs=tuple(loud.assumed))
 
 
 def measure_quiet(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
     nets = decl.depends_on(call.declared)
     if not nets:
@@ -163,9 +163,9 @@ def measure_quiet(node, decl, call):
     keys = [k for k in loud.values if k.path == decl.part.path or k.path.startswith(decl.part.path + ".")]
     over = [k for k in keys if loud.bands[k][0] >= decl.below]
     if over:
-        return _result(node, decl, FAIL, f"over {decl.below:g} dB across its band: {over[0].path}",
+        return check_result(node, decl, FAIL, f"over {decl.below:g} dB across its band: {over[0].path}",
                        loud.values[over[0]], decl.below, code="too-loud")
-    return _result(node, decl, PASS, f"under {decl.below:g} dB", inputs=tuple(loud.assumed))
+    return check_result(node, decl, PASS, f"under {decl.below:g} dB", inputs=tuple(loud.assumed))
 
 
 def toy_text() -> str:

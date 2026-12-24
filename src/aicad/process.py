@@ -390,7 +390,7 @@ class ResolvedValue:
         return out
 
 
-def _declared(part, attr: str):
+def declared_value(part, attr: str):
     """`(value, part)` of the nearest part, from `part` up through its
     owners, whose `attr` is not None; `(None, None)` if none sets it. A child or a feature that happens to have the
     name is no declaration. The one reader of what a part inherits, so the read is noted as `part.<attr>`
@@ -419,11 +419,11 @@ def _temp_shown(value) -> str:
     return f"(expected a number, got {type(value).__name__})"
 
 
-def _origin(part, where) -> str:
+def value_origin(part, where) -> str:
     return "own" if where is part else where.path
 
 
-def _setter_source(part, attr: str) -> str | None:
+def setter_source(part, attr: str) -> str | None:
     """The class line of the class in `part`'s MRO that set `attr`; for a class of the aicad package (a kit's
     ready-made part, `ButtHinge`'s `process = "none"`), the part's own place, `source_of` (fix round 2)."""
     from aicad.core.part import source_of  # when called: this module stays free of the core model
@@ -443,7 +443,7 @@ def process_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     # (a part whose build failed is still asked its process, for the tree)
     if optional(type(part), "reference"):
         return ResolvedValue("none", "reference")
-    value, where = _declared(part, "process")
+    value, where = declared_value(part, "process")
     if where is None:
         if strict and profile.process not in processes():
             raise UnknownProcessError(f"unknown process {_shown(profile.process)} (kinds: {process_kinds()})",
@@ -452,9 +452,9 @@ def process_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     if strict and (not isinstance(value, str) or value not in processes()):
         raise UnknownProcessError(
             f"unknown process {_shown(value)} (kinds: {process_kinds()})",
-            path=where.path, source=_setter_source(where, "process"),
+            path=where.path, source=setter_source(where, "process"),
         )
-    return ResolvedValue(value, _origin(part, where))
+    return ResolvedValue(value, value_origin(part, where))
 
 
 def project_materials(profile) -> tuple:
@@ -519,7 +519,7 @@ def material_of(part, profile, *, strict: bool = True) -> ResolvedValue:
     material named anywhere is the project's anonymous material (name None,
     `profile.density`), shown as `"default"`. With `strict`, an unknown
     name raises `unknown-material`; without, it comes back with no density."""
-    value, where = _declared(part, "material")
+    value, where = declared_value(part, "material")
     if where is None:
         name = profile.material
         if name is None:
@@ -532,9 +532,9 @@ def material_of(part, profile, *, strict: bool = True) -> ResolvedValue:
         raise UnknownMaterialError(
             f"unknown material {_shown(value)} (materials: {', '.join(material_names(profile))}; "
             f"define others in project.toml as [materials.<name>] density = \"1.2g/cm3\")",
-            path=where.path, source=_setter_source(where, "material"),
+            path=where.path, source=setter_source(where, "material"),
         )
-    return ResolvedValue(value, _origin(part, where), density)
+    return ResolvedValue(value, value_origin(part, where), density)
 
 
 def heat_capacity(part, profile) -> float | None:
@@ -631,15 +631,15 @@ def print_direction_of(part, profile) -> ResolvedValue:
     else its printer's (`print_setting`: `[fdm] print_direction`, or its own process's section's), as a tuple of three floats in the part's own axes: an ancestor's is
     read in each part's own axes, as the profile's is, not turned through its placement. A value that is not three
     numbers, not all zero, is `bad-profile` at the class line that set it."""
-    value, where = _declared(part, "print_direction")
+    value, where = declared_value(part, "print_direction")
     if where is None:
         given = print_setting(part, profile, "print_direction") if _printers("print_direction") else UP
         return ResolvedValue(tuple(float(c) for c in given), "project")
     if not _direction_ok(value):
         raise AicadError(f"print_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, -1), got {_shown_direction(value)}", path=where.path,
-                         source=_setter_source(where, "print_direction"), code="bad-profile")
-    return ResolvedValue(tuple(float(c) for c in value), _origin(part, where))
+                         source=setter_source(where, "print_direction"), code="bad-profile")
+    return ResolvedValue(tuple(float(c) for c in value), value_origin(part, where))
 
 
 def pull_direction_of(part, profile) -> ResolvedValue:
@@ -647,7 +647,7 @@ def pull_direction_of(part, profile) -> ResolvedValue:
     its own process's section's (`[cast] pull_direction`), as three floats in the part's own axes, read as
     `print_direction_of` reads a print direction; +z for a process whose section has none. A bad value is
     `bad-profile` at the class line that set it."""
-    value, where = _declared(part, "pull_direction")
+    value, where = declared_value(part, "pull_direction")
     if where is None:
         process = processes().get(process_of(part, profile, strict=False).value)
         given = profile.settings(process.settings).pull_direction if process in _declaring("pull_direction") else UP
@@ -655,8 +655,8 @@ def pull_direction_of(part, profile) -> ResolvedValue:
     if not _direction_ok(value):
         raise AicadError(f"pull_direction must be three numbers, not all zero, in the part's own axes, like "
                          f"(0, 0, 1), got {_shown_direction(value)}", path=where.path,
-                         source=_setter_source(where, "pull_direction"), code="bad-profile")
-    return ResolvedValue(tuple(float(c) for c in value), _origin(part, where))
+                         source=setter_source(where, "pull_direction"), code="bad-profile")
+    return ResolvedValue(tuple(float(c) for c in value), value_origin(part, where))
 
 
 def allowance_of(part, profile) -> float:
@@ -670,14 +670,14 @@ def turn_axis_of(part, profile) -> ResolvedValue:
     """`part`'s effective turn axis (a turned or gear part's, or a wound part's winding axis, through its own origin): its class's `turn_axis`, else its
     nearest ancestor's, else +z, as three floats in the part's own axes; a bad value is `bad-profile` at the class
     line that set it."""
-    value, where = _declared(part, "turn_axis")
+    value, where = declared_value(part, "turn_axis")
     if where is None:
         return ResolvedValue((0.0, 0.0, 1.0), "project")
     if not _direction_ok(value):
         raise AicadError(f"turn_axis must be three numbers, not all zero, in the part's own axes, like (0, 0, 1), got "
-                         f"{_shown_direction(value)}", path=where.path, source=_setter_source(where, "turn_axis"),
+                         f"{_shown_direction(value)}", path=where.path, source=setter_source(where, "turn_axis"),
                          code="bad-profile")
-    return ResolvedValue(tuple(float(c) for c in value), _origin(part, where))
+    return ResolvedValue(tuple(float(c) for c in value), value_origin(part, where))
 
 
 def mechanical_of(part, profile):
@@ -712,21 +712,21 @@ def service_temp_of(part, profile) -> ResolvedValue:
     """`part`'s service temperature in °C (E1 spec §1): its class's `service_temp`, else its nearest ancestor's, else
     25°C (`"project"`: aicad's default). A value that is not a number from -50 to 300 is `bad-profile` at the class
     line that set it."""
-    value, where = _declared(part, "service_temp")
+    value, where = declared_value(part, "service_temp")
     if where is None:
         return ResolvedValue(25.0, "project")
     if not _temp_ok(value):
         raise AicadError(f"service_temp is the part's temperature in use, in °C, a number like 50 (beside a stepper's "
                          f"40-60°C case), got {_temp_shown(value)}",
-                         path=where.path, source=_setter_source(where, "service_temp"), code="bad-profile")
-    return ResolvedValue(float(value), _origin(part, where))
+                         path=where.path, source=setter_source(where, "service_temp"), code="bad-profile")
+    return ResolvedValue(float(value), value_origin(part, where))
 
 
 def shop_of(part, profile) -> ResolvedValue:
     """`part`'s shop (R2 spec §6), for the CNC lints: its class's `shop` ("send-out" or "self": the spoilboard, cut on
     the machine as its first job), else its nearest ancestor's, else the profile's `[cnc] shop` ("send-out" by
     default). Anything else is `bad-profile` at the class line that set it."""
-    value, where = _declared(part, "shop")
+    value, where = declared_value(part, "shop")
     if where is None:
         return ResolvedValue(shop_settings(profile).shop if in_house_process() is not None else SEND_OUT, "project")
     from aicad.settings import declared, problem as refusal
@@ -734,8 +734,8 @@ def shop_of(part, profile) -> ResolvedValue:
     # the in-house process's own check of its `shop`, in its words
     problem = refusal(declared(type(shop_settings(profile)))["shop"], value)
     if problem is not None:
-        raise AicadError(problem, path=where.path, source=_setter_source(where, "shop"), code="bad-profile")
-    return ResolvedValue(value, _origin(part, where))
+        raise AicadError(problem, path=where.path, source=setter_source(where, "shop"), code="bad-profile")
+    return ResolvedValue(value, value_origin(part, where))
 
 
 def machined(part, profile) -> bool:
@@ -747,7 +747,7 @@ def machined(part, profile) -> bool:
     known = processes()[process_of(part, profile).value].machined
     if known is not None:
         return known
-    value, where = _declared(part, "shop")
+    value, where = declared_value(part, "shop")
     return where is not None and value == "self"
 
 
@@ -771,7 +771,7 @@ def reach_of(part, profile) -> CutterReach:
     neither (no machining kit registered) `bad-kit`: a kit is missing. With no `profile` (a shop frame read with none,
     `aicad.drawing.kernel.drawing_dims.run_drawing`), a part that declares no process of its own or an owner's is read
     with the in-house process's."""
-    declared = profile is not None or _declared(part, "process")[1] is not None
+    declared = profile is not None or declared_value(part, "process")[1] is not None
     own = processes()[process_of(part, profile).value].reach if declared else None
     made = in_house_process()
     found = own if own is not None else made.reach if made is not None else None
@@ -876,13 +876,13 @@ def grow_rules_of(part, profile, plane_normal, *, plane_u=None, thickness: float
         able = ", ".join(k for k, p in processes().items() if p.grow is not None)
         raise _grow_refused(
             f"{part.path} is grown, but its process {kind!r} gives no rules for a grown body (Process.grow): make it "
-            f"by one that does ({able})", part, _setter_source(*_where_process(part)))
+            f"by one that does ({able})", part, setter_source(*_where_process(part)))
     return named(hook)(part, profile, grow_plane(plane_normal, plane_u, thickness))
 
 
 def _where_process(part) -> tuple:
     """`(node, "process")`: the part whose class set the effective process (`part` itself where none did)."""
-    _, where = _declared(part, "process")
+    _, where = declared_value(part, "process")
     return (where if where is not None else part), "process"
 
 

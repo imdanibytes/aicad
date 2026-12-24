@@ -41,7 +41,7 @@ from aicad.analysis.kernel.backbone_reader import facet, solved_reading
 from aicad.analysis.kits import part_expansion
 from aicad.checks import FAIL, PASS
 from aicad.core.iso286 import T_REF, ToleranceError, grade_limits, limits, num, signed
-from aicad.kernel.connections import PARALLEL, TOUCH, _leaves, graph
+from aicad.kernel.connections import PARALLEL, TOUCH, placed_leaves, graph
 from aicad.kits.mech import fits as F
 from aicad.kernel.related import ROUND_KINDS, ROUND_TOL, relations
 from aicad.kits.mech.plain_bearing import BearingShell
@@ -412,18 +412,10 @@ def _graded(shaft: _Round, bore: _Round, d: float, hole_dev, shaft_dev):
 def _own_fits_ok(kid) -> bool:
     """Whether sub-assembly `kid`'s own checks() yield a `mech.fits_ok` (read again, not run), which then reads the
     pairs among its children itself."""
-    from aicad.checks import _CHECKING, Declaration
+    from aicad.checks import declared_by
     from aicad.kits.mech.fits import FitsOk
 
-    token = _CHECKING.set(kid.part)
-    try:
-        made = kid.part.checks()
-        return any(isinstance(d, FitsOk) for d in
-                   (() if made is None else [made] if isinstance(made, Declaration) else made))
-    except (Exception, SystemExit):  # noqa: BLE001 - the build reports a failing checks() at its own part
-        return False
-    finally:
-        _CHECKING.reset(token)
+    return any(isinstance(d, FitsOk) for d in declared_by(kid.part))
 
 
 def _journal(shaft: _Round, bore: _Round, d: float, point) -> _Read:
@@ -499,7 +491,7 @@ def _pairs(node, profile, seen=None, cache=None, prefix="", own=None, fitted=Non
 
     def rounds_of(name, kid):
         if (id(kid), name) not in cache:
-            cache[(id(kid), name)] = [r for leaf in _leaves(kid) for r in _rounds(name, leaf, profile)]
+            cache[(id(kid), name)] = [r for leaf in placed_leaves(kid) for r in _rounds(name, leaf, profile)]
         return cache[(id(kid), name)]
 
     rounds = {name: rounds_of(prefix + name, kid) for name, kid in g.kids.items()}
@@ -544,7 +536,7 @@ def _pairs(node, profile, seen=None, cache=None, prefix="", own=None, fitted=Non
 
 def run_fits_ok(node, decl, call):
     """`mech.fits_ok`'s measurer (`aicad.checks.Measured`)."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     own: list = []
     found: list = []  # the pairs a bearing relation covers (the mech kit's finder, #40)
@@ -555,10 +547,10 @@ def run_fits_ok(node, decl, call):
              f"(its oil clearance and crush): {', '.join(left)}" if left else "")
     if not reads and (own or left):
         owns = (f"; {', '.join(own)} read{'s' if len(own) == 1 else ''} its own (fits_ok)") if own else ""
-        return _result(node, decl, PASS, f"{decl.label}: no fit pairs two of its children{owns}{aside}",
+        return check_result(node, decl, PASS, f"{decl.label}: no fit pairs two of its children{owns}{aside}",
                        "0 of 0 fits as asked", "0 of 0")
     if not reads:
-        return _result(node, decl, FAIL, f"{decl.label}: no declared fit and no bearing's ring touches a round of "
+        return check_result(node, decl, FAIL, f"{decl.label}: no declared fit and no bearing's ring touches a round of "
                                          f"another child: declare the fits, self.fit(self.<feature>, \"k6\")")
     bad = [r for r in reads if not r.ok]
     kinds = {}
@@ -568,9 +560,9 @@ def run_fits_ok(node, decl, call):
     tally = ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
     measured = f"{len(reads) - len(bad)} of {len(reads)} fits as asked"
     if bad:
-        return _result(node, decl, FAIL, f"{decl.label}: {len(bad)} of {len(reads)} fits are not the kind their "
+        return check_result(node, decl, FAIL, f"{decl.label}: {len(bad)} of {len(reads)} fits are not the kind their "
                                          f"pair asks for: " + "; ".join(r.text for r in bad) + aside,
                        measured, f"{len(reads)} of {len(reads)}", location=bad[0].point)
-    return _result(node, decl, PASS, f"{decl.label}: {len(reads)} fits read ({tally}), each the kind its pair asks "
+    return check_result(node, decl, PASS, f"{decl.label}: {len(reads)} fits read ({tally}), each the kind its pair asks "
                                      f"for: " + "; ".join(r.text for r in reads) + aside, measured,
                    f"{len(reads)} of {len(reads)}")

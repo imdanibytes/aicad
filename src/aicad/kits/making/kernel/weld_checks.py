@@ -2,7 +2,7 @@
 import numpy as np
 
 from aicad.checks import FAIL, PASS
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.making.kernel.route_checks import piece_of
 from aicad.kits.making.kernel.torch_reach import PITCH, blocked, cloud, seam_of
 
@@ -65,10 +65,10 @@ def run_welded(node, decl, call):
         if missing:
             said.append(f"no step adds {', '.join(missing)}")
     if said:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(said)}", measured=f"{len(said)} not welded",
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(said)}", measured=f"{len(said)} not welded",
                        expected="every seam reached", code="weld-not-reached",
                        location=None if place is None else piece.node.to_world(tuple(place)))
-    return _result(node, decl, PASS, f"{decl.label}: the {welding.torch.name} gets to all {length:.0f}mm of its "
+    return check_result(node, decl, PASS, f"{decl.label}: the {welding.torch.name} gets to all {length:.0f}mm of its "
                                      f"{len(step.seams)} seams")
 
 

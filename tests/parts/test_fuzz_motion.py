@@ -11,7 +11,7 @@ measured at a few poses, and the sweep takes it `MOTION_SAFETY` times over.
 - A stroke or a swing (`_refine` with `_strung_motion`): between two poses read, a pose between them lies no further
   from the two, summed, than `MOTION_SAFETY` times the distance the points moved from one to the other.
 
-Spans are pure (`parts.cable_path.span`); the points are the kernel's (`_span_points`, at fixed fractions of the
+Spans are pure (`parts.cable_path.span`); the points are the kernel's (`span_points`, at fixed fractions of the
 span's length, matched across a change of its pieces).
 """
 import itertools
@@ -22,7 +22,7 @@ import numpy as np
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from aicad.kernel.measure import MOTION_SAFETY, SPAN_POINTS, _span_points
+from aicad.kernel.measure import MOTION_SAFETY, SPAN_POINTS, span_points
 from aicad.kits.wiring.path import Way, span
 
 
@@ -46,7 +46,7 @@ def _read(a, b, at, radius, n=None):
     if s is None:
         return None
     n = n or max(3, min(256, math.ceil(s.length / 2.0) + 1))
-    return n, _span_points(SimpleNamespace(pieces=s.pieces, way_a=a), n)
+    return n, span_points(SimpleNamespace(pieces=s.pieces, way_a=a), n)
 
 
 coords = st.floats(-250, 250, allow_nan=False)

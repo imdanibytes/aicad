@@ -22,7 +22,7 @@ def write_cut(root, bom, out: Path, profile) -> tuple[list, str, list]:
     of `cut.md`; nothing when there is none."""
     from aicad.fab.gaps import FabGap
     from aicad.kits.cut.kernel.cut_lints import describe, plate_of
-    from aicad.kernel.export import _write
+    from aicad.kernel.export import write_file
     from aicad.kits.sheet.kernel.fab_sheet import flat_dxf
     from aicad.kits.sheet.kernel.unfold import NotASheet
     from aicad.process import process_of
@@ -44,7 +44,7 @@ def write_cut(root, bom, out: Path, profile) -> tuple[list, str, list]:
         d = describe(node, profile)
         stem = Path(row.file).stem
         file = out / DIR / f"{stem}.dxf"
-        _write(file, flat_dxf(flat, stem).encode())
+        write_file(file, flat_dxf(flat, stem).encode())
         files.append(file)
         count = len(bom.members[row.id])
         w, h = d["size"]

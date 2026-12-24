@@ -6,7 +6,7 @@ import pytest
 from aicad import Assembly, Box, Part, build, deg, mm, no_interference
 from aicad.checks import Composed, Moved, Shift, combine
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.measure import _motion_trsf
+from aicad.kernel.measure import motion_trsf
 from aicad.kernel.units import frame_of, rel, resolve, units
 from aicad.profile import Profile
 from tests.core.test_exports import Gantry
@@ -70,9 +70,9 @@ def test_a_shift_moves_along_its_own_assemblys_axes():
     node = evaluate(m)
     assert frame_of(node, Shift((1.0, 0.0, 0.0))) is node
     assert frame_of(node, Shift((1.0, 0.0, 0.0), frame=m.gantry)).part is m.gantry
-    along = _motion_trsf(node, Shift((1.0, 0.0, 0.0), frame=m.gantry)).TranslationPart()
+    along = motion_trsf(node, Shift((1.0, 0.0, 0.0), frame=m.gantry)).TranslationPart()
     assert (along.X(), along.Y(), along.Z()) == pytest.approx((0.0, 1.0, 0.0), abs=1e-12)  # the gantry's +x: world +y
-    along = _motion_trsf(node, m.gantry.lift.shift(3.0)).TranslationPart()  # its head's lift, +z, in its own axes
+    along = motion_trsf(node, m.gantry.lift.shift(3.0)).TranslationPart()  # its head's lift, +z, in its own axes
     assert (along.X(), along.Y(), along.Z()) == pytest.approx((0.0, 0.0, 3.0), abs=1e-12)
 
 
@@ -142,8 +142,8 @@ def test_a_change_inside_a_sub_assembly_is_checked_again(tmp_path):
 def test_a_moved_view_finds_its_parts_moved_and_a_view_of_a_view_keeps_the_tree():
     from OCP.gp import gp_Trsf, gp_Vec
 
-    from aicad.kernel.connections import _box
-    from aicad.kernel.units import _below, view
+    from aicad.kernel.connections import box_of
+    from aicad.kernel.units import node_below, view
 
     m = Machine().record()
     node = evaluate(m)
@@ -153,7 +153,7 @@ def test_a_moved_view_finds_its_parts_moved_and_a_view_of_a_view_keeps_the_tree(
     shift.SetTranslation(gp_Vec(0.0, 0.0, 50.0))
     moved = flat.moved(shift)
     pen = m.gantry.head.pen
-    z = [_box(b.shape, 0.0).CornerMin().Z() for b in (_below(flat, pen), _below(moved, pen), moved.children[
+    z = [box_of(b.shape, 0.0).CornerMin().Z() for b in (node_below(flat, pen), node_below(moved, pen), moved.children[
         "gantry.head.pen"])]
     assert z[1] == pytest.approx(z[0] + 50.0) and z[2] == pytest.approx(z[1])
 
@@ -163,13 +163,13 @@ def test_a_carried_unit_outside_the_checking_node_is_refused_not_left_still():
     one not below the checking node is refused, never keyed by its full path and silently left where it is built."""
     from aicad.checks import Spin
     from aicad.core.graph import EncapsulationError
-    from aicad.kernel.measure import _step_moves
+    from aicad.kernel.measure import step_moves
 
     m = Machine().record()
     gantry = evaluate(m).children["gantry"]
     pen = m.gantry.head.pen
-    moves = _step_moves(gantry, _Decl, ((pen, Spin(turn=5.0)), (m.gantry.head.frame, Spin(turn=5.0, carrier=pen))))
+    moves = step_moves(gantry, _Decl, ((pen, Spin(turn=5.0)), (m.gantry.head.frame, Spin(turn=5.0, carrier=pen))))
     assert set(moves) == {"head.pen", "head.frame"}
     with pytest.raises(EncapsulationError) as exc:
-        _step_moves(gantry, _Decl, ((pen, Spin(turn=5.0)), (m.bed, Spin(turn=5.0, carrier=pen))))
+        step_moves(gantry, _Decl, ((pen, Spin(turn=5.0)), (m.bed, Spin(turn=5.0, carrier=pen))))
     assert exc.value.message.startswith("machine.bed is not a part of machine.gantry"), exc.value.message

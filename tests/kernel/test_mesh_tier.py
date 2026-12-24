@@ -18,7 +18,7 @@ from aicad.kernel.measure import triangles
 
 
 class Unit:
-    """What the mesh tier reads of a `distance._Unit`: its faces with their boxes, a point of it, and `holds`."""
+    """What the mesh tier reads of a `distance.Unit`: its faces with their boxes, a point of it, and `holds`."""
 
     def __init__(self, shape, inside=False):
         self.shape, self.inside = shape, inside

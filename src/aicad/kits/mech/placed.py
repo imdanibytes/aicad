@@ -15,11 +15,10 @@ import math
 
 from aicad.core.datums import Origin
 from aicad.core.graph import ModelError
-from aicad.core.part import moved_child
+from aicad.core.part import moved_child, part_in_build
 from aicad.core.placement import AXIS_NAMES, axis_frame
 from aicad.core.relations import below, holder_child
 from aicad.core.vec import dot
-from aicad.run_context import part_recording
 
 TOL_MM = 1e-6  # mm: a nested part stands where its motion puts it within this
 TOL_DEG = 1e-6  # deg: and turned within this
@@ -30,7 +29,7 @@ def making(kind: str, words: str, parts, bad) -> object:
     """The frame of a `kind` ("Linkage", "CamDrive") made now: the assembly whose build() is running, every one of
     `parts` (its `words`: "links", "shaft and followers") below it at any depth; else `bad(message)` (its kit's
     error), raised. None outside a build, for one of unassigned parts (a solve alone)."""
-    frame = part_recording.get()
+    frame = part_in_build()
     if frame is None:
         owned = next((p for p in parts if vars(p).get("_owner") is not None), None)
         if owned is not None:
@@ -49,7 +48,7 @@ def making(kind: str, words: str, parts, bad) -> object:
 def still_making(frame) -> bool:
     """Whether `frame`'s build() is still running (it, or a part below it, is recording): a nested part's placement
     may come later in it, so its pose is not read yet."""
-    now = part_recording.get()
+    now = part_in_build()
     return frame is not None and now is not None and (now is frame or below(frame, now))
 
 

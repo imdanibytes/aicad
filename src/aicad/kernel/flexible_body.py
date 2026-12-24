@@ -4,16 +4,16 @@ sweep pose, and a sweep (`measure.sweep`, `sweep_bands`, `sweep_bounds`, `grid`,
 A held body (a belt, a cable, a member) is re-solved where its holders' moves put it, when its check lists it:
 
 - `solve(bands, name, moves, key)`: its solve at a step's or probe's `moves` (`key` names the pose), checked: one
-  that cannot be raises `BandBroken` at the pose's label; `bands` is the sweep's `_Bands`, which memoises
+  that cannot be raises `BandBroken` at the pose's label; `bands` is the sweep's `Bands`, which memoises
   each solve by (name, key);
-- `unit(bands, name, solved)`: that solve as a unit the sweep measures (`distance._Unit` or `_Pieces`);
+- `unit(bands, name, solved)`: that solve as a unit the sweep measures (`distance.Unit` or `Pieces`);
 - `cleared(bands, name, part, moves, key)`: the indices of its pieces at a pose a sweep leaves out of its pair with
   `part` (a cable's spans its clear reads against a stop's part, a member's items seated on it), else none;
 - `draw(built, part)`: its body in its owner as placed, once the owner's other children are (`solved_by_owner`);
 - `length(node, part)`: the length to buy (mm) as placed in `node`, None for a body not bought by one;
 - `drives(node, part, driver, moving, along)`: which way a + turn of `driver` moves the slide it pulls, `(sign, note)`;
 - `shared`: True when a solve at moves alike up to a common translation is that solve moved (its `holders` only
-  translate), so it is solved once (`_Bands._signature`); `holders(bands, part)` the parts whose moves place it;
+  translate), so it is solved once (`Bands._signature`); `holders(bands, part)` the parts whose moves place it;
 - `kept(bands, part, moves)`: True when `moves` leave it as built though they move its holders (a belt whose wraps
   only spin about their own axes: a sprocket a crank turns), so its solve as built is drawn and measured there.
 

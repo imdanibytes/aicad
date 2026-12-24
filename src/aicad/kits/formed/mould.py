@@ -35,7 +35,7 @@ from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import AicadError, caller_source
 
-from aicad.process import ResolvedValue, _declared, _origin, _setter_source, pull_direction_of
+from aicad.process import ResolvedValue, declared_value, value_origin, setter_source, pull_direction_of
 from aicad.core.vec import dot as _dot
 from aicad.core.vec import unit as _unit
 
@@ -345,11 +345,11 @@ def mould_of(part, profile) -> ResolvedValue:
     """`part`'s mould (`Mould`): its class's `mould`, else its nearest ancestor's class's, else two halves drawn along
     its `pull_direction` (`aicad.process.pull_direction_of`). Anything but a `Mould` is `bad-profile` at the class line
     that set it. Read only for a formed part (`check_parts`), so an assembly's child named `mould` is no concern."""
-    value, where = _declared(part, "mould")
+    value, where = declared_value(part, "mould")
     if where is None:
         pull = pull_direction_of(part, profile)
         return ResolvedValue(Mould("two_plate", pull=_unit(pull.value)), pull.origin)
     problem = mould_problem(value)
     if problem is not None:
-        raise AicadError(problem, path=where.path, source=_setter_source(where, "mould"), code="bad-profile")
-    return ResolvedValue(value, _origin(part, where))
+        raise AicadError(problem, path=where.path, source=setter_source(where, "mould"), code="bad-profile")
+    return ResolvedValue(value, value_origin(part, where))

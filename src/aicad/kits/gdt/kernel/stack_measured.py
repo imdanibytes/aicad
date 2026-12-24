@@ -9,7 +9,7 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import ModelError
 from aicad.core.iso286 import num, signed
 from aicad.core.units import Bound, mm
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.gdt import LOCATES, TURNS, WORDS, tolerances
 from aicad.kits.gdt.kernel.toleranced import Surfaces
 from aicad.kits.gdt.zones import Jammed, Loose, Mate, Stacked, Wanted, Zone, aimed, packs, stacked, unfilled
@@ -157,7 +157,7 @@ def run(node, decl, call):
     try:
         got = read(node, decl.a, decl.b)
     except ModelError as err:
-        return _result(node, decl, FAIL, err.message, code=err.code)
+        return check_result(node, decl, FAIL, err.message, code=err.code)
     s = got.stack
     ends = {"worst": (s.least.change, s.most.change), "likely": s.likely}
     low, high = (got.nominal + x for x in ends[decl.how])
@@ -176,8 +176,8 @@ def run(node, decl, call):
     expected = limits[0] if len(limits) == 1 else " and ".join(map(str, limits))
     text = f"{decl.label} is {said}, {also}; from {shares_text(s)}"
     if ok:
-        return _result(node, decl, PASS, text, high * mm, expected)
-    return _result(node, decl, FAIL, f"{text}; expected {expected}: tighten the largest of these, or shorten the path",
+        return check_result(node, decl, PASS, text, high * mm, expected)
+    return check_result(node, decl, FAIL, f"{text}; expected {expected}: tighten the largest of these, or shorten the path",
                    high * mm, expected, code="stack-up")
 
 
@@ -189,9 +189,9 @@ def _filled(node, decl, low: float, high: float, text: str):
     expected = f"{num(least)} to {num(most)}mm left beside a pack of shims"
     if not gaps:
         used = [t for t in made if t + least <= high and t + most >= low]
-        return _result(node, decl, PASS, text.format(f"which packs of {num(used[0])} to {num(used[-1])}mm fill to {expected}"),
+        return check_result(node, decl, PASS, text.format(f"which packs of {num(used[0])} to {num(used[-1])}mm fill to {expected}"),
                        high * mm, expected)
     said = ", ".join(f"{num(a)} to {num(b)}mm" for a, b in gaps[:SHOWN])
-    return _result(node, decl, FAIL, f"{text.format(f'and no pack of up to three of {chr(44).join(map(num, decl.filled))}mm fills a room of {said}')}; "
+    return check_result(node, decl, FAIL, f"{text.format(f'and no pack of up to three of {chr(44).join(map(num, decl.filled))}mm fills a room of {said}')}; "
                                      f"expected {expected}: leave more room, allow a wider range, or stock thinner shims",
                    high * mm, expected, code="stack-up")

@@ -31,7 +31,7 @@ from pathlib import Path
 
 from aicad.diagnostics import WARNING
 from aicad.errors import AicadError
-from aicad.kernel.export import BAD_ARGS_CODE, _tail, _write, blocked, out_root
+from aicad.kernel.export import BAD_ARGS_CODE, file_tail, write_file, blocked, out_root
 from aicad.kits.wiring.clip_rules import KINDS
 
 DIR = "cables"
@@ -671,10 +671,10 @@ def export_cables(result, part=None, out_dir=None, profile=None, each: bool = Fa
         texts.append((f"{root}.wiring.md", wiring_md(root, found, terminals)))
     for name, text in texts:
         data = text.encode()
-        _write(folder / name, data)
+        write_file(folder / name, data)
         files.append({"path": str(folder / name), "bytes": len(data), "format": "cables", "part": root})
     drawn = _wireviz(folder / f"{root}.harness.yml")
-    return _tail(result, {"format": "cables", "files": files, "wireviz": drawn})
+    return file_tail(result, {"format": "cables", "files": files, "wireviz": drawn})
 
 
 export_cables.needs_checks = NO_CHECKS

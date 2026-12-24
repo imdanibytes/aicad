@@ -5,7 +5,7 @@ edge: the shop offsets its path by half the kerf. A part that is no plate is cut
 from pathlib import Path
 
 from aicad.core.graph import walk
-from aicad.kernel.export import _write
+from aicad.kernel.export import write_file
 from aicad.kernel.made import Made
 from aicad.kits.cut.kernel.wire_lints import read, said
 from aicad.kits.cut.wire_rules import corner
@@ -39,7 +39,7 @@ def pack(root, bom, out: Path, profile) -> tuple:
             flat = flat_of(node, profile) if whole and len(made.steps) == 1 else None
             if flat is not None and not isinstance(flat, NotASheet) and not flat.bends:
                 stem = Path(row.file).stem
-                _write(out / DIR / f"{stem}.dxf", flat_dxf(flat, stem).encode())
+                write_file(out / DIR / f"{stem}.dxf", flat_dxf(flat, stem).encode())
                 file = f"`{DIR}/{stem}.dxf`"
             rows.append(f"| {row.id} | {row.designation} | {len(bom.members[row.id])} | {row.material} | "
                         f"{'whole part' if whole else step.name} | {said(read(node, profile, None if whole else made.faces(step))[1], s)} | "

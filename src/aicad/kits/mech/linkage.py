@@ -95,7 +95,7 @@ from functools import cached_property
 from aicad.checks import Moved, Planar, short_name
 from aicad.core.graph import ModelError
 from aicad.core.noted import Record, note, records_of
-from aicad.core.part import Part, PartPattern, _recording, moved_child
+from aicad.core.part import Part, PartPattern, part_in_build, moved_child
 from aicad.core.relations import below, holder_child
 from aicad.core.placement import AXIS_NAMES as AXES, axis_frame
 from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
@@ -439,7 +439,7 @@ class Linkage(Exported):
             raise _bad(f"Linkage range {self.text(self.lo)} to {self.text(self.hi)} leaves out 0, where its links "
                        f"stand in their own frames: a range runs through 0", source)
         self.solve(self.at)  # refused now, at the line, if the build pose does not close
-        self.holder = _recording.get()  # the assembly whose build() draws it; None outside one
+        self.holder = part_in_build()  # the assembly whose build() draws it; None outside one
         if self.holder is not None:
             note(Drawn(self))
 

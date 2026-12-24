@@ -20,7 +20,7 @@ from OCP.TopLoc import TopLoc_Location
 
 from aicad import Assembly, Box, Part, mm
 from aicad.kits.cnc.kernel.chain_body import bracket_boxes
-from aicad.kernel.evaluate import _own_body
+from aicad.kernel.evaluate import own_body
 from aicad.kernel.faces import volume
 from aicad.kits import mech
 from aicad.kits.mech import BallBearing, Pulley
@@ -48,7 +48,7 @@ def test_the_boxes_hold_the_chain_at_every_place(where, end):
     built = ChainEnvelope(spec=spec, stroke=stroke * mm, position=at * mm)
     chain = ChainEnvelope(spec=spec, stroke=stroke * mm, position=q * mm)
     chain.record()
-    shape = _own_body(chain).body.shape
+    shape = own_body(chain).body.shape
     if end == "moving":  # the moving bracket sees the chain moved back by its travel from where it is built
         back = gp_Trsf()
         back.SetTranslation(gp_Vec(at - q, 0.0, 0.0))
@@ -63,17 +63,17 @@ def test_a_riser_beyond_its_port_is_never_read_between_the_steps(back, drop, ris
     from aicad.kernel import measure
 
     seen = []
-    real = measure._probe
+    real = measure.probe_pair
 
     def counted(node, decl, ux, uy, x, y, *args, **kwargs):
         seen.append((x.part.path, y.part.path))
         return real(node, decl, ux, uy, x, y, *args, **kwargs)
 
-    measure.sweep._probe = counted  # no pytest fixture under @given: patched by hand, put back however it ends
+    measure.sweep.probe_pair = counted  # no pytest fixture under @given: patched by hand, put back however it ends
     try:
         c, _ = _turns(_bench(back=back, drop=drop, rise=rise))
     finally:
-        measure.sweep._probe = real
+        measure.sweep.probe_pair = real
     assert c.passed and "riser holds chain's moving bracket" in c.message, c.message
     assert not [p for p in seen if "bench.riser" in p], seen
 

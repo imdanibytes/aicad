@@ -60,16 +60,16 @@ def make(node, decl, profile, backbone, declared) -> Count:
 
 def measure(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
     n = solved(node, decl, call)["sd_count"].of(PartKey(node.part.path))
-    return _result(node, decl, PASS, f"{n:g} others", n)
+    return check_result(node, decl, PASS, f"{n:g} others", n)
 
 
 def measure_other(node, decl, call):
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
-    return _result(node, decl, PASS, "fine")
+    return check_result(node, decl, PASS, "fine")
 
 
 KIT = Kit(

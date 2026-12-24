@@ -536,13 +536,13 @@ def test_a_freeform_part_volume_mass_and_centre_are_exact(filleted_d):
 
 
 def test_the_overlap_of_freeform_bodies_is_exact(filleted_d):
-    """`no_interference` and `fits` report overlaps from `_common`: on a
+    """`no_interference` and `fits` report overlaps from `unit_common`: on a
     freeform overlap it is exact too."""
-    from aicad.kernel.measure import _common
+    from aicad.kernel.measure import unit_common
 
     shape = filleted_d.built.body.shape
     exact, centre = _reference(shape)
-    overlap, at = _common(shape, shape)
+    overlap, at = unit_common(shape, shape)
     assert overlap == pytest.approx(exact, rel=1e-10, abs=0)
     assert at == pytest.approx(centre, abs=CENTRE)
 

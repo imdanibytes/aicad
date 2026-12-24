@@ -58,6 +58,27 @@ def check_of(name: str, ok: bool, measured=None, expected=None, fix: str | None 
     return Check(bool(ok), measured, expected, name=name, source=caller_source(), fix=fix, note=note)
 
 
+def part_in_checks() -> "Part | None":
+    """The part whose `checks()` is running, None outside one: what a kit's check reads the motions and parts of."""
+    return _CHECKING.get()
+
+
+def declared_by(part: Part) -> list:
+    """The declarations `part`'s `checks()` yields, read and not run, for a check that asks what another part checks.
+    One that fails keeps what it yielded before: the build reports it at its own part."""
+    out, token = [], _CHECKING.set(part)
+    try:
+        made = part.checks()
+        for d in () if made is None else [made] if isinstance(made, Declaration) else made:
+            if isinstance(d, Declaration):
+                out.append(d)
+    except (Exception, SystemExit):  # noqa: BLE001
+        pass
+    finally:
+        _CHECKING.reset(token)
+    return out
+
+
 def _undefined(measured: object) -> bool:
     """Whether `measured` (a Quantity, a number, or several of them) holds a NaN."""
     if isinstance(measured, (tuple, list)):
@@ -482,7 +503,7 @@ class Fits(Declaration):
         return f"fits({short_name(self.x)}, {short_name(self.inside)})"
 
 
-def _face_name(face: "Port | Ref") -> str:
+def face_name(face: "Port | Ref") -> str:
     """A gap end as its check's name shows it: `wheelset.left_flange`, `lug.top`, `mark` (a datum of its own, L1)."""
     from aicad.core.datums import Datum
 
@@ -509,7 +530,7 @@ class Gap(Declaration):
 
     def default_name(self) -> str:
         at = "" if self.at is None else f" at {self.at.label}"
-        return f"gap({_face_name(self.a)}, {_face_name(self.b)}){at}"
+        return f"gap({face_name(self.a)}, {face_name(self.b)}){at}"
 
 
 @dataclass(frozen=True, eq=False)
@@ -527,7 +548,7 @@ class Smooth(Declaration):
     jump: float | None = None
 
     def default_name(self) -> str:
-        return f"smooth({_face_name(self.a)}, {_face_name(self.b)}, {self.level})"
+        return f"smooth({face_name(self.a)}, {face_name(self.b)}, {self.level})"
 
 
 @dataclass(frozen=True, eq=False)

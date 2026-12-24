@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from aicad.analysis.cases import sims_of
 from aicad.checks import FAIL, PASS, Input
 from aicad.core.graph import ModelError
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kits.solid.solid_fatigue import screw_amplitude
 from aicad.analysis.kernel.mesher import MeshRefused
 from aicad.kits.solid.kernel.running import built_of, cases_of, read_joint, under
@@ -51,7 +51,7 @@ def measure_strong(node, decl, call):
     try:
         ask, out = solved(node, decl, call.profile)
     except (MeshRefused, NotSolved) as err:
-        return _result(node, decl, FAIL, f"not solved: {err}", code="not-solved")
+        return check_result(node, decl, FAIL, f"not solved: {err}", code="not-solved")
     return verdict(node, decl, ask, out)
 
 
@@ -129,7 +129,7 @@ def verdict(node, decl, ask, out):
     how = {"inputs": tuple(inputs), "location": _world(node, decl, worst.peak.reading.at)}
 
     def fails(words: str, code: str):
-        return _result(node, decl, FAIL, _short(node, words), round(worst.has, 3), decl.margin, code=code, **how)
+        return check_result(node, decl, FAIL, _short(node, words), round(worst.has, 3), decl.margin, code=code, **how)
 
     if worst.has < decl.margin:
         return fails(f"{worst.words}: the margin asked for is {decl.margin:g}", "over-stressed")
@@ -140,7 +140,7 @@ def verdict(node, decl, ask, out):
     if unsettled:
         least = min(unsettled, key=lambda h: h.has)
         return fails(f"{least.words}: {least.peak.reading.why}: not settled", "stress-unresolved")
-    return _result(node, decl, PASS, _short(node, worst.words), round(worst.has, 3), decl.margin, **how)
+    return check_result(node, decl, PASS, _short(node, worst.words), round(worst.has, 3), decl.margin, **how)
 
 
 def _world(node, decl, at) -> tuple:

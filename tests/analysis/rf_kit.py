@@ -87,12 +87,12 @@ def pattern_plugin(node, decl, profile, backbone) -> Pattern:
 
 def measure_pattern(node, decl, call):
     from aicad.analysis.kernel.compose import solved
-    from aicad.kernel.measure.base import _result
+    from aicad.kernel.measure.base import check_result
 
     grids = solved(node, decl, call)["sk_pattern"]
     top = {k.path: max(max(row) for row in v) for k, v in grids.values.items()}
     said = ", ".join(f"{p} peak {g:.3f} dB" for p, g in sorted(top.items()))
-    return _result(node, decl, PASS, f"{len(top)} antennas: {said}", inputs=tuple(grids.assumed))
+    return check_result(node, decl, PASS, f"{len(top)} antennas: {said}", inputs=tuple(grids.assumed))
 
 
 KIT = Kit(

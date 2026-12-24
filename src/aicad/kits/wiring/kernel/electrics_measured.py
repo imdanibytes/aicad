@@ -967,14 +967,14 @@ def measure_rule(node, decl) -> tuple:
 
 def measure_electrics(node, decl, declared=None):
     """`decl` (an `ElectricsRule`) as a `CheckResult`: a failure carries no code; a passing rule its warning."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     status, message, code, inputs = measure_rule(node, decl)
     if decl.rule == "rated":
         clash = ambient_clash(node, decl, declared or ())
         if clash is not None:
             status, message, code = FAIL, clash + (f"; {message}" if message else ""), None
-    return _result(node, decl, status, message, code=code if status == FAIL else None,
+    return check_result(node, decl, status, message, code=code if status == FAIL else None,
                    warns=None if status == FAIL else code, inputs=inputs)
 
 

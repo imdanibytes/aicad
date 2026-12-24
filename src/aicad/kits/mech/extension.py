@@ -38,7 +38,7 @@ from aicad.kits.mech.spring import EN_10270, WIRES, CompressionSpring, SpringErr
 from aicad.kits.mech.swing import Follower
 from aicad.mechanism import Mech, MechanismError
 from aicad.mechanism.member import MemberEnd, Limit, MemberState, Hoop, Bar, line, pulls, reach_of
-from aicad.run_context import checking_part as _CHECKING
+from aicad.checks import part_in_checks
 from aicad.traits import has
 
 # per wire: the allowed static stresses, of Rm, in the body's corrected shear, a loop's bending and its torsion at its
@@ -514,7 +514,7 @@ def springs_ok(self, motions=None, *, springs=None, steps=None, name: str | None
     shortest length), and its spec's own (index, initial tension). The message reads every pose. In `checks()`:
     `yield mech.springs_ok(self, [self.lower, self.upper])`."""
     source = caller_source()
-    if _CHECKING.get() is not self:
+    if part_in_checks() is not self:
         raise ModelError("springs_ok(self, ...) reads the checking assembly's own springs: yield mech.springs_ok(self, "
                          "motions) in its checks()", code="bad-check-args", source=source)
     found = tuple(u for u in sweep_units(self) if has(u, "member") and isinstance(u, SpringBetween))

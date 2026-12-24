@@ -15,7 +15,7 @@ from aicad.kernel.faces import volume
 from aicad.kernel.common import distance as _distance
 from aicad.core.vec import dot as _dot
 from aicad.cards.timber import Dimensional, GAMMA_G, GAMMA_M, GAMMA_Q, KMOD, Metric
-from aicad.kernel.measure import _child, _result
+from aicad.kernel.measure import named_child, check_result
 from aicad.kits.framing import joints_of
 from aicad.materials import density as density_of
 
@@ -61,7 +61,7 @@ def end_cut_removes(node, a_built, decl) -> float:
     """The volume (mm3) a `framing.end_cut`'s tool takes off its member as it stood before its cuts (`own`)."""
     if a_built.own is None:
         return 0.0
-    tool = _child(node, getattr(node.part, f"{decl.call}_tool"), decl)
+    tool = named_child(node, getattr(node.part, f"{decl.call}_tool"), decl)
     shape = tool.own.shape if tool.own is not None else tool.local_body.shape
     world = _moved(shape, tool.placement)
     local = _moved(world, a_built.placement.Inverted() if a_built.placement is not None else None)
@@ -83,7 +83,7 @@ def notch_depth(a_built, b_built, a_part) -> tuple[float, bool] | None:
 
 def run_cut(node, decl, call) -> CheckResult:
 
-    a, b = _child(node, decl.a, decl), _child(node, decl.b, decl)
+    a, b = named_child(node, decl.a, decl), named_child(node, decl.b, decl)
     problems, warns, words = [], [], []
     gap = _distance(a.body.shape, b.body.shape) if decl.kind != "end_cut" else 0.0
     if gap > TOUCH:
@@ -101,7 +101,7 @@ def run_cut(node, decl, call) -> CheckResult:
         problems.append(f"the {decl.kind.replace('_', ' ')} cuts nothing from {decl.a.name}")
     if decl.kind == "end_cut":
         _, _, _, ez = _axes(a)
-        _, _, _, m = _axes(_child(node, getattr(node.part, f"{decl.call}_tool"), decl))
+        _, _, _, m = _axes(named_child(node, getattr(node.part, f"{decl.call}_tool"), decl))
         words.append(f"its end {decl.end} cut {decl.cut}, {math.degrees(math.acos(min(1.0, abs(_dot(m, ez))))):.0f}deg "
                      f"off square, {removed / 1000:.1f}cm3 off")
     elif decl.kind == "notch":
@@ -120,11 +120,11 @@ def run_cut(node, decl, call) -> CheckResult:
         words.append(f"its end cut flush to {decl.b.name}")
     text = "; ".join(words)
     if problems:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)}" + (f" ({text})" if text else ""))
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)}" + (f" ({text})" if text else ""))
     if warns:
-        return _result(node, decl, PASS, f"{decl.label}: {text}; {'; '.join(warns)}, or allow('framing-notch', "
+        return check_result(node, decl, PASS, f"{decl.label}: {text}; {'; '.join(warns)}, or allow('framing-notch', "
                        f"reason=...)", warns="framing-notch")
-    return _result(node, decl, PASS, f"{decl.label}: {text}")
+    return check_result(node, decl, PASS, f"{decl.label}: {text}")
 
 
 def bearings_of(m_built, supports: list, part) -> tuple[list, list]:
@@ -507,7 +507,7 @@ def _point_at(node, at, m_built, part, decl) -> float:
     """Where `at` (mm along the member, or a part bearing on it: the middle of its stretch along the member) is."""
     if isinstance(at, (int, float)):
         return float(at)
-    (t,), problems = bearings_of(m_built, [_child(node, at, decl)], part)
+    (t,), problems = bearings_of(m_built, [named_child(node, at, decl)], part)
     if t is None:
         raise Unread(f"{at.name} lies beyond {part.name}'s ends: it puts no point load on it")
     return t
@@ -517,8 +517,8 @@ def span_of(node, span, decl, depth: int = 0) -> dict:
     """`span_facts` of `span` (a `framing.Span` declaration), read at `node` for `decl`: its point loads resolved."""
     if depth > 12:
         raise Unread("the loads read each other in a loop")
-    m = _child(node, span.member, decl)
-    sups = [_child(node, s, decl) for s in span.supports]
+    m = named_child(node, span.member, decl)
+    sups = [named_child(node, s, decl) for s in span.supports]
     name = getattr(span.member, "material", None)  # framing.member sets its strength class
     density = density_of(name)
     points = []
@@ -637,9 +637,9 @@ def run_span(node, decl, call) -> CheckResult:
     try:
         f = span_of(node, decl, decl)
     except Unread as e:
-        return _result(node, decl, FAIL, f"{decl.label}: its point loads can't be read: {e}")
+        return check_result(node, decl, FAIL, f"{decl.label}: its point loads can't be read: {e}")
     if "span" not in f:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
     problems = list(f["problems"])
 
     where = {"overhang": "its overhang", "support": "over an interior bearing"}.get(
@@ -658,7 +658,7 @@ def run_span(node, decl, call) -> CheckResult:
     for i, (s, s_built, t_b) in enumerate(zip(decl.supports, f["sups"], f["found"])):
         if t_b is None or not any(q is s for q in notched):
             continue
-        others = [(q, _child(node, q, decl)) for q in notched if not any(q is x for x in decl.supports)]
+        others = [(q, named_child(node, q, decl)) for q in notched if not any(q is x for x in decl.supports)]
         got = notch_facts(f, decl.member, s, s_built, i, others)
         if got is None:
             continue
@@ -667,5 +667,5 @@ def run_span(node, decl, call) -> CheckResult:
             problems.append(got["problem"])
     shown, expected = f"{f['sigma']:.2f}MPa", f"<= {f['f']:.2f}MPa"
     if problems:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)} ({text})", shown, expected)
-    return _result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)} ({text})", shown, expected)
+    return check_result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)

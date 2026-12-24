@@ -13,7 +13,7 @@ from tests.mech import tied_rig as T
 
 @pytest.fixture(scope="module")
 def swept():
-    from aicad.kernel.measure import _step_moves
+    from aicad.kernel.measure import step_moves
     from aicad.kernel.measure.sweep import _turning_stroke
     from aicad.kernel.units import rel
 
@@ -23,16 +23,16 @@ def swept():
     decl = mech.turns_ok(rig, rig.swing)
     units: dict = {}
     stroke, rates = _turning_stroke(node, decl, units)
-    poses = [_step_moves(node, decl, decl.between(t)[1]) for t in np.linspace(0.0, 1.0, 201)]
+    poses = [step_moves(node, decl, decl.between(t)[1]) for t in np.linspace(0.0, 1.0, 201)]
     return node, decl, units, stroke, rates, poses, rel
 
 
 def _corners(node, decl, units, part):
-    from aicad.kernel.measure.base import _unit_of
-    from aicad.kernel.measure.distance import _unit
+    from aicad.kernel.measure.base import unit_of
+    from aicad.kernel.measure.distance import placed_unit
     from aicad.kernel.measure.sweep import _corners as corners
 
-    return [np.array(c) for c in corners(_unit(units, _unit_of(node, part, decl)).box_at(None))]
+    return [np.array(c) for c in corners(placed_unit(units, unit_of(node, part, decl)).box_at(None))]
 
 
 def _moved(trsf, p):
@@ -86,7 +86,7 @@ def _across():
 @pytest.mark.parametrize("rig, branch", [(lambda: _pair(-1.0), "planar"), (lambda: _pair(2.0), "planar"),
                                          (_across, "turning")], ids=["pair-ratio-1", "pair-ratio2", "cam-across"])
 def test_each_units_rate_bounds_its_corners_speed_over_a_family(rig, branch):
-    from aicad.kernel.measure import _step_moves
+    from aicad.kernel.measure import step_moves
     from aicad.kernel.measure.sweep import _planar_stroke, _turning_stroke
     from aicad.kernel.units import rel
 
@@ -96,7 +96,7 @@ def test_each_units_rate_bounds_its_corners_speed_over_a_family(rig, branch):
     assert getattr(decl, branch) is not None
     units: dict = {}
     stroke, rates = (_planar_stroke if branch == "planar" else _turning_stroke)(node, decl, units)
-    poses = [_step_moves(node, decl, decl.between(t)[1]) for t in np.linspace(0.0, 1.0, 721)]
+    poses = [step_moves(node, decl, decl.between(t)[1]) for t in np.linspace(0.0, 1.0, 721)]
     dt = 1.0 / (len(poses) - 1)
     parts = {rel(node, p): p for pair in decl.pairs for p in pair}
     checked = 0

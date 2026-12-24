@@ -506,7 +506,7 @@ def pack_hole_rows(root, profile, screw_ids, frames=None, only=None) -> tuple[di
     `shop_frame.write_parts` picks them), in tree order. `frames` maps a part path to its `ShopFrame`
     (`shop_frame.shop_frame`; made here where absent). `only` (a set of part paths) leaves out the rest: the pack
     reads one table per BOM row, from its first instance."""
-    from aicad.kernel.export import _with_bodies
+    from aicad.kernel.export import with_bodies
     from aicad.kernel.shop_frame import shop_frame
     from aicad.process import machined
 
@@ -519,7 +519,7 @@ def pack_hole_rows(root, profile, screw_ids, frames=None, only=None) -> tuple[di
 
     walk(root)
     tables, found = {}, []
-    for node in _with_bodies(root):
+    for node in with_bodies(root):
         path = node.part.path
         if path in tables or (only is not None and path not in only) or not machined(node.part, profile):
             continue

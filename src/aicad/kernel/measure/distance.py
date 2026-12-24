@@ -1,5 +1,5 @@
 """Distances between placed solids (`aicad.kernel.measure`): OCCT's extrema and their nearest points, and the
-measuring units (`_Unit`, `_Pieces`, `_Prism`) that the part-distance check and the sweeps read their distances
+measuring units (`Unit`, `Pieces`, `_Prism`) that the part-distance check and the sweeps read their distances
 through, nearest faces first; and `PartDistance` (`mech.meshes_ok`), each pair's smallest distance as placed."""
 
 import math
@@ -28,20 +28,20 @@ from aicad.timing import timed
 from aicad.core.units import mm
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import edges_of, faces_of, plane_normal, signed_volume, solids_of, vertices_of, volume_props
-from aicad.kernel.measure.base import _EPS, _KernelFailure, _result, _shape, _units
-from aicad.kernel.common import compound as _compound
+from aicad.kernel.measure.base import TOUCH_EPS, _KernelFailure, check_result, _shape, units_of
+from aicad.kernel.common import compound
 from aicad.kernel.common import bnd_box as _loose_box  # noqa: F401  (re-exported)
 
 
 # --- OCCT's overlaps and distances, and the nearest points they give --------------------------------------------
 
 
-def _common(a, b) -> tuple[float, tuple | None]:
+def unit_common(a, b) -> tuple[float, tuple | None]:
     """`(volume, centroid)` of the overlap of `a` and `b`; centroid None
     when there is no overlap."""
     props = volume_props(nd_common(a, b).Shape())  # exact on a freeform overlap
     v = max(props.Mass(), 0.0)
-    if v <= _EPS:
+    if v <= TOUCH_EPS:
         return 0.0, None
     c = props.CentreOfMass()
     return v, (c.X(), c.Y(), c.Z())
@@ -64,7 +64,7 @@ _TIE_DIGITS = 6  # decimals (mm) a closest pair's points are rounded to when ord
 
 
 def _pair_key(pair) -> tuple:
-    """The order tied closest pairs are put in (`_solutions`, `_midpoint`): their points' coordinates, point on a
+    """The order tied closest pairs are put in (`_solutions`, `midpoint`): their points' coordinates, point on a
     first, each rounded to `_TIE_DIGITS` decimals (-0 as 0), so float noise never reorders two."""
     return tuple(round(c, _TIE_DIGITS) + 0.0 for point in pair for c in point)
 
@@ -104,7 +104,7 @@ def solution_pairs(dist, inverse: gp_Trsf | None = None) -> list[tuple[tuple, tu
     value, pairs = dist.Value(), []
     for i in range(1, dist.NbSolution() + 1):
         p, q = dist.PointOnShape1(i), dist.PointOnShape2(i)
-        if abs(p.Distance(q) - value) <= _EPS:
+        if abs(p.Distance(q) - value) <= TOUCH_EPS:
             if inverse is not None:
                 p = p.Transformed(inverse)
             pairs.append(((p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())))
@@ -114,15 +114,15 @@ def solution_pairs(dist, inverse: gp_Trsf | None = None) -> list[tuple[tuple, tu
 # --- the measuring units and the part-distance check (G1): what the rigid sweep reads its distances through ----
 
 
-def _pairs(a: Built, b: Built) -> list[tuple[Built, Built]]:
-    """Each unit of `a` against each of `b` (`_units`); one pattern against
+def pairs_between(a: Built, b: Built) -> list[tuple[Built, Built]]:
+    """Each unit of `a` against each of `b` (`units_of`); one pattern against
     itself, each pair of its instances once."""
-    ua, ub = _units(a), _units(b)
+    ua, ub = units_of(a), units_of(b)
     same = a.part is b.part
     return [(x, y) for i, x in enumerate(ua) for j, y in enumerate(ub) if not same or i < j]
 
 
-def _midpoint(pairs) -> tuple:
+def midpoint(pairs) -> tuple:
     """The middle of the first closest pair in `_canonical` order (pairs moved or swapped since `_solutions` put them
     in it, a cable's memo replayed turned, are ordered again)."""
     p, q = min(pairs, key=_pair_key)
@@ -211,7 +211,7 @@ def _prism(shape, axis, pieces) -> _Prism | None:
         if h is not None and abs(h - high) <= _LEVEL:
             tops.append(face)
     edges = []
-    for edge in edges_of(_compound(tops)) if tops else ():
+    for edge in edges_of(compound(tops)) if tops else ():
         box = Bnd_Box()
         BRepBndLib.Add_s(edge, box, False)
         edges.append((edge, box))
@@ -241,13 +241,13 @@ def _moved(items, trsf: gp_Trsf | None) -> list:
     return [(s.Moved(loc), b.Transformed(trsf)) for s, b in items]
 
 
-def _node_axis(node: Built) -> tuple:
+def node_axis(node: Built) -> tuple:
     """The checking part's own z axis in world: what its motions turn about."""
     z = gp_Vec(0, 0, 1) if node.placement is None else gp_Vec(0, 0, 1).Transformed(node.placement)
     return (z.X(), z.Y(), z.Z())
 
 
-class _Unit:
+class Unit:
     """A unit's solids as placed, ready to be measured again and again,
     moved rigidly: each face with its bounding box, and one point on each
     solid. Measured once per check, never per step. `divide` False keeps its
@@ -288,7 +288,7 @@ class _Unit:
                 classifier.Load(solid)
                 box = Bnd_Box()
                 BRepBndLib.Add_s(solid, box, False)
-                box.Enlarge(_EPS)
+                box.Enlarge(TOUCH_EPS)
                 self._classifiers.append((classifier, box))
         back = None if trsf is None else trsf.Inverted()
         for p in points:
@@ -298,7 +298,7 @@ class _Unit:
                 # skips its own box test for a solid it loads as a hole in space, and calls every such point IN
                 if box.IsOut(q):
                     continue
-                classifier.Perform(q, _EPS)
+                classifier.Perform(q, TOUCH_EPS)
                 if classifier.State() == TopAbs_IN:
                     return True
         return False
@@ -320,7 +320,7 @@ class _Unit:
             self._prisms[key] = _prism(self.shape, axis, self.faces)
         return self._prisms[key]
 
-    def _across(self, other: "_Unit", mine, theirs, axis):
+    def _across(self, other: "Unit", mine, theirs, axis):
         """`(distance, pairs, marks_x, marks_y)` of two prisms along `axis`
         moved across it: `_nearest` between their top ends' edges brought
         into one plane (their sections are the same at every height they
@@ -335,7 +335,7 @@ class _Unit:
         if px is None or py is None or not (_planar_about(mine, axis) and _planar_about(theirs, axis)):
             return None
         low, high = max(px.low, py.low), min(px.high, py.high)
-        if high - low <= _EPS:
+        if high - low <= TOUCH_EPS:
             return None
         lift = gp_Trsf()
         lift.SetTranslation(gp_Vec(*(c * (px.high - py.high) for c in axis)))
@@ -351,7 +351,7 @@ class _Unit:
             marks.append(moved if trsf is None else [m.Transformed(trsf) for m in moved])
         return value, pairs, marks[0], marks[1]
 
-    def distance(self, other: "_Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None, axis=None,
+    def distance(self, other: "Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None, axis=None,
                  held: list | None = None):
         """`_solutions` of the two units, each moved (None: as placed): with
         `axis`, a prism pair moved across it on its ends' edges (`_across`:
@@ -363,7 +363,7 @@ class _Unit:
         its section, halfway up the shared heights) lies inside the other. A
         reading set to 0 so (by the classifier, not the faces' distance) puts
         True in `held` when given: OCCT-045's path, which a sweep confirms."""
-        if isinstance(other, _Pieces):  # W1: a cable's pieces, measured one by one
+        if isinstance(other, Pieces):  # W1: a cable's pieces, measured one by one
             value, pairs = other.distance(self, theirs, mine, axis, held)
             return value, [(q, p) for p, q in pairs]
         found = None if axis is None else self._across(other, mine, theirs, axis)
@@ -375,7 +375,7 @@ class _Unit:
             value, pairs = _nearest(fx, fy, whole)
         else:
             value, pairs, points_x, points_y = found
-        if value > _EPS and (other.holds(points_x, theirs) or self.holds(points_y, mine)):
+        if value > TOUCH_EPS and (other.holds(points_x, theirs) or self.holds(points_y, mine)):
             value = 0.0
             if held is not None:
                 held.append(True)
@@ -395,19 +395,19 @@ class _Unit:
         return self.origin if trsf is None else self.origin.Transformed(trsf)
 
 
-class _Pieces(_Unit):
-    """A cable's free spans at a step (W1): one `_Unit` per piece of its path (an arc's or a line's pipe), so a pair
+class Pieces(Unit):
+    """A cable's free spans at a step (W1): one `Unit` per piece of its path (an arc's or a line's pipe), so a pair
     is measured against the pieces near it, nearest box first, and a piece whose box lies farther than the best
     distance found is never measured (a long cable's box holds half the machine). Exact: a box's distance is a lower
     bound on its piece's. A piece measured before against the same unit, both where they were or both shifted alike,
     is not measured again (`keys`: each piece's geometry; the memo is the other unit's): a cable is re-solved at every
     step, and most of its spans (the ones on the frame, the ones on one carriage) are where they were. `spans` (a
     sweep's): each piece's free span's index, so a pair reads only the spans cables_ok's clear doesn't
-    read against its other part (`without`, `_Bands.cleared`)."""
+    read against its other part (`without`, `Bands.cleared`)."""
 
     def __init__(self, built: Built, pieces: list | None, keys: list, spans: list | None = None, units=None):
-        # `units` (W3 speed pass): the pieces' units, made already (a pipe drawn again: `_Bands.placed`)
-        self._made(built, None, [_Unit(p, divide=False) for p in pieces] if units is None else list(units), keys,
+        # `units` (W3 speed pass): the pieces' units, made already (a pipe drawn again: `Bands.placed`)
+        self._made(built, None, [Unit(p, divide=False) for p in pieces] if units is None else list(units), keys,
                    spans)
 
     def _made(self, built: Built, shape, parts: list, keys: list, spans: list | None) -> None:
@@ -427,10 +427,10 @@ class _Pieces(_Unit):
         self._box = None
         self._views: dict = {}
 
-    def without(self, spans) -> "_Pieces":
-        """The cable less the pieces of the free spans `spans` (their indices), as a `_Pieces` of its own (W1 fix
+    def without(self, spans) -> "Pieces":
+        """The cable less the pieces of the free spans `spans` (their indices), as a `Pieces` of its own (W1 fix
         a span is never swept against the parts its own two stops sit on, which cables_ok's clear reads it
-        against; the cable's other spans are: `_Bands.cleared`), made once per set; itself when none of its pieces is
+        against; the cable's other spans are: `Bands.cleared`), made once per set; itself when none of its pieces is
         in them."""
         if not spans or self.spans is None:
             return self
@@ -438,9 +438,9 @@ class _Pieces(_Unit):
         if len(keep) == len(self.parts):
             return self
         if keep not in self._views:
-            view = _Pieces.__new__(_Pieces)
+            view = Pieces.__new__(Pieces)
             parts = [self.parts[i] for i in keep]
-            view._made(self.built, _compound([u.shape for u in parts]), parts, [self.keys[i] for i in keep],
+            view._made(self.built, compound([u.shape for u in parts]), parts, [self.keys[i] for i in keep],
                        [self.spans[i] for i in keep])
             self._views[keep] = view
         return self._views[keep]
@@ -505,11 +505,11 @@ def _shift(trsf) -> tuple | None:
     return (trsf.Value(1, 4), trsf.Value(2, 4), trsf.Value(3, 4))
 
 
-def _box_gap(ux: _Unit, uy: _Unit, tx, ty) -> float:
-    """The distance between two units' moved boxes, a lower bound on theirs; a cable's (W1, `_Pieces`) its nearest
+def box_gap(ux: Unit, uy: Unit, tx, ty) -> float:
+    """The distance between two units' moved boxes, a lower bound on theirs; a cable's (W1, `Pieces`) its nearest
     piece's box's, infinite when it has none (every free piece under the drawing floor)."""
     for a, b, ta, tb in ((ux, uy, tx, ty), (uy, ux, ty, tx)):
-        if isinstance(a, _Pieces):
+        if isinstance(a, Pieces):
             around = b.box_at(tb)
             return min((u.box_at(ta).Distance(around) for u in a.parts), default=math.inf)
     return ux.box_at(tx).Distance(uy.box_at(ty))
@@ -593,7 +593,7 @@ def _nearest(xs: list, ys: list, whole: tuple | None = None) -> tuple[float, lis
         if near_x and near_y:
             if whole is not None and reach > _NEAR and (2 * len(near_x) > len(xs) or 2 * len(near_y) > len(ys)):
                 return _solutions(*whole)
-            value, pairs = _solutions(_compound(s for s, _ in near_x), _compound(s for s, _ in near_y))
+            value, pairs = _solutions(compound(s for s, _ in near_x), compound(s for s, _ in near_y))
             if value <= reach:
                 return value, pairs
             reach = value
@@ -601,14 +601,14 @@ def _nearest(xs: list, ys: list, whole: tuple | None = None) -> tuple[float, lis
             reach = 2 * max(reach, around_x.Distance(_union(ys)))
 
 
-def _unit(units: dict, built: Built) -> _Unit:
-    """`built`'s `_Unit`, made once per `run_checks` run (each placed body's
+def placed_unit(units: dict, built: Built) -> Unit:
+    """`built`'s `Unit`, made once per `run_checks` run (each placed body's
     faces divided once, however many checks measure it), else once per
     check (`units`)."""
-    shared = memo("units")  # the run's: `id(built) -> (built, _Unit)`, the Built kept so its id is never reused
+    shared = memo("units")  # the run's: `id(built) -> (built, Unit)`, the Built kept so its id is never reused
     store = shared if shared is not None else units
     if id(built) not in store:
-        store[id(built)] = (built, _Unit(built))
+        store[id(built)] = (built, Unit(built))
     return store[id(built)][1]
 
 
@@ -622,29 +622,29 @@ def _part_distance(node: Built, decl: PartDistance, a: Built, b: Built) -> Check
     tooth."""
     want, tol = decl.expected.value, decl.tol.value
     off, worst, units = [], None, {}
-    axis = _node_axis(node)
-    for x, y in _pairs(a, b):
-        ux, uy = _unit(units, x), _unit(units, y)
+    axis = node_axis(node)
+    for x, y in pairs_between(a, b):
+        ux, uy = placed_unit(units, x), placed_unit(units, y)
         value, pairs = ux.distance(uy, axis=axis)
-        value = 0.0 if value <= _EPS else value
-        where = _midpoint(pairs)
-        if value == 0.0 and not _parted_by_slack(ux, uy, None, None, decl.slack.value, _EPS, axis,
+        value = 0.0 if value <= TOUCH_EPS else value
+        where = midpoint(pairs)
+        if value == 0.0 and not _parted_by_slack(ux, uy, None, None, decl.slack.value, TOUCH_EPS, axis,
                                                  decl.slack_along):
             line = "their line of centres" if decl.slack_along is None else "the slack's direction"
             off.append(f"{x.part.path} and {y.part.path} touch or overlap, beyond a {decl.slack} shift along {line}")
-        elif abs(value - want) > tol + _EPS:
+        elif abs(value - want) > tol + TOUCH_EPS:
             off.append(f"{x.part.path} and {y.part.path} are {value * mm} apart")
         if worst is None or abs(value - want) > abs(worst[0] - want):
             worst = (value, where)
     expected = f"{decl.expected} ± {decl.tol}"
     if off:
-        return _result(node, decl, FAIL, f"{'; '.join(off)}; expected {expected}: {decl.fix}", worst[0] * mm,
+        return check_result(node, decl, FAIL, f"{'; '.join(off)}; expected {expected}: {decl.fix}", worst[0] * mm,
                        expected, code=decl.code, location=worst[1])
-    return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} are {expected} apart", worst[0] * mm,
+    return check_result(node, decl, PASS, f"{a.part.path} and {b.part.path} are {expected} apart", worst[0] * mm,
                    expected, location=worst[1])
 
 
-def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, slack: float,
+def _parted_by_slack(ux: Unit, uy: Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, slack: float,
                      clear: float, axis=None, along: tuple | None = None) -> bool:
     """Whether shifting `uy` by `slack` (mm), either way along the line from
     `ux`'s origin to its own (each moved by its motion; None: as placed),
@@ -660,7 +660,7 @@ def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | Non
                 line = line.Transformed(trsf)
     else:
         line = gp_Vec(ux.origin_at(tx), uy.origin_at(ty))
-    if slack <= 0 or line.Magnitude() <= _EPS:
+    if slack <= 0 or line.Magnitude() <= TOUCH_EPS:
         return False
     line.Normalize()
     for sign in (1, -1):

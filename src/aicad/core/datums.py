@@ -20,7 +20,7 @@ from dataclasses import dataclass
 import math
 
 from aicad.core.directions import DIRECTIONS, Vec, direction, direction_name
-from aicad.core.features import _face_refs
+from aicad.core.features import refs_of_face
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.pattern import PatternMixin
 from aicad.core.spine import square_to
@@ -116,7 +116,7 @@ def frame_refs(value: object, what: str, owner_feature: Feature | None) -> list[
     if isinstance(value, Port) and isinstance(part, Assembly):
         return [value]  # an assembly's datum on a port (spec §3.1); `Part._check_local` checks whose
     if isinstance(value, Port) and owner_feature is not None:
-        _face_refs(owner_feature, value)  # raises: use port.ref, or encapsulation
+        refs_of_face(owner_feature, value)  # raises: use port.ref, or encapsulation
     raise ModelError(
         f"{what} must be a datum, an origin or a face reference like self.base.top, got {_shown(value)}",
         path=owner_feature.path if owner_feature is not None else None, code="bad-feature-args", source=source,
@@ -257,7 +257,7 @@ class Datum(Feature):
         out = []
         for base in self._bases():
             for ref in frame_refs(base, "plane", self):
-                out.extend(_face_refs(self, ref) if isinstance(ref, Ref) else [ref])
+                out.extend(refs_of_face(self, ref) if isinstance(ref, Ref) else [ref])
         return out
 
 

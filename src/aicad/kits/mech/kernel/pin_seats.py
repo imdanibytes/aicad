@@ -25,7 +25,7 @@ from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad.checks import short_name
 from aicad.kernel.common import xyz_array
-from aicad.kernel.connections import SLIDE, TOUCH, _leaves
+from aicad.kernel.connections import SLIDE, TOUCH, placed_leaves
 from aicad.kernel.faces import faces_of
 from aicad.kernel.mass import MassReader
 
@@ -116,7 +116,7 @@ def seats(nodes, linkage, pin) -> tuple | None:
         normal = xyz_array(gp_Vec(*normal).Transformed(frame))
 
     def leaves(parts) -> dict:
-        return {id(leaf): leaf for part in parts for top in nodes(part) for leaf in _leaves(top)}
+        return {id(leaf): leaf for part in parts for top in nodes(part) for leaf in placed_leaves(top)}
 
     bolts = leaves(pin.bolts)
     held = {id(leaf) for p in linkage.pins for leaf in leaves(p.bolts).values()}

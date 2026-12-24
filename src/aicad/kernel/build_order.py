@@ -58,7 +58,7 @@ from aicad.kernel import states as S
 from aicad.kernel.access import _cables, _name as _unit_name
 from aicad.kernel.boxes import bnd_meeting
 from aicad.kernel.connections import graph
-from aicad.kernel.measure import _result
+from aicad.kernel.measure import check_result
 from aicad.kernel.measure.base import _in_frame_of
 from aicad.kernel.occt_errors import OCCT_ERRORS
 from aicad.kernel.related import screwed
@@ -1444,8 +1444,8 @@ def measure_build_order(node, decl, profile, declared=None) -> CheckResult:
     plan, failure = plan_order(node, decl, profile, declared)
     if failure is not None:
         code, message = failure
-        return _result(node, decl, FAIL, message, code=code)
-    return _result(node, decl, PASS, _text(decl, plan), _plain_plan(plan))
+        return check_result(node, decl, FAIL, message, code=code)
+    return check_result(node, decl, PASS, _text(decl, plan), _plain_plan(plan))
 
 
 __all__ = ["DEFERRED_TEXT", "Greedy", "Plan", "Step", "Try", "default_at", "measure_build_order", "orders_of",

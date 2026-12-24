@@ -18,7 +18,7 @@ from aicad import flexible
 from aicad.checks import short_name
 from aicad.core.graph import ModelError
 from aicad.core.units import Quantity, mm
-from aicad.kernel.evaluate import Built, _own_body
+from aicad.kernel.evaluate import Built, own_body
 from aicad.kernel.flexible_body import FlexibleBody, Resting
 from aicad.kernel.measure.sweep_hints import still_and_mover
 from aicad.kernel.tagged import TagTable, TaggedShape
@@ -110,7 +110,7 @@ def chain_at(built: Built, q: float, store: dict) -> Built:
     if key not in store:
         part = ChainEnvelope(spec=chain.spec, stroke=chain.stroke, pitch=chain.pitch, position=q * mm)
         part.record()
-        local = Built(chain, _own_body(part).body)
+        local = Built(chain, own_body(part).body)
         store[key] = local if built.placement is None else local.moved(built.placement)
     return store[key]
 
@@ -187,8 +187,8 @@ def is_chain(part) -> bool:
 
 
 def _memo(store: dict, which: str) -> dict:
-    """The chains' own memo `which` in a sweep's shared store (`_Bands.store`, or a box of slides' `shared`): its
-    shapes (`(chain id, place)` -> the chain built there) and units (`(path, place)` -> its `_Unit`)."""
+    """The chains' own memo `which` in a sweep's shared store (`Bands.store`, or a box of slides' `shared`): its
+    shapes (`(chain id, place)` -> the chain built there) and units (`(path, place)` -> its `Unit`)."""
     return store.setdefault("rolled_memo", {}).setdefault(which, {})
 
 
@@ -213,13 +213,13 @@ def chain_place(bands, name: str, moves: dict, key) -> tuple:
 
 
 def chain_unit(bands, name: str, q: float):
-    """The drag chain `name` built whole with its moving end at `q`, as a `_Unit` (made once per place)."""
-    from aicad.kernel.measure.distance import _Unit
+    """The drag chain `name` built whole with its moving end at `q`, as a `Unit` (made once per place)."""
+    from aicad.kernel.measure.distance import Unit
 
     units = _memo(bands.store, "units")
     k = (name, round(q, 9))
     if k not in units:
-        units[k] = _Unit(chain_at(bands.rolled[name], q, _memo(bands.store, "shapes")), divide=False)
+        units[k] = Unit(chain_at(bands.rolled[name], q, _memo(bands.store, "shapes")), divide=False)
     return units[k]
 
 
@@ -230,7 +230,8 @@ def tray_envelope(bands, name: str, q0: float, q1: float):
     lies in it, its ring's hole filled: conservative, for its tray alone, under it)."""
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 
-    from aicad.kernel.measure.distance import _compound, _Unit
+    from aicad.kernel.common import compound
+    from aicad.kernel.measure.distance import Unit
 
     units = _memo(bands.store, "units")
     k = (name, "tray", round(q0, 9), round(q1, 9))
@@ -243,8 +244,8 @@ def tray_envelope(bands, name: str, q0: float, q1: float):
         box = BRepPrimAPI_MakeBox(gp_Pnt(b0, -w / 2, 0.0), gp_Pnt(b1 + r + h / 2, w / 2, 2 * r + h)).Shape()
         if built.placement is not None:
             box = box.Moved(TopLoc_Location(built.placement))
-        whole = _compound([e.shape for e in ends] + [box])
-        units[k] = _Unit(Built(chain, TaggedShape(whole, TagTable({}))), divide=False)
+        whole = compound([e.shape for e in ends] + [box])
+        units[k] = Unit(Built(chain, TaggedShape(whole, TagTable({}))), divide=False)
     return units[k]
 
 
@@ -254,17 +255,18 @@ def bracket_envelope(bands, name: str, q0: float, q1: float, end: str):
     `bracket_boxes`' boxes (each run's places, the bend's, the ring's hole filled)."""
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 
-    from aicad.kernel.measure.distance import _compound, _Unit
+    from aicad.kernel.common import compound
+    from aicad.kernel.measure.distance import Unit
 
     units = _memo(bands.store, "units")
     k = (name, "mount", end, round(q0, 9), round(q1, 9))
     if k not in units:
         built = bands.rolled[name]
-        whole = _compound([BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape()
+        whole = compound([BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape()
                            for lo, hi in bracket_boxes(built.part, q0, q1, end)])
         if built.placement is not None:
             whole = whole.Moved(TopLoc_Location(built.placement))
-        units[k] = _Unit(Built(built.part, TaggedShape(whole, TagTable({}))), divide=False)
+        units[k] = Unit(Built(built.part, TaggedShape(whole, TagTable({}))), divide=False)
     return units[k]
 
 
@@ -278,7 +280,7 @@ def _rests(node: Built, decl, bands, x: Built, y: Built, steps: list, units: dic
     """`(chain path, tray path)` when `x`, `y` are a drag chain and its tray, moved alike at every step
     but for the chain's own slide's roll (`_same_rigid`: a slide carrying both, or none), and the tray clear of the
     chain's whole sweep lifted `TRAY_LIFT` off it (`tray_envelope`); else None (swept step by step)."""
-    from aicad.kernel.measure.distance import _node_axis, _unit
+    from aicad.kernel.measure.distance import node_axis, placed_unit
     from aicad.kernel.measure.sweep import _rigid_of, _same_rigid
     from aicad.kernel.flexible_body import BandBroken
 
@@ -301,7 +303,7 @@ def _rests(node: Built, decl, bands, x: Built, y: Built, steps: list, units: dic
         envelope = tray_envelope(bands, kc, min(qs), max(qs))
         lift = gp_Trsf()
         lift.SetTranslation(gp_Vec(*(TRAY_LIFT * c for c in up_from_tray(chain))))
-        value, _ = envelope.distance(_unit(units, tray), lift, None, _node_axis(node))
+        value, _ = envelope.distance(placed_unit(units, tray), lift, None, node_axis(node))
         return (chain.part.path, tray.part.path) if value > decl.clear.value else None
     return None
 
@@ -320,7 +322,7 @@ def _touched_end(chain: Built, part: Built) -> str | None:
     the chain's section at the port, grown `MOUNT_TOUCH`) the placed `part` touches as built, else None."""
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 
-    from aicad.kernel.measure.base import _EPS
+    from aicad.kernel.measure.base import TOUCH_EPS
 
     shape = part.shape
     if shape is None or shape.IsNull():
@@ -339,7 +341,7 @@ def _touched_end(chain: Built, part: Built) -> str | None:
         # the box (a solid) second: a part reaching into it reads 0; a box wholly inside one of the part's solids
         # does not (OCCT-052: a compound's solids are not read), so that part is swept as any part
         found = BRepExtrema_DistShapeShape(shape, box)
-        if found.IsDone() and (found.InnerSolution() or found.Value() <= _EPS):
+        if found.IsDone() and (found.InnerSolution() or found.Value() <= TOUCH_EPS):
             return end
     return None
 
@@ -378,7 +380,7 @@ def _mounted(node: Built, decl, bands, x: Built, y: Built, steps: list, units: d
     10,305 times). Else None: swept step by step (a mount that reaches under or over its
     run, or that another motion moves; a cable or belt, never a mount, and a band the sweep re-solves,
     which `_rigid_of` never moves as its bracket)."""
-    from aicad.kernel.measure.distance import _node_axis, _unit
+    from aicad.kernel.measure.distance import node_axis, placed_unit
     from aicad.kernel.measure.sweep import _rigid_of, _same_rigid
     from aicad.kernel.flexible_body import BandBroken
 
@@ -410,7 +412,7 @@ def _mounted(node: Built, decl, bands, x: Built, y: Built, steps: list, units: d
                 return None  # the mount is not moved as its bracket: swept step by step
             qs.append(q)
         envelope = bracket_envelope(bands, kc, min(qs), max(qs), end)
-        value, _ = envelope.distance(_unit(units, mount), None, None, _node_axis(node))
+        value, _ = envelope.distance(placed_unit(units, mount), None, None, node_axis(node))
         return (chain.part.path, mount.part.path) if value > decl.clear.value else None
     return None
 
@@ -425,22 +427,22 @@ def _chain_bound(node: Built, decl, bands, x: Built, y: Built, units: dict):
     `bracket_boxes`), a lower bound on the pair's distance throughout; else None. A part held near the chain was
     bisected down to `REFINE`, and each reading rebuilt the chain where its place put it; a bracket's boxes prove it
     apart at once wherever it rides clear of them. None for any other pair."""
-    from aicad.kernel.measure.distance import _node_axis, _unit
-    from aicad.kernel.measure.sweep import _rigid_of, _same_rigid, _step_moves
+    from aicad.kernel.measure.distance import node_axis, placed_unit
+    from aicad.kernel.measure.sweep import _rigid_of, _same_rigid, step_moves
     from aicad.kernel.flexible_body import BandBroken
 
-    follows = {rel(node, p) for f in decl.followers for p in f.moving}  # moved past `_step_moves`: not read here
+    follows = {rel(node, p) for f in decl.followers for p in f.moving}  # moved past `step_moves`: not read here
     for chain, other in ((x, y), (y, x)):
         kc, ko = rel(node, chain.part), rel(node, other.part)
         if kc not in bands.rolled or kc in bands.belts or ko in bands or ko in follows or kc in follows:
             continue
         run, at = runs_along(bands.rolled[kc]), chain.part.place.value
-        unit = _unit(units, other)
+        unit = placed_unit(units, other)
 
         def apart(t0: float, t1: float, kc=kc, ko=ko, run=run, at=at, unit=unit):
             ends, qs = None, []
             for t in (t0, t1):
-                moves = _step_moves(node, decl, decl.between(t)[1])
+                moves = step_moves(node, decl, decl.between(t)[1])
                 try:
                     q, rigid = chain_place(bands, kc, moves, ("t", t))
                 except BandBroken:
@@ -455,7 +457,7 @@ def _chain_bound(node: Built, decl, bands, x: Built, y: Built, units: dict):
             least = None
             for end in sorted(ends):
                 envelope = bracket_envelope(bands, kc, min(qs), max(qs), end)
-                value, _ = envelope.distance(unit, None, None, _node_axis(node))
+                value, _ = envelope.distance(unit, None, None, node_axis(node))
                 least = value if least is None else max(least, value)
             return least
 
@@ -470,7 +472,7 @@ def _built_at(node: Built, path: str) -> Built | None:
 
 
 def _by_path(node: Built, path: str):
-    from aicad.kernel.measure.sweep import _by_path as by_path
+    from aicad.kernel.measure.sweep import node_at_path as by_path
 
     return by_path(node, path)
 
@@ -540,11 +542,11 @@ def _chain_lines(node: Built, decl, grid, i: int, chain, other, units: dict, v: 
     a 0.3mm part's sweep take 45s; every piece of the drawn chain, a run or its bend, is at least its height along
     the slide and moves at most as fast as the slide, relative to the other too, so a region where they touch spans
     at least that width), the band's ends and where it is built; else none (they never meet)."""
-    from aicad.kernel.measure.base import _unit_of
+    from aicad.kernel.measure.base import unit_of
     from aicad.kernel.measure.grid import GRID_EPS, _across, grid_band
 
     slide = grid.slides[i]
-    built = _unit_of(node, chain, decl)
+    built = unit_of(node, chain, decl)
     sigma = 1.0 if travel_of(built, v, decl) > 0 else -1.0  # refuses a chain whose runs do not lie along it
     half = chain.stroke.value / 2
     qs = [max(-half, min(half, chain.place.value + sigma * (p - slide.at))) for p in (slide.lo, slide.hi)]

@@ -581,9 +581,9 @@ def tenons_meet(j1: KitJoint, j2: KitJoint, *, how: str = "mitre", gap: Quantity
     if space < 0:
         raise ModelError(f"wood.tenons_meet() gap={value_text(gap)} is negative: the space left between the tenons, "
                          f"0mm or more", code="bad-feature-args", source=source)
-    from aicad.core.part import _recording
+    from aicad.core.part import part_in_build
 
-    here = _recording.get()
+    here = part_in_build()
     r1, r2 = (getattr(here, j.args["b"], None) if here is not None else None for j in (j1, j2))
     check_call("wood.tenons_meet", r1, r2, reason, source)
     m1, m2 = j1.nodes["meeting"], j2.nodes["meeting"]

@@ -85,10 +85,10 @@ from aicad.kernel.envelope import _envelope, sprung
 from aicad.kernel.related import screwed
 from aicad.kernel.relation_ways import add_way, among, free_ways, kept as _kept, lifts as _lifts, placed_key as _placed_key
 from aicad.kernel.relation_ways import related, slides_of, start_overlap, touch_of
-from aicad.kernel.connections import PARALLEL as _COAX_COS, SLIDE, TOUCH as _COAX, _round_faces, graph
+from aicad.kernel.connections import PARALLEL as _COAX_COS, SLIDE, TOUCH as _COAX, round_faces, graph
 from aicad.kernel.faces import faces_of, plane_normal
 from aicad.kernel.flexible_body import BandBroken
-from aicad.kernel.measure import _extrema, _leaf_keys, _result
+from aicad.kernel.measure import _extrema, _leaf_keys, check_result
 from aicad.kernel.measure import pulled as _pulled
 from aicad.kernel.measure.triangles import matrix as _matrix
 from aicad.kernel.units import rel, resolve, units as _units_of, view
@@ -871,7 +871,7 @@ def _own_axis(unit) -> tuple | None:
     if callable(optional(unit.part, "sweep_tube")):
         out = _turn((0.0, 0.0, 1.0), unit.placement)
     else:
-        faces = list(_round_faces(unit.shape)) if unit.solids() else []
+        faces = list(round_faces(unit.shape)) if unit.solids() else []
         if faces:
             o0, d0 = faces[0][0], faces[0][1]
             same = True
@@ -896,7 +896,7 @@ def _shared_axes(g, a: str, b: str, within: float = math.inf) -> list:
     cache = g.__dict__.setdefault("_rounds", {})
     for k in (a, b):
         if k not in cache:
-            cache[k] = _round_faces(g.kids[k].shape)
+            cache[k] = round_faces(g.kids[k].shape)
     out = []
     for oa, da, ra, (a0, a1), _ in cache[a]:
         for ob, db, rb, (b0, b1), _ in cache[b]:
@@ -1195,7 +1195,7 @@ def verify(node, decl, profile, order=None, out=None, fixes: bool = True, tools=
     offs = []
 
     def fail(i, message, code, keys=()):
-        return Verdict(tuple(offs), _result(node, decl, FAIL, message, Quantity(0.0, "volume"),
+        return Verdict(tuple(offs), check_result(node, decl, FAIL, message, Quantity(0.0, "volume"),
                                             Quantity(0.0, "volume"), code=code), i, tuple(keys))
 
     def search(keys, i, trial_decl=None, trial_outs=None):

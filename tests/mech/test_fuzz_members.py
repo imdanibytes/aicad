@@ -129,13 +129,13 @@ def test_at_random_poses_the_solid_holds_both_ports(angle):
     from aicad import deg
     from aicad.checks import RigidSweep
     from aicad.kernel.faces import bounds
-    from aicad.kernel.measure import _step_moves
+    from aicad.kernel.measure import step_moves
     from aicad.kernel.member_body import end_of, member_built, state_at
 
     node = _lever()
     lever = node.part
     moved = lever.swing.to(angle * deg)
-    moves = _step_moves(node, RigidSweep(name="fuzz"), moved.moves)
+    moves = step_moves(node, RigidSweep(name="fuzz"), moved.moves)
     state = state_at(node, lever.spring, moves)
     x0, y0, z0, x1, y1, z1 = bounds(member_built(lever.spring, state).shape)
     for port in lever.spring.ends:
@@ -149,7 +149,7 @@ def test_at_random_poses_the_solid_holds_both_ports(angle):
 @examples(80)
 @given(point, point, point, st.tuples(st.floats(0, 80), st.floats(0, 80), st.floats(0, 80)))
 def test_the_capsule_bound_never_exceeds_the_distance(a, b, lo, size):
-    """`_Bands.far`'s segment-to-box distance (a sweep proves a member's pair apart by it, making no solid) is a lower
+    """`Bands.far`'s segment-to-box distance (a sweep proves a member's pair apart by it, making no solid) is a lower
     bound: never more than the distance from any point of the segment to the box, and close under the least."""
     from aicad.kernel.measure.sweep_bands import GOLDEN, _segment_box
 

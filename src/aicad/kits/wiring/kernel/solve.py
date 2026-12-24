@@ -21,7 +21,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, faces_of, volume
 from aicad.kernel.flexible_body import StrungBody
 from aicad.kernel.tagged import TaggedShape
-from aicad.kernel.units import _below, fresh, rel
+from aicad.kernel.units import node_below, fresh, rel
 from aicad.kits.wiring.path import PIECE_TOL, PathLine, Way, chain_line, moved_piece, moved_spans, reversed_piece
 from aicad.kits.wiring.cables import CableError, held_ways, plan_of, route, stop_port
 from aicad.refs.tags import Tag, TagTable
@@ -64,7 +64,7 @@ def clip_lift(node: Built, part):
 
     if not has(part, "clip"):
         return None
-    built = _below(node, part)
+    built = node_below(node, part)
     z = gp_Dir(0, 0, 1)
     if built is not None and built.placement is not None:
         z = z.Transformed(built.placement)
@@ -244,7 +244,7 @@ def chain_at(node: Built, chain, moves=None, decl=None) -> tuple:
     """`(q, rigid, built)`: the chain's moving end's place at `moves` (mm from mid-stroke, as its re-solver reads it,
     `aicad.flexible.body(chain).travel`: its slide's roll, `moves.rolls`), the rigid move another motion gives the whole chain (None), its placed
     node. The moving bracket goes with the carriage; `moves.get(chain)` alone is the roll's half travel (R1)."""
-    built = _below(node, chain)
+    built = node_below(node, chain)
     key = rel(node, chain)
     rolled = None if moves is None else getattr(moves, "rolls", {}).get(key)
     if rolled is None:
@@ -555,10 +555,10 @@ def cable_shape(solved: SolvedCable, free_only: bool = False, memo: dict | None 
     """`(shape, tags, pipes)`: a circle of the cable's od swept along each piece of its path on its own (a compound of
     one `MakePipe` per piece: OCCT-049, a pipe along a wire stops silently at a joint that is not tangent, and a
     span that can't turn is drawn as its chord), each piece's volume checked against πr²·its length; each face's tag
-    (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure._Pieces`). A
+    (`span<i>`, `chain<j>`), and each piece's pipe (a sweep measures them one by one, `kernel.measure.Pieces`). A
     piece under `DRAW_TOL` is left out (`drawn`: OCCT-051). `free_only`: its free spans alone (a sweep's: the in-chain
     section is the chain's to sweep). `bad-cable`, naming the cable, when OpenCascade cannot sweep it or sweeps it
-    short or long. `memo` (W3 speed pass: a sweep's, `kernel.measure._Bands`): `(piece, radius) -> its pipe`, checked,
+    short or long. `memo` (W3 speed pass: a sweep's, `kernel.measure.Bands`): `(piece, radius) -> its pipe`, checked,
     so a piece drawn again where it was (a span on the frame, or on a carriage at a position read before) is not
     swept again: its pipe is a function of the piece and the radius alone. The last `PIPE_MEMO` drawn are kept. `skip`:
     the tags of the pieces a sheath holds (sheaths spec §1: the cable breaks out of it), never drawn."""
@@ -742,7 +742,7 @@ class CableBody(StrungBody):
         return solved
 
     def unit(self, bands, name: str, solved):
-        from aicad.kernel.measure.distance import _Pieces, _Unit
+        from aicad.kernel.measure.distance import Pieces, Unit
         belt = bands.belts[name]
         shape, tags, pipes = cable_shape(solved, free_only=True, memo=None if fresh() else bands._pipes)
         pieces = drawn(solved, free_only=True)  # one per pipe, in its order
@@ -754,10 +754,10 @@ class CableBody(StrungBody):
         for p in pipes:
             hit = None if fresh() else bands._piece_units.get(id(p))
             if hit is None or hit[0] is not p or hit[1] is not belt:
-                hit = (p, belt, _Unit(Built(belt, TaggedShape(p, TagTable({}))), divide=False))
+                hit = (p, belt, Unit(Built(belt, TaggedShape(p, TagTable({}))), divide=False))
                 bands._piece_units[id(p)] = hit
                 while len(bands._piece_units) > 2 * PIPE_MEMO:
                     del bands._piece_units[next(iter(bands._piece_units))]
             made.append(hit[2])
-        return _Pieces(cable_built(belt, shape, tags), None, keys,
+        return Pieces(cable_built(belt, shape, tags), None, keys,
                        [int(tag[len("span"):]) for tag, _ in pieces], units=made)

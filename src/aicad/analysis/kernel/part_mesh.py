@@ -37,7 +37,7 @@ from aicad.core.graph import root_of
 from aicad.kernel.common import distance
 from aicad.kernel.faces import FaceKey, area, bounds, edges_of, faces_of, solids_of, vertices_of, volume
 from aicad.kernel.history import shapes_of
-from aicad.kernel.measure.base import _placed_bodies
+from aicad.kernel.measure.base import placed_bodies
 from aicad.kernel.nondestructive import BooleanFailed, nd_split
 
 TOUCH = 1e-3  # mm: bodies this near touch
@@ -129,7 +129,7 @@ def _design(built):
 
 def neighbours(built, design=None) -> dict:
     """The parts of the evaluated `design` (None: this run's) that touch `built` as drawn, by path: `Built` each."""
-    return {b.part.path: b for b, body in _placed_bodies(design or _design(built))
+    return {b.part.path: b for b, body in placed_bodies(design or _design(built))
             if b.part is not built.part and _touches(built.shape, body.shape)}
 
 

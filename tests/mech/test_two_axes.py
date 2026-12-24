@@ -118,18 +118,18 @@ def test_a_band_moved_whole_is_reused_moved():
     the same unit, with that translation as its transform; a clamp moved alone is solved afresh."""
     from aicad.checks import RigidSweep, Shift
     from aicad.kernel.evaluate import evaluate
-    from aicad.kernel.measure import _Bands, _motion_trsf
+    from aicad.kernel.measure import Bands, motion_trsf
     from tests.mech.test_belt_motion import Axis
 
     built = evaluate(Axis())
     belt = built.part.belt
     decl = RigidSweep(steps=(("as built", ()), ("lifted", ()), ("slid", ())), pairs=(), belts=(belt,))
-    bands = _Bands(built, decl)
-    up = _motion_trsf(built, Shift((0.0, 0.0, 5.0)))
+    bands = Bands(built, decl)
+    up = motion_trsf(built, Shift((0.0, 0.0, 5.0)))
     u0, t0 = bands.placed("belt", {}, ("step", 0))
     u1, t1 = bands.placed("belt", {n: up for n in ("pulley", "idler", "carriage")}, ("step", 1))
     assert u1 is u0 and t0 is None and t1.TranslationPart().Z() == 5.0
-    u2, _ = bands.placed("belt", {"carriage": _motion_trsf(built, Shift((10.0, 0.0, 0.0)))}, ("step", 2))
+    u2, _ = bands.placed("belt", {"carriage": motion_trsf(built, Shift((10.0, 0.0, 0.0)))}, ("step", 2))
     assert u2 is not u0
 
 

@@ -12,7 +12,7 @@ from aicad.core.part import port_origin
 from aicad.kernel.common import bnd_box
 from aicad.kernel.flexible_body import BandBroken
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.measure.distance import _Pieces, _Unit, _unit
+from aicad.kernel.measure.distance import Pieces, Unit, placed_unit
 from aicad import flexible
 from aicad.mechanism.member import Hoop, bound
 from aicad.kernel.units import rel, units
@@ -24,10 +24,10 @@ MEMBER_SAFETY = 1.5  # a member's ends' measured moves between steps are taken t
 
 def band_scale(bands, decl, kx, ky, moving: set, rates: dict | None = None) -> float:
     """The bisection's bound per unit t for a pair with a band (`sweep._pair_scale`): the sweep's largest,
-    doubled when both move or one is a band, as before. A member (E4) its own share instead (`_Bands.member_rate`),
+    doubled when both move or one is a band, as before. A member (E4) its own share instead (`Bands.member_rate`),
     the other its own: a band's doubled (as before), a moving unit's its rate (E1 `rates`) or the sweep's largest."""
     stroke = decl.stroke
-    members = bands.members if isinstance(bands, _Bands) else {}
+    members = bands.members if isinstance(bands, Bands) else {}
     if kx not in members and ky not in members:
         return stroke * (2.0 if (kx in moving and ky in moving) or kx in bands or ky in bands else 1.0)
     share = 0.0
@@ -83,8 +83,8 @@ def _segment_boxes(a, b, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
     return np.minimum(np.minimum(f0, f1), ends) - math.sqrt(float(d @ d)) * (s1 - s0)
 
 
-class _Bands:
-    """A sweep's re-solved belts (G2b, `RigidSweep.belts`): each belt's band as a `_Unit` at a step's moves,
+class Bands:
+    """A sweep's re-solved belts (G2b, `RigidSweep.belts`): each belt's band as a `Unit` at a step's moves,
     solved and swept once per set of moves (`kits.mech.kernel.belts`), in the world, so its transform is None. Memoised by
     (belt path, step key), never by the band's cache key, which every belt shares (`kits.mech.kernel.belts.BeltBody.draw`); a
     belt's path is its `rel` below the node (A1: `x.belt`, so two placed copies are two belts). Each
@@ -98,7 +98,7 @@ class _Bands:
 
     A band is also memoised by its wraps' and clamps' moves up to a common translation (G2b Task 9 fix round 1): when
     every owner only translates, and by the same vector as a set of moves already solved, the belt is that solve
-    moved, so its solve and its `_Unit` are reused, the translation its transform (`placed`); a turning wrap (a belt
+    moved, so its solve and its `Unit` are reused, the translation its transform (`placed`); a turning wrap (a belt
     train's pulley) is solved afresh. Two slides' lines share one store (`shared`): its solves, and the length held
     over all of them, as one stroke's.
 
@@ -118,17 +118,17 @@ class _Bands:
         self.rolled, self.store, self.own = store["rolled"], store, {}
         self._memo: dict = {}
         self.ends: dict = {}  # (name, key) -> a held body's ends there, as its re-solver records them (a member's)
-        self._solid_boxes: dict = {}  # E4 (`far`): id(_Unit) -> (it, its solids' boxes' corners)
+        self._solid_boxes: dict = {}  # E4 (`far`): id(Unit) -> (it, its solids' boxes' corners)
         self._solved: dict = {}
         self._plans: dict = {}  # W1: each cable's plan, read once as built
         self._holders: dict = {}  # id(cable) -> (cable, what moves its body: `kernel.crossings.holders`)
-        self.allowed: dict = {}  # R1 (`_allowed`): (id(x part), id(y part)) -> (side, shift) or None
+        self.allowed: dict = {}  # R1 (`allowed_pair`): (id(x part), id(y part)) -> (side, shift) or None
         self.lifts: dict = {}  # (`_lift`): the same, for a rolled body and a part it rests on
         self._pipes = store.setdefault("pipes", {})  # W3 speed pass: (piece, radius) -> its pipe (`cable_shape`)
-        self._piece_units = store.setdefault("piece_units", {})  # id(pipe) -> (pipe, cable, its _Unit)
+        self._piece_units = store.setdefault("piece_units", {})  # id(pipe) -> (pipe, cable, its Unit)
         self._whole = store.setdefault("whole", set())  # the ids of the bands carried whole (`whole`)
         self._shapes = store.setdefault("shapes", {})  # (belt path, owners' moves less the first's) -> [its
-        # translation, the Solved, its _Unit or None until asked]
+        # translation, the Solved, its Unit or None until asked]
         self._built = store.setdefault("built", {})  # belt path -> its open length as built
         self._range = store.setdefault("range", {})  # belt path -> [shortest, longest] open length so far, as built
 
@@ -261,12 +261,12 @@ class _Bands:
             if k in self.members and ko not in self:
                 state = self.solved(k, moves, key)
                 tx, ty = (None, moves.get(ko)) if other is y else (moves.get(ko), None)
-                tx, ty = _lift(self, x, y, *_allowed(self, x, y, tx, ty))
+                tx, ty = _lift(self, x, y, *allowed_pair(self, x, y, tx, ty))
                 t = ty if other is y else tx
                 back = None if t is None else t.Inverted()
                 a, b = (e.point if back is None else _xyz(gp_Pnt(*e.point).Transformed(back))
                         for e in self.ends[(k, key)])
-                unit = _unit(units, other)
+                unit = placed_unit(units, other)
                 if id(unit) not in self._solid_boxes:
                     boxes = [_corners_of(box) for box in map(bnd_box, unit.solids) if not box.IsVoid()]
                     self._solid_boxes[id(unit)] = (unit, np.array([lo for lo, _ in boxes], dtype=float).reshape(-1, 3),
@@ -304,7 +304,7 @@ class _Bands:
             floor = max((rates[k] if k in rates else (decl.stroke if k in moving else 0.0) for k in owners), default=0.0)
         return max(floor, MEMBER_SAFETY * speed) * most + MEMBER_SAFETY * turn * loop
 
-    def placed(self, name: str, moves: dict, key) -> tuple[_Unit, gp_Trsf | None]:
+    def placed(self, name: str, moves: dict, key) -> tuple[Unit, gp_Trsf | None]:
         """The body `name` at `moves` as `(unit, transform)`, its re-solver's (`FlexibleBody`). A held body's
         solve (`unit`): one solved before at the same moves up to a common translation (`shared`) is that unit, moved
         by it (None: not moved); else its own, in the world. A rolled body: built whole where its roll puts it
@@ -346,10 +346,10 @@ class _Bands:
         return self._memo[(name, key)]
 
 
-def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, key, whole: bool = False):
-    """`(ux, uy, tx, ty)` for a pair at a step: a re-solved belt's band at those moves (`_Bands.placed`: its own,
+def _pair_units(units: dict, bands: "Bands", x: Built, y: Built, moves: dict, key, whole: bool = False):
+    """`(ux, uy, tx, ty)` for a pair at a step: a re-solved belt's band at those moves (`Bands.placed`: its own,
     or one solved before, moved), any other unit as measured, moved by its own transform. A re-solved cable less its
-    spans cables_ok's clear reads against the other (`_Bands.cleared`,: a stop's part, against the
+    spans cables_ok's clear reads against the other (`Bands.cleared`,: a stop's part, against the
     spans it is a stop of and those that never move apart from it), unless `whole` (`_strung_box`, which reads it span
     by span)."""
     out = []
@@ -357,18 +357,18 @@ def _pair_units(units: dict, bands: "_Bands", x: Built, y: Built, moves: dict, k
         k = rel(bands.node, b.part)
         if k in bands:
             u, t = bands.placed(k, moves, key)
-            if not whole and isinstance(u, _Pieces):
+            if not whole and isinstance(u, Pieces):
                 u = u.without(bands.cleared(k, o.part, moves, key))
             out += [u, t]
         else:
-            out += [_unit(units, b), moves.get(k)]
+            out += [placed_unit(units, b), moves.get(k)]
     ux, tx, uy, ty = out
-    tx, ty = _allowed(bands, x, y, tx, ty)
+    tx, ty = allowed_pair(bands, x, y, tx, ty)
     tx, ty = _lift(bands, x, y, tx, ty)
     return ux, uy, tx, ty
 
 
-def _lift(bands: "_Bands", x: Built, y: Built, tx, ty):
+def _lift(bands: "Bands", x: Built, y: Built, tx, ty):
     """A rolled body's pair with a part it rests on by design (`FlexibleBody.lift`: a drag chain's tray) is
     measured with the body moved by its re-solver's transform (the chain lifted off its tray), so resting there is no
     collision and anything deeper is. Memoised per pair on `bands`."""
@@ -399,7 +399,7 @@ def _within(path: str, part) -> bool:
     return path == part.path or path.startswith((part.path + ".", part.path + "["))
 
 
-def _allowed(bands: "_Bands", x: Built, y: Built, tx, ty):
+def allowed_pair(bands: "Bands", x: Built, y: Built, tx, ty):
     """R1 (`turns(..., allow=)`): a cutter's pair with the part it may enter is measured with that part moved `depth`
     along the cutter's tip direction (away from it), so the cutter clashes only past that depth; any other pair as
     given. Memoised per pair on `bands` (one sweep's)."""

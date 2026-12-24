@@ -98,7 +98,7 @@ def _units_on(node, parts) -> list:
 
 def measure_holds(node, decl, profile, declared=(), reader=None):
     """`decl` (a `Holds`) on `node`'s placed children."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
     from aicad.kernel.units import resolve
     from aicad.structure.holds import Load, LoadError
 
@@ -109,16 +109,16 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     g = graph(node)
     info, why = _path_info(node, path, g, profile)
     if why:
-        return _result(node, decl, FAIL, why)
+        return check_result(node, decl, FAIL, why)
     links = _path_links(g, path)
     lonely = _disconnected(path, links)
     between = _between(g, path, lonely) if lonely else []
     unread = _t_slot(g, path + between, links)
     if unread:  # members joined only by T-slot hardware off the path, touching or apart, say it alike
-        return _result(node, decl, FAIL, _t_slot_text(g, path, lonely, between, unread), code="bad-load")
+        return check_result(node, decl, FAIL, _t_slot_text(g, path, lonely, between, unread), code="bad-load")
     if lonely:
         named = (f" (off it: {', '.join(between)}): {_holds_call(path + between)}" if between else "")
-        return _result(node, decl, FAIL, f"the path is not connected: {', '.join(lonely)} joins none of "
+        return check_result(node, decl, FAIL, f"the path is not connected: {', '.join(lonely)} joins none of "
                        f"{', '.join(p for p in path if p not in lonely)} (no screw, contact, press fit, sliding fit "
                        f"or joint() between them): list the parts between{named}, or join them",
                        code="bad-load")
@@ -126,15 +126,15 @@ def measure_holds(node, decl, profile, declared=(), reader=None):
     try:
         cases = _cases(node, decl, declared, g, path, reader, profile, lost)
     except LoadError as err:
-        return _result(node, decl, FAIL, err.message, code="bad-load")
+        return check_result(node, decl, FAIL, err.message, code="bad-load")
     if not cases:  # it passed "nothing to hold" (a tip load on a beam that never carried it)
-        return _result(node, decl, FAIL, _unreached_text(g, path, lost), code="bad-load")
+        return check_result(node, decl, FAIL, _unreached_text(g, path, lost), code="bad-load")
     try:
         held = _supports(node, decl, g, path) if decl.supports or any(not c.balance for c in cases) else []
     except LoadError as err:
-        return _result(node, decl, FAIL, err.message, code="bad-load")
+        return check_result(node, decl, FAIL, err.message, code="bad-load")
     if any(not c.balance for c in cases) and not held:
-        return _result(node, decl, FAIL, f"nothing holds this path against {next(c.name for c in cases if not c.balance)}"
+        return check_result(node, decl, FAIL, f"nothing holds this path against {next(c.name for c in cases if not c.balance)}"
                        f": no Foot under it and no part off it that joins it; give supports=[Support(...)]",
                        code="bad-load")
     from aicad.kernel.loads import _structural, held_at, is_joint
@@ -396,7 +396,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
     naming the bound it fails in; warn when only the pinned bound is a mechanism or passes `deflection=`
     (`fixity-decides`: the joints' fixity decides it), a member is not a beam (`needs-fea`), a printed part runs near
     its HDT (`printed-near-heat`); info the margins, and contacts that did not settle."""
-    from aicad.kernel.measure import _result
+    from aicad.kernel.measure import check_result
 
     fails, warns, notes, inputs = [], [], [], []
     for r in readings:
@@ -407,7 +407,7 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         if r.free:
             found = f". It found {r.found}" if r.found else ""
             if r.bound == "rigid":
-                return _result(node, decl, FAIL, f"under {r.case.name} the frame is a mechanism, not a structure: "
+                return check_result(node, decl, FAIL, f"under {r.case.name} the frame is a mechanism, not a structure: "
                                f"{r.free}; join it more stiffly, or hold it (supports=){found}",
                                code="structure-unsolved")
             warns.append(("fixity-decides", f"with its joints pinned the frame folds under {r.case.name}: "
@@ -624,13 +624,13 @@ def verdict(node, decl, model, path: Path, readings: list, profile):
         message = f"fix: {fails[0][2]}; " + "; ".join(text + (f": {fix}" if i and fix else "")
                                                      for i, (_, text, fix) in enumerate(fails))
         tail = "; ".join(t for _, t in warns)
-        return _result(node, decl, FAIL, message + (f"; also {tail}" if tail else "") + f" ({head})", measured,
+        return check_result(node, decl, FAIL, message + (f"; also {tail}" if tail else "") + f" ({head})", measured,
                        decl.deflection, inputs=inputs)
     if warns:
         code = warns[0][0]
-        return _result(node, decl, PASS, "; ".join(t for _, t in warns) + f" ({head})", measured, decl.deflection,
+        return check_result(node, decl, PASS, "; ".join(t for _, t in warns) + f" ({head})", measured, decl.deflection,
                        warns=code, inputs=inputs)
-    return _result(node, decl, PASS, head + (f"; {'; '.join(notes)}" if notes else ""), measured, decl.deflection,
+    return check_result(node, decl, PASS, head + (f"; {'; '.join(notes)}" if notes else ""), measured, decl.deflection,
                    inputs=inputs)
 
 
@@ -846,11 +846,11 @@ def run_holds(node, decl, call):
     parts too), then the path solved on the checking node's flat view."""
     from aicad.core.part import Port
     from aicad.kernel.mass import run_reader
-    from aicad.kernel.measure import _child
+    from aicad.kernel.measure import named_child
     from aicad.kernel.units import view
 
     for p in decl.path:
-        _child(node, p, decl)
+        named_child(node, p, decl)
     for s in decl.supports:
-        _child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
+        named_child(node, s.target.owner if isinstance(s.target, Port) else s.target, decl)
     return measure_holds(view(node), decl, call.profile, call.declared, run_reader(node, call.profile))

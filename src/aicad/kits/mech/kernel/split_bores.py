@@ -144,9 +144,9 @@ def _turns(got) -> str:
 
 def run(node, decl, call):
     from aicad.checks import FAIL, PASS
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
 
-    a, b = _child(node, decl.a, decl), _child(node, decl.b, decl)
+    a, b = named_child(node, decl.a, decl), named_child(node, decl.b, decl)
     p, q = np.asarray(decl.start, float), np.asarray(decl.end, float)
     # the bar's ends in the world: the assembly is placed as its children are (`Built.to_world`)
     o = np.asarray(node.to_world(tuple(p)), float)
@@ -161,7 +161,7 @@ def run(node, decl, call):
         (" (one per stretch it seats)" if len(ha) > 1 or len(hb) > 1 else "")
     missed = [n for n, h in got.items() if not h]
     if missed:
-        return _result(node, decl, FAIL, f"{decl.label}: the bar misses {' and '.join(missed)}: no half-bore Ø{decl.d:g} "
+        return check_result(node, decl, FAIL, f"{decl.label}: the bar misses {' and '.join(missed)}: no half-bore Ø{decl.d:g} "
                        f"on its axis; move the bar (start=, end=) onto the split, or bore each part on its own "
                        f"(hole.bore)", shown, "180deg each")
     off_by = [h for h in ha + hb if abs(h.turn - math.pi) > HALF]
@@ -174,10 +174,10 @@ def run(node, decl, call):
         gap = "" if all(abs(w - 2 * math.pi) < HALF for w in wholes) else \
             f"; together {' and '.join(f'{math.degrees(w):.1f}deg' for w in wholes)}, not the whole turn: the " \
             f"parts don't meet at the bore"
-        return _result(node, decl, FAIL, f"{decl.label}: {words}: the split between them passes {off:.3g}mm off the "
+        return check_result(node, decl, FAIL, f"{decl.label}: {words}: the split between them passes {off:.3g}mm off the "
                        f"bore's axis{gap}: split the housing through the axis (its joint face on the bar's line), or "
                        f"bore each part on its own (hole.bore)", shown, "180deg each")
-    return _result(node, decl, PASS, f"{decl.label}: {words}, split through its axis, bored in one setup", shown,
+    return check_result(node, decl, PASS, f"{decl.label}: {words}, split through its axis, bored in one setup", shown,
                    "180deg each")
 
 

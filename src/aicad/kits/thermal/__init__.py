@@ -37,7 +37,7 @@ from aicad.analysis.records import Stated
 from aicad.kits.thermal.thermal_paths import HEAT, DeclaredConductance, HeatMass, HeatPath, HeatPaths, Insulation
 from aicad.kits.thermal.thermal_data import FREE_AIR_H, VALUES as THERMAL_VALUES, ThermalFigure
 from aicad.kits.thermal.thermal_network import ThermalNetwork
-from aicad.checks import _CHECKING, Declaration, Measured, moved
+from aicad.checks import part_in_checks, Declaration, Measured, moved
 from aicad.core.declaration import check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.directions import direction
@@ -89,7 +89,7 @@ def source(part, watts) -> HeatSource:
     check: `electrics.losses` adds it to the part's I²R and pass-through loss (its value in `aicad analyse --facet
     heat`). Use it where a part draws power and aicad has no loss figure for it (a motor, a driver set by share=)."""
     line = caller_source()
-    if _CHECKING.get() is None:
+    if part_in_checks() is None:
         raise ModelError("thermal.source(...) goes in checks(): yield thermal.source(self.part, 2 * W)",
                          code="bad-check-args", source=line)
     target = part if isinstance(part, Thing) else check_part(part, "thermal.source", line)

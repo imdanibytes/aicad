@@ -122,14 +122,14 @@ def _in_slot(x: Built, y: Built) -> tuple | None:
         x, y = y, x
     if not (capable(x.part, "slot-clamp") and capable(y.part, "t-slot")):
         return None
-    lo, hi = _box(x.shape).CornerMin(), _box(x.shape).CornerMax()
+    lo, hi = box_of(x.shape).CornerMin(), box_of(x.shape).CornerMax()
     centre = gp_Pnt((lo.X() + hi.X()) / 2, (lo.Y() + hi.Y()) / 2, (lo.Z() + hi.Z()) / 2)
-    if _box(y.shape, TOUCH).IsOut(centre):
+    if box_of(y.shape, TOUCH).IsOut(centre):
         return None
     return (centre.X(), centre.Y(), centre.Z())
 
 
-def _box(shape, grow: float = 0.0) -> Bnd_Box:
+def box_of(shape, grow: float = 0.0) -> Bnd_Box:
     box = Bnd_Box()
     BRepBndLib.Add_s(shape, box)
     if grow:
@@ -160,15 +160,15 @@ class _Bore:
         return self.holes.spec.purpose
 
 
-def _leaves(kid: Built):
+def placed_leaves(kid: Built):
     """`kid` and its descendants that carry material (not tools)."""
     yield kid
     for c in kid.children.values():
         if c.part.kind != "tool":
-            yield from _leaves(c)
+            yield from placed_leaves(c)
 
 
-def _round_faces(shape) -> list:
+def round_faces(shape) -> list:
     """Cylinders and cones of `shape` (world): (a point on the axis, its unit direction, radius, the face's span
     along the axis from that point, the arc it covers round it: `_Arc`)."""
     out = []
@@ -271,7 +271,7 @@ def _bores(kids: dict) -> list[_Bore]:
 
     out = []
     for name, kid in kids.items():
-        for leaf in _leaves(kid):
+        for leaf in placed_leaves(kid):
             # a Holes made from a hole spec only: a modelled Thread has a spec too, a ThreadSpec, with no purpose
             holes = [h for h in leaf.part.features
                      if isinstance(h, Holes) and h.spec is not None and h.spec.purpose in ("clearance", *TAKES)]
@@ -293,7 +293,7 @@ def _bores(kids: dict) -> list[_Bore]:
                     reach = min(others) / 2 if others else np.inf
                     span = _cut_span(points, mouth, d, reach)
                     if span is None:  # no faces tagged: the coaxial cylinders and cones of its body
-                        rounds = _round_faces(leaf.body.shape) if rounds is None else rounds
+                        rounds = round_faces(leaf.body.shape) if rounds is None else rounds
                         span = _span(rounds, mouth, d)
                     slot = slots[i]
                     out.append(_Bore(name, h, mouth, d, *span,
@@ -518,7 +518,7 @@ def _planes(shape) -> list:
     out = []
     for f in faces_of(shape):
         if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane:
-            out.append((f, np.asarray(plane_normal(f)), props(f)[1], _box(f, FLUSH * 2)))
+            out.append((f, np.asarray(plane_normal(f)), props(f)[1], box_of(f, FLUSH * 2)))
     return out
 
 
@@ -683,8 +683,8 @@ def _overlaps(a: Built, b: Built, tol: float) -> list:
     their radii within `tol`: `(lo, hi, a's axis origin, its direction, the smaller radius, a's radius, b's radius, a's
     `_Arc`, b's)`, lo and hi along it. The shared reading of two parts' rounds (a relation's, `kernel.related`)."""
     out = []
-    rb = _round_faces(b.shape)
-    for oa, da, ra, (a0, a1), arc_a in _round_faces(a.shape):
+    rb = round_faces(b.shape)
+    for oa, da, ra, (a0, a1), arc_a in round_faces(a.shape):
         for ob, db, r2, (b0, b1), arc_b in rb:
             cos = float(da @ db)
             if abs(cos) < PARALLEL or abs(ra - r2) > tol:
@@ -758,7 +758,7 @@ class Graph:
         # clip (it carries no load between parts, and its mount is cut for it)
         self.kids = {name: c for name, c in node.children.items()
                      if c.part.kind != "tool" and c.solids() and not capable(c.part, "wiring") and not has(c.part, "clip")}
-        self.boxes = {name: _box(c.shape, TOUCH * 2) for name, c in self.kids.items()}
+        self.boxes = {name: box_of(c.shape, TOUCH * 2) for name, c in self.kids.items()}
         self._links: dict = {}
         self._tables: dict = {}  # each child's `_PlaneTable`, made once (`contacts`)
         self._sorted: tuple | None = None

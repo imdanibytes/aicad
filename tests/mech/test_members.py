@@ -267,7 +267,7 @@ def test_the_lamps_springs_are_in_its_sweep(lamp_root):
         assert springs <= set(s.belts)
     paired = {(a.name, b.name) for s in sweep.sweeps for a, b in s.pairs if a in springs}
     assert ("spring_lower", "l1b") in paired and ("spring_upper", "l2b") in paired
-    # its coil is swept against the dowels it hangs on too: only its loops round them are left out (`_Bands.cleared`)
+    # its coil is swept against the dowels it hangs on too: only its loops round them are left out (`Bands.cleared`)
     assert any(b.name in ("anchor", "tail") and a is lamp.spring_lower and b.owner in (lamp.base, lamp.l1a)
                for s in sweep.sweeps for a, b in s.pairs)
 
@@ -590,10 +590,10 @@ def test_a_members_bisection_bound_is_its_own_ends_speed():
     it keeps its doubled share (G2b)."""
     from types import SimpleNamespace
 
-    from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, _Bands, band_scale
+    from aicad.kernel.measure.sweep_bands import MEMBER_SAFETY, Bands, band_scale
     from aicad.mechanism.member import bound
 
-    bands = _Bands.__new__(_Bands)
+    bands = Bands.__new__(Bands)
     bands.belts, bands.rolled = {"m": object(), "belt": object()}, {}
     bands.members = {"m": bands.belts["m"]}
     still = MemberEnd((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))

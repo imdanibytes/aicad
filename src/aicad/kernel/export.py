@@ -214,7 +214,7 @@ def blocked(result) -> None:
         raise AicadError("nothing to export: the build made no geometry", code="needs-body")
 
 
-def _tail(result, out: dict) -> dict:
+def file_tail(result, out: dict) -> dict:
     """The warnings, failed checks and their note, which never block an export."""
     out["warnings"] = sum(1 for d in result.diagnostics if d.level == WARNING and d.suppressed_reason is None)
     failed = [f"{c.path}.{c.name}" for c in result.checks if not c.passed]
@@ -236,7 +236,7 @@ def _write_format(name: str, bodies, profile: Profile, path_name: str, marks: tu
             return _stl(bodies, profile)
         if name == "3mf":
             return _3mf(bodies, profile)
-        return _step(bodies, path_name, marks), None
+        return step_of(bodies, path_name, marks), None
     except OCCT_ERRORS as err:
         raise ExportFailed(f"{path_name}: the kernel failed to write {name} ({err})") from None
 
@@ -274,13 +274,13 @@ def _export(result, fmt, part, out_dir, profile, suffix="") -> dict:
     else:
         marks = pmi.marks_of(node) if name == "step" and len(bodies) == 1 else ()
         data, triangles = _write_format(name, bodies, profile, node.part.path, marks)
-    _write(path, data)
+    write_file(path, data)
 
     out: dict = {"format": name, "files": [{"path": str(path), "bytes": len(data), "format": name,
                                             "part": node.part.path, **structure}]}
     if triangles is not None:
         out["triangles"] = triangles
-    return _tail(result, out)
+    return file_tail(result, out)
 
 
 def _structured(node) -> bool:
@@ -323,7 +323,7 @@ def print_pose(shape, direction):
     return BRepBuilderAPI_Transform(shape, print_trsf(shape, direction), True).Shape()
 
 
-def _with_bodies(node):
+def with_bodies(node):
     """Every node in `node`'s subtree with a body of its own, in tree
     order; a Tool's subtree left out."""
     if node.part.kind == "tool":
@@ -331,7 +331,7 @@ def _with_bodies(node):
     if node.local_body is not None:
         yield node
     for child in node.children.values():
-        yield from _with_bodies(child)
+        yield from with_bodies(child)
 
 
 SAME_BODY_TOLERANCE = 1e-6  # relative, on volume: `_same_body`'s cheap first test
@@ -383,7 +383,7 @@ def pieces(node) -> list[tuple[str, int, object]]:
     A pattern of assemblies is not folded: each instance's parts are their
     own pieces."""
     out, firsts = [], {}
-    for b in _with_bodies(node):
+    for b in with_bodies(node):
         made = b.part.__dict__.get("_pattern")
         if made is None or b is node:
             out.append([b.part.path, 1, b])
@@ -421,7 +421,7 @@ def _machined(path: str, count: int, built, kind: str, profile, out_dir: Path) -
     bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=built.local_body.shape))]
     data, _ = _write_format("step", bodies, profile, path, pmi.marks_of(built))
     target = safe_path(out_dir, MACHINE_DIR, f"{path}.step")
-    _write(target, data)
+    write_file(target, data)
     return {"path": str(target), "bytes": len(data), "format": "step", "part": path, "count": count,
             "process": kind}
 
@@ -448,7 +448,7 @@ def _export_each(result, fmt, part, out_dir, profile) -> dict:
         bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=posed))]
         data, triangles = _write_format(name, bodies, profile, path)
         target = safe_path(out_dir, PRINT_DIR, f"{path}.{name}")
-        _write(target, data)
+        write_file(target, data)
         entry = {"path": str(target), "bytes": len(data), "format": name, "part": path, "count": count}
         if triangles is not None:
             entry["triangles"] = triangles
@@ -459,10 +459,10 @@ def _export_each(result, fmt, part, out_dir, profile) -> dict:
         out["skipped"] = skipped
     if name != "step":
         out["triangles"] = total
-    return _tail(result, out)
+    return file_tail(result, out)
 
 
-def _write(path: Path, data: bytes) -> None:
+def write_file(path: Path, data: bytes) -> None:
     """Write `data` to `path` atomically (a temporary file, then a rename);
     a directory that cannot be made or written is `export-failed` naming
     it, and no temporary file is left behind."""
@@ -615,7 +615,7 @@ def _with_marks(name: str, text: str, marks) -> str:
 
 
 @timed("export.step")
-def _step(bodies, name: str, marks: tuple = ()) -> bytes:
+def step_of(bodies, name: str, marks: tuple = ()) -> bytes:
     return step_bytes([(body.shape, node.part.path) for node, body in bodies], name, marks)
 
 

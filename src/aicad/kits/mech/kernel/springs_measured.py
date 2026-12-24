@@ -1,11 +1,11 @@
 """`mech.springs_ok`'s measurer (E4, engine spec §2.4): each spring member re-solved between its ends at each pose
-(`kernel.member_body.state_at`, the ends moved by the pose's moves: `measure._step_moves`, each follower solved there
-on what it rides on as `turns_ok`' sweep solves it: `measure.sweep._followed`), its limits read there, and its spec's
+(`kernel.member_body.state_at`, the ends moved by the pose's moves: `measure.step_moves`, each follower solved there
+on what it rides on as `turns_ok`' sweep solves it: `measure.sweep.followed_moves`), its limits read there, and its spec's
 own checks over the lengths it works between (`SpringBetween.own_checks`). The message reads every pose: each spring's length, force and body stress at each
 distinct place of its ends (poses that leave it where another put it are named once, with how many more), and each
 limit broken at its worst pose."""
 from aicad.checks import FAIL, PASS, RigidSweep, short_name
-from aicad.kernel.measure import _followed, _result, _step_moves
+from aicad.kernel.measure import followed_moves, check_result, step_moves
 from aicad.kernel.member_body import state_at
 
 PLACES = 2  # mm decimals: two poses whose spring lengths round alike are one row
@@ -24,8 +24,8 @@ def readings(node, decl) -> list:
     units: dict = {}
 
     def moved(motions):
-        moves = _step_moves(node, stub, motions)
-        return _followed(node, stub, moves, units, None, 0) if decl.followers else moves
+        moves = step_moves(node, stub, motions)
+        return followed_moves(node, stub, moves, units, None, 0) if decl.followers else moves
 
     poses = [(label, moved(motions) if motions else None) for label, motions in decl.poses]
     return [(m, [(label, state_at(node, m, moves)) for label, moves in poses]) for m in decl.members]
@@ -64,7 +64,7 @@ def run_springs_ok(node, decl, call):
                      + "; ".join(_row(label, s, more) for label, s, more in places.values()))
     reading = " | ".join(texts)
     if failures:
-        return _result(node, decl, FAIL, f"{decl.label}: " + "; ".join(failures) + " | " + reading,
+        return check_result(node, decl, FAIL, f"{decl.label}: " + "; ".join(failures) + " | " + reading,
                        f"{len(failures)} limits broken", "every limit at every pose")
-    return _result(node, decl, PASS, f"{decl.label}: every limit holds at every pose | " + reading,
+    return check_result(node, decl, PASS, f"{decl.label}: every limit holds at every pose | " + reading,
                    f"{len(decl.members)} springs at {len(decl.poses)} poses", "every limit at every pose")

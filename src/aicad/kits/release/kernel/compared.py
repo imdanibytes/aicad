@@ -8,7 +8,7 @@ from aicad.core.iso286 import limits_text, num
 from aicad.errors import AicadError
 from aicad.kernel.face_place import face_place, reach
 from aicad.kernel.faces import area, bore_of, centroid, faces_of, volume
-from aicad.kernel.measure.base import _result
+from aicad.kernel.measure.base import check_result
 from aicad.kernel.nondestructive import nd_cut
 from aicad.kernel.pmi import marks_of, places
 from aicad.kits.gdt import WORDS
@@ -219,6 +219,6 @@ def run(node, decl, call):
             said.append(judged(node, leaf, number, call.profile))
     failed = [(code, text) for code, text in said if code]
     if failed:
-        return _result(node, decl, FAIL, "; ".join(t for _, t in failed), code=failed[0][0])
+        return check_result(node, decl, FAIL, "; ".join(t for _, t in failed), code=failed[0][0])
     text = "; ".join(t for _, t in said) or f"no part of {node.part.path} has a part number (release.part_number)"
-    return _result(node, decl, PASS, text)
+    return check_result(node, decl, PASS, text)

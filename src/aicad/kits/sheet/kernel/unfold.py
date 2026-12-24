@@ -181,9 +181,9 @@ def _apply(trsf: gp_Trsf, p) -> np.ndarray:
 
 
 def _normal_at(face, edge, t: float):
-    from aicad.kernel.faces import _normal_along
+    from aicad.kernel.faces import normal_along
 
-    return _normal_along(face, edge, t)
+    return normal_along(face, edge, t)
 
 
 def _smooth(a, b, edge) -> bool:

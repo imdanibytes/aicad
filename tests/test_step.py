@@ -32,7 +32,7 @@ from aicad import (
     mm,
 )
 from aicad.fab.step_count import count, count_bytes, count_file
-from aicad.kernel.export import _same_body, _step, export
+from aicad.kernel.export import _same_body, step_of, export
 from aicad.kernel.faces import solids_of, volume
 from aicad.kernel.xcaf import plain_step, process_colours, read_back, trsf_err, write_xcaf
 
@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[1]
 FIXTURE = REPO / "tests" / "fixtures" / "machine_scale"
 KNOB = REPO / "examples" / "knob"
 # sha256 of `aicad export parts/knob.py --root examples/knob --format step` before M6c Task 4 (5651570): a part's
-# plain STEP is the flat `_step`, unchanged. Refresh only if OCCT itself (uv.lock) changes what `_step` writes.
+# plain STEP is the flat `step_of`, unchanged. Refresh only if OCCT itself (uv.lock) changes what `step_of` writes.
 KNOB_STEP = "e324af0a85f37b01b5f0b162710183183e4cc56aca9aa40a046ee69d9b9d3eab"
 CLASSES = 12
 
@@ -141,7 +141,7 @@ def test_it_is_at_most_1_3_times_a_step_per_class(fixture, written):
     for b in _leaves(fixture.built):
         firsts.setdefault(type(b.part), b)
     assert len(firsts) == CLASSES
-    per_class = sum(len(_step([(b, b.local_body)], b.part.path)) for b in firsts.values())
+    per_class = sum(len(step_of([(b, b.local_body)], b.part.path)) for b in firsts.values())
     assert written.stat().st_size <= 1.3 * per_class, (written.stat().st_size, per_class)
 
 
@@ -292,7 +292,7 @@ def test_the_counter_reads_quotes_semicolons_and_wrapped_entities():
 
 def test_the_counter_reads_a_flat_file(fixture, tmp_path):
     leaves = list(_leaves(fixture.built))[:3]
-    c = count_bytes(_step([(b, b.local_body) for b in leaves], "three"))
+    c = count_bytes(step_of([(b, b.local_body) for b in leaves], "three"))
     assert c.products == tuple(b.part.path for b in leaves) == c.parts and not c.instances
     assert count("not a step file").entities == {"PRODUCT": 0, "NEXT_ASSEMBLY_USAGE_OCCURRENCE": 0,
                                                  "MANIFOLD_SOLID_BREP": 0}

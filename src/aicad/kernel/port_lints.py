@@ -43,7 +43,7 @@ from aicad.kernel.faces import faces_of
 from aicad.kernel.faces import is_planar
 from aicad.kernel.faces import plane_normal
 from aicad.kernel.faces import exact_volume
-from aicad.kernel.lint_common import Vec, _EPS, _basis, _placed, tight_bounds, _to_local, _unit, _walk
+from aicad.kernel.lint_common import Vec, _EPS, _basis, _placed, tight_bounds, into_axis, _unit, walk
 from aicad.kernel.nondestructive import nd_common, nd_fuse
 from aicad.kernel.op_guards import _kernel_errors
 from aicad.kernel.op_guards import _noise
@@ -104,7 +104,7 @@ def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
     gives a load of its own, even one equal to its child's: the child may be
     turned), in tree order. Locations are world points."""
     diags = []
-    for node in _walk(built):
+    for node in walk(built):
         if node.part.kind == "tool":
             continue
         for port in node.part.ports.values():
@@ -139,7 +139,7 @@ def load_angles(built: Built) -> dict[str, float]:
     stated load is its arm's), and a load along the holes (a box screwed
     down to a base, a board on its standoffs' screws) is not."""
     out: dict[str, float] = {}
-    for node in _walk(built):
+    for node in walk(built):
         if node.part.kind == "tool":
             continue
         out.update(_fixings_angles(node))
@@ -203,9 +203,9 @@ def _forwards(end: object, port: Port) -> bool:
 def _mates(built: Built, port: Port) -> list[Built]:
     """The placed parts joined to `port` (a joint's other end, through any
     forwarding port) or placed on it (`.on(port)`), as nodes of `built`."""
-    by_part = {id(node.part): node for node in _walk(built)}
+    by_part = {id(node.part): node for node in walk(built)}
     found = []
-    for node in _walk(built):
+    for node in walk(built):
         for j in node.part.joints:
             for mine, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
                 if _forwards(mine, port) and isinstance(other, Port) and id(other.owner) in by_part:
@@ -223,7 +223,7 @@ def _face_node(built: Built, port: Port) -> Built | None:
     origin = port
     while origin.via is not None:
         origin = origin.via
-    for node in _walk(built):
+    for node in walk(built):
         if node.part is origin.owner:
             return node
     return None
@@ -270,7 +270,7 @@ def _outlines(faces, boxes, n: Vec, w0: float):
     Several instances (a pattern's dado floors) are gridded each on its
     own outline, never on one rectangle round them all."""
     u, v = _basis(n)
-    loc = _to_local(n, u)
+    loc = into_axis(n, u)
     rects = []
     if max(abs(c) for c in n) > 1 - 1e-9:  # a box's face lies on the plane only along an axis
         for box in boxes:
@@ -384,7 +384,7 @@ def _world_vec(node: Built, d: Vec) -> Vec:
 def _leaves(mate: Built) -> list[Built]:
     """The bodies a joined part brings: itself, or every part (not a tool)
     inside a joined assembly."""
-    return [m for m in _walk(mate) if m.part.kind == "part" and m.body is not None]
+    return [m for m in walk(mate) if m.part.kind == "part" and m.body is not None]
 
 
 def _under_mates(node: Built, region: _Region, mates: list[Built], cells: set) -> tuple[set, dict, set]:
@@ -872,7 +872,7 @@ def _on_faces(faces: list, n: Vec) -> list:
     thin annulus is sampled on itself, not over its hole (round 2
     revisions)."""
     u, v = _basis(n)
-    loc = _to_local(n, u)
+    loc = into_axis(n, u)
     lo, hi = [math.inf, math.inf], [-math.inf, -math.inf]
     for face in faces:
         x0, y0, _z0, x1, y1, _z1 = tight_bounds(face, loc)
@@ -917,7 +917,7 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
     its arm, even with a foot or a lip below it, and material that stands
     beyond the ceiling's end (a fin past an arm's tip) holds nothing (final
     review B1, bounded in round 2). None: no point is on the face."""
-    floor = tight_bounds(shape, _to_local(d, _basis(d)[0]))[2]
+    floor = tight_bounds(shape, into_axis(d, _basis(d)[0]))[2]
     u, v = _basis(d)
     classifier = InSolid(shape)
 
@@ -997,11 +997,11 @@ def _unsupported_loads(built: Built) -> list[Diagnostic]:
     inside the face lies, or the payload's gap."""
     if built.part.kind != "assembly":
         return []
-    leaves = [n for n in _walk(built) if n.part.kind == "part" and n.body is not None]
+    leaves = [n for n in walk(built) if n.part.kind == "part" and n.body is not None]
     if not leaves:
         return []
     diags = []
-    for node in _walk(built):
+    for node in walk(built):
         if node.part.kind == "tool":
             continue
         for port in node.part.ports.values():
@@ -1035,7 +1035,7 @@ def _unsupported(built: Built, node: Built, face_node: Built, port: Port, leaves
     if _bearing_area(faces, n, others, port) >= _BEARS_MIN:
         return None
     w = _dot(centroid(faces[0]), n)
-    local = _to_local(n, _basis(n)[0])
+    local = into_axis(n, _basis(n)[0])
     if load[2] <= -_PAYLOAD and n[2] >= _PAYLOAD:
         # a payload (jars, toys, a lid sat on) the model need not hold; unless a part meant to rest on it stands
         # clear (round 3's scorer: a bracket arm lowered 10mm under its shelf)
@@ -1144,7 +1144,7 @@ def _loaded_faces(built: Built) -> list[tuple[Port, Built, list]]:
     placed and planar). A face port gives its faces; a datum or frame port
     the faces of its part lying in its plane (`_datum_faces`)."""
     out, seen = [], set()
-    for node in _walk(built):
+    for node in walk(built):
         if node.part.kind == "tool":
             continue
         for port in node.part.ports.values():
@@ -1184,7 +1184,7 @@ def _unstated_loads(built: Built) -> list[Diagnostic]:
     anchor's port; source the joint's line; flags both ends, so an allow on
     either covers it."""
     diags, loaded = [], None
-    for node in _walk(built):
+    for node in walk(built):
         for j in node.part.joints:
             ends = (j.anchor, j.moving)
             if not all(isinstance(e, Port) for e in ends):
@@ -1254,7 +1254,7 @@ def _openings(built: Built, profile: Profile) -> list[Diagnostic]:
     """`opening-too-small` for every placed `Tool` with an `approach`, in
     each assembly of the tree, in tree order."""
     diags = []
-    for node in _walk(built):
+    for node in walk(built):
         for child in node.children.values():
             if child.part.kind == "tool" and child.body is not None and approach_of(child.part) is not None:
                 diags += _opening(node, child, profile)
@@ -1298,7 +1298,7 @@ def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
     a = _unit(a)
     seat = tool.to_world((0.0, 0.0, 0.0))
     hosts = _hosts(asm.part, part)
-    bodies = [node for node in _walk(asm) if node is not asm and node.body is not None]
+    bodies = [node for node in walk(asm) if node is not asm and node.body is not None]
     lo, hi = [math.inf] * 3, [-math.inf] * 3
     for node in bodies:
         b = tight_bounds(node.body.shape)
@@ -1309,7 +1309,7 @@ def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
         return []
     shape = tool.body.shape
     floor = max(_OPENING_MIN, _noise(exact_volume(shape)))
-    loc = _to_local(a, _basis(a)[0])
+    loc = into_axis(a, _basis(a)[0])
     seat_w = _dot(seat, a)
     diags, hit = [], set()
     with _kernel_errors(part, f"{part.path}: sweeping the tool along its approach failed"):
@@ -1351,7 +1351,7 @@ def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set, prof
         if not any(t is tool.part for t in cut.tools):
             continue
         target = asm.children.get(cut.target.name)
-        if target is None or target.own is None or any(id(n) in hit for n in _walk(target)):
+        if target is None or target.own is None or any(id(n) in hit for n in walk(target)):
             continue
         shape = target.own.shape
         if target.placement is not None:

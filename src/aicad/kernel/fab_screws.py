@@ -152,11 +152,11 @@ def hole_keys(root, s) -> tuple:
     """The hole instances screw `s` uses, as the hole tables key them: `(part path, Holes path, pattern index,
     number)` for its clearance hole and the hole it is driven into, each the instance whose axis the screw lies on."""
     from aicad.hole.kernel.hole_checks import _group, _world, hole_axes, screw_mouth
-    from aicad.kernel.units import _below
+    from aicad.kernel.units import node_below
 
     keys = []
     for holes in (s.through, *_group(s.into)):
-        unit = _below(root, holes.owner)
+        unit = node_below(root, holes.owner)
         if unit is None:
             continue
         for a in hole_axes(unit, holes):
@@ -247,9 +247,9 @@ def _derive(root, s, profile) -> _Derived:
     prototype measured them."""
     from aicad.hole.checks import derived_length, fitting_length, nut_geometry, size_name
     from aicad.hole.kernel.hole_checks import through_depth_of
-    from aicad.kernel.units import _below
+    from aicad.kernel.units import node_below
 
-    a, b = _below(root, s.through.owner), _below(root, s.into.owner)
+    a, b = node_below(root, s.through.owner), node_below(root, s.into.owner)
     side = _side(a, s, profile) if a is not None else None
     size = size_name(s.screw)
     if isinstance(side, str):

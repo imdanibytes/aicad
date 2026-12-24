@@ -48,7 +48,7 @@ from aicad.cards import Source
 from aicad.materials import Value
 from aicad.errors import AicadError
 from aicad.core.grow_types import GrowRules
-from aicad.process import _declared, material_of
+from aicad.process import declared_value, material_of
 
 INCH = 25.4  # mm
 
@@ -311,16 +311,16 @@ _AXES = "xyz"
 
 
 def _bad(part, where, name: str, message: str) -> AicadError:
-    from aicad.process import _setter_source
+    from aicad.process import setter_source
 
-    return AicadError(message, path=where.path, source=_setter_source(where, name), code="bad-profile")
+    return AicadError(message, path=where.path, source=setter_source(where, name), code="bad-profile")
 
 
 def grain_axis(part, extents) -> tuple[int, bool]:
     """`(axis, declared)`: the index (0 x, 1 y, 2 z) of the own axis `part`'s grain runs along, its class's `grain`
     (`"x"`, `"+x"`, `"-y"` ... ; inherited) else its longest of `extents` (its own box's sizes), and whether it was
     declared. A bad value is `bad-profile` at the class line that set it."""
-    value, where = _declared(part, "grain")
+    value, where = declared_value(part, "grain")
     if where is None:
         return max(range(3), key=lambda i: (extents[i], -i)), False
     text = value.strip().lstrip("+-") if isinstance(value, str) else None
@@ -333,7 +333,7 @@ def grain_axis(part, extents) -> tuple[int, bool]:
 def sawn_of(part):
     """`part`'s `sawn` ("flat", "quarter" or "rift"; inherited; "flat" by default), or a `Sawings` for a glue-up of
     mixed sawings (a tuple of these, one per board, as many as its `boards`; one sawing throughout is that sawing)."""
-    value, where = _declared(part, "sawn")
+    value, where = declared_value(part, "sawn")
     if where is None:
         return "flat"
     if isinstance(value, (tuple, list)):
@@ -350,7 +350,7 @@ def sawn_of(part):
 
 def boards_of(part) -> int:
     """How many boards `part` is glued up from (`boards`; inherited; 1)."""
-    value, where = _declared(part, "boards")
+    value, where = declared_value(part, "boards")
     if where is None:
         return 1
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
@@ -372,7 +372,7 @@ def _mm(v) -> float | None:
 def board_widths_of(part) -> tuple | None:
     """Each board's finished width (mm) across `part`, its `board_widths` (lengths or mm, as many as its boards, each
     over 0; inherited), or None when it has none (each `width / boards`)."""
-    value, where = _declared(part, "board_widths")
+    value, where = declared_value(part, "board_widths")
     if where is None or value is None:
         return None
     boards = boards_of(part)
@@ -395,7 +395,7 @@ def board_widths(part, width: float) -> tuple:
         boards = boards_of(part)
         return (width / boards,) * boards
     if abs(sum(widths) - width) > WIDTHS_TOLERANCE:
-        _, where = _declared(part, "board_widths")
+        _, where = declared_value(part, "board_widths")
         raise _bad(part, where, "board_widths", f"board_widths sum to {sum(widths):.4g}mm but {part.path} is "
                                                 f"{width:.4g}mm wide across its grain: give each board's width")
     return widths

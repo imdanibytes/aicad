@@ -4,11 +4,11 @@ WebP, an MP4 or a WebM a view; `--camera` moves the camera along a path while it
 
 A motion is a motion port's (`self.port("fold", linkage)`; `x.travel`, a sub-assembly's export, by its path from the
 root): a `mech.Slide`, `Swing` or `Linkage`. Several, comma-separated, move together, each over its own range at the
-same pace. Each frame moves the built solids rigidly, as a sweep's step does (`kernel.measure._step_moves`): no part
+same pace. Each frame moves the built solids rigidly, as a sweep's step does (`kernel.measure.step_moves`): no part
 is rebuilt and no check runs, so a frame costs its drawing. Each body is meshed once and its mesh placed per frame.
 Each frame says the pose under the view's name (`fold 43.3deg`). A held body (`aicad.flexible.held`: a belt, a
 cable, a `mech.SpringBetween`) whose holders the frame moves is re-solved there, as a sweep's band solver re-solves
-it (`frame_bodies`, `measure.sweep_bands._Bands`; W2 §2.4): a belt round a pulley a linkage carries, a valve spring
+it (`frame_bodies`, `measure.sweep_bands.Bands`; W2 §2.4): a belt round a pulley a linkage carries, a valve spring
 at each lift's length, a cable's sheath laid again on its members; one the frame cannot solve is `bad-belt` (or its
 body's code), naming the pose. A re-solved body is a new shape at each frame, so the frames' scenes share one map of
 shapes (`render_scene._scene`'s `meshes`): each frame draws its own (issue #97).
@@ -26,7 +26,7 @@ browsers and phones play it) and `webm` (VP9). MP4 and WebM need `ffmpeg`: `AICA
 the PATH, else the `imageio-ffmpeg` package's; with none it is `needs-encoder`, naming the formats that need nothing.
 
 What it leaves as built: a follower (a `Swing`'s), drawn where it is built. A rolled body (a drag chain) is built
-where its roll puts it, as a sweep places it (`_Bands.placed`; issue #97: moved whole, its fixed end left its bracket). A
+where its roll puts it, as a sweep places it (`Bands.placed`; issue #97: moved whole, its fixed end left its bracket). A
 pose the model refuses (a slide's drag chain past its stroke) is not drawn: the range is the motion's own, which its
 checks prove."""
 import contextlib
@@ -104,7 +104,7 @@ def _span(motion) -> tuple:
 def _frame_moves(built, motions, t: float, stub) -> tuple:
     """`(label, {path: world trsf})` of every unit the motions move at fraction `t` of their ranges: the mechanism's
     pose there (`Mech.moves`: a linkage grounded on another's link carried by it) and its words."""
-    from aicad.kernel.measure import _step_moves
+    from aicad.kernel.measure import step_moves
 
     kinds = {}  # one motion named twice is moved once; a tied family moves along its root's coordinate (`Mech`)
     for m in motions:
@@ -112,7 +112,7 @@ def _frame_moves(built, motions, t: float, stub) -> tuple:
         kinds.setdefault(id(k.motion), k)
     mech = Mech(built.part, tuple(kinds.values()))
     moved = mech.moves(tuple(c.lo + t * (c.hi - c.lo) for c in mech.coordinates))
-    return moved.label, _step_moves(built, stub, moved.moves)
+    return moved.label, step_moves(built, stub, moved.moves)
 
 
 def frame_bodies(built, motions, t: float, held: "HeldBodies | None" = None) -> list:

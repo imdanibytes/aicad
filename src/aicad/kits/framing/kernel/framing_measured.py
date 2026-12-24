@@ -529,18 +529,18 @@ def _name(node, part) -> str:
 
 
 def run_nail(node, decl, call) -> CheckResult:
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
 
-    a, b = _child(node, decl.a, decl), _child(node, decl.b, decl)
+    a, b = named_child(node, decl.a, decl), named_child(node, decl.b, decl)
     f = nail_facts(a, b, decl.a, decl.b, decl.nails, decl.size, decl.skew, decl.predrill)
     text = "; ".join(f["words"])
     if f["problems"]:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}" + (f" ({text})" if text else ""))
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}" + (f" ({text})" if text else ""))
     if f["warns"]:
         code = f["warns"][0][0]
-        return _result(node, decl, PASS, f"{decl.label}: {text}; {'; '.join(w for _, w in f['warns'])}, or "
+        return check_result(node, decl, PASS, f"{decl.label}: {text}; {'; '.join(w for _, w in f['warns'])}, or "
                        f"allow('{code}', reason=...)", warns=code)
-    return _result(node, decl, PASS, f"{decl.label}: {text}")
+    return check_result(node, decl, PASS, f"{decl.label}: {text}")
 
 
 # --- a notch or a trim -----------------------------------------------------------------------------------------
@@ -563,10 +563,10 @@ def _slope(m_built) -> float:
 def run_tie(node, decl, call) -> CheckResult:
     """The members touch, and each of the anchor's legs lies flush on its member (within `TOUCH`) and clear of both
     members (no more than `CUT` shared)."""
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
 
-    a, b = _child(node, decl.a, decl), _child(node, decl.b, decl)
-    legs = ((_child(node, decl.on_a, decl), decl.a, a), (_child(node, decl.on_b, decl), decl.b, b))
+    a, b = named_child(node, decl.a, decl), named_child(node, decl.b, decl)
+    legs = ((named_child(node, decl.on_a, decl), decl.a, a), (named_child(node, decl.on_b, decl), decl.b, b))
     spec = rules.anchor(decl.anchor)
     problems = []
     gap = _distance(a.body.shape, b.body.shape)
@@ -584,8 +584,8 @@ def run_tie(node, decl, call) -> CheckResult:
              f"{spec.uplift / 1000:.2f}kN ({'a safe working load' if spec.basis == 'allowable' else 'characteristic'}"
              f", {spec.source.title.split(',')[0]})")
     if problems:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)} ({words})")
-    return _result(node, decl, PASS, f"{decl.label}: {words}")
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(problems)} ({words})")
+    return check_result(node, decl, PASS, f"{decl.label}: {words}")
 
 
 def _ties(assembly, a, b) -> list:
@@ -672,23 +672,23 @@ def uplift_facts(m_built, sup_builts: list, part, sup_parts: list, assembly, win
 
 
 def run_uplift(node, decl, call) -> CheckResult:
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
     from aicad.materials import density as density_of
 
-    m = _child(node, decl.member, decl)
-    sups = [_child(node, s, decl) for s in decl.supports]
+    m = named_child(node, decl.member, decl)
+    sups = [named_child(node, s, decl) for s in decl.supports]
     name = getattr(decl.member, "material", None)
     density = density_of(name)
 
     def nails_of(upper, lower):
-        got = nails_withdraw(node.part, [(_child(node, upper, decl), _child(node, lower, decl))], decl.duration,
+        got = nails_withdraw(node.part, [(named_child(node, upper, decl), named_child(node, lower, decl))], decl.duration,
                              decl.service)
         return got and (got[0], got[1] + " (EN 1995-1-1 8.3.2, against 1.5W - 0.9G)")
 
     f = uplift_facts(m, sups, decl.member, list(decl.supports), node.part, decl.wind.value, decl.dead.value,
                      decl.spacing.value, list(decl.path), density, decl.duration, decl.service, nails_of)
     if "links" not in f:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
     text = (f"wind {decl.wind.value * 1000:g}kPa over {decl.spacing.value:g}mm x {f['length']:.0f}mm lifts "
             f"{f['wind_n'] / 1000:.2f}kN, {f['dead_n'] / 1000:.2f}kN of dead load and its own weight holding it "
             f"({rules.WIND_UPLIFT.title}); " + "; ".join(
@@ -697,8 +697,8 @@ def run_uplift(node, decl, call) -> CheckResult:
                 f["links"]))
     shown, expected = f"{f['worst']:.0%}", "<= 100%"
     if f["problems"]:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])} ({text})", shown, expected)
-    return _result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])} ({text})", shown, expected)
+    return check_result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
 
 
 # --- a nail joint's capacity -----------------------------------------------------------------------------------
@@ -825,16 +825,16 @@ def nails_withdraw(assembly, pairs: list, duration: str, service: int) -> tuple 
 
 
 def run_nails_hold(node, decl, call) -> CheckResult:
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
 
-    a, b = _child(node, decl.a, decl), _child(node, decl.b, decl)
+    a, b = named_child(node, decl.a, decl), named_child(node, decl.b, decl)
     f = nail_facts(a, b, decl.a, decl.b, decl.nails, decl.size, decl.skew, decl.predrill)
     if f["problems"]:
-        return _result(node, decl, FAIL, f"{decl.label}: the joint fails as built: {'; '.join(f['problems'])}")
+        return check_result(node, decl, FAIL, f"{decl.label}: the joint fails as built: {'; '.join(f['problems'])}")
     try:
         cases = combos(decl.shear, decl.withdrawal, decl.duration, node, decl)
     except Unread as e:
-        return _result(node, decl, FAIL, f"{decl.label}: its load can't be read: {e}")
+        return check_result(node, decl, FAIL, f"{decl.label}: its load can't be read: {e}")
     cap = nail_capacity(f, decl.a, decl.b, decl.nails, decl.service, decl.secondary)
     got = hold_facts(cap, decl.nails, cases, decl.service)
     text = "; ".join(cap["words"]) + "; " + "; ".join(
@@ -847,9 +847,9 @@ def run_nails_hold(node, decl, call) -> CheckResult:
     if got["worst"] > 1 + 1e-9:
         fix = ("more or thicker nails, or a longer one further into the other member" if cap["fv"] > 0 or cap["fax"] > 0
                else "a nail into side grain, or an anchor (framing.tie)")
-        return _result(node, decl, FAIL, f"{decl.label}: the nails are short of the load: {fix} ({text})", shown,
+        return check_result(node, decl, FAIL, f"{decl.label}: the nails are short of the load: {fix} ({text})", shown,
                        expected)
-    return _result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
+    return check_result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
 
 
 # --- sheathing and racking -------------------------------------------------------------------------------------
@@ -877,11 +877,11 @@ def face_area(builts: list, u: tuple, above: float) -> float:
     """The area (mm2) the wind blowing along `u` meets on the bodies of `builts`: the convex outline of their
     vertices on the plane square to `u`, above the height `above`."""
     w = _unit3((-u[1], u[0], 0.0))  # horizontal, square to u
-    from aicad.kernel.measure.base import _placed_bodies
+    from aicad.kernel.measure.base import placed_bodies
 
     pts = []
     for b in builts:
-        for _, body in _placed_bodies(b):
+        for _, body in placed_bodies(b):
             pts += [(_dot(p, w), p[2]) for p in vertices(body.shape)]
     poly = clip(hull(pts), (0.0, 1.0), above) if len(pts) >= 3 else []
     return area(poly) if len(poly) >= 3 else 0.0
@@ -1079,10 +1079,10 @@ def wall_sheets(node, wall) -> list:
 
 
 def run_racking(node, decl, call) -> CheckResult:
-    from aicad.kernel.measure import _child, _result
+    from aicad.kernel.measure import named_child, check_result
 
-    wall = _child(node, decl.wall, decl)
-    faces = [_child(node, p, decl) for p in decl.face]
+    wall = named_child(node, decl.wall, decl)
+    faces = [named_child(node, p, decl) for p in decl.face]
     def hold_of(studs, sole, t_k):
         """What ties `studs` (built) down to `sole`: their anchors, or else their nails' withdrawal."""
         anchors = [a for st in studs for a in _ties(node.part, st.part, sole.part)]
@@ -1097,8 +1097,8 @@ def run_racking(node, decl, call) -> CheckResult:
                       wall_sheets(node, wall))
     text = "; ".join(f["words"])
     if "f_d" not in f:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])}")
     shown, expected = (f"{f['use']:.0%}" if math.isfinite(f["use"]) else "no resistance"), "<= 100%"
     if f["problems"]:
-        return _result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])} ({text})", shown, expected)
-    return _result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)
+        return check_result(node, decl, FAIL, f"{decl.label}: {'; '.join(f['problems'])} ({text})", shown, expected)
+    return check_result(node, decl, PASS, f"{decl.label}: {text}", shown, expected)

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from aicad.core.part_fields import optional
 from aicad.core.vec import dot as _dot
 from aicad.kernel.common import bnd_box as _box
-from aicad.kernel.connections import _round_faces
+from aicad.kernel.connections import round_faces
 from aicad.kernel.measure import _extrema
 from aicad.kernel.envelope import _tube
 from aicad.kernel.states import LIFT_BACK, STEP, _Body, _moved, _span, _sweep, _two_legs
@@ -36,7 +36,7 @@ def spring_ends(body: _Body) -> tuple | None:
     shortest = None if part is None else optional(part, "shortest")  # no part: the desk
     if shortest is None:
         return None
-    walls = _round_faces(body.shape)
+    walls = round_faces(body.shape)
     o, a, _, (lo, hi), _ = walls[0]
     radii = [r for _, _, r, _, _ in walls]
     origin = tuple(float(c) for c in o + lo * a)

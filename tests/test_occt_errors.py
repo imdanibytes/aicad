@@ -107,7 +107,7 @@ def test_measure_expr_turns_it_into_not_measurable(monkeypatch):  # measure_expr
 
 
 def test_band_shape_turns_it_into_bad_belt(monkeypatch):  # belts.py
-    from aicad.kernel import belts
+    from aicad.kits.mech.kernel import belts
     from aicad.kits.mech.belt import BeltError
     plane = SimpleNamespace(to3=lambda p, z=0.0: (p[0], p[1], z))
     solved = SimpleNamespace(plane=plane, belt=SimpleNamespace(path="b", source=None), path=None, thickness=1.0,

@@ -35,7 +35,8 @@ from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.rack import RackSpec
-from aicad.kits.mech.spec import INV_MAX, GearError, GearSpec, check_of, inv, inv_inverse, printed, same
+from aicad.checks import check_of
+from aicad.kits.mech.spec import INV_MAX, GearError, GearSpec, inv, inv_inverse, printed, same
 from aicad.kits.mech.tooth import fillet_for_start, flank_start
 
 CONTACT_MIN = 1.2  # the least contact ratio accepted (KHK, Shigley: 1.2 at least)

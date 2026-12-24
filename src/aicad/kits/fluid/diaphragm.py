@@ -27,7 +27,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.fluid.seals import SealError
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 
 STRENGTH = 8.0  # MPa: a nylon-fabric-reinforced NBR membrane's working tensile strength, typical
 EFFECTIVE = Source("the effective area of a convoluted diaphragm", "a clamped membrane with a rigid centre plate takes "

@@ -12,7 +12,7 @@ from tests.skills import recipes
 FDM = Profile(process="fdm")
 RECIPES = {  # the line the resource shows, the part
     "a belt axis": ("mech.Belt([(self.pulley, \"ccw\"), (self.idler, \"ccw\")]", recipes.BeltAxis),
-    "a printed tooth clamp": ("hole.belt_clamp()", recipes.ClampedCarriage),
+    "a printed tooth clamp": ("mech.belt_clamp()", recipes.ClampedCarriage),
     "an idler tensioner": ("hole.nut_trap(M3, slot=", recipes.Tensioner),
     "a servo pen lift": ("mech.Follower(self.sleeve, along=\"+z\"", recipes.PenLift),
     "a rod along an axis": ("axis=\"+y\"", recipes.RodAlongY),

@@ -17,10 +17,10 @@ from aicad.cards import Source
 from aicad.core.datums import Datum
 from aicad.core.features import Revolve
 from aicad.core.part import Part
-from aicad.core.sketch import Sketch
+from aicad.core.sketch import Sketch, TurnedLimits
 from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.errors import AicadError, caller_source
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 
 # O-ring cross-sections, mm (read 2026-10-28: ISO 3601-1:2002 table 2 in iTeh's sample, AS568's list): AS568's (1.02 to 6.99, the inch series ISO 3601-1 carries too),
 # ISO 3601-1's and DIN 3771's metric series G (1.8, 2.65, 3.55, 5.3, 7), and the round metric sections the makers' lists
@@ -413,8 +413,10 @@ class Gland:
                              self.part_d.value / 2 + (0.5 if self.side == "piston" else -0.5)))
             v0, v1 = z, z + self.width.value
         s = Sketch.polygon(points=[(r0 * mm, v0 * mm), (r1 * mm, v0 * mm), (r1 * mm, v1 * mm), (r0 * mm, v1 * mm)])
-        # a radial groove's drawing gives its floor and width their limits (GROOVE_FIT); a face groove's none yet
-        return s if self.side == "face" else dataclasses.replace(s, kit="fluid")
+        if self.side == "face":  # a radial groove's drawing gives its floor and width their limits; a face groove's none yet
+            return s
+        floor = (self.groove_d.value / 2, GROOVE_FIT[self.side])
+        return dataclasses.replace(s, kit="fluid", limits=TurnedLimits((floor,), GROOVE_WIDTH_TOL))
 
     def friction(self, pressure) -> Quantity:
         """The ring's sliding friction at `pressure` (a stress): mu (F/L + p w) pi D, F/L Lindley's load per length

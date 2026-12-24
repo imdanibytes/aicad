@@ -200,7 +200,7 @@ def _clamps(solved, belt) -> tuple:
         if teeth < dd.CLAMP_TEETH_MIN:
             return FAIL, (f"{end.port} holds {teeth} teeth ({end.engagement:g}mm), under the six a belt end needs "
                           f"(Polytech: 'to obtain full belt strength'): a clamp {dd.CLAMP_TEETH} teeth long, "
-                          f"hole.belt_clamp(teeth={dd.CLAMP_TEETH})"), None, teeth
+                          f"mech.belt_clamp(teeth={dd.CLAMP_TEETH})"), None, teeth
         span = solved.path.spans[0] if i == 0 else solved.path.spans[-1]
         if span.length <= 1e-6:
             continue

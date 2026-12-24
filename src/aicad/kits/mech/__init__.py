@@ -126,7 +126,7 @@ code: `belt-mesh`, `belt-idler`, `belt-face`, `belt-tensioner`) where it
 protects quiet running, info for the tension targets. A warning flags its
 belt, so `self.allow("belt-idler", on=self.belt, reason=...)` covers that
 belt's alone. A belt's end may be a
-`hole.belt_clamp` slot's port:
+`mech.belt_clamp` slot's port:
 
     yield from mech.belt_ok(self.belt, slide=y_slide)
 
@@ -322,6 +322,7 @@ from aicad.kits.mech.catalogue.servos import Servo, ServoHorn
 from aicad.kits.mech import belt_checks, mech_kinds, mech_materials, mech_traits
 from aicad.kits.mech.belt import Belt, BeltError, IdlerStack
 from aicad.kits.mech.belt_checks import belt_ok
+from aicad.kits.mech.belt_clamp import CLAMP_DEPTH, CLAMP_PLAIN, belt_clamp, clamp_pitch_offset
 from aicad.kits.mech.cam_drive import CamDrive, CamFollower
 from aicad.kits.mech.cam_lift import CamError, LiftCurve
 from aicad.kits.mech.camshaft import Cam, Camshaft, CamshaftSpec, Lobe
@@ -349,7 +350,7 @@ from aicad.kits.mech.plain_bearing import (OILS, BearingShell, EndFloat, Film, O
                                            side_flow, tang_notch)
 from aicad.kits.mech.extension import ExtensionSpec, ExtensionSpring, SpringBetween, SpringsOk, springs_ok
 from aicad.kits.mech.split import BoringBar, SplitBore, split_bore, split_bores_ok
-from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.spec import GearError, GearSpec, inv, inv_inverse
 from aicad.kits.mech.slider_crank import SliderCrank, slider_crank
 from aicad.kits.mech.spin import Spin
 from aicad.kits.mech.spaces import Every, EveryHeavy, Poses, Space, every_ok, grid_ok, poses_ok
@@ -368,7 +369,7 @@ __all__ = ["Cam", "CamDrive", "CamError", "CamFollower", "Camshaft", "CamshaftSp
            "parallel_key", "LeadScrewPair", "Linkage", "LinkageError", "MODULES", "Mesh", "Options", "LinkPin", "LinkSlide", "Planetary", "Push", "Rack", "RackPiece", "RackSpec",
            "Rejected", "RingGear", "Sling", "Slide", "SliderCrank", "slider_crank",
            "SpurGear", "Spin", "Stop", "Swing", "MotionTie", "TieError", "tie", "Train", "Worm", "WormPair", "WormSpec", "WormWheel", "belt_checks", "belt_ok",
-           "belts_text", "check_of", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
+           "CLAMP_DEPTH", "CLAMP_PLAIN", "belt_clamp", "belts_text", "clamp_pitch_offset", "covers_ok", "drives_ok", "flank_start", "gear_sketch", "gears_text", "inv",
            "inv_inverse", "lifts_ok", "meshes_ok", "planar_motion", "ring_sketch", "sag_ok", "stands_ok", "trips_ok", "Trips",
            "turns_ok", "Every", "EveryHeavy", "Poses", "Space", "every_ok", "grid_ok", "poses_ok", "Before", "Event",
            "before_ok", "event", "BoringBar", "SplitBore", "split_bore", "split_bores_ok", "FitsOk", "KeySeat", "fits_ok", "keyseat"]
@@ -398,6 +399,7 @@ KIT = register(Kit(
     # its relation finder (W1, #40): a round in a BearingShell's bore turns in it, judged by its PlainBearing
     relation_finders=("aicad.kits.mech.kernel.shell_relations:find",),
     frame_springs=("aicad.kits.mech.kernel.spring_measured:Springs",),
+    bored_holes=("aicad.kits.mech.kernel.split_bores:split_holes",),
     drawing_marks=("aicad.kits.mech.kernel.keyseat_marks:keyseats",),
     material_values=mech_materials.VALUES,  # an aluminium head's bare camshaft bores
     # its checks' warnings (`aicad.kit.process_section`): Gates' rules for quiet belt running (G2b), a clamp's span off its

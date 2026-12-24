@@ -22,7 +22,7 @@ from aicad.kits.fluid.diaphragm import DiaphragmSpec
 from aicad.kits.fluid.flow import Line
 from aicad.kits.fluid.pressure import CD, WATER
 from aicad.kits.fluid.seals import Gland, SealError
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 
 BALANCE = Source("a direct-acting pressure-reducing valve's force balance", "spring and inlet on the stem's annulus "
                  "open, the outlet on the sensing area less the seat closes; balanced when the stem's seal and the "

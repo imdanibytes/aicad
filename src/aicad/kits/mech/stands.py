@@ -108,7 +108,7 @@ from aicad.core.units import Quantity, is_number, require, value_text
 from aicad.errors import caller_source
 from aicad.traits import capable
 from aicad.kits.mech.linkage import Linkage, LinkageError, _mm, _point, _rot
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 from aicad.core.units import is_number as _number
 from aicad.profile import active_profile
 

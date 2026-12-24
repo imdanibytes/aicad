@@ -361,7 +361,7 @@ _PROJECT_LINES = (
     "",
     "[fits]  allowances, on every process, read where a size is made (aicad catalog M3 prints the holes with yours)",
     "  clearance = \"0.3mm\"  added to clearance(M3)'s ISO 273 hole and to fit(d, \"clearance\"); a belt clamp's slot",
-    "    (hole.belt_clamp) and a dovetail seam's socket (fdm.split)",
+    "    (mech.belt_clamp) and a dovetail seam's socket (fdm.split)",
     "  close = \"0.15mm\"  fit(d, \"close\")",
     "  press = \"-0.1mm\"  fit(d, \"press\"): negative, the bore smaller than what is pressed in",
     "  gear_backlash = \"0.1mm\"  each gear's tooth thinning at the pitch circle, summed per mesh (default 0.1mm,",

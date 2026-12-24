@@ -6,7 +6,7 @@ examples/router, built in a copy of it by tests/skills/test_tool_tip_recipe.py."
 from aicad import (M3, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, N, Part, Pose, Sketch, Stack, check,
                    deg, hole, holds_ok, joint, min_wall, mm, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
-from aicad.hole import clamp_pitch_offset
+from aicad.kits.mech import clamp_pitch_offset
 from aicad.kits import mech
 from aicad.kits.mech import (B608, LM8UU, BallNut, BallScrew, Carriage, Coupler, EndSupport, Idler, LeadScrew, Nema,
                              Pulley, Rail, Rod, Servo, ServoHorn)
@@ -114,7 +114,7 @@ class ShaftStack(Part):
 # --- G2b: belts and the pen lift ------------------------------------------------------------------------------------
 
 R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y
-OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
+OFF = clamp_pitch_offset(mech.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
 
 
 class BeltCarriage(Part):
@@ -124,8 +124,8 @@ class BeltCarriage(Part):
 
     def build(self):
         self.block = Box(80 * mm, 14 * mm, 11 * mm).at(0 * mm, R, 2.5 * mm)
-        self.clamp_a = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
-        self.clamp_b = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_a = Holes(mech.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_b = Holes(mech.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
         self.port("a", self.clamp_a)
         self.port("b", self.clamp_b)
 
@@ -170,8 +170,8 @@ class ClampedCarriage(Part):
 
     def build(self):
         self.block = Box(80 * mm, 12 * mm, 10 * mm).at(0 * mm, R, 3.5 * mm)
-        self.a_slot = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
-        self.b_slot = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+        self.a_slot = Holes(mech.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+        self.b_slot = Holes(mech.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
         self.port("clamp_a", self.a_slot)
         self.port("clamp_b", self.b_slot)
 
@@ -288,8 +288,8 @@ class LoopCarriage(Part):
 
     def build(self):
         self.block = Box(80 * mm, 14 * mm, 11 * mm).at(0 * mm, R, 5.5 * mm)
-        self.clamp_a = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
-        self.clamp_b = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_a = Holes(mech.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_b = Holes(mech.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
         self.port("a", self.clamp_a)
         self.port("b", self.clamp_b)
 

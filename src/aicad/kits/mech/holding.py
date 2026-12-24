@@ -39,7 +39,7 @@ from aicad.errors import caller_source
 from aicad.kits.mech.checks import LINKAGE_FIX
 from aicad.mechanism.moving import leaf_parts, named_moving, own_axis
 from aicad.kits.mech.linkage import Linkage, LinkageError, _deg, _mm, _rot
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 from aicad.kits.mech.sweep_build import linkage_sweep
 
 STEPS = 90  # samples of the range `transmission` reads

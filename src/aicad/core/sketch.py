@@ -290,13 +290,23 @@ def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
 
 
 @dataclass(frozen=True)
+class TurnedLimits:
+    """What the drawing of a groove cut by a `Revolve` of one sketch gives beside its sizes: `fits`, `(radius mm, ISO
+    286 class)` of each diameter it turns to a fit, and `width`, its `(upper, lower)` tolerance (mm) along the axis."""
+
+    fits: tuple = ()
+    width: tuple | None = None
+
+
+@dataclass(frozen=True)
 class Sketch(Placeable):
     """A sketch value: its `kind`, its sizes `dims` in mm (a polygon's
     corner points under `"points"`), its edge `keys` in order, and its
     `placement` (None: unplaced, on the owner's origin), and the `kit` that
     drew it (`"mech"` for `mech.gear_sketch`, G1; None for the core's own),
-    which the tree records on its feature and skill matching reads. Make one
-    with a constructor (`Sketch.rect(...)`); `.on()`/`.at()` return a placed
+    which the tree records on its feature and skill matching reads, and its
+    `limits` (`TurnedLimits`: what a drawing of it says beside its sizes, None:
+    nothing). Make one with a constructor (`Sketch.rect(...)`); `.on()`/`.at()` return a placed
     copy."""
 
     kind: str
@@ -305,6 +315,7 @@ class Sketch(Placeable):
     placement: Placement | None = None
     kit: str | None = None
     source: str | None = field(default=None, compare=False, repr=False)
+    limits: TurnedLimits | None = field(default=None, repr=False)
 
     def _set_placement(self, p: Placement, again: bool = False) -> "Sketch":
         # a second .on()/.at() would replace the first without a word (`.at(x, y).on(face)` lost the offset):

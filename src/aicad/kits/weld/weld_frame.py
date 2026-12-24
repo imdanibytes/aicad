@@ -521,7 +521,7 @@ def frame_checks(assembly: Assembly, *, holds, cases: dict, fatigue=(), stiffnes
     `Deflection` and each `Frequency`. `holds` a list of `weld.Hold`, `cases` name -> a list of `weld.FrameLoad` (and
     at most one `weld.Weight`, the tubes' own). Refused (`bad-check-args`): no weld joints, a load or hold no tube
     reaches, a frame the holds leave free to move, a tube with no metal's data."""
-    from aicad.kits.mech.spec import check_of
+    from aicad.checks import check_of
     from aicad.structure.frame import Unsolved
 
     source = caller_source()
@@ -741,7 +741,7 @@ def _buckling_checks(tf: TubeFrame, solved: dict, holds, spec: Buckling, source)
     welded (each joint's point on it, those within one OD of each other one hold: a gap K-joint's two braces) and
     where a hold is; between two holds it buckles over their distance times `k`, past its last hold (a free end)
     twice that."""
-    from aicad.kits.mech.spec import check_of
+    from aicad.checks import check_of
     from aicad.kits.mech.stands import EN_1993_1_1
     from aicad.kits.mech.stands import buckling as resistance
 
@@ -819,7 +819,7 @@ def _buckling_checks(tf: TubeFrame, solved: dict, holds, spec: Buckling, source)
 
 
 def _deflection_check(d: Deflection, sol, n: int, source):
-    from aicad.kits.mech.spec import check_of
+    from aicad.checks import check_of
 
     along = tuple(float(c) for c in d.along)
     size = math.sqrt(_dot(along, along))
@@ -839,7 +839,7 @@ def _deflection_check(d: Deflection, sol, n: int, source):
 
 
 def _frequency_check(fr: Frequency, sol, source):
-    from aicad.kits.mech.spec import check_of
+    from aicad.checks import check_of
 
     num = den = 0.0
     for n, f in sol.loads.items():

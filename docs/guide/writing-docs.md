@@ -64,7 +64,7 @@ resource = "a grown wooden part's rules: the declared grain, EN 338 along and ac
 ```
 
 - `prefix` is how a part file writes the kit's names (`wood.mortise_tenon`); every name in the kit's `__all__` becomes a name page from its docstring.
-- Each `[[topic]]` is one `aicad help <name>` page. `page` is a `"module:function"` inside the kit that returns the page's text. `summary` is its line in `aicad help`'s index: the subject, a colon, then the names it covers (`"GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts"`). `resource` is the MCP resource's description, usually the summary with a little more, ending `(the text of aicad help <name>)`.
+- Each `[[topic]]` is one `aicad help <name>` page. `page` is a `"module:function"` inside the kit that returns the page's text. `summary` is its line in `aicad help`'s index: the subject, a colon, then the names it covers (`"GT2 belt drives: mech.Belt, belt_ok, mech.belt_clamp, drives, sag, lifts"`). `resource` is the MCP resource's description, usually the summary with a little more, ending `(the text of aicad help <name>)`.
 - A topic page opens with one line saying what it is and the import that gives its names, then the vocabulary with each call's signature and a line on what it does, then the checks and their fixes. `aicad help holes` is a good model.
 
 [Writing a kit](kits.md) has the rest of a kit's declaration, and `aicad.help.kit_files`'s docstring is the format's contract.

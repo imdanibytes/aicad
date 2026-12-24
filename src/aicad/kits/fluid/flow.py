@@ -22,7 +22,7 @@ from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.fluid.pressure import CD, WATER
 from aicad.kits.fluid.seals import SealError
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 
 NU = 1.0  # mm²/s: water's kinematic viscosity at 20°C (1.0e-6 m²/s)
 ROUGHNESS = 0.0015  # mm: drawn brass or copper tube's absolute roughness

@@ -123,7 +123,7 @@ class Resolved:
 @dataclass(frozen=True)
 class HoleSpec(HoleSpecBase):
     """A hole and what it is for (M6a spec §1), made by `hole.clearance`, `hole.tapped`, `hole.pilot`, `hole.insert`,
-    `hole.bore`, `hole.panel`, `hole.nut_trap` (D1) or `hole.belt_clamp` (G2b: `teeth`, `clamp_length`, `along`,
+    `hole.bore`, `hole.panel`, `hole.nut_trap` (D1) or `mech.belt_clamp` (G2b: `teeth`, `clamp_length`, `along`,
     `teeth_on`); `Holes(spec, at=...).through(face)` cuts it. a slotted clearance hole's
     `slot_length` and `slot_along` (`hole.clearance(M4, slot=4*mm, along="x")`). `purpose` names the
     constructor; `item` the screw, insert, shaft, bearing, diameter or panel part; `fit` the fit's canonical name;
@@ -150,7 +150,7 @@ class HoleSpec(HoleSpecBase):
     slot: str | None = None
     roof: str | None = None
     inset: Quantity | None = None
-    # G2b, a belt clamp's (`hole.belt_clamp`): the teeth moulded in (None: a plain slot), the slot's length, the
+    # G2b, a belt clamp's (`mech.belt_clamp`): the teeth moulded in (None: a plain slot), the slot's length, the
     # drilled face's axis it runs along ("u" or "v"), the wall its ridges stand on ("+u", "-u", "+v", "-v")
     teeth: int | None = None
     clamp_length: Quantity | None = None

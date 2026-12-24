@@ -396,12 +396,12 @@ def gears_text() -> str:
 
 # G2b: `aicad help belts`, its worked example built by tests/test_belts_help.py
 BELT_EXAMPLE = '''from aicad import Assembly, Box, Holes, Part, hole, joint, mm, s, xyz
-from aicad.hole import clamp_pitch_offset
+from aicad.kits.mech import clamp_pitch_offset
 from aicad.kits import mech
 from aicad.kits.mech import Idler, Nema, Pulley
 
 R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y
-OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
+OFF = clamp_pitch_offset(mech.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
 
 
 class Carriage(Part):
@@ -411,8 +411,8 @@ class Carriage(Part):
 
     def build(self):
         self.block = Box(80 * mm, 14 * mm, 11 * mm).at(0 * mm, R, 2.5 * mm)
-        self.clamp_a = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
-        self.clamp_b = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_a = Holes(mech.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+        self.clamp_b = Holes(mech.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
         self.port("a", self.clamp_a)
         self.port("b", self.clamp_b)
 
@@ -478,10 +478,10 @@ _BELT_LINES = (
     "          its idlers (or a Swing of range=None),",
     "          a span square to the slide (a turn would not move it), a closed loop with ends=",
     "",
-    "Clamps: hole.belt_clamp(width=6*mm, teeth=8) is a printed tooth clamp, a slot dropped into a face with ridges on",
+    "Clamps: mech.belt_clamp(width=6*mm, teeth=8) is a printed tooth clamp, a slot dropped into a face with ridges on",
     "its -v wall (teeth_on=) that the belt's teeth sit between; a port on it is an end. Its holes have roles: clamp",
     "(the slot) and teeth (the ridges). The belt leaves the slot's end that faces its next wrap, on its pitch line:",
-    "hole.clamp_pitch_offset(spec) (0.314mm) from the slot's centre line, away from the ridges, and on its mid-plane",
+    "mech.clamp_pitch_offset(spec) (0.314mm) from the slot's centre line, away from the ridges, and on its mid-plane",
     "(half the belt's width + 0.5mm below the face). teeth=False is a plain slot for a screwed plate. A Datum.frame",
     "port at the pitch line, its u along the belt toward the next wrap, is an end too (it holds six teeth, 12mm).",
     "",

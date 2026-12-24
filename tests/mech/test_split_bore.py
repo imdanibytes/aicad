@@ -53,7 +53,7 @@ def test_the_split_through_the_axis_passes_and_both_halves_are_the_whole_bore(pl
     assert c.passed, c.message
     assert "base's half spans 180.0deg" in c.message and "cap's 180.0deg" in c.message, c.message
     assert "bored in one setup" in c.message
-    from aicad.kernel.split_bores import halves
+    from aicad.kits.mech.kernel.split_bores import halves
 
     kids = plummer.built.children
     got = [halves(kids[n], (0, -20, SPLIT), (0, 1, 0), D / 2) for n in ("base", "cap")]
@@ -157,7 +157,7 @@ def test_a_bar_through_two_walls_reads_each_wall_as_its_own_half():
     """Review: the front and back seats of one part summed read 360deg and failed; each stretch is its own half."""
     from aicad.hole.kernel.fab_holes import hole_rows
     from aicad.kernel.shop_frame import shop_frame
-    from aicad.kernel.split_bores import stretches
+    from aicad.kits.mech.kernel.split_bores import stretches
 
     r = build(gearbox(), CNC)
     [c] = [c for c in r.checks if c.name.startswith("split bore")]

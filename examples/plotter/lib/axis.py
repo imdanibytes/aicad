@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part,
                    Pose, Sketch, deg, hole, joint, min_wall, mm, no_interference, s, screw_fits, xyz)
 from aicad.cards import nema_motor
-from aicad.hole import clamp_pitch_offset
+from aicad.kits.mech import clamp_pitch_offset
 from aicad.kits import mech
 from aicad.parts import HARWIN_254, Clip, set_screw
 from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
@@ -27,7 +27,7 @@ from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Serv
 MOTOR = nema_motor.face(17)
 PLANE = 57 * mm  # the belt's plane: the pulley 3mm up its shaft, its hub's grub screws clear of the motor bridge
 R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y, where the carriage's clamps hold it
-OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
+OFF = clamp_pitch_offset(mech.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
 ROD_Y, ROD_Z = 20 * mm, 25 * mm  # the rods' axes: y ±20, z 25
 FOOT_T = 8 * mm  # the towers' feet and toes
 SLIDER_Z = PLANE - 4.25 * mm - 10 * mm  # the slider's underside: the idler on its 10mm top, its belt port on PLANE
@@ -281,8 +281,8 @@ class Carriage(Part):
         self.right_pockets = Holes(hole.bore(LM8UU, fit="press", shoulder=True), 31 * mm,
                                    at=rods).through(self.body.right)
         self.tower = Box(60 * mm, self.tower_w * mm, TOWER_TOP - 37 * mm).at(0 * mm, R, 37 * mm)
-        self.slot_a = Holes(hole.belt_clamp(), at=[xyz(x=-12 * mm, y=R - OFF)]).through(self.tower.top)
-        self.slot_b = Holes(hole.belt_clamp(), at=[xyz(x=12 * mm, y=R - OFF)]).through(self.tower.top)
+        self.slot_a = Holes(mech.belt_clamp(), at=[xyz(x=-12 * mm, y=R - OFF)]).through(self.tower.top)
+        self.slot_b = Holes(mech.belt_clamp(), at=[xyz(x=12 * mm, y=R - OFF)]).through(self.tower.top)
         self.allow("potential-overhang", on=self.left_pockets,
                    reason="the lip in each pocket that opens on the bed: a 1.7mm ring")
         for slot in (self.slot_a, self.slot_b):

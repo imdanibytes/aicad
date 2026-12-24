@@ -132,7 +132,7 @@ def _end(port, what: str, source) -> Port:
     if isinstance(port, Port) and isinstance(port.ref, Holes) and port.ref.spec is not None \
             and port.ref.spec.purpose == "belt_clamp":
         return port
-    raise BeltError(f"a belt's {what} is a clamp's frame: a port on a hole.belt_clamp slot (self.port(\"clamp_a\", "
+    raise BeltError(f"a belt's {what} is a clamp's frame: a port on a mech.belt_clamp slot (self.port(\"clamp_a\", "
                     f"self.clamp_a)) or a Datum.frame port at the pitch line, its u along the belt toward the next "
                     f"wrap; got {value_text(port)}", source=source)
 

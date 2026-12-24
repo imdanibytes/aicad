@@ -22,7 +22,8 @@ from aicad import (
 )
 from aicad.catalog import M5
 from aicad.core.graph import AicadError, ModelError
-from aicad.kernel import boolean, equal_rounds, feature_apply, nondestructive, op_guards, ops, split_bores
+from aicad.kernel import boolean, equal_rounds, feature_apply, nondestructive, op_guards, ops
+from aicad.kits.mech.kernel import split_bores
 from aicad.kernel.envelope import _envelope
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import InSolid, bounds, bounds_in, faces_of, solids_of, sound_solid, volume

@@ -158,6 +158,10 @@ class Bearing:
     def __repr__(self) -> str:
         return f"Bearing({self.name})"
 
+    def answers(self, number: str) -> bool:
+        """Whether a maker's `number` ("608") is this bearing."""
+        return number.strip().upper() == self.name.upper()
+
 
 @dataclass(frozen=True)
 class Connector:

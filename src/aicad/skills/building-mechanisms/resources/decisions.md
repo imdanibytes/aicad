@@ -121,7 +121,7 @@ stroke (`turns(self, train, over=...)`) says it in its message. The length to cu
 (`closed=True`, snapped to a stock length) is for shaft-to-shaft drives only. `aicad help belts` has the rules.
 
     R = Pulley(20).spec.pd / 2  # the 20T's pitch radius: the top run's y
-    OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
+    OFF = clamp_pitch_offset(mech.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
 
 
     class BeltCarriage(Part):
@@ -131,8 +131,8 @@ stroke (`turns(self, train, over=...)`) says it in its message. The length to cu
 
         def build(self):
             self.block = Box(80 * mm, 14 * mm, 11 * mm).at(0 * mm, R, 2.5 * mm)
-            self.clamp_a = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
-            self.clamp_b = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+            self.clamp_a = Holes(mech.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+            self.clamp_b = Holes(mech.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
             self.port("a", self.clamp_a)
             self.port("b", self.clamp_b)
 
@@ -169,17 +169,17 @@ stroke (`turns(self, train, over=...)`) says it in its message. The length to cu
                               speed=200 * mm / s)
 
 ## A printed tooth clamp
-`hole.belt_clamp()` is a slot dropped into a face, eight ridges on its -v wall that the belt's teeth sit between
+`mech.belt_clamp()` is a slot dropped into a face, eight ridges on its -v wall that the belt's teeth sit between
 (six teeth at least for the belt's full strength, Polytech; eight on a print), as deep as the belt is wide + 0.5mm.
 The belt leaves the slot's end that faces its next wrap, on its pitch line: `clamp_pitch_offset` (0.314mm) from the
 slot's centre line, away from the ridges. Put the ridges toward the pulleys' centres (where the belt's teeth face)
 and the slot's centre that far inside the run: the belt's line may stray at most 0.2mm (assumed) across the grip
 from its span's tangent (`belt_ok`'s clamps rule). Its holes' roles are `clamp` (the slot) and `teeth` (the ridges),
-which the wall lints leave out. `hole.belt_clamp(teeth=False)` is a plain slot for a screwed plate.
+which the wall lints leave out. `mech.belt_clamp(teeth=False)` is a plain slot for a screwed plate.
 
     self.block = Box(80 * mm, 12 * mm, 10 * mm).at(0 * mm, R, 3.5 * mm)
-    self.a_slot = Holes(hole.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
-    self.b_slot = Holes(hole.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
+    self.a_slot = Holes(mech.belt_clamp(), at=[xyz(x=-30 * mm, y=R - OFF)]).through(self.block.top)
+    self.b_slot = Holes(mech.belt_clamp(), at=[xyz(x=30 * mm, y=R - OFF)]).through(self.block.top)
     self.port("clamp_a", self.a_slot)
     self.port("clamp_b", self.b_slot)
 

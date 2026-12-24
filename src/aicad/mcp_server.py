@@ -167,7 +167,7 @@ its sourced values, roles, rules and conventions; follow it with self.follows(sp
 For gears (a gearbox, spur, helical or ring gears, a worm or a rack), aicad://reference/gears is the kit: start at
 mech.Planetary.options, mech.WormPair or mech.Mesh.
 For a belt drive (GT2 pulleys, an open belt clamped at a carriage, a tensioner, a plotter's axis),
-aicad://reference/belts: mech.Belt, belt_ok, hole.belt_clamp, drives, sag and lifts.
+aicad://reference/belts: mech.Belt, belt_ok, mech.belt_clamp, drives, sag and lifts.
 For a ball-screw drive (an SFU on BK/BF supports, a NEMA 23 by model and supply), aicad://reference/screws:
 mech.BallScrewPair and drives' speed, thrust and holding. For a machine's travel, reach, chains, feet and frame,
 aicad://reference/machines: turns(allow=), covers_ok, cnc.DragChain, feet_ok, Extrusion. For a machine tool's spindle,

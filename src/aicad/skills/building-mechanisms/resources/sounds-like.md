@@ -12,7 +12,7 @@ What a user says about a mechanism, and what it points to.
 | "nut traps", "a captive nut" | hole.nut_trap |
 | "the carriage binds", "the rods jam" | one rod fixed (a press seat), the other floating (a slide bore) |
 | "the screw wobbles", "Z banding" | the lead screw fixed at the coupler only, the nut floating or a flexible coupler |
-| "a belt drive", "a timing belt", "GT2" | mech.Belt, belt_ok, hole.belt_clamp |
+| "a belt drive", "a timing belt", "GT2" | mech.Belt, belt_ok, mech.belt_clamp |
 | "a pen lift", "a servo" | Servo, ServoHorn, mech.Swing + mech.Follower, mech.lifts_ok |
 | "will the motor cope?" | mech.drives_ok (torque at speed and the inertia ratio) |
 | "wiring", "a cable chain", "how long do I cut the cables?" | Cable through a cnc.DragChain (junctions before it), cables_ok, aicad export --format cables (aicad help cables) |

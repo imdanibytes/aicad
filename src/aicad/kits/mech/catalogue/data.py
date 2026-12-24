@@ -628,6 +628,10 @@ def rod(d: Quantity = 8 * mm) -> RodSpec:
     return found
 
 
+LIP_TYPICAL = ("a linear bearing's retaining lip midway between its rod and its outside (typical: no maker gives a "
+               "housing shoulder for an LM bushing; the outer sleeve's end bears on it)")
+
+
 @dataclass(frozen=True, repr=False)
 class LinearBearingSpec(_BoughtIn):
     """A recirculating-ball linear bushing: `bore` (its rod) x `od` x `length`, two retaining-ring grooves
@@ -653,6 +657,10 @@ class LinearBearingSpec(_BoughtIn):
     @property
     def part(self) -> str:
         return f'LinearBearing("{self.name}")'
+
+    def housing_lip(self) -> tuple[Quantity, str]:
+        """A lip that keeps it in its bore (`hole.bore(shoulder=True)`): its diameter and where that comes from."""
+        return (self.bore + self.od) / 2, LIP_TYPICAL
 
     def grooves(self) -> tuple[Quantity, Quantity]:
         """The grooves' centres from the end face at z = 0."""
@@ -989,6 +997,25 @@ class BallBearingSpec(_BoughtIn, Bearing):
     def part(self) -> str:
         return f'BallBearing("{self.name}")'
 
+    def answers(self, number: str) -> bool:
+        """Whether a maker's `number` is this bearing: a 2Z or 2RS suffix names the open one (use its `_shielded`
+        shoulders), except where the shielded one has a width of its own (`688ZZ`, `B688ZZ`)."""
+        said = number.strip().upper()
+        plain = re.sub(r"(-?2?(ZZ|Z|RS|2RS))$", "", said)
+        return self.name == (f"{plain}ZZ" if said != plain and f"{plain}ZZ" in SHIELDED_BALL_BEARINGS else plain)
+
+    def housing_lip(self) -> tuple[Quantity, str] | None:
+        """The most a housing's lip may come in to over it (`hole.bore(shoulder=True)`) and where that comes from; None:
+        no maker's figure. A shielded 688 (its name ends ZZ) has its own Da max; every other spec is the open bearing,
+        and a 2Z or 2RS one of the same number (`ball_bearing("608ZZ")` is the open spec) is told apart only by a lip given."""
+        shielded = self.name.endswith("ZZ") and self.housing_shoulder_shielded is not None
+        value = self.housing_shoulder_shielded if shielded else self.housing_shoulder
+        if value is None:
+            return None
+        said = "the shielded bearing's housing shoulder" if shielded else "the open bearing's housing shoulder"
+        more = "" if shielded else " (a 2Z/2RS bearing's is smaller: give shoulder=<lip> for it)"
+        return Quantity(value.value, "length"), f"{said}, {value.source} (Da max){more}"
+
 
 _NSK = {  # d, D, B, da min open, da min shielded, Da max open, Da max shielded
     "623": (3, 10, 4, 4.2, 4.3, 8.8, 8.0), "624": (4, 13, 5, 5.6, 6.0, 11.4, 11.3),
@@ -1016,7 +1043,7 @@ def _ball(name: str, flanged: bool, shielded: bool = False) -> BallBearingSpec:
 BALL_BEARINGS = {b.name: b for b in [*(_ball(n, False) for n in _NSK), *(_ball(n, True) for n in _NSK)]}
 B623, B624, B625, B626, B688, B608, F623, F624, F625, F626, F688, F608 = BALL_BEARINGS.values()
 B688ZZ, F688ZZ = _ball("688", False, True), _ball("688", True, True)
-SHIELDED_BALL_BEARINGS = {"688": B688ZZ, "F688": F688ZZ}  # the shielded 688 is wider than the open one
+SHIELDED_BALL_BEARINGS = {b.name: b for b in (B688ZZ, F688ZZ)}  # the shielded 688 is wider than the open one
 NSK_695 = Source("NSK F695ZZ (the flanged twin; the open 695 shares its d, D and B)", "d 5, D 13, B 4, flange 15mm",
                  "maker", url="https://www.oss.nsk.com/f695zzmc5-apn.html")
 F695_FLANGE = Source("F695's flange thickness", "1.0mm", "typical",
@@ -1057,18 +1084,14 @@ def ball_bearing(name: str = "608") -> BallBearingSpec:
     6202 to 6206 (SKF's 62 series, with their load ratings; no flanged ones); a 2Z or 2RS suffix
     names the same bearing (use its `_shielded` shoulders), except that a shielded 688 is 5mm wide, not 4: `688ZZ`
     (`B688ZZ`, `F688ZZ`) has that width."""
-    key = re.sub(r"(-?2?(ZZ|Z|RS|2RS))$", "", name.strip().upper()) if isinstance(name, str) else None
-    if key in SHIELDED_BALL_BEARINGS and name.strip().upper() != key:
-        return SHIELDED_BALL_BEARINGS[key]
-    if key in MORE_BALL_BEARINGS:
-        return MORE_BALL_BEARINGS[key]
-    if key in DEEP_GROOVE_BEARINGS:
-        return DEEP_GROOVE_BEARINGS[key]
-    if key not in BALL_BEARINGS:
+    every = (*BALL_BEARINGS.values(), *SHIELDED_BALL_BEARINGS.values(), *MORE_BALL_BEARINGS.values(),
+             *DEEP_GROOVE_BEARINGS.values())
+    found = next((b for b in every if b.answers(name)), None) if isinstance(name, str) else None
+    if found is None:
         _refuse("BallBearing", name, ", ".join(_NSK) + " and their flanged F versions, 695 and F695, "
                 + ", ".join(_SKF_62),
                 'Bearing(name="6000", bore=10*mm, od=26*mm, width=8*mm)')
-    return BALL_BEARINGS[key]
+    return found
 
 
 @dataclass(frozen=True, repr=False)

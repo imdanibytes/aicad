@@ -2,7 +2,7 @@
 
 GT2 belts (`mech.Belt`, `belt_ok`), sizing the motor (`drives`), rod sag and a servo pen lift; the full reference is `uv run aicad help belts`. [Back to the guide](README.md)
 
-A belt is declared, not drawn. `aicad catalog gt2` lists the GT2 pulleys, idlers and belts, each value sourced; `from aicad.kits.mech import Pulley, Idler, Servo` places them as parts. `mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.clamp_a, self.carriage.clamp_b))` names the wraps in order along the belt, each with its sense seen from the belt plane's side, and the two ends clamped in the carriage (`hole.belt_clamp()`, a printed tooth clamp; a port on it is an end). aicad solves the path at the pitch line, its length, wrap and teeth in mesh, and builds the band as a child part. `mech.belt_ok(belt, slide=...)` yields one check per rule, each citing its source (Gates' Light Power & Precision manual for the most): teeth in mesh, wrap, idler sizes, faces, clamps, the spans over the stroke, the length to cut and the tensioner's range (`tensioner=`, a `mech.Slide` on the idler's slider, locked by a screw).
+A belt is declared, not drawn. `aicad catalog gt2` lists the GT2 pulleys, idlers and belts, each value sourced; `from aicad.kits.mech import Pulley, Idler, Servo` places them as parts. `mech.Belt([(self.pulley, "ccw"), (self.idler, "ccw")], ends=(self.carriage.clamp_a, self.carriage.clamp_b))` names the wraps in order along the belt, each with its sense seen from the belt plane's side, and the two ends clamped in the carriage (`mech.belt_clamp()`, a printed tooth clamp; a port on it is an end). aicad solves the path at the pitch line, its length, wrap and teeth in mesh, and builds the band as a child part. `mech.belt_ok(belt, slide=...)` yields one check per rule, each citing its source (Gates' Light Power & Precision manual for the most): teeth in mesh, wrap, idler sizes, faces, clamps, the spans over the stroke, the length to cut and the tensioner's range (`tensioner=`, a `mech.Slide` on the idler's slider, locked by a screw).
 
 A belt is a link in a `mech.Train`, `(belt, pulley, slide)`, as a lead screw is: `mech.turns_ok(self, slide)` re-solves the band at every step of the stroke, and `mech.turns_ok(self, [slide_x, slide_y])` sweeps two axes together. The motor is sized from the parts' own masses (`mass(part)` reads them in `checks()`): `mech.drives_ok(motor, train, accel=, speed=)` sets the torque at speed against the motor's pull-out (MOONS' curve) and the inertia ratio against Oriental's 10:1; `mech.sag_ok(rod, slide)` the rods' deflection; `mech.lifts_ok(servo, follower)` a servo pen lift, a `mech.Swing` on the horn and a `mech.Follower` riding it. `.at(x, y, z, axis="+y")` lays a rod, a motor or a servo along an axis. `aicad help belts` has the rules and a worked axis.
 
@@ -15,7 +15,7 @@ from aicad.kits.mech import Idler, Nema, Pulley
 class Carriage(Part):
     def build(self):
         ...  # its block, then a toothed clamp at each end, clamp_pitch_offset under the top run
-        self.slot_a = Holes(hole.belt_clamp(), at=[xyz(x=-30*mm, y=6.05*mm)]).through(self.block.top)
+        self.slot_a = Holes(mech.belt_clamp(), at=[xyz(x=-30*mm, y=6.05*mm)]).through(self.block.top)
         self.port("clamp_a", self.slot_a)
 
 

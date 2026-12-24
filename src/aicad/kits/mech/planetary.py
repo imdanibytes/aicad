@@ -34,7 +34,8 @@ from aicad.core.pattern import Pose
 from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.mesh import CONTACT_MIN, KHK_DIFFERENCE, KHK_RING_TEETH, Mesh
-from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, check_of, printed
+from aicad.checks import check_of
+from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, printed
 from aicad.profile import active_profile
 
 MODULES = tuple(m * mm for m in (1.0, 1.25, 1.5, 1.75, 2.0))  # options() tries each, larger teeth print better

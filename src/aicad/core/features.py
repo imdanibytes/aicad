@@ -194,7 +194,7 @@ class Holes(Feature):
     starts in: it stops where it first comes out, so a panel hole in a box's front wall leaves the back wall
     whole), and an explicit `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a
     counterbore's floor and wall, a countersink's cone); a nut trap (`hole.nut_trap`, D1) `pocket` (its hex's sides
-    and floor) and, slotted, `slot`; a belt clamp (`hole.belt_clamp`, G2b) `clamp` (its walls) and `teeth` (its
+    and floor) and, slotted, `slot`; a belt clamp (`mech.belt_clamp`, G2b) `clamp` (its walls) and `teeth` (its
     ridges) for `wall`. On FDM, across an axis within 1deg of horizontal, a plain
     round bore is a teardrop, and a D turns its flat toward the print direction, its round part rising in a
     teardrop's sides to the flat; `teardrop=False` keeps them round and a D's flat on +v. A diameter hole is

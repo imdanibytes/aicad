@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.checks import Check, declares
+from aicad.checks import check_of, declares
 from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.process import process_of, processes
@@ -102,12 +102,6 @@ def printed(what: str, gears: tuple[str, ...], part=None, parts=None, process=No
                         + ("the gear's Part" if one else f"a Part per gear ({', '.join(gears)})")
                         + f", got {value_text(part if one else parts)}", source=source)
     return tuple(every[process_of(o, profile).value].extruded for o in owners)
-
-
-def check_of(name: str, ok: bool, measured=None, expected=None, fix: str | None = None,
-             note: str | None = None) -> Check:
-    """A kit's analytic check at the user's line (`yield from gb.checks()`)."""
-    return Check(bool(ok), measured, expected, name=name, source=caller_source(), fix=fix, note=note)
 
 
 # Frames that remake a spec on the user's behalf (`dataclasses.replace`, `copy.replace`): a refusal names the line

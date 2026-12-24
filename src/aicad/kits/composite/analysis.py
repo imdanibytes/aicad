@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from aicad.cards._core import Source
 from aicad.kits.composite.materials import CompositeError, Lamina
 from aicad.kits.composite.vessel import GAP, Vessel
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 
 ISO_11119_2 = Source("ISO 11119-2:2020", "7.1.3 fibre stress ratio (carbon 2.4, aramid 3.1, glass 3.6: the stress at "
                      "the design minimum burst over that at 2/3 of the test pressure); 7.2.4 e) working pressure at "

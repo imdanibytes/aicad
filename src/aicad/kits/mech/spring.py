@@ -15,7 +15,7 @@ from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 
 # wire -> (G MPa, E MPa, Rm(d) = a - b ln(d/mm) MPa (the grade's least tensile strength), the part's material)
 WIRES = {"stainless_302": (70000.0, 185000.0, 1815.0, 265.0, "stainless_302"),

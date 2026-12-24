@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from aicad import Assembly, Box, Part, build, mm
 from aicad.core.features import Extrude
 from aicad.core.sketch import Sketch
-from aicad.kernel.split_bores import halves, stretches
+from aicad.kits.mech.kernel.split_bores import halves, stretches
 from aicad.kits import mech
 from aicad.profile import Profile
 

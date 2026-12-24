@@ -47,8 +47,8 @@ A kit's module ends with its declaration, registered on import:
   and `flows`, the kinds of connection it adds (`aicad.core.connect.Flow`), by its handler,
   `aicad.kit.relation_section`;
 
-- the output section: `drawing_marks` and `step_marks`, what it adds to a part's drawing and to a STEP file from the
-  records its parts keep, and `step_lines`, those records written again from a STEP file, by its handler, `aicad.kit.output_section`.
+- the output section: `drawing_marks`, `bored_holes` and `step_marks`, what it adds to a part's drawing, to its hole
+  table and to a STEP file from the records its parts keep, and `step_lines`, those records written again from a STEP file, by its handler, `aicad.kit.output_section`.
 
 Each handler has
 `invalid(kit)` (what is wrong with it alone), `owned(kit)` (what it takes a name of, by kind), `core_clash(kit)` (a
@@ -170,6 +170,7 @@ class Kit:
     flows: tuple = ()
     # the output section (`aicad.kit.output_section`)
     drawing_marks: tuple = ()
+    bored_holes: tuple = ()
     step_marks: tuple = ()
     step_lines: tuple = ()
     plugin_names: tuple = field(init=False, default=())

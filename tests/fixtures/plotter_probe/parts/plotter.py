@@ -75,14 +75,14 @@ import math
 from aicad import (M2, M3, M3_FLAT, M3_HEATSET, Angle, Assembly, Box, Cylinder, Datum, Extrude, Holes, Length, Part,
                    Pose, Shell, Sketch, check, deg, gap, hole, joint, min_wall, mm, no_interference, reach, s, screw_fits, xyz)
 from aicad.cards import nema_motor
-from aicad.hole import clamp_pitch_offset
+from aicad.kits.mech import clamp_pitch_offset
 from aicad.kits import mech
 from aicad.kits.mech import LM8UU, Idler, LinearBearing, Nema, Pulley, Rod, Servo, ServoHorn
 from aicad.parts import Foot, set_screw
 
 MOTOR = nema_motor.face(17)
 R = Pulley(20).spec.pd / 2  # the 20T's pitch radius
-OFF = clamp_pitch_offset(hole.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
+OFF = clamp_pitch_offset(mech.belt_clamp()) * mm  # a clamp's pitch line, off its slot's centre line
 
 # ---- the stack of heights (world z, the base's top at 0)
 TT = 10 * mm  # tile thickness
@@ -349,8 +349,8 @@ class ClampBlock(Part):
 
     def build(self):
         self.block = Box(66 * mm, 15 * mm, BED_BOTTOM - 54 * mm).at(0 * mm, R, 54 * mm)
-        self.slot_a = Holes(hole.belt_clamp(), at=[xyz(x=-12 * mm, y=R - OFF)]).through(self.block.bottom)
-        self.slot_b = Holes(hole.belt_clamp(), at=[xyz(x=12 * mm, y=R - OFF)]).through(self.block.bottom)
+        self.slot_a = Holes(mech.belt_clamp(), at=[xyz(x=-12 * mm, y=R - OFF)]).through(self.block.bottom)
+        self.slot_b = Holes(mech.belt_clamp(), at=[xyz(x=12 * mm, y=R - OFF)]).through(self.block.bottom)
         self.inserts = Holes(hole.insert(M3_HEATSET), at=[xyz(x=-27 * mm, y=R), xyz(x=27 * mm, y=R)]).through(
             self.block.top)
         self.allow("potential-overhang", on=self.inserts, reason="the insert holes' 4mm roofs, bridged, in the face on the bed")
@@ -442,8 +442,8 @@ class Carriage(Part):
         self.left_pockets = Holes(hole.bore(LM8UU, fit="press", shoulder=True), 31 * mm, at=rods).through(self.body.left)
         self.right_pockets = Holes(hole.bore(LM8UU, fit="press", shoulder=True), 31 * mm, at=rods).through(self.body.right)
         self.tower = Box(60 * mm, 15 * mm, PLANE + 3.5 * mm - 37 * mm).at(0 * mm, R, 37 * mm)
-        self.slot_a = Holes(hole.belt_clamp(), at=[xyz(x=-12 * mm, y=R - OFF)]).through(self.tower.top)
-        self.slot_b = Holes(hole.belt_clamp(), at=[xyz(x=12 * mm, y=R - OFF)]).through(self.tower.top)
+        self.slot_a = Holes(mech.belt_clamp(), at=[xyz(x=-12 * mm, y=R - OFF)]).through(self.tower.top)
+        self.slot_b = Holes(mech.belt_clamp(), at=[xyz(x=12 * mm, y=R - OFF)]).through(self.tower.top)
         self.sleeve_bore = Holes(hole.bore(16 * mm, fit="slide"), at=[xyz(x=PEN[0], y=PEN[1])]).through(self.ear.top)
         sx, sy, sz = SERVO
         mid = sy + 5.45 * mm

@@ -105,10 +105,10 @@ def bores_of(assembly) -> list:
 
 @dataclasses.dataclass(frozen=True)
 class SplitBore(Declaration):
-    """One split bore of the checking assembly (`aicad.kernel.split_bores.run`): parts `a` and `b`, the bar from
+    """One split bore of the checking assembly (`aicad.kits.mech.kernel.split_bores.run`): parts `a` and `b`, the bar from
     `start` to `end` (mm, the assembly's own axes), its diameter `d` (mm), and the kit call's name `call`."""
 
-    measured_by = Measured("aicad.kernel.split_bores:run")
+    measured_by = Measured("aicad.kits.mech.kernel.split_bores:run")
 
     a: object = None
     b: object = None

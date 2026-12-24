@@ -52,6 +52,12 @@ FAIL = "fail"
 STATUSES = (PASS, FAIL)
 
 
+def check_of(name: str, ok: bool, measured=None, expected=None, fix: str | None = None,
+             note: str | None = None) -> Check:
+    """A kit's analytic check at the user's line (`yield from gb.checks()`)."""
+    return Check(bool(ok), measured, expected, name=name, source=caller_source(), fix=fix, note=note)
+
+
 def _undefined(measured: object) -> bool:
     """Whether `measured` (a Quantity, a number, or several of them) holds a NaN."""
     if isinstance(measured, (tuple, list)):

@@ -6,7 +6,7 @@ from aicad.cards import Source
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.fluid.seals import SealError
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 
 WATER = 1.0e-3  # g/mm³, cold water's density
 CD = 0.62  # a sharp-edged orifice's discharge coefficient

@@ -1,12 +1,13 @@
-"""hole.belt_clamp (G2b Task 7, spec §2): a printed tooth clamp for a GT2 belt's end, its ridges left out of the
+"""mech.belt_clamp (G2b Task 7, spec §2): a printed tooth clamp for a GT2 belt's end, its ridges left out of the
 wall lints; a port on it is a belt's end, the belt leaving the slot's end that faces its next wrap on its pitch line."""
 import math
 import re
 
 import pytest
 
-from aicad import Assembly, Box, Holes, Part, build, hole, mm, xyz
-from aicad.hole import HoleError, clamp_pitch_offset
+from aicad import Assembly, Box, Holes, Part, build, mm, xyz
+from aicad.hole import HoleError
+from aicad.kits.mech import clamp_pitch_offset
 from aicad.kits.mech.kernel.belts import solve_belt
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import volume
@@ -19,20 +20,20 @@ FDM = Profile(process="fdm")
 
 
 def test_the_spec():
-    spec = hole.belt_clamp()
+    spec = mech.belt_clamp()
     assert (spec.purpose, spec.teeth, spec.clamp_length, spec.depth) == ("belt_clamp", 8, 16 * mm, 6.5 * mm)
-    assert spec.segments[0].d == 1.38 * mm and str(spec) == "hole.belt_clamp()"
+    assert spec.segments[0].d == 1.38 * mm and str(spec) == "mech.belt_clamp()"
     resolved = spec.resolve("fdm", FDM)
     assert resolved.segments[0].d == pytest.approx(1.68)  # + [fits] clearance 0.3
     assert clamp_pitch_offset(spec) == pytest.approx(1.004 - 0.69)
-    assert hole.belt_clamp(teeth=False).teeth is None and hole.belt_clamp(teeth=False).clamp_length == 16 * mm
+    assert mech.belt_clamp(teeth=False).teeth is None and mech.belt_clamp(teeth=False).clamp_length == 16 * mm
 
 
 @pytest.mark.parametrize("call, words", [
-    (lambda: hole.belt_clamp(teeth=2.5), "a whole number of teeth"),
-    (lambda: hole.belt_clamp(teeth=8, length=20 * mm), "length= is a plain slot's"),
-    (lambda: hole.belt_clamp(along="x"), "along is 'u' or 'v'"),
-    (lambda: hole.belt_clamp(teeth_on="+u"), "teeth_on is '+v' or '-v'"),
+    (lambda: mech.belt_clamp(teeth=2.5), "a whole number of teeth"),
+    (lambda: mech.belt_clamp(teeth=8, length=20 * mm), "length= is a plain slot's"),
+    (lambda: mech.belt_clamp(along="x"), "along is 'u' or 'v'"),
+    (lambda: mech.belt_clamp(teeth_on="+u"), "teeth_on is '+v' or '-v'"),
 ])
 def test_refusals(call, words):
     with pytest.raises(HoleError, match=re.escape(words)):
@@ -47,7 +48,7 @@ class Block(Part):
 
     def build(self):
         self.body = Box(40 * mm, 20 * mm, 12 * mm)
-        self.slot = Holes(hole.belt_clamp(teeth=self.teeth), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+        self.slot = Holes(mech.belt_clamp(teeth=self.teeth), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
         self.port("clamp", self.slot)
 
 
@@ -68,11 +69,11 @@ class Carriage(Part):
     process = "fdm"
 
     def build(self):
-        off = clamp_pitch_offset(hole.belt_clamp()) * mm
+        off = clamp_pitch_offset(mech.belt_clamp()) * mm
         self.block = Box(80 * mm, 12 * mm, 10 * mm).at(150 * mm, R * mm, 3.5 * mm)
         at = [xyz(x=x, y=R * mm - off) for x in (120 * mm, 180 * mm)]
-        self.a_slot = Holes(hole.belt_clamp(), at=[at[0]]).through(self.block.top)
-        self.b_slot = Holes(hole.belt_clamp(), at=[at[1]]).through(self.block.top)
+        self.a_slot = Holes(mech.belt_clamp(), at=[at[0]]).through(self.block.top)
+        self.b_slot = Holes(mech.belt_clamp(), at=[at[1]]).through(self.block.top)
         self.port("clamp_a", self.a_slot)
         self.port("clamp_b", self.b_slot)
 
@@ -142,7 +143,7 @@ def test_the_ridges_stand_on_the_named_wall(along, teeth_on, axis, span):
     class Turned(Block):
         def build(self):
             self.body = Box(40 * mm, 40 * mm, 12 * mm)
-            self.slot = Holes(hole.belt_clamp(along=along, teeth_on=teeth_on), at=[xyz(x=0 * mm, y=0 * mm)]) \
+            self.slot = Holes(mech.belt_clamp(along=along, teeth_on=teeth_on), at=[xyz(x=0 * mm, y=0 * mm)]) \
                 .through(self.body.top)
 
     block = Turned()
@@ -159,7 +160,7 @@ def test_a_clamps_exits_lie_away_from_its_ridges():
     class Ridged(Block):
         def build(self):
             self.body = Box(40 * mm, 20 * mm, 12 * mm)
-            self.slot = Holes(hole.belt_clamp(teeth_on="+v"), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
+            self.slot = Holes(mech.belt_clamp(teeth_on="+v"), at=[xyz(x=0 * mm, y=0 * mm)]).through(self.body.top)
             self.port("clamp", self.slot)
 
     class Holder(Assembly):
@@ -168,7 +169,7 @@ def test_a_clamps_exits_lie_away_from_its_ridges():
 
     holder = Holder()
     built = evaluate(holder)
-    off = clamp_pitch_offset(hole.belt_clamp())
+    off = clamp_pitch_offset(mech.belt_clamp())
     face = built.children["block"].body  # its top face's height: the box's bounds
     from aicad.kernel.faces import bounds
 

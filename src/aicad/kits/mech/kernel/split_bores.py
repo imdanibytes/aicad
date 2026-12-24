@@ -5,7 +5,7 @@ cylinder faces on the boring bar's axis at the bar's radius, the turn they span 
   seats the bar over (a gearbox's front and back walls: two), in its placed (`world`) or own axes; `halves` sums them.
 - `run`: the `mech.split_bores_ok` check: each part's half is half a turn in every stretch, so the two halves together
   go the whole way round (the split passes through the axis); else it fails, naming how far off the axis it passes.
-- `split_rows`: the hole table's rows of a part's split bores (`aicad.hole.kernel.fab_holes.hole_rows`), one per
+- `split_holes`: a part's split bores for its hole table (`aicad.hole.kernel.fab_holes.hole_rows`), one per
   stretch: its half, its fit, "bored with <other> bolted on", through where the part ends at both its ends."""
 import math
 from dataclasses import dataclass
@@ -181,15 +181,12 @@ def run(node, decl, call):
                    "180deg each")
 
 
-def split_rows(node, frame, profile, assembly) -> list:
-    """`[(rows, axes)]`: for each split bore of `assembly` (the `Built` holding `node`) that cuts `node`'s part, its
-    hole table rows (one `HoleRow`, no letter yet) and its axis `(mouth, direction)` in the part's own axes."""
-    from aicad.fab.tables import HoleCall, HoleRow
-    from aicad.hole.kernel.fab_holes import _cells_of, _face_name, _setup_of
+def split_holes(node, assembly) -> list:
+    """`[(name, call, mouth, direction)]` (`Kit(bored_holes=...)`): each split bore of `assembly` (the `Built` holding
+    `node`) that cuts `node`'s part, once a stretch."""
+    from aicad.fab.tables import HoleCall
     from aicad.kits.mech.split import bores_of
 
-    if assembly is None:
-        return []
     out = []
     for call, a, b, start, end, dia, fit in bores_of(assembly.part):
         name = node.part.name
@@ -213,11 +210,5 @@ def split_rows(node, frame, profile, assembly) -> list:
             call_ = HoleCall("bore", "split bore", dia, None if through else h.t1 - h.t0, fit=fit,
                              feature=f"{assembly.part.path}.{call.name}", nominal=dia,
                              shared=f"bored with {other} bolted on")
-            kind, size, depth, seat, fit_cell = _cells_of(call_)
-            n = tuple(c + 0.0 for c in k)
-            x, y, z = frame.apply(mouth)
-            row = HoleRow("", f"{call.name} (split)", _face_name(frame, n), _setup_of(node, frame, profile, n, mouth), x, y,
-                          z, kind, size, depth, seat, f"{fit_cell}, {call_.shared}" if fit_cell else call_.shared, "",
-                          call_)
-            out.append(([row], (mouth, tuple(float(-c) for c in k))))
+            out.append((f"{call.name} (split)", call_, mouth, tuple(float(c) + 0.0 for c in k)))
     return out

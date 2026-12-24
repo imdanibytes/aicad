@@ -16,7 +16,7 @@ def test_aicad_help_belts(capsys):
     """Spec §9.3: aicad help belts exists."""
     assert main(["help", "belts"]) == 0
     out = capsys.readouterr().out
-    for words in ("mech.Belt", "hole.belt_clamp", "belt_ok", "Gates pp. 68, 104", "Polytech", "Rehorst",
+    for words in ("mech.Belt", "mech.belt_clamp", "belt_ok", "Gates pp. 68, 104", "Polytech", "Rehorst",
                   "re-solves its band", "A worked axis"):
         assert words in out, words
     assert out.rstrip("\n") == mech.belts_text()

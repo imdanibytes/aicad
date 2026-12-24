@@ -3,6 +3,10 @@
 
 - `drawing_marks=(...)`: `mark(auto, node)`, run on each made part's drawing after the automatic dimensions
   (`drawing.kernel.drawing_auto`): it puts its callouts on the views with `auto.callout`;
+- `bored_holes=(...)`: `bored(node, assembly)`, run on each machined part an assembly holds: `(name, call, mouth,
+  direction)` of each hole a call of the kit's in the assembly bored in the part, for the part's hole table
+  (`hole.kernel.fab_holes.hole_rows`): what it is called there, its `fab.tables.HoleCall`, and in the part's own axes
+  the point it opens at and the unit direction it opens in;
 - `step_marks=(...)`: `mark(node)`, run on each part a STEP file holds: a list of what it says of its faces, as
   `aicad.pmi_text`'s `DatumFace`, `ZoneMark` and `SizeMark`;
 - `step_lines=(...)`: `lines(marks, face, notes)`, the way back: the lines of a part's `build()` that say those of a STEP
@@ -17,7 +21,7 @@ import re
 from aicad.kit import KitError, every_kit, function, kits
 
 error = KitError
-FIELDS = ("drawing_marks", "step_marks", "step_lines")
+FIELDS = ("drawing_marks", "bored_holes", "step_marks", "step_lines")
 _FUNCTION = re.compile(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*")
 
 

@@ -15,7 +15,8 @@ from aicad.checks import declares
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.spec import PRESSURE_ANGLES, GearError, GearSpec, _user_source, check_of, printed
+from aicad.checks import check_of
+from aicad.kits.mech.spec import PRESSURE_ANGLES, GearError, GearSpec, _user_source, printed
 from aicad.profile import active_profile, gear_backlash_for
 
 

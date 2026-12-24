@@ -21,8 +21,8 @@ from aicad.core.pattern import Pose
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.spec import (MIN_TEETH, PRESSURE_ANGLES, GearError, GearSpec, _user_source, check_of, inv,
-                                  printed)
+from aicad.checks import check_of
+from aicad.kits.mech.spec import (MIN_TEETH, PRESSURE_ANGLES, GearError, GearSpec, _user_source, inv, printed)
 from aicad.kits.mech.tooth import FLANK_POINTS
 from aicad.profile import gear_backlash_for
 

@@ -17,8 +17,8 @@ resource = "ball and lead screw drives: BallScrew, BallNut, EndSupport, mech.Bal
 [[topic]]
 name = "belts"
 page = "aicad.kits.mech:belts_text"
-summary = "GT2 belt drives: mech.Belt, belt_ok, hole.belt_clamp, drives, sag, lifts"
-resource = "GT2 belt drives: mech.Belt, belt_ok and its sources, hole.belt_clamp, tensioners, drives, sag and lifts (the text of aicad help belts)"
+summary = "GT2 belt drives: mech.Belt, belt_ok, mech.belt_clamp, drives, sag, lifts"
+resource = "GT2 belt drives: mech.Belt, belt_ok and its sources, mech.belt_clamp, tensioners, drives, sag and lifts (the text of aicad help belts)"
 
 [[topic]]
 name = "journals"

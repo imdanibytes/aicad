@@ -213,6 +213,16 @@ class PartMarks:
         self._fits[:] = [f for f in self._fits if not (part_class.same_target(f.target, on) and f.shaft == made.shaft)]
         self._fits.append(made)
 
+    def declared_fit(self, feature, *, shaft: bool) -> DeclaredFit | None:
+        """What `fit()` declared on `feature` (a feature, or a feature's or an instance's path), a shaft's or a hole's,
+        else None."""
+        path = feature if isinstance(feature, str) else getattr(feature, "path", None)
+        for made in self.declared_fits:
+            if made.shaft == shaft and (made.target is feature or (
+                    path is not None and getattr(made.target, "path", None) == path)):
+                return made
+        return None
+
     def graded_note(self) -> str:
         """The BOM's note on what this part is made by selection (tolerance values: graded fits): each graded
         `fit()`, `main_1 h4 in 3 grades` (a Tolerance's grades by their limits); empty where none is."""

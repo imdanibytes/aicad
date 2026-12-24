@@ -57,7 +57,7 @@ from aicad.kits.composite import composite_materials  # noqa: E402 (its material
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/composite.kit`
 KIT = register(Kit(
-    name="composite", module=__name__, requires=("machining", "mech"),
+    name="composite", module=__name__, requires=("machining",),
     summary="filament-wound pressure vessels: domes, a liner and its plies, burst, autofrettage and liner fatigue",
     processes=PROCESSES, materials=composite_materials.MATERIALS,
     stops=("bad-winding",)))  # a dome, ply, liner or wound vessel refused at its line

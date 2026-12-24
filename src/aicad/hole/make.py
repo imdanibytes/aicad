@@ -9,7 +9,7 @@ from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft
                            counterbore, import_name)
 from aicad.catalog.data import ITEMS
 from aicad.core.units import Quantity, mm, require, value_text
-from aicad.errors import AicadError, caller_source
+from aicad.errors import caller_source
 from aicad import fastener
 from aicad.hole.spec import BORE_FITS, CheckSpec, HoleError, HoleSpec, Segment, mm_text
 
@@ -119,7 +119,7 @@ def designation(bolt: Bolt) -> str:
     return f"d {mm_text(d)} x P {mm_text(pitch)}"
 
 
-def _py(q: Quantity) -> str:
+def length_text(q: Quantity) -> str:
     """A length as the call spells it, valid Python: `6*mm` (internals are mm)."""
     return f"{q.value:g}*mm"
 
@@ -172,8 +172,8 @@ def _stated(bolt: Bolt, fit, seat, recess, d, cbore, source, named: bool = False
     d = require(d, "length", "hole.clearance d", source)
     if not (d.value > bolt.d.value or (named and d.value >= bolt.d.value - 1e-9)):
         named_hint = "" if named or abs(d.value - bolt.d.value) > 1e-9 else (
-            f"; or, where the maker's drawing names {who} for it, hole.clearance({who}, d={_py(d)}, named=True)")
-        raise HoleError(f"hole.clearance({who}, d={_py(d)}): a {mm_text(d.value)} hole does not pass {who} "
+            f"; or, where the maker's drawing names {who} for it, hole.clearance({who}, d={length_text(d)}, named=True)")
+        raise HoleError(f"hole.clearance({who}, d={length_text(d)}): a {mm_text(d.value)} hole does not pass {who} "
                         f"({mm_text(bolt.d.value)}): name the screw it takes, a thinner one{named_hint}", source=source)
     tight = named and d.value <= bolt.d.value + 1e-9
     bore = Segment("circle", d, None, label=f"bore ({who}, the maker's" + (", named for it: no clearance)" if tight
@@ -198,7 +198,7 @@ def _stated(bolt: Bolt, fit, seat, recess, d, cbore, source, named: bool = False
         cb_d = require(cbore[0], "length", "hole.clearance cbore diameter", source)
         depth = require(cbore[1], "length", "hole.clearance cbore depth", source)
         if not cb_d.value > max(d.value, bolt.head_d.value):
-            raise HoleError(f"hole.clearance cbore=({_py(cb_d)}, ...): the counterbore must be wider than {who}'s "
+            raise HoleError(f"hole.clearance cbore=({length_text(cb_d)}, ...): the counterbore must be wider than {who}'s "
                             f"head ({mm_text(bolt.head_d.value)}) and the bore", source=source)
         if not depth.value > 0:
             raise HoleError(f"hole.clearance cbore depth must be positive, got {depth}", source=source)
@@ -207,7 +207,7 @@ def _stated(bolt: Bolt, fit, seat, recess, d, cbore, source, named: bool = False
         checks = (CheckSpec("under seat", why="the profile's min_wall"),)
         seat = "counterbore"
     sources.append(FDM_HOLE)
-    call = (f"hole.clearance({who}, d={_py(d)}" + (f", cbore=({_py(cbore[0])}, {_py(cbore[1])})" if cbore else "")
+    call = (f"hole.clearance({who}, d={length_text(d)}" + (f", cbore=({length_text(cbore[0])}, {length_text(cbore[1])})" if cbore else "")
             + (", named=True" if named else "") + ")")
     recess = None if cbore is None else Quantity(depth.value - bolt.head_h.value, "length")
     return HoleSpec("clearance", bolt, "stated", segments, checks=checks, sources=tuple(sources), seat=seat,
@@ -322,7 +322,7 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
                         source=source)
     sources.append(FDM_HOLE)
     call = f"hole.clearance({who}" + (f", {fit!r}" if fit != "normal" else "") + \
-        (f", seat={seat!r}" if seat else "") + (f", recess={_py(recess)}" if seat and recess != DEFAULT_RECESS else "") + ")"
+        (f", seat={seat!r}" if seat else "") + (f", recess={length_text(recess)}" if seat and recess != DEFAULT_RECESS else "") + ")"
     return HoleSpec("clearance", bolt, name, segments, checks=checks, sources=tuple(sources), seat=seat,
                     recess=recess, call=call)
 
@@ -357,7 +357,7 @@ def _slotted(spec: HoleSpec, bolt: Bolt, slot, along, source) -> HoleSpec:
         raise HoleError(f"hole.clearance({who}, slot=...): its head ({mm_text(bolt.head_d.value)}) is no wider than "
                         f"the slot ({mm_text(spec.bore_d.value)}), so it bears on nothing: a washer's screw, or a "
                         f"narrower slot", source=source)
-    call = spec.call[:-1] + f", slot={_py(length)}, along={key!r})"
+    call = spec.call[:-1] + f", slot={length_text(length)}, along={key!r})"
     return dataclasses.replace(spec, slot_length=length, slot_along="+" + key, call=call,
                                sources=(*spec.sources, SLOTTED))
 
@@ -411,7 +411,7 @@ def tapped(screw, modelled: bool | None = None, *, thread_length: Quantity | Non
         if not thread_length.value > 0:
             raise HoleError(f"hole.tapped thread_length must be positive, got {thread_length}", source=source)
     call = (f"hole.tapped({who}" + (f", modelled={modelled}" if modelled is not None else "")
-            + (f", thread_length={_py(thread_length)}" if thread_length is not None else "") + ")")
+            + (f", thread_length={length_text(thread_length)}" if thread_length is not None else "") + ")")
     return HoleSpec("tapped", item, None, (segment,), thread=thread, call=call, thread_spec=spec,
                     sources=(spec.source,) if spec is not None and spec.drill is not None else (TAP,),
                     modelled=modelled, thread_length=thread_length)
@@ -480,7 +480,7 @@ def pilot(screw: Bolt, kind: str, material: str | None = None, wall: Quantity | 
         sources = (TAP, BAMBU, EJOT)
         check = CheckSpec("pilot wall", bolt.d * 0.5, why="EJOT: a boss about 2·d")
     call = (f"hole.pilot({_name(bolt)}, kind={kind!r}" + (f", material={material!r}" if material is not None else "")
-            + (f", wall={_py(wall)}" if wall is not None else "") + ")")
+            + (f", wall={length_text(wall)}" if wall is not None else "") + ")")
     return HoleSpec("pilot", bolt, None, (segment,), checks=(check,), sources=sources, call=call, wall=wall, **extra)
 
 
@@ -604,16 +604,12 @@ def nut_trap(screw: Bolt, depth: Quantity | None = None, slot: str | None = None
                      note=f"the nut's {bolt.nut_af} across flats")
     sizes = ISO_4032 if metric else f"{who}'s hex nut, across flats and height: the catalog's (aicad catalog {who})"
     sources = (sizes, NUT_PLAY, NUT_DEEP, *bore.sources, *((SUPPORTED,) if roof else ()))
-    call = (f"hole.nut_trap({who}" + (f", depth={_py(depth)}" if depth != bolt.nut_h + NUT_DEPTH else "")
+    call = (f"hole.nut_trap({who}" + (f", depth={length_text(depth)}" if depth != bolt.nut_h + NUT_DEPTH else "")
             + (f", slot={slot!r}" if slot else "") + (", roof=None" if roof is None else "")
-            + (f", inset={_py(inset)}" if inset is not None else "") + (f", fit={fit!r}" if fit != "normal" else "")
+            + (f", inset={length_text(inset)}" if inset is not None else "") + (f", fit={fit!r}" if fit != "normal" else "")
             + ")")
     return HoleSpec("nut_trap", bolt, bore.fit, (*head, pocket, wall), sources=sources, call=call, slot=slot,
                     roof=roof, inset=inset)
-
-
-LIP_TYPICAL = ("a linear bearing's retaining lip midway between its rod and its outside (typical: no maker gives a "
-               "housing shoulder for an LM bushing; the outer sleeve's end bears on it)")
 
 
 def _bearing_of(item):
@@ -624,29 +620,27 @@ def _bearing_of(item):
     return spec if spec is not None else item
 
 
+def _bearings() -> tuple:
+    """Every bearing the catalogue sells, a kit's rows among them."""
+    from aicad.library.catalogue_search import rows
+
+    return tuple(rows("bearing").values())
+
+
 def _lip(item, shoulder, who: str, source) -> tuple[Quantity, str]:
     """The lip's diameter for `shoulder` (True: the item's own; a length: given) and its source."""
-    from aicad.kits.mech.catalogue.data import BALL_BEARINGS, SHIELDED_BALL_BEARINGS, BallBearingSpec, LinearBearingSpec
-
     if shoulder is True:
-        if isinstance(item, LinearBearingSpec):
-            return (item.bore + item.od) / 2, LIP_TYPICAL
-        if not isinstance(item, BallBearingSpec):  # a catalog Bearing: its mech kit twin's shoulders
-            item = next((b for b in (*BALL_BEARINGS.values(), *SHIELDED_BALL_BEARINGS.values())
-                         if (b.bore, b.od, b.width) == (item.bore, item.od, item.width)), None)
+        if not hasattr(item, "housing_lip"):  # a catalog Bearing: a kit's row of its size knows its shoulders
+            item = next((b for b in _bearings() if hasattr(b, "housing_lip")
+                         and (b.bore, b.od, b.width) == (item.bore, item.od, item.width)), None)
             if item is None:
                 raise HoleError(f"hole.bore {who}: no shoulder data for this bearing; give the lip's diameter, "
                                 "shoulder=20*mm", source=source)
-        # a shielded 688 (its name ends ZZ, 5mm wide) has its own Da max; every other spec is the open bearing, and a
-        # 2Z/2RS one of the same number (ball_bearing("608ZZ") is the open spec) is told apart only by shoulder=<lip>
-        shielded = item.name.endswith("ZZ") and item.housing_shoulder_shielded is not None
-        value = item.housing_shoulder_shielded if shielded else item.housing_shoulder
-        if value is None:  # the 695 and F695 (G2b) have no sourced shoulders
+        found = item.housing_lip()
+        if found is None:
             raise HoleError(f"hole.bore {who}: {item.name} has no sourced housing shoulder; give shoulder=<the lip's "
                             "diameter>, shoulder=11*mm", source=source)
-        note = ("the shielded bearing's housing shoulder" if shielded else "the open bearing's housing shoulder")
-        more = "" if shielded else " (a 2Z/2RS bearing's is smaller: give shoulder=<lip> for it)"
-        return Quantity(value.value, "length"), f"{note}, {value.source} (Da max){more}"
+        return found
     lip = require(shoulder, "length", "hole.bore shoulder", source)
     if not item.bore.value < lip.value < item.od.value:
         raise HoleError(f"hole.bore shoulder= lip {lip} must lie between the bore ({item.bore}) and the outside "
@@ -666,8 +660,6 @@ def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> Ho
     (`under seat`, the profile's min_wall). A D-shaft's flat faces +v of the drilled face, which a turned sketch
     flips; `flat="+y"` pins it: the part's own `"+x"` to `"-z"` (the part of that direction lying in the drilled
     face's plane, so a turned sketch leaves it) or the face's `"+u"`, `"-u"`, `"+v"`, `"-v"` (as a nut trap's `slot=`)."""
-    from aicad.kits.mech.catalogue.data import LinearBearingSpec
-
     source = caller_source()
     if not isinstance(fit, str) or fit not in BORE_FITS:
         raise HoleError(f"hole.bore fit is 'press', 'snug' or 'slide', got {value_text(fit)}", source=source)
@@ -676,15 +668,14 @@ def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> Ho
                         f"'-y', '+z' or '-z' (the part's own axes), got {value_text(flat)}", source=source)
     shaft = _bearing_of(shaft)
     if isinstance(shaft, str):  # a ball bearing by its number, as BallBearing("608") takes it
-        from aicad.kits.mech.catalogue.data import ball_bearing
-
-        try:
-            shaft = ball_bearing(shaft)
-        except AicadError as err:
+        every = _bearings()
+        found = next((b for b in every if b.answers(shaft)), None)
+        if found is None:
             raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608, B608 or LM8UU, "
-                               f"a ball bearing's number like \"608\", or a diameter like 6*mm, got {shaft!r}: "
-                               f"{err.message}", source=source) from None
-    bearing = isinstance(shaft, (Bearing, LinearBearingSpec))
+                               f"a ball bearing's number like \"608\", or a diameter like 6*mm, got {shaft!r} (aicad has "
+                               f"{', '.join(b.name for b in every)})", source=source)
+        shaft = found
+    bearing = isinstance(shaft, Bearing) or hasattr(shaft, "housing_lip")
     if shoulder is not None and shoulder is not True and not isinstance(shoulder, Quantity):
         raise HoleError(f"hole.bore shoulder= is True or a lip's diameter, got {value_text(shoulder)}", source=source)
     if isinstance(shaft, Shaft):
@@ -695,7 +686,7 @@ def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> Ho
         d = require(shaft, "length", "hole.bore diameter", source)
         if not d.value > 0:
             raise HoleError(f"hole.bore diameter must be positive, got {d}", source=source)
-        across, who, sources = None, _py(d), (QIDI,)
+        across, who, sources = None, length_text(d), (QIDI,)
     else:
         raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608 or LM8UU, or a "
                            f"diameter like 6*mm, got {value_text(shaft)}", source=source)
@@ -708,7 +699,7 @@ def bore(shaft, fit: str = "snug", shoulder=None, flat: str | None = None) -> Ho
     name = _name(shaft) if bearing or isinstance(shaft, Shaft) else who
     if shoulder is not None:
         call = f"hole.bore({name}" + (f', fit="{fit}"' if fit != "snug" else "") + \
-            (", shoulder=True" if shoulder is True else f", shoulder={_py(shoulder)}") + ")"
+            (", shoulder=True" if shoulder is True else f", shoulder={length_text(shoulder)}") + ")"
         lip, lip_source = _lip(shaft, shoulder, who, source)
         deep = shaft.width
         segments = (Segment("circle", d, deep, role="seat", allowance=fit, label=f"bearing seat ({who}, {fit}, "
@@ -738,67 +729,7 @@ def panel(part: PanelPart) -> HoleSpec:
                     call=f"hole.panel({who})")
 
 
-CLAMP_DEPTH = 0.5 * mm  # assumed: how far a belt clamp's slot runs past the belt's width (G2b)
-CLAMP_PLAIN = 16 * mm  # a plain slot's default length: eight teeth (G2b; Polytech's six at least)
 TEETH_ON = {"u": ("+v", "-v"), "v": ("+u", "-u")}
-
-
-def belt_clamp(width: Quantity = 6 * mm, teeth=8, *, length: Quantity | None = None, along: str = "u",
-               teeth_on: str | None = None) -> HoleSpec:
-    """A printed clamp for a GT2 belt's end (G2b spec §2): a slot drilled into the face, `along` its u or v, as deep
-    as the belt is wide + 0.5mm (assumed), as wide as the belt is thick (1.38mm, NopSCADlib) + `[fits] clearance`; with
-    `teeth` (default 8: a printed clamp's 8 to 10, Polytech's six at least) ridges 0.75mm tall and 1mm wide at the 2mm
-    pitch on its `teeth_on` wall (default "-v", or "-u" along v) that the belt's teeth drop between; `teeth=False` a
-    plain slot `length` long (default 16mm) for a screwed plate. A port on it (`self.port("clamp_a", self.clamp_a)`)
-    is a `mech.Belt` end: the belt leaves the slot's end that faces its next wrap, on its pitch line,
-    `clamp_pitch_offset` from the slot's centre line away from the ridged wall (the belt centred in its play), on its
-    mid-plane (`CLAMP_DEPTH` + half its width below the face)."""
-    from aicad.kits.mech.catalogue.drive_data import CLAMP_PRINTED, CLAMP_TEETH, POLYTECH, gt2_belt
-
-    source = caller_source()
-    belt = gt2_belt(require(width, "length", "hole.belt_clamp width", source))
-    if teeth is False:
-        L = CLAMP_PLAIN if length is None else require(length, "length", "hole.belt_clamp length", source)
-        if not L.value > 0:
-            raise HoleError(f"hole.belt_clamp length must be positive, got {L}", source=source)
-        count = None
-    elif isinstance(teeth, int) and not isinstance(teeth, bool) and teeth >= 1:
-        if length is not None:
-            raise HoleError("hole.belt_clamp length= is a plain slot's (teeth=False); a toothed one is its teeth x "
-                            "2mm long", source=source)
-        count, L = teeth, teeth * Quantity(belt.pitch.value, "length")
-    else:
-        raise HoleError(f"hole.belt_clamp teeth is a whole number of teeth, one or more (default {CLAMP_TEETH}: six "
-                        f"at least to hold the belt, Polytech) or False for a plain slot, got {value_text(teeth)}",
-                        source=source)
-    if along not in TEETH_ON:
-        raise HoleError(f"hole.belt_clamp along is 'u' or 'v' (the drilled face's axis it runs along), got "
-                        f"{value_text(along)}", source=source)
-    wall = TEETH_ON[along][1] if teeth_on is None else teeth_on
-    if wall not in TEETH_ON[along]:
-        raise HoleError(f"hole.belt_clamp teeth_on is {' or '.join(repr(w) for w in TEETH_ON[along])} for a slot "
-                        f"along {along}, got {value_text(teeth_on)}", source=source)
-    depth = Quantity(belt.width.value, "length") + CLAMP_DEPTH
-    thick = Quantity(belt.thickness.value, "length")
-    slot = Segment("rect", thick, depth, role="clamp", allowance="clamp",
-                   label=f"slot ({mm_text(L.value)} long, {mm_text(depth.value)} deep)",
-                   note=f"the GT2 belt's {mm_text(thick.value)} thickness (NopSCADlib)")
-    what = f"{count} teeth: ridges 0.75mm x 1mm at the 2mm pitch (typical)" if count else "a plain slot"
-    sources = (f"{what}; engaged six teeth at least: {POLYTECH}", f"a printed clamp's 8 to 10 teeth: {CLAMP_PRINTED}",
-               "the slot 0.5mm deeper than the belt is wide (assumed)")
-    args = [f"width={_py(belt.width)}"] if belt.width.value != 6 else []
-    if teeth is False:
-        args.append("teeth=False")
-        if length is not None:
-            args.append(f"length={_py(L)}")
-    elif teeth != CLAMP_TEETH:
-        args.append(f"teeth={teeth}")
-    if along != "u":
-        args.append(f"along={along!r}")
-    if teeth_on is not None:
-        args.append(f"teeth_on={wall!r}")
-    return HoleSpec("belt_clamp", belt, None, (slot,), sources=sources, call=f"hole.belt_clamp({', '.join(args)})",
-                    teeth=count, clamp_length=L, along=along, teeth_on=wall)
 
 
 def clamp_axes(spec: HoleSpec, u, v) -> tuple[tuple, tuple, int]:
@@ -808,10 +739,3 @@ def clamp_axes(spec: HoleSpec, u, v) -> tuple[tuple, tuple, int]:
     a, c = (tuple(u), tuple(v)) if spec.along == "u" else (tuple(v), tuple(-x for x in u))
     side = -1 if spec.teeth_on in ("-v", "+u") else 1  # along v, c is -u: "+u" is the -c wall
     return a, c, side
-
-
-def clamp_pitch_offset(spec: HoleSpec) -> float:
-    """How far (mm) a clamp's belt's pitch line lies from its slot's centre line, away from the ridged wall: the belt
-    centred in its play, its tooth tips half its thickness from the centre, the pitch line 1.004mm over them."""
-    belt = spec.item
-    return belt.pitch_height.value - belt.thickness.value / 2

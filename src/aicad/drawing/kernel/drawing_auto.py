@@ -53,7 +53,6 @@ from aicad.drawing.kernel.drawing_views import VIEWS, to_view, view_axes
 from aicad.drawing.place import DENSE
 from aicad.kernel.measure_expr import measure
 from aicad.kit.output_section import each
-from aicad.kits.mech.fits import declared
 from aicad.traits import has
 from aicad.drawing.kernel.drawing_dims import _vec
 
@@ -731,7 +730,7 @@ def _steps(a: _Auto, items, size_rec) -> None:
                 a.ordinate(view, p, {"feature": item, "corner": _pt(p), "end": "centre"}, axis=j)
         keys = {f"sized {item} {AXES[x]}" for x in plan} | {f"located {item} {ax}" for ax in it.get("on_axis", ())}
         whole = next((size_rec[x] for x in plan if x in size_rec), None) if spans(it) else None
-        made = declared(a.node.part, it["feature"], shaft=True)
+        made = a.node.part.declared_fit(it["feature"], shaft=True)
         fit = None if made is None else made.cls
         text = (f"⌀{a.num(d)}" if made is None  # hardware-fits §1; a graded fit adds its grades (tolerance values)
                 else tolerance.fit_text(d, fit, strict=False, grades=made.grades))
@@ -841,12 +840,10 @@ def turned_faces(node, frame, f):
 def _turned(a: _Auto, node) -> None:
     """Each `Revolve`'s profile on a turned part (round two: a bore's steps, a groove; the solid's own steps inside
     one sketch): each diameter it makes (but the blank's, the overall size) in a view showing its axis true, and each
-    shoulder (a plane square to the axis, but the blank's ends) by its ordinate along the axis. An O-ring groove
-    (`kits.fluid.Gland.section`, its sketch's `kit` "fluid") gets its floor's ISO 3601-2 fit (h9 in a piston, H9 in a
-    bore) and its width's +0.25/0. A profile whose axis is off the blank's (a turned bore in a plate) has its centre
+    shoulder (a plane square to the axis, but the blank's ends) by its ordinate along the axis. A groove whose
+    sketch gives its `limits` (`core.sketch.TurnedLimits`: an O-ring's) gets its floor's fit and its width's tolerance. A profile whose axis is off the blank's (a turned bore in a plate) has its centre
     located by ordinates in a view seeing it end on."""
     from aicad.core import iso286 as tol
-    from aicad.kits.fluid.seals import GROOVE_FIT, GROOVE_WIDTH_TOL
 
     X = np.array(a.frame.size, float)
     drawn = a.__dict__.setdefault("diameters", {})  # (view, d): the record drawing it, which another's covers join
@@ -881,8 +878,7 @@ def _turned(a: _Auto, node) -> None:
                 for i2 in plan:
                     a.ordinate(end_on, centre, {"feature": f.path, "corner": _pt(centre), "end": "centre"},
                                axis=i2)
-        groove = getattr(f.sketch, "kit", None) == "fluid" and getattr(f, "cut", False)
-        rs = [float(p[0].value if hasattr(p[0], "value") else p[0]) for p in f.sketch.dims.get("points", ())]
+        limits = f.sketch.limits if f.cut else None
         for z in planes:
             if abs(z) <= SOLID_TOL or abs(z - X[k]) <= SOLID_TOL:
                 continue
@@ -906,11 +902,8 @@ def _turned(a: _Auto, node) -> None:
             a.linear(view, p, q, j, d, f"bbox({f.path})", {}, sized=(f.path,), what="diameter")
             rec = a.records[-1]
             drawn[(view, round(d, 6))] = rec
-            text = f"⌀{a.num(d)}"
-            if groove and rs and abs(d / 2 - min(rs)) <= 1e-6:
-                text = tol.fit_text(d, GROOVE_FIT["piston"], strict=False)
-            elif groove and rs and abs(d / 2 - max(rs)) <= 1e-6:
-                text = tol.fit_text(d, GROOVE_FIT["rod"], strict=False)
+            fit = next((cls for r, cls in limits.fits if abs(d / 2 - r) <= 1e-6), None) if limits else None
+            text = f"⌀{a.num(d)}" if fit is None else tol.fit_text(d, fit, strict=False)
             rec["text"], rec["covers"] = text, tuple(sorted(keys))
             a.marks[view][-1] = replace(a.marks[view][-1], text=text)
         lo, hi, tip_lo, tip_hi = ends
@@ -936,13 +929,13 @@ def _turned(a: _Auto, node) -> None:
             rec["text"] = f"⌀{a.num(wide)}"
             rec["covers"] = tuple(sorted({f"sized {f.path}"} | {f"sized {f.path} {AXES[i]}" for i in plan}))
             a.marks[view][-1] = replace(a.marks[view][-1], text=rec["text"])
-        if groove and len(planes) == 2:  # its width, toleranced
+        if limits and limits.width and len(planes) == 2:  # its width, toleranced
             z0, z1 = planes
             p, q = np.array(centre, float), np.array(centre, float)
             p[k], q[k] = z0, z1
             p[j] = q[j] = float(X[j]) if near == 0.0 else 0.0  # on the far side, clear of the ordinates
             a.linear(view, p, q, k, z1 - z0, f"bbox({f.path})", {}, sized=(f.path,), what="groove width")
-            text = tol.tol_text(z1 - z0, GROOVE_WIDTH_TOL)
+            text = tol.tol_text(z1 - z0, limits.width)
             a.records[-1]["text"] = text
             a.marks[view][-1] = replace(a.marks[view][-1], text=text)
 

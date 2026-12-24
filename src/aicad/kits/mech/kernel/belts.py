@@ -158,12 +158,13 @@ def wrap_frame(node: Built, wrap, moves: dict | None = None, source: str | None 
 
 def end_exits(node: Built, port, moves: dict | None = None) -> list[tuple[tuple, tuple, float]]:
     """A clamp end's exits `(point, direction, engagement)` in the assembly's frame: a frame port's origin and u
-    (12mm engaged: six teeth); a `hole.belt_clamp` port's two slot ends, each on the belt's pitch line
+    (12mm engaged: six teeth); a `mech.belt_clamp` port's two slot ends, each on the belt's pitch line
     (`clamp_pitch_offset` from the slot's centre line, away from its ridges) and mid-plane (half the belt's width
     + `CLAMP_DEPTH` below the face), its direction out of the slot, engaging the clamp's teeth x 2mm (a plain
     slot's length). `solve_belt` takes the exit nearer the end's wrap."""
     from aicad.core.features import Holes
-    from aicad.hole.make import CLAMP_DEPTH, clamp_axes, clamp_pitch_offset
+    from aicad.hole.make import clamp_axes
+    from aicad.kits.mech.belt_clamp import CLAMP_DEPTH, clamp_pitch_offset
 
     frame = port_frame(node, port)
     trsf = None if moves is None else moves.get(_key(node, port))

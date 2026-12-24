@@ -32,7 +32,7 @@ from aicad.core.units import Quantity, is_number, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.checks import declares
 from aicad.mechanism.moving import sweep_units
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 from aicad import materials as registry
 from aicad.kits.mech.spring import EN_10270, WIRES, CompressionSpring, SpringError
 from aicad.kits.mech.swing import Follower

@@ -95,7 +95,7 @@ __all__ = [
 
 # the kit's declaration (`aicad.kit`): found by `aicad/builtin_kits/fluid.kit`
 KIT = register(Kit(
-    name="fluid", module=__name__, requires=("mech",),
+    name="fluid", module=__name__,
     summary="sealed passages and pressure: O-ring glands, passages and walls, springs, pipe threads",
     readers=(Reader("fluid.walls_ok", ("strength[part]",), "a metal wall's yield at its part's temperature",
                     ("aicad.kits.fluid.kernel.fluid_checks",)),),

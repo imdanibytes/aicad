@@ -245,18 +245,6 @@ def keyseat(part, name: str, *, d, z0, z1, fit: str = "tight"):
     return note(seat)
 
 
-def declared(part, feature, *, shaft: bool):
-    """The `DeclaredFit` `part` declares (`Part.fit`) on `feature` (a feature, or a feature's or an instance's path),
-    a shaft's or a hole's, else None."""
-    path = feature if isinstance(feature, str) else getattr(feature, "path", None)
-    for made in part.declared_fits:
-        if made.shaft != shaft:
-            continue
-        if made.target is feature or (path is not None and getattr(made.target, "path", None) == path):
-            return made
-    return None
-
-
 def keyseats_of(part) -> list[KeySeat]:
     """The keyseats `keyseat()` milled in `part`'s last build, in order."""
     return records_of(part, KeySeat)

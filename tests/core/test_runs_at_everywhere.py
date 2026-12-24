@@ -14,7 +14,7 @@ def test_every_public_function_that_declares_a_check_takes_runs_at():
     names = ["aicad", "aicad.thread", *installed().values()]
     # not declaring functions: one finds a declared check (`stiffness_of`), one builds the checks of a declared
     # `.checks()` (`check_of`, inside the gear specs' `@declares(many=True)`)
-    helpers = {"aicad.kits.mech.check_of", "aicad.kits.vibration.stiffness_of"}
+    helpers = {"aicad.checks.check_of", "aicad.kits.vibration.stiffness_of"}
     missing = []
     for module in dict.fromkeys(names):
         for name, fn in vars(importlib.import_module(module)).items():

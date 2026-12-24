@@ -41,9 +41,9 @@ from aicad.core.sketch import Sketch
 from aicad.core.sources import Source
 from aicad.core.units import Quantity, deg, is_number, mm, require, value_text
 from aicad.errors import AicadError, caller_source
-from aicad.kits.mech.fits import declared, pair
+from aicad.kits.mech.fits import pair
 from aicad.kits.mech.mech_materials import LINING_NAMES
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 from aicad.materials import given
 from aicad.materials import value as material_value
 from aicad.process import processes
@@ -221,13 +221,13 @@ class FitBand:
 def deviations(value, nominal: float, what: str, *, shaft: bool, source=None) -> FitBand:
     """The `FitBand` of a diameter of `nominal` mm given as an ISO 286 class (`"g5"`, `"H6"`), a `Tolerance`
     (`Tolerance.shaft(0*mm, -0.007*mm)`; a bare one taken as this side's), or `(part, feature)` whose class or
-    Tolerance the part declares (`self.fit(self.main, "g5", grades=3)`, read by `fits.declared` with its grades)."""
+    Tolerance the part declares (`self.fit(self.main, "g5", grades=3)`, read by `Part.declared_fit` with its grades)."""
     source = source or caller_source()
     grades = None
     case = "a shaft's" if shaft else "a hole's"
     if isinstance(value, tuple) and len(value) == 2 and isinstance(value[0], Part):
         part, feature = value
-        made = declared(part, feature, shaft=shaft)
+        made = part.declared_fit(feature, shaft=shaft)
         if made is None:
             raise PlainBearingError(f"{what}: {part.path} declares no {case} fit on "
                                     f"{feature.path if hasattr(feature, 'path') else feature}: declare it in its build() "

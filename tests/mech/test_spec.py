@@ -9,6 +9,7 @@ import math
 import pytest
 
 from aicad import Part, Extrude, Sketch, build, deg, mm
+from aicad.checks import check_of
 from aicad.core.units import UnitError
 from aicad.kits import mech
 from aicad.profile import Profile, using
@@ -297,7 +298,7 @@ class Fixed(Part):
         self.body = Extrude(Sketch.circle(5 * mm), 3 * mm)
 
     def checks(self):
-        yield mech.check_of("bare", False, fix="do the thing")
+        yield check_of("bare", False, fix="do the thing")
 
 
 def test_a_failed_check_with_a_fix_and_nothing_measured_reads_failed_then_the_fix():

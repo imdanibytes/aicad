@@ -20,7 +20,7 @@ from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.fluid.seals import SealError
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 
 COMPRESSION = (0.15, 0.35)  # an elastomer flat seal's compression, of its thickness
 MODULUS = {"epdm": 4.0, "rubber": 4.0, "nbr": 5.5}  # MPa: Young's modulus of a 60 (EPDM washer) / 70 Shore A rubber

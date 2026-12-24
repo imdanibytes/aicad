@@ -70,7 +70,7 @@ _LINES = (
     "slip F7 (the class on the drawing); a print takes the press or slide allowance instead",
     "  a WoodScrew (WOOD_8_PAN) takes hole.clearance (its shank hole; seat=\"countersink\" for a flat head) and "
     "hole.pilot(screw, \"hardwood\" | \"softwood\"); the fab pack finds the screw and its stock inch length",
-    "  hole.belt_clamp(width=6*mm, teeth=8)  a printed tooth clamp for a GT2 belt's end (a slot, ridges on its -v "
+    "  mech.belt_clamp(width=6*mm, teeth=8)  a printed tooth clamp for a GT2 belt's end (a slot, ridges on its -v "
     "wall); a port on it is a mech.Belt end (aicad help belts)",
     "  a flat (a Shaft's or a PanelPart's) is measured across the flats: from the flat to the far side of the hole, "
     "the D's height (PANEL_M8: 7.1mm, 7.3mm printed)",

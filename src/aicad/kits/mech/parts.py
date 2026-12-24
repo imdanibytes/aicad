@@ -35,7 +35,8 @@ from aicad.core.units import Length, Quantity, deg, mm, require, value_text
 from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.kits.mech.rack import RackSpec
-from aicad.kits.mech.spec import GearError, GearSpec, check_of, printed
+from aicad.checks import check_of
+from aicad.kits.mech.spec import GearError, GearSpec, printed
 from aicad.kits.mech.tooth import gear_sketch, ring_sketch
 from aicad.kits.mech.worm import WormPair
 from aicad.process import print_setting

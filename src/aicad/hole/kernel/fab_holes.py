@@ -25,6 +25,7 @@ from aicad.kernel.faces import FaceKey, faces_of
 from aicad.kernel.lint_common import feature_faces
 from aicad.kernel.made import Made, cored_test
 from aicad.core.vec import dot as _dot
+from aicad.kit.output_section import each
 from aicad.traits import has
 
 TOL = 0.01  # mm: a feature's axis lies on a B-rep hole's within this, and its mouth within it along the hole
@@ -303,9 +304,7 @@ def _rows_of(node, frame, profile, screw_ids, holes) -> list:
     resolved = spec.resolve(process_of(node.part, profile).value, profile) if spec is not None else None
     base = _call_of(holes, resolved, spec)
     if base.purpose in ("bore", "plain"):  # hardware-fits §1: a bore's class declared on it (`Part.fit`) is drawn
-        from aicad.kits.mech.fits import declared
-
-        made = declared(node.part, holes, shaft=False)  # its class or Tolerance, and its grades
+        made = node.part.declared_fit(holes, shaft=False)  # its class or Tolerance, and its grades
         if made is not None:
             base = replace(base, purpose="bore", fit=made.cls, grades=made.grades,
                            nominal=base.nominal if base.nominal is not None else base.d)
@@ -383,8 +382,8 @@ def _rest(r) -> tuple:
 def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[HoleRow], list[Diagnostic]]:
     """`(rows, findings)` for one machined part `node` (a `Built`) in its shop `frame`: a row for each hole of each of
     its `Holes` features in declaration order, then of the mounts of the clips screwed to it (`assembly`, the
-    `Built` that holds the part and its clips; `kernel.clips.mount_hole`), then of the split bores the assembly bored
-    it with another part (`mech.split_bore`: its half, "bored with <other> bolted on", `kernel.split_bores`); the
+    `Built` that holds the part and its clips; `kernel.clips.mount_hole`), then what each kit says the
+    assembly bored in it (`Kit(bored_holes=...)`: a split bore's half, "bored with <other> bolted on"); the
     positions are the mouths in the shop frame. `screw_ids` maps a hole instance to its screw's BOM id (`screw_hole_ids`). A hole in the B-rep that no
     feature or mount lists is a row where a core forms it (`_found`), else an `unlisted-hole` warning."""
     from aicad.core.features import Holes
@@ -409,11 +408,13 @@ def hole_rows(node, frame, profile, screw_ids, assembly=None) -> tuple[list[Hole
                 if got is not None:
                     groups.append([got[0]])
                     axes.append((got[1].point, got[1].axis))
-        from aicad.kernel.split_bores import split_rows
-
-        for rows, axis in split_rows(node, frame, profile, assembly):  # its half of a bore shared with the part bolted on
-            groups.append(rows)
-            axes.append(axis)
+        for bored in each("bored_holes"):  # what a kit's call in the assembly bored in it
+            for name, call, mouth, n in bored(node, assembly):
+                x, y, z = frame.apply(mouth)
+                kind, size, depth, seat, fit = _cells_of(call)
+                groups.append([HoleRow("", name, _face_name(frame, n), _setup_of(node, frame, profile, n, mouth), x, y, z,
+                                       kind, size, depth, seat, ", ".join(t for t in (fit, call.shared) if t), "", call)])
+                axes.append((mouth, tuple(-c for c in n)))
     axes += _turned_axes(node)  # a bore a cutting Revolve turned on its axis: its drawing dimensions it (round two)
     from aicad.process import process_of, processes
 

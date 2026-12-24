@@ -24,22 +24,15 @@ import pytest
 from tests.architecture import source
 
 # core module -> (the kits it imports, how many of their modules and names, why it still does)
-_MECH = "the core's engineering reads the mech kit's drives, belts, slides and gears (to move behind traits, O5)"
 ALLOWED = {
     # named by a string the code reads by (a lazy name, a "module:attr", a module's name checked): O2/O5 lower these
     "aicad": (("cnc",), 1, "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split)"),
     "aicad._build": (("mech",), 1, "the mech-import hint reads a part file's imports of aicad.kits.mech"),
-    "aicad.drawing.kernel.drawing_auto": (("fluid", "mech"), 5, "drawings dimension glands and fits (O2 drawing notes)"),
     "aicad.electrics.elec_help": (("cnc", "mech"), 2, "the electrics page names homing and trips_ok"),
-    "aicad.hole.kernel.fab_holes": (("mech",), 2, "a hole's declared fit (mech.fits) in the hole table"),
-    "aicad.hole.make": (("mech",), 11, "hole.belt_clamp's slot is the mech kit's GT2 belt's (its thickness, its clamp's "
-                        "teeth) and hole.bore's shoulder a bearing's (the core's hole vocabulary)"),
     "aicad.kernel.build_order": (("composite", "weld"), 3, "a build order's permanent joins (wound plies, welds)"),
     "aicad.kernel.fields": (("flex",), 1, "render --field reads a flex mechanism's solve"),
     "aicad.kernel.flexures": (("flex",), 1, "the flexure solve's kernel side"),
-    "aicad.kernel.split_bores": (("mech",), 2, _MECH),
     "aicad.kits": (("composite", "framing", "weld", "wood"), 5, "kit joints' permanent pairs for the build order"),
-    "aicad.thread.power": (("mech",), 2, _MECH),
 }
 
 

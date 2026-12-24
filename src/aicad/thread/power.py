@@ -106,7 +106,7 @@ def tooth_width(spec, radius: float) -> tuple[float, float]:
 
 
 def _check(name, ok, measured, expected, fix, note):
-    from aicad.kits.mech.spec import check_of
+    from aicad.checks import check_of
 
     return check_of(name, ok, measured=measured, expected=expected, fix=fix, note=note)
 

@@ -4,7 +4,7 @@ countersink) is one revolve of its half-section about the hole's axis (`sweeps.r
 prism of its section (`ops._prism`). Faces: `start` (the opening), `seat` (a counterbore's wall and floor, a
 countersink's cone), `wall`, `bottom` (blind only), each with its pattern `index`. The tools are cut as
 `ops.holes` cuts its cylinders: overlapping tools fused first, and the opening's ceiling kept where material stands
-over it. A belt clamp (G2b, `hole.belt_clamp`) is one prism of its slot's outline, its ridges notched in from one
+over it. A belt clamp (G2b, `mech.belt_clamp`) is one prism of its slot's outline, its ridges notched in from one
 wall (`belt_clamp_tool`): faces `start`, `bottom`, `clamp` (its walls) and `teeth` (its ridges, which the wall lints
 leave out, `is_clamp_tooth`). A spec hole with no depth goes through the material it starts in and stops where it first comes out
 (`_through_length`), never on through every wall behind it, as a diameter hole does.
@@ -80,7 +80,7 @@ def is_bridge_layer(tags_a, tags_b) -> bool:
 
 
 def is_clamp_tooth(tags_a, tags_b) -> bool:
-    """Whether two faces bound one of a belt clamp's ridges (G2b, `hole.belt_clamp`): both a clamp's `teeth`, of one
+    """Whether two faces bound one of a belt clamp's ridges (G2b, `mech.belt_clamp`): both a clamp's `teeth`, of one
     feature. A ridge is sized to the belt's teeth, not a wall: the wall lints and `min_wall` leave it out."""
     a = {(t.feature, t.index) for t in tags_a if t.role == "teeth"}
     return bool(a & {(t.feature, t.index) for t in tags_b if t.role == "teeth"})

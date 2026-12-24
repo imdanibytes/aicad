@@ -76,7 +76,7 @@ from aicad.kits.mech.tie_state import family_to, read, root, stood
 from aicad.kits.mech.placed import check as check_placed, frame_at, making, nested, still_making
 from aicad.kits.mech.slide import carrying, expand
 from aicad.mechanism.moving import Exported
-from aicad.kits.mech.spec import check_of
+from aicad.checks import check_of
 from aicad.kits.mech.spring import CompressionSpring
 from aicad.kits.mech.sweep_build import build, is_tied, mixed, tied
 from aicad.mechanism import Body, Coordinate, Rate

@@ -37,7 +37,8 @@ from aicad.errors import caller_source
 from aicad.kits.mech.mesh import Mesh
 from aicad.kits.mech.shaft_strength import (MIN_SAFETY as DIN_743_MIN, SHAFT_STEELS, ShaftBeam, NotchResult, ShaftSteel,
                                              circumferential_betas, k1, keyseat_betas, notch_safety, section_at)
-from aicad.kits.mech.spec import GearError, check_of, inv
+from aicad.checks import check_of
+from aicad.kits.mech.spec import GearError, inv
 
 __all__ = ["GEAR_MATERIALS", "GearMaterial", "PARALLEL_KEYS", "ParallelKey", "Rating", "SHAFT_STEELS", "ShaftLoads",
            "ShaftSteel", "key_checks", "parallel_key"]

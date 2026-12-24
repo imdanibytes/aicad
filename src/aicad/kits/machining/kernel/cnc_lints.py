@@ -36,10 +36,12 @@ import json
 import math
 from contextlib import contextmanager
 
+import numpy as np
+
 from aicad.kits.machining import cnc_rules as rules
 from aicad.diagnostics import INFO, Diagnostic
 from aicad.kernel.common import findings_lint
-from aicad.kernel.faces import FaceKey
+from aicad.kernel.faces import FaceKey, bounds
 from aicad.kernel.lint_common import SKIPPED, _walk, face_diag as _diag, feature_faces as _feature_faces
 from aicad.core.vec import dot as _dot
 from aicad.steps import steps_of
@@ -52,20 +54,20 @@ from aicad.kernel.cnc_brep import first_sample as _at
 FEATURE_CODES = ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry")
 # read from the B-rep (`kernel.cnc_brep`)
 BREP_CODES = ("cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut",
-              "cnc-setups", "cnc-stock", "cnc-acute-edge")
+              "cnc-setups", "cnc-size", "cnc-stock", "cnc-acute-edge")
 CODES = (*FEATURE_CODES, *BREP_CODES)  # the process registry's interface (`aicad.process.Process.lints_module`)
 SIDE = 0.25  # mm: the beside-the-bore ray runs this far out from the bore's wall, in the material
 EXITED = 0.05  # mm: a hole whose axis meets nothing until this far past its depth has no floor: it came out (#42)
 
 
-FORMAT = 8  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
+FORMAT = 9  # the stored findings' entry (`_dump`); 2: the hole-edge findings among them; 3: a plate's cut holes; 4: a
 # finding's place (where a hole breaks out: `face_diag(place=)`); 5: a tap that comes out into air within its depth
 # read as through (#42); 6: a drilling's entry read on its entry face only (a hole cutting into a pocket open at its
 # mouth breaks out into it); 7: a drilling out into air as deep as the material beside it (#215); 8: where a drill
-# starts, tall walls
+# starts, tall walls; 9: the largest part the mill takes
 # The profile fields the CNC lints read (`shop_of`, `material_of`, the cutter): keyed, as no part key holds them
 # (`part.<attr>`: what the part inherits, `aicad.run_context.INHERITED`)
-LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "density", "material", "materials", "process", "part.material",
+LINT_FIELDS = frozenset({"cnc.cutter", "cnc.shop", "cnc.travel", "density", "material", "materials", "process", "part.material",
                          "part.process", "part.shop"})
 # What a stored diagnostic holds; its path, source and flags are rebuilt from its faces (`_replay`)
 _STORED = ("level", "code", "message", "measured", "expected", "location", "suppressed_reason", "cause", "detail")
@@ -108,7 +110,7 @@ def findings(node, profile, only: frozenset | None = None) -> list[Diagnostic]:
 def step_findings(node, profile, made, step) -> list[Diagnostic]:
     """The findings on the faces and holes a machining step of a part takes to size (`aicad.process.Process.later`): the
     whole body stands in the cutter's way, but a corner, a wall or a pocket is read only where one of its faces is the
-    step's, and its blank is the step before's (no `cnc-stock`)."""
+    step's, the mill travels over those faces alone (`cnc-size`), and its blank is the step before's (no `cnc-stock`)."""
     return findings(node, profile, frozenset(made.faces(step)))
 
 
@@ -570,6 +572,25 @@ def brep_findings(node, profile, only=None) -> list[Diagnostic]:
                          f"({rules.AICAD_ACUTE.title}): it burrs and bends under a cutter; move the features apart, or "
                          f"break the edge", source, list(faces), measured=f"{a:.1f}deg",
                          expected=f">= {rules.ACUTE:g}deg", location=tuple(mid)))
+    # cnc-size
+    if only is None:
+        size = body.hi - body.lo
+    else:  # a step's: what the cutter travels over, however far the part hangs past it
+        boxes = np.array([bounds(f.face) for f in body.faces if mine(f.face)]).reshape(-1, 6)
+        size = boxes[:, 3:].max(axis=0) - boxes[:, :3].min(axis=0) if len(boxes) else np.zeros(3)
+    travel = profile.settings("cnc").travel
+    largest = rules.largest_milled(material.value, tuple(profile.materials.values())) if travel is None else (
+        tuple(float(q.value) for q in travel),)
+    if not any(rules.fits_in(size, box) for box in largest):
+        across = " x ".join(f"{s:.4g}" for s in sorted(map(float, size)))
+        most = " or ".join(" x ".join(f"{s:g}" for s in sorted(box)) for box in largest) + "mm"
+        of = "[cnc] travel" if travel is not None else (
+            f"{rules.HUBS_MILLING.title}, for {material.value or 'a material not named'}; [cnc] travel names the shop's own")
+        what = part.path if only is None else f"{part.path}: the faces milled on it"
+        out.append(_diag("warning", "cnc-size", part,
+                         f"{what}: {across}mm, larger than the mill takes, {most} ({of}); fix: split it into parts that "
+                         f"join, or allow('cnc-size', reason=...) naming the machine", source, [],
+                         measured=f"{across}mm", expected=f"within {most}"))
     # cnc-stock
     if only is not None:
         return out  # its blank is the step before's

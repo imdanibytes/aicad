@@ -431,7 +431,7 @@ def test_each_registered_lint_matches_its_implementation():
             # R2 Task 10: the CNC lints from features
             "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry",
             # R2 Task 11: from the B-rep, and the rail datum
-            "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+            "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-size", "cnc-stock",
             "cnc-acute-edge", "cnc-tall-wall", "turn-slender", "rail-datum",
             # a hole's wall to its body's edge, on every process
             "hole-edge", "parts-overlap", "thread-engagement", "rests-on-edge",
@@ -444,7 +444,7 @@ def test_each_registered_lint_matches_its_implementation():
             # mould tooling: core pins, sink, ribs
             "mould-core-pin", "mould-sink", "mould-rib",
             # the vise's gaps: the turning lints
-            "turn-stock", "turn-off-axis", "wound-cut",
+            "turn-stock", "turn-size", "turn-off-axis", "wound-cut",
             # plan rev 2 item 10: the gear-cutting lints
             "gear-runout", "gear-keyway", "gear-teeth",
             # the bicycle example: the welded tubes' stock

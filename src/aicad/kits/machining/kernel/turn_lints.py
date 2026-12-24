@@ -7,6 +7,7 @@ and `cnc-thin-wall` run on a turned part as on a milled one; the milling ones th
 - `turn-stock` (info): the round bar the part is turned from: its diameter about the turn axis (twice the body's
   farthest reach from the axis) and its length along it, the next bar on `turn_rules.BAR_SIZES` at least
   `DIAMETER_ALLOWANCE` over it, the blank `LENGTH_ALLOWANCE` longer, and the part's mass against its blank's.
+- `turn-size` (warning): that diameter or length past what the lathe takes (`[turn] swing` and `length`).
 - `turn-slender` (a warning past 10 times its diameter, an error past 20): the longest stretch of the outside no wider
   than a diameter, over it: the tool pushes it away unless a steady rest holds it. The bar's own outside is not turned.
 - `turn-off-axis` (info): the faces a lathe does not turn: a plane not square to the axis, a cylinder, cone, sphere
@@ -28,7 +29,7 @@ from aicad.kernel.faces import FaceKey, extent_along, faces_of, plane_normal
 from aicad.kernel.common import findings_lint
 from aicad.kernel.triangulate import ANGLE, body_mesh
 
-CODES = ("turn-stock", "turn-off-axis", "turn-slender")
+CODES = ("turn-stock", "turn-size", "turn-off-axis", "turn-slender")
 PARALLEL = 1 - 1e-6  # |cos| of two directions this close: the same line's
 ON_AXIS = 0.01  # mm: an axis or a centre this near the turn axis is on it
 FARTHEST = 0.01  # mm: the chord error of the mesh that finds the point farthest from the turn axis
@@ -77,6 +78,7 @@ def _made(node, profile) -> list[Diagnostic]:
                           f"{part.path}: Ø{diameter:.4g} x {length:.4g}mm turned about {_direction(axis)}, {stock}",
                           source=part._source, measured=f"Ø{diameter:.4g}mm",
                           expected=f"Ø{bar:g}mm bar" if bar is not None else "a bar"))
+    out += _size(node, profile, diameter, length)
     # turn-slender
     longest, across, where = _slenderest(node, axis, diameter)
     steady, most = rules.SLENDER
@@ -94,12 +96,26 @@ def _made(node, profile) -> list[Diagnostic]:
 
 
 def step_findings(node, profile, made, step) -> list[Diagnostic]:
-    """`turn-off-axis` on the faces a turning step of a part takes to size (`aicad.process.Process.later`): the part's own
-    process makes the blank, so there is no bar."""
+    """`turn-off-axis` on the faces a turning step of a part takes to size (`aicad.process.Process.later`), and `turn-size`
+    of the whole part, which turns with them: the part's own process makes the blank, so there is no bar."""
     from aicad.process import turn_axis_of
 
     axis = np.array(turn_axis_of(node.part, profile).value, float)
-    return _off_axis(node, profile, axis / float(np.linalg.norm(axis)), made.faces(step))
+    axis = axis / float(np.linalg.norm(axis))
+    return _size(node, profile, *_envelope(node.local_body.shape, axis)) + _off_axis(node, profile, axis, made.faces(step))
+
+
+def _size(node, profile, diameter: float, length: float) -> list[Diagnostic]:
+    """`turn-size`: a part `diameter` across and `length` long against what the lathe takes (`[turn]`)."""
+    lathe, part = profile.settings("turn"), node.part
+    swing, longest = float(lathe.swing.value), float(lathe.length.value)
+    if diameter <= swing + 0.01 and length <= longest + 0.01:
+        return []
+    return [Diagnostic(WARNING, "turn-size", part.path,
+                       f"{part.path}: Ø{diameter:.4g} x {length:.4g}mm, larger than the lathe takes, Ø{swing:g} x "
+                       f"{longest:g}mm ([turn] swing and length; their defaults {rules.HUBS_TURNING.title}); fix: split it "
+                       f"into parts that join, or allow('turn-size', reason=...) naming the machine", source=part._source,
+                       measured=f"Ø{diameter:.4g} x {length:.4g}mm", expected=f"within Ø{swing:g} x {longest:g}mm")]
 
 
 def _off_axis(node, profile, axis, only=None) -> list[Diagnostic]:

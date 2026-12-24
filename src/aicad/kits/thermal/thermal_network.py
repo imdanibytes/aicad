@@ -390,11 +390,23 @@ def flows(nodes: dict, temps: dict, ambient: float, h: float, scale_e: str = "no
 
 
 SHEDDING = "convection and radiation"  # with each joint family's conductance, the figures a network is not sure of
-BAND_IN_TIME = ("h with every emissivity, and each joint family's contact conductance, each at one end of its band or as "
-                "assumed from start to finish, in every combination; not between")
+BAND_IN_TIME = ("h with every emissivity, and each joint family's contact conductance (evenly in its logarithm), each one figure "
+                "from start to finish, at places across its band; at their ends in every combination, where they are few")
 BAND_COVERS = ("h and every emissivity anywhere in their bands, and each joint family's (metal, polymer, unknown) "
                "contact conductance anywhere in its band, its joints together; a joint whose own conductance strays "
                "from its family's is not covered")
+
+
+def _held_at(place: float | None, triple: tuple, by=(float, float)) -> tuple:
+    """`triple` (nominal, low, high) as one figure, at `place` in its band (`FacetView.leaning`): even steps from the nominal to
+    either end of what `by[0]` makes of it, which `by[1]` undoes."""
+    if place is None or place == 0.5:
+        return (triple[0],) * 3
+    if place in (0, 1):
+        return (triple[1 + int(place)],) * 3
+    (to, back), end = by, triple[1 if place < 0.5 else 2]
+    share = abs(2 * place - 1)
+    return (back(to(triple[0]) * (1 - share) + to(end) * share),) * 3
 
 
 def _unsure(links: dict) -> list:
@@ -509,18 +521,26 @@ class ThermalNetwork:
             nodes = self._holding(view.now, nodes)
         lean = {name: view.leaning(self._figure(name)) for name in (SHEDDING, *_unsure(links))}
         one = view.now is not None or any(end is not None for end in lean.values())  # one history of many: each figure one number
-        out = 0 if lean[SHEDDING] is None else 1 + lean[SHEDDING]
-        said = (self.h[out], ("nominal", "low", "high")[out],
-                {f: ("low", "high")[end] for f, end in lean.items() if end is not None and f != SHEDDING})
+        h, joints = self.h, families(links)
+        if one:
+            shed = lean[SHEDDING]
+            h = _held_at(shed, h)
+            nodes = {k: replace(nd, emissivity=_held_at(shed, nd.emissivity)) for k, nd in nodes.items()}
+            links = {k: replace(lk, conductance=_held_at(lean[lk.family], lk.conductance, (math.log, math.exp)))
+                     if lk.family in lean else lk for k, lk in links.items()}
 
         def warmed(over: dict) -> dict:
             q = node_heat(over, heat)[0]
             return q if view.now is None else self._kept(view.now, over, q, ambient)
+
+        def airs_of(over: dict) -> tuple:
+            airs = self._airs(over)
+            return tuple(replace(air, h=_held_at(lean[SHEDDING], air.h)) for air in airs) if one else airs
         parts = nodes
         split, nodes, links = refine(parts, links, q, ambient, lambda nds, lks: solve_network(
-            nds, lks, warmed(nds), ambient, *said, self._airs(nds), out), self._warming(parts, ambient))
-        q, airs, segs = warmed(nodes), self._airs(nodes), _segments(nodes)
-        nominal = solve_network(nodes, links, q, ambient, *said, airs, out)
+            nds, lks, warmed(nds), ambient, h[0], airs=airs_of(nds)), self._warming(parts, ambient))
+        q, airs, segs = warmed(nodes), airs_of(nodes), _segments(nodes)
+        nominal = solve_network(nodes, links, q, ambient, h[0], airs=airs)
         corners_solved, ends = ([nominal], {k: (t, t) for k, t in nominal.items()}) if one else extremes(
             nodes, links, q, ambient, self.h, airs, tuple(map(tuple, segs.values())))
         values, origins, bands = {}, {}, {}
@@ -561,8 +581,8 @@ class ThermalNetwork:
                    Input("radiation", "linearised at the ambient: 4εσT³ per m²", "derived",
                          "each part's emissivity band (aicad.kits.thermal.thermal_data)"),
                    Input("contact conductance", "h_c by the joint's materials: " + ", ".join(
-                       f"{f} joints {lo:g} to {hi:g} W/m²K" for f, (lo, hi) in families(links).items())
-                       if families(links) else "no contacts", "typical", "aicad.kits.thermal.thermal_data"),
+                       f"{f} joints {lo:g} to {hi:g} W/m²K" for f, (lo, hi) in joints.items())
+                       if joints else "no contacts", "typical", "aicad.kits.thermal.thermal_data"),
                    Input("band", BAND_IN_TIME if view.now is not None else BAND_COVERS, "derived",
                          "thermal.network's corners (aicad help thermal)")]
         unread = [self._short(k) for k, nd in sorted(parts.items()) if nd.conductivity is None and not nd.cable]

@@ -1,12 +1,14 @@
 """What a cutter or a drill can do to a part that is a valid solid, read on small parts with answers by hand: a face
-cut from several sides (#300), a wall or a bar too slender to cut (#298), a drill that skates off a leaning face or has
+cut from several sides (#300), a wall or a bar too slender to cut (#298), a part larger than the machine (#318), a drill that skates off a leaning face or has
 no room behind it (#299)."""
 import math
+from dataclasses import replace
 
 import pytest
 
 from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Revolve, Sketch, build, mm
-from aicad.profile import Profile
+from aicad.errors import AicadError
+from aicad.profile import Profile, load_profile
 
 CNC = Profile(process="cnc", material="aluminium_6061")
 TURN = Profile(process="turn", material="steel")
@@ -125,6 +127,67 @@ def test_the_slender_stretch_is_read_not_the_whole_part():
     [d] = found(Stepped, "turn-slender", TURN)  # 100 of Ø8, in 140 of Ø20: 12.5
     assert d.level == "warning" and d.measured == "12.5 x its diameter", d.message
     assert levels(Stepped, "turn-slender", TURN, neck=60) == []
+
+
+# --- a part larger than the machine (#318) ----------------------------------------------------------------------------
+
+
+class Block(Part):
+    size = (100, 100, 20)
+
+    def build(self):
+        self.body = Box(*(s * mm for s in self.size))
+
+
+STEEL = Profile(process="cnc", material="steel")
+
+
+@pytest.mark.parametrize("size, profile, level", [
+    ((9000, 3000, 20), CNC, ["warning"]), ((200, 1500, 2000), CNC, []), ((1500, 800, 500), CNC, []),
+    ((2000, 1500, 300), CNC, ["warning"]),  # each side is within one of the two boxes, the block in neither
+    ((1500, 800, 20), STEEL, ["warning"]), ((20, 800, 1200), STEEL, [])])
+def test_a_milled_parts_size_against_the_mills(size, profile, level):
+    assert levels(Block, "cnc-size", profile, size=size) == level
+
+
+@pytest.mark.parametrize("d, length, level", [(431, 990, []), (440, 100, ["warning"]), (100, 995, ["warning"])])
+def test_a_turned_parts_size_against_the_lathes(d, length, level):
+    assert levels(Bar, "turn-size", TURN, d=d, length=length) == level
+
+
+def test_the_shops_own_machines_are_read(tmp_path):
+    toml = tmp_path / "project.toml"
+    toml.write_text('[cnc]\ntravel = ["300mm", "200mm", "100mm"]\n[turn]\nswing = "50mm"\nlength = "80mm"\n')
+    own = load_profile(toml)
+    milled, turned = (replace(own, process=p, material="aluminium_6061") for p in ("cnc", "turn"))
+    [d] = found(Block, "cnc-size", milled, size=(310, 50, 20))
+    assert "[cnc] travel" in d.message and "Hubs, CNC milling" not in d.message
+    assert levels(Block, "cnc-size", milled, size=(100, 200, 300)) == []
+    assert levels(Bar, "turn-size", turned, d=40, length=90) == ["warning"]
+    toml.write_text('[cnc]\ntravel = ["300mm", "200mm"]\n')
+    with pytest.raises(AicadError, match="expected 3 lengths, got 2"):
+        load_profile(toml)
+
+
+class Bed(Part):  # a long casting, one pad of it milled
+    process, material = "cast", "grey_iron"
+    long = 3000
+
+    def build(self):
+        self.body = Box(self.long * mm, 200 * mm, 100 * mm)
+        self.pad = Box(300 * mm, 200 * mm, 10 * mm).on(self.body.top)
+        self.machined(self.pad.top)
+
+
+class MilledBed(Bed):
+    def build(self):
+        super().build()
+        self.machined(self.body.bottom)
+
+
+def test_a_castings_milled_faces_are_what_the_mill_travels_over():
+    cast = Profile(process="cast", material="grey_iron")
+    assert levels(Bed, "cnc-size", cast) == [] and levels(MilledBed, "cnc-size", cast) == ["warning"]
 
 
 # --- where a drill starts (#299) --------------------------------------------------------------------------------------

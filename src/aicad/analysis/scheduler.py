@@ -420,14 +420,14 @@ def _alone(ask: _Ask, p, out: dict, ends: "BandEnds | None" = None) -> tuple:
 @dataclass(frozen=True)
 class BandEnds:
     """Which banded values are read where in their band: `moved`, `(facet, its entity or None for all, a place)`, the place 0
-    at the low end, 0.5 at the value itself, 1 at the high end; or `(FIGURE, a writer's own figure, 0 or 1)`
+    at the low end, 0.5 at the value itself, 1 at the high end; or `(FIGURE, a writer's own figure, a place)`
     (`FacetValue.figures`)."""
 
     moved: tuple
 
     @property
     def leans(self) -> dict:
-        """Each figure moved and its end (`FacetView.leaning`)."""
+        """Each figure moved and its place (`FacetView.leaning`)."""
         return {name: end for f, name, end in self.moved if f == FIGURE}
 
     def of(self, facet: str, value: FacetValue) -> FacetValue:
@@ -524,13 +524,16 @@ def bare(value: FacetValue) -> FacetValue:
     return replace(value, bands={k: (value.values[k],) * 2 for k in value.bands})
 
 
-def widened(got: dict, swung: list, together: list = (), turning: bool | tuple = True) -> dict:
+def widened(got: dict, swung: list, together: list = (), judged: tuple | None = None,
+            play: Mapping | None = None) -> dict:
     """What a unit wrote (`got`: facet -> `FacetValue`) with each band as wide as what it rests on moves it: `swung`, what
     it is at each place of each band alone, its ends first and last, and `together`, with all of them at an end at once in
     every combination. What is in between is allowed for (`_between`). A value is doubted that has no answer somewhere, that
-    is beyond both of its ends (`turning`, for all of `swung` or each), for how far it turns is not known, or that rests on
-    too many bands for every combination to be tried: how far each moves it alone says nothing of what two do."""
-    turning = turning if isinstance(turning, tuple) else (turning,) * len(swung)
+    is beyond both of its ends, for how far it turns is not known, or that rests on
+    too many bands for every combination to be tried: how far each moves it alone says nothing of what two do. `judged`: what says
+    so of each of `swung` (`hidden`), None where another judges what is between its places (`march`): they alone count here.
+    `play`: how far a value may be off without a word, `(facet, key)` -> each of its numbers, where that is over its `tol`."""
+    judged = (hidden,) * len(swung) if judged is None else judged
     untried = len(swung) > 1 and not together
     said = (TRIED,) if any(len(at) > 2 for at in swung) else ()
     out = {}
@@ -555,14 +558,18 @@ def widened(got: dict, swung: list, together: list = (), turning: bool | tuple =
 
             here, own = flat(v), reach(value)
             alone, beyond = np.zeros_like(own), np.zeros_like(own)
-            for at, turns in zip(swung, turning):
+            for at, judge in zip(swung, judged):
                 places = [reach(e[f]) for e in at]
                 moved = np.array([own, *places]) - own
                 alone += [np.minimum(moved[:, 0].min(axis=0), 0), np.maximum(moved[:, 1].max(axis=0), 0)]
-                if len(places) > 2:
-                    half = len(places) // 2
+                if judge is None:
+                    continue
+                half = len(places) // 2
+                if half > 1:
                     beyond += _between(np.array([*places[:half], own, *places[half:]]))
-                if turns and (why := _hidden(here, [flat(e[f].values[k]) for e in at], slack)):
+                there = [flat(e[f].values[k]) for e in at]
+                off = np.maximum(slack, (play or {}).get((f, k), 0.0))
+                if why := judge(np.array([*there[:half], here, *there[half:]]), off):
                     doubts.setdefault(k, why)
             if together:
                 ways = np.array([own, *(reach(e[f]) for e in together)])
@@ -586,21 +593,26 @@ TURNS = "it turns within the band of what it rests on, so its ends do not bound 
 STEEP = "it changes too fast in one place within the band of what it rests on for its steps to show how far it goes"
 
 
-def _hidden(here: np.ndarray, there: list, slack: float) -> str | None:
-    """Why what a value is at places evenly across a band (`there`, and `here` in their middle) does not bound it: one is
-    beyond both ends, or its longest step is over twice those beside it, so a finer look may find a longer one."""
-    half, slack = len(there) // 2, np.maximum(slack, 1e-9 * np.abs(here))
-    across = np.array([*there[:half], here, *there[half:]])
-    low, high = np.minimum(across[0], across[-1]) - slack, np.maximum(across[0], across[-1]) + slack
-    if ((across < low) | (across > high)).any():
-        return TURNS
-    if len(there) == 2:
+def hidden(across: np.ndarray, slack: float, alike: tuple | None = None, end: int | None = None) -> str | None:
+    """Why what a value is at places evenly `across` a band does not bound it: one is beyond both ends, or its longest step
+    is over twice those beside it, so a finer look may find a longer one. Two places that are not `alike` (a history that
+    switches once more than the other) may differ by a jump, which says nothing of what is between those that are: each run
+    of places alike is judged by itself. `end`: only what is under both ends counts (0), or over them (1)."""
+    alike = (0,) * len(across) if alike is None else alike
+    slack = np.maximum(slack, 1e-9 * np.abs(across).max(axis=0))
+    for _, run in itertools.groupby(range(len(across)), key=alike.__getitem__):
+        run = across[list(run)]
+        ends = run[[0, -1]]
+        if (end != 1 and (run < ends.min(axis=0) - slack).any()) or (end != 0 and (run > ends.max(axis=0) + slack).any()):
+            return TURNS
+    if len(across) == 3:
         return None
     steps = np.abs(np.diff(across, axis=0))
     beside = np.maximum(np.vstack([steps[1:], steps[:1] * 0]), np.vstack([steps[:1] * 0, steps[:-1]]))
-    longest = steps.argmax(axis=0)[None]
-    long, near = np.take_along_axis(steps, longest, 0), np.take_along_axis(beside, longest, 0)
-    return STEEP if ((long > slack) & (long > 2 * near)).any() else None
+    within = np.array([a == b for a, b in itertools.pairwise(alike)])[:, None] * steps
+    longest = within.argmax(axis=0)[None]
+    long, near = np.take_along_axis(within, longest, 0), np.take_along_axis(beside, longest, 0)
+    return STEEP if ((long > 2 * slack) & (long > 2 * near)).any() else None  # a step is off by as much as both its ends
 
 
 def _between(places: np.ndarray) -> np.ndarray:

@@ -89,6 +89,17 @@ def material_column(material: str | None, project: tuple = ()) -> tuple[str, boo
     return ("metal", False) if family == "metal" else ("plastic", family in WOODEN)
 
 
+def largest_milled(material: str | None, project: tuple = ()) -> tuple:
+    """The boxes (mm) a milled part of `material` fits one of, where `[cnc] travel` is unset (`HUBS_MILLING`)."""
+    soft = any(name.startswith(SOFT_METALS) for name in materials.chain(material, project))
+    return LARGEST_SOFT if soft or material_column(material, project)[0] == "plastic" else LARGEST_HARD
+
+
+def fits_in(size, box) -> bool:
+    """Whether a part's `size` lies in `box` (mm) along its sides, whichever way round."""
+    return all(s <= b + 0.01 for s, b in zip(sorted(size), sorted(box), strict=True))
+
+
 def graded(fails_recommended: bool, fails_feasible: bool, shop: str) -> str | None:
     """The level of a reading: "error" past the feasible line (or, for a shop of "self", past the recommended one),
     "warning" past the recommended line, None within it."""
@@ -143,6 +154,12 @@ AICAD_ACUTE = Source("aicad's design choice on knife edges", "a material edge un
 CORNER_DEPTH = Factor(1 / 3, HUBS)  # a corner's radius at least this x its cavity's depth
 CORNER_TOOL = Factor(1.25, HUBS_COST)  # and this x the cutter's radius: one worked example (5mm on an 8mm tool)
 POCKET_DEPTH = Factor(4.0, HUBS)  # a cavity no deeper than this x its width (recommended; no feasible line)
+HUBS_MILLING = Source("Hubs, CNC milling service, maximum part size", "soft metals and plastics 2000 x 1500 x 200mm or "
+                      "1500 x 800 x 500mm, hard metals 1200 x 800 x 500mm", "public",
+                      url="https://www.hubs.com/cnc-machining/cnc-milling/")
+SOFT_METALS = ("aluminium", "brass", "copper")  # by name; every other metal is read as a hard one
+LARGEST_SOFT = ((2000.0, 1500.0, 200.0), (1500.0, 800.0, 500.0))  # mm, `HUBS_MILLING`
+LARGEST_HARD = ((1200.0, 800.0, 500.0),)
 WALLS = {  # column -> (recommended, feasible), mm (Hubs)
     "metal": (sourced(0.8 * mm, HUBS), sourced(0.5 * mm, HUBS)),
     "plastic": (sourced(1.5 * mm, HUBS), sourced(1.0 * mm, HUBS)),

@@ -23,6 +23,9 @@ STEADY = Source("CADEM, long slender parts on a lathe", "by length over diameter
                 url="https://cadem.com/?p=2146")
 SLENDER = (10.0, 20.0)  # length over diameter: past the first it needs a steady rest, past the second none is enough
 
+HUBS_TURNING = Source("Hubs, CNC turning service, maximum part size", "431mm in diameter, 990mm long", "public",
+                      url="https://www.hubs.com/cnc-machining/cnc-turning/")  # `[turn] swing` and `length`
+
 
 def bar_for(diameter: float) -> float | None:
     """The smallest bar (mm) at least `diameter` plus `DIAMETER_ALLOWANCE`, or None past the list (`BAR_SIZES`)."""

@@ -6,15 +6,19 @@ declared by the kit's `Kit(settings=...)` and read through `Profile.settings("cn
 - `cutter = "6mm"`, the cutter's diameter the inside-corner lint holds a corner's radius to (1.25 x its radius, Hubs'
   worked example), else unset;
 - `tolerance = "ISO 2768-m"` (F1), the general tolerance the fab pack's hole tables head states, passed through as
-  written: only the fab pack and the drawings read it (`checked=False`).
+  written: only the fab pack and the drawings read it (`checked=False`);
+- `travel = ["1000mm", "500mm", "600mm"]`, the largest part the shop's mill takes, else Hubs' by the material
+  (`cnc_rules.largest_milled`);
+
+and `[turn]`, the lathe's: `swing` and `length`, the largest part it turns (`turn_rules.HUBS_TURNING`).
 
 Light: imports `aicad.settings` and the units alone; the shop's words are `cnc_rules.shop_problem`'s, read on first
 use."""
 from dataclasses import dataclass
 from typing import ClassVar
 
-from aicad.core.units import Quantity
-from aicad.settings import Settings, setting
+from aicad.core.units import Quantity, mm
+from aicad.settings import Settings, bad_length, read_lengths, setting
 
 
 def _bad_cutter(cutter: object) -> str | None:
@@ -27,6 +31,16 @@ def _bad_tolerance(tolerance: object) -> str | None:
     if isinstance(tolerance, str) and tolerance.strip():
         return None
     return "tolerance is the general tolerance the hole tables state, a string like \"ISO 2768-m\""
+
+
+def _bad_travel(travel: object) -> str | None:
+    if travel is None or (isinstance(travel, tuple) and len(travel) == 3 and not any(map(bad_length, travel))):
+        return None
+    return "expected three lengths more than 0mm, like [\"1000mm\", \"500mm\", \"600mm\"]"
+
+
+def _read_travel(raw: object, filename: str, key: str) -> tuple:
+    return read_lengths(raw, 3, filename, key)
 
 
 @dataclass(frozen=True)
@@ -46,10 +60,28 @@ class CncSettings(Settings):
         None, '"6mm"',
         "an example (default: none): the cutter's diameter; cnc-inside-corner warns of a corner's\n"
         "radius under 1.25 x its radius", unit="length", check=_bad_cutter)
+    travel: tuple | None = setting(
+        None, '["1000mm", "500mm", "600mm"]',
+        "an example (default: Hubs' largest, by the material: aicad help lints):\n"
+        "the largest part the mill takes, any way round: cnc-size",
+        read=_read_travel, check=_bad_travel)
     tolerance: str = setting(
         "ISO 2768-m", '"ISO 2768-m"',
         "the general tolerance the fab pack's hole tables and cam.md, and a machined part's\n"
         "drawing, state, passed through as written", check=_bad_tolerance, checked=False)
 
 
-SETTINGS = (CncSettings,)  # the kit's `settings`
+@dataclass(frozen=True)
+class TurnSettings(Settings):
+    """`[turn]`: the largest part the shop's lathe turns (the module docstring)."""
+
+    section: ClassVar[str] = "turn"
+    help: ClassVar[str] = ("turning, read on turn and gear parts (turn-size, aicad help lints); each default Hubs' largest:\n"
+                           "a shop's own figures go here")
+
+    swing: Quantity = setting(431 * mm, '"431mm"', "the largest diameter that turns in the lathe", unit="length",
+                              check=bad_length)
+    length: Quantity = setting(990 * mm, '"990mm"', "the longest part it turns", unit="length", check=bad_length)
+
+
+SETTINGS = (CncSettings, TurnSettings)  # the kit's `settings`

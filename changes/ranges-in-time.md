@@ -1,0 +1,3 @@
+### Fixed
+
+- A sim in time could miss a worst case inside the range of what is not known, and pass without a word: where something switches (a thermostat), and for what an analysis is itself unsure of (how well two parts touch, how air moves past), only the two ends of the range were tried (#327). Each is now tried at eight places as well, from start to finish. What is between them is allowed for in the least and the most of the whole time, a result that turns within the range fails its limit as `not-shown`, and the check's record says that a range was "tried, not proven". Such a sim takes about three times as long.

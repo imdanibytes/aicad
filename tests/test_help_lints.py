@@ -14,7 +14,7 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # R2 Task 10: the CNC lints from features
          "cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry",
          # R2 Task 11: from the B-rep, and the rail datum
-         "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
+         "cnc-inside-corner", "cnc-pocket-depth", "cnc-thin-wall", "cnc-undercut", "cnc-setups", "cnc-size", "cnc-stock",
          "cnc-acute-edge", "cnc-tall-wall", "turn-slender", "rail-datum",
          # a hole's wall to its body's edge, on every process; two parts sharing volume
          "hole-edge", "parts-overlap", "thread-engagement", "rests-on-edge",
@@ -27,7 +27,7 @@ EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port
          # mould tooling: core pins, sink, ribs
          "mould-core-pin", "mould-sink", "mould-rib",
          # the vise's gaps: the turning lints
-         "turn-stock", "turn-off-axis", "tube-stock", "tube-bend", "wound-cut",
+         "turn-stock", "turn-size", "turn-off-axis", "tube-stock", "tube-bend", "wound-cut",
          # plan rev 2 item 10: the gear-cutting lints
          "gear-runout", "gear-keyway", "gear-teeth",
          # the PC case: the sheet lints

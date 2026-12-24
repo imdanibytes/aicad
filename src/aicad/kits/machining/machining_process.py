@@ -108,6 +108,14 @@ CNC_LINTS = (
         "move or open a face to an axis already used",
     ),
     LintInfo(
+        "cnc-size", "warning", _CNC,
+        "the part's box, any way round, against the largest part the mill takes: [cnc] travel, or where that is unset "
+        "Hubs' largest (2000 x 1500 x 200 or 1500 x 800 x 500mm in aluminium, brass, copper, plastic and wood, 1200 x "
+        "800 x 500mm in any other metal); of a part another process made, the box of the faces milled on it",
+        "split it into parts that join, set [cnc] travel to the shop's own, or allow('cnc-size', reason=...) naming "
+        "the machine",
+    ),
+    LintInfo(
         "cnc-stock", "info", _CNC,
         "a metal part's box against Gleich C250's cast-plate grid (5 to 80mm; a block past it) and Hubs' 3mm "
         "blank allowance, its mass against its blank's",
@@ -134,6 +142,13 @@ TURN_LINTS = (
         "the round bar a turned part is cut from: its diameter about its turn axis and its length, the next bar a "
         "stockist carries 2mm over the diameter, 5mm over the length, and the part's mass against its blank's",
         "turn it smaller to fit a smaller bar, or allow('turn-stock', reason=...) naming the stock",
+    ),
+    LintInfo(
+        "turn-size", "warning", _TURN,
+        "a turned part's diameter about its turn axis and its length against the largest the lathe takes: [turn] swing "
+        "and length (Hubs' largest, 431 and 990mm, unless set)",
+        "split it into parts that join, set [turn] to the shop's own, or allow('turn-size', reason=...) naming the "
+        "machine",
     ),
     LintInfo(
         "turn-slender", "error", _TURN,
@@ -180,8 +195,8 @@ BLUE = "#4A78A8"  # decision 15: machined steel blue
 
 CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
               ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry", "cnc-inside-corner",
-               "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut", "cnc-setups", "cnc-stock",
-               "cnc-acute-edge", "hole-edge"),
+               "cnc-pocket-depth", "cnc-thin-wall", "cnc-tall-wall", "cnc-undercut", "cnc-setups", "cnc-size",
+               "cnc-stock", "cnc-acute-edge", "hole-edge"),
               lints_module="aicad.kits.machining.kernel.cnc_lints", lint_infos=CNC_LINTS, machined=True, plate=True,
               in_house=True, later=True, build="aicad.kits.machining.kernel.cnc_lints:storing", tolerance=True, colour=BLUE,
               reach=REACH,  # Hubs' 4 x pocket and the Ø16 holder: the core's reach and setups reading's rules
@@ -203,9 +218,9 @@ CNC = Process("cnc", "CNC machining (metal or wood)", "cnc",
 # turned on a lathe from round bar about the part's turn axis (`turn_axis_of`); its drilled holes as a milled part's
 # (`aicad.kits.machining.kernel.turn_lints`)
 TURN = Process("turn", "turned on a lathe from round bar (its axis the part's turn_axis, +z by default); cross "
-               "holes and flats drilled or milled after", None,
+               "holes and flats drilled or milled after", "turn",
                ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry", "cnc-thin-wall",
-                "turn-stock", "turn-slender", "turn-off-axis", "hole-edge"),
+                "turn-stock", "turn-size", "turn-slender", "turn-off-axis", "hole-edge"),
                lints_module="aicad.kits.machining.kernel.turn_lints", lint_infos=TURN_LINTS, machined=True,
                tolerance=True, turned=True, later=True, reach=REACH,
                scopable=("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry",
@@ -216,9 +231,9 @@ TURN = Process("turn", "turned on a lathe from round bar (its axis the part's tu
 # `aicad.kits.machining.gear_rules`): the turned part's lints, and the cutter's room and the hub's keyways
 # (`aicad.kits.machining.kernel.gear_lints`)
 GEAR = Process("gear", "a gear: its blank turned on a lathe about its turn_axis (+z by default), its teeth hobbed or "
-               "shaped (gear_method), a hub's keyway broached", None,
+               "shaped (gear_method), a hub's keyway broached", "turn",
                ("cnc-hole-depth", "cnc-small-hole", "cnc-tap-depth", "cnc-thread", "cnc-hole-entry", "cnc-thin-wall",
-                "turn-stock", "turn-slender", "turn-off-axis", "gear-runout", "gear-keyway", "gear-teeth",
+                "turn-stock", "turn-size", "turn-slender", "turn-off-axis", "gear-runout", "gear-keyway", "gear-teeth",
                 "hole-edge"),
                lints_module="aicad.kits.machining.kernel.gear_lints", lint_infos=GEAR_LINTS, machined=True,
                tolerance=True, turned=True, reach=REACH,  # its blank is turned

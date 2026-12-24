@@ -209,3 +209,120 @@ def test_a_level_stretch_has_one_moment_whatever_its_last_digits():
             level = [35.0 + (by if i == up else 0.0) for i in range(4)]
             assert course(*level, 30.0).extremes() == {0.0, 4.0}
     assert course(35.0, 35.0, 35.001, 35.0, 30.0).extremes() == {2.0, 4.0}  # a turn is still found
+
+
+# --- what is not known, between the ends of its band (#327) -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Off:
+    """A switch that is off all through, and warms nothing."""
+
+    name: str = "toy.off"
+    version: int = 1
+    source: object = None
+    reads: tuple = (Coupled("warmth", why="it feels the block"),)
+    writes: tuple = ("running",)
+    remembers: tuple = ("running",)
+    switches: tuple = ("running",)
+
+    def solve(self, view):
+        return {"running": FacetValue({BLOCK: 0.0}, self.name)}
+
+
+@dataclass(frozen=True)
+class Given:
+    """x = 1 ± 1.5."""
+
+    name: str = "toy.x"
+    version: int = 1
+    source: object = None
+    reads: tuple = ()
+    writes: tuple = ("x",)
+
+    def solve(self, view):
+        return {"x": FacetValue({BLOCK: 1.0}, self.name, bands={BLOCK: (-0.5, 2.5)})}
+
+
+@dataclass(frozen=True)
+class PowerOf:
+    """`watts` of x; or of its own figure x, which nobody writes."""
+
+    watts: object
+    own: bool = False
+    name: str = "toy.power"
+    version: int = 1
+    source: object = None
+    writes: tuple = ("power",)
+
+    @property
+    def reads(self):
+        return () if self.own else ("x",)
+
+    def solve(self, view):
+        place = view.leaning("toy.power: x")
+        x = view["x"].values[BLOCK] if not self.own else 1.0 if place is None else -0.5 + 3 * place
+        return {"power": FacetValue({BLOCK: self.watts(x)}, self.name, figures=("toy.power: x",) if self.own else ())}
+
+
+def _peak(x):
+    return 10 / (abs(x) + 1)  # most, 10 W, at 0: 5 K over the air
+
+
+def _line(x):
+    return 4 + 2 * x
+
+
+@pytest.mark.parametrize("watts, most", [(_peak, 5.0), (_line, 4.5)])
+@pytest.mark.parametrize("how", ["read", "read, with a switch", "its own", "its own, with a switch"])
+def test_a_worst_case_inside_a_band_is_reached_or_doubted_and_said_to_be_only_tried(watts, most, how, monkeypatch):
+    monkeypatch.setitem(facets.FACETS, "running", Facet("running", ("part",), "1", tol=0.01))
+    monkeypatch.setitem(facets.FACETS, "x", Facet("x", ("part",), "1", tol=0.001))
+    plugins = [Warmth(), PowerOf(watts, "own" in how), *([] if "own" in how else [Given()]), *([Off()] if "switch" in how else [])]
+    plan = scheduler.schedule(plugins, wanted=["warmth", *(["running"] if "switch" in how else [])])
+    end = march([Stage(5000.0, plan, Backbone({"part": [BLOCK]}))]).states[-1]["warmth"]
+    assert end.bands[BLOCK][1] >= AIR + most and any("not proven" in str(a) for a in end.assumed)
+    assert bool(end.doubts) == (watts is _peak)  # a straight line between its ends is not doubted
+    assert watts is _peak or end.bands[BLOCK][1] <= AIR + most + 3.0 / 16 + 0.01  # half a step of the eight, no more
+
+
+@dataclass(frozen=True)
+class Opened:
+    """What a thermostat runs, and in the second stage a door open on `warm` W, a tenth either way."""
+
+    warm: float
+    name: str = "toy.opened"
+    version: int = 1
+    source: object = None
+    reads: tuple = ("running",)
+    writes: tuple = ("power",)
+
+    def solve(self, view):
+        p = 100.0 * view["running"].values[BLOCK] + self.warm
+        return {"power": FacetValue({BLOCK: p}, self.name, bands={BLOCK: (0.9 * p, 1.1 * p)})}
+
+
+def test_a_door_opened_at_any_point_of_a_thermostats_round_is_allowed_for_and_not_doubted(monkeypatch):
+    """How hot the block gets depends on where in its round the door finds it, which no two histories share: the most of each
+    jumps from one to the next, and no history of 25 worked out by themselves is past the range."""
+    monkeypatch.setitem(facets.FACETS, "running", Facet("running", ("part",), "1", tol=0.01))
+
+    def through(tenth):
+        @dataclass(frozen=True)
+        class Exactly(Opened):
+            def solve(self, view):
+                p = (1 + 0.1 * tenth) * (100.0 * view["running"].values[BLOCK] + self.warm)
+                return {"power": FacetValue({BLOCK: p}, self.name)}
+
+        heater = Opened if tenth is None else Exactly
+        stages = [Stage(until, scheduler.schedule([Warmth(), heater(warm), Thermostat(40.0, 45.0)], wanted=["warmth"]),
+                        Backbone({"part": [BLOCK]})) for until, warm in ((1500.0, 0.0), (1530.0, 200.0), (2500.0, 0.0))]
+        start = {**at(30.0), "running": FacetValue({BLOCK: 1.0}, "start"), "power": FacetValue({BLOCK: 100.0}, "start")}
+        return march(stages, start)
+
+    got = through(None)
+    most = [max(through(n / 12 - 1).of("warmth", BLOCK)) for n in range(25)]
+    assert np.abs(np.diff(most)).max() > 1.0  # it does jump
+    high = max(s["warmth"].bands[BLOCK][1] for s in got.states[1:])
+    assert max(most) <= high + 0.01 and high <= max(most) + (max(most) - min(most))
+    assert not got.states[-1]["warmth"].doubts

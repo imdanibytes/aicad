@@ -21,18 +21,20 @@ import math
 from bisect import bisect_right
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 import numpy as np
 
 from aicad.analysis import scheduler
 from aicad.analysis.coupling import FacetVector, shifted
-from aicad.analysis.facets import AnalysisError
-from aicad.analysis.plugin import FacetCourse, TimeStep, read_name, remembers, switches
+from aicad.analysis.facets import AnalysisError, facet_named
+from aicad.analysis.plugin import LEVEL, FacetCourse, TimeStep, read_name, remembers, switches
 
 START = 1e-3  # of a stage: the first step, before anything says how fast it changes
 SAFE, GROW, SHRINK = 0.9, 4.0, 0.2  # the next step aims under its error, and changes by no more than this at once
 SMALLEST = 1e-9  # of a stage: a step this short has met something that is not a change with time
 STEPS = 5000
+PLAY = 0.01  # of how far a value goes in the whole time (assumed): what its most may differ by and nobody need ask why
 SWITCH = 1e-5  # of the whole time: how closely the moment something switches is found
 
 
@@ -93,8 +95,15 @@ def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHist
     """The `stages` one after another from `start` (facet -> `FacetValue` of what is remembered; or what gives it with the
     banded values at some `BandEnds`, None for as they are; None: the first stage's settled state), with a step ending at each
     of the `stops` (s). Each value's band is as wide as its whole
-    history swings where a banded value, or a figure a writer names (`FacetValue.figures`), is at one end of its band from
-    start to finish (`scheduler.round_swings`): what is not known is one figure, not another one every step."""
+    history swings where a banded value, or a figure a writer names (`FacetValue.figures`), is at each place of its band from
+    start to finish (`scheduler.round_swings`): what is not known is one figure, not another one every step.
+
+    Two histories that switch at different moments are out of step, and what heats a thing faster cools it faster too, so at
+    one moment a value may well lie outside those at both ends of a band. What is between the places of such a band is
+    judged by the least and the most of each whole history (`_reach`), which are what a limit reads. These jump too, where one
+    history switches once more than the next or a stage ends before it switches and not after: a jump there is no doubt, and is
+    allowed for (`_order`). Nor is a change under `PLAY` of how far the value goes in the time, which is no more than where in
+    its round it was caught."""
     def begun(ends) -> Mapping:
         if start is None:
             return _known(scheduler.run(stages[0].plan, stages[0].backbone, given=stages[0].given, bands=False, ends=ends))
@@ -110,12 +119,9 @@ def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHist
                 banded.setdefault(f, {}).update(dict.fromkeys(state[f].bands))
     swings = scheduler.round_swings(members, {f: tuple(keys) for f, keys in sorted(banded.items()) if keys})
     jumps = any(switched(stage.plan) for stage in stages)
-    if jumps:  # two histories that switch apart are out of step, not in doubt: what is between them says nothing more
-        swings = [(swing[0], swing[-1]) for swing in swings]
     figures = sorted({name for state in alone.states for v in state.values() for name in v.figures})
-    # not turning: what heats a thing faster cools it faster too, so the histories at a figure's two ends cross
-    turning = (not jumps,) * len(swings) + (False,) * len(figures)
-    swings += [tuple(scheduler.BandEnds(((scheduler.FIGURE, name, end),)) for end in (0, 1)) for name in figures]
+    crossing = (jumps,) * len(swings) + (True,) * len(figures)
+    swings += [scheduler.tried(scheduler.FIGURE, name) for name in figures]
     if not swings:
         return alone
 
@@ -130,9 +136,73 @@ def march(stages, start: Mapping | Callable | None = None, stops=()) -> TimeHist
     for t in times:
         here = {f: scheduler.bare(v) if f in own else v for f, v in alone.state_at(t).items()}
         then = [[h if isinstance(h, str) else h.state_at(t) for h in tried] for tried in (*swung, together)]
-        wide = scheduler.widened(here, then[:-1], then[-1], turning)
-        states.append({f: replace(v, figures=()) for f, v in wide.items()})  # counted, for whoever reads this course
-    return TimeHistory(tuple(times), tuple(states))
+        states.append(scheduler.widened(here, then[:-1], then[-1], tuple(None if cross else scheduler.hidden for cross in crossing)))
+    if any(crossing):
+        jumping = {f for stage in stages for f in switched(stage.plan)}  # one thing or another, whatever is between
+        order = [tuple(_order(h, stages, jumping) for h in (*tried[:len(tried) // 2], alone, *tried[len(tried) // 2:]))
+                 for tried in swung]
+        low, high = reached = [_reach(alone, end, own) for end in (0, 1)]
+        play = {(f, k): PLAY * np.subtract(facet_named(f).form.flat(top), facet_named(f).form.flat(low[f].values[k]))
+                for f, v in high.items() for k, top in v.values.items()}
+        least, most = (scheduler.widened(
+            reached[end], [[h if isinstance(h, str) else _reach(h, end) for h in tried] for tried in swung],
+            [h if isinstance(h, str) else _reach(h, end) for h in together],
+            tuple(partial(scheduler.hidden, alike=alike, end=end) for alike in order), play) for end in (0, 1))
+        states = _reaching(states, least, most, jumping)
+    return TimeHistory(tuple(times), tuple({f: replace(v, figures=()) for f, v in s.items()} for s in states))  # counted
+
+
+def _order(history, stages, jumping) -> tuple | None:
+    """In what order things switch in `history` and its stages end: what two histories in step have alike."""
+    if isinstance(history, str):
+        return None
+    out, ends = [], {stage.until for stage in stages}
+    for time, was, now in zip(history.times[1:], history.states, history.states[1:]):
+        out += [(f, tuple(sorted(now[f].values.items()))) for f in sorted(jumping & set(now)) if now[f].values != was[f].values]
+        out += [None] * (time in ends)
+    return tuple(out)
+
+
+def _reach(history: TimeHistory, end: int, own=()) -> dict:
+    """Every facet with each number of each entity the least (`end` 0) or the most (1) it comes to in the whole `history`,
+    its band's end where it has one; of those `own`, the value's (`scheduler.bare`)."""
+    out = {}
+    for f, last in history.states[-1].items():
+        form, shape, found, doubts = facet_named(f).form, {}, {}, {}
+        for state in history.states:
+            v = state[f]
+            doubts, shape = {**v.doubts, **doubts}, {**shape, **v.values}
+            for k, x in v.values.items():
+                x = np.asarray(form.flat(v.bands[k][end] if k in v.bands and f not in own else x), float)
+                found[k] = x if k not in found else (np.minimum, np.maximum)[end](found[k], x)
+        out[f] = replace(last, values={k: form.like(shape[k], x) for k, x in found.items()}, bands={}, doubts=doubts)
+    return out
+
+
+def _reaching(states: list, least: dict, most: dict, jumping) -> list:
+    """`states` with each entity's band out to what it comes to in the whole time (`least`, `most`: `_reach`, widened) at the
+    moment it comes nearest to it (`LEVEL`: at each of those alike but for rounding); doubted all through where those are,
+    but for what is `jumping`."""
+    out = []
+    for f in least:
+        flat, like = facet_named(f).form.flat, facet_named(f).form.like
+        doubts = {} if f in jumping else {**least[f].doubts, **most[f].doubts}
+        bands = [dict(s[f].bands) for s in states]
+        for k in least[f].values:
+            at = [b for b in bands if k in b]
+            if not at:
+                continue
+            ends = []
+            for end, far in enumerate((least[f], most[f])):
+                edge = np.asarray(flat(far.bands[k][end] if k in far.bands else far.values[k]), float)
+                rows = np.array([flat(b[k][end]) for b in at], float)
+                off = np.abs(rows - edge)
+                ends.append(np.where(off <= off.min(axis=0) + LEVEL * np.abs(rows).max(axis=0), edge, rows))
+            for b, low, high in zip(at, *ends):
+                b[k] = (like(b[k][0], low), like(b[k][1], high))
+        out.append([replace(s[f], bands=b, doubts={**{k: why for k, why in doubts.items() if k in s[f].values}, **s[f].doubts})
+                    for s, b in zip(states, bands)])
+    return [dict(zip(least, each)) for each in zip(*out)]
 
 
 def _marched(stages, start: Mapping, stops, ends=None) -> TimeHistory:

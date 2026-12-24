@@ -122,7 +122,8 @@ class FacetValue:
     # cell too coarse): the value stands, but no limit is shown to hold by it (`not-shown`)
     doubts: Mapping = field(default_factory=dict)
     # the figures its writer is not sure of, each by a name of its own, which its bands are the reach of. In time each is one
-    # figure from start to finish: a history is solved with each at either end (`FacetView.leaning`), where nothing is banded
+    # figure from start to finish: a history is solved with each at places across its band (`FacetView.leaning`), and its
+    # writer bands nothing there
     figures: tuple = ()
     # in a sim in time, asked for no one moment: the facet through the whole of it (a `FacetCourse`), these values its last
     course: "FacetCourse | None" = field(default=None, compare=False)
@@ -321,8 +322,9 @@ class FacetView:
 
     __getitem__ = read
 
-    def leaning(self, figure: str) -> int | None:
-        """The end (0 low, 1 high) at which one of its `FacetValue.figures` is held; None where it is as it is thought to be."""
+    def leaning(self, figure: str) -> float | None:
+        """The place at which one of its `FacetValue.figures` is held: 0 the low end of its band, 1 the high, 0.5 as it is
+        thought to be, evenly between by whatever measure suits it; None where it is as it is thought to be."""
         return self._leans.get(figure)
 
     def given(self, facet: str) -> Mapping:

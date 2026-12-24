@@ -158,7 +158,7 @@ def trips_ok(switch, slide, end, *, striker=None, speed=None, accel=None, pull_o
     `turns` leaves the switch's actuator to this check, on a sweep along this slide and for these strikers alone: a
     striker pressing it is pressed by design, and anything else that reaches it is swept as any pair."""
     source = caller_source()
-    from aicad.kits.mech.checks import motion_of
+    from aicad.mechanism import motion_of
     from aicad.kits.mech.slide import Slide, expand
     from aicad.kits.devices.devices import LimitSwitch
 

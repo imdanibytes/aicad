@@ -34,9 +34,8 @@ from aicad.core.graph import bad_check_args as _bad
 from aicad.core.part import Part, Port
 from aicad.core.units import Quantity, mm, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.checks import motion_of
 from aicad.kits.mech.slide import AXES
-from aicad.mechanism import Mech
+from aicad.mechanism import Mech, motion_of
 
 SAMPLES = 360  # the samples over the range an event is first looked for at, both ends
 TOL = 1e-6  # of the range: the bisection's width at the event

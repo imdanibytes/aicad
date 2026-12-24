@@ -30,7 +30,7 @@ ALLOWED = {
     "aicad": (("cnc",), 1, "the top-level lazy names: controller_ok from the cnc kit (O5's catalog split)"),
     "aicad._build": (("mech",), 1, "the mech-import hint reads a part file's imports of aicad.kits.mech"),
     "aicad.cables.cable": (("mech",), 2, _MECH),
-    "aicad.cables.ok": (("mech",), 5, _MECH),
+    "aicad.cables.ok": (("mech",), 4, _MECH),
     "aicad.checks": (("mech",), 2, _MECH),
     "aicad.drawing.kernel.drawing_auto": (("fluid", "mech"), 5, "drawings dimension glands and fits (O2 drawing notes)"),
     "aicad.electrics.elec_help": (("cnc", "mech"), 2, "the electrics page names homing and trips_ok"),
@@ -47,9 +47,6 @@ ALLOWED = {
     "aicad.kernel.overlaps": (("mech",), 2, _MECH),
     "aicad.kernel.split_bores": (("mech",), 2, _MECH),
     "aicad.kits": (("composite", "framing", "weld", "wood"), 5, "kit joints' permanent pairs for the build order"),
-    "aicad.structure.kernel.stiffness_loops": (("cnc", "mech"), 9, "the mech kit's slides; ENDS names the cnc kit's "
-                                               "ToolEnd, the stiffness ends a measure reads (O5)"),
-    "aicad.structure.stiffness": (("mech",), 4, _MECH),
     "aicad.thread.power": (("mech",), 2, _MECH),
 }
 

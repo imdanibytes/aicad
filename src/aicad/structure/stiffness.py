@@ -19,6 +19,7 @@ from aicad.core.graph import bad_check_args as _bad
 from aicad.core.part import Port, export_target
 from aicad.core.units import Quantity, force_text, require, value_text
 from aicad.errors import caller_source
+from aicad.mechanism import LinearMotion, motion_of
 from aicad.structure.holds import Load
 
 # each kind of term's (fix, test), in a structure's words (a check's `Voice.fixes` may add its own kinds)
@@ -208,11 +209,8 @@ def targets(voice: Voice, within, k, by, at, torque, source) -> tuple:
         k = require(k, "stiffness", f"{check} k (a stiffness: k=0.3*N/um)", source)
         if not k.value > 0:
             raise _bad(f"{check} k is a stiffness over 0, got {k}", source)
-    from aicad.kits.mech.checks import motion_of
-    from aicad.kits.mech.slide import Slide
-
     slides = tuple(motion_of(s, f"{check} by", source) for s in (by if isinstance(by, (list, tuple)) else [by]))
-    if not all(isinstance(s, Slide) for s in slides):
+    if not all(isinstance(s, LinearMotion) for s in slides):
         raise _bad(f"{check} by is the slides that move {voice.point} and {voice.ground}, [self.x.travel, "
                    f"self.y.travel], got {value_text(by)}", source)
     poses = poses_of(at, source, voice) if at is not None else ()

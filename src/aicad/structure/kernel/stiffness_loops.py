@@ -1,6 +1,6 @@
 """A stiffness check's loop model (`structure.stiffness_ok`, `cnc.tip_ok`): the drives and holders between a point
 and the ground, each block's spring term and the shapes (plates, brackets, members) they are read from; what a kind of
-check adds at its point is its end's (`PointEnd`; `tip_ok`'s tool, `aicad.kits.cnc.kernel.tip_tool.ToolEnd`). Split
+check adds at its point is its end's (`PointEnd`; `tip_ok`'s tool, the CNC kit's `ToolEnd`). Split
 out of `stiffness_measured`, which re-exports these names and solves the loop."""
 import dataclasses
 import math
@@ -15,6 +15,8 @@ from aicad.structure import member_bands as mb
 from aicad.structure import springs as sp
 from aicad.structure.frame import REF_FORCE, REF_MOMENT, BeamFrame, Tie
 from aicad.structure.frame_linear import Linear
+from aicad.structure.frame_springs import DriveTrain, trains
+from aicad.structure.loading import is_line
 from aicad.traits import capable, has
 from aicad.core.part_fields import optional
 from aicad.kernel.evaluate import port_frame
@@ -38,7 +40,7 @@ def _kind(part) -> str:
     (never on the loop) or "member". A check's end may know more kinds (`PointEnd.kind`: `tip_ok`'s "tool")."""
     from aicad.cables.kernel.solve import is_wiring
 
-    if is_wiring(part) or has(part, "clip") or has(part, "belt") or has(part, "cable-carrier", "foot"):
+    if is_wiring(part) or is_line(part) or has(part, "clip", "belt", "cable-carrier", "foot"):
         return "skip"
     if capable(part, "rail-runner"):
         return "carriage"
@@ -65,10 +67,10 @@ def _touching(node, a: str, b: str) -> bool:
 
 @dataclass
 class Drive:
-    """A ball-screw pair's drive on the loop: its `ends` (each fixed support and the part that holds it), `b` the
-    nut's holder, its units, the pair."""
+    """A drive on the loop: its `train`, its `ends` (each fixed support and the part that holds it), `b` the nut's
+    holder, its units."""
 
-    pair: object
+    train: DriveTrain
     ends: tuple
     b: str
     nut: str
@@ -78,34 +80,22 @@ class Drive:
 
 
 def _drives(node, g, kinds: dict) -> list[Drive]:
-    """Each ball-screw pair whose nut and fixed support are screwed to parts (their holders), as a `Drive`."""
-    from aicad.kernel.loads import units_of
-    from aicad.kits.mech.kernel.spring_measured import pairs_under
-
+    """Each drive train whose nut and fixed support are screwed to parts (their holders), as a `Drive`."""
     out = []
-    for pair in pairs_under(node.part):
-        if pair._nut_part is None or pair._screw_part is None:
-            continue
-        nut, screw = units_of(node, pair._nut_part), units_of(node, pair._screw_part)
-        fixed = [u for s in pair.supports if capable(s, "thrust-support") and s.spec.style == "fixed"
-                 for u in units_of(node, s)]
-        if len(nut) != 1 or len(screw) != 1 or not fixed:
-            continue
-        others = [u for s in pair.supports for u in units_of(node, s)]
-        coupler = units_of(node, pair.coupler) if pair.coupler is not None else []
-        motors = [nb for c in coupler for nb in g.neighbours(c) if kinds.get(nb) == "drive" and nb not in others
-                  and nb not in screw]
-        train = {nut[0], screw[0], *others, *coupler, *motors}
+    for t in trains(node):
+        motors = [nb for c in t.couplers for nb in g.neighbours(c) if kinds.get(nb) == "drive"
+                  and nb not in t.supports and nb != t.screw]
+        train = {t.nut, t.screw, *t.supports, *t.couplers, *motors}
 
         def holder(unit):
             near = [nb for nb in g.neighbours(unit) if nb not in train and kinds.get(nb) in ("member", "block")
                     and g.link(unit, nb).screws]
             return near[0] if len(near) == 1 else None
 
-        b = holder(nut[0])
-        ends = tuple((f, holder(f)) for f in fixed if holder(f) not in (None, b))
+        b = holder(t.nut)
+        ends = tuple((f, holder(f)) for f in t.fixed if holder(f) not in (None, b))
         if b is not None and ends:
-            out.append(Drive(pair, ends, b, nut[0], screw[0], tuple(train)))
+            out.append(Drive(t, ends, b, t.nut, t.screw, tuple(train)))
     return out
 
 
@@ -161,14 +151,13 @@ def _belted(node, loop: set, slides=(), moving=()) -> tuple | None:
     with no slides named, to a part on the loop that `moving` says moves along an undriven slide (`_undriven`); else
     None. A belt clamped to the frame of a screw-driven loop drives none of its slides (any belt
     clamped to any part on the loop refused it)."""
-    from aicad.kits.mech.kernel.covers_measured import _carried
     from aicad.kernel.loads import units_of
 
     for name, child in sorted(node.children.items()):
-        if has(child.part, "belt") and child.part.ends:
-            for port in child.part.ends:
+        if is_line(child.part):
+            for port in optional(child.part, "ends") or ():
                 for unit in units_of(node, port.owner):
-                    if (any(_carried(node.children[unit].part, s, node.part) for s in slides) if slides else
+                    if (any(s.carries(node.children[unit].part, node.part) for s in slides) if slides else
                             unit in loop and unit in moving):
                         return name, unit
     return None
@@ -288,8 +277,6 @@ def poses_of(node, decl) -> list[tuple[str, dict]]:
 
 def _moves(node, units: list, decl) -> tuple[dict, dict]:
     """`(carried, vectors)`: per unit the slides that carry it, per slide its world motion per mm."""
-    from aicad.kits.mech.kernel.covers_measured import _carried
-
     vectors = {id(s): _slide_vector(node, s) for s in decl.slides}
     for _, pose in (decl.poses or ()):
         for s, _ in pose:
@@ -297,7 +284,7 @@ def _moves(node, units: list, decl) -> tuple[dict, dict]:
     slides = list({id(s): s for s in [*decl.slides, *(s for _, pose in (decl.poses or ()) for s, _ in pose)]}.values())
     # each slide once: a slide in several `at=` poses was counted once a pose, so a part it carries moved that many
     # times its shift (a stage read at two poses put its nut 2x its travel from where it stood)
-    carried = {u: [s for s in slides if _carried(node.children[u].part, s, node.part)] for u in units}
+    carried = {u: [s for s in slides if s.carries(node.children[u].part, node.part)] for u in units}
     return carried, vectors
 
 
@@ -390,7 +377,7 @@ class LoopError(Exception):
 class PointEnd:
     """A stiffness check's point (`structure.stiffness_ok`): a node on its own part, loaded there. The generic loop
     asks its declaration's end (`StiffnessOk.end`, `end_of`) for whatever a kind of check adds at its point; `tip_ok`'s
-    (`aicad.kits.cnc.kernel.tip_tool.ToolEnd`) adds the tool: the cutter, the spindle's nose, the cut's peak. Each
+    (the CNC kit's `ToolEnd`) adds the tool: the cutter, the spindle's nose, the cut's peak. Each
     answer here is the plain structure's: no part of its own at the point, no spring, no peak, no calibration."""
 
     def __init__(self, decl):
@@ -440,20 +427,16 @@ class PointEnd:
         return {}, None
 
 
-# the ends a stiffness declaration may name (`StiffnessOk.end`): the library's own, so a measure never imports a
-# module a user's class names
-ENDS = ("aicad.structure.kernel.stiffness_loops:PointEnd", "aicad.kits.cnc.kernel.tip_tool:ToolEnd")
-
-
 def end_of(decl) -> PointEnd:
-    """The end a stiffness declaration names (`StiffnessOk.end`, "module:class", one of `ENDS`), for it."""
-    import importlib
+    """The end a stiffness declaration names (`StiffnessOk.end`, "module:class"), for it: this module's or one inside
+    a loaded kit's package, so a measure never imports a module a user's class names."""
+    from aicad.kit import function, kits
 
-    if decl.end not in ENDS:
-        raise LoopError(f"{decl.voice.check}: {decl.end!r} is no stiffness end aicad knows ({', '.join(ENDS)})",
-                        "bad-check-args")
-    module, name = decl.end.split(":")
-    return getattr(importlib.import_module(module), name)(decl)
+    module = decl.end.partition(":")[0]
+    if module != __name__ and not any(module.startswith(f"{k.module}.") for k in kits()):
+        raise LoopError(f"{decl.voice.check}: {decl.end!r} is no stiffness end aicad knows (its own, or one inside a "
+                        f"loaded kit)", "bad-check-args")
+    return function(decl.end)(decl)
 
 
 def _stubby(b) -> bool:
@@ -605,14 +588,12 @@ def _bind(shape: Loop, node, decl, declared) -> Loop:
             out = end.bind(s, decl, terms)
         else:
             d, a_mm = s.extra["drive"], s.extra["a"]
-            pair = d.pair
             length = s.extra["length"]
-            band = sp.drive(pair.screw, s.extra["fixed"], pair.coupler.spec if pair.coupler is not None else None,
-                            a_mm, decl.force, holding=s.extra["holding"], length=length)
+            band = d.train.band(s.extra["fixed"], a_mm, decl.force, holding=s.extra["holding"], length=length)
             if terms[s.term] is None:  # its words at the first pose's nut
                 where = "its fixed support" if length is None else f"one of its fixed supports, {length:.0f}mm apart"
                 terms[s.term] = Term(s.term, "derived", f"{s.term}: {band.model}", cls="drive", uncertain=True,
-                                     short=f"{s.term}: {pair.screw.name} nut {a_mm:.0f}mm from {where} (THK, Hiwin)")
+                                     short=f"{s.term}: {d.train.name} nut {a_mm:.0f}mm from {where} ({d.train.makers})")
             out = PoseSpring(s.i, s.j, s.rows, band.times(sp.fixed_share(a_mm, length)), s.term,
                              extra={"drive": d, "a": a_mm})
         done[id(s)] = out
@@ -964,7 +945,7 @@ def _shape(node, decl, profile) -> Loop:
                 ia, ib = at(a, bk), at(d.b, bk + shift[(a, k)] - shift[(d.b, k)])
                 springs.append(PoseSpring(ia, ib, (tuple(saxis), tuple(side_), tuple(np.cross(saxis, side_))), None,
                                           key, extra={"drive": d, "a": a_mm, "length": length, "bind": "drive",
-                                                      "fixed": node.children[f].part.spec,
+                                                      "fixed": f,
                                                       "holding": _holding(node, g, d)}))
             if key not in terms:
                 terms[key] = None
@@ -1254,15 +1235,9 @@ def _member_band(m, b, joints=(), attach=()) -> tuple:
     catalog = getattr(type(b.part), "catalog_section", None)
     if catalog is not None:
         sec = catalog(b.part)
-        spec = b.part.spec
-        source = getattr(getattr(spec, "j", None), "source", None)
-        from aicad.kits.cnc.frame_data import TORSION_SOLVED, TORSION_SOLVED_CELLS, TORSION_TYPICAL
-
-        i_min = min(sec["ix"], sec["iy"])
-        band = (mb.torsion(sec["j"], i_min, typical=True) if source is TORSION_TYPICAL else
-                mb.torsion(sec["j"], i_min, solved="single") if source is TORSION_SOLVED else
-                mb.torsion(sec["j"], i_min, solved="cells") if source is TORSION_SOLVED_CELLS else None)
-        cw = getattr(spec, "cw", None)
+        how = sec.get("j_how", "")
+        band = mb.torsion(sec["j"], min(sec["ix"], sec["iy"]), how) if how else None
+        cw = getattr(b.part.spec, "cw", None)
         warp = _warping(m, sec["j"], cw, max(sec["w"], sec["h"]), joints, attach) if cw else None
         return (band if warp is None else mb.with_warping(band, warp)), ""
     widths, depths = [], []

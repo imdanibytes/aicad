@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Protocol, runtime_checkable
 
+from aicad.core.declaration import short_name
 from aicad.core.graph import bad_check_args
 from aicad.core.motions import Composed, Moved, combine
 from aicad.core.part import Port, export_target
@@ -125,6 +126,34 @@ class Posed:
     q: tuple
     label: str
     moved: Moved
+
+
+def motion_of(value, what: str, source):
+    """A motion as a check takes it (A1 spec §2): a motion port (`self.x.travel`) as the motion it exports
+    (`core.part.export_target`); a part port is refused (a motion was wanted); anything else as it is."""
+    if isinstance(value, Port) and value.kind == "motion":
+        return export_target(value)
+    if isinstance(value, Port) and value.kind == "part":
+        raise bad_check_args(f"{what}: {value} is a part port; give a motion: the sub-assembly's motion port "
+                             f"(self.port(\"travel\", slide) in its build(), then "
+                             f"self.{short_name(value.owner)}.travel)", source)
+    return value
+
+
+class LinearMotion:
+    """A motion along a straight line (`mech.Slide`), as a check that poses it itself reads it (`stiffness_ok`'s `by=`):
+    `part` moves along `vector`, a direction in the axes of the assembly holding it, from `lo` to `hi` (mm), built at
+    `at`."""
+
+    part: object
+    vector: tuple
+    lo: float
+    hi: float
+    at: float
+
+    def carries(self, part, top) -> bool:
+        """Whether it moves `part`, found below the assembly `top`."""
+        raise NotImplementedError(f"{type(self).__name__} says not what it carries")  # builtin-ok: a kit's bug
 
 
 @runtime_checkable

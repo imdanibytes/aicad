@@ -86,9 +86,9 @@ def test_a_belt_drives_the_loop_only_where_it_pulls_a_part_that_slides(monkeypat
     carries, is read; clamped to the plate the slide carries, refused; with no slide named, a belt on a part of the
     loop that can slide (a carriage, the plate it holds) is refused, on the bed not."""
     from aicad.kernel import loads
-    from aicad.kits.mech.kernel import covers_measured as covers
 
-    bed, plate, slide = object(), object(), object()
+    bed, plate = object(), object()
+    slide = SimpleNamespace(carries=lambda part, top: part is plate)
     owners = {"bed": bed, "plate": plate}
 
     def node(clamped):
@@ -97,7 +97,6 @@ def test_a_belt_drives_the_loop_only_where_it_pulls_a_part_that_slides(monkeypat
                                          "plate": SimpleNamespace(part=plate)}, part=object())
 
     monkeypatch.setattr(loads, "units_of", lambda n, part: [k for k, v in owners.items() if v is part])
-    monkeypatch.setattr(covers, "_carried", lambda part, s, top: part is plate and s is slide)
     loop = {"bed", "plate"}
     assert stiffness_loops._belted(node("bed"), loop, [slide]) is None  # the m6 false refusal: a belt on the frame
     assert stiffness_loops._belted(node("plate"), loop, [slide]) == ("belt", "plate")

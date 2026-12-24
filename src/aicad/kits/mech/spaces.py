@@ -40,8 +40,8 @@ from aicad.checks import Declaration, Measured, RigidSweep, Swept, declares
 from aicad.core.graph import bad_check_args as _bad
 from aicad.core.units import Quantity, is_number, value_text
 from aicad.errors import caller_source
-from aicad.kits.mech.checks import motion_of, turns_ok
-from aicad.mechanism import Mech, MechanismError
+from aicad.kits.mech.checks import turns_ok
+from aicad.mechanism import Mech, MechanismError, motion_of
 from aicad.run_context import checking_part as _CHECKING
 
 GRID_LINES = 4  # grid_ok's default: each coordinate at 4 intervals of its range, both ends, and where it is built

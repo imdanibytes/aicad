@@ -11,8 +11,8 @@ from aicad.core.xyz import xyz
 from aicad.errors import caller_source
 from aicad.hole import tapped
 from aicad.parts.data import PartError, _maker_holes, _plain, _screw_hardware, check_size
-from aicad.kits.cnc.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, NUT_FREE, TAP_DEPTH, TNUTS, BracketSpec,
-                                       ExtrusionSpec, TNutSpec, bracket, extrusion, t_nut)
+from aicad.kits.cnc.frame_data import (HBLFSN5, HFS5_2020, HNTT5_5, NUT_FREE, TAP_DEPTH, TNUTS, TORSION_HOW,
+                                       BracketSpec, ExtrusionSpec, TNutSpec, bracket, extrusion, t_nut)
 
 
 class Extrusion(Part):
@@ -67,11 +67,13 @@ class Extrusion(Part):
     def catalog_section(self) -> dict:
         """Its section as `holds` reads it (R1 spec §2): the catalog's area, second moments about its own x and y (mm⁴)
         and torsion constant, and its outline (`w`, `h`), in its own axes; `source` the section's (its area's) and
-        `j_source` its J's, each a `Source`, or the spec's own text for a plain value."""
+        `j_source` its J's, each a `Source`, or the spec's own text for a plain value; `j_how` how a catalogue J was found
+        (`structure.member_bands.torsion`), "" for a maker's own."""
         s = self.spec
         own = s.source or "your own (no source given)"
         return {"area": s.area.value, "ix": s.ix.value, "iy": s.iy.value, "j": s.j.value, "w": s.w.value,
-                "h": s.h.value, "source": getattr(s.area, "source", own), "j_source": getattr(s.j, "source", own)}
+                "h": s.h.value, "source": getattr(s.area, "source", own), "j_source": getattr(s.j, "source", own),
+                "j_how": next((how for source, how in TORSION_HOW if getattr(s.j, "source", None) is source), "")}
 
     def _joint_rule(self, name: str, other, source) -> None:
         """Batch 8 (carry-over 12): a T-nut jointed into one of its slots is one for its slot's width (an HNTT5 is

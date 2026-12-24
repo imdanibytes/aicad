@@ -591,7 +591,8 @@ def cables_ok(machine, *, by=(), down="-z", ambient=40) -> tuple:
 
     W3: `ambient` is the room's temperature in °C, a plain number (spec Decision 6): the `current` rule reads each
     conductor's rating at it (Kollmorgen's factors; past 60°C not rated)."""
-    from aicad.kits.mech.checks import motion_of, unexported
+    from aicad.kits.mech.checks import unexported
+    from aicad.mechanism import motion_of
     from aicad.kits.mech.slide import Exported
 
     source = caller_source()

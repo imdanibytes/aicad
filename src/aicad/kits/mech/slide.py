@@ -13,11 +13,13 @@ turns; a right-hand screw turned counterclockwise about +z draws its nut toward 
 import math
 
 from aicad.checks import Moved, Roll, Shift, short_name
+from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern, export_target
 from aicad.core.units import Quantity, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.tie_state import family_to, read, stood
+from aicad.mechanism import LinearMotion
 from aicad.core.part_fields import optional
 
 AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0), "-y": (0.0, -1.0, 0.0),
@@ -71,7 +73,7 @@ class Exported:
         return (*self.moving, *getattr(self, "rides", ()), *getattr(self, "chains", ()))
 
 
-class Slide(Exported):
+class Slide(Exported, LinearMotion):
     """`mech.Slide(part, along, range, *, at=None, carried=(), rides=(), chains=())` (D1 spec §4): `part` (a direct
     child) slides along `along` (`"+x"` ... `"-z"` or a direction, in the assembly's axes) over `range` (low, high),
     built at `at` (default low). `range`, `at` and every position (`to()`, a stroke's labels) are on one scale along the
@@ -156,6 +158,28 @@ class Slide(Exported):
     @property
     def moving(self) -> tuple[Part, ...]:
         return carrying(self.part, self.carried)
+
+    def carries(self, part, top) -> bool:
+        """Whether it moves `part`: it, or an assembly holding it below `top`, is one of its moving parts; a
+        sub-assembly (`covers on=`) when it moves all of its parts (the bed's table and board moved by its own slide,
+        the bed itself not), refused when it moves some of them."""
+        from aicad.kits.mech.checks import _leaves
+
+        ids = {id(p) for p in self.moving}
+        p = part
+        while p is not None and p is not top:
+            if id(p) in ids:
+                return True
+            p = p.owner
+        if getattr(part, "kind", None) != "assembly":
+            return False
+        own = {id(leaf) for leaf in _leaves(self.moving)}
+        moved = [self.carries(leaf, part) or id(leaf) in own for leaf in _leaves((part,))]
+        if any(moved) and not all(moved):
+            raise ModelError(f"on={short_name(part)}: {short_name(self.part)}'s slide moves some of its parts and not "
+                             f"others: give on= the part the corners lie on (one of {short_name(part)}'s, exported "
+                             f"from it)", code="bad-check-args")
+        return bool(moved) and all(moved)
 
     @property
     def stroke(self) -> Quantity:

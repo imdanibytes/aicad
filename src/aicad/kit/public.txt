@@ -36,6 +36,7 @@ aicad.library.lookup_kinds
 aicad.pmi_text
 aicad.lints
 aicad.materials
+aicad.mechanism
 aicad.process
 aicad.profile
 aicad.settings

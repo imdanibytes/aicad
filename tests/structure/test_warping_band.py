@@ -55,7 +55,7 @@ def test_a_single_module_profiles_band_is_the_fixtures_error():
     """item's 20x20 and 40x40 solved 5.2% and 6.8% under their published It (the kernel's): ±7% on the J carried's
     compliance, the error being solve/published − 1 (the 40x40's 0.932 inside the stiff end's 0.93)."""
     spec = fd.HFS5_2020
-    band = mb.torsion(spec.j.value, spec.iy.value, solved="single")
+    band = mb.torsion(spec.j.value, spec.iy.value, "single")
     assert band.torsion == pytest.approx((0.93, 1.07)) and band.kind == "derived"
     assert "±7%" in band.model and "5.2% and 6.8%" in band.model and band.short == "It solved ±7%"
 
@@ -63,11 +63,11 @@ def test_a_single_module_profiles_band_is_the_fixtures_error():
 def test_a_multi_module_profiles_band_runs_from_its_solve_to_a_tenth_of_i():
     spec = fd.HFS5_4040
     i_min = min(spec.ix.value, spec.iy.value)
-    band = mb.torsion(spec.j.value, i_min, solved="cells")
+    band = mb.torsion(spec.j.value, i_min, "cells")
     assert band.torsion == pytest.approx((1.0, spec.j.value / (0.1 * i_min)))  # 38504 / 8890: x4.33 at the soft end
     assert band.kind == "typical" and "closed joint cells" in band.model and "0.1·I at the soft end" in band.model
     # a typical It's band and a maker's It are as R2 left them
-    assert mb.torsion(0.1 * i_min, i_min, typical=True).torsion == pytest.approx((0.1 / 0.15, 1.0))
+    assert mb.torsion(0.1 * i_min, i_min, "typical").torsion == pytest.approx((0.1 / 0.15, 1.0))
     assert mb.torsion(18800.0, 139600.0).torsion == (1.0, 1.0)
 
 
@@ -85,7 +85,7 @@ def test_the_warping_bands_ends():
     assert band.strong == band.weak == (1.0, 1.0)
     assert "at the stiff end (Vlasov's, both ends' warping held by their spread joints, the torque entering at " \
            "mid-span" in band.model and "St Venant's alone at the soft end" in band.model, band.model
-    both = mb.with_warping(mb.torsion(fd.HFS5_2020.j.value, 7420.0, solved="single"), band)
+    both = mb.with_warping(mb.torsion(fd.HFS5_2020.j.value, 7420.0, "single"), band)
     assert both.torsion == pytest.approx((band.torsion[0] * 0.93, 1.07))  # the stiff ends multiply
     assert both.short == f"It solved ±7%, {band.short}" and mb.with_warping(None, band) is band
 

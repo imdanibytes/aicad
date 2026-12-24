@@ -55,7 +55,7 @@ def covers_ok(tip, area, *, by, on=None, name: str | None = None) -> Covers:
     refused (each slide's range is added to the reach); a fine stage on a coarse one's carriage adds its
     range. `turns` takes a dual-drive gantry's two slides as one axis; covers wants the one slide
     that carries the part, whose range is the reach."""
-    from aicad.kits.mech.checks import motion_of
+    from aicad.mechanism import motion_of
     from aicad.kits.mech.slide import Slide
 
     source = caller_source()

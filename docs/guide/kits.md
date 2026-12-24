@@ -147,7 +147,10 @@ class Rope(Part):
   `PointLoad` on each part it pulls. `line=True` is a line in tension: it carries nothing between the parts it touches,
   and `holds_ok` also says how far it slackens as the frame gives.
 - `frame_springs=("rope_kit.kernel.springs:Springs",)`: an `aicad.structure.frame_springs.FrameSprings`, which finds the
-  springs the kit's parts are between two parts on a load path. Each gives its stiffness and rates itself.
+  springs the kit's parts are between two parts on a load path. Each gives its stiffness and rates itself. Its
+  `trains` are the drives that push along a line, which `stiffness_ok` reads with the nut at each position.
+- A straight motion that `stiffness_ok(by=)` may move the structure along is an `aicad.mechanism.LinearMotion`, which says
+  what it `carries`.
 
 The mechanisms kit's belts, drives and rail carriages come in this way, and `tests/structure/test_published_loads.py`
 has a rope and a hoist.

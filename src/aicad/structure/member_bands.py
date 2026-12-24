@@ -160,26 +160,26 @@ def plate(width: float, depth: float, length: float) -> MemberBand | None:
                       f"point ties, derived)")
 
 
-def torsion(j: float, i_min: float, typical: bool = False, solved: str = "") -> MemberBand:
+def torsion(j: float, i_min: float, how: str = "") -> MemberBand:
     """A catalogue extrusion's torsion, its compliance factors against the J it carries: one value where the maker
-    gives its It; a typical 0.1·I a band of 0.10–0.15·I; R3, `solved` "single" (a single-module profile's warping
+    gives its It (`how` ""); "typical", 0.1·I, a band of 0.10–0.15·I; R3, "single" (a single-module profile's warping
     solve on its traced outline) ±`IT_FIXTURE`, "cells" (a multi-module one's, its joint cells closed) from the solve
     at the stiff end to 0.10·I at the soft end."""
-    if solved == "single" and j > 0:
+    if how == "single" and j > 0:
         # the fixture's error is solve/published − 1 (item's 40x40 0.932): the compliance factor on the solved J
         # runs 1 ∓ IT_FIXTURE, its stiff end the published It at 0.93 of the solve's compliance
         return MemberBand(torsion=(1 - IT_FIXTURE, 1 + IT_FIXTURE), kind="derived",
                           model=f"It by the warping solve on Misumi's traced outline (derived), ±{IT_FIXTURE:.0%} "
                                 f"(item's two profiles solved 5.2% and 6.8% under their published It)",
                           short=f"It solved ±{IT_FIXTURE:.0%}")
-    if solved == "cells" and j > 0 and i_min > 0:
+    if how == "cells" and j > 0 and i_min > 0:
         soft = max(1.0, j / (IT_BAND[0] * i_min))
         return MemberBand(torsion=(1.0, soft), kind="typical",
                           model=f"It from the warping solve on Misumi's traced outline at the stiff end (derived; its "
                                 f"closed joint cells set it, and no fixture tests them) to {IT_BAND[0]:g}·I at the "
                                 f"soft end (typical, x{soft:.3g})",
                           short=f"It solved to {IT_BAND[0]:g}·I")
-    if not typical or j <= 0 or i_min <= 0:  # T5 m6: no I, no band to read against it (the member's own J)
+    if how != "typical" or j <= 0 or i_min <= 0:  # T5 m6: no I, no band to read against it (the member's own J)
         return MemberBand(model="its maker's It")
     stiff, soft = j / (IT_BAND[1] * i_min), j / (IT_BAND[0] * i_min)
     return MemberBand(torsion=(stiff, soft), kind="typical",

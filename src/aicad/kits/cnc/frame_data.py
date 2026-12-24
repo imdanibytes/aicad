@@ -125,6 +125,8 @@ TORSION_SOLVED_CELLS = Source("a warping solve on Misumi's traced outline (R3), 
                               note=f"derived: {SOLVED_WITH}; no fixture has a closed joint cell (item's look-alike "
                                    f"40x20 publishes an It 27% under the traced 2040's), so tip_ok bands it from the "
                                    f"solve at its stiff end to the typical 0.1·I at its soft end")
+# how a catalogue J was found, as `structure.member_bands.torsion` bands it
+TORSION_HOW = ((TORSION_TYPICAL, "typical"), (TORSION_SOLVED, "single"), (TORSION_SOLVED_CELLS, "cells"))
 # holds' J: a strength check takes the torsion band's conservative end, the least J (τ = T·t/J reads
 # high, never low); tip_ok keeps the whole band
 TORSION_STRENGTH = Source("a warping solve on Misumi's traced outline (R3), less the fixtures' 7%", "holds' J for a "

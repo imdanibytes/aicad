@@ -86,7 +86,7 @@ def measure_covers(node: Built, decl):
     for slide in decl.slides:
         move = _motion_trsf(node, Shift(tuple(slide.vector), frame=slide.part.owner)).TranslationPart()
         v = (move.X(), move.Y(), move.Z())
-        sign = int(_carried(tip_part, slide, node.part)) - int(owner is not None and _carried(owner, slide, node.part))
+        sign = int(slide.carries(tip_part, node.part)) - int(owner is not None and slide.carries(owner, node.part))
         cn = sign * _dot(v, n)
         if abs(cn) > 1e-9:
             normal.append((slide, cn))  # it moves the tip toward or away from the area's plane
@@ -207,40 +207,14 @@ def _once(node: Built, decl, tip_part, owner) -> None:
             b = decl.slides[j]
             if 1 - abs(_dot(vs[i], vs[j])) > PARALLEL:
                 continue
-            if _carried(b.part, a, node.part) != _carried(a.part, b, node.part):
+            if a.carries(b.part, node.part) != b.carries(a.part, node.part):
                 continue  # stacked: one rides on the other's carriage
-            moved = next((p for p in (tip_part, owner) if p is not None and _carried(p, a, node.part)
-                          and _carried(p, b, node.part)), None)
+            moved = next((p for p in (tip_part, owner) if p is not None and a.carries(p, node.part)
+                          and b.carries(p, node.part)), None)
             if moved is not None:
                 raise ModelError(f"covers by: {short_name(a.part)} and {short_name(b.part)} move "
                                  f"{short_name(moved)} along the same line, neither carrying the other: {ONCE}",
                                  path=node.part.path, code="bad-check-args", source=decl.source)
-
-
-def _carried(part, slide, top) -> bool:
-    """Whether `slide` moves `part`: it, or an assembly holding it below `top`, is one of the slide's moving parts;
-    a sub-assembly (`covers on=`) when it moves all of its parts (the bed's table and board moved by its own
-    slide, the bed itself not), refused when it moves some of them."""
-    from aicad.kits.mech.checks import _leaves
-
-    ids = {id(p) for p in slide.moving}
-    p = part
-    while p is not None and p is not top:
-        if id(p) in ids:
-            return True
-        p = p.owner
-    if getattr(part, "kind", None) != "assembly":
-        return False
-    leaves = _leaves((part,))
-    moved = [_carried(leaf, slide, part) or any(leaf is m for m in _leaves(slide.moving)) for leaf in leaves]
-    if any(moved) and not all(moved):
-        from aicad.checks import short_name
-        from aicad.core.graph import ModelError
-
-        raise ModelError(f"on={short_name(part)}: {short_name(slide.part)}'s slide moves some of its parts and not "
-                         f"others: give on= the part the corners lie on (one of {short_name(part)}'s, exported from "
-                         f"it)", code="bad-check-args")
-    return bool(moved) and all(moved)
 
 
 def _name(slide) -> str:

@@ -394,7 +394,7 @@ def _omits(node, loop, decl, c: int, gap: float) -> list:
             continue
         words = f"{dr.screw}'s motor's holding stiffness (Nema(..., holding=)"
         if gap > 0:
-            lead = dr.pair.screw.lead.value
+            lead = dr.train.lead
             words += f"; it alone would close the gap at about {1 / gap / (2 * math.pi / lead) ** 2 / 1000:.3g}N·m/rad"
         out.append(words + ")")
     return out

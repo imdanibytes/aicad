@@ -154,9 +154,9 @@ def test_every_member_band_is_ordered_against_the_member(width, depth, length, r
         for which in ("strong", "weak", "torsion"):
             lo, hi = getattr(band, which)
             assert lo <= 1.0 <= hi and lo <= band.factor(which, "centre") <= hi
-    t = mb.torsion(0.1 * width ** 4 / 12, width ** 4 / 12, typical=True)  # the J carried: 0.1·I
+    t = mb.torsion(0.1 * width ** 4 / 12, width ** 4 / 12, "typical")  # the J carried: 0.1·I
     assert t.torsion[0] <= 1.0 <= t.torsion[1] * (1 + 1e-12)
-    other = mb.torsion(ratio * width ** 4 / 12, width ** 4 / 12, typical=True)
+    other = mb.torsion(ratio * width ** 4 / 12, width ** 4 / 12, "typical")
     assert other.torsion[0] <= other.torsion[1]
 
 

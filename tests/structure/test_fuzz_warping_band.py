@@ -34,8 +34,7 @@ def test_warping_only_stiffens_the_stiff_end(j, cw, length, form, how, ratio):
     warp = mb.warping_band(j, cw, E, G, length, form)
     assert warp.torsion[1] == 1.0 and 0 < warp.torsion[0] <= 1
     i_min = j / ratio
-    base = (mb.torsion(j, i_min, typical=True) if how == "typical" else mb.torsion(j, i_min) if how == "maker" else
-            mb.torsion(j, i_min, solved=how))
+    base = mb.torsion(j, i_min, "" if how == "maker" else how)
     both = mb.with_warping(base, warp)
     assert both.torsion[1] == base.torsion[1] and both.torsion[0] <= base.torsion[0] <= both.torsion[1]
 

@@ -373,7 +373,7 @@ def _breakeven(loop, node, decl, c: int, f: float, margin: float, holds: str) ->
         axis = np.asarray(loop.drive_axes[dr.screw])
         if abs(float(axis @ d)) < 0.5 or margin <= 0:
             continue
-        lead = dr.pair.screw.lead.value
+        lead = dr.train.lead
         need = f / margin / (2 * math.pi / lead) ** 2 / 1000  # N·m/rad
         out.append(f"{dr.screw}'s motor's holding stiffness ({holds} only if it is over {need:.3g}N·m/rad: "
                    f"Nema(..., holding=))")
@@ -388,9 +388,10 @@ def _play(loop, node, decl, c: int) -> tuple[float, list]:
         axis = np.asarray(loop.drive_axes[dr.screw])
         share = abs(float(axis @ d))
         if share > 0.01:
-            play = dr.pair.screw.play.value * share
+            most = dr.train.play
+            play = most.value * share
             total += play
-            words.append(f"{dr.screw}'s nut ≤ {_um(play)} ({dr.pair.screw.play.source.title if hasattr(dr.pair.screw.play, 'source') else 'its catalogue'})")
+            words.append(f"{dr.screw}'s nut ≤ {_um(play)} ({most.source.title if hasattr(most, 'source') else 'its catalogue'})")
     for key, (preload, rows) in loop.guide_rows.items():
         across = math.sqrt(max(0.0, 1 - float(np.asarray(rows[0]) @ d) ** 2))
         clearance = td.GUIDE_PLAY.get(preload, 0.0) * across

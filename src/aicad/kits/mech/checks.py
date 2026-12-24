@@ -57,7 +57,7 @@ from aicad import flexible
 from aicad.checks import (Composed, PartDistance, RigidSweep, Roll, Shift, Spin, Swept, check_part, short_name,
                           sum_shifts)
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, PartPattern, Port, export_gap, export_name, export_target, one_level, port_origin
+from aicad.core.part import Part, PartPattern, export_gap, export_name, one_level, port_origin
 from aicad.core.part_class import build_name, export_hint
 from aicad.core.relations import below
 from aicad.core.units import Quantity, deg, is_quantity, mm, require, value_text
@@ -68,7 +68,7 @@ from aicad.kits.mech.slide import Exported, Slide
 from aicad.kits.mech.spec import GearError
 from aicad.kits.mech.train import order_fault, pair_relation
 from aicad.kits.mech.worm import WormPair
-from aicad.mechanism import Mech
+from aicad.mechanism import Mech, motion_of
 from aicad.checks import declares
 from aicad.core.wording import and_list as _listed
 from aicad.core.graph import bad_check_args as _bad
@@ -427,17 +427,6 @@ def _set_apart(pairs) -> tuple:
     other unit is one of its strikers (W3: `kernel.trips.sweep_pressed`); the case is never set apart."""
     kept = tuple(p for p in pairs if not any(_is_actuator(x) for x in p))
     return kept, tuple(p for p in pairs if any(_is_actuator(x) for x in p))
-
-
-def motion_of(value, what: str, source):
-    """A motion as a check takes it (A1 spec §2): a motion port (`self.x.travel`) as the motion it exports
-    (`core.part.export_target`); a part port is refused (a motion was wanted); anything else as it is."""
-    if isinstance(value, Port) and value.kind == "motion":
-        return export_target(value)
-    if isinstance(value, Port) and value.kind == "part":
-        raise _bad(f"{what}: {value} is a part port; give a motion: the sub-assembly's motion port "
-                   f"(self.port(\"travel\", slide) in its build(), then self.{short_name(value.owner)}.travel)", source)
-    return value
 
 
 def _held(motion):
